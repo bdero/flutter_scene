@@ -224,6 +224,7 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
     name: b.name,
     entries: Map.of(b.entries),
   ),
+  AnimationStateMachineResource m => remapStateMachine(m, remap),
 };
 
 SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(

@@ -295,6 +295,81 @@ void main() {
     expect(x.keys[0].v, 1.0);
   });
 
+  test('state machines create, validate, and replace wholesale', () {
+    final session = EditorSession.empty();
+    final clipId = createClip(session, name: 'idle');
+    final machineId = session
+        .run('createStateMachine', {
+          'name': 'locomotion',
+          'machine': {
+            'parameters': [
+              {'name': 'speed', 'kind': 'number', 'default': 0},
+              {'name': 'jump', 'kind': 'trigger'},
+            ],
+            'states': [
+              {'name': 'idle', 'clip': clipId.toToken()},
+              {'name': 'run'},
+            ],
+            'transitions': [
+              {
+                'from': 'idle',
+                'to': 'run',
+                'conditions': [
+                  {'param': 'speed', 'op': 'gt', 'value': 0.5},
+                ],
+                'switch': 'sync',
+              },
+            ],
+            'default': 'idle',
+          },
+        })
+        .records
+        .single
+        .targetId;
+
+    AnimationStateMachineResource machine() =>
+        session.document.resources[machineId]! as AnimationStateMachineResource;
+    expect(machine().parameters, hasLength(2));
+    expect(machine().states[0].clip, clipId);
+    expect(machine().transitions.single.switchMode, 'sync');
+    expect(machine().defaultState, 'idle');
+
+    // Validation names the offender.
+    expect(
+      () => session.run('setStateMachineData', {
+        'machineId': machineId.toToken(),
+        'machine': {
+          'states': [
+            {'name': 'idle'},
+          ],
+          'transitions': [
+            {'from': 'idle', 'to': 'sprint'},
+          ],
+        },
+      }),
+      throwsA(
+        isA<CommandException>().having(
+          (e) => e.message,
+          'message',
+          contains('sprint'),
+        ),
+      ),
+    );
+
+    session.run('setStateMachineData', {
+      'machineId': machineId.toToken(),
+      'machine': {
+        'states': [
+          {'name': 'only'},
+        ],
+        'default': 'only',
+      },
+    });
+    expect(machine().states.single.name, 'only');
+    session.undo();
+    expect(machine().states, hasLength(2));
+  });
+
   test('events replace wholesale, sorted by time', () {
     final session = EditorSession.empty();
     final id = createClip(session);

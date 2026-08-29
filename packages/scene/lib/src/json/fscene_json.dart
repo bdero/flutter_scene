@@ -955,6 +955,7 @@ Map<LocalId, String> _buildPrefixMap(SceneDocument doc) {
       EnvironmentResource() => 'env',
       AnimationClipResource() => 'clip',
       BoneMapResource() => 'bmap',
+      AnimationStateMachineResource() => 'sm',
     };
   }
   for (final id in doc.skins.keys) {
@@ -1491,6 +1492,8 @@ Object _encodeResource(ResourceSpec r, String Function(LocalId) idKey) {
         if (name.isNotEmpty) 'name': name,
         'entries': {for (final e in entries.entries) e.key: e.value},
       };
+    case AnimationStateMachineResource():
+      return _encodeStateMachine(r, idKey);
     case EnvironmentResource():
       return {
         'kind': 'environment',
@@ -1724,6 +1727,113 @@ Map<String, dynamic> _encodeLane(
     ],
   },
 };
+
+Object _rawConditionValue(PropertyValue value) => switch (value) {
+  BoolValue(:final value) => value,
+  DoubleValue(:final value) => value,
+  IntValue(:final value) => value,
+  _ => true,
+};
+
+PropertyValue _conditionValue(Object? raw) => switch (raw) {
+  bool v => BoolValue(v),
+  num v => DoubleValue(v.toDouble()),
+  _ => const BoolValue(true),
+};
+
+Map<String, dynamic> _encodeStateMachine(
+  AnimationStateMachineResource m,
+  String Function(LocalId) idKey,
+) => {
+  'kind': 'stateMachine',
+  if (m.name.isNotEmpty) 'name': m.name,
+  if (m.parameters.isNotEmpty)
+    'parameters': [
+      for (final p in m.parameters)
+        {
+          'name': p.name,
+          'kind': p.kind,
+          if (p.defaultValue != null)
+            'default': _rawConditionValue(p.defaultValue!),
+        },
+    ],
+  'states': [
+    for (final s in m.states)
+      {
+        'name': s.name,
+        if (s.clip != null) 'clip': idKey(s.clip!),
+        if (s.speed != 1.0) 'speed': s.speed,
+      },
+  ],
+  if (m.transitions.isNotEmpty)
+    'transitions': [
+      for (final t in m.transitions)
+        {
+          'from': t.from,
+          'to': t.to,
+          if (t.conditions.isNotEmpty)
+            'conditions': [
+              for (final c in t.conditions)
+                {
+                  'param': c.param,
+                  'op': c.op,
+                  'value': _rawConditionValue(c.value),
+                },
+            ],
+          if (t.duration != 0.25) 'duration': t.duration,
+          if (t.switchMode != 'immediate') 'switch': t.switchMode,
+          if (t.exitTime != null) 'exitTime': t.exitTime,
+          if (t.priority != 0) 'priority': t.priority,
+        },
+    ],
+  if (m.defaultState.isNotEmpty) 'default': m.defaultState,
+};
+
+AnimationStateMachineResource _decodeStateMachine(
+  LocalId id,
+  Map<String, dynamic> json,
+) => AnimationStateMachineResource(
+  id,
+  name: json['name'] as String? ?? '',
+  parameters: [
+    for (final p in (json['parameters'] as List? ?? const []))
+      MachineParameter(
+        (p as Map)['name'] as String,
+        p['kind'] as String? ?? 'number',
+        defaultValue: p.containsKey('default')
+            ? _conditionValue(p['default'])
+            : null,
+      ),
+  ],
+  states: [
+    for (final s in (json['states'] as List? ?? const []))
+      MachineState(
+        (s as Map)['name'] as String,
+        clip: s['clip'] != null ? LocalId.parse(s['clip'] as String) : null,
+        speed: _d(s['speed'] ?? 1.0),
+      ),
+  ],
+  transitions: [
+    for (final t in (json['transitions'] as List? ?? const []))
+      MachineTransition(
+        from: (t as Map)['from'] as String,
+        to: t['to'] as String,
+        conditions: [
+          for (final c in (t['conditions'] as List? ?? const []))
+            MachineCondition(
+              (c as Map)['param'] as String,
+              c['op'] as String? ?? 'eq',
+              _conditionValue(c['value']),
+            ),
+        ],
+        duration: _d(t['duration'] ?? 0.25),
+        switchMode: t['switch'] as String? ?? 'immediate',
+        exitTime: t['exitTime'] != null ? _d(t['exitTime']) : null,
+        priority: t['priority'] as int? ?? 0,
+      ),
+  ],
+  defaultState: json['default'] as String? ?? '',
+);
 
 Map<String, dynamic> _encodePayload(PayloadSpec p) => {
   'encoding': p.encoding.name,
@@ -2481,6 +2591,8 @@ ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
       );
     case 'animationClip':
       return _decodeAnimationClip(id, json);
+    case 'stateMachine':
+      return _decodeStateMachine(id, json);
     case 'boneMap':
       return BoneMapResource(
         id,

@@ -137,7 +137,8 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(AudioSourceCodec())
     ..register(AudioListenerCodec())
     ..register(AudioEngineCodec())
-    ..register(AnimationPlayerCodec());
+    ..register(AnimationPlayerCodec())
+    ..register(AnimationStateMachineCodec());
   registerPhysicsComponentCodecs(registry);
 }
 

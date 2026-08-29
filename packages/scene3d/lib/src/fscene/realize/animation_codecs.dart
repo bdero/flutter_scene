@@ -8,6 +8,7 @@ import 'package:scene3d/src/animation.dart' as engine;
 import 'package:scene3d/src/components/animation_player_component.dart';
 import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
 import 'package:scene3d/src/fscene/realize/skin_animation.dart';
+import 'package:scene3d/src/components/animation_state_machine_component.dart';
 
 /// Codec for [AnimationPlayerComponent]. The clip list realizes from the
 /// document's animation clip resources once every node and component exists
@@ -122,6 +123,133 @@ class AnimationPlayerCodec
         loops[animation] = loopBehaviorOf(resource.loop);
       }
       component.setAnimations(animations, loopBehaviors: loops);
+    });
+    return component;
+  }
+}
+
+/// Codec for [AnimationStateMachineComponent]. The machine resource's
+/// states realize their clips once every node and component exists
+/// (afterRealize, same reasons as the player codec).
+class AnimationStateMachineCodec
+    extends DeclarativeComponentCodec<AnimationStateMachineComponent> {
+  @override
+  String get type => 'animationStateMachine';
+
+  @override
+  ComponentSchema get schema => ComponentSchema(
+    type,
+    doc:
+        'Evaluates an animation state machine (typed parameters, clip '
+        'states, declarative transitions) on this node\'s subtree.',
+    properties: propertySchema,
+  );
+
+  @override
+  List<ComponentField<AnimationStateMachineComponent>> get fields => [
+    ComponentField(
+      const ComponentPropertyDef(
+        'machine',
+        ComponentPropertyKind.resourceRef,
+        resourceKind: 'stateMachine',
+        doc: 'The state machine resource this component evaluates.',
+      ),
+      read: (component, context) => component.sourceMachineId == null
+          ? null
+          : ResourceRefValue(component.sourceMachineId!),
+    ),
+    ComponentField.boolean(
+      'autostart',
+      defaultValue: true,
+      get: (c) => c.autostart,
+      set: (c, v) => c.autostart = v,
+      doc: 'Enter the default state on mount.',
+    ),
+  ];
+
+  @override
+  AnimationStateMachineComponent create(PropertyReader props) {
+    final component = AnimationStateMachineComponent();
+    final machineId = props.resourceId('machine');
+    component.sourceMachineId = machineId;
+    final context = props.context;
+    context.afterRealize.add(() {
+      final registry = owner;
+      if (registry != null) {
+        component.player.propertyBinder = componentPropertyBinder(registry);
+      }
+      if (machineId == null) return;
+      final resource = context.document.resources[machineId];
+      if (resource is! AnimationStateMachineResource) return;
+      component.setMachine(
+        defaultState: resource.defaultState,
+        numberParameters: {
+          for (final p in resource.parameters)
+            if (p.kind == 'number')
+              p.name: switch (p.defaultValue) {
+                DoubleValue(:final value) => value,
+                IntValue(:final value) => value.toDouble(),
+                _ => 0.0,
+              },
+        },
+        boolParameters: {
+          for (final p in resource.parameters)
+            if (p.kind == 'bool')
+              p.name: switch (p.defaultValue) {
+                BoolValue(:final value) => value,
+                _ => false,
+              },
+        },
+        triggerParameters: {
+          for (final p in resource.parameters)
+            if (p.kind == 'trigger') p.name,
+        },
+        states: [
+          for (final state in resource.states)
+            MachineStateRuntime(
+              state.name,
+              speed: state.speed,
+              animation: state.clip == null
+                  ? null
+                  : switch (context.document.resources[state.clip!]) {
+                      final AnimationClipResource clip => buildAnimationClip(
+                        context.document,
+                        clip,
+                        (nodeId) => context.resolveNode?.call(nodeId),
+                      ),
+                      _ => null,
+                    },
+            ),
+        ],
+        transitions: [
+          for (final transition in resource.transitions)
+            MachineTransitionRuntime(
+              from: transition.from,
+              to: transition.to,
+              duration: transition.duration,
+              exitTime: transition.exitTime,
+              priority: transition.priority,
+              switchMode: switch (transition.switchMode) {
+                'sync' => MachineSwitchMode.sync,
+                'atEnd' => MachineSwitchMode.atEnd,
+                _ => MachineSwitchMode.immediate,
+              },
+              conditions: [
+                for (final condition in transition.conditions)
+                  MachineConditionRuntime(
+                    condition.param,
+                    condition.op,
+                    switch (condition.value) {
+                      BoolValue(:final value) => value,
+                      DoubleValue(:final value) => value,
+                      IntValue(:final value) => value.toDouble(),
+                      _ => true,
+                    },
+                  ),
+              ],
+            ),
+        ],
+      );
     });
     return component;
   }

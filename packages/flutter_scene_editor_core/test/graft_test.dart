@@ -348,6 +348,12 @@ void _expectNoDanglingRefs(SceneDocument doc) {
         break;
       case BoneMapResource():
         break;
+      case AnimationStateMachineResource machine:
+        for (final state in machine.states) {
+          if (state.clip != null) {
+            expect(res(state.clip!), isTrue, reason: 'machine clip missing');
+          }
+        }
       case AnimationClipResource clip:
         for (final track in clip.tracks) {
           if (track.target != null) {

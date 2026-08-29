@@ -250,6 +250,54 @@ void cameraTests() {
       },
     );
 
+    test('state machines describe through the agent surface', () async {
+      final surface = _surface();
+      final created = await surface.dispatch('run_command', {
+        'command': 'createStateMachine',
+        'params': {
+          'name': 'doors',
+          'machine': {
+            'parameters': [
+              {'name': 'open', 'kind': 'bool', 'default': false},
+            ],
+            'states': [
+              {'name': 'closed'},
+              {'name': 'opened'},
+            ],
+            'transitions': [
+              {
+                'from': 'closed',
+                'to': 'opened',
+                'conditions': [
+                  {'param': 'open', 'op': 'eq', 'value': true},
+                ],
+              },
+            ],
+            'default': 'closed',
+          },
+        },
+      });
+      final machineId =
+          ((created['created'] as List).single as Map)['id'] as String;
+      final detail = await surface.dispatch('describe_state_machine', {
+        'machine': machineId,
+      });
+      expect(detail['name'], 'doors');
+      expect((detail['parameters'] as List).single, {
+        'name': 'open',
+        'kind': 'bool',
+        'default': false,
+      });
+      final transition = (detail['transitions'] as List).single as Map;
+      expect(transition['from'], 'closed');
+      expect((transition['conditions'] as List).single, {
+        'param': 'open',
+        'op': 'eq',
+        'value': true,
+      });
+      expect(detail['default'], 'closed');
+    });
+
     test('run_command redirects undo/redo to the top-level tools', () {
       expect(
         () => _surface().dispatch('run_command', {'command': 'undo'}),

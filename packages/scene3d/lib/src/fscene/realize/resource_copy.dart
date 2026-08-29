@@ -106,6 +106,14 @@ LocalId copyResourceInto(
           entries: Map.of(res.entries),
         ),
       );
+    case AnimationStateMachineResource():
+      for (final state in res.states) {
+        final clip = state.clip;
+        if (clip != null && source.resource(clip) is AnimationClipResource) {
+          copyResourceInto(dest, source, clip);
+        }
+      }
+      dest.addResource(remapStateMachine(res, (id) => id));
     case AnimationClipResource():
       for (final track in res.tracks) {
         if (track.data case SampledTrackData(

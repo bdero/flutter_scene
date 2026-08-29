@@ -881,6 +881,7 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
         name: r.name,
         entries: Map.of(r.entries),
       ),
+      AnimationStateMachineResource() => remapStateMachine(r, remap),
     };
 
 PayloadSpec _remapPayload(PayloadSpec p, LocalId Function(LocalId) remap) =>
