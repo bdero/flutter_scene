@@ -3687,9 +3687,6 @@ void registerBuiltinCommands(CommandRegistry registry) {
   for (final command in builtinCommands) {
     registry.register(command);
   }
-  for (final command in terrainCommands) {
-    registry.register(command);
-  }
 }
 
 /// The built-in command set.
@@ -3745,4 +3742,5 @@ final List<CommandEntry> builtinCommands = [
   attachToPrefabMember,
   attachExistingToPrefabMember,
   detachFromPrefab,
+  ...terrainCommands,
 ];
