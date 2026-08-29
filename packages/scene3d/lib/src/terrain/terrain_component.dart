@@ -8,11 +8,16 @@
 /// one upload.
 library;
 
+import 'dart:typed_data';
+
+import 'package:scene/physics.dart' as sim;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/physics/collider.dart';
+import 'package:scene3d/src/terrain/terrain_control.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_geometry.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
@@ -25,6 +30,7 @@ class _RegionRuntime {
   final Node node;
   final TerrainRegionGeometry geometry;
   final TerrainRegionGpu gpu;
+  Collider? collider;
 }
 
 /// Attaches a terrain to a node.
@@ -56,6 +62,12 @@ class TerrainComponent extends Component {
 
   /// LOD tuning shared by every region.
   late final TerrainLodSettings lod;
+
+  /// Whether each region carries a static heightfield collider, rebuilt as
+  /// the ground is edited. Painted holes punch through collision too (a
+  /// not-a-number cell is a hole to the physics backend), so render, physics,
+  /// and queries all derive from the same bit.
+  bool generateColliders = true;
 
   final Map<TerrainRegionCoord, _RegionRuntime> _runtimes = {};
 
@@ -122,7 +134,9 @@ class TerrainComponent extends Component {
       // region never renders from empty textures on its first frame.
       gpu.update(data, region);
       geometry.refreshBounds();
-      _runtimes[coord] = _RegionRuntime(child, geometry, gpu);
+      final runtime = _RegionRuntime(child, geometry, gpu);
+      _syncCollider(runtime, region);
+      _runtimes[coord] = runtime;
     }
     final gone = <TerrainRegionCoord>[
       for (final coord in _runtimes.keys)
@@ -143,6 +157,53 @@ class TerrainComponent extends Component {
       if (runtime == null || region == null) continue;
       runtime.gpu.update(data, region);
       runtime.geometry.refreshBounds();
+      _syncCollider(runtime, region);
     }
+  }
+
+  void _syncCollider(_RegionRuntime runtime, TerrainRegion region) {
+    if (!generateColliders) {
+      final collider = runtime.collider;
+      if (collider != null) {
+        runtime.node.removeComponent(collider);
+        runtime.collider = null;
+      }
+      return;
+    }
+    final shape = _regionShape(region);
+    final existing = runtime.collider;
+    if (existing != null) {
+      existing.shape = shape;
+      return;
+    }
+    final half = data.regionSize * 0.5;
+    final collider = Collider(
+      shape: shape,
+      localPose: Matrix4.translation(
+        Vector3(
+          region.coord.x * data.regionSize + half,
+          0,
+          region.coord.z * data.regionSize + half,
+        ),
+      ),
+    );
+    runtime.node.addComponent(collider);
+    runtime.collider = collider;
+  }
+
+  sim.HeightFieldShape _regionShape(TerrainRegion region) {
+    // A copy, so later edits to the live samples cannot alias into a shape
+    // the simulation already cooked. Hole samples become not-a-number, the
+    // backend's hole marker.
+    final heights = Float32List.fromList(region.heights);
+    for (var i = 0; i < region.control.length; i++) {
+      if (controlHole(region.control[i])) heights[i] = double.nan;
+    }
+    return sim.HeightFieldShape(
+      width: data.resolution,
+      depth: data.resolution,
+      heights: heights,
+      size: Vector2.all(data.regionSize),
+    );
   }
 }
