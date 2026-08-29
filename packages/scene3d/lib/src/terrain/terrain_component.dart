@@ -19,6 +19,7 @@ import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/physics/collider.dart';
 import 'package:scene3d/src/terrain/terrain_control.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
+import 'package:scene3d/src/terrain/terrain_foliage.dart';
 import 'package:scene3d/src/terrain/terrain_geometry.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
 import 'package:scene3d/src/terrain/terrain_material.dart';
@@ -63,6 +64,14 @@ class TerrainComponent extends Component {
   /// LOD tuning shared by every region.
   late final TerrainLodSettings lod;
 
+  /// The automatic foliage recipes, scattered from the terrain data around
+  /// the camera. Never serialized; a pure function of the ground.
+  /// TODO(terrain-foliage-serialization): recipes need geometry/material
+  /// resource references to ride the document.
+  final List<TerrainFoliageRecipe> foliage = [];
+
+  TerrainFoliageManager? _foliageManager;
+
   /// Whether each region carries a static heightfield collider, rebuilt as
   /// the ground is edited. Painted holes punch through collision too (a
   /// not-a-number cell is a hole to the physics backend), so render, physics,
@@ -105,6 +114,8 @@ class TerrainComponent extends Component {
 
   @override
   void onDetach() {
+    _foliageManager?.clear();
+    _foliageManager = null;
     for (final runtime in _runtimes.values) {
       node.remove(runtime.node);
     }
@@ -115,6 +126,14 @@ class TerrainComponent extends Component {
   void update(double deltaSeconds) {
     syncRegions();
     _drainDirty();
+    if (foliage.isNotEmpty && lod.hasCamera) {
+      final manager = _foliageManager ??= TerrainFoliageManager(
+        data,
+        node,
+        palette,
+      );
+      manager.update(foliage, lod.lastCamera);
+    }
   }
 
   /// Creates or removes region render nodes to match the store.
@@ -158,6 +177,7 @@ class TerrainComponent extends Component {
       runtime.gpu.update(data, region);
       runtime.geometry.refreshBounds();
       _syncCollider(runtime, region);
+      _foliageManager?.invalidateRegion(coord);
     }
   }
 

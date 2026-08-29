@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:vector_math/vector_math.dart' show Vector3;
 
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/vertex_layout.dart';
@@ -37,6 +38,13 @@ class TerrainLodSettings {
   /// Where within a level's range morphing toward the parent grid begins,
   /// as a fraction of the range.
   double morphStartFraction;
+
+  /// The most recent terrain-local camera position any region drew with,
+  /// which the foliage manager centers its cells on.
+  final Vector3 lastCamera = Vector3.zero();
+
+  /// Whether [lastCamera] has been written yet.
+  bool hasCamera = false;
 }
 
 /// Geometry drawing one terrain region through the shared CDLOD patch.
@@ -210,6 +218,8 @@ class TerrainRegionGeometry extends Geometry {
     _inverseModel.copyInverse(modelTransform);
     _localCamera.setFrom(cameraPosition);
     _inverseModel.transform3(_localCamera);
+    lod.lastCamera.setFrom(_localCamera);
+    lod.hasCamera = true;
     _select(_localCamera);
 
     // Slot 0, the shared patch grid.
