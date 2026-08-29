@@ -51,9 +51,8 @@ class AnimationPlayerComponent extends Component {
   double speed;
 
   /// Source clip resource ids, parallel to the realized animations. Written
-  /// by the realizer so serialization can restore the references; empty for
-  /// code-supplied animations.
-  @internal
+  /// by the realizer so serialization and editors can track the references;
+  /// empty for code-supplied animations.
   List<LocalId> sourceClipIds = [];
 
   /// Track targets that failed to resolve at the last bind, per clip name.

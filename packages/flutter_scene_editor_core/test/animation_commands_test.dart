@@ -1,0 +1,237 @@
+// Covers the animation clip command set: clip creation and metadata, track
+// add/remove/rebind/flags, key edits on scalar, rotation, and discrete
+// lanes, events, and undo across all of it (every edit is one reversible
+// resource replacement).
+
+import 'package:scene/scene.dart';
+import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
+import 'package:test/test.dart';
+
+void main() {
+  AnimationClipResource clip(EditorSession session, LocalId id) =>
+      session.document.resources[id]! as AnimationClipResource;
+
+  LocalId createClip(EditorSession session, {String name = 'walk'}) => session
+      .run('createAnimationClip', {'name': name})
+      .records
+      .single
+      .targetId;
+
+  test('createAnimationClip and metadata edits round-trip with undo', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    expect(clip(session, id).name, 'walk');
+    expect(clip(session, id).loop, AnimationLoopMode.loop);
+
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'name': 'run',
+      'duration': 2.0,
+      'loop': 'pingPong',
+    });
+    expect(clip(session, id).name, 'run');
+    expect(clip(session, id).duration, 2.0);
+    expect(clip(session, id).loop, AnimationLoopMode.pingPong);
+
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'clearDuration': true,
+    });
+    expect(clip(session, id).duration, isNull);
+
+    session.undo();
+    expect(clip(session, id).duration, 2.0);
+    session.undo();
+    expect(clip(session, id).name, 'walk');
+    session.undo();
+    expect(session.document.resources[id], isNull);
+  });
+
+  test('tracks add, rebind, flag, and remove', () {
+    final session = EditorSession.empty();
+    final node = session.document.createNode(name: 'bone', root: true);
+    final id = createClip(session);
+
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.translation',
+      'target': node.id.toToken(),
+    });
+    var track = clip(session, id).tracks.single;
+    expect(track.target, node.id);
+    expect(track.targetPath, 'bone');
+    expect(track.property, AnimationTrackProperties.translation);
+
+    session.run('setAnimationTrackBinding', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'clearTarget': true,
+      'path': 'Hips/Spine',
+    });
+    track = clip(session, id).tracks.single;
+    expect(track.target, isNull);
+    expect(track.targetPath, 'Hips/Spine');
+
+    session.run('setAnimationTrackFlags', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'muted': true,
+    });
+    expect(clip(session, id).tracks.single.muted, isTrue);
+
+    session.run('removeAnimationTrack', {'clipId': id.toToken(), 'track': 0});
+    expect(clip(session, id).tracks, isEmpty);
+    session.undo();
+    expect(clip(session, id).tracks.single.muted, isTrue);
+  });
+
+  test('scalar keys insert, replace wholesale, and delete', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'components.pointLight.intensity',
+    });
+
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {'t': 0.0, 'v': 1.0},
+    });
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {
+        't': 1.0,
+        'v': 3.0,
+        'i': 'bezier',
+        'tout': [0.2, 0.1],
+      },
+    });
+    ScalarCurveLane lane() =>
+        (clip(session, id).tracks.single.data as KeyframedTrackData)
+                .lanes
+                .single
+            as ScalarCurveLane;
+    expect(lane().keys.map((k) => k.t), [0.0, 1.0]);
+    expect(lane().keys[1].interp, AnimationKeyInterp.bezier);
+    expect(lane().keys[1].outTangent!.dt, 0.2);
+
+    // Replacing a key at an existing time keeps one key.
+    session.run('insertAnimationKey', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'key': {'t': 1.0, 'v': 5.0},
+    });
+    expect(lane().keys, hasLength(2));
+    expect(lane().keys[1].v, 5.0);
+
+    // Wholesale replacement (a drag commit) re-sorts by time.
+    session.run('setAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'keys': [
+        {'t': 2.0, 'v': 8.0},
+        {'t': 0.5, 'v': 2.0, 'i': 'constant'},
+      ],
+    });
+    expect(lane().keys.map((k) => k.t), [0.5, 2.0]);
+    expect(lane().keys[0].interp, AnimationKeyInterp.constant);
+
+    session.run('deleteAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'times': [0.5],
+    });
+    expect(lane().keys.map((k) => k.t), [2.0]);
+
+    session.undo();
+    expect(lane().keys, hasLength(2));
+  });
+
+  test('rotation and discrete lanes carry their own key shapes', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.rotation',
+    });
+    session.run('setAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'lane': 'q',
+      'keys': [
+        {
+          't': 0.0,
+          'q': [0.0, 0.0, 0.0, 1.0],
+        },
+        {
+          't': 1.0,
+          'q': [0.0, 0.7071, 0.0, 0.7071],
+          'i': 'linear',
+        },
+      ],
+    });
+    final rotation =
+        (clip(session, id).tracks[0].data as KeyframedTrackData).lanes.single
+            as RotationCurveLane;
+    expect(rotation.keys[1].q.y, closeTo(0.7071, 1e-6));
+    expect(rotation.keys[1].interp, AnimationKeyInterp.linear);
+
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'visible',
+    });
+    session.run('setAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 1,
+      'lane': 'v',
+      'keys': [
+        {'t': 0.0, 'v': true},
+        {'t': 0.5, 'v': false},
+      ],
+    });
+    final discrete =
+        (clip(session, id).tracks[1].data as KeyframedTrackData).lanes.single
+            as DiscreteCurveLane;
+    expect((discrete.keys[1].value as BoolValue).value, isFalse);
+  });
+
+  test('locked tracks refuse key edits', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'visible',
+    });
+    session.run('setAnimationTrackFlags', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'locked': true,
+    });
+    expect(
+      () => session.run('insertAnimationKey', {
+        'clipId': id.toToken(),
+        'track': 0,
+        'lane': 'v',
+        'key': {'t': 0.0, 'v': true},
+      }),
+      throwsA(isA<CommandException>()),
+    );
+  });
+
+  test('events replace wholesale, sorted by time', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('setAnimationEvents', {
+      'clipId': id.toToken(),
+      'events': [
+        {'t': 1.5, 'name': 'land'},
+        {'t': 0.5, 'name': 'jump', 'payload': 'high'},
+      ],
+    });
+    final events = clip(session, id).events;
+    expect(events.map((e) => e.name), ['jump', 'land']);
+    expect(events.first.payload, 'high');
+  });
+}

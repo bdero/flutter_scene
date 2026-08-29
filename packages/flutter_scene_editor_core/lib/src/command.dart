@@ -64,6 +64,10 @@ enum ParamType {
   /// data it cannot describe in JSON, which is what mesh and image payloads
   /// are.
   bytes,
+
+  /// A raw JSON array passed through verbatim; the element structure is
+  /// documented per command (animation key lists, event lists).
+  jsonList,
 }
 
 /// One declared parameter of a command.
@@ -375,6 +379,8 @@ Map<String, Object> _paramJsonSchema(ParamSpec param) {
         'description': '${param.description} (base64-encoded bytes)'.trim(),
         'contentEncoding': 'base64',
       };
+    case ParamType.jsonList:
+      return {'type': 'array', 'description': param.description, 'items': {}};
   }
 }
 

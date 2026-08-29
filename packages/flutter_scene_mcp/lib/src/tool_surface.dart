@@ -1366,6 +1366,29 @@ class EditorToolSurface {
       inputSchema: {'type': 'object', 'properties': {}},
     ),
     ToolDefinition(
+      name: 'list_animation_clips',
+      description:
+          'List every animation clip resource with its id token, name, '
+          'duration, loop mode, track and event counts, and the players '
+          'referencing it.',
+      inputSchema: {'type': 'object', 'properties': {}},
+    ),
+    ToolDefinition(
+      name: 'describe_animation_clip',
+      description:
+          'The full structure of one animation clip: every track with its '
+          'binding (target node and name path), property path, flags, and '
+          'key data (authored lanes with keys and tangents, or sampled '
+          'payload stats), plus the event markers.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'clip': {'type': 'string', 'description': 'Clip resource id token'},
+        },
+        'required': ['clip'],
+      },
+    ),
+    ToolDefinition(
       name: 'undo',
       description: 'Undo the last edit.',
       inputSchema: {'type': 'object', 'properties': {}},
@@ -1660,6 +1683,10 @@ class EditorToolSurface {
         return {'redone': redone, 'canRedo': session.history.canRedo};
       case 'list_resources':
         return session.ask('listResources').body;
+      case 'list_animation_clips':
+        return _listAnimationClips();
+      case 'describe_animation_clip':
+        return _describeAnimationClip(args);
       case 'get_viewport_camera':
         return _cameraResult();
       case 'set_viewport_camera':
@@ -2149,6 +2176,137 @@ class EditorToolSurface {
   bool _undoHere() => session.undo();
 
   bool _redoHere() => session.redo();
+
+  Map<String, Object?> _listAnimationClips() {
+    // Which nodes' player components reference each clip.
+    final users = <LocalId, List<String>>{};
+    for (final node in session.document.nodes.values) {
+      for (final component in node.components) {
+        if (component.type != 'animationPlayer') continue;
+        final clips = component.properties['clips'];
+        if (clips is! ListValue) continue;
+        for (final value in clips.values) {
+          if (value is ResourceRefValue) {
+            users.putIfAbsent(value.id, () => []).add(node.id.toToken());
+          }
+        }
+      }
+    }
+    return {
+      'clips': [
+        for (final clip
+            in session.document.resources.values
+                .whereType<AnimationClipResource>())
+          {
+            'id': clip.id.toToken(),
+            'name': clip.name,
+            if (clip.duration != null) 'duration': clip.duration,
+            'loop': clip.loop.name,
+            'tracks': clip.tracks.length,
+            'events': clip.events.length,
+            'usedBy': users[clip.id] ?? const [],
+          },
+      ],
+    };
+  }
+
+  Map<String, Object?> _describeAnimationClip(Map<String, Object?> args) {
+    final token = args['clip'];
+    if (token is! String) throw const ToolError('clip is required');
+    final id = LocalId.parse(token);
+    final clip = session.document.resource(id);
+    if (clip is! AnimationClipResource) {
+      throw ToolError('Not an animation clip: $token');
+    }
+    Map<String, Object?> tangent(KeyTangent? t) => {
+      if (t != null) 'value': [t.dt, t.dv],
+    };
+    Object encodeLane(AnimationCurveLane lane) => switch (lane) {
+      ScalarCurveLane() => {
+        'lane': lane.lane,
+        'keys': [
+          for (final k in lane.keys)
+            {
+              't': k.t,
+              'v': k.v,
+              'i': k.interp.name,
+              if (k.inTangent != null) 'tin': tangent(k.inTangent)['value'],
+              if (k.outTangent != null) 'tout': tangent(k.outTangent)['value'],
+            },
+        ],
+      },
+      RotationCurveLane() => {
+        'lane': 'q',
+        'keys': [
+          for (final k in lane.keys)
+            {
+              't': k.t,
+              'q': [k.q.x, k.q.y, k.q.z, k.q.w],
+              'i': k.interp.name,
+            },
+        ],
+      },
+      DiscreteCurveLane() => {
+        'lane': 'v',
+        'keys': [
+          for (final k in lane.keys)
+            {'t': k.t, 'v': encodePropertyValue(k.value, (id) => id.toToken())},
+        ],
+      },
+    };
+    return {
+      'id': clip.id.toToken(),
+      'name': clip.name,
+      if (clip.duration != null) 'duration': clip.duration,
+      'loop': clip.loop.name,
+      'tracks': [
+        for (var i = 0; i < clip.tracks.length; i++)
+          {
+            'index': i,
+            'property': clip.tracks[i].property,
+            if (clip.tracks[i].target != null)
+              'target': clip.tracks[i].target!.toToken(),
+            if (clip.tracks[i].targetPath.isNotEmpty)
+              'path': clip.tracks[i].targetPath,
+            if (clip.tracks[i].muted) 'muted': true,
+            if (clip.tracks[i].locked) 'locked': true,
+            'data': switch (clip.tracks[i].data) {
+              SampledTrackData(
+                :final timeline,
+                :final keyframes,
+                :final interpolation,
+                :final inTangents,
+              ) =>
+                {
+                  'kind': 'sampled',
+                  'interpolation': interpolation.name,
+                  if (inTangents != null) 'tangents': true,
+                  'samples':
+                      (session.document.payload(timeline)?.bytes?.length ??
+                          0) ~/
+                      4,
+                  'valueFloats':
+                      (session.document.payload(keyframes)?.bytes?.length ??
+                          0) ~/
+                      4,
+                },
+              KeyframedTrackData(:final lanes) => {
+                'kind': 'keyframed',
+                'lanes': [for (final lane in lanes) encodeLane(lane)],
+              },
+            },
+          },
+      ],
+      'events': [
+        for (final event in clip.events)
+          {
+            't': event.t,
+            'name': event.name,
+            if (event.payload != null) 'payload': event.payload,
+          },
+      ],
+    };
+  }
 
   ViewportCameraPose _requireCamera() {
     final pose = readCamera?.call();
