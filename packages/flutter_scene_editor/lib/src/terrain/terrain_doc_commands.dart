@@ -140,6 +140,9 @@ final terrainBrushStroke = CommandEntry(
       throw CommandException('Terrain component failed to realize');
     }
     final data = terrain.data;
+    // Realization marked every region dirty; clear that so the touched set
+    // below is exactly what the brush changed.
+    data.consumeDirtyRects();
     switch (mode) {
       case 'raise':
       case 'smooth':
