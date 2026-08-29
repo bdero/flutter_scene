@@ -8,6 +8,7 @@ import 'package:forui/forui.dart';
 import '../controller/editor_controller.dart';
 import '../io/glb_import_options.dart';
 import '../io/scene_io.dart';
+import '../panels/animation_panel.dart';
 import '../panels/asset_browser_panel.dart';
 import '../panels/console_panel.dart';
 import '../panels/history_panel.dart';
@@ -34,6 +35,7 @@ const Map<String, String> _panelTitles = {
   'outliner': 'Outliner',
   'inspector': 'Inspector',
   'assets': 'Assets',
+  'animation': 'Animation',
   'history': 'History',
   'console': 'Console',
   'render_graph': 'Render Graph',
@@ -256,6 +258,7 @@ class EditorShell extends StatefulWidget {
 
 class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   bool _paletteOpen = false;
+  final AnimationEditingState _animationEditing = AnimationEditingState();
   // Shared by the Render Graph panel across controller replacements; the
   // panel rebinds its scene each build.
   final RenderGraphInspector _renderGraphInspector = RenderGraphInspector();
@@ -867,7 +870,18 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                           DockPanel(
                             id: 'inspector',
                             title: 'Inspector',
-                            child: InspectorPanel(controller: _ctrl),
+                            child: InspectorPanel(
+                              controller: _ctrl,
+                              animationEditing: _animationEditing,
+                            ),
+                          ),
+                          DockPanel(
+                            id: 'animation',
+                            title: 'Animation',
+                            child: AnimationPanel(
+                              controller: _ctrl,
+                              editing: _animationEditing,
+                            ),
                           ),
                           DockPanel(
                             id: 'assets',

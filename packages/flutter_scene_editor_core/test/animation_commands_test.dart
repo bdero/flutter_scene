@@ -220,6 +220,81 @@ void main() {
     );
   });
 
+  test('keyAnimationValue spans every lane in one undoable step', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.translation',
+    });
+    session.run('keyAnimationValue', {
+      'clipId': id.toToken(),
+      'track': 0,
+      't': 0.5,
+      'value': {'x': 1.0, 'y': 2.0, 'z': 3.0},
+    });
+    KeyframedTrackData data() =>
+        clip(session, id).tracks.single.data as KeyframedTrackData;
+    expect(data().lanes, hasLength(3));
+    final y = data().lanes[1] as ScalarCurveLane;
+    expect(y.lane, 'y');
+    expect(y.keys.single.v, 2.0);
+
+    // A rotation value on a rotation track lands as one quaternion key.
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.rotation',
+    });
+    session.run('keyAnimationValue', {
+      'clipId': id.toToken(),
+      'track': 1,
+      't': 0.0,
+      'value': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0},
+    });
+    final rotation =
+        (clip(session, id).tracks[1].data as KeyframedTrackData).lanes.single;
+    expect(rotation, isA<RotationCurveLane>());
+
+    // One undo removes all three lanes' keys at once.
+    session.undo();
+    session.undo(); // remove the rotation track add? no, the key edit.
+    expect(data().lanes, hasLength(3));
+    session.undo(); // the vector key edit
+    expect(data().lanes, isEmpty);
+  });
+
+  test('moveAnimationKeys shifts every lane and clamps at zero', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': 'transform.translation',
+    });
+    session.run('keyAnimationValue', {
+      'clipId': id.toToken(),
+      'track': 0,
+      't': 0.5,
+      'value': {'x': 1.0, 'y': 2.0, 'z': 3.0},
+    });
+    session.run('keyAnimationValue', {
+      'clipId': id.toToken(),
+      'track': 0,
+      't': 1.0,
+      'value': {'x': 4.0, 'y': 5.0, 'z': 6.0},
+    });
+    session.run('moveAnimationKeys', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'times': [0.5],
+      'delta': 0.25,
+    });
+    final x =
+        (clip(session, id).tracks.single.data as KeyframedTrackData).lanes[0]
+            as ScalarCurveLane;
+    expect(x.keys.map((k) => k.t), [0.75, 1.0]);
+    expect(x.keys[0].v, 1.0);
+  });
+
   test('events replace wholesale, sorted by time', () {
     final session = EditorSession.empty();
     final id = createClip(session);

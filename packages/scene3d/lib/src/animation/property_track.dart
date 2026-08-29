@@ -245,6 +245,19 @@ class _PropertyBlendState {
     }
   }
 
+  // Writes the captured rest value back to the property (ending a preview).
+  void writeRest() {
+    switch (kind) {
+      case TrackValueKind.discrete:
+        break; // Discrete rests are not captured; the document re-applies.
+      default:
+        for (var i = 0; i < 4; i++) {
+          _scratch[i] = rest[i];
+        }
+        handle._writeNumeric!(_scratch);
+    }
+  }
+
   void writeBack() {
     if (!touched) return;
     switch (kind) {

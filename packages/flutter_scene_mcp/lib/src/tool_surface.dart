@@ -347,6 +347,8 @@ class EditorToolSurface {
     this.saveRenderCapture,
     this.listDebugModes,
     this.setDebugMode,
+    this.previewAnimation,
+    this.endAnimationPreview,
     this.hostTools = const [],
   }) : _sessionProvider = sessionProvider;
 
@@ -423,6 +425,14 @@ class EditorToolSurface {
 
   /// Frames the primary viewport on a node; null in a headless session.
   final ViewportFrameNode? frameNode;
+
+  /// Poses the live scene at a clip time on a player node (a transient
+  /// preview; the document never changes), or null headless.
+  final bool Function(LocalId playerNode, String clip, double t)?
+  previewAnimation;
+
+  /// Ends an animation preview on a player node, restoring the rest pose.
+  final void Function(LocalId playerNode)? endAnimationPreview;
 
   /// Imports a model file as a linked prefab; null when the host has no
   /// filesystem import pipeline.
@@ -524,6 +534,44 @@ class EditorToolSurface {
   /// provider is available.
   List<ToolDefinition> bootstrapTools() => [
     ..._baseTools,
+    if (previewAnimation != null)
+      const ToolDefinition(
+        name: 'preview_animation_time',
+        description:
+            'Pose the live scene at a time of a clip on a player node '
+            '(transient; the document never changes). Combine with '
+            'screenshot_viewport to see the pose. End with '
+            'end_animation_preview to restore the rest pose.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'ref': {
+              'type': 'string',
+              'description': 'The player node (slash path or id token).',
+            },
+            'clip': {'type': 'string', 'description': 'The clip name.'},
+            't': {'type': 'number', 'description': 'Time in seconds.'},
+          },
+          'required': ['ref', 'clip', 't'],
+        },
+      ),
+    if (endAnimationPreview != null)
+      const ToolDefinition(
+        name: 'end_animation_preview',
+        description:
+            'End an animation preview on a player node, restoring the rest '
+            'pose.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'ref': {
+              'type': 'string',
+              'description': 'The player node (slash path or id token).',
+            },
+          },
+          'required': ['ref'],
+        },
+      ),
     if (screenshot != null)
       const ToolDefinition(
         name: 'screenshot_viewport',
@@ -1687,6 +1735,23 @@ class EditorToolSurface {
         return _listAnimationClips();
       case 'describe_animation_clip':
         return _describeAnimationClip(args);
+      case 'preview_animation_time':
+        final node = _resolve(_requireRef(args));
+        final clip = args['clip'];
+        final t = args['t'];
+        if (clip is! String || t is! num) {
+          throw const ToolError('clip (string) and t (number) are required');
+        }
+        final posed = previewAnimation!(node.id, clip, t.toDouble());
+        if (!posed) {
+          throw ToolError(
+            'No clip named "$clip" on a player at "${args['ref']}"',
+          );
+        }
+        return {'posed': true, 't': t.toDouble()};
+      case 'end_animation_preview':
+        endAnimationPreview!(_resolve(_requireRef(args)).id);
+        return {'restored': true};
       case 'get_viewport_camera':
         return _cameraResult();
       case 'set_viewport_camera':

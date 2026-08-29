@@ -568,6 +568,18 @@ abstract class DeclarativeComponentCodec<C extends Component>
   @override
   bool claims(Component component) => component is C;
 
+  /// The live value of [component]'s property [name] through its animation
+  /// accessor (double, Vector2/3/4, bool, String, or enum name), or null
+  /// when the field has no accessor. Editors use this to key a property at
+  /// its current value.
+  Object? animationReadValue(Component component, String name) {
+    if (component is! C) return null;
+    for (final field in resolvedFields) {
+      if (field.def.name == name) return field.animGet?.call(component);
+    }
+    return null;
+  }
+
   /// Resolves a live animation handle for [component]'s property [name]
   /// producing [kind]-shaped values, or null when the property does not
   /// exist, is not animatable (constructor-only, raw-constructed, or a
