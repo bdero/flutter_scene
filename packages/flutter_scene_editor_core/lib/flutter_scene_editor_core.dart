@@ -143,5 +143,7 @@ export 'src/graft.dart' show graftDocumentRecords, wrapRootsUnderGroup;
 export 'src/selection.dart' show Selection;
 export 'src/editor_host.dart' show EditorHost;
 export 'src/view_host.dart' show ViewHost;
+export 'src/terrain_commands.dart'
+    show createTerrain, setTerrainRegions, terrainCommands;
 export 'src/query.dart' show SceneQuery;
 export 'src/session.dart' show EditorSession;
