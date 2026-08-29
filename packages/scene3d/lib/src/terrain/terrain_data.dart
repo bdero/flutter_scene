@@ -281,6 +281,33 @@ class TerrainData {
     return created;
   }
 
+  /// Overwrites the existing region at [coord] with stored sample bytes, in
+  /// place, so objects holding the region (render geometry, colliders) see
+  /// the new ground. Returns false when no region exists there or the byte
+  /// counts do not match.
+  bool writeRegionBytes(
+    TerrainRegionCoord coord, {
+    required Uint8List heights,
+    required Uint8List control,
+  }) {
+    final existing = region(coord);
+    if (existing == null) return false;
+    final count = resolution * resolution;
+    if (heights.lengthInBytes != count * 4) return false;
+    if (control.lengthInBytes != count * 4) return false;
+    existing.heights.setAll(
+      0,
+      heights.buffer.asFloat32List(heights.offsetInBytes, count),
+    );
+    existing.control.setAll(
+      0,
+      control.buffer.asUint32List(control.offsetInBytes, count),
+    );
+    existing._boundsValid = false;
+    _markDirty(coord, TerrainRect(0, 0, _span, _span));
+    return true;
+  }
+
   /// Removes the region at [coord].
   void removeRegion(TerrainRegionCoord coord) {
     if (_regions.remove(coord) == null) return;
@@ -301,6 +328,11 @@ class TerrainData {
 
   /// Whether any dirty rects are waiting to be consumed.
   bool get hasDirtyRects => _dirty.isNotEmpty;
+
+  /// The regions with pending dirty rects, without consuming them. A stroke
+  /// reads this to learn which regions it touched while the per-frame drain
+  /// still owns the rects.
+  Iterable<TerrainRegionCoord> get dirtyRegionCoords => _dirty.keys;
 
   void _markDirty(TerrainRegionCoord coord, TerrainRect rect) {
     final existing = _dirty[coord];
