@@ -41,6 +41,7 @@ import 'example_fscene_import.dart';
 import 'example_fscene_prefab.dart';
 import 'example_fscene_stream.dart';
 import 'example_lod.dart';
+import 'example_terrain.dart';
 import 'example_logo.dart';
 import 'example_materialize.dart';
 import 'example_multiplayer.dart';
@@ -299,6 +300,7 @@ class _MyAppState extends State<MyApp> {
       'Explosions': (context) => const ExampleExplosion(),
       'Gaussian Splats': (context) => const ExampleSplats(),
       'Geometry LOD': (context) => const ExampleLod(),
+      'Terrain': (context) => const ExampleTerrain(),
       'Screen-space Reflections': (context) => const ExampleSsr(),
       'Auto Exposure': (context) => const ExampleAutoExposure(),
       'Navigation Route': (context) => const ExampleNavRoute(),
