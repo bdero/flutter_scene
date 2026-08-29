@@ -407,6 +407,130 @@ void main() {
       },
     );
 
+    test(
+      'a state machine transitions on parameters and consumes triggers',
+      () async {
+        final doc = SceneDocument();
+        final root = doc.createNode(name: 'root', root: true);
+        final bone = doc.createNode(name: 'bone');
+        root.children.add(bone.id);
+
+        AnimationClipResource makeClip(String name, double x) =>
+            doc.addResource(
+              AnimationClipResource(
+                doc.newId(),
+                name: name,
+                duration: 1,
+                tracks: [
+                  AnimationTrackSpec(
+                    targetPath: 'bone',
+                    property: AnimationTrackProperties.translation,
+                    data: KeyframedTrackData(
+                      lanes: [
+                        ScalarCurveLane(
+                          'x',
+                          keys: [
+                            ScalarKey(0, x, interp: AnimationKeyInterp.linear),
+                            ScalarKey(1, x, interp: AnimationKeyInterp.linear),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+        final idle = makeClip('idle', 0);
+        final run = makeClip('run', 5);
+        final machine = doc.addResource(
+          AnimationStateMachineResource(
+            doc.newId(),
+            name: 'locomotion',
+            parameters: [
+              MachineParameter(
+                'speed',
+                'number',
+                defaultValue: const DoubleValue(0),
+              ),
+              MachineParameter('jump', 'trigger'),
+            ],
+            states: [
+              MachineState('idle', clip: idle.id),
+              MachineState('run', clip: run.id),
+            ],
+            transitions: [
+              MachineTransition(
+                from: 'idle',
+                to: 'run',
+                duration: 0,
+                conditions: [
+                  MachineCondition('speed', 'gt', const DoubleValue(0.5)),
+                ],
+              ),
+              MachineTransition(
+                from: 'run',
+                to: 'idle',
+                duration: 0,
+                conditions: [
+                  MachineCondition('speed', 'le', const DoubleValue(0.5)),
+                ],
+              ),
+            ],
+            defaultState: 'idle',
+          ),
+        );
+        root.components.add(
+          ComponentSpec(
+            'animationStateMachine',
+            properties: {'machine': ResourceRefValue(machine.id)},
+          ),
+        );
+
+        final live = realizeScene(doc);
+        final liveRoot = live.getChildByName('root')!;
+        final component = liveRoot
+            .getComponents<AnimationStateMachineComponent>()
+            .single;
+        final changes = <String>[];
+        component.stateChanges.listen((c) => changes.add(c.to));
+        for (final c in liveRoot.getComponents<Component>()) {
+          // ignore: invalid_use_of_internal_member
+          c.mount();
+        }
+        await Future<void>.delayed(Duration.zero);
+
+        expect(component.state, 'idle');
+        live.scenePrePass(0.1);
+        expect(
+          live.getChildByName('bone')!.localTransform.getTranslation().x,
+          closeTo(0, 1e-5),
+        );
+
+        component.setNumber('speed', 1.0);
+        live.scenePrePass(0.1);
+        expect(component.state, 'run');
+        live.scenePrePass(0.1);
+        expect(
+          live.getChildByName('bone')!.localTransform.getTranslation().x,
+          closeTo(5, 1e-5),
+        );
+
+        component.setNumber('speed', 0.0);
+        live.scenePrePass(0.1);
+        expect(component.state, 'idle');
+        await Future<void>.delayed(Duration.zero);
+        expect(changes, ['idle', 'run', 'idle']);
+
+        // Triggers clear at the end of the tick when nothing consumes them.
+        component.fire('jump');
+        live.scenePrePass(0.1);
+        component.setNumber('speed', 1.0);
+        live.scenePrePass(0.1);
+        expect(component.state, 'run');
+      },
+    );
+
     test('binding diagnostics report unresolvable tracks', () async {
       final doc = SceneDocument();
       final root = doc.createNode(name: 'root', root: true);

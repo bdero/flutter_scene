@@ -349,6 +349,7 @@ class EditorToolSurface {
     this.setDebugMode,
     this.previewAnimation,
     this.endAnimationPreview,
+    this.setAnimationParameter,
     this.hostTools = const [],
   }) : _sessionProvider = sessionProvider;
 
@@ -433,6 +434,12 @@ class EditorToolSurface {
 
   /// Ends an animation preview on a player node, restoring the rest pose.
   final void Function(LocalId playerNode)? endAnimationPreview;
+
+  /// Sets a live state machine parameter on a node (bool or number value;
+  /// null fires a trigger). Returns false when no machine component with
+  /// that parameter is live there. Null headless.
+  final bool Function(LocalId node, String param, Object? value)?
+  setAnimationParameter;
 
   /// Imports a model file as a linked prefab; null when the host has no
   /// filesystem import pipeline.
@@ -553,6 +560,26 @@ class EditorToolSurface {
             't': {'type': 'number', 'description': 'Time in seconds.'},
           },
           'required': ['ref', 'clip', 't'],
+        },
+      ),
+    if (setAnimationParameter != null)
+      const ToolDefinition(
+        name: 'set_animation_parameter',
+        description:
+            'Set a live state machine parameter on a node (transient, for '
+            'watching the machine react): pass a bool or number value, or '
+            'omit value to fire a trigger.',
+        inputSchema: {
+          'type': 'object',
+          'properties': {
+            'ref': {
+              'type': 'string',
+              'description': 'The machine node (slash path or id token).',
+            },
+            'param': {'type': 'string', 'description': 'The parameter name.'},
+            'value': {'description': 'A bool or number; omit for a trigger.'},
+          },
+          'required': ['ref', 'param'],
         },
       ),
     if (endAnimationPreview != null)
@@ -1414,6 +1441,24 @@ class EditorToolSurface {
       inputSchema: {'type': 'object', 'properties': {}},
     ),
     ToolDefinition(
+      name: 'describe_state_machine',
+      description:
+          'The full structure of one animation state machine: parameters '
+          'with kinds and defaults, states with their clips, and every '
+          'transition with its conditions, crossfade, switch mode, and '
+          'priority.',
+      inputSchema: {
+        'type': 'object',
+        'properties': {
+          'machine': {
+            'type': 'string',
+            'description': 'Machine resource id token',
+          },
+        },
+        'required': ['machine'],
+      },
+    ),
+    ToolDefinition(
       name: 'list_animation_clips',
       description:
           'List every animation clip resource with its id token, name, '
@@ -1752,6 +1797,20 @@ class EditorToolSurface {
       case 'end_animation_preview':
         endAnimationPreview!(_resolve(_requireRef(args)).id);
         return {'restored': true};
+      case 'set_animation_parameter':
+        final node = _resolve(_requireRef(args));
+        final param = args['param'];
+        if (param is! String) throw const ToolError('param is required');
+        final applied = setAnimationParameter!(node.id, param, args['value']);
+        if (!applied) {
+          throw ToolError(
+            'No live state machine with a parameter "$param" at '
+            '"${args['ref']}"',
+          );
+        }
+        return {'set': true};
+      case 'describe_state_machine':
+        return _describeStateMachine(args);
       case 'get_viewport_camera':
         return _cameraResult();
       case 'set_viewport_camera':
@@ -2241,6 +2300,57 @@ class EditorToolSurface {
   bool _undoHere() => session.undo();
 
   bool _redoHere() => session.redo();
+
+  Map<String, Object?> _describeStateMachine(Map<String, Object?> args) {
+    final token = args['machine'];
+    if (token is! String) throw const ToolError('machine is required');
+    final machine = session.document.resource(LocalId.parse(token));
+    if (machine is! AnimationStateMachineResource) {
+      throw ToolError('Not a state machine: $token');
+    }
+    Object? raw(PropertyValue? value) => switch (value) {
+      BoolValue(:final value) => value,
+      DoubleValue(:final value) => value,
+      IntValue(:final value) => value,
+      _ => null,
+    };
+    return {
+      'id': machine.id.toToken(),
+      'name': machine.name,
+      'parameters': [
+        for (final p in machine.parameters)
+          {
+            'name': p.name,
+            'kind': p.kind,
+            if (p.defaultValue != null) 'default': raw(p.defaultValue),
+          },
+      ],
+      'states': [
+        for (final s in machine.states)
+          {
+            'name': s.name,
+            if (s.clip != null) 'clip': s.clip!.toToken(),
+            if (s.speed != 1.0) 'speed': s.speed,
+          },
+      ],
+      'transitions': [
+        for (final t in machine.transitions)
+          {
+            'from': t.from,
+            'to': t.to,
+            'conditions': [
+              for (final c in t.conditions)
+                {'param': c.param, 'op': c.op, 'value': raw(c.value)},
+            ],
+            'duration': t.duration,
+            'switch': t.switchMode,
+            if (t.exitTime != null) 'exitTime': t.exitTime,
+            if (t.priority != 0) 'priority': t.priority,
+          },
+      ],
+      if (machine.defaultState.isNotEmpty) 'default': machine.defaultState,
+    };
+  }
 
   Map<String, Object?> _listAnimationClips() {
     // Which nodes' player components reference each clip.

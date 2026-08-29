@@ -12,6 +12,14 @@ export 'src/animation.dart'
         AnimationPlayer;
 export 'src/components/animation_player_component.dart'
     show AnimationPlayerComponent, AnimationPlayerEvent;
+export 'src/components/animation_state_machine_component.dart'
+    show
+        AnimationStateChange,
+        AnimationStateMachineComponent,
+        MachineConditionRuntime,
+        MachineStateRuntime,
+        MachineSwitchMode,
+        MachineTransitionRuntime;
 export 'src/geometry/billboard_geometry.dart'
     show BillboardFacing, BillboardGeometry;
 export 'src/geometry/geometry.dart'

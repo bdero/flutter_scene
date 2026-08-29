@@ -1614,6 +1614,130 @@ class AnimationClipResource extends ResourceSpec {
   final List<AnimationEventKey> events;
 }
 
+/// A typed input of an animation state machine.
+/// {@category Documents}
+class MachineParameter {
+  /// Creates a parameter.
+  MachineParameter(this.name, this.kind, {this.defaultValue});
+
+  /// The parameter name.
+  final String name;
+
+  /// The type: `bool`, `number`, or `trigger`.
+  final String kind;
+
+  /// The starting value ([BoolValue] or [DoubleValue]); triggers start
+  /// unfired.
+  final PropertyValue? defaultValue;
+}
+
+/// One state of an animation state machine: a named clip playback.
+/// {@category Documents}
+class MachineState {
+  /// Creates a state.
+  MachineState(this.name, {this.clip, this.speed = 1.0});
+
+  /// The state name.
+  final String name;
+
+  /// The clip resource this state plays (null for an empty state).
+  final LocalId? clip;
+
+  /// Playback speed multiplier within this state.
+  final double speed;
+}
+
+/// One condition of a transition: a comparison against a parameter. Every
+/// condition on a transition must hold (parallel transitions are the OR).
+/// A condition naming a trigger parameter holds when the trigger fired
+/// this tick (the op and value are ignored).
+/// {@category Documents}
+class MachineCondition {
+  /// Creates a condition.
+  MachineCondition(this.param, this.op, this.value);
+
+  /// The parameter name.
+  final String param;
+
+  /// The comparison: `eq`, `ne`, `gt`, `lt`, `ge`, or `le`.
+  final String op;
+
+  /// The right-hand value ([BoolValue] or [DoubleValue]).
+  final PropertyValue value;
+}
+
+/// One transition of an animation state machine.
+/// {@category Documents}
+class MachineTransition {
+  /// Creates a transition.
+  MachineTransition({
+    required this.from,
+    required this.to,
+    List<MachineCondition>? conditions,
+    this.duration = 0.25,
+    this.switchMode = 'immediate',
+    this.exitTime,
+    this.priority = 0,
+  }) : conditions = conditions ?? [];
+
+  /// The source state name, or `*` for an any-state transition.
+  final String from;
+
+  /// The destination state name.
+  final String to;
+
+  /// The ANDed conditions (empty means always satisfiable).
+  final List<MachineCondition> conditions;
+
+  /// Crossfade length in seconds.
+  final double duration;
+
+  /// When the destination starts relative to the source: `immediate`
+  /// (from its beginning), `sync` (phase-matched to the source), or
+  /// `atEnd` (the transition waits for the source clip to finish).
+  final String switchMode;
+
+  /// When set, the earliest normalized source time (0..1) a satisfied
+  /// transition may fire at; null (the default) fires immediately.
+  final double? exitTime;
+
+  /// Evaluation order among a state's transitions (lower first).
+  final int priority;
+}
+
+/// An animation state machine: typed parameters, clip states, and
+/// declarative transitions. Text-first data, evaluated by a state machine
+/// component; the graph view is a projection.
+/// {@category Documents}
+class AnimationStateMachineResource extends ResourceSpec {
+  /// Creates a state machine resource.
+  AnimationStateMachineResource(
+    super.id, {
+    this.name = '',
+    List<MachineParameter>? parameters,
+    List<MachineState>? states,
+    List<MachineTransition>? transitions,
+    this.defaultState = '',
+  }) : parameters = parameters ?? [],
+       states = states ?? [],
+       transitions = transitions ?? [];
+
+  /// The machine's display name.
+  final String name;
+
+  /// The typed inputs.
+  final List<MachineParameter> parameters;
+
+  /// The states.
+  final List<MachineState> states;
+
+  /// The transitions.
+  final List<MachineTransition> transitions;
+
+  /// The state entered on start (the first state when empty).
+  final String defaultState;
+}
+
 /// A bone-name map for rebinding animation clips across differently named
 /// rigs: source names (the names a clip's tracks target) to target names
 /// (the names in the hierarchy being driven). Referenced by a player
@@ -1631,6 +1755,29 @@ class BoneMapResource extends ResourceSpec {
   /// Source name to target name.
   final Map<String, String> entries;
 }
+
+/// Deep-copies [machine] with every [LocalId] it holds (its own id and its
+/// states' clip references) passed through [remap]. Used by prefab
+/// composition and cross-document grafts.
+/// {@category Documents}
+AnimationStateMachineResource remapStateMachine(
+  AnimationStateMachineResource machine,
+  LocalId Function(LocalId) remap,
+) => AnimationStateMachineResource(
+  remap(machine.id),
+  name: machine.name,
+  parameters: List.of(machine.parameters),
+  states: [
+    for (final state in machine.states)
+      MachineState(
+        state.name,
+        clip: state.clip == null ? null : remap(state.clip!),
+        speed: state.speed,
+      ),
+  ],
+  transitions: List.of(machine.transitions),
+  defaultState: machine.defaultState,
+);
 
 /// Deep-copies [clip] with every [LocalId] it holds (its own id, track
 /// targets, payload chunks, and refs inside discrete keys) passed through

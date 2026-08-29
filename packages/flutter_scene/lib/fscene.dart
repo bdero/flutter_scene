@@ -56,6 +56,7 @@ export 'package:scene/scene.dart'
     show
         Attachment,
         AnimationClipResource,
+        AnimationStateMachineResource,
         AnimationCurveLane,
         AnimationEventKey,
         AnimationInterpolation,
@@ -70,6 +71,10 @@ export 'package:scene/scene.dart'
         DiscreteKey,
         KeyframedTrackData,
         KeyTangent,
+        MachineCondition,
+        MachineParameter,
+        MachineState,
+        MachineTransition,
         RotationCurveLane,
         RotationKey,
         SampledTrackData,

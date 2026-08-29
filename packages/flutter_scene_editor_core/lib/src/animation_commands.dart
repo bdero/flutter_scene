@@ -947,6 +947,232 @@ final setBoneMapEntries = CommandEntry(
   },
 );
 
+// Parses the raw machine structure (the same shape the .fscene JSON uses,
+// with clip references as resource id tokens) into the typed lists, with
+// errors that name the offending state, parameter, or transition.
+({
+  List<MachineParameter> parameters,
+  List<MachineState> states,
+  List<MachineTransition> transitions,
+  String defaultState,
+})
+_parseMachine(CommandContext ctx, Object? raw) {
+  if (raw is! Map) {
+    throw const CommandException('machine must be an object');
+  }
+  const parameterKinds = {'bool', 'number', 'trigger'};
+  const ops = {'eq', 'ne', 'gt', 'lt', 'ge', 'le'};
+  const switchModes = {'immediate', 'sync', 'atEnd'};
+
+  PropertyValue conditionValue(Object? value) => switch (value) {
+    bool v => BoolValue(v),
+    num v => DoubleValue(v.toDouble()),
+    _ => throw const CommandException(
+      'A condition value must be a bool or a number',
+    ),
+  };
+
+  final parameters = <MachineParameter>[];
+  for (final entry in (raw['parameters'] as List? ?? const [])) {
+    final map = entry as Map;
+    final kind = map['kind'] as String? ?? 'number';
+    if (!parameterKinds.contains(kind)) {
+      throw CommandException(
+        'Parameter "${map['name']}" has unknown kind "$kind"',
+      );
+    }
+    parameters.add(
+      MachineParameter(
+        map['name'] as String,
+        kind,
+        defaultValue: map.containsKey('default')
+            ? conditionValue(map['default'])
+            : null,
+      ),
+    );
+  }
+  final parameterNames = {for (final p in parameters) p.name};
+
+  final states = <MachineState>[];
+  for (final entry in (raw['states'] as List? ?? const [])) {
+    final map = entry as Map;
+    final name = map['name'] as String?;
+    if (name == null || name.isEmpty || name == '*') {
+      throw const CommandException('Every state needs a non-empty name');
+    }
+    LocalId? clip;
+    if (map['clip'] is String) {
+      clip = LocalId.parse(map['clip'] as String);
+      if (ctx.document.resource(clip) is! AnimationClipResource) {
+        throw CommandException(
+          'State "$name" references a missing clip: ${map['clip']}',
+        );
+      }
+    }
+    states.add(
+      MachineState(
+        name,
+        clip: clip,
+        speed: (map['speed'] as num? ?? 1).toDouble(),
+      ),
+    );
+  }
+  final stateNames = {for (final s in states) s.name};
+  if (stateNames.length != states.length) {
+    throw const CommandException('State names must be unique');
+  }
+
+  final transitions = <MachineTransition>[];
+  for (final entry in (raw['transitions'] as List? ?? const [])) {
+    final map = entry as Map;
+    final from = map['from'] as String? ?? '*';
+    final to = map['to'] as String?;
+    if (from != '*' && !stateNames.contains(from)) {
+      throw CommandException('Transition from unknown state "$from"');
+    }
+    if (to == null || !stateNames.contains(to)) {
+      throw CommandException('Transition to unknown state "$to"');
+    }
+    final switchMode = map['switch'] as String? ?? 'immediate';
+    if (!switchModes.contains(switchMode)) {
+      throw CommandException('Unknown switch mode "$switchMode"');
+    }
+    final conditions = <MachineCondition>[];
+    for (final rawCondition in (map['conditions'] as List? ?? const [])) {
+      final conditionMap = rawCondition as Map;
+      final param = conditionMap['param'] as String?;
+      if (param == null || !parameterNames.contains(param)) {
+        throw CommandException('Condition on unknown parameter "$param"');
+      }
+      final op = conditionMap['op'] as String? ?? 'eq';
+      if (!ops.contains(op)) {
+        throw CommandException('Unknown condition op "$op"');
+      }
+      conditions.add(
+        MachineCondition(param, op, conditionValue(conditionMap['value'])),
+      );
+    }
+    transitions.add(
+      MachineTransition(
+        from: from,
+        to: to,
+        conditions: conditions,
+        duration: (map['duration'] as num? ?? 0.25).toDouble(),
+        switchMode: switchMode,
+        exitTime: (map['exitTime'] as num?)?.toDouble(),
+        priority: map['priority'] as int? ?? 0,
+      ),
+    );
+  }
+
+  final defaultState = raw['default'] as String? ?? '';
+  if (defaultState.isNotEmpty && !stateNames.contains(defaultState)) {
+    throw CommandException('Unknown default state "$defaultState"');
+  }
+  return (
+    parameters: parameters,
+    states: states,
+    transitions: transitions,
+    defaultState: defaultState,
+  );
+}
+
+final createStateMachine = CommandEntry(
+  name: 'createStateMachine',
+  doc:
+      'Create an animation state machine resource, optionally with its whole '
+      'structure (parameters, states, transitions, default) in one step.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'name', type: ParamType.string, label: 'Name'),
+    ParamSpec(
+      name: 'machine',
+      type: ParamType.propertyMap,
+      label: 'Machine structure',
+      description:
+          'The machine as data: {parameters: [{name, kind: '
+          'bool|number|trigger, default?}], states: [{name, clip?, speed?}], '
+          'transitions: [{from (or *), to, conditions: [{param, op, value}], '
+          'duration?, switch?, exitTime?, priority?}], default?}',
+      required: false,
+    ),
+  ],
+  execute: (ctx, params) {
+    final parsed = _parseMachine(ctx, params['machine'] ?? const {});
+    final machine = AnimationStateMachineResource(
+      ctx.document.newId(),
+      name: requireString(params, 'name'),
+      parameters: parsed.parameters,
+      states: parsed.states,
+      transitions: parsed.transitions,
+      defaultState: parsed.defaultState,
+    );
+    return Transaction(
+      name: 'Create state machine',
+      records: [
+        ChangeRecord(
+          targetId: machine.id,
+          slot: ChangeSlot.poolResource,
+          oldValue: const ResourceChange(null),
+          newValue: ResourceChange(machine),
+        ),
+      ],
+    );
+  },
+);
+
+final setStateMachineData = CommandEntry(
+  name: 'setStateMachineData',
+  doc:
+      'Replace a state machine\'s whole structure in one undoable step '
+      '(the shape createStateMachine documents). Reading, modifying, and '
+      'rewriting the structure is the intended editing loop.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'machineId', type: ParamType.resourceRef, label: 'Machine'),
+    ParamSpec(
+      name: 'machine',
+      type: ParamType.propertyMap,
+      label: 'Machine structure',
+    ),
+    ParamSpec(
+      name: 'name',
+      type: ParamType.string,
+      label: 'Name',
+      required: false,
+    ),
+  ],
+  execute: (ctx, params) {
+    final id = requireResourceId(params, 'machineId');
+    final existing = ctx.document.resource(id);
+    if (existing is! AnimationStateMachineResource) {
+      throw CommandException(
+        'Resource is not a state machine: ${id.toToken()}',
+      );
+    }
+    final parsed = _parseMachine(ctx, params['machine']);
+    final replaced = AnimationStateMachineResource(
+      id,
+      name: optionalString(params, 'name') ?? existing.name,
+      parameters: parsed.parameters,
+      states: parsed.states,
+      transitions: parsed.transitions,
+      defaultState: parsed.defaultState,
+    );
+    return Transaction(
+      name: 'Edit state machine',
+      records: [
+        ChangeRecord(
+          targetId: id,
+          slot: ChangeSlot.poolResource,
+          oldValue: ResourceChange(existing),
+          newValue: ResourceChange(replaced),
+        ),
+      ],
+    );
+  },
+);
+
 /// The animation command set, registered by `registerBuiltinCommands`.
 final List<CommandEntry> animationCommands = [
   createAnimationClip,
@@ -963,4 +1189,6 @@ final List<CommandEntry> animationCommands = [
   setAnimationEvents,
   createBoneMap,
   setBoneMapEntries,
+  createStateMachine,
+  setStateMachineData,
 ];
