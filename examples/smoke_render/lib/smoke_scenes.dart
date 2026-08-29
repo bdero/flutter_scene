@@ -4301,6 +4301,102 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: scene.camera!);
   }, preload: _loadCanvasMaterials),
+  // The terrain system: a sculpted 2x2-region CDLOD heightfield with the
+  // autoshader splitting grass and rock by slope, a painted layer patch, a
+  // punched hole, and a shadow-casting prop standing on a queried height.
+  SmokeScene('terrain', () {
+    final scene = Scene();
+    final terrain = TerrainComponent(
+      data: TerrainData(regionSize: 16, resolution: 65),
+    );
+    final data = terrain.data;
+    for (var z = -1; z <= 0; z++) {
+      for (var x = -1; x <= 0; x++) {
+        data.addRegion(TerrainRegionCoord(x, z));
+      }
+    }
+    // A broad hill, a ridge steep enough for the autoshader's rock, a
+    // flattened plateau, and a bowl. Fixed dabs, no randomness.
+    sculptTerrain(
+      data,
+      brush: const TerrainBrush(radius: 7, strength: 5),
+      x: 4,
+      z: 4,
+    );
+    for (var i = 0; i < 3; i++) {
+      sculptTerrain(
+        data,
+        brush: const TerrainBrush(radius: 3.5, strength: 4, falloff: 0.3),
+        x: -7.0 + i * 3.0,
+        z: -6,
+      );
+    }
+    sculptTerrain(
+      data,
+      brush: const TerrainBrush(
+        kind: TerrainBrushKind.flatten,
+        radius: 5,
+        strength: 1,
+        targetHeight: 2.5,
+      ),
+      x: -7,
+      z: 7,
+    );
+    sculptTerrain(
+      data,
+      brush: const TerrainBrush(radius: 5, strength: -2.5),
+      x: 7,
+      z: -7,
+    );
+    // A painted patch of the rock layer over flat ground, and a hole.
+    for (var i = 0; i < 3; i++) {
+      paintTerrainLayer(
+        data,
+        brush: const TerrainBrush(radius: 3, strength: 1, falloff: 0.8),
+        layer: 1,
+        x: 0,
+        z: -8,
+      );
+    }
+    paintTerrainHole(
+      data,
+      brush: const TerrainBrush(radius: 1.5, falloff: 1),
+      hole: true,
+      x: -1,
+      z: 10,
+    );
+    scene.add(Node(name: 'terrain')..addComponent(terrain));
+
+    // A prop resting on the queried ground height, casting onto the hill.
+    final propHeight = terrain.heightAt(2, 0) ?? 0;
+    scene.add(
+      Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(1.2, 1.2, 1.2)),
+            PhysicallyBasedMaterial()
+              ..baseColorFactor = vm.Vector4(0.75, 0.3, 0.2, 1.0)
+              ..roughnessFactor = 0.6
+              ..vertexColorWeight = 0.0,
+          ),
+        )
+        ..localTransform = vm.Matrix4.translation(
+          vm.Vector3(2, propHeight + 0.6, 0),
+        ),
+    );
+    scene.add(
+      _directionalLightNode(
+        vm.Vector3(-0.5, -1.0, -0.35),
+        DirectionalLight(intensity: 4.0, castsShadow: true),
+      ),
+    );
+    return (
+      scene: scene,
+      camera: PerspectiveCamera(
+        position: vm.Vector3(20, 15, 24),
+        target: vm.Vector3(0, 0, 0),
+      ),
+    );
+  }),
 ];
 
 /// A near red square in front of a far green wall, for the anti-aliasing

@@ -118,6 +118,10 @@ class TerrainComponent extends Component {
         mesh: Mesh(geometry, material),
       );
       node.add(child);
+      // Upload now rather than waiting for the first update tick, so a
+      // region never renders from empty textures on its first frame.
+      gpu.update(data, region);
+      geometry.refreshBounds();
       _runtimes[coord] = _RegionRuntime(child, geometry, gpu);
     }
     final gone = <TerrainRegionCoord>[
