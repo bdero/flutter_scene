@@ -615,6 +615,217 @@ final deleteAnimationKeys = CommandEntry(
   },
 );
 
+// Inserts or replaces a scalar key at [t] on [laneName], preserving nothing
+// from any existing key at that time.
+ScalarCurveLane _keyedScalarLane(
+  AnimationCurveLane? existing,
+  String laneName,
+  double t,
+  double value,
+) {
+  final keys = existing is ScalarCurveLane
+      ? List.of(existing.keys)
+      : <ScalarKey>[];
+  keys.removeWhere((k) => k.t == t);
+  keys.add(ScalarKey(t, value));
+  return ScalarCurveLane(laneName, keys: _sortedKeys(keys, (k) => k.t));
+}
+
+final keyAnimationValue = CommandEntry(
+  name: 'keyAnimationValue',
+  doc:
+      'Key a whole property value at a time, writing every lane it spans in '
+      'one undoable step. The value shape follows the property: a number, '
+      'a bool or string (discrete), `{x, y, z}`, `{x, y, z, w}` (a rotation '
+      'quaternion on transform.rotation, vec4 lanes otherwise), or '
+      '`{r, g, b, a}`.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
+    ParamSpec(name: 'track', type: ParamType.integer, label: 'Track index'),
+    ParamSpec(name: 't', type: ParamType.number, label: 'Time (s)'),
+    ParamSpec(name: 'value', type: ParamType.propertyMap, label: 'Value'),
+  ],
+  execute: (ctx, params) {
+    final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
+    final index = requireInt(params, 'track');
+    final track = _requireTrack(clip, index);
+    if (track.locked) {
+      throw const CommandException('Track is locked');
+    }
+    final t = requireDouble(params, 't');
+    final value = params['value'];
+    var data = track.data is KeyframedTrackData
+        ? track.data as KeyframedTrackData
+        : KeyframedTrackData();
+    KeyframedTrackData scalarLanes(Map<String, double> components) {
+      var next = data;
+      for (final entry in components.entries) {
+        next = _withLane(
+          _copyTrack(track, data: next),
+          entry.key,
+          (existing) => _keyedScalarLane(existing, entry.key, t, entry.value),
+        );
+      }
+      return next;
+    }
+
+    double component(Map<Object?, Object?> map, String key) {
+      final v = map[key];
+      if (v is! num) {
+        throw CommandException('value needs numeric "$key"');
+      }
+      return v.toDouble();
+    }
+
+    switch (value) {
+      case num():
+        data = scalarLanes({'': value.toDouble()});
+      case bool() || String():
+        data = _withLane(track, 'v', (existing) {
+          final keys = existing is DiscreteCurveLane
+              ? List.of(existing.keys)
+              : <DiscreteKey>[];
+          keys.removeWhere((k) => k.t == t);
+          keys.add(DiscreteKey(t, coercePropertyValue(value)));
+          return DiscreteCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+        });
+      case Map() when value.containsKey('r'):
+        data = scalarLanes({
+          'r': component(value, 'r'),
+          'g': component(value, 'g'),
+          'b': component(value, 'b'),
+          if (value.containsKey('a')) 'a': component(value, 'a'),
+        });
+      case Map()
+          when value.containsKey('w') &&
+              track.property == AnimationTrackProperties.rotation:
+        data = _withLane(track, 'q', (existing) {
+          final keys = existing is RotationCurveLane
+              ? List.of(existing.keys)
+              : <RotationKey>[];
+          keys.removeWhere((k) => k.t == t);
+          keys.add(
+            RotationKey(
+              t,
+              Quaternion(
+                component(value, 'x'),
+                component(value, 'y'),
+                component(value, 'z'),
+                component(value, 'w'),
+              ),
+            ),
+          );
+          return RotationCurveLane(keys: _sortedKeys(keys, (k) => k.t));
+        });
+      case Map() when value.containsKey('w'):
+        data = scalarLanes({
+          'x': component(value, 'x'),
+          'y': component(value, 'y'),
+          'z': component(value, 'z'),
+          'w': component(value, 'w'),
+        });
+      case Map() when value.containsKey('z'):
+        data = scalarLanes({
+          'x': component(value, 'x'),
+          'y': component(value, 'y'),
+          'z': component(value, 'z'),
+        });
+      case Map() when value.containsKey('x'):
+        data = scalarLanes({
+          'x': component(value, 'x'),
+          'y': component(value, 'y'),
+        });
+      default:
+        throw const CommandException('Unsupported value shape for keying');
+    }
+    final tracks = List.of(clip.tracks)
+      ..[index] = _copyTrack(track, data: data);
+    return _replaceClip(
+      'Key animation value',
+      clip,
+      _copyClip(clip, tracks: tracks),
+    );
+  },
+);
+
+final moveAnimationKeys = CommandEntry(
+  name: 'moveAnimationKeys',
+  doc:
+      'Shift the keys at the given times by a delta (seconds) across every '
+      'lane of a track, in one undoable step.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
+    ParamSpec(name: 'track', type: ParamType.integer, label: 'Track index'),
+    ParamSpec(name: 'times', type: ParamType.jsonList, label: 'Times'),
+    ParamSpec(name: 'delta', type: ParamType.number, label: 'Delta (s)'),
+  ],
+  execute: (ctx, params) {
+    final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
+    final index = requireInt(params, 'track');
+    final track = _requireTrack(clip, index);
+    if (track.locked) {
+      throw const CommandException('Track is locked');
+    }
+    final raw = params['times'];
+    if (raw is! List) throw const CommandException('times must be a list');
+    final times = {for (final t in raw) (t as num).toDouble()};
+    final delta = requireDouble(params, 'delta');
+    double shifted(double t) {
+      final next = times.contains(t) ? t + delta : t;
+      return next < 0 ? 0 : next;
+    }
+
+    final data = track.data;
+    if (data is! KeyframedTrackData) {
+      throw const CommandException('Only keyframed tracks support key moves');
+    }
+    final lanes = [
+      for (final lane in data.lanes)
+        switch (lane) {
+          ScalarCurveLane() => ScalarCurveLane(
+            lane.lane,
+            keys: _sortedKeys([
+              for (final k in lane.keys)
+                ScalarKey(
+                  shifted(k.t),
+                  k.v,
+                  interp: k.interp,
+                  inTangent: k.inTangent,
+                  outTangent: k.outTangent,
+                ),
+            ], (k) => k.t),
+          ),
+          RotationCurveLane() => RotationCurveLane(
+            keys: _sortedKeys([
+              for (final k in lane.keys)
+                RotationKey(
+                  shifted(k.t),
+                  k.q,
+                  interp: k.interp,
+                  inTangent: k.inTangent,
+                  outTangent: k.outTangent,
+                ),
+            ], (k) => k.t),
+          ),
+          DiscreteCurveLane() => DiscreteCurveLane(
+            keys: _sortedKeys([
+              for (final k in lane.keys) DiscreteKey(shifted(k.t), k.value),
+            ], (k) => k.t),
+          ),
+        },
+    ];
+    final tracks = List.of(clip.tracks)
+      ..[index] = _copyTrack(track, data: KeyframedTrackData(lanes: lanes));
+    return _replaceClip(
+      'Move animation keys',
+      clip,
+      _copyClip(clip, tracks: tracks),
+    );
+  },
+);
+
 final setAnimationEvents = CommandEntry(
   name: 'setAnimationEvents',
   doc:
@@ -657,5 +868,7 @@ final List<CommandEntry> animationCommands = [
   setAnimationKeys,
   insertAnimationKey,
   deleteAnimationKeys,
+  keyAnimationValue,
+  moveAnimationKeys,
   setAnimationEvents,
 ];

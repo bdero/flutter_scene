@@ -200,6 +200,56 @@ void cameraTests() {
       expect((resources.single as Map)['id'], isNotEmpty);
     });
 
+    test(
+      'animation clips list and describe through the agent surface',
+      () async {
+        final surface = _surface();
+        final created = await surface.dispatch('run_command', {
+          'command': 'createAnimationClip',
+          'params': {'name': 'wave'},
+        });
+        final clipId =
+            ((created['created'] as List).single as Map)['id'] as String;
+        expect(
+          ((created['created'] as List).single as Map)['kind'],
+          'resource',
+        );
+        await surface.dispatch('run_command', {
+          'command': 'addAnimationTrack',
+          'params': {'clipId': clipId, 'property': 'visible', 'path': 'arm'},
+        });
+        await surface.dispatch('run_command', {
+          'command': 'setAnimationKeys',
+          'params': {
+            'clipId': clipId,
+            'track': 0,
+            'lane': 'v',
+            'keys': [
+              {'t': 0.0, 'v': true},
+              {'t': 0.5, 'v': false},
+            ],
+          },
+        });
+
+        final list = await surface.dispatch('list_animation_clips', {});
+        final entry = (list['clips'] as List).single as Map;
+        expect(entry['name'], 'wave');
+        expect(entry['tracks'], 1);
+
+        final detail = await surface.dispatch('describe_animation_clip', {
+          'clip': clipId,
+        });
+        final track = (detail['tracks'] as List).single as Map;
+        expect(track['property'], 'visible');
+        expect(track['path'], 'arm');
+        final data = track['data'] as Map;
+        expect(data['kind'], 'keyframed');
+        final lane = (data['lanes'] as List).single as Map;
+        expect(lane['lane'], 'v');
+        expect((lane['keys'] as List), hasLength(2));
+      },
+    );
+
     test('run_command redirects undo/redo to the top-level tools', () {
       expect(
         () => _surface().dispatch('run_command', {'command': 'undo'}),

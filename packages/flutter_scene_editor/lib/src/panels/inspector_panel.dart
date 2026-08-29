@@ -13,6 +13,7 @@ import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
 import '../controller/collider_fit_command.dart';
 import '../controller/editor_controller.dart';
+import 'animation_panel.dart';
 import '../inspector/euler.dart';
 import '../inspector/live_fields.dart';
 import '../inspector/material_section.dart';
@@ -30,12 +31,27 @@ import '../shell/editor_theme.dart';
 /// property sections. Each field commit runs the appropriate command through
 /// [EditorController.run], so every edit is undoable.
 class InspectorPanel extends StatelessWidget {
-  const InspectorPanel({super.key, required this.controller});
+  const InspectorPanel({
+    super.key,
+    required this.controller,
+    this.animationEditing,
+  });
 
   final EditorController controller;
 
+  /// The animation editing state, enabling keyframe dots and record-mode
+  /// keying on animatable property rows.
+  final AnimationEditingState? animationEditing;
+
   @override
   Widget build(BuildContext context) {
+    final panel = _buildPanel();
+    final editing = animationEditing;
+    if (editing == null) return panel;
+    return AnimationEditingScope(notifier: editing, child: panel);
+  }
+
+  Widget _buildPanel() {
     return InspectorTextScope(
       child: ListenableBuilder(
         listenable: controller,
@@ -688,8 +704,37 @@ class _ComponentEditor extends StatelessWidget {
   ComponentSpec? _componentOn(NodeSpec node) =>
       node.components.where((c) => c.type == type).firstOrNull;
 
-  void _set(String name, Object? value) {
+  static const _animatableKinds = {
+    ComponentPropertyKind.number,
+    ComponentPropertyKind.integer,
+    ComponentPropertyKind.vec2,
+    ComponentPropertyKind.vec3,
+    ComponentPropertyKind.vec4,
+    ComponentPropertyKind.boolean,
+    ComponentPropertyKind.string,
+  };
+
+  void _set(AnimationEditingState? editing, String name, Object? value) {
     if (value == null) return;
+    // With record armed, an edit to an animatable property becomes a key at
+    // the playhead instead of a rest-pose edit; an unsupported shape falls
+    // back to the ordinary set. Keying is single-selection only, since each
+    // node needs its own track.
+    if (editing != null && editing.active && editing.record && single) {
+      final property = AnimationTrackProperties.component(type, name);
+      keyAnimationPropertyAtPlayhead(
+        controller,
+        editing,
+        node.id,
+        property,
+        value: value,
+      ).then((keyed) {
+        if (!keyed) {
+          controller.setComponentPropertyRouted(node.id, type, name, value);
+        }
+      });
+      return;
+    }
     if (single) {
       controller.setComponentPropertyRouted(node.id, type, name, value);
       return;
@@ -706,6 +751,7 @@ class _ComponentEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final component = _componentOn(node)!;
+    final editing = AnimationEditingScope.of(context);
     final schema = controller.componentSchema(type);
     final schemaNames = {for (final d in schema) d.name};
     // Keys present on the component but not described by the schema, so nothing
@@ -740,19 +786,43 @@ class _ComponentEditor extends StatelessWidget {
           .any((n) => !_sameValue(valueOn(n, name, fallback), first));
     }
 
-    Widget row(ComponentPropertyDef def) => _SchemaPropertyRow(
-      componentType: type,
-      def: def,
-      value: component.properties[def.name] ?? def.defaultValue,
-      mixed: mixedFor(def.name, def.defaultValue),
-      controller: controller,
-      onChanged: (v) => _set(def.name, v),
-      onPreview: (value) {
-        for (final n in nodes) {
-          controller.previewComponentProperty(n.id, type, def.name, value);
-        }
-      },
-    );
+    Widget row(ComponentPropertyDef def) {
+      final field = _SchemaPropertyRow(
+        componentType: type,
+        def: def,
+        value: component.properties[def.name] ?? def.defaultValue,
+        mixed: mixedFor(def.name, def.defaultValue),
+        controller: controller,
+        onChanged: (v) => _set(editing, def.name, v),
+        onPreview: (value) {
+          for (final n in nodes) {
+            controller.previewComponentProperty(n.id, type, def.name, value);
+          }
+        },
+      );
+      // A dot keys one node and reads one value, so it renders for a single
+      // selection only.
+      final showDot =
+          editing != null &&
+          editing.active &&
+          single &&
+          type != 'animationPlayer' &&
+          _animatableKinds.contains(def.kind) &&
+          !def.transient;
+      if (!showDot) return field;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _KeyframeDot(
+            controller: controller,
+            editing: editing,
+            nodeId: node.id,
+            property: AnimationTrackProperties.component(type, def.name),
+          ),
+          Expanded(child: field),
+        ],
+      );
+    }
 
     // Ungrouped properties render flat; each declared group folds into an
     // accordion section, in first-appearance order.
@@ -826,9 +896,71 @@ class _ComponentEditor extends StatelessWidget {
             _PropertyValueRow(
               label: entry.key,
               value: entry.value,
-              onChanged: (v) => _set(entry.key, v),
+              onChanged: (v) => _set(editing, entry.key, v),
             ),
       ],
+    );
+  }
+}
+
+/// The tri-state keyframe dot beside an animatable property row: hollow
+/// (no track in the active clip), filled (keyed at the playhead), or a ring
+/// (tracked, but no key at the playhead). Clicking keys the property's
+/// current value at the playhead.
+///
+/// TODO(animation-record-gizmo): transform rows and viewport gizmo drags do
+/// not route through record mode yet; key transforms from the Animation
+/// panel's per-track key button meanwhile.
+class _KeyframeDot extends StatelessWidget {
+  const _KeyframeDot({
+    required this.controller,
+    required this.editing,
+    required this.nodeId,
+    required this.property,
+  });
+
+  final EditorController controller;
+  final AnimationEditingState editing;
+  final LocalId nodeId;
+  final String property;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final tracked =
+        animationTrackIndexFor(controller, editing, nodeId, property) != null;
+    final keyed =
+        tracked &&
+        animationKeyedAtPlayhead(controller, editing, nodeId, property);
+    final icon = keyed
+        ? Icons.circle
+        : tracked
+        ? Icons.radio_button_checked
+        : Icons.radio_button_unchecked;
+    final color = keyed
+        ? scheme.primary
+        : tracked
+        ? scheme.primary.withValues(alpha: 0.7)
+        : scheme.onSurfaceVariant.withValues(alpha: 0.5);
+    return SizedBox(
+      width: 20,
+      height: 28,
+      child: IconButton(
+        padding: EdgeInsets.zero,
+        iconSize: 10,
+        tooltip: keyed
+            ? 'Keyed at the playhead'
+            : tracked
+            ? 'Key at playhead'
+            : 'Create track and key at playhead',
+        icon: Icon(icon, color: color),
+        onPressed: () => keyAnimationPropertyAtPlayhead(
+          controller,
+          editing,
+          nodeId,
+          property,
+        ),
+      ),
     );
   }
 }

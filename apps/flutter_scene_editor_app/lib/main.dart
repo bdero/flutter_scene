@@ -1421,6 +1421,10 @@ class _EditorHomeState extends State<_EditorHome> {
           },
           nodeBounds: (id) =>
               _requireController.liveNode(id)?.combinedWorldBounds,
+          previewAnimation: (playerNode, clip, t) =>
+              _requireController.previewAnimationTime(playerNode, clip, t),
+          endAnimationPreview: (playerNode) =>
+              _requireController.endAnimationPreview(playerNode),
           importModel: (path, {parentId, scale = 1.0}) => importLinkedModel(
             _requireController,
             path,

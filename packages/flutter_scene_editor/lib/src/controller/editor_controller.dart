@@ -39,6 +39,9 @@ import 'package:scene3d/src/fscene/realize/resource_realizer.dart';
 import 'package:scene3d/src/fscene/realize/stage.dart';
 import 'package:scene3d/src/importer/in_memory_import.dart';
 import '../terrain/terrain_doc_commands.dart';
+import 'package:scene3d/src/animation.dart' show DecomposedTransform;
+import 'package:scene3d/src/fscene/realize/declarative_codec.dart'
+    show DeclarativeComponentCodec;
 import 'package:scene3d/src/fscene/realize/skin_animation.dart'
     show buildAnimationClip, loopBehaviorOf;
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
@@ -2128,6 +2131,83 @@ class EditorController extends ChangeNotifier {
   // Replaces components only on the nodes whose component lists changed.
   // Component codecs are synchronous once the retained resource realizer has
   // loaded the document, so this avoids rebuilding unrelated nodes/resources.
+  /// The live animation player component realized for the node with
+  /// [nodeId], or null.
+  AnimationPlayerComponent? livePlayerComponent(LocalId nodeId) {
+    final node = _liveById[nodeId];
+    if (node == null) return null;
+    for (final component in node.getComponents<AnimationPlayerComponent>()) {
+      return component;
+    }
+    return null;
+  }
+
+  /// Poses the live scene at time [t] of [clipName] on the player at
+  /// [playerNode] (pausing playback and muting the player's other clips).
+  /// Transient: the document never changes; end with [endAnimationPreview].
+  bool previewAnimationTime(LocalId playerNode, String clipName, double t) {
+    final component = livePlayerComponent(playerNode);
+    final clip = component?.clip(clipName);
+    if (component == null || clip == null) return false;
+    for (final animation in component.animations) {
+      final other = component.player.getClipByName(animation.name);
+      if (other == null) continue;
+      other.pause();
+      other.weight = identical(other, clip) ? 1 : 0;
+    }
+    clip.seek(t);
+    component.player.update(0);
+    return true;
+  }
+
+  /// Ends an animation preview on [playerNode]: stops every clip, restores
+  /// the captured rest pose and property values, and re-applies subtree
+  /// visibility from the document (discrete rests are not captured).
+  void endAnimationPreview(LocalId playerNode) {
+    final component = livePlayerComponent(playerNode);
+    if (component == null) return;
+    component.stop();
+    for (final animation in component.animations) {
+      component.player.getClipByName(animation.name)?.weight = 1;
+    }
+    component.player.restoreRestPose();
+    for (final entry in _liveById.entries) {
+      final spec = displayDocument.nodes[entry.key];
+      if (spec != null) entry.value.visible = spec.visible;
+    }
+    notifyListeners();
+  }
+
+  /// The live value of an animatable [property] on the node with [nodeId],
+  /// shaped for key insertion (double, Vector2/3/4, Quaternion, bool,
+  /// String), or null when unavailable.
+  Object? liveAnimatableValue(LocalId nodeId, String property) {
+    final node = _liveById[nodeId];
+    if (node == null) return null;
+    if (property == 'visible') return node.visible;
+    if (property.startsWith('transform.')) {
+      final trs = DecomposedTransform.fromMatrix(node.localTransform);
+      return switch (property) {
+        AnimationTrackProperties.translation => trs.translation.clone(),
+        AnimationTrackProperties.rotation => Quaternion.copy(trs.rotation),
+        AnimationTrackProperties.scale => trs.scale.clone(),
+        _ => null,
+      };
+    }
+    const prefix = 'components.';
+    if (!property.startsWith(prefix)) return null;
+    final rest = property.substring(prefix.length);
+    final dot = rest.indexOf('.');
+    if (dot <= 0 || dot >= rest.length - 1) return null;
+    final codec = _componentRegistry.codecFor(rest.substring(0, dot));
+    if (codec is! DeclarativeComponentCodec) return null;
+    for (final component in node.getComponents<Component>()) {
+      if (!codec.claims(component)) continue;
+      return codec.animationReadValue(component, rest.substring(dot + 1));
+    }
+    return null;
+  }
+
   // Rebuilds the engine animations of every live player referencing an
   // edited clip and rebinds it in place, mirroring the edit onto the
   // composed document when one exists.

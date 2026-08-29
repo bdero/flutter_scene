@@ -167,6 +167,29 @@ class AnimationPlayer {
         DecomposedTransform.fromMatrix(node.localTransform);
   }
 
+  /// Restores every bound target to its captured rest state: bind poses on
+  /// transforms, rest morph weights, and rest property values. Used to end
+  /// an editor preview without touching the document (discrete properties,
+  /// whose rests are not captured, are the caller's to re-apply).
+  void restoreRestPose() {
+    for (final entry in _targetTransforms.entries) {
+      final node = entry.key;
+      final transforms = entry.value;
+      if (transforms.drivesTransform) {
+        node.setLocalTransformTrs(transforms.bindPose.clone());
+      }
+      final bindWeights = transforms.bindMorphWeights;
+      if (bindWeights != null && node.internalMorphWeights != null) {
+        node.setMorphWeights(bindWeights);
+      }
+    }
+    for (final states in _propertyStates.values) {
+      for (final state in states.values) {
+        state.writeRest();
+      }
+    }
+  }
+
   /// Advances all registered clips by [deltaSeconds] and applies their
   /// blended result to the bound nodes.
   ///
