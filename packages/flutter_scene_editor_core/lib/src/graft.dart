@@ -219,6 +219,11 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
     unknown: e.unknown,
   ),
   AnimationClipResource clip => remapAnimationClip(clip, remap),
+  BoneMapResource b => BoneMapResource(
+    remap(b.id),
+    name: b.name,
+    entries: Map.of(b.entries),
+  ),
 };
 
 SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(

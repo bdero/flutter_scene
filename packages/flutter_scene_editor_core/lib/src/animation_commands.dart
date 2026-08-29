@@ -857,6 +857,96 @@ final setAnimationEvents = CommandEntry(
   },
 );
 
+Map<String, String> _stringEntries(Object? raw) {
+  if (raw is! Map) {
+    throw const CommandException('entries must be an object of strings');
+  }
+  return {
+    for (final entry in raw.entries)
+      if (entry.value is String) '${entry.key}': entry.value as String,
+  };
+}
+
+final createBoneMap = CommandEntry(
+  name: 'createBoneMap',
+  doc:
+      'Create a bone map resource (source track names to this rig\'s node '
+      'names) for retargeting clips authored against another rig.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'name', type: ParamType.string, label: 'Name'),
+    ParamSpec(
+      name: 'entries',
+      type: ParamType.propertyMap,
+      label: 'Entries (source name to target name)',
+      required: false,
+    ),
+  ],
+  execute: (ctx, params) {
+    final map = BoneMapResource(
+      ctx.document.newId(),
+      name: requireString(params, 'name'),
+      entries: params['entries'] == null
+          ? {}
+          : _stringEntries(params['entries']),
+    );
+    return Transaction(
+      name: 'Create bone map',
+      records: [
+        ChangeRecord(
+          targetId: map.id,
+          slot: ChangeSlot.poolResource,
+          oldValue: const ResourceChange(null),
+          newValue: ResourceChange(map),
+        ),
+      ],
+    );
+  },
+);
+
+final setBoneMapEntries = CommandEntry(
+  name: 'setBoneMapEntries',
+  doc: 'Replace a bone map\'s entries (and optionally rename it).',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'boneMapId', type: ParamType.resourceRef, label: 'Map'),
+    ParamSpec(
+      name: 'entries',
+      type: ParamType.propertyMap,
+      label: 'Entries (source name to target name)',
+    ),
+    ParamSpec(
+      name: 'name',
+      type: ParamType.string,
+      label: 'Name',
+      required: false,
+    ),
+  ],
+  execute: (ctx, params) {
+    final id = requireResourceId(params, 'boneMapId');
+    final existing = ctx.document.resource(id);
+    if (existing is! BoneMapResource) {
+      throw CommandException('Resource is not a bone map: ${id.toToken()}');
+    }
+    final replaced = BoneMapResource(
+      id,
+      name: optionalString(params, 'name') ?? existing.name,
+      entries: _stringEntries(params['entries']),
+    );
+    return Transaction(
+      name: 'Edit bone map',
+      records: [
+        ChangeRecord(
+          targetId: id,
+          slot: ChangeSlot.poolResource,
+          oldValue: ResourceChange(existing),
+          newValue: ResourceChange(replaced),
+        ),
+      ],
+    );
+  },
+);
+
 /// The animation command set, registered by `registerBuiltinCommands`.
 final List<CommandEntry> animationCommands = [
   createAnimationClip,
@@ -871,4 +961,6 @@ final List<CommandEntry> animationCommands = [
   keyAnimationValue,
   moveAnimationKeys,
   setAnimationEvents,
+  createBoneMap,
+  setBoneMapEntries,
 ];

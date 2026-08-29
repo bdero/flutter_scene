@@ -65,6 +65,7 @@ export 'package:scene/scene.dart'
         AnimationTrackProperties,
         AnimationTrackSpec,
         AssetEnvironment,
+        BoneMapResource,
         DiscreteCurveLane,
         DiscreteKey,
         KeyframedTrackData,

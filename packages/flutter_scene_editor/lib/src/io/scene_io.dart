@@ -727,6 +727,72 @@ Future<String> importLinkedModel(
   return relative;
 }
 
+/// Imports the model at [modelPath] as an animation library: converts it to
+/// `imported/<name>.fsceneb` with an import record like a linked model, but
+/// instantiates nothing into the scene. Its clips are referenced from
+/// player components as external `{asset, clip}` entries (built with
+/// `buildExternalClipRef`) and inline at composition, so a reimport of the
+/// library propagates to every referrer. Returns the scene-relative asset
+/// path and the imported clip names.
+Future<({String asset, List<String> clips})> importAnimationLibrary(
+  EditorController controller,
+  String modelPath,
+  GlbImportOptions options,
+) async {
+  final sceneDir = controller.baseDirectory;
+  if (sceneDir == null) {
+    throw const FormatException(
+      'Save the scene before importing a linked asset.',
+    );
+  }
+  final document = await importModelDocument(
+    modelPath,
+    compressTextures: options.compressTextures,
+  );
+  final baseName = _modelBaseName(modelPath);
+  final importedDir = Directory('$sceneDir${Platform.pathSeparator}imported')
+    ..createSync(recursive: true);
+  final assetFile = _uniqueFile(importedDir, baseName, 'fsceneb');
+  assetFile.writeAsBytesSync(writeFsceneb(document));
+  final record = ImportRecord(
+    source: _relativeTo(sceneDir, modelPath),
+    scale: options.scale,
+    upAxis: options.upAxis,
+    compressTextures: options.compressTextures,
+    sourceHash: _hashBytes(File(modelPath).readAsBytesSync()),
+  );
+  File('${assetFile.path}.import.json').writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert(record.toJson()),
+  );
+  return (
+    asset: 'imported/${assetFile.uri.pathSegments.last}',
+    clips: [
+      for (final clip
+          in document.resources.values.whereType<AnimationClipResource>())
+        clip.name,
+    ],
+  );
+}
+
+/// The clip names inside the animation library (or any scene document) at
+/// scene-relative [asset], for pickers. Empty when the file cannot be read.
+List<String> listLibraryClipNames(EditorController controller, String asset) {
+  final sceneDir = controller.baseDirectory;
+  if (sceneDir == null) return const [];
+  final file = File('$sceneDir${Platform.pathSeparator}$asset');
+  if (!file.existsSync()) return const [];
+  try {
+    final document = readFsceneb(file.readAsBytesSync());
+    return [
+      for (final clip
+          in document.resources.values.whereType<AnimationClipResource>())
+        clip.name,
+    ];
+  } catch (_) {
+    return const [];
+  }
+}
+
 // Rewrites texture resources referencing files outside the scene (a model's
 // external image URIs, resolved next to the model source) to copies under
 // `imported/textures/`, named by content hash so identically-named files from

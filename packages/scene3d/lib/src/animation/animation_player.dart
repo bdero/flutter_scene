@@ -32,6 +32,10 @@ class AnimationPlayer {
   /// it).
   AnimationPropertyBinder? propertyBinder;
 
+  /// Maps authored track node names to the bound hierarchy's names (a bone
+  /// map for retargeting). Applied to clips created or rebound afterward.
+  String Function(String name)? nameMap;
+
   _PropertyBlendState _stateFor(
     Node node,
     String property,
@@ -57,7 +61,12 @@ class AnimationPlayer {
     Node bindTarget, {
     AnimationMask? mask,
   }) {
-    final clip = AnimationClip(animation, bindTarget, mask: mask);
+    final clip = AnimationClip(
+      animation,
+      bindTarget,
+      mask: mask,
+      nameMap: nameMap,
+    );
     clip._player = this;
     final previous = _clips[animation.name];
     if (previous != null) previous._player = null;
@@ -155,6 +164,7 @@ class AnimationPlayer {
     _propertyStates.clear();
     for (final clip in _clips.values) {
       clip._player = this;
+      clip.nameMap = nameMap;
       clip.rebind(newRoot, animation: byName[clip._animation.name]);
     }
   }

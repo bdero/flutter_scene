@@ -954,6 +954,7 @@ Map<LocalId, String> _buildPrefixMap(SceneDocument doc) {
       RenderTextureResource() => 'rt',
       EnvironmentResource() => 'env',
       AnimationClipResource() => 'clip',
+      BoneMapResource() => 'bmap',
     };
   }
   for (final id in doc.skins.keys) {
@@ -1484,6 +1485,12 @@ Object _encodeResource(ResourceSpec r, String Function(LocalId) idKey) {
       };
     case AnimationClipResource():
       return _encodeAnimationClip(r, idKey);
+    case BoneMapResource(:final name, :final entries):
+      return {
+        'kind': 'boneMap',
+        if (name.isNotEmpty) 'name': name,
+        'entries': {for (final e in entries.entries) e.key: e.value},
+      };
     case EnvironmentResource():
       return {
         'kind': 'environment',
@@ -2474,6 +2481,15 @@ ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
       );
     case 'animationClip':
       return _decodeAnimationClip(id, json);
+    case 'boneMap':
+      return BoneMapResource(
+        id,
+        name: json['name'] as String? ?? '',
+        entries: {
+          for (final e in ((json['entries'] as Map?) ?? const {}).entries)
+            e.key as String: e.value as String,
+        },
+      );
     case 'environment':
       return EnvironmentResource(
         id,

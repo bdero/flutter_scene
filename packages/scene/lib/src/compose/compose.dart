@@ -111,11 +111,172 @@ Future<SceneDocument> composeSceneAsync(
   );
 }
 
-Iterable<AssetRef> _prefabRefs(SceneDocument doc) =>
-    doc.nodes.values.where(_isEager).map((node) => node.instance!.source);
+Iterable<AssetRef> _prefabRefs(SceneDocument doc) => [
+  ...doc.nodes.values.where(_isEager).map((node) => node.instance!.source),
+  ..._clipLibraryRefs(doc),
+];
 
 bool _isEager(NodeSpec node) =>
     node.instance != null && node.instance!.load == LoadPolicy.eager;
+
+/// An external clip reference inside a player's clip list:
+/// `{asset: <library file>, clip: <clip name>}`. The library file is any
+/// scene document holding animation clip resources (an imported animation
+/// library); composition inlines the referenced clip so realization only
+/// ever sees embedded clips, and a library reimport propagates on
+/// recompose because nothing was copied into the source document.
+({AssetRef asset, String clip})? externalClipRef(PropertyValue value) {
+  if (value case MapValue(:final values)) {
+    final asset = values['asset'];
+    final clip = values['clip'];
+    if (values.length == 2 && asset is StringValue && clip is StringValue) {
+      return (asset: AssetRef(asset.value), clip: clip.value);
+    }
+  }
+  return null;
+}
+
+/// Builds the property value encoding an external clip reference.
+/// {@category Composition}
+PropertyValue buildExternalClipRef(AssetRef asset, String clip) =>
+    MapValue({'asset': StringValue(asset.key), 'clip': StringValue(clip)});
+
+Iterable<AssetRef> _clipLibraryRefs(SceneDocument doc) sync* {
+  for (final node in doc.nodes.values) {
+    for (final component in node.components) {
+      if (component.type != 'animationPlayer') continue;
+      final clips = component.properties['clips'];
+      if (clips is! ListValue) continue;
+      for (final value in clips.values) {
+        final ref = externalClipRef(value);
+        if (ref != null) yield ref.asset;
+      }
+    }
+  }
+}
+
+bool _hasExternalClipRefs(SceneDocument doc) =>
+    _clipLibraryRefs(doc).isNotEmpty;
+
+// Inlines every external clip reference in [out]: the referenced library
+// clip (found by name) and its payload chunks copy in under ids derived
+// from the library's identity, so every referrer shares one copy, and the
+// reference value collapses to a plain resource ref. An unresolvable
+// reference is kept verbatim (the realizer skips it) rather than dropped.
+void _inlineExternalClips(SceneDocument out, PrefabResolver resolve) {
+  final libraries = <String, SceneDocument?>{};
+  for (final node in out.nodes.values) {
+    for (final component in node.components) {
+      if (component.type != 'animationPlayer') continue;
+      final clips = component.properties['clips'];
+      if (clips is! ListValue) continue;
+      var changed = false;
+      final values = <PropertyValue>[];
+      for (final value in clips.values) {
+        final ref = externalClipRef(value);
+        if (ref == null) {
+          values.add(value);
+          continue;
+        }
+        SceneDocument? library;
+        try {
+          library = libraries.putIfAbsent(
+            ref.asset.key,
+            () => resolve(ref.asset),
+          );
+        } catch (error) {
+          sceneLog(
+            'fscene: failed to load animation library "${ref.asset.key}": '
+            '$error',
+          );
+          libraries[ref.asset.key] = null;
+        }
+        AnimationClipResource? clip;
+        for (final resource
+            in (library?.resources.values ?? const <ResourceSpec>[])
+                .whereType<AnimationClipResource>()) {
+          if (resource.name == ref.clip) {
+            clip = resource;
+            break;
+          }
+        }
+        if (library == null || clip == null) {
+          if (library != null) {
+            sceneLog(
+              'fscene: no clip named "${ref.clip}" in "${ref.asset.key}"',
+            );
+          }
+          values.add(value);
+          continue;
+        }
+        LocalId shared(LocalId id) => _sharedId(library!.documentId, id);
+        final sharedClipId = shared(clip.id);
+        if (!out.resources.containsKey(sharedClipId)) {
+          for (final track in clip.tracks) {
+            if (track.data case SampledTrackData(
+              :final timeline,
+              :final keyframes,
+              :final inTangents,
+              :final outTangents,
+            )) {
+              for (final payloadId in [
+                timeline,
+                keyframes,
+                ?inTangents,
+                ?outTangents,
+              ]) {
+                final payload = library.payloads[payloadId];
+                final sharedPayloadId = shared(payloadId);
+                if (payload != null &&
+                    !out.payloads.containsKey(sharedPayloadId)) {
+                  out.addPayload(
+                    PayloadSpec(
+                      sharedPayloadId,
+                      encoding: payload.encoding,
+                      layout: payload.layout,
+                      format: payload.format,
+                      width: payload.width,
+                      height: payload.height,
+                      length: payload.length,
+                      bytes: payload.bytes,
+                    ),
+                  );
+                }
+              }
+            }
+          }
+          // Library-local node targets have no meaning here; binding rides
+          // the name paths.
+          final inlined = remapAnimationClip(clip, shared);
+          out.addResource(
+            AnimationClipResource(
+              inlined.id,
+              name: inlined.name,
+              duration: inlined.duration,
+              loop: inlined.loop,
+              events: inlined.events,
+              tracks: [
+                for (final track in inlined.tracks)
+                  AnimationTrackSpec(
+                    targetPath: track.targetPath,
+                    property: track.property,
+                    muted: track.muted,
+                    locked: track.locked,
+                    data: track.data,
+                  ),
+              ],
+            ),
+          );
+        }
+        values.add(ResourceRefValue(sharedClipId));
+        changed = true;
+      }
+      if (changed) {
+        component.properties['clips'] = ListValue(values);
+      }
+    }
+  }
+}
 
 SceneDocument _compose(
   SceneDocument document,
@@ -125,7 +286,7 @@ SceneDocument _compose(
 ]) {
   // Only eager instances are expanded here; lazy instances pass through as
   // placeholders for the streaming layer to load on demand.
-  if (!document.nodes.values.any(_isEager)) {
+  if (!document.nodes.values.any(_isEager) && !_hasExternalClipRefs(document)) {
     return document;
   }
 
@@ -159,6 +320,7 @@ SceneDocument _compose(
   for (final instance in out.nodes.values.where(_isEager).toList()) {
     _expandInstance(out, instance, resolve, visiting, memberOrigins);
   }
+  _inlineExternalClips(out, resolve);
   return out;
 }
 
@@ -714,6 +876,11 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
         overridesEffects: r.overridesEffects,
       ),
       AnimationClipResource() => remapAnimationClip(r, remap),
+      BoneMapResource() => BoneMapResource(
+        remap(r.id),
+        name: r.name,
+        entries: Map.of(r.entries),
+      ),
     };
 
 PayloadSpec _remapPayload(PayloadSpec p, LocalId Function(LocalId) remap) =>

@@ -339,6 +339,74 @@ void main() {
       },
     );
 
+    test(
+      'a bone map rebinds clip tracks onto a differently named rig',
+      () async {
+        final doc = SceneDocument();
+        final root = doc.createNode(name: 'root', root: true);
+        // The rig names its bone Pelvis; the clip targets Hips.
+        final pelvis = doc.createNode(name: 'Pelvis');
+        root.children.add(pelvis.id);
+        final clip = doc.addResource(
+          AnimationClipResource(
+            doc.newId(),
+            name: 'sway',
+            tracks: [
+              AnimationTrackSpec(
+                targetPath: 'Hips',
+                property: AnimationTrackProperties.translation,
+                data: KeyframedTrackData(
+                  lanes: [
+                    ScalarCurveLane(
+                      'x',
+                      keys: [
+                        ScalarKey(0, 0, interp: AnimationKeyInterp.linear),
+                        ScalarKey(1, 2, interp: AnimationKeyInterp.linear),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+        final boneMap = doc.addResource(
+          BoneMapResource(
+            doc.newId(),
+            name: 'universal-to-rig',
+            entries: {'Hips': 'Pelvis'},
+          ),
+        );
+        root.components.add(
+          ComponentSpec(
+            'animationPlayer',
+            properties: {
+              'clips': ListValue([ResourceRefValue(clip.id)]),
+              'boneMap': ResourceRefValue(boneMap.id),
+              'autoplay': const StringValue('sway'),
+            },
+          ),
+        );
+
+        final live = realizeScene(doc);
+        final player = live
+            .getChildByName('root')!
+            .getComponents<AnimationPlayerComponent>()
+            .single;
+        for (final component
+            in live.getChildByName('root')!.getComponents<Component>()) {
+          // ignore: invalid_use_of_internal_member
+          component.mount();
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(player.bindingDiagnostics, isEmpty);
+
+        live.scenePrePass(0.5);
+        final bone = live.getChildByName('Pelvis')!;
+        expect(bone.localTransform.getTranslation().x, closeTo(1.0, 1e-5));
+      },
+    );
+
     test('binding diagnostics report unresolvable tracks', () async {
       final doc = SceneDocument();
       final root = doc.createNode(name: 'root', root: true);

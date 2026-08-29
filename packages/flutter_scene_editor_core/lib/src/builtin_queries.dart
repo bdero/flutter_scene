@@ -457,6 +457,7 @@ String resourceKindOf(ResourceSpec resource) => switch (resource) {
   RenderTextureResource() => 'renderTexture',
   EnvironmentResource() => 'environment',
   AnimationClipResource() => 'animationClip',
+  BoneMapResource() => 'boneMap',
 };
 
 /// One resource in the document's own encoding, plus the kind name so a

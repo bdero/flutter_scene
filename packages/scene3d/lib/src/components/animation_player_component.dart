@@ -55,6 +55,22 @@ class AnimationPlayerComponent extends Component {
   /// empty for code-supplied animations.
   List<LocalId> sourceClipIds = [];
 
+  /// The source bone map resource id, for serialization. Null without one.
+  LocalId? sourceBoneMapId;
+
+  Map<String, String>? _boneMap;
+
+  /// A source-name to target-name map applied to every clip's track
+  /// bindings (retargeting a clip authored against a differently named
+  /// rig). Setting it rebinds mounted clips.
+  Map<String, String>? get boneMap => _boneMap;
+  set boneMap(Map<String, String>? value) {
+    _boneMap = value == null ? null : Map.of(value);
+    final map = _boneMap;
+    player.nameMap = map == null ? null : (name) => map[name] ?? name;
+    if (isAttached && isMounted) _bindClips();
+  }
+
   /// Track targets that failed to resolve at the last bind, per clip name.
   /// Empty when everything bound. The editor surfaces these as binding
   /// diagnostics.
