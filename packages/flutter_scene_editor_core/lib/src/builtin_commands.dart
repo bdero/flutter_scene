@@ -18,6 +18,7 @@ import 'command.dart';
 import 'app_commands.dart';
 import 'params.dart';
 import 'view_commands.dart';
+import 'terrain_commands.dart';
 
 // ---------------------------------------------------------------------------
 // Shared helpers.
@@ -3684,6 +3685,9 @@ final splitMeshByGrid = CommandEntry(
 /// Registers all built-in commands into [registry].
 void registerBuiltinCommands(CommandRegistry registry) {
   for (final command in builtinCommands) {
+    registry.register(command);
+  }
+  for (final command in terrainCommands) {
     registry.register(command);
   }
 }
