@@ -1,6 +1,6 @@
 // Covers the cross-document graft used by GLB import-into-scene. The
 // load-bearing checks are that a grafted document has no dangling id
-// references (every child, resource, payload, skin, and animation ref
+// references (every child, resource, payload, skin, and clip-track ref
 // resolves) and that the graft transaction reverts byte-for-byte, so an
 // import is one clean undoable edit.
 //
@@ -69,7 +69,6 @@ void main() {
         expect(target.nodes.length, source.nodes.length);
         expect(target.resources.length, source.resources.length);
         expect(target.skins.length, source.skins.length);
-        expect(target.animations.length, source.animations.length);
         expect(target.payloads.length, source.payloads.length);
         expect(target.roots, graft.rootIds);
         // Fresh ids, so nothing collides with the source ids.
@@ -163,12 +162,14 @@ void main() {
       history.commit(Transaction(name: 'Import', records: graft.records));
       expect(target.nodes.length, greaterThan(1));
       expect(target.skins, isNotEmpty);
-      expect(target.animations, isNotEmpty);
+      expect(
+        target.resources.values.whereType<AnimationClipResource>(),
+        isNotEmpty,
+      );
 
       history.undo();
       expect(writeFscene(target), before);
       expect(target.skins, isEmpty);
-      expect(target.animations, isEmpty);
       expect(target.payloads, isEmpty);
       expect(target.resources, isEmpty);
     });
@@ -223,7 +224,7 @@ void main() {
       _expectNoDanglingRefs(target);
     });
 
-    test('an animation keeps each channel\'s interpolation', () {
+    test('a clip keeps each track\'s interpolation', () {
       final source = SceneDocument(allocator: IdAllocator(session: 7));
       LocalId floats(List<double> values) => source
           .addPayload(
@@ -237,30 +238,32 @@ void main() {
           .id;
       final lamp = source.createNode(name: 'Lamp', root: true);
       final times = floats([0, 1]);
-      source.addAnimation(
-        AnimationSpec(
+      source.addResource(
+        AnimationClipResource(
           source.newId(),
           name: 'Flicker',
-          channels: [
-            AnimationChannelSpec(
+          tracks: [
+            AnimationTrackSpec(
               target: lamp.id,
-              targetName: 'Lamp',
-              property: AnimationProperty.translation,
-              timeline: times,
-              keyframes: floats(List<double>.filled(6, 0)),
-              interpolation: AnimationInterpolation.cubicSpline,
-              inTangents: floats(List<double>.filled(6, 0)),
-              outTangents: floats(List<double>.filled(6, 1)),
+              targetPath: 'Lamp',
+              property: AnimationTrackProperties.translation,
+              data: SampledTrackData(
+                timeline: times,
+                keyframes: floats(List<double>.filled(6, 0)),
+                interpolation: AnimationInterpolation.cubicSpline,
+                inTangents: floats(List<double>.filled(6, 0)),
+                outTangents: floats(List<double>.filled(6, 1)),
+              ),
             ),
-          ],
-          pathChannels: [
-            AnimationPathChannelSpec(
+            AnimationTrackSpec(
               target: lamp.id,
-              targetName: 'Lamp',
-              path: 'visible',
-              timeline: times,
-              keyframes: floats([1, 0]),
-              interpolation: AnimationInterpolation.step,
+              targetPath: 'Lamp',
+              property: AnimationTrackProperties.path('visible'),
+              data: SampledTrackData(
+                timeline: times,
+                keyframes: floats([1, 0]),
+                interpolation: AnimationInterpolation.step,
+              ),
             ),
           ],
         ),
@@ -273,14 +276,15 @@ void main() {
         records: graft.records,
       ).apply(DocumentMutator(target));
 
-      final animation = target.animations.values.single;
+      final tracks = target.resources.values
+          .whereType<AnimationClipResource>()
+          .single
+          .tracks;
+      final transform = tracks[0].data as SampledTrackData;
+      expect(transform.interpolation, AnimationInterpolation.cubicSpline);
+      expect(transform.outTangents, isNotNull);
       expect(
-        animation.channels.single.interpolation,
-        AnimationInterpolation.cubicSpline,
-      );
-      expect(animation.channels.single.outTangents, isNotNull);
-      expect(
-        animation.pathChannels.single.interpolation,
+        (tracks[1].data as SampledTrackData).interpolation,
         AnimationInterpolation.step,
       );
       _expectNoDanglingRefs(target);
@@ -342,6 +346,19 @@ void _expectNoDanglingRefs(SceneDocument doc) {
         break;
       case EnvironmentResource():
         break;
+      case AnimationClipResource clip:
+        for (final track in clip.tracks) {
+          if (track.target != null) {
+            expect(node(track.target!), isTrue, reason: 'track target missing');
+          }
+          if (track.data case SampledTrackData(
+            :final timeline,
+            :final keyframes,
+          )) {
+            expect(payload(timeline), isTrue, reason: 'timeline missing');
+            expect(payload(keyframes), isTrue, reason: 'keyframes missing');
+          }
+        }
     }
   }
   for (final s in doc.skins.values) {
@@ -353,12 +370,16 @@ void _expectNoDanglingRefs(SceneDocument doc) {
       expect(node(s.skeleton!), isTrue, reason: 'skeleton missing');
     }
   }
-  for (final a in doc.animations.values) {
-    for (final ch in a.channels) {
-      expect(node(ch.target), isTrue, reason: 'anim target missing');
-      expect(payload(ch.timeline), isTrue, reason: 'timeline missing');
-      expect(payload(ch.keyframes), isTrue, reason: 'keyframes missing');
-      for (final tangents in [ch.inTangents, ch.outTangents]) {
+  for (final clip in doc.resources.values.whereType<AnimationClipResource>()) {
+    for (final track in clip.tracks) {
+      if (track.target case final target?) {
+        expect(node(target), isTrue, reason: 'track target missing');
+      }
+      final data = track.data;
+      if (data is! SampledTrackData) continue;
+      expect(payload(data.timeline), isTrue, reason: 'timeline missing');
+      expect(payload(data.keyframes), isTrue, reason: 'keyframes missing');
+      for (final tangents in [data.inTangents, data.outTangents]) {
         if (tangents == null) continue;
         expect(payload(tangents), isTrue, reason: 'tangents missing');
       }

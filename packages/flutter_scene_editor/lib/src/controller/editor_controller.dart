@@ -1939,18 +1939,18 @@ class EditorController extends ChangeNotifier {
     for (final spec in restored.values) {
       if (spec.skin != null || spec.instance != null) return false;
     }
-    // Animation channels bind their target nodes at full realize, so a
-    // restored node that an animation drives would come back unbound; only
-    // such documents take the slow path.
-    if (document.animations.isNotEmpty) {
-      final restoredNames = restored.values.map((s) => s.name).toSet();
-      for (final animation in document.animations.values) {
-        for (final (target, targetName) in [
-          for (final c in animation.channels) (c.target, c.targetName),
-          for (final c in animation.pathChannels) (c.target, c.targetName),
-        ]) {
-          if (restored.containsKey(target) ||
-              restoredNames.contains(targetName)) {
+    // Animation tracks bind their target nodes at full realize, so a restored
+    // node that a clip drives would come back unbound; only such documents
+    // take the slow path. A track binds by id or by name path (whose single
+    // segment matches any descendant), so both are checked.
+    final restoredNames = restored.values.map((s) => s.name).toSet();
+    for (final resource in document.resources.values) {
+      if (resource is! AnimationClipResource) continue;
+      for (final track in resource.tracks) {
+        final target = track.target;
+        if (target != null && restored.containsKey(target)) return false;
+        for (final segment in track.targetPath.split('/')) {
+          if (segment.isNotEmpty && restoredNames.contains(segment)) {
             return false;
           }
         }

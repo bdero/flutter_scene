@@ -14,6 +14,7 @@ part of '../animation.dart';
 /// {@category Animation}
 class AnimationPlayer {
   final Map<Node, AnimationTransforms> _targetTransforms = {};
+  final Map<Node, Map<String, _PropertyBlendState>> _propertyStates = {};
   final Map<String, AnimationClip> _clips = {};
 
   /// Whether any clip on this player is currently playing.
@@ -22,6 +23,26 @@ class AnimationPlayer {
       if (clip.playing) return true;
     }
     return false;
+  }
+
+  /// Resolves component-property handles for this player's property tracks.
+  /// The engine handles `visible` itself; the scene realizer installs a
+  /// binder that reaches component properties through the component
+  /// registry. Set before creating clips (or call [rebind] after changing
+  /// it).
+  AnimationPropertyBinder? propertyBinder;
+
+  _PropertyBlendState _stateFor(
+    Node node,
+    String property,
+    TrackValueKind kind,
+    AnimationPropertyHandle handle,
+  ) {
+    final states = _propertyStates.putIfAbsent(node, () => {});
+    return states.putIfAbsent(
+      property,
+      () => _PropertyBlendState(handle, kind),
+    );
   }
 
   /// Instantiates [animation] as an [AnimationClip] bound to [bindTarget]
@@ -56,6 +77,7 @@ class AnimationPlayer {
       );
       _recordChannelKind(transforms, binding);
     }
+    clip._bindProperties(clip._boundRoot, propertyBinder, _stateFor);
   }
 
   // Records any targets newly included by an edited mask. Targets previously
@@ -130,6 +152,7 @@ class AnimationPlayer {
   void rebind(Node newRoot, {List<Animation> animations = const []}) {
     final byName = <String, Animation>{for (final a in animations) a.name: a};
     _targetTransforms.clear();
+    _propertyStates.clear();
     for (final clip in _clips.values) {
       clip._player = this;
       clip.rebind(newRoot, animation: byName[clip._animation.name]);
@@ -169,10 +192,16 @@ class AnimationPlayer {
       }
       transforms._clearClipWeights();
     }
+    for (final states in _propertyStates.values) {
+      for (final state in states.values) {
+        state.reset();
+      }
+    }
 
     // Sum the weights of the clips driving each target.
     for (final clip in _clips.values) {
       clip._addClipWeightsTo(_targetTransforms);
+      clip._addPropertyWeights();
     }
 
     // Seed each node's rotation blend with the weight its clips leave to the
@@ -187,6 +216,7 @@ class AnimationPlayer {
     for (final clip in _clips.values) {
       clip.advance(deltaSeconds);
       clip.applyToBindings(_targetTransforms, 1);
+      clip.applyToPropertyStates(1);
     }
 
     // Apply the animated pose to the bound joints, keeping the
@@ -204,6 +234,11 @@ class AnimationPlayer {
       }
       for (final state in transforms.paths.values) {
         state.flush();
+      }
+    }
+    for (final states in _propertyStates.values) {
+      for (final state in states.values) {
+        state.writeBack();
       }
     }
   }

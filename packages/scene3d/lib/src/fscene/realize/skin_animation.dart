@@ -1,10 +1,10 @@
-/// Realizes a document's skins and animations onto a live node graph.
+/// Realizes a document's skins and animation clips onto a live node graph.
 ///
 /// Skins bind live joint [Node]s and their inverse-bind matrices (from a
-/// payload chunk) and attach to the skinned node via [Node.skin]; animations
-/// become engine [engine.Animation]s parsed onto the root, ready for
-/// [Node.createAnimationClip]. This layer is GPU-free; the joints texture is
-/// built later by the renderer from the bound skin.
+/// payload chunk) and attach to the skinned node via [Node.skin]; animation
+/// clip resources become engine [engine.Animation]s parsed onto the root,
+/// ready for [Node.createAnimationClip]. This layer is GPU-free; the joints
+/// texture is built later by the renderer from the bound skin.
 library;
 
 import 'dart:typed_data';
@@ -13,11 +13,16 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/animation.dart' as engine;
 import 'package:scene/scene.dart';
+import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/fscene/realize/component_codec.dart';
+import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/skin.dart';
 
-/// Builds the document's skins and animations and wires them onto the live
-/// graph: skins onto their nodes, animations onto [root].
+/// Builds the document's skins and animation clips and wires them onto the
+/// live graph: skins onto their nodes, clips onto [root] as parsed
+/// animations (the code-first `findAnimationByName` surface; player
+/// components build their own bound copies).
 void realizeSkinsAndAnimations(
   SceneDocument document,
   Node root,
@@ -35,8 +40,9 @@ void realizeSkinsAndAnimations(
     if (node != null && skin != null) node.skin = skin;
   }
 
-  for (final spec in document.animations.values) {
-    final animation = buildAnimation(document, spec, nodes);
+  for (final clip
+      in document.resources.values.whereType<AnimationClipResource>()) {
+    final animation = buildAnimationClip(document, clip, (id) => nodes[id]);
     if (animation != null) root.addParsedAnimation(animation);
   }
 }
@@ -69,134 +75,434 @@ Skin buildSkin(
   return skin;
 }
 
-/// Builds [spec] as an engine [engine.Animation], with channels bound by the
-/// [nodes] targets' names. Returns null when the animation has no channels.
-/// Also used by scene hot reload to rebuild changed animations.
-engine.Animation? buildAnimation(
+/// Builds [clip] as an engine [engine.Animation]. Transform and morph
+/// tracks bind by node name (resolved from the track's target id when it
+/// lives in [nodes], else the track's stored path); property tracks carry
+/// their paths for the player to resolve at bind time. Returns null when
+/// the clip has no unmuted tracks and no events. Also used by scene hot
+/// reload to rebuild changed clips.
+engine.Animation? buildAnimationClip(
   SceneDocument document,
-  AnimationSpec spec,
-  Map<LocalId, Node> nodes,
+  AnimationClipResource clip,
+  Node? Function(LocalId id) resolveNode,
 ) {
-  final isLegacyLeftHanded =
-      spec.legacyLeftHanded || document.formatVersion < 6;
   final channels = <engine.AnimationChannel>[];
-  for (final channel in spec.channels) {
-    final times = _floats(document.payload(channel.timeline)).toList();
-    final values = _floats(document.payload(channel.keyframes));
-    final name = nodes[channel.target]?.name ?? channel.targetName ?? '';
-    _Curve curve(int length) => _curve(
-      document,
-      channel.interpolation,
-      channel.inTangents,
-      channel.outTangents,
-      length,
-    );
-
-    final engine.AnimationProperty property;
-    final engine.PropertyResolver resolver;
-    switch (channel.property) {
-      case AnimationProperty.translation:
-        final c = curve(values.length);
-        property = engine.AnimationProperty.translation;
-        resolver = engine.PropertyResolver.makeTranslationTimeline(
-          times,
-          _vec3List(values, negateZ: isLegacyLeftHanded),
-          interpolation: c.interpolation,
-          inTangents: _vec3ListOrNull(
-            c.inTangents,
-            negateZ: isLegacyLeftHanded,
+  final propertyTracks = <engine.PropertyTrack>[];
+  for (final track in clip.tracks) {
+    if (track.muted) continue;
+    final transformProperty = switch (track.property) {
+      AnimationTrackProperties.translation =>
+        engine.AnimationProperty.translation,
+      AnimationTrackProperties.rotation => engine.AnimationProperty.rotation,
+      AnimationTrackProperties.scale => engine.AnimationProperty.scale,
+      AnimationTrackProperties.weights => engine.AnimationProperty.weights,
+      _ => null,
+    };
+    if (transformProperty != null) {
+      final resolver = _transformResolver(document, track, transformProperty);
+      if (resolver == null) continue;
+      channels.add(
+        engine.AnimationChannel(
+          bindTarget: engine.BindKey(
+            nodeName: _bindName(track, resolveNode),
+            property: transformProperty,
           ),
-          outTangents: _vec3ListOrNull(
-            c.outTangents,
-            negateZ: isLegacyLeftHanded,
-          ),
-        );
-      case AnimationProperty.rotation:
-        final c = curve(values.length);
-        property = engine.AnimationProperty.rotation;
-        resolver = engine.PropertyResolver.makeRotationTimeline(
-          times,
-          _quaternionList(values, reflectZ: isLegacyLeftHanded),
-          interpolation: c.interpolation,
-          inTangents: _quaternionListOrNull(
-            c.inTangents,
-            reflectZ: isLegacyLeftHanded,
-          ),
-          outTangents: _quaternionListOrNull(
-            c.outTangents,
-            reflectZ: isLegacyLeftHanded,
-          ),
-        );
-      case AnimationProperty.scale:
-        final c = curve(values.length);
-        property = engine.AnimationProperty.scale;
-        resolver = engine.PropertyResolver.makeScaleTimeline(
-          times,
-          _vec3List(values),
-          interpolation: c.interpolation,
-          inTangents: _vec3ListOrNull(c.inTangents),
-          outTangents: _vec3ListOrNull(c.outTangents),
-        );
-      case AnimationProperty.weights:
-        // The keyframes payload is the flattened glTF shape, one weight per
-        // target per keyframe. Trailing floats past a whole keyframe are
-        // dropped rather than trusted.
-        final targetCount = times.isEmpty ? 0 : values.length ~/ times.length;
-        final length = times.length * targetCount;
-        final c = curve(length);
-        property = engine.AnimationProperty.weights;
-        resolver = engine.PropertyResolver.makeMorphWeightsTimeline(
-          times,
-          Float32List.sublistView(values, 0, length),
-          targetCount: targetCount,
-          interpolation: c.interpolation,
-          inTangents: c.inTangents,
-          outTangents: c.outTangents,
-        );
+          resolver: resolver,
+        ),
+      );
+      continue;
     }
-    channels.add(
-      engine.AnimationChannel(
-        bindTarget: engine.BindKey(nodeName: name, property: property),
-        resolver: resolver,
-      ),
-    );
+    final pathChannel = _pathChannel(document, track, resolveNode);
+    if (pathChannel != null) {
+      channels.add(pathChannel);
+      continue;
+    }
+    final propertyTrack = _propertyTrack(track, resolveNode);
+    if (propertyTrack != null) propertyTracks.add(propertyTrack);
   }
-  for (final channel in spec.pathChannels) {
-    final times = _floats(document.payload(channel.timeline)).toList();
-    final values = _floats(document.payload(channel.keyframes));
-    final name = nodes[channel.target]?.name ?? channel.targetName ?? '';
+  if (channels.isEmpty && propertyTracks.isEmpty && clip.events.isEmpty) {
+    return null;
+  }
+  return engine.Animation(
+    name: clip.name,
+    channels: channels,
+    propertyTracks: propertyTracks,
+    duration: clip.duration,
+    events: [
+      for (final event in clip.events)
+        engine.AnimationEventMarker(
+          event.t,
+          event.name,
+          payload: event.payload,
+        ),
+    ],
+  );
+}
+
+/// A sampled `path.*` track as an engine path channel, which drives the
+/// pointer through [engine.resolveAnimatedPath]. Null for any other track.
+///
+/// TODO(animation-path-keyframes): keyframed path tracks fall through to the
+/// property-track route, whose binder does not resolve pointers, so they
+/// report as unresolved. Bind them by wrapping [engine.resolveAnimatedPath]
+/// in an [engine.AnimationPropertyHandle].
+engine.AnimationChannel? _pathChannel(
+  SceneDocument document,
+  AnimationTrackSpec track,
+  Node? Function(LocalId id) resolveNode,
+) {
+  if (!track.property.startsWith(AnimationTrackProperties.pathPrefix)) {
+    return null;
+  }
+  if (track.data case final SampledTrackData data) {
+    final pointer = track.property.substring(
+      AnimationTrackProperties.pathPrefix.length,
+    );
+    final times = _floats(document.payload(data.timeline)).toList();
+    final values = _floats(document.payload(data.keyframes));
     // Same trailing-float rule as weights.
     final componentCount = times.isEmpty ? 0 : values.length ~/ times.length;
-    if (componentCount == 0) continue;
+    if (componentCount == 0) return null;
     final length = times.length * componentCount;
-    final c = _curve(
-      document,
-      channel.interpolation,
-      channel.inTangents,
-      channel.outTangents,
-      length,
-    );
-    channels.add(
-      engine.AnimationChannel(
-        bindTarget: engine.BindKey(
-          nodeName: name,
-          property: engine.AnimationProperty.path,
-          path: channel.path,
-        ),
-        resolver: engine.PropertyResolver.makePathTimeline(
-          channel.path,
-          times,
-          Float32List.sublistView(values, 0, length),
-          componentCount: componentCount,
-          interpolation: c.interpolation,
-          inTangents: c.inTangents,
-          outTangents: c.outTangents,
-        ),
+    final c = _curve(document, data, length);
+    return engine.AnimationChannel(
+      bindTarget: engine.BindKey(
+        nodeName: _bindName(track, resolveNode),
+        property: engine.AnimationProperty.path,
+        path: pointer,
+      ),
+      resolver: engine.PropertyResolver.makePathTimeline(
+        pointer,
+        times,
+        Float32List.sublistView(values, 0, length),
+        componentCount: componentCount,
+        interpolation: c.interpolation,
+        inTangents: c.inTangents,
+        outTangents: c.outTangents,
       ),
     );
   }
-  if (channels.isEmpty) return null;
-  return engine.Animation(name: spec.name, channels: channels);
+  return null;
+}
+
+/// The engine loop behavior for a clip resource's default loop mode.
+engine.AnimationLoopBehavior loopBehaviorOf(AnimationLoopMode mode) =>
+    switch (mode) {
+      AnimationLoopMode.once => engine.AnimationLoopBehavior.once,
+      AnimationLoopMode.loop => engine.AnimationLoopBehavior.loop,
+      AnimationLoopMode.pingPong => engine.AnimationLoopBehavior.pingPong,
+    };
+
+/// The animation property binder over a component [registry]: resolves
+/// `components.<type>.<prop>` paths to declarative-codec handles on the
+/// node's live components. Installed on a player by the animationPlayer
+/// component (the engine resolves `visible` itself).
+engine.AnimationPropertyBinder componentPropertyBinder(
+  FsceneComponentRegistry registry,
+) {
+  return (Node node, String property, engine.TrackValueKind kind) {
+    const prefix = 'components.';
+    if (!property.startsWith(prefix)) return null;
+    final rest = property.substring(prefix.length);
+    final dot = rest.indexOf('.');
+    if (dot <= 0 || dot >= rest.length - 1) return null;
+    final type = rest.substring(0, dot);
+    final name = rest.substring(dot + 1);
+    final codec = registry.codecFor(type);
+    if (codec is! DeclarativeComponentCodec) return null;
+    for (final component in node.getComponents<Component>()) {
+      if (!codec.claims(component)) continue;
+      return codec.animationPropertyHandle(component, name, kind);
+    }
+    return null;
+  };
+}
+
+// The single-segment bind name for a transform track: the live target
+// node's name when the id resolves, else the last stored path segment.
+// Name-based binding is what lets a clip retarget onto any matching
+// subtree.
+String _bindName(
+  AnimationTrackSpec track,
+  Node? Function(LocalId id) resolveNode,
+) {
+  final target = track.target;
+  if (target != null) {
+    final name = resolveNode(target)?.name;
+    if (name != null && name.isNotEmpty) return name;
+  }
+  final path = track.targetPath;
+  final slash = path.lastIndexOf('/');
+  return slash < 0 ? path : path.substring(slash + 1);
+}
+
+engine.PropertyResolver? _transformResolver(
+  SceneDocument document,
+  AnimationTrackSpec track,
+  engine.AnimationProperty property,
+) {
+  switch (track.data) {
+    case final SampledTrackData data:
+      final times = _floats(document.payload(data.timeline)).toList();
+      final values = _floats(document.payload(data.keyframes));
+      // Payloads from a document older than format 6 are left-handed.
+      final legacy = data.legacyLeftHanded || document.formatVersion < 6;
+      switch (property) {
+        case engine.AnimationProperty.translation:
+          final c = _curve(document, data, values.length);
+          return engine.PropertyResolver.makeTranslationTimeline(
+            times,
+            _vec3List(values, negateZ: legacy),
+            interpolation: c.interpolation,
+            inTangents: _vec3ListOrNull(c.inTangents, negateZ: legacy),
+            outTangents: _vec3ListOrNull(c.outTangents, negateZ: legacy),
+          );
+        case engine.AnimationProperty.rotation:
+          final c = _curve(document, data, values.length);
+          return engine.PropertyResolver.makeRotationTimeline(
+            times,
+            _quaternionList(values, reflectZ: legacy),
+            interpolation: c.interpolation,
+            inTangents: _quaternionListOrNull(c.inTangents, reflectZ: legacy),
+            outTangents: _quaternionListOrNull(c.outTangents, reflectZ: legacy),
+          );
+        case engine.AnimationProperty.scale:
+          final c = _curve(document, data, values.length);
+          return engine.PropertyResolver.makeScaleTimeline(
+            times,
+            _vec3List(values),
+            interpolation: c.interpolation,
+            inTangents: _vec3ListOrNull(c.inTangents),
+            outTangents: _vec3ListOrNull(c.outTangents),
+          );
+        case engine.AnimationProperty.weights:
+          // The keyframes payload is the flattened glTF shape, one weight
+          // per target per keyframe. Trailing floats past a whole keyframe
+          // are dropped rather than trusted.
+          final targetCount = times.isEmpty ? 0 : values.length ~/ times.length;
+          final length = times.length * targetCount;
+          final c = _curve(document, data, length);
+          return engine.PropertyResolver.makeMorphWeightsTimeline(
+            times,
+            Float32List.sublistView(values, 0, length),
+            targetCount: targetCount,
+            interpolation: c.interpolation,
+            inTangents: c.inTangents,
+            outTangents: c.outTangents,
+          );
+        case engine.AnimationProperty.path:
+          return null; // Path tracks build through _pathChannel.
+      }
+    case KeyframedTrackData(:final lanes):
+      switch (property) {
+        case engine.AnimationProperty.translation ||
+            engine.AnimationProperty.scale:
+          engine.ScalarCurve? x, y, z;
+          for (final lane in lanes) {
+            if (lane is! ScalarCurveLane) continue;
+            final curve = compileScalarLane(lane);
+            switch (lane.lane) {
+              case 'x':
+                x = curve;
+              case 'y':
+                y = curve;
+              case 'z':
+                z = curve;
+            }
+          }
+          if (x == null && y == null && z == null) return null;
+          return engine.CurveVectorResolver(
+            property == engine.AnimationProperty.translation
+                ? engine.AnimationProperty.translation
+                : engine.AnimationProperty.scale,
+            x: x,
+            y: y,
+            z: z,
+          );
+        case engine.AnimationProperty.rotation:
+          for (final lane in lanes) {
+            if (lane is RotationCurveLane) {
+              return engine.CurveRotationResolver(compileRotationLane(lane));
+            }
+          }
+          return null;
+        case engine.AnimationProperty.weights:
+          engine.ScalarCurve? laneAt(int index) {
+            for (final lane in lanes) {
+              if (lane is ScalarCurveLane && lane.lane == '$index') {
+                return compileScalarLane(lane);
+              }
+            }
+            return null;
+          }
+
+          var maxIndex = -1;
+          for (final lane in lanes) {
+            if (lane is! ScalarCurveLane) continue;
+            final index = int.tryParse(lane.lane);
+            if (index != null && index > maxIndex) maxIndex = index;
+          }
+          if (maxIndex < 0) return null;
+          return engine.CurveWeightsResolver([
+            for (var i = 0; i <= maxIndex; i++) laneAt(i),
+          ]);
+        case engine.AnimationProperty.path:
+          return null;
+      }
+  }
+}
+
+engine.PropertyTrack? _propertyTrack(
+  AnimationTrackSpec track,
+  Node? Function(LocalId id) resolveNode,
+) {
+  // Property tracks bind by path at player bind time; a resolvable target id
+  // collapses to the live node's name (single-segment, retarget-friendly).
+  var path = track.targetPath;
+  final target = track.target;
+  if (target != null) {
+    final name = resolveNode(target)?.name;
+    if (name != null) path = name;
+  }
+  switch (track.data) {
+    case SampledTrackData():
+      // TODO(animation-sampled-property-tracks): no writer produces sampled
+      // property tracks yet; add a sampled evaluator when one does.
+      return null;
+    case KeyframedTrackData(:final lanes):
+      for (final lane in lanes) {
+        if (lane is RotationCurveLane) {
+          return engine.PropertyTrack(
+            targetPath: path,
+            property: track.property,
+            kind: engine.TrackValueKind.quaternion,
+            evaluator: engine.QuaternionEvaluator(compileRotationLane(lane)),
+          );
+        }
+        if (lane is DiscreteCurveLane) {
+          return engine.PropertyTrack(
+            targetPath: path,
+            property: track.property,
+            kind: engine.TrackValueKind.discrete,
+            evaluator: engine.DiscreteEvaluator(compileDiscreteLane(lane)),
+          );
+        }
+      }
+      final scalarLanes = lanes.whereType<ScalarCurveLane>().toList();
+      if (scalarLanes.isEmpty) return null;
+      final names = {for (final lane in scalarLanes) lane.lane};
+      final (kind, order) = _laneShape(names);
+      engine.ScalarCurve? named(String name) {
+        for (final lane in scalarLanes) {
+          if (lane.lane == name) return compileScalarLane(lane);
+        }
+        return null;
+      }
+
+      return engine.PropertyTrack(
+        targetPath: path,
+        property: track.property,
+        kind: kind,
+        evaluator: engine.LanesEvaluator([
+          for (final name in order) named(name),
+        ]),
+      );
+  }
+}
+
+(engine.TrackValueKind, List<String>) _laneShape(Set<String> names) {
+  if (names.any(const {'r', 'g', 'b', 'a'}.contains)) {
+    return (engine.TrackValueKind.color, const ['r', 'g', 'b', 'a']);
+  }
+  if (names.contains('w')) {
+    return (engine.TrackValueKind.vec4, const ['x', 'y', 'z', 'w']);
+  }
+  if (names.contains('z')) {
+    return (engine.TrackValueKind.vec3, const ['x', 'y', 'z']);
+  }
+  if (names.contains('x') || names.contains('y')) {
+    return (engine.TrackValueKind.vec2, const ['x', 'y']);
+  }
+  return (engine.TrackValueKind.scalar, const ['']);
+}
+
+engine.CurveKeyMode _modeOf(AnimationKeyInterp interp) => switch (interp) {
+  AnimationKeyInterp.autoClamped => engine.CurveKeyMode.bezier,
+  AnimationKeyInterp.linear => engine.CurveKeyMode.linear,
+  AnimationKeyInterp.constant => engine.CurveKeyMode.constant,
+  AnimationKeyInterp.bezier => engine.CurveKeyMode.bezier,
+};
+
+/// Compiles an authored scalar lane into an engine curve (auto-clamped
+/// tangents resolved from neighbors).
+engine.ScalarCurve compileScalarLane(ScalarCurveLane lane) {
+  final keys = lane.keys;
+  final tangents = Float32List(keys.length * 4);
+  for (var i = 0; i < keys.length; i++) {
+    final key = keys[i];
+    if (key.inTangent != null) {
+      tangents[i * 4] = key.inTangent!.dt;
+      tangents[i * 4 + 1] = key.inTangent!.dv;
+    }
+    if (key.outTangent != null) {
+      tangents[i * 4 + 2] = key.outTangent!.dt;
+      tangents[i * 4 + 3] = key.outTangent!.dv;
+    }
+  }
+  return engine.ScalarCurve.fromKeys(
+    times: [for (final key in keys) key.t],
+    values: [for (final key in keys) key.v],
+    modes: [for (final key in keys) _modeOf(key.interp)],
+    autoModes: [
+      for (final key in keys) key.interp == AnimationKeyInterp.autoClamped,
+    ],
+    tangents: tangents,
+  );
+}
+
+/// Compiles an authored rotation lane into an engine curve. Auto-clamped
+/// keys slerp linearly (easing only applies when explicitly beziered).
+engine.RotationCurve compileRotationLane(RotationCurveLane lane) {
+  final keys = lane.keys;
+  final tangents = Float32List(keys.length * 4);
+  for (var i = 0; i < keys.length; i++) {
+    final key = keys[i];
+    if (key.inTangent != null) {
+      tangents[i * 4] = key.inTangent!.dt;
+      tangents[i * 4 + 1] = key.inTangent!.dv;
+    }
+    if (key.outTangent != null) {
+      tangents[i * 4 + 2] = key.outTangent!.dt;
+      tangents[i * 4 + 3] = key.outTangent!.dv;
+    }
+  }
+  return engine.RotationCurve(
+    [for (final key in keys) key.t],
+    [for (final key in keys) Quaternion.copy(key.q)],
+    [
+      for (final key in keys)
+        key.interp == AnimationKeyInterp.autoClamped
+            ? engine.CurveKeyMode.linear
+            : _modeOf(key.interp),
+    ],
+    tangents,
+  );
+}
+
+/// Compiles an authored discrete lane, unwrapping primitive property values
+/// to the raw payloads the engine's stepped curves carry.
+engine.DiscreteCurve compileDiscreteLane(DiscreteCurveLane lane) {
+  Object unwrap(PropertyValue value) => switch (value) {
+    BoolValue(:final value) => value,
+    IntValue(:final value) => value,
+    DoubleValue(:final value) => value,
+    StringValue(:final value) => value,
+    _ => value,
+  };
+  return engine.DiscreteCurve(
+    [for (final key in lane.keys) key.t],
+    [for (final key in lane.keys) unwrap(key.value)],
+  );
 }
 
 typedef _Curve = ({
@@ -205,23 +511,20 @@ typedef _Curve = ({
   Float32List? outTangents,
 });
 
-// A channel's interpolation with its tangents cut to [length] floats each. A
+// A track's interpolation with its tangents cut to [length] floats each. A
 // cubic spline whose tangents are missing or short plays linear.
-_Curve _curve(
-  SceneDocument document,
-  AnimationInterpolation interpolation,
-  LocalId? inTangents,
-  LocalId? outTangents,
-  int length,
-) {
+_Curve _curve(SceneDocument document, SampledTrackData data, int length) {
   const linear = (
     interpolation: AnimationInterpolation.linear,
     inTangents: null,
     outTangents: null,
   );
+  final interpolation = data.interpolation;
   if (interpolation != AnimationInterpolation.cubicSpline) {
     return (interpolation: interpolation, inTangents: null, outTangents: null);
   }
+  final inTangents = data.inTangents;
+  final outTangents = data.outTangents;
   if (inTangents == null || outTangents == null) return linear;
   final inFloats = _floats(document.payload(inTangents));
   final outFloats = _floats(document.payload(outTangents));

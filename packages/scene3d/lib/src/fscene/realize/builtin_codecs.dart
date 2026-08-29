@@ -15,6 +15,7 @@ import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/material/unlit_material.dart';
+import 'package:scene3d/src/fscene/realize/animation_codecs.dart';
 import 'package:scene3d/src/components/camera_component.dart';
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/components/directional_light_component.dart';
@@ -135,7 +136,8 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
   registry
     ..register(AudioSourceCodec())
     ..register(AudioListenerCodec())
-    ..register(AudioEngineCodec());
+    ..register(AudioEngineCodec())
+    ..register(AnimationPlayerCodec());
   registerPhysicsComponentCodecs(registry);
 }
 

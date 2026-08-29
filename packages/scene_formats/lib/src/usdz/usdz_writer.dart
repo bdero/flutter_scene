@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:scene/scene.dart' show SceneDocument, sceneLog;
+import 'package:scene/scene.dart'
+    show AnimationClipResource, SceneDocument, sceneLog;
 import 'package:scene3d/export.dart';
 import 'package:scene3d/gpu.dart' show PrimitiveType;
 import 'package:scene3d/scene.dart' show MeshData;
@@ -55,7 +56,7 @@ Uint8List writeUsdz(
   SceneExportWarningCallback? onWarning,
 }) {
   final warn = onWarning ?? sceneLog;
-  if (document.animations.isNotEmpty) {
+  if (document.resources.values.any((r) => r is AnimationClipResource)) {
     // TODO(usdz-animation): write node animation as time samples and skins
     // as a skeleton with a skinning binding, so an animated model plays.
     warn(

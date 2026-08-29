@@ -85,13 +85,6 @@ class SkinChange extends ChangeValue {
   final SkinSpec? value;
 }
 
-/// A whole animation spec, carried by a pool entry. A null [value] means
-/// absent.
-class AnimationChange extends ChangeValue {
-  const AnimationChange(this.value);
-  final AnimationSpec? value;
-}
-
 /// A whole payload (binary chunk) spec, carried by a pool entry. A null
 /// [value] means absent.
 class PayloadChange extends ChangeValue {
@@ -130,9 +123,6 @@ enum ChangeSlot {
 
   /// The skin-pool entry keyed by the record's target id.
   poolSkin('pool.skin'),
-
-  /// The animation-pool entry keyed by the record's target id.
-  poolAnimation('pool.animation'),
 
   /// The payload-pool (binary chunk) entry keyed by the record's target id.
   poolPayload('pool.payload'),
@@ -277,8 +267,6 @@ class Transaction {
         mutator.setResourceEntry(targetId, (value as ResourceChange).value);
       case ChangeSlot.poolSkin:
         mutator.setSkinEntry(targetId, (value as SkinChange).value);
-      case ChangeSlot.poolAnimation:
-        mutator.setAnimationEntry(targetId, (value as AnimationChange).value);
       case ChangeSlot.poolPayload:
         mutator.setPayloadEntry(targetId, (value as PayloadChange).value);
       case ChangeSlot.roots:
@@ -358,16 +346,6 @@ class DocumentMutator {
       document.skins.remove(id);
     } else {
       document.skins[id] = skin;
-    }
-  }
-
-  /// Sets (or, when [animation] is null, removes) the animation-pool entry for
-  /// [id].
-  void setAnimationEntry(LocalId id, AnimationSpec? animation) {
-    if (animation == null) {
-      document.animations.remove(id);
-    } else {
-      document.animations[id] = animation;
     }
   }
 

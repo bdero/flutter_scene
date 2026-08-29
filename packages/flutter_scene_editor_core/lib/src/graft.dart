@@ -1,6 +1,6 @@
 /// Cross-document graft for importing one document's content into another.
 ///
-/// [graftDocumentRecords] copies every node, resource, skin, animation, and
+/// [graftDocumentRecords] copies every node, resource, skin, and
 /// payload from a source document into a target document with fresh ids,
 /// remapping every id reference (child links, skins, node/resource refs in
 /// component and material properties, payload chunks) so the grafted content
@@ -19,7 +19,7 @@ import 'change.dart';
 /// fresh ids. When [parentId] names an existing node, the source roots are
 /// appended as its children; otherwise they are appended to the document roots.
 ///
-/// Returns the records (apply order: payloads, resources, skins, animations,
+/// Returns the records (apply order: payloads, resources, skins,
 /// nodes, then the parent/root link) and the new root ids (for selection).
 ({List<ChangeRecord> records, List<LocalId> rootIds}) graftDocumentRecords(
   SceneDocument target,
@@ -35,9 +35,6 @@ import 'change.dart';
     idMap[id] = target.newId();
   }
   for (final id in source.skins.keys) {
-    idMap[id] = target.newId();
-  }
-  for (final id in source.animations.keys) {
     idMap[id] = target.newId();
   }
   for (final id in source.payloads.keys) {
@@ -73,16 +70,6 @@ import 'change.dart';
         slot: ChangeSlot.poolSkin,
         oldValue: const SkinChange(null),
         newValue: SkinChange(_copySkin(skin, remap)),
-      ),
-    );
-  }
-  for (final animation in source.animations.values) {
-    records.add(
-      ChangeRecord(
-        targetId: remap(animation.id),
-        slot: ChangeSlot.poolAnimation,
-        oldValue: const AnimationChange(null),
-        newValue: AnimationChange(_copyAnimation(animation, remap)),
       ),
     );
   }
@@ -231,6 +218,7 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
     overridesEffects: e.overridesEffects,
     unknown: e.unknown,
   ),
+  AnimationClipResource clip => remapAnimationClip(clip, remap),
 };
 
 SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(
@@ -240,41 +228,6 @@ SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(
   skeleton: s.skeleton == null ? null : remap(s.skeleton!),
   legacyLeftHanded: s.legacyLeftHanded,
   unknown: s.unknown,
-);
-
-AnimationSpec _copyAnimation(AnimationSpec a, _Remap remap) => AnimationSpec(
-  remap(a.id),
-  name: a.name,
-  channels: [
-    for (final c in a.channels)
-      AnimationChannelSpec(
-        target: remap(c.target),
-        targetName: c.targetName,
-        property: c.property,
-        timeline: remap(c.timeline),
-        keyframes: remap(c.keyframes),
-        interpolation: c.interpolation,
-        inTangents: c.inTangents == null ? null : remap(c.inTangents!),
-        outTangents: c.outTangents == null ? null : remap(c.outTangents!),
-        unknown: c.unknown,
-      ),
-  ],
-  pathChannels: [
-    for (final c in a.pathChannels)
-      AnimationPathChannelSpec(
-        target: remap(c.target),
-        targetName: c.targetName,
-        path: c.path,
-        timeline: remap(c.timeline),
-        keyframes: remap(c.keyframes),
-        interpolation: c.interpolation,
-        inTangents: c.inTangents == null ? null : remap(c.inTangents!),
-        outTangents: c.outTangents == null ? null : remap(c.outTangents!),
-        unknown: c.unknown,
-      ),
-  ],
-  legacyLeftHanded: a.legacyLeftHanded,
-  unknown: a.unknown,
 );
 
 NodeSpec _copyNode(NodeSpec n, _Remap remap) => NodeSpec(

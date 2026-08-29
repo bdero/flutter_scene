@@ -52,6 +52,10 @@ final List<FsceneMigration> _builtInMigrations = [
   // environment resource (environmentMirrorZ) so image and procedural skies
   // keep their place relative to the reflected content.
   _migrateV5ToV6,
+  // 6 -> 7 moved the document-level animations pool into animationClip
+  // resources and synthesized a root animationPlayer component so playback
+  // attachment is explicit.
+  _migrateV6ToV7,
 ];
 
 num _negateNum(num value) => value == 0 ? 0 : -value;
@@ -613,6 +617,110 @@ Map<String, dynamic> _migrateV5ToV6(Map<String, dynamic> json) {
   return json;
 }
 
+Map<String, dynamic> _migrateV6ToV7(Map<String, dynamic> json) {
+  final animations = json['animations'];
+  json.remove('animations');
+  if (animations is! Map || animations.isEmpty) return json;
+
+  final resources = json['resources'] is Map
+      ? Map<String, dynamic>.from(json['resources'] as Map)
+      : <String, dynamic>{};
+  final nodes = json['nodes'] is Map ? json['nodes'] as Map : const {};
+
+  String nameOf(Object? nodeKey) {
+    final node = nodes[nodeKey];
+    if (node is Map) return node['name'] as String? ?? '';
+    return '';
+  }
+
+  final clipKeys = <String>[];
+  for (final entry in animations.entries) {
+    final key = entry.key as String;
+    final animation = entry.value;
+    if (animation is! Map) continue;
+    final tracks = <Map<String, dynamic>>[];
+    for (final channel in (animation['channels'] as List? ?? const [])) {
+      if (channel is! Map) continue;
+      final property = switch (channel['property']) {
+        'translation' => AnimationTrackProperties.translation,
+        'rotation' => AnimationTrackProperties.rotation,
+        'scale' => AnimationTrackProperties.scale,
+        _ => AnimationTrackProperties.weights,
+      };
+      tracks.add({
+        if (channel['target'] != null) 'target': channel['target'],
+        'path': channel['targetName'] as String? ?? nameOf(channel['target']),
+        'property': property,
+        'data': {
+          'kind': 'sampled',
+          ..._sampledCurveV6(channel),
+          // Format 5 transform payloads were left-handed; the v6 migration
+          // flagged the whole animation, and the flag now rides each track.
+          if (animation['legacyLeftHanded'] == true) 'legacyLeftHanded': true,
+        },
+      });
+    }
+    // Pointer channels (visibility, lights, material factors) became path
+    // tracks.
+    for (final channel in (animation['pathChannels'] as List? ?? const [])) {
+      if (channel is! Map) continue;
+      tracks.add({
+        if (channel['target'] != null) 'target': channel['target'],
+        'path': channel['targetName'] as String? ?? nameOf(channel['target']),
+        'property': AnimationTrackProperties.path(channel['path'] as String),
+        'data': {'kind': 'sampled', ..._sampledCurveV6(channel)},
+      });
+    }
+    resources[key] = {
+      'kind': 'animationClip',
+      if ((animation['name'] as String? ?? '').isNotEmpty)
+        'name': animation['name'],
+      'tracks': tracks,
+    };
+    clipKeys.add(key);
+  }
+  json['resources'] = resources;
+
+  // Attachment became explicit; keep migrated clips playable by giving the
+  // first root a player listing them (autoplay stays off).
+  final roots = json['roots'] as List? ?? const [];
+  if (clipKeys.isNotEmpty && roots.isNotEmpty) {
+    final rootNode = nodes[roots.first];
+    if (rootNode is Map) {
+      final components = rootNode['components'] is List
+          ? List<Object?>.from(rootNode['components'] as List)
+          : <Object?>[];
+      components.add({
+        'type': 'animationPlayer',
+        'properties': {
+          'clips': {
+            'list': [
+              for (final key in clipKeys) {'rref': key},
+            ],
+          },
+        },
+      });
+      rootNode['components'] = components;
+    }
+  }
+  return json;
+}
+
+// The sampled curve fields of a format 6 channel: its payloads and how it
+// interpolates. Pointer channels written before interpolation marked a held
+// channel `step`.
+Map<String, dynamic> _sampledCurveV6(Map<dynamic, dynamic> channel) {
+  final interpolation =
+      channel['interpolation'] ?? (channel['step'] == true ? 'step' : null);
+  return {
+    'timeline': channel['timeline'],
+    'keyframes': channel['keyframes'],
+    if (interpolation != null) 'interpolation': interpolation,
+    if (channel['inTangents'] != null) 'inTangents': channel['inTangents'],
+    if (channel['outTangents'] != null) 'outTangents': channel['outTangents'],
+  };
+}
+
 Map<String, dynamic> _migrateV4ToV5(Map<String, dynamic> json) {
   final resources = json['resources'];
   if (resources is Map) {
@@ -791,13 +899,6 @@ Map<String, dynamic> encodeDocument(SceneDocument doc) {
       (s) => _encodeSkin(s, idKey),
     );
   }
-  if (doc.animations.isNotEmpty) {
-    json['animations'] = _encodeIdMap(
-      doc.animations,
-      idKey,
-      (a) => _encodeAnimation(a, idKey),
-    );
-  }
   if (doc.payloads.isNotEmpty) {
     json['payloads'] = _encodeIdMap(doc.payloads, idKey, _encodePayload);
   }
@@ -852,13 +953,11 @@ Map<LocalId, String> _buildPrefixMap(SceneDocument doc) {
       TextureResource() => 'tex',
       RenderTextureResource() => 'rt',
       EnvironmentResource() => 'env',
+      AnimationClipResource() => 'clip',
     };
   }
   for (final id in doc.skins.keys) {
     prefixes[id] = 'skin';
-  }
-  for (final id in doc.animations.keys) {
-    prefixes[id] = 'anim';
   }
   for (final id in doc.payloads.keys) {
     prefixes[id] = 'chunk';
@@ -1383,6 +1482,8 @@ Object _encodeResource(ResourceSpec r, String Function(LocalId) idKey) {
           },
         ...r.unknown,
       };
+    case AnimationClipResource():
+      return _encodeAnimationClip(r, idKey);
     case EnvironmentResource():
       return {
         'kind': 'environment',
@@ -1516,44 +1617,105 @@ Map<String, dynamic> _encodeSkin(SkinSpec s, String Function(LocalId) idKey) =>
       ...s.unknown,
     };
 
-Map<String, dynamic> _encodeAnimation(
-  AnimationSpec a,
+Map<String, dynamic> _encodeAnimationClip(
+  AnimationClipResource clip,
   String Function(LocalId) idKey,
 ) => {
-  if (a.name.isNotEmpty) 'name': a.name,
-  'channels': [
-    for (final ch in a.channels)
+  'kind': 'animationClip',
+  if (clip.name.isNotEmpty) 'name': clip.name,
+  if (clip.duration != null) 'duration': clip.duration,
+  if (clip.loop != AnimationLoopMode.loop) 'loop': clip.loop.name,
+  'tracks': [for (final t in clip.tracks) _encodeTrack(t, idKey)],
+  if (clip.events.isNotEmpty)
+    'events': [
+      for (final e in clip.events)
+        {'t': e.t, 'name': e.name, if (e.payload != null) 'payload': e.payload},
+    ],
+};
+
+Map<String, dynamic> _encodeTrack(
+  AnimationTrackSpec t,
+  String Function(LocalId) idKey,
+) => {
+  if (t.target != null) 'target': idKey(t.target!),
+  if (t.targetPath.isNotEmpty) 'path': t.targetPath,
+  'property': t.property,
+  if (t.muted) 'muted': true,
+  if (t.locked) 'locked': true,
+  'data': switch (t.data) {
+    SampledTrackData(
+      :final timeline,
+      :final keyframes,
+      :final interpolation,
+      :final inTangents,
+      :final outTangents,
+      :final legacyLeftHanded,
+    ) =>
       {
-        'target': idKey(ch.target),
-        if (ch.targetName != null) 'targetName': ch.targetName,
-        'property': ch.property.name,
-        'timeline': idKey(ch.timeline),
-        'keyframes': idKey(ch.keyframes),
-        if (ch.interpolation != AnimationInterpolation.linear)
-          'interpolation': ch.interpolation.name,
-        if (ch.inTangents != null) 'inTangents': idKey(ch.inTangents!),
-        if (ch.outTangents != null) 'outTangents': idKey(ch.outTangents!),
-        ...ch.unknown,
+        'kind': 'sampled',
+        'timeline': idKey(timeline),
+        'keyframes': idKey(keyframes),
+        if (interpolation != AnimationInterpolation.linear)
+          'interpolation': interpolation.name,
+        if (inTangents != null) 'inTangents': idKey(inTangents),
+        if (outTangents != null) 'outTangents': idKey(outTangents),
+        if (legacyLeftHanded) 'legacyLeftHanded': true,
       },
-  ],
-  if (a.pathChannels.isNotEmpty)
-    'pathChannels': [
-      for (final ch in a.pathChannels)
+    KeyframedTrackData(:final lanes) => {
+      'kind': 'keyframed',
+      'lanes': [for (final lane in lanes) _encodeLane(lane, idKey)],
+    },
+  },
+};
+
+String _encodeInterp(AnimationKeyInterp i) => switch (i) {
+  AnimationKeyInterp.autoClamped => 'auto',
+  AnimationKeyInterp.linear => 'linear',
+  AnimationKeyInterp.constant => 'constant',
+  AnimationKeyInterp.bezier => 'bezier',
+};
+
+Map<String, dynamic> _encodeLane(
+  AnimationCurveLane lane,
+  String Function(LocalId) idKey,
+) => switch (lane) {
+  ScalarCurveLane(:final lane, :final keys) => {
+    if (lane.isNotEmpty) 'lane': lane,
+    'keys': [
+      for (final k in keys)
         {
-          'target': idKey(ch.target),
-          if (ch.targetName != null) 'targetName': ch.targetName,
-          'path': ch.path,
-          'timeline': idKey(ch.timeline),
-          'keyframes': idKey(ch.keyframes),
-          if (ch.interpolation != AnimationInterpolation.linear)
-            'interpolation': ch.interpolation.name,
-          if (ch.inTangents != null) 'inTangents': idKey(ch.inTangents!),
-          if (ch.outTangents != null) 'outTangents': idKey(ch.outTangents!),
-          ...ch.unknown,
+          't': k.t,
+          'v': k.v,
+          if (k.interp != AnimationKeyInterp.autoClamped)
+            'i': _encodeInterp(k.interp),
+          if (k.inTangent != null) 'tin': [k.inTangent!.dt, k.inTangent!.dv],
+          if (k.outTangent != null)
+            'tout': [k.outTangent!.dt, k.outTangent!.dv],
         },
     ],
-  if (a.legacyLeftHanded) 'legacyLeftHanded': true,
-  ...a.unknown,
+  },
+  RotationCurveLane(:final keys) => {
+    'kind': 'rotation',
+    'keys': [
+      for (final k in keys)
+        {
+          't': k.t,
+          'q': [k.q.x, k.q.y, k.q.z, k.q.w],
+          if (k.interp != AnimationKeyInterp.autoClamped)
+            'i': _encodeInterp(k.interp),
+          if (k.inTangent != null) 'tin': [k.inTangent!.dt, k.inTangent!.dv],
+          if (k.outTangent != null)
+            'tout': [k.outTangent!.dt, k.outTangent!.dv],
+        },
+    ],
+  },
+  DiscreteCurveLane(:final keys) => {
+    'kind': 'discrete',
+    'keys': [
+      for (final k in keys)
+        {'t': k.t, 'v': encodePropertyValue(k.value, idKey)},
+    ],
+  },
 };
 
 Map<String, dynamic> _encodePayload(PayloadSpec p) => {
@@ -1608,7 +1770,6 @@ const Set<String> _documentKeys = {
   'nodes',
   'roots',
   'skins',
-  'animations',
   'payloads',
   'views',
   'editor',
@@ -1636,7 +1797,6 @@ SceneDocument decodeDocument(Map<String, dynamic> json) {
   final nodes = _decodeIdMap(json['nodes'], _decodeNode);
   final resources = _decodeIdMap(json['resources'], _decodeResource);
   final skins = _decodeIdMap(json['skins'], _decodeSkin);
-  final animations = _decodeIdMap(json['animations'], _decodeAnimation);
   final payloads = _decodeIdMap(json['payloads'], _decodePayload);
   final roots = [
     for (final id in (json['roots'] as List? ?? const []))
@@ -1655,7 +1815,6 @@ SceneDocument decodeDocument(Map<String, dynamic> json) {
   nodes.keys.forEach(collect);
   resources.keys.forEach(collect);
   skins.keys.forEach(collect);
-  animations.keys.forEach(collect);
   payloads.keys.forEach(collect);
   for (final view in views) {
     collect(view.cameraNode);
@@ -1679,7 +1838,6 @@ SceneDocument decodeDocument(Map<String, dynamic> json) {
   doc.roots.addAll(roots);
   doc.resources.addAll(resources);
   doc.skins.addAll(skins);
-  doc.animations.addAll(animations);
   doc.payloads.addAll(payloads);
   doc.views.addAll(views);
   if (json['editor'] case final Map editorJson) {
@@ -2314,6 +2472,8 @@ ResourceSpec _decodeResource(LocalId id, Map<String, dynamic> json) {
         properties: _decodeProperties(json['properties']),
         unknown: _rest(json, _materialKeys),
       );
+    case 'animationClip':
+      return _decodeAnimationClip(id, json);
     case 'environment':
       return EnvironmentResource(
         id,
@@ -2501,74 +2661,117 @@ SkinSpec _decodeSkin(LocalId id, Map<String, dynamic> json) => SkinSpec(
   legacyLeftHanded: json['legacyLeftHanded'] == true,
 );
 
-AnimationSpec _decodeAnimation(LocalId id, Map<String, dynamic> json) =>
-    AnimationSpec(
-      id,
-      name: json['name'] as String? ?? '',
-      channels: [
-        for (final ch in (json['channels'] as List? ?? const []))
-          _decodeChannel(Map<String, dynamic>.from(ch as Map)),
-      ],
-      pathChannels: [
-        for (final ch in (json['pathChannels'] as List? ?? const []))
-          _decodePathChannel(Map<String, dynamic>.from(ch as Map)),
-      ],
-      legacyLeftHanded: json['legacyLeftHanded'] == true,
-      unknown: _rest(json, const {
-        'name',
-        'channels',
-        'pathChannels',
-        'legacyLeftHanded',
-      }),
-    );
-
-AnimationChannelSpec _decodeChannel(Map<String, dynamic> json) =>
-    AnimationChannelSpec(
-      target: LocalId.parse(json['target'] as String),
-      targetName: json['targetName'] as String?,
-      property: AnimationProperty.values.byName(json['property'] as String),
-      timeline: LocalId.parse(json['timeline'] as String),
-      keyframes: LocalId.parse(json['keyframes'] as String),
-      interpolation: _decodeInterpolation(json['interpolation']),
-      inTangents: _decodeOptionalId(json['inTangents']),
-      outTangents: _decodeOptionalId(json['outTangents']),
-      unknown: _rest(json, const {
-        'target',
-        'targetName',
-        'property',
-        'timeline',
-        'keyframes',
-        'interpolation',
-        'inTangents',
-        'outTangents',
-      }),
-    );
-
-AnimationPathChannelSpec _decodePathChannel(Map<String, dynamic> json) =>
-    AnimationPathChannelSpec(
-      target: LocalId.parse(json['target'] as String),
-      targetName: json['targetName'] as String?,
-      path: json['path'] as String,
-      timeline: LocalId.parse(json['timeline'] as String),
-      keyframes: LocalId.parse(json['keyframes'] as String),
-      // Documents written before interpolation marked a held channel `step`.
-      interpolation: _decodeInterpolation(
-        json['interpolation'] ?? (json['step'] == true ? 'step' : null),
+AnimationClipResource _decodeAnimationClip(
+  LocalId id,
+  Map<String, dynamic> json,
+) => AnimationClipResource(
+  id,
+  name: json['name'] as String? ?? '',
+  duration: json['duration'] != null ? _d(json['duration']) : null,
+  loop: json['loop'] != null
+      ? AnimationLoopMode.values.byName(json['loop'] as String)
+      : AnimationLoopMode.loop,
+  tracks: [
+    for (final t in (json['tracks'] as List? ?? const []))
+      _decodeTrack(Map<String, dynamic>.from(t as Map)),
+  ],
+  events: [
+    for (final e in (json['events'] as List? ?? const []))
+      AnimationEventKey(
+        _d((e as Map)['t']),
+        e['name'] as String,
+        payload: e['payload'] as String?,
       ),
-      inTangents: _decodeOptionalId(json['inTangents']),
-      outTangents: _decodeOptionalId(json['outTangents']),
-      unknown: _rest(json, const {
-        'target',
-        'targetName',
-        'path',
-        'timeline',
-        'keyframes',
-        'interpolation',
-        'inTangents',
-        'outTangents',
-        'step',
-      }),
-    );
+  ],
+);
+
+AnimationTrackSpec _decodeTrack(Map<String, dynamic> json) {
+  final data = Map<String, dynamic>.from(json['data'] as Map);
+  return AnimationTrackSpec(
+    target: json['target'] != null
+        ? LocalId.parse(json['target'] as String)
+        : null,
+    targetPath: json['path'] as String? ?? '',
+    property: json['property'] as String,
+    muted: json['muted'] == true,
+    locked: json['locked'] == true,
+    data: switch (data['kind'] as String) {
+      'sampled' => SampledTrackData(
+        timeline: LocalId.parse(data['timeline'] as String),
+        keyframes: LocalId.parse(data['keyframes'] as String),
+        interpolation: _decodeInterpolation(data['interpolation']),
+        inTangents: _decodeOptionalId(data['inTangents']),
+        outTangents: _decodeOptionalId(data['outTangents']),
+        legacyLeftHanded: data['legacyLeftHanded'] == true,
+      ),
+      'keyframed' => KeyframedTrackData(
+        lanes: [
+          for (final lane in (data['lanes'] as List? ?? const []))
+            _decodeLane(Map<String, dynamic>.from(lane as Map)),
+        ],
+      ),
+      final kind => throw FsceneFormatException(
+        'Unknown animation track data kind: $kind',
+      ),
+    },
+  );
+}
+
+AnimationKeyInterp _decodeInterp(Object? json) => switch (json) {
+  null || 'auto' => AnimationKeyInterp.autoClamped,
+  'linear' => AnimationKeyInterp.linear,
+  'constant' => AnimationKeyInterp.constant,
+  'bezier' => AnimationKeyInterp.bezier,
+  _ => throw FsceneFormatException('Unknown key interpolation: $json'),
+};
+
+KeyTangent? _decodeTangent(Object? json) {
+  if (json == null) return null;
+  final pair = json as List;
+  return KeyTangent(_d(pair[0]), _d(pair[1]));
+}
+
+AnimationCurveLane _decodeLane(Map<String, dynamic> json) {
+  final keys = json['keys'] as List? ?? const [];
+  switch (json['kind'] as String? ?? 'scalar') {
+    case 'scalar':
+      return ScalarCurveLane(
+        json['lane'] as String? ?? '',
+        keys: [
+          for (final k in keys)
+            ScalarKey(
+              _d((k as Map)['t']),
+              _d(k['v']),
+              interp: _decodeInterp(k['i']),
+              inTangent: _decodeTangent(k['tin']),
+              outTangent: _decodeTangent(k['tout']),
+            ),
+        ],
+      );
+    case 'rotation':
+      return RotationCurveLane(
+        keys: [
+          for (final k in keys)
+            RotationKey(
+              _d((k as Map)['t']),
+              _quatFromList(k['q'] as List),
+              interp: _decodeInterp(k['i']),
+              inTangent: _decodeTangent(k['tin']),
+              outTangent: _decodeTangent(k['tout']),
+            ),
+        ],
+      );
+    case 'discrete':
+      return DiscreteCurveLane(
+        keys: [
+          for (final k in keys)
+            DiscreteKey(_d((k as Map)['t']), decodePropertyValue(k['v'])),
+        ],
+      );
+    case final kind:
+      throw FsceneFormatException('Unknown curve lane kind: $kind');
+  }
+}
 
 LocalId? _decodeOptionalId(Object? key) =>
     key == null ? null : LocalId.parse(key as String);
@@ -2611,6 +2814,9 @@ StageMetadata _decodeStage(Map<String, dynamic> json) => StageMetadata(
       ? LocalId.parse(json['environmentRef'] as String)
       : null,
 );
+
+Quaternion _quatFromList(List q) =>
+    Quaternion(_d(q[0]), _d(q[1]), _d(q[2]), _d(q[3]));
 
 SkyboxSpec? _decodeSkybox(Object? json) {
   if (json == null) return null;

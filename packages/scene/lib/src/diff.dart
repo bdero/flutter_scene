@@ -87,10 +87,11 @@ class SceneDiff {
   /// Nodes present in both whose content changed.
   final List<NodeChange> changed;
 
-  /// Whether the realized animations would differ: the animation pool changed
-  /// (an animation or its keyframe payloads), or a channel-target node was
-  /// added, removed, renamed, or had its rest transform changed (animations
-  /// bind by target name and capture bind poses from rest transforms).
+  /// Whether the realized animations would differ: a clip resource changed
+  /// (its spec or keyframe payloads), one was added or removed, or a
+  /// track-target node was added, removed, renamed, or had its rest transform
+  /// changed (path bindings resolve by name; bind poses come from rest
+  /// transforms).
   final bool animationsChanged;
 
   /// Whether the stage render settings changed (environment, exposure, tone
@@ -180,6 +181,7 @@ SceneDiff diffScene(SceneDocument oldDocument, SceneDocument newDocument) {
       newDocument,
       staleNodes,
       changed,
+      changedResources,
     ),
     // The stage changed when its own fields differ, or when the global
     // environment resource it references changed (the look lives there, not
@@ -247,6 +249,20 @@ List<LocalId> _resourcePayloads(ResourceSpec resource) => switch (resource) {
     if (resource.morphTargets != null) resource.morphTargets!.deltas,
   ],
   TextureResource() => [if (resource.payload != null) resource.payload!],
+  AnimationClipResource() => [
+    for (final track in resource.tracks)
+      if (track.data case SampledTrackData(
+        :final timeline,
+        :final keyframes,
+        :final inTangents,
+        :final outTangents,
+      )) ...[
+        timeline,
+        keyframes,
+        ?inTangents,
+        ?outTangents,
+      ],
+  ],
   _ => const [],
 };
 
@@ -314,112 +330,33 @@ bool _animationsChanged(
   SceneDocument newDocument,
   Set<LocalId> staleNodes,
   List<NodeChange> changed,
+  Set<LocalId> changedResources,
 ) {
-  if (oldDocument.animations.length != newDocument.animations.length) {
-    return true;
-  }
-  // Channel targets whose live node was replaced, renamed, or whose rest
-  // transform changed need a rebind (bindings resolve by name; bind poses
-  // come from rest transforms).
+  final oldClipCount = oldDocument.resources.values
+      .whereType<AnimationClipResource>()
+      .length;
+  final newClips = newDocument.resources.values
+      .whereType<AnimationClipResource>()
+      .toList();
+  if (oldClipCount != newClips.length) return true;
+  // Track targets whose live node was replaced, renamed, or whose rest
+  // transform changed need a rebind (path bindings resolve by name; bind
+  // poses come from rest transforms).
   final retargeted = {
     ...staleNodes,
     for (final change in changed)
       if (change.name || change.transform) change.id,
   };
-  for (final id in newDocument.animations.keys) {
-    final oldAnimation = oldDocument.animations[id];
-    final newAnimation = newDocument.animations[id]!;
-    if (oldAnimation == null) return true;
-    if (oldAnimation.name != newAnimation.name) return true;
-    if (oldAnimation.legacyLeftHanded != newAnimation.legacyLeftHanded) {
-      return true;
-    }
-    if (oldAnimation.channels.length != newAnimation.channels.length ||
-        oldAnimation.pathChannels.length != newAnimation.pathChannels.length) {
-      return true;
-    }
-    for (var i = 0; i < newAnimation.channels.length; i++) {
-      final oldChannel = oldAnimation.channels[i];
-      final newChannel = newAnimation.channels[i];
-      if (oldChannel.target != newChannel.target ||
-          oldChannel.targetName != newChannel.targetName ||
-          oldChannel.property != newChannel.property ||
-          oldChannel.interpolation != newChannel.interpolation) {
-        return true;
-      }
-      if (retargeted.contains(newChannel.target)) return true;
-      if (!_payloadsEqual(
-            oldDocument.payload(oldChannel.timeline),
-            newDocument.payload(newChannel.timeline),
-          ) ||
-          !_payloadsEqual(
-            oldDocument.payload(oldChannel.keyframes),
-            newDocument.payload(newChannel.keyframes),
-          ) ||
-          !_optionalPayloadsEqual(
-            oldDocument,
-            oldChannel.inTangents,
-            newDocument,
-            newChannel.inTangents,
-          ) ||
-          !_optionalPayloadsEqual(
-            oldDocument,
-            oldChannel.outTangents,
-            newDocument,
-            newChannel.outTangents,
-          )) {
-        return true;
-      }
-    }
-    for (var i = 0; i < newAnimation.pathChannels.length; i++) {
-      final oldChannel = oldAnimation.pathChannels[i];
-      final newChannel = newAnimation.pathChannels[i];
-      if (oldChannel.target != newChannel.target ||
-          oldChannel.targetName != newChannel.targetName ||
-          oldChannel.path != newChannel.path ||
-          oldChannel.interpolation != newChannel.interpolation) {
-        return true;
-      }
-      if (retargeted.contains(newChannel.target)) return true;
-      if (!_payloadsEqual(
-            oldDocument.payload(oldChannel.timeline),
-            newDocument.payload(newChannel.timeline),
-          ) ||
-          !_payloadsEqual(
-            oldDocument.payload(oldChannel.keyframes),
-            newDocument.payload(newChannel.keyframes),
-          ) ||
-          !_optionalPayloadsEqual(
-            oldDocument,
-            oldChannel.inTangents,
-            newDocument,
-            newChannel.inTangents,
-          ) ||
-          !_optionalPayloadsEqual(
-            oldDocument,
-            oldChannel.outTangents,
-            newDocument,
-            newChannel.outTangents,
-          )) {
+  for (final clip in newClips) {
+    if (changedResources.contains(clip.id)) return true;
+    for (final track in clip.tracks) {
+      if (track.target != null && retargeted.contains(track.target)) {
         return true;
       }
     }
   }
   return false;
 }
-
-bool _optionalPayloadsEqual(
-  SceneDocument oldDocument,
-  LocalId? oldId,
-  SceneDocument newDocument,
-  LocalId? newId,
-) =>
-    (oldId == null) == (newId == null) &&
-    (oldId == null ||
-        _payloadsEqual(
-          oldDocument.payload(oldId),
-          newDocument.payload(newId!),
-        ));
 
 bool _payloadsEqual(PayloadSpec? a, PayloadSpec? b) {
   final aBytes = a?.bytes;

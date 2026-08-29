@@ -1,0 +1,236 @@
+import 'dart:async';
+
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene/scene.dart' show LocalId;
+
+import 'package:scene3d/src/animation.dart';
+import 'package:scene3d/src/components/component.dart';
+
+/// A timeline event fired by an [AnimationPlayerComponent], pairing the
+/// crossed marker with the clip that carried it.
+/// {@category Animation}
+class AnimationPlayerEvent {
+  /// Creates a player event.
+  const AnimationPlayerEvent(this.clipName, this.marker);
+
+  /// The name of the clip whose marker fired.
+  final String clipName;
+
+  /// The crossed marker.
+  final AnimationEventMarker marker;
+}
+
+/// Plays animation clips on the owning node's subtree.
+///
+/// The component holds a set of named [Animation]s (realized from the
+/// document's clip resources, or supplied in code), binds them to the
+/// owning node when mounted, and exposes zero-ceremony playback:
+/// [play] with an optional crossfade, [pause], [stop], [seek]. Playback
+/// runs on the component tick, so it advances whether or not the subtree
+/// is visible.
+/// {@category Animation}
+class AnimationPlayerComponent extends Component {
+  /// Creates a player, optionally with code-supplied [animations].
+  AnimationPlayerComponent({
+    List<Animation> animations = const [],
+    this.autoplay = '',
+    this.speed = 1.0,
+  }) : _animations = List.of(animations);
+
+  final List<Animation> _animations;
+  final Map<Animation, AnimationLoopBehavior> _loopBehaviors = {};
+
+  /// The internal player driving the blend.
+  final AnimationPlayer player = AnimationPlayer();
+
+  /// The clip name to start playing on mount (empty for none). The only
+  /// way a serialized scene starts animating on its own.
+  String autoplay;
+
+  /// Playback speed multiplier applied to the frame delta.
+  double speed;
+
+  /// Source clip resource ids, parallel to the realized animations. Written
+  /// by the realizer so serialization can restore the references; empty for
+  /// code-supplied animations.
+  @internal
+  List<LocalId> sourceClipIds = [];
+
+  /// Track targets that failed to resolve at the last bind, per clip name.
+  /// Empty when everything bound. The editor surfaces these as binding
+  /// diagnostics.
+  final Map<String, List<String>> bindingDiagnostics = {};
+
+  final Map<AnimationClip, double> _fadeTargets = {};
+  double _fadeRate = 0;
+
+  final StreamController<AnimationPlayerEvent> _events =
+      StreamController.broadcast();
+
+  /// Timeline events from the playing clips.
+  Stream<AnimationPlayerEvent> get events => _events.stream;
+
+  /// The realized animations, by name.
+  List<Animation> get animations => List.unmodifiable(_animations);
+
+  /// Replaces the animation set (rebinding when mounted). [loopBehaviors]
+  /// carries each clip's default loop mode; unlisted animations default to
+  /// [AnimationLoopBehavior.loop].
+  void setAnimations(
+    List<Animation> animations, {
+    Map<Animation, AnimationLoopBehavior> loopBehaviors = const {},
+  }) {
+    _animations
+      ..clear()
+      ..addAll(animations);
+    _loopBehaviors
+      ..clear()
+      ..addAll(loopBehaviors);
+    if (isAttached && isMounted) _bindClips();
+  }
+
+  /// The clip named [name], or null. Valid while mounted.
+  AnimationClip? clip(String name) => player.getClipByName(name);
+
+  /// The name of the clip currently playing at the highest weight, or null.
+  String? get currentClip {
+    String? best;
+    var bestWeight = 0.0;
+    for (final animation in _animations) {
+      final clip = player.getClipByName(animation.name);
+      if (clip == null || !clip.playing) continue;
+      if (clip.weight > bestWeight) {
+        best = animation.name;
+        bestWeight = clip.weight;
+      }
+    }
+    return best;
+  }
+
+  /// Whether any clip is playing.
+  bool get playing {
+    for (final animation in _animations) {
+      if (player.getClipByName(animation.name)?.playing ?? false) return true;
+    }
+    return false;
+  }
+
+  /// Plays the clip named [name]. With a [fadeDuration], crossfades from
+  /// whatever is playing (their weights ramp to zero and pause); without
+  /// one, every other clip stops immediately.
+  void play(String name, {double fadeDuration = 0}) {
+    final target = player.getClipByName(name);
+    if (target == null) {
+      debugPrint('AnimationPlayerComponent: no clip named "$name"');
+      return;
+    }
+    if (fadeDuration <= 0) {
+      _fadeTargets.clear();
+      for (final animation in _animations) {
+        final clip = player.getClipByName(animation.name);
+        if (clip == null || identical(clip, target)) continue;
+        clip.pause();
+        clip.weight = 0;
+      }
+      target.weight = 1;
+      if (!target.playing) target.replay();
+      return;
+    }
+    _fadeRate = 1 / fadeDuration;
+    for (final animation in _animations) {
+      final clip = player.getClipByName(animation.name);
+      if (clip == null) continue;
+      if (identical(clip, target)) {
+        if (!clip.playing) {
+          clip.seek(0);
+          clip.play();
+        }
+        _fadeTargets[clip] = 1;
+      } else if (clip.playing || clip.weight > 0) {
+        _fadeTargets[clip] = 0;
+      }
+    }
+  }
+
+  /// Pauses every clip in place.
+  void pause() {
+    for (final animation in _animations) {
+      player.getClipByName(animation.name)?.pause();
+    }
+  }
+
+  /// Stops every clip and rewinds to the start.
+  void stop() {
+    _fadeTargets.clear();
+    for (final animation in _animations) {
+      player.getClipByName(animation.name)?.stop();
+    }
+  }
+
+  /// Seeks the clip named [name] (or every playing clip when null) to
+  /// [time] seconds.
+  void seek(double time, {String? name}) {
+    for (final animation in _animations) {
+      if (name != null && animation.name != name) continue;
+      player.getClipByName(animation.name)?.seek(time);
+    }
+  }
+
+  @override
+  void onMount() {
+    _bindClips();
+    if (autoplay.isNotEmpty) play(autoplay);
+  }
+
+  void _bindClips() {
+    bindingDiagnostics.clear();
+    _fadeTargets.clear();
+    final bindRoot = node;
+    for (final animation in _animations) {
+      final existing = player.getClipByName(animation.name);
+      if (existing != null) player.removeClip(existing);
+      final clip = player.createAnimationClip(animation, bindRoot);
+      clip.loopBehavior =
+          _loopBehaviors[animation] ?? AnimationLoopBehavior.loop;
+      clip.addEventListener(
+        (marker) => _events.add(AnimationPlayerEvent(animation.name, marker)),
+      );
+      if (clip.unresolvedTracks.isNotEmpty) {
+        bindingDiagnostics[animation.name] = List.of(clip.unresolvedTracks);
+        debugPrint(
+          'AnimationPlayerComponent: clip "${animation.name}" has '
+          '${clip.unresolvedTracks.length} unresolved track(s): '
+          '${clip.unresolvedTracks.take(3).join('; ')}'
+          '${clip.unresolvedTracks.length > 3 ? '; ...' : ''}',
+        );
+      }
+    }
+  }
+
+  @override
+  void update(double deltaSeconds) {
+    if (_fadeTargets.isNotEmpty) {
+      final step = deltaSeconds * _fadeRate;
+      final done = <AnimationClip>[];
+      for (final entry in _fadeTargets.entries) {
+        final clip = entry.key;
+        final target = entry.value;
+        final next = target > clip.weight
+            ? (clip.weight + step).clamp(0.0, target)
+            : (clip.weight - step).clamp(target, 1.0);
+        clip.weight = next;
+        if (next == target) {
+          if (target == 0) clip.pause();
+          done.add(clip);
+        }
+      }
+      done.forEach(_fadeTargets.remove);
+    }
+    player.update(deltaSeconds * speed);
+  }
+
+  @override
+  void onDetach() {
+    _events.close();
+  }
+}

@@ -72,17 +72,19 @@ void main() {
         bytes: _floatBytes([0, 0, 0, 1, 2, 3]),
       ),
     );
-    doc.addAnimation(
-      AnimationSpec(
+    doc.addResource(
+      AnimationClipResource(
         doc.newId(),
         name: 'Wiggle',
-        channels: [
-          AnimationChannelSpec(
+        tracks: [
+          AnimationTrackSpec(
             target: bone.id,
-            targetName: 'Bone',
-            property: AnimationProperty.translation,
-            timeline: timeline.id,
-            keyframes: keyframes.id,
+            targetPath: 'Bone',
+            property: AnimationTrackProperties.translation,
+            data: SampledTrackData(
+              timeline: timeline.id,
+              keyframes: keyframes.id,
+            ),
           ),
         ],
       ),
@@ -108,21 +110,23 @@ void main() {
           ),
         )
         .id;
-    doc.addAnimation(
-      AnimationSpec(
+    doc.addResource(
+      AnimationClipResource(
         doc.newId(),
         name: 'Blink',
-        channels: [
-          AnimationChannelSpec(
+        tracks: [
+          AnimationTrackSpec(
             target: face.id,
-            targetName: 'Face',
-            property: AnimationProperty.weights,
-            timeline: floats([0.0, 1.0]),
-            // Two keyframes of two morph target weights.
-            keyframes: floats([0, 1, 1, 0]),
-            interpolation: AnimationInterpolation.cubicSpline,
-            inTangents: withTangents ? floats([0, 0, 4, 5]) : null,
-            outTangents: withTangents ? floats([2, 3, 0, 0]) : null,
+            targetPath: 'Face',
+            property: AnimationTrackProperties.weights,
+            data: SampledTrackData(
+              timeline: floats([0.0, 1.0]),
+              // Two keyframes of two morph target weights.
+              keyframes: floats([0, 1, 1, 0]),
+              interpolation: AnimationInterpolation.cubicSpline,
+              inTangents: withTangents ? floats([0, 0, 4, 5]) : null,
+              outTangents: withTangents ? floats([2, 3, 0, 0]) : null,
+            ),
           ),
         ],
       ),

@@ -59,17 +59,16 @@ SceneDocument _skinned() {
       bytes: _floatBytes([0, 0, 0, 0, 1, 0]),
     ),
   );
-  doc.addAnimation(
-    AnimationSpec(
+  doc.addResource(
+    AnimationClipResource(
       _anim,
       name: 'move',
-      channels: [
-        AnimationChannelSpec(
+      tracks: [
+        AnimationTrackSpec(
           target: _joint,
-          targetName: 'joint',
-          property: AnimationProperty.translation,
-          timeline: _times,
-          keyframes: _keys,
+          targetPath: 'joint',
+          property: AnimationTrackProperties.translation,
+          data: SampledTrackData(timeline: _times, keyframes: _keys),
         ),
       ],
     ),
@@ -103,18 +102,21 @@ void main() {
     );
 
     // The animation kept its name, target, and keyframe bytes.
-    final animation = restored.animations.values.single;
+    final animation = restored.resources.values
+        .whereType<AnimationClipResource>()
+        .single;
     expect(animation.name, 'move');
-    final channel = animation.channels.single;
-    expect(channel.target, _joint);
-    expect(channel.targetName, 'joint');
-    expect(channel.property, AnimationProperty.translation);
+    final track = animation.tracks.single;
+    expect(track.target, _joint);
+    expect(track.targetPath, 'joint');
+    expect(track.property, AnimationTrackProperties.translation);
+    final data = track.data as SampledTrackData;
     expect(
-      restored.payload(channel.timeline)!.bytes,
+      restored.payload(data.timeline)!.bytes,
       _skinned().payload(_times)!.bytes,
     );
     expect(
-      restored.payload(channel.keyframes)!.bytes,
+      restored.payload(data.keyframes)!.bytes,
       _skinned().payload(_keys)!.bytes,
     );
 
@@ -150,38 +152,45 @@ void main() {
         ),
       );
     }
-    doc.addAnimation(
-      AnimationSpec(
+    doc.addResource(
+      AnimationClipResource(
         const LocalId(5, 5),
         name: 'hop',
-        channels: [
-          AnimationChannelSpec(
+        tracks: [
+          AnimationTrackSpec(
             target: node,
-            targetName: 'cube',
-            property: AnimationProperty.translation,
-            timeline: times,
-            keyframes: translations,
-            interpolation: AnimationInterpolation.cubicSpline,
-            inTangents: inTangents,
-            outTangents: outTangents,
+            targetPath: 'cube',
+            property: AnimationTrackProperties.translation,
+            data: SampledTrackData(
+              timeline: times,
+              keyframes: translations,
+              interpolation: AnimationInterpolation.cubicSpline,
+              inTangents: inTangents,
+              outTangents: outTangents,
+            ),
           ),
-        ],
-        pathChannels: [
-          AnimationPathChannelSpec(
+          AnimationTrackSpec(
             target: node,
-            targetName: 'cube',
-            path: 'visible',
-            timeline: times,
-            keyframes: visibility,
-            interpolation: AnimationInterpolation.step,
+            targetPath: 'cube',
+            property: AnimationTrackProperties.path('visible'),
+            data: SampledTrackData(
+              timeline: times,
+              keyframes: visibility,
+              interpolation: AnimationInterpolation.step,
+            ),
           ),
         ],
       ),
     );
 
     final restored = serializeScene(realizeScene(doc));
-    final animation = restored.animations.values.single;
-    final channel = animation.channels.single;
+    final clip = restored.resources.values
+        .whereType<AnimationClipResource>()
+        .single;
+    SampledTrackData track(String property) =>
+        clip.tracks.singleWhere((t) => t.property == property).data
+            as SampledTrackData;
+    final channel = track(AnimationTrackProperties.translation);
     expect(channel.interpolation, AnimationInterpolation.cubicSpline);
     expect(
       restored.payload(channel.keyframes)!.bytes,
@@ -195,7 +204,7 @@ void main() {
       restored.payload(channel.outTangents!)!.bytes,
       _floatBytes([0, 1, 0, 0, 0, 0]),
     );
-    final path = animation.pathChannels.single;
+    final path = track(AnimationTrackProperties.path('visible'));
     expect(path.interpolation, AnimationInterpolation.step);
     expect(path.inTangents, isNull);
     expect(restored.payload(path.keyframes)!.bytes, _floatBytes([1, 0]));

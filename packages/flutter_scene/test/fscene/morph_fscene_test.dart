@@ -74,11 +74,14 @@ void main() {
         _expectedDeltaBytes(packed.morphTargets!),
       );
 
-      final animation = document.animations.values.single;
-      final channel = animation.channels.single;
-      expect(channel.property, AnimationProperty.weights);
-      final times = document.payload(channel.timeline)!;
-      final keyframes = document.payload(channel.keyframes)!;
+      final animation = document.resources.values
+          .whereType<AnimationClipResource>()
+          .single;
+      final track = animation.tracks.single;
+      expect(track.property, AnimationTrackProperties.weights);
+      final data = track.data as SampledTrackData;
+      final times = document.payload(data.timeline)!;
+      final keyframes = document.payload(data.keyframes)!;
       expect(times.bytes!.length ~/ 4, 127);
       expect(keyframes.bytes!.length ~/ 4, 254);
     });
@@ -225,18 +228,20 @@ void main() {
         original.payload(originalGeometry.vertices!)!.bytes,
       );
 
-      final channel = reread.animations.values.single.channels.single;
-      expect(channel.property, AnimationProperty.weights);
+      final clip = reread.resources.values
+          .whereType<AnimationClipResource>()
+          .single;
+      expect(clip.tracks.single.property, AnimationTrackProperties.weights);
 
       // The document animation builder decodes the flattened weights
       // keyframes into the engine's weights resolver.
       final engineNodes = {
         for (final spec in reread.nodes.values) spec.id: Node(name: spec.name),
       };
-      final animation = buildAnimation(
+      final animation = buildAnimationClip(
         reread,
-        reread.animations.values.single,
-        engineNodes,
+        clip,
+        (id) => engineNodes[id],
       )!;
       final resolver =
           animation.channels.single.resolver

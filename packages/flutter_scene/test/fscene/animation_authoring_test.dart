@@ -1,0 +1,388 @@
+// Covers the animation clip resource model end to end: the v5 animations
+// pool migration (clips into resources plus a synthesized root player),
+// the keyframed clip JSON round trip, and a realized player component
+// driving a sibling component's property through a clip. GPU-free.
+
+import 'dart:convert';
+
+import 'package:flutter_scene/fscene.dart';
+import 'package:flutter_scene/scene.dart';
+import 'package:test/test.dart';
+import 'package:vector_math/vector_math.dart';
+
+const _root = LocalId(3, 1);
+const _bone = LocalId(3, 2);
+const _clip = LocalId(3, 3);
+const _times = LocalId(3, 4);
+const _keys = LocalId(3, 5);
+
+Map<String, dynamic> _trsIdentity() => {
+  'trs': {
+    't': [0.0, 0.0, 0.0],
+    'r': [0.0, 0.0, 0.0, 1.0],
+    's': [1.0, 1.0, 1.0],
+  },
+};
+
+void main() {
+  group('v5 migration', () {
+    test(
+      'moves the animations pool into clip resources with a root player',
+      () {
+        final json = {
+          'fscene': 5,
+          'documentId': DocumentId.generate().toToken(),
+          'stage': <String, dynamic>{},
+          'nodes': {
+            'n:${_root.toToken()}': {
+              'name': 'root',
+              'transform': _trsIdentity(),
+              'children': ['n:${_bone.toToken()}'],
+            },
+            'n:${_bone.toToken()}': {
+              'name': 'bone',
+              'transform': _trsIdentity(),
+            },
+          },
+          'roots': ['n:${_root.toToken()}'],
+          'animations': {
+            'anim:${_clip.toToken()}': {
+              'name': 'walk',
+              'channels': [
+                {
+                  'target': 'n:${_bone.toToken()}',
+                  'property': 'translation',
+                  'timeline': 'chunk:${_times.toToken()}',
+                  'keyframes': 'chunk:${_keys.toToken()}',
+                },
+              ],
+            },
+          },
+          'payloads': {
+            'chunk:${_times.toToken()}': {'encoding': 'floats'},
+            'chunk:${_keys.toToken()}': {'encoding': 'floats'},
+          },
+        };
+
+        final doc = readFscene(jsonEncode(json));
+        expect(doc.formatVersion, currentFsceneVersion);
+
+        final clip = doc.resources.values
+            .whereType<AnimationClipResource>()
+            .single;
+        expect(clip.name, 'walk');
+        final track = clip.tracks.single;
+        expect(track.target, _bone);
+        expect(track.targetPath, 'bone');
+        expect(track.property, AnimationTrackProperties.translation);
+        final data = track.data as SampledTrackData;
+        expect(data.timeline, _times);
+        expect(data.keyframes, _keys);
+        expect(data.interpolation, AnimationInterpolation.linear);
+
+        // A synthesized player on the root lists the clip, autoplay off.
+        final player = doc.nodes[_root]!.components.singleWhere(
+          (c) => c.type == 'animationPlayer',
+        );
+        final refs = (player.properties['clips']! as ListValue).values;
+        expect((refs.single as ResourceRefValue).id, clip.id);
+        expect(player.properties['autoplay'], isNull);
+      },
+    );
+  });
+
+  test('v5 migration turns pointer channels into path tracks', () {
+    final json = {
+      'fscene': 5,
+      'documentId': DocumentId.generate().toToken(),
+      'stage': <String, dynamic>{},
+      'nodes': {
+        'n:${_root.toToken()}': {'name': 'root', 'transform': _trsIdentity()},
+      },
+      'roots': ['n:${_root.toToken()}'],
+      'animations': {
+        'anim:${_clip.toToken()}': {
+          'name': 'blink',
+          'pathChannels': [
+            {
+              'target': 'n:${_root.toToken()}',
+              'path': 'visible',
+              'timeline': 'chunk:${_times.toToken()}',
+              'keyframes': 'chunk:${_keys.toToken()}',
+              'step': true,
+            },
+            {
+              'target': 'n:${_root.toToken()}',
+              'targetName': 'root',
+              'path': 'light/intensity',
+              'timeline': 'chunk:${_times.toToken()}',
+              'keyframes': 'chunk:${_keys.toToken()}',
+            },
+          ],
+        },
+      },
+      'payloads': {
+        'chunk:${_times.toToken()}': {'encoding': 'floats'},
+        'chunk:${_keys.toToken()}': {'encoding': 'floats'},
+      },
+    };
+
+    final clip = readFscene(
+      jsonEncode(json),
+    ).resources.values.whereType<AnimationClipResource>().single;
+    expect(clip.tracks.map((t) => t.property), [
+      AnimationTrackProperties.path('visible'),
+      AnimationTrackProperties.path('light/intensity'),
+    ]);
+    expect(clip.tracks.map((t) => t.target), [_root, _root]);
+    expect(clip.tracks.map((t) => (t.data as SampledTrackData).interpolation), [
+      AnimationInterpolation.step,
+      AnimationInterpolation.linear,
+    ]);
+  });
+
+  group('clip JSON round trip', () {
+    test('keyframed lanes, events, duration, and loop survive', () {
+      final doc = SceneDocument();
+      doc.createNode(name: 'root', root: true);
+      doc.addResource(
+        AnimationClipResource(
+          doc.newId(),
+          name: 'pulse',
+          duration: 2.5,
+          loop: AnimationLoopMode.pingPong,
+          events: [AnimationEventKey(1.0, 'peak', payload: 'ding')],
+          tracks: [
+            AnimationTrackSpec(
+              targetPath: 'lamp',
+              property: 'components.pointLight.intensity',
+              muted: true,
+              data: KeyframedTrackData(
+                lanes: [
+                  ScalarCurveLane(
+                    '',
+                    keys: [
+                      ScalarKey(0, 1),
+                      ScalarKey(
+                        1,
+                        3,
+                        interp: AnimationKeyInterp.bezier,
+                        inTangent: const KeyTangent(-0.25, 0),
+                        outTangent: const KeyTangent(0.25, 0.5),
+                      ),
+                      ScalarKey(2, 1, interp: AnimationKeyInterp.constant),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            AnimationTrackSpec(
+              targetPath: 'lamp',
+              property: AnimationTrackProperties.rotation,
+              data: KeyframedTrackData(
+                lanes: [
+                  RotationCurveLane(
+                    keys: [
+                      RotationKey(0, Quaternion.identity()),
+                      RotationKey(
+                        1,
+                        Quaternion.axisAngle(Vector3(0, 1, 0), 1.5),
+                        interp: AnimationKeyInterp.linear,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            AnimationTrackSpec(
+              targetPath: 'lamp',
+              property: 'visible',
+              data: KeyframedTrackData(
+                lanes: [
+                  DiscreteCurveLane(
+                    keys: [
+                      DiscreteKey(0, const BoolValue(true)),
+                      DiscreteKey(1.5, const BoolValue(false)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+
+      final restored = readFscene(writeFscene(doc));
+      final clip = restored.resources.values
+          .whereType<AnimationClipResource>()
+          .single;
+      expect(clip.name, 'pulse');
+      expect(clip.duration, 2.5);
+      expect(clip.loop, AnimationLoopMode.pingPong);
+      expect(clip.events.single.name, 'peak');
+      expect(clip.events.single.payload, 'ding');
+      expect(clip.tracks, hasLength(3));
+
+      final scalar = clip.tracks[0];
+      expect(scalar.muted, isTrue);
+      final lane =
+          (scalar.data as KeyframedTrackData).lanes.single as ScalarCurveLane;
+      expect(lane.keys, hasLength(3));
+      expect(lane.keys[0].interp, AnimationKeyInterp.autoClamped);
+      expect(lane.keys[1].interp, AnimationKeyInterp.bezier);
+      expect(lane.keys[1].inTangent!.dt, -0.25);
+      expect(lane.keys[1].outTangent!.dv, 0.5);
+      expect(lane.keys[2].interp, AnimationKeyInterp.constant);
+
+      final rotation =
+          (clip.tracks[1].data as KeyframedTrackData).lanes.single
+              as RotationCurveLane;
+      expect(rotation.keys[1].interp, AnimationKeyInterp.linear);
+      expect(rotation.keys[1].q.w, closeTo(0.7317, 1e-3));
+
+      final discrete =
+          (clip.tracks[2].data as KeyframedTrackData).lanes.single
+              as DiscreteCurveLane;
+      expect((discrete.keys[1].value as BoolValue).value, isFalse);
+    });
+  });
+
+  group('realized player component', () {
+    test(
+      'a property track drives a sibling component through the registry',
+      () async {
+        final doc = SceneDocument();
+        final root = doc.createNode(name: 'root', root: true);
+        final lamp = doc.createNode(name: 'lamp');
+        root.children.add(lamp.id);
+        lamp.components.add(
+          ComponentSpec(
+            'pointLight',
+            properties: {'intensity': const DoubleValue(1.0)},
+          ),
+        );
+        final clip = doc.addResource(
+          AnimationClipResource(
+            doc.newId(),
+            name: 'pulse',
+            tracks: [
+              AnimationTrackSpec(
+                targetPath: 'lamp',
+                property: 'components.pointLight.intensity',
+                data: KeyframedTrackData(
+                  lanes: [
+                    ScalarCurveLane(
+                      '',
+                      keys: [
+                        ScalarKey(0, 1, interp: AnimationKeyInterp.linear),
+                        ScalarKey(1, 3, interp: AnimationKeyInterp.linear),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+        root.components.add(
+          ComponentSpec(
+            'animationPlayer',
+            properties: {
+              'clips': ListValue([ResourceRefValue(clip.id)]),
+              'autoplay': const StringValue('pulse'),
+            },
+          ),
+        );
+
+        final live = realizeScene(doc);
+        final liveRoot = live.getChildByName('root')!;
+        final player = liveRoot
+            .getComponents<AnimationPlayerComponent>()
+            .single;
+        final light = live
+            .getChildByName('lamp')!
+            .getComponents<PointLightComponent>()
+            .single;
+
+        expect(player.sourceClipIds, [clip.id]);
+        expect(player.animations.map((a) => a.name), ['pulse']);
+
+        // Mount (autoplay fires) and let onLoad settle, then tick.
+        for (final component in liveRoot.getComponents<Component>()) {
+          // ignore: invalid_use_of_internal_member
+          component.mount();
+        }
+        for (final component
+            in live.getChildByName('lamp')!.getComponents<Component>()) {
+          // ignore: invalid_use_of_internal_member
+          component.mount();
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(player.playing, isTrue);
+        expect(player.bindingDiagnostics, isEmpty);
+
+        live.scenePrePass(0.5);
+        expect(light.light.intensity, closeTo(2.0, 1e-5));
+
+        // Serialization restores the clip references on the component.
+        final restored = serializeScene(live);
+        final serializedPlayer = restored.nodes.values
+            .expand((n) => n.components)
+            .singleWhere((c) => c.type == 'animationPlayer');
+        final refs =
+            (serializedPlayer.properties['clips']! as ListValue).values;
+        expect(refs, hasLength(1));
+        expect(
+          (serializedPlayer.properties['autoplay']! as StringValue).value,
+          'pulse',
+        );
+      },
+    );
+
+    test('binding diagnostics report unresolvable tracks', () async {
+      final doc = SceneDocument();
+      final root = doc.createNode(name: 'root', root: true);
+      final clip = doc.addResource(
+        AnimationClipResource(
+          doc.newId(),
+          name: 'ghost',
+          tracks: [
+            AnimationTrackSpec(
+              targetPath: 'nobody',
+              property: 'visible',
+              data: KeyframedTrackData(
+                lanes: [
+                  DiscreteCurveLane(
+                    keys: [DiscreteKey(0, const BoolValue(false))],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      root.components.add(
+        ComponentSpec(
+          'animationPlayer',
+          properties: {
+            'clips': ListValue([ResourceRefValue(clip.id)]),
+          },
+        ),
+      );
+
+      final live = realizeScene(doc);
+      final player = live
+          .getChildByName('root')!
+          .getComponents<AnimationPlayerComponent>()
+          .single;
+      for (final component
+          in live.getChildByName('root')!.getComponents<Component>()) {
+        // ignore: invalid_use_of_internal_member
+        component.mount();
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(player.bindingDiagnostics['ghost'], isNotEmpty);
+      expect(player.bindingDiagnostics['ghost']!.single, contains('nobody'));
+    });
+  });
+}

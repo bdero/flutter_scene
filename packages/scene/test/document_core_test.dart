@@ -57,23 +57,25 @@ void main() {
     expect(writeFscene(reread), writeFscene(document));
   });
 
-  group('animation path channels', () {
+  group('animation path tracks', () {
     SceneDocument document() {
       final document = SceneDocument();
       final node = document.newId();
       document.addNode(NodeSpec(id: node, name: 'Lamp'), root: true);
-      document.addAnimation(
-        AnimationSpec(
+      document.addResource(
+        AnimationClipResource(
           document.newId(),
           name: 'Blink',
-          pathChannels: [
-            AnimationPathChannelSpec(
+          tracks: [
+            AnimationTrackSpec(
               target: node,
-              targetName: 'Lamp',
-              path: 'visible',
-              timeline: document.newId(),
-              keyframes: document.newId(),
-              interpolation: AnimationInterpolation.step,
+              targetPath: 'Lamp',
+              property: AnimationTrackProperties.path('visible'),
+              data: SampledTrackData(
+                timeline: document.newId(),
+                keyframes: document.newId(),
+                interpolation: AnimationInterpolation.step,
+              ),
             ),
           ],
         ),
@@ -81,40 +83,56 @@ void main() {
       return document;
     }
 
+    AnimationTrackSpec trackOf(SceneDocument document) => document
+        .resources
+        .values
+        .whereType<AnimationClipResource>()
+        .single
+        .tracks
+        .single;
+
     test('round trip through .fscene text', () {
       final text = writeFscene(document());
-      final channel = readFscene(
-        text,
-      ).animations.values.single.pathChannels.single;
-      expect(channel.path, 'visible');
-      expect(channel.targetName, 'Lamp');
-      expect(channel.interpolation, AnimationInterpolation.step);
+      final track = trackOf(readFscene(text));
+      expect(track.property, 'path.visible');
+      expect(track.targetPath, 'Lamp');
+      expect(
+        (track.data as SampledTrackData).interpolation,
+        AnimationInterpolation.step,
+      );
       expect(writeFscene(readFscene(text)), text);
     });
 
     test('a changed path or interpolation is an animation change', () {
       final base = document();
       SceneDocument edited({
-        String? path,
+        String? pointer,
         AnimationInterpolation? interpolation,
       }) {
         final copy = readFscene(writeFscene(base));
-        final channels = copy.animations.values.single.pathChannels;
-        final c = channels.single;
-        channels[0] = AnimationPathChannelSpec(
-          target: c.target,
-          targetName: c.targetName,
-          path: path ?? c.path,
-          timeline: c.timeline,
-          keyframes: c.keyframes,
-          interpolation: interpolation ?? c.interpolation,
+        final clip = copy.resources.values
+            .whereType<AnimationClipResource>()
+            .single;
+        final t = clip.tracks.single;
+        final data = t.data as SampledTrackData;
+        clip.tracks[0] = AnimationTrackSpec(
+          target: t.target,
+          targetPath: t.targetPath,
+          property: pointer == null
+              ? t.property
+              : AnimationTrackProperties.path(pointer),
+          data: SampledTrackData(
+            timeline: data.timeline,
+            keyframes: data.keyframes,
+            interpolation: interpolation ?? data.interpolation,
+          ),
         );
         return copy;
       }
 
       expect(diffScene(base, edited()).animationsChanged, isFalse);
       expect(
-        diffScene(base, edited(path: 'light/color')).animationsChanged,
+        diffScene(base, edited(pointer: 'light/color')).animationsChanged,
         isTrue,
       );
       expect(
@@ -126,62 +144,68 @@ void main() {
       );
     });
 
-    test('a document that marked a held channel `step` reads as stepped', () {
-      final text = writeFscene(document());
-      final json = jsonDecode(text) as Map<String, dynamic>;
-      final animation = (json['animations'] as Map).values.single as Map;
-      final channel = (animation['pathChannels'] as List).single as Map;
-      channel
-        ..remove('interpolation')
-        ..['step'] = true;
-
-      final read = readFscene(jsonEncode(json));
-      expect(
-        read.animations.values.single.pathChannels.single.interpolation,
-        AnimationInterpolation.step,
-      );
-      // It writes back as the current format does.
-      expect(writeFscene(read), text);
-    });
-
-    test('the deprecated step flag is a view of interpolation', () {
-      final channel = AnimationPathChannelSpec(
-        target: const LocalId(1, 1),
-        path: 'visible',
-        timeline: const LocalId(1, 2),
-        keyframes: const LocalId(1, 3),
-        // ignore: deprecated_member_use_from_same_package
-        step: true,
-      );
-      expect(channel.interpolation, AnimationInterpolation.step);
-      // ignore: deprecated_member_use_from_same_package
-      expect(channel.step, isTrue);
+    test('a format 6 pointer channel marked `step` migrates stepped', () {
+      final node = const LocalId(1, 1);
+      final json = {
+        'fscene': 6,
+        'documentId': DocumentId.generate().toToken(),
+        'stage': <String, dynamic>{},
+        'nodes': {
+          'n:${node.toToken()}': {
+            'name': 'Lamp',
+            'transform': {
+              'trs': {
+                't': [0, 0, 0],
+                'r': [0, 0, 0, 1],
+                's': [1, 1, 1],
+              },
+            },
+          },
+        },
+        'roots': ['n:${node.toToken()}'],
+        'animations': {
+          'anim:${const LocalId(1, 2).toToken()}': {
+            'name': 'Blink',
+            'pathChannels': [
+              {
+                'target': 'n:${node.toToken()}',
+                'path': 'visible',
+                'timeline': 'chunk:${const LocalId(1, 3).toToken()}',
+                'keyframes': 'chunk:${const LocalId(1, 4).toToken()}',
+                'step': true,
+              },
+            ],
+          },
+        },
+      };
+      final data =
+          trackOf(readFscene(jsonEncode(json))).data as SampledTrackData;
+      expect(data.interpolation, AnimationInterpolation.step);
     });
   });
 
-  group('animation channel interpolation', () {
+  group('sampled track interpolation', () {
     SceneDocument document(AnimationInterpolation interpolation) {
       final document = SceneDocument();
       final node = document.newId();
       document.addNode(NodeSpec(id: node, name: 'Cube'), root: true);
-      document.addAnimation(
-        AnimationSpec(
+      final cubic = interpolation == AnimationInterpolation.cubicSpline;
+      document.addResource(
+        AnimationClipResource(
           document.newId(),
           name: 'Bounce',
-          channels: [
-            AnimationChannelSpec(
+          tracks: [
+            AnimationTrackSpec(
               target: node,
-              targetName: 'Cube',
-              property: AnimationProperty.translation,
-              timeline: document.newId(),
-              keyframes: document.newId(),
-              interpolation: interpolation,
-              inTangents: interpolation == AnimationInterpolation.cubicSpline
-                  ? document.newId()
-                  : null,
-              outTangents: interpolation == AnimationInterpolation.cubicSpline
-                  ? document.newId()
-                  : null,
+              targetPath: 'Cube',
+              property: AnimationTrackProperties.translation,
+              data: SampledTrackData(
+                timeline: document.newId(),
+                keyframes: document.newId(),
+                interpolation: interpolation,
+                inTangents: cubic ? document.newId() : null,
+                outTangents: cubic ? document.newId() : null,
+              ),
             ),
           ],
         ),
@@ -189,16 +213,23 @@ void main() {
       return document;
     }
 
+    SampledTrackData dataOf(SceneDocument document) =>
+        document.resources.values
+                .whereType<AnimationClipResource>()
+                .single
+                .tracks
+                .single
+                .data
+            as SampledTrackData;
+
     test('round trips through .fscene text', () {
       for (final interpolation in AnimationInterpolation.values) {
         final text = writeFscene(document(interpolation));
-        final channel = readFscene(
-          text,
-        ).animations.values.single.channels.single;
-        expect(channel.interpolation, interpolation);
+        final data = dataOf(readFscene(text));
+        expect(data.interpolation, interpolation);
         final cubic = interpolation == AnimationInterpolation.cubicSpline;
-        expect(channel.inTangents != null, cubic);
-        expect(channel.outTangents != null, cubic);
+        expect(data.inTangents != null, cubic);
+        expect(data.outTangents != null, cubic);
         expect(writeFscene(readFscene(text)), text);
       }
     });
@@ -206,10 +237,9 @@ void main() {
     test('a changed tangent payload is an animation change', () {
       final base = document(AnimationInterpolation.cubicSpline);
       final edited = readFscene(writeFscene(base));
-      final c = edited.animations.values.single.channels.single;
       edited.addPayload(
         PayloadSpec(
-          c.outTangents!,
+          dataOf(edited).outTangents!,
           encoding: PayloadEncoding.floats,
           bytes: Uint8List.fromList(const [0, 0, 128, 63]),
         ),
@@ -227,15 +257,20 @@ void main() {
     test('a changed interpolation is an animation change', () {
       final base = document(AnimationInterpolation.linear);
       final edited = readFscene(writeFscene(base));
-      final channels = edited.animations.values.single.channels;
-      final c = channels.single;
-      channels[0] = AnimationChannelSpec(
-        target: c.target,
-        targetName: c.targetName,
-        property: c.property,
-        timeline: c.timeline,
-        keyframes: c.keyframes,
-        interpolation: AnimationInterpolation.cubicSpline,
+      final clip = edited.resources.values
+          .whereType<AnimationClipResource>()
+          .single;
+      final t = clip.tracks.single;
+      final data = t.data as SampledTrackData;
+      clip.tracks[0] = AnimationTrackSpec(
+        target: t.target,
+        targetPath: t.targetPath,
+        property: t.property,
+        data: SampledTrackData(
+          timeline: data.timeline,
+          keyframes: data.keyframes,
+          interpolation: AnimationInterpolation.step,
+        ),
       );
       expect(diffScene(base, edited).animationsChanged, isTrue);
     });
@@ -363,7 +398,14 @@ void main() {
     "anim:${animId.toToken()}": {
       "name": "Walk",
       "duration": 1.0,
-      "channels": []
+      "channels": [
+        {
+          "target": "n:${nodeId.toToken()}",
+          "property": "translation",
+          "timeline": "chunk:${chunkId.toToken()}",
+          "keyframes": "chunk:${chunkId.toToken()}"
+        }
+      ]
     }
   },
   "payloads": {
@@ -384,7 +426,7 @@ void main() {
 }
 ''';
       final doc = readFscene(v5Json);
-      expect(doc.formatVersion, 6);
+      expect(doc.formatVersion, currentFsceneVersion);
 
       // The environment mirrors as a whole, so a procedural sky keeps its
       // authored sun direction and the mirror flag carries the reflection.
@@ -403,8 +445,11 @@ void main() {
       final skin = doc.skins[skinId]!;
       expect(skin.legacyLeftHanded, isTrue);
 
-      final anim = doc.animations[animId]!;
-      expect(anim.legacyLeftHanded, isTrue);
+      // The v6 migration flags the animation left-handed and the v7 one
+      // moves it into a clip, carrying the flag onto each sampled track.
+      final clip = doc.resources[animId]! as AnimationClipResource;
+      final data = clip.tracks.single.data as SampledTrackData;
+      expect(data.legacyLeftHanded, isTrue);
 
       final node = doc.nodes[nodeId]!;
       final trs = node.transform as TrsTransform;

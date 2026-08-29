@@ -1,0 +1,99 @@
+/// Codec for the animation player component.
+library;
+
+import 'package:scene/scene.dart';
+import 'package:scene/schema.dart';
+
+import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene3d/src/components/animation_player_component.dart';
+import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
+import 'package:scene3d/src/fscene/realize/skin_animation.dart';
+
+/// Codec for [AnimationPlayerComponent]. The clip list realizes from the
+/// document's animation clip resources once every node and component exists
+/// (an afterRealize pass, since tracks bind by node name and property tracks
+/// reach sibling components).
+class AnimationPlayerCodec
+    extends DeclarativeComponentCodec<AnimationPlayerComponent> {
+  @override
+  String get type => 'animationPlayer';
+
+  @override
+  ComponentSchema get schema => ComponentSchema(
+    type,
+    doc: 'Plays animation clips on this node\'s subtree.',
+    properties: propertySchema,
+  );
+
+  @override
+  List<ComponentField<AnimationPlayerComponent>> get fields => [
+    ComponentField(
+      const ComponentPropertyDef(
+        'clips',
+        ComponentPropertyKind.list,
+        doc: 'The animation clip resources this player can play.',
+        itemDef: ComponentPropertyDef(
+          'clip',
+          ComponentPropertyKind.resourceRef,
+          resourceKind: 'animationClip',
+        ),
+      ),
+      read: (component, context) => component.sourceClipIds.isEmpty
+          ? null
+          : ListValue([
+              for (final id in component.sourceClipIds) ResourceRefValue(id),
+            ]),
+    ),
+    ComponentField.string(
+      'autoplay',
+      defaultValue: '',
+      get: (c) => c.autoplay,
+      set: (c, v) => c.autoplay = v,
+      doc: 'The clip name to start playing on mount (empty for none).',
+    ),
+    ComponentField.number(
+      'speed',
+      defaultValue: 1.0,
+      get: (c) => c.speed,
+      set: (c, v) => c.speed = v,
+      doc: 'Playback speed multiplier.',
+    ),
+  ];
+
+  @override
+  AnimationPlayerComponent create(PropertyReader props) {
+    final component = AnimationPlayerComponent();
+    final clipIds = <LocalId>[
+      if (props.value('clips') case ListValue(:final values))
+        for (final value in values)
+          if (value is ResourceRefValue) value.id,
+    ];
+    component.sourceClipIds = clipIds;
+    final context = props.context;
+    // Clips build once every node and component exists: transform tracks
+    // resolve target names, and property tracks bind into sibling
+    // components through the registry.
+    context.afterRealize.add(() {
+      final registry = owner;
+      if (registry != null) {
+        component.player.propertyBinder = componentPropertyBinder(registry);
+      }
+      final animations = <engine.Animation>[];
+      final loops = <engine.Animation, engine.AnimationLoopBehavior>{};
+      for (final id in clipIds) {
+        final resource = context.document.resources[id];
+        if (resource is! AnimationClipResource) continue;
+        final animation = buildAnimationClip(
+          context.document,
+          resource,
+          (nodeId) => context.resolveNode?.call(nodeId),
+        );
+        if (animation == null) continue;
+        animations.add(animation);
+        loops[animation] = loopBehaviorOf(resource.loop);
+      }
+      component.setAnimations(animations, loopBehaviors: loops);
+    });
+    return component;
+  }
+}

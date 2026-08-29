@@ -309,9 +309,30 @@ SceneDocument buildSceneDocument(
     );
   }
 
-  // Animations (one keyframe timeline/value payload per channel).
+  // Animations become clip resources (one keyframe timeline/value payload
+  // per track). A player component on the first root lists them, so
+  // attachment is explicit and the imported model drops in ready to play
+  // (autoplay stays off).
+  final clipIds = <LocalId>[];
   for (final animation in doc.animations) {
-    _buildAnimation(document, animation, doc, bufferData, nodeIds);
+    final clipId = _buildAnimation(
+      document,
+      animation,
+      doc,
+      bufferData,
+      nodeIds,
+    );
+    if (clipId != null) clipIds.add(clipId);
+  }
+  if (clipIds.isNotEmpty && document.roots.isNotEmpty) {
+    document.nodes[document.roots.first]?.components.add(
+      ComponentSpec(
+        'animationPlayer',
+        properties: {
+          'clips': ListValue([for (final id in clipIds) ResourceRefValue(id)]),
+        },
+      ),
+    );
   }
 
   emitPhysics(document, doc, bufferData, nodeIds);
@@ -362,25 +383,24 @@ LocalId _buildSkin(
       .id;
 }
 
-void _buildAnimation(
+LocalId? _buildAnimation(
   SceneDocument document,
   GltfAnimation animation,
   GltfDocument doc,
   Uint8List bufferData,
   List<LocalId> nodeIds,
 ) {
-  final channels = <AnimationChannelSpec>[];
-  final pathChannels = <AnimationPathChannelSpec>[];
+  final tracks = <AnimationTrackSpec>[];
   for (final channel in animation.channels) {
     if (channel.pathTargets.isNotEmpty) {
-      _buildPathChannels(
+      _buildPathTracks(
         document,
         channel,
         animation,
         doc,
         bufferData,
         nodeIds,
-        pathChannels,
+        tracks,
       );
       continue;
     }
@@ -390,10 +410,10 @@ void _buildAnimation(
       continue;
     }
     final property = switch (channel.targetPath) {
-      'translation' => AnimationProperty.translation,
-      'rotation' => AnimationProperty.rotation,
-      'scale' => AnimationProperty.scale,
-      'weights' => AnimationProperty.weights,
+      'translation' => AnimationTrackProperties.translation,
+      'rotation' => AnimationTrackProperties.rotation,
+      'scale' => AnimationTrackProperties.scale,
+      'weights' => AnimationTrackProperties.weights,
       _ => null, // unknown target paths
     };
     if (property == null) continue;
@@ -417,8 +437,8 @@ void _buildAnimation(
     // per-keyframe target count is the output/input length ratio, a third of
     // it for a cubic spline.
     final componentCount = switch (property) {
-      AnimationProperty.rotation => 4,
-      AnimationProperty.weights =>
+      AnimationTrackProperties.rotation => 4,
+      AnimationTrackProperties.weights =>
         times.isEmpty ? 0 : values.length ~/ (times.length * (cubic ? 3 : 1)),
       _ => 3,
     };
@@ -432,44 +452,47 @@ void _buildAnimation(
         ? null
         : _floatPayload(document, floats, PayloadEncoding.floats);
 
-    channels.add(
-      AnimationChannelSpec(
+    tracks.add(
+      AnimationTrackSpec(
         target: nodeIds[target],
-        targetName: resolveGltfNodeName(doc.nodes[target].name, target),
+        targetPath: resolveGltfNodeName(doc.nodes[target].name, target),
         property: property,
-        timeline: _floatPayload(
-          document,
-          Float32List.fromList(times),
-          PayloadEncoding.floats,
+        data: SampledTrackData(
+          timeline: _floatPayload(
+            document,
+            Float32List.fromList(times),
+            PayloadEncoding.floats,
+          ),
+          keyframes: payload(gltf.values)!,
+          interpolation: interpolation,
+          inTangents: payload(gltf.inTangents),
+          outTangents: payload(gltf.outTangents),
         ),
-        keyframes: payload(gltf.values)!,
-        interpolation: interpolation,
-        inTangents: payload(gltf.inTangents),
-        outTangents: payload(gltf.outTangents),
       ),
     );
   }
-  if (channels.isEmpty && pathChannels.isEmpty) return;
-  document.addAnimation(
-    AnimationSpec(
-      document.newId(),
-      name: animation.name ?? '',
-      channels: channels,
-      pathChannels: pathChannels,
-    ),
-  );
+  if (tracks.isEmpty) return null;
+  return document
+      .addResource(
+        AnimationClipResource(
+          document.newId(),
+          name: animation.name ?? '',
+          tracks: tracks,
+        ),
+      )
+      .id;
 }
 
-// One path channel per target node of a KHR_animation_pointer channel, the
+// One path track per target node of a KHR_animation_pointer channel, the
 // targets sharing the timeline and keyframe payloads.
-void _buildPathChannels(
+void _buildPathTracks(
   SceneDocument document,
   GltfAnimationChannel channel,
   GltfAnimation animation,
   GltfDocument doc,
   Uint8List bufferData,
   List<LocalId> nodeIds,
-  List<AnimationPathChannelSpec> out,
+  List<AnimationTrackSpec> out,
 ) {
   if (channel.sampler < 0 || channel.sampler >= animation.samplers.length) {
     return;
@@ -513,18 +536,20 @@ void _buildPathChannels(
   for (final target in channel.pathTargets) {
     if (target.node < 0 || target.node >= nodeIds.length) continue;
     out.add(
-      AnimationPathChannelSpec(
+      AnimationTrackSpec(
         target: nodeIds[target.node],
-        targetName: resolveGltfNodeName(
+        targetPath: resolveGltfNodeName(
           doc.nodes[target.node].name,
           target.node,
         ),
-        path: target.path,
-        timeline: timeline,
-        keyframes: keyframes,
-        interpolation: interpolation,
-        inTangents: inTangentsPayload,
-        outTangents: outTangentsPayload,
+        property: AnimationTrackProperties.path(target.path),
+        data: SampledTrackData(
+          timeline: timeline,
+          keyframes: keyframes,
+          interpolation: interpolation,
+          inTangents: inTangentsPayload,
+          outTangents: outTangentsPayload,
+        ),
       ),
     );
   }

@@ -23,7 +23,15 @@ import 'package:scene3d/src/importer/in_memory_import.dart';
 import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart'
-    show AnimationInterpolation, SceneDocument, readFsceneb, writeFsceneb;
+    show
+        AnimationClipResource,
+        AnimationInterpolation,
+        AnimationTrackProperties,
+        AnimationTrackSpec,
+        SampledTrackData,
+        SceneDocument,
+        readFsceneb,
+        writeFsceneb;
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';
@@ -429,18 +437,25 @@ void main() {
     });
   }
 
-  test('the offline importer emits a path channel per pointer target', () {
+  test('the offline importer emits a path track per pointer target', () {
     final document = _offlineDocument(mesh: true);
-    final animation = document.animations.values.single;
+    final clip = document.resources.values
+        .whereType<AnimationClipResource>()
+        .single;
     final names = {
       for (final node in document.nodes.values) node.id: node.name,
     };
+    const prefix = AnimationTrackProperties.pathPrefix;
+    bool isPath(AnimationTrackSpec t) => t.property.startsWith(prefix);
+    bool isStep(AnimationTrackSpec t) =>
+        (t.data as SampledTrackData).interpolation ==
+        AnimationInterpolation.step;
 
     expect(
       [
-        for (final c in animation.pathChannels)
-          '${names[c.target]}:${c.path}'
-              '${c.interpolation == AnimationInterpolation.step ? ' (step)' : ''}',
+        for (final t in clip.tracks.where(isPath))
+          '${names[t.target]}:${t.property.substring(prefix.length)}'
+              '${isStep(t) ? ' (step)' : ''}',
       ],
       [
         'Mesh:primitives/0/material/baseColorFactor',
@@ -455,10 +470,10 @@ void main() {
     );
     expect(
       [
-        for (final c in animation.channels)
-          '${names[c.target]}:${c.property.name}',
+        for (final t in clip.tracks.where((t) => !isPath(t)))
+          '${names[t.target]}:${t.property}',
       ],
-      ['Mesh:translation'],
+      ['Mesh:${AnimationTrackProperties.translation}'],
     );
   });
 

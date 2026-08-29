@@ -173,11 +173,10 @@ class BatchComposer {
           PayloadChange(value: null),
           PayloadChange(value: _?),
         ) ||
-        (ChangeSlot.poolSkin, SkinChange(value: null), SkinChange(value: _?)) ||
         (
-          ChangeSlot.poolAnimation,
-          AnimationChange(value: null),
-          AnimationChange(value: _?),
+          ChangeSlot.poolSkin,
+          SkinChange(value: null),
+          SkinChange(value: _?),
         ) => true,
         _ => false,
       };

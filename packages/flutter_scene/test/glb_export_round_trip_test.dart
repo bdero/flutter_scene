@@ -40,7 +40,11 @@ void main() {
       expect(reimported.nodes.length, imported.nodes.length);
       expect(reimported.resources.length, imported.resources.length);
       expect(reimported.skins.length, imported.skins.length);
-      expect(reimported.animations.length, imported.animations.length);
+      // Clips are resources, so the resource count covers them.
+      expect(
+        reimported.resources.values.whereType<AnimationClipResource>().length,
+        imported.resources.values.whereType<AnimationClipResource>().length,
+      );
       expect(reimported.payloads.length, imported.payloads.length);
       // The importer is deterministic, so the two documents match byte for
       // byte, ids included.

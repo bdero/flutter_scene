@@ -229,17 +229,16 @@ SceneDocument _skinned({Vector3? ibmTranslation, double keyframeY = 1.0}) {
       bytes: _floatBytes([0, 0, 0, 0, keyframeY, 0]),
     ),
   );
-  doc.addAnimation(
-    AnimationSpec(
+  doc.addResource(
+    AnimationClipResource(
       _anim,
       name: 'move',
-      channels: [
-        AnimationChannelSpec(
+      tracks: [
+        AnimationTrackSpec(
           target: _joint,
-          targetName: 'joint',
-          property: AnimationProperty.translation,
-          timeline: _times,
-          keyframes: _keys,
+          targetPath: 'joint',
+          property: AnimationTrackProperties.translation,
+          data: SampledTrackData(timeline: _times, keyframes: _keys),
         ),
       ],
     ),
