@@ -39,6 +39,8 @@ import 'package:scene3d/src/fscene/realize/resource_realizer.dart';
 import 'package:scene3d/src/fscene/realize/stage.dart';
 import 'package:scene3d/src/importer/in_memory_import.dart';
 import '../terrain/terrain_doc_commands.dart';
+import 'package:scene3d/src/fscene/realize/skin_animation.dart'
+    show buildAnimationClip, loopBehaviorOf;
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -1596,6 +1598,19 @@ class EditorController extends ChangeNotifier {
           r.oldValue is ResourceChange &&
           (r.oldValue as ResourceChange).value == null,
     )) {
+      // A later edit resolves the new resource through the composed document
+      // (a player listing a new clip), so mirror it there. Host resource ids
+      // pass through composition unchanged.
+      final composed = _composed;
+      if (composed != null) {
+        for (final record in transaction.records) {
+          final created = (record.newValue as ResourceChange).value;
+          if (created == null) continue;
+          composed.resources[record.targetId] = created is AnimationClipResource
+              ? remapAnimationClip(created, (id) => id)
+              : created;
+        }
+      }
       final fmatCreates = transaction.records
           .map((r) => r.targetId)
           .where(_isFmatMaterial)
@@ -1632,6 +1647,20 @@ class EditorController extends ChangeNotifier {
       return;
     }
     if (_reflectTerrainPayloads(transaction)) return;
+    // An animation-clip edit rebuilds the affected engine animations and
+    // rebinds the live players in place, no re-realize (scrub state and the
+    // rest of the scene stay untouched).
+    if (transaction.records.every(
+      (r) =>
+          r.slot == ChangeSlot.poolResource &&
+          ((r.oldValue as ResourceChange).value is AnimationClipResource ||
+              (r.newValue as ResourceChange).value is AnimationClipResource),
+    )) {
+      _reflectAnimationClips(
+        transaction.records.map((r) => r.targetId).toSet(),
+      );
+      return;
+    }
     if (_reflectRemovedNodes(transaction)) return;
     if (_reflectRestoredNodes(transaction)) return;
     if (_reflectAddedNode(transaction)) return;
@@ -2099,6 +2128,48 @@ class EditorController extends ChangeNotifier {
   // Replaces components only on the nodes whose component lists changed.
   // Component codecs are synchronous once the retained resource realizer has
   // loaded the document, so this avoids rebuilding unrelated nodes/resources.
+  // Rebuilds the engine animations of every live player referencing an
+  // edited clip and rebinds it in place, mirroring the edit onto the
+  // composed document when one exists.
+  void _reflectAnimationClips(Set<LocalId> ids) {
+    if (_composed != null) {
+      for (final id in ids) {
+        final clip = document.resources[id];
+        if (clip is AnimationClipResource) {
+          _composed!.resources[id] = remapAnimationClip(clip, (x) => x);
+        } else {
+          _composed!.resources.remove(id);
+        }
+      }
+    }
+    final doc = displayDocument;
+    final players = <AnimationPlayerComponent>[];
+    void walk(Node node) {
+      players.addAll(node.getComponents<AnimationPlayerComponent>());
+      node.children.forEach(walk);
+    }
+
+    walk(scene.root);
+    for (final player in players) {
+      if (!player.sourceClipIds.any(ids.contains)) continue;
+      final animations = <Animation>[];
+      final loops = <Animation, AnimationLoopBehavior>{};
+      for (final id in player.sourceClipIds) {
+        final resource = doc.resources[id];
+        if (resource is! AnimationClipResource) continue;
+        final animation = buildAnimationClip(
+          doc,
+          resource,
+          (nodeId) => _liveById[nodeId],
+        );
+        if (animation == null) continue;
+        animations.add(animation);
+        loops[animation] = loopBehaviorOf(resource.loop);
+      }
+      player.setAnimations(animations, loopBehaviors: loops);
+    }
+  }
+
   bool _reflectComponents(Transaction transaction) {
     if (_resourceRealizer == null) return false;
     if (!transaction.records.every(
