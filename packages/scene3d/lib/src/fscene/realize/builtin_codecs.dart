@@ -36,6 +36,7 @@ import 'package:scene3d/src/fscene/realize/particle_emitter_codec.dart';
 import 'package:scene3d/src/fscene/realize/render_extras_codecs.dart';
 import 'package:scene3d/src/fscene/realize/resource_copy.dart';
 import 'package:scene3d/src/fscene/realize/resource_origin.dart';
+import 'package:scene3d/src/fscene/realize/terrain_codec.dart';
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/mesh.dart';
 
@@ -68,6 +69,7 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(ReflectionProbeCodec())
     ..register(SpotLightCodec())
     ..register(CameraCodec())
+    ..register(TerrainCodec())
     ..register(EnvironmentVolumeCodec())
     ..register(IrradianceVolumeCodec());
   for (final register in hostComponentCodecRegistrars) {
