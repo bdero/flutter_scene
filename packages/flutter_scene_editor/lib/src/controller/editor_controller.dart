@@ -2661,11 +2661,22 @@ class EditorController extends ChangeNotifier {
   }
 
   Future<void> _rebuildScene() async {
-    // Expand prefab instances before realizing. Documents with no eager
-    // instance realize unchanged, so non-prefab scenes are untouched.
-    final hasEagerInstance = document.nodes.values.any(
-      (n) => n.instance != null && n.instance!.load == LoadPolicy.eager,
-    );
+    // Expand prefab instances (and inline external clip references) before
+    // realizing. Documents needing neither realize unchanged.
+    final hasEagerInstance =
+        document.nodes.values.any(
+          (n) => n.instance != null && n.instance!.load == LoadPolicy.eager,
+        ) ||
+        document.nodes.values.any(
+          (n) => n.components.any(
+            (c) =>
+                c.type == 'animationPlayer' &&
+                c.properties['clips'] is ListValue &&
+                (c.properties['clips']! as ListValue).values.any(
+                  (v) => externalClipRef(v) != null,
+                ),
+          ),
+        );
     final SceneDocument toRealize;
     if (hasEagerInstance) {
       final origins = <LocalId, PrefabMemberOrigin>{};

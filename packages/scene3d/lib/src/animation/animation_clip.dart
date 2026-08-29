@@ -205,15 +205,26 @@ class AnimationClip {
     _bindTarget.internalRenderScene?.notifySceneMutated();
   }
 
+  /// Maps a track's authored node name to the name to resolve in the bound
+  /// hierarchy (a bone map for retargeting differently named rigs). Applied
+  /// on (re)bind; identity when null.
+  String Function(String name)? nameMap;
+
   /// Binds [_animation] to the node subtree rooted at [bindTarget].
   ///
   /// Only channels whose [BindKey.nodeName] is found in the subtree and is
   /// allowed by [mask] are retained; missing or masked-out nodes are
   /// silently ignored.
-  AnimationClip(this._animation, this._bindTarget, {AnimationMask? mask})
-    : _mask = mask {
+  AnimationClip(
+    this._animation,
+    this._bindTarget, {
+    AnimationMask? mask,
+    this.nameMap,
+  }) : _mask = mask {
     _bindToTarget(_bindTarget);
   }
+
+  String _mapped(String name) => nameMap?.call(name) ?? name;
 
   /// Starts (or resumes) playback. Equivalent to setting [playing] to
   /// `true`.
@@ -367,7 +378,7 @@ class AnimationClip {
     for (final channel in _animation.channels) {
       final channelTarget = resolveAnimationTarget(
         target,
-        channel.bindTarget.nodeName,
+        _mapped(channel.bindTarget.nodeName),
       );
       if (channelTarget == null) {
         final bind = channel.bindTarget;
@@ -383,16 +394,15 @@ class AnimationClip {
     assert(_checkAnyChannelBound(target, resolvedChannels));
   }
 
-  // Resolves a track's name path against the bind root. An empty path is the
-  // root itself; a single segment also matches any descendant with that name
-  // (the classic retarget-friendly resolution); a multi-segment path walks
-  // name by name.
-  static Node? _resolveTrackTarget(Node root, String path) {
+  // Resolves a track's name path against the bind root (through the bone
+  // map when one is set). An empty path is the root itself; a single
+  // segment resolves like a channel (see [resolveAnimationTarget]); a
+  // multi-segment path walks name by name.
+  Node? _resolveTrackTarget(Node root, String path) {
     if (path.isEmpty) return root;
-    final segments = path.split('/');
+    final segments = [for (final s in path.split('/')) _mapped(s)];
     if (segments.length == 1) {
-      final name = segments.single;
-      return name == root.name ? root : root.getChildByName(name);
+      return resolveAnimationTarget(root, segments.single);
     }
     if (segments.first == root.name) {
       return root.getChildByNamePath(segments.skip(1));

@@ -17,6 +17,8 @@ import 'package:scene/schema.dart' show ComponentPropertyKind;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../controller/editor_controller.dart';
+import '../io/glb_import_options.dart' show GlbImportOptions;
+import '../io/scene_io.dart' show importAnimationLibrary, listLibraryClipNames;
 
 /// Shared animation-editing state: which player and clip are active, the
 /// playhead, and whether record is armed. The shell owns one; the panel
@@ -364,6 +366,31 @@ class _AnimationPanelState extends State<AnimationPanel>
     return null;
   }
 
+  // The SOURCE document's player spec, the one clip-list edits rewrite (the
+  // composed copy holds inlined external refs that must never bake back).
+  ComponentSpec? _sourcePlayerSpec(LocalId nodeId) {
+    final node = controller.document.nodes[nodeId];
+    if (node == null) return null;
+    for (final component in node.components) {
+      if (component.type == 'animationPlayer') return component;
+    }
+    return null;
+  }
+
+  // The source clip list re-encoded for setComponentProperties, ready for
+  // appending.
+  List<Object> _sourceClipParams(LocalId nodeId) {
+    final clips = _sourcePlayerSpec(nodeId)?.properties['clips'];
+    if (clips is! ListValue) return [];
+    return [
+      for (final value in clips.values)
+        if (value is ResourceRefValue)
+          {r'$resource': value.id.toToken()}
+        else if (externalClipRef(value) case final ref?)
+          {'asset': ref.asset.key, 'clip': ref.clip},
+    ];
+  }
+
   /// The clip resources the active player references (editable ones live in
   /// the source document).
   List<AnimationClipResource> _playerClips(LocalId nodeId) {
@@ -463,26 +490,65 @@ class _AnimationPanelState extends State<AnimationPanel>
 
   Future<void> _createClip() async {
     final playerNode = editing.playerNode;
-    if (playerNode == null) return;
+    if (playerNode == null || _sourcePlayerSpec(playerNode) == null) return;
     final name = await _promptForName(context, 'New clip name');
     if (name == null || name.isEmpty) return;
     final created = await controller.run('createAnimationClip', {'name': name});
     final clipId = created.records.single.targetId;
-    final spec = _playerSpec(playerNode);
-    final existing = spec?.properties['clips'];
     await controller.run('setComponentProperties', {
       'nodeId': playerNode.toToken(),
       'componentType': 'animationPlayer',
       'properties': {
         'clips': [
-          if (existing is ListValue)
-            for (final value in existing.values)
-              if (value is ResourceRefValue) value.id.toToken(),
-          clipId.toToken(),
+          ..._sourceClipParams(playerNode),
+          {r'$resource': clipId.toToken()},
         ],
       },
     });
     editing.activate(playerNode, clipId);
+  }
+
+  Future<void> _linkLibraryClips() async {
+    final playerNode = editing.playerNode;
+    if (playerNode == null || _sourcePlayerSpec(playerNode) == null) return;
+    final asset = await _promptForName(
+      context,
+      'Library path (a .glb to import, or an imported/*.fsceneb)',
+    );
+    if (asset == null || asset.isEmpty || !mounted) return;
+    String libraryAsset;
+    List<String> clips;
+    try {
+      if (asset.toLowerCase().endsWith('.glb') ||
+          asset.toLowerCase().endsWith('.gltf')) {
+        final imported = await importAnimationLibrary(
+          controller,
+          asset,
+          const GlbImportOptions(),
+        );
+        libraryAsset = imported.asset;
+        clips = imported.clips;
+      } else {
+        libraryAsset = asset;
+        clips = listLibraryClipNames(controller, asset);
+      }
+    } catch (error) {
+      debugPrint('Animation library import failed: $error');
+      return;
+    }
+    if (clips.isEmpty || !mounted) return;
+    final chosen = await _pickClipNames(context, libraryAsset, clips);
+    if (chosen == null || chosen.isEmpty) return;
+    await controller.run('setComponentProperties', {
+      'nodeId': playerNode.toToken(),
+      'componentType': 'animationPlayer',
+      'properties': {
+        'clips': [
+          ..._sourceClipParams(playerNode),
+          for (final clip in chosen) {'asset': libraryAsset, 'clip': clip},
+        ],
+      },
+    });
   }
 
   LocalId? _trackTargetNode(AnimationTrackSpec track) {
@@ -715,12 +781,18 @@ class _AnimationPanelState extends State<AnimationPanel>
                 editing.activate(playerNode, id);
               },
             ),
-          if (playerNode != null)
+          if (playerNode != null) ...[
             IconButton(
               tooltip: 'New clip',
               icon: const Icon(Icons.add, size: 18),
               onPressed: _createClip,
             ),
+            IconButton(
+              tooltip: 'Link clips from an animation library',
+              icon: const Icon(Icons.library_add, size: 16),
+              onPressed: _linkLibraryClips,
+            ),
+          ],
           const Spacer(),
           if (_activeClip != null) ...[
             if (!_clipEditable)
@@ -1103,6 +1175,50 @@ class _AnimationPanelState extends State<AnimationPanel>
     );
     if (choice == 'delete') await _deleteKey(hit.$1, hit.$2);
   }
+}
+
+Future<List<String>?> _pickClipNames(
+  BuildContext context,
+  String asset,
+  List<String> clips,
+) {
+  final selected = {for (final clip in clips) clip: true};
+  return showDialog<List<String>>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text('Link clips from $asset'),
+        content: SizedBox(
+          width: 320,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final clip in clips)
+                CheckboxListTile(
+                  dense: true,
+                  title: Text(clip),
+                  value: selected[clip],
+                  onChanged: (v) => setState(() => selected[clip] = v ?? false),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop([
+              for (final clip in clips)
+                if (selected[clip] ?? false) clip,
+            ]),
+            child: const Text('Link'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 Future<String?> _promptForName(BuildContext context, String title) {

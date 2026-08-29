@@ -346,6 +346,8 @@ void _expectNoDanglingRefs(SceneDocument doc) {
         break;
       case EnvironmentResource():
         break;
+      case BoneMapResource():
+        break;
       case AnimationClipResource clip:
         for (final track in clip.tracks) {
           if (track.target != null) {

@@ -21,6 +21,7 @@ export 'src/specs.dart'
         AnimationTrackSpec,
         AssetEnvironment,
         Attachment,
+        BoneMapResource,
         BoundsSpec,
         ComponentSpec,
         ConstantEnvironment,
@@ -133,8 +134,10 @@ export 'src/compose/compose.dart'
     show
         applyPrefabOverride,
         AsyncPrefabLoader,
+        buildExternalClipRef,
         composeScene,
         composeSceneAsync,
+        externalClipRef,
         PrefabMemberOrigin,
         PrefabOverrideAspect,
         prefabOverrideAspect,

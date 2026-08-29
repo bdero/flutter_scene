@@ -98,14 +98,26 @@ LocalId copyResourceInto(
           asset: asset,
         ),
       );
+    case BoneMapResource():
+      dest.addResource(
+        BoneMapResource(
+          resourceId,
+          name: res.name,
+          entries: Map.of(res.entries),
+        ),
+      );
     case AnimationClipResource():
       for (final track in res.tracks) {
         if (track.data case SampledTrackData(
           :final timeline,
           :final keyframes,
+          :final inTangents,
+          :final outTangents,
         )) {
           _copyPayload(dest, source, timeline);
           _copyPayload(dest, source, keyframes);
+          if (inTangents != null) _copyPayload(dest, source, inTangents);
+          if (outTangents != null) _copyPayload(dest, source, outTangents);
         }
       }
       dest.addResource(remapAnimationClip(res, (id) => id));

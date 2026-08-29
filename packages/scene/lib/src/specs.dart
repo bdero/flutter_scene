@@ -1614,6 +1614,24 @@ class AnimationClipResource extends ResourceSpec {
   final List<AnimationEventKey> events;
 }
 
+/// A bone-name map for rebinding animation clips across differently named
+/// rigs: source names (the names a clip's tracks target) to target names
+/// (the names in the hierarchy being driven). Referenced by a player
+/// component and applied to every clip it plays, so a rig is remapped once,
+/// not per track per clip.
+/// {@category Documents}
+class BoneMapResource extends ResourceSpec {
+  /// Creates a bone map resource.
+  BoneMapResource(super.id, {this.name = '', Map<String, String>? entries})
+    : entries = entries ?? {};
+
+  /// The map's display name.
+  final String name;
+
+  /// Source name to target name.
+  final Map<String, String> entries;
+}
+
 /// Deep-copies [clip] with every [LocalId] it holds (its own id, track
 /// targets, payload chunks, and refs inside discrete keys) passed through
 /// [remap]. Used by prefab composition and cross-document grafts.
