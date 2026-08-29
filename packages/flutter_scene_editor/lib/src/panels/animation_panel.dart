@@ -17,6 +17,7 @@ import 'package:scene/schema.dart' show ComponentPropertyKind;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../controller/editor_controller.dart';
+import 'curve_editor.dart';
 import '../io/glb_import_options.dart' show GlbImportOptions;
 import '../io/scene_io.dart' show importAnimationLibrary, listLibraryClipNames;
 
@@ -304,6 +305,8 @@ class _AnimationPanelState extends State<AnimationPanel>
   final int _fps = 60;
   bool _snap = true;
   bool _playing = false;
+  bool _curveMode = false;
+  int _selectedTrack = 0;
   Ticker? _ticker;
   Duration _lastTick = Duration.zero;
   final ScrollController _vertical = ScrollController();
@@ -846,6 +849,14 @@ class _AnimationPanelState extends State<AnimationPanel>
               onPressed: () => setState(() => _snap = !_snap),
             ),
             IconButton(
+              tooltip: _curveMode ? 'Dopesheet' : 'Curve editor',
+              icon: Icon(
+                _curveMode ? Icons.view_timeline : Icons.show_chart,
+                size: 16,
+              ),
+              onPressed: () => setState(() => _curveMode = !_curveMode),
+            ),
+            IconButton(
               tooltip: 'Zoom out',
               icon: const Icon(Icons.zoom_out, size: 16),
               onPressed: () => setState(
@@ -885,7 +896,20 @@ class _AnimationPanelState extends State<AnimationPanel>
         children: [
           SizedBox(width: _trackListWidth, child: _trackList(scheme, clip)),
           VerticalDivider(width: 1, color: scheme.outlineVariant),
-          Expanded(child: _dopesheet(scheme, clip)),
+          Expanded(
+            child: _curveMode
+                ? AnimationCurveEditor(
+                    controller: controller,
+                    editing: editing,
+                    trackIndex: _selectedTrack.clamp(
+                      0,
+                      clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
+                    ),
+                    snapFps: _snap ? _fps : 0,
+                    onScrub: (t) => _seek(t),
+                  )
+                : _dopesheet(scheme, clip),
+          ),
         ],
       ),
     );
@@ -922,78 +946,84 @@ class _AnimationPanelState extends State<AnimationPanel>
               final label = track.targetPath.isEmpty
                   ? track.property
                   : '${track.targetPath} · ${track.property}';
-              return SizedBox(
-                height: _rowHeight,
-                child: Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Tooltip(
-                        message: label,
-                        waitDuration: const Duration(milliseconds: 600),
-                        child: Text(
-                          label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: track.muted
-                                ? scheme.onSurfaceVariant
-                                : scheme.onSurface,
+              return InkWell(
+                onTap: () => setState(() => _selectedTrack = index),
+                child: Container(
+                  height: _rowHeight,
+                  color: _selectedTrack == index
+                      ? scheme.primaryContainer.withValues(alpha: 0.35)
+                      : null,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Tooltip(
+                          message: label,
+                          waitDuration: const Duration(milliseconds: 600),
+                          child: Text(
+                            label,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: track.muted
+                                  ? scheme.onSurfaceVariant
+                                  : scheme.onSurface,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    _tinyIconButton(
-                      icon: Icons.fiber_manual_record,
-                      tooltip: 'Key at playhead',
-                      color: scheme.onSurfaceVariant,
-                      onPressed: _clipEditable
-                          ? () => _keyTrackAtPlayhead(index)
-                          : null,
-                    ),
-                    _tinyIconButton(
-                      icon: track.muted
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                      tooltip: track.muted ? 'Unmute' : 'Mute',
-                      color: track.muted
-                          ? scheme.tertiary
-                          : scheme.onSurfaceVariant,
-                      onPressed: _clipEditable
-                          ? () => controller.run('setAnimationTrackFlags', {
-                              'clipId': editing.clipId!.toToken(),
-                              'track': index,
-                              'muted': !track.muted,
-                            })
-                          : null,
-                    ),
-                    _tinyIconButton(
-                      icon: track.locked ? Icons.lock : Icons.lock_open,
-                      tooltip: track.locked ? 'Unlock' : 'Lock',
-                      color: track.locked
-                          ? scheme.tertiary
-                          : scheme.onSurfaceVariant,
-                      onPressed: _clipEditable
-                          ? () => controller.run('setAnimationTrackFlags', {
-                              'clipId': editing.clipId!.toToken(),
-                              'track': index,
-                              'locked': !track.locked,
-                            })
-                          : null,
-                    ),
-                    _tinyIconButton(
-                      icon: Icons.close,
-                      tooltip: 'Remove track',
-                      color: scheme.onSurfaceVariant,
-                      onPressed: _clipEditable
-                          ? () => controller.run('removeAnimationTrack', {
-                              'clipId': editing.clipId!.toToken(),
-                              'track': index,
-                            })
-                          : null,
-                    ),
-                    const SizedBox(width: 4),
-                  ],
+                      _tinyIconButton(
+                        icon: Icons.fiber_manual_record,
+                        tooltip: 'Key at playhead',
+                        color: scheme.onSurfaceVariant,
+                        onPressed: _clipEditable
+                            ? () => _keyTrackAtPlayhead(index)
+                            : null,
+                      ),
+                      _tinyIconButton(
+                        icon: track.muted
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                        tooltip: track.muted ? 'Unmute' : 'Mute',
+                        color: track.muted
+                            ? scheme.tertiary
+                            : scheme.onSurfaceVariant,
+                        onPressed: _clipEditable
+                            ? () => controller.run('setAnimationTrackFlags', {
+                                'clipId': editing.clipId!.toToken(),
+                                'track': index,
+                                'muted': !track.muted,
+                              })
+                            : null,
+                      ),
+                      _tinyIconButton(
+                        icon: track.locked ? Icons.lock : Icons.lock_open,
+                        tooltip: track.locked ? 'Unlock' : 'Lock',
+                        color: track.locked
+                            ? scheme.tertiary
+                            : scheme.onSurfaceVariant,
+                        onPressed: _clipEditable
+                            ? () => controller.run('setAnimationTrackFlags', {
+                                'clipId': editing.clipId!.toToken(),
+                                'track': index,
+                                'locked': !track.locked,
+                              })
+                            : null,
+                      ),
+                      _tinyIconButton(
+                        icon: Icons.close,
+                        tooltip: 'Remove track',
+                        color: scheme.onSurfaceVariant,
+                        onPressed: _clipEditable
+                            ? () => controller.run('removeAnimationTrack', {
+                                'clipId': editing.clipId!.toToken(),
+                                'track': index,
+                              })
+                            : null,
+                      ),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
                 ),
               );
             },
