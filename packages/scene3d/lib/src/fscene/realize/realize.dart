@@ -378,70 +378,84 @@ void _serializeAnimations(
   Map<Node, LocalId> ids,
 ) {
   for (final animation in root.parsedAnimations) {
-    final channels = <AnimationChannelSpec>[];
-    final pathChannels = <AnimationPathChannelSpec>[];
+    final tracks = <AnimationTrackSpec>[];
     for (final channel in animation.channels) {
       final resolver = channel.resolver;
-      final nodeName = channel.bindTarget.nodeName;
-      if (resolver is engine.PathTimelineResolver) {
-        final target = engine.resolveAnimationTarget(root, nodeName);
-        final keyframes = _writeKeyframes(
-          document,
-          resolver.values,
-          resolver.inTangents,
-          resolver.outTangents,
-          Float32List.fromList,
-        );
-        pathChannels.add(
-          AnimationPathChannelSpec(
-            target: (target != null ? ids[target] : null) ?? document.newId(),
-            targetName: nodeName,
-            path: resolver.path,
-            timeline: _floatsPayload(
-              document,
-              Float32List.fromList(resolver.times),
-            ),
-            keyframes: keyframes.values,
-            interpolation: resolver.interpolation,
-            inTangents: keyframes.inTangents,
-            outTangents: keyframes.outTangents,
-          ),
-        );
-        continue;
-      }
-      final AnimationProperty property;
-      final engine.TimelineResolver timeline;
-      final _Keyframes keyframes;
+      final String property;
+      final AnimationTrackData? data;
       switch (resolver) {
-        case engine.TranslationTimelineResolver():
-          property = AnimationProperty.translation;
-          timeline = resolver;
-          keyframes = _writeKeyframes(
+        case engine.PathTimelineResolver():
+          property = AnimationTrackProperties.path(resolver.path);
+          data = _sampledData(
             document,
+            resolver,
+            resolver.values,
+            resolver.inTangents,
+            resolver.outTangents,
+            Float32List.fromList,
+          );
+        case engine.TranslationTimelineResolver():
+          property = AnimationTrackProperties.translation;
+          data = _sampledData(
+            document,
+            resolver,
             resolver.values,
             resolver.inTangents,
             resolver.outTangents,
             _packVec3,
           );
         case engine.RotationTimelineResolver():
-          property = AnimationProperty.rotation;
-          timeline = resolver;
-          keyframes = _writeKeyframes(
+          property = AnimationTrackProperties.rotation;
+          data = _sampledData(
             document,
+            resolver,
             resolver.values,
             resolver.inTangents,
             resolver.outTangents,
             _packQuaternions,
           );
         case engine.ScaleTimelineResolver():
-          property = AnimationProperty.scale;
-          timeline = resolver;
-          keyframes = _writeKeyframes(
+          property = AnimationTrackProperties.scale;
+          data = _sampledData(
             document,
+            resolver,
             resolver.values,
             resolver.inTangents,
             resolver.outTangents,
             _packVec3,
+          );
+        case engine.MorphWeightsTimelineResolver():
+          property = AnimationTrackProperties.weights;
+          data = _sampledData(
+            document,
+            resolver,
+            resolver.values,
+            resolver.inTangents,
+            resolver.outTangents,
+            Float32List.fromList,
+          );
+        case engine.CurveVectorResolver():
+          property = resolver.property == engine.AnimationProperty.translation
+              ? AnimationTrackProperties.translation
+              : AnimationTrackProperties.scale;
+          data = KeyframedTrackData(
+            lanes: [
+              if (resolver.x != null) _scalarLane('x', resolver.x!),
+              if (resolver.y != null) _scalarLane('y', resolver.y!),
+              if (resolver.z != null) _scalarLane('z', resolver.z!),
+            ],
+          );
+        case engine.CurveRotationResolver():
+          property = AnimationTrackProperties.rotation;
+          data = KeyframedTrackData(lanes: [_rotationLane(resolver.curve)]);
+        case engine.CurveWeightsResolver():
+          property = AnimationTrackProperties.weights;
+          data = KeyframedTrackData(
+            lanes: [
+              for (var i = 0; i < resolver.lanes.length; i++)
+                if (resolver.lanes[i] != null)
+                  _scalarLane('$i', resolver.lanes[i]!),
+            ],
           );
         default:
           debugPrint(
@@ -450,36 +464,153 @@ void _serializeAnimations(
           );
           continue;
       }
+      final nodeName = channel.bindTarget.nodeName;
       final target = engine.resolveAnimationTarget(root, nodeName);
-      channels.add(
-        AnimationChannelSpec(
-          // An unresolved target keeps a dangling id; the name fallback
-          // re-binds it at realization.
-          target: (target != null ? ids[target] : null) ?? document.newId(),
-          targetName: nodeName,
+      tracks.add(
+        AnimationTrackSpec(
+          // An unresolved target binds through the name path at realization.
+          target: target != null ? ids[target] : null,
+          targetPath: nodeName,
           property: property,
-          timeline: _floatsPayload(
-            document,
-            Float32List.fromList(timeline.times),
-          ),
-          keyframes: keyframes.values,
-          interpolation: timeline.interpolation,
-          inTangents: keyframes.inTangents,
-          outTangents: keyframes.outTangents,
+          data: data,
         ),
       );
     }
-    if (channels.isEmpty && pathChannels.isEmpty) continue;
-    document.addAnimation(
-      AnimationSpec(
+    for (final track in animation.propertyTracks) {
+      final data = _propertyTrackData(track);
+      if (data == null) continue;
+      tracks.add(
+        AnimationTrackSpec(
+          targetPath: track.targetPath,
+          property: track.property,
+          data: data,
+        ),
+      );
+    }
+    if (tracks.isEmpty && animation.events.isEmpty) continue;
+    document.addResource(
+      AnimationClipResource(
         document.newId(),
         name: animation.name,
-        channels: channels,
-        pathChannels: pathChannels,
+        tracks: tracks,
+        events: [
+          for (final event in animation.events)
+            AnimationEventKey(event.t, event.name, payload: event.payload),
+        ],
       ),
     );
   }
 }
+
+// A sampled resolver's payloads, with tangents only for a cubic spline.
+SampledTrackData _sampledData<T>(
+  SceneDocument document,
+  engine.TimelineResolver timeline,
+  List<T> values,
+  List<T>? inTangents,
+  List<T>? outTangents,
+  Float32List Function(List<T>) pack,
+) => SampledTrackData(
+  timeline: _floatsPayload(document, Float32List.fromList(timeline.times)),
+  keyframes: _floatsPayload(document, pack(values)),
+  interpolation: timeline.interpolation,
+  inTangents: inTangents == null
+      ? null
+      : _floatsPayload(document, pack(inTangents)),
+  outTangents: outTangents == null
+      ? null
+      : _floatsPayload(document, pack(outTangents)),
+);
+
+AnimationKeyInterp _specInterp(engine.CurveKeyMode mode) => switch (mode) {
+  engine.CurveKeyMode.linear => AnimationKeyInterp.linear,
+  engine.CurveKeyMode.constant => AnimationKeyInterp.constant,
+  engine.CurveKeyMode.bezier => AnimationKeyInterp.bezier,
+};
+
+ScalarCurveLane _scalarLane(String name, engine.ScalarCurve curve) =>
+    ScalarCurveLane(
+      name,
+      keys: [
+        for (var i = 0; i < curve.times.length; i++)
+          ScalarKey(
+            curve.times[i],
+            curve.values[i],
+            interp: _specInterp(curve.modes[i]),
+            inTangent: KeyTangent(
+              curve.tangents[i * 4],
+              curve.tangents[i * 4 + 1],
+            ),
+            outTangent: KeyTangent(
+              curve.tangents[i * 4 + 2],
+              curve.tangents[i * 4 + 3],
+            ),
+          ),
+      ],
+    );
+
+RotationCurveLane _rotationLane(engine.RotationCurve curve) =>
+    RotationCurveLane(
+      keys: [
+        for (var i = 0; i < curve.times.length; i++)
+          RotationKey(
+            curve.times[i],
+            Quaternion.copy(curve.values[i]),
+            interp: _specInterp(curve.modes[i]),
+            inTangent: KeyTangent(
+              curve.tangents[i * 4],
+              curve.tangents[i * 4 + 1],
+            ),
+            outTangent: KeyTangent(
+              curve.tangents[i * 4 + 2],
+              curve.tangents[i * 4 + 3],
+            ),
+          ),
+      ],
+    );
+
+AnimationTrackData? _propertyTrackData(engine.PropertyTrack track) =>
+    switch (track.evaluator) {
+      engine.LanesEvaluator(:final lanes) => KeyframedTrackData(
+        lanes: [
+          for (var i = 0; i < lanes.length; i++)
+            if (lanes[i] != null)
+              _scalarLane(_laneNameFor(track.kind, i), lanes[i]!),
+        ],
+      ),
+      engine.QuaternionEvaluator(:final curve) => KeyframedTrackData(
+        lanes: [_rotationLane(curve)],
+      ),
+      engine.DiscreteEvaluator(:final curve) => KeyframedTrackData(
+        lanes: [
+          DiscreteCurveLane(
+            keys: [
+              for (var i = 0; i < curve.times.length; i++)
+                DiscreteKey(curve.times[i], _wrapDiscrete(curve.values[i])),
+            ],
+          ),
+        ],
+      ),
+    };
+
+String _laneNameFor(engine.TrackValueKind kind, int index) {
+  const vector = ['x', 'y', 'z', 'w'];
+  const color = ['r', 'g', 'b', 'a'];
+  return switch (kind) {
+    engine.TrackValueKind.scalar => '',
+    engine.TrackValueKind.color => color[index],
+    _ => vector[index],
+  };
+}
+
+PropertyValue _wrapDiscrete(Object value) => switch (value) {
+  bool b => BoolValue(b),
+  int i => IntValue(i),
+  double d => DoubleValue(d),
+  String s => StringValue(s),
+  PropertyValue v => v,
+  _ => StringValue(value.toString()),
+};
 
 Float32List _packVec3(List<Vector3> values) {
   final out = Float32List(values.length * 3);
@@ -496,29 +627,6 @@ Float32List _packQuaternions(List<Quaternion> values) {
   }
   return out;
 }
-
-// A channel's keyframe payloads, with tangents only for a cubic spline.
-typedef _Keyframes = ({
-  LocalId values,
-  LocalId? inTangents,
-  LocalId? outTangents,
-});
-
-_Keyframes _writeKeyframes<T>(
-  SceneDocument document,
-  List<T> values,
-  List<T>? inTangents,
-  List<T>? outTangents,
-  Float32List Function(List<T>) pack,
-) => (
-  values: _floatsPayload(document, pack(values)),
-  inTangents: inTangents == null
-      ? null
-      : _floatsPayload(document, pack(inTangents)),
-  outTangents: outTangents == null
-      ? null
-      : _floatsPayload(document, pack(outTangents)),
-);
 
 LocalId _floatsPayload(SceneDocument document, Float32List floats) => document
     .addPayload(

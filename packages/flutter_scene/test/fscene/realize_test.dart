@@ -142,29 +142,27 @@ void main() {
           ),
           root: true,
         );
-        final anim = AnimationSpec(
-          source.newId(),
-          name: 'move',
-          channels: [
-            AnimationChannelSpec(
-              target: joint.id,
-              property: AnimationProperty.translation,
-              timeline: timesId,
-              keyframes: transId,
-            ),
-            AnimationChannelSpec(
-              target: joint.id,
-              property: AnimationProperty.rotation,
-              timeline: timesId,
-              keyframes: rotId,
-            ),
-          ],
+        source.addResource(
+          AnimationClipResource(
+            source.newId(),
+            name: 'move',
+            tracks: [
+              AnimationTrackSpec(
+                target: joint.id,
+                property: AnimationTrackProperties.translation,
+                data: SampledTrackData(timeline: timesId, keyframes: transId),
+              ),
+              AnimationTrackSpec(
+                target: joint.id,
+                property: AnimationTrackProperties.rotation,
+                data: SampledTrackData(timeline: timesId, keyframes: rotId),
+              ),
+            ],
+          ),
         );
-        source.addAnimation(anim);
 
         final json = jsonDecode(writeFscene(source)) as Map<String, dynamic>;
-        json['fscene'] = 5;
-        final doc = readFscene(jsonEncode(json));
+        final doc = readFscene(jsonEncode(_asFormat5(json)));
 
         final ibmFloats = Float32List.fromList([
           1,
@@ -234,36 +232,39 @@ void main() {
       final rotInId = floats();
       final rotOutId = floats();
       final joint = source.createNode(name: 'joint', root: true);
-      source.addAnimation(
-        AnimationSpec(
+      source.addResource(
+        AnimationClipResource(
           source.newId(),
           name: 'curve',
-          channels: [
-            AnimationChannelSpec(
+          tracks: [
+            AnimationTrackSpec(
               target: joint.id,
-              property: AnimationProperty.translation,
-              timeline: timesId,
-              keyframes: valuesId,
-              interpolation: AnimationInterpolation.cubicSpline,
-              inTangents: inId,
-              outTangents: outId,
+              property: AnimationTrackProperties.translation,
+              data: SampledTrackData(
+                timeline: timesId,
+                keyframes: valuesId,
+                interpolation: AnimationInterpolation.cubicSpline,
+                inTangents: inId,
+                outTangents: outId,
+              ),
             ),
-            AnimationChannelSpec(
+            AnimationTrackSpec(
               target: joint.id,
-              property: AnimationProperty.rotation,
-              timeline: timesId,
-              keyframes: rotValuesId,
-              interpolation: AnimationInterpolation.cubicSpline,
-              inTangents: rotInId,
-              outTangents: rotOutId,
+              property: AnimationTrackProperties.rotation,
+              data: SampledTrackData(
+                timeline: timesId,
+                keyframes: rotValuesId,
+                interpolation: AnimationInterpolation.cubicSpline,
+                inTangents: rotInId,
+                outTangents: rotOutId,
+              ),
             ),
           ],
         ),
       );
 
       final json = jsonDecode(writeFscene(source)) as Map<String, dynamic>;
-      json['fscene'] = 5;
-      final doc = readFscene(jsonEncode(json));
+      final doc = readFscene(jsonEncode(_asFormat5(json)));
       void put(LocalId id, List<double> values) => doc.payload(id)!.bytes =
           Uint8List.sublistView(Float32List.fromList(values));
       put(timesId, [0.0]);
@@ -385,4 +386,30 @@ void main() {
       expect((spec.properties['tag'] as StringValue).value, 'hello');
     });
   });
+}
+
+// Relabels a current document as format 5, moving its clips' transform
+// tracks back into the document-level animation pool format 5 stored.
+Map<String, dynamic> _asFormat5(Map<String, dynamic> json) {
+  final resources = json['resources'] as Map<String, dynamic>;
+  final pool = <String, dynamic>{};
+  for (final key in resources.keys.toList()) {
+    final clip = resources[key] as Map<String, dynamic>;
+    if (clip['kind'] != 'animationClip') continue;
+    resources.remove(key);
+    pool[key] = {
+      'name': clip['name'],
+      'channels': [
+        for (final track in clip['tracks'] as List)
+          {
+            'target': track['target'],
+            'property': (track['property'] as String).split('.').last,
+            ...(track['data'] as Map<String, dynamic>)..remove('kind'),
+          },
+      ],
+    };
+  }
+  return json
+    ..['animations'] = pool
+    ..['fscene'] = 5;
 }

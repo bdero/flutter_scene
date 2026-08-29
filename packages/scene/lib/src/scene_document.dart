@@ -6,7 +6,7 @@ import 'package:scene/src/specs.dart';
 /// The `.fscene` format version this build reads and writes. Newer documents
 /// are refused; older ones migrate on read.
 /// {@category Serialization}
-const int currentFsceneVersion = 6;
+const int currentFsceneVersion = 7;
 
 /// One `.fsceneb` container chunk this build does not recognize, preserved
 /// verbatim so a rewrite carries it through.
@@ -31,7 +31,7 @@ class UnknownChunk {
 /// into a live `Node` graph.
 ///
 /// A document owns one global [documentId] and id-keyed pools of [nodes],
-/// [resources], [skins], [animations], and [payloads], plus the scene-wide
+/// [resources], [skins], and [payloads], plus the scene-wide
 /// [stage] settings. Ids are minted from [allocator]; references between
 /// entities are by [LocalId]. This type holds the data only; encoding (JSON
 /// and packed binary), composition (prefab overrides), and realization live
@@ -87,9 +87,6 @@ class SceneDocument {
 
   /// Skins, keyed by id.
   final Map<LocalId, SkinSpec> skins = {};
-
-  /// Animations, keyed by id.
-  final Map<LocalId, AnimationSpec> animations = {};
 
   /// The binary chunk manifest, keyed by id.
   final Map<LocalId, PayloadSpec> payloads = {};
@@ -156,12 +153,6 @@ class SceneDocument {
     return skin;
   }
 
-  /// Registers a pre-built [animation] and returns it.
-  AnimationSpec addAnimation(AnimationSpec animation) {
-    animations[animation.id] = animation;
-    return animation;
-  }
-
   /// Registers a pre-built [payload] and returns it.
   PayloadSpec addPayload(PayloadSpec payload) {
     payloads[payload.id] = payload;
@@ -176,9 +167,6 @@ class SceneDocument {
 
   /// The skin with [id], or null.
   SkinSpec? skin(LocalId id) => skins[id];
-
-  /// The animation with [id], or null.
-  AnimationSpec? animation(LocalId id) => animations[id];
 
   /// The payload with [id], or null.
   PayloadSpec? payload(LocalId id) => payloads[id];
@@ -197,7 +185,6 @@ class SceneDocument {
     nodes.keys.forEach(add);
     resources.keys.forEach(add);
     skins.keys.forEach(add);
-    animations.keys.forEach(add);
     payloads.keys.forEach(add);
     return sessions;
   }

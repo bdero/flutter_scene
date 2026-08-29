@@ -145,7 +145,11 @@ void _expectEquivalent(SceneDocument actual, SceneDocument expected) {
   expect(actual.nodes.length, expected.nodes.length, reason: 'nodes');
   expect(actual.resources.length, expected.resources.length, reason: 'res');
   expect(actual.skins.length, expected.skins.length, reason: 'skins');
-  expect(actual.animations.length, expected.animations.length, reason: 'anim');
+  expect(
+    actual.resources.values.whereType<AnimationClipResource>().length,
+    expected.resources.values.whereType<AnimationClipResource>().length,
+    reason: 'anim',
+  );
   expect(actual.payloads.length, expected.payloads.length, reason: 'payloads');
   final a = actual.payloads.values.map((p) => p.bytes).toList();
   final b = expected.payloads.values.map((p) => p.bytes).toList();

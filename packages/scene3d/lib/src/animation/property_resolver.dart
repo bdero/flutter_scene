@@ -626,3 +626,117 @@ class PathTimelineResolver extends TimelineResolver {
     }
   }
 }
+
+/// A translation or scale resolver over authored per-component curves.
+/// A null lane holds the bind pose's component.
+/// {@category Animation}
+class CurveVectorResolver implements PropertyResolver {
+  /// Creates a curve resolver for [property] (translation or scale) from
+  /// optional per-component lanes.
+  CurveVectorResolver(this.property, {this.x, this.y, this.z})
+    : assert(
+        property == AnimationProperty.translation ||
+            property == AnimationProperty.scale,
+      );
+
+  /// Which transform property this drives.
+  final AnimationProperty property;
+
+  /// The per-component curves; null lanes rest at the bind pose.
+  final ScalarCurve? x, y, z;
+
+  @override
+  double getEndTime() {
+    var end = 0.0;
+    for (final lane in [x, y, z]) {
+      if (lane != null && lane.endTime > end) end = lane.endTime;
+    }
+    return end;
+  }
+
+  @override
+  void apply(AnimationTransforms target, double timeInSeconds, double weight) {
+    final rest = property == AnimationProperty.translation
+        ? target.bindPose.translation
+        : target.bindPose.scale;
+    final value = Vector3(
+      x?.evaluate(timeInSeconds, rest.x) ?? rest.x,
+      y?.evaluate(timeInSeconds, rest.y) ?? rest.y,
+      z?.evaluate(timeInSeconds, rest.z) ?? rest.z,
+    );
+    if (property == AnimationProperty.translation) {
+      target.animatedPose.translation +=
+          (value - target.bindPose.translation) * weight;
+    } else {
+      final scale = Vector3(
+        1,
+        1,
+        1,
+      ).lerp(value.divided(target.bindPose.scale), weight);
+      target.animatedPose.scale = Vector3(
+        target.animatedPose.scale.x * scale.x,
+        target.animatedPose.scale.y * scale.y,
+        target.animatedPose.scale.z * scale.z,
+      );
+    }
+  }
+}
+
+/// A rotation resolver over an authored [RotationCurve].
+/// {@category Animation}
+class CurveRotationResolver implements PropertyResolver {
+  /// Creates a rotation curve resolver.
+  CurveRotationResolver(this.curve);
+
+  /// The rotation curve.
+  final RotationCurve curve;
+
+  final Quaternion _scratch = Quaternion.identity();
+
+  @override
+  double getEndTime() => curve.endTime;
+
+  @override
+  void apply(AnimationTransforms target, double timeInSeconds, double weight) {
+    if (!curve.evaluate(timeInSeconds, _scratch)) return;
+    target.animatedPose.rotation = target.animatedPose.rotation.slerp(
+      _scratch,
+      weight,
+    );
+  }
+}
+
+/// A morph-weights resolver over authored per-target curves (lane index =
+/// morph target index). A null lane rests at the bind weights.
+/// {@category Animation}
+class CurveWeightsResolver implements PropertyResolver {
+  /// Creates a weights curve resolver.
+  CurveWeightsResolver(this.lanes);
+
+  /// One optional curve per morph target index.
+  final List<ScalarCurve?> lanes;
+
+  @override
+  double getEndTime() {
+    var end = 0.0;
+    for (final lane in lanes) {
+      if (lane != null && lane.endTime > end) end = lane.endTime;
+    }
+    return end;
+  }
+
+  @override
+  void apply(AnimationTransforms target, double timeInSeconds, double weight) {
+    final animated = target.animatedMorphWeights;
+    final bind = target.bindMorphWeights;
+    if (animated == null || bind == null) return;
+    final count = lanes.length < animated.length
+        ? lanes.length
+        : animated.length;
+    for (var i = 0; i < count; i++) {
+      final lane = lanes[i];
+      if (lane == null) continue;
+      animated[i] += (lane.evaluate(timeInSeconds, bind[i]) - bind[i]) * weight;
+    }
+  }
+}

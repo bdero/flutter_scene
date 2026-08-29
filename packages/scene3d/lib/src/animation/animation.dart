@@ -66,39 +66,80 @@ class AnimationChannel {
   AnimationChannel({required this.bindTarget, required this.resolver});
 }
 
-/// A reusable description of an animation, parsed from a model.
+/// A named event marker on an animation's timeline, surfaced through
+/// [AnimationClip.addEventListener] when the playback head crosses it.
+/// {@category Animation}
+class AnimationEventMarker {
+  /// Creates an event marker.
+  const AnimationEventMarker(this.t, this.name, {this.payload});
+
+  /// Event time in seconds.
+  final double t;
+
+  /// The event name.
+  final String name;
+
+  /// An optional payload string.
+  final String? payload;
+}
+
+/// A reusable description of an animation, parsed from a model or realized
+/// from an animation clip resource.
 ///
-/// An `Animation` is essentially a named bundle of [AnimationChannel]s,
-/// each driving a single (node, property) target via a
-/// [PropertyResolver]. To play an animation, instantiate it as an
-/// [AnimationClip] bound to a target subtree with
+/// An `Animation` is a named bundle of transform/morph [channels], arbitrary
+/// [propertyTracks], and [events]. To play an animation, instantiate it as
+/// an [AnimationClip] bound to a target subtree with
 /// [Node.createAnimationClip].
 /// {@category Animation}
 class Animation {
   /// Display name of the animation, used by [Node.findAnimationByName].
   final String name;
 
-  /// All keyframed channels in this animation.
+  /// All transform and morph-weight channels in this animation.
   final List<AnimationChannel> channels;
+
+  /// All arbitrary-property tracks in this animation.
+  final List<PropertyTrack> propertyTracks;
+
+  /// Named event markers, sorted by time.
+  final List<AnimationEventMarker> events;
 
   final double _endTime;
 
-  /// Creates an [Animation] with the given [name] and [channels].
+  /// Creates an [Animation] with the given [name], [channels],
+  /// [propertyTracks], and [events].
   ///
-  /// [endTime] is computed as the maximum end time across all channels'
-  /// [PropertyResolver]s.
-  Animation({this.name = '', List<AnimationChannel>? channels})
-    : channels = channels ?? [],
-      _endTime =
-          channels?.fold<double>(0.0, (
-            double previousValue,
-            AnimationChannel element,
-          ) {
-            return max(element.resolver.getEndTime(), previousValue);
-          }) ??
-          0.0;
+  /// [endTime] is [duration] when given, else the maximum end time across
+  /// every channel and track.
+  Animation({
+    this.name = '',
+    List<AnimationChannel>? channels,
+    List<PropertyTrack>? propertyTracks,
+    List<AnimationEventMarker>? events,
+    double? duration,
+  }) : channels = channels ?? [],
+       propertyTracks = propertyTracks ?? [],
+       events = events ?? [],
+       _endTime =
+           duration ??
+           _computeEndTime(channels ?? const [], propertyTracks ?? const []);
 
-  /// Time of the last keyframe across all channels, in seconds.
+  static double _computeEndTime(
+    List<AnimationChannel> channels,
+    List<PropertyTrack> propertyTracks,
+  ) {
+    var end = 0.0;
+    for (final channel in channels) {
+      end = max(channel.resolver.getEndTime(), end);
+    }
+    for (final track in propertyTracks) {
+      end = max(track.evaluator.endTime, end);
+    }
+    return end;
+  }
+
+  /// The playback length in seconds (an authored duration, or the time of
+  /// the last keyframe).
   ///
   /// [AnimationClip.advance] uses this to clamp playback time and
   /// implement looping.

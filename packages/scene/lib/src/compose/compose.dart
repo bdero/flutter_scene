@@ -151,9 +151,6 @@ SceneDocument _compose(
   for (final skin in document.skins.values) {
     out.addSkin(_remapSkin(skin, identity));
   }
-  for (final animation in document.animations.values) {
-    out.addAnimation(_remapAnimation(animation, identity));
-  }
   for (final node in document.nodes.values) {
     out.addNode(_remapNode(node, identity, keepInstance: true));
   }
@@ -184,7 +181,7 @@ void _expandInstance(
   final prefab = _compose(resolve(spec.source), resolve, visiting);
   visiting.remove(sourceKey);
 
-  // Deterministic remapping: nodes, skins, and animations derive their id
+  // Deterministic remapping: nodes and skins derive their id
   // from (instance id, prefab id), so the same node keeps the same id across
   // recomposes and a prefab edit hot-reloads as a fine-grained patch.
   // Resources and payloads derive from the prefab document's identity alone,
@@ -209,11 +206,12 @@ void _expandInstance(
   for (final id in prefab.skins.keys) {
     remap[id] = _instanceId(instance.id, id);
   }
-  for (final id in prefab.animations.keys) {
-    remap[id] = _instanceId(instance.id, id);
-  }
   for (final id in prefab.resources.keys) {
-    remap[id] = _sharedId(prefab.documentId, id);
+    // Animation clips carry per-instance node targets, so each instance gets
+    // its own copy (the payload chunks underneath stay shared).
+    remap[id] = prefab.resources[id] is AnimationClipResource
+        ? _instanceId(instance.id, id)
+        : _sharedId(prefab.documentId, id);
   }
   for (final id in prefab.payloads.keys) {
     remap[id] = _sharedId(prefab.documentId, id);
@@ -234,9 +232,6 @@ void _expandInstance(
   }
   for (final skin in prefab.skins.values) {
     out.addSkin(_remapSkin(skin, remapId));
-  }
-  for (final animation in prefab.animations.values) {
-    out.addAnimation(_remapAnimation(animation, remapId));
   }
   for (final node in prefab.nodes.values) {
     if (node.id == singleRoot) {
@@ -718,6 +713,7 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
         effects: EnvironmentEffectsSpec.copy(r.effects),
         overridesEffects: r.overridesEffects,
       ),
+      AnimationClipResource() => remapAnimationClip(r, remap),
     };
 
 PayloadSpec _remapPayload(PayloadSpec p, LocalId Function(LocalId) remap) =>
@@ -738,41 +734,6 @@ SkinSpec _remapSkin(SkinSpec s, LocalId Function(LocalId) remap) => SkinSpec(
   inverseBindMatrices: remap(s.inverseBindMatrices),
   skeleton: s.skeleton == null ? null : remap(s.skeleton!),
   legacyLeftHanded: s.legacyLeftHanded,
-);
-
-AnimationSpec _remapAnimation(
-  AnimationSpec a,
-  LocalId Function(LocalId) remap,
-) => AnimationSpec(
-  remap(a.id),
-  name: a.name,
-  channels: [
-    for (final ch in a.channels)
-      AnimationChannelSpec(
-        target: remap(ch.target),
-        targetName: ch.targetName,
-        property: ch.property,
-        timeline: remap(ch.timeline),
-        keyframes: remap(ch.keyframes),
-        interpolation: ch.interpolation,
-        inTangents: ch.inTangents == null ? null : remap(ch.inTangents!),
-        outTangents: ch.outTangents == null ? null : remap(ch.outTangents!),
-      ),
-  ],
-  pathChannels: [
-    for (final ch in a.pathChannels)
-      AnimationPathChannelSpec(
-        target: remap(ch.target),
-        targetName: ch.targetName,
-        path: ch.path,
-        timeline: remap(ch.timeline),
-        keyframes: remap(ch.keyframes),
-        interpolation: ch.interpolation,
-        inTangents: ch.inTangents == null ? null : remap(ch.inTangents!),
-        outTangents: ch.outTangents == null ? null : remap(ch.outTangents!),
-      ),
-  ],
-  legacyLeftHanded: a.legacyLeftHanded,
 );
 
 StageMetadata _copyStage(StageMetadata s) => StageMetadata(

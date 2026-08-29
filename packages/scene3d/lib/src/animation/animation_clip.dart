@@ -75,6 +75,26 @@ class _ChannelBinding {
   _ChannelBinding(this.channel, this.node);
 }
 
+class _PropertyTrackBinding {
+  final PropertyTrack track;
+  final _PropertyBlendState state;
+
+  _PropertyTrackBinding(this.track, this.state);
+}
+
+/// How an [AnimationClip] behaves at its boundaries.
+/// {@category Animation}
+enum AnimationLoopBehavior {
+  /// Play once and pause at the boundary.
+  once,
+
+  /// Wrap around at the boundary.
+  loop,
+
+  /// Alternate forward and backward.
+  pingPong,
+}
+
 /// An instance of an [Animation] that has been bound to a specific [Node].
 ///
 /// Create one with [Node.createAnimationClip]. Each clip carries its own
@@ -89,7 +109,12 @@ class _ChannelBinding {
 class AnimationClip {
   Animation _animation;
   final Node _bindTarget;
+  // The root the clip is bound to now, which a rebind moves.
+  late Node _boundRoot;
   final List<_ChannelBinding> _bindings = [];
+  final List<_PropertyTrackBinding> _propertyBindings = [];
+  final List<void Function(AnimationEventMarker)> _eventListeners = [];
+  bool _pingPongReverse = false;
 
   double _playbackTime = 0;
 
@@ -132,9 +157,31 @@ class AnimationClip {
     }
   }
 
-  /// Whether the clip should wrap around at the end of the animation
-  /// (or the beginning, when playing in reverse) instead of pausing.
-  bool loop = false;
+  /// How playback behaves at the clip's boundaries.
+  AnimationLoopBehavior loopBehavior = AnimationLoopBehavior.once;
+
+  /// Whether the clip wraps around at its boundaries instead of pausing.
+  ///
+  /// Shorthand over [loopBehavior]; setting `true` selects
+  /// [AnimationLoopBehavior.loop], `false` selects
+  /// [AnimationLoopBehavior.once].
+  bool get loop => loopBehavior != AnimationLoopBehavior.once;
+  set loop(bool value) {
+    loopBehavior = value
+        ? AnimationLoopBehavior.loop
+        : AnimationLoopBehavior.once;
+  }
+
+  /// Registers [listener] for this clip's timeline events (fired when
+  /// [advance] crosses an [AnimationEventMarker]).
+  void addEventListener(void Function(AnimationEventMarker) listener) {
+    _eventListeners.add(listener);
+  }
+
+  /// Unregisters [listener].
+  void removeEventListener(void Function(AnimationEventMarker) listener) {
+    _eventListeners.remove(listener);
+  }
 
   AnimationPlayer? _player;
 
@@ -216,34 +263,77 @@ class AnimationClip {
   /// Advances [playbackTime] by [deltaTime] seconds (scaled by
   /// [playbackTimeScale]).
   ///
-  /// No-op when the clip is not [playing] or `deltaTime <= 0`. Handles
-  /// looping behavior: if [loop] is `false`, playback clamps and pauses
-  /// at the boundaries; if `true`, it wraps around.
+  /// No-op when the clip is not [playing] or `deltaTime <= 0`. Boundary
+  /// behavior follows [loopBehavior]: once clamps and pauses, loop wraps,
+  /// pingPong reflects. Event markers crossed by the playback head fire on
+  /// listeners registered with [addEventListener].
   void advance(double deltaTime) {
     if (!playing || deltaTime <= 0) {
       return;
     }
-    deltaTime *= playbackTimeScale;
-    _playbackTime += deltaTime;
-
-    // Handle looping behavior.
-
-    if (_animation.endTime == 0) {
+    final end = _animation.endTime;
+    if (end == 0) {
       _playbackTime = 0;
       return;
     }
-    if (!loop && (_playbackTime < 0 || _playbackTime > _animation.endTime)) {
-      // If looping is disabled, clamp to the end (or beginning, if playing in
-      // reverse) and pause.
-      pause();
-      _playbackTime = clampDouble(_playbackTime, 0, _animation.endTime);
-    } else if ( /* loop && */ _playbackTime > _animation.endTime) {
-      // If looping is enabled and we ran off the end, loop to the beginning.
-      _playbackTime = _playbackTime.abs() % _animation.endTime;
-    } else if ( /* loop && */ _playbackTime < 0) {
-      // If looping is enabled and we ran off the beginning, loop to the end.
-      _playbackTime =
-          _animation.endTime - (_playbackTime.abs() % _animation.endTime);
+    final direction = _pingPongReverse ? -1.0 : 1.0;
+    final previous = _playbackTime;
+    var next = previous + deltaTime * playbackTimeScale * direction;
+
+    switch (loopBehavior) {
+      case AnimationLoopBehavior.once:
+        if (next < 0 || next > end) {
+          pause();
+          next = clampDouble(next, 0, end);
+        }
+        _fireEvents(previous, next);
+      case AnimationLoopBehavior.loop:
+        if (next > end) {
+          _fireEvents(previous, end);
+          next = next % end;
+          _fireEvents(0, next, inclusiveStart: true);
+        } else if (next < 0) {
+          _fireEvents(previous, 0);
+          next = end - ((-next) % end);
+          _fireEvents(end, next, inclusiveStart: true);
+        } else {
+          _fireEvents(previous, next);
+        }
+      case AnimationLoopBehavior.pingPong:
+        if (next > end) {
+          _fireEvents(previous, end);
+          next = clampDouble(2 * end - next, 0, end);
+          _pingPongReverse = !_pingPongReverse;
+          _fireEvents(end, next, inclusiveStart: true);
+        } else if (next < 0) {
+          _fireEvents(previous, 0);
+          next = clampDouble(-next, 0, end);
+          _pingPongReverse = !_pingPongReverse;
+          _fireEvents(0, next, inclusiveStart: true);
+        } else {
+          _fireEvents(previous, next);
+        }
+    }
+    _playbackTime = next;
+  }
+
+  // Fires markers the head crossed moving from [from] to [to] (either
+  // direction; equal endpoints fire nothing unless [inclusiveStart] marks a
+  // wrap landing exactly on a marker).
+  void _fireEvents(double from, double to, {bool inclusiveStart = false}) {
+    if (_eventListeners.isEmpty || _animation.events.isEmpty) return;
+    if (from == to && !inclusiveStart) return;
+    final forward = to >= from;
+    for (final event in _animation.events) {
+      final crossed = forward
+          ? (event.t > from || (inclusiveStart && event.t == from)) &&
+                event.t <= to
+          : (event.t < from || (inclusiveStart && event.t == from)) &&
+                event.t >= to;
+      if (!crossed) continue;
+      for (final listener in List.of(_eventListeners)) {
+        listener(event);
+      }
     }
   }
 
@@ -264,20 +354,114 @@ class AnimationClip {
     _player?._clipBindingsChanged(this);
   }
 
+  /// Track targets (names or paths, with the property appended) that failed
+  /// to resolve at the last bind. Empty when everything bound. Surfaced by
+  /// the editor and the player component as binding diagnostics.
+  final List<String> unresolvedTracks = [];
+
   void _bindToTarget(Node target) {
     _bindings.clear();
+    unresolvedTracks.clear();
+    _boundRoot = target;
     var resolvedChannels = 0;
     for (final channel in _animation.channels) {
       final channelTarget = resolveAnimationTarget(
         target,
         channel.bindTarget.nodeName,
       );
-      if (channelTarget == null) continue;
+      if (channelTarget == null) {
+        final bind = channel.bindTarget;
+        unresolvedTracks.add(
+          '${bind.nodeName} (${bind.path ?? bind.property.name})',
+        );
+        continue;
+      }
       resolvedChannels++;
       if (!(_mask?.allows(channel.bindTarget.nodeName) ?? true)) continue;
       _bindings.add(_ChannelBinding(channel, channelTarget));
     }
     assert(_checkAnyChannelBound(target, resolvedChannels));
+  }
+
+  // Resolves a track's name path against the bind root. An empty path is the
+  // root itself; a single segment also matches any descendant with that name
+  // (the classic retarget-friendly resolution); a multi-segment path walks
+  // name by name.
+  static Node? _resolveTrackTarget(Node root, String path) {
+    if (path.isEmpty) return root;
+    final segments = path.split('/');
+    if (segments.length == 1) {
+      final name = segments.single;
+      return name == root.name ? root : root.getChildByName(name);
+    }
+    if (segments.first == root.name) {
+      return root.getChildByNamePath(segments.skip(1));
+    }
+    return root.getChildByNamePath(segments);
+  }
+
+  // Resolves the animation's property tracks against [target], asking
+  // [binder] (after the engine's built-ins) for a handle per property and
+  // [stateFor] for the player-owned blend state each binding contributes to.
+  void _bindProperties(
+    Node target,
+    AnimationPropertyBinder? binder,
+    _PropertyBlendState Function(
+      Node,
+      String,
+      TrackValueKind,
+      AnimationPropertyHandle,
+    )
+    stateFor,
+  ) {
+    _propertyBindings.clear();
+    for (final track in _animation.propertyTracks) {
+      final node = _resolveTrackTarget(target, track.targetPath);
+      if (node == null) {
+        unresolvedTracks.add('${track.targetPath} (${track.property})');
+        continue;
+      }
+      if (!(_mask?.allows(node.name) ?? true)) continue;
+      final handle =
+          _builtinPropertyHandle(node, track.property, track.kind) ??
+          binder?.call(node, track.property, track.kind);
+      if (handle == null) {
+        unresolvedTracks.add(
+          '${track.targetPath.isEmpty ? node.name : track.targetPath} '
+          '(${track.property}: not animatable here)',
+        );
+        continue;
+      }
+      _propertyBindings.add(
+        _PropertyTrackBinding(
+          track,
+          stateFor(node, track.property, track.kind, handle),
+        ),
+      );
+    }
+  }
+
+  /// Accumulates this clip's property-track contributions into the player's
+  /// blend states. Called once per frame by [AnimationPlayer.update] after
+  /// [advance].
+  void applyToPropertyStates(double weightMultiplier) {
+    for (final binding in _propertyBindings) {
+      final state = binding.state;
+      final total = state.totalWeight;
+      binding.state.contribute(
+        binding.track.evaluator,
+        _playbackTime,
+        _weight * weightMultiplier * (total > 1 ? 1 / total : 1),
+      );
+    }
+  }
+
+  // Adds this clip's weight to every property it drives, for the player's
+  // per-property normalization.
+  void _addPropertyWeights() {
+    for (final binding in _propertyBindings) {
+      binding.state.totalWeight += _weight;
+    }
   }
 
   // Debug-only. Fires when the bind resolves zero channels against a

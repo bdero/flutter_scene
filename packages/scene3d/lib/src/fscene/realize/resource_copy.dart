@@ -98,6 +98,17 @@ LocalId copyResourceInto(
           asset: asset,
         ),
       );
+    case AnimationClipResource():
+      for (final track in res.tracks) {
+        if (track.data case SampledTrackData(
+          :final timeline,
+          :final keyframes,
+        )) {
+          _copyPayload(dest, source, timeline);
+          _copyPayload(dest, source, keyframes);
+        }
+      }
+      dest.addResource(remapAnimationClip(res, (id) => id));
     case EnvironmentResource():
       // No payloads or resource refs to follow; copy the look fields. The sky
       // specs are shared by reference, matching how a material's property

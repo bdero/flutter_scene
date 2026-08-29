@@ -248,31 +248,33 @@ void main() {
     expect(composed.node(node.children.single)!.receivesShadows, isFalse);
   });
 
-  test('expansion keeps each animation channel\'s interpolation', () {
+  test('expansion keeps each animation track\'s interpolation', () {
     final prefab = _prefab();
     final wheel = prefab.rootNodes.single.children.single;
-    prefab.addAnimation(
-      AnimationSpec(
+    prefab.addResource(
+      AnimationClipResource(
         prefab.newId(),
         name: 'spin',
-        channels: [
-          AnimationChannelSpec(
+        tracks: [
+          AnimationTrackSpec(
             target: wheel,
-            property: AnimationProperty.rotation,
-            timeline: prefab.newId(),
-            keyframes: prefab.newId(),
-            interpolation: AnimationInterpolation.cubicSpline,
-            inTangents: prefab.newId(),
-            outTangents: prefab.newId(),
+            property: AnimationTrackProperties.rotation,
+            data: SampledTrackData(
+              timeline: prefab.newId(),
+              keyframes: prefab.newId(),
+              interpolation: AnimationInterpolation.cubicSpline,
+              inTangents: prefab.newId(),
+              outTangents: prefab.newId(),
+            ),
           ),
-        ],
-        pathChannels: [
-          AnimationPathChannelSpec(
+          AnimationTrackSpec(
             target: wheel,
-            path: 'visible',
-            timeline: prefab.newId(),
-            keyframes: prefab.newId(),
-            interpolation: AnimationInterpolation.step,
+            property: AnimationTrackProperties.path('visible'),
+            data: SampledTrackData(
+              timeline: prefab.newId(),
+              keyframes: prefab.newId(),
+              interpolation: AnimationInterpolation.step,
+            ),
           ),
         ],
       ),
@@ -283,14 +285,16 @@ void main() {
     );
 
     final composed = composeScene(host, resolve: _resolveTo(prefab));
-    final animation = composed.animations.values.single;
-    final cubic = animation.channels.single;
+    final clip = composed.resources.values
+        .whereType<AnimationClipResource>()
+        .single;
+    final cubic = clip.tracks.first.data as SampledTrackData;
     expect(cubic.interpolation, AnimationInterpolation.cubicSpline);
     expect(cubic.inTangents, isNotNull);
     expect(cubic.outTangents, isNotNull);
     expect(cubic.inTangents, isNot(cubic.outTangents));
     expect(
-      animation.pathChannels.single.interpolation,
+      (clip.tracks.last.data as SampledTrackData).interpolation,
       AnimationInterpolation.step,
     );
   });

@@ -21,6 +21,7 @@ import 'package:scene3d/src/importer/in_memory_import.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene/scene.dart' show AnimationClipResource;
 import 'package:vector_math/vector_math.dart';
 
 Matrix4 _zFlip() => Matrix4.identity()..setEntry(2, 2, -1.0);
@@ -218,8 +219,12 @@ void main() {
     final jointId = document.nodes.values
         .singleWhere((node) => node.name == 'root')
         .id;
-    final channel = document.animations.values.single.channels.single;
-    expect(channel.target, jointId);
+    final track = document.resources.values
+        .whereType<AnimationClipResource>()
+        .single
+        .tracks
+        .single;
+    expect(track.target, jointId);
   });
 
   test('hot reload rest poses skip the import root', () {

@@ -2255,12 +2255,6 @@ class EditorToolSurface {
         ) =>
           ('skin', o == null, n != null),
         (
-          ChangeSlot.poolAnimation,
-          AnimationChange(value: final o),
-          AnimationChange(value: final n),
-        ) =>
-          ('animation', o == null, n != null),
-        (
           ChangeSlot.poolPayload,
           PayloadChange(value: final o),
           PayloadChange(value: final n),

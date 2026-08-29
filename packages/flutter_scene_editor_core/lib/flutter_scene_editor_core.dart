@@ -29,7 +29,6 @@ export 'src/change.dart'
         NodeChange,
         ResourceChange,
         SkinChange,
-        AnimationChange,
         PayloadChange,
         StageMetadataChange,
         ComponentListChange,

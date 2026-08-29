@@ -45,7 +45,10 @@ final documentSummary = QueryEntry(
     'resourceCount': ctx.document.resources.length,
     'payloadCount': ctx.document.payloads.length,
     'skinCount': ctx.document.skins.length,
-    'animationCount': ctx.document.animations.length,
+    // Clips live in the resource pool, so they are counted there too.
+    'animationCount': ctx.document.resources.values
+        .whereType<AnimationClipResource>()
+        .length,
     'roots': [for (final id in ctx.document.roots) id.toToken()],
     'payloadBytes': ctx.document.payloads.values.fold<int>(
       0,
@@ -453,6 +456,7 @@ String resourceKindOf(ResourceSpec resource) => switch (resource) {
   MaterialResource() => 'material',
   RenderTextureResource() => 'renderTexture',
   EnvironmentResource() => 'environment',
+  AnimationClipResource() => 'animationClip',
 };
 
 /// One resource in the document's own encoding, plus the kind name so a

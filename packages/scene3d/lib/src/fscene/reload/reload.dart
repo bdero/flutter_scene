@@ -141,17 +141,22 @@ Future<SceneDiff> reloadScene(
   // the transform specs directly (rather than via `restPoseOf` matrices)
   // keeps authored TRS decompositions for the rebound bind poses.
   if (diff.animationsChanged) {
-    for (final spec in newDocument.animations.values) {
-      for (final channel in spec.channels) {
-        final node = live[channel.target];
-        final nodeSpec = newDocument.nodes[channel.target];
+    final clips = newDocument.resources.values
+        .whereType<AnimationClipResource>()
+        .toList();
+    for (final clip in clips) {
+      for (final track in clip.tracks) {
+        final target = track.target;
+        if (target == null) continue;
+        final node = live[target];
+        final nodeSpec = newDocument.nodes[target];
         if (node == null || nodeSpec == null) continue;
         applyTransformSpec(node, nodeSpec.transform);
       }
     }
     final animations = [
-      for (final spec in newDocument.animations.values)
-        buildAnimation(newDocument, spec, live),
+      for (final clip in clips)
+        buildAnimationClip(newDocument, clip, (id) => live[id]),
     ].whereType<Animation>().toList();
     liveRoot.reloadParsedAnimations(animations);
   }

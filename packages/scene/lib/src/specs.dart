@@ -1253,193 +1253,443 @@ class SkinSpec {
   final bool legacyLeftHanded;
 }
 
-/// The node property an animation channel drives on its target node.
+/// Well-known animation track property paths for node-level targets.
+///
+/// Component properties are addressed as `components.<type>.<prop>`, the
+/// same path vocabulary prefab overrides use.
 /// {@category Documents}
-enum AnimationProperty {
-  /// Drives the target's translation.
-  translation,
+abstract final class AnimationTrackProperties {
+  /// The target node's local translation (vec3).
+  static const String translation = 'transform.translation';
 
-  /// Drives the target's rotation.
-  rotation,
+  /// The target node's local rotation (quaternion).
+  static const String rotation = 'transform.rotation';
 
-  /// Drives the target's scale.
-  scale,
+  /// The target node's local scale (vec3).
+  static const String scale = 'transform.scale';
 
-  /// Drives the target's morph target weights. The keyframes payload is the
+  /// The target node's morph target weights. Sampled values are the
   /// flattened glTF shape, one weight per target per keyframe; the target
   /// count is the keyframe count divided by the timeline length.
-  weights,
+  static const String weights = 'weights';
+
+  /// The target node's visibility (discrete boolean).
+  static const String visible = 'visible';
+
+  /// The path for a component property track.
+  static String component(String type, String prop) => 'components.$type.$prop';
+
+  /// The prefix of a node-relative pointer track (see [path]).
+  static const String pathPrefix = 'path.';
+
+  /// A track driving the node property [pointer] addresses. Pointers are
+  /// `/`-separated and resolve against the target node:
+  ///
+  ///  * `visible` (one value, 0.5 or more shows the node).
+  ///  * `light/<property>`, the node's light `color` (3), `intensity`,
+  ///    `range`, `innerConeAngle`, or `outerConeAngle`.
+  ///  * `primitives/<index>/material/<property>`, a factor of the material on
+  ///    that mesh primitive, named and sized as the material's own property
+  ///    (`baseColorFactor` (4), `emissiveFactor` (3), `metallicFactor`, ...).
+  ///  * `primitives/<index>/material/<texture>/<property>`, that texture's
+  ///    UV transform `offset` (2), `scale` (2), or `rotation`.
+  ///
+  /// Values are in the engine's units, the pointer's component count per
+  /// sample. A renderer skips a pointer it doesn't resolve.
+  static String path(String pointer) => '$pathPrefix$pointer';
 }
 
-/// How an animation channel moves between its keyframes.
+/// How a sampled track moves between its samples.
 /// {@category Documents}
 enum AnimationInterpolation {
-  /// Holds each keyframe's value until the next keyframe.
+  /// Holds each sample's value until the next sample.
   step,
 
   /// Interpolates linearly, or spherically for rotations.
   linear,
 
   /// Follows a cubic Hermite spline, evaluated as glTF's `CUBICSPLINE`, with
-  /// tangents (per second) in the channel's `inTangents` and `outTangents`.
+  /// tangents (per second) in the track's `inTangents` and `outTangents`.
   cubicSpline,
 }
 
-/// One animation channel: a keyframe timeline driving one [property] of one
-/// target node.
-///
-/// Binds to its target by stable id ([target]); [targetName] is retained as
-/// a clone-friendly fallback and for readable merges.
+/// Per-key interpolation for authored (keyframed) curves.
 /// {@category Documents}
-class AnimationChannelSpec {
-  /// Creates a channel driving [property] of [target].
-  AnimationChannelSpec({
-    required this.target,
-    this.targetName,
-    required this.property,
+enum AnimationKeyInterp {
+  /// Smooth tangents computed from neighbors, clamped against overshoot.
+  autoClamped,
+
+  /// Straight line to the next key.
+  linear,
+
+  /// Hold this key's value until the next key.
+  constant,
+
+  /// Explicit bezier handles ([ScalarKey.inTangent]/[ScalarKey.outTangent]).
+  bezier,
+}
+
+/// A bezier handle on an authored key, as a (dt, dv) offset from the key.
+/// In-handles point backward in time (negative dt), out-handles forward.
+/// {@category Documents}
+class KeyTangent {
+  /// Creates a tangent handle offset.
+  const KeyTangent(this.dt, this.dv);
+
+  /// Time offset from the key, in seconds.
+  final double dt;
+
+  /// Value offset from the key.
+  final double dv;
+}
+
+/// One authored key on a scalar curve lane.
+/// {@category Documents}
+class ScalarKey {
+  /// Creates a scalar key at time [t].
+  ScalarKey(
+    this.t,
+    this.v, {
+    this.interp = AnimationKeyInterp.autoClamped,
+    this.inTangent,
+    this.outTangent,
+  });
+
+  /// Key time in seconds.
+  final double t;
+
+  /// The key's value.
+  final double v;
+
+  /// How the segment leaving this key interpolates.
+  final AnimationKeyInterp interp;
+
+  /// The incoming bezier handle, when [interp] of the previous segment needs
+  /// one on this side.
+  final KeyTangent? inTangent;
+
+  /// The outgoing bezier handle, for [AnimationKeyInterp.bezier].
+  final KeyTangent? outTangent;
+}
+
+/// One authored key on a rotation lane: a whole quaternion, reached by
+/// eased slerp. The ease fields shape the segment's interpolation parameter
+/// (0..1), not per-component curves.
+/// {@category Documents}
+class RotationKey {
+  /// Creates a rotation key at time [t].
+  RotationKey(
+    this.t,
+    this.q, {
+    this.interp = AnimationKeyInterp.autoClamped,
+    this.inTangent,
+    this.outTangent,
+  });
+
+  /// Key time in seconds.
+  final double t;
+
+  /// The key's rotation.
+  final Quaternion q;
+
+  /// How the segment's slerp parameter eases.
+  final AnimationKeyInterp interp;
+
+  /// Incoming ease handle on the slerp parameter.
+  final KeyTangent? inTangent;
+
+  /// Outgoing ease handle on the slerp parameter.
+  final KeyTangent? outTangent;
+}
+
+/// One authored key on a discrete lane: a stepped, typed value (booleans,
+/// integers, strings, enums, resource references).
+/// {@category Documents}
+class DiscreteKey {
+  /// Creates a discrete key at time [t].
+  DiscreteKey(this.t, this.value);
+
+  /// Key time in seconds.
+  final double t;
+
+  /// The value that takes effect at [t].
+  final PropertyValue value;
+}
+
+/// One curve lane of a keyframed track. Scalar-kinded properties own one
+/// lane per component (`x`/`y`/`z`/`w` or `r`/`g`/`b`/`a`, `''` for plain
+/// scalars); rotations own a single quaternion lane; discrete kinds own a
+/// single stepped lane.
+/// {@category Documents}
+sealed class AnimationCurveLane {
+  const AnimationCurveLane();
+}
+
+/// A scalar curve lane (`x`, `y`, `z`, `w`, `r`, `g`, `b`, `a`, or `''`).
+/// {@category Documents}
+class ScalarCurveLane extends AnimationCurveLane {
+  /// Creates a scalar lane.
+  ScalarCurveLane(this.lane, {List<ScalarKey>? keys}) : keys = keys ?? [];
+
+  /// Which component of the property this lane drives.
+  final String lane;
+
+  /// The keys, sorted by time.
+  final List<ScalarKey> keys;
+}
+
+/// The quaternion lane of a keyframed rotation track.
+/// {@category Documents}
+class RotationCurveLane extends AnimationCurveLane {
+  /// Creates a rotation lane.
+  RotationCurveLane({List<RotationKey>? keys}) : keys = keys ?? [];
+
+  /// The keys, sorted by time.
+  final List<RotationKey> keys;
+}
+
+/// The stepped lane of a keyframed discrete track.
+/// {@category Documents}
+class DiscreteCurveLane extends AnimationCurveLane {
+  /// Creates a discrete lane.
+  DiscreteCurveLane({List<DiscreteKey>? keys}) : keys = keys ?? [];
+
+  /// The keys, sorted by time.
+  final List<DiscreteKey> keys;
+}
+
+/// A track's key data, stored either as dense payload-backed samples
+/// (imported content) or authored curve lanes.
+/// {@category Documents}
+sealed class AnimationTrackData {
+  const AnimationTrackData();
+}
+
+/// Dense samples in payload chunks: parallel keyframe times and values.
+/// {@category Documents}
+class SampledTrackData extends AnimationTrackData {
+  /// Creates sampled track data.
+  SampledTrackData({
     required this.timeline,
     required this.keyframes,
     this.interpolation = AnimationInterpolation.linear,
     this.inTangents,
     this.outTangents,
-    this.unknown = const {},
+    this.legacyLeftHanded = false,
   });
 
-  /// Keys this build of the engine does not recognize, kept verbatim so a
-  /// document written by a newer engine or an extension survives a load and
-  /// save unchanged.
-  final Map<String, Object?> unknown;
-
-  /// The node this channel animates (primary, id-based binding).
-  final LocalId target;
-
-  /// The target node's name (fallback binding, for clones and merges).
-  final String? targetName;
-
-  /// Which transform channel this drives.
-  final AnimationProperty property;
-
   /// The binary chunk of keyframe times (seconds).
   final LocalId timeline;
 
-  /// The binary chunk of keyframe values.
+  /// The binary chunk of keyframe values, the property's component count per
+  /// sample (tangents never ride here).
   final LocalId keyframes;
 
-  /// How this channel moves between keyframes.
+  /// How adjacent samples interpolate.
   final AnimationInterpolation interpolation;
 
   /// The binary chunk of cubic spline in-tangents, one value wide per
-  /// keyframe. Set only for a [AnimationInterpolation.cubicSpline] channel.
-  final LocalId? inTangents;
-
-  /// The binary chunk of cubic spline out-tangents, laid out as [inTangents].
-  final LocalId? outTangents;
-}
-
-/// One animation channel driving a property of a target node that
-/// [AnimationProperty] doesn't name, addressed by [path].
-///
-/// Paths are `/`-separated and resolve against the target node:
-///
-///  * `visible` (one value, 0.5 or more shows the node).
-///  * `light/<property>`, the node's light `color` (3), `intensity`,
-///    `range`, `innerConeAngle`, or `outerConeAngle`.
-///  * `primitives/<index>/material/<property>`, a factor of the material on
-///    that mesh primitive, named and sized as the material's own property
-///    (`baseColorFactor` (4), `emissiveFactor` (3), `metallicFactor`, ...).
-///  * `primitives/<index>/material/<texture>/<property>`, that texture's
-///    UV transform `offset` (2), `scale` (2), or `rotation`.
-///
-/// Values are in the engine's units. A renderer skips a path it doesn't
-/// resolve.
-/// {@category Documents}
-class AnimationPathChannelSpec {
-  /// Creates a channel driving [path] of [target].
-  AnimationPathChannelSpec({
-    required this.target,
-    this.targetName,
-    required this.path,
-    required this.timeline,
-    required this.keyframes,
-    AnimationInterpolation interpolation = AnimationInterpolation.linear,
-    @Deprecated('Use interpolation instead.') bool step = false,
-    this.inTangents,
-    this.outTangents,
-    this.unknown = const {},
-  }) : interpolation = step ? AnimationInterpolation.step : interpolation;
-
-  /// Keys this build of the engine does not recognize, kept verbatim so a
-  /// document written by a newer engine or an extension survives a load and
-  /// save unchanged.
-  final Map<String, Object?> unknown;
-
-  /// The node this channel animates (primary, id-based binding).
-  final LocalId target;
-
-  /// The target node's name (fallback binding, for clones and merges).
-  final String? targetName;
-
-  /// The property this channel drives, relative to [target].
-  final String path;
-
-  /// The binary chunk of keyframe times (seconds).
-  final LocalId timeline;
-
-  /// The binary chunk of keyframe values, the path's component count per
-  /// keyframe.
-  final LocalId keyframes;
-
-  /// How this channel moves between keyframes.
-  final AnimationInterpolation interpolation;
-
-  /// The binary chunk of cubic spline in-tangents, one value wide per
-  /// keyframe. Set only for a [AnimationInterpolation.cubicSpline] channel.
+  /// sample. Set only for a [AnimationInterpolation.cubicSpline] track; one
+  /// missing either chunk plays linear.
   final LocalId? inTangents;
 
   /// The binary chunk of cubic spline out-tangents, laid out as [inTangents].
   final LocalId? outTangents;
 
-  /// Whether each keyframe holds until the next instead of interpolating.
-  ///
-  /// A two-state view of [interpolation], which also reaches cubic splines.
-  @Deprecated('Use interpolation instead.')
-  bool get step => interpolation == AnimationInterpolation.step;
-}
-
-/// A named animation: a set of channels driving target nodes.
-/// {@category Documents}
-class AnimationSpec {
-  /// Creates an animation with the given stable [id].
-  AnimationSpec(
-    this.id, {
-    this.name = '',
-    List<AnimationChannelSpec>? channels,
-    List<AnimationPathChannelSpec>? pathChannels,
-    this.legacyLeftHanded = false,
-    this.unknown = const {},
-  }) : channels = channels ?? [],
-       pathChannels = pathChannels ?? [];
-
-  /// Keys this build of the engine does not recognize, kept verbatim so a
-  /// document written by a newer engine or an extension survives a load and
-  /// save unchanged.
-  final Map<String, Object?> unknown;
-
-  /// This animation's stable id.
-  final LocalId id;
-
-  /// The animation's name.
-  String name;
-
-  /// The transform and morph weight channels this animation drives.
-  final List<AnimationChannelSpec> channels;
-
-  /// The channels driving other node properties by path.
-  final List<AnimationPathChannelSpec> pathChannels;
-
-  /// Whether this animation was migrated from an older document version (< 6)
-  /// that stored keyframe payloads in left-handed space (+Z forward).
+  /// Whether the payloads hold left-handed (+Z forward) values, from a
+  /// document older than format 6. Realization reflects them; authored
+  /// keyframed data never needs it.
   final bool legacyLeftHanded;
+}
+
+/// Authored curve lanes, stored structurally for editing.
+/// {@category Documents}
+class KeyframedTrackData extends AnimationTrackData {
+  /// Creates keyframed track data.
+  KeyframedTrackData({List<AnimationCurveLane>? lanes}) : lanes = lanes ?? [];
+
+  /// The curve lanes.
+  final List<AnimationCurveLane> lanes;
+}
+
+/// One track of an animation clip: key data driving one property of one
+/// target node.
+///
+/// Binds by stable id ([target]) within the owning document; [targetPath]
+/// (a `/`-separated name path from the playing component's bind root) is the
+/// rebind fallback that lets a clip drive any hierarchy with matching names.
+/// A single-segment path also matches any descendant with that name.
+/// {@category Documents}
+class AnimationTrackSpec {
+  /// Creates a track driving [property].
+  AnimationTrackSpec({
+    this.target,
+    this.targetPath = '',
+    required this.property,
+    required this.data,
+    this.muted = false,
+    this.locked = false,
+  });
+
+  /// The node this track animates (primary, id-based binding), when the
+  /// target lives in the same document.
+  final LocalId? target;
+
+  /// Name path from the bind root (`''` means the bind root itself).
+  final String targetPath;
+
+  /// The property path this track drives (see [AnimationTrackProperties]).
+  final String property;
+
+  /// The track's key data.
+  final AnimationTrackData data;
+
+  /// Whether the track is skipped during evaluation (authoring flag).
+  final bool muted;
+
+  /// Whether the editor refuses key edits on this track (authoring flag).
+  final bool locked;
+}
+
+/// A named event marker on a clip's timeline. Runtime players surface these
+/// as data events by [name]; nothing is ever invoked by the document.
+/// {@category Documents}
+class AnimationEventKey {
+  /// Creates an event marker at time [t].
+  AnimationEventKey(this.t, this.name, {this.payload});
+
+  /// Event time in seconds.
+  final double t;
+
+  /// The event name.
+  final String name;
+
+  /// An optional payload string.
+  final String? payload;
+}
+
+/// How a clip loops by default. A player may override per playback.
+/// {@category Documents}
+enum AnimationLoopMode {
+  /// Play once and hold the final pose.
+  once,
+
+  /// Wrap back to the start.
+  loop,
+
+  /// Alternate forward and backward.
+  pingPong,
+}
+
+/// An animation clip: a reusable resource of keyed [tracks] plus [events].
+///
+/// A clip is inert data; playback happens only through a player (or state
+/// machine) component that references it.
+/// {@category Documents}
+class AnimationClipResource extends ResourceSpec {
+  /// Creates a clip resource.
+  AnimationClipResource(
+    super.id, {
+    this.name = '',
+    this.duration,
+    this.loop = AnimationLoopMode.loop,
+    List<AnimationTrackSpec>? tracks,
+    List<AnimationEventKey>? events,
+  }) : tracks = tracks ?? [],
+       events = events ?? [];
+
+  /// The clip's display name (also its sub-asset address in a library file).
+  final String name;
+
+  /// Authored length in seconds; null derives the length from the last key.
+  final double? duration;
+
+  /// The clip's default loop mode.
+  final AnimationLoopMode loop;
+
+  /// The tracks.
+  final List<AnimationTrackSpec> tracks;
+
+  /// Named event markers, sorted by time.
+  final List<AnimationEventKey> events;
+}
+
+/// Deep-copies [clip] with every [LocalId] it holds (its own id, track
+/// targets, payload chunks, and refs inside discrete keys) passed through
+/// [remap]. Used by prefab composition and cross-document grafts.
+/// {@category Documents}
+AnimationClipResource remapAnimationClip(
+  AnimationClipResource clip,
+  LocalId Function(LocalId) remap,
+) {
+  PropertyValue remapValue(PropertyValue v) => switch (v) {
+    ResourceRefValue(:final id) => ResourceRefValue(remap(id)),
+    NodeRefValue(:final id) => NodeRefValue(remap(id)),
+    ListValue(:final values) => ListValue([
+      for (final e in values) remapValue(e),
+    ]),
+    MapValue(:final values) => MapValue({
+      for (final e in values.entries) e.key: remapValue(e.value),
+    }),
+    _ => v,
+  };
+
+  return AnimationClipResource(
+    remap(clip.id),
+    name: clip.name,
+    duration: clip.duration,
+    loop: clip.loop,
+    events: [
+      for (final e in clip.events)
+        AnimationEventKey(e.t, e.name, payload: e.payload),
+    ],
+    tracks: [
+      for (final t in clip.tracks)
+        AnimationTrackSpec(
+          target: t.target == null ? null : remap(t.target!),
+          targetPath: t.targetPath,
+          property: t.property,
+          muted: t.muted,
+          locked: t.locked,
+          data: switch (t.data) {
+            SampledTrackData(
+              :final timeline,
+              :final keyframes,
+              :final interpolation,
+              :final inTangents,
+              :final outTangents,
+              :final legacyLeftHanded,
+            ) =>
+              SampledTrackData(
+                timeline: remap(timeline),
+                keyframes: remap(keyframes),
+                interpolation: interpolation,
+                inTangents: inTangents == null ? null : remap(inTangents),
+                outTangents: outTangents == null ? null : remap(outTangents),
+                legacyLeftHanded: legacyLeftHanded,
+              ),
+            KeyframedTrackData(:final lanes) => KeyframedTrackData(
+              lanes: [
+                for (final lane in lanes)
+                  switch (lane) {
+                    ScalarCurveLane(:final lane, :final keys) =>
+                      ScalarCurveLane(lane, keys: List.of(keys)),
+                    RotationCurveLane(:final keys) => RotationCurveLane(
+                      keys: List.of(keys),
+                    ),
+                    DiscreteCurveLane(:final keys) => DiscreteCurveLane(
+                      keys: [
+                        for (final k in keys)
+                          DiscreteKey(k.t, remapValue(k.value)),
+                      ],
+                    ),
+                  },
+              ],
+            ),
+          },
+        ),
+    ],
+  );
 }
 
 /// How a binary payload chunk's bytes are interpreted.

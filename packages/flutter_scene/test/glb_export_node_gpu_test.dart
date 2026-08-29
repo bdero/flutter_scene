@@ -33,7 +33,10 @@ void main() {
             document.resources.values.whereType<T>().length;
         expect(actual.nodes.length, expected.nodes.length);
         expect(actual.skins.length, expected.skins.length);
-        expect(actual.animations.length, expected.animations.length);
+        expect(
+          count<AnimationClipResource>(actual),
+          count<AnimationClipResource>(expected),
+        );
         expect(
           count<GeometryResource>(actual),
           count<GeometryResource>(expected),

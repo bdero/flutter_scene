@@ -3,7 +3,15 @@ library;
 
 export 'package:scene_core/scene.dart';
 export 'src/animation.dart'
-    show Animation, AnimationClip, AnimationMask, AnimationPlayer;
+    show
+        Animation,
+        AnimationClip,
+        AnimationEventMarker,
+        AnimationLoopBehavior,
+        AnimationMask,
+        AnimationPlayer;
+export 'src/components/animation_player_component.dart'
+    show AnimationPlayerComponent, AnimationPlayerEvent;
 export 'src/geometry/billboard_geometry.dart'
     show BillboardFacing, BillboardGeometry;
 export 'src/geometry/geometry.dart'

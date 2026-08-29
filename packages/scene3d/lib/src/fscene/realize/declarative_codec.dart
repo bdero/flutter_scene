@@ -10,6 +10,8 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene/scene.dart';
 import 'package:scene/schema.dart';
 
+import 'package:scene3d/src/animation.dart'
+    show AnimationPropertyHandle, TrackValueKind;
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
 
@@ -18,7 +20,17 @@ import 'package:scene3d/src/fscene/realize/component_codec.dart';
 /// manifests, MCP); the bindings stay in-process.
 /// {@category Assets and loading}
 final class ComponentField<C extends Component> {
-  const ComponentField(this.def, {this.read, this.write});
+  const ComponentField(this.def, {this.read, this.write})
+    : animGet = null,
+      animSet = null;
+
+  const ComponentField._(
+    this.def, {
+    this.read,
+    this.write,
+    this.animGet,
+    this.animSet,
+  });
 
   /// The portable descriptor (name, kind, default, constraints, docs).
   final ComponentPropertyDef def;
@@ -33,6 +45,15 @@ final class ComponentField<C extends Component> {
   final void Function(C component, PropertyValue value, RealizeContext context)?
   write;
 
+  /// Context-free per-frame read for animation, populated by the typed
+  /// factories from the same accessor the schema uses. Null on fields
+  /// authored through the raw constructor (not animatable).
+  final Object? Function(C component)? animGet;
+
+  /// Context-free per-frame write for animation. Null when the field is
+  /// constructor-only or authored through the raw constructor.
+  final void Function(C component, Object value)? animSet;
+
   /// A boolean property.
   static ComponentField<C> boolean<C extends Component>(
     String name, {
@@ -43,7 +64,7 @@ final class ComponentField<C extends Component> {
     String? group,
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.boolean,
@@ -59,6 +80,12 @@ final class ComponentField<C extends Component> {
         : (c, v, _) {
             if (v is BoolValue) set(c, v.value);
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is bool) set(c, v);
+          },
   );
 
   /// An integer property.
@@ -72,7 +99,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<int>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.integer,
@@ -92,6 +119,12 @@ final class ComponentField<C extends Component> {
         : (c, v, _) {
             if (v is IntValue) set(c, v.value);
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is int) set(c, v);
+          },
   );
 
   /// A floating-point property.
@@ -105,7 +138,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<num>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.number,
@@ -127,6 +160,12 @@ final class ComponentField<C extends Component> {
             };
             if (number != null) set(c, number);
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is double) set(c, v);
+          },
   );
 
   /// A free-form string property.
@@ -140,7 +179,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<String>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.string,
@@ -156,6 +195,12 @@ final class ComponentField<C extends Component> {
         ? null
         : (c, v, _) {
             if (v is StringValue) set(c, v.value);
+          },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is String) set(c, v);
           },
   );
 
@@ -173,7 +218,7 @@ final class ComponentField<C extends Component> {
     List<String> formerNames = const [],
     Map<String, T> formerValues = const {},
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.string,
@@ -205,6 +250,18 @@ final class ComponentField<C extends Component> {
               '${c.runtimeType}; keeping ${get?.call(c).name ?? defaultValue.name}.',
             );
           },
+    animGet: get == null ? null : (c) => get(c).name,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is! String) return;
+            for (final value in values) {
+              if (value.name == v) {
+                set(c, value);
+                return;
+              }
+            }
+          },
   );
 
   /// A [Vector2] property.
@@ -218,7 +275,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<Object>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.vec2,
@@ -235,6 +292,12 @@ final class ComponentField<C extends Component> {
         : (c, v, _) {
             if (v is Vec2Value) set(c, v.value.clone());
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is Vector2) set(c, v);
+          },
   );
 
   /// A [Vector3] property. Add an [RgbColor] constraint for linear RGB
@@ -249,7 +312,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<Object>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.vec3,
@@ -272,6 +335,12 @@ final class ComponentField<C extends Component> {
             }
             set(c, vector);
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is Vector3) set(c, v);
+          },
   );
 
   /// A [Vector4] property.
@@ -284,7 +353,7 @@ final class ComponentField<C extends Component> {
     String? group,
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.vec4,
@@ -300,6 +369,12 @@ final class ComponentField<C extends Component> {
         : (c, v, _) {
             if (v is Vec4Value) set(c, v.value.clone());
           },
+    animGet: get,
+    animSet: set == null
+        ? null
+        : (c, v) {
+            if (v is Vector4) set(c, v);
+          },
   );
 
   /// A resource reference property. [get] recovers the source resource id
@@ -313,7 +388,7 @@ final class ComponentField<C extends Component> {
     String? group,
     List<String> formerNames = const [],
     bool transient = false,
-  }) => ComponentField(
+  }) => ComponentField._(
     ComponentPropertyDef(
       name,
       ComponentPropertyKind.resourceRef,
@@ -492,6 +567,79 @@ abstract class DeclarativeComponentCodec<C extends Component>
 
   @override
   bool claims(Component component) => component is C;
+
+  /// Resolves a live animation handle for [component]'s property [name]
+  /// producing [kind]-shaped values, or null when the property does not
+  /// exist, is not animatable (constructor-only, raw-constructed, or a
+  /// reference), or its kind does not match.
+  AnimationPropertyHandle? animationPropertyHandle(
+    Component component,
+    String name,
+    TrackValueKind kind,
+  ) {
+    if (component is! C) return null;
+    for (final field in resolvedFields) {
+      if (field.def.name != name) continue;
+      final get = field.animGet;
+      final set = field.animSet;
+      if (set == null) return null;
+      switch (field.def.kind) {
+        case ComponentPropertyKind.number:
+          if (kind != TrackValueKind.scalar || get == null) return null;
+          return AnimationPropertyHandle.numeric(
+            readRest: (out) => out[0] = (get(component) as num).toDouble(),
+            write: (v) => set(component, v[0]),
+          );
+        case ComponentPropertyKind.integer:
+          if (kind != TrackValueKind.scalar || get == null) return null;
+          return AnimationPropertyHandle.numeric(
+            readRest: (out) => out[0] = (get(component) as num).toDouble(),
+            write: (v) => set(component, v[0].round()),
+          );
+        case ComponentPropertyKind.vec2:
+          if (kind != TrackValueKind.vec2 || get == null) return null;
+          return AnimationPropertyHandle.numeric(
+            readRest: (out) {
+              final rest = get(component) as Vector2;
+              out[0] = rest.x;
+              out[1] = rest.y;
+            },
+            write: (v) => set(component, Vector2(v[0], v[1])),
+          );
+        case ComponentPropertyKind.vec3:
+          if (kind != TrackValueKind.vec3 || get == null) return null;
+          return AnimationPropertyHandle.numeric(
+            readRest: (out) {
+              final rest = get(component) as Vector3;
+              out[0] = rest.x;
+              out[1] = rest.y;
+              out[2] = rest.z;
+            },
+            write: (v) => set(component, Vector3(v[0], v[1], v[2])),
+          );
+        case ComponentPropertyKind.vec4:
+          if (kind != TrackValueKind.vec4 || get == null) return null;
+          return AnimationPropertyHandle.numeric(
+            readRest: (out) {
+              final rest = get(component) as Vector4;
+              out[0] = rest.x;
+              out[1] = rest.y;
+              out[2] = rest.z;
+              out[3] = rest.w;
+            },
+            write: (v) => set(component, Vector4(v[0], v[1], v[2], v[3])),
+          );
+        case ComponentPropertyKind.boolean || ComponentPropertyKind.string:
+          if (kind != TrackValueKind.discrete) return null;
+          return AnimationPropertyHandle.discrete(
+            write: (v) => set(component, v),
+          );
+        default:
+          return null;
+      }
+    }
+    return null;
+  }
 
   @override
   bool writeLiveProperty(

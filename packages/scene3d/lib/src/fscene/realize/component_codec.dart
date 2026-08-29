@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/component.dart';
@@ -94,6 +95,12 @@ abstract class ComponentCodec {
   /// `directionalLight`).
   String get type;
 
+  /// The registry this codec was last registered into (set by
+  /// [FsceneComponentRegistry.register]); lets a codec resolve sibling
+  /// codecs, such as the animation property binder.
+  @internal
+  FsceneComponentRegistry? owner;
+
   /// The component's full portable schema. The default wraps [type] and
   /// [propertySchema]; override to add docs, an icon, or former type names.
   ComponentSchema get schema =>
@@ -176,6 +183,7 @@ class FsceneComponentRegistry {
 
   /// Registers [codec], replacing any existing codec for its type.
   void register(ComponentCodec codec) {
+    codec.owner = this;
     final previous = _byType[codec.type];
     if (previous != null &&
         identical(_byComponentType[previous.componentType], previous)) {

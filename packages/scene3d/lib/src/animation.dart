@@ -35,6 +35,8 @@ import 'package:vector_math/vector_math.dart';
 part 'animation/animated_path.dart';
 part 'animation/animation.dart';
 part 'animation/animation_clip.dart';
+part 'animation/animation_curves.dart';
 part 'animation/animation_player.dart';
 part 'animation/animation_transform.dart';
 part 'animation/property_resolver.dart';
+part 'animation/property_track.dart';

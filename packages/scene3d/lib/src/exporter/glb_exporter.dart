@@ -73,8 +73,9 @@ const int _kUnsignedInt = 5125;
 const int _kFloat = 5126;
 
 // Component types the exporter leaves out without a note, since they carry
-// nothing a glTF file would show.
-const _silentComponents = {'materialsVariants'};
+// nothing a glTF file would show. A player's clips are written as the
+// file's animations, whichever node holds the player.
+const _silentComponents = {'materialsVariants', 'animationPlayer'};
 
 class _GlbExport {
   _GlbExport(this.document, this.options, this.warn);
@@ -189,8 +190,8 @@ class _GlbExport {
     nodes.addAll(extraNodes);
 
     final animations = [
-      for (final animation in document.animations.values)
-        ?_animation(animation, nodeSpecs),
+      for (final resource in document.resources.values)
+        if (resource is AnimationClipResource) ?_animation(resource, nodeSpecs),
     ];
 
     final roots = [
@@ -1265,7 +1266,7 @@ class _GlbExport {
       };
 
   Map<String, Object?>? _animation(
-    AnimationSpec animation,
+    AnimationClipResource animation,
     List<NodeSpec> nodeSpecs,
   ) {
     final channels = <Map<String, Object?>>[];
@@ -1314,57 +1315,79 @@ class _GlbExport {
       return samplers.length - 1;
     }
 
-    for (final channel in animation.channels) {
-      final node = _nodeIndex[channel.target];
-      if (node == null) continue;
-      final index = sampler(
-        timeline: channel.timeline,
-        keyframes: channel.keyframes,
-        inTangents: channel.inTangents,
-        outTangents: channel.outTangents,
-        interpolation: channel.interpolation,
-        // A weights output is a flat run of scalars, whatever the target
-        // count.
-        components: switch (channel.property) {
-          AnimationProperty.rotation => 4,
-          AnimationProperty.weights => 1,
-          _ => 3,
-        },
-      );
-      if (index == null) continue;
-      channels.add({
-        'sampler': index,
-        'target': {'node': node, 'path': channel.property.name},
-      });
-    }
-
-    // Path channels that share their keyframes came from one pointer, so
-    // each pointer is written once.
+    // Path tracks that share their keyframes came from one pointer, so each
+    // pointer is written once.
     final written = <(String, LocalId, LocalId)>{};
-    for (final channel in animation.pathChannels) {
-      final node = _nodeIndex[channel.target];
-      if (node == null || node >= nodeSpecs.length) continue;
-      final pointer = _pointer(channel.path, node, nodeSpecs[node]);
+    for (final track in animation.tracks) {
+      if (track.muted) continue;
+      final data = track.data;
+      if (data is! SampledTrackData) {
+        // TODO(glb-export-keyframed): sample authored curves on the clip's
+        // frame rate and write them as a sampled channel.
+        _warnOnce(
+          'Animation "${animation.name}" has authored keys on '
+          '"${track.property}", which glTF export does not write yet. '
+          'That track is left out.',
+        );
+        continue;
+      }
+      final node = _nodeIndex[track.target];
+      if (node == null) continue;
+      final transformPath = switch (track.property) {
+        AnimationTrackProperties.translation => 'translation',
+        AnimationTrackProperties.rotation => 'rotation',
+        AnimationTrackProperties.scale => 'scale',
+        AnimationTrackProperties.weights => 'weights',
+        _ => null,
+      };
+      if (transformPath != null) {
+        final index = sampler(
+          timeline: data.timeline,
+          keyframes: data.keyframes,
+          inTangents: data.inTangents,
+          outTangents: data.outTangents,
+          interpolation: data.interpolation,
+          // A weights output is a flat run of scalars, whatever the target
+          // count.
+          components: switch (transformPath) {
+            'rotation' => 4,
+            'weights' => 1,
+            _ => 3,
+          },
+        );
+        if (index == null) continue;
+        channels.add({
+          'sampler': index,
+          'target': {'node': node, 'path': transformPath},
+        });
+        continue;
+      }
+
+      if (node >= nodeSpecs.length) continue;
+      final path = track.property == AnimationTrackProperties.visible
+          ? 'visible'
+          : track.property.startsWith(AnimationTrackProperties.pathPrefix)
+          ? track.property.substring(AnimationTrackProperties.pathPrefix.length)
+          : null;
+      final pointer = path == null
+          ? null
+          : _pointer(path, node, nodeSpecs[node]);
       if (pointer == null) {
         _warnOnce(
-          'Animation "${animation.name}" drives "${channel.path}", which '
+          'Animation "${animation.name}" drives "${track.property}", which '
           'has no glTF pointer, and that channel is left out.',
         );
         continue;
       }
-      if (!written.add((
-        pointer.pointer,
-        channel.timeline,
-        channel.keyframes,
-      ))) {
+      if (!written.add((pointer.pointer, data.timeline, data.keyframes))) {
         continue;
       }
       final index = sampler(
-        timeline: channel.timeline,
-        keyframes: channel.keyframes,
-        inTangents: channel.inTangents,
-        outTangents: channel.outTangents,
-        interpolation: channel.interpolation,
+        timeline: data.timeline,
+        keyframes: data.keyframes,
+        inTangents: data.inTangents,
+        outTangents: data.outTangents,
+        interpolation: data.interpolation,
         components: null,
         convert: pointer.convert,
         unsignedBytes: pointer.boolean,

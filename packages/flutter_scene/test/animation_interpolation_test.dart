@@ -25,8 +25,12 @@ import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart'
     show
+        AnimationClipResource,
         AnimationInterpolation,
+        AnimationTrackProperties,
+        AnimationTrackSpec,
         LocalId,
+        SampledTrackData,
         SceneDocument,
         readFsceneb,
         writeFsceneb;
@@ -356,16 +360,30 @@ void main() {
   group('the offline importer', () {
     test('writes each sampler\'s interpolation into its document', () {
       final document = _offlineDocument();
-      final animation = document.animations.values.single;
+      final clip = document.resources.values
+          .whereType<AnimationClipResource>()
+          .single;
+      const prefix = AnimationTrackProperties.pathPrefix;
+      final channels = [
+        for (final t in clip.tracks)
+          if (!t.property.startsWith(prefix)) t,
+      ];
+      final pathTracks = [
+        for (final t in clip.tracks)
+          if (t.property.startsWith(prefix)) t,
+      ];
+      SampledTrackData dataOf(AnimationTrackSpec t) =>
+          t.data as SampledTrackData;
       final names = {
         for (final node in document.nodes.values) node.id: node.name,
       };
       expect(
         [
-          for (final c in animation.channels)
-            '${names[c.target]}:${c.interpolation.name}',
-          for (final c in animation.pathChannels)
-            '${names[c.target]}:${c.path}:${c.interpolation.name}',
+          for (final t in channels)
+            '${names[t.target]}:${dataOf(t).interpolation.name}',
+          for (final t in pathTracks)
+            '${names[t.target]}:${t.property.substring(prefix.length)}:'
+                '${dataOf(t).interpolation.name}',
         ],
         [
           'Stepped:step',
@@ -380,16 +398,16 @@ void main() {
         document.payload(payload)!.bytes!,
       ).buffer.asFloat32List();
       // A cubic spline keeps its values in keyframes and its tangents apart.
-      final cubic = animation.channels[2];
+      final cubic = dataOf(channels[2]);
       expect(floatsOf(cubic.keyframes), [0, 0, 0, 0, 2, 0]);
       expect(floatsOf(cubic.inTangents!), [0, 0, 0, 0, 0, 0]);
       expect(floatsOf(cubic.outTangents!), [0, 1, 0, 0, 0, 0]);
-      final light = animation.pathChannels.single;
+      final light = dataOf(pathTracks.single);
       expect(floatsOf(light.keyframes), hasLength(2));
       expect(floatsOf(light.inTangents!), hasLength(2));
       expect(floatsOf(light.outTangents!), hasLength(2));
-      expect(animation.channels[0].inTangents, isNull);
-      expect(animation.channels[1].outTangents, isNull);
+      expect(dataOf(channels[0]).inTangents, isNull);
+      expect(dataOf(channels[1]).outTangents, isNull);
     });
   });
 

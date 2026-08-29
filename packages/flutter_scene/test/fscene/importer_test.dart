@@ -199,8 +199,11 @@ void main() {
         return;
       }
       final document = importGlbToSceneDocument(File(path).readAsBytesSync());
+      final clips = document.resources.values
+          .whereType<AnimationClipResource>()
+          .toList();
       expect(document.skins, isNotEmpty);
-      expect(document.animations, isNotEmpty);
+      expect(clips, isNotEmpty);
 
       // Every skin references an inverse-bind-matrices payload with bytes.
       for (final skin in document.skins.values) {
@@ -209,13 +212,22 @@ void main() {
         expect(payload?.encoding, PayloadEncoding.matrices);
         expect(payload?.bytes, isNotNull);
       }
-      // Every channel references timeline + keyframe payloads with bytes.
-      final channels = document.animations.values.expand((a) => a.channels);
-      expect(channels, isNotEmpty);
-      for (final channel in channels) {
-        expect(document.payload(channel.timeline)?.bytes, isNotNull);
-        expect(document.payload(channel.keyframes)?.bytes, isNotNull);
+      // Every track references timeline + keyframe payloads with bytes.
+      final tracks = clips.expand((c) => c.tracks);
+      expect(tracks, isNotEmpty);
+      for (final track in tracks) {
+        final data = track.data as SampledTrackData;
+        expect(document.payload(data.timeline)?.bytes, isNotNull);
+        expect(document.payload(data.keyframes)?.bytes, isNotNull);
       }
+
+      // A player component on the first root lists every clip.
+      final rootComponents = document.nodes[document.roots.first]!.components;
+      final player = rootComponents.singleWhere(
+        (c) => c.type == 'animationPlayer',
+      );
+      final refs = (player.properties['clips']! as ListValue).values;
+      expect(refs, hasLength(clips.length));
     });
 
     test('joint attributes without a skin emit unskinned geometry', () {

@@ -46,20 +46,24 @@ void main() {
     final retainedId = document.newId();
     document.addNode(NodeSpec(id: retainedId, name: 'Retained'), root: true);
     if (animateChild) {
-      final animationId = document.newId();
       // Payload references are absent; animation realization treats missing
-      // payloads as empty, and the restore guard only reads channel targets.
-      document.animations[animationId] = AnimationSpec(
-        animationId,
-        name: 'spin',
-        channels: [
-          AnimationChannelSpec(
-            target: childId,
-            property: AnimationProperty.rotation,
-            timeline: document.newId(),
-            keyframes: document.newId(),
-          ),
-        ],
+      // payloads as empty, and the restore guard only reads track targets.
+      document.addResource(
+        AnimationClipResource(
+          document.newId(),
+          name: 'spin',
+          tracks: [
+            AnimationTrackSpec(
+              target: childId,
+              targetPath: 'Child',
+              property: AnimationTrackProperties.rotation,
+              data: SampledTrackData(
+                timeline: document.newId(),
+                keyframes: document.newId(),
+              ),
+            ),
+          ],
+        ),
       );
     }
     return document;

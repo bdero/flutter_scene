@@ -232,7 +232,9 @@ void main() {
 
     test('detects an added animation', () {
       final next = _skinned();
-      next.addAnimation(AnimationSpec(const LocalId(8, 9), name: 'extra'));
+      next.addResource(
+        AnimationClipResource(const LocalId(8, 9), name: 'extra'),
+      );
       expect(diffScene(_skinned(), next).animationsChanged, isTrue);
     });
 
@@ -301,17 +303,16 @@ SceneDocument _skinned({double ibmScale = 1.0, double keyframeScale = 1.0}) {
       bytes: _floatBytes([0, 0, 0, 0, keyframeScale, 0]),
     ),
   );
-  doc.addAnimation(
-    AnimationSpec(
+  doc.addResource(
+    AnimationClipResource(
       _anim,
       name: 'move',
-      channels: [
-        AnimationChannelSpec(
+      tracks: [
+        AnimationTrackSpec(
           target: _b,
-          targetName: 'b',
-          property: AnimationProperty.translation,
-          timeline: _times,
-          keyframes: _keys,
+          targetPath: 'b',
+          property: AnimationTrackProperties.translation,
+          data: SampledTrackData(timeline: _times, keyframes: _keys),
         ),
       ],
     ),
