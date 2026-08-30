@@ -179,6 +179,7 @@ final class ComponentField<C extends Component> {
     List<PropertyConstraint<String>> constraints = const [],
     List<String> formerNames = const [],
     bool transient = false,
+    String? optionsSource,
   }) => ComponentField._(
     ComponentPropertyDef(
       name,
@@ -189,6 +190,7 @@ final class ComponentField<C extends Component> {
       constraints: constraints,
       formerNames: formerNames,
       transient: transient,
+      optionsSource: optionsSource,
     ),
     read: get == null ? null : (c, _) => StringValue(get(c)),
     write: set == null

@@ -100,6 +100,7 @@ class ComponentPropertyDef {
     this.group,
     this.resourceKind,
     this.options,
+    this.optionsSource,
     this.constraints = const [],
     this.formerNames = const [],
     this.transient = false,
@@ -132,6 +133,12 @@ class ComponentPropertyDef {
 
   /// For [ComponentPropertyKind.string] enums, the allowed values.
   final List<String>? options;
+
+  /// Names a dynamic option provider for a string enum whose values depend on
+  /// the document rather than the schema (an animation player's clip names).
+  /// Editors resolve it; anything that cannot is free to fall back to a plain
+  /// text field. See [ComponentOptionsSources].
+  final String? optionsSource;
 
   /// Declared value constraints; see [PropertyConstraint].
   final List<PropertyConstraint<Object?>> constraints;
@@ -179,6 +186,7 @@ class ComponentPropertyDef {
     if (group != null) 'group': group,
     if (resourceKind != null) 'resourceKind': resourceKind,
     if (options != null) 'options': options,
+    if (optionsSource != null) 'optionsSource': optionsSource,
     if (constraints.isNotEmpty)
       'constraints': [
         for (final constraint in constraints) constraint.toJson(),
@@ -214,6 +222,7 @@ class ComponentPropertyDef {
       resourceKind: json['resourceKind'] as String?,
       // Materialize eagerly; a lazy cast view defers its element TypeError
       // to whoever iterates it (the inspector, at render time).
+      optionsSource: json['optionsSource'] as String?,
       options: json['options'] is List
           ? [for (final option in json['options'] as List) option as String]
           : null,
@@ -348,4 +357,16 @@ List<ComponentSchema> decodeComponentSchemas(Object? json) {
     }
   }
   return schemas;
+}
+
+/// The dynamic option provider names [ComponentPropertyDef.optionsSource]
+/// accepts. Editors switch over these; an unrecognized name falls back to a
+/// plain text field.
+/// {@category Documents}
+abstract final class ComponentOptionsSources {
+  /// The clip names reachable from the component's own clip list.
+  static const String animationClipNames = 'animationClipNames';
+
+  /// The state names of the state machine resource the component references.
+  static const String machineStateNames = 'machineStateNames';
 }

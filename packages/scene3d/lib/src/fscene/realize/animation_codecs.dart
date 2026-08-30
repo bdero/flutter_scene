@@ -41,17 +41,24 @@ class AnimationPlayerCodec
             'external {asset, clip} references into an animation library '
             'file.',
       ),
-      // TODO(animation-serialize-player-clips): serializeScene of a live
-      // graph rebuilds clip resources from the root's parsed animations
-      // under fresh ids, so these recovered references can dangle in that
-      // output; align the two when the code-first serialize path matters
-      // for players. Editor saves write the source document directly and
-      // are unaffected.
-      read: (component, context) => component.sourceClipIds.isEmpty
-          ? null
-          : ListValue([
-              for (final id in component.sourceClipIds) ResourceRefValue(id),
-            ]),
+      // Resolve live animations to the ids serializeScene wrote them under
+      // (it emits clips before nodes for exactly this). `sourceClipIds` is
+      // the fallback for a document round trip, where the ids still stand.
+      read: (component, context) {
+        final ids = <LocalId>[
+          for (final animation in component.animations)
+            if (context.serializedResources[animationSerializeKey(animation)]
+                case final id?)
+              id,
+        ];
+        final resolved =
+            ids.length == component.animations.length && ids.isNotEmpty
+            ? ids
+            : component.sourceClipIds;
+        return resolved.isEmpty
+            ? null
+            : ListValue([for (final id in resolved) ResourceRefValue(id)]);
+      },
     ),
     ComponentField(
       const ComponentPropertyDef(
@@ -72,6 +79,7 @@ class AnimationPlayerCodec
       get: (c) => c.autoplay,
       set: (c, v) => c.autoplay = v,
       doc: 'The clip name to start playing on mount (empty for none).',
+      optionsSource: ComponentOptionsSources.animationClipNames,
     ),
     ComponentField.number(
       'speed',

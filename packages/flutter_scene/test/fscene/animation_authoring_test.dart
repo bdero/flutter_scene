@@ -4,9 +4,14 @@
 // driving a sibling component's property through a clip. GPU-free.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_scene/fscene.dart';
 import 'package:flutter_scene/scene.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/animation.dart' as engine;
+// ignore: implementation_imports
+import 'package:scene3d/src/fscene/realize/skin_animation.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -25,6 +30,7 @@ Map<String, dynamic> _trsIdentity() => {
 };
 
 void main() {
+  _sampledPropertyTrackTests();
   group('v5 migration', () {
     test(
       'moves the animations pool into clip resources with a root player',
@@ -332,6 +338,13 @@ void main() {
         final refs =
             (serializedPlayer.properties['clips']! as ListValue).values;
         expect(refs, hasLength(1));
+        // One clip, though realize built a parsed copy and a player copy,
+        // and the player's reference names it.
+        final clips = restored.resources.values
+            .whereType<AnimationClipResource>()
+            .toList();
+        expect(clips, hasLength(1));
+        expect((refs.single as ResourceRefValue).id, clips.single.id);
         expect(
           (serializedPlayer.properties['autoplay']! as StringValue).value,
           'pulse',
@@ -575,6 +588,62 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(player.bindingDiagnostics['ghost'], isNotEmpty);
       expect(player.bindingDiagnostics['ghost']!.single, contains('nobody'));
+    });
+  });
+}
+
+void _sampledPropertyTrackTests() {
+  group('sampled property tracks', () {
+    double evaluate({required bool withTangents, required double t}) {
+      final doc = SceneDocument();
+      LocalId floats(List<double> values) => doc
+          .addPayload(
+            PayloadSpec(
+              doc.newId(),
+              encoding: PayloadEncoding.floats,
+              bytes: Float32List.fromList(values).buffer.asUint8List(),
+            ),
+          )
+          .id;
+      final clip = AnimationClipResource(
+        doc.newId(),
+        name: 'fade',
+        tracks: [
+          AnimationTrackSpec(
+            targetPath: 'lamp',
+            property: 'components.light.intensity',
+            data: SampledTrackData(
+              timeline: floats([0, 1]),
+              keyframes: floats([0, 1]),
+              interpolation: AnimationInterpolation.cubicSpline,
+              inTangents: withTangents ? floats([0, 0]) : null,
+              outTangents: withTangents ? floats([3, 0]) : null,
+            ),
+          ),
+        ],
+      );
+      final track = buildAnimationClip(
+        doc,
+        clip,
+        (_) => null,
+      )!.propertyTracks.single;
+      final out = Float64List(1);
+      (track.evaluator as engine.LanesEvaluator).evaluate(
+        t,
+        out,
+        Float64List(1),
+      );
+      return out[0];
+    }
+
+    test('a cubic spline follows its tangent payloads', () {
+      // Hermite at the midpoint: half the value plus an eighth of the
+      // out tangent.
+      expect(evaluate(withTangents: true, t: 0.5), closeTo(0.875, 1e-4));
+    });
+
+    test('a cubic spline without tangents plays linear', () {
+      expect(evaluate(withTangents: false, t: 0.5), closeTo(0.5, 1e-6));
     });
   });
 }
