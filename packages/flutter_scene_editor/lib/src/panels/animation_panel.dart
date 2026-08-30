@@ -16,10 +16,10 @@ import 'package:scene/scene.dart' hide NodeChange;
 import 'package:scene/schema.dart' show ComponentPropertyKind;
 import 'package:vector_math/vector_math.dart' as vm;
 
+import '../animation/clip_dialogs.dart';
+import '../animation/player_clips.dart';
 import '../controller/editor_controller.dart';
 import 'curve_editor.dart';
-import '../io/glb_import_options.dart' show GlbImportOptions;
-import '../io/scene_io.dart' show importAnimationLibrary, listLibraryClipNames;
 
 /// Shared animation-editing state: which player and clip are active, the
 /// playhead, and whether record is armed. The shell owns one; the panel
@@ -280,6 +280,92 @@ Future<bool> keyAnimationPropertyAtPlayhead(
   return true;
 }
 
+/// Why [nodeId] cannot be keyed into the active clip, or null when it can.
+///
+/// Keying fails for structural reasons the user cannot see (a node outside
+/// the player's subtree, a read-only clip), so the reason is surfaced rather
+/// than the dot silently doing nothing.
+String? animationKeyBlockedReason(
+  EditorController controller,
+  AnimationEditingState editing,
+  LocalId nodeId,
+) {
+  final clipId = editing.clipId;
+  final playerNode = editing.playerNode;
+  if (clipId == null || playerNode == null) {
+    return 'Open a clip in the Animation panel first.';
+  }
+  if (controller.document.resources[clipId] is! AnimationClipResource) {
+    return 'This clip is read-only (it comes from a prefab or an imported '
+        'library). Extract it into this document to edit it.';
+  }
+  if (animationPathFromPlayer(controller, playerNode, nodeId) == null) {
+    final player = controller.displayDocument.nodes[playerNode];
+    final name = player == null || player.name.isEmpty
+        ? 'the player'
+        : '"${player.name}"';
+    return 'This node is outside $name\'s subtree, so the clip cannot bind '
+        'it. Move the Animation Player onto a common ancestor, or add one '
+        'to this node.';
+  }
+  return null;
+}
+
+/// Whether a transform or property write on [nodeId] can become keys in the
+/// active clip. Checked before any key is written so transform recording is
+/// all-or-nothing, never a partial key set with the rest silently dropped.
+bool canKeyAnimation(
+  EditorController controller,
+  AnimationEditingState editing,
+  LocalId nodeId,
+) {
+  final clipId = editing.clipId;
+  final playerNode = editing.playerNode;
+  if (clipId == null || playerNode == null) return false;
+  if (controller.document.resources[clipId] is! AnimationClipResource) {
+    return false; // Read-only (prefab or imported) clip.
+  }
+  return animationPathFromPlayer(controller, playerNode, nodeId) != null;
+}
+
+/// Routes a transform write into the active clip as keys at the playhead.
+/// Returns true when it consumed the write, leaving the rest pose untouched.
+///
+/// Installed on the controller as its transform record hook, so viewport
+/// gizmo drags and the inspector's transform rows both record.
+Future<bool> keyTransformAtPlayhead(
+  EditorController controller,
+  AnimationEditingState editing,
+  LocalId nodeId, {
+  Map<String, Object>? translation,
+  Map<String, Object>? scale,
+  Object? rotation,
+}) async {
+  if (!editing.active || !editing.record) return false;
+  if (!canKeyAnimation(controller, editing, nodeId)) return false;
+  var keyed = false;
+  Future<void> key(String property, Object value) async {
+    if (await keyAnimationPropertyAtPlayhead(
+      controller,
+      editing,
+      nodeId,
+      property,
+      value: value,
+    )) {
+      keyed = true;
+    }
+  }
+
+  if (translation != null) {
+    await key(AnimationTrackProperties.translation, translation);
+  }
+  if (rotation != null) {
+    await key(AnimationTrackProperties.rotation, rotation);
+  }
+  if (scale != null) await key(AnimationTrackProperties.scale, scale);
+  return keyed;
+}
+
 /// The Animation panel widget.
 class AnimationPanel extends StatefulWidget {
   const AnimationPanel({
@@ -371,29 +457,6 @@ class _AnimationPanelState extends State<AnimationPanel>
 
   // The SOURCE document's player spec, the one clip-list edits rewrite (the
   // composed copy holds inlined external refs that must never bake back).
-  ComponentSpec? _sourcePlayerSpec(LocalId nodeId) {
-    final node = controller.document.nodes[nodeId];
-    if (node == null) return null;
-    for (final component in node.components) {
-      if (component.type == 'animationPlayer') return component;
-    }
-    return null;
-  }
-
-  // The source clip list re-encoded for setComponentProperties, ready for
-  // appending.
-  List<Object> _sourceClipParams(LocalId nodeId) {
-    final clips = _sourcePlayerSpec(nodeId)?.properties['clips'];
-    if (clips is! ListValue) return [];
-    return [
-      for (final value in clips.values)
-        if (value is ResourceRefValue)
-          {r'$resource': value.id.toToken()}
-        else if (externalClipRef(value) case final ref?)
-          {'asset': ref.asset.key, 'clip': ref.clip},
-    ];
-  }
-
   /// The clip resources the active player references (editable ones live in
   /// the source document).
   List<AnimationClipResource> _playerClips(LocalId nodeId) {
@@ -486,72 +549,105 @@ class _AnimationPanelState extends State<AnimationPanel>
     _playing = false;
     final playerNode = editing.playerNode;
     if (playerNode != null) controller.endAnimationPreview(playerNode);
+    if (editing.record) editing.record = false;
     editing.activate(null, null);
+    setState(() {});
   }
 
   // --- edits --------------------------------------------------------------
 
   Future<void> _createClip() async {
     final playerNode = editing.playerNode;
-    if (playerNode == null || _sourcePlayerSpec(playerNode) == null) return;
-    final name = await _promptForName(context, 'New clip name');
+    if (playerNode == null ||
+        sourcePlayerSpec(controller, playerNode) == null) {
+      return;
+    }
+    final name = await promptForName(context, 'New clip name');
     if (name == null || name.isEmpty) return;
-    final created = await controller.run('createAnimationClip', {'name': name});
-    final clipId = created.records.single.targetId;
-    await controller.run('setComponentProperties', {
-      'nodeId': playerNode.toToken(),
-      'componentType': 'animationPlayer',
-      'properties': {
-        'clips': [
-          ..._sourceClipParams(playerNode),
-          {r'$resource': clipId.toToken()},
-        ],
-      },
-    });
-    editing.activate(playerNode, clipId);
+    final clipId = await createClipForPlayer(controller, playerNode, name);
+    if (clipId != null) editing.activate(playerNode, clipId);
+  }
+
+  // Imported tracks are dense samples; converting decimates them into
+  // editable curve lanes so the graph editor can open them.
+  Future<void> _convertTrack(int index) async {
+    final clipId = editing.clipId;
+    if (clipId == null) return;
+    final tolerance = await promptForName(
+      context,
+      'Decimation tolerance (0 keeps every sample)',
+      confirmLabel: 'Convert',
+      initialValue: '0.001',
+    );
+    if (tolerance == null) return;
+    final parsed = double.tryParse(tolerance.trim());
+    if (parsed == null || parsed < 0) {
+      if (mounted) {
+        await showAnimationError(
+          context,
+          'Convert track',
+          'Tolerance must be a number at or above zero.',
+        );
+      }
+      return;
+    }
+    try {
+      await controller.run('convertAnimationTrackToKeyframed', {
+        'clipId': clipId.toToken(),
+        'track': index,
+        'tolerance': parsed,
+      });
+    } on CommandException catch (error) {
+      if (mounted) await showAnimationError(context, 'Convert track', error);
+    }
+  }
+
+  Future<void> _addExistingClips() async {
+    final playerNode = editing.playerNode;
+    if (playerNode == null ||
+        sourcePlayerSpec(controller, playerNode) == null) {
+      return;
+    }
+    final present = {
+      for (final entry in playerClipEntries(controller, playerNode))
+        if (entry.id != null) entry.id!,
+    };
+    final chosen = await pickExistingClips(context, [
+      for (final clip in documentClips(controller))
+        if (!present.contains(clip.id)) clip,
+    ]);
+    if (chosen == null || chosen.isEmpty) return;
+    await addExistingClips(controller, playerNode, chosen);
+    editing.activate(playerNode, chosen.first);
   }
 
   Future<void> _linkLibraryClips() async {
     final playerNode = editing.playerNode;
-    if (playerNode == null || _sourcePlayerSpec(playerNode) == null) return;
-    final asset = await _promptForName(
-      context,
-      'Library path (a .glb to import, or an imported/*.fsceneb)',
-    );
-    if (asset == null || asset.isEmpty || !mounted) return;
-    String libraryAsset;
-    List<String> clips;
-    try {
-      if (asset.toLowerCase().endsWith('.glb') ||
-          asset.toLowerCase().endsWith('.gltf')) {
-        final imported = await importAnimationLibrary(
-          controller,
-          asset,
-          const GlbImportOptions(),
-        );
-        libraryAsset = imported.asset;
-        clips = imported.clips;
-      } else {
-        libraryAsset = asset;
-        clips = listLibraryClipNames(controller, asset);
-      }
-    } catch (error) {
-      debugPrint('Animation library import failed: $error');
+    if (playerNode == null ||
+        sourcePlayerSpec(controller, playerNode) == null) {
       return;
     }
-    if (clips.isEmpty || !mounted) return;
-    final chosen = await _pickClipNames(context, libraryAsset, clips);
+    final path = await pickAnimationLibraryFile();
+    if (path == null || !mounted) return;
+    LibraryClips? library;
+    try {
+      library = await resolveAnimationLibrary(controller, path);
+    } catch (error) {
+      if (mounted) await showAnimationError(context, 'Library import', error);
+      return;
+    }
+    if (!mounted) return;
+    if (library == null) {
+      await showAnimationError(
+        context,
+        'Library import',
+        'No animation clips found in $path.',
+      );
+      return;
+    }
+    final chosen = await pickClipNames(context, library.asset, library.clips);
     if (chosen == null || chosen.isEmpty) return;
-    await controller.run('setComponentProperties', {
-      'nodeId': playerNode.toToken(),
-      'componentType': 'animationPlayer',
-      'properties': {
-        'clips': [
-          ..._sourceClipParams(playerNode),
-          for (final clip in chosen) {'asset': libraryAsset, 'clip': clip},
-        ],
-      },
-    });
+    await addLibraryClips(controller, playerNode, library.asset, chosen);
   }
 
   LocalId? _trackTargetNode(AnimationTrackSpec track) {
@@ -713,25 +809,100 @@ class _AnimationPanelState extends State<AnimationPanel>
       WidgetsBinding.instance.addPostFrameCallback((_) => _deactivate());
     }
 
+    // Adopt a player without making the user hunt for the dropdown: the
+    // selected node's, else the only one in the scene.
+    if (editing.playerNode == null && players.isNotEmpty) {
+      final selected = controller.selection.primary;
+      final adopt = players.any((n) => n.id == selected)
+          ? selected
+          : (players.length == 1 ? players.single.id : null);
+      if (adopt != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || editing.playerNode != null) return;
+          editing.activate(adopt, _playerClips(adopt).firstOrNull?.id);
+        });
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _toolbar(scheme, players),
         Expanded(
           child: _activeClip == null
-              ? Center(
-                  child: Text(
-                    players.isEmpty
-                        ? 'Add an Animation Player component to a node to '
-                              'author animation.'
-                        : 'Pick or create a clip to start editing.',
-                    style: TextStyle(color: scheme.onSurfaceVariant),
-                  ),
-                )
+              ? Center(child: _emptyState(scheme, players))
               : _timeline(scheme),
         ),
       ],
     );
+  }
+
+  /// The empty state always offers the next action, so an empty Animation
+  /// panel is never a dead end.
+  Widget _emptyState(ColorScheme scheme, List<NodeSpec> players) {
+    final selected = controller.selection.primary;
+    final selectedHasPlayer =
+        selected != null && players.any((n) => n.id == selected);
+    final style = TextStyle(color: scheme.onSurfaceVariant);
+    if (players.isEmpty || (editing.playerNode == null && !selectedHasPlayer)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            players.isEmpty
+                ? 'No node in this scene has an Animation Player.'
+                : 'Pick a player above, or add one to the selected node.',
+            style: style,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          FilledButton.tonal(
+            onPressed: selected == null ? null : _addPlayerToSelection,
+            child: Text(
+              selected == null
+                  ? 'Select a node first'
+                  : 'Add Animation Player to selection',
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('This player has no clip selected.', style: style),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FilledButton.tonal(
+              onPressed: _createClip,
+              child: const Text('New clip'),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: _addExistingClips,
+              child: const Text('Add existing'),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: _linkLibraryClips,
+              child: const Text('Link library'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> _addPlayerToSelection() async {
+    final selected = controller.selection.primary;
+    if (selected == null) return;
+    await controller.run('addComponent', {
+      'nodeId': selected.toToken(),
+      'componentType': 'animationPlayer',
+    });
+    editing.activate(selected, null);
   }
 
   Widget _toolbar(ColorScheme scheme, List<NodeSpec> players) {
@@ -773,6 +944,7 @@ class _AnimationPanelState extends State<AnimationPanel>
               hint: const Text('Clip'),
               underline: const SizedBox.shrink(),
               items: [
+                const DropdownMenuItem(child: Text('(none)')),
                 for (final clip in clips)
                   DropdownMenuItem(
                     value: clip.id,
@@ -781,14 +953,30 @@ class _AnimationPanelState extends State<AnimationPanel>
               ],
               onChanged: (id) {
                 _stop();
+                if (id == null) {
+                  _deactivate();
+                  return;
+                }
                 editing.activate(playerNode, id);
               },
             ),
           if (playerNode != null) ...[
             IconButton(
+              tooltip:
+                  'Close the clip and leave animation mode (the scene '
+                  'returns to its rest pose)',
+              icon: const Icon(Icons.close, size: 16),
+              onPressed: _deactivate,
+            ),
+            IconButton(
               tooltip: 'New clip',
               icon: const Icon(Icons.add, size: 18),
               onPressed: _createClip,
+            ),
+            IconButton(
+              tooltip: 'Add an existing clip from this document',
+              icon: const Icon(Icons.playlist_add, size: 18),
+              onPressed: _addExistingClips,
             ),
             IconButton(
               tooltip: 'Link clips from an animation library',
@@ -899,14 +1087,17 @@ class _AnimationPanelState extends State<AnimationPanel>
           Expanded(
             child: _curveMode
                 ? AnimationCurveEditor(
-                    controller: controller,
-                    editing: editing,
-                    trackIndex: _selectedTrack.clamp(
-                      0,
-                      clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
+                    source: ClipCurveSource(
+                      controller: controller,
+                      editing: editing,
+                      trackIndex: _selectedTrack.clamp(
+                        0,
+                        clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
+                      ),
                     ),
                     snapFps: _snap ? _fps : 0,
-                    onScrub: (t) => _seek(t),
+                    playhead: editing.playhead,
+                    onScrub: _seek,
                   )
                 : _dopesheet(scheme, clip),
           ),
@@ -972,6 +1163,20 @@ class _AnimationPanelState extends State<AnimationPanel>
                           ),
                         ),
                       ),
+                      if (track.data is SampledTrackData &&
+                          !track.property.startsWith(
+                            AnimationTrackProperties.pathPrefix,
+                          ))
+                        _tinyIconButton(
+                          icon: Icons.auto_graph,
+                          tooltip:
+                              'Convert to keyframes (imported samples cannot '
+                              'be curve edited)',
+                          color: scheme.tertiary,
+                          onPressed: _clipEditable
+                              ? () => _convertTrack(index)
+                              : null,
+                        ),
                       _tinyIconButton(
                         icon: Icons.fiber_manual_record,
                         tooltip: 'Key at playhead',
@@ -1205,75 +1410,6 @@ class _AnimationPanelState extends State<AnimationPanel>
     );
     if (choice == 'delete') await _deleteKey(hit.$1, hit.$2);
   }
-}
-
-Future<List<String>?> _pickClipNames(
-  BuildContext context,
-  String asset,
-  List<String> clips,
-) {
-  final selected = {for (final clip in clips) clip: true};
-  return showDialog<List<String>>(
-    context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text('Link clips from $asset'),
-        content: SizedBox(
-          width: 320,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final clip in clips)
-                CheckboxListTile(
-                  dense: true,
-                  title: Text(clip),
-                  value: selected[clip],
-                  onChanged: (v) => setState(() => selected[clip] = v ?? false),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop([
-              for (final clip in clips)
-                if (selected[clip] ?? false) clip,
-            ]),
-            child: const Text('Link'),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-Future<String?> _promptForName(BuildContext context, String title) {
-  final field = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        controller: field,
-        autofocus: true,
-        onSubmitted: (value) => Navigator.of(context).pop(value),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(field.text),
-          child: const Text('Create'),
-        ),
-      ],
-    ),
-  );
 }
 
 class _RulerPainter extends CustomPainter {

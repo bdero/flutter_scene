@@ -9,8 +9,14 @@ import 'package:material_ui/material_ui.dart' hide Matrix4, Step;
 import 'package:flutter_scene/scene.dart' show Component;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:forui/forui.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/animation.dart' show DecomposedTransform;
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
+import '../animation/bone_map_editor.dart';
+import '../animation/clip_dialogs.dart';
+import '../animation/keyframe_dot.dart';
+import '../animation/player_clips.dart';
 import '../controller/collider_fit_command.dart';
 import '../controller/editor_controller.dart';
 import 'animation_panel.dart';
@@ -342,10 +348,31 @@ class _TransformEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final trsList = [for (final n in nodes) _trsOf(n)];
-    final trs = node.transform is TrsTransform
-        ? node.transform as TrsTransform
+    final editingState = AnimationEditingScope.of(context);
+    // While a clip is open the live pose is what the viewport shows and the
+    // document holds the rest pose, so a single selection reads live.
+    final animating = editingState != null && editingState.active && single;
+    final liveMatrix = animating
+        ? controller.liveNode(node.id)?.localTransform
         : null;
+    final liveTrs = liveMatrix == null
+        ? null
+        : DecomposedTransform.fromMatrix(liveMatrix);
+    final liveTransform = liveTrs == null
+        ? null
+        : TrsTransform(
+            translation: liveTrs.translation.clone(),
+            rotation: Quaternion.copy(liveTrs.rotation),
+            scale: liveTrs.scale.clone(),
+          );
+    final trsList = liveTransform != null
+        ? [liveTransform]
+        : [for (final n in nodes) _trsOf(n)];
+    final trs =
+        liveTransform ??
+        (node.transform is TrsTransform
+            ? node.transform as TrsTransform
+            : null);
     final t = trs?.translation ?? trsList.first.translation;
     final s = trs?.scale ?? trsList.first.scale;
     final translations = [for (final e in trsList) e.translation];
@@ -374,116 +401,148 @@ class _TransformEditor extends StatelessWidget {
       }
     }
 
+    final editing = editingState;
+    // A dot per transform channel, matching the component property rows.
+    // A dot keys one node and reads one value, so it renders for a single
+    // selection only, matching the component rows.
+    Widget keyed(String property, Widget field) {
+      if (editing == null || !editing.active || !single) return field;
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          KeyframeDot(
+            controller: controller,
+            editing: editing,
+            nodeId: node.id,
+            property: property,
+          ),
+          Expanded(child: field),
+        ],
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Vec3Field(
-          label: 'Translation',
-          x: t.x,
-          y: t.y,
-          z: t.z,
-          mixedX: !_axisUniform(translations, 0),
-          mixedY: !_axisUniform(translations, 1),
-          mixedZ: !_axisUniform(translations, 2),
-          scrubStep: 0.01,
-          snapStep: 1,
-          onPreview: (v) => previewEach(
-            v,
-            (current, merged) =>
-                Matrix4.compose(merged, current.rotation, current.scale),
-            translations,
-          ),
-          onSubmit: (v) {
-            if (single) {
-              controller.setNodeTransformRouted(node.id, translation: v);
-              return;
-            }
-            _commitEach(
+        keyed(
+          AnimationTrackProperties.translation,
+          Vec3Field(
+            label: 'Translation',
+            x: t.x,
+            y: t.y,
+            z: t.z,
+            mixedX: !_axisUniform(translations, 0),
+            mixedY: !_axisUniform(translations, 1),
+            mixedZ: !_axisUniform(translations, 2),
+            scrubStep: 0.01,
+            snapStep: 1,
+            onPreview: (v) => previewEach(
               v,
-              (current, merged) => TrsTransform(
-                translation: merged,
-                rotation: current.rotation,
-                scale: current.scale,
-              ),
+              (current, merged) =>
+                  Matrix4.compose(merged, current.rotation, current.scale),
               translations,
-            );
-          },
-        ),
-        Vec3Field(
-          label: 'Scale',
-          x: s.x,
-          y: s.y,
-          z: s.z,
-          mixedX: !_axisUniform(scales, 0),
-          mixedY: !_axisUniform(scales, 1),
-          mixedZ: !_axisUniform(scales, 2),
-          scrubStep: 0.01,
-          snapStep: 0.1,
-          onPreview: (v) => previewEach(
-            v,
-            (current, merged) =>
-                Matrix4.compose(current.translation, current.rotation, merged),
-            scales,
+            ),
+            onSubmit: (v) {
+              if (single) {
+                controller.setNodeTransformRouted(node.id, translation: v);
+                return;
+              }
+              _commitEach(
+                v,
+                (current, merged) => TrsTransform(
+                  translation: merged,
+                  rotation: current.rotation,
+                  scale: current.scale,
+                ),
+                translations,
+              );
+            },
           ),
-          onSubmit: (v) {
-            if (single) {
-              controller.setNodeTransformRouted(node.id, scale: v);
-              return;
-            }
-            _commitEach(
+        ),
+        keyed(
+          AnimationTrackProperties.scale,
+          Vec3Field(
+            label: 'Scale',
+            x: s.x,
+            y: s.y,
+            z: s.z,
+            mixedX: !_axisUniform(scales, 0),
+            mixedY: !_axisUniform(scales, 1),
+            mixedZ: !_axisUniform(scales, 2),
+            scrubStep: 0.01,
+            snapStep: 0.1,
+            onPreview: (v) => previewEach(
               v,
-              (current, merged) => TrsTransform(
-                translation: current.translation,
-                rotation: current.rotation,
-                scale: merged,
+              (current, merged) => Matrix4.compose(
+                current.translation,
+                current.rotation,
+                merged,
               ),
               scales,
-            );
-          },
+            ),
+            onSubmit: (v) {
+              if (single) {
+                controller.setNodeTransformRouted(node.id, scale: v);
+                return;
+              }
+              _commitEach(
+                v,
+                (current, merged) => TrsTransform(
+                  translation: current.translation,
+                  rotation: current.rotation,
+                  scale: merged,
+                ),
+                scales,
+              );
+            },
+          ),
         ),
         // Rotation as XYZ Euler degrees.
-        Vec3Field(
-          label: 'Rotation',
-          x: eulers.first.x,
-          y: eulers.first.y,
-          z: eulers.first.z,
-          mixedX: !_axisUniform(eulers, 0),
-          mixedY: !_axisUniform(eulers, 1),
-          mixedZ: !_axisUniform(eulers, 2),
-          scrubStep: 0.1,
-          snapStep: 1,
-          onPreview: (v) => previewEach(
-            v,
-            (current, merged) => Matrix4.compose(
-              current.translation,
-              eulerXyzDegreesToQuaternion(merged),
-              current.scale,
-            ),
-            eulers,
-          ),
-          onSubmit: (v) {
-            if (single) {
-              final merged = Vector3.copy(eulers.first);
-              if (v['x'] case final num x) merged.x = x.toDouble();
-              if (v['y'] case final num y) merged.y = y.toDouble();
-              if (v['z'] case final num z) merged.z = z.toDouble();
-              final q = eulerXyzDegreesToQuaternion(merged);
-              controller.setNodeTransformRouted(
-                node.id,
-                rotation: {'x': q.x, 'y': q.y, 'z': q.z, 'w': q.w},
-              );
-              return;
-            }
-            _commitEach(
+        keyed(
+          AnimationTrackProperties.rotation,
+          Vec3Field(
+            label: 'Rotation',
+            x: eulers.first.x,
+            y: eulers.first.y,
+            z: eulers.first.z,
+            mixedX: !_axisUniform(eulers, 0),
+            mixedY: !_axisUniform(eulers, 1),
+            mixedZ: !_axisUniform(eulers, 2),
+            scrubStep: 0.1,
+            snapStep: 1,
+            onPreview: (v) => previewEach(
               v,
-              (current, merged) => TrsTransform(
-                translation: current.translation,
-                rotation: eulerXyzDegreesToQuaternion(merged),
-                scale: current.scale,
+              (current, merged) => Matrix4.compose(
+                current.translation,
+                eulerXyzDegreesToQuaternion(merged),
+                current.scale,
               ),
               eulers,
-            );
-          },
+            ),
+            onSubmit: (v) {
+              if (single) {
+                final merged = Vector3.copy(eulers.first);
+                if (v['x'] case final num x) merged.x = x.toDouble();
+                if (v['y'] case final num y) merged.y = y.toDouble();
+                if (v['z'] case final num z) merged.z = z.toDouble();
+                final q = eulerXyzDegreesToQuaternion(merged);
+                controller.setNodeTransformRouted(
+                  node.id,
+                  rotation: {'x': q.x, 'y': q.y, 'z': q.z, 'w': q.w},
+                );
+                return;
+              }
+              _commitEach(
+                v,
+                (current, merged) => TrsTransform(
+                  translation: current.translation,
+                  rotation: eulerXyzDegreesToQuaternion(merged),
+                  scale: current.scale,
+                ),
+                eulers,
+              );
+            },
+          ),
         ),
         if (worldOrigin != null)
           _ReadOnlyVec3Row(label: 'World origin', value: worldOrigin),
@@ -704,24 +763,34 @@ class _ComponentEditor extends StatelessWidget {
   ComponentSpec? _componentOn(NodeSpec node) =>
       node.components.where((c) => c.type == type).firstOrNull;
 
+  // Every kind the runtime can drive: numeric and vector kinds blend
+  // continuously, colours blend as r/g/b/a lanes, and booleans, strings, and
+  // enums ride a discrete lane (highest-weight contribution wins).
   static const _animatableKinds = {
     ComponentPropertyKind.number,
     ComponentPropertyKind.integer,
     ComponentPropertyKind.vec2,
     ComponentPropertyKind.vec3,
     ComponentPropertyKind.vec4,
+    ComponentPropertyKind.color,
     ComponentPropertyKind.boolean,
     ComponentPropertyKind.string,
   };
 
   void _set(AnimationEditingState? editing, String name, Object? value) {
     if (value == null) return;
-    // With record armed, an edit to an animatable property becomes a key at
-    // the playhead instead of a rest-pose edit; an unsupported shape falls
-    // back to the ordinary set. Keying is single-selection only, since each
-    // node needs its own track.
-    if (editing != null && editing.active && editing.record && single) {
-      final property = AnimationTrackProperties.component(type, name);
+    // In animation mode an edit becomes a key at the playhead rather than a
+    // rest-pose edit, when record is armed (any property) or when the
+    // property is already tracked (editing it any other way would be
+    // overwritten by the clip on the next frame, which reads as the field
+    // refusing to change). Keying is single-selection only, since each node
+    // needs its own track; an unsupported shape falls back to a plain set.
+    final property = AnimationTrackProperties.component(type, name);
+    final animating = editing != null && editing.active && single;
+    final alreadyTracked =
+        animating &&
+        animationTrackIndexFor(controller, editing, node.id, property) != null;
+    if (animating && (editing.record || alreadyTracked)) {
       keyAnimationPropertyAtPlayhead(
         controller,
         editing,
@@ -787,12 +856,28 @@ class _ComponentEditor extends StatelessWidget {
     }
 
     Widget row(ComponentPropertyDef def) {
+      // While a clip is open the document holds the rest pose but the scene
+      // shows the animated value, so a tracked property displays live or the
+      // inspector contradicts the viewport as the playhead moves.
+      final property = AnimationTrackProperties.component(
+        component.type,
+        def.name,
+      );
+      final live =
+          editing != null &&
+              editing.active &&
+              animationTrackIndexFor(controller, editing, node.id, property) !=
+                  null
+          ? livePropertyValue(controller, node.id, property)
+          : null;
       final field = _SchemaPropertyRow(
         componentType: type,
         def: def,
-        value: component.properties[def.name] ?? def.defaultValue,
+        value: live ?? component.properties[def.name] ?? def.defaultValue,
         mixed: mixedFor(def.name, def.defaultValue),
         controller: controller,
+        nodeId: node.id,
+        component: component,
         onChanged: (v) => _set(editing, def.name, v),
         onPreview: (value) {
           for (final n in nodes) {
@@ -811,9 +896,9 @@ class _ComponentEditor extends StatelessWidget {
           !def.transient;
       if (!showDot) return field;
       return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          _KeyframeDot(
+          KeyframeDot(
             controller: controller,
             editing: editing,
             nodeId: node.id,
@@ -903,68 +988,6 @@ class _ComponentEditor extends StatelessWidget {
   }
 }
 
-/// The tri-state keyframe dot beside an animatable property row: hollow
-/// (no track in the active clip), filled (keyed at the playhead), or a ring
-/// (tracked, but no key at the playhead). Clicking keys the property's
-/// current value at the playhead.
-///
-/// TODO(animation-record-gizmo): transform rows and viewport gizmo drags do
-/// not route through record mode yet; key transforms from the Animation
-/// panel's per-track key button meanwhile.
-class _KeyframeDot extends StatelessWidget {
-  const _KeyframeDot({
-    required this.controller,
-    required this.editing,
-    required this.nodeId,
-    required this.property,
-  });
-
-  final EditorController controller;
-  final AnimationEditingState editing;
-  final LocalId nodeId;
-  final String property;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final tracked =
-        animationTrackIndexFor(controller, editing, nodeId, property) != null;
-    final keyed =
-        tracked &&
-        animationKeyedAtPlayhead(controller, editing, nodeId, property);
-    final icon = keyed
-        ? Icons.circle
-        : tracked
-        ? Icons.radio_button_checked
-        : Icons.radio_button_unchecked;
-    final color = keyed
-        ? scheme.primary
-        : tracked
-        ? scheme.primary.withValues(alpha: 0.7)
-        : scheme.onSurfaceVariant.withValues(alpha: 0.5);
-    return SizedBox(
-      width: 20,
-      height: 28,
-      child: IconButton(
-        padding: EdgeInsets.zero,
-        iconSize: 10,
-        tooltip: keyed
-            ? 'Keyed at the playhead'
-            : tracked
-            ? 'Key at playhead'
-            : 'Create track and key at playhead',
-        icon: Icon(icon, color: color),
-        onPressed: () => keyAnimationPropertyAtPlayhead(
-          controller,
-          editing,
-          nodeId,
-          property,
-        ),
-      ),
-    );
-  }
-}
-
 /// Renders one declared property by its [ComponentPropertyKind], using
 /// [value] (the current value or the schema default, possibly null).
 class _SchemaPropertyRow extends StatelessWidget {
@@ -976,6 +999,8 @@ class _SchemaPropertyRow extends StatelessWidget {
     required this.onChanged,
     this.onPreview,
     this.mixed = false,
+    this.nodeId,
+    this.component,
   });
 
   final String componentType;
@@ -1001,6 +1026,39 @@ class _SchemaPropertyRow extends StatelessWidget {
     ComponentPropertyKind.assetRef,
     ComponentPropertyKind.vec3,
   };
+
+  /// The node owning [component], when this row edits a component property
+  /// directly. Null for nested object and union fields, whose editors have no
+  /// document context to resolve against.
+  final LocalId? nodeId;
+
+  /// The component spec this row's property lives on, for dynamic option
+  /// sources and property-specific editors.
+  final ComponentSpec? component;
+
+  /// Resolves [ComponentPropertyDef.optionsSource] against the document, or
+  /// null when there is no context or the source is unknown.
+  List<String>? _dynamicOptions() {
+    final source = def.optionsSource;
+    final node = nodeId;
+    if (source == null || node == null) return null;
+    return switch (source) {
+      ComponentOptionsSources.animationClipNames => playerClipNames(
+        controller,
+        node,
+      ),
+      ComponentOptionsSources.machineStateNames => _machineStateNames(),
+      _ => null,
+    };
+  }
+
+  List<String> _machineStateNames() {
+    final ref = component?.properties['machine'];
+    if (ref is! ResourceRefValue) return const [];
+    final resource = controller.displayDocument.resources[ref.id];
+    if (resource is! AnimationStateMachineResource) return const [];
+    return [for (final state in resource.states) state.name];
+  }
 
   double _double(double fallback) {
     final v = value;
@@ -1115,6 +1173,23 @@ class _SchemaPropertyRow extends StatelessWidget {
         );
       case ComponentPropertyKind.string:
       case ComponentPropertyKind.assetRef:
+        final dynamicOptions = _dynamicOptions();
+        if (dynamicOptions != null) {
+          // A dynamic enum can legitimately be empty (a player with no clips)
+          // and its empty value means "none", so it carries a blank entry and
+          // still renders rather than collapsing to a text field.
+          return EnumRow(
+            label: label,
+            value: mixed
+                ? null
+                : value is StringValue
+                ? (value as StringValue).value
+                : null,
+            options: ['', ...dynamicOptions],
+            labels: const {'': '(none)'},
+            onChanged: onChanged,
+          );
+        }
         if (def.options != null) {
           return EnumRow(
             label: label,
@@ -1213,6 +1288,19 @@ class _SchemaPropertyRow extends StatelessWidget {
           onChanged: onChanged,
         );
       case ComponentPropertyKind.resourceRef:
+        if (componentType == 'animationPlayer' &&
+            def.name == 'boneMap' &&
+            nodeId != null) {
+          return _BoneMapSlotRow(
+            label: label,
+            nodeId: nodeId!,
+            controller: controller,
+            value: value is ResourceRefValue
+                ? (value as ResourceRefValue).id
+                : null,
+            onChanged: onChanged,
+          );
+        }
         return _ResourceRefRow(
           label: label,
           resourceKind: def.resourceKind,
@@ -1255,8 +1343,18 @@ class _SchemaPropertyRow extends StatelessWidget {
           controller: controller,
           onChanged: onChanged,
         );
-      case ComponentPropertyKind.matrix4:
       case ComponentPropertyKind.list:
+        if (componentType == 'animationPlayer' &&
+            def.name == 'clips' &&
+            nodeId != null) {
+          return _PlayerClipsRow(
+            label: label,
+            nodeId: nodeId!,
+            controller: controller,
+          );
+        }
+        return _ReadOnlyRow(label: label, text: '(${def.kind.name})');
+      case ComponentPropertyKind.matrix4:
       case ComponentPropertyKind.map:
         // TODO(component-property-editors): matrix4, structured list, and
         // open-map editors (lists land with the components that need them).
@@ -2650,6 +2748,319 @@ class _DoubleRowState extends State<_DoubleRow> {
               onSubmit: (_) => _commit(),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The animation player's clip list: what it can play, plus the three ways to
+/// add to it. Clicking an entry makes it the Animation panel's active clip,
+/// so the inspector and the timeline stay in step.
+class _PlayerClipsRow extends StatelessWidget {
+  const _PlayerClipsRow({
+    required this.label,
+    required this.nodeId,
+    required this.controller,
+  });
+
+  final String label;
+  final LocalId nodeId;
+  final EditorController controller;
+
+  Future<void> _create(BuildContext context) async {
+    final editing = AnimationEditingScope.of(context);
+    final name = await promptForName(context, 'New clip name');
+    if (name == null || name.isEmpty) return;
+    final clipId = await createClipForPlayer(controller, nodeId, name);
+    if (clipId != null) editing?.activate(nodeId, clipId);
+  }
+
+  Future<void> _addExisting(BuildContext context) async {
+    final editing = AnimationEditingScope.of(context);
+    final present = {
+      for (final entry in playerClipEntries(controller, nodeId))
+        if (entry.id != null) entry.id!,
+    };
+    final chosen = await pickExistingClips(context, [
+      for (final clip in documentClips(controller))
+        if (!present.contains(clip.id)) clip,
+    ]);
+    if (chosen == null || chosen.isEmpty) return;
+    await addExistingClips(controller, nodeId, chosen);
+    editing?.activate(nodeId, chosen.first);
+  }
+
+  Future<void> _link(BuildContext context) async {
+    final path = await pickAnimationLibraryFile();
+    if (path == null || !context.mounted) return;
+    LibraryClips? library;
+    try {
+      library = await resolveAnimationLibrary(controller, path);
+    } catch (error) {
+      if (context.mounted) {
+        await showAnimationError(context, 'Library import', error);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    if (library == null) {
+      await showAnimationError(
+        context,
+        'Library import',
+        'No animation clips found in $path.',
+      );
+      return;
+    }
+    final chosen = await pickClipNames(context, library.asset, library.clips);
+    if (chosen == null || chosen.isEmpty) return;
+    await addLibraryClips(controller, nodeId, library.asset, chosen);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final editing = AnimationEditingScope.of(context);
+    final entries = playerClipEntries(controller, nodeId);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 90,
+                child: Text(label, style: const TextStyle(fontSize: 11)),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  entries.isEmpty ? 'none' : '${entries.length}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'New clip',
+                icon: const Icon(Icons.add, size: 16),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _create(context),
+              ),
+              IconButton(
+                tooltip: 'Add an existing clip from this document',
+                icon: const Icon(Icons.playlist_add, size: 16),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _addExisting(context),
+              ),
+              IconButton(
+                tooltip: 'Link clips from an animation library',
+                icon: const Icon(Icons.library_add, size: 14),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _link(context),
+              ),
+            ],
+          ),
+          for (final entry in entries)
+            _PlayerClipEntryRow(
+              entry: entry,
+              nodeId: nodeId,
+              controller: controller,
+              total: entries.length,
+              active: editing?.clipId != null && editing?.clipId == entry.id,
+              onSelect: entry.id == null
+                  ? null
+                  : () => editing?.activate(nodeId, entry.id),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlayerClipEntryRow extends StatelessWidget {
+  const _PlayerClipEntryRow({
+    required this.entry,
+    required this.nodeId,
+    required this.controller,
+    required this.total,
+    required this.active,
+    required this.onSelect,
+  });
+
+  final PlayerClipEntry entry;
+  final LocalId nodeId;
+  final EditorController controller;
+  final int total;
+  final bool active;
+  final VoidCallback? onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = entry.missing
+        ? scheme.error
+        : (active ? scheme.primary : scheme.onSurface);
+    return InkWell(
+      onTap: onSelect,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 94, top: 1, bottom: 1),
+        child: Row(
+          children: [
+            Icon(
+              entry.missing
+                  ? Icons.error_outline
+                  : (entry.isExternal ? Icons.link : Icons.movie_outlined),
+              size: 13,
+              color: color,
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                entry.isExternal
+                    ? '${entry.name}  (${entry.asset})'
+                    : entry.name,
+                style: TextStyle(fontSize: 11, color: color),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Move up',
+              icon: const Icon(Icons.keyboard_arrow_up, size: 14),
+              visualDensity: VisualDensity.compact,
+              onPressed: entry.index == 0
+                  ? null
+                  : () => movePlayerClip(
+                      controller,
+                      nodeId,
+                      entry.index,
+                      entry.index - 1,
+                    ),
+            ),
+            IconButton(
+              tooltip: 'Move down',
+              icon: const Icon(Icons.keyboard_arrow_down, size: 14),
+              visualDensity: VisualDensity.compact,
+              onPressed: entry.index >= total - 1
+                  ? null
+                  : () => movePlayerClip(
+                      controller,
+                      nodeId,
+                      entry.index,
+                      entry.index + 1,
+                    ),
+            ),
+            IconButton(
+              tooltip: 'Remove from this player',
+              icon: const Icon(Icons.close, size: 14),
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  removePlayerClip(controller, nodeId, entry.index),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The player's bone-map slot: pick an existing map, create one, or edit it
+/// in place. Retargeting is a naming problem, so the editor sits next to the
+/// diagnostics that name what failed to bind.
+class _BoneMapSlotRow extends StatelessWidget {
+  const _BoneMapSlotRow({
+    required this.label,
+    required this.nodeId,
+    required this.controller,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final LocalId nodeId;
+  final EditorController controller;
+  final LocalId? value;
+  final void Function(Object?) onChanged;
+
+  List<Object> _entryParams(Map<String, String> entries) => [
+    for (final entry in entries.entries)
+      {'source': entry.key, 'target': entry.value},
+  ];
+
+  Future<void> _create(BuildContext context) async {
+    final name = await promptForName(context, 'New bone map name');
+    if (name == null || name.isEmpty) return;
+    final created = await controller.run('createBoneMap', {'name': name});
+    onChanged({r'$resource': created.records.single.targetId.toToken()});
+  }
+
+  Future<void> _edit(BuildContext context, BoneMapResource map) async {
+    final edited = await showBoneMapEditor(
+      context,
+      title: map.name.isEmpty ? 'Bone map' : 'Bone map: ${map.name}',
+      entries: map.entries,
+      unresolved: unresolvedSourceNames(controller, nodeId),
+      rigNames: rigNodeNames(controller, nodeId),
+    );
+    if (edited == null) return;
+    await controller.run('setBoneMapEntries', {
+      'boneMapId': map.id.toToken(),
+      'entries': _entryParams(edited),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final map = playerBoneMap(controller, nodeId);
+    final unresolved = unresolvedSourceNames(controller, nodeId);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 90,
+                child: Text(label, style: const TextStyle(fontSize: 11)),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: _ResourceRefRow(
+                  label: '',
+                  resourceKind: 'boneMap',
+                  value: value,
+                  controller: controller,
+                  onChanged: onChanged,
+                ),
+              ),
+              if (map == null)
+                IconButton(
+                  tooltip: 'New bone map',
+                  icon: const Icon(Icons.add, size: 16),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _create(context),
+                )
+              else
+                IconButton(
+                  tooltip: 'Edit bone map',
+                  icon: const Icon(Icons.edit_outlined, size: 15),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _edit(context, map),
+                ),
+            ],
+          ),
+          if (unresolved.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 94, top: 2),
+              child: Text(
+                '${unresolved.length} track name(s) do not bind to this rig',
+                style: TextStyle(fontSize: 10, color: scheme.error),
+              ),
+            ),
         ],
       ),
     );

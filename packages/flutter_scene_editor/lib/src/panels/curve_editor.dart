@@ -10,7 +10,10 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:scene/scene.dart' hide NodeChange;
 
+import 'package:vector_math/vector_math.dart' show Quaternion, Vector3;
+
 import '../controller/editor_controller.dart';
+import '../inspector/euler.dart';
 import 'animation_panel.dart';
 
 const _laneOrder = ['', 'x', 'y', 'z', 'w', 'r', 'g', 'b', 'a'];
@@ -63,24 +66,237 @@ class _WorkingKey {
 
 enum _DragKind { none, pan, key, inHandle, outHandle, playhead }
 
-/// The graph editor over the active clip's selected track.
-class AnimationCurveEditor extends StatefulWidget {
-  const AnimationCurveEditor({
-    super.key,
+/// Where the graph editor reads keys from and writes them back to.
+///
+/// The editor owns view transform, hit testing, and drag handling only; the
+/// source owns identity and persistence. That split is what lets one graph
+/// editor serve animation clip tracks and particle curves alike.
+abstract class CurveGraphSource {
+  /// The committed lanes, lane name to keys, sorted by time.
+  Map<String, List<ScalarKey>> lanes();
+
+  /// Whether edits are allowed (a locked or read-only source refuses them).
+  bool get editable;
+
+  /// Why there is nothing to edit, or null when [lanes] is usable.
+  String? get unavailableReason;
+
+  /// Commits one lane's keys as a single undoable edit.
+  Future<void> commit(String lane, List<ScalarKey> keys);
+}
+
+/// A [CurveGraphSource] over one track of the active animation clip.
+class ClipCurveSource implements CurveGraphSource {
+  /// Creates a source over [trackIndex] of [editing]'s clip.
+  ClipCurveSource({
     required this.controller,
     required this.editing,
     required this.trackIndex,
-    required this.snapFps,
-    required this.onScrub,
   });
 
+  /// The editor controller the edits run through.
   final EditorController controller;
+
+  /// The shared animation editing state naming the active clip.
   final AnimationEditingState editing;
+
+  /// Which track of that clip this source edits.
   final int trackIndex;
+
+  AnimationClipResource? get _clip {
+    final id = editing.clipId;
+    final resource = id == null
+        ? null
+        : controller.displayDocument.resources[id];
+    return resource is AnimationClipResource ? resource : null;
+  }
+
+  AnimationTrackSpec? get _track {
+    final clip = _clip;
+    if (clip == null || trackIndex < 0 || trackIndex >= clip.tracks.length) {
+      return null;
+    }
+    return clip.tracks[trackIndex];
+  }
+
+  @override
+  bool get editable {
+    final id = editing.clipId;
+    return id != null &&
+        controller.document.resources[id] is AnimationClipResource &&
+        !(_track?.locked ?? true);
+  }
+
+  /// The rotation lane of a quaternion track, or null for other tracks.
+  RotationCurveLane? get _rotationLane {
+    if (_track?.data case KeyframedTrackData(:final lanes)) {
+      for (final lane in lanes) {
+        if (lane is RotationCurveLane) return lane;
+      }
+    }
+    return null;
+  }
+
+  @override
+  String? get unavailableReason {
+    final track = _track;
+    if (track == null) return 'Select a track to edit its curves.';
+    if (track.data is! KeyframedTrackData) {
+      if (track.property.startsWith(AnimationTrackProperties.pathPrefix)) {
+        return 'This track drives a node property by path, which plays as '
+            'imported samples and is not curve-editable yet.';
+      }
+      return 'Sampled tracks are not curve-editable; convert to keyframed '
+          'first (the graph button on the track row).';
+    }
+    if (lanes().isEmpty) {
+      return 'This track has no editable curves (discrete tracks edit in '
+          'the dopesheet).';
+    }
+    return null;
+  }
+
+  @override
+  Map<String, List<ScalarKey>> lanes() {
+    // Rotation is stored as quaternions but edited as euler XYZ degrees, the
+    // same representation the inspector shows. Successive keys are unwrapped
+    // to the nearest equivalent angle so a curve does not jump 360 between
+    // keys that are actually adjacent.
+    final rotation = _rotationLane;
+    if (rotation != null) {
+      final x = <ScalarKey>[], y = <ScalarKey>[], z = <ScalarKey>[];
+      Vector3? previous;
+      for (final key in rotation.keys) {
+        var euler = quaternionToEulerXyzDegrees(key.q);
+        if (previous != null) euler = _unwrap(previous, euler);
+        previous = euler;
+        x.add(ScalarKey(key.t, euler.x, interp: key.interp));
+        y.add(ScalarKey(key.t, euler.y, interp: key.interp));
+        z.add(ScalarKey(key.t, euler.z, interp: key.interp));
+      }
+      return {'x': x, 'y': y, 'z': z};
+    }
+    final out = <String, List<ScalarKey>>{};
+    if (_track?.data case KeyframedTrackData(:final lanes)) {
+      for (final lane in lanes) {
+        if (lane is ScalarCurveLane) out[lane.lane] = lane.keys;
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<void> commit(String lane, List<ScalarKey> keys) {
+    if (_rotationLane != null) return _commitRotation(lane, keys);
+    return controller.run('setAnimationKeys', {
+      'clipId': editing.clipId!.toToken(),
+      'track': trackIndex,
+      'lane': lane,
+      'keys': [for (final key in keys) _WorkingKey.of(key).toParam()],
+    });
+  }
+
+  /// Rebuilds the quaternion keys from the three euler lanes. Rotation keys
+  /// share one time axis, so an edit to one axis resamples the other two at
+  /// the union of key times rather than dropping them.
+  Future<void> _commitRotation(String lane, List<ScalarKey> keys) {
+    final current = lanes();
+    current[lane] = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
+    final times = <double>{
+      for (final entry in current.values)
+        for (final key in entry) key.t,
+    }.toList()..sort();
+    final interpAt = {for (final key in current[lane]!) key.t: key.interp};
+    return controller.run('setAnimationKeys', {
+      'clipId': editing.clipId!.toToken(),
+      'track': trackIndex,
+      'lane': 'q',
+      'keys': [
+        for (final t in times)
+          {
+            't': t,
+            'q': _quatParam(
+              eulerXyzDegreesToQuaternion(
+                Vector3(
+                  _sampleLane(current['x']!, t),
+                  _sampleLane(current['y']!, t),
+                  _sampleLane(current['z']!, t),
+                ),
+              ),
+            ),
+            'i': switch (interpAt[t] ?? AnimationKeyInterp.autoClamped) {
+              AnimationKeyInterp.autoClamped => 'auto',
+              AnimationKeyInterp.linear => 'linear',
+              AnimationKeyInterp.constant => 'constant',
+              AnimationKeyInterp.bezier => 'bezier',
+            },
+          },
+      ],
+    });
+  }
+}
+
+List<double> _quatParam(Quaternion q) => [q.x, q.y, q.z, q.w];
+
+/// Shifts [next] by whole turns per axis to sit nearest [previous], so an
+/// euler curve stays continuous across the +/-180 seam.
+Vector3 _unwrap(Vector3 previous, Vector3 next) {
+  double nearest(double from, double to) {
+    var value = to;
+    while (value - from > 180) {
+      value -= 360;
+    }
+    while (from - value > 180) {
+      value += 360;
+    }
+    return value;
+  }
+
+  return Vector3(
+    nearest(previous.x, next.x),
+    nearest(previous.y, next.y),
+    nearest(previous.z, next.z),
+  );
+}
+
+/// Linear sample of [keys] at [t], clamped at both ends.
+double _sampleLane(List<ScalarKey> keys, double t) {
+  if (keys.isEmpty) return 0;
+  if (t <= keys.first.t) return keys.first.v;
+  if (t >= keys.last.t) return keys.last.v;
+  for (var i = 0; i < keys.length - 1; i++) {
+    final a = keys[i];
+    final b = keys[i + 1];
+    if (t < a.t || t > b.t) continue;
+    final span = b.t - a.t;
+    if (span <= 0) return b.v;
+    return a.v + (b.v - a.v) * (t - a.t) / span;
+  }
+  return keys.last.v;
+}
+
+/// The graph editor over a [CurveGraphSource].
+class AnimationCurveEditor extends StatefulWidget {
+  const AnimationCurveEditor({
+    super.key,
+    required this.source,
+    required this.snapFps,
+    this.playhead,
+    this.onScrub,
+  });
+
+  /// Where keys come from and go.
+  final CurveGraphSource source;
+
+  /// Frame grid key drags snap to; zero disables snapping.
   final int snapFps;
 
-  /// Moves the playhead (the panel owns preview application).
-  final void Function(double t) onScrub;
+  /// The playhead time to draw, or null for a source with no timeline.
+  final double? playhead;
+
+  /// Moves the playhead (the panel owns preview application). Null makes the
+  /// playhead non-interactive.
+  final void Function(double t)? onScrub;
 
   @override
   State<AnimationCurveEditor> createState() => _AnimationCurveEditorState();
@@ -99,6 +315,14 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
   _DragKind _drag = _DragKind.none;
   Map<String, List<_WorkingKey>>? _working; // set while a drag is in flight
 
+  // The position of the raw pointer-down, hit-tested BEFORE the gesture
+  // arena resolves. A pan is only recognized after slop, by which point the
+  // pointer has moved off a key (hit radius 7, slop 18), so hit testing at
+  // the gesture's start position could never grab anything.
+  Offset? _pointerDown;
+  Offset _lastFocal = Offset.zero;
+  double _lastScale = 1;
+
   double _toX(double t) => (t - _timeOffset) * _pixelsPerSecond;
   double _toT(double x) => x / _pixelsPerSecond + _timeOffset;
   double _toY(double v, Size size) =>
@@ -106,45 +330,16 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
   double _toV(double y, Size size) =>
       (size.height / 2 - y) / _pixelsPerUnit + _valueCenter;
 
-  AnimationClipResource? get _clip {
-    final id = widget.editing.clipId;
-    final resource = id == null
-        ? null
-        : widget.controller.displayDocument.resources[id];
-    return resource is AnimationClipResource ? resource : null;
-  }
-
-  AnimationTrackSpec? get _track {
-    final clip = _clip;
-    if (clip == null ||
-        widget.trackIndex < 0 ||
-        widget.trackIndex >= clip.tracks.length) {
-      return null;
-    }
-    return clip.tracks[widget.trackIndex];
-  }
-
-  bool get _editable {
-    final id = widget.editing.clipId;
-    return id != null &&
-        widget.controller.document.resources[id] is AnimationClipResource &&
-        !(_track?.locked ?? true);
-  }
+  bool get _editable => widget.source.editable;
 
   /// The lanes to draw: committed keys, or the in-flight working copy.
   Map<String, List<_WorkingKey>> _lanes() {
     final inFlight = _working;
     if (inFlight != null) return inFlight;
-    final track = _track;
-    final out = <String, List<_WorkingKey>>{};
-    if (track?.data case KeyframedTrackData(:final lanes)) {
-      for (final lane in lanes) {
-        if (lane is ScalarCurveLane) {
-          out[lane.lane] = [for (final key in lane.keys) _WorkingKey.of(key)];
-        }
-      }
-    }
-    return out;
+    return {
+      for (final entry in widget.source.lanes().entries)
+        entry.key: [for (final key in entry.value) _WorkingKey.of(key)],
+    };
   }
 
   void _frameAll(Size size) {
@@ -214,6 +409,14 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
     return null;
   }
 
+  /// Selects whatever is under a plain click (no drag). Tangent handles only
+  /// render for the selected key, so selection has to be reachable without a
+  /// drag or handles are unreachable.
+  void _tapSelect(Offset position, Size size) {
+    final hit = _hitTest(position, size);
+    setState(() => _selected = hit?.$1);
+  }
+
   void _startDrag(Offset position, Size size) {
     final hit = _hitTest(position, size);
     if (hit != null && _editable) {
@@ -238,7 +441,7 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
     }
     if (position.dy <= 20) {
       _drag = _DragKind.playhead;
-      widget.onScrub(_toT(position.dx));
+      widget.onScrub?.call(_toT(position.dx));
       return;
     }
     setState(() {
@@ -247,12 +450,33 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
     });
   }
 
+  /// Two-finger pinch: zooms both axes about the focal point and pans with
+  /// it, so the graph under the fingers stays under the fingers.
+  void _pinch(ScaleUpdateDetails details, Size size) {
+    final focal = details.localFocalPoint;
+    final step = _lastScale == 0 ? 1.0 : details.scale / _lastScale;
+    _lastScale = details.scale;
+    setState(() {
+      final t = _toT(focal.dx);
+      final v = _toV(focal.dy, size);
+      _pixelsPerSecond = (_pixelsPerSecond * step).clamp(10.0, 4000.0);
+      _pixelsPerUnit = (_pixelsPerUnit * step).clamp(2.0, 4000.0);
+      // Re-anchor so (t, v) lands back under the focal point, then apply the
+      // focal translation as a pan.
+      final drift = focal - _lastFocal;
+      _lastFocal = focal;
+      _timeOffset = t - (focal.dx + drift.dx) / _pixelsPerSecond;
+      _valueCenter =
+          v + (size.height / 2 - focal.dy - drift.dy) / _pixelsPerUnit;
+    });
+  }
+
   void _updateDrag(Offset position, Offset delta, Size size) {
     switch (_drag) {
       case _DragKind.none:
         break;
       case _DragKind.playhead:
-        widget.onScrub(_toT(position.dx));
+        widget.onScrub?.call(_toT(position.dx));
       case _DragKind.pan:
         setState(() {
           _timeOffset -= delta.dx / _pixelsPerSecond;
@@ -314,12 +538,9 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
       }
     }
     keys = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
-    await widget.controller.run('setAnimationKeys', {
-      'clipId': widget.editing.clipId!.toToken(),
-      'track': widget.trackIndex,
-      'lane': selected.$1,
-      'keys': [for (final key in keys) key.toParam()],
-    });
+    await widget.source.commit(selected.$1, [
+      for (final key in keys) key.toKey(),
+    ]);
     if (mounted) setState(() {});
   }
 
@@ -352,12 +573,7 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
         ),
       )
       ..sort((a, b) => a.t.compareTo(b.t));
-    await widget.controller.run('setAnimationKeys', {
-      'clipId': widget.editing.clipId!.toToken(),
-      'track': widget.trackIndex,
-      'lane': bestLane,
-      'keys': [for (final key in keys) key.toParam()],
-    });
+    await widget.source.commit(bestLane, [for (final key in keys) key.toKey()]);
   }
 
   Future<void> _keyContextMenu(Offset local, Offset global, Size size) async {
@@ -399,46 +615,25 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
         keys[index].outTangent = null;
       }
     }
-    await widget.controller.run('setAnimationKeys', {
-      'clipId': widget.editing.clipId!.toToken(),
-      'track': widget.trackIndex,
-      'lane': laneName,
-      'keys': [for (final key in keys) key.toParam()],
-    });
+    await widget.source.commit(laneName, [for (final key in keys) key.toKey()]);
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final track = _track;
-    if (track == null) {
+    if (widget.source.unavailableReason case final reason?) {
       return Center(
-        child: Text(
-          'Select a track to edit its curves.',
-          style: TextStyle(color: scheme.onSurfaceVariant),
-        ),
-      );
-    }
-    if (track.data is! KeyframedTrackData) {
-      return Center(
-        child: Text(
-          'Sampled tracks are not curve-editable; convert to keyframed '
-          'first.',
-          style: TextStyle(color: scheme.onSurfaceVariant),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            reason,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
         ),
       );
     }
     final lanes = _lanes();
-    final hasScalarLanes = lanes.isNotEmpty;
-    if (!hasScalarLanes) {
-      return Center(
-        child: Text(
-          'This track has no scalar lanes (rotation and discrete lanes '
-          'edit in the dopesheet).',
-          style: TextStyle(color: scheme.onSurfaceVariant),
-        ),
-      );
-    }
     final laneNames = lanes.keys.toList()
       ..sort((a, b) => _laneOrder.indexOf(a).compareTo(_laneOrder.indexOf(b)));
     return Column(
@@ -514,12 +709,31 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
                     });
                   }
                 },
+                onPointerDown: (event) => _pointerDown = event.localPosition,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onPanStart: (d) => _startDrag(d.localPosition, size),
-                  onPanUpdate: (d) =>
-                      _updateDrag(d.localPosition, d.delta, size),
-                  onPanEnd: (_) => _endDrag(),
+                  onTapUp: (d) => _tapSelect(d.localPosition, size),
+                  // Scale subsumes pan (one pointer), so pinch-zoom and
+                  // dragging can coexist in one recognizer.
+                  onScaleStart: (d) {
+                    _lastFocal = d.localFocalPoint;
+                    _lastScale = 1;
+                    if (d.pointerCount > 1) {
+                      _drag = _DragKind.pan;
+                      return;
+                    }
+                    _startDrag(_pointerDown ?? d.localFocalPoint, size);
+                  },
+                  onScaleUpdate: (d) {
+                    if (d.pointerCount > 1) {
+                      _pinch(d, size);
+                      return;
+                    }
+                    final delta = d.localFocalPoint - _lastFocal;
+                    _lastFocal = d.localFocalPoint;
+                    _updateDrag(d.localFocalPoint, delta, size);
+                  },
+                  onScaleEnd: (_) => _endDrag(),
                   onDoubleTapDown: (d) => _insertKeyAt(d.localPosition, size),
                   onSecondaryTapDown: (d) =>
                       _keyContextMenu(d.localPosition, d.globalPosition, size),
@@ -530,7 +744,7 @@ class _AnimationCurveEditorState extends State<AnimationCurveEditor> {
                         scheme: scheme,
                         editor: this,
                         laneNames: laneNames,
-                        playhead: widget.editing.playhead,
+                        playhead: widget.playhead,
                       ),
                     ),
                   ),
@@ -643,7 +857,7 @@ class _CurvePainter extends CustomPainter {
   final ColorScheme scheme;
   final _AnimationCurveEditorState editor;
   final List<String> laneNames;
-  final double playhead;
+  final double? playhead;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -660,7 +874,9 @@ class _CurvePainter extends CustomPainter {
       _paintLane(canvas, size, laneName, keys);
     }
     // Playhead.
-    final x = editor._toX(playhead);
+    final time = playhead;
+    if (time == null) return;
+    final x = editor._toX(time);
     canvas.drawLine(
       Offset(x, 0),
       Offset(x, size.height),

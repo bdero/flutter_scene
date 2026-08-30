@@ -774,6 +774,108 @@ Future<({String asset, List<String> clips})> importAnimationLibrary(
   );
 }
 
+/// An animation library whose source model changed on disk since import.
+class LibrarySourceChange {
+  /// Creates a change record.
+  const LibrarySourceChange({
+    required this.asset,
+    required this.sourcePath,
+    required this.record,
+  });
+
+  /// The scene-relative `imported/*.fsceneb` the player clips reference.
+  final String asset;
+
+  /// The source model that changed.
+  final String sourcePath;
+
+  /// The recorded import settings, so a re-import repeats them.
+  final ImportRecord record;
+}
+
+/// Every animation library referenced by a player in the open document whose
+/// source model no longer matches its recorded hash.
+///
+/// Libraries instantiate no nodes, so `changedLinkedSources` (which walks
+/// prefab instances) cannot see them; this walks the clip references instead.
+List<LibrarySourceChange> changedAnimationLibraries(
+  EditorController controller,
+) {
+  final sceneDir = controller.baseDirectory;
+  if (sceneDir == null) return const [];
+  final assets = <String>{};
+  for (final node in controller.document.nodes.values) {
+    for (final component in node.components) {
+      if (component.type != 'animationPlayer') continue;
+      final clips = component.properties['clips'];
+      if (clips is! ListValue) continue;
+      for (final value in clips.values) {
+        if (externalClipRef(value) case final ref?) assets.add(ref.asset.key);
+      }
+    }
+  }
+  final changes = <LibrarySourceChange>[];
+  for (final asset in assets) {
+    final recordFile = File(
+      '$sceneDir${Platform.pathSeparator}$asset.import.json',
+    );
+    if (!recordFile.existsSync()) continue;
+    ImportRecord record;
+    try {
+      record = ImportRecord.fromJson(
+        jsonDecode(recordFile.readAsStringSync()) as Map<String, Object?>,
+      );
+    } catch (_) {
+      continue;
+    }
+    final sourcePath = record.source.startsWith('/')
+        ? record.source
+        : '$sceneDir${Platform.pathSeparator}${record.source}';
+    final source = File(sourcePath);
+    if (!source.existsSync()) continue;
+    if (_hashBytes(source.readAsBytesSync()) == record.sourceHash) continue;
+    changes.add(
+      LibrarySourceChange(asset: asset, sourcePath: sourcePath, record: record),
+    );
+  }
+  return changes;
+}
+
+/// Re-imports [change]'s source model over the same library asset, so every
+/// player referencing its clips by name picks the new data up at the next
+/// composition. Returns the library's clip names.
+Future<List<String>> reimportAnimationLibrary(
+  EditorController controller,
+  LibrarySourceChange change,
+) async {
+  final sceneDir = controller.baseDirectory;
+  if (sceneDir == null) return const [];
+  final document = await importModelDocument(
+    change.sourcePath,
+    compressTextures: change.record.compressTextures,
+  );
+  final assetFile = File('$sceneDir${Platform.pathSeparator}${change.asset}')
+    ..writeAsBytesSync(writeFsceneb(document));
+  final record = ImportRecord(
+    source: change.record.source,
+    scale: change.record.scale,
+    upAxis: change.record.upAxis,
+    compressTextures: change.record.compressTextures,
+    sourceHash: _hashBytes(File(change.sourcePath).readAsBytesSync()),
+  );
+  File('${assetFile.path}.import.json').writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert(record.toJson()),
+  );
+  // Clips are inlined at composition, so a recompose is what republishes the
+  // new data to every referencing player.
+  await controller.recompose();
+  return [
+    for (final clip
+        in document.resources.values.whereType<AnimationClipResource>())
+      clip.name,
+  ];
+}
+
 /// The clip names inside the animation library (or any scene document) at
 /// scene-relative [asset], for pickers. Empty when the file cannot be read.
 List<String> listLibraryClipNames(EditorController controller, String asset) {

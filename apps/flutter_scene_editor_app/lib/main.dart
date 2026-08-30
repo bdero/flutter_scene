@@ -14,12 +14,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/src/foundation/_features.dart' show isWindowingEnabled;
 import 'package:flutter/src/widgets/_window.dart';
+import 'package:flutter_scene/scene.dart' show AnimationStateMachineComponent;
 import 'package:flutter_scene_editor/flutter_scene_editor.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
     show CommandException, EditorHost, EventBus, ViewHost;
 import 'package:flutter_scene_codegen/flutter_scene_codegen.dart';
-import 'package:flutter_scene/scene.dart'
-    show AnimationStateMachineComponent;
 import 'package:scene/schema.dart';
 import 'package:scene/scene.dart'
     show EditorCameraSpec, EditorStateSpec, LocalId;

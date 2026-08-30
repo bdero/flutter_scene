@@ -9,6 +9,9 @@ import 'package:scene3d/src/fscene/realize/particle_property_values.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/particles/distribution.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'package:flutter_scene_editor/src/panels/curve_editor.dart';
+import 'package:flutter_scene_editor/src/shell/editor_dialog.dart';
 import 'package:vector_math/vector_math.dart' show Vector4;
 
 const _labelWidth = 90.0;
@@ -188,11 +191,15 @@ class CurveEditor extends StatelessWidget {
     required this.label,
     required this.curve,
     required this.onChanged,
+    this.onOpenGraph,
   });
 
   final String label;
   final ParticleCurve curve;
   final void Function(Map<String, Object>) onChanged;
+
+  /// Opens the full graph editor; null hides the affordance.
+  final VoidCallback? onOpenGraph;
 
   void _emit(List<ParticleKeyframe> keys) =>
       onChanged(_curveToJson(ParticleCurve(keys)));
@@ -213,11 +220,26 @@ class CurveEditor extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: SizedBox(
-                  height: 32,
-                  child: CustomPaint(painter: _CurvePainter(curve)),
+                child: GestureDetector(
+                  onTap: onOpenGraph,
+                  child: MouseRegion(
+                    cursor: onOpenGraph == null
+                        ? MouseCursor.defer
+                        : SystemMouseCursors.click,
+                    child: SizedBox(
+                      height: 32,
+                      child: CustomPaint(painter: _CurvePainter(curve)),
+                    ),
+                  ),
                 ),
               ),
+              if (onOpenGraph != null)
+                IconButton(
+                  tooltip: 'Edit in the graph editor',
+                  icon: const Icon(Icons.auto_graph, size: 15),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onOpenGraph,
+                ),
               _AddButton(
                 tooltip: 'Add keyframe',
                 onPressed: () =>
@@ -264,6 +286,83 @@ class CurveField extends StatelessWidget {
     label: label,
     curve: decodeParticleCurve(value),
     onChanged: onChanged,
+    onOpenGraph: () => showParticleCurveGraph(
+      context,
+      title: label,
+      curve: decodeParticleCurve(value),
+      onChanged: onChanged,
+    ),
+  );
+}
+
+/// A [CurveGraphSource] over a particle curve, so particle curves edit in the
+/// same graph editor animation tracks use.
+///
+/// Particle curves carry no per-key interpolation or tangents, so keys read
+/// back as linear and any tangent the graph editor writes is dropped on
+/// commit. Time is normalized to `[0, 1]` rather than seconds.
+class ParticleCurveSource implements CurveGraphSource {
+  /// Creates a source over [curve], emitting through [onChanged].
+  ParticleCurveSource({required this.curve, required this.onChanged});
+
+  /// The curve being edited.
+  ParticleCurve curve;
+
+  /// Receives the particle-shaped JSON on every commit.
+  final void Function(Object?) onChanged;
+
+  @override
+  bool get editable => true;
+
+  @override
+  String? get unavailableReason => null;
+
+  @override
+  Map<String, List<ScalarKey>> lanes() => {
+    '': [
+      for (final key in curve.keyframes)
+        ScalarKey(key.t, key.value, interp: AnimationKeyInterp.linear),
+    ],
+  };
+
+  @override
+  Future<void> commit(String lane, List<ScalarKey> keys) async {
+    final sorted = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
+    curve = ParticleCurve([
+      for (final key in sorted) ParticleKeyframe(key.t, key.v),
+    ]);
+    onChanged(_curveToJson(curve));
+  }
+}
+
+/// Opens the graph editor on a particle curve.
+Future<void> showParticleCurveGraph(
+  BuildContext context, {
+  required String title,
+  required ParticleCurve curve,
+  required void Function(Object?) onChanged,
+}) {
+  final source = ParticleCurveSource(curve: curve, onChanged: onChanged);
+  return showEditorDialog<void>(
+    context,
+    builder: (context) => AlertDialog(
+      title: Text(title.isEmpty ? 'Curve' : title),
+      content: SizedBox(
+        width: 560,
+        height: 360,
+        // Normalized time has no frame grid, so snapping is off.
+        child: StatefulBuilder(
+          builder: (context, setState) =>
+              AnimationCurveEditor(source: source, snapFps: 0),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
   );
 }
 
@@ -344,9 +443,31 @@ class GradientEditor extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: SizedBox(
-                  height: 18,
-                  child: CustomPaint(painter: _GradientPainter(gradient)),
+                child: GestureDetector(
+                  onTap: () => showGradientGraph(
+                    context,
+                    title: label,
+                    gradient: gradient,
+                    onChanged: onChanged,
+                  ),
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: SizedBox(
+                      height: 18,
+                      child: CustomPaint(painter: _GradientPainter(gradient)),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Edit in the graph editor',
+                icon: const Icon(Icons.auto_graph, size: 15),
+                visualDensity: VisualDensity.compact,
+                onPressed: () => showGradientGraph(
+                  context,
+                  title: label,
+                  gradient: gradient,
+                  onChanged: onChanged,
                 ),
               ),
               _AddButton(
@@ -372,6 +493,118 @@ class GradientEditor extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A [CurveGraphSource] over a colour gradient, exposing `r`, `g`, `b`, and
+/// `a` lanes (the graph editor already colours those lane names).
+///
+/// Stops share one time axis, so committing a lane rebuilds every stop at the
+/// union of all lane key times, sampling the other lanes there. That keeps
+/// dragging one channel's key from silently dropping the others.
+class GradientCurveSource implements CurveGraphSource {
+  /// Creates a source over [gradient], emitting through [onChanged].
+  GradientCurveSource({required this.gradient, required this.onChanged});
+
+  /// The gradient being edited.
+  ColorGradient gradient;
+
+  /// Receives the particle-shaped JSON on every commit.
+  final void Function(Object?) onChanged;
+
+  static const _channels = ['r', 'g', 'b', 'a'];
+
+  double _channel(ColorStop stop, String lane) => switch (lane) {
+    'r' => stop.color.x,
+    'g' => stop.color.y,
+    'b' => stop.color.z,
+    _ => stop.color.w,
+  };
+
+  @override
+  bool get editable => true;
+
+  @override
+  String? get unavailableReason =>
+      gradient.stops.isEmpty ? 'This gradient has no stops.' : null;
+
+  @override
+  Map<String, List<ScalarKey>> lanes() => {
+    for (final lane in _channels)
+      lane: [
+        for (final stop in gradient.stops)
+          ScalarKey(
+            stop.t,
+            _channel(stop, lane),
+            interp: AnimationKeyInterp.linear,
+          ),
+      ],
+  };
+
+  /// Linear sample of [keys] at [t], clamped at both ends.
+  double _sample(List<ScalarKey> keys, double t) {
+    if (keys.isEmpty) return 0;
+    if (t <= keys.first.t) return keys.first.v;
+    if (t >= keys.last.t) return keys.last.v;
+    for (var i = 0; i < keys.length - 1; i++) {
+      final a = keys[i];
+      final b = keys[i + 1];
+      if (t < a.t || t > b.t) continue;
+      final span = b.t - a.t;
+      if (span <= 0) return b.v;
+      return a.v + (b.v - a.v) * (t - a.t) / span;
+    }
+    return keys.last.v;
+  }
+
+  @override
+  Future<void> commit(String lane, List<ScalarKey> keys) async {
+    final current = lanes();
+    current[lane] = List.of(keys)..sort((a, b) => a.t.compareTo(b.t));
+    final times = <double>{
+      for (final entry in current.values)
+        for (final key in entry) key.t,
+    }.toList()..sort();
+    gradient = ColorGradient([
+      for (final t in times)
+        ColorStop(
+          t,
+          Vector4(
+            _sample(current['r']!, t),
+            _sample(current['g']!, t),
+            _sample(current['b']!, t),
+            _sample(current['a']!, t),
+          ),
+        ),
+    ]);
+    onChanged(_gradientToJson(gradient));
+  }
+}
+
+/// Opens the graph editor on a colour gradient.
+Future<void> showGradientGraph(
+  BuildContext context, {
+  required String title,
+  required ColorGradient gradient,
+  required void Function(Object?) onChanged,
+}) {
+  final source = GradientCurveSource(gradient: gradient, onChanged: onChanged);
+  return showEditorDialog<void>(
+    context,
+    builder: (context) => AlertDialog(
+      title: Text(title.isEmpty ? 'Gradient' : title),
+      content: SizedBox(
+        width: 560,
+        height: 360,
+        child: AnimationCurveEditor(source: source, snapFps: 0),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
 }
 
 class _StopRow extends StatelessWidget {
