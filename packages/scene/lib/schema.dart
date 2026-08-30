@@ -6,6 +6,7 @@ library;
 
 export 'src/schema/component_schema.dart'
     show
+        ComponentOptionsSources,
         ComponentPropertyDef,
         ComponentPropertyKind,
         ComponentSchema,

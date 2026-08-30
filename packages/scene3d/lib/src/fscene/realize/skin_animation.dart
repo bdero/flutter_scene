@@ -18,6 +18,7 @@ import 'package:scene3d/src/fscene/realize/component_codec.dart';
 import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/skin.dart';
+import 'package:scene3d/src/fscene/realize/material_animation.dart';
 
 /// Builds the document's skins and animation clips and wires them onto the
 /// live graph: skins onto their nodes, clips onto [root] as parsed
@@ -117,13 +118,13 @@ engine.Animation? buildAnimationClip(
       channels.add(pathChannel);
       continue;
     }
-    final propertyTrack = _propertyTrack(track, resolveNode);
+    final propertyTrack = _propertyTrack(document, track, resolveNode);
     if (propertyTrack != null) propertyTracks.add(propertyTrack);
   }
   if (channels.isEmpty && propertyTracks.isEmpty && clip.events.isEmpty) {
     return null;
   }
-  return engine.Animation(
+  final animation = engine.Animation(
     name: clip.name,
     channels: channels,
     propertyTracks: propertyTracks,
@@ -137,6 +138,8 @@ engine.Animation? buildAnimationClip(
         ),
     ],
   );
+  _clipSources[animation] = clip.id;
+  return animation;
 }
 
 /// A sampled `path.*` track as an engine path channel, which drives the
@@ -185,6 +188,16 @@ engine.AnimationChannel? _pathChannel(
   return null;
 }
 
+// The clip resource each built animation came from. Realize builds one copy
+// per clip for the root's parsed animations and another per player, so
+// identity alone would serialize a clip once per copy.
+final Expando<LocalId> _clipSources = Expando('clipSource');
+
+/// The key serialization dedupes [animation] by: the clip resource it was
+/// built from, or the animation itself when it wasn't built from one.
+Object animationSerializeKey(engine.Animation animation) =>
+    _clipSources[animation] ?? animation;
+
 /// The engine loop behavior for a clip resource's default loop mode.
 engine.AnimationLoopBehavior loopBehaviorOf(AnimationLoopMode mode) =>
     switch (mode) {
@@ -200,7 +213,12 @@ engine.AnimationLoopBehavior loopBehaviorOf(AnimationLoopMode mode) =>
 engine.AnimationPropertyBinder componentPropertyBinder(
   FsceneComponentRegistry registry,
 ) {
+  final materials = materialPropertyBinder();
   return (Node node, String property, engine.TrackValueKind kind) {
+    // Materials are resources realized onto mesh primitives, not components,
+    // so they bind through their own resolver.
+    final material = materials(node, property, kind);
+    if (material != null) return material;
     const prefix = 'components.';
     if (!property.startsWith(prefix)) return null;
     final rest = property.substring(prefix.length);
@@ -353,6 +371,7 @@ engine.PropertyResolver? _transformResolver(
 }
 
 engine.PropertyTrack? _propertyTrack(
+  SceneDocument document,
   AnimationTrackSpec track,
   Node? Function(LocalId id) resolveNode,
 ) {
@@ -365,10 +384,8 @@ engine.PropertyTrack? _propertyTrack(
     if (name != null) path = name;
   }
   switch (track.data) {
-    case SampledTrackData():
-      // TODO(animation-sampled-property-tracks): no writer produces sampled
-      // property tracks yet; add a sampled evaluator when one does.
-      return null;
+    case final SampledTrackData data:
+      return _sampledPropertyTrack(document, path, track.property, data);
     case KeyframedTrackData(:final lanes):
       for (final lane in lanes) {
         if (lane is RotationCurveLane) {
@@ -408,6 +425,76 @@ engine.PropertyTrack? _propertyTrack(
         ]),
       );
   }
+}
+
+/// Builds a property track from dense samples by compiling each component
+/// into a [engine.ScalarCurve], so sampled and authored property tracks share
+/// one evaluator.
+///
+/// The value kind comes from the payload stride (floats per keyframe), since
+/// sampled data carries no lane names. Stride 4 is read as a vec4; sampled
+/// quaternion and discrete property tracks are not expressible and are the
+/// reason the authored form exists.
+engine.PropertyTrack? _sampledPropertyTrack(
+  SceneDocument document,
+  String path,
+  String property,
+  SampledTrackData data,
+) {
+  final times = _floats(document.payload(data.timeline)).toList();
+  final values = _floats(document.payload(data.keyframes));
+  if (times.isEmpty || values.isEmpty) return null;
+  final stride = values.length ~/ times.length;
+  if (stride < 1 || stride > 4) return null;
+  final curve = _curve(document, data, times.length * stride);
+  final mode = switch (curve.interpolation) {
+    AnimationInterpolation.step => engine.CurveKeyMode.constant,
+    AnimationInterpolation.linear => engine.CurveKeyMode.linear,
+    AnimationInterpolation.cubicSpline => engine.CurveKeyMode.bezier,
+  };
+  final kind = switch (stride) {
+    1 => engine.TrackValueKind.scalar,
+    2 => engine.TrackValueKind.vec2,
+    3 => engine.TrackValueKind.vec3,
+    _ => engine.TrackValueKind.vec4,
+  };
+
+  engine.ScalarCurve laneCurve(int component) {
+    final inTangents = curve.inTangents;
+    final outTangents = curve.outTangents;
+    Float32List? tangents;
+    if (inTangents != null && outTangents != null) {
+      tangents = Float32List(times.length * 4);
+      for (var i = 0; i < times.length; i++) {
+        final prevDt = i > 0 ? times[i] - times[i - 1] : 0.0;
+        final nextDt = i < times.length - 1 ? times[i + 1] - times[i] : 0.0;
+        // Spline tangents are per second; the curve stores bezier handle
+        // offsets a third of the segment out.
+        tangents[i * 4] = -prevDt / 3;
+        tangents[i * 4 + 1] = -inTangents[i * stride + component] * prevDt / 3;
+        tangents[i * 4 + 2] = nextDt / 3;
+        tangents[i * 4 + 3] = outTangents[i * stride + component] * nextDt / 3;
+      }
+    }
+    return engine.ScalarCurve.fromKeys(
+      times: times,
+      values: [
+        for (var i = 0; i < times.length; i++) values[i * stride + component],
+      ],
+      modes: [for (var i = 0; i < times.length; i++) mode],
+      autoModes: [for (var i = 0; i < times.length; i++) false],
+      tangents: tangents,
+    );
+  }
+
+  return engine.PropertyTrack(
+    targetPath: path,
+    property: property,
+    kind: kind,
+    evaluator: engine.LanesEvaluator([
+      for (var c = 0; c < stride; c++) laneCurve(c),
+    ]),
+  );
 }
 
 (engine.TrackValueKind, List<String>) _laneShape(Set<String> names) {

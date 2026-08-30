@@ -7,6 +7,7 @@ import 'package:scene3d/src/animation.dart' as engine;
 
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/light.dart' show ShadowCastingMode;
+import 'package:scene3d/src/components/animation_player_component.dart';
 import 'package:scene/scene.dart';
 import 'package:scene3d/src/fscene/realize/builtin_codecs.dart';
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
@@ -272,11 +273,14 @@ SceneDocument serializeSceneInto(
     assign(child);
   }
 
+  // Clips first: the player codec's read resolves its live animations to the
+  // ids written here, so serializing a node emits references that resolve.
+  _serializeAnimations(root, document, context, ids);
+
   for (final child in roots) {
     final spec = _serializeNode(child, document, reg, context, ids);
     document.addNode(spec, root: true);
   }
-  _serializeAnimations(root, document, ids);
   return document;
 }
 
@@ -375,9 +379,10 @@ LocalId? _serializeSkin(
 void _serializeAnimations(
   Node root,
   SceneDocument document,
+  SerializeContext context,
   Map<Node, LocalId> ids,
 ) {
-  for (final animation in root.parsedAnimations) {
+  for (final animation in _liveAnimations(root)) {
     final tracks = <AnimationTrackSpec>[];
     for (final channel in animation.channels) {
       final resolver = channel.resolver;
@@ -488,9 +493,10 @@ void _serializeAnimations(
       );
     }
     if (tracks.isEmpty && animation.events.isEmpty) continue;
+    final clipId = document.newId();
     document.addResource(
       AnimationClipResource(
-        document.newId(),
+        clipId,
         name: animation.name,
         tracks: tracks,
         events: [
@@ -499,7 +505,35 @@ void _serializeAnimations(
         ],
       ),
     );
+    context.serializedResources[animationSerializeKey(animation)] = clipId;
   }
+}
+
+/// Every animation reachable in the live graph, in a stable order and without
+/// duplicates: the ones parsed onto nodes, plus the ones player components
+/// own (a component-owned clip is not in any node's `parsedAnimations`).
+/// Copies built from one clip resource count once.
+List<engine.Animation> _liveAnimations(Node root) {
+  final seen = <Object>{};
+  final result = <engine.Animation>[];
+  void add(engine.Animation animation) {
+    if (seen.add(animationSerializeKey(animation))) result.add(animation);
+  }
+
+  void walk(Node node) {
+    for (final animation in node.parsedAnimations) {
+      add(animation);
+    }
+    for (final player in node.getComponents<AnimationPlayerComponent>()) {
+      player.animations.forEach(add);
+    }
+    for (final child in node.children) {
+      walk(child);
+    }
+  }
+
+  walk(root);
+  return result;
 }
 
 // A sampled resolver's payloads, with tangents only for a cubic spline.

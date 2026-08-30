@@ -1297,6 +1297,11 @@ abstract final class AnimationTrackProperties {
   /// Values are in the engine's units, the pointer's component count per
   /// sample. A renderer skips a pointer it doesn't resolve.
   static String path(String pointer) => '$pathPrefix$pointer';
+
+  /// The path for a material property track, driving the materials of the
+  /// target node's mesh. Materials are shared resources, so an editor makes
+  /// one unique before keying it.
+  static String material(String key) => 'material.$key';
 }
 
 /// How a sampled track moves between its samples.
