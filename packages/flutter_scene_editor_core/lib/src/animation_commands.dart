@@ -8,6 +8,9 @@
 /// keys, `{t, name, payload}` events).
 library;
 
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:scene/scene.dart' hide NodeChange;
 import 'package:vector_math/vector_math.dart';
 
@@ -1174,6 +1177,257 @@ final setStateMachineData = CommandEntry(
 );
 
 /// The animation command set, registered by `registerBuiltinCommands`.
+
+/// Reads a payload chunk as float32s, tolerating an unaligned view.
+Float32List _payloadFloats(SceneDocument document, LocalId id) {
+  final bytes = document.payload(id)?.bytes;
+  if (bytes == null) return Float32List(0);
+  if (bytes.offsetInBytes % 4 == 0) {
+    return bytes.buffer.asFloat32List(
+      bytes.offsetInBytes,
+      bytes.lengthInBytes ~/ 4,
+    );
+  }
+  final aligned = Uint8List.fromList(bytes);
+  return aligned.buffer.asFloat32List(0, aligned.lengthInBytes ~/ 4);
+}
+
+/// Indices to keep when decimating a polyline to [tolerance], by
+/// Ramer-Douglas-Peucker against the chord. Endpoints are always kept, and a
+/// tolerance at or below zero keeps everything.
+List<int> _decimate(List<double> times, List<double> values, double tolerance) {
+  final n = times.length;
+  if (n <= 2 || tolerance <= 0) return [for (var i = 0; i < n; i++) i];
+  final keep = List<bool>.filled(n, false);
+  keep[0] = true;
+  keep[n - 1] = true;
+  final stack = <List<int>>[
+    [0, n - 1],
+  ];
+  while (stack.isNotEmpty) {
+    final [first, last] = stack.removeLast();
+    if (last - first < 2) continue;
+    final dt = times[last] - times[first];
+    final dv = values[last] - values[first];
+    var worst = -1;
+    var worstError = tolerance;
+    for (var i = first + 1; i < last; i++) {
+      final predicted = dt == 0
+          ? values[first]
+          : values[first] + dv * (times[i] - times[first]) / dt;
+      final error = (values[i] - predicted).abs();
+      if (error > worstError) {
+        worstError = error;
+        worst = i;
+      }
+    }
+    if (worst < 0) continue;
+    keep[worst] = true;
+    stack
+      ..add([first, worst])
+      ..add([worst, last]);
+  }
+  return [
+    for (var i = 0; i < n; i++)
+      if (keep[i]) i,
+  ];
+}
+
+/// Indices to keep when decimating a rotation timeline to [tolerance]
+/// radians. The error metric is the angle between the sample and the slerp of
+/// the segment's endpoints, matching how the curve replays; measuring
+/// component error instead would decimate against the wrong reconstruction.
+List<int> _decimateRotations(
+  List<double> times,
+  List<Quaternion> values,
+  double tolerance,
+) {
+  final n = times.length;
+  if (n <= 2 || tolerance <= 0) return [for (var i = 0; i < n; i++) i];
+  final keep = List<bool>.filled(n, false);
+  keep[0] = true;
+  keep[n - 1] = true;
+  final stack = <List<int>>[
+    [0, n - 1],
+  ];
+  while (stack.isNotEmpty) {
+    final [first, last] = stack.removeLast();
+    if (last - first < 2) continue;
+    final span = times[last] - times[first];
+    var worst = -1;
+    var worstError = tolerance;
+    for (var i = first + 1; i < last; i++) {
+      final u = span == 0 ? 0.0 : (times[i] - times[first]) / span;
+      final predicted = _slerp(values[first], values[last], u);
+      final error = _angleBetween(predicted, values[i]);
+      if (error > worstError) {
+        worstError = error;
+        worst = i;
+      }
+    }
+    if (worst < 0) continue;
+    keep[worst] = true;
+    stack
+      ..add([first, worst])
+      ..add([worst, last]);
+  }
+  return [
+    for (var i = 0; i < n; i++)
+      if (keep[i]) i,
+  ];
+}
+
+/// Shortest-arc slerp, taking the double cover into account.
+Quaternion _slerp(Quaternion a, Quaternion b, double t) {
+  var dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+  var end = b;
+  if (dot < 0) {
+    end = Quaternion(-b.x, -b.y, -b.z, -b.w);
+    dot = -dot;
+  }
+  if (dot > 0.9995) {
+    return Quaternion(
+      a.x + (end.x - a.x) * t,
+      a.y + (end.y - a.y) * t,
+      a.z + (end.z - a.z) * t,
+      a.w + (end.w - a.w) * t,
+    )..normalize();
+  }
+  final theta = acos(dot.clamp(-1.0, 1.0));
+  final sinTheta = sin(theta);
+  final wa = sin((1 - t) * theta) / sinTheta;
+  final wb = sin(t * theta) / sinTheta;
+  return Quaternion(
+    a.x * wa + end.x * wb,
+    a.y * wa + end.y * wb,
+    a.z * wa + end.z * wb,
+    a.w * wa + end.w * wb,
+  );
+}
+
+/// The rotation angle between two quaternions, in radians.
+double _angleBetween(Quaternion a, Quaternion b) {
+  final dot = (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w).abs();
+  return 2 * acos(dot.clamp(-1.0, 1.0));
+}
+
+final convertAnimationTrackToKeyframed = CommandEntry(
+  name: 'convertAnimationTrackToKeyframed',
+  doc:
+      'Convert a sampled track to editable keyframe lanes, decimating keys '
+      'within a tolerance. Imported tracks are sampled and cannot be curve '
+      'edited until converted.',
+  category: 'Animation',
+  paramSchema: const [
+    ParamSpec(name: 'clipId', type: ParamType.resourceRef, label: 'Clip'),
+    ParamSpec(name: 'track', type: ParamType.integer, label: 'Track index'),
+    ParamSpec(
+      name: 'tolerance',
+      type: ParamType.number,
+      label: 'Tolerance',
+      description: 'Max per-component error; 0 keeps every sample',
+      required: false,
+    ),
+  ],
+  execute: (ctx, params) {
+    final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
+    final index = requireInt(params, 'track');
+    final track = _requireTrack(clip, index);
+    final data = track.data;
+    if (data is! SampledTrackData) {
+      throw CommandException('Track $index is already keyframed.');
+    }
+    // TODO(animation-path-keyframes): allow once keyframed path tracks have
+    // an evaluator; converting one now would stop it animating.
+    if (track.property.startsWith(AnimationTrackProperties.pathPrefix)) {
+      throw CommandException(
+        'Track $index drives a node property by path (${track.property}), '
+        'which only plays as samples so far.',
+      );
+    }
+    final tolerance = optionalDouble(params, 'tolerance') ?? 0.001;
+    final times = _payloadFloats(ctx.document, data.timeline).toList();
+    final values = _payloadFloats(ctx.document, data.keyframes);
+    if (times.isEmpty || values.isEmpty) {
+      throw CommandException('Track $index has no samples to convert.');
+    }
+    final stride = values.length ~/ times.length;
+    if (stride < 1) {
+      throw CommandException('Track $index has a malformed sample payload.');
+    }
+    // TODO(animation-cubic-convert): a cubic spline's tangents are dropped and
+    // re-derived from the key mode; keep them as bezier handles for the keys
+    // decimation leaves adjacent.
+    final interp = switch (data.interpolation) {
+      AnimationInterpolation.step => AnimationKeyInterp.constant,
+      AnimationInterpolation.linear => AnimationKeyInterp.linear,
+      AnimationInterpolation.cubicSpline => AnimationKeyInterp.autoClamped,
+    };
+    // Legacy left-handed samples reflect at playback; keyframes are stored
+    // right-handed, so the conversion bakes that reflection in (z for a
+    // translation, x and y for a rotation).
+    final reflected = !data.legacyLeftHanded
+        ? const <int>{}
+        : switch (track.property) {
+            AnimationTrackProperties.translation => const {2},
+            AnimationTrackProperties.rotation => const {0, 1},
+            _ => const <int>{},
+          };
+    double sample(int key, int component) {
+      final value = values[key * stride + component];
+      return reflected.contains(component) ? -value : value;
+    }
+
+    final isRotation = track.property == AnimationTrackProperties.rotation;
+    final lanes = <AnimationCurveLane>[];
+    if (isRotation && stride == 4) {
+      final quaternions = [
+        for (var i = 0; i < times.length; i++)
+          Quaternion(sample(i, 0), sample(i, 1), sample(i, 2), sample(i, 3)),
+      ];
+      final keep = _decimateRotations(times, quaternions, tolerance);
+      lanes.add(
+        RotationCurveLane(
+          keys: [
+            for (final i in keep)
+              RotationKey(times[i], quaternions[i], interp: interp),
+          ],
+        ),
+      );
+    } else {
+      const names = ['x', 'y', 'z', 'w'];
+      for (var c = 0; c < stride; c++) {
+        final lane = [for (var i = 0; i < times.length; i++) sample(i, c)];
+        final keep = _decimate(times, lane, tolerance);
+        lanes.add(
+          ScalarCurveLane(
+            stride == 1 ? '' : (c < names.length ? names[c] : '$c'),
+            keys: [
+              for (final i in keep)
+                ScalarKey(times[i], lane[i], interp: interp),
+            ],
+          ),
+        );
+      }
+    }
+
+    final tracks = List.of(clip.tracks)
+      ..[index] = AnimationTrackSpec(
+        target: track.target,
+        targetPath: track.targetPath,
+        property: track.property,
+        muted: track.muted,
+        locked: track.locked,
+        data: KeyframedTrackData(lanes: lanes),
+      );
+    return _replaceClip(
+      'Convert track to keyframes',
+      clip,
+      _copyClip(clip, tracks: tracks),
+    );
+  },
+);
+
 final List<CommandEntry> animationCommands = [
   createAnimationClip,
   setAnimationClipMetadata,
@@ -1191,4 +1445,5 @@ final List<CommandEntry> animationCommands = [
   setBoneMapEntries,
   createStateMachine,
   setStateMachineData,
+  convertAnimationTrackToKeyframed,
 ];

@@ -1409,6 +1409,107 @@ final setMaterialProperties = CommandEntry(
   },
 );
 
+/// Nodes whose mesh component references [materialId], by node id.
+List<LocalId> _nodesUsingMaterial(SceneDocument document, LocalId materialId) {
+  bool refersTo(PropertyValue? value) =>
+      value is ResourceRefValue && value.id == materialId;
+
+  final users = <LocalId>[];
+  for (final node in document.nodes.values) {
+    for (final component in node.components) {
+      if (component.type != 'mesh') continue;
+      var uses = refersTo(component.properties['material']);
+      final primitives = component.properties['primitives'];
+      if (!uses && primitives is ListValue) {
+        for (final entry in primitives.values) {
+          if (entry is MapValue && refersTo(entry.values['material'])) {
+            uses = true;
+          }
+        }
+      }
+      if (uses) {
+        users.add(node.id);
+        break;
+      }
+    }
+  }
+  return users;
+}
+
+final makeMaterialUnique = CommandEntry(
+  name: 'makeMaterialUnique',
+  doc:
+      'Give a node its own copy of the material its mesh references, so edits '
+      '(and animation tracks) stop affecting every other node sharing it. A '
+      'material only this node uses is left alone.',
+  category: 'Resource',
+  paramSchema: const [
+    ParamSpec(name: 'nodeId', type: ParamType.nodeRef, label: 'Node'),
+  ],
+  execute: (ctx, params) {
+    final nodeId = requireNodeId(params, 'nodeId');
+    final node = _requireNode(ctx, nodeId);
+    ComponentSpec? mesh;
+    for (final component in node.components) {
+      if (component.type == 'mesh') mesh = component;
+    }
+    if (mesh == null) {
+      throw const CommandException('Node has no mesh component');
+    }
+    final ref = mesh.properties['material'];
+    if (ref is! ResourceRefValue) {
+      throw const CommandException('Mesh has no material reference');
+    }
+    final existing = ctx.document.resource(ref.id);
+    if (existing is! MaterialResource) {
+      throw CommandException('Not a material: ${ref.id.toToken()}');
+    }
+    final users = _nodesUsingMaterial(ctx.document, ref.id);
+    if (users.length <= 1) {
+      // Already unique; a no-op transaction keeps the undo stack clean.
+      return Transaction(name: 'Make material unique', records: const []);
+    }
+    final copyId = ctx.document.newId();
+    final copy = MaterialResource(
+      copyId,
+      type: existing.type,
+      name: existing.name.isEmpty ? '' : '${existing.name} (unique)',
+      properties: Map.of(existing.properties),
+      asset: existing.asset,
+    );
+    final components = [
+      for (final component in node.components)
+        if (component.type != 'mesh')
+          component
+        else
+          ComponentSpec(
+            component.type,
+            properties: {
+              ...component.properties,
+              'material': ResourceRefValue(copyId),
+            },
+          ),
+    ];
+    return Transaction(
+      name: 'Make material unique',
+      records: [
+        ChangeRecord(
+          targetId: copyId,
+          slot: ChangeSlot.poolResource,
+          oldValue: const ResourceChange(null),
+          newValue: ResourceChange(copy),
+        ),
+        ChangeRecord(
+          targetId: nodeId,
+          slot: ChangeSlot.components,
+          oldValue: ComponentListChange(List.of(node.components)),
+          newValue: ComponentListChange(components),
+        ),
+      ],
+    );
+  },
+);
+
 final setMaterialType = CommandEntry(
   name: 'setMaterialType',
   doc:
@@ -3726,6 +3827,7 @@ final List<CommandEntry> builtinCommands = [
   createTextureResourceFromAsset,
   setMaterialProperties,
   setMaterialType,
+  makeMaterialUnique,
   clearMaterialProperty,
   createEnvironmentResource,
   setEnvironmentProperties,
