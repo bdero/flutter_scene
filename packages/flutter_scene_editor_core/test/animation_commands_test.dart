@@ -3,6 +3,9 @@
 // lanes, events, and undo across all of it (every edit is one reversible
 // resource replacement).
 
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:scene/scene.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:test/test.dart';
@@ -383,5 +386,276 @@ void main() {
     final events = clip(session, id).events;
     expect(events.map((e) => e.name), ['jump', 'land']);
     expect(events.first.payload, 'high');
+  });
+  LocalId floatsPayload(EditorSession session, List<double> values) {
+    final floats = Float32List.fromList(values);
+    return session.document
+        .addPayload(
+          PayloadSpec(
+            session.document.newId(),
+            encoding: PayloadEncoding.floats,
+            length: floats.lengthInBytes,
+            bytes: floats.buffer.asUint8List(
+              floats.offsetInBytes,
+              floats.lengthInBytes,
+            ),
+          ),
+        )
+        .id;
+  }
+
+  // Replaces the clip wholesale so the test can seed a sampled track, which
+  // no command produces (they only author keyframed data).
+  void seedSampledTrack(
+    EditorSession session,
+    LocalId clipId, {
+    required String property,
+    required List<double> times,
+    required List<double> values,
+    AnimationInterpolation interpolation = AnimationInterpolation.linear,
+    List<double>? inTangents,
+    List<double>? outTangents,
+    bool legacyLeftHanded = false,
+  }) {
+    final existing = clip(session, clipId);
+    session.document.addResource(
+      AnimationClipResource(
+        clipId,
+        name: existing.name,
+        duration: existing.duration,
+        loop: existing.loop,
+        tracks: [
+          AnimationTrackSpec(
+            targetPath: 'joint',
+            property: property,
+            data: SampledTrackData(
+              timeline: floatsPayload(session, times),
+              keyframes: floatsPayload(session, values),
+              interpolation: interpolation,
+              inTangents: inTangents == null
+                  ? null
+                  : floatsPayload(session, inTangents),
+              outTangents: outTangents == null
+                  ? null
+                  : floatsPayload(session, outTangents),
+              legacyLeftHanded: legacyLeftHanded,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  test('converting a sampled track decimates collinear samples away', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    // A straight ramp on x, a constant y, a constant z. Every interior
+    // sample is predictable, so only the endpoints survive.
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.translation,
+      times: [0, 1, 2, 3, 4],
+      values: [
+        0, 5, 0, //
+        1, 5, 0,
+        2, 5, 0,
+        3, 5, 0,
+        4, 5, 0,
+      ],
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0.001,
+    });
+
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lanes = data.lanes.cast<ScalarCurveLane>();
+    expect(lanes.map((l) => l.lane), ['x', 'y', 'z']);
+    for (final lane in lanes) {
+      expect(lane.keys.length, 2, reason: 'lane ${lane.lane} should decimate');
+      expect(lane.keys.first.t, 0);
+      expect(lane.keys.last.t, 4);
+    }
+    expect(lanes[0].keys.last.v, 4);
+    expect(lanes[1].keys.first.v, 5);
+  });
+
+  test('conversion keeps samples a tolerance cannot explain away', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    // A spike at t=2 that no chord predicts.
+    seedSampledTrack(
+      session,
+      id,
+      property: 'components.pointLight.intensity',
+      times: [0, 1, 2, 3, 4],
+      values: [0, 0, 10, 0, 0],
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0.001,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lane = data.lanes.single as ScalarCurveLane;
+    expect(lane.lane, '');
+    expect(lane.keys.map((k) => k.t), containsAll(<double>[0, 2, 4]));
+    expect(lane.keys.firstWhere((k) => k.t == 2).v, 10);
+  });
+
+  test('a zero tolerance keeps every sample, and undo restores the track', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.translation,
+      times: [0, 1, 2],
+      values: [0, 0, 0, 1, 1, 1, 2, 2, 2],
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    expect((data.lanes.first as ScalarCurveLane).keys.length, 3);
+
+    session.undo();
+    expect(clip(session, id).tracks.single.data, isA<SampledTrackData>());
+  });
+
+  test('a cubic spline converts its values, not its tangents', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    seedSampledTrack(
+      session,
+      id,
+      property: 'components.pointLight.intensity',
+      times: [0, 1, 2],
+      values: [0, 10, 0],
+      interpolation: AnimationInterpolation.cubicSpline,
+      inTangents: [7, 7, 7],
+      outTangents: [9, 9, 9],
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lane = data.lanes.single as ScalarCurveLane;
+    expect(lane.keys.map((k) => k.v), [0, 10, 0]);
+  });
+
+  test('legacy left-handed samples convert reflected', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.translation,
+      times: [0, 1],
+      values: [1, 2, 3, 4, 5, 6],
+      legacyLeftHanded: true,
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lanes = data.lanes.cast<ScalarCurveLane>();
+    expect([for (final l in lanes) l.keys.first.v], [1, 2, -3]);
+    expect([for (final l in lanes) l.keys.last.v], [4, 5, -6]);
+  });
+
+  // A yaw sweep sampled on the slerp path: every interior sample is exactly
+  // what the two endpoints reconstruct, so slerp-aware decimation drops them.
+  // Component-space decimation would not, since the components are sinusoids.
+  List<double> yawSamples(List<double> angles) => [
+    for (final angle in angles) ...[0.0, sin(angle / 2), 0.0, cos(angle / 2)],
+  ];
+
+  test('a rotation track decimates against slerp, not component error', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.rotation,
+      times: [0, 1, 2, 3, 4],
+      values: yawSamples([0, pi / 8, pi / 4, 3 * pi / 8, pi / 2]),
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0.001,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lane = data.lanes.single as RotationCurveLane;
+    expect(lane.keys.length, 2);
+    expect(lane.keys.first.t, 0);
+    expect(lane.keys.last.t, 4);
+  });
+
+  test('a rotation track keeps a sample the slerp path misses', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    // The midpoint doubles back, so no slerp of the endpoints reaches it.
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.rotation,
+      times: [0, 1, 2],
+      values: yawSamples([0, -pi / 3, pi / 2]),
+    );
+    session.run('convertAnimationTrackToKeyframed', {
+      'clipId': id.toToken(),
+      'track': 0,
+      'tolerance': 0.01,
+    });
+    final data = clip(session, id).tracks.single.data as KeyframedTrackData;
+    final lane = data.lanes.single as RotationCurveLane;
+    expect(lane.keys.length, 3);
+  });
+
+  test('converting a path track is refused', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    seedSampledTrack(
+      session,
+      id,
+      property: AnimationTrackProperties.path('light/intensity'),
+      times: [0, 1],
+      values: [1, 2],
+    );
+    expect(
+      () => session.run('convertAnimationTrackToKeyframed', {
+        'clipId': id.toToken(),
+        'track': 0,
+      }),
+      throwsA(isA<CommandException>()),
+    );
+    expect(clip(session, id).tracks.single.data, isA<SampledTrackData>());
+  });
+
+  test('converting an already-keyframed track is refused', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    session.run('addAnimationTrack', {
+      'clipId': id.toToken(),
+      'property': AnimationTrackProperties.translation,
+      'path': 'joint',
+    });
+    expect(
+      () => session.run('convertAnimationTrackToKeyframed', {
+        'clipId': id.toToken(),
+        'track': 0,
+      }),
+      throwsA(isA<CommandException>()),
+    );
   });
 }
