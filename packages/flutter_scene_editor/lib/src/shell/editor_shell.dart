@@ -583,6 +583,22 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     // capture hooks; opting in editor-wide keeps shipping apps unaffected.
     Scene.debugAllowRenderGraphCapture = true;
     WidgetsBinding.instance.addObserver(this);
+    _installTransformRecordHook(_ctrl);
+  }
+
+  // Record mode turns transform writes into keys. Installed on the controller
+  // because setNodeTransformRouted is the one chokepoint both viewport gizmos
+  // and the inspector's transform rows go through.
+  void _installTransformRecordHook(EditorController controller) {
+    controller.transformRecordHook = (id, {translation, scale, rotation}) =>
+        keyTransformAtPlayhead(
+          controller,
+          _animationEditing,
+          id,
+          translation: translation,
+          scale: scale,
+          rotation: rotation,
+        );
   }
 
   // The title's unsaved mark is the only thing reading dirtiness, and nothing
@@ -604,8 +620,10 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     if (old.controller != widget.controller) {
       old.controller.lastError.removeListener(_showError);
       old.controller.session.removeDirtyListener(_onDirtyChanged);
+      old.controller.transformRecordHook = null;
       _ctrl.lastError.addListener(_showError);
       _ctrl.session.addDirtyListener(_onDirtyChanged);
+      _installTransformRecordHook(_ctrl);
     }
     // The host is the path's source of truth (it can save/open externally,
     // over MCP for example).
@@ -619,6 +637,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _ctrl.lastError.removeListener(_showError);
     _ctrl.session.removeDirtyListener(_onDirtyChanged);
+    _ctrl.transformRecordHook = null;
     widget.uiHandle?.detachPanels(_panelIdsForHost);
     super.dispose();
   }
@@ -658,22 +677,25 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   void _checkSourceChanges() {
     if (_changeBannerShown || !mounted) return;
     final changes = changedLinkedSources(_ctrl);
-    if (changes.isEmpty) return;
+    // Animation libraries instantiate no nodes, so they need their own sweep.
+    final libraries = changedAnimationLibraries(_ctrl);
+    final total = changes.length + libraries.length;
+    if (total == 0) return;
     _changeBannerShown = true;
     final messenger = ScaffoldMessenger.of(context);
     messenger.showMaterialBanner(
       MaterialBanner(
         content: Text(
-          changes.length == 1
-              ? 'A linked model changed on disk.'
-              : '${changes.length} linked models changed on disk.',
+          total == 1
+              ? 'A linked source changed on disk.'
+              : '$total linked sources changed on disk.',
         ),
         actions: [
           TextButton(
             onPressed: () {
               messenger.hideCurrentMaterialBanner();
               _changeBannerShown = false;
-              _reimportChanged(changes);
+              _reimportChanged(changes, libraries);
             },
             child: const Text('Re-import'),
           ),
@@ -689,7 +711,10 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _reimportChanged(List<LinkedSourceChange> changes) async {
+  Future<void> _reimportChanged(
+    List<LinkedSourceChange> changes,
+    List<LibrarySourceChange> libraries,
+  ) async {
     for (final change in changes) {
       final record = linkedImportRecordFor(_ctrl, change.instanceId);
       if (record == null) continue;
@@ -697,6 +722,13 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         await reimportLinkedModel(_ctrl, change.instanceId, record.toOptions());
       } on IOException {
         // Skip a model that cannot be read; the others still refresh.
+      }
+    }
+    for (final library in libraries) {
+      try {
+        await reimportAnimationLibrary(_ctrl, library);
+      } on IOException {
+        // Same, one unreadable library does not stop the rest.
       }
     }
   }

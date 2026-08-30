@@ -43,7 +43,16 @@ class FileAsset {
 
 /// The kind of an embedded pool resource, for the browser's "in this scene"
 /// section.
-enum EmbeddedResourceKind { material, geometry, texture, environment, other }
+enum EmbeddedResourceKind {
+  material,
+  geometry,
+  texture,
+  environment,
+  animationClip,
+  stateMachine,
+  boneMap,
+  other,
+}
 
 /// An embedded resource in the document pool, with its reverse dependencies so
 /// the browser can show "used by N" and flag unused resources (which are never
@@ -157,6 +166,9 @@ EmbeddedResourceKind _resourceKind(ResourceSpec spec) => switch (spec) {
   GeometryResource() => EmbeddedResourceKind.geometry,
   TextureResource() => EmbeddedResourceKind.texture,
   EnvironmentResource() => EmbeddedResourceKind.environment,
+  AnimationClipResource() => EmbeddedResourceKind.animationClip,
+  AnimationStateMachineResource() => EmbeddedResourceKind.stateMachine,
+  BoneMapResource() => EmbeddedResourceKind.boneMap,
   _ => EmbeddedResourceKind.other,
 };
 
@@ -171,6 +183,12 @@ String _resourceLabel(ResourceSpec spec) {
     MaterialResource(:final name) when name.isNotEmpty => name,
     MaterialResource(:final type) => '$type material $tail',
     TextureResource(:final asset?) => asset.key.split('/').last,
+    AnimationClipResource(:final name) when name.isNotEmpty => name,
+    AnimationClipResource() => 'Clip $tail',
+    AnimationStateMachineResource(:final name) when name.isNotEmpty => name,
+    AnimationStateMachineResource() => 'State machine $tail',
+    BoneMapResource(:final name) when name.isNotEmpty => name,
+    BoneMapResource() => 'Bone map $tail',
     GeometryResource() => 'Geometry $tail',
     TextureResource() => 'Texture $tail',
     _ => 'Resource $tail',
@@ -186,12 +204,40 @@ List<EmbeddedResource> embeddedResources(SceneDocument document) {
   void addRef(LocalId id, String by) =>
       usedBy.putIfAbsent(id, () => []).add(by);
 
+  // Walk nested values: a player's `clips` is a ListValue of refs, so a
+  // top-level-only scan would report every clip as unused and offer to
+  // delete it.
+  void addNested(PropertyValue value, String by) {
+    switch (value) {
+      case ResourceRefValue(:final id):
+        addRef(id, by);
+      case ListValue(:final values):
+        for (final entry in values) {
+          addNested(entry, by);
+        }
+      case MapValue(:final values):
+        for (final entry in values.values) {
+          addNested(entry, by);
+        }
+      default:
+        break;
+    }
+  }
+
   for (final node in document.nodes.values) {
     final nodeName = node.name.isEmpty ? node.id.toToken() : node.name;
     for (final component in node.components) {
       for (final value in component.properties.values) {
-        if (value is ResourceRefValue) addRef(value.id, nodeName);
+        addNested(value, nodeName);
       }
+    }
+  }
+  // Resource-to-resource references (a state machine's states name clips).
+  for (final spec in document.resources.values) {
+    if (spec is! AnimationStateMachineResource) continue;
+    final by = spec.name.isEmpty ? 'State machine' : spec.name;
+    for (final state in spec.states) {
+      if (state.clip case final clip?) addRef(clip, by);
     }
   }
   final envRef = document.stage.environmentRef;

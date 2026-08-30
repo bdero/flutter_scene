@@ -14,7 +14,14 @@ import 'package:forui/forui.dart';
 // ignore: implementation_imports
 import 'package:scene/scene.dart';
 
+// ignore: implementation_imports
+import 'package:scene3d/src/fscene/realize/material_animation.dart'
+    show isAnimatableMaterialKey;
+
+import '../animation/keyframe_dot.dart';
+import '../animation/material_uniqueness.dart';
 import '../controller/editor_controller.dart';
+import '../panels/animation_panel.dart';
 import '../io/scene_io.dart';
 import 'live_fields.dart';
 import 'material_preview.dart';
@@ -115,6 +122,50 @@ class MaterialSection extends StatelessWidget {
       'materialId': materialId.toToken(),
       'properties': {key: value},
     });
+  }
+
+  /// Commits a material edit, keying it when a clip is open. Field editors
+  /// call this rather than [_set] so animation mode is honoured everywhere.
+  void _setRouted(BuildContext context, String key, Object value) {
+    _setAnimated(context, AnimationEditingScope.of(context), key, value);
+  }
+
+  /// Routes a material edit while a clip is open. A tracked property (or an
+  /// armed record) keys at the playhead instead of writing the resource,
+  /// because the clip would overwrite a resource edit on the next frame.
+  ///
+  /// Keying makes the material unique first: a material is a shared resource,
+  /// so animating it would otherwise drive every node referencing it.
+  Future<void> _setAnimated(
+    BuildContext context,
+    AnimationEditingState? editing,
+    String key,
+    Object value,
+  ) async {
+    final property = AnimationTrackProperties.material(key);
+    final tracked =
+        editing != null &&
+        editing.active &&
+        animationTrackIndexFor(controller, editing, nodeId, property) != null;
+    if (editing == null ||
+        !editing.active ||
+        !(editing.record || tracked) ||
+        !isAnimatableMaterialKey(key)) {
+      _set(key, value);
+      return;
+    }
+    if (!await ensureUniqueMaterialForKeying(context, controller, nodeId)) {
+      return;
+    }
+    if (!context.mounted) return;
+    final keyed = await keyAnimationPropertyAtPlayhead(
+      controller,
+      editing,
+      nodeId,
+      property,
+      value: value,
+    );
+    if (!keyed) _set(key, value);
   }
 
   void _preview(String key, Object value) =>
@@ -302,10 +353,42 @@ class MaterialSection extends StatelessWidget {
         ),
       ];
     }
+    final editing = AnimationEditingScope.of(context);
     return [
       for (final field in fields)
-        _fieldEditor(context, field, resource.properties[field.key]),
+        _animatable(
+          context,
+          editing,
+          field.key,
+          _fieldEditor(context, field, resource.properties[field.key]),
+        ),
     ];
+  }
+
+  /// Wraps a material field with its keyframe dot while a clip is open.
+  Widget _animatable(
+    BuildContext context,
+    AnimationEditingState? editing,
+    String key,
+    Widget field,
+  ) {
+    if (editing == null || !editing.active || !isAnimatableMaterialKey(key)) {
+      return field;
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        KeyframeDot(
+          controller: controller,
+          editing: editing,
+          nodeId: nodeId,
+          property: AnimationTrackProperties.material(key),
+          beforeKey: () =>
+              ensureUniqueMaterialForKeying(context, controller, nodeId),
+        ),
+        Expanded(child: field),
+      ],
+    );
   }
 
   // fmat parameter fields generated from the compiled sidecar schema.
@@ -555,7 +638,7 @@ class MaterialSection extends StatelessWidget {
           label: field.label,
           value: current.clamp(0.0, 1.0),
           onPreview: (v) => _preview(field.key, v),
-          onCommit: (v) => _set(field.key, v),
+          onCommit: (v) => _setRouted(context, field.key, v),
         );
       case _Kind.strength:
         final current = switch (value) {
@@ -570,7 +653,7 @@ class MaterialSection extends StatelessWidget {
             value: current,
             max: 10,
             onPreview: (v) => _preview(field.key, math.max(v, 0.0)),
-            onCommit: (v) => _set(field.key, math.max(v, 0.0)),
+            onCommit: (v) => _setRouted(context, field.key, math.max(v, 0.0)),
           ),
         );
       case _Kind.boolean:
@@ -578,7 +661,7 @@ class MaterialSection extends StatelessWidget {
         return InspectorSwitch(
           label: field.label,
           value: current,
-          onChanged: (v) => _set(field.key, v),
+          onChanged: (v) => _setRouted(context, field.key, v),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         );
       case _Kind.choice:
@@ -596,7 +679,8 @@ class MaterialSection extends StatelessWidget {
               for (final option in field.options!)
                 DropdownMenuItem(value: option, child: Text(option)),
             ],
-            onChanged: (v) => v == null ? null : _set(field.key, v),
+            onChanged: (v) =>
+                v == null ? null : _setRouted(context, field.key, v),
           ),
         );
       case _Kind.color:
@@ -621,8 +705,12 @@ class MaterialSection extends StatelessWidget {
             a: c.a,
             onPreview: (r, g, b, a) =>
                 _preview(field.key, {'r': r, 'g': g, 'b': b, 'a': a}),
-            onCommit: (r, g, b, a) =>
-                _set(field.key, {'r': r, 'g': g, 'b': b, 'a': a}),
+            onCommit: (r, g, b, a) => _setRouted(context, field.key, {
+              'r': r,
+              'g': g,
+              'b': b,
+              'a': a,
+            }),
           ),
         );
     }

@@ -678,6 +678,9 @@ Set<String> _directoryPaths(List<FileAsset> files) {
 }
 
 IconData _embeddedIcon(EmbeddedResourceKind kind) => switch (kind) {
+  EmbeddedResourceKind.animationClip => Icons.movie_outlined,
+  EmbeddedResourceKind.stateMachine => Icons.account_tree_outlined,
+  EmbeddedResourceKind.boneMap => Icons.swap_horiz,
   EmbeddedResourceKind.material => Icons.brush_outlined,
   EmbeddedResourceKind.geometry => Icons.category_outlined,
   EmbeddedResourceKind.texture => Icons.image_outlined,

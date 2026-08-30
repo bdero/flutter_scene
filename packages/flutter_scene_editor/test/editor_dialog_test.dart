@@ -47,9 +47,16 @@ void main() {
       for (final file in dir.listSync(recursive: true)) {
         if (file is! File || !file.path.endsWith('.dart')) continue;
         if (file.path.endsWith('shell/editor_dialog.dart')) continue;
-        if (file.readAsStringSync().contains('showDialog')) {
-          offenders.add(file.path);
-        }
+        // Comments are skipped so a doc comment can name the thing it
+        // forbids without tripping the guard.
+        final code = file
+            .readAsLinesSync()
+            .where((line) {
+              final trimmed = line.trimLeft();
+              return !trimmed.startsWith('//') && !trimmed.startsWith('*');
+            })
+            .join('\n');
+        if (code.contains('showDialog')) offenders.add(file.path);
       }
     }
     expect(offenders, isEmpty, reason: 'use showEditorDialog instead');

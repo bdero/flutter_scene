@@ -40,6 +40,8 @@ import 'package:scene3d/src/fscene/realize/stage.dart';
 import 'package:scene3d/src/importer/in_memory_import.dart';
 import '../terrain/terrain_doc_commands.dart';
 import 'package:scene3d/src/animation.dart' show DecomposedTransform;
+import 'package:scene3d/src/fscene/realize/material_animation.dart'
+    show materialPropertyPrefix, readMaterialValue;
 import 'package:scene3d/src/fscene/realize/declarative_codec.dart'
     show DeclarativeComponentCodec;
 import 'package:scene3d/src/fscene/realize/skin_animation.dart'
@@ -982,6 +984,17 @@ class EditorController extends ChangeNotifier {
 
   /// Sets node [id]'s transform (overrides per supplied component when [id] is
   /// prefab content).
+  /// Consulted before a transform write reaches the document. Returns true
+  /// when the write was consumed as animation keys, leaving the rest pose
+  /// untouched. Installed by the editor shell; null outside the editor.
+  Future<bool> Function(
+    LocalId id, {
+    Map<String, Object>? translation,
+    Map<String, Object>? scale,
+    Object? rotation,
+  })?
+  transformRecordHook;
+
   Future<void> setNodeTransformRouted(
     LocalId id, {
     Map<String, Object>? translation,
@@ -989,6 +1002,20 @@ class EditorController extends ChangeNotifier {
     Object? rotation,
   }) async {
     if (!isEditableNode(id)) return;
+    // With animation record armed, a transform write becomes keys at the
+    // playhead instead of a rest-pose edit. This is the one chokepoint every
+    // transform write goes through (viewport gizmos and the inspector's
+    // transform rows alike), so routing here covers both.
+    final record = transformRecordHook;
+    if (record != null &&
+        await record(
+          id,
+          translation: translation,
+          scale: scale,
+          rotation: rotation,
+        )) {
+      return;
+    }
     if (isPrefabMember(id)) {
       final origin = memberOrigin(id)!;
       if (translation != null) {
@@ -2193,6 +2220,12 @@ class EditorController extends ChangeNotifier {
         AnimationTrackProperties.scale => trs.scale.clone(),
         _ => null,
       };
+    }
+    if (property.startsWith(materialPropertyPrefix)) {
+      return readMaterialValue(
+        node,
+        property.substring(materialPropertyPrefix.length),
+      );
     }
     const prefix = 'components.';
     if (!property.startsWith(prefix)) return null;
