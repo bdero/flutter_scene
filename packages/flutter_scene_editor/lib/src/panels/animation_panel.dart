@@ -8,7 +8,7 @@
 /// command, one undo step per gesture.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
     show CommandException;

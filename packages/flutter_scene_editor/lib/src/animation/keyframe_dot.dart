@@ -2,7 +2,7 @@
 /// and the material section.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:scene/scene.dart';
 import 'package:vector_math/vector_math.dart'
     show Quaternion, Vector2, Vector3, Vector4;

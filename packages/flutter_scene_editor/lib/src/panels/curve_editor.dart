@@ -7,7 +7,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:scene/scene.dart' hide NodeChange;
 
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3;
