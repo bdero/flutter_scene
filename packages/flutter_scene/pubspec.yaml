@@ -103,6 +103,8 @@ flutter:
     - path: flutter_scene_generated/metal_desktop/
       platforms: [macos]
     - path: flutter_scene_generated/opengl_es_vulkan/
-      platforms: [android, linux, windows]
+      platforms: [android, linux]
+    - path: flutter_scene_generated/opengl_es_vulkan_d3d12/
+      platforms: [windows]
     - path: flutter_scene_generated/opengl_es/
       platforms: [web]

@@ -73,6 +73,8 @@ flutter:
       platforms:
         - android
         - linux
+    - path: flutter_scene_generated/opengl_es_vulkan_d3d12/
+      platforms:
         - windows
     - path: flutter_scene_generated/opengl_es/
       platforms:

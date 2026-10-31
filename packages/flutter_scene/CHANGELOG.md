@@ -1,5 +1,6 @@
 ## 0.24.4
 
+* Shader bundles built for Windows keep their Direct3D 12 shaders, in a new `flutter_scene_generated/opengl_es_vulkan_d3d12/` target directory listed for Windows alone. Rerun `dart run flutter_scene:init` to add it to an existing app's pubspec. The bloom prefilter shader compiles there too.
 * glTF imports read `EXT_texture_webp` textures, so a model whose textures are only WebP loads instead of failing.
 * glTF imports honor `KHR_node_visibility`, so a node marked hidden imports hidden along with its subtree.
 * glTF imports play `KHR_animation_pointer` animations of node visibility, light color, intensity, range, and cone angles, material factors, and texture transforms. A pointer the engine can't drive warns and is skipped.

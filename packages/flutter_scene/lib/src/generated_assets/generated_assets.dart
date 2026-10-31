@@ -47,7 +47,7 @@ const String generatedAssetsGitignore =
 /// Shader backends stored in a Flutter GPU shader bundle.
 // TODO(shader-bundle): add desktop OpenGL selection when Flutter GPU exposes
 // that target.
-enum ShaderBundleBackend { metalIos, metalDesktop, openglEs, vulkan }
+enum ShaderBundleBackend { metalIos, metalDesktop, openglEs, vulkan, d3d12 }
 
 /// The backends an app running on [os] needs, spelled the way the hook protocol
 /// spells `target_os` (build) and `Platform.operatingSystem` spells it
@@ -76,6 +76,13 @@ Set<ShaderBundleBackend> shaderBundleBackendsForOS(String? os) => switch (os) {
   'watchos' => const {ShaderBundleBackend.metalIos},
   'macos' => const {ShaderBundleBackend.metalDesktop},
   'fuchsia' => const {ShaderBundleBackend.vulkan},
+  // Windows renders through ANGLE, Vulkan or Direct3D 12 by engine switch, so
+  // it carries all three.
+  'windows' => const {
+    ShaderBundleBackend.openglEs,
+    ShaderBundleBackend.vulkan,
+    ShaderBundleBackend.d3d12,
+  },
   _ => const {ShaderBundleBackend.openglEs, ShaderBundleBackend.vulkan},
 };
 
@@ -112,7 +119,8 @@ final class GeneratedTargetDirectory {
 const List<GeneratedTargetDirectory> generatedTargetDirectories = [
   GeneratedTargetDirectory('metal_ios', ['ios']),
   GeneratedTargetDirectory('metal_desktop', ['macos']),
-  GeneratedTargetDirectory('opengl_es_vulkan', ['android', 'linux', 'windows']),
+  GeneratedTargetDirectory('opengl_es_vulkan', ['android', 'linux']),
+  GeneratedTargetDirectory('opengl_es_vulkan_d3d12', ['windows']),
   GeneratedTargetDirectory('opengl_es', ['web']),
 ];
 
@@ -124,6 +132,7 @@ GeneratedTargetDirectory? generatedTargetDirectory(String target) {
     'metalIos' => 'metal_ios',
     'metalDesktop' => 'metal_desktop',
     'openglEs,vulkan' => 'opengl_es_vulkan',
+    'openglEs,vulkan,d3d12' => 'opengl_es_vulkan_d3d12',
     'openglEs' => 'opengl_es',
     _ => null,
   };

@@ -31,9 +31,10 @@ enum ShaderBackend {
   metalDesktop,
   openglEs,
   openglDesktop,
-  vulkan;
+  vulkan,
+  d3d12;
 
-  /// Whether this backend's compiled output is source text (MSL, GLSL)
+  /// Whether this backend's compiled output is source text (MSL, GLSL, HLSL)
   /// rather than SPIR-V bytes.
   bool get isTextual => this != vulkan;
 
@@ -51,6 +52,7 @@ enum ShaderBackend {
           ShaderBundleBackend.metalDesktop => ShaderBackend.metalDesktop,
           ShaderBundleBackend.openglEs => ShaderBackend.openglEs,
           ShaderBundleBackend.vulkan => ShaderBackend.vulkan,
+          ShaderBundleBackend.d3d12 => ShaderBackend.d3d12,
         },
     ];
   }

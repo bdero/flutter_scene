@@ -310,6 +310,9 @@ fb.ShaderObjectBuilder _copyShader(
   vulkan: backends.contains(ShaderBundleBackend.vulkan)
       ? _copyBackend(shader.vulkan)
       : null,
+  d3d12: backends.contains(ShaderBundleBackend.d3d12)
+      ? _copyBackend(shader.d3d12)
+      : null,
 );
 
 fb.BackendShaderObjectBuilder? _copyBackend(fb.BackendShader? shader) {

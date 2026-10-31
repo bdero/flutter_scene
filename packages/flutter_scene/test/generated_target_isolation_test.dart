@@ -308,7 +308,13 @@ void main() {
         manifest: GeneratedAssetManifest(
           package: 'flutter_scene',
           entries: [
-            for (final target in ['metalDesktop', 'openglEs', 'metalIos'])
+            // The running platform's target is in the set wherever this runs.
+            for (final target in {
+              'metalDesktop',
+              'openglEs',
+              'metalIos',
+              currentShaderTarget,
+            })
               GeneratedAssetEntry(
                 family: GeneratedAssetFamily.shaderBundle,
                 id: 'base',

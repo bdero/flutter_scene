@@ -42,7 +42,10 @@ out vec4 frag_color;
 const int kMaxTaps = 16;
 
 vec3 Threshold(vec2 uv) {
-  vec4 s = texture(source, uv);
+  // An explicit level: the source has one, and a gradient sample inside the
+  // data dependent loops below would force the HLSL compiler to unroll all of
+  // them, which it cannot.
+  vec4 s = textureLod(source, uv, 0.0);
   // Bound to [0, half-float max] before anything else: an infinite sample makes
   // the contribution below Inf/Inf = NaN. The floor comes first so a NaN maps
   // to 0; min(NaN, x) returns x on most GPUs, which would bloom a NaN pixel at

@@ -974,10 +974,12 @@ class Shader {
       BackendShader.reader.vTableGetNullable(_bc, _bcOffset, 12);
   BackendShader? get vulkan =>
       BackendShader.reader.vTableGetNullable(_bc, _bcOffset, 14);
+  BackendShader? get d3d12 =>
+      BackendShader.reader.vTableGetNullable(_bc, _bcOffset, 16);
 
   @override
   String toString() {
-    return 'Shader{name: ${name}, metalIos: ${metalIos}, metalDesktop: ${metalDesktop}, openglEs: ${openglEs}, openglDesktop: ${openglDesktop}, vulkan: ${vulkan}}';
+    return 'Shader{name: ${name}, metalIos: ${metalIos}, metalDesktop: ${metalDesktop}, openglEs: ${openglEs}, openglDesktop: ${openglDesktop}, vulkan: ${vulkan}, d3d12: ${d3d12}}';
   }
 }
 
@@ -994,7 +996,7 @@ class ShaderBuilder {
   final fb.Builder fbBuilder;
 
   void begin() {
-    fbBuilder.startTable(6);
+    fbBuilder.startTable(7);
   }
 
   int addNameOffset(int? offset) {
@@ -1027,6 +1029,11 @@ class ShaderBuilder {
     return fbBuilder.offset;
   }
 
+  int addD3d12Offset(int? offset) {
+    fbBuilder.addOffset(6, offset);
+    return fbBuilder.offset;
+  }
+
   int finish() {
     return fbBuilder.endTable();
   }
@@ -1039,6 +1046,7 @@ class ShaderObjectBuilder extends fb.ObjectBuilder {
   final BackendShaderObjectBuilder? _openglEs;
   final BackendShaderObjectBuilder? _openglDesktop;
   final BackendShaderObjectBuilder? _vulkan;
+  final BackendShaderObjectBuilder? _d3d12;
 
   ShaderObjectBuilder({
     String? name,
@@ -1047,12 +1055,14 @@ class ShaderObjectBuilder extends fb.ObjectBuilder {
     BackendShaderObjectBuilder? openglEs,
     BackendShaderObjectBuilder? openglDesktop,
     BackendShaderObjectBuilder? vulkan,
+    BackendShaderObjectBuilder? d3d12,
   }) : _name = name,
        _metalIos = metalIos,
        _metalDesktop = metalDesktop,
        _openglEs = openglEs,
        _openglDesktop = openglDesktop,
-       _vulkan = vulkan;
+       _vulkan = vulkan,
+       _d3d12 = d3d12;
 
   /// Finish building, and store into the [fbBuilder].
   @override
@@ -1067,13 +1077,15 @@ class ShaderObjectBuilder extends fb.ObjectBuilder {
       fbBuilder,
     );
     final int? vulkanOffset = _vulkan?.getOrCreateOffset(fbBuilder);
-    fbBuilder.startTable(6);
+    final int? d3d12Offset = _d3d12?.getOrCreateOffset(fbBuilder);
+    fbBuilder.startTable(7);
     fbBuilder.addOffset(0, nameOffset);
     fbBuilder.addOffset(1, metalIosOffset);
     fbBuilder.addOffset(2, metalDesktopOffset);
     fbBuilder.addOffset(3, openglEsOffset);
     fbBuilder.addOffset(4, openglDesktopOffset);
     fbBuilder.addOffset(5, vulkanOffset);
+    fbBuilder.addOffset(6, d3d12Offset);
     return fbBuilder.endTable();
   }
 
