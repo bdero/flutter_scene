@@ -276,6 +276,35 @@ class Texture2D implements TextureSource {
     );
   }
 
+  /// Whether [fromEncodedBytes] keeps the mip chain the platform decoder built
+  /// on the GPU for [bytes], wrapping the decoded image instead of reading it
+  /// back and building the chain on the CPU.
+  ///
+  /// Impeller's image decoder uploads a decoded image with a full mip chain
+  /// generated on the GPU, so wrapping it skips both the readback, which waits
+  /// for the GPU behind the frames in flight, and the CPU downsample. The GPU
+  /// chain averages the stored values, so it matches the CPU chain where that
+  /// averages directly ([TextureContent.data]) and averages sRGB-encoded
+  /// color without first converting it to linear light. A normal map still
+  /// reads back, since its CPU chain renormalizes every texel. Only a JPEG
+  /// qualifies: the decoded image is premultiplied, which equals the straight
+  /// alpha the readback returns only where every pixel is opaque, and a JPEG
+  /// has no alpha. A capped chain ([TextureSampling.maxMipmapLevels]) reads
+  /// back too, since the decoder's chain is always full.
+  @visibleForTesting
+  static bool keepsDecodedMipChain(
+    Uint8List bytes, {
+    required TextureContent content,
+    required TextureSampling sampling,
+  }) =>
+      sampling.mipmaps &&
+      mipChainsAreSampled &&
+      sampling.maxMipmapLevels == null &&
+      content != TextureContent.normal &&
+      bytes.length > 2 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8;
+
   /// Decodes and uploads an encoded image (PNG, JPEG, and whatever else the
   /// platform reads) from [bytes].
   ///
@@ -283,7 +312,9 @@ class Texture2D implements TextureSource {
   /// the main thread and whose mip chain is built on the GPU) the pixels never
   /// pass through Dart; elsewhere the platform codec decodes them. [maxSize]
   /// caps the longest side, scaling a larger image down as it decodes, so an
-  /// app can bound texture memory without holding the full-size pixels.
+  /// app can bound texture memory without holding the full-size pixels. A
+  /// mipmapped JPEG keeps the mip chain the decoder built on the GPU where the
+  /// host can wrap images; see [keepsDecodedMipChain].
   static Future<Texture2D> fromEncodedBytes(
     Uint8List bytes, {
     TextureContent content = TextureContent.color,
@@ -300,6 +331,14 @@ class Texture2D implements TextureSource {
     if (direct != null) return Texture2D._(direct, sampling.toSamplerOptions());
     final image = await decodeEncodedImage(bytes, maxSize: maxSize);
     try {
+      if (keepsDecodedMipChain(bytes, content: content, sampling: sampling)) {
+        // Null where the host cannot wrap images (the GLES backend, see
+        // GpuHost.imageToTexture), which then reads back as before.
+        final wrapped = gpu.gpuHost.imageToTexture(image);
+        if (wrapped != null && wrapped.mipLevelCount > 1) {
+          return Texture2D._(wrapped, sampling.toSamplerOptions());
+        }
+      }
       return await fromImage(image, content: content, sampling: sampling);
     } finally {
       gpu.gpuHost.disposeImage(image);
