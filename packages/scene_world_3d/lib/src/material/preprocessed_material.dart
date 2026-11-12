@@ -515,6 +515,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       modelScaleX: modelScaleX,
       modelScaleY: modelScaleY,
       modelScaleZ: modelScaleZ,
+      receivesContactShadows: receivesContactShadows,
     );
     // radiance_blend.zw [162]/[163]: this item's punctual-light slice
     // (count, offset) into the per-frame light-index buffer.

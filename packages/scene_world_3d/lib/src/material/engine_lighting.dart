@@ -69,6 +69,7 @@ class EngineLightingUniforms {
     double modelScaleX = 1.0,
     double modelScaleY = 1.0,
     double modelScaleZ = 1.0,
+    bool receivesContactShadows = true,
   }) {
     // A node outside the light's channels gets no direct sun and no cast
     // shadow; the image-based ambient is untouched, so the shadow-ambient
@@ -129,6 +130,9 @@ class EngineLightingUniforms {
     fragInfo[168] = modelScaleX;
     fragInfo[169] = modelScaleY;
     fragInfo[170] = modelScaleZ;
+    // A material that opts out of the sun contact shadow clears the
+    // template's ssao_contact_shadows flag for its own draw only.
+    if (!receivesContactShadows) fragInfo[167] = 0.0;
   }
 
   // The `FragInfo` templates of the last [Lighting] packed, with and without
@@ -250,7 +254,8 @@ class EngineLightingUniforms {
     fragInfo[165] = lighting.ssaoMultiBounce.clamp(0.0, 1.0);
     fragInfo[166] = lighting.ssaoBentNormals ? 1.0 : 0.0;
     fragInfo[167] = lighting.ssaoContactShadows ? 1.0 : 0.0;
-    // model_scale at [168..170] is patched per draw in packInto.
+    // model_scale at [168..170] is patched per draw in packInto, and so is
+    // the per-material contact-shadow opt-out on [167].
     // dielectric_f0 at [172..174]: the standard shader path's dielectric
     // reflectance, the plain 0.04 unless the material overwrites it.
     fragInfo[dielectricF0Index] = defaultDielectricF0;
