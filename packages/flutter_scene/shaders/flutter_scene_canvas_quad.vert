@@ -25,12 +25,19 @@ out vec4 v_color;
 out vec3 v_mode;
 
 void main() {
+  // Flag bits decoded arithmetically; the value is a small exact integer.
+  float flags = i_origin.z;
   vec2 p = i_origin.xy + i_axes.xy * corner.x + i_axes.zw * corner.y;
+  // A triangle record holds its three vertices as positions (origin, x, y)
+  // so triangles sharing a vertex place it identically, and the quad's
+  // fourth corner collapses onto the second, leaving one triangle.
+  vec2 triangle_vertex =
+      corner.y > 0.5 && corner.x < 0.5 ? i_axes.zw
+      : corner.x > 0.5 ? i_axes.xy : i_origin.xy;
+  p = mix(p, triangle_vertex, mod(floor(flags * 0.125), 2.0));
   gl_Position = canvas_info.view_transform * vec4(p, 0.0, 1.0);
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
-  // Flag bits decoded arithmetically; the value is a small exact integer.
-  float flags = i_origin.z;
   v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
                 mod(floor(flags * 0.25), 2.0));
 }

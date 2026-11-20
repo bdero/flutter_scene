@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/path_polygons.dart';
+import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
@@ -68,6 +70,11 @@ final class SceneCanvasStats {
   /// Microseconds spent recording new text rasterizations.
   int textRasterMicros = 0;
 
+  /// Paths whose polygons were recovered this frame, and the microseconds
+  /// that took.
+  int pathsRecovered = 0;
+  int pathRecoveryMicros = 0;
+
   /// Calls drawn through the wrapped canvas, by [SceneCanvasFallback].
   final Int32List fallbacks = Int32List(SceneCanvasFallback.values.length);
 
@@ -87,6 +94,8 @@ final class SceneCanvasStats {
     cachedText = 0;
     segmentMicros = 0;
     textRasterMicros = 0;
+    pathsRecovered = 0;
+    pathRecoveryMicros = 0;
     fallbacks.fillRange(0, fallbacks.length, 0);
     fallbacksByCall.clear();
     stateSyncs = 0;
@@ -105,11 +114,21 @@ final class SceneCanvasStats {
         '${reasons.isEmpty ? '' : '($reasons) '}'
         '${fallbacksByCall.isEmpty ? '' : '[${fallbacksByCall.entries.map((e) => '${e.key}=${e.value}').join(' ')}] '}'
         'state_syncs=$stateSyncs '
-        'segment_us=$segmentMicros text_raster_us=$textRasterMicros';
+        'segment_us=$segmentMicros text_raster_us=$textRasterMicros '
+        'paths_recovered=$pathsRecovered path_recovery_us=$pathRecoveryMicros';
   }
 }
 
 enum _ClipKind { rect, rrect, rsuperellipse, path }
+
+// A path's recovered polygons, valid while its fingerprint holds.
+final class _PathCache {
+  _PathCache(this.fingerprint, this.contours, this.triangles);
+  final Float64List fingerprint;
+  // Null when the path is not a set of disjoint simple polygons.
+  final List<Float64List>? contours;
+  final List<Int32List>? triangles;
+}
 
 // One rasterization of a paragraph. Its pixels are the paragraph's local
 // space under `translate(tx, ty) * linear`, where linear is the device-space
@@ -315,6 +334,7 @@ final class SceneCanvas implements ui.Canvas {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
     image.dispose();
     if (bytes == null) return;
+    _enginePaths = await _probeEnginePaths();
     // Multisampled edges take coverage in quarter steps; distance shapes
     // take any value.
     var partial = 0;
@@ -337,6 +357,45 @@ final class SceneCanvas implements ui.Canvas {
 
   /// How the engine antialiases shapes, once probed, for diagnostics.
   static String get engineShapeMode => _engineShapes.name;
+
+  /// How the engine antialiases path fills: multisampled, aliased, or
+  /// unknown (when it is neither, or not probed yet, paths fall back).
+  static _EngineShapes _enginePaths = _EngineShapes.unknown;
+
+  /// How the engine antialiases path fills, once probed, for diagnostics.
+  static String get enginePathMode => _enginePaths.name;
+
+  // Fills a rotated triangle path and classifies its edge coverage.
+  static Future<_EngineShapes> _probeEnginePaths() async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawPath(
+      ui.Path()
+        ..moveTo(3.3, 2.1)
+        ..lineTo(29.6, 9.7)
+        ..lineTo(11.2, 28.4)
+        ..close(),
+      ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+    );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(32, 32);
+    picture.dispose();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (bytes == null) return _EngineShapes.unknown;
+    var partial = 0;
+    var offQuarter = 0;
+    for (var i = 3; i < bytes.lengthInBytes; i += 4) {
+      final alpha = bytes.getUint8(i);
+      if (alpha <= 2 || alpha >= 253) continue;
+      partial++;
+      final quarters = alpha * 4 / 255;
+      if ((quarters - quarters.roundToDouble()).abs() * 255 / 4 > 3) {
+        offQuarter++;
+      }
+    }
+    if (partial == 0) return _EngineShapes.aliased;
+    return offQuarter == 0 ? _EngineShapes.multisampled : _EngineShapes.unknown;
+  }
 
   static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
   static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
@@ -1266,6 +1325,141 @@ final class SceneCanvas implements ui.Canvas {
     return true;
   }
 
+  // Whether triangulated path fills here reproduce the engine's edges: both
+  // multisampled, or both aliased.
+  bool get _pathsMatch =>
+      (_enginePaths == _EngineShapes.multisampled && _renderer.multisampled) ||
+      (_enginePaths == _EngineShapes.aliased && !_renderer.multisampled);
+
+  static final Expando<_PathCache> _pathCaches = Expando(
+    'SceneCanvas path polygons',
+  );
+
+  // Recovering corners costs dozens of metric queries each, so a frame
+  // spends at most this long on it; past that, changed paths fall back.
+  static const int _pathBudgetMicros = 2000;
+  int _pathMicros = 0;
+  int _pathBudgetFrame = -1;
+  final Stopwatch _pathWatch = Stopwatch();
+
+  // The path's polygons, recovered or cached, or null when recovering them
+  // would exceed this frame's budget.
+  _PathCache? _polygonsOf(ui.Path path) {
+    final fingerprint = _pathFingerprint(path);
+    final cached = _pathCaches[path];
+    if (cached != null && _sameFingerprint(cached.fingerprint, fingerprint)) {
+      return cached;
+    }
+    // A path rebuilt every frame with the same geometry is a new object, so
+    // look its contents up too.
+    final key = Object.hashAll(fingerprint);
+    final shared = _pathsByContent.remove(key);
+    if (shared != null && _sameFingerprint(shared.fingerprint, fingerprint)) {
+      _pathsByContent[key] = shared;
+      _pathCaches[path] = shared;
+      return shared;
+    }
+    if (_pathBudgetFrame != _frame) {
+      _pathBudgetFrame = _frame;
+      _pathMicros = 0;
+    }
+    if (_pathMicros >= _pathBudgetMicros) return null;
+    _pathWatch
+      ..reset()
+      ..start();
+    final contours = polygonsOfPath(path);
+    List<Int32List>? triangles;
+    var usable = contours != null && _disjoint(contours);
+    if (usable) {
+      triangles = [];
+      for (final contour in contours) {
+        final t = triangulateSimplePolygon(contour);
+        if (t == null) {
+          usable = false;
+          break;
+        }
+        triangles.add(t);
+      }
+    }
+    final micros = _pathWatch.elapsedMicroseconds;
+    _pathMicros += micros;
+    stats.pathsRecovered++;
+    stats.pathRecoveryMicros += micros;
+    final cache = _PathCache(
+      fingerprint,
+      usable ? contours : null,
+      usable ? triangles : null,
+    );
+    _pathCaches[path] = cache;
+    _pathsByContent[key] = cache;
+    if (_pathsByContent.length > _maxPathsByContent) {
+      _pathsByContent.remove(_pathsByContent.keys.first);
+    }
+    return cache;
+  }
+
+  // Recovered polygons by fingerprint, least recently used first.
+  static final Map<int, _PathCache> _pathsByContent = {};
+  static const int _maxPathsByContent = 256;
+
+  // Bounds, fill type, and per contour its length, closedness and one point,
+  // which change when a mutable path is rebuilt.
+  static Float64List _pathFingerprint(ui.Path path) {
+    final bounds = path.getBounds();
+    final values = <double>[
+      bounds.left,
+      bounds.top,
+      bounds.right,
+      bounds.bottom,
+      path.fillType.index.toDouble(),
+    ];
+    for (final metric in path.computeMetrics()) {
+      final probe = metric.getTangentForOffset(metric.length * 0.3719);
+      values
+        ..add(metric.length)
+        ..add(metric.isClosed ? 1 : 0)
+        ..add(probe?.position.dx ?? 0)
+        ..add(probe?.position.dy ?? 0);
+    }
+    return Float64List.fromList(values);
+  }
+
+  static bool _sameFingerprint(Float64List a, Float64List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  // Whether the contours' bounding boxes are pairwise disjoint, so their
+  // fills cannot overlap whatever the fill type.
+  static bool _disjoint(List<Float64List> contours) {
+    if (contours.length < 2) return true;
+    final boxes = [
+      for (final c in contours)
+        () {
+          var l = double.infinity, t = double.infinity;
+          var r = double.negativeInfinity, b = double.negativeInfinity;
+          for (var i = 0; i + 1 < c.length; i += 2) {
+            l = math.min(l, c[i]);
+            r = math.max(r, c[i]);
+            t = math.min(t, c[i + 1]);
+            b = math.max(b, c[i + 1]);
+          }
+          return (l, t, r, b);
+        }(),
+    ];
+    for (var i = 0; i < boxes.length; i++) {
+      for (var j = i + 1; j < boxes.length; j++) {
+        final (l1, t1, r1, b1) = boxes[i];
+        final (l2, t2, r2, b2) = boxes[j];
+        if (l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1) return false;
+      }
+    }
+    return true;
+  }
+
   double? _strokeOf(ui.Paint paint) =>
       paint.style == ui.PaintingStyle.fill ? null : paint.strokeWidth;
 
@@ -1601,8 +1795,51 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawPath(ui.Path path, ui.Paint paint) {
+    var blocker = _gpuBlocker(paint);
+    if (blocker == null && paint.style != ui.PaintingStyle.fill) {
+      blocker = SceneCanvasFallback.shape;
+    }
+    if (blocker == null && !_pathsMatch) blocker = SceneCanvasFallback.shape;
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      final cache = _polygonsOf(path);
+      if (cache == null || cache.contours == null) {
+        blocker = SceneCanvasFallback.shape;
+      } else {
+        final bounds = path.getBounds();
+        _localBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
+        // A pixel of slack for edge samples.
+        _bLeft -= 1;
+        _bTop -= 1;
+        _bRight += 1;
+        _bBottom += 1;
+        _clipBounds();
+        if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+        if (_admitGpu()) {
+          final color = paint.color;
+          final contours = cache.contours!;
+          for (var i = 0; i < contours.length; i++) {
+            _list.drawTrianglesComponents(
+              contours[i],
+              cache.triangles![i],
+              color.r,
+              color.g,
+              color.b,
+              color.a,
+            );
+          }
+          stats.gpuCalls++;
+          stats.gpuRecords += cache.triangles!.fold(
+            0,
+            (n, t) => n + t.length ~/ 3,
+          );
+          return;
+        }
+        blocker = SceneCanvasFallback.segments;
+      }
+    }
     _fallbackDraw(path.getBounds(), paint);
-    if (!_fallback(SceneCanvasFallback.call, 'drawPath')) return;
+    if (!_fallback(blocker, 'drawPath')) return;
     _wrappedCanvas.drawPath(path, paint);
   }
 

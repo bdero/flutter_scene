@@ -34,6 +34,10 @@ const int kQuadFlagStraightAlpha = 2;
 /// level.
 const int kQuadFlagMipmapped = 4;
 
+/// Record flag for a triangle: the axes and origin hold its three vertices
+/// as positions rather than an origin and edges. Triangles are solid.
+const int kQuadFlagTriangle = 8;
+
 /// Floats in one shape record, which takes two record slots. See
 /// [QuadRecordList.addShape] for the layout.
 const int kShapeRecordFloats = 2 * kQuadRecordFloats;

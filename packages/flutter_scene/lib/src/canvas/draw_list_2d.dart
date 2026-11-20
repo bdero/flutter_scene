@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
@@ -416,6 +417,84 @@ final class DrawList2D {
       shapeY: center.dy,
     );
   }
+
+  /// Fills the simple polygon through [points] (closed implicitly) with
+  /// [color], as solid triangles with hard edges, which multisampled targets
+  /// antialias the way Flutter's canvas does a path fill. Returns false and
+  /// draws nothing when the polygon's edges cross or touch, or it has more
+  /// than [kMaxPolygonVertices] vertices.
+  bool drawPolygon(List<ui.Offset> points, ui.Color color) {
+    final xy = Float64List(points.length * 2);
+    for (var i = 0; i < points.length; i++) {
+      xy[i * 2] = points[i].dx;
+      xy[i * 2 + 1] = points[i].dy;
+    }
+    final triangles = triangulateSimplePolygon(xy);
+    if (triangles == null) return false;
+    drawTrianglesComponents(xy, triangles, color.r, color.g, color.b, color.a);
+    return true;
+  }
+
+  /// Fills the [triangles] (index triples into the (x, y) pairs [xy]) with a
+  /// straight-alpha color. Each vertex is transformed once, so triangles
+  /// sharing it meet without cracks or overlap.
+  @internal
+  void drawTrianglesComponents(
+    Float64List xy,
+    Int32List triangles,
+    double r,
+    double g,
+    double b,
+    double a,
+  ) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    final count = xy.length ~/ 2;
+    if (_transformed.length < count * 2) {
+      _transformed = Float64List(count * 2);
+    }
+    final t = _transformed;
+    for (var i = 0; i < count; i++) {
+      final x = xy[i * 2], y = xy[i * 2 + 1];
+      t[i * 2] = ta * x + tc * y + tx;
+      t[i * 2 + 1] = tb * x + td * y + ty;
+    }
+    final hasScissor = s[o + 6] <= s[o + 8];
+    for (var i = 0; i + 2 < triangles.length; i += 3) {
+      final p0 = triangles[i] * 2;
+      final p1 = triangles[i + 1] * 2;
+      final p2 = triangles[i + 2] * 2;
+      records.add(
+        texture: null,
+        filter: CanvasFilter.linear,
+        blendMode: _blendMode,
+        hasScissor: hasScissor,
+        scissorLeft: s[o + 6],
+        scissorTop: s[o + 7],
+        scissorRight: s[o + 8],
+        scissorBottom: s[o + 9],
+        axX: t[p1],
+        axY: t[p1 + 1],
+        ayX: t[p2],
+        ayY: t[p2 + 1],
+        originX: t[p0],
+        originY: t[p0 + 1],
+        u0: 0,
+        v0: 0,
+        u1: 0,
+        v1: 0,
+        r: r * s[o + 10],
+        g: g * s[o + 11],
+        b: b * s[o + 12],
+        a: a * s[o + 13],
+        flags: kQuadFlagSolid | kQuadFlagTriangle,
+      );
+    }
+  }
+
+  Float64List _transformed = Float64List(64);
 
   /// Draws the [src] texel rectangle of [texture] into [dst], multiplied by
   /// [color].

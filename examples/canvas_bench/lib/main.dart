@@ -594,6 +594,44 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // Path fills through a SceneCanvas, triangulated into multisampled
+  // segments when the engine fills paths under MSAA.
+  for (final (name, paint) in [
+    ('paths', _paintPaths),
+    (
+      'paths_scaled',
+      (Canvas c) {
+        c
+          ..translate(40, 10)
+          ..rotate(0.4)
+          ..scale(1.3, 0.8);
+        _paintPaths(c);
+      },
+    ),
+  ]) {
+    // The first frame recovers each path's corners within a time budget;
+    // later frames reuse them.
+    for (var frame = 0; frame < 3; frame++) {
+      await _capture((canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      });
+      debugPrint('CANVAS_BENCH $name warm frame $frame (${_adapter.stats})');
+    }
+    await _compare(
+      name,
+      paint,
+      (canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      },
+      note: () =>
+          '(engine paths ${SceneCanvas.enginePathMode}, ${_adapter.stats})',
+    );
+  }
+
   // A 3D scene rendered into the canvas, the way flame_3d_component draws.
   final scene = Scene();
   scene.add(
@@ -814,6 +852,121 @@ void _paintShapes(Canvas c) {
       );
     y += 22;
   }
+}
+
+// Polygon path fills that triangulate, and paths that must fall back.
+void _paintPaths(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  Paint fill(Color color) => Paint()..color = color;
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  Path polygon(List<double> xy) => Path()
+    ..addPolygon([
+      for (var i = 0; i + 1 < xy.length; i += 2) Offset(xy[i], xy[i + 1]),
+    ], true);
+
+  // Convex, concave, and many-sided.
+  c
+    ..drawPath(polygon([10.3, 8.6, 52.7, 14.2, 40.1, 47.9]), fill(light))
+    ..drawPath(
+      polygon([
+        60.5,
+        6.2,
+        60.5,
+        46.7,
+        72.1,
+        46.7,
+        72.1,
+        20.3,
+        98.8,
+        20.3,
+        98.8,
+        6.2,
+      ]),
+      fill(glass),
+    )
+    ..drawPath(
+      polygon([
+        for (var i = 0; i < 40; i++) ...[
+          130.4 + math.cos(i * math.pi / 20) * 18.7,
+          27.3 + math.sin(i * math.pi / 20) * 18.7,
+        ],
+      ]),
+      fill(light),
+    )
+    // A comb, translucent, built with moveTo and lineTo.
+    ..drawPath(
+      Path()
+        ..moveTo(160.2, 8.1)
+        ..lineTo(230.6, 8.1)
+        ..lineTo(230.6, 46.4)
+        ..lineTo(222.3, 46.4)
+        ..lineTo(222.3, 20.7)
+        ..lineTo(210.9, 20.7)
+        ..lineTo(210.9, 46.4)
+        ..lineTo(199.4, 46.4)
+        ..lineTo(199.4, 20.7)
+        ..lineTo(187.8, 20.7)
+        ..lineTo(187.8, 46.4)
+        ..lineTo(160.2, 46.4)
+        ..close(),
+      fill(glass),
+    )
+    // Slivers thinner than a pixel.
+    ..drawPath(polygon([10.2, 60.3, 90.7, 60.6, 90.7, 61.0]), fill(light))
+    ..drawPath(polygon([10.4, 66.1, 10.9, 66.1, 50.3, 92.8]), fill(light))
+    // Two disjoint contours in one path.
+    ..drawPath(
+      Path()
+        ..addPolygon(const [
+          Offset(100.3, 60.2),
+          Offset(130.8, 64.4),
+          Offset(112.6, 90.1),
+        ], true)
+        ..addPolygon(const [
+          Offset(140.1, 61.7),
+          Offset(170.5, 61.7),
+          Offset(158.3, 92.6),
+        ], true),
+      fill(glass),
+    );
+
+  // These fall back: overlapping contours, a pentagram, curves, a stroke.
+  c
+    ..drawPath(
+      Path()
+        ..addPolygon(const [
+          Offset(180.2, 60.4),
+          Offset(230.1, 60.4),
+          Offset(205.2, 95.7),
+        ], true)
+        ..addPolygon(const [
+          Offset(190.6, 70.3),
+          Offset(240.3, 70.3),
+          Offset(215.1, 100.4),
+        ], true),
+      fill(glass),
+    )
+    ..drawPath(
+      polygon([
+        for (var i = 0; i < 5; i++) ...[
+          40 + math.cos(i * 4 * math.pi / 5 - math.pi / 2) * 18,
+          125 + math.sin(i * 4 * math.pi / 5 - math.pi / 2) * 18,
+        ],
+      ]),
+      fill(light),
+    )
+    ..drawPath(
+      Path()..addOval(const Rect.fromLTWH(70.4, 108.3, 40.2, 30.6)),
+      fill(light),
+    )
+    ..drawPath(
+      polygon([130.2, 108.4, 170.6, 112.3, 150.1, 140.8]),
+      Paint()
+        ..color = light
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
 }
 
 void _drawSprite(Canvas canvas, Sprites sprites, Atlas atlas, int i) {
