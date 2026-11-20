@@ -538,6 +538,33 @@ Future<void> _parityChecks(Atlas atlas) async {
     note: () => '(${_adapter.stats})',
   );
 
+  // One paragraph at whole and fractional offsets, through a warm adapter,
+  // to check cached text lands where direct text does.
+  for (final offset in const [
+    Offset(10, 10),
+    Offset(10.25, 10.5),
+    Offset(10.6, 10.13),
+  ]) {
+    void paintText(Canvas canvas) => canvas.drawParagraph(_label, offset);
+    void throughAdapter(Canvas canvas) {
+      _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+      paintText(_adapter);
+      _adapter.end();
+    }
+
+    // Moved text waits two still frames before it is rasterized again.
+    for (var frame = 0; frame < 3; frame++) {
+      await _capture(throughAdapter);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    await _compare(
+      'text_${offset.dx}_${offset.dy}',
+      paintText,
+      throughAdapter,
+      note: () => '(${_adapter.stats})',
+    );
+  }
+
   // A 3D scene rendered into the canvas, the way flame_3d_component draws.
   final scene = Scene();
   scene.add(

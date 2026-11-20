@@ -90,26 +90,51 @@ final class SceneCanvasStats {
 
 enum _ClipKind { rect, rrect, rsuperellipse, path }
 
-// A paragraph rasterized for drawing as a texture.
-final class _ParagraphRaster {
-  _ParagraphRaster({
+// One rasterization of a paragraph, keyed by the device scale and subpixel
+// phase it was drawn at.
+final class _TextRaster {
+  _TextRaster({
     required this.image,
-    required this.scale,
-    required this.width,
-    required this.height,
+    required this.scaleX,
+    required this.scaleY,
+    required this.phaseX,
+    required this.phaseY,
     required this.pixelWidth,
     required this.pixelHeight,
+    required this.frame,
   });
 
   final ui.Image image;
-  final double scale;
-  final double width;
-  final double height;
+  final double scaleX;
+  final double scaleY;
+  final double phaseX;
+  final double phaseY;
   final int pixelWidth;
   final int pixelHeight;
+  final int frame;
   gpu.Texture? texture;
-  int attempts = 0;
-  int lastAttemptFrame = -1;
+
+  bool matches(double sx, double sy, double px, double py) =>
+      sx == scaleX && sy == scaleY && px == phaseX && py == phaseY;
+}
+
+// A paragraph's cached rasterizations: the one being drawn and the one the
+// raster thread is still producing.
+final class _ParagraphCache {
+  _ParagraphCache(this.width, this.height);
+  final double width;
+  final double height;
+  _TextRaster? current;
+  _TextRaster? pending;
+  // The key the paragraph was last drawn at, and for how many frames in a row.
+  double lastScaleX = 0, lastScaleY = 0, lastPhaseX = -1, lastPhaseY = -1;
+  int stableFrames = 0;
+  int lastFrame = -1;
+
+  void dispose() {
+    current?.image.dispose();
+    pending?.image.dispose();
+  }
 }
 
 final class _ClipOp {
@@ -181,17 +206,18 @@ final class _Level {
 /// where and why, which points at what to move to [DrawList2D] next.
 ///
 /// Text that keeps its laid-out [ui.Paragraph] across frames, as text
-/// components usually do, is rasterized once per scale step and then drawn as
-/// a texture inside the open segment, so labels among sprites do not split
-/// segments.
+/// components usually do, is rasterized at its device scale and subpixel
+/// phase and then drawn as a texture inside the open segment, pixel for pixel
+/// while it holds still, so labels among sprites do not split segments.
 ///
 /// GPU content is limited to the area given to [begin]. Blend modes other than
 /// `srcOver` fall back, since a segment cannot read what the wrapped canvas
 /// holds beneath it.
 // TODO(scene-canvas-blend): accept destination-reading blend modes in the
 // first segment when the caller declares the area's backdrop.
-// TODO(scene-canvas-text): rasterize text at the exact scale and snap it to
-// the pixel grid, since a quarter-octave bucket minifies it up to 19%.
+// TODO(scene-canvas-text): rasterize text again while it keeps moving when
+// profiling shows resampled text matters, and pack rasterizations into shared
+// pages so labels stop breaking runs.
 // TODO(scene-canvas-aa): draw antialiased rectangles with unaligned edges on
 // the GPU once the analytic shapes lane lands.
 final class SceneCanvas implements ui.Canvas {
@@ -1279,37 +1305,14 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawParagraph(ui.Paragraph paragraph, ui.Offset offset) {
     // Glyphs can overhang the line box, so pad by half a line.
-    final pad = paragraph.height / 2;
+    final pad = (paragraph.height / 2).ceilToDouble();
     final width = paragraph.width.isFinite
         ? paragraph.width
         : paragraph.longestLine;
-    final raster = _gpuBlocker(null) == null
-        ? _paragraphRaster(paragraph, width, pad)
-        : null;
-    if (raster != null && !_top.emptyClip) {
-      final l = offset.dx - pad, t = offset.dy - pad;
-      final r = offset.dx + width + pad, b = offset.dy + paragraph.height + pad;
-      _localBounds(l, t, r, b);
-      _clipBounds();
-      if (_bRight <= _bLeft || _bBottom <= _bTop) return;
-      if (_admitGpu()) {
-        _list.drawTextureRectComponents(
-          raster.texture!,
-          0,
-          0,
-          raster.pixelWidth.toDouble(),
-          raster.pixelHeight.toDouble(),
-          l,
-          t,
-          l + raster.pixelWidth / raster.scale,
-          t + raster.pixelHeight / raster.scale,
-          premultiplied: true,
-        );
-        stats.gpuCalls++;
-        stats.gpuRecords++;
-        stats.cachedText++;
-        return;
-      }
+    if (_gpuBlocker(null) == null &&
+        !_top.emptyClip &&
+        _drawCachedText(paragraph, offset, width, pad)) {
+      return;
     }
     _fallbackBounds(
       ui.Rect.fromLTWH(offset.dx, offset.dy, width, paragraph.height),
@@ -1319,84 +1322,194 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawParagraph(paragraph, offset);
   }
 
-  static final Expando<_ParagraphRaster> _paragraphRasters = Expando(
-    'SceneCanvas paragraph raster',
+  static final Expando<_ParagraphCache> _paragraphCaches = Expando(
+    'SceneCanvas paragraph cache',
   );
 
-  // The paragraph rasterized at the current scale, once its texture can be
-  // drawn, or null while it cannot yet (the first frame a paragraph or scale
-  // is seen, since a rasterized picture is only wrappable once the raster
-  // thread has drawn it).
-  _ParagraphRaster? _paragraphRaster(
+  static const int _maxTextPixels = 2048;
+
+  // Draws [paragraph] from a cached rasterization inside the open segment.
+  // Returns false when no rasterization is ready yet, so the call falls back.
+  //
+  // Text is rasterized at the device scale and subpixel phase it is drawn at,
+  // and drawn back pixel for pixel when they still match, which reproduces
+  // drawing it directly. Text that moved draws from the last rasterization,
+  // resampled, and is rasterized again once it has held still for two frames,
+  // so moving labels do not cost a rasterization every frame. A scale change
+  // rasterizes again at once.
+  bool _drawCachedText(
     ui.Paragraph paragraph,
+    ui.Offset offset,
     double width,
     double pad,
   ) {
-    if (!_affine || !width.isFinite) return null;
+    if (!_affine || !width.isFinite) return false;
     final m = _top.matrix;
-    final scale =
-        math.max(
-          math.sqrt(m[0] * m[0] + m[1] * m[1]),
-          math.sqrt(m[4] * m[4] + m[5] * m[5]),
-        ) *
-        _pixelRatio;
-    if (scale <= 0) return null;
-    // Quarter-octave steps, so a slow zoom re-rasterizes now and then rather
-    // than every frame.
-    final bucket = math
-        .pow(2, (math.log(scale) / math.ln2 * 4).ceil() / 4)
-        .toDouble();
-    final pixelWidth = ((width + 2 * pad) * bucket).ceil();
-    final pixelHeight = ((paragraph.height + 2 * pad) * bucket).ceil();
-    if (pixelWidth < 1 ||
-        pixelHeight < 1 ||
-        pixelWidth > _maxTextPixels ||
-        pixelHeight > _maxTextPixels) {
-      return null;
+    final dpr = _pixelRatio;
+    final axisAligned = m[1] == 0 && m[4] == 0 && m[0] > 0 && m[5] > 0;
+    // The device scale per axis, and where the padded box's corner lands in
+    // target pixels.
+    final double scaleX, scaleY;
+    var phaseX = 0.0, phaseY = 0.0;
+    double deviceX = 0, deviceY = 0;
+    if (axisAligned) {
+      scaleX = m[0] * dpr;
+      scaleY = m[5] * dpr;
+      deviceX = (m[0] * (offset.dx - pad) + m[12]) * dpr;
+      deviceY = (m[5] * (offset.dy - pad) + m[13]) * dpr;
+      // Quantized so float noise does not read as movement.
+      phaseX = ((deviceX - deviceX.floorToDouble()) * 64).round() / 64;
+      phaseY = ((deviceY - deviceY.floorToDouble()) * 64).round() / 64;
+    } else {
+      scaleX = scaleY =
+          math.max(
+            math.sqrt(m[0] * m[0] + m[1] * m[1]),
+            math.sqrt(m[4] * m[4] + m[5] * m[5]),
+          ) *
+          dpr;
     }
-    var raster = _paragraphRasters[paragraph];
-    if (raster != null &&
-        raster.scale == bucket &&
-        raster.width == width &&
-        raster.height == paragraph.height) {
-      if (raster.texture != null) return raster;
-      // A rasterization becomes wrappable between frames, so try once a frame.
-      if (raster.lastAttemptFrame == _frame ||
-          raster.attempts >= _maxWrapAttempts) {
-        return null;
-      }
-      raster
-        ..lastAttemptFrame = _frame
-        ..attempts += 1;
-      final texture = gpu.gpuHost.imageToTexture(raster.image);
-      if (texture == null) return null;
-      raster
-        ..texture = texture
-        ..attempts = 0;
-      return raster;
+    if (scaleX <= 0 || scaleY <= 0) return false;
+    final pixelWidth = ((width + 2 * pad) * scaleX).ceil() + 1;
+    final pixelHeight = ((paragraph.height + 2 * pad) * scaleY).ceil() + 1;
+    if (pixelWidth > _maxTextPixels || pixelHeight > _maxTextPixels) {
+      return false;
     }
-    raster?.image.dispose();
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder)
-      ..scale(bucket)
-      ..translate(pad, pad)
-      ..drawParagraph(paragraph, ui.Offset.zero);
-    final picture = recorder.endRecording();
-    // Not wrappable until the raster thread draws it, so not this frame.
-    _paragraphRasters[paragraph] = _ParagraphRaster(
-      image: picture.toImageSync(pixelWidth, pixelHeight),
-      scale: bucket,
-      width: width,
-      height: paragraph.height,
-      pixelWidth: pixelWidth,
-      pixelHeight: pixelHeight,
-    )..lastAttemptFrame = _frame;
-    picture.dispose();
-    return null;
-  }
 
-  static const int _maxTextPixels = 2048;
-  static const int _maxWrapAttempts = 4;
+    var cache = _paragraphCaches[paragraph];
+    if (cache == null ||
+        cache.width != width ||
+        cache.height != paragraph.height) {
+      cache?.dispose();
+      cache = _paragraphCaches[paragraph] = _ParagraphCache(
+        width,
+        paragraph.height,
+      );
+    }
+    // Promote a finished rasterization. One becomes adoptable only after the
+    // raster thread has drawn it, so never in the frame it was made.
+    final pending = cache.pending;
+    if (pending != null && pending.frame != _frame) {
+      final texture = gpu.gpuHost.imageToTexture(pending.image);
+      if (texture != null) {
+        pending.texture = texture;
+        cache.current?.image.dispose();
+        cache
+          ..current = pending
+          ..pending = null;
+      } else if (_frame - pending.frame > 4) {
+        // This backend cannot adopt it; stop trying.
+        pending.image.dispose();
+        cache.pending = null;
+        return false;
+      }
+    }
+    if (cache.lastFrame != _frame) {
+      cache.lastFrame = _frame;
+      final same =
+          scaleX == cache.lastScaleX &&
+          scaleY == cache.lastScaleY &&
+          phaseX == cache.lastPhaseX &&
+          phaseY == cache.lastPhaseY;
+      cache
+        ..stableFrames = same ? cache.stableFrames + 1 : 0
+        ..lastScaleX = scaleX
+        ..lastScaleY = scaleY
+        ..lastPhaseX = phaseX
+        ..lastPhaseY = phaseY;
+    }
+    final current = cache.current;
+    final upToDate =
+        current != null && current.matches(scaleX, scaleY, phaseX, phaseY);
+    final pendingUpToDate =
+        cache.pending?.matches(scaleX, scaleY, phaseX, phaseY) ?? false;
+    // A new scale rasterizes at once, since resampling across scales blurs or
+    // aliases. A new phase alone means the text moved, so it waits until the
+    // text holds still.
+    final scaleChanged =
+        current == null || current.scaleX != scaleX || current.scaleY != scaleY;
+    if (!upToDate &&
+        !pendingUpToDate &&
+        (scaleChanged || cache.stableFrames >= 2)) {
+      cache.pending?.image.dispose();
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder)
+        ..translate(phaseX, phaseY)
+        ..scale(scaleX, scaleY)
+        ..translate(pad, pad)
+        ..drawParagraph(paragraph, ui.Offset.zero);
+      final picture = recorder.endRecording();
+      cache.pending = _TextRaster(
+        image: picture.toImageSync(pixelWidth, pixelHeight),
+        scaleX: scaleX,
+        scaleY: scaleY,
+        phaseX: phaseX,
+        phaseY: phaseY,
+        pixelWidth: pixelWidth,
+        pixelHeight: pixelHeight,
+        frame: _frame,
+      );
+      picture.dispose();
+    }
+    if (current == null) return false;
+
+    final texture = current.texture!;
+    final pw = current.pixelWidth.toDouble();
+    final ph = current.pixelHeight.toDouble();
+    if (upToDate && axisAligned) {
+      // Pixel for pixel in base space, at the whole-pixel corner.
+      final left = deviceX.floorToDouble() / dpr;
+      final top = deviceY.floorToDouble() / dpr;
+      _bLeft = left;
+      _bTop = top;
+      _bRight = left + pw / dpr;
+      _bBottom = top + ph / dpr;
+      _clipBounds();
+      if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+      if (!_admitGpu()) return false;
+      _list
+        ..setTransform(1, 0, 0, 1, 0, 0)
+        ..drawTextureRectComponents(
+          texture,
+          0,
+          0,
+          pw,
+          ph,
+          left,
+          top,
+          left + pw / dpr,
+          top + ph / dpr,
+          premultiplied: true,
+          filter: CanvasFilter.nearest,
+        );
+    } else {
+      // Resampled from the last rasterization, in local space. Its pixel
+      // (0, 0) sat phase pixels before the padded corner.
+      final left = offset.dx - pad - current.phaseX / current.scaleX;
+      final top = offset.dy - pad - current.phaseY / current.scaleY;
+      final right = left + pw / current.scaleX;
+      final bottom = top + ph / current.scaleY;
+      _localBounds(left, top, right, bottom);
+      _clipBounds();
+      if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+      if (!_admitGpu()) return false;
+      _list.drawTextureRectComponents(
+        texture,
+        0,
+        0,
+        pw,
+        ph,
+        left,
+        top,
+        right,
+        bottom,
+        premultiplied: true,
+      );
+    }
+    stats.gpuCalls++;
+    stats.gpuRecords++;
+    stats.cachedText++;
+    return true;
+  }
 
   ui.Rect? _pointBounds(Iterable<ui.Offset> points) {
     var left = double.infinity, top = double.infinity;
