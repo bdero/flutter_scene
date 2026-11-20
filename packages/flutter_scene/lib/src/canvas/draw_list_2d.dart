@@ -242,8 +242,41 @@ final class DrawList2D {
     return true;
   }
 
-  /// Fills [rect] with [color].
-  void drawRect(ui.Rect rect, ui.Color color) {
+  /// Fills [rect] with [color], or strokes it when [strokeWidth] is given (0
+  /// strokes a one-pixel hairline).
+  ///
+  /// By default a fill is one quad with hard edges, the cheapest way to draw
+  /// a rect and exact when its edges land on pixel boundaries. With
+  /// [antiAlias], or when stroking, it is an analytic shape with
+  /// antialiased edges and the same coverage Flutter's canvas gives it,
+  /// [join] shaping the stroke's corners ([miterLimit] below the square root
+  /// of two turns a miter into a bevel, as on the canvas).
+  void drawRect(
+    ui.Rect rect,
+    ui.Color color, {
+    bool antiAlias = false,
+    double? strokeWidth,
+    CanvasStrokeJoin join = CanvasStrokeJoin.miter,
+    double miterLimit = 4,
+  }) {
+    if (antiAlias || strokeWidth != null) {
+      _shape(
+        type: CanvasShapeType.rect,
+        centerX: rect.center.dx,
+        centerY: rect.center.dy,
+        halfWidth: rect.width / 2,
+        halfHeight: rect.height / 2,
+        strokeWidth: strokeWidth,
+        join: join == CanvasStrokeJoin.miter && miterLimit < math.sqrt2
+            ? CanvasStrokeJoin.bevel
+            : join,
+        pixelMinimum: strokeWidth == null
+            ? CanvasPixelMinimum.scaleAlpha
+            : CanvasPixelMinimum.none,
+        color: color,
+      );
+      return;
+    }
     _quad(
       texture: null,
       filter: CanvasFilter.linear,
@@ -260,6 +293,127 @@ final class DrawList2D {
       b: color.b,
       a: color.a,
       flags: kQuadFlagSolid,
+    );
+  }
+
+  /// Fills a circle, or strokes it when [strokeWidth] is given, with
+  /// antialiased edges matching Flutter's canvas.
+  void drawCircle(
+    ui.Offset center,
+    double radius,
+    ui.Color color, {
+    double? strokeWidth,
+  }) {
+    _shape(
+      type: CanvasShapeType.circle,
+      centerX: center.dx,
+      centerY: center.dy,
+      halfWidth: radius,
+      halfHeight: radius,
+      strokeWidth: strokeWidth,
+      color: color,
+    );
+  }
+
+  /// Fills the oval inscribed in [rect], or strokes it when [strokeWidth] is
+  /// given, with antialiased edges matching Flutter's canvas.
+  void drawOval(ui.Rect rect, ui.Color color, {double? strokeWidth}) {
+    // A circle when it can be, as on the canvas.
+    if (rect.width == rect.height &&
+        (strokeWidth == null || strokeWidth < rect.width)) {
+      drawCircle(rect.center, rect.width / 2, color, strokeWidth: strokeWidth);
+      return;
+    }
+    _shape(
+      type: CanvasShapeType.oval,
+      centerX: rect.center.dx,
+      centerY: rect.center.dy,
+      halfWidth: rect.width / 2,
+      halfHeight: rect.height / 2,
+      strokeWidth: strokeWidth,
+      color: color,
+    );
+  }
+
+  /// Whether [rrect] has circular corners, which [drawRRect] requires.
+  static bool supportsRRect(ui.RRect rrect) {
+    bool near(double a, double b) => (a - b).abs() <= 1e-3;
+    final r = rrect.scaleRadii();
+    return near(r.tlRadiusX, r.tlRadiusY) &&
+        near(r.trRadiusX, r.trRadiusY) &&
+        near(r.blRadiusX, r.blRadiusY) &&
+        near(r.brRadiusX, r.brRadiusY);
+  }
+
+  /// Fills [rrect], or strokes it when [strokeWidth] is given, with
+  /// antialiased edges matching Flutter's canvas. Its corners must be
+  /// circular (see [supportsRRect]).
+  void drawRRect(ui.RRect rrect, ui.Color color, {double? strokeWidth}) {
+    assert(supportsRRect(rrect), 'elliptical corners are not supported');
+    // Flutter scales radii that overlap down to fit.
+    final r = rrect.scaleRadii();
+    _shape(
+      type: CanvasShapeType.roundRect,
+      centerX: r.center.dx,
+      centerY: r.center.dy,
+      halfWidth: r.width / 2,
+      halfHeight: r.height / 2,
+      radiusBottomRight: r.brRadiusX,
+      radiusTopRight: r.trRadiusX,
+      radiusBottomLeft: r.blRadiusX,
+      radiusTopLeft: r.tlRadiusX,
+      strokeWidth: strokeWidth,
+      pixelMinimum: strokeWidth == null
+          ? CanvasPixelMinimum.scaleAlpha
+          : CanvasPixelMinimum.none,
+      color: color,
+    );
+  }
+
+  /// Draws a line from [p0] to [p1] [width] wide (0 draws a one-pixel
+  /// hairline) with antialiased edges matching Flutter's canvas.
+  void drawLine(
+    ui.Offset p0,
+    ui.Offset p1,
+    ui.Color color, {
+    double width = 0,
+    ui.StrokeCap cap = ui.StrokeCap.butt,
+  }) {
+    final length = (p1 - p0).distance;
+    // A zero-length line with butt caps covers nothing.
+    if (length == 0 && cap == ui.StrokeCap.butt) return;
+    final halfWidth = width / 2;
+    final halfLength = cap == ui.StrokeCap.butt
+        ? length / 2
+        : length / 2 + halfWidth;
+    // The line is a rect along the segment, centered on its midpoint.
+    final ux = length > 0 ? (p1.dx - p0.dx) / length : 1.0;
+    final uy = length > 0 ? (p1.dy - p0.dy) / length : 0.0;
+    final center = (p0 + p1) / 2;
+    final round = cap == ui.StrokeCap.round;
+    final radius = halfWidth;
+    _shape(
+      type: round ? CanvasShapeType.roundRect : CanvasShapeType.rect,
+      centerX: 0,
+      centerY: 0,
+      halfWidth: halfLength,
+      halfHeight: halfWidth,
+      radiusBottomRight: round ? radius : 0,
+      radiusTopRight: round ? radius : 0,
+      radiusBottomLeft: round ? radius : 0,
+      radiusTopLeft: round ? radius : 0,
+      // A hairline stays one pixel at any scale, so it does not fade.
+      pixelMinimum: width == 0
+          ? CanvasPixelMinimum.keepAlpha
+          : CanvasPixelMinimum.scaleAlpha,
+      color: color,
+      // Unit x along the line and y to its right, at the midpoint.
+      shapeA: ux,
+      shapeB: uy,
+      shapeC: -uy,
+      shapeD: ux,
+      shapeX: center.dx,
+      shapeY: center.dy,
     );
   }
 
@@ -449,6 +603,64 @@ final class DrawList2D {
       b: b,
       a: a,
       flags: _textureFlags(premultiplied, filter),
+    );
+  }
+
+  // Appends an analytic shape under the current transform, composed with an
+  // optional shape transform (lines are rects rotated along the segment).
+  void _shape({
+    required CanvasShapeType type,
+    required double centerX,
+    required double centerY,
+    required double halfWidth,
+    required double halfHeight,
+    double radiusBottomRight = 0,
+    double radiusTopRight = 0,
+    double radiusBottomLeft = 0,
+    double radiusTopLeft = 0,
+    double? strokeWidth,
+    CanvasStrokeJoin join = CanvasStrokeJoin.miter,
+    CanvasPixelMinimum pixelMinimum = CanvasPixelMinimum.none,
+    required ui.Color color,
+    double shapeA = 1,
+    double shapeB = 0,
+    double shapeC = 0,
+    double shapeD = 1,
+    double shapeX = 0,
+    double shapeY = 0,
+  }) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    records.addShape(
+      type: type,
+      blendMode: _blendMode,
+      hasScissor: s[o + 6] <= s[o + 8],
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      axX: ta * shapeA + tc * shapeB,
+      axY: tb * shapeA + td * shapeB,
+      ayX: ta * shapeC + tc * shapeD,
+      ayY: tb * shapeC + td * shapeD,
+      originX: ta * shapeX + tc * shapeY + s[o + 4],
+      originY: tb * shapeX + td * shapeY + s[o + 5],
+      centerX: centerX,
+      centerY: centerY,
+      halfWidth: halfWidth,
+      halfHeight: halfHeight,
+      radiusBottomRight: radiusBottomRight,
+      radiusTopRight: radiusTopRight,
+      radiusBottomLeft: radiusBottomLeft,
+      radiusTopLeft: radiusTopLeft,
+      strokeWidth: strokeWidth,
+      join: join,
+      pixelMinimum: pixelMinimum,
+      r: color.r * s[o + 10],
+      g: color.g * s[o + 11],
+      b: color.b * s[o + 12],
+      a: color.a * s[o + 13],
     );
   }
 

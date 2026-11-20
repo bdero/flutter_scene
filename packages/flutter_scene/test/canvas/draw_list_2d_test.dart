@@ -214,4 +214,71 @@ void main() {
     final modulate = canvasBlendEquation(ui.BlendMode.modulate)!;
     expect(modulate.sourceAlphaBlendFactor, gpu.BlendFactor.destinationAlpha);
   });
+
+  test('shapes write two-slot records with their parameters', () {
+    final list = DrawList2D()
+      ..drawRect(const ui.Rect.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
+      ..translate(10, 20)
+      ..drawCircle(
+        const ui.Offset(1, 2),
+        3,
+        const ui.Color(0x80FF0000),
+        strokeWidth: 2,
+      );
+    expect(list.length, 2);
+    expect(list.records.slotCount, 3);
+    expect(list.runCount, 2);
+    final shapeRun = list.records.run(1);
+    expect(shapeRun.kind, CanvasRecordKind.shape);
+    expect(shapeRun.start, 1);
+    final d = list.records.data.sublist(16, 16 + kShapeRecordFloats);
+    expect(d.sublist(0, 8), [
+      1, 0, 0, 1, // axes
+      10, 20, 0, CanvasShapeType.circle.index.toDouble(),
+    ]);
+    // Straight alpha, unlike quads, since the shader gamma-corrects coverage
+    // by the unpremultiplied color.
+    expect(d[8], 1);
+    expect(d[11], closeTo(128 / 255, 1e-6));
+    expect(d.sublist(12, 16), [1, 2, 3, 3]);
+    expect(d.sublist(20, 24), [2, 0, 1, 0]);
+  });
+
+  test('lines become rects along the segment', () {
+    final list = DrawList2D()
+      ..drawLine(
+        const ui.Offset(0, 0),
+        const ui.Offset(0, 10),
+        const ui.Color(0xFFFFFFFF),
+        width: 4,
+        cap: ui.StrokeCap.round,
+      );
+    final d = list.records.data;
+    // x along the line (down), y to its right (left on screen).
+    expect([d[0], d[1], d[2], d[3]], [0, 1, -1, 0]);
+    expect([d[4], d[5]], [0, 5]);
+    expect(d[7], CanvasShapeType.roundRect.index.toDouble());
+    // Round caps extend the half length by half the width.
+    expect([d[14], d[15]], [7, 2]);
+    expect(d.sublist(16, 20), [2, 2, 2, 2]);
+    // Butt caps on a zero-length line draw nothing.
+    list.drawLine(
+      const ui.Offset(3, 3),
+      const ui.Offset(3, 3),
+      const ui.Color(0xFFFFFFFF),
+      width: 4,
+    );
+    expect(list.length, 1);
+  });
+
+  test('a stroked rect bevels below a square-root-of-two miter limit', () {
+    final list = DrawList2D()
+      ..drawRect(
+        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        const ui.Color(0xFFFFFFFF),
+        strokeWidth: 2,
+        miterLimit: 1.2,
+      );
+    expect(list.records.data[21], CanvasStrokeJoin.bevel.index.toDouble());
+  });
 }

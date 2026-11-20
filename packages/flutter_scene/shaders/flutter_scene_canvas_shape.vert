@@ -1,0 +1,91 @@
+// Expands 2D canvas shape records (128 bytes each, one per instance) into
+// bounds quads for the analytic shape fragment shader. The device pixel size,
+// the stroke and antialiasing padding, and the one-pixel minimum follow
+// Impeller's signed distance shapes (impeller/entity/geometry/
+// uber_sdf_geometry.cc and impeller/display_list/canvas.cc), so edges match
+// Flutter's canvas. See lib/src/canvas/quad_records.dart for the layout.
+
+precision highp float;
+
+uniform ShapeInfo {
+  // Layer space to clip space.
+  mat4 view_transform;
+  // xy the target size in pixels.
+  vec4 viewport;
+}
+shape_info;
+
+// The shared unit quad (slot 0), corners in [0, 1].
+in vec2 corner;
+
+// The record (slot 1, per instance).
+in vec4 i_axes;   // the local x axis (xy) and y axis (zw) in layer units
+in vec4 i_origin; // xy the origin in layer units, z flags, w shape type
+in vec4 i_color;  // straight-alpha RGBA
+in vec4 i_shape;  // xy the center, zw the half extents, local units
+in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top left
+in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode
+
+out vec2 v_position;   // relative to the shape center, local units
+out vec4 v_color;      // straight-alpha RGBA after the pixel minimum fade
+out vec4 v_shape;      // x type, zw half extents
+out vec4 v_radii;
+out vec4 v_stroke;     // x width, y join, z stroked
+out vec2 v_pixel_size; // one device pixel in local units, per axis
+
+void main() {
+  mat2 axes = mat2(i_axes.xy, i_axes.zw);
+  mat2 view = mat2(shape_info.view_transform[0].xy,
+                   shape_info.view_transform[1].xy);
+  mat2 to_pixels =
+      mat2(0.5 * shape_info.viewport.x, 0.0, 0.0, 0.5 * shape_info.viewport.y);
+  // Local units to target pixels. The sign of y does not matter below.
+  mat2 device = to_pixels * view * axes;
+  vec2 basis_x = device[0];
+  vec2 basis_y = device[1];
+
+  // Matrix::GetTransformedPixelSize.
+  vec2 pixel_size;
+  float det = basis_x.x * basis_y.y - basis_x.y * basis_y.x;
+  if (basis_x.y == 0.0 && basis_y.x == 0.0) {
+    pixel_size = vec2(1.0 / abs(basis_x.x), 1.0 / abs(basis_y.y));
+  } else {
+    pixel_size = vec2(length(basis_y), length(basis_x)) / abs(det);
+  }
+
+  vec2 half_size = i_shape.zw;
+  vec4 color = i_color;
+  // Rect::ExpandToMinTransformedSize, with the alpha scaled by the area ratio
+  // unless the record keeps it (hairline lines).
+  float pixel_minimum = i_stroke.w;
+  if (pixel_minimum > 0.5) {
+    vec2 min_size = 1.0 / vec2(length(basis_x), length(basis_y));
+    vec2 size = 2.0 * half_size;
+    vec2 expanded = max(size, min_size);
+    if (pixel_minimum < 1.5) {
+      color.a *= (size.x * size.y) / (expanded.x * expanded.y);
+    }
+    half_size = 0.5 * expanded;
+  }
+
+  // UberSDFGeometry::GetExpandedBounds, one antialiasing pixel plus half the
+  // stroke, the stroke at least one pixel wide.
+  vec2 pad = pixel_size;
+  if (i_stroke.z > 0.5) {
+    pad += 0.5 * max(vec2(i_stroke.x), pixel_size);
+  }
+  vec2 local = (corner * 2.0 - 1.0) * (half_size + pad);
+  vec2 layer = axes * (i_shape.xy + local) + i_origin.xy;
+  gl_Position = shape_info.view_transform * vec4(layer, 0.0, 1.0);
+  // A shape that maps to a line or a point covers nothing.
+  if (det == 0.0) {
+    gl_Position = vec4(0.0);
+  }
+
+  v_position = local;
+  v_color = color;
+  v_shape = vec4(i_origin.w, 0.0, half_size);
+  v_radii = i_radii;
+  v_stroke = i_stroke;
+  v_pixel_size = pixel_size;
+}

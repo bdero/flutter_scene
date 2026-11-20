@@ -1,0 +1,148 @@
+// Shades analytic 2D canvas shapes the way Impeller's signed distance shapes
+// do (impeller/entity/shaders/uber_sdf_common.glsl and sdf_utils.glsl), so
+// edges match Flutter's canvas: the same distance functions, pixel sizes,
+// one pixel of smoothstep coverage, and the luma-weighted gamma correction of
+// partial coverage. Solid colors only; display-referred like the quad shader.
+//
+// Derivatives are taken in top-level code, never inside the branch on the
+// shape type, which is uniform per primitive but not per draw.
+
+precision highp float;
+
+in vec2 v_position;
+in vec4 v_color;
+in vec4 v_shape;
+in vec4 v_radii;
+in vec4 v_stroke;
+in vec2 v_pixel_size;
+
+out vec4 frag_color;
+
+const float kHalfSqrtTwo = 0.70710678118;
+
+float distanceFromCircle(vec2 p, float radius) {
+  return length(p) - radius;
+}
+
+float distanceFromRect(vec2 p, vec2 b) {
+  vec2 d = abs(p) - b;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float distanceFromOval(vec2 p, vec2 ab) {
+  p = abs(p);
+  vec2 q = ab * (p - ab);
+  float w = (q.x < q.y) ? 1.570796327 : 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec2 cs = vec2(cos(w), sin(w));
+    vec2 u = ab * vec2(cs.x, cs.y);
+    vec2 v = ab * vec2(-cs.y, cs.x);
+    w = w + dot(p - u, v) / (dot(p - u, u) + dot(v, v));
+  }
+  float d = length(p - ab * vec2(cos(w), sin(w)));
+  return (dot(p / ab, p / ab) > 1.0) ? d : -d;
+}
+
+float distanceFromRoundedRect(vec2 p, vec2 b, vec4 r) {
+  r.xy = (p.x > 0.0) ? r.xy : r.zw;
+  r.x = (p.y > 0.0) ? r.x : r.y;
+  vec2 q = abs(p) - b + r.x;
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
+}
+
+float distanceFromChamferRect(vec2 p, vec2 half_size, float chamfer_size) {
+  p = abs(p);
+  float d1 = max(p.x - half_size.x, p.y - half_size.y);
+  float d2 =
+      (p.x + p.y - half_size.x - half_size.y + chamfer_size) * kHalfSqrtTwo;
+  return max(d1, d2);
+}
+
+float rectPixelSize(vec2 p, vec2 size) {
+  vec2 distance = abs(abs(p) - size);
+  return (distance.x < distance.y) ? v_pixel_size.x : v_pixel_size.y;
+}
+
+float roundRectPixelSize(vec2 p, vec2 size, vec2 device_pixel_size) {
+  vec4 r = v_radii;
+  r.xy = (p.x > 0.0) ? r.xy : r.zw;
+  float radius = (p.y > 0.0) ? r.x : r.y;
+  vec2 q = abs(p) - (size - radius);
+  float pixel_size;
+  if (q.x > 0.0 && q.y > 0.0) {
+    pixel_size = length(normalize(q) * device_pixel_size);
+  } else {
+    pixel_size = (q.x > q.y) ? device_pixel_size.x : device_pixel_size.y;
+  }
+  return pixel_size;
+}
+
+// Converts linear coverage alpha to perceptual alpha.
+float gammaCorrectedAlpha(float alpha, vec3 foreground_rgb) {
+  float alpha_dark = 1.0 - sqrt(1.0 - alpha);
+  float alpha_light = sqrt(alpha);
+  float luma = dot(foreground_rgb, vec3(0.2126, 0.7152, 0.0722));
+  return mix(alpha_dark, alpha_light, luma);
+}
+
+void main() {
+  vec2 p = v_position;
+  vec2 size = v_shape.zw;
+  float type = v_shape.x;
+
+  // Device pixel size in local units, from the position's derivatives (round
+  // rects), taken here at the top level.
+  vec2 device_dx = dFdx(v_position);
+  vec2 device_dy = dFdy(v_position);
+  vec2 device_pixel_size = vec2(length(vec2(device_dx.x, device_dy.x)),
+                                length(vec2(device_dx.y, device_dy.y)));
+
+  // The filled distance, and which pixel size measure the shape uses: its
+  // own (rects, round rects) or the distance's gradient (circles, ovals).
+  float base_sdf;
+  float own_pixel_size = 0.0;
+  float use_own_pixel_size = 0.0;
+  if (type < 0.5) {
+    base_sdf = distanceFromCircle(p, size.x);
+  } else if (type < 1.5) {
+    base_sdf = distanceFromRect(p, size);
+    own_pixel_size = rectPixelSize(p, size);
+    use_own_pixel_size = 1.0;
+  } else if (type < 2.5) {
+    base_sdf = distanceFromOval(p, size);
+  } else {
+    base_sdf = distanceFromRoundedRect(p, size, v_radii);
+    own_pixel_size = roundRectPixelSize(p, size, device_pixel_size);
+    use_own_pixel_size = 1.0;
+  }
+  float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
+  float pixel_size =
+      mix(gradient_pixel_size, own_pixel_size, use_own_pixel_size);
+
+  float sdf = base_sdf;
+  if (v_stroke.z > 0.5) {
+    float half_stroke = max(v_stroke.x, pixel_size) * 0.5;
+    if (type >= 0.5 && type < 1.5 && v_stroke.y < 0.5) {
+      // Rect with a miter join.
+      float outer = distanceFromRect(p, size + half_stroke);
+      sdf = max(outer, -(base_sdf + half_stroke));
+    } else if (type >= 0.5 && type < 1.5 && v_stroke.y < 1.5) {
+      // Rect with a bevel join.
+      float outer =
+          distanceFromChamferRect(p, size + half_stroke, half_stroke);
+      sdf = max(outer, -(base_sdf + half_stroke));
+    } else {
+      sdf = abs(base_sdf) - half_stroke;
+    }
+  }
+
+  // SDFAlpha with one pixel of antialiasing.
+  float fade_size = pixel_size * 0.5;
+  float alpha = 1.0 - smoothstep(-fade_size, fade_size, sdf);
+  alpha = clamp(alpha, 0.0, 1.0);
+  if (alpha < 1.0) {
+    alpha = gammaCorrectedAlpha(alpha, v_color.rgb);
+  }
+  float a = v_color.a * alpha;
+  frag_color = vec4(v_color.rgb * a, a);
+}

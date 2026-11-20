@@ -32,8 +32,14 @@ enum SceneCanvasFallback {
   /// An image whose texture the GPU backend cannot adopt.
   image,
 
-  /// An antialiased rectangle whose edges do not land on pixel boundaries.
+  /// An antialiased rectangle whose edges do not land on pixel boundaries,
+  /// where the engine's way of antialiasing it is not reproduced yet.
   edges,
+
+  /// A circle, oval, rounded rect, line or stroked rect the engine draws in a
+  /// way not reproduced yet (without signed distance shapes, or without
+  /// antialiasing).
+  shape,
 
   /// The frame already used [SceneCanvas.maxSegments] GPU segments.
   segments,
@@ -217,6 +223,22 @@ final class _Level {
   }
 }
 
+/// How the engine antialiases shapes, which decides how the adapter draws
+/// them to match.
+enum _EngineShapes {
+  /// Not probed yet; shapes fall back.
+  unknown,
+
+  /// Signed distance shapes (Impeller with SDFs on, the macOS default).
+  sdf,
+
+  /// Tessellated geometry under multisampling.
+  multisampled,
+
+  /// Tessellated geometry with hard edges.
+  aliased,
+}
+
 /// A `dart:ui` [ui.Canvas] that draws image, atlas and solid-rectangle calls
 /// on Scene's GPU quad batcher and passes everything else through to a
 /// wrapped canvas, in order.
@@ -263,6 +285,53 @@ final class SceneCanvas implements ui.Canvas {
 
   late final CanvasRenderer _renderer = CanvasRenderer();
   final DrawList2D _list = DrawList2D(initialCapacity: 1024);
+  static _EngineShapes _engineShapes = _EngineShapes.unknown;
+  static Future<void>? _shapeProbe;
+
+  /// Learns how the engine antialiases shapes, by drawing a rotated rect and
+  /// reading its edge coverage back. Starts on the first frame; until it
+  /// completes, shapes fall back. Await it to make the first frames match.
+  static Future<void> probeEngineShapes() =>
+      _shapeProbe ??= _probeEngineShapes();
+
+  static Future<void> _probeEngineShapes() async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..translate(16, 16)
+      ..rotate(0.3)
+      ..drawRect(
+        const ui.Rect.fromLTRB(-10, -10, 10, 10),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(32, 32);
+    picture.dispose();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    if (bytes == null) return;
+    // Multisampled edges take coverage in quarter steps; distance shapes
+    // take any value.
+    var partial = 0;
+    var offQuarter = 0;
+    for (var i = 3; i < bytes.lengthInBytes; i += 4) {
+      final alpha = bytes.getUint8(i);
+      if (alpha <= 2 || alpha >= 253) continue;
+      partial++;
+      final quarters = alpha * 4 / 255;
+      if ((quarters - quarters.roundToDouble()).abs() * 255 / 4 > 3) {
+        offQuarter++;
+      }
+    }
+    _engineShapes = partial == 0
+        ? _EngineShapes.aliased
+        : offQuarter * 4 > partial
+        ? _EngineShapes.sdf
+        : _EngineShapes.multisampled;
+  }
+
+  /// How the engine antialiases shapes, once probed, for diagnostics.
+  static String get engineShapeMode => _engineShapes.name;
+
   static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
   static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
 
@@ -343,7 +412,10 @@ final class SceneCanvas implements ui.Canvas {
         (ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0) *
             (scale > 0 ? scale : 1);
     _gpuEnabled = Scene.isReadyToRender;
-    if (_gpuEnabled) _renderer.beginFrame();
+    if (_gpuEnabled) {
+      _renderer.beginFrame();
+      probeEngineShapes();
+    }
 
     _depth = 0;
     final base = _levels[0];
@@ -1066,15 +1138,40 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawRect(ui.Rect rect, ui.Paint paint) {
     var blocker = _gpuBlocker(paint);
+    if (blocker == null && _top.emptyClip) return;
     if (blocker == null && paint.style != ui.PaintingStyle.fill) {
-      blocker = SceneCanvasFallback.paint;
+      blocker = _shapeBlocker(paint);
+      if (blocker == null) {
+        if (_drawShape(rect, paint, stroke: paint.strokeWidth, (color) {
+          _list.drawRect(
+            rect,
+            color,
+            strokeWidth: paint.strokeWidth,
+            join: _joinOf(paint.strokeJoin),
+            miterLimit: paint.strokeMiterLimit + _miterLimitBias,
+          );
+        })) {
+          return;
+        }
+        blocker = SceneCanvasFallback.segments;
+      }
     }
     if (blocker == null) {
-      if (_top.emptyClip) return;
       _localBounds(rect.left, rect.top, rect.right, rect.bottom);
-      if (_needsEdgeAntialiasing(paint)) {
+      final antialias = _needsEdgeAntialiasing(paint);
+      if (antialias && _engineShapes == _EngineShapes.sdf) {
+        if (_drawShape(rect, paint, (color) {
+          _list.drawRect(rect, color, antiAlias: true);
+        })) {
+          return;
+        }
+        blocker = SceneCanvasFallback.segments;
+      } else if (antialias &&
+          !(_engineShapes == _EngineShapes.aliased ||
+              (_engineShapes == _EngineShapes.multisampled &&
+                  _renderer.multisampled))) {
         blocker = SceneCanvasFallback.edges;
-      } else {
+      } else if (blocker == null) {
         _clipBounds();
         if (_bRight <= _bLeft || _bBottom <= _bTop) return;
         if (_admitGpu()) {
@@ -1101,6 +1198,69 @@ final class SceneCanvas implements ui.Canvas {
     if (!_fallback(blocker)) return;
     _wrappedCanvas.drawRect(rect, paint);
   }
+
+  // Why an antialiased shape drawn with [paint] cannot be drawn analytically,
+  // or null when it can.
+  SceneCanvasFallback? _shapeBlocker(ui.Paint paint) {
+    final blocker = _gpuBlocker(paint);
+    if (blocker != null) return blocker;
+    if (!paint.isAntiAlias || _engineShapes != _EngineShapes.sdf) {
+      return SceneCanvasFallback.shape;
+    }
+    return null;
+  }
+
+  // dart:ui stores the miter limit less its 4.0 default, and its getter
+  // returns the stored value without adding the default back, so a default
+  // paint reads 0 where the engine uses 4. Calibrated from a fresh paint, so
+  // this stays right if the getter is fixed.
+  // TODO(scene-canvas-miter): drop once Paint.strokeMiterLimit reads back
+  // what was set on every supported Flutter version.
+  static final double _miterLimitBias = 4.0 - ui.Paint().strokeMiterLimit;
+
+  static CanvasStrokeJoin _joinOf(ui.StrokeJoin join) => switch (join) {
+    ui.StrokeJoin.miter => CanvasStrokeJoin.miter,
+    ui.StrokeJoin.bevel => CanvasStrokeJoin.bevel,
+    ui.StrokeJoin.round => CanvasStrokeJoin.round,
+  };
+
+  // Admits an analytic shape covering [bounds] (local, before stroke and
+  // antialiasing padding) and lets [draw] write it with the paint's color.
+  // [stroke] is the stroke width, or null for a fill. Returns false when it
+  // has to fall back because the frame used every segment.
+  bool _drawShape(
+    ui.Rect bounds,
+    ui.Paint paint,
+    void Function(ui.Color color) draw, {
+    double? stroke,
+  }) {
+    final m = _top.matrix;
+    final scale = math.min(
+      math.sqrt(m[0] * m[0] + m[1] * m[1]),
+      math.sqrt(m[4] * m[4] + m[5] * m[5]),
+    );
+    // Half the stroke (at least a pixel), plus a pixel of antialiasing, plus
+    // a pixel of slack.
+    final pixel = scale > 0 ? 1 / (scale * _pixelRatio) : 0.0;
+    final halfStroke = stroke == null ? 0.0 : math.max(stroke, pixel) / 2;
+    final pad = halfStroke + 2 * pixel;
+    _localBounds(
+      bounds.left - pad,
+      bounds.top - pad,
+      bounds.right + pad,
+      bounds.bottom + pad,
+    );
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    draw(paint.color);
+    stats.gpuCalls++;
+    stats.gpuRecords++;
+    return true;
+  }
+
+  double? _strokeOf(ui.Paint paint) =>
+      paint.style == ui.PaintingStyle.fill ? null : paint.strokeWidth;
 
   // Fills the whole clip with a solid color through the GPU, for drawColor
   // and drawPaint. Returns false when it has to fall back.
@@ -1284,19 +1444,81 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawLine(ui.Offset p1, ui.Offset p2, ui.Paint paint) {
+    var blocker = _shapeBlocker(paint);
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      final extent = paint.strokeCap == ui.StrokeCap.butt
+          ? 0.0
+          : paint.strokeWidth / 2;
+      if (_drawShape(
+        ui.Rect.fromPoints(p1, p2).inflate(extent),
+        paint,
+        stroke: paint.strokeWidth,
+        (color) => _list.drawLine(
+          p1,
+          p2,
+          color,
+          width: paint.strokeWidth,
+          cap: paint.strokeCap,
+        ),
+      )) {
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
     // A line is always a stroke, whatever the paint's style.
     _fallbackBounds(
       _unboundedPaint(paint) ? null : ui.Rect.fromPoints(p1, p2),
       math.max(paint.strokeWidth, 1.0) / 2,
     );
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(blocker)) return;
     _wrappedCanvas.drawLine(p1, p2, paint);
   }
 
   @override
   void drawRRect(ui.RRect rrect, ui.Paint paint) {
+    // Flutter's display list draws these as a rect and an oval, judged after
+    // the radii are scaled to fit (RoundRect::IsRect and IsOval).
+    final scaled = rrect.scaleRadii();
+    if (!scaled.outerRect.isEmpty) {
+      if ((scaled.tlRadiusX <= 0 || scaled.tlRadiusY <= 0) &&
+          (scaled.trRadiusX <= 0 || scaled.trRadiusY <= 0) &&
+          (scaled.blRadiusX <= 0 || scaled.blRadiusY <= 0) &&
+          (scaled.brRadiusX <= 0 || scaled.brRadiusY <= 0)) {
+        drawRect(rrect.outerRect, paint);
+        return;
+      }
+      bool near(double a, double b) => (a - b).abs() <= 1e-3;
+      if (near(scaled.tlRadiusX, scaled.trRadiusX) &&
+          near(scaled.tlRadiusX, scaled.brRadiusX) &&
+          near(scaled.tlRadiusX, scaled.blRadiusX) &&
+          near(scaled.tlRadiusY, scaled.trRadiusY) &&
+          near(scaled.tlRadiusY, scaled.brRadiusY) &&
+          near(scaled.tlRadiusY, scaled.blRadiusY) &&
+          near(scaled.tlRadiusX, scaled.width / 2) &&
+          near(scaled.tlRadiusY, scaled.height / 2)) {
+        drawOval(rrect.outerRect, paint);
+        return;
+      }
+    }
+    var blocker = _shapeBlocker(paint);
+    if (blocker == null && !DrawList2D.supportsRRect(rrect)) {
+      blocker = SceneCanvasFallback.shape;
+    }
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      if (_drawShape(
+        rrect.outerRect,
+        paint,
+        stroke: _strokeOf(paint),
+        (color) => _list.drawRRect(rrect, color, strokeWidth: _strokeOf(paint)),
+      )) {
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
     _fallbackDraw(rrect.outerRect, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(blocker)) return;
     _wrappedCanvas.drawRRect(rrect, paint);
   }
 
@@ -1316,15 +1538,42 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawOval(ui.Rect rect, ui.Paint paint) {
+    var blocker = _shapeBlocker(paint);
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      if (_drawShape(
+        rect,
+        paint,
+        stroke: _strokeOf(paint),
+        (color) => _list.drawOval(rect, color, strokeWidth: _strokeOf(paint)),
+      )) {
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
     _fallbackDraw(rect, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(blocker)) return;
     _wrappedCanvas.drawOval(rect, paint);
   }
 
   @override
   void drawCircle(ui.Offset c, double radius, ui.Paint paint) {
+    var blocker = _shapeBlocker(paint);
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      if (_drawShape(
+        ui.Rect.fromCircle(center: c, radius: radius),
+        paint,
+        stroke: _strokeOf(paint),
+        (color) =>
+            _list.drawCircle(c, radius, color, strokeWidth: _strokeOf(paint)),
+      )) {
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
     _fallbackDraw(ui.Rect.fromCircle(center: c, radius: radius), paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(blocker)) return;
     _wrappedCanvas.drawCircle(c, radius, paint);
   }
 
@@ -1709,19 +1958,5 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawShadow(path, color, elevation, transparentOccluder);
   }
 
-  static ui.Paint _copyPaint(ui.Paint paint) => ui.Paint()
-    ..blendMode = paint.blendMode
-    ..color = paint.color
-    ..colorFilter = paint.colorFilter
-    ..filterQuality = paint.filterQuality
-    ..imageFilter = paint.imageFilter
-    ..invertColors = paint.invertColors
-    ..isAntiAlias = paint.isAntiAlias
-    ..maskFilter = paint.maskFilter
-    ..shader = paint.shader
-    ..strokeCap = paint.strokeCap
-    ..strokeJoin = paint.strokeJoin
-    ..strokeMiterLimit = paint.strokeMiterLimit
-    ..strokeWidth = paint.strokeWidth
-    ..style = paint.style;
+  static ui.Paint _copyPaint(ui.Paint paint) => ui.Paint.from(paint);
 }

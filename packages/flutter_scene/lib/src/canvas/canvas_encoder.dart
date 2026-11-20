@@ -138,6 +138,41 @@ final VertexLayoutDescriptor kCanvasQuadLayout = VertexLayoutDescriptor(
   ],
 );
 
+/// The canvas shape pipeline layout, slot 0 the unit quad and slot 1 the
+/// shape records.
+final VertexLayoutDescriptor kCanvasShapeLayout = VertexLayoutDescriptor(
+  buffers: [
+    const VertexBufferDescriptor(
+      strideInBytes: 8,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'corner',
+          format: gpu.VertexFormat.float32x2,
+        ),
+      ],
+    ),
+    VertexBufferDescriptor(
+      strideInBytes: kShapeRecordFloats * 4,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        for (final (i, name) in const [
+          'i_axes',
+          'i_origin',
+          'i_color',
+          'i_shape',
+          'i_radii',
+          'i_stroke',
+        ].indexed)
+          VertexAttributeDescriptor(
+            name: name,
+            format: gpu.VertexFormat.float32x4,
+            offsetInBytes: i * 16,
+          ),
+      ],
+    ),
+  ],
+);
+
 /// Encodes a [QuadRecordList] into a render pass, one instanced draw per
 /// run, in painter order.
 ///
@@ -150,6 +185,10 @@ final class CanvasEncoder {
   static gpu.Shader get _vertexShader => baseShaderLibrary['CanvasQuadVertex']!;
   static gpu.Shader get _fragmentShader =>
       baseShaderLibrary['CanvasQuadFragment']!;
+  static gpu.Shader get _shapeVertexShader =>
+      baseShaderLibrary['CanvasShapeVertex']!;
+  static gpu.Shader get _shapeFragmentShader =>
+      baseShaderLibrary['CanvasShapeFragment']!;
 
   static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
@@ -193,6 +232,7 @@ final class CanvasEncoder {
   }
 
   final Float32List _viewScratch = Float32List(16);
+  final Float32List _shapeScratch = Float32List(20);
 
   /// Draws [records] into [pass], whose color target is [targetWidth] by
   /// [targetHeight] pixels, mapping layer space to clip space through
@@ -209,37 +249,20 @@ final class CanvasEncoder {
     required TransientWriter uniforms,
   }) {
     if (records.isEmpty) return;
-    final vertexShader = _vertexShader;
-    final fragmentShader = _fragmentShader;
-    pass.bindPipeline(
-      resolvePipeline(
-        vertexShader,
-        fragmentShader,
-        vertexLayout: kCanvasQuadLayout,
-      ),
-    );
-    activeRenderCounters.pipelineBinds++;
     pass.setCullMode(gpu.CullMode.none);
     pass.setDepthWriteEnable(false);
     pass.setDepthCompareOperation(gpu.CompareFunction.always);
     pass.setColorBlendEnable(true);
-    bindVertexBufferCompat(pass, _unitQuad(), 6);
-
-    _viewScratch.setAll(0, viewTransform.storage);
-    pass.bindUniform(
-      vertexShader.cachedUniformSlot('CanvasInfo'),
-      uniforms.emplace(scratchBytesOf(_viewScratch)),
-    );
 
     final all = instanceTransients.emplaceTyped(
       Float32List.sublistView(
         records.data,
         0,
-        records.length * kQuadRecordFloats,
+        records.slotCount * kQuadRecordFloats,
       ),
     );
-    final textureSlot = fragmentShader.cachedUniformSlot('sprite_texture');
 
+    CanvasRecordKind? boundKind;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
     ui.BlendMode? boundBlend;
@@ -247,19 +270,37 @@ final class CanvasEncoder {
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
-      final texture = run.texture ?? Material.getWhitePlaceholderTexture();
-      if (!identical(texture, boundTexture) || run.filter != boundFilter) {
-        pass.bindTexture(
-          textureSlot,
-          texture,
-          sampler: switch (run.filter) {
-            CanvasFilter.nearest => _nearest,
-            CanvasFilter.linear => _linear,
-            CanvasFilter.mipmapped => _mipmapped,
-          },
+      if (run.kind != boundKind) {
+        // Bindings outlive draws, and one pipeline must not receive another's
+        // (binding a slot a shader lacks crashes Metal).
+        if (boundKind != null) pass.clearBindings();
+        _bindKind(
+          pass,
+          run.kind,
+          viewTransform,
+          targetWidth,
+          targetHeight,
+          uniforms,
         );
-        boundTexture = texture;
-        boundFilter = run.filter;
+        boundKind = run.kind;
+        boundTexture = null;
+        boundFilter = null;
+      }
+      if (run.kind == CanvasRecordKind.quad) {
+        final texture = run.texture ?? Material.getWhitePlaceholderTexture();
+        if (!identical(texture, boundTexture) || run.filter != boundFilter) {
+          pass.bindTexture(
+            _fragmentShader.cachedUniformSlot('sprite_texture'),
+            texture,
+            sampler: switch (run.filter) {
+              CanvasFilter.nearest => _nearest,
+              CanvasFilter.linear => _linear,
+              CanvasFilter.mipmapped => _mipmapped,
+            },
+          );
+          boundTexture = texture;
+          boundFilter = run.filter;
+        }
       }
       if (run.blendMode != boundBlend) {
         // Unsupported modes never reach a list; DrawList2D rejects them.
@@ -275,15 +316,58 @@ final class CanvasEncoder {
         pass.setScissor(gpu.Scissor(width: targetWidth, height: targetHeight));
         boundScissor = false;
       }
+      final stride = run.kind == CanvasRecordKind.quad
+          ? kQuadRecordBytes
+          : kShapeRecordFloats * 4;
       pass.bindVertexBuffer(
         gpu.BufferView(
           all.buffer,
           offsetInBytes: all.offsetInBytes + run.start * kQuadRecordBytes,
-          lengthInBytes: run.count * kQuadRecordBytes,
+          lengthInBytes: run.count * stride,
         ),
         slot: 1,
       );
       drawCompat(pass, 6, instanceCount: run.count);
+    }
+  }
+
+  // Binds the pipeline, unit quad and view uniform for records of [kind].
+  void _bindKind(
+    gpu.RenderPass pass,
+    CanvasRecordKind kind,
+    vm.Matrix4 viewTransform,
+    int targetWidth,
+    int targetHeight,
+    TransientWriter uniforms,
+  ) {
+    final quad = kind == CanvasRecordKind.quad;
+    final vertexShader = quad ? _vertexShader : _shapeVertexShader;
+    pass.bindPipeline(
+      resolvePipeline(
+        vertexShader,
+        quad ? _fragmentShader : _shapeFragmentShader,
+        vertexLayout: quad ? kCanvasQuadLayout : kCanvasShapeLayout,
+      ),
+    );
+    activeRenderCounters.pipelineBinds++;
+    bindVertexBufferCompat(pass, _unitQuad(), 6);
+    if (quad) {
+      _viewScratch.setAll(0, viewTransform.storage);
+      pass.bindUniform(
+        vertexShader.cachedUniformSlot('CanvasInfo'),
+        uniforms.emplace(scratchBytesOf(_viewScratch)),
+      );
+    } else {
+      _shapeScratch
+        ..setAll(0, viewTransform.storage)
+        ..[16] = targetWidth.toDouble()
+        ..[17] = targetHeight.toDouble()
+        ..[18] = 0
+        ..[19] = 0;
+      pass.bindUniform(
+        vertexShader.cachedUniformSlot('ShapeInfo'),
+        uniforms.emplace(scratchBytesOf(_shapeScratch)),
+      );
     }
   }
 

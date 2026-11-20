@@ -34,6 +34,40 @@ const int kQuadFlagStraightAlpha = 2;
 /// level.
 const int kQuadFlagMipmapped = 4;
 
+/// Floats in one shape record, which takes two record slots. See
+/// [QuadRecordList.addShape] for the layout.
+const int kShapeRecordFloats = 2 * kQuadRecordFloats;
+
+/// What a run's records are, which picks its pipeline.
+enum CanvasRecordKind {
+  /// Textured or solid quads, one slot each.
+  quad,
+
+  /// Analytic shapes, two slots each.
+  shape,
+}
+
+/// The analytic shapes, numbered as the shape shader reads them.
+enum CanvasShapeType { circle, rect, oval, roundRect }
+
+/// How a stroked shape's corners join, numbered as the shape shader reads
+/// them.
+enum CanvasStrokeJoin { miter, bevel, round }
+
+/// Whether and how a filled shape grows to at least one device pixel per
+/// axis, as Flutter's canvas does for thin rectangles and lines.
+enum CanvasPixelMinimum {
+  /// No growth.
+  none,
+
+  /// Grow, and scale alpha by the area ratio so thin shapes fade instead of
+  /// thickening.
+  scaleAlpha,
+
+  /// Grow without fading, for hairlines.
+  keepAlpha,
+}
+
 /// How a run samples its texture. [nearest] and [linear] read only the base
 /// level, as Flutter does for `FilterQuality.none` and `low`; [mipmapped]
 /// filters across the mip chain, for `medium` and `high`.
@@ -44,6 +78,9 @@ enum CanvasFilter { nearest, linear, mipmapped }
 /// instanced draw.
 final class CanvasRun {
   CanvasRun._();
+
+  /// What the run's records are.
+  CanvasRecordKind kind = CanvasRecordKind.quad;
 
   /// The texture sampled by the run's records, or null for solid records
   /// only.
@@ -61,13 +98,15 @@ final class CanvasRun {
   double scissorRight = 0;
   double scissorBottom = 0;
 
-  /// The first record of the run.
+  /// The first slot of the run's records. Quads take one slot each and
+  /// shapes two, both [kQuadRecordBytes] long.
   int start = 0;
 
   /// The number of records in the run.
   int count = 0;
 
   bool _sameState(
+    CanvasRecordKind kind,
     gpu.Texture? texture,
     CanvasFilter filter,
     ui.BlendMode blendMode,
@@ -77,6 +116,7 @@ final class CanvasRun {
     double right,
     double bottom,
   ) {
+    if (kind != this.kind) return false;
     if (!identical(texture, this.texture) && texture != null) {
       // A solid run adopts the first texture that joins it, since its records
       // never sample. A textured run accepts solid records the same way.
@@ -96,8 +136,8 @@ final class CanvasRun {
   }
 }
 
-/// A growable list of quad records in painter order, split into runs of
-/// shared render state.
+/// A growable list of quad and shape records in painter order, split into
+/// runs of shared render state.
 ///
 /// Storage is reused across [reset]s, so a list rebuilt every frame
 /// allocates only when it grows past its largest size so far.
@@ -107,11 +147,16 @@ final class QuadRecordList {
 
   Float32List _data;
   int _length = 0;
+  int _slots = 0;
   final List<CanvasRun> _runs = [];
   int _runCount = 0;
 
-  /// The record storage. Only the first [length] records are meaningful.
+  /// The record storage, in slots of [kQuadRecordFloats]. Only the first
+  /// [slotCount] slots are meaningful.
   Float32List get data => _data;
+
+  /// The number of slots in use.
+  int get slotCount => _slots;
 
   /// The number of records.
   int get length => _length;
@@ -135,6 +180,7 @@ final class QuadRecordList {
   /// Empties the list, keeping its storage.
   void reset() {
     _length = 0;
+    _slots = 0;
     for (var i = 0; i < _runCount; i++) {
       _runs[i].texture = null;
     }
@@ -174,6 +220,7 @@ final class QuadRecordList {
     int flags = 0,
   }) {
     final run = _runFor(
+      CanvasRecordKind.quad,
       texture,
       filter,
       blendMode,
@@ -183,9 +230,9 @@ final class QuadRecordList {
       scissorRight,
       scissorBottom,
     );
-    if (_length * kQuadRecordFloats == _data.length) _grow();
+    _reserve(1);
     final d = _data;
-    final o = _length * kQuadRecordFloats;
+    final o = _slots * kQuadRecordFloats;
     d[o] = axX;
     d[o + 1] = axY;
     d[o + 2] = ayX;
@@ -203,11 +250,114 @@ final class QuadRecordList {
     d[o + 14] = b * a;
     d[o + 15] = a;
     _length++;
+    _slots++;
     run.count++;
     _version++;
   }
 
+  /// Appends one analytic shape, drawn the way Flutter's canvas antialiases
+  /// it (Impeller's signed distance shapes).
+  ///
+  /// The shape's local space maps to layer space by `origin + ax * x + ay *
+  /// y`. In local space it is centered at ([centerX], [centerY]) with half
+  /// extents [halfWidth] and [halfHeight]. [radii] are the corner radii of a
+  /// [CanvasShapeType.roundRect] in the order bottom right, top right, bottom
+  /// left, top left (local y grows downward to the bottom). A
+  /// [strokeWidth] of null fills; zero strokes a one-pixel hairline. The
+  /// color is straight-alpha RGBA.
+  ///
+  /// | floats | meaning |
+  /// | --- | --- |
+  /// | 0..3 | the local x axis (0, 1) and y axis (2, 3) in layer units |
+  /// | 4..7 | the origin (4, 5), flags (6), the shape type (7) |
+  /// | 8..11 | straight-alpha RGBA |
+  /// | 12..15 | the center (12, 13) and half extents (14, 15), local |
+  /// | 16..19 | corner radii |
+  /// | 20..23 | stroke width, join, stroked (0 or 1), pixel minimum mode |
+  /// | 24..31 | unused |
+  void addShape({
+    required CanvasShapeType type,
+    required ui.BlendMode blendMode,
+    required bool hasScissor,
+    double scissorLeft = 0,
+    double scissorTop = 0,
+    double scissorRight = 0,
+    double scissorBottom = 0,
+    required double axX,
+    required double axY,
+    required double ayX,
+    required double ayY,
+    required double originX,
+    required double originY,
+    required double centerX,
+    required double centerY,
+    required double halfWidth,
+    required double halfHeight,
+    double radiusBottomRight = 0,
+    double radiusTopRight = 0,
+    double radiusBottomLeft = 0,
+    double radiusTopLeft = 0,
+    double? strokeWidth,
+    CanvasStrokeJoin join = CanvasStrokeJoin.miter,
+    CanvasPixelMinimum pixelMinimum = CanvasPixelMinimum.none,
+    required double r,
+    required double g,
+    required double b,
+    required double a,
+  }) {
+    final run = _runFor(
+      CanvasRecordKind.shape,
+      null,
+      CanvasFilter.linear,
+      blendMode,
+      hasScissor,
+      scissorLeft,
+      scissorTop,
+      scissorRight,
+      scissorBottom,
+    );
+    _reserve(2);
+    final d = _data;
+    final o = _slots * kQuadRecordFloats;
+    d[o] = axX;
+    d[o + 1] = axY;
+    d[o + 2] = ayX;
+    d[o + 3] = ayY;
+    d[o + 4] = originX;
+    d[o + 5] = originY;
+    d[o + 6] = 0;
+    d[o + 7] = type.index.toDouble();
+    d[o + 8] = r;
+    d[o + 9] = g;
+    d[o + 10] = b;
+    d[o + 11] = a;
+    d[o + 12] = centerX;
+    d[o + 13] = centerY;
+    d[o + 14] = halfWidth;
+    d[o + 15] = halfHeight;
+    d[o + 16] = radiusBottomRight;
+    d[o + 17] = radiusTopRight;
+    d[o + 18] = radiusBottomLeft;
+    d[o + 19] = radiusTopLeft;
+    d[o + 20] = strokeWidth ?? 0;
+    d[o + 21] = join.index.toDouble();
+    d[o + 22] = strokeWidth == null ? 0 : 1;
+    d[o + 23] = pixelMinimum.index.toDouble();
+    d.fillRange(o + 24, o + 32, 0);
+    _length++;
+    _slots += 2;
+    run.count++;
+    _version++;
+  }
+
+  void _reserve(int slots) {
+    while ((_slots + slots) * kQuadRecordFloats > _data.length) {
+      _grow();
+    }
+  }
+
   CanvasRun _runFor(
+    CanvasRecordKind kind,
     gpu.Texture? texture,
     CanvasFilter filter,
     ui.BlendMode blendMode,
@@ -220,6 +370,7 @@ final class QuadRecordList {
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(
+        kind,
         texture,
         filter,
         blendMode,
@@ -239,6 +390,7 @@ final class QuadRecordList {
     }
     if (_runCount == _runs.length) _runs.add(CanvasRun._());
     final run = _runs[_runCount++]
+      ..kind = kind
       ..texture = texture
       ..filter = filter
       ..blendMode = blendMode
@@ -247,7 +399,7 @@ final class QuadRecordList {
       ..scissorTop = top
       ..scissorRight = right
       ..scissorBottom = bottom
-      ..start = _length
+      ..start = _slots
       ..count = 0;
     return run;
   }

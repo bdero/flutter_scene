@@ -565,6 +565,35 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // Shapes through a SceneCanvas, which draws them analytically when the
+  // engine uses signed distance shapes.
+  await SceneCanvas.probeEngineShapes();
+  for (final (name, paint) in [
+    ('shapes', _paintShapes),
+    (
+      'shapes_scaled',
+      (Canvas c) {
+        c
+          ..translate(30, 20)
+          ..rotate(0.35)
+          ..scale(1.7, 1.3);
+        _paintShapes(c);
+      },
+    ),
+  ]) {
+    await _compare(
+      name,
+      paint,
+      (canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      },
+      note: () =>
+          '(engine shapes ${SceneCanvas.engineShapeMode}, ${_adapter.stats})',
+    );
+  }
+
   // A 3D scene rendered into the canvas, the way flame_3d_component draws.
   final scene = Scene();
   scene.add(
@@ -664,6 +693,126 @@ void _paintMixedScene(Canvas canvas, Sprites sprites, Atlas atlas) {
     );
   for (var i = 42; i < 48; i++) {
     _drawSprite(canvas, sprites, atlas, i);
+  }
+}
+
+// Fills and strokes of every analytic shape at fractional positions and
+// sizes, light and dark, opaque and translucent, with every join and cap.
+void _paintShapes(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  Paint fill(Color color) => Paint()..color = color;
+  Paint stroke(Color color, double width, {StrokeJoin? join, StrokeCap? cap}) =>
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeJoin = join ?? StrokeJoin.miter
+        ..strokeCap = cap ?? StrokeCap.butt;
+  const light = Color(0xFFF0E68C);
+  const dark = Color(0xFF203050);
+  const glass = Color(0x8040C0FF);
+
+  // Circles.
+  c
+    ..drawCircle(const Offset(20.3, 18.7), 9.6, fill(light))
+    ..drawCircle(const Offset(44.5, 18.25), 7.3, fill(glass))
+    ..drawCircle(const Offset(63.2, 17.9), 0.45, fill(light))
+    ..drawCircle(const Offset(80.4, 18.6), 8.2, stroke(light, 0))
+    ..drawCircle(const Offset(102.7, 18.1), 8.4, stroke(dark, 2.5))
+    ..drawCircle(const Offset(125.1, 18.5), 7.9, stroke(glass, 6));
+
+  // Ovals.
+  c
+    ..drawOval(const Rect.fromLTWH(140.3, 8.6, 30.2, 16.7), fill(light))
+    ..drawOval(const Rect.fromLTWH(176.5, 6.2, 14.4, 25.1), stroke(dark, 3))
+    ..drawOval(const Rect.fromLTWH(196.7, 9.4, 40.3, 12.2), stroke(light, 0));
+
+  // Rects, fractional and stroked with each join.
+  c
+    ..drawRect(const Rect.fromLTWH(8.3, 42.6, 24.7, 13.2), fill(light))
+    ..drawRect(const Rect.fromLTWH(38.5, 42.25, 20.0, 0.35), fill(light))
+    ..drawRect(const Rect.fromLTWH(38.5, 47.6, 0.2, 9.0), fill(light))
+    ..drawRect(
+      const Rect.fromLTWH(66.4, 42.7, 22.3, 14.1),
+      stroke(light, 3.2, join: StrokeJoin.miter),
+    )
+    ..drawRect(
+      const Rect.fromLTWH(96.6, 42.3, 22.3, 14.1),
+      stroke(glass, 4.6, join: StrokeJoin.bevel),
+    )
+    ..drawRect(
+      const Rect.fromLTWH(126.2, 42.8, 22.3, 14.1),
+      stroke(dark, 5.0, join: StrokeJoin.round),
+    )
+    ..drawRect(const Rect.fromLTWH(156.7, 42.4, 22.3, 14.1), stroke(light, 0))
+    ..save()
+    ..translate(205, 50)
+    ..rotate(0.5)
+    ..drawRect(const Rect.fromLTWH(-12, -7, 24, 14), fill(glass))
+    ..restore();
+
+  // Rounded rects with uniform and mixed circular corners.
+  c
+    ..drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(8.6, 70.3, 40.2, 22.6),
+        const Radius.circular(6.5),
+      ),
+      fill(light),
+    )
+    ..drawRRect(
+      RRect.fromLTRBAndCorners(
+        56.3,
+        70.7,
+        98.6,
+        93.1,
+        topLeft: const Radius.circular(2),
+        topRight: const Radius.circular(9.5),
+        bottomRight: const Radius.circular(0.5),
+        bottomLeft: const Radius.circular(14),
+      ),
+      fill(glass),
+    )
+    ..drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(106.4, 70.6, 40.3, 22.2),
+        const Radius.circular(8),
+      ),
+      stroke(dark, 3.5),
+    )
+    ..drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(154.2, 70.4, 40.3, 22.2),
+        const Radius.circular(30),
+      ),
+      stroke(light, 0),
+    );
+
+  // Lines with each cap, hairlines, and a dot.
+  var y = 108.3;
+  for (final cap in StrokeCap.values) {
+    c
+      ..drawLine(
+        Offset(10.2, y),
+        Offset(70.6, y + 9.4),
+        stroke(light, 4.5, cap: cap),
+      )
+      ..drawLine(
+        Offset(80.3, y + 4.1),
+        Offset(140.8, y + 4.6),
+        stroke(glass, 1, cap: cap),
+      )
+      ..drawLine(
+        Offset(150.4, y),
+        Offset(210.1, y + 12.7),
+        stroke(dark, 0, cap: cap),
+      )
+      ..drawLine(
+        Offset(222.6, y + 5),
+        Offset(222.6, y + 5),
+        stroke(light, 7, cap: cap),
+      );
+    y += 22;
   }
 }
 
