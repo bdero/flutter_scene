@@ -85,3 +85,42 @@ List<Float64List>? polygonsOfPath(ui.Path path) {
   }
   return contours;
 }
+
+/// The rect a single contour traces, corners in either order with
+/// collinear points merged, as DlPath::IsRect finds it, or null. Recovered
+/// corners carry float noise, so edges count as axis-aligned within a
+/// small tolerance. Flutter's display list draws such a path as a rect.
+ui.Rect? rectOfPolygons(List<Float64List> contours) {
+  if (contours.length != 1) return null;
+  final c = contours.single;
+  if (c.length != 8) return null;
+  bool near(double a, double b) =>
+      (a - b).abs() <= 1e-4 * math.max(1.0, math.max(a.abs(), b.abs()));
+  // Edge i runs from corner i to corner i + 1; edges alternate between
+  // horizontal and vertical, starting with either.
+  final firstHorizontal = near(c[1], c[3]);
+  for (var i = 0; i < 4; i++) {
+    final x0 = c[i * 2], y0 = c[i * 2 + 1];
+    final x1 = c[(i * 2 + 2) % 8], y1 = c[(i * 2 + 3) % 8];
+    final horizontal = firstHorizontal == i.isEven;
+    if (horizontal
+        ? !near(y0, y1) || near(x0, x1)
+        : !near(x0, x1) || near(y0, y1)) {
+      return null;
+    }
+  }
+  return ui.Rect.fromLTRB(
+    math.min(math.min(c[0], c[2]), math.min(c[4], c[6])),
+    math.min(math.min(c[1], c[3]), math.min(c[5], c[7])),
+    math.max(math.max(c[0], c[2]), math.max(c[4], c[6])),
+    math.max(math.max(c[1], c[3]), math.max(c[5], c[7])),
+  );
+}
+
+/// The line a single two-point contour traces, which DlPath::IsLine finds,
+/// or null. Flutter's display list draws such a path as a line.
+(ui.Offset, ui.Offset)? lineOfPolygons(List<Float64List> contours) {
+  if (contours.length != 1 || contours.single.length != 4) return null;
+  final c = contours.single;
+  return (ui.Offset(c[0], c[1]), ui.Offset(c[2], c[3]));
+}

@@ -565,6 +565,30 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // One paragraph drawn at two offsets in a frame, as a text component
+  // sharing a laid-out paragraph does.
+  {
+    void paintText(Canvas canvas) => canvas
+      ..drawParagraph(_label, const Offset(20.3, 30.6))
+      ..drawParagraph(_label, const Offset(120.7, 80.2));
+    void throughAdapter(Canvas canvas) {
+      _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+      paintText(_adapter);
+      _adapter.end();
+    }
+
+    for (var frame = 0; frame < 4; frame++) {
+      await _capture(throughAdapter);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    }
+    await _compare(
+      'text_two_offsets',
+      paintText,
+      throughAdapter,
+      note: () => '(${_adapter.stats})',
+    );
+  }
+
   // Shapes through a SceneCanvas, which draws them analytically when the
   // engine uses signed distance shapes.
   await SceneCanvas.probeEngineShapes();
@@ -929,6 +953,37 @@ void _paintPaths(Canvas c) {
           Offset(158.3, 92.6),
         ], true),
       fill(glass),
+    );
+
+  // Paths the display list draws as other calls: a filled rect built from
+  // lines, a stroked closed rect, a stroked open rect (stays a path), and a
+  // two-point line.
+  final stroke = Paint()
+    ..color = light
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3.5;
+  c
+    ..drawPath(
+      polygon([180.3, 108.6, 230.7, 108.6, 230.7, 124.2, 180.3, 124.2]),
+      fill(glass),
+    )
+    ..drawPath(
+      Path()..addRect(const Rect.fromLTWH(10.6, 148.3, 40.4, 20.7)),
+      stroke,
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(60.4, 148.6)
+        ..lineTo(100.7, 148.6)
+        ..lineTo(100.7, 169.2)
+        ..lineTo(60.4, 169.2),
+      stroke,
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(110.3, 150.2)
+        ..lineTo(170.6, 166.9),
+      stroke,
     );
 
   // These fall back: overlapping contours, a pentagram, curves, a stroke.

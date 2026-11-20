@@ -215,4 +215,75 @@ void main() {
       );
     });
   });
+
+  group('rectOfPolygons', () {
+    test('finds rects traced in either winding, and only rects', () {
+      ui.Rect? rectOf(ui.Path path) => rectOfPolygons(polygonsOfPath(path)!);
+      const expected = ui.Rect.fromLTRB(180.3, 108.6, 230.7, 124.2);
+      void expectRect(ui.Rect? actual) {
+        expect(actual, isNotNull);
+        expect(actual!.left, closeTo(expected.left, 1e-3));
+        expect(actual.top, closeTo(expected.top, 1e-3));
+        expect(actual.right, closeTo(expected.right, 1e-3));
+        expect(actual.bottom, closeTo(expected.bottom, 1e-3));
+      }
+
+      expectRect(
+        rectOf(
+          ui.Path()..addPolygon(const [
+            ui.Offset(180.3, 108.6),
+            ui.Offset(230.7, 108.6),
+            ui.Offset(230.7, 124.2),
+            ui.Offset(180.3, 124.2),
+          ], true),
+        ),
+      );
+      expectRect(
+        rectOf(
+          ui.Path()..addPolygon(const [
+            ui.Offset(180.3, 124.2),
+            ui.Offset(230.7, 124.2),
+            ui.Offset(230.7, 108.6),
+            ui.Offset(180.3, 108.6),
+          ], true),
+        ),
+      );
+      expectRect(rectOf(ui.Path()..addRect(expected)));
+      // Collinear points along an edge merge away.
+      expectRect(
+        rectOf(
+          ui.Path()..addPolygon(const [
+            ui.Offset(180.3, 108.6),
+            ui.Offset(200.0, 108.6),
+            ui.Offset(230.7, 108.6),
+            ui.Offset(230.7, 124.2),
+            ui.Offset(180.3, 124.2),
+          ], true),
+        ),
+      );
+      // A trapezoid and a rotated square are not rects.
+      expect(
+        rectOf(
+          ui.Path()..addPolygon(const [
+            ui.Offset(0, 0),
+            ui.Offset(10, 0),
+            ui.Offset(12, 5),
+            ui.Offset(0, 5),
+          ], true),
+        ),
+        isNull,
+      );
+      expect(
+        rectOf(
+          ui.Path()..addPolygon(const [
+            ui.Offset(5, 0),
+            ui.Offset(10, 5),
+            ui.Offset(5, 10),
+            ui.Offset(0, 5),
+          ], true),
+        ),
+        isNull,
+      );
+    });
+  });
 }

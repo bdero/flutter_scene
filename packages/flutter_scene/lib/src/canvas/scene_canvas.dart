@@ -123,11 +123,21 @@ enum _ClipKind { rect, rrect, rsuperellipse, path }
 
 // A path's recovered polygons, valid while its fingerprint holds.
 final class _PathCache {
-  _PathCache(this.fingerprint, this.contours, this.triangles);
+  _PathCache(
+    this.fingerprint,
+    this.contours,
+    this.triangles, {
+    this.rect,
+    this.line,
+  });
   final Float64List fingerprint;
   // Null when the path is not a set of disjoint simple polygons.
   final List<Float64List>? contours;
   final List<Int32List>? triangles;
+  // Set when the path is one axis-aligned rect or one line, which Flutter's
+  // display list draws as drawRect or drawLine instead of as a path.
+  final ui.Rect? rect;
+  final (ui.Offset, ui.Offset)? line;
 }
 
 // One rasterization of a paragraph. Its pixels are the paragraph's local
@@ -144,6 +154,8 @@ final class _TextRaster {
     required this.phaseY,
     required this.tx,
     required this.ty,
+    required this.offsetX,
+    required this.offsetY,
     required this.pixelWidth,
     required this.pixelHeight,
     required this.frame,
@@ -153,6 +165,9 @@ final class _TextRaster {
   final double a, b, c, d;
   final double phaseX, phaseY;
   final double tx, ty;
+  // The offset the paragraph was drawn at, which a resampled draw at another
+  // offset shifts by.
+  final double offsetX, offsetY;
   final int pixelWidth, pixelHeight;
   final int frame;
   gpu.Texture? texture;
@@ -1389,6 +1404,8 @@ final class SceneCanvas implements ui.Canvas {
       fingerprint,
       usable ? contours : null,
       usable ? triangles : null,
+      rect: contours == null ? null : rectOfPolygons(contours),
+      line: contours == null ? null : lineOfPolygons(contours),
     );
     _pathCaches[path] = cache;
     _pathsByContent[key] = cache;
@@ -1796,14 +1813,22 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawPath(ui.Path path, ui.Paint paint) {
     var blocker = _gpuBlocker(paint);
-    if (blocker == null && paint.style != ui.PaintingStyle.fill) {
-      blocker = SceneCanvasFallback.shape;
-    }
-    if (blocker == null && !_pathsMatch) blocker = SceneCanvasFallback.shape;
     if (blocker == null) {
       if (_top.emptyClip) return;
       final cache = _polygonsOf(path);
-      if (cache == null || cache.contours == null) {
+      final fill = paint.style == ui.PaintingStyle.fill;
+      // DisplayListBuilder::DrawPath draws a rect (filled, or stroked and
+      // closed) and a line as their own calls, whatever the paint.
+      if (cache?.rect != null && (fill || cache!.fingerprint[6] == 1)) {
+        drawRect(cache!.rect!, paint);
+        return;
+      }
+      if (cache?.line != null) {
+        final (p1, p2) = cache!.line!;
+        drawLine(p1, p2, paint);
+        return;
+      }
+      if (!fill || !_pathsMatch || cache == null || cache.contours == null) {
         blocker = SceneCanvasFallback.shape;
       } else {
         final bounds = path.getBounds();
@@ -2060,10 +2085,12 @@ final class SceneCanvas implements ui.Canvas {
             phaseY: phaseY,
             tx: rasterX,
             ty: rasterY,
+            offsetX: offset.dx,
+            offsetY: offset.dy,
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
             frame: _frame,
-          ),
+          )..lastUsed = _frame,
         );
         picture.dispose();
         cache.lastRasterFrame = _frame;
@@ -2076,8 +2103,8 @@ final class SceneCanvas implements ui.Canvas {
     source.lastUsed = _frame;
     final pw = source.pixelWidth.toDouble();
     final ph = source.pixelHeight.toDouble();
-    // Raster pixel q maps to local p = linear^-1 (q - t), then to base space
-    // through the current transform: base = (L linear^-1 (q - t) + T) / dpr.
+    // Raster pixel q maps to local p = linear^-1 (q - t), moves by the change
+    // in offset, then goes to base space through the current transform.
     final double ma, mb, mc, md, mx, my;
     if (exact != null) {
       // Pixel for pixel, at the whole-pixel corner.
@@ -2098,8 +2125,16 @@ final class SceneCanvas implements ui.Canvas {
       mb = kb / dpr;
       mc = kc / dpr;
       md = kd / dpr;
-      mx = (tx - (ka * source.tx + kc * source.ty)) / dpr;
-      my = (ty - (kb * source.tx + kd * source.ty)) / dpr;
+      // The raster holds the paragraph at its own offset; move it to this
+      // draw's offset in local space before the current transform.
+      final shiftX = offset.dx - source.offsetX;
+      final shiftY = offset.dy - source.offsetY;
+      mx =
+          (tx - (ka * source.tx + kc * source.ty) + a * shiftX + c * shiftY) /
+          dpr;
+      my =
+          (ty - (kb * source.tx + kd * source.ty) + b * shiftX + d * shiftY) /
+          dpr;
     }
     // The quad's box in base space.
     _bLeft = double.infinity;
