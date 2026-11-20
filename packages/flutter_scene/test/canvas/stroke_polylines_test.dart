@@ -1,0 +1,242 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/stroke_polylines.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// These mirror the stroke vertex tests in the engine's
+// impeller/entity/geometry/geometry_unittests.cc, so the strip matches
+// Flutter's canvas vertex for vertex.
+
+Float64List _xy(List<double> values) => Float64List.fromList(values);
+
+Float64List _stroke(
+  List<List<double>> contours, {
+  List<bool>? closed,
+  double width = 10,
+  ui.StrokeCap cap = ui.StrokeCap.butt,
+  ui.StrokeJoin join = ui.StrokeJoin.bevel,
+  double miterLimit = 4,
+  double scale = 1,
+}) => strokePolylines(
+  [for (final c in contours) _xy(c)],
+  closed ?? List.filled(contours.length, false),
+  width: width,
+  join: join,
+  cap: cap,
+  miterLimit: miterLimit,
+  scale: scale,
+);
+
+void _expectPoints(Float64List actual, List<double> expected) {
+  expect(actual.length, expected.length, reason: 'vertex count');
+  for (var i = 0; i < expected.length; i++) {
+    expect(actual[i], closeTo(expected[i], 1e-4), reason: 'value $i');
+  }
+}
+
+void main() {
+  test('alpha coverage fades strokes thinner than a pixel', () {
+    expect(strokeAlphaCoverage(0.5, 3), 1);
+    expect(strokeAlphaCoverage(0.1, 3), closeTo(0.6, 0.05));
+    expect(strokeAlphaCoverage(0.05, 3), closeTo(0.3, 0.05));
+    expect(strokeAlphaCoverage(0, 3), 1);
+    expect(strokeAlphaCoverage(40, 3), 1);
+  });
+
+  test('quadrant divisions follow the engine table', () {
+    expect(quadrantDivisions(0), 1);
+    expect(quadrantDivisions(1), 2);
+    expect(quadrantDivisions(2.3), 4);
+    expect(quadrantDivisions(5), 4);
+    expect(quadrantDivisions(16), 8);
+  });
+
+  test('two separate lines with butt caps', () {
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20],
+        [120, 20, 130, 20],
+      ]),
+      [
+        20, 25, 20, 15, 30, 25, 30, 15, //
+        30, 20, 30, 20, 120, 20, 120, 20, //
+        120, 25, 120, 15, 130, 25, 130, 15,
+      ],
+    );
+  });
+
+  test('two separate lines with round caps', () {
+    final points = _stroke([
+      [20, 20, 30, 20],
+      [120, 20, 130, 20],
+    ], cap: ui.StrokeCap.round);
+    expect(points.length, 80);
+    List<double> offset(int step, bool left, bool backwards) {
+      final angle = math.pi / 2 * (step / 4);
+      final along = 5 * math.cos(angle);
+      final across = 5 * math.sin(angle);
+      final cx = backwards ? -along : along;
+      return [cx, left ? across : -across];
+    }
+
+    List<double> at(double x, double y, List<double> o) => [x + o[0], y + o[1]];
+    final expected = <double>[];
+    for (final x in [20.0, 120.0]) {
+      expected
+        ..addAll([x - 5, 20])
+        ..addAll([
+          for (final step in [1, 2, 3]) ...[
+            ...at(x, 20, offset(step, true, true)),
+            ...at(x, 20, offset(step, false, true)),
+          ],
+        ])
+        ..addAll([x, 25, x, 15, x + 10, 25, x + 10, 15])
+        ..addAll([
+          for (final step in [3, 2, 1]) ...[
+            ...at(x + 10, 20, offset(step, true, false)),
+            ...at(x + 10, 20, offset(step, false, false)),
+          ],
+        ])
+        ..addAll([x + 15, 20]);
+      if (x == 20) expected.addAll([30, 20, 30, 20, 120, 20, 120, 20]);
+    }
+    _expectPoints(points, expected);
+  });
+
+  test('two separate lines with square caps', () {
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20],
+        [120, 20, 130, 20],
+      ], cap: ui.StrokeCap.square),
+      [
+        15, 25, 15, 15, 20, 25, 20, 15, 30, 25, 30, 15, 35, 25, 35, 15, //
+        30, 20, 30, 20, 120, 20, 120, 20, //
+        115, 25, 115, 15, 120, 25, 120, 15, 130, 25, 130, 15, 135, 25, 135, 15,
+      ],
+    );
+  });
+
+  test('bevel joins on right and left turns', () {
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20, 30, 30],
+      ]),
+      [20, 25, 20, 15, 30, 25, 30, 15, 25, 20, 35, 20, 25, 30, 35, 30],
+    );
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20, 30, 10],
+      ]),
+      [20, 25, 20, 15, 30, 25, 30, 15, 35, 20, 25, 20, 35, 10, 25, 10],
+    );
+  });
+
+  test('separate contours are not joined', () {
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20],
+        [30, 20, 30, 30],
+      ]),
+      [
+        20, 25, 20, 15, 30, 25, 30, 15, //
+        30, 20, 30, 20, 30, 20, 30, 20, //
+        25, 20, 35, 20, 25, 30, 35, 30,
+      ],
+    );
+  });
+
+  test('miter joins on right and left turns', () {
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20, 30, 30],
+      ], join: ui.StrokeJoin.miter),
+      [20, 25, 20, 15, 30, 25, 30, 15, 35, 15, 25, 20, 35, 20, 25, 30, 35, 30],
+    );
+    _expectPoints(
+      _stroke([
+        [20, 20, 30, 20, 30, 10],
+      ], join: ui.StrokeJoin.miter),
+      [20, 25, 20, 15, 30, 25, 30, 15, 35, 25, 35, 20, 25, 20, 35, 10, 25, 10],
+    );
+  });
+
+  test('miters stop at the miter limit', () {
+    for (var degrees = 10; degrees < 180; degrees += 10) {
+      for (var width = 2; width <= 10; width++) {
+        final r = degrees * math.pi / 180;
+        final dx = math.cos(r), dy = math.sin(r);
+        if (math.sqrt((dx - 1) * (dx - 1) + dy * dy) * width < 1) continue;
+        final limit = 1 / math.sin((180 - degrees) * math.pi / 180 / 2);
+        final path = <double>[20, 20, 30, 20, 30 + dx * 10, 20 + dy * 10];
+        final under = _stroke(
+          [path],
+          width: width.toDouble(),
+          join: ui.StrokeJoin.miter,
+          miterLimit: limit * 0.99,
+        );
+        expect(under.length, 16, reason: '$degrees degrees, width $width');
+        final over = _stroke(
+          [path],
+          width: width.toDouble(),
+          join: ui.StrokeJoin.miter,
+          miterLimit: limit * 1.01,
+        );
+        expect(over.length, 18, reason: '$degrees degrees, width $width');
+        final mx = over[8] - 30, my = over[9] - 20;
+        expect(math.sqrt(mx * mx + my * my), lessThan(width * limit * 1.05));
+      }
+    }
+  });
+
+  test('reversals draw no bevel or miter but a round join', () {
+    final path = <double>[10, 10, 100, 10, 10, 10];
+    expect(_stroke([path], width: 20).length, 16);
+    expect(
+      _stroke(
+        [path],
+        width: 20,
+        join: ui.StrokeJoin.miter,
+        miterLimit: 400,
+      ).length,
+      16,
+    );
+    expect(_stroke([path], width: 20, join: ui.StrokeJoin.round).length, 38);
+  });
+
+  test('closed contours join back to their start without caps', () {
+    // A square traced clockwise (y down), mitered at all four corners.
+    _expectPoints(
+      _stroke(
+        [
+          [0, 0, 10, 0, 10, 10, 0, 10],
+        ],
+        closed: [true],
+        width: 2,
+        join: ui.StrokeJoin.miter,
+        cap: ui.StrokeCap.round,
+      ),
+      [
+        0, 1, 0, -1, 10, 1, 10, -1, //
+        11, -1, 9, 0, 11, 0, 9, 10, 11, 10, //
+        11, 11, 10, 9, 10, 11, 0, 9, 0, 11, //
+        -1, 11, 1, 10, -1, 10, 1, 0, -1, 0, //
+        -1, -1, 0, 1, 0, -1,
+      ],
+    );
+  });
+
+  test('a single point draws a cap box', () {
+    // Butt caps square a dot by convention.
+    for (final cap in [ui.StrokeCap.butt, ui.StrokeCap.square]) {
+      _expectPoints(
+        _stroke([
+          [5, 5],
+        ], cap: cap),
+        [0, 0, 10, 0, 0, 10, 10, 10],
+      );
+    }
+  });
+}

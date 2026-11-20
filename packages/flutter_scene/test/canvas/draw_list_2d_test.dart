@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
@@ -280,5 +281,42 @@ void main() {
         miterLimit: 1.2,
       );
     expect(list.records.data[21], CanvasStrokeJoin.bevel.index.toDouble());
+  });
+
+  test('strips skip empty triangles and depth-test when asked', () {
+    final strip = Float64List.fromList([
+      0, 0, 10, 0, 0, 10, 10, 10, //
+      10, 10, 20, 20, 20, 20, 30, 30, // degenerate glue
+    ]);
+    final list = DrawList2D()..translate(5, 0);
+    expect(
+      list.drawTriangleStripComponents(strip, 1, 1, 1, 1),
+      2,
+      reason: 'only the first two triangles have area',
+    );
+    expect(list.records.needsDepth, isFalse);
+    final d = list.records.data;
+    // Vertices are stored as positions: origin, then the x and y axes.
+    expect([d[4], d[5], d[0], d[1], d[2], d[3]], [5, 0, 15, 0, 5, 10]);
+    expect(d[6], (kQuadFlagSolid | kQuadFlagTriangle).toDouble());
+    expect(d[7], 0);
+
+    list
+      ..drawTriangleStripComponents(strip, 1, 1, 1, 0.5, preventOverdraw: true)
+      ..drawTriangleStripComponents(strip, 1, 1, 1, 0.5, preventOverdraw: true);
+    expect(list.records.needsDepth, isTrue);
+    expect(list.runCount, 2);
+    expect(list.records.run(1).preventOverdraw, isTrue);
+    // Each draw takes the next depth, shared by its triangles.
+    final depths = [for (var i = 2; i < 6; i++) d[i * kQuadRecordFloats + 7]];
+    expect(depths, [
+      kOverdrawDepthStep,
+      kOverdrawDepthStep,
+      2 * kOverdrawDepthStep,
+      2 * kOverdrawDepthStep,
+    ]);
+    list.reset();
+    expect(list.records.needsDepth, isFalse);
+    expect(list.canPreventOverdraw, isTrue);
   });
 }

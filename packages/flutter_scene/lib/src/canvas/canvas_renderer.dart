@@ -153,9 +153,29 @@ final class CanvasRenderer {
         ..resolveTexture = target
         ..storeAction = gpu.StoreAction.multisampleResolve;
     }
+    gpu.DepthStencilAttachment? depth;
+    if (records.needsDepth) {
+      final pool = _surface.transientTexturePool(slot);
+      if (_slotsThisFrame.add(slot)) pool.beginFrame();
+      depth = gpu.DepthStencilAttachment(
+        texture: pool.acquire(
+          TransientTextureDescriptor(
+            width: width,
+            height: height,
+            format: gpu.gpuContext.defaultDepthStencilFormat,
+            sampleCount: multisampled ? 4 : 1,
+            storageMode: gpu.StorageMode.deviceTransient,
+            enableShaderReadUsage: false,
+            debugName: 'canvas_depth',
+          ),
+        ),
+        depthClearValue: 0,
+        depthStoreAction: gpu.StoreAction.dontCare,
+      );
+    }
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
-      gpu.RenderTarget.singleColor(attachment),
+      gpu.RenderTarget.singleColor(attachment, depthStencilAttachment: depth),
     );
     // The target rounds up to whole pixels, so map exactly its extent, which
     // keeps one logical pixel at dpr target pixels.

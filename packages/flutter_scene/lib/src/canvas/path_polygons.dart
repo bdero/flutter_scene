@@ -7,17 +7,25 @@ import 'dart:ui' as ui;
 const int kMaxPathCorners = 256;
 
 /// The contours of [path] as polygons, (x, y) pairs per contour, or null
-/// when a contour has a curve or too many corners.
+/// when a contour has a curve or too many corners. When [closed] is given,
+/// whether each contour closes is appended to it.
 ///
 /// dart:ui does not expose a path's points, so they are recovered from its
 /// metrics. Along a line segment the reported tangent is the segment's
-/// direction, identical at every distance, so a binary search for where the
-/// tangent stops matching the segment's start finds each corner exactly. A
-/// chord no shorter than the arc rules out a later segment that happens to
-/// share the direction. Along a curve the tangent turns at once, which shows
-/// as a vanishingly short segment, and the path is refused. Collinear
-/// corners merge, which leaves the filled region unchanged.
-List<Float64List>? polygonsOfPath(ui.Path path) {
+/// direction, bit for bit the same at every distance, so a binary search for
+/// where the tangent stops matching the segment's start finds each corner
+/// exactly. A chord no shorter than the arc rules out a later segment that
+/// happens to share the direction. Along a curve the tangent turns at once,
+/// which shows as a vanishingly short segment, and the path is refused.
+/// Consecutive segments whose directions are equal as floats merge, which
+/// leaves the filled region and the stroke unchanged; collinear segments
+/// whose float directions differ stay apart, as the engine strokes them.
+///
+/// A contour of zero length has no metrics, so it is missing here even
+/// where a stroke would draw it as a dot.
+// TODO(scene-canvas-dots): detect zero-length contours (path bounds past
+// the recovered points catch some) so stroked dots fall back.
+List<Float64List>? polygonsOfPath(ui.Path path, {List<bool>? closed}) {
   final contours = <Float64List>[];
   var corners = 0;
   for (final metric in path.computeMetrics()) {
@@ -37,10 +45,7 @@ List<Float64List>? polygonsOfPath(ui.Path path) {
       final direction = metric.getTangentForOffset(probe)!.vector;
       bool onSegment(double b) {
         final t = metric.getTangentForOffset(b)!;
-        if ((t.vector.dx - direction.dx).abs() > 1e-6 ||
-            (t.vector.dy - direction.dy).abs() > 1e-6) {
-          return false;
-        }
+        if (t.vector != direction) return false;
         return (t.position - start).distance >= (b - a) * (1 - 1e-3) - 1e-4;
       }
 
@@ -82,6 +87,7 @@ List<Float64List>? polygonsOfPath(ui.Path path) {
       }
     }
     contours.add(Float64List.fromList(points));
+    closed?.add(metric.isClosed);
   }
   return contours;
 }

@@ -267,6 +267,7 @@ final class CanvasEncoder {
     CanvasFilter? boundFilter;
     ui.BlendMode? boundBlend;
     var boundScissor = false;
+    var boundDepth = false;
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
@@ -306,6 +307,17 @@ final class CanvasEncoder {
         // Unsupported modes never reach a list; DrawList2D rejects them.
         pass.setColorBlendEquation(canvasBlendEquation(run.blendMode)!);
         boundBlend = run.blendMode;
+      }
+      if (run.preventOverdraw != boundDepth) {
+        // Each overdraw-prevented draw has its own increasing depth, so its
+        // samples pass once and later draws still pass over them.
+        pass.setDepthWriteEnable(run.preventOverdraw);
+        pass.setDepthCompareOperation(
+          run.preventOverdraw
+              ? gpu.CompareFunction.greater
+              : gpu.CompareFunction.always,
+        );
+        boundDepth = run.preventOverdraw;
       }
       if (run.hasScissor) {
         pass.setScissor(

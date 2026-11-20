@@ -14,7 +14,7 @@ in vec2 corner;
 
 // The record (slot 1, per instance).
 in vec4 i_axes;   // xy the quad's x edge, zw its y edge, in layer units
-in vec4 i_origin; // xy the corner at uv xy, z flags, w unused
+in vec4 i_origin; // xy the corner at uv xy, z flags, w depth
 in vec4 i_uv;     // xy the uv at the origin corner, zw the opposite corner
 in vec4 i_color;  // premultiplied RGBA multiplied into the texel
 
@@ -36,6 +36,9 @@ void main() {
       : corner.x > 0.5 ? i_axes.xy : i_origin.xy;
   p = mix(p, triangle_vertex, mod(floor(flags * 0.125), 2.0));
   gl_Position = canvas_info.view_transform * vec4(p, 0.0, 1.0);
+  // A depth-tested run keeps a translucent shape from blending a sample
+  // twice where it overlaps itself.
+  gl_Position.z = i_origin.w;
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
   v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),

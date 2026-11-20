@@ -71,7 +71,15 @@ final class DrawList2D {
     _stack[13] = 1;
     _blendMode = ui.BlendMode.srcOver;
     _savedBlendModes.clear();
+    _overdrawDepths = 0;
   }
+
+  // Overdraw-prevented draws so far, each drawn at its own depth.
+  int _overdrawDepths = 0;
+
+  /// Whether another draw can prevent overdraw before the list is reset.
+  /// Each takes a distinct depth, and there are [kMaxOverdrawDepths].
+  bool get canPreventOverdraw => _overdrawDepths < kMaxOverdrawDepths;
 
   void _setIdentity(int o) {
     final s = _stack;
@@ -495,6 +503,79 @@ final class DrawList2D {
   }
 
   Float64List _transformed = Float64List(64);
+
+  /// Fills the triangle strip through the (x, y) pairs [xy] (each vertex
+  /// with the two before it) with a straight-alpha color. Triangles without
+  /// area are skipped. With [preventOverdraw], each covered sample blends
+  /// once however the strip overlaps itself, as a translucent stroke needs;
+  /// see [canPreventOverdraw]. Returns the number of records written.
+  @internal
+  int drawTriangleStripComponents(
+    Float64List xy,
+    double r,
+    double g,
+    double b,
+    double a, {
+    bool preventOverdraw = false,
+  }) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    final count = xy.length ~/ 2;
+    if (count < 3) return 0;
+    var depth = 0.0;
+    if (preventOverdraw) {
+      assert(canPreventOverdraw);
+      depth = ++_overdrawDepths * kOverdrawDepthStep;
+    }
+    if (_transformed.length < count * 2) {
+      _transformed = Float64List(count * 2);
+    }
+    final t = _transformed;
+    for (var i = 0; i < count; i++) {
+      final x = xy[i * 2], y = xy[i * 2 + 1];
+      t[i * 2] = ta * x + tc * y + tx;
+      t[i * 2 + 1] = tb * x + td * y + ty;
+    }
+    final hasScissor = s[o + 6] <= s[o + 8];
+    var written = 0;
+    for (var i = 0; i + 2 < count; i++) {
+      final p0 = i * 2, p1 = p0 + 2, p2 = p0 + 4;
+      final area =
+          (xy[p1] - xy[p0]) * (xy[p2 + 1] - xy[p0 + 1]) -
+          (xy[p1 + 1] - xy[p0 + 1]) * (xy[p2] - xy[p0]);
+      if (area == 0) continue;
+      written++;
+      records.add(
+        texture: null,
+        filter: CanvasFilter.linear,
+        blendMode: _blendMode,
+        hasScissor: hasScissor,
+        scissorLeft: s[o + 6],
+        scissorTop: s[o + 7],
+        scissorRight: s[o + 8],
+        scissorBottom: s[o + 9],
+        axX: t[p1],
+        axY: t[p1 + 1],
+        ayX: t[p2],
+        ayY: t[p2 + 1],
+        originX: t[p0],
+        originY: t[p0 + 1],
+        u0: 0,
+        v0: 0,
+        u1: 0,
+        v1: 0,
+        r: r * s[o + 10],
+        g: g * s[o + 11],
+        b: b * s[o + 12],
+        a: a * s[o + 13],
+        flags: kQuadFlagSolid | kQuadFlagTriangle,
+        depth: depth,
+      );
+    }
+    return written;
+  }
 
   /// Draws the [src] texel rectangle of [texture] into [dst], multiplied by
   /// [color].

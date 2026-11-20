@@ -656,6 +656,41 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // Polygon path strokes through a SceneCanvas, the engine's stroke strip
+  // drawn into multisampled segments.
+  for (final (name, paint) in [
+    ('strokes', _paintStrokes),
+    (
+      'strokes_scaled',
+      (Canvas c) {
+        c
+          ..translate(30, -20)
+          ..rotate(0.3)
+          ..scale(1.2, 0.85);
+        _paintStrokes(c);
+      },
+    ),
+  ]) {
+    for (var frame = 0; frame < 3; frame++) {
+      await _capture((canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      });
+    }
+    await _compare(
+      name,
+      paint,
+      (canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      },
+      note: () =>
+          '(engine paths ${SceneCanvas.enginePathMode}, ${_adapter.stats})',
+    );
+  }
+
   // A 3D scene rendered into the canvas, the way flame_3d_component draws.
   final scene = Scene();
   scene.add(
@@ -986,7 +1021,8 @@ void _paintPaths(Canvas c) {
       stroke,
     );
 
-  // These fall back: overlapping contours, a pentagram, curves, a stroke.
+  // These fall back: overlapping contours, a pentagram, and a curve. The
+  // stroked triangle draws as a stroke strip.
   c
     ..drawPath(
       Path()
@@ -1021,6 +1057,131 @@ void _paintPaths(Canvas c) {
         ..color = light
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5,
+    );
+}
+
+// Stroked polygon paths: every join and cap, closed and open contours,
+// translucent strokes crossing themselves, thin and hairline widths, and
+// miter limits.
+void _paintStrokes(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  Paint stroke(
+    Color color,
+    double width, {
+    StrokeJoin join = StrokeJoin.miter,
+    StrokeCap cap = StrokeCap.butt,
+    double? miterLimit,
+  }) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeJoin = join
+      ..strokeCap = cap;
+    if (miterLimit != null) paint.strokeMiterLimit = miterLimit;
+    return paint;
+  }
+
+  Path line(List<double> xy, {bool close = false}) {
+    final path = Path()..moveTo(xy[0], xy[1]);
+    for (var i = 2; i + 1 < xy.length; i += 2) {
+      path.lineTo(xy[i], xy[i + 1]);
+    }
+    if (close) path.close();
+    return path;
+  }
+
+  // Zigzags with each join and cap.
+  var x = 12.3;
+  for (final join in StrokeJoin.values) {
+    for (final cap in StrokeCap.values) {
+      c.drawPath(
+        line([x, 30.2, x + 9.6, 10.4, x + 16.1, 34.7, x + 22.8, 14.9]),
+        stroke(light, 4.5, join: join, cap: cap),
+      );
+      x += 27.1;
+    }
+  }
+
+  // Closed polygons, a triangle and a concave arrow.
+  var cx = 14.6;
+  for (final join in StrokeJoin.values) {
+    c
+      ..drawPath(
+        line([cx, 78.3, cx + 22.4, 52.1, cx + 30.9, 80.6], close: true),
+        stroke(light, 5, join: join),
+      )
+      ..drawPath(
+        line([
+          cx + 40.2, 52.7, cx + 66.1, 66.3, cx + 40.2, 79.8, //
+          cx + 48.5, 66.3,
+        ], close: true),
+        stroke(glass, 3.5, join: join),
+      );
+    cx += 82.4;
+  }
+
+  // Translucent strokes crossing themselves and folding back, which must
+  // blend once where they overlap.
+  c
+    ..drawPath(
+      line([12.4, 96.3, 70.8, 128.5, 70.8, 96.3, 12.4, 128.5]),
+      stroke(glass, 7, join: StrokeJoin.round, cap: StrokeCap.round),
+    )
+    ..drawPath(
+      line([84.2, 112.6, 140.7, 112.6, 92.3, 116.1]),
+      stroke(glass, 8, join: StrokeJoin.round, cap: StrokeCap.square),
+    )
+    ..drawPath(
+      line([150.1, 98.4, 196.6, 98.4, 196.6, 128.2, 150.1, 128.2], close: true),
+      stroke(const Color(0x80FF6040), 9, join: StrokeJoin.bevel),
+    )
+    ..drawPath(
+      line([206.3, 96.1, 244.8, 128.9, 244.8, 96.1, 206.3, 128.9]),
+      stroke(glass, 5, join: StrokeJoin.miter, cap: StrokeCap.butt),
+    );
+
+  // Thin strokes, which widen to a pixel and fade, and a hairline.
+  var ty = 142.4;
+  for (final width in [0.0, 0.3, 0.7, 1.0, 1.6]) {
+    c.drawPath(
+      line([10.2, ty, 60.7, ty + 6.3, 110.4, ty + 1.2, 150.9, ty + 9.8]),
+      stroke(light, width, join: StrokeJoin.round),
+    );
+    ty += 9.7;
+  }
+
+  // Sharp turns under the default miter limit and a larger one.
+  c
+    ..drawPath(
+      line([170.2, 150.3, 205.6, 158.4, 170.2, 166.5]),
+      stroke(light, 5),
+    )
+    ..drawPath(
+      line([170.2, 176.3, 205.6, 184.4, 170.2, 192.5]),
+      stroke(light, 5, miterLimit: 12),
+    );
+
+  // Two contours in one path, one open and one closed, a reversal with a
+  // round join, and collinear points.
+  c
+    ..drawPath(
+      line([14.3, 206.2, 52.6, 218.4, 30.1, 240.7])..addPolygon(const [
+        Offset(64.2, 204.6),
+        Offset(98.7, 214.3),
+        Offset(80.4, 244.1),
+      ], true),
+      stroke(light, 3, join: StrokeJoin.round, cap: StrokeCap.round),
+    )
+    ..drawPath(
+      line([112.4, 224.3, 168.9, 224.3, 126.2, 224.3]),
+      stroke(glass, 10, join: StrokeJoin.round, cap: StrokeCap.butt),
+    )
+    ..drawPath(
+      line([180.2, 206.5, 200.4, 216.6, 220.6, 226.7, 244.1, 206.5]),
+      stroke(light, 4, join: StrokeJoin.bevel, cap: StrokeCap.square),
     );
 }
 

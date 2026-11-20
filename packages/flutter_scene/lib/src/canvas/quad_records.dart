@@ -11,7 +11,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 /// | floats | meaning |
 /// | --- | --- |
 /// | 0..3 | the quad's x edge (0, 1) and y edge (2, 3) in layer units |
-/// | 4..7 | the origin corner (4, 5), flags (6), unused (7) |
+/// | 4..7 | the origin corner (4, 5), flags (6), depth (7) |
 /// | 8..11 | the uv at the origin corner (8, 9) and the opposite one (10, 11) |
 /// | 12..15 | premultiplied RGBA multiplied into the texel |
 ///
@@ -37,6 +37,14 @@ const int kQuadFlagMipmapped = 4;
 /// Record flag for a triangle: the axes and origin hold its three vertices
 /// as positions rather than an origin and edges. Triangles are solid.
 const int kQuadFlagTriangle = 8;
+
+/// Distinct depths for overdraw-prevented draws in one list, each
+/// [kOverdrawDepthStep] apart.
+const int kMaxOverdrawDepths = 65535;
+
+/// The depth between consecutive overdraw-prevented draws, which every
+/// depth format resolves.
+const double kOverdrawDepthStep = 1 / 65536;
 
 /// Floats in one shape record, which takes two record slots. See
 /// [QuadRecordList.addShape] for the layout.
@@ -94,6 +102,11 @@ final class CanvasRun {
 
   ui.BlendMode blendMode = ui.BlendMode.srcOver;
 
+  /// Whether the run's records each carry their draw's depth and draw only
+  /// where it is greater than the target's, so a draw covers each sample
+  /// once however its triangles overlap. Needs a depth attachment.
+  bool preventOverdraw = false;
+
   /// Whether [scissorLeft] through [scissorBottom] clip the run, in layer
   /// units.
   bool hasScissor = false;
@@ -114,6 +127,7 @@ final class CanvasRun {
     gpu.Texture? texture,
     CanvasFilter filter,
     ui.BlendMode blendMode,
+    bool preventOverdraw,
     bool hasScissor,
     double left,
     double top,
@@ -121,6 +135,7 @@ final class CanvasRun {
     double bottom,
   ) {
     if (kind != this.kind) return false;
+    if (preventOverdraw != this.preventOverdraw) return false;
     if (!identical(texture, this.texture) && texture != null) {
       // A solid run adopts the first texture that joins it, since its records
       // never sample. A textured run accepts solid records the same way.
@@ -170,6 +185,11 @@ final class QuadRecordList {
   /// The number of runs.
   int get runCount => _runCount;
 
+  /// Whether any run prevents overdraw, which needs a depth attachment
+  /// cleared to zero.
+  bool get needsDepth => _needsDepth;
+  bool _needsDepth = false;
+
   /// The run at [index], valid until the next [reset].
   CanvasRun run(int index) {
     RangeError.checkValidIndex(index, this, 'index', _runCount);
@@ -189,6 +209,7 @@ final class QuadRecordList {
       _runs[i].texture = null;
     }
     _runCount = 0;
+    _needsDepth = false;
     _version++;
   }
 
@@ -197,7 +218,8 @@ final class QuadRecordList {
   ///
   /// The quad covers `origin + ax * s + ay * t` for `s` and `t` in [0, 1],
   /// with uv `(u0, v0)` at the origin corner and `(u1, v1)` opposite. The
-  /// color is straight-alpha RGBA, premultiplied here.
+  /// color is straight-alpha RGBA, premultiplied here. A positive [depth]
+  /// joins an overdraw-prevented run (see [CanvasRun.preventOverdraw]).
   void add({
     required gpu.Texture? texture,
     required CanvasFilter filter,
@@ -222,12 +244,14 @@ final class QuadRecordList {
     required double b,
     required double a,
     int flags = 0,
+    double depth = 0,
   }) {
     final run = _runFor(
       CanvasRecordKind.quad,
       texture,
       filter,
       blendMode,
+      depth > 0,
       hasScissor,
       scissorLeft,
       scissorTop,
@@ -244,7 +268,7 @@ final class QuadRecordList {
     d[o + 4] = originX;
     d[o + 5] = originY;
     d[o + 6] = flags.toDouble();
-    d[o + 7] = 0;
+    d[o + 7] = depth;
     d[o + 8] = u0;
     d[o + 9] = v0;
     d[o + 10] = u1;
@@ -314,6 +338,7 @@ final class QuadRecordList {
       null,
       CanvasFilter.linear,
       blendMode,
+      false,
       hasScissor,
       scissorLeft,
       scissorTop,
@@ -365,12 +390,14 @@ final class QuadRecordList {
     gpu.Texture? texture,
     CanvasFilter filter,
     ui.BlendMode blendMode,
+    bool preventOverdraw,
     bool hasScissor,
     double left,
     double top,
     double right,
     double bottom,
   ) {
+    if (preventOverdraw) _needsDepth = true;
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(
@@ -378,6 +405,7 @@ final class QuadRecordList {
         texture,
         filter,
         blendMode,
+        preventOverdraw,
         hasScissor,
         left,
         top,
@@ -398,6 +426,7 @@ final class QuadRecordList {
       ..texture = texture
       ..filter = filter
       ..blendMode = blendMode
+      ..preventOverdraw = preventOverdraw
       ..hasScissor = hasScissor
       ..scissorLeft = left
       ..scissorTop = top

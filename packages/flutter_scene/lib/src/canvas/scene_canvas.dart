@@ -7,6 +7,7 @@ import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/path_polygons.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/canvas/stroke_polylines.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
 import 'package:vector_math/vector_math_64.dart' as vm;
@@ -126,18 +127,28 @@ final class _PathCache {
   _PathCache(
     this.fingerprint,
     this.contours,
+    this.closed,
     this.triangles, {
     this.rect,
     this.line,
   });
   final Float64List fingerprint;
-  // Null when the path is not a set of disjoint simple polygons.
+  // Null when the path has curves.
   final List<Float64List>? contours;
+  final List<bool> closed;
+  // Fill triangles per contour, null when the path is not a set of disjoint
+  // simple polygons.
   final List<Int32List>? triangles;
-  // Set when the path is one axis-aligned rect or one line, which Flutter's
-  // display list draws as drawRect or drawLine instead of as a path.
+  // Set when the path is one axis-aligned rect or one open line, which
+  // Flutter's display list draws as drawRect or drawLine instead of as a
+  // path.
   final ui.Rect? rect;
   final (ui.Offset, ui.Offset)? line;
+
+  // The last stroke's parameters (width, join, cap, miter limit, scale) and
+  // its strip.
+  final Float64List strokeKey = Float64List(5);
+  Float64List? strip;
 }
 
 // One rasterization of a paragraph. Its pixels are the paragraph's local
@@ -1018,6 +1029,11 @@ final class SceneCanvas implements ui.Canvas {
 
   // Admits a GPU draw whose bounds are in the scratch into a segment.
   // Returns false when it has to fall back instead.
+  // TODO(scene-canvas-thrash): GPU draws interleaved with overlapping
+  // fallbacks (stroked antennae between curved bodies in Flame's ant
+  // example) open a segment per switch until the cap, costing more than
+  // falling back the whole run. Stop opening segments past the first after
+  // a frame that hit the cap, with hysteresis so frames do not alternate.
   bool _admitGpu() {
     if (_segmentOpen &&
         !_passEmpty &&
@@ -1382,7 +1398,8 @@ final class SceneCanvas implements ui.Canvas {
     _pathWatch
       ..reset()
       ..start();
-    final contours = polygonsOfPath(path);
+    final closed = <bool>[];
+    final contours = polygonsOfPath(path, closed: closed);
     List<Int32List>? triangles;
     var usable = contours != null && _disjoint(contours);
     if (usable) {
@@ -1402,10 +1419,16 @@ final class SceneCanvas implements ui.Canvas {
     stats.pathRecoveryMicros += micros;
     final cache = _PathCache(
       fingerprint,
-      usable ? contours : null,
+      contours,
+      closed,
       usable ? triangles : null,
       rect: contours == null ? null : rectOfPolygons(contours),
-      line: contours == null ? null : lineOfPolygons(contours),
+      // SkPath::isLine needs exactly a move and a line, so no close.
+      // TODO(scene-canvas-lines): a contour with collinear interior points
+      // also recovers as two points, but the engine draws it as a path.
+      line: contours == null || closed.length != 1 || closed.single
+          ? null
+          : lineOfPolygons(contours),
     );
     _pathCaches[path] = cache;
     _pathsByContent[key] = cache;
@@ -1474,6 +1497,86 @@ final class SceneCanvas implements ui.Canvas {
         if (l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1) return false;
       }
     }
+    return true;
+  }
+
+  // Strokes the path's recovered polygons the way Flutter's canvas strokes
+  // a path, as a multisampled triangle strip. Returns false when it has to
+  // fall back because the frame used every segment.
+  bool _strokePolygons(ui.Path path, _PathCache cache, ui.Paint paint) {
+    final m = _top.matrix;
+    // Matrix::GetMaxBasisLengthXY of the device transform.
+    final basis = m[1] == 0 && m[4] == 0
+        ? math.max(m[0].abs(), m[5].abs())
+        : math.sqrt(
+            math.max(m[0] * m[0] + m[1] * m[1], m[4] * m[4] + m[5] * m[5]),
+          );
+    final scale = basis * _pixelRatio;
+    final width = paint.strokeWidth;
+    if (scale == 0 || width < 0) return true;
+    final alpha = paint.color.a * strokeAlphaCoverage(width, scale);
+    final drawn = math.max(width, kMinStrokePixels / scale);
+    final miterLimit = paint.strokeMiterLimit + _miterLimitBias;
+
+    // StrokeSegmentsGeometry::GetStrokeCoverage, plus a pixel of slack.
+    var radius = 0.5;
+    if (paint.strokeCap == ui.StrokeCap.square) radius *= math.sqrt2;
+    if (paint.strokeJoin == ui.StrokeJoin.miter) {
+      radius = math.max(radius, miterLimit * 0.5);
+    }
+    final pad = radius * drawn + 1 / scale;
+    final bounds = path.getBounds();
+    _localBounds(
+      bounds.left - pad,
+      bounds.top - pad,
+      bounds.right + pad,
+      bounds.bottom + pad,
+    );
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    // Overlapping parts of a translucent stroke must blend once; an opaque
+    // one blends to the same color however often it covers a sample.
+    final preventOverdraw = alpha < 1;
+    if (preventOverdraw && !_list.canPreventOverdraw) {
+      _flushSegment();
+      if (!_admitGpu()) return false;
+    }
+
+    final key = cache.strokeKey;
+    var strip = cache.strip;
+    if (strip == null ||
+        key[0] != drawn ||
+        key[1] != paint.strokeJoin.index ||
+        key[2] != paint.strokeCap.index ||
+        key[3] != miterLimit ||
+        key[4] != scale) {
+      strip = cache.strip = strokePolylines(
+        cache.contours!,
+        cache.closed,
+        width: drawn,
+        join: paint.strokeJoin,
+        cap: paint.strokeCap,
+        miterLimit: miterLimit,
+        scale: scale,
+      );
+      key
+        ..[0] = drawn
+        ..[1] = paint.strokeJoin.index.toDouble()
+        ..[2] = paint.strokeCap.index.toDouble()
+        ..[3] = miterLimit
+        ..[4] = scale;
+    }
+    final color = paint.color;
+    stats.gpuCalls++;
+    stats.gpuRecords += _list.drawTriangleStripComponents(
+      strip,
+      color.r,
+      color.g,
+      color.b,
+      alpha,
+      preventOverdraw: preventOverdraw,
+    );
     return true;
   }
 
@@ -1828,7 +1931,14 @@ final class SceneCanvas implements ui.Canvas {
         drawLine(p1, p2, paint);
         return;
       }
-      if (!fill || !_pathsMatch || cache == null || cache.contours == null) {
+      if (!fill) {
+        if (_pathsMatch && cache?.contours != null) {
+          if (_strokePolygons(path, cache!, paint)) return;
+          blocker = SceneCanvasFallback.segments;
+        } else {
+          blocker = SceneCanvasFallback.shape;
+        }
+      } else if (!_pathsMatch || cache == null || cache.triangles == null) {
         blocker = SceneCanvasFallback.shape;
       } else {
         final bounds = path.getBounds();
