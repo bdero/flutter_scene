@@ -71,6 +71,9 @@ final class SceneCanvasStats {
   /// Calls drawn through the wrapped canvas, by [SceneCanvasFallback].
   final Int32List fallbacks = Int32List(SceneCanvasFallback.values.length);
 
+  /// Calls drawn through the wrapped canvas, by Canvas method name.
+  final Map<String, int> fallbacksByCall = {};
+
   /// Times the wrapped canvas's state was brought up to date for a fallback.
   int stateSyncs = 0;
 
@@ -85,6 +88,7 @@ final class SceneCanvasStats {
     segmentMicros = 0;
     textRasterMicros = 0;
     fallbacks.fillRange(0, fallbacks.length, 0);
+    fallbacksByCall.clear();
     stateSyncs = 0;
   }
 
@@ -98,7 +102,9 @@ final class SceneCanvasStats {
     return 'gpu_calls=$gpuCalls gpu_records=$gpuRecords gpu_draws=$gpuDraws '
         'segments=$segments cached_text=$cachedText '
         'fallback_calls=$fallbackCalls '
-        '${reasons.isEmpty ? '' : '($reasons) '}state_syncs=$stateSyncs '
+        '${reasons.isEmpty ? '' : '($reasons) '}'
+        '${fallbacksByCall.isEmpty ? '' : '[${fallbacksByCall.entries.map((e) => '${e.key}=${e.value}').join(' ')}] '}'
+        'state_syncs=$stateSyncs '
         'segment_us=$segmentMicros text_raster_us=$textRasterMicros';
   }
 }
@@ -910,9 +916,10 @@ final class SceneCanvas implements ui.Canvas {
   // Readies the wrapped canvas for a fallback draw whose bounds are in the
   // scratch, closing the open segment first when they overlap it. Returns
   // false when the draw can be skipped.
-  bool _fallback(SceneCanvasFallback reason) {
+  bool _fallback(SceneCanvasFallback reason, String call) {
     if (_top.emptyClip) return false;
     stats.fallbacks[reason.index]++;
+    stats.fallbacksByCall.update(call, (n) => n + 1, ifAbsent: () => 1);
     if (_segmentOpen) {
       if (_overlaps(_segLeft, _segTop, _segRight, _segBottom)) {
         _flushSegment();
@@ -1100,7 +1107,7 @@ final class SceneCanvas implements ui.Canvas {
       blocker = SceneCanvasFallback.segments;
     }
     _fallbackBounds(dst);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawImageRect')) return;
     _wrappedCanvas.drawImageRect(image, src, dst, paint);
   }
 
@@ -1195,7 +1202,7 @@ final class SceneCanvas implements ui.Canvas {
     }
     _fallbackBounds(rect, _strokeInflation(paint));
     if (_unboundedPaint(paint)) _fallbackBounds(null);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawRect')) return;
     _wrappedCanvas.drawRect(rect, paint);
   }
 
@@ -1291,7 +1298,8 @@ final class SceneCanvas implements ui.Canvas {
         : SceneCanvasFallback.paint;
     if (blocker == null && _fillClip(color)) return;
     _fallbackBounds(null);
-    if (!_fallback(blocker ?? SceneCanvasFallback.segments)) return;
+    final reason = blocker ?? SceneCanvasFallback.segments;
+    if (!_fallback(reason, 'drawColor')) return;
     _wrappedCanvas.drawColor(color, blendMode);
   }
 
@@ -1300,7 +1308,8 @@ final class SceneCanvas implements ui.Canvas {
     final blocker = _gpuBlocker(paint);
     if (blocker == null && _fillClip(paint.color)) return;
     _fallbackBounds(null);
-    if (!_fallback(blocker ?? SceneCanvasFallback.segments)) return;
+    final reason = blocker ?? SceneCanvasFallback.segments;
+    if (!_fallback(reason, 'drawPaint')) return;
     _wrappedCanvas.drawPaint(paint);
   }
 
@@ -1348,7 +1357,7 @@ final class SceneCanvas implements ui.Canvas {
       blocker = SceneCanvasFallback.segments;
     }
     _fallbackBounds(cullRect);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawRawAtlas')) return;
     _wrappedCanvas.drawRawAtlas(
       atlas,
       rstTransforms,
@@ -1471,7 +1480,7 @@ final class SceneCanvas implements ui.Canvas {
       _unboundedPaint(paint) ? null : ui.Rect.fromPoints(p1, p2),
       math.max(paint.strokeWidth, 1.0) / 2,
     );
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawLine')) return;
     _wrappedCanvas.drawLine(p1, p2, paint);
   }
 
@@ -1518,21 +1527,21 @@ final class SceneCanvas implements ui.Canvas {
       blocker = SceneCanvasFallback.segments;
     }
     _fallbackDraw(rrect.outerRect, paint);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawRRect')) return;
     _wrappedCanvas.drawRRect(rrect, paint);
   }
 
   @override
   void drawDRRect(ui.RRect outer, ui.RRect inner, ui.Paint paint) {
     _fallbackDraw(outer.outerRect, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawDRRect')) return;
     _wrappedCanvas.drawDRRect(outer, inner, paint);
   }
 
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
     _fallbackDraw(rsuperellipse.outerRect, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawRSuperellipse')) return;
     _wrappedCanvas.drawRSuperellipse(rsuperellipse, paint);
   }
 
@@ -1552,7 +1561,7 @@ final class SceneCanvas implements ui.Canvas {
       blocker = SceneCanvasFallback.segments;
     }
     _fallbackDraw(rect, paint);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawOval')) return;
     _wrappedCanvas.drawOval(rect, paint);
   }
 
@@ -1573,7 +1582,7 @@ final class SceneCanvas implements ui.Canvas {
       blocker = SceneCanvasFallback.segments;
     }
     _fallbackDraw(ui.Rect.fromCircle(center: c, radius: radius), paint);
-    if (!_fallback(blocker)) return;
+    if (!_fallback(blocker, 'drawCircle')) return;
     _wrappedCanvas.drawCircle(c, radius, paint);
   }
 
@@ -1586,14 +1595,14 @@ final class SceneCanvas implements ui.Canvas {
     ui.Paint paint,
   ) {
     _fallbackDraw(rect, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawArc')) return;
     _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
   }
 
   @override
   void drawPath(ui.Path path, ui.Paint paint) {
     _fallbackDraw(path.getBounds(), paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawPath')) return;
     _wrappedCanvas.drawPath(path, paint);
   }
 
@@ -1605,14 +1614,14 @@ final class SceneCanvas implements ui.Canvas {
     ui.Paint paint,
   ) {
     _fallbackDraw(dst, paint);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawImageNine')) return;
     _wrappedCanvas.drawImageNine(image, center, dst, paint);
   }
 
   @override
   void drawPicture(ui.Picture picture) {
     _fallbackBounds(null);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawPicture')) return;
     _wrappedCanvas.drawPicture(picture);
   }
 
@@ -1632,7 +1641,7 @@ final class SceneCanvas implements ui.Canvas {
       ui.Rect.fromLTWH(offset.dx, offset.dy, width, paragraph.height),
       pad,
     );
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawParagraph')) return;
     _wrappedCanvas.drawParagraph(paragraph, offset);
   }
 
@@ -1915,7 +1924,7 @@ final class SceneCanvas implements ui.Canvas {
     final bounds = _pointBounds(points);
     if (bounds == null) return;
     _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawPoints')) return;
     _wrappedCanvas.drawPoints(pointMode, points, paint);
   }
 
@@ -1931,7 +1940,7 @@ final class SceneCanvas implements ui.Canvas {
     ]);
     if (bounds == null) return;
     _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawRawPoints')) return;
     _wrappedCanvas.drawRawPoints(pointMode, points, paint);
   }
 
@@ -1942,7 +1951,7 @@ final class SceneCanvas implements ui.Canvas {
     ui.Paint paint,
   ) {
     _fallbackBounds(null);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawVertices')) return;
     _wrappedCanvas.drawVertices(vertices, blendMode, paint);
   }
 
@@ -1954,7 +1963,7 @@ final class SceneCanvas implements ui.Canvas {
     bool transparentOccluder,
   ) {
     _fallbackBounds(null);
-    if (!_fallback(SceneCanvasFallback.call)) return;
+    if (!_fallback(SceneCanvasFallback.call, 'drawShadow')) return;
     _wrappedCanvas.drawShadow(path, color, elevation, transparentOccluder);
   }
 
