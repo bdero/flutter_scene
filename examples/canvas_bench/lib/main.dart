@@ -1,0 +1,620 @@
+// 2D canvas benchmark. Draws thousands of rotating sprites from one atlas
+// four ways and prints UI and raster frame times for each:
+//
+// - canvas_rect: save, transform, drawImageRect, restore per sprite, the way
+//   a Flame SpriteComponent renders.
+// - canvas_atlas: one drawRawAtlas for all sprites, Flame's SpriteBatch.
+// - scene_rect: the same per-sprite calls on a DrawList2D.
+// - scene_atlas: one DrawList2D.drawAtlas for all sprites.
+//
+// Before benchmarking it renders a fixed scene through Flutter's canvas and
+// through Scene's renderer and prints how far the two images differ.
+//
+// Run in profile mode for representative numbers:
+//   flutter run -d macos --profile --enable-flutter-gpu
+// The run ends by printing CANVAS_BENCH_JSON and exiting, unless started
+// with --dart-define=CANVAS_BENCH_STAY=true.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_scene/scene.dart' show Scene;
+// ignore: implementation_imports
+import 'package:flutter_scene/src/asset_helpers.dart' show gpuTextureFromImage;
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+
+const bool _stay = bool.fromEnvironment('CANVAS_BENCH_STAY');
+const String _counts = String.fromEnvironment(
+  'CANVAS_BENCH_COUNTS',
+  defaultValue: '1000,10000,50000',
+);
+const int _warmupFrames = 60;
+const int _measuredFrames = 180;
+
+const int _cell = 64;
+const int _grid = 8;
+const double _spriteSize = 32;
+
+enum Mode { canvasRect, canvasAtlas, sceneRect, sceneAtlas }
+
+String _modeName(Mode mode) => switch (mode) {
+  Mode.canvasRect => 'canvas_rect',
+  Mode.canvasAtlas => 'canvas_atlas',
+  Mode.sceneRect => 'scene_rect',
+  Mode.sceneAtlas => 'scene_atlas',
+};
+
+/// The atlas as both a `dart:ui` image and a GPU texture.
+class Atlas {
+  Atlas(this.image, this.texture, this.premultiplied);
+  final ui.Image image;
+  final gpu.Texture texture;
+  final bool premultiplied;
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Scene.initializeStaticResources();
+  final image = await _buildAtlasImage();
+  // Wrap the image's own texture when the backend allows it (no copy, and
+  // premultiplied like every Flutter image); otherwise upload straight alpha.
+  final wrapped = gpu.gpuHost.imageToTexture(image);
+  final atlas = wrapped != null
+      ? Atlas(image, wrapped, true)
+      : Atlas(image, await gpuTextureFromImage(image), false);
+  debugPrint(
+    'CANVAS_BENCH atlas ${image.width}x${image.height} '
+    '${wrapped != null ? 'wrapped (premultiplied)' : 'uploaded (straight)'}',
+  );
+  await _parityCheck(atlas);
+  runApp(BenchApp(atlas: atlas));
+}
+
+Future<ui.Image> _buildAtlasImage() {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  final random = math.Random(7);
+  for (var row = 0; row < _grid; row++) {
+    for (var col = 0; col < _grid; col++) {
+      final center = Offset(
+        (col + 0.5) * _cell.toDouble(),
+        (row + 0.5) * _cell.toDouble(),
+      );
+      final hue = (row * _grid + col) * 360.0 / (_grid * _grid);
+      final color = HSVColor.fromAHSV(1, hue, 0.7, 1).toColor();
+      // A soft-edged disc, so blending and premultiplication both show.
+      canvas.drawCircle(
+        center,
+        _cell * 0.45,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            center,
+            _cell * 0.45,
+            [color, color.withValues(alpha: 0)],
+            [0.6, 1.0],
+          ),
+      );
+      // An asymmetric mark, so flips and rotations show.
+      canvas.drawRect(
+        Rect.fromLTWH(
+          center.dx - 4,
+          center.dy - _cell * 0.3,
+          8 + random.nextInt(8).toDouble(),
+          _cell * 0.3,
+        ),
+        Paint()..color = const Color(0xFF202020),
+      );
+    }
+  }
+  return recorder.endRecording().toImage(_cell * _grid, _cell * _grid);
+}
+
+/// Sprite positions and motion, shared by every mode.
+class Sprites {
+  Sprites(this.count, Size area)
+    : x = Float32List(count),
+      y = Float32List(count),
+      vx = Float32List(count),
+      vy = Float32List(count),
+      angle = Float32List(count),
+      spin = Float32List(count),
+      scale = Float32List(count),
+      cell = Int32List(count),
+      transforms = Float32List(count * 4),
+      rects = Float32List(count * 4) {
+    final random = math.Random(1);
+    for (var i = 0; i < count; i++) {
+      x[i] = random.nextDouble() * area.width;
+      y[i] = random.nextDouble() * area.height;
+      final heading = random.nextDouble() * math.pi * 2;
+      final speed = 40 + random.nextDouble() * 160;
+      vx[i] = math.cos(heading) * speed;
+      vy[i] = math.sin(heading) * speed;
+      angle[i] = random.nextDouble() * math.pi * 2;
+      spin[i] = (random.nextDouble() - 0.5) * 4;
+      scale[i] = 0.6 + random.nextDouble() * 0.8;
+      cell[i] = random.nextInt(_grid * _grid);
+    }
+  }
+
+  final int count;
+  final Float32List x, y, vx, vy, angle, spin, scale;
+  final Int32List cell;
+  // drawRawAtlas inputs, refreshed by [step].
+  final Float32List transforms, rects;
+
+  void step(double dt, Size area) {
+    for (var i = 0; i < count; i++) {
+      var px = x[i] + vx[i] * dt;
+      var py = y[i] + vy[i] * dt;
+      if (px < 0 || px > area.width) {
+        vx[i] = -vx[i];
+        px = px.clamp(0, area.width);
+      }
+      if (py < 0 || py > area.height) {
+        vy[i] = -vy[i];
+        py = py.clamp(0, area.height);
+      }
+      x[i] = px;
+      y[i] = py;
+      angle[i] += spin[i] * dt;
+      // RSTransform anchored at the sprite's center.
+      final s = scale[i] * _spriteSize / _cell;
+      final scos = math.cos(angle[i]) * s;
+      final ssin = math.sin(angle[i]) * s;
+      const half = _cell / 2;
+      final o = i * 4;
+      transforms[o] = scos;
+      transforms[o + 1] = ssin;
+      transforms[o + 2] = px - scos * half + ssin * half;
+      transforms[o + 3] = py - ssin * half - scos * half;
+      final c = cell[i];
+      final left = (c % _grid) * _cell.toDouble();
+      final top = (c ~/ _grid) * _cell.toDouble();
+      rects[o] = left;
+      rects[o + 1] = top;
+      rects[o + 2] = left + _cell;
+      rects[o + 3] = top + _cell;
+    }
+  }
+}
+
+final Float64List _matrix = Float64List(16)..[15] = 1;
+
+// Writes translate(x, y) * rotate(angle) * scale(s) into [_matrix], the
+// transform a Flame PositionComponent applies before rendering.
+Float64List _spriteMatrix(double x, double y, double angle, double s) {
+  final c = math.cos(angle) * s;
+  final sn = math.sin(angle) * s;
+  _matrix
+    ..[0] = c
+    ..[1] = sn
+    ..[4] = -sn
+    ..[5] = c
+    ..[10] = 1
+    ..[12] = x
+    ..[13] = y;
+  return _matrix;
+}
+
+final Paint _spritePaint = Paint()..filterQuality = FilterQuality.low;
+const Rect _spriteDst = Rect.fromLTWH(
+  -_spriteSize / 2,
+  -_spriteSize / 2,
+  _spriteSize,
+  _spriteSize,
+);
+
+Rect _cellRect(int cell) => Rect.fromLTWH(
+  (cell % _grid) * _cell.toDouble(),
+  (cell ~/ _grid) * _cell.toDouble(),
+  _cell.toDouble(),
+  _cell.toDouble(),
+);
+
+final DrawList2D _list = DrawList2D(initialCapacity: 1024);
+final CanvasRenderer _renderer = CanvasRenderer();
+
+/// Draws the sprites with [mode] into [canvas] over [area].
+void paintSprites(
+  Mode mode,
+  Sprites sprites,
+  Atlas atlas,
+  Canvas canvas,
+  Rect area, {
+  double? pixelRatio,
+}) {
+  switch (mode) {
+    case Mode.canvasRect:
+      for (var i = 0; i < sprites.count; i++) {
+        canvas
+          ..save()
+          ..transform(
+            _spriteMatrix(
+              sprites.x[i],
+              sprites.y[i],
+              sprites.angle[i],
+              sprites.scale[i],
+            ),
+          )
+          ..drawImageRect(
+            atlas.image,
+            _cellRect(sprites.cell[i]),
+            _spriteDst,
+            _spritePaint,
+          )
+          ..restore();
+      }
+    case Mode.canvasAtlas:
+      canvas.drawRawAtlas(
+        atlas.image,
+        sprites.transforms,
+        sprites.rects,
+        null,
+        null,
+        null,
+        _spritePaint,
+      );
+    case Mode.sceneRect:
+      _list.reset();
+      for (var i = 0; i < sprites.count; i++) {
+        final m = _spriteMatrix(
+          sprites.x[i],
+          sprites.y[i],
+          sprites.angle[i],
+          sprites.scale[i],
+        );
+        _list
+          ..save()
+          ..transform(m[0], m[1], m[4], m[5], m[12], m[13])
+          ..drawTextureRect(
+            atlas.texture,
+            _cellRect(sprites.cell[i]),
+            _spriteDst,
+            premultiplied: atlas.premultiplied,
+          )
+          ..restore();
+      }
+      _renderer.render(_list.records, canvas, area, pixelRatio: pixelRatio);
+    case Mode.sceneAtlas:
+      _list
+        ..reset()
+        ..drawAtlas(
+          atlas.texture,
+          sprites.transforms,
+          sprites.rects,
+          premultiplied: atlas.premultiplied,
+        );
+      _renderer.render(_list.records, canvas, area, pixelRatio: pixelRatio);
+  }
+}
+
+// Renders a fixed scene through Flutter's canvas and through Scene's
+// renderer at a pixel ratio of 1 and prints how far they differ.
+Future<void> _parityCheck(Atlas atlas) async {
+  const size = Size(256, 256);
+  final sprites = Sprites(48, size)..step(0, size);
+  Future<ByteData> capture(void Function(Canvas canvas) draw) async {
+    final recorder = ui.PictureRecorder();
+    draw(Canvas(recorder));
+    final image = await recorder.endRecording().toImage(256, 256);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    image.dispose();
+    return bytes!;
+  }
+
+  Future<ui.Image> decode(ByteData bytes) {
+    final completer = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+      bytes.buffer.asUint8List(),
+      256,
+      256,
+      ui.PixelFormat.rgba8888,
+      completer.complete,
+    );
+    return completer.future;
+  }
+
+  final reference = await capture((canvas) {
+    canvas.drawColor(const Color(0xFF334455), BlendMode.src);
+    paintSprites(Mode.canvasRect, sprites, atlas, canvas, Offset.zero & size);
+    canvas.drawRect(
+      const Rect.fromLTWH(20, 20, 60, 30),
+      Paint()..color = const Color(0x80FFCC00),
+    );
+    canvas
+      ..save()
+      ..clipRect(const Rect.fromLTWH(128, 128, 100, 100))
+      ..drawRect(
+        const Rect.fromLTWH(100, 100, 200, 200),
+        Paint()
+          ..color = const Color(0xFF3060FF)
+          ..blendMode = BlendMode.plus,
+      )
+      ..restore();
+  });
+  final scene = await capture((canvas) {
+    canvas.drawColor(const Color(0xFF334455), BlendMode.src);
+    _list.reset();
+    for (var i = 0; i < sprites.count; i++) {
+      final m = _spriteMatrix(
+        sprites.x[i],
+        sprites.y[i],
+        sprites.angle[i],
+        sprites.scale[i],
+      );
+      _list
+        ..save()
+        ..transform(m[0], m[1], m[4], m[5], m[12], m[13])
+        ..drawTextureRect(
+          atlas.texture,
+          _cellRect(sprites.cell[i]),
+          _spriteDst,
+          premultiplied: atlas.premultiplied,
+        )
+        ..restore();
+    }
+    _list
+      ..drawRect(const Rect.fromLTWH(20, 20, 60, 30), const Color(0x80FFCC00))
+      ..save()
+      ..clipRect(const Rect.fromLTWH(128, 128, 100, 100))
+      ..blendMode = BlendMode.plus
+      ..drawRect(
+        const Rect.fromLTWH(100, 100, 200, 200),
+        const Color(0xFF3060FF),
+      )
+      ..restore();
+    // Destination-reading blends see only the renderer's own target, so the
+    // background has to be in it.
+    _renderer.render(
+      _list.records,
+      canvas,
+      Offset.zero & size,
+      pixelRatio: 1,
+      clearColor: const Color(0xFF334455),
+    );
+  });
+
+  var maxDiff = 0;
+  var sum = 0;
+  var over8 = 0;
+  var over32 = 0;
+  final a = reference.buffer.asUint8List();
+  final b = scene.buffer.asUint8List();
+  final diff = Uint8List(a.length);
+  for (var p = 0; p < a.length; p += 4) {
+    var pixelMax = 0;
+    for (var ch = 0; ch < 4; ch++) {
+      pixelMax = math.max(pixelMax, (a[p + ch] - b[p + ch]).abs());
+    }
+    sum += pixelMax;
+    maxDiff = math.max(maxDiff, pixelMax);
+    if (pixelMax > 8) over8++;
+    if (pixelMax > 32) over32++;
+    final v = math.min(255, pixelMax * 4);
+    diff[p] = v;
+    diff[p + 1] = v;
+    diff[p + 2] = v;
+    diff[p + 3] = 255;
+  }
+  final pixels = a.length ~/ 4;
+  debugPrint(
+    'CANVAS_BENCH parity max_diff=$maxDiff '
+    'mean_diff=${(sum / pixels).toStringAsFixed(3)} '
+    'over8=$over8 over32=$over32 of $pixels',
+  );
+
+  // Writes the three images for inspection.
+  final dir = Directory('${Directory.systemTemp.path}/canvas_bench_parity')
+    ..createSync(recursive: true);
+  for (final (name, bytes) in [
+    ('reference', reference),
+    ('scene', scene),
+    ('diff', ByteData.sublistView(diff)),
+  ]) {
+    final image = await decode(bytes);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    File('${dir.path}/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
+  }
+  debugPrint('CANVAS_BENCH parity images in ${dir.path}');
+}
+
+class BenchApp extends StatefulWidget {
+  const BenchApp({super.key, required this.atlas});
+  final Atlas atlas;
+
+  @override
+  State<BenchApp> createState() => _BenchAppState();
+}
+
+class _Phase {
+  _Phase(this.mode, this.count);
+  final Mode mode;
+  final int count;
+  final List<int> paintMicros = [];
+  final List<int> buildMicros = [];
+  final List<int> rasterMicros = [];
+}
+
+double _mean(List<int> values) =>
+    values.isEmpty ? 0 : values.reduce((a, b) => a + b) / values.length;
+
+double _percentile(List<int> values, double p) {
+  if (values.isEmpty) return 0;
+  final sorted = [...values]..sort();
+  return sorted[((sorted.length - 1) * p).round()].toDouble();
+}
+
+class _BenchAppState extends State<BenchApp>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final List<_Phase> _phases = [
+    for (final count in _counts.split(',').map(int.parse))
+      for (final mode in Mode.values) _Phase(mode, count),
+  ];
+  int _phaseIndex = 0;
+  int _frameInPhase = 0;
+  Sprites? _sprites;
+  Size _area = Size.zero;
+  Duration _last = Duration.zero;
+  final ValueNotifier<int> _repaint = ValueNotifier(0);
+  bool _done = false;
+
+  _Phase get _phase => _phases[_phaseIndex];
+
+  @override
+  void initState() {
+    super.initState();
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    _ticker = createTicker(_tick)..start();
+  }
+
+  void _onTimings(List<FrameTiming> timings) {
+    if (_done || _frameInPhase <= _warmupFrames) return;
+    for (final timing in timings) {
+      _phase.buildMicros.add(timing.buildDuration.inMicroseconds);
+      _phase.rasterMicros.add(timing.rasterDuration.inMicroseconds);
+    }
+  }
+
+  void _tick(Duration elapsed) {
+    if (_done || _area.isEmpty) return;
+    final dt = math.min((elapsed - _last).inMicroseconds / 1e6, 1 / 30);
+    _last = elapsed;
+    _sprites ??= Sprites(_phase.count, _area);
+    _sprites!.step(dt, _area);
+    _frameInPhase++;
+    if (_frameInPhase > _warmupFrames + _measuredFrames) {
+      _report(_phase);
+      if (_phaseIndex + 1 == _phases.length) {
+        _finish();
+        return;
+      }
+      final nextCount = _phases[_phaseIndex + 1].count;
+      if (nextCount != _phase.count) _sprites = null;
+      _phaseIndex++;
+      _frameInPhase = 0;
+      _sprites ??= Sprites(_phase.count, _area);
+      _sprites!.step(0, _area);
+    }
+    _repaint.value++;
+  }
+
+  void _report(_Phase phase) {
+    debugPrint(
+      'CANVAS_BENCH mode=${_modeName(phase.mode)} n=${phase.count} '
+      'paint_us=${_mean(phase.paintMicros).round()} '
+      'build_us=${_mean(phase.buildMicros).round()} '
+      'build_p90_us=${_percentile(phase.buildMicros, 0.9).round()} '
+      'raster_us=${_mean(phase.rasterMicros).round()} '
+      'raster_p90_us=${_percentile(phase.rasterMicros, 0.9).round()} '
+      'frames=${phase.rasterMicros.length}',
+    );
+  }
+
+  void _finish() {
+    _done = true;
+    final json = [
+      for (final phase in _phases)
+        {
+          'mode': _modeName(phase.mode),
+          'n': phase.count,
+          'paint_us': _mean(phase.paintMicros).round(),
+          'build_us': _mean(phase.buildMicros).round(),
+          'raster_us': _mean(phase.rasterMicros).round(),
+          'raster_p90_us': _percentile(phase.rasterMicros, 0.9).round(),
+        },
+    ];
+    debugPrint('CANVAS_BENCH_JSON ${jsonEncode(json)}');
+    if (!_stay) exit(0);
+  }
+
+  void _onPainted(int micros) {
+    if (_frameInPhase > _warmupFrames && !_done) {
+      _phase.paintMicros.add(micros);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: const Color(0xFF101418),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _area = constraints.biggest;
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _SpritePainter(this),
+                    willChange: true,
+                  ),
+                ),
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _repaint,
+                    builder: (context, _, _) => Text(
+                      _done
+                          ? 'done'
+                          : '${_modeName(_phase.mode)}  n=${_phase.count}',
+                      style: const TextStyle(
+                        color: Color(0xFFFFFFFF),
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SpritePainter extends CustomPainter {
+  _SpritePainter(this.state) : super(repaint: state._repaint);
+  final _BenchAppState state;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sprites = state._sprites;
+    if (sprites == null || state._done) return;
+    final watch = Stopwatch()..start();
+    paintSprites(
+      state._phase.mode,
+      sprites,
+      state.widget.atlas,
+      canvas,
+      Offset.zero & size,
+    );
+    state._onPainted(watch.elapsedMicroseconds);
+  }
+
+  @override
+  bool shouldRepaint(_SpritePainter oldDelegate) => true;
+}

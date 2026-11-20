@@ -1,0 +1,315 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/geometry/vertex_layout.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/render_stats.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
+import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+/// The fixed-function blend for [mode] over premultiplied color, or null
+/// when fixed-function blending cannot reproduce it exactly.
+///
+/// Covers the Porter-Duff modes plus `plus`, `modulate` and `screen`. The
+/// separable modes that need the destination inside the formula (`multiply`,
+/// `overlay`, `darken` and the rest) are not expressible with blend factors,
+/// so callers fall back for them.
+gpu.ColorBlendEquation? canvasBlendEquation(ui.BlendMode mode) =>
+    _blendEquations[mode];
+
+final Map<ui.BlendMode, gpu.ColorBlendEquation> _blendEquations = {
+  for (final entry in const <ui.BlendMode, (gpu.BlendFactor, gpu.BlendFactor)>{
+    ui.BlendMode.clear: (gpu.BlendFactor.zero, gpu.BlendFactor.zero),
+    ui.BlendMode.src: (gpu.BlendFactor.one, gpu.BlendFactor.zero),
+    ui.BlendMode.dst: (gpu.BlendFactor.zero, gpu.BlendFactor.one),
+    ui.BlendMode.srcOver: (
+      gpu.BlendFactor.one,
+      gpu.BlendFactor.oneMinusSourceAlpha,
+    ),
+    ui.BlendMode.dstOver: (
+      gpu.BlendFactor.oneMinusDestinationAlpha,
+      gpu.BlendFactor.one,
+    ),
+    ui.BlendMode.srcIn: (
+      gpu.BlendFactor.destinationAlpha,
+      gpu.BlendFactor.zero,
+    ),
+    ui.BlendMode.dstIn: (gpu.BlendFactor.zero, gpu.BlendFactor.sourceAlpha),
+    ui.BlendMode.srcOut: (
+      gpu.BlendFactor.oneMinusDestinationAlpha,
+      gpu.BlendFactor.zero,
+    ),
+    ui.BlendMode.dstOut: (
+      gpu.BlendFactor.zero,
+      gpu.BlendFactor.oneMinusSourceAlpha,
+    ),
+    ui.BlendMode.srcATop: (
+      gpu.BlendFactor.destinationAlpha,
+      gpu.BlendFactor.oneMinusSourceAlpha,
+    ),
+    ui.BlendMode.dstATop: (
+      gpu.BlendFactor.oneMinusDestinationAlpha,
+      gpu.BlendFactor.sourceAlpha,
+    ),
+    ui.BlendMode.xor: (
+      gpu.BlendFactor.oneMinusDestinationAlpha,
+      gpu.BlendFactor.oneMinusSourceAlpha,
+    ),
+    ui.BlendMode.plus: (gpu.BlendFactor.one, gpu.BlendFactor.one),
+    ui.BlendMode.modulate: (
+      gpu.BlendFactor.destinationColor,
+      gpu.BlendFactor.zero,
+    ),
+    ui.BlendMode.screen: (
+      gpu.BlendFactor.one,
+      gpu.BlendFactor.oneMinusSourceColor,
+    ),
+  }.entries)
+    entry.key: _equation(entry.value.$1, entry.value.$2, entry.key),
+};
+
+gpu.ColorBlendEquation _equation(
+  gpu.BlendFactor source,
+  gpu.BlendFactor destination,
+  ui.BlendMode mode,
+) {
+  // Alpha takes the color factors, except where a color factor reads color
+  // channels, which for alpha means the matching alpha factor.
+  gpu.BlendFactor alphaOf(gpu.BlendFactor f) => switch (f) {
+    gpu.BlendFactor.destinationColor => gpu.BlendFactor.destinationAlpha,
+    gpu.BlendFactor.oneMinusSourceColor => gpu.BlendFactor.oneMinusSourceAlpha,
+    _ => f,
+  };
+  return gpu.ColorBlendEquation(
+    colorBlendOperation: gpu.BlendOperation.add,
+    sourceColorBlendFactor: source,
+    destinationColorBlendFactor: destination,
+    alphaBlendOperation: gpu.BlendOperation.add,
+    sourceAlphaBlendFactor: alphaOf(source),
+    destinationAlphaBlendFactor: alphaOf(destination),
+  );
+}
+
+/// The canvas quad pipeline layout, slot 0 the unit quad and slot 1 the
+/// records.
+final VertexLayoutDescriptor kCanvasQuadLayout = VertexLayoutDescriptor(
+  buffers: const [
+    VertexBufferDescriptor(
+      strideInBytes: 8,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'corner',
+          format: gpu.VertexFormat.float32x2,
+        ),
+      ],
+    ),
+    VertexBufferDescriptor(
+      strideInBytes: kQuadRecordBytes,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'i_axes',
+          format: gpu.VertexFormat.float32x4,
+        ),
+        VertexAttributeDescriptor(
+          name: 'i_origin',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 16,
+        ),
+        VertexAttributeDescriptor(
+          name: 'i_uv',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 32,
+        ),
+        VertexAttributeDescriptor(
+          name: 'i_color',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 48,
+        ),
+      ],
+    ),
+  ],
+);
+
+/// Encodes a [QuadRecordList] into a render pass, one instanced draw per
+/// run, in painter order.
+///
+/// All of a list's records upload in one transient write per encode, and each
+/// run draws a slice of it.
+// TODO(canvas-retained-upload): keep a list's records in a device buffer
+// across frames while its version is unchanged, so static content uploads
+// once.
+final class CanvasEncoder {
+  static gpu.Shader get _vertexShader => baseShaderLibrary['CanvasQuadVertex']!;
+  static gpu.Shader get _fragmentShader =>
+      baseShaderLibrary['CanvasQuadFragment']!;
+
+  static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  static gpu.BufferView? _quad;
+
+  static gpu.BufferView _unitQuad() {
+    final cached = _quad;
+    if (cached != null) return cached;
+    final corners = Float32List.fromList(const <double>[
+      0, 0, 1, 0, 0, 1, //
+      0, 1, 1, 0, 1, 1, //
+    ]);
+    final buffer = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(corners),
+    );
+    return _quad = gpu.BufferView(
+      buffer,
+      offsetInBytes: 0,
+      lengthInBytes: corners.lengthInBytes,
+    );
+  }
+
+  final Float32List _viewScratch = Float32List(16);
+
+  /// Draws [records] into [pass], whose color target is [targetWidth] by
+  /// [targetHeight] pixels, mapping layer space to clip space through
+  /// [viewTransform].
+  ///
+  /// Leaves blending enabled and the scissor set to the last run's, so a
+  /// caller drawing more afterwards sets its own state.
+  void encode(
+    gpu.RenderPass pass,
+    QuadRecordList records, {
+    required vm.Matrix4 viewTransform,
+    required int targetWidth,
+    required int targetHeight,
+    required TransientWriter uniforms,
+  }) {
+    if (records.isEmpty) return;
+    final vertexShader = _vertexShader;
+    final fragmentShader = _fragmentShader;
+    pass.bindPipeline(
+      resolvePipeline(
+        vertexShader,
+        fragmentShader,
+        vertexLayout: kCanvasQuadLayout,
+      ),
+    );
+    activeRenderCounters.pipelineBinds++;
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setDepthWriteEnable(false);
+    pass.setDepthCompareOperation(gpu.CompareFunction.always);
+    pass.setColorBlendEnable(true);
+    bindVertexBufferCompat(pass, _unitQuad(), 6);
+
+    _viewScratch.setAll(0, viewTransform.storage);
+    pass.bindUniform(
+      vertexShader.cachedUniformSlot('CanvasInfo'),
+      uniforms.emplace(scratchBytesOf(_viewScratch)),
+    );
+
+    final all = instanceTransients.emplaceTyped(
+      Float32List.sublistView(
+        records.data,
+        0,
+        records.length * kQuadRecordFloats,
+      ),
+    );
+    final textureSlot = fragmentShader.cachedUniformSlot('sprite_texture');
+
+    gpu.Texture? boundTexture;
+    CanvasFilter? boundFilter;
+    ui.BlendMode? boundBlend;
+    var boundScissor = false;
+    for (var i = 0; i < records.runCount; i++) {
+      final run = records.run(i);
+      if (run.count == 0) continue;
+      final texture = run.texture ?? Material.getWhitePlaceholderTexture();
+      if (!identical(texture, boundTexture) || run.filter != boundFilter) {
+        pass.bindTexture(
+          textureSlot,
+          texture,
+          sampler: run.filter == CanvasFilter.nearest ? _nearest : _linear,
+        );
+        boundTexture = texture;
+        boundFilter = run.filter;
+      }
+      if (run.blendMode != boundBlend) {
+        // Unsupported modes never reach a list; DrawList2D rejects them.
+        pass.setColorBlendEquation(canvasBlendEquation(run.blendMode)!);
+        boundBlend = run.blendMode;
+      }
+      if (run.hasScissor) {
+        pass.setScissor(
+          _scissorFor(run, viewTransform, targetWidth, targetHeight),
+        );
+        boundScissor = true;
+      } else if (boundScissor) {
+        pass.setScissor(gpu.Scissor(width: targetWidth, height: targetHeight));
+        boundScissor = false;
+      }
+      pass.bindVertexBuffer(
+        gpu.BufferView(
+          all.buffer,
+          offsetInBytes: all.offsetInBytes + run.start * kQuadRecordBytes,
+          lengthInBytes: run.count * kQuadRecordBytes,
+        ),
+        slot: 1,
+      );
+      drawCompat(pass, 6, instanceCount: run.count);
+    }
+  }
+
+  // The run's layer-space scissor mapped to target pixels. Clip space is
+  // y-up and targets are stored top-down, so clip y = 1 is row 0.
+  static gpu.Scissor _scissorFor(
+    CanvasRun run,
+    vm.Matrix4 view,
+    int width,
+    int height,
+  ) {
+    final m = view.storage;
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (var corner = 0; corner < 4; corner++) {
+      final x = corner.isEven ? run.scissorLeft : run.scissorRight;
+      final y = corner < 2 ? run.scissorTop : run.scissorBottom;
+      final w = m[3] * x + m[7] * y + m[15];
+      final cx = (m[0] * x + m[4] * y + m[12]) / w;
+      final cy = (m[1] * x + m[5] * y + m[13]) / w;
+      final px = (cx * 0.5 + 0.5) * width;
+      final py = (0.5 - cy * 0.5) * height;
+      minX = math.min(minX, px);
+      minY = math.min(minY, py);
+      maxX = math.max(maxX, px);
+      maxY = math.max(maxY, py);
+    }
+    final left = minX.round().clamp(0, width);
+    final top = minY.round().clamp(0, height);
+    final right = maxX.round().clamp(left, width);
+    final bottom = maxY.round().clamp(top, height);
+    return gpu.Scissor(
+      x: left,
+      y: top,
+      width: right - left,
+      height: bottom - top,
+    );
+  }
+}

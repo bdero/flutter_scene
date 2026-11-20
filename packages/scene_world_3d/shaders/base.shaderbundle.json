@@ -39,6 +39,14 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_sprite.frag"
   },
+  "CanvasQuadVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_quad.vert"
+  },
+  "CanvasQuadFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_quad.frag"
+  },
   "StandardFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_standard.frag"

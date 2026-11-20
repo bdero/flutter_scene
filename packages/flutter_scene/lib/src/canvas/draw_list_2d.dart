@@ -1,0 +1,404 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+
+/// An immediate-mode 2D draw list: textured and solid quads with a transform
+/// stack, a tint, a blend mode and rectangular clips.
+///
+/// Every call appends one 64-byte record, and consecutive records that share
+/// a texture, filter, blend mode and clip draw as one instanced call. So the
+/// cost of a list is visible in its shape, and [runCount] says how many draws
+/// it will take. Paths, layers and filters are not part of this API.
+///
+/// Coordinates are in whatever space the renderer maps the list through, for
+/// example logical pixels with y down for a list drawn over a widget.
+/// Transforms compose like `dart:ui`'s `Canvas`, so `translate` then `rotate`
+/// rotates about the translated origin.
+final class DrawList2D {
+  DrawList2D({int initialCapacity = 256})
+    : records = QuadRecordList(initialCapacity: initialCapacity) {
+    reset();
+  }
+
+  /// The records this list writes, in painter order.
+  final QuadRecordList records;
+
+  // The current transform (a, b, c, d, tx, ty), mapping (x, y) to
+  // (a x + c y + tx, b x + d y + ty), then the saved stack after it.
+  Float64List _stack = Float64List(_kStateFloats * 8);
+  int _depth = 0;
+
+  // Per state: the transform (6), the clip in layer units (4, left > right
+  // when absent), the tint (4).
+  static const int _kStateFloats = 14;
+
+  ui.BlendMode _blendMode = ui.BlendMode.srcOver;
+  final List<ui.BlendMode> _savedBlendModes = [];
+
+  /// Whether [mode] draws exactly with fixed-function blending, and so is
+  /// accepted by [blendMode].
+  static bool supportsBlendMode(ui.BlendMode mode) =>
+      canvasBlendEquation(mode) != null;
+
+  /// The number of records.
+  int get length => records.length;
+
+  /// The number of instanced draws the list will take.
+  int get runCount => records.runCount;
+
+  /// The current save depth.
+  int get saveCount => _depth + 1;
+
+  /// Empties the list and resets its state, keeping its storage.
+  void reset() {
+    records.reset();
+    _depth = 0;
+    _setIdentity(0);
+    _stack[6] = 1;
+    _stack[7] = 1;
+    _stack[8] = 0;
+    _stack[9] = 0;
+    _stack[10] = 1;
+    _stack[11] = 1;
+    _stack[12] = 1;
+    _stack[13] = 1;
+    _blendMode = ui.BlendMode.srcOver;
+    _savedBlendModes.clear();
+  }
+
+  void _setIdentity(int o) {
+    final s = _stack;
+    s[o] = 1;
+    s[o + 1] = 0;
+    s[o + 2] = 0;
+    s[o + 3] = 1;
+    s[o + 4] = 0;
+    s[o + 5] = 0;
+  }
+
+  int get _o => _depth * _kStateFloats;
+
+  /// Pushes the transform, clip, tint and blend mode.
+  void save() {
+    final o = _o;
+    if (o + 2 * _kStateFloats > _stack.length) {
+      final next = Float64List(_stack.length * 2)..setAll(0, _stack);
+      _stack = next;
+    }
+    _stack.setRange(o + _kStateFloats, o + 2 * _kStateFloats, _stack, o);
+    _depth++;
+    _savedBlendModes.add(_blendMode);
+  }
+
+  /// Pops the state pushed by the matching [save]. Does nothing at depth 0.
+  void restore() {
+    if (_depth == 0) return;
+    _depth--;
+    _blendMode = _savedBlendModes.removeLast();
+  }
+
+  /// Restores until [saveCount] equals [count].
+  void restoreToCount(int count) {
+    while (saveCount > math.max(count, 1)) {
+      restore();
+    }
+  }
+
+  /// The blend mode for subsequent draws. Throws for a mode
+  /// [supportsBlendMode] rejects.
+  ui.BlendMode get blendMode => _blendMode;
+  set blendMode(ui.BlendMode mode) {
+    if (!supportsBlendMode(mode)) {
+      throw ArgumentError.value(
+        mode,
+        'mode',
+        'is not expressible with fixed-function blending',
+      );
+    }
+    _blendMode = mode;
+  }
+
+  /// Multiplies subsequent draws by [color] (straight alpha), on top of the
+  /// tint already in effect.
+  void tint(ui.Color color) {
+    final s = _stack;
+    final o = _o + 10;
+    s[o] *= color.r;
+    s[o + 1] *= color.g;
+    s[o + 2] *= color.b;
+    s[o + 3] *= color.a;
+  }
+
+  /// Multiplies subsequent draws' alpha by [opacity].
+  void opacity(double opacity) => _stack[_o + 13] *= opacity;
+
+  /// Prepends a translation to the current transform.
+  void translate(double dx, double dy) {
+    final s = _stack;
+    final o = _o;
+    s[o + 4] += s[o] * dx + s[o + 2] * dy;
+    s[o + 5] += s[o + 1] * dx + s[o + 3] * dy;
+  }
+
+  /// Prepends a scale to the current transform.
+  void scale(double sx, [double? sy]) {
+    final y = sy ?? sx;
+    final s = _stack;
+    final o = _o;
+    s[o] *= sx;
+    s[o + 1] *= sx;
+    s[o + 2] *= y;
+    s[o + 3] *= y;
+  }
+
+  /// Prepends a rotation by [radians] to the current transform, clockwise on
+  /// screen in a y-down space.
+  void rotate(double radians) {
+    final c = math.cos(radians);
+    final sn = math.sin(radians);
+    transform(c, sn, -sn, c, 0, 0);
+  }
+
+  /// Prepends the affine transform mapping (x, y) to
+  /// (a x + c y + tx, b x + d y + ty).
+  void transform(double a, double b, double c, double d, double tx, double ty) {
+    final s = _stack;
+    final o = _o;
+    final a0 = s[o], b0 = s[o + 1], c0 = s[o + 2], d0 = s[o + 3];
+    s[o] = a0 * a + c0 * b;
+    s[o + 1] = b0 * a + d0 * b;
+    s[o + 2] = a0 * c + c0 * d;
+    s[o + 3] = b0 * c + d0 * d;
+    s[o + 4] += a0 * tx + c0 * ty;
+    s[o + 5] += b0 * tx + d0 * ty;
+  }
+
+  /// Replaces the current transform.
+  void setTransform(
+    double a,
+    double b,
+    double c,
+    double d,
+    double tx,
+    double ty,
+  ) {
+    final s = _stack;
+    final o = _o;
+    s[o] = a;
+    s[o + 1] = b;
+    s[o + 2] = c;
+    s[o + 3] = d;
+    s[o + 4] = tx;
+    s[o + 5] = ty;
+  }
+
+  /// The current transform as (a, b, c, d, tx, ty).
+  List<double> get currentTransform {
+    final o = _o;
+    return List<double>.unmodifiable(_stack.sublist(o, o + 6));
+  }
+
+  /// Whether the current transform keeps rectangles axis-aligned, which a
+  /// clip needs.
+  bool get isAxisAligned {
+    final o = _o;
+    final s = _stack;
+    return (s[o + 1] == 0 && s[o + 2] == 0) || (s[o] == 0 && s[o + 3] == 0);
+  }
+
+  /// Intersects the clip with [rect] in the current space. Returns false and
+  /// leaves the clip unchanged when the transform rotates or skews, since
+  /// only axis-aligned clips are supported.
+  bool clipRect(ui.Rect rect) {
+    if (!isAxisAligned) return false;
+    final s = _stack;
+    final o = _o;
+    final x0 = s[o] * rect.left + s[o + 2] * rect.top + s[o + 4];
+    final y0 = s[o + 1] * rect.left + s[o + 3] * rect.top + s[o + 5];
+    final x1 = s[o] * rect.right + s[o + 2] * rect.bottom + s[o + 4];
+    final y1 = s[o + 1] * rect.right + s[o + 3] * rect.bottom + s[o + 5];
+    var left = math.min(x0, x1);
+    var top = math.min(y0, y1);
+    var right = math.max(x0, x1);
+    var bottom = math.max(y0, y1);
+    if (s[o + 6] <= s[o + 8]) {
+      left = math.max(left, s[o + 6]);
+      top = math.max(top, s[o + 7]);
+      right = math.min(right, s[o + 8]);
+      bottom = math.min(bottom, s[o + 9]);
+      if (right < left) right = left;
+      if (bottom < top) bottom = top;
+    }
+    s[o + 6] = left;
+    s[o + 7] = top;
+    s[o + 8] = right;
+    s[o + 9] = bottom;
+    return true;
+  }
+
+  /// Fills [rect] with [color].
+  void drawRect(ui.Rect rect, ui.Color color) {
+    _quad(
+      texture: null,
+      filter: CanvasFilter.linear,
+      x: rect.left,
+      y: rect.top,
+      w: rect.width,
+      h: rect.height,
+      u0: 0,
+      v0: 0,
+      u1: 1,
+      v1: 1,
+      color: color,
+      flags: kQuadFlagSolid,
+    );
+  }
+
+  /// Draws the [src] texel rectangle of [texture] into [dst], multiplied by
+  /// [color].
+  ///
+  /// Set [premultiplied] when the texture stores premultiplied alpha, as a
+  /// texture wrapping a `dart:ui` image does. Engine textures loaded from
+  /// image bytes store straight alpha.
+  void drawTextureRect(
+    gpu.Texture texture,
+    ui.Rect src,
+    ui.Rect dst, {
+    ui.Color color = const ui.Color(0xFFFFFFFF),
+    bool premultiplied = false,
+    CanvasFilter filter = CanvasFilter.linear,
+  }) {
+    final iw = 1.0 / texture.width;
+    final ih = 1.0 / texture.height;
+    _quad(
+      texture: texture,
+      filter: filter,
+      x: dst.left,
+      y: dst.top,
+      w: dst.width,
+      h: dst.height,
+      u0: src.left * iw,
+      v0: src.top * ih,
+      u1: src.right * iw,
+      v1: src.bottom * ih,
+      color: color,
+      flags: premultiplied ? 0 : kQuadFlagStraightAlpha,
+    );
+  }
+
+  /// Draws sprites from [texture] the way `Canvas.drawRawAtlas` does. Each
+  /// sprite `i` takes the texel rectangle `rects[4i..4i+3]` (left, top,
+  /// right, bottom) and places it with the rotation-scale transform
+  /// `transforms[4i..4i+3]` (scos, ssin, tx, ty). [colors], when given,
+  /// tints each sprite (ARGB ints, multiplied into the texel).
+  void drawAtlas(
+    gpu.Texture texture,
+    Float32List transforms,
+    Float32List rects, {
+    Int32List? colors,
+    bool premultiplied = false,
+    CanvasFilter filter = CanvasFilter.linear,
+  }) {
+    final count = rects.length ~/ 4;
+    assert(transforms.length >= count * 4);
+    assert(colors == null || colors.length >= count);
+    final iw = 1.0 / texture.width;
+    final ih = 1.0 / texture.height;
+    final s = _stack;
+    final o = _o;
+    final a = s[o], b = s[o + 1], c = s[o + 2], d = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    final flags = premultiplied ? 0 : kQuadFlagStraightAlpha;
+    for (var i = 0; i < count; i++) {
+      final r = i * 4;
+      final left = rects[r], top = rects[r + 1];
+      final w = rects[r + 2] - left, h = rects[r + 3] - top;
+      final scos = transforms[r], ssin = transforms[r + 1];
+      // The sprite's local edges, then through the current transform.
+      final lxX = scos * w, lxY = ssin * w;
+      final lyX = -ssin * h, lyY = scos * h;
+      final ox = transforms[r + 2], oy = transforms[r + 3];
+      var cr = s[o + 10], cg = s[o + 11], cb = s[o + 12], ca = s[o + 13];
+      if (colors != null) {
+        final argb = colors[i];
+        ca *= ((argb >> 24) & 0xFF) / 255.0;
+        cr *= ((argb >> 16) & 0xFF) / 255.0;
+        cg *= ((argb >> 8) & 0xFF) / 255.0;
+        cb *= (argb & 0xFF) / 255.0;
+      }
+      records.add(
+        texture: texture,
+        filter: filter,
+        blendMode: _blendMode,
+        hasScissor: s[o + 6] <= s[o + 8],
+        scissorLeft: s[o + 6],
+        scissorTop: s[o + 7],
+        scissorRight: s[o + 8],
+        scissorBottom: s[o + 9],
+        axX: a * lxX + c * lxY,
+        axY: b * lxX + d * lxY,
+        ayX: a * lyX + c * lyY,
+        ayY: b * lyX + d * lyY,
+        originX: a * ox + c * oy + tx,
+        originY: b * ox + d * oy + ty,
+        u0: left * iw,
+        v0: top * ih,
+        u1: rects[r + 2] * iw,
+        v1: rects[r + 3] * ih,
+        r: cr,
+        g: cg,
+        b: cb,
+        a: ca,
+        flags: flags,
+      );
+    }
+  }
+
+  void _quad({
+    required gpu.Texture? texture,
+    required CanvasFilter filter,
+    required double x,
+    required double y,
+    required double w,
+    required double h,
+    required double u0,
+    required double v0,
+    required double u1,
+    required double v1,
+    required ui.Color color,
+    required int flags,
+  }) {
+    final s = _stack;
+    final o = _o;
+    final a = s[o], b = s[o + 1], c = s[o + 2], d = s[o + 3];
+    records.add(
+      texture: texture,
+      filter: filter,
+      blendMode: _blendMode,
+      hasScissor: s[o + 6] <= s[o + 8],
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      axX: a * w,
+      axY: b * w,
+      ayX: c * h,
+      ayY: d * h,
+      originX: a * x + c * y + s[o + 4],
+      originY: b * x + d * y + s[o + 5],
+      u0: u0,
+      v0: v0,
+      u1: u1,
+      v1: v1,
+      r: color.r * s[o + 10],
+      g: color.g * s[o + 11],
+      b: color.b * s[o + 12],
+      a: color.a * s[o + 13],
+      flags: flags,
+    );
+  }
+}
