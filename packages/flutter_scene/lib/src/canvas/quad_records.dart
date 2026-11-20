@@ -30,8 +30,14 @@ const int kQuadFlagSolid = 1;
 /// premultiplies after sampling.
 const int kQuadFlagStraightAlpha = 2;
 
-/// How a run samples its texture.
-enum CanvasFilter { nearest, linear }
+/// Record flag for sampling the texture's mip chain rather than its base
+/// level.
+const int kQuadFlagMipmapped = 4;
+
+/// How a run samples its texture. [nearest] and [linear] read only the base
+/// level, as Flutter does for `FilterQuality.none` and `low`; [mipmapped]
+/// filters across the mip chain, for `medium` and `high`.
+enum CanvasFilter { nearest, linear, mipmapped }
 
 /// The render state shared by consecutive records. A record whose state
 /// differs from the previous one starts a new run, and each run is one

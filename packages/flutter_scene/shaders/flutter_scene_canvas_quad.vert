@@ -21,8 +21,8 @@ in vec4 i_color;  // premultiplied RGBA multiplied into the texel
 out vec2 v_uv;
 out vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
-// texture that needs premultiplying.
-out vec2 v_mode;
+// texture that needs premultiplying, z is 1 to sample mipmapped.
+out vec3 v_mode;
 
 void main() {
   vec2 p = i_origin.xy + i_axes.xy * corner.x + i_axes.zw * corner.y;
@@ -31,5 +31,6 @@ void main() {
   v_color = i_color;
   // Flag bits decoded arithmetically; the value is a small exact integer.
   float flags = i_origin.z;
-  v_mode = vec2(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0));
+  v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
+                mod(floor(flags * 0.25), 2.0));
 }

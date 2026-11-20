@@ -294,7 +294,7 @@ final class DrawList2D {
       g: color.g,
       b: color.b,
       a: color.a,
-      flags: premultiplied ? 0 : kQuadFlagStraightAlpha,
+      flags: _textureFlags(premultiplied, filter),
     );
   }
 
@@ -320,7 +320,7 @@ final class DrawList2D {
     final o = _o;
     final a = s[o], b = s[o + 1], c = s[o + 2], d = s[o + 3];
     final tx = s[o + 4], ty = s[o + 5];
-    final flags = premultiplied ? 0 : kQuadFlagStraightAlpha;
+    final flags = _textureFlags(premultiplied, filter);
     for (var i = 0; i < count; i++) {
       final r = i * 4;
       final left = rects[r], top = rects[r + 1];
@@ -448,9 +448,13 @@ final class DrawList2D {
       g: g,
       b: b,
       a: a,
-      flags: premultiplied ? 0 : kQuadFlagStraightAlpha,
+      flags: _textureFlags(premultiplied, filter),
     );
   }
+
+  static int _textureFlags(bool premultiplied, CanvasFilter filter) =>
+      (premultiplied ? 0 : kQuadFlagStraightAlpha) |
+      (filter == CanvasFilter.mipmapped ? kQuadFlagMipmapped : 0);
 
   void _quad({
     required gpu.Texture? texture,

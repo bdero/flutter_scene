@@ -6,6 +6,8 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/render_graph.dart'
+    show TransientTextureDescriptor;
 import 'package:flutter_scene/src/scene.dart' show Scene;
 import 'package:flutter_scene/src/surface.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -26,7 +28,18 @@ import 'package:vector_math/vector_math.dart' as vm;
 // TODO(canvas-pacing): hold the previous image when the GPU is
 // Scene.maxGpuFramesInFlight frames behind, as Scene.renderViews does.
 final class CanvasRenderer {
+  /// Creates a renderer. With [msaa] (the default), targets render with 4x
+  /// multisampling where the backend supports it offscreen, which is how
+  /// Impeller antialiases geometry edges, so rotated and unaligned quads match
+  /// what Flutter's canvas draws.
+  CanvasRenderer({bool msaa = true})
+    : multisampled = msaa && gpu.gpuContext.doesSupportOffscreenMSAA;
+
+  /// Whether targets render multisampled.
+  final bool multisampled;
+
   final Surface _surface = Surface();
+  final Set<int> _slotsThisFrame = {};
   final CanvasEncoder _encoder = CanvasEncoder();
   final vm.Matrix4 _view = vm.Matrix4.zero();
   final List<ui.Image> _presented = [];
@@ -72,6 +85,7 @@ final class CanvasRenderer {
   void beginFrame() {
     assert(!_inFrame);
     _inFrame = true;
+    _slotsThisFrame.clear();
     uniformTransients.beginFrame();
     instanceTransients.beginFrame();
     final scheduler = SchedulerBinding.instance;
@@ -112,19 +126,36 @@ final class CanvasRenderer {
       ui.Size(width.toDouble(), height.toDouble()),
       slot,
     );
+    final attachment = gpu.ColorAttachment(
+      texture: target,
+      clearValue: vm.Vector4(
+        clearColor.r * clearColor.a,
+        clearColor.g * clearColor.a,
+        clearColor.b * clearColor.a,
+        clearColor.a,
+      ),
+    );
+    if (multisampled) {
+      final pool = _surface.transientTexturePool(slot);
+      if (_slotsThisFrame.add(slot)) pool.beginFrame();
+      attachment
+        ..texture = pool.acquire(
+          TransientTextureDescriptor(
+            width: width,
+            height: height,
+            format: target.format,
+            sampleCount: 4,
+            storageMode: gpu.StorageMode.deviceTransient,
+            enableShaderReadUsage: false,
+            debugName: 'canvas_msaa',
+          ),
+        )
+        ..resolveTexture = target
+        ..storeAction = gpu.StoreAction.multisampleResolve;
+    }
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
-      gpu.RenderTarget.singleColor(
-        gpu.ColorAttachment(
-          texture: target,
-          clearValue: vm.Vector4(
-            clearColor.r * clearColor.a,
-            clearColor.g * clearColor.a,
-            clearColor.b * clearColor.a,
-            clearColor.a,
-          ),
-        ),
-      ),
+      gpu.RenderTarget.singleColor(attachment),
     );
     // The target rounds up to whole pixels, so map exactly its extent, which
     // keeps one logical pixel at dpr target pixels.

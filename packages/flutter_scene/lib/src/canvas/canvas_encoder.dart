@@ -158,6 +158,14 @@ final class CanvasEncoder {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  static final gpu.SamplerOptions _mipmapped = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+    mipFilter: gpu.MipFilter.linear,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
   static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.nearest,
     magFilter: gpu.MinMagFilter.nearest,
@@ -244,7 +252,11 @@ final class CanvasEncoder {
         pass.bindTexture(
           textureSlot,
           texture,
-          sampler: run.filter == CanvasFilter.nearest ? _nearest : _linear,
+          sampler: switch (run.filter) {
+            CanvasFilter.nearest => _nearest,
+            CanvasFilter.linear => _linear,
+            CanvasFilter.mipmapped => _mipmapped,
+          },
         );
         boundTexture = texture;
         boundFilter = run.filter;

@@ -56,6 +56,12 @@ final class SceneCanvasStats {
   /// Paragraphs drawn on the GPU from a cached rasterization.
   int cachedText = 0;
 
+  /// Microseconds spent rendering segments and compositing them.
+  int segmentMicros = 0;
+
+  /// Microseconds spent recording new text rasterizations.
+  int textRasterMicros = 0;
+
   /// Calls drawn through the wrapped canvas, by [SceneCanvasFallback].
   final Int32List fallbacks = Int32List(SceneCanvasFallback.values.length);
 
@@ -70,6 +76,8 @@ final class SceneCanvasStats {
     gpuDraws = 0;
     segments = 0;
     cachedText = 0;
+    segmentMicros = 0;
+    textRasterMicros = 0;
     fallbacks.fillRange(0, fallbacks.length, 0);
     stateSyncs = 0;
   }
@@ -84,56 +92,80 @@ final class SceneCanvasStats {
     return 'gpu_calls=$gpuCalls gpu_records=$gpuRecords gpu_draws=$gpuDraws '
         'segments=$segments cached_text=$cachedText '
         'fallback_calls=$fallbackCalls '
-        '${reasons.isEmpty ? '' : '($reasons) '}state_syncs=$stateSyncs';
+        '${reasons.isEmpty ? '' : '($reasons) '}state_syncs=$stateSyncs '
+        'segment_us=$segmentMicros text_raster_us=$textRasterMicros';
   }
 }
 
 enum _ClipKind { rect, rrect, rsuperellipse, path }
 
-// One rasterization of a paragraph, keyed by the device scale and subpixel
-// phase it was drawn at.
+// One rasterization of a paragraph. Its pixels are the paragraph's local
+// space under `translate(tx, ty) * linear`, where linear is the device-space
+// linear part of the transform it was drawn with.
 final class _TextRaster {
   _TextRaster({
     required this.image,
-    required this.scaleX,
-    required this.scaleY,
+    required this.a,
+    required this.b,
+    required this.c,
+    required this.d,
     required this.phaseX,
     required this.phaseY,
+    required this.tx,
+    required this.ty,
     required this.pixelWidth,
     required this.pixelHeight,
     required this.frame,
   });
 
   final ui.Image image;
-  final double scaleX;
-  final double scaleY;
-  final double phaseX;
-  final double phaseY;
-  final int pixelWidth;
-  final int pixelHeight;
+  final double a, b, c, d;
+  final double phaseX, phaseY;
+  final double tx, ty;
+  final int pixelWidth, pixelHeight;
   final int frame;
   gpu.Texture? texture;
+  int lastUsed = 0;
 
-  bool matches(double sx, double sy, double px, double py) =>
-      sx == scaleX && sy == scaleY && px == phaseX && py == phaseY;
+  bool matches(
+    double a,
+    double b,
+    double c,
+    double d,
+    double phaseX,
+    double phaseY,
+  ) =>
+      a == this.a &&
+      b == this.b &&
+      c == this.c &&
+      d == this.d &&
+      phaseX == this.phaseX &&
+      phaseY == this.phaseY;
 }
 
-// A paragraph's cached rasterizations: the one being drawn and the one the
-// raster thread is still producing.
+// When a paragraph was last drawn with one transform and phase, and for how
+// many frames in a row.
+final class _TextSighting {
+  double a = 0, b = 0, c = 0, d = 0, phaseX = 0, phaseY = 0;
+  int lastFrame = -1;
+  int streak = 0;
+}
+
+// A paragraph's rasterizations, ready or still being drawn by the raster
+// thread, and where it has been drawn lately.
 final class _ParagraphCache {
   _ParagraphCache(this.width, this.height);
   final double width;
   final double height;
-  _TextRaster? current;
-  _TextRaster? pending;
-  // The key the paragraph was last drawn at, and for how many frames in a row.
-  double lastScaleX = 0, lastScaleY = 0, lastPhaseX = -1, lastPhaseY = -1;
-  int stableFrames = 0;
-  int lastFrame = -1;
+  final List<_TextRaster> rasters = [];
+  final List<_TextSighting> sightings = [];
+  int lastRasterFrame = -1;
 
   void dispose() {
-    current?.image.dispose();
-    pending?.image.dispose();
+    for (final raster in rasters) {
+      raster.image.dispose();
+    }
+    rasters.clear();
   }
 }
 
@@ -206,20 +238,20 @@ final class _Level {
 /// where and why, which points at what to move to [DrawList2D] next.
 ///
 /// Text that keeps its laid-out [ui.Paragraph] across frames, as text
-/// components usually do, is rasterized at its device scale and subpixel
-/// phase and then drawn as a texture inside the open segment, pixel for pixel
-/// while it holds still, so labels among sprites do not split segments.
+/// components usually do, is rasterized with its device transform and
+/// subpixel phase and then drawn as a texture inside the open segment, pixel
+/// for pixel while it holds still, so labels among sprites do not split
+/// segments.
 ///
 /// GPU content is limited to the area given to [begin]. Blend modes other than
 /// `srcOver` fall back, since a segment cannot read what the wrapped canvas
 /// holds beneath it.
 // TODO(scene-canvas-blend): accept destination-reading blend modes in the
 // first segment when the caller declares the area's backdrop.
-// TODO(scene-canvas-text): rasterize text again while it keeps moving when
-// profiling shows resampled text matters, and pack rasterizations into shared
-// pages so labels stop breaking runs.
+// TODO(scene-canvas-text): pack text rasterizations into shared pages so
+// labels stop breaking runs.
 // TODO(scene-canvas-aa): draw antialiased rectangles with unaligned edges on
-// the GPU once the analytic shapes lane lands.
+// the GPU once the analytic shapes lane matches Impeller's edge coverage.
 final class SceneCanvas implements ui.Canvas {
   SceneCanvas({this.maxSegments = 8});
 
@@ -229,7 +261,7 @@ final class SceneCanvas implements ui.Canvas {
   /// Counters for the frame most recently ended.
   final SceneCanvasStats stats = SceneCanvasStats();
 
-  final CanvasRenderer _renderer = CanvasRenderer();
+  late final CanvasRenderer _renderer = CanvasRenderer();
   final DrawList2D _list = DrawList2D(initialCapacity: 1024);
   static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
   static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
@@ -265,6 +297,7 @@ final class SceneCanvas implements ui.Canvas {
   final vm.Matrix4 _inverse = vm.Matrix4.zero();
   final vm.Matrix4 _delta = vm.Matrix4.zero();
   final vm.Matrix4 _goal = vm.Matrix4.zero();
+  final Stopwatch _watch = Stopwatch();
   final ui.Paint _compositePaint = ui.Paint()
     ..filterQuality = ui.FilterQuality.none;
 
@@ -874,6 +907,9 @@ final class SceneCanvas implements ui.Canvas {
     _segmentOpen = false;
     if (_list.length == 0) return;
     stats.gpuDraws += _list.runCount;
+    _watch
+      ..reset()
+      ..start();
     final segment = _renderer.renderSegment(
       _list.records,
       _area,
@@ -889,6 +925,7 @@ final class SceneCanvas implements ui.Canvas {
       segment.destination,
       _compositePaint,
     );
+    stats.segmentMicros += _watch.elapsedMicroseconds;
   }
 
   // Why a GPU call with [paint] must fall back, or null when it need not.
@@ -923,10 +960,16 @@ final class SceneCanvas implements ui.Canvas {
     return texture;
   }
 
+  // How Flutter samples an image drawn with [paint].
   static CanvasFilter _filterOf(ui.Paint paint) =>
-      paint.filterQuality == ui.FilterQuality.none
-      ? CanvasFilter.nearest
-      : CanvasFilter.linear;
+      switch (paint.filterQuality) {
+        ui.FilterQuality.none => CanvasFilter.nearest,
+        ui.FilterQuality.low => CanvasFilter.linear,
+        // TODO(scene-canvas-cubic): Flutter draws high as bicubic; mipmapped
+        // linear is the closest this shader samples.
+        ui.FilterQuality.medium ||
+        ui.FilterQuality.high => CanvasFilter.mipmapped,
+      };
 
   // ---------------------------------------------------------------------------
   // GPU-capable draws.
@@ -940,20 +983,40 @@ final class SceneCanvas implements ui.Canvas {
     }
     if (blocker == null) {
       if (_top.emptyClip) return;
-      _localBounds(dst.left, dst.top, dst.right, dst.bottom);
+      // Like Flutter, draw only the part of src inside the image, with dst
+      // shrunk to match, rather than smearing edge texels across the rest.
+      var sl = src.left, st = src.top, sr = src.right, sb = src.bottom;
+      var dl = dst.left, dt = dst.top, dr = dst.right, db = dst.bottom;
+      final iw = image.width.toDouble(), ih = image.height.toDouble();
+      if (sl < 0 || st < 0 || sr > iw || sb > ih) {
+        if (sr <= sl || sb <= st) return;
+        final kx = (dr - dl) / (sr - sl), ky = (db - dt) / (sb - st);
+        final cl = math.max(sl, 0.0), ct = math.max(st, 0.0);
+        final cr = math.min(sr, iw), cb = math.min(sb, ih);
+        if (cr <= cl || cb <= ct) return;
+        dl = dst.left + (cl - sl) * kx;
+        dr = dst.left + (cr - sl) * kx;
+        dt = dst.top + (ct - st) * ky;
+        db = dst.top + (cb - st) * ky;
+        sl = cl;
+        st = ct;
+        sr = cr;
+        sb = cb;
+      }
+      _localBounds(dl, dt, dr, db);
       _clipBounds();
       if (_bRight <= _bLeft || _bBottom <= _bTop) return;
       if (_admitGpu()) {
         _list.drawTextureRectComponents(
           texture!,
-          src.left,
-          src.top,
-          src.right,
-          src.bottom,
-          dst.left,
-          dst.top,
-          dst.right,
-          dst.bottom,
+          sl,
+          st,
+          sr,
+          sb,
+          dl,
+          dt,
+          dr,
+          db,
           a: paint.color.a,
           premultiplied: true,
           filter: _filterOf(paint),
@@ -984,6 +1047,8 @@ final class SceneCanvas implements ui.Canvas {
   // Whether a rectangle with [paint] needs antialiasing the GPU path does not
   // give it yet: an antialiased paint and an edge off the pixel grid.
   bool _needsEdgeAntialiasing(ui.Paint paint) {
+    // Impeller antialiases rects analytically, so multisampling does not
+    // reproduce their edges; only images are drawn without antialiasing.
     if (!paint.isAntiAlias) return false;
     final m = _top.matrix;
     if (!((m[1] == 0 && m[4] == 0) || (m[0] == 0 && m[5] == 0))) return true;
@@ -1327,16 +1392,19 @@ final class SceneCanvas implements ui.Canvas {
   );
 
   static const int _maxTextPixels = 2048;
+  static const int _maxTextRasters = 4;
+  static const int _maxTextSightings = 8;
 
   // Draws [paragraph] from a cached rasterization inside the open segment.
   // Returns false when no rasterization is ready yet, so the call falls back.
   //
-  // Text is rasterized at the device scale and subpixel phase it is drawn at,
-  // and drawn back pixel for pixel when they still match, which reproduces
-  // drawing it directly. Text that moved draws from the last rasterization,
-  // resampled, and is rasterized again once it has held still for two frames,
-  // so moving labels do not cost a rasterization every frame. A scale change
-  // rasterizes again at once.
+  // Text is rasterized with the device-space transform and subpixel phase it
+  // is drawn at, and drawn back pixel for pixel when those still match, which
+  // reproduces drawing it directly, rotated text included. Otherwise it draws
+  // resampled from its latest rasterization, and is rasterized again once the
+  // new transform and phase have held for two frames (so moving labels do not
+  // cost a rasterization every frame), or sooner when the scale has drifted
+  // far enough that resampling would blur or alias.
   bool _drawCachedText(
     ui.Paragraph paragraph,
     ui.Offset offset,
@@ -1346,31 +1414,31 @@ final class SceneCanvas implements ui.Canvas {
     if (!_affine || !width.isFinite) return false;
     final m = _top.matrix;
     final dpr = _pixelRatio;
-    final axisAligned = m[1] == 0 && m[4] == 0 && m[0] > 0 && m[5] > 0;
-    // The device scale per axis, and where the padded box's corner lands in
-    // target pixels.
-    final double scaleX, scaleY;
-    var phaseX = 0.0, phaseY = 0.0;
-    double deviceX = 0, deviceY = 0;
-    if (axisAligned) {
-      scaleX = m[0] * dpr;
-      scaleY = m[5] * dpr;
-      deviceX = (m[0] * (offset.dx - pad) + m[12]) * dpr;
-      deviceY = (m[5] * (offset.dy - pad) + m[13]) * dpr;
-      // Quantized so float noise does not read as movement.
-      phaseX = ((deviceX - deviceX.floorToDouble()) * 64).round() / 64;
-      phaseY = ((deviceY - deviceY.floorToDouble()) * 64).round() / 64;
-    } else {
-      scaleX = scaleY =
-          math.max(
-            math.sqrt(m[0] * m[0] + m[1] * m[1]),
-            math.sqrt(m[4] * m[4] + m[5] * m[5]),
-          ) *
-          dpr;
+    final a = m[0] * dpr, b = m[1] * dpr, c = m[4] * dpr, d = m[5] * dpr;
+    final tx = m[12] * dpr, ty = m[13] * dpr;
+    final det = a * d - b * c;
+    if (det == 0) return false;
+    // The padded box in device pixels.
+    final l = offset.dx - pad, t = offset.dy - pad;
+    final r = offset.dx + width + pad, bt = offset.dy + paragraph.height + pad;
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+    for (var corner = 0; corner < 4; corner++) {
+      final x = corner.isEven ? l : r;
+      final y = corner < 2 ? t : bt;
+      final px = a * x + c * y + tx;
+      final py = b * x + d * y + ty;
+      minX = math.min(minX, px);
+      maxX = math.max(maxX, px);
+      minY = math.min(minY, py);
+      maxY = math.max(maxY, py);
     }
-    if (scaleX <= 0 || scaleY <= 0) return false;
-    final pixelWidth = ((width + 2 * pad) * scaleX).ceil() + 1;
-    final pixelHeight = ((paragraph.height + 2 * pad) * scaleY).ceil() + 1;
+    final originX = minX.floorToDouble(), originY = minY.floorToDouble();
+    // Quantized so float noise does not read as movement.
+    final phaseX = ((minX - originX) * 64).round() / 64;
+    final phaseY = ((minY - originY) * 64).round() / 64;
+    final pixelWidth = (maxX - originX).ceil() + 1;
+    final pixelHeight = (maxY - originY).ceil() + 1;
     if (pixelWidth > _maxTextPixels || pixelHeight > _maxTextPixels) {
       return false;
     }
@@ -1385,126 +1453,192 @@ final class SceneCanvas implements ui.Canvas {
         paragraph.height,
       );
     }
-    // Promote a finished rasterization. One becomes adoptable only after the
+    final rasters = cache.rasters;
+
+    // Adopt finished rasterizations. One becomes adoptable only after the
     // raster thread has drawn it, so never in the frame it was made.
-    final pending = cache.pending;
-    if (pending != null && pending.frame != _frame) {
-      final texture = gpu.gpuHost.imageToTexture(pending.image);
+    for (var i = rasters.length - 1; i >= 0; i--) {
+      final raster = rasters[i];
+      if (raster.texture != null || raster.frame == _frame) continue;
+      final texture = gpu.gpuHost.imageToTexture(raster.image);
       if (texture != null) {
-        pending.texture = texture;
-        cache.current?.image.dispose();
-        cache
-          ..current = pending
-          ..pending = null;
-      } else if (_frame - pending.frame > 4) {
-        // This backend cannot adopt it; stop trying.
-        pending.image.dispose();
-        cache.pending = null;
-        return false;
+        raster.texture = texture;
+      } else if (_frame - raster.frame > 4) {
+        // This backend cannot adopt it.
+        raster.image.dispose();
+        rasters.removeAt(i);
       }
     }
-    if (cache.lastFrame != _frame) {
-      cache.lastFrame = _frame;
-      final same =
-          scaleX == cache.lastScaleX &&
-          scaleY == cache.lastScaleY &&
-          phaseX == cache.lastPhaseX &&
-          phaseY == cache.lastPhaseY;
-      cache
-        ..stableFrames = same ? cache.stableFrames + 1 : 0
-        ..lastScaleX = scaleX
-        ..lastScaleY = scaleY
-        ..lastPhaseX = phaseX
-        ..lastPhaseY = phaseY;
-    }
-    final current = cache.current;
-    final upToDate =
-        current != null && current.matches(scaleX, scaleY, phaseX, phaseY);
-    final pendingUpToDate =
-        cache.pending?.matches(scaleX, scaleY, phaseX, phaseY) ?? false;
-    // A new scale rasterizes at once, since resampling across scales blurs or
-    // aliases. A new phase alone means the text moved, so it waits until the
-    // text holds still.
-    final scaleChanged =
-        current == null || current.scaleX != scaleX || current.scaleY != scaleY;
-    if (!upToDate &&
-        !pendingUpToDate &&
-        (scaleChanged || cache.stableFrames >= 2)) {
-      cache.pending?.image.dispose();
-      final recorder = ui.PictureRecorder();
-      ui.Canvas(recorder)
-        ..translate(phaseX, phaseY)
-        ..scale(scaleX, scaleY)
-        ..translate(pad, pad)
-        ..drawParagraph(paragraph, ui.Offset.zero);
-      final picture = recorder.endRecording();
-      cache.pending = _TextRaster(
-        image: picture.toImageSync(pixelWidth, pixelHeight),
-        scaleX: scaleX,
-        scaleY: scaleY,
-        phaseX: phaseX,
-        phaseY: phaseY,
-        pixelWidth: pixelWidth,
-        pixelHeight: pixelHeight,
-        frame: _frame,
-      );
-      picture.dispose();
-    }
-    if (current == null) return false;
 
-    final texture = current.texture!;
-    final pw = current.pixelWidth.toDouble();
-    final ph = current.pixelHeight.toDouble();
-    if (upToDate && axisAligned) {
-      // Pixel for pixel in base space, at the whole-pixel corner.
-      final left = deviceX.floorToDouble() / dpr;
-      final top = deviceY.floorToDouble() / dpr;
-      _bLeft = left;
-      _bTop = top;
-      _bRight = left + pw / dpr;
-      _bBottom = top + ph / dpr;
-      _clipBounds();
-      if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
-      if (!_admitGpu()) return false;
-      _list
-        ..setTransform(1, 0, 0, 1, 0, 0)
-        ..drawTextureRectComponents(
-          texture,
-          0,
-          0,
-          pw,
-          ph,
-          left,
-          top,
-          left + pw / dpr,
-          top + ph / dpr,
-          premultiplied: true,
-          filter: CanvasFilter.nearest,
+    // How long this transform and phase have held.
+    _TextSighting? sighting;
+    for (final candidate in cache.sightings) {
+      if (candidate.a == a &&
+          candidate.b == b &&
+          candidate.c == c &&
+          candidate.d == d &&
+          candidate.phaseX == phaseX &&
+          candidate.phaseY == phaseY) {
+        sighting = candidate;
+        break;
+      }
+    }
+    if (sighting == null) {
+      if (cache.sightings.length < _maxTextSightings) {
+        sighting = _TextSighting();
+        cache.sightings.add(sighting);
+      } else {
+        sighting = cache.sightings.reduce(
+          (x, y) => x.lastFrame <= y.lastFrame ? x : y,
+        )..lastFrame = -1;
+      }
+      sighting
+        ..a = a
+        ..b = b
+        ..c = c
+        ..d = d
+        ..phaseX = phaseX
+        ..phaseY = phaseY;
+    }
+    if (sighting.lastFrame != _frame) {
+      sighting.streak = sighting.lastFrame == _frame - 1
+          ? sighting.streak + 1
+          : 0;
+      sighting.lastFrame = _frame;
+    }
+
+    _TextRaster? exact;
+    _TextRaster? latest;
+    var keyed = false;
+    for (final raster in rasters) {
+      if (raster.matches(a, b, c, d, phaseX, phaseY)) {
+        keyed = true;
+        if (raster.texture != null) exact = raster;
+      }
+      if (raster.texture != null &&
+          (latest == null || raster.frame > latest.frame)) {
+        latest = raster;
+      }
+    }
+
+    if (!keyed) {
+      var rasterize = latest == null || sighting.streak >= 2;
+      if (!rasterize && _frame - cache.lastRasterFrame >= 8) {
+        // Resampling across a large scale change blurs or aliases.
+        final ratio = math.sqrt(
+          det.abs() / (latest.a * latest.d - latest.b * latest.c).abs(),
         );
+        rasterize = ratio > 1.5 || ratio < 1 / 1.5;
+      }
+      if (rasterize) {
+        if (rasters.length >= _maxTextRasters) {
+          final oldest = rasters.reduce(
+            (x, y) => x.lastUsed <= y.lastUsed ? x : y,
+          );
+          oldest.image.dispose();
+          rasters.remove(oldest);
+          if (identical(oldest, latest)) latest = null;
+        }
+        final rasterStart = _watch.elapsedMicroseconds;
+        _watch.start();
+        final rasterX = tx - originX, rasterY = ty - originY;
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder)
+          ..transform(
+            Float64List.fromList([
+              a, b, 0, 0, //
+              c, d, 0, 0, //
+              0, 0, 1, 0, //
+              rasterX, rasterY, 0, 1, //
+            ]),
+          )
+          ..drawParagraph(paragraph, offset);
+        final picture = recorder.endRecording();
+        rasters.add(
+          _TextRaster(
+            image: picture.toImageSync(pixelWidth, pixelHeight),
+            a: a,
+            b: b,
+            c: c,
+            d: d,
+            phaseX: phaseX,
+            phaseY: phaseY,
+            tx: rasterX,
+            ty: rasterY,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            frame: _frame,
+          ),
+        );
+        picture.dispose();
+        cache.lastRasterFrame = _frame;
+        stats.textRasterMicros += _watch.elapsedMicroseconds - rasterStart;
+      }
+    }
+
+    final source = exact ?? latest;
+    if (source == null) return false;
+    source.lastUsed = _frame;
+    final pw = source.pixelWidth.toDouble();
+    final ph = source.pixelHeight.toDouble();
+    // Raster pixel q maps to local p = linear^-1 (q - t), then to base space
+    // through the current transform: base = (L linear^-1 (q - t) + T) / dpr.
+    final double ma, mb, mc, md, mx, my;
+    if (exact != null) {
+      // Pixel for pixel, at the whole-pixel corner.
+      ma = 1 / dpr;
+      mb = 0;
+      mc = 0;
+      md = 1 / dpr;
+      mx = originX / dpr;
+      my = originY / dpr;
     } else {
-      // Resampled from the last rasterization, in local space. Its pixel
-      // (0, 0) sat phase pixels before the padded corner.
-      final left = offset.dx - pad - current.phaseX / current.scaleX;
-      final top = offset.dy - pad - current.phaseY / current.scaleY;
-      final right = left + pw / current.scaleX;
-      final bottom = top + ph / current.scaleY;
-      _localBounds(left, top, right, bottom);
-      _clipBounds();
-      if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
-      if (!_admitGpu()) return false;
-      _list.drawTextureRectComponents(
-        texture,
+      final sd = source.a * source.d - source.b * source.c;
+      final ia = source.d / sd, ib = -source.b / sd;
+      final ic = -source.c / sd, id = source.a / sd;
+      // K = L * inverse(linear), in device pixels.
+      final ka = a * ia + c * ib, kb = b * ia + d * ib;
+      final kc = a * ic + c * id, kd = b * ic + d * id;
+      ma = ka / dpr;
+      mb = kb / dpr;
+      mc = kc / dpr;
+      md = kd / dpr;
+      mx = (tx - (ka * source.tx + kc * source.ty)) / dpr;
+      my = (ty - (kb * source.tx + kd * source.ty)) / dpr;
+    }
+    // The quad's box in base space.
+    _bLeft = double.infinity;
+    _bTop = double.infinity;
+    _bRight = double.negativeInfinity;
+    _bBottom = double.negativeInfinity;
+    for (var corner = 0; corner < 4; corner++) {
+      final x = corner.isEven ? 0.0 : pw;
+      final y = corner < 2 ? 0.0 : ph;
+      final bx = ma * x + mc * y + mx;
+      final by = mb * x + md * y + my;
+      _bLeft = math.min(_bLeft, bx);
+      _bRight = math.max(_bRight, bx);
+      _bTop = math.min(_bTop, by);
+      _bBottom = math.max(_bBottom, by);
+    }
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    _list
+      ..setTransform(ma, mb, mc, md, mx, my)
+      ..drawTextureRectComponents(
+        source.texture!,
         0,
         0,
         pw,
         ph,
-        left,
-        top,
-        right,
-        bottom,
+        0,
+        0,
+        pw,
+        ph,
         premultiplied: true,
+        filter: exact != null ? CanvasFilter.nearest : CanvasFilter.linear,
       );
-    }
     stats.gpuCalls++;
     stats.gpuRecords++;
     stats.cachedText++;
