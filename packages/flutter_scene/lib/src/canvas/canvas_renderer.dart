@@ -1,5 +1,6 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -29,7 +30,12 @@ final class CanvasRenderer {
   final CanvasEncoder _encoder = CanvasEncoder();
   final vm.Matrix4 _view = vm.Matrix4.zero();
   final List<ui.Image> _presented = [];
-  static const int _keptPresentedImages = 3;
+  // Every segment of a frame presents an image, so keep a few frames' worth.
+  static const int _keptPresentedImages = 24;
+  bool _inFrame = false;
+
+  static double _defaultPixelRatio() =>
+      ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
 
   /// Draws [records] into [canvas] over [area].
   ///
@@ -44,14 +50,28 @@ final class CanvasRenderer {
     ui.FilterQuality filterQuality = ui.FilterQuality.low,
   }) {
     if (!Scene.isReadyToRender || area.isEmpty) return;
-    final dpr =
-        pixelRatio ??
-        ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
-        1.0;
-    final width = (area.width * dpr).ceil();
-    final height = (area.height * dpr).ceil();
-    if (width < 1 || height < 1) return;
+    beginFrame();
+    final segment = renderSegment(
+      records,
+      area,
+      pixelRatio: pixelRatio,
+      clearColor: clearColor,
+    );
+    endFrame();
+    if (segment == null) return;
+    canvas.drawImageRect(
+      segment.image,
+      segment.source,
+      segment.destination,
+      ui.Paint()..filterQuality = filterQuality,
+    );
+  }
 
+  /// Starts a frame of one or more [renderSegment] calls.
+  @internal
+  void beginFrame() {
+    assert(!_inFrame);
+    _inFrame = true;
     uniformTransients.beginFrame();
     instanceTransients.beginFrame();
     final scheduler = SchedulerBinding.instance;
@@ -60,9 +80,37 @@ final class CanvasRenderer {
           ? scheduler.currentSystemFrameTimeStamp
           : null,
     );
+  }
+
+  /// Ends the frame started by [beginFrame].
+  @internal
+  void endFrame() {
+    assert(_inFrame);
+    _inFrame = false;
+    rendererSubmissions.endFrame();
+  }
+
+  /// Renders [records] into a target covering [area] and returns it as an
+  /// image with the rectangles to draw it with, or null when the area has no
+  /// pixels. Segment [slot] has its own target ring, so the segments of one
+  /// frame never share a target.
+  @internal
+  ({ui.Image image, ui.Rect source, ui.Rect destination})? renderSegment(
+    QuadRecordList records,
+    ui.Rect area, {
+    double? pixelRatio,
+    int slot = 0,
+    ui.Color clearColor = const ui.Color(0x00000000),
+  }) {
+    assert(_inFrame);
+    final dpr = pixelRatio ?? _defaultPixelRatio();
+    final width = (area.width * dpr).ceil();
+    final height = (area.height * dpr).ceil();
+    if (width < 1 || height < 1) return null;
 
     final target = _surface.getNextSwapchainColorTexture(
       ui.Size(width.toDouble(), height.toDouble()),
+      slot,
     );
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
@@ -95,18 +143,16 @@ final class CanvasRenderer {
       uniforms: uniformTransients,
     );
     rendererSubmissions.submit(commandBuffer);
-    rendererSubmissions.endFrame();
 
     final image = gpu.gpuHost.textureToImage(target);
     _presented.add(image);
     while (_presented.length > _keptPresentedImages) {
       _presented.removeAt(0).dispose();
     }
-    canvas.drawImageRect(
-      image,
-      ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      extent,
-      ui.Paint()..filterQuality = filterQuality,
+    return (
+      image: image,
+      source: ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      destination: extent,
     );
   }
 

@@ -1,0 +1,1480 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/scene.dart' show Scene;
+import 'package:vector_math/vector_math_64.dart' as vm;
+
+/// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
+/// GPU.
+enum SceneCanvasFallback {
+  /// A call with no GPU path yet (paths, pictures, shadows, vertices, rounded
+  /// shapes), or text the first frame it appears at a scale.
+  call,
+
+  /// A paint with a shader, filter, mask, inverted colors, a stroke, or a
+  /// blend mode other than `srcOver`.
+  paint,
+
+  /// A transform with perspective.
+  transform,
+
+  /// Inside a clip that is not an axis-aligned rectangle.
+  clip,
+
+  /// Inside a `saveLayer`.
+  layer,
+
+  /// An image whose texture the GPU backend cannot adopt.
+  image,
+
+  /// An antialiased rectangle whose edges do not land on pixel boundaries.
+  edges,
+
+  /// The frame already used [SceneCanvas.maxSegments] GPU segments.
+  segments,
+}
+
+/// Counters for the last [SceneCanvas] frame.
+final class SceneCanvasStats {
+  /// Calls drawn as GPU records.
+  int gpuCalls = 0;
+
+  /// Records the GPU calls wrote (an atlas call writes one per sprite).
+  int gpuRecords = 0;
+
+  /// Instanced draws across every segment.
+  int gpuDraws = 0;
+
+  /// GPU segments, each one offscreen target composited as one image.
+  int segments = 0;
+
+  /// Paragraphs drawn on the GPU from a cached rasterization.
+  int cachedText = 0;
+
+  /// Calls drawn through the wrapped canvas, by [SceneCanvasFallback].
+  final Int32List fallbacks = Int32List(SceneCanvasFallback.values.length);
+
+  /// Times the wrapped canvas's state was brought up to date for a fallback.
+  int stateSyncs = 0;
+
+  int get fallbackCalls => fallbacks.fold(0, (a, b) => a + b);
+
+  void _reset() {
+    gpuCalls = 0;
+    gpuRecords = 0;
+    gpuDraws = 0;
+    segments = 0;
+    cachedText = 0;
+    fallbacks.fillRange(0, fallbacks.length, 0);
+    stateSyncs = 0;
+  }
+
+  @override
+  String toString() {
+    final reasons = [
+      for (final reason in SceneCanvasFallback.values)
+        if (fallbacks[reason.index] > 0)
+          '${reason.name}=${fallbacks[reason.index]}',
+    ].join(' ');
+    return 'gpu_calls=$gpuCalls gpu_records=$gpuRecords gpu_draws=$gpuDraws '
+        'segments=$segments cached_text=$cachedText '
+        'fallback_calls=$fallbackCalls '
+        '${reasons.isEmpty ? '' : '($reasons) '}state_syncs=$stateSyncs';
+  }
+}
+
+enum _ClipKind { rect, rrect, rsuperellipse, path }
+
+// A paragraph rasterized for drawing as a texture.
+final class _ParagraphRaster {
+  _ParagraphRaster({
+    required this.image,
+    required this.scale,
+    required this.width,
+    required this.height,
+    required this.pixelWidth,
+    required this.pixelHeight,
+  });
+
+  final ui.Image image;
+  final double scale;
+  final double width;
+  final double height;
+  final int pixelWidth;
+  final int pixelHeight;
+  gpu.Texture? texture;
+  int attempts = 0;
+  int lastAttemptFrame = -1;
+}
+
+final class _ClipOp {
+  _ClipKind kind = _ClipKind.rect;
+  Object shape = ui.Rect.zero;
+  ui.ClipOp op = ui.ClipOp.intersect;
+  bool antiAlias = true;
+  final Float64List matrix = Float64List(16);
+}
+
+final class _Level {
+  int id = 0;
+  final Float64List matrix = Float64List(16);
+  // The clip in base space, cumulative over enclosing levels.
+  bool hasClip = false;
+  double clipLeft = 0, clipTop = 0, clipRight = 0, clipBottom = 0;
+  bool complexClip = false;
+  bool emptyClip = false;
+  int layerDepth = 0;
+  // This level's own clips, replayed onto the wrapped canvas when it syncs.
+  final List<_ClipOp> clips = [];
+  int clipCount = 0;
+  // Set when this level is a saveLayer.
+  bool isLayer = false;
+  ui.Rect? layerBounds;
+  ui.Paint? layerPaint;
+  final Float64List layerMatrix = Float64List(16);
+
+  void inherit(_Level parent) {
+    matrix.setAll(0, parent.matrix);
+    hasClip = parent.hasClip;
+    clipLeft = parent.clipLeft;
+    clipTop = parent.clipTop;
+    clipRight = parent.clipRight;
+    clipBottom = parent.clipBottom;
+    complexClip = parent.complexClip;
+    emptyClip = parent.emptyClip;
+    layerDepth = parent.layerDepth;
+    clipCount = 0;
+    isLayer = false;
+    layerBounds = null;
+    layerPaint = null;
+  }
+
+  _ClipOp addClip() {
+    if (clipCount == clips.length) clips.add(_ClipOp());
+    return clips[clipCount++];
+  }
+}
+
+/// A `dart:ui` [ui.Canvas] that draws image, atlas and solid-rectangle calls
+/// on Scene's GPU quad batcher and passes everything else through to a
+/// wrapped canvas, in order.
+///
+/// Wrap one frame of existing Canvas code between [begin] and [end]:
+///
+/// ```dart
+/// sceneCanvas.begin(canvas, size);
+/// paintEverything(sceneCanvas);
+/// sceneCanvas.end();
+/// ```
+///
+/// GPU calls collect into segments, each rendered offscreen and composited
+/// into the wrapped canvas as one image. A fallback call that does not
+/// overlap the open segment draws without closing it, so a frame of sprites
+/// with text on top usually takes one segment. The wrapped canvas only
+/// receives saves, transforms and clips when a fallback call needs them, so
+/// GPU calls cost no native canvas calls at all. [stats] reports what drew
+/// where and why, which points at what to move to [DrawList2D] next.
+///
+/// Text that keeps its laid-out [ui.Paragraph] across frames, as text
+/// components usually do, is rasterized once per scale step and then drawn as
+/// a texture inside the open segment, so labels among sprites do not split
+/// segments.
+///
+/// GPU content is limited to the area given to [begin]. Blend modes other than
+/// `srcOver` fall back, since a segment cannot read what the wrapped canvas
+/// holds beneath it.
+// TODO(scene-canvas-blend): accept destination-reading blend modes in the
+// first segment when the caller declares the area's backdrop.
+// TODO(scene-canvas-text): rasterize text at the exact scale and snap it to
+// the pixel grid, since a quarter-octave bucket minifies it up to 19%.
+// TODO(scene-canvas-aa): draw antialiased rectangles with unaligned edges on
+// the GPU once the analytic shapes lane lands.
+final class SceneCanvas implements ui.Canvas {
+  SceneCanvas({this.maxSegments = 8});
+
+  /// The most GPU segments one frame may open. Past it, GPU calls fall back.
+  final int maxSegments;
+
+  /// Counters for the frame most recently ended.
+  final SceneCanvasStats stats = SceneCanvasStats();
+
+  final CanvasRenderer _renderer = CanvasRenderer();
+  final DrawList2D _list = DrawList2D(initialCapacity: 1024);
+  static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
+  static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
+
+  ui.Canvas? _target;
+  int _frame = 0;
+  int _baseSaveCount = 0;
+  ui.Rect _area = ui.Rect.zero;
+  double _pixelRatio = 1;
+  bool _gpuEnabled = false;
+  final Float64List _baseTransform = Float64List(16);
+  ui.Rect _baseDestinationClip = ui.Rect.zero;
+
+  final List<_Level> _levels = [_Level()];
+  int _depth = 0;
+  int _nextLevelId = 1;
+
+  // What the wrapped canvas holds, relative to its state at begin.
+  final List<int> _appliedIds = [];
+  final List<int> _appliedClipCounts = [];
+  final List<Float64List> _matrixBeforeLevel = [];
+  final Float64List _appliedMatrix = Float64List(16);
+
+  bool _segmentOpen = false;
+  int _segmentCount = 0;
+  double _segLeft = 0, _segTop = 0, _segRight = 0, _segBottom = 0;
+  // Union of fallback draws since the open segment started.
+  bool _passEmpty = true;
+  double _passLeft = 0, _passTop = 0, _passRight = 0, _passBottom = 0;
+  // Bounds scratch filled by the bounds helpers.
+  double _bLeft = 0, _bTop = 0, _bRight = 0, _bBottom = 0;
+
+  final vm.Matrix4 _inverse = vm.Matrix4.zero();
+  final vm.Matrix4 _delta = vm.Matrix4.zero();
+  final vm.Matrix4 _goal = vm.Matrix4.zero();
+  final ui.Paint _compositePaint = ui.Paint()
+    ..filterQuality = ui.FilterQuality.none;
+
+  _Level get _top => _levels[_depth];
+
+  ui.Canvas get _wrappedCanvas {
+    final target = _target;
+    if (target == null) {
+      throw StateError('SceneCanvas used outside begin and end.');
+    }
+    return target;
+  }
+
+  static void _identity(Float64List m) {
+    m.fillRange(0, 16, 0);
+    m[0] = 1;
+    m[5] = 1;
+    m[10] = 1;
+    m[15] = 1;
+  }
+
+  /// Starts a frame drawing into [target] over the area from its current
+  /// origin to [size].
+  ///
+  /// [pixelRatio] defaults to the device pixel ratio times the scale of
+  /// [target]'s current transform, so GPU segments stay sharp under a zoom.
+  void begin(ui.Canvas target, ui.Size size, {double? pixelRatio}) {
+    assert(_target == null, 'begin called twice without end');
+    _target = target;
+    _frame++;
+    stats._reset();
+    _baseSaveCount = target.getSaveCount();
+    _baseTransform.setAll(0, target.getTransform());
+    _baseDestinationClip = target.getDestinationClipBounds();
+    _area = ui.Offset.zero & size;
+    final m = _baseTransform;
+    final scale = math.max(
+      math.sqrt(m[0] * m[0] + m[1] * m[1]),
+      math.sqrt(m[4] * m[4] + m[5] * m[5]),
+    );
+    _pixelRatio =
+        pixelRatio ??
+        (ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0) *
+            (scale > 0 ? scale : 1);
+    _gpuEnabled = Scene.isReadyToRender;
+    if (_gpuEnabled) _renderer.beginFrame();
+
+    _depth = 0;
+    final base = _levels[0];
+    _identity(base.matrix);
+    base
+      ..id = _nextLevelId++
+      ..hasClip = false
+      ..complexClip = false
+      ..emptyClip = false
+      ..layerDepth = 0
+      ..clipCount = 0
+      ..isLayer = false;
+    _segmentOpen = false;
+    _segmentCount = 0;
+    _resetTarget();
+  }
+
+  /// Ends the frame, compositing the last GPU segment and restoring the
+  /// wrapped canvas to its state at [begin].
+  void end() {
+    final target = _wrappedCanvas;
+    _flushSegment();
+    target.restoreToCount(_baseSaveCount);
+    if (_gpuEnabled) _renderer.endFrame();
+    _target = null;
+  }
+
+  // Returns the wrapped canvas to its state at begin, inside one save of our
+  // own so level 0's clips can be undone too.
+  void _resetTarget() {
+    final target = _wrappedCanvas;
+    target.restoreToCount(_baseSaveCount);
+    target.save();
+    _appliedIds
+      ..clear()
+      ..add(_levels[0].id);
+    _appliedClipCounts
+      ..clear()
+      ..add(0);
+    _identity(_appliedMatrix);
+  }
+
+  // ---------------------------------------------------------------------------
+  // State.
+
+  @override
+  void save() {
+    final parent = _top;
+    _depth++;
+    if (_depth == _levels.length) _levels.add(_Level());
+    _top
+      ..inherit(parent)
+      ..id = _nextLevelId++;
+  }
+
+  @override
+  void saveLayer(ui.Rect? bounds, ui.Paint paint) {
+    // Everything before the layer is beneath it, and everything inside it
+    // falls back, so the wrapped canvas opens the layer now.
+    _flushSegment();
+    save();
+    final level = _top
+      ..isLayer = true
+      ..layerBounds = bounds
+      ..layerPaint = _copyPaint(paint);
+    level.layerMatrix.setAll(0, level.matrix);
+    level.layerDepth++;
+    _sync();
+  }
+
+  @override
+  void restore() {
+    if (_depth > 0) _depth--;
+  }
+
+  @override
+  void restoreToCount(int count) {
+    _depth = math.max(0, math.min(_depth, count - 1));
+  }
+
+  @override
+  int getSaveCount() => _depth + 1;
+
+  @override
+  void translate(double dx, double dy) {
+    final m = _top.matrix;
+    m[12] += m[0] * dx + m[4] * dy;
+    m[13] += m[1] * dx + m[5] * dy;
+    m[14] += m[2] * dx + m[6] * dy;
+    m[15] += m[3] * dx + m[7] * dy;
+  }
+
+  @override
+  void scale(double sx, [double? sy]) {
+    final y = sy ?? sx;
+    final m = _top.matrix;
+    m[0] *= sx;
+    m[1] *= sx;
+    m[2] *= sx;
+    m[3] *= sx;
+    m[4] *= y;
+    m[5] *= y;
+    m[6] *= y;
+    m[7] *= y;
+  }
+
+  @override
+  void rotate(double radians) {
+    final c = math.cos(radians);
+    final s = math.sin(radians);
+    final m = _top.matrix;
+    for (var row = 0; row < 4; row++) {
+      final x = m[row];
+      final y = m[4 + row];
+      m[row] = c * x + s * y;
+      m[4 + row] = c * y - s * x;
+    }
+  }
+
+  @override
+  void skew(double sx, double sy) {
+    final m = _top.matrix;
+    for (var row = 0; row < 4; row++) {
+      final x = m[row];
+      final y = m[4 + row];
+      m[row] = x + sy * y;
+      m[4 + row] = sx * x + y;
+    }
+  }
+
+  @override
+  void transform(Float64List matrix4) {
+    final m = _top.matrix;
+    // m = m * t, column-major.
+    for (var row = 0; row < 4; row++) {
+      final a0 = m[row], a1 = m[4 + row], a2 = m[8 + row], a3 = m[12 + row];
+      for (var col = 0; col < 4; col++) {
+        final c = col * 4;
+        m[c + row] =
+            a0 * matrix4[c] +
+            a1 * matrix4[c + 1] +
+            a2 * matrix4[c + 2] +
+            a3 * matrix4[c + 3];
+      }
+    }
+  }
+
+  @override
+  Float64List getTransform() {
+    final result = vm.Matrix4.fromFloat64List(
+      Float64List.fromList(_baseTransform),
+    )..multiply(vm.Matrix4.fromFloat64List(_top.matrix));
+    return result.storage;
+  }
+
+  // Whether the current transform maps the plane z = 0 without perspective.
+  bool get _affine {
+    final m = _top.matrix;
+    return m[3] == 0 && m[7] == 0 && m[15] == 1;
+  }
+
+  _ClipOp _recordClip(_ClipKind kind, Object shape, ui.ClipOp op, bool aa) {
+    final level = _top;
+    final clip = level.addClip()
+      ..kind = kind
+      ..shape = shape
+      ..op = op
+      ..antiAlias = aa;
+    clip.matrix.setAll(0, level.matrix);
+    return clip;
+  }
+
+  @override
+  void clipRect(
+    ui.Rect rect, {
+    ui.ClipOp clipOp = ui.ClipOp.intersect,
+    bool doAntiAlias = true,
+  }) {
+    _recordClip(_ClipKind.rect, rect, clipOp, doAntiAlias);
+    final level = _top;
+    final m = level.matrix;
+    final axisAligned =
+        _affine && ((m[1] == 0 && m[4] == 0) || (m[0] == 0 && m[5] == 0));
+    if (clipOp != ui.ClipOp.intersect || !axisAligned) {
+      level.complexClip = true;
+      return;
+    }
+    _localBounds(rect.left, rect.top, rect.right, rect.bottom);
+    _intersectClip(level);
+  }
+
+  void _intersectClip(_Level level) {
+    if (!level.hasClip) {
+      level
+        ..hasClip = true
+        ..clipLeft = _bLeft
+        ..clipTop = _bTop
+        ..clipRight = _bRight
+        ..clipBottom = _bBottom;
+    } else {
+      level
+        ..clipLeft = math.max(level.clipLeft, _bLeft)
+        ..clipTop = math.max(level.clipTop, _bTop)
+        ..clipRight = math.min(level.clipRight, _bRight)
+        ..clipBottom = math.min(level.clipBottom, _bBottom);
+    }
+    if (level.clipRight <= level.clipLeft ||
+        level.clipBottom <= level.clipTop) {
+      level.emptyClip = true;
+    }
+  }
+
+  void _complexClip(ui.Rect bounds) {
+    final level = _top..complexClip = true;
+    // The shape's bounds still narrow the clip, for overlap tests and the
+    // clip bounds queries.
+    if (_affine) {
+      _localBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
+      _intersectClip(level);
+    }
+  }
+
+  @override
+  void clipRRect(ui.RRect rrect, {bool doAntiAlias = true}) {
+    _recordClip(_ClipKind.rrect, rrect, ui.ClipOp.intersect, doAntiAlias);
+    _complexClip(rrect.outerRect);
+  }
+
+  @override
+  void clipRSuperellipse(
+    ui.RSuperellipse rsuperellipse, {
+    bool doAntiAlias = true,
+  }) {
+    _recordClip(
+      _ClipKind.rsuperellipse,
+      rsuperellipse,
+      ui.ClipOp.intersect,
+      doAntiAlias,
+    );
+    _complexClip(rsuperellipse.outerRect);
+  }
+
+  @override
+  void clipPath(ui.Path path, {bool doAntiAlias = true}) {
+    // Paths are mutable, and the clip must keep the shape it had now.
+    _recordClip(
+      _ClipKind.path,
+      ui.Path.from(path),
+      ui.ClipOp.intersect,
+      doAntiAlias,
+    );
+    _complexClip(path.getBounds());
+  }
+
+  @override
+  ui.Rect getLocalClipBounds() {
+    final level = _top;
+    final clip = level.hasClip
+        ? ui.Rect.fromLTRB(
+            level.clipLeft,
+            level.clipTop,
+            level.clipRight,
+            level.clipBottom,
+          )
+        : _area;
+    if (level.emptyClip) return ui.Rect.zero;
+    final inverse = vm.Matrix4.fromFloat64List(
+      Float64List.fromList(level.matrix),
+    );
+    if (inverse.invert() == 0) return ui.Rect.zero;
+    return _mapRect(inverse.storage, clip);
+  }
+
+  @override
+  ui.Rect getDestinationClipBounds() {
+    final level = _top;
+    if (level.emptyClip) return ui.Rect.zero;
+    if (!level.hasClip) return _baseDestinationClip;
+    return _mapRect(
+      _baseTransform,
+      ui.Rect.fromLTRB(
+        level.clipLeft,
+        level.clipTop,
+        level.clipRight,
+        level.clipBottom,
+      ),
+    ).intersect(_baseDestinationClip);
+  }
+
+  static ui.Rect _mapRect(Float64List m, ui.Rect rect) {
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (var i = 0; i < 4; i++) {
+      final x = i.isEven ? rect.left : rect.right;
+      final y = i < 2 ? rect.top : rect.bottom;
+      final w = m[3] * x + m[7] * y + m[15];
+      final px = (m[0] * x + m[4] * y + m[12]) / w;
+      final py = (m[1] * x + m[5] * y + m[13]) / w;
+      left = math.min(left, px);
+      top = math.min(top, py);
+      right = math.max(right, px);
+      bottom = math.max(bottom, py);
+    }
+    return ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bounds.
+
+  // Sets the bounds scratch to the base-space box of the local rectangle
+  // under the current transform. Requires an affine transform.
+  void _localBounds(double l, double t, double r, double b) {
+    final m = _top.matrix;
+    final x0 = m[0] * l + m[4] * t;
+    final x1 = m[0] * r + m[4] * t;
+    final x2 = m[0] * l + m[4] * b;
+    final x3 = m[0] * r + m[4] * b;
+    final y0 = m[1] * l + m[5] * t;
+    final y1 = m[1] * r + m[5] * t;
+    final y2 = m[1] * l + m[5] * b;
+    final y3 = m[1] * r + m[5] * b;
+    _bLeft = math.min(math.min(x0, x1), math.min(x2, x3)) + m[12];
+    _bRight = math.max(math.max(x0, x1), math.max(x2, x3)) + m[12];
+    _bTop = math.min(math.min(y0, y1), math.min(y2, y3)) + m[13];
+    _bBottom = math.max(math.max(y0, y1), math.max(y2, y3)) + m[13];
+  }
+
+  // Sets the bounds scratch for a fallback draw covering the local rectangle
+  // grown by [inflate], or the whole area when [rect] is null or the
+  // transform has perspective, then clips it.
+  void _fallbackBounds(ui.Rect? rect, [double inflate = 0]) {
+    if (rect == null || !_affine) {
+      _bLeft = _area.left;
+      _bTop = _area.top;
+      _bRight = _area.right;
+      _bBottom = _area.bottom;
+    } else {
+      _localBounds(
+        rect.left - inflate,
+        rect.top - inflate,
+        rect.right + inflate,
+        rect.bottom + inflate,
+      );
+      // One pixel of antialiasing on every side.
+      _bLeft -= 1;
+      _bTop -= 1;
+      _bRight += 1;
+      _bBottom += 1;
+    }
+    _clipBounds();
+  }
+
+  void _clipBounds() {
+    final level = _top;
+    if (!level.hasClip) return;
+    _bLeft = math.max(_bLeft, level.clipLeft);
+    _bTop = math.max(_bTop, level.clipTop);
+    _bRight = math.min(_bRight, level.clipRight);
+    _bBottom = math.min(_bBottom, level.clipBottom);
+  }
+
+  static double _strokeInflation(ui.Paint paint) {
+    if (paint.style == ui.PaintingStyle.fill) return 0;
+    final half = math.max(paint.strokeWidth, 1.0) / 2;
+    return paint.strokeJoin == ui.StrokeJoin.miter
+        ? half * math.max(paint.strokeMiterLimit, 1.0)
+        : half;
+  }
+
+  // Whether the paint's effect can reach outside its geometry by an amount
+  // the bounds cannot know.
+  static bool _unboundedPaint(ui.Paint paint) =>
+      paint.maskFilter != null || paint.imageFilter != null;
+
+  // ---------------------------------------------------------------------------
+  // The wrapped canvas.
+
+  void _setTargetMatrix(Float64List matrix) {
+    var same = true;
+    for (var i = 0; i < 16; i++) {
+      if (_appliedMatrix[i] != matrix[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return;
+    _inverse.setValues(
+      _appliedMatrix[0],
+      _appliedMatrix[1],
+      _appliedMatrix[2],
+      _appliedMatrix[3], //
+      _appliedMatrix[4],
+      _appliedMatrix[5],
+      _appliedMatrix[6],
+      _appliedMatrix[7], //
+      _appliedMatrix[8],
+      _appliedMatrix[9],
+      _appliedMatrix[10],
+      _appliedMatrix[11], //
+      _appliedMatrix[12],
+      _appliedMatrix[13],
+      _appliedMatrix[14],
+      _appliedMatrix[15],
+    );
+    // The applied matrix is never singular (see _sync), so this inverts.
+    _inverse.invert();
+    _delta.setFrom(_inverse);
+    _goal.storage.setAll(0, matrix);
+    _delta.multiply(_goal);
+    _wrappedCanvas.transform(_delta.storage);
+    _appliedMatrix.setAll(0, matrix);
+  }
+
+  void _applyClips(int index) {
+    final level = _levels[index];
+    final target = _wrappedCanvas;
+    for (var i = _appliedClipCounts[index]; i < level.clipCount; i++) {
+      final clip = level.clips[i];
+      _setTargetMatrix(clip.matrix);
+      switch (clip.kind) {
+        case _ClipKind.rect:
+          target.clipRect(
+            clip.shape as ui.Rect,
+            clipOp: clip.op,
+            doAntiAlias: clip.antiAlias,
+          );
+        case _ClipKind.rrect:
+          target.clipRRect(clip.shape as ui.RRect, doAntiAlias: clip.antiAlias);
+        case _ClipKind.rsuperellipse:
+          target.clipRSuperellipse(
+            clip.shape as ui.RSuperellipse,
+            doAntiAlias: clip.antiAlias,
+          );
+        case _ClipKind.path:
+          target.clipPath(clip.shape as ui.Path, doAntiAlias: clip.antiAlias);
+      }
+    }
+    _appliedClipCounts[index] = level.clipCount;
+  }
+
+  // Brings the wrapped canvas to the current save stack, clips and transform.
+  // Returns false when the current transform is singular, in which case the
+  // draw would cover nothing and is skipped.
+  bool _sync() {
+    final m = _top.matrix;
+    if (_affine && m[0] * m[5] - m[1] * m[4] == 0) return false;
+    if (!_affine) {
+      final probe = vm.Matrix4.fromFloat64List(Float64List.fromList(m));
+      if (probe.determinant() == 0) return false;
+    }
+    stats.stateSyncs++;
+    final target = _wrappedCanvas;
+    var kept = 0;
+    final n = math.min(_appliedIds.length, _depth + 1);
+    while (kept < n && _appliedIds[kept] == _levels[kept].id) {
+      kept++;
+    }
+    if (kept == 0) {
+      // Level 0 changed identity; only begin does that, which also resets.
+      _resetTarget();
+      kept = 1;
+    }
+    if (kept < _appliedIds.length) {
+      target.restoreToCount(_baseSaveCount + kept);
+      _appliedMatrix.setAll(0, _matrixBeforeLevel[kept]);
+      _appliedIds.length = kept;
+      _appliedClipCounts.length = kept;
+    }
+    _applyClips(kept - 1);
+    for (var i = kept; i <= _depth; i++) {
+      final level = _levels[i];
+      while (_matrixBeforeLevel.length <= i) {
+        _matrixBeforeLevel.add(Float64List(16));
+      }
+      // A layer's transform is set in the enclosing level, so it is what a
+      // restore of this level returns to.
+      if (level.isLayer) _setTargetMatrix(level.layerMatrix);
+      _matrixBeforeLevel[i].setAll(0, _appliedMatrix);
+      if (level.isLayer) {
+        target.saveLayer(level.layerBounds, level.layerPaint!);
+      } else {
+        target.save();
+      }
+      _appliedIds.add(level.id);
+      _appliedClipCounts.add(0);
+      _applyClips(i);
+    }
+    _setTargetMatrix(m);
+    return true;
+  }
+
+  // Readies the wrapped canvas for a fallback draw whose bounds are in the
+  // scratch, closing the open segment first when they overlap it. Returns
+  // false when the draw can be skipped.
+  bool _fallback(SceneCanvasFallback reason) {
+    if (_top.emptyClip) return false;
+    stats.fallbacks[reason.index]++;
+    if (_segmentOpen) {
+      if (_overlaps(_segLeft, _segTop, _segRight, _segBottom)) {
+        _flushSegment();
+      } else if (_passEmpty) {
+        _passEmpty = false;
+        _passLeft = _bLeft;
+        _passTop = _bTop;
+        _passRight = _bRight;
+        _passBottom = _bBottom;
+      } else {
+        _passLeft = math.min(_passLeft, _bLeft);
+        _passTop = math.min(_passTop, _bTop);
+        _passRight = math.max(_passRight, _bRight);
+        _passBottom = math.max(_passBottom, _bBottom);
+      }
+    }
+    return _sync();
+  }
+
+  bool _overlaps(double l, double t, double r, double b) =>
+      _bLeft < r && l < _bRight && _bTop < b && t < _bBottom;
+
+  // Admits a GPU draw whose bounds are in the scratch into a segment.
+  // Returns false when it has to fall back instead.
+  bool _admitGpu() {
+    if (_segmentOpen &&
+        !_passEmpty &&
+        _overlaps(_passLeft, _passTop, _passRight, _passBottom)) {
+      _flushSegment();
+    }
+    if (!_segmentOpen) {
+      if (_segmentCount >= maxSegments) return false;
+      _segmentOpen = true;
+      _passEmpty = true;
+      _segLeft = _bLeft;
+      _segTop = _bTop;
+      _segRight = _bRight;
+      _segBottom = _bBottom;
+      _list.reset();
+    } else {
+      _segLeft = math.min(_segLeft, _bLeft);
+      _segTop = math.min(_segTop, _bTop);
+      _segRight = math.max(_segRight, _bRight);
+      _segBottom = math.max(_segBottom, _bBottom);
+    }
+    final level = _top;
+    final m = level.matrix;
+    _list.setTransform(m[0], m[1], m[4], m[5], m[12], m[13]);
+    if (level.hasClip) {
+      _list.setLayerClip(
+        level.clipLeft,
+        level.clipTop,
+        level.clipRight,
+        level.clipBottom,
+      );
+    } else {
+      _list.setLayerClip(1, 1, 0, 0);
+    }
+    return true;
+  }
+
+  void _flushSegment() {
+    if (!_segmentOpen) return;
+    _segmentOpen = false;
+    if (_list.length == 0) return;
+    stats.gpuDraws += _list.runCount;
+    final segment = _renderer.renderSegment(
+      _list.records,
+      _area,
+      pixelRatio: _pixelRatio,
+      slot: _segmentCount++,
+    );
+    stats.segments++;
+    if (segment == null) return;
+    _resetTarget();
+    _wrappedCanvas.drawImageRect(
+      segment.image,
+      segment.source,
+      segment.destination,
+      _compositePaint,
+    );
+  }
+
+  // Why a GPU call with [paint] must fall back, or null when it need not.
+  SceneCanvasFallback? _gpuBlocker(ui.Paint? paint) {
+    if (!_gpuEnabled) return SceneCanvasFallback.call;
+    final level = _top;
+    if (level.layerDepth > 0) return SceneCanvasFallback.layer;
+    if (level.complexClip) return SceneCanvasFallback.clip;
+    if (!_affine) return SceneCanvasFallback.transform;
+    if (paint != null &&
+        (paint.blendMode != ui.BlendMode.srcOver ||
+            paint.shader != null ||
+            paint.colorFilter != null ||
+            paint.maskFilter != null ||
+            paint.imageFilter != null ||
+            paint.invertColors)) {
+      return SceneCanvasFallback.paint;
+    }
+    return null;
+  }
+
+  gpu.Texture? _textureFor(ui.Image image) {
+    final cached = _wrapped[image];
+    if (cached != null) return cached;
+    if (_unwrappable[image] == true) return null;
+    final texture = gpu.gpuHost.imageToTexture(image);
+    if (texture == null) {
+      _unwrappable[image] = true;
+      return null;
+    }
+    _wrapped[image] = texture;
+    return texture;
+  }
+
+  static CanvasFilter _filterOf(ui.Paint paint) =>
+      paint.filterQuality == ui.FilterQuality.none
+      ? CanvasFilter.nearest
+      : CanvasFilter.linear;
+
+  // ---------------------------------------------------------------------------
+  // GPU-capable draws.
+
+  @override
+  void drawImageRect(ui.Image image, ui.Rect src, ui.Rect dst, ui.Paint paint) {
+    var blocker = _gpuBlocker(paint);
+    final texture = blocker == null ? _textureFor(image) : null;
+    if (blocker == null && texture == null) {
+      blocker = SceneCanvasFallback.image;
+    }
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      _localBounds(dst.left, dst.top, dst.right, dst.bottom);
+      _clipBounds();
+      if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+      if (_admitGpu()) {
+        _list.drawTextureRectComponents(
+          texture!,
+          src.left,
+          src.top,
+          src.right,
+          src.bottom,
+          dst.left,
+          dst.top,
+          dst.right,
+          dst.bottom,
+          a: paint.color.a,
+          premultiplied: true,
+          filter: _filterOf(paint),
+        );
+        stats.gpuCalls++;
+        stats.gpuRecords++;
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
+    _fallbackBounds(dst);
+    if (!_fallback(blocker)) return;
+    _wrappedCanvas.drawImageRect(image, src, dst, paint);
+  }
+
+  @override
+  void drawImage(ui.Image image, ui.Offset offset, ui.Paint paint) {
+    final w = image.width.toDouble();
+    final h = image.height.toDouble();
+    drawImageRect(
+      image,
+      ui.Rect.fromLTWH(0, 0, w, h),
+      ui.Rect.fromLTWH(offset.dx, offset.dy, w, h),
+      paint,
+    );
+  }
+
+  // Whether a rectangle with [paint] needs antialiasing the GPU path does not
+  // give it yet: an antialiased paint and an edge off the pixel grid.
+  bool _needsEdgeAntialiasing(ui.Paint paint) {
+    if (!paint.isAntiAlias) return false;
+    final m = _top.matrix;
+    if (!((m[1] == 0 && m[4] == 0) || (m[0] == 0 && m[5] == 0))) return true;
+    bool onGrid(double v) {
+      final px = v * _pixelRatio;
+      return (px - px.roundToDouble()).abs() < 1e-3;
+    }
+
+    return !(onGrid(_bLeft) &&
+        onGrid(_bTop) &&
+        onGrid(_bRight) &&
+        onGrid(_bBottom));
+  }
+
+  @override
+  void drawRect(ui.Rect rect, ui.Paint paint) {
+    var blocker = _gpuBlocker(paint);
+    if (blocker == null && paint.style != ui.PaintingStyle.fill) {
+      blocker = SceneCanvasFallback.paint;
+    }
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      _localBounds(rect.left, rect.top, rect.right, rect.bottom);
+      if (_needsEdgeAntialiasing(paint)) {
+        blocker = SceneCanvasFallback.edges;
+      } else {
+        _clipBounds();
+        if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+        if (_admitGpu()) {
+          final color = paint.color;
+          _list.drawRectComponents(
+            rect.left,
+            rect.top,
+            rect.right,
+            rect.bottom,
+            color.r,
+            color.g,
+            color.b,
+            color.a,
+          );
+          stats.gpuCalls++;
+          stats.gpuRecords++;
+          return;
+        }
+        blocker = SceneCanvasFallback.segments;
+      }
+    }
+    _fallbackBounds(rect, _strokeInflation(paint));
+    if (_unboundedPaint(paint)) _fallbackBounds(null);
+    if (!_fallback(blocker)) return;
+    _wrappedCanvas.drawRect(rect, paint);
+  }
+
+  // Fills the whole clip with a solid color through the GPU, for drawColor
+  // and drawPaint. Returns false when it has to fall back.
+  bool _fillClip(ui.Color color) {
+    if (_top.emptyClip) return true;
+    final level = _top;
+    _bLeft = _area.left;
+    _bTop = _area.top;
+    _bRight = _area.right;
+    _bBottom = _area.bottom;
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    final l = _bLeft, t = _bTop, r = _bRight, b = _bBottom;
+    if (!_admitGpu()) return false;
+    // The fill is in base space, so draw it untransformed.
+    _list.setTransform(1, 0, 0, 1, 0, 0);
+    if (level.hasClip) _list.setLayerClip(l, t, r, b);
+    _list.drawRectComponents(l, t, r, b, color.r, color.g, color.b, color.a);
+    stats.gpuCalls++;
+    stats.gpuRecords++;
+    return true;
+  }
+
+  @override
+  void drawColor(ui.Color color, ui.BlendMode blendMode) {
+    final blocker = blendMode == ui.BlendMode.srcOver
+        ? _gpuBlocker(null)
+        : SceneCanvasFallback.paint;
+    if (blocker == null && _fillClip(color)) return;
+    _fallbackBounds(null);
+    if (!_fallback(blocker ?? SceneCanvasFallback.segments)) return;
+    _wrappedCanvas.drawColor(color, blendMode);
+  }
+
+  @override
+  void drawPaint(ui.Paint paint) {
+    final blocker = _gpuBlocker(paint);
+    if (blocker == null && _fillClip(paint.color)) return;
+    _fallbackBounds(null);
+    if (!_fallback(blocker ?? SceneCanvasFallback.segments)) return;
+    _wrappedCanvas.drawPaint(paint);
+  }
+
+  @override
+  void drawRawAtlas(
+    ui.Image atlas,
+    Float32List rstTransforms,
+    Float32List rects,
+    Int32List? colors,
+    ui.BlendMode? blendMode,
+    ui.Rect? cullRect,
+    ui.Paint paint,
+  ) {
+    var blocker = _gpuBlocker(paint);
+    if (blocker == null &&
+        colors != null &&
+        blendMode != ui.BlendMode.modulate) {
+      blocker = SceneCanvasFallback.paint;
+    }
+    final texture = blocker == null ? _textureFor(atlas) : null;
+    if (blocker == null && texture == null) {
+      blocker = SceneCanvasFallback.image;
+    }
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      if (!_atlasBounds(rstTransforms, rects)) return;
+      if (_admitGpu()) {
+        final before = _list.length;
+        _list
+          ..save()
+          ..opacity(paint.color.a)
+          ..drawAtlas(
+            texture!,
+            rstTransforms,
+            rects,
+            colors: colors,
+            premultiplied: true,
+            filter: _filterOf(paint),
+          )
+          ..restore();
+        stats.gpuCalls++;
+        stats.gpuRecords += _list.length - before;
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
+    _fallbackBounds(cullRect);
+    if (!_fallback(blocker)) return;
+    _wrappedCanvas.drawRawAtlas(
+      atlas,
+      rstTransforms,
+      rects,
+      colors,
+      blendMode,
+      cullRect,
+      paint,
+    );
+  }
+
+  // Sets the bounds scratch to the clipped base-space box of every sprite in
+  // an atlas draw. Returns false when nothing is visible.
+  bool _atlasBounds(Float32List transforms, Float32List rects) {
+    final m = _top.matrix;
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    final count = rects.length ~/ 4;
+    for (var i = 0; i < count; i++) {
+      final r = i * 4;
+      final w = rects[r + 2] - rects[r];
+      final h = rects[r + 3] - rects[r + 1];
+      final scos = transforms[r], ssin = transforms[r + 1];
+      final tx = transforms[r + 2], ty = transforms[r + 3];
+      for (var corner = 0; corner < 4; corner++) {
+        final u = corner.isEven ? 0.0 : w;
+        final v = corner < 2 ? 0.0 : h;
+        final x = scos * u - ssin * v + tx;
+        final y = ssin * u + scos * v + ty;
+        final px = m[0] * x + m[4] * y + m[12];
+        final py = m[1] * x + m[5] * y + m[13];
+        if (px < left) left = px;
+        if (px > right) right = px;
+        if (py < top) top = py;
+        if (py > bottom) bottom = py;
+      }
+    }
+    _bLeft = left;
+    _bTop = top;
+    _bRight = right;
+    _bBottom = bottom;
+    _clipBounds();
+    return _bRight > _bLeft && _bBottom > _bTop;
+  }
+
+  @override
+  void drawAtlas(
+    ui.Image atlas,
+    List<ui.RSTransform> transforms,
+    List<ui.Rect> rects,
+    List<ui.Color>? colors,
+    ui.BlendMode? blendMode,
+    ui.Rect? cullRect,
+    ui.Paint paint,
+  ) {
+    final count = rects.length;
+    final rst = Float32List(count * 4);
+    final rectData = Float32List(count * 4);
+    for (var i = 0; i < count; i++) {
+      final t = transforms[i];
+      final r = rects[i];
+      rst
+        ..[i * 4] = t.scos
+        ..[i * 4 + 1] = t.ssin
+        ..[i * 4 + 2] = t.tx
+        ..[i * 4 + 3] = t.ty;
+      rectData
+        ..[i * 4] = r.left
+        ..[i * 4 + 1] = r.top
+        ..[i * 4 + 2] = r.right
+        ..[i * 4 + 3] = r.bottom;
+    }
+    Int32List? colorData;
+    if (colors != null) {
+      colorData = Int32List(count);
+      for (var i = 0; i < count; i++) {
+        colorData[i] = colors[i].toARGB32();
+      }
+    }
+    drawRawAtlas(atlas, rst, rectData, colorData, blendMode, cullRect, paint);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fallback-only draws.
+
+  void _fallbackDraw(ui.Rect? bounds, ui.Paint? paint) {
+    final inflate = paint == null ? 0.0 : _strokeInflation(paint);
+    _fallbackBounds(
+      paint != null && _unboundedPaint(paint) ? null : bounds,
+      inflate,
+    );
+  }
+
+  @override
+  void drawLine(ui.Offset p1, ui.Offset p2, ui.Paint paint) {
+    // A line is always a stroke, whatever the paint's style.
+    _fallbackBounds(
+      _unboundedPaint(paint) ? null : ui.Rect.fromPoints(p1, p2),
+      math.max(paint.strokeWidth, 1.0) / 2,
+    );
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawLine(p1, p2, paint);
+  }
+
+  @override
+  void drawRRect(ui.RRect rrect, ui.Paint paint) {
+    _fallbackDraw(rrect.outerRect, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  void drawDRRect(ui.RRect outer, ui.RRect inner, ui.Paint paint) {
+    _fallbackDraw(outer.outerRect, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawDRRect(outer, inner, paint);
+  }
+
+  @override
+  void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
+    _fallbackDraw(rsuperellipse.outerRect, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawRSuperellipse(rsuperellipse, paint);
+  }
+
+  @override
+  void drawOval(ui.Rect rect, ui.Paint paint) {
+    _fallbackDraw(rect, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawOval(rect, paint);
+  }
+
+  @override
+  void drawCircle(ui.Offset c, double radius, ui.Paint paint) {
+    _fallbackDraw(ui.Rect.fromCircle(center: c, radius: radius), paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawCircle(c, radius, paint);
+  }
+
+  @override
+  void drawArc(
+    ui.Rect rect,
+    double startAngle,
+    double sweepAngle,
+    bool useCenter,
+    ui.Paint paint,
+  ) {
+    _fallbackDraw(rect, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
+  }
+
+  @override
+  void drawPath(ui.Path path, ui.Paint paint) {
+    _fallbackDraw(path.getBounds(), paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawPath(path, paint);
+  }
+
+  @override
+  void drawImageNine(
+    ui.Image image,
+    ui.Rect center,
+    ui.Rect dst,
+    ui.Paint paint,
+  ) {
+    _fallbackDraw(dst, paint);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawImageNine(image, center, dst, paint);
+  }
+
+  @override
+  void drawPicture(ui.Picture picture) {
+    _fallbackBounds(null);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawPicture(picture);
+  }
+
+  @override
+  void drawParagraph(ui.Paragraph paragraph, ui.Offset offset) {
+    // Glyphs can overhang the line box, so pad by half a line.
+    final pad = paragraph.height / 2;
+    final width = paragraph.width.isFinite
+        ? paragraph.width
+        : paragraph.longestLine;
+    final raster = _gpuBlocker(null) == null
+        ? _paragraphRaster(paragraph, width, pad)
+        : null;
+    if (raster != null && !_top.emptyClip) {
+      final l = offset.dx - pad, t = offset.dy - pad;
+      final r = offset.dx + width + pad, b = offset.dy + paragraph.height + pad;
+      _localBounds(l, t, r, b);
+      _clipBounds();
+      if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+      if (_admitGpu()) {
+        _list.drawTextureRectComponents(
+          raster.texture!,
+          0,
+          0,
+          raster.pixelWidth.toDouble(),
+          raster.pixelHeight.toDouble(),
+          l,
+          t,
+          l + raster.pixelWidth / raster.scale,
+          t + raster.pixelHeight / raster.scale,
+          premultiplied: true,
+        );
+        stats.gpuCalls++;
+        stats.gpuRecords++;
+        stats.cachedText++;
+        return;
+      }
+    }
+    _fallbackBounds(
+      ui.Rect.fromLTWH(offset.dx, offset.dy, width, paragraph.height),
+      pad,
+    );
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawParagraph(paragraph, offset);
+  }
+
+  static final Expando<_ParagraphRaster> _paragraphRasters = Expando(
+    'SceneCanvas paragraph raster',
+  );
+
+  // The paragraph rasterized at the current scale, once its texture can be
+  // drawn, or null while it cannot yet (the first frame a paragraph or scale
+  // is seen, since a rasterized picture is only wrappable once the raster
+  // thread has drawn it).
+  _ParagraphRaster? _paragraphRaster(
+    ui.Paragraph paragraph,
+    double width,
+    double pad,
+  ) {
+    if (!_affine || !width.isFinite) return null;
+    final m = _top.matrix;
+    final scale =
+        math.max(
+          math.sqrt(m[0] * m[0] + m[1] * m[1]),
+          math.sqrt(m[4] * m[4] + m[5] * m[5]),
+        ) *
+        _pixelRatio;
+    if (scale <= 0) return null;
+    // Quarter-octave steps, so a slow zoom re-rasterizes now and then rather
+    // than every frame.
+    final bucket = math
+        .pow(2, (math.log(scale) / math.ln2 * 4).ceil() / 4)
+        .toDouble();
+    final pixelWidth = ((width + 2 * pad) * bucket).ceil();
+    final pixelHeight = ((paragraph.height + 2 * pad) * bucket).ceil();
+    if (pixelWidth < 1 ||
+        pixelHeight < 1 ||
+        pixelWidth > _maxTextPixels ||
+        pixelHeight > _maxTextPixels) {
+      return null;
+    }
+    var raster = _paragraphRasters[paragraph];
+    if (raster != null &&
+        raster.scale == bucket &&
+        raster.width == width &&
+        raster.height == paragraph.height) {
+      if (raster.texture != null) return raster;
+      // A rasterization becomes wrappable between frames, so try once a frame.
+      if (raster.lastAttemptFrame == _frame ||
+          raster.attempts >= _maxWrapAttempts) {
+        return null;
+      }
+      raster
+        ..lastAttemptFrame = _frame
+        ..attempts += 1;
+      final texture = gpu.gpuHost.imageToTexture(raster.image);
+      if (texture == null) return null;
+      raster
+        ..texture = texture
+        ..attempts = 0;
+      return raster;
+    }
+    raster?.image.dispose();
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..scale(bucket)
+      ..translate(pad, pad)
+      ..drawParagraph(paragraph, ui.Offset.zero);
+    final picture = recorder.endRecording();
+    // Not wrappable until the raster thread draws it, so not this frame.
+    _paragraphRasters[paragraph] = _ParagraphRaster(
+      image: picture.toImageSync(pixelWidth, pixelHeight),
+      scale: bucket,
+      width: width,
+      height: paragraph.height,
+      pixelWidth: pixelWidth,
+      pixelHeight: pixelHeight,
+    )..lastAttemptFrame = _frame;
+    picture.dispose();
+    return null;
+  }
+
+  static const int _maxTextPixels = 2048;
+  static const int _maxWrapAttempts = 4;
+
+  ui.Rect? _pointBounds(Iterable<ui.Offset> points) {
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (final p in points) {
+      left = math.min(left, p.dx);
+      top = math.min(top, p.dy);
+      right = math.max(right, p.dx);
+      bottom = math.max(bottom, p.dy);
+    }
+    return left > right ? null : ui.Rect.fromLTRB(left, top, right, bottom);
+  }
+
+  @override
+  void drawPoints(
+    ui.PointMode pointMode,
+    List<ui.Offset> points,
+    ui.Paint paint,
+  ) {
+    final bounds = _pointBounds(points);
+    if (bounds == null) return;
+    _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawPoints(pointMode, points, paint);
+  }
+
+  @override
+  void drawRawPoints(
+    ui.PointMode pointMode,
+    Float32List points,
+    ui.Paint paint,
+  ) {
+    final bounds = _pointBounds([
+      for (var i = 0; i + 1 < points.length; i += 2)
+        ui.Offset(points[i], points[i + 1]),
+    ]);
+    if (bounds == null) return;
+    _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawRawPoints(pointMode, points, paint);
+  }
+
+  @override
+  void drawVertices(
+    ui.Vertices vertices,
+    ui.BlendMode blendMode,
+    ui.Paint paint,
+  ) {
+    _fallbackBounds(null);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawVertices(vertices, blendMode, paint);
+  }
+
+  @override
+  void drawShadow(
+    ui.Path path,
+    ui.Color color,
+    double elevation,
+    bool transparentOccluder,
+  ) {
+    _fallbackBounds(null);
+    if (!_fallback(SceneCanvasFallback.call)) return;
+    _wrappedCanvas.drawShadow(path, color, elevation, transparentOccluder);
+  }
+
+  static ui.Paint _copyPaint(ui.Paint paint) => ui.Paint()
+    ..blendMode = paint.blendMode
+    ..color = paint.color
+    ..colorFilter = paint.colorFilter
+    ..filterQuality = paint.filterQuality
+    ..imageFilter = paint.imageFilter
+    ..invertColors = paint.invertColors
+    ..isAntiAlias = paint.isAntiAlias
+    ..maskFilter = paint.maskFilter
+    ..shader = paint.shader
+    ..strokeCap = paint.strokeCap
+    ..strokeJoin = paint.strokeJoin
+    ..strokeMiterLimit = paint.strokeMiterLimit
+    ..strokeWidth = paint.strokeWidth
+    ..style = paint.style;
+}

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
+
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -253,7 +255,10 @@ final class DrawList2D {
       v0: 0,
       u1: 1,
       v1: 1,
-      color: color,
+      r: color.r,
+      g: color.g,
+      b: color.b,
+      a: color.a,
       flags: kQuadFlagSolid,
     );
   }
@@ -285,7 +290,10 @@ final class DrawList2D {
       v0: src.top * ih,
       u1: src.right * iw,
       v1: src.bottom * ih,
-      color: color,
+      r: color.r,
+      g: color.g,
+      b: color.b,
+      a: color.a,
       flags: premultiplied ? 0 : kQuadFlagStraightAlpha,
     );
   }
@@ -358,6 +366,92 @@ final class DrawList2D {
     }
   }
 
+  /// Replaces the clip with the layer-space rectangle [left], [top],
+  /// [right], [bottom], ignoring the transform, or removes it when [left] is
+  /// greater than [right].
+  @internal
+  void setLayerClip(double left, double top, double right, double bottom) {
+    final s = _stack;
+    final o = _o;
+    s[o + 6] = left;
+    s[o + 7] = top;
+    s[o + 8] = right;
+    s[o + 9] = bottom;
+  }
+
+  /// [drawRect] with the color as straight-alpha components, which allocates
+  /// nothing.
+  @internal
+  void drawRectComponents(
+    double left,
+    double top,
+    double right,
+    double bottom,
+    double r,
+    double g,
+    double b,
+    double a,
+  ) {
+    _quad(
+      texture: null,
+      filter: CanvasFilter.linear,
+      x: left,
+      y: top,
+      w: right - left,
+      h: bottom - top,
+      u0: 0,
+      v0: 0,
+      u1: 1,
+      v1: 1,
+      r: r,
+      g: g,
+      b: b,
+      a: a,
+      flags: kQuadFlagSolid,
+    );
+  }
+
+  /// [drawTextureRect] with the rectangles and color as components, which
+  /// allocates nothing.
+  @internal
+  void drawTextureRectComponents(
+    gpu.Texture texture,
+    double srcLeft,
+    double srcTop,
+    double srcRight,
+    double srcBottom,
+    double dstLeft,
+    double dstTop,
+    double dstRight,
+    double dstBottom, {
+    double r = 1,
+    double g = 1,
+    double b = 1,
+    double a = 1,
+    bool premultiplied = false,
+    CanvasFilter filter = CanvasFilter.linear,
+  }) {
+    final iw = 1.0 / texture.width;
+    final ih = 1.0 / texture.height;
+    _quad(
+      texture: texture,
+      filter: filter,
+      x: dstLeft,
+      y: dstTop,
+      w: dstRight - dstLeft,
+      h: dstBottom - dstTop,
+      u0: srcLeft * iw,
+      v0: srcTop * ih,
+      u1: srcRight * iw,
+      v1: srcBottom * ih,
+      r: r,
+      g: g,
+      b: b,
+      a: a,
+      flags: premultiplied ? 0 : kQuadFlagStraightAlpha,
+    );
+  }
+
   void _quad({
     required gpu.Texture? texture,
     required CanvasFilter filter,
@@ -369,12 +463,15 @@ final class DrawList2D {
     required double v0,
     required double u1,
     required double v1,
-    required ui.Color color,
+    required double r,
+    required double g,
+    required double b,
+    required double a,
     required int flags,
   }) {
     final s = _stack;
     final o = _o;
-    final a = s[o], b = s[o + 1], c = s[o + 2], d = s[o + 3];
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
     records.add(
       texture: texture,
       filter: filter,
@@ -384,20 +481,20 @@ final class DrawList2D {
       scissorTop: s[o + 7],
       scissorRight: s[o + 8],
       scissorBottom: s[o + 9],
-      axX: a * w,
-      axY: b * w,
-      ayX: c * h,
-      ayY: d * h,
-      originX: a * x + c * y + s[o + 4],
-      originY: b * x + d * y + s[o + 5],
+      axX: ta * w,
+      axY: tb * w,
+      ayX: tc * h,
+      ayY: td * h,
+      originX: ta * x + tc * y + s[o + 4],
+      originY: tb * x + td * y + s[o + 5],
       u0: u0,
       v0: v0,
       u1: u1,
       v1: v1,
-      r: color.r * s[o + 10],
-      g: color.g * s[o + 11],
-      b: color.b * s[o + 12],
-      a: color.a * s[o + 13],
+      r: r * s[o + 10],
+      g: g * s[o + 11],
+      b: b * s[o + 12],
+      a: a * s[o + 13],
       flags: flags,
     );
   }
