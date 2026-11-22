@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // A segment as built, with its verb, points after its start, and conic
@@ -146,6 +147,48 @@ void main() {
         );
       });
     }
+
+    test('finds the corners of random polylines', () {
+      final random = math.Random(3);
+      for (var i = 0; i < 300; i++) {
+        final scale = [1.0, 40.0, 300.0][i % 3];
+        final n = 2 * (3 + random.nextInt(5));
+        final xy = <double>[
+          for (var k = 0; k < n; k++) (random.nextDouble() - 0.5) * scale,
+        ];
+        final path = ui.Path()..moveTo(xy[0], xy[1]);
+        for (var k = 2; k < xy.length; k += 2) {
+          path.lineTo(xy[k], xy[k + 1]);
+        }
+        final c = contoursOfPath(path)!.single;
+        expect(c.verbs, everyElement(PathVerb.line));
+        expect(c.points.length, xy.length, reason: 'polyline $i');
+        for (var k = 0; k < xy.length; k++) {
+          expect(c.points[k], closeTo(xy[k], scale * 1e-5), reason: 'value $k');
+        }
+      }
+    });
+
+    test('a contour through one point twice pinches there exactly', () {
+      final c = contoursOfPath(_build(0, -0.3, _body, close: true))!.single;
+      // The waist, where the second and sixth cubics end.
+      expect(c.points.sublist(36, 38), c.points.sublist(12, 14));
+      // Its fill splits there into two loops.
+      for (final scale in [1.0, 20.0]) {
+        expect(triangulateSimplePolygon(flattenContour(c, scale)), isNotNull);
+      }
+      // An open contour that returns to its start meets it exactly.
+      final loop = contoursOfPath(
+        _build(-0.5, -1.1, [
+          _cubic(-0.95, -1.1, -0.6, -1.8, -0.3, -1.8),
+          _cubic(0, -1.8, 0, -1.1, -0.5, -1.1),
+        ]),
+      )!.single;
+      expect(
+        loop.points.sublist(loop.points.length - 2),
+        loop.points.sublist(0, 2),
+      );
+    });
 
     test('recovers quads, conics and lines together', () {
       _expectRecovers(10, 10, [

@@ -7,8 +7,8 @@ import 'curve_recovery.dart';
 export 'curve_recovery.dart' show PathVerb;
 
 /// The most segments [contoursOfPath] recovers across a path before giving
-/// up, since each costs dozens of metric queries.
-const int kMaxPathSegments = 256;
+/// up; a caller's time limit usually stops it first.
+const int kMaxPathSegments = 4096;
 
 /// A contour of a path, its lines and curves as the engine's path segment
 /// receivers see them.
@@ -35,7 +35,8 @@ final class PathContour {
 
 /// The contours of [path], or null when a segment cannot be recovered, the
 /// path has more than [kMaxPathSegments], or [watch] passes [maxMicros]
-/// (checked between segments).
+/// (checked between segments). A caller that already measured the path
+/// passes its [metrics] and [bounds].
 ///
 /// dart:ui does not expose a path's points, so they are recovered from its
 /// metrics. Along a line segment the reported tangent is the segment's
@@ -54,10 +55,12 @@ final class PathContour {
 // the recovered points catch some) so stroked dots fall back.
 List<PathContour>? contoursOfPath(
   ui.Path path, {
+  Iterable<ui.PathMetric>? metrics,
+  ui.Rect? bounds,
   Stopwatch? watch,
   int maxMicros = 0,
 }) {
-  final bounds = path.getBounds();
+  bounds ??= path.getBounds();
   // The coordinate magnitude, which sets the float noise of the metrics.
   final unit = [
     bounds.left.abs(),
@@ -70,27 +73,35 @@ List<PathContour>? contoursOfPath(
   ].reduce(math.max);
   final contours = <PathContour>[];
   var segments = 0;
-  for (final metric in path.computeMetrics()) {
+  for (final metric in metrics ?? path.computeMetrics()) {
     final length = metric.length;
     if (length <= 0) continue;
     final first = metric.getTangentForOffset(0)!.position;
     final points = <double>[first.dx, first.dy];
+    // Per point, whether it is on the contour rather than a control point.
+    final vertex = <bool>[true];
     final verbs = <PathVerb>[];
     final weights = <double>[];
     var x = first.dx, y = first.dy;
+    // Where the metric puts the current distance, which a curve's predicted
+    // end need not match exactly.
+    var at = first;
     var a = 0.0;
     var exact = true;
     while (a < length) {
       if (++segments > kMaxPathSegments) return null;
       if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
-      final corner = _lineEnd(metric, a, length);
-      if (corner != null) {
-        final end = metric.getTangentForOffset(corner)!.position;
-        x = end.dx;
-        y = end.dy;
+      if (!exact) at = metric.getTangentForOffset(a)!.position;
+      final line = _lineEnd(metric, a, at, length);
+      if (line != null) {
+        final (corner, tangent) = line;
+        at = tangent.position;
+        x = at.dx;
+        y = at.dy;
         points
           ..add(x)
           ..add(y);
+        vertex.add(true);
         verbs.add(PathVerb.line);
         a = corner;
         exact = true;
@@ -106,12 +117,49 @@ List<PathContour>? contoursOfPath(
       );
       if (curve == null) return null;
       points.addAll(curve.points);
+      for (var k = 2; k < curve.points.length; k += 2) {
+        vertex.add(false);
+      }
+      vertex.add(true);
       verbs.add(curve.verb);
       if (curve.verb == PathVerb.conic) weights.add(curve.weight);
-      x = points[points.length - 2];
-      y = points[points.length - 1];
       a = curve.end;
       exact = false;
+      final n = points.length;
+      if (a >= length) {
+        // A curve ending the contour ends where the metric does, exactly,
+        // so a contour that returns to its start meets it.
+        final end = metric.getTangentForOffset(length)!.position;
+        points
+          ..[n - 2] = end.dx
+          ..[n - 1] = end.dy;
+      }
+      // A fitted end within float noise of an earlier vertex is that vertex,
+      // as the path was built, so a contour passing through a point twice
+      // pinches there exactly.
+      for (var k = 0; k < n - 2; k += 2) {
+        if (vertex[k ~/ 2] &&
+            (points[k] - points[n - 2]).abs() <= unit * 4e-6 &&
+            (points[k + 1] - points[n - 1]).abs() <= unit * 4e-6) {
+          points
+            ..[n - 2] = points[k]
+            ..[n - 1] = points[k + 1];
+          break;
+        }
+      }
+      x = points[n - 2];
+      y = points[n - 1];
+    }
+    // An open contour that ends where it began, within float noise, ends
+    // there exactly, as built.
+    if (!metric.isClosed && verbs.isNotEmpty) {
+      final n = points.length;
+      if ((points[n - 2] - points[0]).abs() <= unit * 1e-6 &&
+          (points[n - 1] - points[1]).abs() <= unit * 1e-6) {
+        points
+          ..[n - 2] = points[0]
+          ..[n - 1] = points[1];
+      }
     }
     // A closed contour ends where it began, so the closing line is implicit
     // and a curve that closes it ends exactly at the start.
@@ -142,36 +190,90 @@ List<PathContour>? contoursOfPath(
   return contours;
 }
 
-// Where the line segment starting [a] along [metric] ends, or null when a
-// curve starts there.
-double? _lineEnd(ui.PathMetric metric, double a, double length) {
+// Where the line segment starting [a] along [metric] at [start] ends, with
+// the metric's tangent there, or null when a curve starts at [a].
+//
+// The search keeps a distance on the segment and one past its end, both
+// floats, since the metric takes distances as floats, until they are
+// adjacent; the second is the first distance reading the next segment, so
+// the corner is the boundary itself. Along a line the metric's positions
+// are exactly linear in distance, so when the far probe lies on the next
+// segment, the corner is where the two lines meet; probing a few floats
+// either side of that guess brackets it, leaving a couple of halvings. A
+// guess that misses (the far probe lies further on) still narrows the
+// bracket, and halving takes over.
+(double, ui.Tangent)? _lineEnd(
+  ui.PathMetric metric,
+  double a,
+  ui.Offset start,
+  double length,
+) {
   // The segment's direction, sampled just past its start so a start on a
   // corner reads the new segment.
-  final probe = math.min(a + 1e-4, (a + length) / 2);
-  final start = metric.getTangentForOffset(a)!.position;
+  final probe = _f32(math.min(a + 1e-4, (a + length) / 2));
   final direction = metric.getTangentForOffset(probe)!.vector;
-  bool onSegment(double b) {
-    final t = metric.getTangentForOffset(b)!;
+  bool onSegment(ui.Tangent t, double b) {
     if (t.vector != direction) return false;
     return (t.position - start).distance >= (b - a) * (1 - 1e-3) - 1e-4;
   }
 
+  ui.Tangent at(double b) => metric.getTangentForOffset(b)!;
+
   // A curve's tangent turns at once.
-  if (!onSegment(math.min(probe + 1e-4, (probe + length) / 2))) return null;
-  if (onSegment(length)) return length;
-  var lo = probe;
-  var hi = length;
-  while (hi - lo > math.max(length * 1e-10, 1e-9)) {
-    final mid = (lo + hi) / 2;
-    if (onSegment(mid)) {
-      lo = mid;
+  final second = _f32(math.min(probe + 1e-4, (probe + length) / 2));
+  if (!onSegment(at(second), second)) return null;
+  var hi = _f32(length);
+  var far = at(hi);
+  if (onSegment(far, hi)) return (length, far);
+  var lo = second;
+  // Narrows the bracket with a probe at [b]; returns whether it moved.
+  bool probeAt(double b) {
+    if (b <= lo || b >= hi) return false;
+    final t = at(b);
+    if (onSegment(t, b)) {
+      lo = b;
     } else {
-      hi = mid;
+      hi = b;
+      far = t;
     }
+    return true;
   }
-  // The first distance past the corner reads the next segment, so the
-  // corner is the boundary itself.
-  return hi - a < 1e-3 ? null : hi;
+
+  while (_nextFloat(lo) < hi) {
+    final width = hi - lo;
+    // Where this segment's line meets the line through the far probe.
+    final v = far.vector;
+    final cross = direction.dx * v.dy - direction.dy * v.dx;
+    if (cross.abs() > 1e-6) {
+      final q = far.position - start;
+      final guess = a + (q.dx * v.dy - q.dy * v.dx) / cross;
+      if (guess > lo && guess < hi) {
+        final spread = math.max(_ulp(guess) * 4, width * 1e-7);
+        probeAt(_f32(guess - spread));
+        probeAt(_f32(guess + spread));
+      }
+    }
+    if (hi - lo > width / 2) probeAt(_f32((lo + hi) / 2));
+    if (hi - lo >= width) break;
+  }
+  return hi - a < 1e-3 ? null : (hi, far);
+}
+
+double _f32(double v) => (_f32Scratch..[0] = v)[0];
+final Float32List _f32Scratch = Float32List(1);
+final Int32List _f32Bits = Int32List.sublistView(_f32Scratch);
+
+// The smallest float above [v], which must be a nonnegative float.
+double _nextFloat(double v) {
+  _f32Scratch[0] = v;
+  _f32Bits[0] += 1;
+  return _f32Scratch[0];
+}
+
+// The spacing of floats at the magnitude of [v].
+double _ulp(double v) {
+  final f = _f32(v.abs());
+  return _nextFloat(f) - f;
 }
 
 /// The contours of [path] as polygons, (x, y) pairs per contour, or null

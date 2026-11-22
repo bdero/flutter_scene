@@ -1378,6 +1378,10 @@ final class SceneCanvas implements ui.Canvas {
   // for a curve), so a frame spends about this long on it, its first path
   // up to the cap; past that, changed paths fall back.
   static const int _pathBudgetMicros = 2000;
+  bool _retriedThisFrame = false;
+  // Content keys of paths whose recovery the budget cut short, oldest
+  // first.
+  final Set<int> _cutShort = {};
   static const int _pathCapMicros = 8000;
   int _pathMicros = 0;
   int _pathBudgetFrame = -1;
@@ -1403,8 +1407,12 @@ final class SceneCanvas implements ui.Canvas {
     if (_pathBudgetFrame != _frame) {
       _pathBudgetFrame = _frame;
       _pathMicros = 0;
+      _retriedThisFrame = false;
     }
-    if (_pathMicros >= _pathBudgetMicros) return null;
+    // A path cut short by the budget once retries with the whole cap, one
+    // a frame, so paths drawn after per-frame ones still get their turn.
+    final retry = !_retriedThisFrame && _cutShort.contains(key);
+    if (_pathMicros >= _pathBudgetMicros && !retry) return null;
     _pathWatch
       ..reset()
       ..start();
@@ -1413,14 +1421,30 @@ final class SceneCanvas implements ui.Canvas {
     // outlasts the cap always falls back.
     // TODO(scene-canvas-curves): resume recovery across frames instead, so
     // complex paths (hundreds of curves) reach the batcher too.
-    final first = _pathMicros == 0;
+    final first = _pathMicros == 0 || retry;
+    if (retry) {
+      _retriedThisFrame = true;
+      _cutShort.remove(key);
+    }
     final limit = first ? _pathCapMicros : _pathBudgetMicros - _pathMicros;
-    final contours = contoursOfPath(path, watch: _pathWatch, maxMicros: limit);
+    final contours = contoursOfPath(
+      path,
+      metrics: _fingerprintMetrics,
+      bounds: _fingerprintBounds,
+      watch: _pathWatch,
+      maxMicros: limit,
+    );
     final micros = _pathWatch.elapsedMicroseconds;
     _pathMicros += micros;
     stats.pathsRecovered++;
     stats.pathRecoveryMicros += micros;
-    if (contours == null && micros > limit && !first) return null;
+    if (contours == null && micros > limit && !first) {
+      _cutShort.add(key);
+      if (_cutShort.length > _maxPathsByContent) {
+        _cutShort.remove(_cutShort.first);
+      }
+      return null;
+    }
     final polygons = contours != null && contours.every((c) => c.isPolygon)
         ? [for (final c in contours) c.points]
         : null;
@@ -1438,9 +1462,13 @@ final class SceneCanvas implements ui.Canvas {
       roundRect: contours == null ? null : roundRectOfContours(contours),
     );
     _pathCaches[path] = cache;
-    _pathsByContent[key] = cache;
-    if (_pathsByContent.length > _maxPathsByContent) {
-      _pathsByContent.remove(_pathsByContent.keys.first);
+    // Paths cheaper to recover than to look up, such as polylines rebuilt
+    // with new geometry every frame, would only push out costly ones.
+    if (micros >= _contentCacheMicros) {
+      _pathsByContent[key] = cache;
+      if (_pathsByContent.length > _maxPathsByContent) {
+        _pathsByContent.remove(_pathsByContent.keys.first);
+      }
     }
     return cache;
   }
@@ -1457,7 +1485,7 @@ final class SceneCanvas implements ui.Canvas {
     cache
       ..fillScale = scale
       ..fillPolygons = [for (final c in contours) flattenContour(c, scale)];
-    if (!_disjoint(contours)) return cache.fillTriangles = null;
+    if (!_disjoint(cache.fillPolygons!)) return cache.fillTriangles = null;
     final triangles = <Int32List>[];
     for (final polygon in cache.fillPolygons!) {
       final t = triangulateSimplePolygon(polygon);
@@ -1482,11 +1510,12 @@ final class SceneCanvas implements ui.Canvas {
   // Recovered contours by fingerprint, least recently used first.
   static final Map<int, _PathCache> _pathsByContent = {};
   static const int _maxPathsByContent = 256;
+  static const int _contentCacheMicros = 50;
 
   // Bounds, fill type, and per contour its length, closedness and one point,
   // which change when a mutable path is rebuilt.
   static Float64List _pathFingerprint(ui.Path path) {
-    final bounds = path.getBounds();
+    final bounds = _fingerprintBounds = path.getBounds();
     final values = <double>[
       bounds.left,
       bounds.top,
@@ -1494,7 +1523,9 @@ final class SceneCanvas implements ui.Canvas {
       bounds.bottom,
       path.fillType.index.toDouble(),
     ];
+    final metrics = _fingerprintMetrics..clear();
     for (final metric in path.computeMetrics()) {
+      metrics.add(metric);
       final probe = metric.getTangentForOffset(metric.length * 0.3719);
       values
         ..add(metric.length)
@@ -1505,6 +1536,11 @@ final class SceneCanvas implements ui.Canvas {
     return Float64List.fromList(values);
   }
 
+  // The last fingerprinted path's bounds and metrics, which recovering it
+  // reuses rather than measuring it again.
+  static ui.Rect _fingerprintBounds = ui.Rect.zero;
+  static final List<ui.PathMetric> _fingerprintMetrics = [];
+
   static bool _sameFingerprint(Float64List a, Float64List b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -1513,15 +1549,15 @@ final class SceneCanvas implements ui.Canvas {
     return true;
   }
 
-  // Whether the contours' bounding boxes are pairwise disjoint, so their
-  // fills cannot overlap whatever the fill type. A curve stays within its
-  // control points, so their box bounds it.
-  static bool _disjoint(List<PathContour> contours) {
-    if (contours.length < 2) return true;
+  // Whether the polygons' bounding boxes are pairwise disjoint, so their
+  // fills cannot overlap whatever the fill type.
+  // TODO(scene-canvas-paths): test the polygons themselves, since contours
+  // whose boxes overlap need not overlap.
+  static bool _disjoint(List<Float64List> polygons) {
+    if (polygons.length < 2) return true;
     final boxes = [
-      for (final contour in contours)
+      for (final c in polygons)
         () {
-          final c = contour.points;
           var l = double.infinity, t = double.infinity;
           var r = double.negativeInfinity, b = double.negativeInfinity;
           for (var i = 0; i + 1 < c.length; i += 2) {

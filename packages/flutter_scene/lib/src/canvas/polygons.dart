@@ -12,39 +12,63 @@ const int kMaxPolygonVertices = 256;
 /// when the polygon covers no area, or null when it is not simple (its
 /// edges cross or touch away from shared vertices), has too many vertices,
 /// or no ear can be found. Consecutive duplicate and collinear vertices are
-/// skipped. The triangles do not overlap, so a translucent fill blends each
-/// covered point once.
+/// skipped. A polygon that passes through one point twice, pinching it into
+/// loops that neither cross nor nest, is triangulated loop by loop, since
+/// every fill rule fills such loops alike. The triangles do not overlap, so
+/// a translucent fill blends each covered point once.
 Int32List? triangulateSimplePolygon(Float64List xy) {
   final ring = _cleanRing(xy);
+  if (ring.length < 3) return Int32List(0);
+  if (ring.length > kMaxPolygonVertices) return null;
+  final triangles = <int>[];
+  if (!_triangulateRing(xy, ring, triangles, 0)) return null;
+  return Int32List.fromList(triangles);
+}
+
+// Appends [ring]'s triangles to [out], returning false when it cannot.
+bool _triangulateRing(
+  Float64List xy,
+  List<int> ring,
+  List<int> out,
+  int depth,
+) {
   final n = ring.length;
-  if (n < 3) return Int32List(0);
-  if (n > kMaxPolygonVertices) return null;
-  if (!_isSimple(xy, ring)) return null;
+  if (n < 3) return true;
+  final pinch = _findPinch(xy, ring);
+  if (pinch != null) {
+    if (depth > 16) return false;
+    final (i, j) = pinch;
+    final a = _dropCollinear(xy, ring.sublist(i, j));
+    final b = _dropCollinear(xy, [...ring.sublist(j), ...ring.sublist(0, i)]);
+    if (!_loopsApart(xy, a, b, ring[i])) return false;
+    return _triangulateRing(xy, a, out, depth + 1) &&
+        _triangulateRing(xy, b, out, depth + 1);
+  }
+  if (!_isSimple(xy, ring)) return false;
 
   var area = 0.0;
   for (var i = 0; i < n; i++) {
     final a = ring[i] * 2, b = ring[(i + 1) % n] * 2;
     area += xy[a] * xy[b + 1] - xy[b] * xy[a + 1];
   }
-  if (area == 0) return Int32List(0);
+  if (area == 0) return true;
   // Ears are convex with respect to the polygon's own orientation.
   final orientation = area > 0 ? 1.0 : -1.0;
 
   final remaining = List<int>.of(ring);
-  final triangles = Int32List((n - 2) * 3);
-  var written = 0;
   var guard = 0;
   var i = 0;
   while (remaining.length > 3) {
-    if (guard++ > remaining.length * remaining.length + 8) return null;
+    if (guard++ > remaining.length * remaining.length + 8) return false;
     final m = remaining.length;
     final prev = remaining[(i + m - 1) % m];
     final curr = remaining[i % m];
     final next = remaining[(i + 1) % m];
     if (_isEar(xy, remaining, prev, curr, next, orientation)) {
-      triangles[written++] = prev;
-      triangles[written++] = curr;
-      triangles[written++] = next;
+      out
+        ..add(prev)
+        ..add(curr)
+        ..add(next);
       remaining.removeAt(i % m);
       guard = 0;
       if (i >= remaining.length) i = 0;
@@ -52,10 +76,57 @@ Int32List? triangulateSimplePolygon(Float64List xy) {
       i = (i + 1) % m;
     }
   }
-  triangles[written++] = remaining[0];
-  triangles[written++] = remaining[1];
-  triangles[written++] = remaining[2];
-  return Int32List.sublistView(triangles, 0, written);
+  out.addAll(remaining);
+  return true;
+}
+
+bool _samePoint(Float64List xy, int a, int b) =>
+    xy[a * 2] == xy[b * 2] && xy[a * 2 + 1] == xy[b * 2 + 1];
+
+// Ring positions i < j holding the same point, or null.
+(int, int)? _findPinch(Float64List xy, List<int> ring) {
+  for (var i = 0; i < ring.length; i++) {
+    for (var j = i + 2; j < ring.length; j++) {
+      if (i == 0 && j == ring.length - 1) continue;
+      if (_samePoint(xy, ring[i], ring[j])) return (i, j);
+    }
+  }
+  return null;
+}
+
+// Whether loops [a] and [b], which share only the pinch point [pinch],
+// neither cross nor nest.
+bool _loopsApart(Float64List xy, List<int> a, List<int> b, int pinch) {
+  bool atPinch(int v) => _samePoint(xy, v, pinch);
+  for (var i = 0; i < a.length; i++) {
+    final a0 = a[i], a1 = a[(i + 1) % a.length];
+    for (var j = 0; j < b.length; j++) {
+      final b0 = b[j], b1 = b[(j + 1) % b.length];
+      // Edges meeting at the pinch touch there by construction.
+      if ((atPinch(a0) || atPinch(a1)) && (atPinch(b0) || atPinch(b1))) {
+        continue;
+      }
+      if (_segmentsIntersect(xy, a0, a1, b0, b1)) return false;
+    }
+  }
+  bool inside(List<int> loop, int v) {
+    final px = xy[v * 2], py = xy[v * 2 + 1];
+    var crossings = false;
+    for (var k = 0; k < loop.length; k++) {
+      final p = loop[k] * 2, q = loop[(k + 1) % loop.length] * 2;
+      final y0 = xy[p + 1], y1 = xy[q + 1];
+      if ((y0 > py) == (y1 > py)) continue;
+      final x = xy[p] + (py - y0) / (y1 - y0) * (xy[q] - xy[p]);
+      if (px < x) crossings = !crossings;
+    }
+    return crossings;
+  }
+
+  final bOff = b.firstWhere((v) => !atPinch(v), orElse: () => -1);
+  final aOff = a.firstWhere((v) => !atPinch(v), orElse: () => -1);
+  if (bOff >= 0 && inside(a, bOff)) return false;
+  if (aOff >= 0 && inside(b, aOff)) return false;
+  return true;
 }
 
 double _cross(Float64List xy, int a, int b, int c) {
@@ -76,6 +147,11 @@ List<int> _cleanRing(Float64List xy) {
   while (ring.length > 1 && same(ring.first, ring.last)) {
     ring.removeLast();
   }
+  return _dropCollinear(xy, ring);
+}
+
+// [ring] with collinear vertices removed until none remain.
+List<int> _dropCollinear(Float64List xy, List<int> ring) {
   var changed = true;
   while (changed && ring.length >= 3) {
     changed = false;

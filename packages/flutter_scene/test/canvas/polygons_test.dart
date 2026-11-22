@@ -116,13 +116,31 @@ void main() {
         ),
         isNull,
       );
-      // Two squares touching at a vertex.
+      // A loop pinched off inside another, which fill rules treat apart.
       expect(
         triangulateSimplePolygon(
-          _xy([0, 0, 5, 0, 5, 5, 10, 5, 10, 10, 5, 10, 5, 5, 0, 5]),
+          _xy([0, 0, 10, 0, 10, 10, 0, 10, 0, 0, 2, 4, 4, 2]),
         ),
         isNull,
       );
+    });
+
+    test('splits polygons pinched into separate loops', () {
+      // Two squares touching at a vertex.
+      final xy = _xy([0, 0, 5, 0, 5, 5, 10, 5, 10, 10, 5, 10, 5, 5, 0, 5]);
+      final triangles = triangulateSimplePolygon(xy)!;
+      expect(triangles.length, 12);
+      var area = 0.0;
+      for (var t = 0; t < triangles.length; t += 3) {
+        final a = triangles[t] * 2, b = triangles[t + 1] * 2;
+        final c = triangles[t + 2] * 2;
+        area +=
+            ((xy[b] - xy[a]) * (xy[c + 1] - xy[a + 1]) -
+                    (xy[b + 1] - xy[a + 1]) * (xy[c] - xy[a]))
+                .abs() /
+            2;
+      }
+      expect(area, 50);
     });
   });
 
