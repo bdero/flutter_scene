@@ -212,6 +212,47 @@ void main() {
       _expectRecovers(100, 0, [_conic(100, 100, 0, 100, math.sqrt1_2)]);
     });
 
+    test('recovers a pie slice of arcs', () {
+      // A quarter arc then the rest of the sweep, as Skia builds arcs, and
+      // the closing line back to the center.
+      final path = ui.Path()
+        ..moveTo(200, 40)
+        ..arcTo(const ui.Rect.fromLTWH(165, 5, 70, 70), -0.4, 2.1, false)
+        ..close();
+      final c = contoursOfPath(path)!.single;
+      expect(c.verbs, [PathVerb.line, PathVerb.conic, PathVerb.conic]);
+      expect(c.closed, isTrue);
+      expect(c.weights[0], closeTo(math.sqrt1_2, 1e-5));
+      expect(c.weights[1], closeTo(math.cos((2.1 - math.pi / 2) / 2), 1e-5));
+      for (final (i, angle) in [(7, -0.4 + math.pi / 2), (11, -0.4 + 2.1)]) {
+        expect(c.points[i - 1], closeTo(200 + 35 * math.cos(angle), 1e-3));
+        expect(c.points[i], closeTo(40 + 35 * math.sin(angle), 1e-3));
+      }
+    });
+
+    test('recovers a conic of many pieces with a low weight', () {
+      _expectRecovers(0, 0, [_conic(150, 0, 150, 150, 0.32)]);
+    });
+
+    test('recovers a curve smaller than a unit in two pieces', () {
+      _expectRecovers(0.2970457430690864, -0.17732425736823998, [
+        _cubic(
+          0.05475622384701351,
+          -0.27556390006468723,
+          -0.36508535713642387,
+          0.4495564375900931,
+          -0.31191232843505945,
+          -0.18460972295364586,
+        ),
+      ]);
+    });
+
+    test('recovers a long cubic of nearly even pieces', () {
+      // Thirty-two pieces whose rates barely differ, so a window across
+      // several of them still fits one piece within the noise.
+      _expectRecovers(0, 1240, [_cubic(-140, 1240, -360, 1040, -360, 720)]);
+    });
+
     test('recovers arcs added by addArc', () {
       final path = ui.Path()
         ..addArc(const ui.Rect.fromLTWH(0, 0, 200, 120), 0.3, 1.2);

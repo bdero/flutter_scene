@@ -92,7 +92,10 @@ List<PathContour>? contoursOfPath(
       if (++segments > kMaxPathSegments) return null;
       if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
       if (!exact) at = metric.getTangentForOffset(a)!.position;
-      final line = _lineEnd(metric, a, at, length);
+      // A start predicted by a curve can fall a little short of its end, so
+      // the line's direction is read past that float noise.
+      final skip = exact ? 1e-4 : math.max(1e-4, unit * 4e-6);
+      final line = _lineEnd(metric, a, at, length, skip);
       if (line != null) {
         final (corner, tangent) = line;
         at = tangent.position;
@@ -116,13 +119,23 @@ List<PathContour>? contoursOfPath(
         unit: unit,
       );
       if (curve == null) return null;
-      points.addAll(curve.points);
-      for (var k = 2; k < curve.points.length; k += 2) {
-        vertex.add(false);
+      // A fitted curve whose points run along its chord is a line, which a
+      // start predicted short of a corner can turn into a curve.
+      if (_isStraight(curve, x, y, unit * 1e-6)) {
+        final c = curve.points;
+        points
+          ..add(c[c.length - 2])
+          ..add(c[c.length - 1]);
+        verbs.add(PathVerb.line);
+      } else {
+        points.addAll(curve.points);
+        for (var k = 2; k < curve.points.length; k += 2) {
+          vertex.add(false);
+        }
+        verbs.add(curve.verb);
+        if (curve.verb == PathVerb.conic) weights.add(curve.weight);
       }
       vertex.add(true);
-      verbs.add(curve.verb);
-      if (curve.verb == PathVerb.conic) weights.add(curve.weight);
       a = curve.end;
       exact = false;
       final n = points.length;
@@ -207,10 +220,11 @@ List<PathContour>? contoursOfPath(
   double a,
   ui.Offset start,
   double length,
+  double skip,
 ) {
-  // The segment's direction, sampled just past its start so a start on a
+  // The segment's direction, sampled [skip] past its start so a start on a
   // corner reads the new segment.
-  final probe = _f32(math.min(a + 1e-4, (a + length) / 2));
+  final probe = _f32(math.min(a + skip, (a + length) / 2));
   final direction = metric.getTangentForOffset(probe)!.vector;
   bool onSegment(ui.Tangent t, double b) {
     if (t.vector != direction) return false;
@@ -220,7 +234,7 @@ List<PathContour>? contoursOfPath(
   ui.Tangent at(double b) => metric.getTangentForOffset(b)!;
 
   // A curve's tangent turns at once.
-  final second = _f32(math.min(probe + 1e-4, (probe + length) / 2));
+  final second = _f32(math.min(probe + skip, (probe + length) / 2));
   if (!onSegment(at(second), second)) return null;
   var hi = _f32(length);
   var far = at(hi);
@@ -257,6 +271,25 @@ List<PathContour>? contoursOfPath(
     if (hi - lo >= width) break;
   }
   return hi - a < 1e-3 ? null : (hi, far);
+}
+
+// Whether [curve] from (sx, sy) runs straight along its chord, its points
+// within [tolerance] of the chord and in order along it.
+bool _isStraight(RecoveredCurve curve, double sx, double sy, double tolerance) {
+  final c = curve.points;
+  final n = c.length;
+  final dx = c[n - 2] - sx, dy = c[n - 1] - sy;
+  final length = math.sqrt(dx * dx + dy * dy);
+  if (length <= tolerance) return false;
+  var along = 0.0;
+  for (var k = 0; k < n - 2; k += 2) {
+    final px = c[k] - sx, py = c[k + 1] - sy;
+    if ((px * dy - py * dx).abs() / length > tolerance) return false;
+    final s = (px * dx + py * dy) / (length * length);
+    if (s < along || s > 1) return false;
+    along = s;
+  }
+  return true;
 }
 
 double _f32(double v) => (_f32Scratch..[0] = v)[0];

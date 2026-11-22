@@ -26,25 +26,24 @@ final class RecoveredCurve {
 
 /// Recovers the curve starting [start] along [metric] at (sx, sy), or null.
 ///
-/// dart:ui exposes no path points, so this works from the metric alone.
-/// Within one curve the metric is exact, its positions on the curve and
-/// its tangents along it. A first pass fits a cubic, or a conic for arcs, to
-/// samples of ever shorter spans until one fits, which finds where the
-/// curve ends to within a percent or so (a smooth join to the next curve
-/// fits for a while, so its exact place is not visible to geometry). A
-/// second pass then fits the curve to Skia's measurement of it. The metric
-/// splits each curve in halves of its parameter until the pieces are flat
-/// within half a unit, and maps distance to the parameter linearly within
-/// a piece. Simulating that pins the control points to the samples' float
-/// precision and gives the curve's length, so its end lands within about a
-/// millionth of the contour. [exactStart] says [start] is an exact segment
-/// boundary; a start predicted by the previous curve is refined with the
-/// rest. [unit] is the path's coordinate magnitude, which sets the float
-/// noise the fits must reach.
+/// dart:ui exposes no path points, so this works from the metric alone,
+/// which is Skia's measurement of the path. It splits each curve in halves
+/// of its parameter until the pieces are flat within half a unit, and maps
+/// distance to the parameter linearly within a piece. A first pass reads
+/// the curve's kind and extent off those pieces (see [_pieceGuesses]). A
+/// second pass fits a simulation of the measurement, which pins the control
+/// points to the samples' float precision and gives the curve's length, so
+/// its end lands within about a millionth of the contour. [exactStart] says
+/// [start] is an exact segment boundary; a start predicted by the previous
+/// curve is refined with the rest. [unit] is the path's coordinate
+/// magnitude, which sets the float noise the fits must reach.
 ///
-/// When only the first pass fits, its curve is returned; it lies on the
-/// path to within the noise but its subdivision can differ from the
-/// engine's.
+/// Should no guess of the first pass fit, a slower one fits a cubic, or a
+/// conic for arcs, with a free parameter per sample to ever shorter spans,
+/// which places the curve's end to within a percent or so, and seeds the
+/// second pass with windows shrinking from there. When only that fits, its
+/// curve is returned, on the path to within the noise but possibly divided
+/// differently from the engine's.
 // TODO(scene-canvas-curves): this depends on Skia's SkContourMeasure, which
 // backs PathMetrics on every platform today; a different metric would
 // leave only the first pass.
@@ -63,7 +62,53 @@ RecoveredCurve? recoverCurve(
   final s1 = _f32(start + math.max(length * 1e-5, _ulp(start) * 4));
   if (s1 >= length) return null;
 
-  // The first pass finds the longest span from s1 that one curve fits.
+  // The second pass from a guess ending at [end], which is good to a few
+  // thousandths, so the window stops short of it unless the contour ends
+  // there.
+  RecoveredCurve? polish(PathVerb kind, Float64List p, double end) {
+    final windowEnd = end >= length * (1 - 1e-4)
+        ? length
+        : _f32(start + (end - start) * 0.99);
+    if (windowEnd <= s1) return null;
+    return _fitMeasured(
+      metric,
+      [(kind, p)],
+      start,
+      sx,
+      sy,
+      s1,
+      windowEnd,
+      extend: false,
+      exactStart: exactStart,
+      tolerance: tolerance,
+      unit: unit,
+    );
+  }
+
+  for (final (kind, p, end) in _pieceGuesses(
+    metric,
+    start,
+    sx,
+    sy,
+    exactStart: exactStart,
+    tolerance: tolerance,
+  )) {
+    var curve = polish(kind, p, end);
+    if (curve == null) continue;
+    // A dyadic prefix of a cubic or quad measures as the whole does, so the
+    // polished curve doubles while the metric keeps to its continuation.
+    while (curve!.verb != PathVerb.conic && curve.end < length) {
+      final next = _doubled(metric, curve, start, sx, sy, tolerance);
+      if (next == null) break;
+      final longer = polish(curve.verb, next.$1, next.$2);
+      if (longer == null) break;
+      curve = longer;
+    }
+    return curve;
+  }
+
+  // Otherwise the slower first pass finds the longest span from s1 that one
+  // curve fits.
   _Span? best;
   final whole = _Span(metric, s1, length, tolerance);
   if (whole.fits) {
@@ -115,8 +160,12 @@ RecoveredCurve? recoverCurve(
     if (!seed.fits) continue;
     final curve = _fitMeasured(
       metric,
-      seed,
-      seed.isConic ? PathVerb.conic : PathVerb.cubic,
+      seed.guesses(
+        seed.isConic ? PathVerb.conic : PathVerb.cubic,
+        sx,
+        sy,
+        unit,
+      ),
       start,
       sx,
       sy,
@@ -133,8 +182,12 @@ RecoveredCurve? recoverCurve(
   if (best.hasConic || kind == PathVerb.conic) {
     final curve = _fitMeasured(
       metric,
-      best,
-      kind == PathVerb.conic ? PathVerb.cubic : PathVerb.conic,
+      best.guesses(
+        kind == PathVerb.conic ? PathVerb.cubic : PathVerb.conic,
+        sx,
+        sy,
+        unit,
+      ),
       start,
       sx,
       sy,
@@ -160,6 +213,931 @@ double _ulp(double v) {
   final bits = Int32List.sublistView(_f32Scratch..[0] = f);
   bits[0] += 1;
   return _f32Scratch[0] - f;
+}
+
+// The first pass, which reads a curve off Skia's pieces of it. The metric
+// splits each curve in halves of its parameter (see [_Measured]) and maps
+// distance linearly to the parameter within a piece, so along one piece
+// the position is a polynomial in distance, of degree three at most, or
+// for a conic a ratio of quadratics. Both fit exactly by linear least
+// squares, and the curve's first piece ends where its chord equals its
+// length. A conic's denominator returns to one where the conic ends,
+// which places that end. The first piece of a cubic or quad is a dyadic
+// share of it, and every dyadic prefix of a polynomial curve measures
+// exactly as the whole does, so the piece doubles along itself while the
+// metric keeps to it. Returns guesses for the second pass, each a kind,
+// its parameters, and where the curve ends.
+List<(PathVerb, Float64List, double)> _pieceGuesses(
+  ui.PathMetric metric,
+  double start,
+  double sx,
+  double sy, {
+  required bool exactStart,
+  required double tolerance,
+}) {
+  final remaining = metric.length - start;
+  final probe = _Probe(metric, start);
+  // The longest window from the start that one piece fits cleanly, halving
+  // from the rest of the contour. A window across several pieces whose
+  // rates differ little can fit within the noise, but only just, and its
+  // fit places the piece's end poorly.
+  var w = remaining;
+  final minW = math.max(remaining * 1e-6, tolerance);
+  var pieces = const <_Piece>[];
+  while (w >= minW) {
+    pieces = _fitPieces(probe, w, sx, sy, exactStart, tolerance / 2);
+    if (pieces.isNotEmpty) break;
+    w /= 2;
+  }
+  final whole = w >= remaining;
+  final guesses = <(PathVerb, Float64List, double)>[];
+  for (final piece in pieces) {
+    final fits = piece.rational
+        ? _conicGuesses(
+            piece,
+            probe,
+            w,
+            whole,
+            remaining,
+            sx,
+            sy,
+            exactStart,
+            tolerance,
+          )
+        : _polyGuesses(
+            piece,
+            probe,
+            w,
+            whole,
+            remaining,
+            sx,
+            sy,
+            exactStart,
+            tolerance,
+          );
+    for (final (kind, p, length) in fits) {
+      guesses.add((kind, p, start + length));
+    }
+  }
+  // A curve's dyadic prefix, or a short piece of another kind of curve, can
+  // fit the metric as well as the curve does, so the guess explaining the
+  // most of the contour comes first. Near ties keep their order, which
+  // puts a quad before the cubic raising it. A conic weighing about one
+  // is a quad's piece, which fits as a conic, so those come last.
+  bool quadLike(int i) =>
+      guesses[i].$1 == PathVerb.conic && (guesses[i].$2[4] - 1).abs() <= 1e-2;
+  final order = List.generate(guesses.length, (i) => i)
+    ..sort((a, b) {
+      final qa = quadLike(a), qb = quadLike(b);
+      if (qa != qb) return qa ? 1 : -1;
+      final ea = guesses[a].$3, eb = guesses[b].$3;
+      if ((ea - eb).abs() > (ea - start).abs() * 1e-3) return eb.compareTo(ea);
+      return a.compareTo(b);
+    });
+  return [for (final i in order) guesses[i]];
+}
+
+// The cubic or quad [curve] doubled along itself, with where that would
+// end, when the metric keeps to it past the curve's end, or null.
+(Float64List, double)? _doubled(
+  ui.PathMetric metric,
+  RecoveredCurve curve,
+  double start,
+  double sx,
+  double sy,
+  double tolerance,
+) {
+  final total = metric.length;
+  final model = _Measured(curve.verb, sx, sy);
+  final p = Float64List.fromList([...curve.points, 0]);
+  final doubled = Float64List(p.length);
+  if (!model._extended(p, 2, doubled)) return null;
+  final end = start + model.length(doubled);
+  if (!(end > curve.end) || end > total * (1 + 1e-3)) return null;
+  final reach = math.min(end, total);
+  final at = Float64List(6);
+  for (final f in const [0.35, 0.7, 1.0]) {
+    final d = _f32(curve.end + (reach - curve.end) * f);
+    final q = metric.getTangentForOffset(d)!.position;
+    final t = model._tAt(d - start);
+    final dd = _distanceNear(model, t, q.dx, q.dy, at);
+    if (dd > tolerance * 300) return null;
+  }
+  return (doubled, end);
+}
+
+// Positions along the metric from a curve's start, by distance from it.
+final class _Probe {
+  _Probe(this.metric, this.start);
+
+  final ui.PathMetric metric;
+  final double start;
+  final Map<double, ui.Offset> _positions = {};
+
+  // The distance the metric reads for [s], a float.
+  double distance(double s) => _f32(start + s) - start;
+
+  ui.Offset at(double s) {
+    final d = _f32(start + s);
+    return _positions[d] ??= metric.getTangentForOffset(d)!.position;
+  }
+}
+
+// A piece of a curve fitted over a window, as a function of u, the
+// distance from the curve's start as a share of the window, about (rx, ry).
+// A polynomial piece is x = c0 + c1 u + c2 u^2 + c3 u^3, and a rational
+// one divides c0 + c1 u + c2 u^2 by 1 + w1 u + w2 u^2.
+final class _Piece {
+  _Piece(this.degree, this.rx, this.ry, this.cx, this.cy, this.cw);
+
+  final int degree;
+  final double rx, ry;
+  final Float64List cx, cy;
+
+  // The denominator's w1 and w2, null for a polynomial.
+  final Float64List? cw;
+  double residual = 0;
+
+  bool get rational => cw != null;
+
+  void eval(double u, Float64List out) {
+    var x = 0.0, y = 0.0;
+    for (var k = degree; k >= 0; k--) {
+      x = x * u + cx[k];
+      y = y * u + cy[k];
+    }
+    final w = cw;
+    if (w != null) {
+      final den = 1 + u * (w[0] + u * w[1]);
+      x /= den;
+      y /= den;
+    }
+    out[0] = rx + x;
+    out[1] = ry + y;
+  }
+
+  // The polynomial over u in [0, tau] as a cubic or quad's points after
+  // its start, with the second pass's start shift.
+  Float64List bezier(double tau) {
+    final x0 = rx + cx[0], y0 = ry + cy[0];
+    final a1x = cx[1] * tau, a1y = cy[1] * tau;
+    final a2x = cx[2] * tau * tau, a2y = cy[2] * tau * tau;
+    if (degree == 2) {
+      return Float64List.fromList([
+        x0 + a1x / 2,
+        y0 + a1y / 2,
+        x0 + a1x + a2x,
+        y0 + a1y + a2y,
+        0,
+      ]);
+    }
+    final a3x = cx[3] * tau * tau * tau, a3y = cy[3] * tau * tau * tau;
+    return Float64List.fromList([
+      x0 + a1x / 3,
+      y0 + a1y / 3,
+      x0 + (2 * a1x + a2x) / 3,
+      y0 + (2 * a1y + a2y) / 3,
+      x0 + a1x + a2x + a3x,
+      y0 + a1y + a2y + a3y,
+      0,
+    ]);
+  }
+}
+
+// Eight samples across the window [0, w] from the start, as shares of the
+// window and positions about (sx, sy). An exact start is a sample too; a
+// predicted one is only near the curve's start, so fits leave the constant
+// free.
+(List<double>, List<double>, List<double>) _windowSamples(
+  _Probe probe,
+  double w,
+  double sx,
+  double sy,
+  bool exactStart,
+) {
+  const n = 8;
+  final us = <double>[if (exactStart) 0];
+  final xs = <double>[if (exactStart) 0];
+  final ys = <double>[if (exactStart) 0];
+  for (var k = 1; k <= n; k++) {
+    final s = w * k / n;
+    final q = probe.at(s);
+    us.add(probe.distance(s) / w);
+    xs.add(q.dx - sx);
+    ys.add(q.dy - sy);
+  }
+  return (us, xs, ys);
+}
+
+// The largest distance from the samples to [piece].
+double _pieceResidual(
+  _Piece piece,
+  (List<double>, List<double>, List<double>) samples,
+) {
+  final (us, xs, ys) = samples;
+  final out = Float64List(2);
+  var worst = 0.0;
+  for (var j = 0; j < us.length; j++) {
+    piece.eval(us[j], out);
+    final dx = out[0] - piece.rx - xs[j], dy = out[1] - piece.ry - ys[j];
+    worst = math.max(worst, math.sqrt(dx * dx + dy * dy));
+  }
+  return worst;
+}
+
+// The polynomial of [degree] through the samples, by least squares.
+_Piece? _fitPolynomial(
+  (List<double>, List<double>, List<double>) samples,
+  int degree,
+  bool exactStart,
+  double sx,
+  double sy,
+) {
+  final (us, xs, ys) = samples;
+  final free = exactStart ? 0 : 1;
+  final nu = degree + free;
+  final cx = Float64List(degree + 1), cy = Float64List(degree + 1);
+  final basis = Float64List(nu);
+  for (final (values, c) in [(xs, cx), (ys, cy)]) {
+    final a = Float64List(nu * (nu + 1));
+    for (var j = 0; j < us.length; j++) {
+      var power = free == 1 ? 1.0 : us[j];
+      for (var r = 0; r < nu; r++) {
+        basis[r] = power;
+        power *= us[j];
+      }
+      for (var r = 0; r < nu; r++) {
+        for (var col = 0; col < nu; col++) {
+          a[r * (nu + 1) + col] += basis[r] * basis[col];
+        }
+        a[r * (nu + 1) + nu] += basis[r] * values[j];
+      }
+    }
+    if (!_solve(a, nu)) return null;
+    for (var r = 0; r < nu; r++) {
+      c[r + 1 - free] = a[r * (nu + 1) + nu];
+    }
+  }
+  return _Piece(degree, sx, sy, cx, cy, null);
+}
+
+// The ratio of quadratics through the samples, by least squares on
+// x (1 + w1 u + w2 u^2) = c0 + c1 u + c2 u^2, which is linear in the
+// unknowns. With [end], the denominator is pinned to one at u = end, as a
+// conic ending there has it.
+_Piece? _fitRational(
+  (List<double>, List<double>, List<double>) samples,
+  bool exactStart,
+  double sx,
+  double sy, {
+  double? end,
+}) {
+  final (us, xs, ys) = samples;
+  final free = exactStart ? 0 : 1;
+  // The unknowns are (c0), c1, c2 for x, then for y, then w1 (and w2).
+  final per = 2 + free;
+  final weights = end == null ? 2 : 1;
+  final nu = per * 2 + weights;
+  final a = Float64List(nu * (nu + 1));
+  final row = Float64List(nu);
+  for (var j = 0; j < us.length; j++) {
+    final u = us[j];
+    for (var axis = 0; axis < 2; axis++) {
+      final v = axis == 0 ? xs[j] : ys[j];
+      row.fillRange(0, nu, 0);
+      final base = axis * per;
+      if (free == 1) row[base] = 1;
+      row[base + free] = u;
+      row[base + free + 1] = u * u;
+      if (end == null) {
+        row[nu - 2] = -v * u;
+        row[nu - 1] = -v * u * u;
+      } else {
+        row[nu - 1] = -v * (u - u * u / end);
+      }
+      for (var r = 0; r < nu; r++) {
+        if (row[r] == 0) continue;
+        for (var col = 0; col < nu; col++) {
+          a[r * (nu + 1) + col] += row[r] * row[col];
+        }
+        a[r * (nu + 1) + nu] += row[r] * v;
+      }
+    }
+  }
+  if (!_solve(a, nu)) return null;
+  double at(int i) => a[i * (nu + 1) + nu];
+  final cx = Float64List(3), cy = Float64List(3);
+  for (var k = 0; k < per; k++) {
+    cx[k + 1 - free] = at(k);
+    cy[k + 1 - free] = at(per + k);
+  }
+  final cw = end == null
+      ? Float64List.fromList([at(nu - 2), at(nu - 1)])
+      : Float64List.fromList([at(nu - 1), -at(nu - 1) / end]);
+  return _Piece(2, sx, sy, cx, cy, cw);
+}
+
+// The pieces that fit eight samples across the window [0, w] from the
+// start to [tolerance], closest first: a cubic (or quad) and a conic.
+List<_Piece> _fitPieces(
+  _Probe probe,
+  double w,
+  double sx,
+  double sy,
+  bool exactStart,
+  double tolerance,
+) {
+  final samples = _windowSamples(probe, w, sx, sy, exactStart);
+  final fits = <_Piece>[];
+  for (final piece in [
+    _fitPolynomial(samples, 3, exactStart, sx, sy),
+    _fitRational(samples, exactStart, sx, sy),
+  ]) {
+    if (piece == null) continue;
+    piece.residual = _pieceResidual(piece, samples);
+    if (piece.residual <= tolerance) fits.add(piece);
+  }
+  return fits..sort((a, b) => a.residual.compareTo(b.residual));
+}
+
+// The conic whose first piece [piece] is. Skia's conics weigh both ends by
+// one, so the denominator 1 + w1 u + w2 u^2 is one again where the conic
+// ends, u = -w1 / w2 in the first piece's distance scale. That is poorly
+// placed when the piece is a small share of the conic, but the piece spans
+// 2^-m of the conic's parameter, so the scale is 2^m times the piece's
+// length, which its chord gives exactly. The denominator picks m, and the
+// piece is fitted again with its end pinned there. The neighboring m come
+// after.
+List<(PathVerb, Float64List, double)> _conicGuesses(
+  _Piece piece,
+  _Probe probe,
+  double w,
+  bool whole,
+  double remaining,
+  double sx,
+  double sy,
+  bool exactStart,
+  double tolerance,
+) {
+  final guesses = <(PathVerb, Float64List, double)>[];
+  void add(_Piece fit, double tau) {
+    final guess = _conic(fit, tau, remaining, sx, sy);
+    if (guess != null) guesses.add(guess);
+  }
+
+  double? scaleOf(_Piece fit, double w) {
+    final cw = fit.cw!;
+    final scale = -cw[0] / cw[1] * w;
+    return scale > w / 2 && scale.isFinite ? scale : null;
+  }
+
+  // A piece across the rest of the contour ends with it.
+  if (whole) {
+    final scale = scaleOf(piece, w);
+    if (scale != null) add(piece, scale / w);
+    return guesses;
+  }
+  // A window a little past the first piece can still fit when the
+  // parameter's rate changes little there, so the denominator is read
+  // again from the first piece alone.
+  final first = _pieceEnd(piece, probe, w, remaining, tolerance);
+  // Failing the pinned fits, the window's own denominator places the end.
+  void direct() {
+    final scale = scaleOf(piece, w);
+    if (scale != null) add(piece, scale / w);
+  }
+
+  if (first == null) {
+    direct();
+    return guesses;
+  }
+  final samples = _windowSamples(probe, first, sx, sy, exactStart);
+  final refit = _fitRational(samples, exactStart, sx, sy);
+  final scale = refit == null ? null : scaleOf(refit, first);
+  if (scale == null) {
+    direct();
+    return guesses;
+  }
+  final m = (math.log(scale / first) / math.ln2).round();
+  for (final k in [m, m + 1, m - 1]) {
+    if (k < 0 || k > 8) continue;
+    final tau = (1 << k).toDouble();
+    final pinned = _fitRational(samples, exactStart, sx, sy, end: tau);
+    if (pinned == null) continue;
+    final residual = _pieceResidual(pinned, samples);
+    if (residual > tolerance * 4) continue;
+    add(pinned, tau);
+  }
+  direct();
+  return guesses;
+}
+
+// The conic of [piece] ending at u = tau, with its length.
+(PathVerb, Float64List, double)? _conic(
+  _Piece piece,
+  double tau,
+  double remaining,
+  double sx,
+  double sy,
+) {
+  final cw = piece.cw!;
+  final weight = 1 + cw[0] * tau / 2;
+  if (!(weight > 0)) return null;
+  final x0 = piece.cx[0], y0 = piece.cy[0];
+  final x1 = piece.cx[1] * tau, y1 = piece.cy[1] * tau;
+  final x2 = piece.cx[2] * tau * tau, y2 = piece.cy[2] * tau * tau;
+  final p = Float64List.fromList([
+    sx + (x0 + x1 / 2) / weight,
+    sy + (y0 + y1 / 2) / weight,
+    sx + x0 + x1 + x2,
+    sy + y0 + y1 + y2,
+    weight,
+    0,
+  ]);
+  final length = _Measured(PathVerb.conic, sx, sy).length(p);
+  if (!(length > 0) || length > remaining * 1.02) return null;
+  // A conic just past the contour's end ends with it.
+  return (PathVerb.conic, p, math.min(length, remaining));
+}
+
+// The cubic, or the quad it raises, whose first piece [piece] is. The
+// piece ends where its chord equals its length, and the curve doubles from
+// there while one cubic fits the samples. Besides the last doubling, the
+// one before it is a guess, in case the last ran past the curve's end, and
+// so is a failed doubling that stayed near the samples.
+List<(PathVerb, Float64List, double)> _polyGuesses(
+  _Piece piece,
+  _Probe probe,
+  double w,
+  bool whole,
+  double remaining,
+  double sx,
+  double sy,
+  bool exactStart,
+  double tolerance,
+) {
+  final model = _Measured(PathVerb.cubic, sx, sy);
+  // The samples on the curve so far, with their parameters.
+  final qx = <double>[], qy = <double>[], ts = <double>[];
+  Float64List p;
+  if (whole) {
+    p = piece.bezier(1);
+  } else {
+    final first = _pieceEnd(piece, probe, w, remaining, tolerance);
+    if (first == null) return const [];
+    // A window a little past the first piece can still fit when the
+    // parameter's rate changes little there, so the piece is fitted again
+    // on its own.
+    final samples = _windowSamples(probe, first, sx, sy, exactStart);
+    final refit = _fitPolynomial(samples, 3, exactStart, sx, sy);
+    if (refit == null) return const [];
+    p = refit.bezier(1);
+    final (us, xs, ys) = samples;
+    for (var j = 0; j < us.length; j++) {
+      if (us[j] <= 0) continue;
+      qx.add(xs[j] + sx);
+      qy.add(ys[j] + sy);
+      ts.add(us[j]);
+    }
+  }
+  var length = model.length(p);
+  if (!(length > 0)) return const [];
+  final guesses = <(PathVerb, Float64List, double)>[];
+  if (!whole) {
+    final doubled = Float64List(p.length);
+    final trial = Float64List(p.length);
+    final at = Float64List(6);
+    while (model._extended(p, 2, doubled)) {
+      final next = model.length(doubled);
+      if (!(next > length) || next > remaining * (1 + 1e-3)) break;
+      final reach = math.min(next, remaining);
+      final added = ts.length;
+      // A sample far off the doubled curve shows the curve ended before.
+      var keeps = true, near = true;
+      for (final f in const [0.25, 0.5, 0.75, 1.0]) {
+        final s = probe.distance(length + (reach - length) * f);
+        final q = probe.at(length + (reach - length) * f);
+        final t = model._tAt(s);
+        final dd = _distanceNear(model, t, q.dx, q.dy, at);
+        if (dd > tolerance * 1e4) {
+          keeps = near = false;
+          break;
+        }
+        qx.add(q.dx);
+        qy.add(q.dy);
+        ts.add(t);
+      }
+      // Otherwise the curve continues when one cubic fits the samples so
+      // far to the noise. Extrapolating the shorter curve to test it is
+      // poorly conditioned where the curve turns late.
+      final tried = [
+        for (var j = 0; j < ts.length; j++) j < added ? ts[j] / 2 : ts[j],
+      ];
+      if (keeps) {
+        trial.setAll(0, doubled);
+        final worst = _fitCubicGeometric(trial, sx, sy, qx, qy, tried);
+        keeps = worst <= tolerance;
+      }
+      if (!keeps) {
+        qx.length = qy.length = ts.length = added;
+        // A first piece placed a little off makes each doubling miss the
+        // curve's dyadic prefixes, so the curve can end just short of a
+        // doubling that stays near it but fails the fit. Within a window
+        // short of its end, that doubling still fits the curve.
+        if (near && next <= remaining) {
+          guesses.add((PathVerb.cubic, Float64List.fromList(doubled), next));
+        }
+        break;
+      }
+      guesses
+        ..clear()
+        ..add((PathVerb.cubic, Float64List.fromList(p), length));
+      p.setAll(0, trial);
+      ts.setAll(0, tried);
+      length = model.length(p);
+    }
+  }
+  guesses.insert(0, (PathVerb.cubic, p, length));
+  // A cubic that raises a quad is likelier a quad, which Skia splits
+  // differently, so the quad comes first.
+  return [
+    for (final (kind, c, length) in guesses) ...[
+      ?_raisedQuad(c, sx, sy, tolerance * 6000),
+      (kind, c, length),
+    ],
+  ];
+}
+
+// The quad that the cubic [c] from (sx, sy) raises, within [tolerance],
+// with its length, or null.
+(PathVerb, Float64List, double)? _raisedQuad(
+  Float64List c,
+  double sx,
+  double sy,
+  double tolerance,
+) {
+  final q1x = sx + (c[0] - sx) * 1.5, q1y = sy + (c[1] - sy) * 1.5;
+  final q2x = c[4] + (c[2] - c[4]) * 1.5, q2y = c[5] + (c[3] - c[5]) * 1.5;
+  if ((q1x - q2x).abs() > tolerance || (q1y - q2y).abs() > tolerance) {
+    return null;
+  }
+  final quad = Float64List.fromList([
+    (q1x + q2x) / 2,
+    (q1y + q2y) / 2,
+    c[4],
+    c[5],
+    0,
+  ]);
+  return (PathVerb.quad, quad, _Measured(PathVerb.quad, sx, sy).length(quad));
+}
+
+// Fits the cubic [p] from (sx, sy) to the samples by damped Gauss-Newton,
+// with a parameter per sample starting from [ts], the last held at the
+// cubic's end, and returns the largest distance left from a sample to it.
+// Distance along the curve is not modeled, so this places the curve, not
+// Skia's measurement of it.
+double _fitCubicGeometric(
+  Float64List p,
+  double sx,
+  double sy,
+  List<double> qx,
+  List<double> qy,
+  List<double> ts,
+) {
+  final n = ts.length;
+  final c = Float64List(8)
+    ..[0] = sx
+    ..[1] = sy;
+  final at = Float64List(4);
+  final trialP = Float64List(6), trialT = Float64List(n);
+  double cost(Float64List pp, List<double> tt) {
+    c.setRange(2, 8, pp);
+    var sum = 0.0;
+    for (var j = 0; j < n; j++) {
+      _cubicAt(c, tt[j], at);
+      final rx = at[0] - qx[j], ry = at[1] - qy[j];
+      sum += rx * rx + ry * ry;
+    }
+    return sum;
+  }
+
+  final hpt = Float64List(n * 6), htt = Float64List(n), gt = Float64List(n);
+  final a = Float64List(6 * 7);
+  final hpp = Float64List(9), gp = Float64List(6), b = Float64List(3);
+  var current = cost(p, ts);
+  var lambda = 1e-6;
+  for (var iter = 0; iter < 12 && current > 0; iter++) {
+    hpp.fillRange(0, 9, 0);
+    gp.fillRange(0, 6, 0);
+    c.setRange(2, 8, p);
+    for (var j = 0; j < n; j++) {
+      final t = ts[j];
+      _cubicAt(c, t, at);
+      final rx = at[0] - qx[j], ry = at[1] - qy[j];
+      final u = 1 - t;
+      b
+        ..[0] = 3 * u * u * t
+        ..[1] = 3 * u * t * t
+        ..[2] = t * t * t;
+      for (var k = 0; k < 3; k++) {
+        for (var l = 0; l < 3; l++) {
+          hpp[k * 3 + l] += b[k] * b[l];
+        }
+        gp[k * 2] += b[k] * rx;
+        gp[k * 2 + 1] += b[k] * ry;
+        hpt[j * 6 + k * 2] = b[k] * at[2];
+        hpt[j * 6 + k * 2 + 1] = b[k] * at[3];
+      }
+      // The last sample's parameter is held.
+      htt[j] = j == n - 1 ? 0 : at[2] * at[2] + at[3] * at[3];
+      gt[j] = at[2] * rx + at[3] * ry;
+    }
+    var accepted = false;
+    for (var attempt = 0; attempt < 10; attempt++) {
+      // The points' block is the Bernstein products, alike for x and y.
+      for (var r = 0; r < 6; r++) {
+        for (var col = 0; col < 6; col++) {
+          final v = r % 2 == col % 2 ? hpp[(r ~/ 2) * 3 + col ~/ 2] : 0.0;
+          a[r * 7 + col] = r == col ? v * (1 + lambda) : v;
+        }
+        a[r * 7 + 6] = -gp[r];
+      }
+      // Eliminate the per-sample parameters (a Schur complement).
+      for (var j = 0; j < n; j++) {
+        if (htt[j] == 0) continue;
+        final h = htt[j] * (1 + lambda);
+        for (var r = 0; r < 6; r++) {
+          final hr = hpt[j * 6 + r] / h;
+          if (hr == 0) continue;
+          for (var col = 0; col < 6; col++) {
+            a[r * 7 + col] -= hr * hpt[j * 6 + col];
+          }
+          a[r * 7 + 6] += hr * gt[j];
+        }
+      }
+      if (!_solve(a, 6)) break;
+      for (var r = 0; r < 6; r++) {
+        trialP[r] = p[r] + a[r * 7 + 6];
+      }
+      for (var j = 0; j < n; j++) {
+        if (htt[j] == 0) {
+          trialT[j] = ts[j];
+          continue;
+        }
+        var dot = gt[j];
+        for (var r = 0; r < 6; r++) {
+          dot += hpt[j * 6 + r] * a[r * 7 + 6];
+        }
+        trialT[j] = ts[j] - dot / (htt[j] * (1 + lambda));
+      }
+      final next = cost(trialP, trialT);
+      if (next.isFinite && next <= current) {
+        p.setRange(0, 6, trialP);
+        ts.setAll(0, trialT);
+        accepted = current - next > current * 1e-6;
+        current = next;
+        lambda = math.max(lambda / 10, 1e-12);
+        break;
+      }
+      lambda *= 10;
+    }
+    if (!accepted) break;
+  }
+  c.setRange(2, 8, p);
+  var worst = 0.0;
+  for (var j = 0; j < n; j++) {
+    _cubicAt(c, ts[j], at);
+    final rx = at[0] - qx[j], ry = at[1] - qy[j];
+    worst = math.max(worst, math.sqrt(rx * rx + ry * ry));
+  }
+  return worst;
+}
+
+// Where the first piece ends, or null. Skia ends it exactly where its
+// chord equals its length, so the candidates are the fitted piece's chord
+// roots, each also placed by where the samples leave the piece (see
+// [_departure]), and the metric's own chord from the start judges them. A
+// root inside the piece holds as well as its end (the chord can equal the
+// length partway), while one past the end, read off the piece's
+// continuation, does not, so the farthest candidate that holds about as
+// well as the best is the end.
+double? _pieceEnd(
+  _Piece piece,
+  _Probe probe,
+  double w,
+  double remaining,
+  double tolerance,
+) {
+  final roots = _chordRoots(piece, w, w / 4, math.min(4 * w, remaining));
+  if (roots.isEmpty) return null;
+  final start = Float64List(2);
+  piece.eval(0, start);
+  double chord(double x) {
+    final q = probe.at(x);
+    final dx = q.dx - start[0], dy = q.dy - start[1];
+    return math.sqrt(dx * dx + dy * dy) - probe.distance(x);
+  }
+
+  // A root read off the fitted piece past its window is a little off, so a
+  // secant step on the metric's own chord moves it to where that holds,
+  // when that is close by.
+  final candidates = <(double, double)>[];
+  void add(double x) {
+    final h0 = chord(x);
+    final x1 = x * (1 + 1e-4) + tolerance;
+    final h1 = chord(x1);
+    if (h1 != h0) {
+      final x2 = x1 - h1 * (x1 - x) / (h1 - h0);
+      if ((x2 - x).abs() <= x * 1e-3 && x2 > 0 && x2 <= remaining) {
+        final h2 = chord(x2);
+        if (h2.abs() < h0.abs()) {
+          candidates.add((x2, h2.abs()));
+          return;
+        }
+      }
+    }
+    candidates.add((x, h0.abs()));
+  }
+
+  for (final root in roots) {
+    add(root);
+    final drift = _departure(piece, probe, w, root, remaining, tolerance);
+    if (drift != root) add(drift);
+  }
+  var best = double.infinity;
+  for (final (_, m) in candidates) {
+    best = math.min(best, m);
+  }
+  final holds = math.max(tolerance * 20, best * 4);
+  double? end;
+  for (final (x, m) in candidates) {
+    if (m <= holds && (end == null || x > end)) end = x;
+  }
+  return end;
+}
+
+// Where the metric leaves [piece] near [guess], an end its chord gives.
+// The chord places the end poorly where it turns about as fast as the
+// piece there, but past the end the next piece runs at another rate, so
+// the samples drift from the piece's continuation along its tangent, at
+// first in proportion to the distance past the end. A quadratic through
+// three drifts crosses zero at the end. Returns [guess] when the drift is
+// too small to read.
+double _departure(
+  _Piece piece,
+  _Probe probe,
+  double w,
+  double guess,
+  double remaining,
+  double tolerance,
+) {
+  final at = Float64List(2), ahead = Float64List(2), behind = Float64List(2);
+  final xs = Float64List(3), es = Float64List(3);
+  var n = 0;
+  for (final f in const [1.04, 1.1, 1.18]) {
+    final x = probe.distance(guess * f);
+    if (x > remaining) return guess;
+    final q = probe.at(guess * f);
+    piece.eval(x / w, at);
+    piece.eval(x / w + 1e-4, ahead);
+    piece.eval(x / w - 1e-4, behind);
+    final tx = ahead[0] - behind[0], ty = ahead[1] - behind[1];
+    final tl = math.sqrt(tx * tx + ty * ty);
+    if (tl == 0) return guess;
+    final e = ((q.dx - at[0]) * tx + (q.dy - at[1]) * ty) / tl;
+    if (e.abs() <= tolerance * 4) return guess;
+    xs[n] = x;
+    es[n++] = e;
+  }
+  // The quadratic through the drifts, in Newton's divided differences.
+  final d01 = (es[1] - es[0]) / (xs[1] - xs[0]);
+  final d12 = (es[2] - es[1]) / (xs[2] - xs[1]);
+  final d012 = (d12 - d01) / (xs[2] - xs[0]);
+  double e(double x) => es[0] + (x - xs[0]) * (d01 + (x - xs[1]) * d012);
+  double de(double x) => d01 + (2 * x - xs[0] - xs[1]) * d012;
+  var x = guess;
+  for (var i = 0; i < 8; i++) {
+    final slope = de(x);
+    if (slope == 0) return guess;
+    x -= e(x) / slope;
+  }
+  // A crossing far from the chord's end belongs to another piece.
+  return x > guess * 0.9 && x < guess * 1.04 && x.isFinite ? x : guess;
+}
+
+// Where the piece's chord from its start equals the distance along it,
+// within [lo, hi], in order. Skia ends the piece at one of them.
+List<double> _chordRoots(_Piece piece, double w, double lo, double hi) {
+  final out = Float64List(2);
+  piece.eval(0, out);
+  final x0 = out[0], y0 = out[1];
+  double g(double s) {
+    piece.eval(s / w, out);
+    final dx = out[0] - x0, dy = out[1] - y0;
+    return math.sqrt(dx * dx + dy * dy) - s;
+  }
+
+  // Sign changes are roots; an extremum near zero is a root the chord
+  // touches without crossing, where the chord turns about as fast as the
+  // piece does at its end.
+  const steps = 48;
+  final xs = Float64List(steps + 1), gs = Float64List(steps + 1);
+  for (var i = 0; i <= steps; i++) {
+    xs[i] = lo + (hi - lo) * i / steps;
+    gs[i] = g(xs[i]);
+  }
+  final roots = <double>[];
+  for (var i = 1; i <= steps; i++) {
+    if (gs[i - 1] == 0) {
+      roots.add(xs[i - 1]);
+    } else if ((gs[i - 1] < 0) != (gs[i] < 0)) {
+      var l = xs[i - 1], h = xs[i], gl = gs[i - 1];
+      for (var k = 0; k < 60 && h - l > l * 1e-15; k++) {
+        final m = (l + h) / 2;
+        final gm = g(m);
+        if ((gm < 0) == (gl < 0)) {
+          l = m;
+          gl = gm;
+        } else {
+          h = m;
+        }
+      }
+      roots.add((l + h) / 2);
+    } else if (i < steps &&
+        (gs[i] - gs[i - 1]) * (gs[i + 1] - gs[i]) < 0 &&
+        (gs[i] < 0) == (gs[i] - gs[i - 1] > 0) &&
+        gs[i].abs() <= w * 1e-3) {
+      // The extremum, by golden-section search.
+      final sign = gs[i] < 0 ? -1.0 : 1.0;
+      var l = xs[i - 1], h = xs[i + 1];
+      const r = 0.6180339887498949;
+      var c = h - r * (h - l), d = l + r * (h - l);
+      var gc = sign * g(c), gd = sign * g(d);
+      for (var k = 0; k < 60 && h - l > l * 1e-14; k++) {
+        if (gc < gd) {
+          h = d;
+          d = c;
+          gd = gc;
+          c = h - r * (h - l);
+          gc = sign * g(c);
+        } else {
+          l = c;
+          c = d;
+          gc = gd;
+          d = l + r * (h - l);
+          gd = sign * g(d);
+        }
+      }
+      roots.add((l + h) / 2);
+    }
+  }
+  // A piece ending at the end of the range, as one ending the contour does,
+  // shows no sign change there.
+  if (gs[steps].abs() <= w * 1e-3 && (roots.isEmpty || roots.last < hi)) {
+    roots.add(hi);
+  }
+  return roots;
+}
+
+// The distance from (qx, qy) to the loaded polynomial curve of [model]
+// near the parameter t, by Newton's method on the nearest point.
+double _distanceNear(
+  _Measured model,
+  double t,
+  double qx,
+  double qy,
+  Float64List at,
+) {
+  for (var i = 0; i < 4; i++) {
+    _polynomialAt(model.kind, model._c, t, at);
+    final rx = at[0] - qx, ry = at[1] - qy;
+    final f = rx * at[2] + ry * at[3];
+    final df = at[2] * at[2] + at[3] * at[3] + rx * at[4] + ry * at[5];
+    if (df <= 0) break;
+    t -= f / df;
+  }
+  _polynomialAt(model.kind, model._c, t, at);
+  final rx = at[0] - qx, ry = at[1] - qy;
+  return math.sqrt(rx * rx + ry * ry);
+}
+
+// Position, first and second derivative of the cubic or quad [c] at t.
+void _polynomialAt(PathVerb kind, Float64List c, double t, Float64List out) {
+  final u = 1 - t;
+  if (kind == PathVerb.quad) {
+    for (var k = 0; k < 2; k++) {
+      out[k] = u * u * c[k] + 2 * u * t * c[2 + k] + t * t * c[4 + k];
+      out[2 + k] = 2 * (u * (c[2 + k] - c[k]) + t * (c[4 + k] - c[2 + k]));
+      out[4 + k] = 2 * (c[4 + k] - 2 * c[2 + k] + c[k]);
+    }
+    return;
+  }
+  _cubicAt(c, t, out);
+  for (var k = 0; k < 2; k++) {
+    out[4 + k] =
+        6 * u * (c[4 + k] - 2 * c[2 + k] + c[k]) +
+        6 * t * (c[6 + k] - 2 * c[4 + k] + c[2 + k]);
+  }
 }
 
 // Sample positions, as fractions of a span.
@@ -250,6 +1228,39 @@ final class _Span {
     final q1x = p0x + (c[0] - p0x) * 1.5, q1y = p0y + (c[1] - p0y) * 1.5;
     final q2x = p3x + (c[2] - p3x) * 1.5, q2y = p3y + (c[3] - p3y) * 1.5;
     return (q1x - q2x).abs() <= tolerance && (q1y - q2y).abs() <= tolerance;
+  }
+
+  // Second-pass guesses of [kind] from the fit, for a curve from (sx, sy).
+  // A quad raised to a cubic has the same shape, so a cubic whose control
+  // points raise a quad tries the quad first, since Skia splits the two
+  // differently unless they happen to split alike.
+  List<(PathVerb, Float64List)> guesses(
+    PathVerb kind,
+    double sx,
+    double sy,
+    double unit,
+  ) {
+    if (kind == PathVerb.conic) {
+      if (!hasConic) return const [];
+      return [
+        (PathVerb.conic, Float64List.fromList([cx, cy, p3x, p3y, conic[0], 0])),
+      ];
+    }
+    final c = cubicPoints;
+    return [
+      if (raisesQuad(unit * 3e-3))
+        (
+          PathVerb.quad,
+          Float64List.fromList([
+            sx + (c[0] - sx) * 1.5,
+            sy + (c[1] - sy) * 1.5,
+            c[4],
+            c[5],
+            0,
+          ]),
+        ),
+      (PathVerb.cubic, Float64List.fromList([...c, 0])),
+    ];
   }
 
   // The fitted curve, as a fallback when Skia's measurement cannot be
@@ -454,13 +1465,13 @@ void _cubicAt(Float64List c, double t, Float64List out) {
   out[3] = d0 * (c[3] - c[1]) + d1 * (c[5] - c[3]) + d2 * (c[7] - c[5]);
 }
 
-// The second pass over the window ending [windowEnd]. Its parameters are
-// the curve's points after its start (and a conic's weight), plus a shift
-// of its start distance when that start was predicted.
+// The second pass over the window ending [windowEnd], from each of
+// [guesses] in turn. Their parameters are the curve's points after its
+// start (and a conic's weight), plus a shift of its start distance when
+// that start was predicted.
 RecoveredCurve? _fitMeasured(
   ui.PathMetric metric,
-  _Span span,
-  PathVerb kind,
+  List<(PathVerb, Float64List)> guesses,
   double start,
   double sx,
   double sy,
@@ -471,7 +1482,7 @@ RecoveredCurve? _fitMeasured(
   required double tolerance,
   required double unit,
 }) {
-  if (kind == PathVerb.conic && !span.hasConic) return null;
+  if (guesses.isEmpty) return null;
   const samples = 32;
   final ds = Float64List(samples);
   // Per sample its position and unit tangent.
@@ -513,16 +1524,9 @@ RecoveredCurve? _fitMeasured(
   }
 
   sample(windowEnd);
-  // A quad raised to a cubic has the same shape, so a cubic whose control
-  // points raise a quad tries the quad first, since Skia splits the two
-  // differently unless they happen to split alike.
-  final kinds = [
-    if (kind == PathVerb.cubic && span.raisesQuad(unit * 3e-3)) PathVerb.quad,
-    kind,
-  ];
-  for (final k in kinds) {
-    final model = _Measured(k, sx, sy);
-    final p = model.guess(span, exactStart);
+  for (final (k, guess) in guesses) {
+    final model = _Measured(k, sx, sy, exactStart: exactStart);
+    final p = Float64List.fromList(guess);
     if (extend) model.extend(p, ds, qs, unit);
     final end = fit(model, p);
     if (end == null) continue;
@@ -552,10 +1556,13 @@ RecoveredCurve? _fitMeasured(
 // to a depth of eight, and distance along each piece is its chord, mapped
 // linearly to the piece's parameter range.
 final class _Measured {
-  _Measured(this.kind, this.sx, this.sy);
+  _Measured(this.kind, this.sx, this.sy, {this.exactStart = true});
 
   final PathVerb kind;
   final double sx, sy;
+
+  // Whether the curve's start distance is exact rather than a parameter.
+  final bool exactStart;
 
   int get pointParams => kind == PathVerb.cubic ? 6 : 4;
   int get shapeParams => pointParams + (kind == PathVerb.conic ? 1 : 0);
@@ -575,34 +1582,6 @@ final class _Measured {
   final Float64List _atScratch = Float64List(4);
   final Float64List _conicScratch = Float64List(2);
 
-  Float64List guess(_Span span, bool exactStart) {
-    final p = Float64List(shapeParams + 1);
-    switch (kind) {
-      case PathVerb.cubic:
-        p.setRange(0, 6, span.cubicPoints);
-      case PathVerb.conic:
-        p
-          ..[0] = span.cx
-          ..[1] = span.cy
-          ..[2] = span.p3x
-          ..[3] = span.p3y
-          ..[4] = span.conic[0];
-      case PathVerb.quad:
-        // The control point of a quad raised to the cubic.
-        final c = span.cubicPoints;
-        p[0] = sx + (c[0] - sx) * 1.5;
-        p[1] = sy + (c[1] - sy) * 1.5;
-        p[2] = c[4];
-        p[3] = c[5];
-      case PathVerb.line:
-        break;
-    }
-    this.exactStart = exactStart;
-    return p;
-  }
-
-  bool exactStart = true;
-
   void _load(Float64List p) {
     _c[0] = sx;
     _c[1] = sy;
@@ -610,6 +1589,7 @@ final class _Measured {
       _c[i + 2] = p[i];
     }
     _w = kind == PathVerb.conic ? p[4] : 1;
+    _leaf = 0;
     _leafD.clear();
     _leafT.clear();
     var distance = 0.0;
@@ -689,7 +1669,8 @@ final class _Measured {
   // the last one found.
   int _leaf = 0;
 
-  void _at(double d, Float64List out) {
+  // The parameter at distance d, as Skia maps it.
+  double _tAt(double d) {
     final n = _leafD.length;
     var k = _leaf < n && (_leaf == 0 || _leafD[_leaf - 1] < d) ? _leaf : 0;
     while (k < n - 1 && _leafD[k] < d) {
@@ -698,7 +1679,11 @@ final class _Measured {
     _leaf = k;
     final d0 = k == 0 ? 0.0 : _leafD[k - 1];
     final t0 = k == 0 ? 0.0 : _leafT[k - 1];
-    final t = t0 + (_leafT[k] - t0) * (d - d0) / (_leafD[k] - d0);
+    return t0 + (_leafT[k] - t0) * (d - d0) / (_leafD[k] - d0);
+  }
+
+  void _at(double d, Float64List out) {
+    final t = _tAt(d);
     switch (kind) {
       case PathVerb.cubic:
         _cubicAt(_c, t, out);
@@ -746,6 +1731,173 @@ final class _Measured {
   }
 
   double _tangentWeight = 1;
+
+  // At t on the loaded curve, its position, first and second derivative
+  // into _e, and per shape parameter the derivatives of its position and
+  // of its first derivative into _g, four to a parameter.
+  final Float64List _e = Float64List(6);
+  final Float64List _g = Float64List(24);
+
+  void _derivatives(double t) {
+    final c = _c, e = _e, g = _g;
+    final u = 1 - t;
+    switch (kind) {
+      case PathVerb.cubic:
+      case PathVerb.quad:
+        _polynomialAt(kind, c, t, e);
+        final cubic = kind == PathVerb.cubic;
+        final n = cubic ? 3 : 2;
+        for (var i = 0; i < n; i++) {
+          // Bernstein weights of the point after the start, and their
+          // derivatives.
+          final double b, db;
+          if (cubic) {
+            b = i == 0 ? 3 * u * u * t : (i == 1 ? 3 * u * t * t : t * t * t);
+            db = i == 0
+                ? 3 * u * u - 6 * u * t
+                : (i == 1 ? 6 * u * t - 3 * t * t : 3 * t * t);
+          } else {
+            b = i == 0 ? 2 * u * t : t * t;
+            db = i == 0 ? 2 - 4 * t : 2 * t;
+          }
+          for (var a = 0; a < 2; a++) {
+            final j = (i * 2 + a) * 4;
+            g[j + a] = b;
+            g[j + 1 - a] = 0;
+            g[j + 2 + a] = db;
+            g[j + 3 - a] = 0;
+          }
+        }
+      case PathVerb.conic:
+        final w = _w;
+        final b0 = u * u, b1 = 2 * u * t, b2 = t * t;
+        final db0 = -2 * u, db1 = 2 - 4 * t, db2 = 2 * t;
+        final den = b0 + w * b1 + b2;
+        final dden = db0 + w * db1 + db2;
+        final ddden = 4 - 4 * w;
+        for (var a = 0; a < 2; a++) {
+          final p0 = c[a], p1 = c[2 + a], p2 = c[4 + a];
+          final x = (b0 * p0 + w * b1 * p1 + b2 * p2) / den;
+          final dx = (db0 * p0 + w * db1 * p1 + db2 * p2 - x * dden) / den;
+          final ddx =
+              (2 * p0 - 4 * w * p1 + 2 * p2 - 2 * dx * dden - x * ddden) / den;
+          e[a] = x;
+          e[2 + a] = dx;
+          e[4 + a] = ddx;
+          // The control point, then the end point, then the weight.
+          final c1 = w * b1 / den, c2 = b2 / den;
+          final j1 = a * 4, j2 = (2 + a) * 4;
+          g[j1 + a] = c1;
+          g[j1 + 1 - a] = 0;
+          g[j1 + 2 + a] = (w * db1 - c1 * dden) / den;
+          g[j1 + 3 - a] = 0;
+          g[j2 + a] = c2;
+          g[j2 + 1 - a] = 0;
+          g[j2 + 2 + a] = (db2 - c2 * dden) / den;
+          g[j2 + 3 - a] = 0;
+          final dw = b1 * (p1 - x) / den;
+          g[16 + a] = dw;
+          g[18 + a] = (db1 * p1 - dw * dden - x * db1 - dx * b1) / den;
+        }
+      case PathVerb.line:
+        break;
+    }
+  }
+
+  // Per leaf and shape parameter, the derivative of the leaf's end
+  // distance, through its chords.
+  Float64List _dD = Float64List(0);
+  final Float64List _dPrev = Float64List(12);
+  final Float64List _dSum = Float64List(6);
+
+  void _leafDerivatives() {
+    final ns = shapeParams;
+    final n = _leafD.length;
+    if (_dD.length < n * ns) _dD = Float64List(n * ns * 2);
+    _dPrev.fillRange(0, ns * 2, 0);
+    _dSum.fillRange(0, ns, 0);
+    var px = sx, py = sy;
+    for (var l = 0; l < n; l++) {
+      _derivatives(_leafT[l]);
+      final x = _e[0], y = _e[1];
+      final dx = x - px, dy = y - py;
+      final len = math.sqrt(dx * dx + dy * dy);
+      final ux = len == 0 ? 0.0 : dx / len, uy = len == 0 ? 0.0 : dy / len;
+      for (var j = 0; j < ns; j++) {
+        final gx = _g[j * 4], gy = _g[j * 4 + 1];
+        _dSum[j] += ux * (gx - _dPrev[j * 2]) + uy * (gy - _dPrev[j * 2 + 1]);
+        _dPrev[j * 2] = gx;
+        _dPrev[j * 2 + 1] = gy;
+        _dD[l * ns + j] = _dSum[j];
+      }
+      px = x;
+      py = y;
+    }
+  }
+
+  // The residuals of [p] at the samples into [r], as [_residuals] gives
+  // them, and their derivatives in the first [np] parameters into [jac],
+  // one row of r's length per parameter: the shape parameters, then the
+  // start shift. The leaf structure is held, so distance moves with the
+  // parameters only through the leaves' chords.
+  double _jacobian(
+    Float64List p,
+    Float64List ds,
+    Float64List qs,
+    Float64List r,
+    Float64List jac,
+    int np,
+  ) {
+    _load(p);
+    if (_leafD.isEmpty) return double.infinity;
+    _leafDerivatives();
+    final ns = shapeParams;
+    final shift = exactStart ? 0.0 : p[shiftIndex];
+    final m = ds.length * 3;
+    final weight = _tangentWeight;
+    var worst = 0.0;
+    for (var i = 0; i < ds.length; i++) {
+      final d = ds[i] - shift;
+      final t = _tAt(d);
+      final k = _leaf;
+      final d0 = k == 0 ? 0.0 : _leafD[k - 1];
+      final t0 = k == 0 ? 0.0 : _leafT[k - 1];
+      final length = _leafD[k] - d0;
+      final rate = (_leafT[k] - t0) / length;
+      final alpha = (d - d0) / length;
+      _derivatives(t);
+      final vx = _e[2], vy = _e[3], ax = _e[4], ay = _e[5];
+      final rx = _e[0] - qs[i * 4], ry = _e[1] - qs[i * 4 + 1];
+      final qtx = qs[i * 4 + 2], qty = qs[i * 4 + 3];
+      final tl = math.sqrt(vx * vx + vy * vy);
+      final f = tl == 0 ? 0.0 : weight * (vx * qty - vy * qtx) / tl;
+      r[i * 3] = rx;
+      r[i * 3 + 1] = ry;
+      r[i * 3 + 2] = f;
+      worst = math.max(worst, math.sqrt(rx * rx + ry * ry));
+      // The tangent residual's gradient in the first derivative.
+      final fx = tl == 0 ? 0.0 : (weight * qty - f * vx / tl) / tl;
+      final fy = tl == 0 ? 0.0 : (-weight * qtx - f * vy / tl) / tl;
+      for (var j = 0; j < np; j++) {
+        double dt, dcx = 0, dcy = 0, dvx = 0, dvy = 0;
+        if (j < ns) {
+          final dd0 = k == 0 ? 0.0 : _dD[(k - 1) * ns + j];
+          final dd1 = _dD[k * ns + j];
+          dt = -rate * (dd0 + alpha * (dd1 - dd0));
+          dcx = _g[j * 4];
+          dcy = _g[j * 4 + 1];
+          dvx = _g[j * 4 + 2];
+          dvy = _g[j * 4 + 3];
+        } else {
+          dt = -rate;
+        }
+        jac[j * m + i * 3] = dcx + vx * dt;
+        jac[j * m + i * 3 + 1] = dcy + vy * dt;
+        jac[j * m + i * 3 + 2] = fx * (dvx + ax * dt) + fy * (dvy + ay * dt);
+      }
+    }
+    return worst;
+  }
 
   // Moves the end of the guess [p] along its own curve to where the
   // samples fit it best. A guess fitted to a window that stops short of the
@@ -865,8 +2017,8 @@ final class _Measured {
     return true;
   }
 
-  // Damped Gauss-Newton with a numeric Jacobian; returns the largest
-  // remaining distance from a sample to the simulated measurement.
+  // Damped Gauss-Newton; returns the largest remaining distance from a
+  // sample to the simulated measurement.
   double fit(
     Float64List p,
     Float64List ds,
@@ -877,7 +2029,7 @@ final class _Measured {
     final np = shapeParams + (exactStart ? 0 : 1);
     final m = ds.length * 3;
     _tangentWeight = unit;
-    final r = Float64List(m), rp = Float64List(m), rm = Float64List(m);
+    final r = Float64List(m), rp = Float64List(m);
     final jac = Float64List(np * m);
     final a = Float64List(np * (np + 1));
     final trial = Float64List(p.length);
@@ -893,34 +2045,31 @@ final class _Measured {
     if (!worst.isFinite) return worst;
     var current = cost(r);
     var lambda = 1e-9;
+    final jtj = Float64List(np * np), jtr = Float64List(np);
     for (var iter = 0; iter < 30; iter++) {
-      for (var k = 0; k < np; k++) {
-        final h = k == 4 && kind == PathVerb.conic ? 1e-7 : unit * 1e-7;
-        final v = p[k];
-        p[k] = v + h;
-        _residuals(p, ds, qs, rp);
-        p[k] = v - h;
-        _residuals(p, ds, qs, rm);
-        p[k] = v;
-        for (var i = 0; i < m; i++) {
-          jac[k * m + i] = (rp[i] - rm[i]) / (2 * h);
+      _jacobian(p, ds, qs, r, jac, np);
+      for (var i = 0; i < np; i++) {
+        for (var j = i; j < np; j++) {
+          var s = 0.0;
+          for (var e = 0; e < m; e++) {
+            s += jac[i * m + e] * jac[j * m + e];
+          }
+          jtj[i * np + j] = jtj[j * np + i] = s;
         }
+        var g = 0.0;
+        for (var e = 0; e < m; e++) {
+          g += jac[i * m + e] * r[e];
+        }
+        jtr[i] = g;
       }
       var accepted = false;
       for (var attempt = 0; attempt < 8; attempt++) {
         for (var i = 0; i < np; i++) {
           for (var j = 0; j < np; j++) {
-            var s = 0.0;
-            for (var e = 0; e < m; e++) {
-              s += jac[i * m + e] * jac[j * m + e];
-            }
+            final s = jtj[i * np + j];
             a[i * (np + 1) + j] = i == j ? s * (1 + lambda) : s;
           }
-          var g = 0.0;
-          for (var e = 0; e < m; e++) {
-            g += jac[i * m + e] * r[e];
-          }
-          a[i * (np + 1) + np] = -g;
+          a[i * (np + 1) + np] = -jtr[i];
         }
         if (!_solve(a, np)) return double.infinity;
         trial.setAll(0, p);
