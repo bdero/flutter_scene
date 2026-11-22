@@ -1375,9 +1375,10 @@ final class SceneCanvas implements ui.Canvas {
   );
 
   // Recovering a path costs dozens of metric queries a segment (hundreds
-  // for a curve), so a frame spends at most this long on it; past that,
-  // changed paths fall back.
+  // for a curve), so a frame spends about this long on it, its first path
+  // up to the cap; past that, changed paths fall back.
   static const int _pathBudgetMicros = 2000;
+  static const int _pathCapMicros = 8000;
   int _pathMicros = 0;
   int _pathBudgetFrame = -1;
   final Stopwatch _pathWatch = Stopwatch();
@@ -1407,14 +1408,22 @@ final class SceneCanvas implements ui.Canvas {
     _pathWatch
       ..reset()
       ..start();
-    final contours = contoursOfPath(path);
-    final polygons = contours != null && contours.every((c) => c.isPolygon)
-        ? [for (final c in contours) c.points]
-        : null;
+    // A frame's first recovery may run to the cap; later ones stop at the
+    // rest of the budget and try again first in a later frame. A path that
+    // outlasts the cap always falls back.
+    // TODO(scene-canvas-curves): resume recovery across frames instead, so
+    // complex paths (hundreds of curves) reach the batcher too.
+    final first = _pathMicros == 0;
+    final limit = first ? _pathCapMicros : _pathBudgetMicros - _pathMicros;
+    final contours = contoursOfPath(path, watch: _pathWatch, maxMicros: limit);
     final micros = _pathWatch.elapsedMicroseconds;
     _pathMicros += micros;
     stats.pathsRecovered++;
     stats.pathRecoveryMicros += micros;
+    if (contours == null && micros > limit && !first) return null;
+    final polygons = contours != null && contours.every((c) => c.isPolygon)
+        ? [for (final c in contours) c.points]
+        : null;
     final cache = _PathCache(
       fingerprint,
       contours,

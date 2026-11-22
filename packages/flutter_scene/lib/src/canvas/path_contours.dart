@@ -33,8 +33,9 @@ final class PathContour {
   late final bool isPolygon = verbs.every((v) => v == PathVerb.line);
 }
 
-/// The contours of [path], or null when a segment cannot be recovered or
-/// the path has more than [kMaxPathSegments].
+/// The contours of [path], or null when a segment cannot be recovered, the
+/// path has more than [kMaxPathSegments], or [watch] passes [maxMicros]
+/// (checked between segments).
 ///
 /// dart:ui does not expose a path's points, so they are recovered from its
 /// metrics. Along a line segment the reported tangent is the segment's
@@ -51,7 +52,11 @@ final class PathContour {
 /// where a stroke would draw it as a dot.
 // TODO(scene-canvas-dots): detect zero-length contours (path bounds past
 // the recovered points catch some) so stroked dots fall back.
-List<PathContour>? contoursOfPath(ui.Path path) {
+List<PathContour>? contoursOfPath(
+  ui.Path path, {
+  Stopwatch? watch,
+  int maxMicros = 0,
+}) {
   final bounds = path.getBounds();
   // The coordinate magnitude, which sets the float noise of the metrics.
   final unit = [
@@ -77,6 +82,7 @@ List<PathContour>? contoursOfPath(ui.Path path) {
     var exact = true;
     while (a < length) {
       if (++segments > kMaxPathSegments) return null;
+      if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
       final corner = _lineEnd(metric, a, length);
       if (corner != null) {
         final end = metric.getTangentForOffset(corner)!.position;
