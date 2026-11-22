@@ -1,0 +1,256 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+// A segment as built, with its verb, points after its start, and conic
+// weight.
+typedef _Segment = (PathVerb, List<double>, double);
+
+_Segment _line(double x, double y) => (PathVerb.line, [x, y], 1);
+_Segment _quad(double cx, double cy, double x, double y) =>
+    (PathVerb.quad, [cx, cy, x, y], 1);
+_Segment _conic(double cx, double cy, double x, double y, double w) =>
+    (PathVerb.conic, [cx, cy, x, y], w);
+_Segment _cubic(
+  double c1x,
+  double c1y,
+  double c2x,
+  double c2y,
+  double x,
+  double y,
+) => (PathVerb.cubic, [c1x, c1y, c2x, c2y, x, y], 1);
+
+ui.Path _build(
+  double x,
+  double y,
+  List<_Segment> segments, {
+  bool close = false,
+  double scale = 1,
+}) {
+  final path = ui.Path()..moveTo(x * scale, y * scale);
+  for (final (verb, p, w) in segments) {
+    final s = [for (final v in p) v * scale];
+    switch (verb) {
+      case PathVerb.line:
+        path.lineTo(s[0], s[1]);
+      case PathVerb.quad:
+        path.quadraticBezierTo(s[0], s[1], s[2], s[3]);
+      case PathVerb.conic:
+        path.conicTo(s[0], s[1], s[2], s[3], w);
+      case PathVerb.cubic:
+        path.cubicTo(s[0], s[1], s[2], s[3], s[4], s[5]);
+    }
+  }
+  if (close) path.close();
+  return path;
+}
+
+// Expects [path] to recover as the segments it was built from, to a
+// relative precision of [tolerance].
+void _expectRecovers(
+  double x,
+  double y,
+  List<_Segment> segments, {
+  bool close = false,
+  double scale = 1,
+  double dx = 0,
+  double dy = 0,
+  double tolerance = 2e-5,
+}) {
+  var path = _build(x, y, segments, close: close, scale: scale);
+  if (dx != 0 || dy != 0) path = path.shift(ui.Offset(dx, dy));
+  final contours = contoursOfPath(path);
+  expect(contours, isNotNull, reason: 'recovered');
+  final c = contours!.single;
+  expect(c.closed, close);
+  expect(c.verbs, [for (final s in segments) s.$1], reason: 'verbs');
+  final expected = <double>[
+    x * scale + dx,
+    y * scale + dy,
+    for (final s in segments)
+      for (var i = 0; i < s.$2.length; i++)
+        s.$2[i] * scale + (i.isEven ? dx : dy),
+  ];
+  var unit = 0.0;
+  for (final v in expected) {
+    unit = math.max(unit, v.abs());
+  }
+  expect(c.points.length, expected.length);
+  for (var i = 0; i < expected.length; i++) {
+    expect(
+      c.points[i],
+      closeTo(expected[i], unit * tolerance),
+      reason: 'point value $i',
+    );
+  }
+  final weights = [
+    for (final s in segments)
+      if (s.$1 == PathVerb.conic) s.$3,
+  ];
+  expect(c.weights.length, weights.length);
+  for (var i = 0; i < weights.length; i++) {
+    expect(c.weights[i], closeTo(weights[i], tolerance * 10));
+  }
+}
+
+final _head = <_Segment>[
+  _cubic(-0.5, -0.3, -0.7, -0.6, -0.7, -1),
+  _cubic(-0.7, -1.3, -0.3, -2, 0, -2),
+  _cubic(0.3, -2, 0.7, -1.3, 0.7, -1),
+  _cubic(0.7, -0.6, 0.5, -0.3, 0, -0.3),
+];
+
+final _body = <_Segment>[
+  _cubic(0.2, -0.3, 0.4, -0.2, 0.4, 0.2),
+  _cubic(0.4, 0.4, 0.25, 1, 0, 1),
+  _cubic(0.6, 1, 0.9, 1.4, 0.9, 1.8),
+  _cubic(0.9, 2.6, 0.35, 3.1, 0, 3.1),
+  _cubic(-0.35, 3.1, -0.9, 2.6, -0.9, 1.8),
+  _cubic(-0.9, 1.4, -0.6, 1, 0, 1),
+  _cubic(-0.25, 1, -0.4, 0.4, -0.4, 0.2),
+  _cubic(-0.4, -0.2, -0.2, -0.3, 0, -0.3),
+];
+
+void main() {
+  group('contoursOfPath', () {
+    for (final (scale, dx, dy) in [
+      (1.0, 0.0, 0.0),
+      (14.0, 80.0, 12.0),
+      (22.0, 30.0, 50.0),
+      (40.0, 0.0, 0.0),
+      (400.0, 0.0, 0.0),
+    ]) {
+      test('recovers smoothly joined cubics at scale $scale', () {
+        _expectRecovers(
+          0,
+          -0.3,
+          _head,
+          close: true,
+          scale: scale,
+          dx: dx,
+          dy: dy,
+        );
+      });
+      test('recovers cubics with cusps at scale $scale', () {
+        _expectRecovers(
+          0,
+          -0.3,
+          _body,
+          close: true,
+          scale: scale,
+          dx: dx,
+          dy: dy,
+        );
+      });
+    }
+
+    test('recovers quads, conics and lines together', () {
+      _expectRecovers(10, 10, [
+        _line(60, 10),
+        _quad(90, 10, 90, 40),
+        _conic(90, 80, 50, 80, 0.6),
+        _line(20, 70),
+        _cubic(0, 60, 0, 30, 10, 10),
+      ], close: true);
+    });
+
+    test('recovers smoothly joined quads', () {
+      _expectRecovers(0, 0, [
+        _quad(50, 0, 50, 50),
+        _quad(50, 100, 100, 100),
+        _quad(150, 100, 150, 150),
+      ]);
+    });
+
+    test('recovers an open conic arc', () {
+      _expectRecovers(100, 0, [_conic(100, 100, 0, 100, math.sqrt1_2)]);
+    });
+
+    test('recovers arcs added by addArc', () {
+      final path = ui.Path()
+        ..addArc(const ui.Rect.fromLTWH(0, 0, 200, 120), 0.3, 1.2);
+      final c = contoursOfPath(path)!.single;
+      expect(c.verbs, [PathVerb.conic]);
+      expect(c.weights.single, closeTo(math.cos(0.6), 1e-4));
+    });
+
+    test('finds ovals and rounded rects, axis-aligned only', () {
+      const rect = ui.Rect.fromLTRB(10, 20, 110, 80);
+      final oval = contoursOfPath(ui.Path()..addOval(rect))!;
+      expect(oval.single.verbs, List.filled(4, PathVerb.conic));
+      final found = ovalOfContours(oval)!;
+      for (final (a, b) in [
+        (found.left, rect.left),
+        (found.top, rect.top),
+        (found.right, rect.right),
+        (found.bottom, rect.bottom),
+      ]) {
+        expect(a, closeTo(b, 1e-3));
+      }
+
+      final rrect = ui.RRect.fromRectAndCorners(
+        rect,
+        topLeft: const ui.Radius.circular(8),
+        topRight: const ui.Radius.elliptical(20, 10),
+        bottomRight: const ui.Radius.circular(4),
+        bottomLeft: const ui.Radius.elliptical(6, 12),
+      );
+      final rounded = contoursOfPath(ui.Path()..addRRect(rrect))!;
+      expect(ovalOfContours(rounded), isNull);
+      final r = roundRectOfContours(rounded)!;
+      for (final (a, b) in [
+        (r.left, rrect.left),
+        (r.top, rrect.top),
+        (r.right, rrect.right),
+        (r.bottom, rrect.bottom),
+        (r.tlRadiusX, 8.0),
+        (r.tlRadiusY, 8.0),
+        (r.trRadiusX, 20.0),
+        (r.trRadiusY, 10.0),
+        (r.brRadiusX, 4.0),
+        (r.blRadiusX, 6.0),
+        (r.blRadiusY, 12.0),
+      ]) {
+        expect(a, closeTo(b, 1e-3));
+      }
+
+      final rotation = Float64List.fromList([
+        math.cos(0.4), math.sin(0.4), 0, 0, //
+        -math.sin(0.4), math.cos(0.4), 0, 0, //
+        0, 0, 1, 0, //
+        0, 0, 0, 1,
+      ]);
+      final turned = contoursOfPath(
+        (ui.Path()..addRRect(rrect)).transform(rotation),
+      )!;
+      expect(roundRectOfContours(turned), isNull);
+      expect(
+        ovalOfContours(
+          contoursOfPath((ui.Path()..addOval(rect)).transform(rotation))!,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('flattenContour', () {
+    test('divides curves by Wang\'s formula at the scale', () {
+      final contour = contoursOfPath(
+        _build(0, 0, [_quad(50, 0, 50, 50)]),
+      )!.single;
+      for (final scale in [1.0, 4.0]) {
+        final polygon = flattenContour(contour, scale);
+        // sqrt(scale * |p0 - 2 p1 + p2|), the second difference 50 * sqrt2.
+        final count = math.sqrt(scale * 50 * math.sqrt2).ceil();
+        expect(polygon.length, (count + 1) * 2);
+        // Even steps of the parameter.
+        final t = 1 / count;
+        final u = 1 - t;
+        expect(polygon[2], closeTo(2 * 50 * u * t + 50 * t * t, 1e-3));
+      }
+    });
+  });
+}

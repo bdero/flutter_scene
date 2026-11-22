@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'path_contours.dart';
+
 /// The thinnest stroke, in device pixels, that Flutter's canvas draws at
 /// full alpha. Thinner strokes widen to it and fade instead.
 const double kMinStrokePixels = 1.0;
@@ -29,23 +31,38 @@ int quadrantDivisions(double pixelRadius) {
   return (math.pi / 4 / math.acos(1 - k)).ceil();
 }
 
-/// The triangle strip covering the stroked outline of polylines, generated
-/// the way Flutter's canvas strokes a path (Impeller's
+/// The triangle strip covering the stroked outline of [contours],
+/// generated the way Flutter's canvas strokes a path (Impeller's
 /// StrokePathSegmentReceiver in entity/geometry/stroke_path_geometry.cc),
 /// vertex for vertex, so the same samples are covered under multisampling.
 ///
-/// Each of [contours] holds a polyline's (x, y) pairs; [closed] says per
-/// contour whether it closes back to its start. A single-point contour
-/// draws a dot, as a zero-length path segment does. [scale] is the largest
-/// basis length of the device transform, which sets how finely round joins
-/// and caps are divided and which joins are too small to draw. [width]
-/// must already be widened to at least one device pixel.
+/// A contour that is a single point draws a dot, as a zero-length path
+/// segment does. [scale] is the largest basis length of the device
+/// transform, which sets how finely curves, round joins and caps are
+/// divided and which joins are too small to draw. [width] must already be
+/// widened to at least one device pixel.
 ///
 /// The strip overlaps itself at joins and caps, so a translucent stroke
 /// must cover each sample once, as Flutter's canvas does with its depth
 /// test. Consecutive contours are bridged by degenerate triangles.
-// TODO(scene-canvas-curves): curves, which the engine subdivides by Wang's
-// formula at this scale and joins with round joins between subdivisions.
+Float64List strokeContours(
+  List<PathContour> contours, {
+  required double width,
+  required ui.StrokeJoin join,
+  required ui.StrokeCap cap,
+  required double miterLimit,
+  required double scale,
+}) {
+  final stroker = _Stroker(width / 2, join, cap, miterLimit, scale);
+  for (final contour in contours) {
+    stroker.contour(contour);
+  }
+  return Float64List.sublistView(stroker._out, 0, stroker._length);
+}
+
+/// [strokeContours] for polylines: each of [contours] holds a polyline's
+/// (x, y) pairs, and [closed] says per contour whether it closes back to
+/// its start.
 Float64List strokePolylines(
   List<Float64List> contours,
   List<bool> closed, {
@@ -54,19 +71,28 @@ Float64List strokePolylines(
   required ui.StrokeCap cap,
   required double miterLimit,
   required double scale,
-}) {
-  final stroker = _Stroker(width / 2, join, cap, miterLimit, scale);
-  for (var c = 0; c < contours.length; c++) {
-    stroker.contour(contours[c], closed[c]);
-  }
-  return Float64List.sublistView(stroker._out, 0, stroker._length);
-}
+}) => strokeContours(
+  [
+    for (var c = 0; c < contours.length; c++)
+      PathContour(
+        contours[c],
+        List.filled(contours[c].length ~/ 2 - 1, PathVerb.line),
+        Float64List(0),
+        closed: closed[c],
+      ),
+  ],
+  width: width,
+  join: join,
+  cap: cap,
+  miterLimit: miterLimit,
+  scale: scale,
+);
 
 final class _Stroker {
-  _Stroker(this._half, this._join, this._cap, double miterLimit, double scale)
-    : _maxJoinCosine = _maximumJoinCosine(scale, _half),
+  _Stroker(this._half, this._join, this._cap, double miterLimit, this._scale)
+    : _maxJoinCosine = _maximumJoinCosine(_scale, _half),
       _minMiterCosine = _minimumMiterCosine(miterLimit) {
-    final divisions = quadrantDivisions(scale * _half);
+    final divisions = quadrantDivisions(_scale * _half);
     final step = math.pi / 2 / divisions;
     _cos = Float64List(divisions + 1);
     _sin = Float64List(divisions + 1);
@@ -79,6 +105,7 @@ final class _Stroker {
   }
 
   final double _half;
+  final double _scale;
   final ui.StrokeJoin _join;
   final ui.StrokeCap _cap;
   final double _maxJoinCosine;
@@ -136,22 +163,40 @@ final class _Stroker {
     _vertex(x - ox, y - oy);
   }
 
-  void contour(Float64List xy, bool closed) {
-    final n = xy.length ~/ 2;
-    if (n == 0) return;
-    _begin(xy[0], xy[1], closed);
-    var cx = xy[0], cy = xy[1];
-    for (var i = 1; i <= n; i++) {
-      if (i == n && !closed) break;
-      // A closed contour returns to its start.
-      final x = i == n ? xy[0] : xy[i * 2];
-      final y = i == n ? xy[1] : xy[i * 2 + 1];
-      if (x == cx && y == cy) continue;
-      _line(cx, cy, x, y);
+  void contour(PathContour contour) {
+    final p = contour.points;
+    if (p.isEmpty) return;
+    final x0 = p[0], y0 = p[1];
+    _begin(x0, y0, contour.closed);
+    var cx = x0, cy = y0;
+    var i = 2;
+    var conic = 0;
+    for (final verb in contour.verbs) {
+      final n = verbPoints(verb) * 2;
+      final x = p[i + n - 2], y = p[i + n - 1];
+      final w = verb == PathVerb.conic ? contour.weights[conic++] : 1.0;
+      // The engine's path pruner turns a curve whose control point sits on
+      // an end, or a conic of weight zero, into a line.
+      final asLine =
+          verb == PathVerb.line ||
+          (verb != PathVerb.cubic &&
+              ((p[i] == cx && p[i + 1] == cy) ||
+                  (p[i] == x && p[i + 1] == y) ||
+                  w == 0));
+      if (asLine) {
+        if (x != cx || y != cy) _line(cx, cy, x, y);
+      } else if (verb == PathVerb.conic && w == 1) {
+        _curve(PathVerb.quad, Float64List.sublistView(p, i - 2, i + n), 1);
+      } else {
+        _curve(verb, Float64List.sublistView(p, i - 2, i + n), w);
+      }
       cx = x;
       cy = y;
+      i += n;
     }
-    _end(xy[0], xy[1], closed);
+    // A closed contour returns to its start.
+    if (contour.closed && (cx != x0 || cy != y0)) _line(cx, cy, x0, y0);
+    _end(x0, y0, contour.closed);
   }
 
   void _begin(double x, double y, bool willBeClosed) {
@@ -182,6 +227,82 @@ final class _Stroker {
     _lastPy = py;
     _lastX = x2;
     _lastY = y2;
+  }
+
+  // A curve, whose points from its start are [c], divided by Wang's
+  // formula at the scale magnified by half the stroke width (wide strokes
+  // magnify the outer edge's curvature), with round joins between pieces
+  // that turn by more than a round join's first step. Its opening and
+  // closing perpendiculars follow the curve's own end tangents.
+  void _curve(PathVerb verb, Float64List c, double w) {
+    final last = c.length - 2;
+    final x0 = c[0], y0 = c[1], x1 = c[last], y1 = c[last + 1];
+    // The first control point that leaves the start, and the last that
+    // leaves the end.
+    var sdx = 0.0, sdy = 0.0, edx = 0.0, edy = 0.0;
+    for (var k = 2; k <= last; k += 2) {
+      sdx = c[k] - x0;
+      sdy = c[k + 1] - y0;
+      if (sdx != 0 || sdy != 0) break;
+    }
+    for (var k = last - 2; k >= 0; k -= 2) {
+      edx = x1 - c[k];
+      edy = y1 - c[k + 1];
+      if (edx != 0 || edy != 0) break;
+    }
+    if ((sdx == 0 && sdy == 0) || (edx == 0 && edy == 0)) return;
+    final sl = math.sqrt(sdx * sdx + sdy * sdy);
+    final el = math.sqrt(edx * edx + edy * edy);
+    final spx = -sdy / sl, spy = sdx / sl;
+    final epx = -edy / el, epy = edx / el;
+    _handlePreviousJoin(spx, spy);
+
+    final count = curveSubdivisions(
+      verb,
+      c,
+      w,
+      _scale * math.max(1.0, _half),
+    ).ceil();
+    final at = Float64List(2);
+    var prevX = x0, prevY = y0;
+    var ppx = spx, ppy = spy;
+    for (var i = 1; i < count; i++) {
+      curvePoint(verb, c, w, i / count, at);
+      var dx = at[0] - prevX, dy = at[1] - prevY;
+      final length = math.sqrt(dx * dx + dy * dy);
+      if (length == 0) {
+        dx = 1;
+        dy = 0;
+      } else {
+        dx /= length;
+        dy /= length;
+      }
+      _curveSegment(ppx, ppy, at[0], at[1], -dy, dx);
+      prevX = at[0];
+      prevY = at[1];
+      ppx = -dy;
+      ppy = dx;
+    }
+    _curveSegment(ppx, ppy, x1, y1, epx, epy);
+    _lastPx = epx;
+    _lastPy = epy;
+    _lastX = x1;
+    _lastY = y1;
+  }
+
+  void _curveSegment(
+    double oldX,
+    double oldY,
+    double x,
+    double y,
+    double newX,
+    double newY,
+  ) {
+    if (oldX * newX + oldY * newY < _cos[1]) {
+      _pair(x, y, oldX * _half, oldY * _half);
+      _addJoin(ui.StrokeJoin.round, x, y, oldX, oldY, newX, newY);
+    }
+    _pair(x, y, newX * _half, newY * _half);
   }
 
   void _end(double x, double y, bool withClose) {

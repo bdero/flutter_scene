@@ -691,6 +691,44 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // Curved path fills and strokes, recovered from path metrics and drawn
+  // the way the engine tessellates them.
+  for (final (name, paint) in [
+    ('curves', _paintCurves),
+    (
+      'curves_scaled',
+      (Canvas c) {
+        c
+          ..translate(20, -10)
+          ..rotate(0.25)
+          ..scale(1.15, 0.9);
+        _paintCurves(c);
+      },
+    ),
+  ]) {
+    // Recovering curves costs more than corners, so the time budget spreads
+    // it over more frames.
+    for (var frame = 0; frame < 12; frame++) {
+      await _capture((canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      });
+      debugPrint('CANVAS_BENCH $name warm frame $frame (${_adapter.stats})');
+    }
+    await _compare(
+      name,
+      paint,
+      (canvas) {
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1);
+        paint(_adapter);
+        _adapter.end();
+      },
+      note: () =>
+          '(engine paths ${SceneCanvas.enginePathMode}, ${_adapter.stats})',
+    );
+  }
+
   // A 3D scene rendered into the canvas, the way flame_3d_component draws.
   final scene = Scene();
   scene.add(
@@ -1021,8 +1059,8 @@ void _paintPaths(Canvas c) {
       stroke,
     );
 
-  // These fall back: overlapping contours, a pentagram, and a curve. The
-  // stroked triangle draws as a stroke strip.
+  // Overlapping contours and a pentagram fall back. The oval path draws as
+  // an oval, and the stroked triangle as a stroke strip.
   c
     ..drawPath(
       Path()
@@ -1063,6 +1101,159 @@ void _paintPaths(Canvas c) {
 // Stroked polygon paths: every join and cap, closed and open contours,
 // translucent strokes crossing themselves, thin and hairline widths, and
 // miter limits.
+void _paintCurves(Canvas c) {
+  c.drawColor(const Color(0xFF1E2430), BlendMode.srcOver);
+  Paint fill(Color color) => Paint()..color = color;
+  Paint stroke(
+    Color color,
+    double width, {
+    StrokeJoin join = StrokeJoin.miter,
+    StrokeCap cap = StrokeCap.butt,
+  }) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..strokeJoin = join
+    ..strokeCap = cap;
+  Path scaled(Path path, double s, double dx, double dy) => path.transform(
+    Float64List.fromList([s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1, 0, dx, dy, 0, 1]),
+  );
+
+  // Smoothly joined cubics and cubics with cusps, unit sized and scaled
+  // up as a game draws them.
+  final head = Path()
+    ..moveTo(0, -0.3)
+    ..cubicTo(-0.5, -0.3, -0.7, -0.6, -0.7, -1)
+    ..cubicTo(-0.7, -1.3, -0.3, -2, 0, -2)
+    ..cubicTo(0.3, -2, 0.7, -1.3, 0.7, -1)
+    ..cubicTo(0.7, -0.6, 0.5, -0.3, 0, -0.3)
+    ..close();
+  final body = Path()
+    ..moveTo(0, -0.3)
+    ..cubicTo(0.2, -0.3, 0.4, -0.2, 0.4, 0.2)
+    ..cubicTo(0.4, 0.4, 0.25, 1, 0, 1)
+    ..cubicTo(0.6, 1, 0.9, 1.4, 0.9, 1.8)
+    ..cubicTo(0.9, 2.6, 0.35, 3.1, 0, 3.1)
+    ..cubicTo(-0.35, 3.1, -0.9, 2.6, -0.9, 1.8)
+    ..cubicTo(-0.9, 1.4, -0.6, 1, 0, 1)
+    ..cubicTo(-0.25, 1, -0.4, 0.4, -0.4, 0.2)
+    ..cubicTo(-0.4, -0.2, -0.2, -0.3, 0, -0.3)
+    ..close();
+  c
+    ..drawPath(scaled(head, 22, 30, 50), fill(const Color(0xFFD9534F)))
+    ..drawPath(scaled(head, 22, 30, 50), stroke(const Color(0xFF5A1F1D), 1.3))
+    ..drawPath(scaled(body, 14, 80, 12), fill(const Color(0xFF5BC0DE)))
+    ..drawPath(
+      scaled(body, 14, 80, 12),
+      stroke(const Color(0xFF1B4F5E), 0.8, join: StrokeJoin.round),
+    );
+
+  // Quads, a pie slice of conics and a mixed contour.
+  c.drawPath(
+    Path()
+      ..moveTo(110, 20)
+      ..quadraticBezierTo(150, 0, 150, 40)
+      ..quadraticBezierTo(150, 70, 120, 60)
+      ..close(),
+    fill(const Color(0xC0F0AD4E)),
+  );
+  c.drawPath(
+    Path()
+      ..moveTo(200, 40)
+      ..arcTo(const Rect.fromLTWH(165, 5, 70, 70), -0.4, 2.1, false)
+      ..close(),
+    fill(const Color(0xFF8E7CC3)),
+  );
+  c.drawPath(
+    Path()
+      ..moveTo(160, 90)
+      ..lineTo(200, 90)
+      ..quadraticBezierTo(240, 90, 240, 120)
+      ..conicTo(240, 150, 205, 150, 0.6)
+      ..lineTo(175, 140)
+      ..cubicTo(150, 130, 150, 110, 160, 90)
+      ..close(),
+    fill(const Color(0xFF6ABF69)),
+  );
+
+  // Ovals and rounded rects, which draw as shapes, and a rotated oval and
+  // rounded rect, which draw as paths.
+  c
+    ..drawPath(
+      Path()..addOval(const Rect.fromLTWH(12, 100, 50, 30)),
+      fill(const Color(0xA0FFFFFF)),
+    )
+    ..drawPath(
+      Path()..addRRect(
+        RRect.fromLTRBR(70, 100, 140, 130, const Radius.circular(9)),
+      ),
+      stroke(const Color(0xFFFFD54F), 3),
+    );
+  final rotation = Float64List.fromList([
+    0.8, 0.6, 0, 0, -0.6, 0.8, 0, 0, 0, 0, 1, 0, 60, 150, 0, 1, //
+  ]);
+  c
+    ..drawPath(
+      (Path()..addOval(const Rect.fromLTWH(-30, -12, 60, 24))).transform(
+        rotation,
+      ),
+      fill(const Color(0xFFE57373)),
+    )
+    ..drawPath(
+      (Path()..addRRect(
+            RRect.fromLTRBR(-5, -30, 75, -8, const Radius.circular(6)),
+          ))
+          .transform(rotation),
+      stroke(const Color(0xFF81C784), 2.5, join: StrokeJoin.round),
+    )
+    // Two concentric ovals in one path stroke as a path.
+    ..drawPath(
+      Path()
+        ..addOval(const Rect.fromLTWH(150, 160, 60, 60))
+        ..addOval(const Rect.fromLTWH(160, 170, 40, 40)),
+      stroke(const Color(0xFFB0BEC5), 1),
+    );
+
+  // Strokes along curves, with wide strokes on tight turns, caps, an arc, a
+  // translucent self-crossing loop, and thin and hairline curves.
+  c
+    ..drawPath(
+      Path()
+        ..moveTo(15, 180)
+        ..cubicTo(40, 140, 70, 230, 100, 185),
+      stroke(const Color(0xFFFFB74D), 7, cap: StrokeCap.round),
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(110, 240)
+        ..quadraticBezierTo(130, 170, 150, 240),
+      stroke(const Color(0xFF4DB6AC), 14, join: StrokeJoin.bevel),
+    )
+    ..drawPath(
+      Path()..addArc(const Rect.fromLTWH(20, 200, 70, 50), 0.3, 2.4),
+      stroke(const Color(0xFF9575CD), 6, cap: StrokeCap.square),
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(170, 235)
+        ..cubicTo(260, 180, 140, 170, 230, 245),
+      stroke(const Color(0x9040C0FF), 9, cap: StrokeCap.round),
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(215, 165)
+        ..cubicTo(250, 150, 230, 210, 250, 220)
+        ..lineTo(235, 250),
+      stroke(const Color(0xFFFFFFFF), 0.5, join: StrokeJoin.miter),
+    )
+    ..drawPath(
+      Path()
+        ..moveTo(8, 245)
+        ..quadraticBezierTo(60, 215, 105, 250),
+      stroke(const Color(0xFFFFFFFF), 0),
+    );
+}
+
 void _paintStrokes(Canvas c) {
   c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
   const light = Color(0xFFF0E68C);

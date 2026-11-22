@@ -1,0 +1,474 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'curve_recovery.dart';
+
+export 'curve_recovery.dart' show PathVerb;
+
+/// The most segments [contoursOfPath] recovers across a path before giving
+/// up, since each costs dozens of metric queries.
+const int kMaxPathSegments = 256;
+
+/// A contour of a path, its lines and curves as the engine's path segment
+/// receivers see them.
+final class PathContour {
+  PathContour(this.points, this.verbs, this.weights, {required this.closed});
+
+  /// The (x, y) pairs of the start point, then of each segment's points
+  /// after its start: the end of a line, the control point and end of a
+  /// quad or conic, and the two control points and end of a cubic.
+  final Float64List points;
+
+  final List<PathVerb> verbs;
+
+  /// Each conic's weight, in order.
+  final Float64List weights;
+
+  /// Whether the contour closes back to its start, with a line when it
+  /// ends elsewhere.
+  final bool closed;
+
+  /// Whether every segment is a line, so [points] is the polygon.
+  late final bool isPolygon = verbs.every((v) => v == PathVerb.line);
+}
+
+/// The contours of [path], or null when a segment cannot be recovered or
+/// the path has more than [kMaxPathSegments].
+///
+/// dart:ui does not expose a path's points, so they are recovered from its
+/// metrics. Along a line segment the reported tangent is the segment's
+/// direction, bit for bit the same at every distance, so a binary search for
+/// where the tangent stops matching the segment's start finds each corner
+/// exactly. A chord no shorter than the arc rules out a later segment that
+/// happens to share the direction. Consecutive segments whose directions are
+/// equal as floats merge, which leaves the filled region and the stroke
+/// unchanged; collinear segments whose float directions differ stay apart,
+/// as the engine strokes them. Along a curve the tangent turns at once, and
+/// the curve is recovered by fitting (see [recoverCurve]).
+///
+/// A contour of zero length has no metrics, so it is missing here even
+/// where a stroke would draw it as a dot.
+// TODO(scene-canvas-dots): detect zero-length contours (path bounds past
+// the recovered points catch some) so stroked dots fall back.
+List<PathContour>? contoursOfPath(ui.Path path) {
+  final bounds = path.getBounds();
+  // The coordinate magnitude, which sets the float noise of the metrics.
+  final unit = [
+    bounds.left.abs(),
+    bounds.top.abs(),
+    bounds.right.abs(),
+    bounds.bottom.abs(),
+    bounds.width,
+    bounds.height,
+    1e-6,
+  ].reduce(math.max);
+  final contours = <PathContour>[];
+  var segments = 0;
+  for (final metric in path.computeMetrics()) {
+    final length = metric.length;
+    if (length <= 0) continue;
+    final first = metric.getTangentForOffset(0)!.position;
+    final points = <double>[first.dx, first.dy];
+    final verbs = <PathVerb>[];
+    final weights = <double>[];
+    var x = first.dx, y = first.dy;
+    var a = 0.0;
+    var exact = true;
+    while (a < length) {
+      if (++segments > kMaxPathSegments) return null;
+      final corner = _lineEnd(metric, a, length);
+      if (corner != null) {
+        final end = metric.getTangentForOffset(corner)!.position;
+        x = end.dx;
+        y = end.dy;
+        points
+          ..add(x)
+          ..add(y);
+        verbs.add(PathVerb.line);
+        a = corner;
+        exact = true;
+        continue;
+      }
+      final curve = recoverCurve(
+        metric,
+        a,
+        x,
+        y,
+        exactStart: exact,
+        unit: unit,
+      );
+      if (curve == null) return null;
+      points.addAll(curve.points);
+      verbs.add(curve.verb);
+      if (curve.verb == PathVerb.conic) weights.add(curve.weight);
+      x = points[points.length - 2];
+      y = points[points.length - 1];
+      a = curve.end;
+      exact = false;
+    }
+    // A closed contour ends where it began, so the closing line is implicit
+    // and a curve that closes it ends exactly at the start.
+    if (metric.isClosed && verbs.isNotEmpty) {
+      final n = points.length;
+      final near =
+          (points[n - 2] - points[0]).abs() <= unit * 1e-5 &&
+          (points[n - 1] - points[1]).abs() <= unit * 1e-5;
+      if (near) {
+        if (verbs.last == PathVerb.line) {
+          points.length = n - 2;
+          verbs.removeLast();
+        } else {
+          points[n - 2] = points[0];
+          points[n - 1] = points[1];
+        }
+      }
+    }
+    contours.add(
+      PathContour(
+        Float64List.fromList(points),
+        verbs,
+        Float64List.fromList(weights),
+        closed: metric.isClosed,
+      ),
+    );
+  }
+  return contours;
+}
+
+// Where the line segment starting [a] along [metric] ends, or null when a
+// curve starts there.
+double? _lineEnd(ui.PathMetric metric, double a, double length) {
+  // The segment's direction, sampled just past its start so a start on a
+  // corner reads the new segment.
+  final probe = math.min(a + 1e-4, (a + length) / 2);
+  final start = metric.getTangentForOffset(a)!.position;
+  final direction = metric.getTangentForOffset(probe)!.vector;
+  bool onSegment(double b) {
+    final t = metric.getTangentForOffset(b)!;
+    if (t.vector != direction) return false;
+    return (t.position - start).distance >= (b - a) * (1 - 1e-3) - 1e-4;
+  }
+
+  // A curve's tangent turns at once.
+  if (!onSegment(math.min(probe + 1e-4, (probe + length) / 2))) return null;
+  if (onSegment(length)) return length;
+  var lo = probe;
+  var hi = length;
+  while (hi - lo > math.max(length * 1e-10, 1e-9)) {
+    final mid = (lo + hi) / 2;
+    if (onSegment(mid)) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  // The first distance past the corner reads the next segment, so the
+  // corner is the boundary itself.
+  return hi - a < 1e-3 ? null : hi;
+}
+
+/// The contours of [path] as polygons, (x, y) pairs per contour, or null
+/// when a contour has a curve or cannot be recovered. When [closed] is
+/// given, whether each contour closes is appended to it.
+List<Float64List>? polygonsOfPath(ui.Path path, {List<bool>? closed}) {
+  final contours = contoursOfPath(path);
+  if (contours == null || !contours.every((c) => c.isPolygon)) return null;
+  closed?.addAll([for (final c in contours) c.closed]);
+  return [for (final c in contours) c.points];
+}
+
+// Wang's formula's precision: segments stay within a quarter pixel of the
+// curve (impeller/geometry/wangs_formula.cc).
+const double _kPrecision = 4;
+
+/// The number of segments the engine divides a curve into under a
+/// transform scaling by [scale] at most, before rounding up (Wang's
+/// formula, and its analogue for conics). [c] holds the curve's points
+/// from its start; [w] is a conic's weight.
+double curveSubdivisions(PathVerb verb, Float64List c, double w, double scale) {
+  switch (verb) {
+    case PathVerb.line:
+      return 1;
+    case PathVerb.quad:
+      final k = scale * 0.25 * _kPrecision;
+      final dx = c[0] - c[2] * 2 + c[4], dy = c[1] - c[3] * 2 + c[5];
+      return math.sqrt(k * math.sqrt(dx * dx + dy * dy));
+    case PathVerb.cubic:
+      final k = scale * 0.75 * _kPrecision;
+      final ax = c[0] - c[2] * 2 + c[4], ay = c[1] - c[3] * 2 + c[5];
+      final bx = c[2] - c[4] * 2 + c[6], by = c[3] - c[5] * 2 + c[7];
+      final maxLengthSquared = math.max(ax * ax + ay * ay, bx * bx + by * by);
+      return math.sqrt(k * math.sqrt(maxLengthSquared));
+    case PathVerb.conic:
+      // Zheng and Sederberg, translated to the bounding box center.
+      final cx =
+          (math.min(c[0], math.min(c[2], c[4])) +
+              math.max(c[0], math.max(c[2], c[4]))) /
+          2;
+      final cy =
+          (math.min(c[1], math.min(c[3], c[5])) +
+              math.max(c[1], math.max(c[3], c[5]))) /
+          2;
+      final x0 = c[0] - cx, y0 = c[1] - cy;
+      final x1 = c[2] - cx, y1 = c[3] - cy;
+      final x2 = c[4] - cx, y2 = c[5] - cy;
+      final maxLength = math.sqrt(
+        math.max(
+          x0 * x0 + y0 * y0,
+          math.max(x1 * x1 + y1 * y1, x2 * x2 + y2 * y2),
+        ),
+      );
+      final dpx = -2 * w * x1 + x0 + x2, dpy = -2 * w * y1 + y0 + y2;
+      final dw = (-2 * w + 2).abs();
+      final k = scale * _kPrecision;
+      final rpMinus1 = math.max(0.0, maxLength * k - 1);
+      final numer = math.sqrt(dpx * dpx + dpy * dpy) * k + rpMinus1 * dw;
+      final denom = 4 * math.min(w, 1.0);
+      return math.sqrt(numer / denom);
+  }
+}
+
+/// The point at [t] on the curve whose points from its start are [c], as
+/// the engine solves it, into out[0] and out[1].
+void curvePoint(
+  PathVerb verb,
+  Float64List c,
+  double w,
+  double t,
+  Float64List out,
+) {
+  final u = 1 - t;
+  switch (verb) {
+    case PathVerb.line:
+      out[0] = c[0] * u + c[2] * t;
+      out[1] = c[1] * u + c[3] * t;
+    case PathVerb.quad:
+      out[0] = c[0] * u * u + 2 * c[2] * u * t + c[4] * t * t;
+      out[1] = c[1] * u * u + 2 * c[3] * u * t + c[5] * t * t;
+    case PathVerb.conic:
+      final b0 = u * u, b1 = 2 * u * t * w, b2 = t * t;
+      final den = b0 + b1 + b2;
+      out[0] = (c[0] * b0 + c[2] * b1 + c[4] * b2) / den;
+      out[1] = (c[1] * b0 + c[3] * b1 + c[5] * b2) / den;
+    case PathVerb.cubic:
+      out[0] =
+          c[0] * u * u * u +
+          3 * c[2] * u * u * t +
+          3 * c[4] * u * t * t +
+          c[6] * t * t * t;
+      out[1] =
+          c[1] * u * u * u +
+          3 * c[3] * u * u * t +
+          3 * c[5] * u * t * t +
+          c[7] * t * t * t;
+  }
+}
+
+/// The number of (x, y) pairs a segment adds after its start.
+int verbPoints(PathVerb verb) => switch (verb) {
+  PathVerb.line => 1,
+  PathVerb.quad || PathVerb.conic => 2,
+  PathVerb.cubic => 3,
+};
+
+/// The polygon the engine fills for [contour] under a transform scaling by
+/// [scale] at most (PathTessellator::PathToFilledVertices): each curve is
+/// divided at even steps of its parameter, as [curveSubdivisions] counts.
+/// The polygon closes implicitly.
+Float64List flattenContour(PathContour contour, double scale) {
+  if (contour.isPolygon) return contour.points;
+  final points = contour.points;
+  final out = <double>[points[0], points[1]];
+  final at = Float64List(2);
+  var i = 2;
+  var conic = 0;
+  for (final verb in contour.verbs) {
+    final n = verbPoints(verb) * 2;
+    if (verb != PathVerb.line) {
+      final c = Float64List.sublistView(points, i - 2, i + n);
+      final w = verb == PathVerb.conic ? contour.weights[conic++] : 1.0;
+      final count = curveSubdivisions(verb, c, w, scale).ceil();
+      for (var k = 1; k < count; k++) {
+        curvePoint(verb, c, w, k / count, at);
+        out
+          ..add(at[0])
+          ..add(at[1]);
+      }
+    }
+    out
+      ..add(points[i + n - 2])
+      ..add(points[i + n - 1]);
+    i += n;
+  }
+  return Float64List.fromList(out);
+}
+
+/// The oval a single contour traces, as SkPath::isOval finds one added by
+/// addOval, or null: four quarter conics around an axis-aligned rect.
+/// Flutter's display list draws such a path as an oval.
+// TODO(scene-canvas-curves): this matches by shape, so an oval built from
+// arcs also draws as one, where the engine draws it as a path.
+ui.Rect? ovalOfContours(List<PathContour> contours) {
+  if (contours.length != 1) return null;
+  final c = contours.single;
+  if (!c.closed || c.verbs.length != 4) return null;
+  if (c.verbs.any((v) => v != PathVerb.conic)) return null;
+  final shape = _RoundedShape.of(c);
+  if (shape == null) return null;
+  // Every corner's radii reach the middle of its sides.
+  final rect = shape.rect;
+  for (var k = 0; k < 4; k++) {
+    if (!shape.near(shape.radiiX[k], rect.width / 2) ||
+        !shape.near(shape.radiiY[k], rect.height / 2)) {
+      return null;
+    }
+  }
+  return rect;
+}
+
+/// The rounded rect a single contour traces, as SkPath::isRRect finds one
+/// added by addRRect, or null: a quarter conic at each corner of an
+/// axis-aligned rect, joined by lines along its sides. Flutter's display
+/// list draws such a path as a rounded rect.
+// TODO(scene-canvas-curves): this matches by shape, so a rounded rect built
+// from arcs also draws as one, where the engine draws it as a path.
+ui.RRect? roundRectOfContours(List<PathContour> contours) {
+  if (contours.length != 1) return null;
+  final c = contours.single;
+  if (!c.closed) return null;
+  final conics = c.verbs.where((v) => v == PathVerb.conic).length;
+  if (conics != 4 || c.verbs.length > 8) return null;
+  if (c.verbs.any((v) => v != PathVerb.conic && v != PathVerb.line)) {
+    return null;
+  }
+  final shape = _RoundedShape.of(c);
+  if (shape == null) return null;
+  final r = shape.rect;
+  return ui.RRect.fromLTRBAndCorners(
+    r.left,
+    r.top,
+    r.right,
+    r.bottom,
+    topLeft: ui.Radius.elliptical(shape.radiiX[0], shape.radiiY[0]),
+    topRight: ui.Radius.elliptical(shape.radiiX[1], shape.radiiY[1]),
+    bottomRight: ui.Radius.elliptical(shape.radiiX[2], shape.radiiY[2]),
+    bottomLeft: ui.Radius.elliptical(shape.radiiX[3], shape.radiiY[3]),
+  );
+}
+
+// A contour of quarter conics at the corners of an axis-aligned rect and
+// lines along its sides.
+final class _RoundedShape {
+  _RoundedShape(this.rect, this.tolerance);
+
+  final ui.Rect rect;
+  final double tolerance;
+  // Per corner, clockwise from the top left.
+  final Float64List radiiX = Float64List(4);
+  final Float64List radiiY = Float64List(4);
+
+  bool near(double a, double b) => (a - b).abs() <= tolerance;
+
+  static _RoundedShape? of(PathContour c) {
+    final p = c.points;
+    var l = double.infinity, t = double.infinity;
+    var r = double.negativeInfinity, b = double.negativeInfinity;
+    for (var i = 0; i < p.length; i += 2) {
+      l = math.min(l, p[i]);
+      r = math.max(r, p[i]);
+      t = math.min(t, p[i + 1]);
+      b = math.max(b, p[i + 1]);
+    }
+    final unit = [
+      l.abs(),
+      t.abs(),
+      r.abs(),
+      b.abs(),
+      r - l,
+      b - t,
+    ].reduce(math.max);
+    final shape = _RoundedShape(ui.Rect.fromLTRB(l, t, r, b), unit * 1e-5);
+    if (r - l <= shape.tolerance || b - t <= shape.tolerance) return null;
+    final seen = List.filled(4, false);
+    var i = 2;
+    var conic = 0;
+    for (final verb in c.verbs) {
+      final sx = p[i - 2], sy = p[i - 1];
+      if (verb == PathVerb.line) {
+        final ex = p[i], ey = p[i + 1];
+        // Along a side.
+        final vertical =
+            shape.near(sx, ex) && (shape.near(sx, l) || shape.near(sx, r));
+        final horizontal =
+            shape.near(sy, ey) && (shape.near(sy, t) || shape.near(sy, b));
+        if (!vertical && !horizontal) return null;
+        i += 2;
+        continue;
+      }
+      if (!shape.near(c.weights[conic++], math.sqrt1_2)) return null;
+      final cx = p[i], cy = p[i + 1], ex = p[i + 2], ey = p[i + 3];
+      final left = shape.near(cx, l), right = shape.near(cx, r);
+      final top = shape.near(cy, t), bottom = shape.near(cy, b);
+      if (left == right || top == bottom) return null;
+      final corner = top ? (left ? 0 : 1) : (right ? 2 : 3);
+      if (seen[corner]) return null;
+      seen[corner] = true;
+      // One end on the corner's vertical side, the other on its
+      // horizontal side.
+      final double ax, ay;
+      if (shape.near(sx, cx) && shape.near(ey, cy)) {
+        ax = ex;
+        ay = sy;
+      } else if (shape.near(sy, cy) && shape.near(ex, cx)) {
+        ax = sx;
+        ay = ey;
+      } else {
+        return null;
+      }
+      shape.radiiX[corner] = (ax - cx).abs();
+      shape.radiiY[corner] = (ay - cy).abs();
+      i += 4;
+    }
+    return seen.every((s) => s) ? shape : null;
+  }
+}
+
+/// The rect a single contour traces, corners in either order with
+/// collinear points merged, as DlPath::IsRect finds it, or null. Recovered
+/// corners carry float noise, so edges count as axis-aligned within a
+/// small tolerance. Flutter's display list draws such a path as a rect.
+ui.Rect? rectOfPolygons(List<Float64List> contours) {
+  if (contours.length != 1) return null;
+  final c = contours.single;
+  if (c.length != 8) return null;
+  bool near(double a, double b) =>
+      (a - b).abs() <= 1e-4 * math.max(1.0, math.max(a.abs(), b.abs()));
+  // Edge i runs from corner i to corner i + 1; edges alternate between
+  // horizontal and vertical, starting with either.
+  final firstHorizontal = near(c[1], c[3]);
+  for (var i = 0; i < 4; i++) {
+    final x0 = c[i * 2], y0 = c[i * 2 + 1];
+    final x1 = c[(i * 2 + 2) % 8], y1 = c[(i * 2 + 3) % 8];
+    final horizontal = firstHorizontal == i.isEven;
+    if (horizontal
+        ? !near(y0, y1) || near(x0, x1)
+        : !near(x0, x1) || near(y0, y1)) {
+      return null;
+    }
+  }
+  return ui.Rect.fromLTRB(
+    math.min(math.min(c[0], c[2]), math.min(c[4], c[6])),
+    math.min(math.min(c[1], c[3]), math.min(c[5], c[7])),
+    math.max(math.max(c[0], c[2]), math.max(c[4], c[6])),
+    math.max(math.max(c[1], c[3]), math.max(c[5], c[7])),
+  );
+}
+
+/// The line a single two-point contour traces, which DlPath::IsLine finds,
+/// or null. Flutter's display list draws such a path as a line.
+(ui.Offset, ui.Offset)? lineOfPolygons(List<Float64List> contours) {
+  if (contours.length != 1 || contours.single.length != 4) return null;
+  final c = contours.single;
+  return (ui.Offset(c[0], c[1]), ui.Offset(c[2], c[3]));
+}

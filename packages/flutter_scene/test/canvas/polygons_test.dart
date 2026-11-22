@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/path_polygons.dart';
+import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
 

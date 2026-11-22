@@ -2,7 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/stroke_polylines.dart';
+import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // These mirror the stroke vertex tests in the engine's
@@ -10,6 +11,31 @@ import 'package:flutter_test/flutter_test.dart';
 // Flutter's canvas vertex for vertex.
 
 Float64List _xy(List<double> values) => Float64List.fromList(values);
+
+// One open contour of a single curve from (x, y).
+Float64List _strokeCurve(
+  PathVerb verb,
+  List<double> points, {
+  double weight = 1,
+  double width = 20,
+  ui.StrokeCap cap = ui.StrokeCap.butt,
+  ui.StrokeJoin join = ui.StrokeJoin.bevel,
+  double miterLimit = 4,
+}) => strokeContours(
+  [
+    PathContour(
+      _xy(points),
+      [verb],
+      _xy([if (verb == PathVerb.conic) weight]),
+      closed: false,
+    ),
+  ],
+  width: width,
+  join: join,
+  cap: cap,
+  miterLimit: miterLimit,
+  scale: 1,
+);
 
 Float64List _stroke(
   List<List<double>> contours, {
@@ -236,6 +262,93 @@ void main() {
           [5, 5],
         ], cap: cap),
         [0, 0, 10, 0, 0, 10, 10, 10],
+      );
+    }
+  });
+
+  test('tiny curves draw their caps', () {
+    for (final (verb, points, weight) in [
+      (PathVerb.quad, <double>[20, 20, 20.125, 20, 20.25, 20], 1.0),
+      (PathVerb.conic, <double>[20, 20, 20.125, 20, 20.25, 20], 0.6),
+      (
+        PathVerb.cubic,
+        <double>[20, 20, 20.0625, 20, 20.125, 20, 20.25, 20],
+        1.0,
+      ),
+    ]) {
+      _expectPoints(
+        _strokeCurve(
+          verb,
+          points,
+          weight: weight,
+          width: 4,
+          cap: ui.StrokeCap.square,
+        ),
+        [
+          18,
+          22,
+          18,
+          18,
+          20,
+          22,
+          20,
+          18,
+          20.25,
+          22,
+          20.25,
+          18,
+          22.25,
+          22,
+          22.25,
+          18,
+        ],
+      );
+    }
+  });
+
+  test('curves that double back join their pieces round', () {
+    // Smooth curves with legs of about 90 need no joins between pieces.
+    final quad = _strokeCurve(PathVerb.quad, [10, 10, 100, 10, 100, 100]);
+    expect(quad.length, 74 * 2);
+    final conic = _strokeCurve(PathVerb.conic, [
+      10,
+      10,
+      100,
+      10,
+      100,
+      100,
+    ], weight: 0.9);
+    expect(conic.length, 78 * 2);
+    final cubic = _strokeCurve(PathVerb.cubic, [
+      10,
+      10,
+      60,
+      10,
+      100,
+      40,
+      100,
+      90,
+    ]);
+    expect(cubic.length, 76 * 2);
+    // Doubling back within a curve adds a round join whatever the paint's.
+    for (final join in ui.StrokeJoin.values) {
+      expect(
+        _strokeCurve(
+          PathVerb.quad,
+          [10, 10, 100, 10, 10, 10],
+          join: join,
+          miterLimit: 400,
+        ).length,
+        greaterThan(quad.length),
+      );
+      expect(
+        _strokeCurve(
+          PathVerb.cubic,
+          [10, 10, 60, 10, 100, 40, 60, 10],
+          join: join,
+          miterLimit: 400,
+        ).length,
+        greaterThan(cubic.length),
       );
     }
   });

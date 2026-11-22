@@ -4,10 +4,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/path_polygons.dart';
+import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/canvas/stroke_polylines.dart';
+import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
 import 'package:vector_math/vector_math_64.dart' as vm;
@@ -122,28 +122,36 @@ final class SceneCanvasStats {
 
 enum _ClipKind { rect, rrect, rsuperellipse, path }
 
-// A path's recovered polygons, valid while its fingerprint holds.
+// A path's recovered contours, valid while its fingerprint holds.
 final class _PathCache {
   _PathCache(
     this.fingerprint,
-    this.contours,
-    this.closed,
-    this.triangles, {
+    this.contours, {
     this.rect,
     this.line,
+    this.oval,
+    this.roundRect,
   });
+
   final Float64List fingerprint;
-  // Null when the path has curves.
-  final List<Float64List>? contours;
-  final List<bool> closed;
-  // Fill triangles per contour, null when the path is not a set of disjoint
-  // simple polygons.
-  final List<Int32List>? triangles;
-  // Set when the path is one axis-aligned rect or one open line, which
-  // Flutter's display list draws as drawRect or drawLine instead of as a
-  // path.
+  // Null when the path could not be recovered.
+  final List<PathContour>? contours;
+  // Set when the path is one axis-aligned rect, rounded rect, oval or open
+  // line, which Flutter's display list draws as drawRect, drawRRect,
+  // drawOval or drawLine instead of as a path.
   final ui.Rect? rect;
   final (ui.Offset, ui.Offset)? line;
+  final ui.Rect? oval;
+  final ui.RRect? roundRect;
+
+  late final bool isPolygon = contours?.every((c) => c.isPolygon) ?? false;
+
+  // The fill's polygons and their triangles at the last scale it was
+  // flattened at (polygons never change), the triangles null when the
+  // polygons are not disjoint simple polygons.
+  double fillScale = double.nan;
+  List<Float64List>? fillPolygons;
+  List<Int32List>? fillTriangles;
 
   // The last stroke's parameters (width, join, cap, miter limit, scale) and
   // its strip.
@@ -1363,19 +1371,20 @@ final class SceneCanvas implements ui.Canvas {
       (_enginePaths == _EngineShapes.aliased && !_renderer.multisampled);
 
   static final Expando<_PathCache> _pathCaches = Expando(
-    'SceneCanvas path polygons',
+    'SceneCanvas path contours',
   );
 
-  // Recovering corners costs dozens of metric queries each, so a frame
-  // spends at most this long on it; past that, changed paths fall back.
+  // Recovering a path costs dozens of metric queries a segment (hundreds
+  // for a curve), so a frame spends at most this long on it; past that,
+  // changed paths fall back.
   static const int _pathBudgetMicros = 2000;
   int _pathMicros = 0;
   int _pathBudgetFrame = -1;
   final Stopwatch _pathWatch = Stopwatch();
 
-  // The path's polygons, recovered or cached, or null when recovering them
+  // The path's contours, recovered or cached, or null when recovering them
   // would exceed this frame's budget.
-  _PathCache? _polygonsOf(ui.Path path) {
+  _PathCache? _contoursOf(ui.Path path) {
     final fingerprint = _pathFingerprint(path);
     final cached = _pathCaches[path];
     if (cached != null && _sameFingerprint(cached.fingerprint, fingerprint)) {
@@ -1398,21 +1407,10 @@ final class SceneCanvas implements ui.Canvas {
     _pathWatch
       ..reset()
       ..start();
-    final closed = <bool>[];
-    final contours = polygonsOfPath(path, closed: closed);
-    List<Int32List>? triangles;
-    var usable = contours != null && _disjoint(contours);
-    if (usable) {
-      triangles = [];
-      for (final contour in contours) {
-        final t = triangulateSimplePolygon(contour);
-        if (t == null) {
-          usable = false;
-          break;
-        }
-        triangles.add(t);
-      }
-    }
+    final contours = contoursOfPath(path);
+    final polygons = contours != null && contours.every((c) => c.isPolygon)
+        ? [for (final c in contours) c.points]
+        : null;
     final micros = _pathWatch.elapsedMicroseconds;
     _pathMicros += micros;
     stats.pathsRecovered++;
@@ -1420,15 +1418,15 @@ final class SceneCanvas implements ui.Canvas {
     final cache = _PathCache(
       fingerprint,
       contours,
-      closed,
-      usable ? triangles : null,
-      rect: contours == null ? null : rectOfPolygons(contours),
+      rect: polygons == null ? null : rectOfPolygons(polygons),
       // SkPath::isLine needs exactly a move and a line, so no close.
       // TODO(scene-canvas-lines): a contour with collinear interior points
       // also recovers as two points, but the engine draws it as a path.
-      line: contours == null || closed.length != 1 || closed.single
+      line: polygons == null || contours!.length != 1 || contours.single.closed
           ? null
-          : lineOfPolygons(contours),
+          : lineOfPolygons(polygons),
+      oval: contours == null ? null : ovalOfContours(contours),
+      roundRect: contours == null ? null : roundRectOfContours(contours),
     );
     _pathCaches[path] = cache;
     _pathsByContent[key] = cache;
@@ -1438,7 +1436,41 @@ final class SceneCanvas implements ui.Canvas {
     return cache;
   }
 
-  // Recovered polygons by fingerprint, least recently used first.
+  // The fill's triangles per contour at [scale], or null when its polygons
+  // are not disjoint simple polygons. Curves flatten by scale, so a curved
+  // path is triangulated again when its scale changes.
+  List<Int32List>? _fillTriangles(_PathCache cache, double scale) {
+    final contours = cache.contours!;
+    if (cache.fillPolygons != null &&
+        (cache.isPolygon || cache.fillScale == scale)) {
+      return cache.fillTriangles;
+    }
+    cache
+      ..fillScale = scale
+      ..fillPolygons = [for (final c in contours) flattenContour(c, scale)];
+    if (!_disjoint(contours)) return cache.fillTriangles = null;
+    final triangles = <Int32List>[];
+    for (final polygon in cache.fillPolygons!) {
+      final t = triangulateSimplePolygon(polygon);
+      if (t == null) return cache.fillTriangles = null;
+      triangles.add(t);
+    }
+    return cache.fillTriangles = triangles;
+  }
+
+  // Matrix::GetMaxBasisLengthXY of the device transform: the scale the
+  // engine flattens curves and divides joins at.
+  double get _deviceScale {
+    final m = _top.matrix;
+    final basis = m[1] == 0 && m[4] == 0
+        ? math.max(m[0].abs(), m[5].abs())
+        : math.sqrt(
+            math.max(m[0] * m[0] + m[1] * m[1], m[4] * m[4] + m[5] * m[5]),
+          );
+    return basis * _pixelRatio;
+  }
+
+  // Recovered contours by fingerprint, least recently used first.
   static final Map<int, _PathCache> _pathsByContent = {};
   static const int _maxPathsByContent = 256;
 
@@ -1473,12 +1505,14 @@ final class SceneCanvas implements ui.Canvas {
   }
 
   // Whether the contours' bounding boxes are pairwise disjoint, so their
-  // fills cannot overlap whatever the fill type.
-  static bool _disjoint(List<Float64List> contours) {
+  // fills cannot overlap whatever the fill type. A curve stays within its
+  // control points, so their box bounds it.
+  static bool _disjoint(List<PathContour> contours) {
     if (contours.length < 2) return true;
     final boxes = [
-      for (final c in contours)
+      for (final contour in contours)
         () {
+          final c = contour.points;
           var l = double.infinity, t = double.infinity;
           var r = double.negativeInfinity, b = double.negativeInfinity;
           for (var i = 0; i + 1 < c.length; i += 2) {
@@ -1500,18 +1534,11 @@ final class SceneCanvas implements ui.Canvas {
     return true;
   }
 
-  // Strokes the path's recovered polygons the way Flutter's canvas strokes
+  // Strokes the path's recovered contours the way Flutter's canvas strokes
   // a path, as a multisampled triangle strip. Returns false when it has to
   // fall back because the frame used every segment.
-  bool _strokePolygons(ui.Path path, _PathCache cache, ui.Paint paint) {
-    final m = _top.matrix;
-    // Matrix::GetMaxBasisLengthXY of the device transform.
-    final basis = m[1] == 0 && m[4] == 0
-        ? math.max(m[0].abs(), m[5].abs())
-        : math.sqrt(
-            math.max(m[0] * m[0] + m[1] * m[1], m[4] * m[4] + m[5] * m[5]),
-          );
-    final scale = basis * _pixelRatio;
+  bool _strokeContours(ui.Path path, _PathCache cache, ui.Paint paint) {
+    final scale = _deviceScale;
     final width = paint.strokeWidth;
     if (scale == 0 || width < 0) return true;
     final alpha = paint.color.a * strokeAlphaCoverage(width, scale);
@@ -1551,9 +1578,8 @@ final class SceneCanvas implements ui.Canvas {
         key[2] != paint.strokeCap.index ||
         key[3] != miterLimit ||
         key[4] != scale) {
-      strip = cache.strip = strokePolylines(
+      strip = cache.strip = strokeContours(
         cache.contours!,
-        cache.closed,
         width: drawn,
         join: paint.strokeJoin,
         cap: paint.strokeCap,
@@ -1918,12 +1944,21 @@ final class SceneCanvas implements ui.Canvas {
     var blocker = _gpuBlocker(paint);
     if (blocker == null) {
       if (_top.emptyClip) return;
-      final cache = _polygonsOf(path);
+      final cache = _contoursOf(path);
       final fill = paint.style == ui.PaintingStyle.fill;
       // DisplayListBuilder::DrawPath draws a rect (filled, or stroked and
-      // closed) and a line as their own calls, whatever the paint.
+      // closed), a rounded rect, an oval and a line as their own calls,
+      // whatever the paint.
       if (cache?.rect != null && (fill || cache!.fingerprint[6] == 1)) {
         drawRect(cache!.rect!, paint);
+        return;
+      }
+      if (cache?.roundRect != null) {
+        drawRRect(cache!.roundRect!, paint);
+        return;
+      }
+      if (cache?.oval != null) {
+        drawOval(cache!.oval!, paint);
         return;
       }
       if (cache?.line != null) {
@@ -1931,46 +1966,46 @@ final class SceneCanvas implements ui.Canvas {
         drawLine(p1, p2, paint);
         return;
       }
-      if (!fill) {
-        if (_pathsMatch && cache?.contours != null) {
-          if (_strokePolygons(path, cache!, paint)) return;
-          blocker = SceneCanvasFallback.segments;
-        } else {
-          blocker = SceneCanvasFallback.shape;
-        }
-      } else if (!_pathsMatch || cache == null || cache.triangles == null) {
+      if (!_pathsMatch || cache?.contours == null) {
         blocker = SceneCanvasFallback.shape;
-      } else {
-        final bounds = path.getBounds();
-        _localBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
-        // A pixel of slack for edge samples.
-        _bLeft -= 1;
-        _bTop -= 1;
-        _bRight += 1;
-        _bBottom += 1;
-        _clipBounds();
-        if (_bRight <= _bLeft || _bBottom <= _bTop) return;
-        if (_admitGpu()) {
-          final color = paint.color;
-          final contours = cache.contours!;
-          for (var i = 0; i < contours.length; i++) {
-            _list.drawTrianglesComponents(
-              contours[i],
-              cache.triangles![i],
-              color.r,
-              color.g,
-              color.b,
-              color.a,
-            );
-          }
-          stats.gpuCalls++;
-          stats.gpuRecords += cache.triangles!.fold(
-            0,
-            (n, t) => n + t.length ~/ 3,
-          );
-          return;
-        }
+      } else if (!fill) {
+        if (_strokeContours(path, cache!, paint)) return;
         blocker = SceneCanvasFallback.segments;
+      } else {
+        final triangles = _fillTriangles(cache!, _deviceScale);
+        if (triangles == null) {
+          blocker = SceneCanvasFallback.shape;
+        } else {
+          final bounds = path.getBounds();
+          _localBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
+          // A pixel of slack for edge samples.
+          _bLeft -= 1;
+          _bTop -= 1;
+          _bRight += 1;
+          _bBottom += 1;
+          _clipBounds();
+          if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+          if (_admitGpu()) {
+            final color = paint.color;
+            final polygons = cache.fillPolygons!;
+            var records = 0;
+            for (var i = 0; i < polygons.length; i++) {
+              _list.drawTrianglesComponents(
+                polygons[i],
+                triangles[i],
+                color.r,
+                color.g,
+                color.b,
+                color.a,
+              );
+              records += triangles[i].length ~/ 3;
+            }
+            stats.gpuCalls++;
+            stats.gpuRecords += records;
+            return;
+          }
+          blocker = SceneCanvasFallback.segments;
+        }
       }
     }
     _fallbackDraw(path.getBounds(), paint);
