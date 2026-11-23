@@ -40,13 +40,17 @@ enum TextLane {
   curves,
 }
 
-/// The routing state [DrawList2D.drawText] keeps per layout, so a layout
-/// keeps its lane across small changes and leaves the atlas while its scale
-/// animates.
+/// The routing state [DrawList2D.drawText] keeps per layout, so each run
+/// keeps its lane across small changes and leaves the atlas while the
+/// layout's scale animates.
 final class _TextRoute {
+  _TextRoute(int runs) : atlas = List.filled(runs, false);
+
   double? scale;
   int stableDraws = 0;
-  bool atlas = false;
+
+  /// Per run, whether it is on the atlas.
+  final List<bool> atlas;
 }
 
 final class DrawList2D {
@@ -630,12 +634,12 @@ final class DrawList2D {
 
   static final Expando<_TextRoute> _routes = Expando('DrawList2D text route');
 
-  /// The lane [TextLane.auto] last chose for [layout], or null before it
-  /// has drawn there.
-  TextLane? routedLane(TextLayout layout) {
+  /// The lane [TextLane.auto] last chose for run [run] of [layout], or null
+  /// before it has drawn there.
+  TextLane? routedLane(TextLayout layout, [int run = 0]) {
     final route = _routes[layout];
-    if (route == null) return null;
-    return route.atlas ? TextLane.atlas : TextLane.curves;
+    if (route == null || run >= route.atlas.length) return null;
+    return route.atlas[run] ? TextLane.atlas : TextLane.curves;
   }
 
   /// Draws [layout] with its top left at ([x], [y]) under the current
@@ -653,33 +657,36 @@ final class DrawList2D {
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
     final screenAligned =
         tb == 0 && tc == 0 && ta > 0 && (ta - td).abs() <= 1e-9 * ta;
-    var useAtlas = false;
-    if (screenAligned && lane != TextLane.curves) {
-      if (lane == TextLane.atlas) {
-        useAtlas = true;
+    // Per run, whether it draws from the atlas.
+    var route = _routes[layout];
+    if (screenAligned && lane == TextLane.auto) {
+      route ??= _routes[layout] = _TextRoute(layout.runs.length);
+      final last = route.scale;
+      if (last == null || (ta - last).abs() <= 1e-9 * ta) {
+        route.stableDraws++;
       } else {
-        final route = _routes[layout] ??= _TextRoute();
-        final last = route.scale;
-        if (last == null || (ta - last).abs() <= 1e-9 * ta) {
-          route.stableDraws++;
-        } else {
-          route.stableDraws = 0;
-        }
-        route.scale = ta;
-        var ppem = 0.0;
-        for (final run in layout.runs) {
-          ppem = math.max(ppem, run.style.size * ta * devicePixelRatio);
-        }
-        final limit = route.atlas ? atlasLeavePpem : atlasEnterPpem;
-        final settled = last == null || route.stableDraws >= atlasSettleDraws;
-        useAtlas = route.atlas = settled && ppem <= limit;
+        route.stableDraws = 0;
       }
-    } else if (lane == TextLane.auto) {
-      _routes[layout]?.atlas = false;
+      route.scale = ta;
+      final settled = last == null || route.stableDraws >= atlasSettleDraws;
+      for (var r = 0; r < layout.runs.length; r++) {
+        final ppem = layout.runs[r].style.size * ta * devicePixelRatio;
+        final limit = route.atlas[r] ? atlasLeavePpem : atlasEnterPpem;
+        route.atlas[r] = settled && ppem <= limit;
+      }
+    } else if (lane == TextLane.auto && route != null) {
+      route.atlas.fillRange(0, route.atlas.length, false);
     }
+    bool atlasFor(int run) => switch (lane) {
+      TextLane.atlas => screenAligned,
+      TextLane.curves => false,
+      TextLane.auto => screenAligned && route!.atlas[run],
+    };
 
     final hasScissor = s[o + 6] <= s[o + 8];
-    for (final run in layout.runs) {
+    for (var runIndex = 0; runIndex < layout.runs.length; runIndex++) {
+      final run = layout.runs[runIndex];
+      final useAtlas = atlasFor(runIndex);
       final argb = run.style.color;
       final r = (color?.r ?? ((argb >> 16) & 0xff) / 255) * s[o + 10];
       final g = (color?.g ?? ((argb >> 8) & 0xff) / 255) * s[o + 11];

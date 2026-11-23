@@ -439,7 +439,7 @@ class _ParagraphPainter extends CustomPainter {
     );
     final lane = perspective != null
         ? TextLane.curves
-        : (_list.routedLane(layout) ?? TextLane.curves);
+        : (_list.routedLane(layout, 0) ?? TextLane.curves);
     final label =
         (ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 11))
               ..pushStyle(ui.TextStyle(color: const Color(0xff9aa3bd)))

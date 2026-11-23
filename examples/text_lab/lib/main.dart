@@ -57,6 +57,7 @@ Future<void> main() async {
     return;
   }
   final results = <Map<String, Object>>[];
+  _routingCheck();
   for (final path in _fontPaths()) {
     final fonts = FontCollection()..add(File(path).readAsBytesSync());
     final name = path.split('/').last.split('.').first;
@@ -373,5 +374,41 @@ Future<void> _runDemo() async {
         boldFamily: 'Roboto',
       ),
     ),
+  );
+}
+
+// A small run and a large one in one layout take different lanes once the
+// scale has settled, and both take curves while it animates.
+void _routingCheck() {
+  final path = _fontPaths().first;
+  final fonts = FontCollection()..add(File(path).readAsBytesSync());
+  final layout = TextLayout(fonts, [
+    const StyledText('small ', TextRunStyle(size: 12)),
+    const StyledText('LARGE', TextRunStyle(size: 60)),
+  ]);
+  final lanes = <String>[];
+  void draw(double scale) {
+    _list
+      ..reset()
+      ..devicePixelRatio = 1
+      ..scale(scale)
+      ..drawText(layout);
+    lanes.add(
+      '${_list.routedLane(layout, 0)!.name}/${_list.routedLane(layout, 1)!.name}',
+    );
+  }
+
+  for (var i = 0; i < 10; i++) {
+    draw(1);
+  }
+  final settled = lanes.last;
+  lanes.clear();
+  for (var i = 0; i < 10; i++) {
+    draw(1 + i * 0.05);
+  }
+  final animating = lanes.toSet().join(',');
+  debugPrint(
+    'TEXT_LAB routing settled=$settled animating=$animating '
+    '(expect atlas/curves then curves/curves)',
   );
 }
