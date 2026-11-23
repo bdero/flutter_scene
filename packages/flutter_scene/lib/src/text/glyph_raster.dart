@@ -22,7 +22,7 @@ final class CoverageRaster implements PathSink {
     this.offsetX = 0,
     this.offsetY = 0,
     this.tolerance = 0.1,
-  }) : _acc = Float32List(width * height + 1);
+  }) : _acc = Float32List(width * height + 2);
 
   final int width, height;
   final double scale, offsetX, offsetY, tolerance;
@@ -132,8 +132,9 @@ final class CoverageRaster implements PathSink {
       x1 = ax;
       y1 = ay;
     }
-    // Cells left of the raster would be lost, so clamp x into it; area that
-    // falls right of it lands in the row's last cell and the spill cell.
+    // Area left of the raster still sets the winding inside it, so x clamps
+    // to the left edge; area right of it lands in the next row's first cell,
+    // where the running sum cancels it (two spare cells cover the last row).
     x0 = x0.clamp(0, w.toDouble());
     x1 = x1.clamp(0, w.toDouble());
     final dxdy = (x1 - x0) / (y1 - y0);
