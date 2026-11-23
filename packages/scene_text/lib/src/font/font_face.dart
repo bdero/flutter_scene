@@ -8,6 +8,7 @@ import 'gvar.dart';
 import 'kerning.dart';
 import 'outline.dart';
 import 'variations.dart';
+import 'web_fonts.dart';
 
 /// A face's vertical metrics in font units, y up (the descender is
 /// negative).
@@ -192,16 +193,16 @@ final class FontFace {
   /// The faces in a font file: one for a plain font, or each face of a
   /// collection.
   static int countIn(Uint8List bytes) {
-    final data = FontBytes(ByteData.sublistView(bytes));
+    final data = FontBytes(ByteData.sublistView(decodeWebFont(bytes)));
     return data.u32(0) == tagOf('ttcf') ? data.u32(8) : 1;
   }
 
   /// Parses face [index] of a TrueType or OpenType font file or collection.
   ///
   /// Throws [FontFormatException] for malformed data or an unsupported
-  /// container (WOFF and WOFF2 need decoding first).
+  /// container. WOFF and WOFF2 are decoded before parsing.
   factory FontFace.parse(Uint8List bytes, {int index = 0}) {
-    final data = FontBytes(ByteData.sublistView(bytes));
+    final data = FontBytes(ByteData.sublistView(decodeWebFont(bytes)));
     var offset = 0;
     final magic = data.u32(0);
     if (magic == tagOf('ttcf')) {
@@ -215,11 +216,6 @@ final class FontFace {
       throw RangeError.range(index, 0, 0, 'index');
     }
     final version = data.u32(offset);
-    if (version == tagOf('wOFF') || version == tagOf('wOF2')) {
-      // TODO(text-woff): decode WOFF (zlib) and WOFF2 (Brotli and the glyf
-      // transform) into an sfnt before parsing.
-      throw const FontFormatException('WOFF and WOFF2 are not supported yet');
-    }
     if (version != 0x00010000 &&
         version != tagOf('true') &&
         version != tagOf('OTTO')) {

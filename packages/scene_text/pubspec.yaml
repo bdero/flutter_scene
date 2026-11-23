@@ -10,5 +10,8 @@ topics:
 environment:
   sdk: ^3.10.0
 resolution: workspace
+dependencies:
+  archive: ^4.0.7
+  brotli_fast: ^1.0.0
 dev_dependencies:
   test: ^1.26.0

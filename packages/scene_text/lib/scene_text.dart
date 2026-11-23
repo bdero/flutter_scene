@@ -14,6 +14,7 @@ export 'src/font/kerning.dart' show PairAdjustment, PairKerning;
 export 'src/font/outline.dart'
     show GlyphOutline, OutlineBuilder, OutlineVerb, PathSink;
 export 'src/font/variations.dart' show VariationAxis, NamedInstance;
+export 'src/font/web_fonts.dart' show decodeWebFont;
 export 'src/layout/text_layout.dart'
     show
         GlyphRun,
