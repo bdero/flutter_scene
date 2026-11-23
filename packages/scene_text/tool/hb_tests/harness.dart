@@ -481,9 +481,12 @@ int runSuite(List<String> args, ShapingAdapter engine) {
         files.add(args[i]);
     }
   }
-  final toolDir = File.fromUri(
+  // Next to the script when run from source, else `tool/` under the working
+  // directory (a compiled runner lives elsewhere).
+  var toolDir = File.fromUri(
     Platform.script,
   ).parent.path.replaceFirst(RegExp(r'/hb_tests$'), '');
+  if (!Directory('$toolDir/hb_tests').existsSync()) toolDir = 'tool';
   if (files.isEmpty) {
     for (final dir in ['$toolDir/hb_tests/data', '$toolDir/hb_tests/corpus']) {
       if (!Directory(dir).existsSync()) continue;
