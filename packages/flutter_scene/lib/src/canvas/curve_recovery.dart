@@ -67,8 +67,13 @@ RecoveredCurve? recoverCurve(
   // The second pass from a guess ending at [end], which is good to a few
   // thousandths, so the window stops short of it, even where the contour
   // seems to end there, since a short segment can follow.
-  RecoveredCurve? polish(PathVerb kind, Float64List p, double end) {
-    final windowEnd = _f32(start + (math.min(end, length) - start) * 0.99);
+  RecoveredCurve? polish(
+    PathVerb kind,
+    Float64List p,
+    double end, {
+    double reach = 0.99,
+  }) {
+    final windowEnd = _f32(start + (math.min(end, length) - start) * reach);
     if (windowEnd <= s1) return null;
     return _fitMeasured(
       metric,
@@ -95,6 +100,13 @@ RecoveredCurve? recoverCurve(
     near: s1 - start,
   )) {
     var curve = polish(kind, p, end);
+    // A guess doubled from a short first piece can run a few percent past
+    // the dyadic prefix it stands for, and a window across that prefix's
+    // end fits no one curve. Half the window stays within it, where the
+    // fit pins the prefix, which then doubles below.
+    if (curve == null && kind != PathVerb.conic) {
+      curve = polish(kind, p, end, reach: 0.5);
+    }
     if (curve == null) continue;
     // A dyadic prefix of a cubic or quad measures as the whole does, so the
     // polished curve doubles while the metric keeps to its continuation.
@@ -758,6 +770,14 @@ _polyGuesses(
       ts.add(us[j]);
     }
   }
+  // Any stretch of a cubic is a cubic, so with every sample's parameter
+  // free a doubling can fit a little more or less than the dyadic prefix
+  // it stands for, and over several doublings (more pieces at larger
+  // sizes) the guess drifts off the curve's end. Within the first piece
+  // the parameter is linear in distance, so from an exact start those
+  // samples' parameters are known and are held; a predicted start offsets
+  // them, so they stay free there.
+  final held = exactStart ? ts.length : 0;
   var length = model.length(p);
   if (!(length > 0)) return (const [], const []);
   final guesses = <(PathVerb, Float64List, double)>[];
@@ -794,7 +814,23 @@ _polyGuesses(
       ];
       if (keeps) {
         trial.setAll(0, doubled);
-        final worst = _fitCubicGeometric(trial, sx, sy, qx, qy, tried);
+        final pinned = [...tried];
+        var worst = _fitCubicGeometric(
+          trial,
+          sx,
+          sy,
+          qx,
+          qy,
+          pinned,
+          held: held,
+        );
+        // Where the held fit misses, the free one decides as before.
+        if (worst > tolerance) {
+          trial.setAll(0, doubled);
+          worst = _fitCubicGeometric(trial, sx, sy, qx, qy, tried);
+        } else {
+          tried.setAll(0, pinned);
+        }
         keeps = worst <= tolerance;
       }
       if (!keeps) {
@@ -866,8 +902,9 @@ double _fitCubicGeometric(
   double sy,
   List<double> qx,
   List<double> qy,
-  List<double> ts,
-) {
+  List<double> ts, {
+  int held = 0,
+}) {
   final n = ts.length;
   final c = Float64List(8)
     ..[0] = sx
@@ -912,8 +949,8 @@ double _fitCubicGeometric(
         hpt[j * 6 + k * 2] = b[k] * at[2];
         hpt[j * 6 + k * 2 + 1] = b[k] * at[3];
       }
-      // The last sample's parameter is held.
-      htt[j] = j == n - 1 ? 0 : at[2] * at[2] + at[3] * at[3];
+      // The last sample's parameter is held, as are the first [held].
+      htt[j] = j == n - 1 || j < held ? 0 : at[2] * at[2] + at[3] * at[3];
       gt[j] = at[2] * rx + at[3] * ry;
     }
     var accepted = false;

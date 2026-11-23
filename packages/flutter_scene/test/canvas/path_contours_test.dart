@@ -340,6 +340,19 @@ void main() {
       }
     });
 
+    test('recovers long spikes leaving their start at rest', () {
+      // Each cubic's first control point sits on its start, and at this
+      // size Skia splits it into many pieces, so its guess doubles from a
+      // small first piece several times.
+      for (final (x, y, c2x, c2y, ex, ey) in const [
+        (-519.79937, 301.12284, -400.14621, 155.02108, -281.44938, 77.24884),
+        (-0.38, 600.0, -67.48, 423.73, -75.7, 282.37),
+        (-600.0, 2.25, -374.08, -83.32, -228.23, -72.75),
+      ]) {
+        _expectRecovers(x, y, [_cubic(x, y, c2x, c2y, ex, ey)]);
+      }
+    });
+
     test('ends a closed contour at a closing line shorter than a float', () {
       // Long enough that a float step near its end is 2.4e-4, more than
       // the closing line, which meets the last curve at a corner.
