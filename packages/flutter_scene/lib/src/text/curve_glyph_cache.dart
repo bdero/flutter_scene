@@ -51,7 +51,10 @@ final class CurveGlyphCache {
   CurveGlyph? glyph(FontFace face, int glyph) {
     final glyphs = _faces.putIfAbsent(face, () => {});
     if (glyphs.containsKey(glyph)) return glyphs[glyph];
-    final encoded = encodeGlyphCurves(face.outline(glyph));
+    final encoded = encodeGlyphCurves(
+      face.outline(glyph),
+      unitsPerEm: face.unitsPerEm,
+    );
     // TODO(text-overlap-union): summed crossings over-cover the few pixels
     // where overlapping contours' edges cross (the clamp keeps interiors
     // right). Union the curves themselves (resolveFill does it for flattened

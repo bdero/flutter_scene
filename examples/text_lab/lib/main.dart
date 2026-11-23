@@ -297,7 +297,10 @@ Float32List _mirror(TextLayout layout, List<double> m, int width, int height) {
       math.sqrt(i10 * i10 + i11 * i11),
     );
     for (var i = 0; i < run.length; i++) {
-      final encoded = encodeGlyphCurves(run.face.outline(run.glyphs[i]));
+      final encoded = encodeGlyphCurves(
+        run.face.outline(run.glyphs[i]),
+        unitsPerEm: run.face.unitsPerEm,
+      );
       if (encoded == null) continue;
       final px = run.positions[i * 2], py = run.positions[i * 2 + 1];
       final ox = m[0] * px + m[2] * py + m[4];

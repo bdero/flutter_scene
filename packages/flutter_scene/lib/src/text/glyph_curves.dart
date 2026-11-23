@@ -22,8 +22,14 @@ const int _maxBands = 16;
 /// float32 band index cannot disagree with the encoder's at a boundary.
 const double _bandEpsilon = 1.0 / 1024;
 
-/// The cubic-to-quadratic tolerance in outline units.
-const double _cubicTolerance = 0.5;
+/// The cubic-to-quadratic tolerance as a fraction of the em: a sixteenth of
+/// a pixel at 1000 pixels per em. On a cubic font this measured within 7
+/// levels of exact at 400 pixels per em and 25 at 1500, for 1.8 times the
+/// curves of a 1/2000 em tolerance.
+// TODO(text-cubic-tiers): encode a finer spline set for glyphs drawn above
+// about 1000 pixels per em, so huge cubic text stays exact without every
+// glyph paying for it.
+const double kCubicToleranceEm = 1 / 16000;
 
 /// A glyph encoded for the curve lane: a self-contained block of RGBA
 /// float32 texels whose offsets are relative to its first texel.
@@ -75,6 +81,9 @@ final class _Curve {
 }
 
 final class _CurveCollector implements PathSink {
+  _CurveCollector(this._cubicTolerance);
+
+  final double _cubicTolerance;
   final List<_Curve> curves = [];
   double _x = 0, _y = 0, _startX = 0, _startY = 0;
   bool _needStart = true;
@@ -116,27 +125,34 @@ final class _CurveCollector implements PathSink {
     double x,
     double y,
   ) {
-    final x0 = _x, y0 = _y;
-    // The third difference bounds how far one midpoint quadratic per piece
-    // strays from the cubic: sqrt(3) / 36 of its length over n cubed.
-    final dx = x - 3 * c2x + 3 * c1x - x0, dy = y - 3 * c2y + 3 * c1y - y0;
-    final error = math.sqrt(3) / 36 * math.sqrt(dx * dx + dy * dy);
-    final n = math
-        .max(1, (math.pow(error / _cubicTolerance, 1 / 3) as double).ceil())
-        .clamp(1, 32);
-    // TODO(text-cu2qu): fit quadratic splines to the cubic, which meets the
-    // tolerance with fewer quadratics than splitting it evenly.
-    for (var i = 0; i < n; i++) {
-      final t0 = i / n, t1 = (i + 1) / n;
-      final (ax, ay) = _cubicAt(x0, y0, c1x, c1y, c2x, c2y, x, y, t0);
-      final (bx, by) = _cubicAt(x0, y0, c1x, c1y, c2x, c2y, x, y, t1);
-      // The piece's control points by blossoming, then the quadratic whose
-      // control is the average of the two lines through them.
-      final (p1x, p1y) = _blossom(x0, y0, c1x, c1y, c2x, c2y, x, y, t0, t0, t1);
-      final (p2x, p2y) = _blossom(x0, y0, c1x, c1y, c2x, c2y, x, y, t0, t1, t1);
-      final qx = (3 * (p1x + p2x) - ax - bx) / 4;
-      final qy = (3 * (p1y + p2y) - ay - by) / 4;
-      _emit(qx, qy, i == n - 1 ? x : bx, i == n - 1 ? y : by);
+    final List<double> spline;
+    try {
+      spline = cubicToQuadratic(
+        _x,
+        _y,
+        c1x,
+        c1y,
+        c2x,
+        c2y,
+        x,
+        y,
+        _cubicTolerance,
+      );
+    } on FontFormatException {
+      // A cubic that a hundred quadratics cannot follow (or with nonfinite
+      // points) draws as a line rather than failing the glyph.
+      lineTo(x, y);
+      return;
+    }
+    // Start, controls, end; consecutive controls imply the on-curve point
+    // midway between them.
+    final controls = spline.length ~/ 2 - 2;
+    for (var k = 1; k <= controls; k++) {
+      final cx = spline[k * 2], cy = spline[k * 2 + 1];
+      final last = k == controls;
+      final ex = last ? x : (cx + spline[k * 2 + 2]) / 2;
+      final ey = last ? y : (cy + spline[k * 2 + 3]) / 2;
+      _emit(cx, cy, ex, ey);
     }
   }
 
@@ -146,41 +162,6 @@ final class _CurveCollector implements PathSink {
       lineTo(_startX, _startY);
     }
     _needStart = true;
-  }
-
-  static (double, double) _cubicAt(
-    double x0,
-    double y0,
-    double x1,
-    double y1,
-    double x2,
-    double y2,
-    double x3,
-    double y3,
-    double t,
-  ) => _blossom(x0, y0, x1, y1, x2, y2, x3, y3, t, t, t);
-
-  // The cubic's blossom at (a, b, c).
-  static (double, double) _blossom(
-    double x0,
-    double y0,
-    double x1,
-    double y1,
-    double x2,
-    double y2,
-    double x3,
-    double y3,
-    double a,
-    double b,
-    double c,
-  ) {
-    double lerp(double p, double q, double t) => p + (q - p) * t;
-    final ax = lerp(x0, x1, a), ay = lerp(y0, y1, a);
-    final bx = lerp(x1, x2, a), by = lerp(y1, y2, a);
-    final cx = lerp(x2, x3, a), cy = lerp(y2, y3, a);
-    final dx = lerp(ax, bx, b), dy = lerp(ay, by, b);
-    final ex = lerp(bx, cx, b), ey = lerp(by, cy, b);
-    return (lerp(dx, ex, c), lerp(dy, ey, c));
   }
 }
 
@@ -230,9 +211,10 @@ List<_Curve> _monotonePieces(List<_Curve> curves) {
 }
 
 /// Encodes [outline] for the curve lane, or returns null when it has no
-/// curves (a space).
-EncodedGlyph? encodeGlyphCurves(GlyphOutline outline) {
-  final collector = _CurveCollector();
+/// curves (a space). Cubics become quadratics within [kCubicToleranceEm] of
+/// [unitsPerEm].
+EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
+  final collector = _CurveCollector(unitsPerEm * kCubicToleranceEm);
   outline.replay(collector);
   final curves = _monotonePieces(collector.curves);
   final n = curves.length;
