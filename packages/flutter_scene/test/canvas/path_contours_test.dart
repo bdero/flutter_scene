@@ -298,6 +298,48 @@ void main() {
       ], close: true);
     });
 
+    test('keeps control points that sit on a curve end', () {
+      // Spikes whose cubics have a control point on the tip, as SVG shapes
+      // often do. The engine strokes each tip along the other control point,
+      // so one a little off the tip would turn the join.
+      for (final scale in [1.0, 0.2, 3.0]) {
+        final path = _build(
+          319.816,
+          613.75,
+          [
+            _cubic(319.816, 613.75, 286.963, 527.452, 282.937, 458.246),
+            _cubic(244.744, 516.178, 173.033, 574.644, 173.033, 574.644),
+            _cubic(173.033, 574.644, 187.838, 483.47, 219.087, 421.527),
+            _cubic(156.955, 452.681, 65.5148, 467.425, 65.5148, 467.425),
+            _line(200, 300),
+            _line(320, 400),
+          ],
+          close: true,
+          scale: scale,
+        );
+        final c = contoursOfPath(path)!.single;
+        final p = c.points;
+        var onEnd = 0;
+        var at = 0;
+        for (final verb in c.verbs) {
+          final n = verbPoints(verb) * 2;
+          if (verb == PathVerb.cubic) {
+            for (final (control, end) in [(at + 2, at), (at + 4, at + 6)]) {
+              final dx = (p[control] - p[end]).abs();
+              final dy = (p[control + 1] - p[end + 1]).abs();
+              if (dx == 0 && dy == 0) {
+                onEnd++;
+              } else {
+                expect(math.max(dx, dy), greaterThan(scale * 1e-2));
+              }
+            }
+          }
+          at += n;
+        }
+        expect(onEnd, 4, reason: 'scale $scale');
+      }
+    });
+
     test('recovers arcs added by addArc', () {
       final path = ui.Path()
         ..addArc(const ui.Rect.fromLTWH(0, 0, 200, 120), 0.3, 1.2);

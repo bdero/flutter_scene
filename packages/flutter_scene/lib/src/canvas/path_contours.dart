@@ -175,7 +175,8 @@ final class PathRecovery {
     if (curve == null) return false;
     // A fitted curve whose points run along its chord is a line, which a
     // start predicted short of a corner can turn into a curve.
-    if (_isStraight(curve, c.x, c.y, unit * 1e-6)) {
+    final straight = _isStraight(curve, c.x, c.y, unit * 1e-6);
+    if (straight) {
       final p = curve.points;
       points
         ..add(p[p.length - 2])
@@ -214,9 +215,50 @@ final class PathRecovery {
         break;
       }
     }
+    // A fitted control point within float noise of its curve's start or end
+    // is that point, as built. The engine strokes a curve's ends along the
+    // first control point that differs from them, so noise there would turn
+    // the joins.
+    if (!straight) {
+      final first = n - curve.points.length;
+      _snapTo(points, first, c.x, c.y, unit * 4e-6);
+      _snapTo(points, n - 4, points[n - 2], points[n - 1], unit * 4e-6);
+    }
     c.x = points[n - 2];
     c.y = points[n - 1];
     return true;
+  }
+
+  // Moves the last of [points], ending a segment of [verb], to (x, y), with
+  // a control point that sat on it.
+  static void _moveEnd(List<double> points, PathVerb verb, double x, double y) {
+    final n = points.length;
+    if (verb != PathVerb.line &&
+        points[n - 4] == points[n - 2] &&
+        points[n - 3] == points[n - 1]) {
+      points
+        ..[n - 4] = x
+        ..[n - 3] = y;
+    }
+    points
+      ..[n - 2] = x
+      ..[n - 1] = y;
+  }
+
+  // Moves the point at [i] in [points] to (x, y) when within [tolerance].
+  static void _snapTo(
+    List<double> points,
+    int i,
+    double x,
+    double y,
+    double tolerance,
+  ) {
+    if ((points[i] - x).abs() <= tolerance &&
+        (points[i + 1] - y).abs() <= tolerance) {
+      points
+        ..[i] = x
+        ..[i + 1] = y;
+    }
   }
 
   // [c]'s contour, its ends snapped where float noise kept them apart.
@@ -231,9 +273,7 @@ final class PathRecovery {
       final n = points.length;
       if ((points[n - 2] - points[0]).abs() <= unit * 1e-6 &&
           (points[n - 1] - points[1]).abs() <= unit * 1e-6) {
-        points
-          ..[n - 2] = points[0]
-          ..[n - 1] = points[1];
+        _moveEnd(points, verbs.last, points[0], points[1]);
       }
     }
     // A closed contour ends where it began, so the closing line is implicit
@@ -248,8 +288,7 @@ final class PathRecovery {
           points.length = n - 2;
           verbs.removeLast();
         } else {
-          points[n - 2] = points[0];
-          points[n - 1] = points[1];
+          _moveEnd(points, verbs.last, points[0], points[1]);
         }
       }
     }
