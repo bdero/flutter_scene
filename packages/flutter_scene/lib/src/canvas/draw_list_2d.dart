@@ -753,25 +753,27 @@ final class DrawList2D {
       }
       final style = run.style;
       if (style.underline || style.strikethrough || style.overline) {
-        _decorations(run, x, y, color ?? ui.Color(argb), ta, td);
+        // A line's thickness runs along the layout's y axis, so its minimum
+        // follows that axis's length on screen, whatever the rotation.
+        final yScale = math.sqrt(tc * tc + td * td);
+        _decorations(run, x, y, color ?? ui.Color(argb), yScale);
       }
     }
   }
 
   // Draws [run]'s underline, strikethrough and overline from its font's
   // metrics, each at least a device pixel thick, under the current
-  // transform (whose scale is [sx] by [sy]).
+  // transform, which stretches layout y by [yScale].
   void _decorations(
     GlyphRun run,
     double x,
     double y,
     ui.Color color,
-    double sx,
-    double sy,
+    double yScale,
   ) {
     final m = run.face.metrics;
     final s = run.scale;
-    final minimum = 1 / (math.max(sx.abs(), sy.abs()) * devicePixelRatio);
+    final minimum = 1 / (math.max(yScale, 1e-9) * devicePixelRatio);
     // [top] is the line's top above the baseline in font units.
     void line(double top, double thickness) {
       final t = math.max(thickness * s, minimum);
