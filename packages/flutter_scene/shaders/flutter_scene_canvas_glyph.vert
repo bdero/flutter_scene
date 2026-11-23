@@ -63,6 +63,9 @@ void main() {
   }
 
   gl_Position = m * vec4(position, 0.0, 1.0);
+  // Depth is the record's, as for quads, so a view that moves the layer
+  // out of its plane (a perspective tilt) is not clipped by depth.
+  gl_Position.z = i_origin.w * gl_Position.w;
   v_em = em;
   v_color = i_color;
   v_glyph = i_glyph.xy;

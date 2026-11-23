@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/canvas/earcut.dart';
+import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/mesh.dart';
@@ -244,6 +245,72 @@ List<OutlinePolygon> polygonsOfOutline(
     owner.holes.add(areas[i] < 0 ? rings[i] : _reversed(rings[i]));
   }
   return polygons.values.toList();
+}
+
+/// [outline]'s contours as the canvas stroker and flattener take them, each
+/// closed, in the outline's units.
+List<PathContour> pathContoursOfOutline(GlyphOutline outline) {
+  final sink = _ContourSink();
+  outline.replay(sink);
+  sink.close();
+  return sink.contours;
+}
+
+final class _ContourSink implements PathSink {
+  final List<PathContour> contours = [];
+  final List<double> _points = [];
+  final List<PathVerb> _verbs = [];
+
+  @override
+  void moveTo(double x, double y) {
+    close();
+    _points
+      ..add(x)
+      ..add(y);
+  }
+
+  @override
+  void lineTo(double x, double y) {
+    _verbs.add(PathVerb.line);
+    _points
+      ..add(x)
+      ..add(y);
+  }
+
+  @override
+  void quadTo(double cx, double cy, double x, double y) {
+    _verbs.add(PathVerb.quad);
+    _points.addAll([cx, cy, x, y]);
+  }
+
+  @override
+  void cubicTo(
+    double c1x,
+    double c1y,
+    double c2x,
+    double c2y,
+    double x,
+    double y,
+  ) {
+    _verbs.add(PathVerb.cubic);
+    _points.addAll([c1x, c1y, c2x, c2y, x, y]);
+  }
+
+  @override
+  void close() {
+    if (_verbs.isNotEmpty) {
+      contours.add(
+        PathContour(
+          Float64List.fromList(_points),
+          List.of(_verbs),
+          Float64List(0),
+          closed: true,
+        ),
+      );
+    }
+    _points.clear();
+    _verbs.clear();
+  }
 }
 
 /// Builds meshes from text outlines.

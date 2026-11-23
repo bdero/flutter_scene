@@ -1,0 +1,33 @@
+// The extruded text's face: gold leaf, its tone drifting with height and its
+// roughness streaked along the face like hand-laid leaf.
+
+material {
+  name: "ExtrudedTextFace",
+  shading_model: lit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: vec4, name: low_color, hint: source_color, default: [0.95, 0.62, 0.32, 1.0] },
+    { type: vec4, name: high_color, hint: source_color, default: [1.0, 0.86, 0.45, 1.0] },
+    { type: float, name: streak_scale, hint: range(1, 400, 1), default: 90.0 },
+  ],
+}
+
+fragment {
+#include <noise.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    vec3 p = GetWorldPosition();
+    float t = smoothstep(-0.6, 0.4, p.y);
+    vec3 tone = mix(material_params.low_color.rgb, material_params.high_color.rgb, t);
+    float streak = NoiseSimplex3(vec3(GetUV0().x * material_params.streak_scale, GetUV0().y * 4.0, 0.0), 7);
+    material.base_color = vec4(tone, 1.0);
+    material.normal = GetWorldNormal();
+    material.metallic = 1.0;
+    material.roughness = clamp(0.22 + 0.12 * streak, 0.05, 1.0);
+    material.occlusion = 1.0;
+    material.emissive = vec3(0.0);
+    PrepareMaterial(material);
+  }
+}

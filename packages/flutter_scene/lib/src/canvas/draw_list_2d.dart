@@ -630,6 +630,14 @@ final class DrawList2D {
 
   static final Expando<_TextRoute> _routes = Expando('DrawList2D text route');
 
+  /// The lane [TextLane.auto] last chose for [layout], or null before it
+  /// has drawn there.
+  TextLane? routedLane(TextLayout layout) {
+    final route = _routes[layout];
+    if (route == null) return null;
+    return route.atlas ? TextLane.atlas : TextLane.curves;
+  }
+
   /// Draws [layout] with its top left at ([x], [y]) under the current
   /// transform, tint, blend mode and clip, each run in its style's color
   /// unless [color] is given. [lane] picks how glyphs draw.

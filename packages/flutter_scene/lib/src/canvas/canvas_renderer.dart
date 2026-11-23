@@ -54,6 +54,10 @@ final class CanvasRenderer {
   ///
   /// [pixelRatio] defaults to the implicit view's device pixel ratio. Nothing
   /// draws until [Scene.initializeStaticResources] has completed.
+  ///
+  /// [transform], when given, maps layer space before the area's own
+  /// mapping, so records can be drawn in perspective. Only its x, y and w
+  /// outputs matter; records keep their own depth.
   void render(
     QuadRecordList records,
     ui.Canvas canvas,
@@ -61,6 +65,7 @@ final class CanvasRenderer {
     double? pixelRatio,
     ui.Color clearColor = const ui.Color(0x00000000),
     ui.FilterQuality filterQuality = ui.FilterQuality.low,
+    vm.Matrix4? transform,
   }) {
     if (!Scene.isReadyToRender || area.isEmpty) return;
     beginFrame();
@@ -69,6 +74,7 @@ final class CanvasRenderer {
       area,
       pixelRatio: pixelRatio,
       clearColor: clearColor,
+      transform: transform,
     );
     endFrame();
     if (segment == null) return;
@@ -115,6 +121,7 @@ final class CanvasRenderer {
     double? pixelRatio,
     int slot = 0,
     ui.Color clearColor = const ui.Color(0x00000000),
+    vm.Matrix4? transform,
   }) {
     assert(_inFrame);
     final dpr = pixelRatio ?? _defaultPixelRatio();
@@ -186,10 +193,11 @@ final class CanvasRenderer {
       width / dpr,
       height / dpr,
     );
+    final areaToClip = _areaToClip(extent);
     _encoder.encode(
       pass,
       records,
-      viewTransform: _areaToClip(extent),
+      viewTransform: transform == null ? areaToClip : areaToClip * transform,
       targetWidth: width,
       targetHeight: height,
       uniforms: uniformTransients,

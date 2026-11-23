@@ -27,7 +27,11 @@ import 'package:flutter_scene/src/text/glyph_curves.dart';
 import 'package:flutter_scene/src/text/glyph_raster.dart';
 import 'package:scene_text/scene_text.dart';
 
+import 'demo.dart';
+
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
+const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
+const bool _capture = bool.fromEnvironment('TEXT_LAB_CAPTURE');
 const String _fontList = String.fromEnvironment('TEXT_LAB_FONTS');
 
 const String _sample = 'Hamburgefonstiv Quartz & jumps 0123456789';
@@ -48,6 +52,10 @@ List<String> _fontPaths() {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Scene.initializeStaticResources();
+  if (_demo) {
+    await _runDemo();
+    return;
+  }
   final results = <Map<String, Object>>[];
   for (final path in _fontPaths()) {
     final fonts = FontCollection()..add(File(path).readAsBytesSync());
@@ -332,4 +340,38 @@ Float32List _mirror(TextLayout layout, List<double> m, int width, int height) {
     }
   }
   return out;
+}
+
+// The demo draws Roboto through Scene text and, registered with Flutter
+// from the same bytes, through Flutter's Paragraph.
+Future<void> _runDemo() async {
+  final dir =
+      '${Platform.environment['HOME']}/projects/flutter/flutter/bin/cache/artifacts/material_fonts';
+  final regular = File('$dir/Roboto-Regular.ttf').readAsBytesSync();
+  final bold = File('$dir/Roboto-Bold.ttf').readAsBytesSync();
+  final fonts = FontCollection()
+    ..add(regular, family: 'Roboto')
+    ..add(bold, family: 'Roboto', fallback: false);
+  await ui.loadFontFromList(regular, fontFamily: 'LabRoboto');
+  if (_capture) {
+    final out = Directory('${Directory.systemTemp.path}/text_lab_demo')
+      ..createSync(recursive: true);
+    await captureDemo(
+      fonts: fonts,
+      flutterFamily: 'LabRoboto',
+      boldFamily: 'Roboto',
+      dir: out.path,
+    );
+    exit(0);
+  }
+  runApp(
+    WidgetsApp(
+      color: const Color(0xff07080c),
+      builder: (context, _) => TextDemo(
+        fonts: fonts,
+        flutterFamily: 'LabRoboto',
+        boldFamily: 'Roboto',
+      ),
+    ),
+  );
 }

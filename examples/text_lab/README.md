@@ -14,3 +14,12 @@ flutter build macos --debug
 ```
 
 The run prints a `TEXT_LAB check` line per case and a final `TEXT_LAB_JSON`, writes each case's image (rendered in red, error times 16 in green, reference in blue) to the temporary directory under `text_lab/`, then exits. The app is not sandboxed so it can read installed fonts; `--dart-define=TEXT_LAB_FONTS=a.ttf,b.ttf` picks them and `--dart-define=TEXT_LAB_STAY=true` keeps it open.
+
+## Demo
+
+`--dart-define=TEXT_LAB_DEMO=true` opens the first text slice's demo instead: one paragraph through Scene text under a looping zoom (8 px per em to full panel), rotation and perspective tilt, with the lane it takes; the same paragraph through Flutter's `Paragraph` from the same font bytes (the compatibility mode); its glyph outlines stroked through the engine's stroker; and a word extruded into a lit mesh whose face is `assets/extruded_text.fmat`. Adding `--dart-define=TEXT_LAB_CAPTURE=true` renders each panel offscreen at moments through the animation, writes PNGs under `text_lab_demo/` in the temporary directory, and exits.
+
+```sh
+flutter build macos --debug --dart-define=TEXT_LAB_DEMO=true
+./build/macos/Build/Products/Debug/text_lab.app/Contents/MacOS/text_lab
+```
