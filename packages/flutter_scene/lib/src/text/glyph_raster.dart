@@ -1,7 +1,7 @@
-// Exact-area coverage rasterization of outlines, a port of font-rs's
-// signed-area accumulator (raster.rs, Raph Levien, Apache-2.0). Curves are
-// flattened to lines, and each line adds its exact signed area to the cells
-// it crosses; a running sum along each row then gives coverage.
+// Exact-area coverage rasterization of outlines, ported from the signed-area
+// accumulator credited in THIRD_PARTY_NOTICES.md (Exact-area accumulator).
+// Curves are flattened to lines, and each line adds its exact signed area to
+// the cells it crosses; a running sum then gives coverage.
 
 import 'dart:math' as math;
 import 'dart:typed_data';

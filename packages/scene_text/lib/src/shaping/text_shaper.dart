@@ -32,7 +32,7 @@ final class ShapedRun {
 /// Turns text in one face into positioned glyphs.
 ///
 /// Shaping is the seam between Unicode text and glyphs. The current
-/// implementation is [SimpleShaper]; a port of HarfBuzz's shaping replaces it
+/// implementation is [SimpleShaper]; a full OpenType shaper replaces it
 /// without changing callers.
 abstract interface class TextShaper {
   /// Shapes the UTF-16 range [start] to [end] of [text] in [face],
@@ -44,8 +44,8 @@ abstract interface class TextShaper {
 /// substitution.
 ///
 /// Correct for Latin, Greek and Cyrillic without ligatures or marks.
-// TODO(text-shaper-port): replace with the Dart port of HarfBuzz's shaping
-// (GSUB, full GPOS, script shapers, bidi runs), gated on HarfBuzz's shaping
+// TODO(text-shaper-port): replace with a full OpenType shaper (GSUB, full
+// GPOS, script shapers, bidi runs), gated on the reference shaping
 // tests.
 final class SimpleShaper implements TextShaper {
   const SimpleShaper({this.kerning = true});

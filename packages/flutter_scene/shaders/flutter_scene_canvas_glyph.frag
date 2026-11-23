@@ -1,14 +1,13 @@
 // Shades curve-lane glyph records with the exact area of each pixel's
 // footprint the glyph covers, computed from the glyph's quadratic curves.
 //
-// The data layout is lib/src/text/glyph_curves.dart's: Slug's row bands and
-// sorted curve lists (Eric Lengyel, JCGT 2017, as HarfBuzz's hb-gpu encodes
-// them), with curves split to run one way in x and in y. Instead of Slug's
-// two-ray estimate, each curve's share of the footprint is integrated in
-// closed form by Green's theorem, as Windfoil does (arXiv 2610.02468), so
-// coverage is exact area for an axis-aligned footprint. test/text/
-// area_coverage.dart mirrors this shader in Dart. Display-referred, like the
-// other canvas shaders.
+// The data layout is lib/src/text/glyph_curves.dart's: row bands of sorted
+// curve lists, with curves split to run one way in x and in y. Each curve's
+// share of the footprint is integrated in closed form by Green's theorem, so
+// coverage is exact area for a footprint aligned to the font's axes (the
+// methods are credited in THIRD_PARTY_NOTICES.md, Glyph curve encoding).
+// lib/src/text/area_coverage.dart mirrors this shader in Dart.
+// Display-referred, like the other canvas shaders.
 
 precision highp float;
 

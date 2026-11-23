@@ -300,7 +300,7 @@ final class _KernTable extends PairKerning {
 
   // Each subtable's value is split between the pair, half added to the
   // first glyph's advance and the rest to the second's advance with a
-  // matching negative offset, as HarfBuzz applies legacy kerning, so the
+  // matching negative offset, the way shapers apply legacy kerning, so the
   // ink lands in the same place and a caret between the two sits midway.
   @override
   PairAdjustment? adjust(int first, int second) {

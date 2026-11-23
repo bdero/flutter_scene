@@ -1,11 +1,10 @@
 // Encodes glyph outlines for the curve lane's coverage shader
 // (shaders/flutter_scene_canvas_glyph.frag). The banding, sort orders, split
-// choice and shared-endpoint curve packing follow HarfBuzz's hb-gpu encoder
-// (src/hb-gpu-draw.cc, 14.6.0), which implements Eric Lengyel's Slug
-// algorithm (JCGT 2017). Only row bands are kept, since the shader
-// integrates exact area over each row (as Windfoil does, arXiv 2610.02468)
-// rather than casting Slug's two rays. Values are stored as float32 rather
-// than quantized int16, so coordinates are exact.
+// choice and shared-endpoint curve packing are ported from the glyph encoder
+// credited in THIRD_PARTY_NOTICES.md (Glyph curve encoding). Only row bands
+// are kept, since the shader integrates each row's exact area rather than
+// casting rays along both axes, and values are stored as float32 rather than
+// quantized int16, so coordinates are exact.
 
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -16,7 +15,7 @@ import 'package:scene_text/scene_text.dart';
 /// `(t % 1024, t ~/ 1024)`.
 const int kGlyphDataWidth = 1024;
 
-/// The most bands per direction, as in the Slug paper.
+/// The most bands, which bounds the texels a glyph's lists take.
 const int _maxBands = 16;
 
 /// Band membership is widened by this many band heights, so the shader's
@@ -125,8 +124,8 @@ final class _CurveCollector implements PathSink {
     final n = math
         .max(1, (math.pow(error / _cubicTolerance, 1 / 3) as double).ceil())
         .clamp(1, 32);
-    // TODO(text-cu2qu): port fontTools' cu2qu, which meets the tolerance
-    // with fewer quadratics by fitting splines rather than splitting evenly.
+    // TODO(text-cu2qu): fit quadratic splines to the cubic, which meets the
+    // tolerance with fewer quadratics than splitting it evenly.
     for (var i = 0; i < n; i++) {
       final t0 = i / n, t1 = (i + 1) / n;
       final (ax, ay) = _cubicAt(x0, y0, c1x, c1y, c2x, c2y, x, y, t0);

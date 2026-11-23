@@ -38,7 +38,7 @@ void main() {
     expect(face.advanceOf(1), 250);
   });
 
-  test('outlines match fontTools for every glyph', () {
+  test('outlines match the reference outlines for every glyph', () {
     final golden = File(
       'test/fonts/scene_text_test_outlines.txt',
     ).readAsLinesSync().where((l) => l.isNotEmpty).toList();
@@ -57,8 +57,8 @@ void main() {
     expect(kerning.adjust(5, 4), isNull);
   });
 
-  test('shapes like HarfBuzz with substitutions off', () {
-    // hb-shape --no-glyph-names test/fonts/scene_text_test.ttf "AVATo TA"
+  test('shapes like the reference shaper with substitutions off', () {
+    // tool/shape.dart prints a run in the reference shaper's format to diff.
     const text = 'AVATo TA';
     final run = const SimpleShaper().shape(text, 0, text.length, face);
     expect(run.glyphs, [2, 3, 2, 4, 5, 1, 4, 2]);

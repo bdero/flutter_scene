@@ -1,7 +1,8 @@
 // Expands curve-lane glyph records (128 bytes each, one per instance) into
 // quads over each glyph's curve extents, dilated by a pixel on screen. The
-// dilation is HarfBuzz's hb_gpu_dilate (src/hb-gpu-vertex.glsl, 14.6.0),
-// which stays correct under perspective, at twice its half pixel: every
+// dilation is ported from the glyph vertex stage credited in
+// THIRD_PARTY_NOTICES.md (Glyph curve encoding), which stays correct under
+// perspective, at twice its half pixel: every
 // sample of a pixel whose footprint reaches the glyph must lie inside the
 // quad, or a multisampled target resolves the pixel's coverage scaled by the
 // fraction of samples covered. See lib/src/canvas/quad_records.dart for the

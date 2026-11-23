@@ -1,5 +1,6 @@
-// Triangulation of polygons with holes, a port of mapbox/earcut 2.2.4
-// (ISC license, Vladimir Agafonkin). Holes are joined to their outer ring by
+// Triangulation of polygons with holes, ported from the triangulator credited
+// in THIRD_PARTY_NOTICES.md (Polygon triangulation). Holes are joined to their
+// outer ring by
 // bridges to a visible vertex, which leaves one weakly simple ring, then
 // ears are clipped. Where clipping stalls on a ring that is not quite
 // simple, it filters degenerate points, cures local self-intersections, and
@@ -25,8 +26,8 @@ final class _Node {
 /// Returns the triangles as index triples into the vertices, each wound
 /// counterclockwise in a y-up frame (clockwise on a y-down screen). Rings
 /// should not cross each other; holes may touch the outer ring.
-// TODO(text-earcut-zorder): order ear tests by a z-order curve as earcut
-// does above 80 vertices, which keeps large polygons near linear.
+// TODO(text-earcut-zorder): order ear tests by a z-order curve above about
+// 80 vertices, which keeps large polygons near linear.
 Int32List triangulatePolygonWithHoles(
   Float64List xy, [
   List<int> holeStarts = const [],
@@ -46,7 +47,7 @@ Int32List triangulatePolygonWithHoles(
 }
 
 // A circular list of the ring [start, end), wound clockwise when
-// [clockwise] in earcut's frame.
+// [clockwise] in this file's frame (y up, so the sign of _area flips).
 _Node? _linkedList(
   Float64List xy,
   int start,
