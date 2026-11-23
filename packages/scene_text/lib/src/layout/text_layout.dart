@@ -5,6 +5,7 @@ import '../font/font_collection.dart';
 import '../font/font_face.dart';
 import '../font/outline.dart';
 import '../shaping/text_shaper.dart';
+import '../unicode/unicode_properties.dart';
 
 /// How a run of text is set: its font, size, spacing and color.
 final class TextRunStyle {
@@ -512,15 +513,14 @@ final class TextLayout {
     return out;
   }
 
-  // Combining diacritical marks, which stay with their base's face.
-  // TODO(text-itemize-marks): use the general category from the Unicode
-  // tables once they are generated.
+  // Marks stay with their base's face.
   static bool _isMark(int cp) =>
-      (cp >= 0x300 && cp < 0x370) ||
-      (cp >= 0x1ab0 && cp < 0x1b00) ||
-      (cp >= 0x1dc0 && cp < 0x1e00) ||
-      (cp >= 0x20d0 && cp < 0x2100) ||
-      (cp >= 0xfe20 && cp < 0xfe30);
+      switch (UnicodeProperties.generalCategory(cp)) {
+        GeneralCategory.nonspacingMark ||
+        GeneralCategory.spacingMark ||
+        GeneralCategory.enclosingMark => true,
+        _ => false,
+      };
 
   static bool _isSpace(int unit) =>
       unit == 0x20 || unit == 0x09 || unit == 0xa0 || unit == 0x3000;

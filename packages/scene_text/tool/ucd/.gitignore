@@ -1,0 +1,5 @@
+# The source files are fetched by tool/gen_unicode_tables.py and checked
+# against SHA256SUMS, rather than committed.
+*
+!.gitignore
+!SHA256SUMS
