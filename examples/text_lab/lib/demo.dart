@@ -66,6 +66,7 @@ Future<(Scene, Node)> _demoScene(
     scale: 0.02,
     material: face,
     sideMaterial: walls,
+    bevel: const TextBevel.round(0.035, segments: 4),
   );
   final w = word.width * 0.02, h = word.height * 0.02;
   // The mesh faces +z with +x to its right. This build's camera shows +x on

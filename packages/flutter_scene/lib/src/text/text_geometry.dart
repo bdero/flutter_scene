@@ -220,6 +220,41 @@ final class _ContourSink implements PathSink {
   }
 }
 
+/// The bevel along an extruded face's edge: an inset of [width] across the
+/// face and [depth] back along the walls, in mesh units, with a round or a
+/// straight profile.
+final class TextBevel {
+  /// A quarter-round bevel of [segments] steps.
+  const TextBevel.round(this.width, {double? depth, this.segments = 4})
+    : depth = depth ?? width,
+      round = true;
+
+  /// A straight chamfer.
+  const TextBevel.chamfer(this.width, {double? depth})
+    : depth = depth ?? width,
+      segments = 1,
+      round = false;
+
+  final double width;
+  final double depth;
+  final int segments;
+  final bool round;
+
+  // The profile at step [k]: how far inset (0 to 1) and how far forward
+  // (0 at the wall, 1 at the face), and the surface normal's outward and
+  // forward parts.
+  (double inset, double forward, double nOut, double nForward) _step(int k) {
+    if (!round) {
+      final length = math.sqrt(width * width + depth * depth);
+      return (k / segments, k / segments, depth / length, width / length);
+    }
+    final phi = k / segments * math.pi / 2;
+    final nx = depth * math.cos(phi), nz = width * math.sin(phi);
+    final length = math.sqrt(nx * nx + nz * nz);
+    return (1 - math.cos(phi), math.sin(phi), nx / length, nz / length);
+  }
+}
+
 /// Builds meshes from text outlines.
 abstract final class TextGeometry {
   /// [layout] extruded into a solid: its front face in the z = 0 plane
@@ -243,11 +278,50 @@ abstract final class TextGeometry {
     required Material material,
     Material? sideMaterial,
     Material? backMaterial,
+    Material? bevelMaterial,
+    TextBevel? bevel,
     double scale = 1,
     double tolerance = 0.05,
     double smoothAngle = 0.6,
   }) {
-    final front = _Buffers(), side = _Buffers(), back = _Buffers();
+    final a = extrudeArrays(
+      layout,
+      depth: depth,
+      bevel: bevel,
+      scale: scale,
+      tolerance: tolerance,
+      smoothAngle: smoothAngle,
+    );
+    return Mesh.primitives(
+      primitives: [
+        if (a.front.isNotEmpty) MeshPrimitive(a.front.build(), material),
+        if (a.bevel.isNotEmpty)
+          MeshPrimitive(a.bevel.build(), bevelMaterial ?? material),
+        if (a.side.isNotEmpty)
+          MeshPrimitive(a.side.build(), sideMaterial ?? material),
+        if (a.back.isNotEmpty)
+          MeshPrimitive(a.back.build(), backMaterial ?? material),
+      ],
+    );
+  }
+
+  /// [extrude]'s vertex arrays per material slot, before any GPU upload.
+  static ({
+    ExtrusionArrays front,
+    ExtrusionArrays bevel,
+    ExtrusionArrays side,
+    ExtrusionArrays back,
+  })
+  extrudeArrays(
+    TextLayout layout, {
+    required double depth,
+    TextBevel? bevel,
+    double scale = 1,
+    double tolerance = 0.05,
+    double smoothAngle = 0.6,
+  }) {
+    final front = ExtrusionArrays._(), side = ExtrusionArrays._();
+    final back = ExtrusionArrays._(), bevels = ExtrusionArrays._();
     for (final run in layout.runs) {
       for (var i = 0; i < run.length; i++) {
         final outline = layout.placedOutline(run, i);
@@ -256,68 +330,187 @@ abstract final class TextGeometry {
           tolerance: tolerance,
           flipY: true,
         )) {
-          _addCaps(polygon, front, back, scale, depth);
-          for (final ring in [polygon.outer, ...polygon.holes]) {
-            _addWalls(ring, side, scale, depth, smoothAngle);
+          final rings = [polygon.outer, ...polygon.holes];
+          if (bevel == null || bevel.width <= 0) {
+            _addCaps(polygon, front, back, scale, depth);
+            for (final ring in rings) {
+              _addWalls(ring, side, scale, 0, depth, smoothAngle);
+            }
+            continue;
+          }
+          final bevelDepth = math.min(bevel.depth, depth);
+          _addCaps(polygon, null, back, scale, depth);
+          final insets = _insets(rings, bevel.width / scale);
+          for (var r = 0; r < rings.length; r++) {
+            _addWalls(rings[r], side, scale, bevelDepth, depth, smoothAngle);
+            _addBevel(
+              rings[r],
+              insets[r],
+              bevel,
+              bevelDepth,
+              bevels,
+              scale,
+              smoothAngle,
+            );
+          }
+          // The face is the fully inset rings, resolved in case clamping
+          // left them touching.
+          final face = [
+            for (var r = 0; r < rings.length; r++)
+              _offsetRing(rings[r], insets[r], 1),
+          ];
+          for (final p in resolveFill(face)) {
+            _addCaps(OutlinePolygon(p.outer, p.holes), front, null, scale, 0);
           }
         }
       }
     }
-    return Mesh.primitives(
-      primitives: [
-        if (front.isNotEmpty) MeshPrimitive(front.build(), material),
-        if (side.isNotEmpty)
-          MeshPrimitive(side.build(), sideMaterial ?? material),
-        if (back.isNotEmpty)
-          MeshPrimitive(back.build(), backMaterial ?? material),
-      ],
-    );
+    return (front: front, bevel: bevels, side: side, back: back);
   }
 
-  static void _addCaps(
-    OutlinePolygon polygon,
-    _Buffers front,
-    _Buffers back,
-    double scale,
-    double depth,
+  // Per ring, each vertex's displacement for the full inset of [width]
+  // (layout units) into the filled side (left of travel): along its miter,
+  // shortened where it would pass the middle of the gap to the facing
+  // boundary or slide past half an adjacent edge, which keeps the inset
+  // rings from folding.
+  static List<Float64List> _insets(List<Float64List> rings, double width) {
+    final out = <Float64List>[];
+    for (var r = 0; r < rings.length; r++) {
+      final ring = rings[r];
+      final n = ring.length ~/ 2;
+      final d = Float64List(ring.length);
+      for (var i = 0; i < n; i++) {
+        final p = (i - 1 + n) % n, q = (i + 1) % n;
+        final x = ring[i * 2], y = ring[i * 2 + 1];
+        final e1x = x - ring[p * 2], e1y = y - ring[p * 2 + 1];
+        final e2x = ring[q * 2] - x, e2y = ring[q * 2 + 1] - y;
+        final l1 = math.sqrt(e1x * e1x + e1y * e1y);
+        final l2 = math.sqrt(e2x * e2x + e2y * e2y);
+        if (l1 == 0 || l2 == 0) continue;
+        // Left normals point into the filled region.
+        final n1x = -e1y / l1, n1y = e1x / l1;
+        final n2x = -e2y / l2, n2y = e2x / l2;
+        final denom = 1 + n1x * n2x + n1y * n2y;
+        if (denom < 1e-6) continue;
+        var dx = (n1x + n2x) / denom * width;
+        var dy = (n1y + n2y) / denom * width;
+        final length = math.sqrt(dx * dx + dy * dy);
+        var limit = 1.0;
+        final hit = _rayHit(rings, r, i, x, y, dx / length, dy / length);
+        if (hit.isFinite) limit = math.min(limit, 0.45 * hit / length);
+        final along1 = (dx * e1x + dy * e1y).abs() / l1;
+        final along2 = (dx * e2x + dy * e2y).abs() / l2;
+        if (along1 > 0) limit = math.min(limit, 0.5 * l1 / along1);
+        if (along2 > 0) limit = math.min(limit, 0.5 * l2 / along2);
+        dx *= limit;
+        dy *= limit;
+        d[i * 2] = dx;
+        d[i * 2 + 1] = dy;
+      }
+      out.add(d);
+    }
+    return out;
+  }
+
+  // The distance from vertex [vertex] of ring [ringIndex] along (ux, uy) to
+  // the first edge it meets, skipping the vertex's own two edges.
+  static double _rayHit(
+    List<Float64List> rings,
+    int ringIndex,
+    int vertex,
+    double x,
+    double y,
+    double ux,
+    double uy,
   ) {
-    final triangles = polygon.triangulate();
-    if (triangles.isEmpty) return;
-    final points = [polygon.outer, ...polygon.holes];
-    final frontBase = front.vertexCount, backBase = back.vertexCount;
-    for (final ring in points) {
-      for (var k = 0; k < ring.length; k += 2) {
-        final x = ring[k] * scale, y = ring[k + 1] * scale;
-        front.vertex(x, y, 0, 0, 0, 1, x, -y);
-        back.vertex(x, y, -depth, 0, 0, -1, -x, -y);
+    var best = double.infinity;
+    for (var r = 0; r < rings.length; r++) {
+      final ring = rings[r];
+      final n = ring.length ~/ 2;
+      for (var i = 0; i < n; i++) {
+        final j = (i + 1) % n;
+        if (r == ringIndex && (i == vertex || j == vertex)) continue;
+        final ax = ring[i * 2], ay = ring[i * 2 + 1];
+        final bx = ring[j * 2], by = ring[j * 2 + 1];
+        final ex = bx - ax, ey = by - ay;
+        final denom = ux * ey - uy * ex;
+        if (denom.abs() < 1e-12) continue;
+        final t = ((ax - x) * ey - (ay - y) * ex) / denom;
+        final s = ((ax - x) * uy - (ay - y) * ux) / denom;
+        if (t > 1e-9 && s >= 0 && s <= 1 && t < best) best = t;
       }
     }
-    for (var k = 0; k < triangles.length; k += 3) {
-      front.triangle(
-        frontBase + triangles[k],
-        frontBase + triangles[k + 1],
-        frontBase + triangles[k + 2],
-      );
-      // The back faces -z, so its triangles wind the other way.
-      back.triangle(
-        backBase + triangles[k],
-        backBase + triangles[k + 2],
-        backBase + triangles[k + 1],
-      );
-    }
+    return best;
   }
 
-  static void _addWalls(
+  static Float64List _offsetRing(
     Float64List ring,
-    _Buffers side,
+    Float64List inset,
+    double f,
+  ) {
+    final out = Float64List(ring.length);
+    for (var k = 0; k < ring.length; k++) {
+      out[k] = ring[k] + inset[k] * f;
+    }
+    return out;
+  }
+
+  static void _addBevel(
+    Float64List ring,
+    Float64List inset,
+    TextBevel bevel,
+    double bevelDepth,
+    ExtrusionArrays out,
     double scale,
-    double depth,
     double smoothAngle,
   ) {
     final n = ring.length ~/ 2;
-    if (n < 3) return;
-    // Each edge's outward normal: right of travel, since outer rings run
-    // counterclockwise and holes clockwise.
+    final normals = _wallNormals(ring, smoothAngle);
+    // Texture u runs along the outline, as on the walls.
+    final along = Float64List(n + 1);
+    for (var i = 0; i < n; i++) {
+      final j = (i + 1) % n;
+      final dx = ring[j * 2] - ring[i * 2],
+          dy = ring[j * 2 + 1] - ring[i * 2 + 1];
+      along[i + 1] = along[i] + math.sqrt(dx * dx + dy * dy) * scale;
+    }
+    for (var k = 0; k < bevel.segments; k++) {
+      final (f0, z0, o0, w0) = bevel._step(k);
+      final (f1, z1, o1, w1) = bevel._step(k + 1);
+      for (var i = 0; i < n; i++) {
+        final j = (i + 1) % n;
+        final base = out.vertexCount;
+        // Ring k is the back of the strip and ring k + 1 its front.
+        for (final (v, f, z, nOut, nForward, edgeEnd) in [
+          (i, f1, z1, o1, w1, false),
+          (j, f1, z1, o1, w1, true),
+          (j, f0, z0, o0, w0, true),
+          (i, f0, z0, o0, w0, false),
+        ]) {
+          final (nx, ny) = normals(v, i, edgeEnd);
+          out.vertex(
+            (ring[v * 2] + inset[v * 2] * f) * scale,
+            (ring[v * 2 + 1] + inset[v * 2 + 1] * f) * scale,
+            -bevelDepth * (1 - z),
+            nx * nOut,
+            ny * nOut,
+            nForward,
+            along[edgeEnd ? i + 1 : i],
+            (k + (z == z1 ? 1 : 0)) / bevel.segments,
+          );
+        }
+        out
+          ..triangle(base, base + 3, base + 2)
+          ..triangle(base, base + 2, base + 1);
+      }
+    }
+  }
+
+  // The outward wall normal at vertex [vertex] on edge [edge]: the two
+  // edges' average where they meet at a gentle angle, else the edge's own.
+  static (double, double) Function(int vertex, int edge, bool edgeEnd)
+  _wallNormals(Float64List ring, double smoothAngle) {
+    final n = ring.length ~/ 2;
     final nx = Float64List(n), ny = Float64List(n);
     for (var i = 0; i < n; i++) {
       final j = (i + 1) % n;
@@ -329,17 +522,64 @@ abstract final class TextGeometry {
       ny[i] = -dx / length;
     }
     final cosLimit = math.cos(smoothAngle);
-    // A vertex's normal on edge e: the two edges' average when they meet at
-    // a gentle angle, else the edge's own.
-    (double, double) normalAt(int vertex, int edge) {
-      final other = edge == vertex ? (vertex - 1 + n) % n : vertex;
+    return (vertex, edge, edgeEnd) {
+      final other = edgeEnd ? (edge + 1) % n : (edge - 1 + n) % n;
       final dot = nx[edge] * nx[other] + ny[edge] * ny[other];
       if (dot < cosLimit) return (nx[edge], ny[edge]);
       final sx = nx[edge] + nx[other], sy = ny[edge] + ny[other];
       final length = math.sqrt(sx * sx + sy * sy);
       return length == 0 ? (nx[edge], ny[edge]) : (sx / length, sy / length);
-    }
+    };
+  }
 
+  // The front cap at z = 0 into [front] and the back cap at z = -[depth]
+  // into [back], either skipped when null.
+  static void _addCaps(
+    OutlinePolygon polygon,
+    ExtrusionArrays? front,
+    ExtrusionArrays? back,
+    double scale,
+    double depth,
+  ) {
+    final triangles = polygon.triangulate();
+    if (triangles.isEmpty) return;
+    final points = [polygon.outer, ...polygon.holes];
+    final frontBase = front?.vertexCount ?? 0;
+    final backBase = back?.vertexCount ?? 0;
+    for (final ring in points) {
+      for (var k = 0; k < ring.length; k += 2) {
+        final x = ring[k] * scale, y = ring[k + 1] * scale;
+        front?.vertex(x, y, 0, 0, 0, 1, x, -y);
+        back?.vertex(x, y, -depth, 0, 0, -1, -x, -y);
+      }
+    }
+    for (var k = 0; k < triangles.length; k += 3) {
+      front?.triangle(
+        frontBase + triangles[k],
+        frontBase + triangles[k + 1],
+        frontBase + triangles[k + 2],
+      );
+      // The back faces -z, so its triangles wind the other way.
+      back?.triangle(
+        backBase + triangles[k],
+        backBase + triangles[k + 2],
+        backBase + triangles[k + 1],
+      );
+    }
+  }
+
+  // Walls from z = -[front] back to z = -[depth] along [ring].
+  static void _addWalls(
+    Float64List ring,
+    ExtrusionArrays side,
+    double scale,
+    double front,
+    double depth,
+    double smoothAngle,
+  ) {
+    final n = ring.length ~/ 2;
+    if (n < 3) return;
+    final normals = _wallNormals(ring, smoothAngle);
     var distance = 0.0;
     for (var i = 0; i < n; i++) {
       final j = (i + 1) % n;
@@ -347,12 +587,12 @@ abstract final class TextGeometry {
       final bx = ring[j * 2] * scale, by = ring[j * 2 + 1] * scale;
       final length = math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
       if (length == 0) continue;
-      final (anx, any) = normalAt(i, i);
-      final (bnx, bny) = normalAt(j, i);
+      final (anx, any) = normals(i, i, false);
+      final (bnx, bny) = normals(j, i, true);
       final base = side.vertexCount;
       side
-        ..vertex(ax, ay, 0, anx, any, 0, distance, 0)
-        ..vertex(bx, by, 0, bnx, bny, 0, distance + length, 0)
+        ..vertex(ax, ay, -front, anx, any, 0, distance, front)
+        ..vertex(bx, by, -front, bnx, bny, 0, distance + length, front)
         ..vertex(bx, by, -depth, bnx, bny, 0, distance + length, depth)
         ..vertex(ax, ay, -depth, anx, any, 0, distance, depth)
         ..triangle(base, base + 3, base + 2)
@@ -362,7 +602,12 @@ abstract final class TextGeometry {
   }
 }
 
-final class _Buffers {
+/// One material slot's vertices from [TextGeometry.extrudeArrays]: per
+/// vertex a position and normal (three floats) and texture coordinates
+/// (two), and triangle indices.
+final class ExtrusionArrays {
+  ExtrusionArrays._();
+
   final List<double> positions = [];
   final List<double> normals = [];
   final List<double> uvs = [];
@@ -399,6 +644,7 @@ final class _Buffers {
     ..add(b)
     ..add(c);
 
+  /// The arrays as a mesh geometry.
   MeshGeometry build() => MeshGeometry.fromArrays(
     positions: Float32List.fromList(positions),
     normals: Float32List.fromList(normals),

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/canvas/earcut.dart';
@@ -77,5 +78,102 @@ void main() {
       expect(polygons, hasLength(1));
       expect(polygons.single.holes, hasLength(1));
     }
+  });
+
+  group('extrusion', () {
+    final fonts = FontCollection()
+      ..add(
+        File('../scene_text/test/fonts/scene_text_test.ttf').readAsBytesSync(),
+      );
+    final layout = TextLayout(fonts, [
+      const StyledText('AoV', TextRunStyle(size: 100)),
+    ]);
+
+    // Every triangle's winding agrees with its vertices' normals, every
+    // normal is unit length, and the summed area facing +z.
+    double check(ExtrusionArrays a) {
+      var facing = 0.0;
+      for (var k = 0; k < a.indices.length; k += 3) {
+        final i = a.indices[k] * 3, j = a.indices[k + 1] * 3;
+        final l = a.indices[k + 2] * 3;
+        final p = a.positions;
+        final ux = p[j] - p[i],
+            uy = p[j + 1] - p[i + 1],
+            uz = p[j + 2] - p[i + 2];
+        final vx = p[l] - p[i],
+            vy = p[l + 1] - p[i + 1],
+            vz = p[l + 2] - p[i + 2];
+        final cx = uy * vz - uz * vy, cy = uz * vx - ux * vz;
+        final cz = ux * vy - uy * vx;
+        final area = math.sqrt(cx * cx + cy * cy + cz * cz) / 2;
+        if (area < 1e-9) continue;
+        final n = a.normals;
+        final dot =
+            (cx * (n[i] + n[j] + n[l]) +
+                cy * (n[i + 1] + n[j + 1] + n[l + 1]) +
+                cz * (n[i + 2] + n[j + 2] + n[l + 2])) /
+            (2 * area);
+        expect(dot, greaterThan(0), reason: 'triangle $k faces its normals');
+        facing += cz / 2;
+      }
+      for (var v = 0; v < a.normals.length; v += 3) {
+        final length = math.sqrt(
+          a.normals[v] * a.normals[v] +
+              a.normals[v + 1] * a.normals[v + 1] +
+              a.normals[v + 2] * a.normals[v + 2],
+        );
+        expect(length, closeTo(1, 1e-6));
+      }
+      return facing;
+    }
+
+    test('builds caps and walls that face outward', () {
+      final a = TextGeometry.extrudeArrays(layout, depth: 20, tolerance: 0.5);
+      expect(a.bevel.indices, isEmpty);
+      final front = check(a.front);
+      check(a.side);
+      final back = check(a.back);
+      expect(front, greaterThan(0));
+      expect(back, closeTo(-front, 1e-6 * front));
+    });
+
+    test('bevels inset the face and stay within their depth', () {
+      final plain = TextGeometry.extrudeArrays(
+        layout,
+        depth: 20,
+        tolerance: 0.5,
+      );
+      for (final bevel in [
+        const TextBevel.round(3, depth: 4),
+        const TextBevel.chamfer(3),
+      ]) {
+        final a = TextGeometry.extrudeArrays(
+          layout,
+          depth: 20,
+          bevel: bevel,
+          tolerance: 0.5,
+        );
+        final face = check(a.front);
+        check(a.bevel);
+        check(a.side);
+        check(a.back);
+        expect(face, lessThan(check(plain.front)));
+        // The test font's strokes are about 15 units wide at this size, so a
+        // 3 unit inset on each side keeps well under the full area.
+        expect(face, greaterThan(0.3 * check(plain.front)));
+        for (var v = 2; v < a.bevel.positions.length; v += 3) {
+          expect(
+            a.bevel.positions[v],
+            inInclusiveRange(-bevel.depth - 1e-9, 1e-9),
+          );
+        }
+        for (var v = 2; v < a.side.positions.length; v += 3) {
+          expect(
+            a.side.positions[v],
+            inInclusiveRange(-20 - 1e-9, -bevel.depth + 1e-9),
+          );
+        }
+      }
+    });
   });
 }
