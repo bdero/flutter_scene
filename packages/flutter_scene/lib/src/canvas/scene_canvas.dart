@@ -71,8 +71,8 @@ final class SceneCanvasStats {
   /// Microseconds spent recording new text rasterizations.
   int textRasterMicros = 0;
 
-  /// Paths whose polygons were recovered this frame, and the microseconds
-  /// that took.
+  /// Path recoveries run this frame, whole or a slice of one resumed in
+  /// later frames, and the microseconds they took.
   int pathsRecovered = 0;
   int pathRecoveryMicros = 0;
 
@@ -157,6 +157,16 @@ final class _PathCache {
   // its strip.
   final Float64List strokeKey = Float64List(5);
   Float64List? strip;
+}
+
+// A path's recovery partway through, valid while its fingerprint holds.
+final class _PendingPath {
+  _PendingPath(this.fingerprint, this.recovery);
+
+  final Float64List fingerprint;
+  final PathRecovery recovery;
+  // Microseconds spent so far.
+  int micros = 0;
 }
 
 // One rasterization of a paragraph. Its pixels are the paragraph's local
@@ -1038,10 +1048,10 @@ final class SceneCanvas implements ui.Canvas {
   // Admits a GPU draw whose bounds are in the scratch into a segment.
   // Returns false when it has to fall back instead.
   // TODO(scene-canvas-thrash): GPU draws interleaved with overlapping
-  // fallbacks (stroked antennae between curved bodies in Flame's ant
-  // example) open a segment per switch until the cap, costing more than
-  // falling back the whole run. Stop opening segments past the first after
-  // a frame that hit the cap, with hysteresis so frames do not alternate.
+  // fallbacks (stroked antennae drawn between curved insect bodies) open a
+  // segment per switch until the cap, costing more than falling back the
+  // whole run. Stop opening segments past the first after a frame that hit
+  // the cap, with hysteresis so frames do not alternate.
   bool _admitGpu() {
     if (_segmentOpen &&
         !_passEmpty &&
@@ -1375,20 +1385,27 @@ final class SceneCanvas implements ui.Canvas {
   );
 
   // Recovering a path costs dozens of metric queries a segment (hundreds
-  // for a curve), so a frame spends about this long on it, its first path
-  // up to the cap; past that, changed paths fall back.
+  // for a curve), so a frame spends about this long on it. A path that
+  // outlasts the rest of the budget falls back and resumes in later frames.
+  // TODO(scene-canvas-curves): a curve's fit runs whole, so a frame can
+  // overshoot by one curve (up to about 2 ms for detailed SVG icons in a
+  // debug build); yield inside recoverCurve if that shows as jank.
   static const int _pathBudgetMicros = 2000;
-  bool _retriedThisFrame = false;
-  // Content keys of paths whose recovery the budget cut short, oldest
-  // first.
-  final Set<int> _cutShort = {};
-  static const int _pathCapMicros = 8000;
   int _pathMicros = 0;
   int _pathBudgetFrame = -1;
+  bool _resumedThisFrame = false;
   final Stopwatch _pathWatch = Stopwatch();
 
-  // The path's contours, recovered or cached, or null when recovering them
-  // would exceed this frame's budget.
+  // Recoveries cut short by a frame's budget, by content key, least
+  // recently resumed first.
+  // TODO(scene-canvas-curves): a costly path whose geometry changes every
+  // frame starts a recovery each frame that never resumes; notice that and
+  // stop starting them.
+  static final Map<int, _PendingPath> _pendingPaths = {};
+  static const int _maxPendingPaths = 32;
+
+  // The path's contours, recovered or cached, or null while its recovery
+  // waits for frame budget.
   _PathCache? _contoursOf(ui.Path path) {
     final fingerprint = _pathFingerprint(path);
     final cached = _pathCaches[path];
@@ -1407,44 +1424,49 @@ final class SceneCanvas implements ui.Canvas {
     if (_pathBudgetFrame != _frame) {
       _pathBudgetFrame = _frame;
       _pathMicros = 0;
-      _retriedThisFrame = false;
+      _resumedThisFrame = false;
     }
-    // A path cut short by the budget once retries with the whole cap, one
-    // a frame, so paths drawn after per-frame ones still get their turn.
-    final retry = !_retriedThisFrame && _cutShort.contains(key);
-    if (_pathMicros >= _pathBudgetMicros && !retry) return null;
+    var pending = _pendingPaths.remove(key);
+    if (pending != null &&
+        !_sameFingerprint(pending.fingerprint, fingerprint)) {
+      pending = null;
+    }
+    // The first recovery resumed in a frame gets a slice whatever the frame
+    // has spent, so paths drawn after per-frame ones still finish.
+    final slice = pending != null && !_resumedThisFrame
+        ? _pathBudgetMicros ~/ 2
+        : 0;
+    final limit = math.max(_pathBudgetMicros - _pathMicros, slice);
+    if (limit <= 0) {
+      if (pending != null) _pendingPaths[key] = pending;
+      return null;
+    }
     _pathWatch
       ..reset()
       ..start();
-    // A frame's first recovery may run to the cap; later ones stop at the
-    // rest of the budget and try again first in a later frame. A path that
-    // outlasts the cap always falls back.
-    // TODO(scene-canvas-curves): resume recovery across frames instead, so
-    // complex paths (hundreds of curves) reach the batcher too.
-    final first = _pathMicros == 0 || retry;
-    if (retry) {
-      _retriedThisFrame = true;
-      _cutShort.remove(key);
-    }
-    final limit = first ? _pathCapMicros : _pathBudgetMicros - _pathMicros;
-    final contours = contoursOfPath(
-      path,
-      metrics: _fingerprintMetrics,
-      bounds: _fingerprintBounds,
-      watch: _pathWatch,
-      maxMicros: limit,
-    );
+    final recovery =
+        pending?.recovery ??
+        PathRecovery(
+          path,
+          metrics: _fingerprintMetrics,
+          bounds: _fingerprintBounds,
+        );
+    final done = recovery.resume(_pathWatch, limit);
     final micros = _pathWatch.elapsedMicroseconds;
     _pathMicros += micros;
+    if (pending != null) _resumedThisFrame = true;
     stats.pathsRecovered++;
     stats.pathRecoveryMicros += micros;
-    if (contours == null && micros > limit && !first) {
-      _cutShort.add(key);
-      if (_cutShort.length > _maxPathsByContent) {
-        _cutShort.remove(_cutShort.first);
+    final spent = (pending?.micros ?? 0) + micros;
+    if (!done) {
+      _pendingPaths[key] = (pending ?? _PendingPath(fingerprint, recovery))
+        ..micros = spent;
+      if (_pendingPaths.length > _maxPendingPaths) {
+        _pendingPaths.remove(_pendingPaths.keys.first);
       }
       return null;
     }
+    final contours = recovery.contours;
     final polygons = contours != null && contours.every((c) => c.isPolygon)
         ? [for (final c in contours) c.points]
         : null;
@@ -1464,7 +1486,7 @@ final class SceneCanvas implements ui.Canvas {
     _pathCaches[path] = cache;
     // Paths cheaper to recover than to look up, such as polylines rebuilt
     // with new geometry every frame, would only push out costly ones.
-    if (micros >= _contentCacheMicros) {
+    if (spent >= _contentCacheMicros) {
       _pathsByContent[key] = cache;
       if (_pathsByContent.length > _maxPathsByContent) {
         _pathsByContent.remove(_pathsByContent.keys.first);

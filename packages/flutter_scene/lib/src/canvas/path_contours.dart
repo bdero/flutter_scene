@@ -60,9 +60,56 @@ List<PathContour>? contoursOfPath(
   Stopwatch? watch,
   int maxMicros = 0,
 }) {
-  bounds ??= path.getBounds();
+  final recovery = PathRecovery(path, metrics: metrics, bounds: bounds);
+  if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
+  return recovery.resume(watch, maxMicros) ? recovery.contours : null;
+}
+
+/// [contoursOfPath] a slice at a time, so a path too costly to recover in
+/// one frame can spread the work over several.
+final class PathRecovery {
+  /// Starts recovering [path]. A caller that already measured it passes
+  /// its [metrics] and [bounds].
+  PathRecovery(
+    ui.Path path, {
+    Iterable<ui.PathMetric>? metrics,
+    ui.Rect? bounds,
+  }) : _metrics = List.of(metrics ?? path.computeMetrics()),
+       _unit = _unitOf(bounds ?? path.getBounds());
+
+  final List<ui.PathMetric> _metrics;
   // The coordinate magnitude, which sets the float noise of the metrics.
-  final unit = [
+  final double _unit;
+  final List<PathContour> _contours = [];
+  var _segments = 0;
+  var _failed = false;
+  // The metric being recovered, and its progress.
+  var _index = 0;
+  _Contour? _contour;
+
+  /// Whether recovery has finished, recovering the path or not.
+  bool get done => _failed || _index >= _metrics.length;
+
+  /// The path's contours once [done], or null when a segment cannot be
+  /// recovered or the path has more than [kMaxPathSegments].
+  List<PathContour>? get contours => done && !_failed ? _contours : null;
+
+  /// Recovers segments until [done] or [watch] passes [maxMicros], checked
+  /// between segments, and returns [done]. Each call recovers at least one
+  /// segment.
+  bool resume([Stopwatch? watch, int maxMicros = 0]) {
+    var first = true;
+    while (!done) {
+      if (!first && watch != null && watch.elapsedMicroseconds > maxMicros) {
+        return false;
+      }
+      first = false;
+      _step();
+    }
+    return true;
+  }
+
+  static double _unitOf(ui.Rect bounds) => [
     bounds.left.abs(),
     bounds.top.abs(),
     bounds.right.abs(),
@@ -71,98 +118,113 @@ List<PathContour>? contoursOfPath(
     bounds.height,
     1e-6,
   ].reduce(math.max);
-  final contours = <PathContour>[];
-  var segments = 0;
-  for (final metric in metrics ?? path.computeMetrics()) {
-    final length = metric.length;
-    if (length <= 0) continue;
-    final first = metric.getTangentForOffset(0)!.position;
-    final points = <double>[first.dx, first.dy];
-    // Per point, whether it is on the contour rather than a control point.
-    final vertex = <bool>[true];
-    final verbs = <PathVerb>[];
-    final weights = <double>[];
-    var x = first.dx, y = first.dy;
-    // Where the metric puts the current distance, which a curve's predicted
-    // end need not match exactly.
-    var at = first;
-    var a = 0.0;
-    var exact = true;
-    while (a < length) {
-      if (++segments > kMaxPathSegments) return null;
-      if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
-      if (!exact) at = metric.getTangentForOffset(a)!.position;
-      // A start predicted by a curve can fall a little short of its end, so
-      // the line's direction is read past that float noise.
-      final skip = exact ? 1e-4 : math.max(1e-4, unit * 4e-6);
-      final line = _lineEnd(metric, a, at, length, skip);
-      if (line != null) {
-        final (corner, tangent) = line;
-        at = tangent.position;
-        x = at.dx;
-        y = at.dy;
-        points
-          ..add(x)
-          ..add(y);
-        vertex.add(true);
-        verbs.add(PathVerb.line);
-        a = corner;
-        exact = true;
-        continue;
-      }
-      final curve = recoverCurve(
-        metric,
-        a,
-        x,
-        y,
-        exactStart: exact,
-        unit: unit,
-      );
-      if (curve == null) return null;
-      // A fitted curve whose points run along its chord is a line, which a
-      // start predicted short of a corner can turn into a curve.
-      if (_isStraight(curve, x, y, unit * 1e-6)) {
-        final c = curve.points;
-        points
-          ..add(c[c.length - 2])
-          ..add(c[c.length - 1]);
-        verbs.add(PathVerb.line);
-      } else {
-        points.addAll(curve.points);
-        for (var k = 2; k < curve.points.length; k += 2) {
-          vertex.add(false);
-        }
-        verbs.add(curve.verb);
-        if (curve.verb == PathVerb.conic) weights.add(curve.weight);
-      }
-      vertex.add(true);
-      a = curve.end;
-      exact = false;
-      final n = points.length;
-      if (a >= length) {
-        // A curve ending the contour ends where the metric does, exactly,
-        // so a contour that returns to its start meets it.
-        final end = metric.getTangentForOffset(length)!.position;
-        points
-          ..[n - 2] = end.dx
-          ..[n - 1] = end.dy;
-      }
-      // A fitted end within float noise of an earlier vertex is that vertex,
-      // as the path was built, so a contour passing through a point twice
-      // pinches there exactly.
-      for (var k = 0; k < n - 2; k += 2) {
-        if (vertex[k ~/ 2] &&
-            (points[k] - points[n - 2]).abs() <= unit * 4e-6 &&
-            (points[k + 1] - points[n - 1]).abs() <= unit * 4e-6) {
-          points
-            ..[n - 2] = points[k]
-            ..[n - 1] = points[k + 1];
-          break;
-        }
-      }
-      x = points[n - 2];
-      y = points[n - 1];
+
+  // Recovers the current contour's next segment, finishing the contour when
+  // that ends it.
+  void _step() {
+    final metric = _metrics[_index];
+    if (metric.length <= 0) {
+      _index++;
+      return;
     }
+    final contour = _contour ??= _Contour(metric);
+    if (++_segments > kMaxPathSegments || !_segment(contour)) {
+      _failed = true;
+      return;
+    }
+    if (contour.a < metric.length) return;
+    _contours.add(_finish(contour));
+    _contour = null;
+    _index++;
+  }
+
+  // Recovers [c]'s next segment; returns false when it cannot.
+  bool _segment(_Contour c) {
+    final metric = c.metric;
+    final length = metric.length;
+    final unit = _unit;
+    final points = c.points;
+    final vertex = c.vertex;
+    if (!c.exact) c.at = metric.getTangentForOffset(c.a)!.position;
+    // A start predicted by a curve can fall a little short of its end, so
+    // the line's direction is read past that float noise.
+    final skip = c.exact ? 1e-4 : math.max(1e-4, unit * 4e-6);
+    final line = _lineEnd(metric, c.a, c.at, length, skip);
+    if (line != null) {
+      final (corner, tangent) = line;
+      c.at = tangent.position;
+      c.x = c.at.dx;
+      c.y = c.at.dy;
+      points
+        ..add(c.x)
+        ..add(c.y);
+      vertex.add(true);
+      c.verbs.add(PathVerb.line);
+      c.a = corner;
+      c.exact = true;
+      return true;
+    }
+    final curve = recoverCurve(
+      metric,
+      c.a,
+      c.x,
+      c.y,
+      exactStart: c.exact,
+      unit: unit,
+    );
+    if (curve == null) return false;
+    // A fitted curve whose points run along its chord is a line, which a
+    // start predicted short of a corner can turn into a curve.
+    if (_isStraight(curve, c.x, c.y, unit * 1e-6)) {
+      final p = curve.points;
+      points
+        ..add(p[p.length - 2])
+        ..add(p[p.length - 1]);
+      c.verbs.add(PathVerb.line);
+    } else {
+      points.addAll(curve.points);
+      for (var k = 2; k < curve.points.length; k += 2) {
+        vertex.add(false);
+      }
+      c.verbs.add(curve.verb);
+      if (curve.verb == PathVerb.conic) c.weights.add(curve.weight);
+    }
+    vertex.add(true);
+    c.a = curve.end;
+    c.exact = false;
+    final n = points.length;
+    if (c.a >= length) {
+      // A curve ending the contour ends where the metric does, exactly,
+      // so a contour that returns to its start meets it.
+      final end = metric.getTangentForOffset(length)!.position;
+      points
+        ..[n - 2] = end.dx
+        ..[n - 1] = end.dy;
+    }
+    // A fitted end within float noise of an earlier vertex is that vertex,
+    // as the path was built, so a contour passing through a point twice
+    // pinches there exactly.
+    for (var k = 0; k < n - 2; k += 2) {
+      if (vertex[k ~/ 2] &&
+          (points[k] - points[n - 2]).abs() <= unit * 4e-6 &&
+          (points[k + 1] - points[n - 1]).abs() <= unit * 4e-6) {
+        points
+          ..[n - 2] = points[k]
+          ..[n - 1] = points[k + 1];
+        break;
+      }
+    }
+    c.x = points[n - 2];
+    c.y = points[n - 1];
+    return true;
+  }
+
+  // [c]'s contour, its ends snapped where float noise kept them apart.
+  PathContour _finish(_Contour c) {
+    final metric = c.metric;
+    final points = c.points;
+    final verbs = c.verbs;
+    final unit = _unit;
     // An open contour that ends where it began, within float noise, ends
     // there exactly, as built.
     if (!metric.isClosed && verbs.isNotEmpty) {
@@ -191,16 +253,37 @@ List<PathContour>? contoursOfPath(
         }
       }
     }
-    contours.add(
-      PathContour(
-        Float64List.fromList(points),
-        verbs,
-        Float64List.fromList(weights),
-        closed: metric.isClosed,
-      ),
+    return PathContour(
+      Float64List.fromList(points),
+      verbs,
+      Float64List.fromList(c.weights),
+      closed: metric.isClosed,
     );
   }
-  return contours;
+}
+
+// A contour partway through recovery.
+final class _Contour {
+  _Contour(this.metric) : at = metric.getTangentForOffset(0)!.position {
+    x = at.dx;
+    y = at.dy;
+    points.addAll([x, y]);
+  }
+
+  final ui.PathMetric metric;
+  final List<double> points = [];
+  // Per point, whether it is on the contour rather than a control point.
+  final List<bool> vertex = [true];
+  final List<PathVerb> verbs = [];
+  final List<double> weights = [];
+  // The current point.
+  late double x, y;
+  // Where the metric puts the current distance, which a curve's predicted
+  // end need not match exactly.
+  ui.Offset at;
+  // The current distance, and whether the last segment ended exactly there.
+  double a = 0;
+  bool exact = true;
 }
 
 // Where the line segment starting [a] along [metric] at [start] ends, with

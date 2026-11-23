@@ -365,6 +365,43 @@ void main() {
     });
   });
 
+  group('PathRecovery', () {
+    test('recovers a segment at a time as it does at once', () {
+      final path =
+          _build(0, 0, [
+              _line(40, 0),
+              _cubic(60, 0, 100, 30, 120, 80),
+              _quad(90, 120, 40, 100),
+              _conic(10, 90, 0, 50, 0.7),
+            ], close: true)
+            ..addOval(const ui.Rect.fromLTWH(150, 10, 40, 30))
+            ..moveTo(200, 0)
+            ..lineTo(240, 10)
+            ..cubicTo(250, 40, 220, 60, 200, 80);
+      final whole = contoursOfPath(path)!;
+      final recovery = PathRecovery(path);
+      // A watch past its limit leaves one segment a call.
+      final watch = Stopwatch()..start();
+      var calls = 1;
+      while (!recovery.resume(watch, -1)) {
+        expect(recovery.contours, isNull);
+        calls++;
+      }
+      final sliced = recovery.contours!;
+      expect(
+        calls,
+        greaterThanOrEqualTo(whole.fold<int>(0, (n, c) => n + c.verbs.length)),
+      );
+      expect(sliced, hasLength(whole.length));
+      for (var i = 0; i < whole.length; i++) {
+        expect(sliced[i].points, whole[i].points);
+        expect(sliced[i].verbs, whole[i].verbs);
+        expect(sliced[i].weights, whole[i].weights);
+        expect(sliced[i].closed, whole[i].closed);
+      }
+    });
+  });
+
   group('flattenContour', () {
     test('divides curves by Wang\'s formula at the scale', () {
       final contour = contoursOfPath(
