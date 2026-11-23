@@ -17,8 +17,8 @@ def n(v):
 
 
 class TextPen(BasePen):
-    def __init__(self):
-        super().__init__(None)
+    def __init__(self, glyph_set=None):
+        super().__init__(glyph_set)
         self.parts = []
 
     def _moveTo(self, p):
@@ -44,22 +44,27 @@ class TextPen(BasePen):
 def main():
     font = TTFont(sys.argv[1], fontNumber=int(sys.argv[2]) if len(sys.argv) > 2 else 0,
                   lazy=True)
-    glyf = font["glyf"]
+    glyf = font["glyf"] if "glyf" in font else None
+    glyph_set = font.getGlyphSet() if glyf is None else None
     order = font.getGlyphOrder()
     out = []
     for gid, name in enumerate(order):
-        coords, ends, flags = glyf[name].getCoordinates(glyf)
-        pen = TextPen()
-        if ends:
-            g = Glyph()
-            g.numberOfContours = len(ends)
-            g.coordinates = coords
-            g.endPtsOfContours = list(ends)
-            g.flags = flags
-            g.program = None
-            g.draw(pen, glyf)
+        pen = TextPen(glyph_set)
+        if glyf is None:
+            glyph_set[name].draw(pen)
+        else:
+            coords, ends, flags = glyf[name].getCoordinates(glyf)
+            if ends:
+                g = Glyph()
+                g.numberOfContours = len(ends)
+                g.coordinates = coords
+                g.endPtsOfContours = list(ends)
+                g.flags = flags
+                g.program = None
+                g.draw(pen, glyf)
         out.append(f"{gid} {' '.join(pen.parts)}".rstrip())
     sys.stdout.write("\n".join(out) + "\n")
 
 
-main()
+if __name__ == "__main__":
+    main()

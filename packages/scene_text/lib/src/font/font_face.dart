@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'cff.dart';
 import 'cmap.dart';
 import 'font_data.dart';
 import 'glyf.dart';
@@ -112,6 +113,12 @@ final class FontFace {
         longOffsets: head.i16(50) == 1,
         numGlyphs: glyphCount,
       );
+    } else {
+      final cff2 = _table('CFF2');
+      final cff = cff2 ?? _table('CFF ');
+      if (cff != null) {
+        _cff = CffTable(cff, cff2: cff2 != null, numGlyphs: glyphCount);
+      }
     }
   }
 
@@ -190,13 +197,12 @@ final class FontFace {
   late final Uint16List _advances;
   CharacterMap? _cmap;
   GlyfTable? _glyf;
+  CffTable? _cff;
   final Map<int, GlyphOutline> _outlines = {};
   final Set<int> _overlapping = {};
 
   /// Whether this reader can decode the face's outlines.
-  // TODO(text-cff): decode CFF and CFF2 charstrings (and the cubic-only
-  // outlines they hold) so OpenType CFF faces have outlines.
-  bool get hasOutlines => _glyf != null;
+  bool get hasOutlines => _glyf != null || _cff != null;
 
   /// Whether the face has a table with [tag].
   bool hasTable(String tag) => _tables.containsKey(tagOf(tag));
@@ -218,7 +224,7 @@ final class FontFace {
     if (cached != null) return cached;
     final points = _glyf?.points(glyph);
     final outline = points == null
-        ? GlyphOutline.empty
+        ? _cff?.outline(glyph) ?? GlyphOutline.empty
         : outlineOfGlyfPoints(points);
     if (points != null && points.overlaps) _overlapping.add(glyph);
     _outlines[glyph] = outline;

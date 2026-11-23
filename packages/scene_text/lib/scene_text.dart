@@ -6,6 +6,7 @@
 /// it produces.
 library;
 
+export 'src/font/cubic_to_quadratic.dart' show cubicToQuadratic;
 export 'src/font/font_collection.dart' show FontCollection;
 export 'src/font/font_data.dart' show FontFormatException;
 export 'src/font/font_face.dart' show FontFace, FontMetrics;

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'cubic_to_quadratic.dart';
+
 /// Receives an outline's contours, one segment at a time.
 ///
 /// Each contour starts with [moveTo] and ends with [close]; contours are
@@ -58,6 +60,62 @@ final class GlyphOutline {
 
   /// Whether any segment is a cubic.
   bool get hasCubics => verbs.contains(OutlineVerb.cubic.index);
+
+  /// Replaces every cubic with quadratics within [tolerance] outline units.
+  ///
+  /// Implied on-curve points are expanded into explicit quadratic ends.
+  /// Outlines without cubics are returned unchanged.
+  GlyphOutline toQuadratic(double tolerance) {
+    if (!hasCubics) return this;
+    final builder = OutlineBuilder();
+    var offset = 0;
+    var x = 0.0, y = 0.0, startX = 0.0, startY = 0.0;
+    for (final verb in verbs) {
+      switch (verb) {
+        case 0:
+          x = startX = points[offset++];
+          y = startY = points[offset++];
+          builder.moveTo(x, y);
+        case 1:
+          x = points[offset++];
+          y = points[offset++];
+          builder.lineTo(x, y);
+        case 2:
+          final cx = points[offset++], cy = points[offset++];
+          x = points[offset++];
+          y = points[offset++];
+          builder.quadTo(cx, cy, x, y);
+        case 3:
+          final spline = cubicToQuadratic(
+            x,
+            y,
+            points[offset],
+            points[offset + 1],
+            points[offset + 2],
+            points[offset + 3],
+            points[offset + 4],
+            points[offset + 5],
+            tolerance,
+          );
+          for (var i = 2; i < spline.length - 2; i += 2) {
+            final last = i == spline.length - 4;
+            final ex = last ? spline[i + 2] : (spline[i] + spline[i + 2]) / 2;
+            final ey = last
+                ? spline[i + 3]
+                : (spline[i + 1] + spline[i + 3]) / 2;
+            builder.quadTo(spline[i], spline[i + 1], ex, ey);
+          }
+          x = points[offset + 4];
+          y = points[offset + 5];
+          offset += 6;
+        default:
+          builder.close();
+          x = startX;
+          y = startY;
+      }
+    }
+    return builder.build();
+  }
 
   /// Replays the outline into [sink].
   void replay(PathSink sink) {
