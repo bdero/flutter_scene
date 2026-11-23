@@ -6,10 +6,7 @@ environment:
 
 workspace:
   - packages/scene
-  - packages/scene_core
-  - packages/scene_world_3d
-  - packages/flutter_scene_core
-  - packages/flutter_scene_3d
+  - packages/scene_text
   - packages/flutter_scene
   - packages/flutter_scene_codegen
   - packages/flutter_scene_rapier

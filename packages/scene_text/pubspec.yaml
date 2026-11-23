@@ -1,0 +1,14 @@
+name: scene_text
+description: Pure Dart text for Scene, font parsing, glyph outlines, shaping and line layout, with no Flutter or platform dependencies.
+version: 0.1.0-dev
+publish_to: none
+repository: https://github.com/bdero/flutter_scene
+topics:
+  - text
+  - fonts
+  - typography
+environment:
+  sdk: ^3.10.0
+resolution: workspace
+dev_dependencies:
+  test: ^1.26.0

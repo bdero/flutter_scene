@@ -1,0 +1,23 @@
+/// Pure Dart text for Scene: font parsing, glyph outlines, shaping and line
+/// layout.
+///
+/// Nothing here depends on Flutter, `dart:ui` or `dart:io`, so it runs the
+/// same under the VM, AOT, dart2js and dart2wasm. flutter_scene renders what
+/// it produces.
+library;
+
+export 'src/font/font_collection.dart' show FontCollection;
+export 'src/font/font_data.dart' show FontFormatException;
+export 'src/font/font_face.dart' show FontFace, FontMetrics;
+export 'src/font/kerning.dart' show PairAdjustment, PairKerning;
+export 'src/font/outline.dart'
+    show GlyphOutline, OutlineBuilder, OutlineVerb, PathSink;
+export 'src/layout/text_layout.dart'
+    show
+        GlyphRun,
+        LineAlignment,
+        StyledText,
+        TextLayout,
+        TextLine,
+        TextRunStyle;
+export 'src/shaping/text_shaper.dart' show ShapedRun, SimpleShaper, TextShaper;
