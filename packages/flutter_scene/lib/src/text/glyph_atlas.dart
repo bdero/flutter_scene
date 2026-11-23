@@ -1,0 +1,193 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/text/glyph_raster.dart';
+import 'package:scene_text/scene_text.dart';
+
+/// Horizontal subpixel positions per pixel the atlas rasterizes.
+const int kAtlasPhases = 4;
+
+/// The size of an atlas page in pixels.
+const int kAtlasPageSize = 1024;
+
+/// A glyph rasterized into an atlas page: where it sits in the page, and
+/// where its pixels go relative to the glyph origin snapped to the pixel
+/// grid.
+final class AtlasGlyph {
+  const AtlasGlyph(
+    this.page,
+    this.x,
+    this.y,
+    this.width,
+    this.height,
+    this.left,
+    this.top,
+  );
+
+  final AtlasPage page;
+
+  /// The glyph's pixel rect in the page.
+  final int x, y, width, height;
+
+  /// The offset of the rect's top left from the snapped origin, in pixels,
+  /// y down.
+  final int left, top;
+}
+
+/// One atlas texture, its glyphs packed on shelves.
+final class AtlasPage {
+  AtlasPage._();
+
+  // Premultiplied white at each pixel's coverage, so pages draw through
+  // the canvas quad pipeline with the text color as the tint.
+  // TODO(text-atlas-r8): store R8 coverage with a coverage pipeline, a
+  // quarter of the memory.
+  final Uint8List _pixels = Uint8List(kAtlasPageSize * kAtlasPageSize * 4);
+  final List<(int, int, int)> _shelves = []; // (y, height, next x)
+  int _shelfTop = 0;
+  bool _dirty = true;
+  gpu.Texture? _texture;
+
+  /// Where a [width] by [height] rect fits, or null when the page is full.
+  (int, int)? _place(int width, int height) {
+    for (var i = 0; i < _shelves.length; i++) {
+      final (y, h, x) = _shelves[i];
+      if (height <= h && height * 4 >= h * 3 && x + width <= kAtlasPageSize) {
+        _shelves[i] = (y, h, x + width);
+        return (x, y);
+      }
+    }
+    if (_shelfTop + height > kAtlasPageSize || width > kAtlasPageSize) {
+      return null;
+    }
+    final y = _shelfTop;
+    _shelves.add((y, height, width));
+    _shelfTop += height;
+    return (0, y);
+  }
+
+  /// The page's texture, uploaded by [GlyphAtlas.flush].
+  gpu.Texture get texture => _texture ??= gpu.gpuContext.createTexture(
+    gpu.StorageMode.hostVisible,
+    kAtlasPageSize,
+    kAtlasPageSize,
+  );
+
+  // TODO(text-region-upload): upload only the rects added since the last
+  // upload once the web shims support region copies.
+  void _upload() {
+    if (!_dirty) return;
+    texture.overwrite(ByteData.sublistView(_pixels));
+    _dirty = false;
+  }
+}
+
+/// Glyphs rasterized with exact area coverage at fixed pixel sizes and
+/// [kAtlasPhases] horizontal subpixel phases, for small screen-aligned text.
+///
+/// Entries are keyed by face, glyph, size in pixels per em (to a quarter
+/// pixel) and phase. Sizes must not follow an animated scale, or every frame
+/// mints new entries; the router sends such text to the curve lane.
+// TODO(text-atlas-evict): evict entries unused for a number of frames and
+// reuse their space, rather than adding pages without bound.
+final class GlyphAtlas {
+  GlyphAtlas._();
+
+  /// The atlas every canvas shares.
+  static final GlyphAtlas instance = GlyphAtlas._();
+
+  final List<AtlasPage> _pages = [];
+  final Map<FontFace, Map<int, AtlasGlyph?>> _faces = Map.identity();
+
+  /// The pages so far.
+  List<AtlasPage> get pages => _pages;
+
+  /// Uploads every page changed since the last flush. Call before encoding
+  /// records that draw from the atlas.
+  void flush() {
+    for (final page in _pages) {
+      page._upload();
+    }
+  }
+
+  /// The number of entries, empty glyphs included.
+  int get entryCount {
+    var n = 0;
+    for (final glyphs in _faces.values) {
+      n += glyphs.length;
+    }
+    return n;
+  }
+
+  /// [glyph] of [face] at [ppem] pixels per em and subpixel [phase], or null
+  /// when it has no ink.
+  AtlasGlyph? glyph(FontFace face, int glyph, double ppem, int phase) {
+    final quarter = (ppem * 4).round();
+    // Glyph ids fit 16 bits and quarter pixel sizes 14, leaving 2 for the
+    // phase, all inside 32 bits for the web.
+    final key = (glyph * 16384 + quarter.clamp(0, 16383)) * 4 + phase;
+    final glyphs = _faces.putIfAbsent(face, () => {});
+    if (glyphs.containsKey(key)) return glyphs[key];
+    return glyphs[key] = _rasterize(face, glyph, quarter / 4, phase);
+  }
+
+  AtlasGlyph? _rasterize(FontFace face, int glyph, double ppem, int phase) {
+    final outline = face.outline(glyph);
+    if (outline.isEmpty) return null;
+    final scale = ppem / face.unitsPerEm;
+    final shift = phase / kAtlasPhases;
+    final b = outline.controlBounds;
+    // Pixels relative to the snapped origin, padded by one so coverage at
+    // the edges is not cut.
+    final left = (b.left * scale + shift).floor() - 1;
+    final right = (b.right * scale + shift).ceil() + 1;
+    final top = (-b.top * scale).floor() - 1;
+    final bottom = (-b.bottom * scale).ceil() + 1;
+    final width = right - left, height = bottom - top;
+    if (width <= 0 || height <= 0) return null;
+    if (width > kAtlasPageSize || height > kAtlasPageSize) return null;
+    final raster = CoverageRaster(
+      width,
+      height,
+      scale: scale,
+      offsetX: shift - left,
+      offsetY: -top.toDouble(),
+      // A chord a tenth of a pixel off its curve moves an edge pixel's
+      // coverage by up to a tenth, so flatten to well under a level.
+      tolerance: 1 / 256,
+    );
+    outline.replay(raster);
+    final coverage = raster.coverage();
+
+    (int, int)? at;
+    AtlasPage? page;
+    for (final p in _pages) {
+      at = p._place(width, height);
+      if (at != null) {
+        page = p;
+        break;
+      }
+    }
+    if (page == null) {
+      page = AtlasPage._();
+      _pages.add(page);
+      at = page._place(width, height)!;
+    }
+    final (x, y) = at!;
+    final pixels = page._pixels;
+    for (var row = 0; row < height; row++) {
+      var o = ((y + row) * kAtlasPageSize + x) * 4;
+      for (var col = 0; col < width; col++) {
+        final c = math.min(255, (coverage[row * width + col] * 255).round());
+        pixels[o] = c;
+        pixels[o + 1] = c;
+        pixels[o + 2] = c;
+        pixels[o + 3] = c;
+        o += 4;
+      }
+    }
+    page._dirty = true;
+    return AtlasGlyph(page, x, y, width, height, left, top);
+  }
+}

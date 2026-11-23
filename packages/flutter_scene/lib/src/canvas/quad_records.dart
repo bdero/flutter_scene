@@ -57,6 +57,9 @@ enum CanvasRecordKind {
 
   /// Analytic shapes, two slots each.
   shape,
+
+  /// Curve-lane glyphs, two slots each, shaded from the glyph data texture.
+  glyph,
 }
 
 /// The analytic shapes, numbered as the shape shader reads them.
@@ -373,6 +376,85 @@ final class QuadRecordList {
     d[o + 22] = strokeWidth == null ? 0 : 1;
     d[o + 23] = pixelMinimum.index.toDouble();
     d.fillRange(o + 24, o + 32, 0);
+    _length++;
+    _slots += 2;
+    run.count++;
+    _version++;
+  }
+
+  /// Appends one curve-lane glyph, its coverage computed per pixel from the
+  /// glyph's curves at [location] in the glyph data texture.
+  ///
+  /// Font units map to layer space by `origin + ax * x + ay * y`, and the
+  /// quad covers the curve extents [xMin] through [yMax] in font units. The
+  /// color is straight-alpha RGBA, premultiplied here.
+  ///
+  /// | floats | meaning |
+  /// | --- | --- |
+  /// | 0..3 | one font unit along x (0, 1) and y (2, 3) in layer units |
+  /// | 4..7 | the origin (4, 5), flags (6), depth (7) |
+  /// | 8..11 | premultiplied RGBA |
+  /// | 12..15 | the curve extents in font units |
+  /// | 16..19 | the data location (16), units per em (17) |
+  /// | 20..31 | unused |
+  void addGlyph({
+    required ui.BlendMode blendMode,
+    required bool hasScissor,
+    double scissorLeft = 0,
+    double scissorTop = 0,
+    double scissorRight = 0,
+    double scissorBottom = 0,
+    required double axX,
+    required double axY,
+    required double ayX,
+    required double ayY,
+    required double originX,
+    required double originY,
+    required double xMin,
+    required double yMin,
+    required double xMax,
+    required double yMax,
+    required int location,
+    required int unitsPerEm,
+    required double r,
+    required double g,
+    required double b,
+    required double a,
+  }) {
+    final run = _runFor(
+      CanvasRecordKind.glyph,
+      null,
+      CanvasFilter.nearest,
+      blendMode,
+      false,
+      hasScissor,
+      scissorLeft,
+      scissorTop,
+      scissorRight,
+      scissorBottom,
+    );
+    _reserve(2);
+    final d = _data;
+    final o = _slots * kQuadRecordFloats;
+    d[o] = axX;
+    d[o + 1] = axY;
+    d[o + 2] = ayX;
+    d[o + 3] = ayY;
+    d[o + 4] = originX;
+    d[o + 5] = originY;
+    d[o + 6] = 0;
+    d[o + 7] = 0;
+    d[o + 8] = r * a;
+    d[o + 9] = g * a;
+    d[o + 10] = b * a;
+    d[o + 11] = a;
+    d[o + 12] = xMin;
+    d[o + 13] = yMin;
+    d[o + 14] = xMax;
+    d[o + 15] = yMax;
+    d[o + 16] = location.toDouble();
+    d[o + 17] = unitsPerEm.toDouble();
+    d.fillRange(o + 18, o + 32, 0);
     _length++;
     _slots += 2;
     run.count++;

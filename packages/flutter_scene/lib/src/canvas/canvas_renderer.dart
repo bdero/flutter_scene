@@ -173,6 +173,7 @@ final class CanvasRenderer {
         depthStoreAction: gpu.StoreAction.dontCare,
       );
     }
+    CanvasEncoder.prepare();
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(attachment, depthStencilAttachment: depth),

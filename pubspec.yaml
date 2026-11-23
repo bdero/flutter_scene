@@ -25,6 +25,7 @@ workspace:
   - examples/smoke_render
   - examples/stress_bench
   - examples/canvas_bench
+  - examples/text_lab
   - examples/editor_example
   - apps/flutter_scene_editor_app
 

@@ -1,0 +1,161 @@
+// Shades curve-lane glyph records with the exact area of each pixel's
+// footprint the glyph covers, computed from the glyph's quadratic curves.
+//
+// The data layout is lib/src/text/glyph_curves.dart's: Slug's row bands and
+// sorted curve lists (Eric Lengyel, JCGT 2017, as HarfBuzz's hb-gpu encodes
+// them), with curves split to run one way in x and in y. Instead of Slug's
+// two-ray estimate, each curve's share of the footprint is integrated in
+// closed form by Green's theorem, as Windfoil does (arXiv 2610.02468), so
+// coverage is exact area for an axis-aligned footprint. test/text/
+// area_coverage.dart mirrors this shader in Dart. Display-referred, like the
+// other canvas shaders.
+
+precision highp float;
+
+uniform highp sampler2D glyph_data;
+
+in vec2 v_em;     // the sample position in font units
+in vec4 v_color;  // premultiplied RGBA
+in vec2 v_glyph;  // x the glyph's first texel, y units per em
+
+out vec4 frag_color;
+
+vec4 Fetch(int texel) {
+  return texelFetch(glyph_data, ivec2(texel & 1023, texel >> 10), 0);
+}
+
+// Component s % 4 of texel s / 4, relative to the glyph.
+float FetchSlot(int glyph, int s) {
+  vec4 v = Fetch(glyph + (s >> 2));
+  int c = s & 3;
+  return c == 0 ? v.x : (c == 1 ? v.y : (c == 2 ? v.z : v.w));
+}
+
+// The parameter in [0, 1] where the monotone quadratic a t^2 + b t + c
+// equals target.
+float MonotoneRoot(float a, float b, float c, float target) {
+  float cc = c - target;
+  if (abs(a) <= 1.0e-7 * abs(b)) {
+    return b == 0.0 ? 0.0 : clamp(-cc / b, 0.0, 1.0);
+  }
+  float q = -0.5 * (b + (b < 0.0 ? -1.0 : 1.0) *
+                            sqrt(max(b * b - 4.0 * a * cc, 0.0)));
+  float t1 = q / a;
+  float t2 = q == 0.0 ? t1 : cc / q;
+  float d1 = max(-t1, t1 - 1.0);
+  float d2 = max(-t2, t2 - 1.0);
+  return clamp(d1 <= d2 ? t1 : t2, 0.0, 1.0);
+}
+
+// One stretch [s0, s1] of a curve's share of the box: the area between it
+// and the box's far side, signed by the curve's direction in v.
+float Stretch(float s0, float s1, vec3 cu, vec3 cv, bool left) {
+  if (s1 <= s0) return 0.0;
+  float m = 0.5 * (s0 + s1);
+  float delta = (cv.x * s1 + cv.y) * s1 - (cv.x * s0 + cv.y) * s0;
+  float um = (cu.x * m + cu.y) * m + cu.z;
+  if (um <= -0.5) return left ? delta : 0.0;
+  if (um >= 0.5) return left ? 0.0 : -delta;
+  // Two-point Gauss-Legendre is exact for the cubic u(t) v'(t).
+  float r = (s1 - s0) * 0.28867513;
+  float ta = m - r;
+  float tb = m + r;
+  float integral = 0.5 * (s1 - s0) *
+      (((cu.x * ta + cu.y) * ta + cu.z) * (2.0 * cv.x * ta + cv.y) +
+       ((cu.x * tb + cu.y) * tb + cu.z) * (2.0 * cv.x * tb + cv.y));
+  return left ? 0.5 * delta - integral : -(0.5 * delta + integral);
+}
+
+// The signed area the curves of one band list add inside the box, with the
+// box's rows clipped to [slice_lo, slice_hi] (font units).
+float Band(int glyph, int band, float slice_lo, float slice_hi, vec2 p,
+           vec2 box) {
+  vec4 header = Fetch(glyph + 2 + band);
+  int count = int(header.x + 0.5);
+  // Left of the split, sum crossings to the sample's left through the
+  // ascending list; otherwise to its right through the descending one.
+  bool left = p.x < header.w;
+  int list = int((left ? header.z : header.y) + 0.5);
+  float lo = (slice_lo - p.y) / box.y;
+  float hi = (slice_hi - p.y) / box.y;
+  float total = 0.0;
+  for (int i = 0; i < count; i++) {
+    int curve = glyph + int(FetchSlot(glyph, list + i) + 0.5);
+    vec4 q12 = Fetch(curve);
+    vec2 q3 = Fetch(curve + 1).xy;
+    // Box units, centered on the sample.
+    vec2 p1 = (q12.xy - p) / box;
+    vec2 p2 = (q12.zw - p) / box;
+    vec2 p3 = (q3 - p) / box;
+    float u_min = min(min(p1.x, p2.x), p3.x);
+    float u_max = max(max(p1.x, p2.x), p3.x);
+    if (left ? u_min >= 0.5 : u_max <= -0.5) break;
+    float va = clamp(p1.y, lo, hi);
+    float vb = clamp(p3.y, lo, hi);
+    if (va == vb) continue;
+    if (u_max <= -0.5) {
+      total += left ? vb - va : 0.0;
+      continue;
+    }
+    if (u_min >= 0.5) {
+      total += left ? 0.0 : va - vb;
+      continue;
+    }
+    // Power basis p(t) = a t^2 + b t + c, as (a, b, c).
+    vec3 cu = vec3(p1.x - 2.0 * p2.x + p3.x, 2.0 * (p2.x - p1.x), p1.x);
+    vec3 cv = vec3(p1.y - 2.0 * p2.y + p3.y, 2.0 * (p2.y - p1.y), p1.y);
+    float ta = va == p1.y ? 0.0 : MonotoneRoot(cv.x, cv.y, cv.z, va);
+    float tb = vb == p3.y ? 1.0 : MonotoneRoot(cv.x, cv.y, cv.z, vb);
+    float tm = clamp(MonotoneRoot(cu.x, cu.y, cu.z, -0.5), ta, tb);
+    float tp = clamp(MonotoneRoot(cu.x, cu.y, cu.z, 0.5), ta, tb);
+    float c1 = min(tm, tp);
+    float c2 = max(tm, tp);
+    total += Stretch(ta, c1, cu, cv, left) + Stretch(c1, c2, cu, cv, left) +
+             Stretch(c2, tb, cu, cv, left);
+  }
+  return total;
+}
+
+// The covered fraction of the box centered on p, box being its size in font
+// units.
+float Coverage(vec2 p, vec2 box, int glyph) {
+  vec4 extents = Fetch(glyph);
+  int bands = int(Fetch(glyph + 1).x + 0.5);
+  float band_size = max((extents.w - extents.y) / float(bands), 1.0e-6);
+  float y0 = p.y - 0.5 * box.y;
+  float y1 = p.y + 0.5 * box.y;
+  int b0 = clamp(int(floor((y0 - extents.y) / band_size)), 0, bands - 1);
+  int b1 = clamp(int(floor((y1 - extents.y) / band_size)), 0, bands - 1);
+  float total = 0.0;
+  if (b1 - b0 > 1) {
+    // A footprint spanning many bands reads the every-curve list once.
+    total = Band(glyph, bands, y0, y1, p, box);
+  } else {
+    for (int b = b0; b <= b1; b++) {
+      float lo = b == 0 ? y0 : max(y0, extents.y + float(b) * band_size);
+      float hi = b == bands - 1 ? y1
+                                : min(y1, extents.y + float(b + 1) * band_size);
+      if (hi > lo) total += Band(glyph, b, lo, hi, p, box);
+    }
+  }
+  return clamp(abs(total), 0.0, 1.0);
+}
+
+void main() {
+  // The footprint's extent along each font axis, its root mean square over
+  // the screen axes so rotation neither blurs nor sharpens. Derivatives come
+  // first, in uniform control flow.
+  // TODO(text-curve-footprint): integrate over the pixel's true footprint,
+  // a parallelogram in font units (rows clipped by its two slanted sides),
+  // so rotated and skewed text is exact area too. The font-aligned box is
+  // exact under any scale without rotation, and measured 2.4 levels mean
+  // error at 16 px rotated 17 degrees and 5.3 under a 0.35 skew.
+  vec2 dx = dFdx(v_em);
+  vec2 dy = dFdy(v_em);
+  vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
+  int glyph = int(v_glyph.x + 0.5);
+  float coverage = Coverage(v_em, box, glyph);
+  // TODO(text-gamma): apply the luminance contrast table for display-referred
+  // text and stem darkening for scene-referred text.
+  frag_color = v_color * coverage;
+}

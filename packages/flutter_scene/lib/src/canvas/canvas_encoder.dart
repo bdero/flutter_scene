@@ -12,6 +12,8 @@ import 'package:flutter_scene/src/render/render_stats.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:flutter_scene/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 /// The fixed-function blend for [mode] over premultiplied color, or null
@@ -173,6 +175,40 @@ final VertexLayoutDescriptor kCanvasShapeLayout = VertexLayoutDescriptor(
   ],
 );
 
+/// The canvas glyph pipeline layout, slot 0 the unit quad and slot 1 the
+/// glyph records.
+final VertexLayoutDescriptor kCanvasGlyphLayout = VertexLayoutDescriptor(
+  buffers: [
+    const VertexBufferDescriptor(
+      strideInBytes: 8,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'corner',
+          format: gpu.VertexFormat.float32x2,
+        ),
+      ],
+    ),
+    VertexBufferDescriptor(
+      strideInBytes: kShapeRecordFloats * 4,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        for (final (i, name) in const [
+          'i_axes',
+          'i_origin',
+          'i_color',
+          'i_extents',
+          'i_glyph',
+        ].indexed)
+          VertexAttributeDescriptor(
+            name: name,
+            format: gpu.VertexFormat.float32x4,
+            offsetInBytes: i * 16,
+          ),
+      ],
+    ),
+  ],
+);
+
 /// Encodes a [QuadRecordList] into a render pass, one instanced draw per
 /// run, in painter order.
 ///
@@ -189,6 +225,10 @@ final class CanvasEncoder {
       baseShaderLibrary['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       baseShaderLibrary['CanvasShapeFragment']!;
+  static gpu.Shader get _glyphVertexShader =>
+      baseShaderLibrary['CanvasGlyphVertex']!;
+  static gpu.Shader get _glyphFragmentShader =>
+      baseShaderLibrary['CanvasGlyphFragment']!;
 
   static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
@@ -229,6 +269,16 @@ final class CanvasEncoder {
       offsetInBytes: 0,
       lengthInBytes: corners.lengthInBytes,
     );
+  }
+
+  /// Uploads glyphs added to the text caches since the last call. Call
+  /// before opening the render pass that encodes records drawing text,
+  /// since an upload can submit work of its own.
+  static void prepare() {
+    GlyphAtlas.instance.flush();
+    if (CurveGlyphCache.instance.texelCount > 0) {
+      CurveGlyphCache.instance.texture();
+    }
   }
 
   final Float32List _viewScratch = Float32List(16);
@@ -287,7 +337,19 @@ final class CanvasEncoder {
         boundTexture = null;
         boundFilter = null;
       }
-      if (run.kind == CanvasRecordKind.quad) {
+      if (run.kind == CanvasRecordKind.glyph) {
+        // Glyph data is read with texelFetch, and float textures filtered
+        // linearly are incomplete on WebGL2 without an extension.
+        final texture = CurveGlyphCache.instance.texture();
+        if (!identical(texture, boundTexture)) {
+          pass.bindTexture(
+            _glyphFragmentShader.cachedUniformSlot('glyph_data'),
+            texture,
+            sampler: _nearest,
+          );
+          boundTexture = texture;
+        }
+      } else if (run.kind == CanvasRecordKind.quad) {
         final texture = run.texture ?? Material.getWhitePlaceholderTexture();
         if (!identical(texture, boundTexture) || run.filter != boundFilter) {
           pass.bindTexture(
@@ -352,21 +414,35 @@ final class CanvasEncoder {
     int targetHeight,
     TransientWriter uniforms,
   ) {
-    final quad = kind == CanvasRecordKind.quad;
-    final vertexShader = quad ? _vertexShader : _shapeVertexShader;
-    pass.bindPipeline(
-      resolvePipeline(
-        vertexShader,
-        quad ? _fragmentShader : _shapeFragmentShader,
-        vertexLayout: quad ? kCanvasQuadLayout : kCanvasShapeLayout,
+    final (vertexShader, fragmentShader, layout, block) = switch (kind) {
+      CanvasRecordKind.quad => (
+        _vertexShader,
+        _fragmentShader,
+        kCanvasQuadLayout,
+        'CanvasInfo',
       ),
+      CanvasRecordKind.shape => (
+        _shapeVertexShader,
+        _shapeFragmentShader,
+        kCanvasShapeLayout,
+        'ShapeInfo',
+      ),
+      CanvasRecordKind.glyph => (
+        _glyphVertexShader,
+        _glyphFragmentShader,
+        kCanvasGlyphLayout,
+        'GlyphInfo',
+      ),
+    };
+    pass.bindPipeline(
+      resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
     );
     activeRenderCounters.pipelineBinds++;
     bindVertexBufferCompat(pass, _unitQuad(), 6);
-    if (quad) {
+    if (kind == CanvasRecordKind.quad) {
       _viewScratch.setAll(0, viewTransform.storage);
       pass.bindUniform(
-        vertexShader.cachedUniformSlot('CanvasInfo'),
+        vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_viewScratch)),
       );
     } else {
@@ -377,7 +453,7 @@ final class CanvasEncoder {
         ..[18] = 0
         ..[19] = 0;
       pass.bindUniform(
-        vertexShader.cachedUniformSlot('ShapeInfo'),
+        vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_shapeScratch)),
       );
     }

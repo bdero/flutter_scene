@@ -55,6 +55,14 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_canvas_shape.frag"
   },
+  "CanvasGlyphVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_glyph.vert"
+  },
+  "CanvasGlyphFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_glyph.frag"
+  },
   "StandardFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_standard.frag"

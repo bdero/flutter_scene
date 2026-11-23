@@ -8,6 +8,9 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:flutter_scene/src/text/glyph_atlas.dart';
+import 'package:scene_text/scene_text.dart';
 
 /// An immediate-mode 2D draw list: textured and solid quads with a transform
 /// stack, a tint, a blend mode and rectangular clips.
@@ -21,6 +24,31 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 /// example logical pixels with y down for a list drawn over a widget.
 /// Transforms compose like `dart:ui`'s `Canvas`, so `translate` then `rotate`
 /// rotates about the translated origin.
+/// How [DrawList2D.drawText] draws glyphs.
+enum TextLane {
+  /// The atlas for small text under a stable, screen-aligned scale, curves
+  /// otherwise.
+  auto,
+
+  /// Glyphs rasterized on the CPU at exact pixel sizes, snapped to the pixel
+  /// grid with quarter-pixel horizontal positions. Needs a uniform,
+  /// unrotated scale; other transforms draw with [curves].
+  atlas,
+
+  /// Coverage computed per pixel from the glyph outlines, exact at any
+  /// scale, rotation or perspective.
+  curves,
+}
+
+/// The routing state [DrawList2D.drawText] keeps per layout, so a layout
+/// keeps its lane across small changes and leaves the atlas while its scale
+/// animates.
+final class _TextRoute {
+  double? scale;
+  int stableDraws = 0;
+  bool atlas = false;
+}
+
 final class DrawList2D {
   DrawList2D({int initialCapacity = 256})
     : records = QuadRecordList(initialCapacity: initialCapacity) {
@@ -583,6 +611,174 @@ final class DrawList2D {
   /// Set [premultiplied] when the texture stores premultiplied alpha, as a
   /// texture wrapping a `dart:ui` image does. Engine textures loaded from
   /// image bytes store straight alpha.
+  /// Device pixels per layer unit. The text lanes size atlas glyphs and
+  /// snap them to the pixel grid by it, so set it to the pixel ratio the list
+  /// renders at.
+  double devicePixelRatio = 1;
+
+  /// On-screen pixels per em at or below which [TextLane.auto] uses the
+  /// atlas. A layout already on the atlas stays until [atlasLeavePpem].
+  static const double atlasEnterPpem = 28;
+
+  /// On-screen pixels per em above which a layout leaves the atlas.
+  static const double atlasLeavePpem = 36;
+
+  /// Draws a scale must hold before [TextLane.auto] returns a layout to the
+  /// atlas, so an animating scale stays on the curve lane instead of
+  /// rasterizing every frame.
+  static const int atlasSettleDraws = 8;
+
+  static final Expando<_TextRoute> _routes = Expando('DrawList2D text route');
+
+  /// Draws [layout] with its top left at ([x], [y]) under the current
+  /// transform, tint, blend mode and clip, each run in its style's color
+  /// unless [color] is given. [lane] picks how glyphs draw.
+  void drawText(
+    TextLayout layout, {
+    double x = 0,
+    double y = 0,
+    ui.Color? color,
+    TextLane lane = TextLane.auto,
+  }) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final screenAligned =
+        tb == 0 && tc == 0 && ta > 0 && (ta - td).abs() <= 1e-9 * ta;
+    var useAtlas = false;
+    if (screenAligned && lane != TextLane.curves) {
+      if (lane == TextLane.atlas) {
+        useAtlas = true;
+      } else {
+        final route = _routes[layout] ??= _TextRoute();
+        final last = route.scale;
+        if (last == null || (ta - last).abs() <= 1e-9 * ta) {
+          route.stableDraws++;
+        } else {
+          route.stableDraws = 0;
+        }
+        route.scale = ta;
+        var ppem = 0.0;
+        for (final run in layout.runs) {
+          ppem = math.max(ppem, run.style.size * ta * devicePixelRatio);
+        }
+        final limit = route.atlas ? atlasLeavePpem : atlasEnterPpem;
+        final settled = last == null || route.stableDraws >= atlasSettleDraws;
+        useAtlas = route.atlas = settled && ppem <= limit;
+      }
+    } else if (lane == TextLane.auto) {
+      _routes[layout]?.atlas = false;
+    }
+
+    final hasScissor = s[o + 6] <= s[o + 8];
+    for (final run in layout.runs) {
+      final argb = run.style.color;
+      final r = (color?.r ?? ((argb >> 16) & 0xff) / 255) * s[o + 10];
+      final g = (color?.g ?? ((argb >> 8) & 0xff) / 255) * s[o + 11];
+      final b = (color?.b ?? (argb & 0xff) / 255) * s[o + 12];
+      final a = (color?.a ?? ((argb >> 24) & 0xff) / 255) * s[o + 13];
+      final face = run.face;
+      final scale = run.scale;
+      for (var i = 0; i < run.length; i++) {
+        final gx = x + run.positions[i * 2], gy = y + run.positions[i * 2 + 1];
+        final ox = ta * gx + tc * gy + s[o + 4];
+        final oy = tb * gx + td * gy + s[o + 5];
+        if (useAtlas) {
+          _atlasGlyph(run, i, ox, oy, ta, r, g, b, a, hasScissor);
+          continue;
+        }
+        final glyph = CurveGlyphCache.instance.glyph(face, run.glyphs[i]);
+        if (glyph == null) continue;
+        records.addGlyph(
+          blendMode: _blendMode,
+          hasScissor: hasScissor,
+          scissorLeft: s[o + 6],
+          scissorTop: s[o + 7],
+          scissorRight: s[o + 8],
+          scissorBottom: s[o + 9],
+          // Font units are y up and layer units y down.
+          axX: ta * scale,
+          axY: tb * scale,
+          ayX: -tc * scale,
+          ayY: -td * scale,
+          originX: ox,
+          originY: oy,
+          xMin: glyph.xMin,
+          yMin: glyph.yMin,
+          xMax: glyph.xMax,
+          yMax: glyph.yMax,
+          location: glyph.location,
+          unitsPerEm: face.unitsPerEm,
+          r: r,
+          g: g,
+          b: b,
+          a: a,
+        );
+      }
+    }
+  }
+
+  // Draws glyph [i] of [run] from the atlas, its origin at layer ([ox],
+  // [oy]) under a uniform scale [scale].
+  void _atlasGlyph(
+    GlyphRun run,
+    int i,
+    double ox,
+    double oy,
+    double scale,
+    double r,
+    double g,
+    double b,
+    double a,
+    bool hasScissor,
+  ) {
+    final dpr = devicePixelRatio;
+    final ppem = run.style.size * scale * dpr;
+    // The origin snaps to a pixel row and to a quarter pixel along the row.
+    final dx = ox * dpr, dy = oy * dpr;
+    var ix = dx.floor();
+    var phase = ((dx - ix) * kAtlasPhases).floor();
+    if (phase >= kAtlasPhases) {
+      ix++;
+      phase = 0;
+    }
+    final iy = dy.round();
+    final glyph = GlyphAtlas.instance.glyph(
+      run.face,
+      run.glyphs[i],
+      ppem,
+      phase,
+    );
+    if (glyph == null) return;
+    final s = _stack;
+    final o = _o;
+    const page = kAtlasPageSize;
+    records.add(
+      texture: glyph.page.texture,
+      filter: CanvasFilter.nearest,
+      blendMode: _blendMode,
+      hasScissor: hasScissor,
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      axX: glyph.width / dpr,
+      axY: 0,
+      ayX: 0,
+      ayY: glyph.height / dpr,
+      originX: (ix + glyph.left) / dpr,
+      originY: (iy + glyph.top) / dpr,
+      u0: glyph.x / page,
+      v0: glyph.y / page,
+      u1: (glyph.x + glyph.width) / page,
+      v1: (glyph.y + glyph.height) / page,
+      r: r,
+      g: g,
+      b: b,
+      a: a,
+    );
+  }
+
   void drawTextureRect(
     gpu.Texture texture,
     ui.Rect src,
