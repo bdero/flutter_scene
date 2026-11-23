@@ -1059,8 +1059,9 @@ void _paintPaths(Canvas c) {
       stroke,
     );
 
-  // Overlapping contours and a pentagram fall back. The oval path draws as
-  // an oval, and the stroked triangle as a stroke strip.
+  // Overlapping contours and a pentagram resolve into simple rings before
+  // triangulating. The oval path draws as an oval, and the stroked triangle
+  // as a stroke strip.
   c
     ..drawPath(
       Path()
@@ -1095,6 +1096,54 @@ void _paintPaths(Canvas c) {
         ..color = light
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5,
+    );
+
+  // Holes: a ring under even-odd, the same ring under nonzero with the hole
+  // wound the other way, a ring wound the same way twice under nonzero
+  // (solid), and translucent overlapping discs in one path.
+  List<Offset> square(double x0, double y0, double x1, double y1) => [
+    Offset(x0, y0),
+    Offset(x1, y0),
+    Offset(x1, y1),
+    Offset(x0, y1),
+  ];
+  c
+    ..drawPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addPolygon(square(10.3, 180.4, 60.6, 230.2), true)
+        ..addPolygon(square(24.7, 194.1, 46.2, 216.8), true),
+      fill(light),
+    )
+    ..drawPath(
+      Path()
+        ..addPolygon(square(70.2, 180.6, 120.5, 230.3), true)
+        ..addPolygon(square(84.6, 194.3, 106.1, 216.7).reversed.toList(), true),
+      fill(glass),
+    )
+    ..drawPath(
+      Path()
+        ..addPolygon(square(130.4, 180.2, 180.1, 230.7), true)
+        ..addPolygon(square(144.3, 194.8, 166.2, 216.4), true),
+      fill(glass),
+    )
+    ..drawPath(
+      Path()
+        ..addPolygon([
+          for (var i = 0; i < 32; i++)
+            Offset(
+              205.3 + math.cos(i * math.pi / 16) * 18.2,
+              198.6 + math.sin(i * math.pi / 16) * 18.2,
+            ),
+        ], true)
+        ..addPolygon([
+          for (var i = 0; i < 32; i++)
+            Offset(
+              222.1 + math.cos(i * math.pi / 16) * 18.2,
+              218.4 + math.sin(i * math.pi / 16) * 18.2,
+            ),
+        ], true),
+      fill(glass),
     );
 }
 

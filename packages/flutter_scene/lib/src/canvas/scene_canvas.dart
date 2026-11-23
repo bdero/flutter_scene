@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/earcut.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:flutter_scene/src/canvas/polygon_fill.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
@@ -146,11 +148,14 @@ final class _PathCache {
 
   late final bool isPolygon = contours?.every((c) => c.isPolygon) ?? false;
 
-  // The fill's polygons and their triangles at the last scale it was
-  // flattened at (polygons never change), the triangles null when the
-  // polygons are not disjoint simple polygons.
+  // The fill's polygons at the last scale and fill type it was flattened
+  // at, the vertices its triangles index (the polygons themselves, or the
+  // resolved fill's rings when they overlap, cross or nest), and the
+  // triangles, null when the fill cannot be triangulated.
   double fillScale = double.nan;
+  bool fillEvenOdd = false;
   List<Float64List>? fillPolygons;
+  List<Float64List>? fillVertices;
   List<Int32List>? fillTriangles;
 
   // The last stroke's parameters (width, join, cap, miter limit, scale) and
@@ -1496,27 +1501,71 @@ final class SceneCanvas implements ui.Canvas {
     return cache;
   }
 
-  // The fill's triangles per contour at [scale], or null when its polygons
-  // are not disjoint simple polygons. Curves flatten by scale, so a curved
-  // path is triangulated again when its scale changes.
-  List<Int32List>? _fillTriangles(_PathCache cache, double scale) {
+  // The fill's triangles at [scale] under the fill rule, each list indexing
+  // the matching entry of the cache's fillVertices, or null when it cannot
+  // be triangulated. Curves flatten by scale, so a curved path is
+  // triangulated again when its scale changes. Disjoint simple polygons ear
+  // clip directly; anything else resolves into simple rings first, up to
+  // [_maxResolvedVertices].
+  List<Int32List>? _fillTriangles(
+    _PathCache cache,
+    double scale,
+    bool evenOdd,
+  ) {
     final contours = cache.contours!;
     if (cache.fillPolygons != null &&
+        cache.fillEvenOdd == evenOdd &&
         (cache.isPolygon || cache.fillScale == scale)) {
       return cache.fillTriangles;
     }
+    final polygons = [for (final c in contours) flattenContour(c, scale)];
     cache
       ..fillScale = scale
-      ..fillPolygons = [for (final c in contours) flattenContour(c, scale)];
-    if (!_disjoint(cache.fillPolygons!)) return cache.fillTriangles = null;
-    final triangles = <Int32List>[];
-    for (final polygon in cache.fillPolygons!) {
-      final t = triangulateSimplePolygon(polygon);
-      if (t == null) return cache.fillTriangles = null;
-      triangles.add(t);
+      ..fillEvenOdd = evenOdd
+      ..fillPolygons = polygons
+      ..fillVertices = polygons;
+    if (_disjoint(polygons)) {
+      final triangles = <Int32List>[];
+      for (final polygon in polygons) {
+        final t = triangulateSimplePolygon(polygon);
+        if (t == null) break;
+        triangles.add(t);
+      }
+      if (triangles.length == polygons.length) {
+        return cache.fillTriangles = triangles;
+      }
     }
+    var vertices = 0;
+    for (final polygon in polygons) {
+      vertices += polygon.length ~/ 2;
+    }
+    if (vertices > _maxResolvedVertices) return cache.fillTriangles = null;
+    final resolved = resolveFill(polygons, evenOdd: evenOdd);
+    final rings = <Float64List>[];
+    final triangles = <Int32List>[];
+    for (final p in resolved) {
+      final xy = Float64List(
+        p.outer.length + p.holes.fold(0, (n, h) => n + h.length),
+      )..setAll(0, p.outer);
+      final starts = <int>[];
+      var o = p.outer.length;
+      for (final hole in p.holes) {
+        starts.add(o ~/ 2);
+        xy.setAll(o, hole);
+        o += hole.length;
+      }
+      rings.add(xy);
+      triangles.add(triangulatePolygonWithHoles(xy, starts));
+    }
+    cache.fillVertices = rings;
     return cache.fillTriangles = triangles;
   }
+
+  // The most vertices a fill resolves through resolveFill, whose cost grows
+  // with their square; larger fills fall back.
+  // TODO(scene-canvas-paths): sweep instead of testing every edge pair, so
+  // large overlapping fills resolve too.
+  static const int _maxResolvedVertices = 1024;
 
   // Matrix::GetMaxBasisLengthXY of the device transform: the scale the
   // engine flattens curves and divides joins at.
@@ -2040,7 +2089,11 @@ final class SceneCanvas implements ui.Canvas {
         if (_strokeContours(path, cache!, paint)) return;
         blocker = SceneCanvasFallback.segments;
       } else {
-        final triangles = _fillTriangles(cache!, _deviceScale);
+        final triangles = _fillTriangles(
+          cache!,
+          _deviceScale,
+          path.fillType == ui.PathFillType.evenOdd,
+        );
         if (triangles == null) {
           blocker = SceneCanvasFallback.shape;
         } else {
@@ -2055,7 +2108,7 @@ final class SceneCanvas implements ui.Canvas {
           if (_bRight <= _bLeft || _bBottom <= _bTop) return;
           if (_admitGpu()) {
             final color = paint.color;
-            final polygons = cache.fillPolygons!;
+            final polygons = cache.fillVertices!;
             var records = 0;
             for (var i = 0; i < polygons.length; i++) {
               _list.drawTrianglesComponents(
