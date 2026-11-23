@@ -1,0 +1,20 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # This dev-only lab reaches engine internals (the text lanes and
+    # the canvas renderer) to check and time them in isolation.
+    implementation_imports: ignore
+  exclude:
+    - build/**
+    - macos/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - linux/**
+
+linter:
+  rules:
+    # The lab reports through stdout.
+    avoid_print: false

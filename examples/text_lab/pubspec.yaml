@@ -1,0 +1,23 @@
+name: text_lab
+description: "Dev lab for flutter_scene's text lanes, checked against an exact-area reference (dev-only, not published)."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: ^0.24.0
+  scene_text: ^0.1.0-dev
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
