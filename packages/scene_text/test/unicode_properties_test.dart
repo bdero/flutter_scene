@@ -198,6 +198,202 @@ void main() {
     _expectNoEmoji(0x41);
   });
 
+  test('combining class preserves numeric canonical ordering values', () {
+    // UnicodeData.txt lines 66, 770, 790, 821, 1445 and 20055.
+    expect(UnicodeProperties.combiningClass(0x41), 0);
+    expect(UnicodeProperties.combiningClass(0x301), 230);
+    expect(UnicodeProperties.combiningClass(0x315), 232);
+    expect(UnicodeProperties.combiningClass(0x334), 1);
+    expect(UnicodeProperties.combiningClass(0x5b0), 10);
+    expect(UnicodeProperties.combiningClass(0x110ba), 7);
+  });
+
+  test('canonical decomposition returns only its first level', () {
+    // UnicodeData.txt lines 198, 234, 507, 7676 and 40451.
+    expect(UnicodeProperties.decompose(0xc5), (0x41, 0x30a));
+    expect(UnicodeProperties.decompose(0xe9), (0x65, 0x301));
+    expect(UnicodeProperties.decompose(0x1fa), (0xc5, 0x301));
+    expect(UnicodeProperties.decompose(0x212b), (0xc5, 0));
+    expect(UnicodeProperties.decompose(0x2f800), (0x4e3d, 0));
+    // UnicodeData.txt lines 66, 161 and 15822.
+    expect(UnicodeProperties.decompose(0x41), isNull);
+    expect(UnicodeProperties.decompose(0xa0), isNull);
+    expect(UnicodeProperties.decompose(0xfb01), isNull);
+  });
+
+  test(
+    'composition accepts canonical pairs including supplementary values',
+    () {
+      // UnicodeData.txt lines 198, 234, 507, 2424 and 20023.
+      expect(UnicodeProperties.compose(0x41, 0x30a), 0xc5);
+      expect(UnicodeProperties.compose(0x65, 0x301), 0xe9);
+      expect(UnicodeProperties.compose(0xc5, 0x301), 0x1fa);
+      expect(UnicodeProperties.compose(0x9c7, 0x9be), 0x9cb);
+      expect(UnicodeProperties.compose(0x11099, 0x110ba), 0x1109a);
+      expect(UnicodeProperties.compose(0x30a, 0x41), isNull);
+      // UnicodeData.txt line 15822 has a compatibility mapping.
+      expect(UnicodeProperties.compose(0x66, 0x69), isNull);
+    },
+  );
+
+  test('composition rejects exclusions, singletons and non-starters', () {
+    // UnicodeData.txt line 2325 and CompositionExclusions.txt line 42.
+    expect(UnicodeProperties.decompose(0x958), (0x915, 0x93c));
+    expect(UnicodeProperties.compose(0x915, 0x93c), isNull);
+    // UnicodeData.txt line 7676 and Unicode 18.0 section 3.11.
+    expect(UnicodeProperties.compose(0xc5, 0), isNull);
+    // UnicodeData.txt line 837 and CompositionExclusions.txt line 215.
+    expect(UnicodeProperties.decompose(0x344), (0x308, 0x301));
+    expect(UnicodeProperties.compose(0x308, 0x301), isNull);
+    // UnicodeData.txt lines 3477 to 3479 and CompositionExclusions.txt line 216.
+    expect(UnicodeProperties.combiningClass(0xf73), 0);
+    expect(UnicodeProperties.combiningClass(0xf71), 129);
+    expect(UnicodeProperties.decompose(0xf73), (0xf71, 0xf72));
+    expect(UnicodeProperties.compose(0xf71, 0xf72), isNull);
+  });
+
+  test('Hangul decomposes and composes at syllable and jamo boundaries', () {
+    // UnicodeData.txt lines 15267 to 15268 and Unicode 18.0 section 3.12.
+    for (final (syllable, first, second) in [
+      (0xac00, 0x1100, 0x1161),
+      (0xac01, 0xac00, 0x11a8),
+      (0xac1b, 0xac00, 0x11c2),
+      (0xac1c, 0x1100, 0x1162),
+      (0xd788, 0x1112, 0x1175),
+      (0xd7a3, 0xd788, 0x11c2),
+    ]) {
+      expect(UnicodeProperties.decompose(syllable), (first, second));
+      expect(UnicodeProperties.compose(first, second), syllable);
+    }
+    for (final cp in [0xabff, 0xd7a4, 0x1100, 0x1161, 0x11a8]) {
+      expect(UnicodeProperties.decompose(cp), isNull);
+    }
+    for (final (first, second) in [
+      (0x10ff, 0x1161),
+      (0x1113, 0x1161),
+      (0x1100, 0x1160),
+      (0x1100, 0x1176),
+      (0xac00, 0x11a7),
+      (0xac00, 0x11c3),
+      (0xac01, 0x11a8),
+      (0xabff, 0x11a8),
+      (0xd7a4, 0x11a8),
+    ]) {
+      expect(UnicodeProperties.compose(first, second), isNull);
+    }
+  });
+
+  test('mirroring maps paired glyphs and preserves unmapped code points', () {
+    // BidiMirroring.txt lines 74, 75, 98 and 101.
+    expect(UnicodeProperties.mirroringGlyph(0x28), 0x29);
+    expect(UnicodeProperties.mirroringGlyph(0x29), 0x28);
+    expect(UnicodeProperties.mirroringGlyph(0x2208), 0x220b);
+    expect(UnicodeProperties.mirroringGlyph(0x220b), 0x2208);
+    // BidiMirroring.txt line 72.
+    expect(UnicodeProperties.mirroringGlyph(0x41), 0x41);
+    expect(UnicodeProperties.mirroringGlyph(0x378), 0x378);
+  });
+
+  test('vertical orientation covers transforms and unassigned defaults', () {
+    // VerticalOrientation.txt lines 95, 1198, 1204 and 1330.
+    expect(
+      UnicodeProperties.verticalOrientation(0x41),
+      VerticalOrientation.rotated,
+    );
+    expect(
+      UnicodeProperties.verticalOrientation(0x3001),
+      VerticalOrientation.transformedUpright,
+    );
+    expect(
+      UnicodeProperties.verticalOrientation(0x3008),
+      VerticalOrientation.transformedRotated,
+    );
+    expect(
+      UnicodeProperties.verticalOrientation(0x4e00),
+      VerticalOrientation.upright,
+    );
+    // VerticalOrientation.txt lines 893, 1260, 1516 and 2572.
+    for (final cp in [0x2065, 0x3097, 0xe000, 0x3fffd]) {
+      expect(
+        UnicodeProperties.verticalOrientation(cp),
+        VerticalOrientation.upright,
+      );
+    }
+    // VerticalOrientation.txt line 78.
+    for (final cp in [0x378, 0x10ffff]) {
+      expect(
+        UnicodeProperties.verticalOrientation(cp),
+        VerticalOrientation.rotated,
+      );
+    }
+  });
+
+  test('joining types use long aliases and explicit format overrides', () {
+    // ArabicShaping.txt lines 142, 143, 167 and 756.
+    // PropertyValueAliases.txt lines 1132 to 1137.
+    expect(UnicodeProperties.joiningType(0x627), JoiningType.rightJoining);
+    expect(UnicodeProperties.joiningType(0x628), JoiningType.dualJoining);
+    expect(UnicodeProperties.joiningType(0x640), JoiningType.joinCausing);
+    expect(UnicodeProperties.joiningType(0x10acd), JoiningType.leftJoining);
+    // ArabicShaping.txt lines 127, 678 and 679 override the Cf default.
+    expect(UnicodeProperties.joiningType(0x600), JoiningType.nonJoining);
+    expect(UnicodeProperties.joiningType(0x200c), JoiningType.nonJoining);
+    expect(UnicodeProperties.joiningType(0x200d), JoiningType.joinCausing);
+    // ArabicShaping.txt lines 114 to 119.
+    // UnicodeData.txt lines 770, 7613, 7417 and 14559 are unlisted Mn, Me or Cf.
+    for (final cp in [0x301, 0x20dd, 0x200b, 0xa8e0]) {
+      expect(UnicodeProperties.joiningType(cp), JoiningType.transparent);
+    }
+    // ArabicShaping.txt line 119 and UnicodeData.txt line 66.
+    expect(UnicodeProperties.joiningType(0x41), JoiningType.nonJoining);
+  });
+
+  test('joining groups normalize schematic names and retain defaults', () {
+    // ArabicShaping.txt lines 142, 143, 291 and 756.
+    // PropertyValueAliases.txt lines 1017 to 1019 and 1073.
+    expect(UnicodeProperties.joiningGroup(0x627), JoiningGroup.alef);
+    expect(UnicodeProperties.joiningGroup(0x628), JoiningGroup.beh);
+    expect(UnicodeProperties.joiningGroup(0x710), JoiningGroup.alaph);
+    expect(
+      UnicodeProperties.joiningGroup(0x10acd),
+      JoiningGroup.manichaeanHeth,
+    );
+    // ArabicShaping.txt lines 167 and 688.
+    expect(UnicodeProperties.joiningGroup(0x640), JoiningGroup.noJoiningGroup);
+    expect(UnicodeProperties.joiningGroup(0xa840), JoiningGroup.noJoiningGroup);
+    // extracted/DerivedJoiningGroup.txt line 17.
+    expect(UnicodeProperties.joiningGroup(0x41), JoiningGroup.noJoiningGroup);
+  });
+
+  test(
+    'default ignorables include reserved values and variation selectors',
+    () {
+      // DerivedCoreProperties.txt lines 10942, 10943, 10950, 10953 and 10967.
+      for (final cp in [0xad, 0x34f, 0x200d, 0x2065, 0xe0100, 0xe01ef]) {
+        expect(UnicodeProperties.isDefaultIgnorable(cp), isTrue);
+      }
+      // DerivedCoreProperties.txt lines 10923 to 10931.
+      for (final cp in [0x41, 0x301, 0x600, 0xfff9, 0x13430]) {
+        expect(UnicodeProperties.isDefaultIgnorable(cp), isFalse);
+      }
+    },
+  );
+
+  test('shaping properties preserve unassigned and range defaults', () {
+    // UnicodeData.txt lines 15341 to 15348 and 41338 to 41341.
+    for (final cp in [0x378, 0xd800, 0xdfff, 0xe000, 0x10fffd, 0x10ffff]) {
+      expect(UnicodeProperties.combiningClass(cp), 0);
+      expect(UnicodeProperties.decompose(cp), isNull);
+      // BidiMirroring.txt line 72.
+      expect(UnicodeProperties.mirroringGlyph(cp), cp);
+      // extracted/DerivedJoiningType.txt and DerivedJoiningGroup.txt line 17.
+      expect(UnicodeProperties.joiningType(cp), JoiningType.nonJoining);
+      expect(UnicodeProperties.joiningGroup(cp), JoiningGroup.noJoiningGroup);
+      // DerivedCoreProperties.txt lines 10923 to 10931.
+      expect(UnicodeProperties.isDefaultIgnorable(cp), isFalse);
+    }
+  });
+
   test('unassigned code points retain general and block defaults', () {
     // PropertyValueAliases.txt line 783.
     for (final cp in [0x378, 0x590, 0x70e, 0x20c5, 0x3fffd]) {
@@ -262,7 +458,18 @@ void main() {
   });
 
   test('out of range integers return defaults before any truncation', () {
-    for (final cp in [-1, -0x100000000, 0x110000, 0x100000041]) {
+    for (final cp in [
+      -1,
+      -0x100000000,
+      0x110000,
+      0x100000041,
+      0x100000301,
+      0x10000212b,
+      0x100000028,
+      0x100003001,
+      0x100000628,
+      0x1000000ad,
+    ]) {
       // PropertyValueAliases.txt line 783.
       expect(UnicodeProperties.generalCategory(cp), GeneralCategory.unassigned);
       // LineBreak.txt line 53.
@@ -272,7 +479,25 @@ void main() {
       // EastAsianWidth.txt line 41.
       expect(UnicodeProperties.eastAsianWidth(cp), EastAsianWidth.neutral);
       _expectOtherDefaults(cp);
+      expect(UnicodeProperties.combiningClass(cp), 0);
+      expect(UnicodeProperties.decompose(cp), isNull);
+      expect(UnicodeProperties.mirroringGlyph(cp), cp);
+      expect(
+        UnicodeProperties.verticalOrientation(cp),
+        VerticalOrientation.rotated,
+      );
+      expect(UnicodeProperties.joiningType(cp), JoiningType.nonJoining);
+      expect(UnicodeProperties.joiningGroup(cp), JoiningGroup.noJoiningGroup);
+      expect(UnicodeProperties.isDefaultIgnorable(cp), isFalse);
+      expect(UnicodeProperties.compose(cp, 0x301), isNull);
+      expect(UnicodeProperties.compose(0x41, cp), isNull);
     }
+    expect(UnicodeProperties.compose(0x100000041, 0x30a), isNull);
+    expect(UnicodeProperties.compose(0x41, 0x10000030a), isNull);
+    expect(UnicodeProperties.compose(0x100001100, 0x1161), isNull);
+    expect(UnicodeProperties.compose(0x1100, 0x100001161), isNull);
+    expect(UnicodeProperties.compose(0x10000ac00, 0x11a8), isNull);
+    expect(UnicodeProperties.compose(0xac00, 0x1000011a8), isNull);
   });
 }
 

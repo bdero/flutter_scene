@@ -1,6 +1,9 @@
 // Prints maximal property ranges for tool/check_unicode.py.
+// Pass --candidates with the file written by its --write-candidates mode.
 // Run the compiled executable with --benchmark to time direct lookups.
 // ignore_for_file: avoid_print
+
+import 'dart:io';
 
 import 'package:scene_text/scene_text.dart';
 
@@ -9,8 +12,21 @@ void main(List<String> args) {
     _benchmark();
     return;
   }
-  if (args.isNotEmpty) {
-    throw ArgumentError('Usage  dump_unicode [--benchmark]');
+  if (args.length != 2 || args.first != '--candidates') {
+    throw ArgumentError('Usage  dump_unicode --candidates FILE | --benchmark');
+  }
+  final candidates = File(args[1]).readAsLinesSync().map((line) {
+    if (!RegExp(r'^[0-9A-Fa-f]+$').hasMatch(line)) {
+      throw FormatException('Invalid composition candidate', line);
+    }
+    final cp = int.parse(line, radix: 16);
+    if (cp > 0x10ffff) {
+      throw FormatException('Composition candidate outside Unicode', line);
+    }
+    return cp;
+  }).toList();
+  if (candidates.isEmpty || candidates.toSet().length != candidates.length) {
+    throw const FormatException('Empty or duplicate composition candidates');
   }
   _dump('generalCategory', UnicodeProperties.generalCategory, _enumName);
   _dump('script', UnicodeProperties.script, _enumName);
@@ -56,10 +72,41 @@ void main(List<String> args) {
     UnicodeProperties.isExtendedPictographic,
     _boolName,
   );
+  _dump(
+    'combiningClass',
+    UnicodeProperties.combiningClass,
+    (value) => '$value',
+  );
+  _dump('decompose', UnicodeProperties.decompose, _decompositionName);
+  _dump('mirroringGlyph', UnicodeProperties.mirroringGlyph, _codePoint);
+  _dump(
+    'verticalOrientation',
+    UnicodeProperties.verticalOrientation,
+    _enumName,
+  );
+  _dump('joiningType', UnicodeProperties.joiningType, _enumName);
+  _dump('joiningGroup', UnicodeProperties.joiningGroup, _enumName);
+  _dump('isDefaultIgnorable', UnicodeProperties.isDefaultIgnorable, _boolName);
+  for (final b in candidates) {
+    final output = StringBuffer();
+    for (var a = 0; a <= 0x10ffff; a++) {
+      final composite = UnicodeProperties.compose(a, b);
+      if (composite != null) {
+        output.writeln(
+          'compose ${_codePoint(a)} ${_codePoint(b)} ${_codePoint(composite)}',
+        );
+      }
+    }
+    output.writeln('composeCandidate ${_codePoint(b)} 0 10FFFF');
+    print(output.toString().trimRight());
+  }
 }
 
 String _enumName(Enum value) => value.name;
 String _boolName(bool value) => value ? 'true' : 'false';
+String _codePoint(int value) => value.toRadixString(16).toUpperCase();
+String _decompositionName((int, int)? value) =>
+    value == null ? '-' : '${_codePoint(value.$1)},${_codePoint(value.$2)}';
 
 bool _sameScripts(List<UnicodeScript> a, List<UnicodeScript> b) {
   if (identical(a, b)) return true;

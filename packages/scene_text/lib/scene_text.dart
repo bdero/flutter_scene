@@ -38,4 +38,7 @@ export 'src/unicode/unicode_properties.dart'
         IndicConjunctBreak,
         IndicSyllabicCategory,
         IndicPositionalCategory,
+        VerticalOrientation,
+        JoiningType,
+        JoiningGroup,
         unicodeVersion;

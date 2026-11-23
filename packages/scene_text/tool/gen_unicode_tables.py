@@ -34,6 +34,9 @@ PROPERTIES = (
     ("indicConjunctBreak", "IndicConjunctBreak", "InCB", "DerivedCoreProperties.txt", "None"),
     ("indicSyllabicCategory", "IndicSyllabicCategory", "InSC", "IndicSyllabicCategory.txt", "Other"),
     ("indicPositionalCategory", "IndicPositionalCategory", "InPC", "IndicPositionalCategory.txt", "NA"),
+    ("verticalOrientation", "VerticalOrientation", "vo", "VerticalOrientation.txt", "R"),
+    ("joiningType", "JoiningType", "jt", "ArabicShaping.txt", "U"),
+    ("joiningGroup", "JoiningGroup", "jg", "ArabicShaping.txt", "No_Joining_Group"),
 )
 EMOJI = (
     ("isEmoji", "Emoji"),
@@ -81,7 +84,7 @@ def bounds(value):
 
 
 def fill(values, start, end, value):
-    values[start:end + 1] = array("H", [value]) * (end - start + 1)
+    values[start:end + 1] = array(values.typecode, [value]) * (end - start + 1)
 
 
 def aliases():
@@ -184,14 +187,114 @@ def script_extensions(scripts, mapping, names):
     return values, sets
 
 
+def joining_values(prop, mapping, categories, category_aliases):
+    _, _, key, filename, default = prop
+    values = array("H", [mapping[default]]) * LIMIT
+    text = read(filename)
+    property_name = "Joining_Type" if key == "jt" else "Joining_Group"
+    # ArabicShaping uses uppercase words separated by spaces for groups.
+    normalized = {alias.replace("_", " ").upper(): value
+                  for alias, value in mapping.items()}
+    for row in records(text, missing=True):
+        if len(row) != 3 or row[1] not in (key, property_name):
+            raise ValueError(f"Unexpected ArabicShaping default {row}")
+        fill(values, *bounds(row[0]), normalized[row[2].replace("_", " ").upper()])
+    if key == "jt":
+        transparent = {category_aliases[name] for name in ("Mn", "Me", "Cf")}
+        for cp, category in enumerate(categories):
+            if category in transparent:
+                values[cp] = mapping["T"]
+    for row in records(text):
+        alias = row[2 if key == "jt" else 3].replace("_", " ").upper()
+        fill(values, *bounds(row[0]), normalized[alias])
+    return values
+
+
+def normalization_values():
+    classes = array("H", [0]) * LIMIT
+    decompositions = {}
+    first = None
+    for row in records(read("UnicodeData.txt")):
+        cp, combining = int(row[0], 16), int(row[3])
+        if row[1].endswith(", First>"):
+            if first is not None:
+                raise ValueError("Nested UnicodeData combining class range")
+            first = (cp, combining, row[1].removesuffix(", First>"))
+        elif row[1].endswith(", Last>"):
+            if first is None or first[1:] != (combining, row[1].removesuffix(", Last>")):
+                raise ValueError("Mismatched UnicodeData combining class range")
+            fill(classes, first[0], cp, combining)
+            first = None
+        else:
+            if first is not None:
+                raise ValueError("Unclosed UnicodeData combining class range")
+            classes[cp] = combining
+        if row[5] and not row[5].startswith("<"):
+            parts = tuple(int(value, 16) for value in row[5].split())
+            if len(parts) not in (1, 2) or any(not 0 < value < LIMIT for value in parts):
+                raise ValueError(f"Invalid canonical decomposition for U+{cp:04X}")
+            decompositions[cp] = parts
+    if first is not None:
+        raise ValueError("Unclosed UnicodeData combining class range")
+
+    excluded = set()
+    for row in records(read("CompositionExclusions.txt")):
+        start, end = bounds(row[0])
+        excluded.update(range(start, end + 1))
+    # Unicode 18.0, section 3.11, Full Composition Exclusion.
+    excluded.update(cp for cp, parts in decompositions.items()
+                    if len(parts) == 1 or classes[cp] != 0 or classes[parts[0]] != 0)
+    compositions = {}
+    indices = array("H", [0]) * LIMIT
+    pairs = [(0, 0)]
+    pair_indices = {pairs[0]: 0}
+    for cp, parts in decompositions.items():
+        pair = parts if len(parts) == 2 else (parts[0], 0)
+        if pair not in pair_indices:
+            pair_indices[pair] = len(pairs)
+            pairs.append(pair)
+        indices[cp] = pair_indices[pair]
+        if cp not in excluded:
+            if pair in compositions:
+                raise ValueError(f"Duplicate primary composition {pair}")
+            compositions[pair] = cp
+    data = [value for pair in pairs for value in pair]
+    triples = [value for pair, cp in sorted(compositions.items()) for value in (*pair, cp)]
+    return classes, indices, data, triples
+
+
+def mirroring_values():
+    values = array("I", [0]) * LIMIT
+    text = read("BidiMirroring.txt")
+    for row in records(text, missing=True):
+        value = 0 if row[1] == "<none>" else int(row[1], 16)
+        fill(values, *bounds(row[0]), value)
+    for row in records(text):
+        fill(values, *bounds(row[0]), int(row[1], 16))
+    return values
+
+
+def default_ignorable_values():
+    values = array("H", [0]) * LIMIT
+    text = read("DerivedCoreProperties.txt")
+    for missing in (True, False):
+        for row in records(text, missing=missing):
+            if row[1] == "Default_Ignorable_Code_Point":
+                value = int(not missing or row[2] in ("Yes", "Y"))
+                fill(values, *bounds(row[0]), value)
+    return values
+
+
 def packed(values, width):
     if width == 1:
         return bytes(values)
-    return struct.pack(f"<{len(values)}H", *values)
+    code = {2: "H", 4: "I"}[width]
+    return struct.pack(f"<{len(values)}{code}", *values)
 
 
 def compress(values):
-    value_width = 1 if max(values) < 256 else 2
+    maximum = max(values)
+    value_width = 1 if maximum < 256 else 2 if maximum < 65536 else 4
     candidates = []
     for shift in range(4, 11):
         block_size = 1 << shift
@@ -211,14 +314,14 @@ def compress(values):
     return shift, packed(first, index_width), packed(second, value_width), index_width, value_width
 
 
-def literal(data, width):
+def literal(data, width, indent="  "):
     encoded = base64.b64encode(data).decode("ascii")
-    decode = "base64Decode" if width == 1 else "_decodeUint16"
-    lines = [f"  {decode}("]
+    decode = {1: "base64Decode", 2: "_decodeUint16", 4: "_decodeUint32"}[width]
+    lines = [f"{indent}{decode}("]
     chunks = [encoded[i:i + 72] for i in range(0, len(encoded), 72)]
-    lines.extend(f"    '{chunk}'" + ("," if i == len(chunks) - 1 else "")
+    lines.extend(f"{indent}  '{chunk}'" + ("," if i == len(chunks) - 1 else "")
                  for i, chunk in enumerate(chunks))
-    lines.append("  ),")
+    lines.append(f"{indent}),")
     return lines
 
 
@@ -245,8 +348,13 @@ def generate():
     tables = []
     for prop in PROPERTIES:
         method, _, key, _, default = prop
-        values = property_values(prop, maps[key])
+        if key in ("jt", "jg"):
+            values = joining_values(prop, maps[key], categories, maps["gc"])
+        else:
+            values = property_values(prop, maps[key])
         tables.append((method, values, maps[key][default]))
+        if key == "gc":
+            categories = values
         if key == "sc":
             extensions, sets = script_extensions(values, maps[key], names[key])
             tables.append(("scriptExtensions", extensions, maps[key][default]))
@@ -273,6 +381,13 @@ def generate():
             if row[1] == prop:
                 fill(values, *bounds(row[0]), 1)
         tables.append((method, values, 0))
+    classes, decompositions, pairs, compositions = normalization_values()
+    tables.extend([
+        ("combiningClass", classes, 0),
+        ("decompose", decompositions, 0),
+        ("mirroringGlyph", mirroring_values(), 0),
+        ("isDefaultIgnorable", default_ignorable_values(), 0),
+    ])
     total = 0
     for method, values, default in tables:
         shift, first, second, first_width, second_width = compress(values)
@@ -289,6 +404,14 @@ def generate():
             f"  {default},",
             ");",
         ])
+    for name, values in (("decompositionData", pairs), ("compositionData", compositions)):
+        data = packed(values, 4)
+        total += len(data)
+        print(f"{name} {len(data)} bytes, entries {len(values)}")
+        expression = literal(data, 4, indent="")
+        expression[0] = f"final _{name} = {expression[0]}"
+        expression[-1] = ");"
+        lines.extend(["", f"// {len(data)} bytes.", *expression])
     print(f"All table payloads {total} bytes")
     return "\n".join(lines) + "\n"
 
