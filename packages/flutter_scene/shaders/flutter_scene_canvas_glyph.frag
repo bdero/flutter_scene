@@ -21,9 +21,17 @@ uniform TextInfo {
 }
 text_info;
 
-in vec2 v_em;     // the sample position in font units
+// The most curves a band list may hold; lib/src/text/glyph_curves.dart
+// refuses glyphs with more.
+const int kMaxBandCurves = 4096;
+
 in vec4 v_color;  // premultiplied RGBA
 in vec2 v_glyph;  // x the glyph's first texel, y units per em
+// The rows of the map from target pixels to font units (see the vertex
+// stage).
+in vec3 v_pixel_to_em0;
+in vec3 v_pixel_to_em1;
+in vec3 v_pixel_to_em2;
 
 out vec4 frag_color;
 
@@ -40,29 +48,29 @@ float FetchSlot(int glyph, int s) {
 
 // The parameter in [0, 1] where the monotone quadratic a t^2 + b t + c
 // equals target.
+// Single return, as these inline into loops (see Portable shader rules in
+// MATERIALS.md).
 float MonotoneRoot(float a, float b, float c, float target) {
   float cc = c - target;
-  if (abs(a) <= 1.0e-7 * abs(b)) {
-    return b == 0.0 ? 0.0 : clamp(-cc / b, 0.0, 1.0);
-  }
+  bool linear = abs(a) <= 1.0e-7 * abs(b);
+  float linear_root = b == 0.0 ? 0.0 : -cc / b;
   float q = -0.5 * (b + (b < 0.0 ? -1.0 : 1.0) *
                             sqrt(max(b * b - 4.0 * a * cc, 0.0)));
-  float t1 = q / a;
+  float safe_a = linear ? 1.0 : a;
+  float t1 = q / safe_a;
   float t2 = q == 0.0 ? t1 : cc / q;
   float d1 = max(-t1, t1 - 1.0);
   float d2 = max(-t2, t2 - 1.0);
-  return clamp(d1 <= d2 ? t1 : t2, 0.0, 1.0);
+  float root = linear ? linear_root : (d1 <= d2 ? t1 : t2);
+  return clamp(root, 0.0, 1.0);
 }
 
 // One stretch [s0, s1] of a curve's share of the box: the area between it
 // and the box's far side, signed by the curve's direction in v.
 float Stretch(float s0, float s1, vec3 cu, vec3 cv, bool left) {
-  if (s1 <= s0) return 0.0;
   float m = 0.5 * (s0 + s1);
   float delta = (cv.x * s1 + cv.y) * s1 - (cv.x * s0 + cv.y) * s0;
   float um = (cu.x * m + cu.y) * m + cu.z;
-  if (um <= -0.5) return left ? delta : 0.0;
-  if (um >= 0.5) return left ? 0.0 : -delta;
   // Two-point Gauss-Legendre is exact for the cubic u(t) v'(t).
   float r = (s1 - s0) * 0.28867513;
   float ta = m - r;
@@ -70,7 +78,10 @@ float Stretch(float s0, float s1, vec3 cu, vec3 cv, bool left) {
   float integral = 0.5 * (s1 - s0) *
       (((cu.x * ta + cu.y) * ta + cu.z) * (2.0 * cv.x * ta + cv.y) +
        ((cu.x * tb + cu.y) * tb + cu.z) * (2.0 * cv.x * tb + cv.y));
-  return left ? 0.5 * delta - integral : -(0.5 * delta + integral);
+  float inside = left ? 0.5 * delta - integral : -(0.5 * delta + integral);
+  float beside = um <= -0.5 ? (left ? delta : 0.0)
+               : (um >= 0.5 ? (left ? 0.0 : -delta) : inside);
+  return s1 <= s0 ? 0.0 : beside;
 }
 
 // The signed area the curves of one band list add inside the box, with the
@@ -86,7 +97,9 @@ float Band(int glyph, int band, float slice_lo, float slice_hi, vec2 p,
   float lo = (slice_lo - p.y) / box.y;
   float hi = (slice_hi - p.y) / box.y;
   float total = 0.0;
-  for (int i = 0; i < count; i++) {
+  // A constant bound with a dynamic break, as conformant ES drivers require.
+  for (int i = 0; i < kMaxBandCurves; i++) {
+    if (i >= count) break;
     int curve = glyph + int(FetchSlot(glyph, list + i) + 0.5);
     vec4 q12 = Fetch(curve);
     vec2 q3 = Fetch(curve + 1).xy;
@@ -138,7 +151,9 @@ float Coverage(vec2 p, vec2 box, int glyph) {
     // A footprint spanning many bands reads the every-curve list once.
     total = Band(glyph, bands, y0, y1, p, box);
   } else {
-    for (int b = b0; b <= b1; b++) {
+    for (int k = 0; k < 2; k++) {
+      int b = b0 + k;
+      if (b > b1) break;
       float lo = b == 0 ? y0 : max(y0, extents.y + float(b) * band_size);
       float hi = b == bands - 1 ? y1
                                 : min(y1, extents.y + float(b + 1) * band_size);
@@ -157,11 +172,17 @@ void main() {
   // so rotated and skewed text is exact area too. The font-aligned box is
   // exact under any scale without rotation, and measured 2.4 levels mean
   // error at 16 px rotated 17 degrees and 5.3 under a 0.35 skew.
-  vec2 dx = dFdx(v_em);
-  vec2 dy = dFdy(v_em);
+  // The sample's position in font units, from the pixel center rather than
+  // interpolated, so it is exact however coarsely vertices snap.
+  vec3 pixel = vec3(gl_FragCoord.xy, 1.0);
+  vec3 h = vec3(dot(v_pixel_to_em0, pixel), dot(v_pixel_to_em1, pixel),
+                dot(v_pixel_to_em2, pixel));
+  vec2 em = h.xy / h.z;
+  vec2 dx = dFdx(em);
+  vec2 dy = dFdy(em);
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
   int glyph = int(v_glyph.x + 0.5);
-  float coverage = Coverage(v_em, box, glyph);
+  float coverage = Coverage(em, box, glyph);
   // TODO(text-stem-darkening): darken stems of small scene-referred text
   // (in 3D and linear layers), which this display-referred gamma does not.
   frag_color = v_color * TextPreblend(coverage, v_color, text_info.params.xy);

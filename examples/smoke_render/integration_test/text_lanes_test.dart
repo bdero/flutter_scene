@@ -38,6 +38,7 @@ import 'package:scene_text/scene_text.dart';
 
 final DrawList2D _list = DrawList2D();
 final CanvasRenderer _renderer = CanvasRenderer();
+final CanvasRenderer _singleSample = CanvasRenderer(msaa: false);
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -65,6 +66,43 @@ void main() {
               await tester.runAsync(() => _render(layout, TextLane.curves, m))
                   as (Uint8List, int, int);
           final mirror = _mirror(layout, m, w, h);
+          // The same draw single sampled, which separates the coverage math
+          // from how a backend shades multisampled edges.
+          final (single, _, _) =
+              await tester.runAsync(
+                    () => _render(
+                      layout,
+                      TextLane.curves,
+                      List.of(entry.value),
+                      msaa: false,
+                    ),
+                  )
+                  as (Uint8List, int, int);
+          var singleVsMirror = 0, worst = 0, over2 = 0;
+          for (var p = 0; p < w * h; p++) {
+            final d = ((mirror[p] * 255).round() - single[p * 4 + 3]).abs();
+            if (d > 2) over2++;
+            if (d > singleVsMirror) {
+              singleVsMirror = d;
+              worst = p;
+            }
+          }
+          if (singleVsMirror > 2) {
+            // The worst pixel's row neighborhood, GPU over mirror.
+            final wx = worst % w, wy = worst ~/ w;
+            final gpuRow = [
+              for (var x = math.max(0, wx - 4); x < math.min(w, wx + 5); x++)
+                single[(wy * w + x) * 4 + 3],
+            ];
+            final mirrorRow = [
+              for (var x = math.max(0, wx - 4); x < math.min(w, wx + 5); x++)
+                (mirror[wy * w + x] * 255).round(),
+            ];
+            debugPrint(
+              'TEXT_LANES worst ($wx, $wy) of ${w}x$h over2=$over2 '
+              'gpu $gpuRow mirror $mirrorRow',
+            );
+          }
           final exact = _exact(layout, m, w, h, snapped: false);
           var vsMirror = 0, vsExact = 0;
           for (var p = 0; p < w * h; p++) {
@@ -80,7 +118,9 @@ void main() {
           }
           debugPrint(
             'TEXT_LANES $name ${size.toInt()}px curves ${entry.key} '
-            'gpu_vs_mirror=$vsMirror gpu_vs_exact=$vsExact',
+            'gpu_vs_mirror=$vsMirror gpu_vs_exact=$vsExact '
+            'single_sample_vs_mirror=$singleVsMirror '
+            'msaa=${_renderer.multisampled}',
           );
           expect(vsMirror, lessThanOrEqualTo(2), reason: entry.key);
           // The font-aligned footprint is exact only without rotation.
@@ -127,8 +167,9 @@ Future<TextLayout> _layout(String asset, String text, double size) async {
 Future<(Uint8List, int, int)> _render(
   TextLayout layout,
   TextLane lane,
-  List<double> m,
-) async {
+  List<double> m, {
+  bool msaa = true,
+}) async {
   // Size the image to the glyphs' ink, which can reach past the layout box,
   // and move it inside with a margin, so nothing is clipped.
   var minX = double.infinity, minY = double.infinity;
@@ -161,7 +202,7 @@ Future<(Uint8List, int, int)> _render(
     ..transform(m[0], m[1], m[2], m[3], m[4], m[5])
     ..drawText(layout, lane: lane);
   final recorder = ui.PictureRecorder();
-  _renderer.render(
+  (msaa ? _renderer : _singleSample).render(
     _list.records,
     ui.Canvas(recorder),
     ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),

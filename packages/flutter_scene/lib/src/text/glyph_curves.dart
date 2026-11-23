@@ -15,6 +15,11 @@ import 'package:scene_text/scene_text.dart';
 /// `(t % 1024, t ~/ 1024)`.
 const int kGlyphDataWidth = 1024;
 
+/// The most curves a glyph may have, which bounds the shader's loops.
+// TODO(text-curve-limit): draw glyphs past this from the atlas at their
+// size, or split them across several blocks, rather than not at all.
+const int kMaxGlyphCurves = 4096;
+
 /// The most bands, which bounds the texels a glyph's lists take.
 const int _maxBands = 16;
 
@@ -218,7 +223,7 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
   outline.replay(collector);
   final curves = _monotonePieces(collector.curves);
   final n = curves.length;
-  if (n == 0) return null;
+  if (n == 0 || n > kMaxGlyphCurves) return null;
 
   var minX = double.infinity, minY = double.infinity;
   var maxX = double.negativeInfinity, maxY = double.negativeInfinity;

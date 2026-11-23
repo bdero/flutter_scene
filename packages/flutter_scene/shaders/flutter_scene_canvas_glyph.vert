@@ -28,9 +28,14 @@ in vec4 i_color;   // premultiplied RGBA
 in vec4 i_extents; // the curve extents in font units, min xy then max xy
 in vec4 i_glyph;   // x the glyph's first data texel, y units per em
 
-out vec2 v_em;
 out vec4 v_color;
 out vec2 v_glyph;
+// Rows of the map from target pixels (x, y, 1), y down, to font units
+// (x, y, w); constant across the glyph, so rasterizer snapping cannot shift
+// it the way it shifts interpolated values.
+out vec3 v_pixel_to_em0;
+out vec3 v_pixel_to_em1;
+out vec3 v_pixel_to_em2;
 
 void main() {
   vec2 em = mix(i_extents.xy, i_extents.zw, corner);
@@ -56,18 +61,31 @@ void main() {
                 : 0.0;
   vec2 shift = d * normal;
   position += shift;
-  // Font units move by the inverse of the axes.
-  float det = i_axes.x * i_axes.w - i_axes.y * i_axes.z;
-  if (abs(det) > 0.0) {
-    em += vec2(i_axes.w * shift.x - i_axes.z * shift.y,
-               -i_axes.y * shift.x + i_axes.x * shift.y) / det;
-  }
-
   gl_Position = m * vec4(position, 0.0, 1.0);
   // Depth is the record's, as for quads, so a view that moves the layer
   // out of its plane (a perspective tilt) is not clipped by depth.
   gl_Position.z = i_origin.w * gl_Position.w;
-  v_em = em;
   v_color = i_color;
   v_glyph = i_glyph.xy;
+
+  // Font units to target pixels as a projective map: font units to layer
+  // (the record's axes and origin), layer to clip (the view's x, y and w
+  // rows), clip to pixels with row 0 at the top. Its inverse by adjugate,
+  // since WGSL has no matrix inverse.
+  mat3 em_to_layer = mat3(vec3(i_axes.xy, 0.0), vec3(i_axes.zw, 0.0),
+                          vec3(i_origin.xy, 1.0));
+  mat3 layer_to_clip = mat3(vec3(m[0][0], m[0][1], m[0][3]),
+                            vec3(m[1][0], m[1][1], m[1][3]),
+                            vec3(m[3][0], m[3][1], m[3][3]));
+  vec2 size = glyph_info.viewport.xy;
+  mat3 clip_to_pixels = mat3(vec3(0.5 * size.x, 0.0, 0.0),
+                             vec3(0.0, -0.5 * size.y, 0.0),
+                             vec3(0.5 * size.x, 0.5 * size.y, 1.0));
+  mat3 h = clip_to_pixels * layer_to_clip * em_to_layer;
+  vec3 c0 = h[0], c1 = h[1], c2 = h[2];
+  // Rows of the adjugate (the inverse up to scale, which the projective
+  // divide removes).
+  v_pixel_to_em0 = cross(c1, c2);
+  v_pixel_to_em1 = cross(c2, c0);
+  v_pixel_to_em2 = cross(c0, c1);
 }
