@@ -229,6 +229,8 @@ final class CanvasEncoder {
       baseShaderLibrary['CanvasGlyphVertex']!;
   static gpu.Shader get _glyphFragmentShader =>
       baseShaderLibrary['CanvasGlyphFragment']!;
+  static gpu.Shader get _textAtlasFragmentShader =>
+      baseShaderLibrary['CanvasTextAtlasFragment']!;
 
   static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
@@ -282,6 +284,7 @@ final class CanvasEncoder {
   }
 
   final Float32List _viewScratch = Float32List(16);
+  final Float32List _textScratch = Float32List(4);
   final Float32List _shapeScratch = Float32List(20);
 
   /// Draws [records] into [pass], whose color target is [targetWidth] by
@@ -332,12 +335,23 @@ final class CanvasEncoder {
           targetWidth,
           targetHeight,
           uniforms,
+          records,
         );
         boundKind = run.kind;
         boundTexture = null;
         boundFilter = null;
       }
-      if (run.kind == CanvasRecordKind.glyph) {
+      if (run.kind == CanvasRecordKind.textAtlas) {
+        final texture = run.texture!;
+        if (!identical(texture, boundTexture)) {
+          pass.bindTexture(
+            _textAtlasFragmentShader.cachedUniformSlot('glyph_coverage'),
+            texture,
+            sampler: _nearest,
+          );
+          boundTexture = texture;
+        }
+      } else if (run.kind == CanvasRecordKind.glyph) {
         // Glyph data is read with texelFetch, and float textures filtered
         // linearly are incomplete on WebGL2 without an extension.
         final texture = CurveGlyphCache.instance.texture();
@@ -390,7 +404,9 @@ final class CanvasEncoder {
         pass.setScissor(gpu.Scissor(width: targetWidth, height: targetHeight));
         boundScissor = false;
       }
-      final stride = run.kind == CanvasRecordKind.quad
+      final stride =
+          run.kind == CanvasRecordKind.quad ||
+              run.kind == CanvasRecordKind.textAtlas
           ? kQuadRecordBytes
           : kShapeRecordFloats * 4;
       pass.bindVertexBuffer(
@@ -413,6 +429,7 @@ final class CanvasEncoder {
     int targetWidth,
     int targetHeight,
     TransientWriter uniforms,
+    QuadRecordList records,
   ) {
     final (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
@@ -433,13 +450,30 @@ final class CanvasEncoder {
         kCanvasGlyphLayout,
         'GlyphInfo',
       ),
+      CanvasRecordKind.textAtlas => (
+        _vertexShader,
+        _textAtlasFragmentShader,
+        kCanvasQuadLayout,
+        'CanvasInfo',
+      ),
     };
     pass.bindPipeline(
       resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
     );
     activeRenderCounters.pipelineBinds++;
     bindVertexBufferCompat(pass, _unitQuad(), 6);
-    if (kind == CanvasRecordKind.quad) {
+    if (kind == CanvasRecordKind.glyph || kind == CanvasRecordKind.textAtlas) {
+      _textScratch
+        ..[0] = records.textContrast
+        ..[1] = records.textGamma
+        ..[2] = 0
+        ..[3] = 0;
+      pass.bindUniform(
+        fragmentShader.cachedUniformSlot('TextInfo'),
+        uniforms.emplace(scratchBytesOf(_textScratch)),
+      );
+    }
+    if (kind == CanvasRecordKind.quad || kind == CanvasRecordKind.textAtlas) {
       _viewScratch.setAll(0, viewTransform.storage);
       pass.bindUniform(
         vertexShader.cachedUniformSlot(block),

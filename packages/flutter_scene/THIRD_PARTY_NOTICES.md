@@ -83,3 +83,12 @@ Mapbox, under the ISC License:
 > LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
 > OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 > PERFORMANCE OF THIS SOFTWARE.
+
+## Text gamma
+
+The coverage correction in `shaders/text_gamma.glsl` follows the
+luminance-keyed text gamma model of [Skia](https://skia.org)
+(`src/core/SkMaskGamma.cpp`): coverage remapped so a blend in encoded
+color matches the linear-light blend against a background of the opposite
+luminance, with a contrast term that tapers as the text nears white. Skia is
+Copyright 2011 Google Inc., licensed under the BSD 3-Clause License.

@@ -152,9 +152,12 @@ Future<(Uint8List, int, int)> _render(
   m[4] += 6 - minX.floorToDouble();
   m[5] += 6 - minY.floorToDouble();
   final w = (maxX - minX).ceil() + 12, h = (maxY - minY).ceil() + 12;
+  // Exact-area coverage, which the references compute, so no text gamma.
   _list
     ..reset()
     ..devicePixelRatio = 1
+    ..textContrast = 0
+    ..textGamma = 1
     ..transform(m[0], m[1], m[2], m[3], m[4], m[5])
     ..drawText(layout, lane: lane);
   final recorder = ui.PictureRecorder();

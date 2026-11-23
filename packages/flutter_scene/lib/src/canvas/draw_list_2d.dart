@@ -24,6 +24,18 @@ import 'package:scene_text/scene_text.dart';
 /// example logical pixels with y down for a list drawn over a widget.
 /// Transforms compose like `dart:ui`'s `Canvas`, so `translate` then `rotate`
 /// rotates about the translated origin.
+/// [DrawList2D.textContrast]'s default. With [kDefaultTextGamma], fitted so
+/// Roboto at 11 to 16 px, white on black and black on white, carries within
+/// 6.4% of the ink Flutter's own text does on macOS (examples/text_lab,
+/// TEXT_LAB_GAMMA).
+// TODO(text-gamma-tuning): fit per platform (Android, Windows, Linux, web),
+// whose native text weights differ, and consider emboldening for the part of
+// macOS's weight that is dilation rather than gamma.
+const double kDefaultTextContrast = 1.5;
+
+/// [DrawList2D.textGamma]'s default.
+const double kDefaultTextGamma = 2.6;
+
 /// How [DrawList2D.drawText] draws glyphs.
 enum TextLane {
   /// The atlas for small text under a stable, screen-aligned scale, curves
@@ -620,6 +632,12 @@ final class DrawList2D {
   /// renders at.
   double devicePixelRatio = 1;
 
+  /// The contrast and gamma that text coverage is corrected with for
+  /// blending in display-encoded color (see shaders/text_gamma.glsl).
+  /// Contrast 0 and gamma 1 leave coverage as exact area.
+  double textContrast = kDefaultTextContrast;
+  double textGamma = kDefaultTextGamma;
+
   /// On-screen pixels per em at or below which [TextLane.auto] uses the
   /// atlas. A layout already on the atlas stays until [atlasLeavePpem].
   static const double atlasEnterPpem = 28;
@@ -652,6 +670,9 @@ final class DrawList2D {
     ui.Color? color,
     TextLane lane = TextLane.auto,
   }) {
+    records
+      ..textContrast = textContrast
+      ..textGamma = textGamma;
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
@@ -828,6 +849,7 @@ final class DrawList2D {
       g: g,
       b: b,
       a: a,
+      kind: CanvasRecordKind.textAtlas,
     );
   }
 

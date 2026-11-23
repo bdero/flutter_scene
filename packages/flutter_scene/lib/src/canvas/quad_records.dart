@@ -60,6 +60,10 @@ enum CanvasRecordKind {
 
   /// Curve-lane glyphs, two slots each, shaded from the glyph data texture.
   glyph,
+
+  /// Atlas-lane glyphs, one quad slot each, shaded from a single-channel
+  /// coverage page with text gamma.
+  textAtlas,
 }
 
 /// The analytic shapes, numbered as the shape shader reads them.
@@ -199,6 +203,11 @@ final class QuadRecordList {
     return _runs[index];
   }
 
+  /// The text gamma's contrast and gamma for glyph records (see
+  /// shaders/text_gamma.glsl); 0 and 1 leave coverage unchanged.
+  double textContrast = 0;
+  double textGamma = 1;
+
   /// Bumped on every change, so a consumer holding an upload can tell
   /// whether it is stale.
   int get version => _version;
@@ -248,9 +257,10 @@ final class QuadRecordList {
     required double a,
     int flags = 0,
     double depth = 0,
+    CanvasRecordKind kind = CanvasRecordKind.quad,
   }) {
     final run = _runFor(
-      CanvasRecordKind.quad,
+      kind,
       texture,
       filter,
       blendMode,

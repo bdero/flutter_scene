@@ -39,11 +39,8 @@ final class AtlasGlyph {
 final class AtlasPage {
   AtlasPage._();
 
-  // Premultiplied white at each pixel's coverage, so pages draw through
-  // the canvas quad pipeline with the text color as the tint.
-  // TODO(text-atlas-r8): store R8 coverage with a coverage pipeline, a
-  // quarter of the memory.
-  final Uint8List _pixels = Uint8List(kAtlasPageSize * kAtlasPageSize * 4);
+  // One coverage byte per pixel, which the text atlas pipeline reads.
+  final Uint8List _pixels = Uint8List(kAtlasPageSize * kAtlasPageSize);
   final List<(int, int, int)> _shelves = []; // (y, height, next x)
   int _shelfTop = 0;
   bool _dirty = true;
@@ -72,6 +69,7 @@ final class AtlasPage {
     gpu.StorageMode.hostVisible,
     kAtlasPageSize,
     kAtlasPageSize,
+    format: gpu.PixelFormat.r8UNormInt,
   );
 
   // TODO(text-region-upload): upload only the rects added since the last
@@ -177,14 +175,12 @@ final class GlyphAtlas {
     final (x, y) = at!;
     final pixels = page._pixels;
     for (var row = 0; row < height; row++) {
-      var o = ((y + row) * kAtlasPageSize + x) * 4;
+      final o = (y + row) * kAtlasPageSize + x;
       for (var col = 0; col < width; col++) {
-        final c = math.min(255, (coverage[row * width + col] * 255).round());
-        pixels[o] = c;
-        pixels[o + 1] = c;
-        pixels[o + 2] = c;
-        pixels[o + 3] = c;
-        o += 4;
+        pixels[o + col] = math.min(
+          255,
+          (coverage[row * width + col] * 255).round(),
+        );
       }
     }
     page._dirty = true;

@@ -32,6 +32,7 @@ import 'demo.dart';
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
 const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
 const bool _capture = bool.fromEnvironment('TEXT_LAB_CAPTURE');
+const bool _gamma = bool.fromEnvironment('TEXT_LAB_GAMMA');
 const String _fontList = String.fromEnvironment('TEXT_LAB_FONTS');
 
 const String _sample = 'Hamburgefonstiv Quartz & jumps 0123456789';
@@ -55,6 +56,10 @@ Future<void> main() async {
   if (_demo) {
     await _runDemo();
     return;
+  }
+  if (_gamma) {
+    await _gammaTuning();
+    exit(0);
   }
   final results = <Map<String, Object>>[];
   _routingCheck();
@@ -135,9 +140,12 @@ Future<Map<String, Object>> _check(
   final width = (maxX + 8).ceil(), height = (maxY + 8).ceil();
 
   final watch = Stopwatch()..start();
+  // Exact-area coverage, which the references compute, so no text gamma.
   _list
     ..reset()
     ..devicePixelRatio = 1
+    ..textContrast = 0
+    ..textGamma = 1
     ..transform(m[0], m[1], m[2], m[3], m[4], m[5])
     ..drawText(layout, lane: lane);
   final recordMicros = watch.elapsedMicroseconds;
@@ -414,4 +422,125 @@ void _routingCheck() {
     'TEXT_LAB routing settled=$settled animating=$animating '
     '(expect atlas/curves then curves/curves)',
   );
+}
+
+// Total ink of text against its background: the summed difference in
+// luminance from the background, over every pixel.
+double _ink(Uint8List rgba, double background) {
+  var sum = 0.0;
+  for (var p = 0; p < rgba.length; p += 4) {
+    final l =
+        (0.2126 * rgba[p] + 0.7152 * rgba[p + 1] + 0.0722 * rgba[p + 2]) / 255;
+    sum += (l - background).abs();
+  }
+  return sum;
+}
+
+Future<Uint8List> _pixels(void Function(ui.Canvas) draw, int w, int h) async {
+  final recorder = ui.PictureRecorder();
+  draw(ui.Canvas(recorder));
+  final image = await recorder.endRecording().toImage(w, h);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return bytes!.buffer.asUint8List();
+}
+
+// Compares the atlas lane's ink with Flutter's own text from the same font
+// bytes, white on black and black on white, across contrast and gamma, and
+// prints each pair's ratio, so the defaults can match the platform's look.
+Future<void> _gammaTuning() async {
+  final dir =
+      '${Platform.environment['HOME']}/projects/flutter/flutter/bin/cache/artifacts/material_fonts';
+  final bytes = File('$dir/Roboto-Regular.ttf').readAsBytesSync();
+  await ui.loadFontFromList(bytes, fontFamily: 'GammaRoboto');
+  final fonts = FontCollection()..add(bytes);
+  const text = 'Sphinx of black quartz, judge my vow. 0123456789';
+  const w = 420, h = 40;
+  final results = <String, double>{};
+  for (final size in [11.0, 13.0, 16.0]) {
+    for (final light in [true, false]) {
+      final fg = light ? 0xffffffff : 0xff000000;
+      final bg = light ? 0xff000000 : 0xffffffff;
+      final background = light ? 0.0 : 1.0;
+      final paragraph =
+          (ui.ParagraphBuilder(
+                  ui.ParagraphStyle(fontFamily: 'GammaRoboto', fontSize: size),
+                )
+                ..pushStyle(ui.TextStyle(color: ui.Color(fg)))
+                ..addText(text))
+              .build()
+            ..layout(const ui.ParagraphConstraints(width: 1000));
+      final reference = _ink(
+        await _pixels(
+          (c) {
+            c.drawColor(ui.Color(bg), ui.BlendMode.src);
+            c.drawParagraph(paragraph, const ui.Offset(4, 4));
+          },
+          w,
+          h,
+        ),
+        background,
+      );
+      final layout = TextLayout(fonts, [
+        StyledText(text, TextRunStyle(size: size, color: fg)),
+      ]);
+      for (final contrast in [0.0, 0.3, 0.6, 1.0, 1.5]) {
+        for (final gamma in [1.0, 1.4, 1.8, 2.2, 2.6, 3.0]) {
+          final ink = _ink(
+            await _pixels(
+              (c) {
+                c.drawColor(ui.Color(bg), ui.BlendMode.src);
+                _list
+                  ..reset()
+                  ..devicePixelRatio = 1
+                  ..textContrast = contrast
+                  ..textGamma = gamma
+                  ..drawText(layout, x: 4, y: 4, lane: TextLane.atlas);
+                _renderer.render(
+                  _list.records,
+                  c,
+                  const ui.Rect.fromLTWH(0, 0, w + 0.0, h + 0.0),
+                  pixelRatio: 1,
+                );
+              },
+              w,
+              h,
+            ),
+            background,
+          );
+          results['${size.toInt()} ${light ? 'light' : 'dark'} c$contrast g$gamma'] =
+              ink / reference;
+        }
+      }
+    }
+  }
+  // The pair whose worst ratio is nearest one across every case.
+  final pairs = <String, double>{};
+  results.forEach((key, ratio) {
+    final pair = key.split(' ').skip(2).join(' ');
+    final error = (math.log(ratio)).abs();
+    pairs[pair] = math.max(pairs[pair] ?? 0, error);
+  });
+  final ranked = pairs.entries.toList()
+    ..sort((a, b) => a.value.compareTo(b.value));
+  for (final entry in ranked.take(8)) {
+    final cases = results.entries
+        .where((e) => e.key.endsWith(entry.key))
+        .map(
+          (e) =>
+              '${e.key.split(' ').take(2).join(' ')}=${e.value.toStringAsFixed(3)}',
+        )
+        .join(' ');
+    debugPrint(
+      'TEXT_LAB gamma ${entry.key} worst=${math.exp(entry.value).toStringAsFixed(3)}x $cases',
+    );
+  }
+  final identity = results.entries
+      .where((e) => e.key.endsWith('c0.0 g1.0'))
+      .map(
+        (e) =>
+            '${e.key.split(' ').take(2).join(' ')}=${e.value.toStringAsFixed(3)}',
+      )
+      .join(' ');
+  debugPrint('TEXT_LAB gamma identity $identity');
 }

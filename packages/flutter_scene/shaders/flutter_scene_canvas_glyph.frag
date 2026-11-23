@@ -11,7 +11,15 @@
 
 precision highp float;
 
+#include <text_gamma.glsl>
+
 uniform highp sampler2D glyph_data;
+
+uniform TextInfo {
+  // x contrast, y gamma.
+  vec4 params;
+}
+text_info;
 
 in vec2 v_em;     // the sample position in font units
 in vec4 v_color;  // premultiplied RGBA
@@ -154,7 +162,7 @@ void main() {
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
   int glyph = int(v_glyph.x + 0.5);
   float coverage = Coverage(v_em, box, glyph);
-  // TODO(text-gamma): apply the luminance contrast table for display-referred
-  // text and stem darkening for scene-referred text.
-  frag_color = v_color * coverage;
+  // TODO(text-stem-darkening): darken stems of small scene-referred text
+  // (in 3D and linear layers), which this display-referred gamma does not.
+  frag_color = v_color * TextPreblend(coverage, v_color, text_info.params.xy);
 }

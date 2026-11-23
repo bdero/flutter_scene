@@ -63,6 +63,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_canvas_glyph.frag"
   },
+  "CanvasTextAtlasFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_text_atlas.frag"
+  },
   "StandardFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_standard.frag"
