@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/src/canvas/earcut.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:flutter_scene/src/canvas/polygon_fill.dart';
 import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/mesh.dart';
@@ -133,77 +134,12 @@ final class _RingFlattener implements PathSink {
   }
 }
 
-double _signedArea(Float64List ring) {
-  var sum = 0.0;
-  final n = ring.length ~/ 2;
-  for (var i = 0, j = n - 1; i < n; j = i++) {
-    sum += ring[j * 2] * ring[i * 2 + 1] - ring[i * 2] * ring[j * 2 + 1];
-  }
-  return sum / 2;
-}
-
-bool _contains(Float64List ring, double x, double y) {
-  var inside = false;
-  final n = ring.length ~/ 2;
-  for (var i = 0, j = n - 1; i < n; j = i++) {
-    final yi = ring[i * 2 + 1], yj = ring[j * 2 + 1];
-    if ((yi > y) == (yj > y)) continue;
-    final xi = ring[i * 2], xj = ring[j * 2];
-    if (x < xi + (y - yi) * (xj - xi) / (yj - yi)) inside = !inside;
-  }
-  return inside;
-}
-
-// A point just inside [ring] (whose signed area is [area]): the middle of
-// its longest edge, nudged toward the interior. A vertex can sit on another
-// ring that touches this one, where containment is ambiguous.
-(double, double) _interiorPoint(Float64List ring, double area) {
-  final n = ring.length ~/ 2;
-  var best = 0, bestLength = -1.0;
-  for (var i = 0; i < n; i++) {
-    final j = (i + 1) % n;
-    final dx = ring[j * 2] - ring[i * 2],
-        dy = ring[j * 2 + 1] - ring[i * 2 + 1];
-    final length = dx * dx + dy * dy;
-    if (length > bestLength) {
-      bestLength = length;
-      best = i;
-    }
-  }
-  final j = (best + 1) % n;
-  final dx = ring[j * 2] - ring[best * 2];
-  final dy = ring[j * 2 + 1] - ring[best * 2 + 1];
-  // The interior is left of travel for a counterclockwise ring.
-  final sign = area > 0 ? 1.0 : -1.0;
-  const nudge = 1e-4;
-  return (
-    (ring[best * 2] + ring[j * 2]) / 2 - dy * nudge * sign,
-    (ring[best * 2 + 1] + ring[j * 2 + 1]) / 2 + dx * nudge * sign,
-  );
-}
-
-Float64List _reversed(Float64List ring) {
-  final n = ring.length ~/ 2;
-  final out = Float64List(ring.length);
-  for (var i = 0; i < n; i++) {
-    out[i * 2] = ring[(n - 1 - i) * 2];
-    out[i * 2 + 1] = ring[(n - 1 - i) * 2 + 1];
-  }
-  return out;
-}
-
 /// The filled regions of [outline], its curves flattened to within
 /// [tolerance] outline units. With [flipY], outline y is negated first, so
 /// y-down outlines (a [TextLayout]'s placed outlines) come out y up.
 ///
-/// Rings are classified by how many others contain them, so a ring inside
-/// an even number of rings is an outer ring and one inside an odd number is
-/// a hole of its innermost container, which fills non-overlapping contours
-/// the same as both fill rules.
-// TODO(text-overlap-union): union overlapping contours under nonzero first;
-// two same-direction contours that overlap classify as an outer ring and a
-// hole here. Overlaps left 16 of Roboto's 1275 glyphs, 204 of SF's 2915 and
-// 224 of Arial Unicode's 50351 filling the wrong area (Georgia none).
+/// Contours resolve under the nonzero rule, so overlapping, crossing and
+/// touching contours (variable fonts keep them) union into simple rings.
 List<OutlinePolygon> polygonsOfOutline(
   GlyphOutline outline, {
   double tolerance = 0.5,
@@ -212,39 +148,10 @@ List<OutlinePolygon> polygonsOfOutline(
   final flattener = _RingFlattener(tolerance, flipY);
   outline.replay(flattener);
   flattener._finish();
-  final rings = flattener.rings;
-  final areas = [for (final r in rings) _signedArea(r)];
-  final depth = List.filled(rings.length, 0);
-  final parent = List.filled(rings.length, -1);
-  for (var i = 0; i < rings.length; i++) {
-    if (areas[i] == 0) continue;
-    final (x, y) = _interiorPoint(rings[i], areas[i]);
-    var smallest = double.infinity;
-    for (var j = 0; j < rings.length; j++) {
-      if (i == j || areas[j].abs() <= areas[i].abs()) continue;
-      if (!_contains(rings[j], x, y)) continue;
-      depth[i]++;
-      if (areas[j].abs() < smallest) {
-        smallest = areas[j].abs();
-        parent[i] = j;
-      }
-    }
-  }
-  final polygons = <int, OutlinePolygon>{};
-  for (var i = 0; i < rings.length; i++) {
-    if (depth[i].isOdd || areas[i] == 0) continue;
-    polygons[i] = OutlinePolygon(
-      areas[i] > 0 ? rings[i] : _reversed(rings[i]),
-      [],
-    );
-  }
-  for (var i = 0; i < rings.length; i++) {
-    if (depth[i].isEven || areas[i] == 0) continue;
-    final owner = polygons[parent[i]];
-    if (owner == null) continue;
-    owner.holes.add(areas[i] < 0 ? rings[i] : _reversed(rings[i]));
-  }
-  return polygons.values.toList();
+  return [
+    for (final p in resolveFill(flattener.rings))
+      OutlinePolygon(p.outer, p.holes),
+  ];
 }
 
 /// [outline]'s contours as the canvas stroker and flattener take them, each

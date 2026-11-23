@@ -52,9 +52,11 @@ final class CurveGlyphCache {
     final glyphs = _faces.putIfAbsent(face, () => {});
     if (glyphs.containsKey(glyph)) return glyphs[glyph];
     final encoded = encodeGlyphCurves(face.outline(glyph));
-    // TODO(text-overlap-union): union a glyph's contours under nonzero
-    // before encoding when face.overlaps(glyph), since summed crossings
-    // over-cover pixels where overlapping contours' edges meet.
+    // TODO(text-overlap-union): summed crossings over-cover the few pixels
+    // where overlapping contours' edges cross (the clamp keeps interiors
+    // right). Union the curves themselves (resolveFill does it for flattened
+    // rings) by splitting quadratics at their crossings, so the lane stays
+    // exact; the atlas raster has the same gap.
     if (encoded == null) return glyphs[glyph] = null;
     final location = _used;
     final needed = (location + encoded.texelCount) * 4;
