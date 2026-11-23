@@ -253,6 +253,51 @@ void main() {
       _expectRecovers(0, 1240, [_cubic(-140, 1240, -360, 1040, -360, 720)]);
     });
 
+    test('recovers a tiny curve between longer ones', () {
+      // Even samples across a window from the tiny curve's start can all
+      // land on the next curve and fit it.
+      for (final (length, amplitude) in [(0.03, 0.005), (0.05, 0.004)]) {
+        _expectRecovers(-48, 30, [
+          _cubic(-47.3, 30.1, -46.6, 30.6, -46, 31),
+          _cubic(
+            -46 + length / 3,
+            31 + amplitude,
+            -46 + length * 2 / 3,
+            31 - amplitude,
+            -46 + length,
+            31,
+          ),
+          _cubic(
+            -46 + length + 0.6,
+            31.2,
+            -46 + length + 1.4,
+            32,
+            -46 + length + 2,
+            33,
+          ),
+          _line(-48, 36),
+        ], close: true);
+      }
+    });
+
+    test('ends a curve of several pieces at the corner after it', () {
+      // Sliding the end along its tangent barely moves the samples, so
+      // the corner places it.
+      _expectRecovers(0, 0, [
+        _cubic(60, 0, 100, 30, 120, 80),
+        _cubic(125, 70, 136, 62, 150, 60),
+        _line(150, 120),
+      ], close: true);
+    });
+
+    test('keeps a short segment closing a contour after a curve', () {
+      _expectRecovers(-40, 10, [
+        _line(-40, -20),
+        _cubic(-20, -40, 10, -30, 25, 9.2),
+        _cubic(20, 20, 0, 15, -40, 10.002),
+      ], close: true);
+    });
+
     test('recovers arcs added by addArc', () {
       final path = ui.Path()
         ..addArc(const ui.Rect.fromLTWH(0, 0, 200, 120), 0.3, 1.2);
