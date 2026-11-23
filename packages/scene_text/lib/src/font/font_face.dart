@@ -4,6 +4,7 @@ import 'cff.dart';
 import 'cmap.dart';
 import 'font_data.dart';
 import 'glyf.dart';
+import 'glyph_names.dart';
 import 'gvar.dart';
 import 'kerning.dart';
 import 'outline.dart';
@@ -316,6 +317,24 @@ final class FontFace {
 
   /// The glyph for [codePoint], or 0 (`.notdef`) when the face lacks it.
   int glyphOf(int codePoint) => _cmap?.glyphOf(codePoint) ?? 0;
+
+  /// The glyph for a Unicode variation sequence, or null when unsupported.
+  int? variationGlyphOf(int codePoint, int selector) =>
+      _variationMap?.glyphOf(codePoint, selector, glyphOf);
+
+  late final VariationCharacterMap? _variationMap = _table('cmap') == null
+      ? null
+      : VariationCharacterMap.parse(_table('cmap')!);
+
+  /// The stored post name, then the name-keyed CFF charset name, or null.
+  String? glyphName(int glyph) {
+    if (glyph < 0 || glyph >= glyphCount) return null;
+    return _postNames?.glyphName(glyph) ?? _cff?.glyphName(glyph);
+  }
+
+  late final PostGlyphNames? _postNames = _table('post') == null
+      ? null
+      : PostGlyphNames.parse(_table('post')!);
 
   /// The horizontal advance of [glyph] in font units.
   double advanceOf(int glyph) {

@@ -144,3 +144,132 @@ final class _SymbolMap extends CharacterMap {
     return _inner.glyphOf(0xf000 + c);
   }
 }
+
+final _variationMapCache = Expando<_VariationMapEntry>();
+
+/// The default and non-default mappings of cmap format 14.
+final class VariationCharacterMap {
+  VariationCharacterMap._(this.records);
+
+  /// Reads the first Unicode variation subtable, or null when absent.
+  static VariationCharacterMap? parse(FontBytes cmap) {
+    final cached = _variationMapCache[cmap.data];
+    if (cached != null) return cached.value;
+    VariationCharacterMap? value;
+    try {
+      final count = cmap.u16(2).clamp(0, (cmap.length - 4) ~/ 8);
+      for (var i = 0; i < count; i++) {
+        final record = 4 + i * 8;
+        if (cmap.u16(record) != 0 || cmap.u16(record + 2) != 5) continue;
+        final offset = cmap.u32(record + 4);
+        try {
+          final data = cmap.from(offset);
+          if (data.u16(0) != 14) continue;
+          final length = data.u32(2);
+          if (length < 10) continue;
+          value = _read(data.sub(0, length.clamp(0, data.length)));
+          break;
+        } on FontFormatException {
+          continue;
+        }
+      }
+    } on FontFormatException {
+      value = null;
+    }
+    _variationMapCache[cmap.data] = _VariationMapEntry(value);
+    return value;
+  }
+
+  static VariationCharacterMap _read(FontBytes data) {
+    // OpenType 1.9.1, cmap table, format 14.
+    final count = data.u32(6).clamp(0, (data.length - 10) ~/ 11);
+    final defaultCache = <int, List<({int first, int last})>>{};
+    final nonDefaultCache = <int, Map<int, int>>{};
+    List<({int first, int last})> defaultsAt(int offset) =>
+        defaultCache.putIfAbsent(offset, () {
+          final ranges = <({int first, int last})>[];
+          if (offset != 0) {
+            try {
+              final part = data.from(offset);
+              final count = part.u32(0).clamp(0, (part.length - 4) ~/ 4);
+              for (var i = 0; i < count; i++) {
+                final first = part.u24(4 + i * 4);
+                ranges.add((first: first, last: first + part.u8(7 + i * 4)));
+              }
+            } on FontFormatException {
+              ranges.clear();
+            }
+          }
+          return List.unmodifiable(ranges);
+        });
+    Map<int, int> nonDefaultsAt(int offset) =>
+        nonDefaultCache.putIfAbsent(offset, () {
+          final mappings = <int, int>{};
+          if (offset != 0) {
+            try {
+              final part = data.from(offset);
+              final count = part.u32(0).clamp(0, (part.length - 4) ~/ 5);
+              for (var i = 0; i < count; i++) {
+                mappings[part.u24(4 + i * 5)] = part.u16(7 + i * 5);
+              }
+            } on FontFormatException {
+              mappings.clear();
+            }
+          }
+          return Map.unmodifiable(mappings);
+        });
+    return VariationCharacterMap._(
+      List.unmodifiable([
+        for (var i = 0; i < count; i++)
+          VariationSelectorRecord._(
+            data.u24(10 + i * 11),
+            defaultsAt(data.u32(13 + i * 11)),
+            nonDefaultsAt(data.u32(17 + i * 11)),
+          ),
+      ]),
+    );
+  }
+
+  /// Selector records in table order.
+  final List<VariationSelectorRecord> records;
+
+  /// Resolves a sequence, using [nominalGlyphOf] for a default UVS.
+  int? glyphOf(int codePoint, int selector, int Function(int) nominalGlyphOf) {
+    if (codePoint < 0 || codePoint > 0x10ffff) return null;
+    for (final record in records) {
+      if (record.selector != selector) continue;
+      final glyph = record.nonDefaultMappings[codePoint];
+      if (glyph != null) return glyph;
+      for (final range in record.defaultRanges) {
+        if (codePoint >= range.first && codePoint <= range.last) {
+          return nominalGlyphOf(codePoint);
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+}
+
+/// Mappings for one Unicode variation selector.
+final class VariationSelectorRecord {
+  VariationSelectorRecord._(
+    this.selector,
+    this.defaultRanges,
+    this.nonDefaultMappings,
+  );
+
+  /// The Unicode scalar value of the variation selector.
+  final int selector;
+
+  /// Inclusive ranges using the nominal character map.
+  final List<({int first, int last})> defaultRanges;
+
+  /// Explicit code point to glyph mappings.
+  final Map<int, int> nonDefaultMappings;
+}
+
+final class _VariationMapEntry {
+  const _VariationMapEntry(this.value);
+  final VariationCharacterMap? value;
+}
