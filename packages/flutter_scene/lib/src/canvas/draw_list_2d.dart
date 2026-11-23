@@ -730,6 +730,43 @@ final class DrawList2D {
           a: a,
         );
       }
+      final style = run.style;
+      if (style.underline || style.strikethrough || style.overline) {
+        _decorations(run, x, y, color ?? ui.Color(argb), ta, td);
+      }
+    }
+  }
+
+  // Draws [run]'s underline, strikethrough and overline from its font's
+  // metrics, each at least a device pixel thick, under the current
+  // transform (whose scale is [sx] by [sy]).
+  void _decorations(
+    GlyphRun run,
+    double x,
+    double y,
+    ui.Color color,
+    double sx,
+    double sy,
+  ) {
+    final m = run.face.metrics;
+    final s = run.scale;
+    final minimum = 1 / (math.max(sx.abs(), sy.abs()) * devicePixelRatio);
+    // [top] is the line's top above the baseline in font units.
+    void line(double top, double thickness) {
+      final t = math.max(thickness * s, minimum);
+      final y0 = y + run.baseline - top * s;
+      drawRect(
+        ui.Rect.fromLTRB(x + run.left, y0, x + run.right, y0 + t),
+        color,
+        antiAlias: true,
+      );
+    }
+
+    final style = run.style;
+    if (style.underline) line(m.underlinePosition, m.underlineThickness);
+    if (style.strikethrough) line(m.strikeoutPosition, m.strikeoutThickness);
+    if (style.overline) {
+      line(m.ascender + m.underlineThickness, m.underlineThickness);
     }
   }
 

@@ -20,28 +20,51 @@ import 'package:flutter_scene/src/text/text_geometry.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-const String demoText =
-    'Sphinx of black quartz, judge my vow. The five boxing wizards jump '
-    'quickly. Pack my box with five dozen liquor jugs!';
-
 const double _paragraphSize = 16;
 const double _paragraphWidth = 300;
 
+// The paragraph in spans, two of them decorated.
+const List<(String, bool, bool)> _demoSpans = [
+  ('Sphinx of black quartz, ', false, false),
+  ('judge my vow', true, false),
+  ('. The five boxing wizards jump ', false, false),
+  ('quickly', false, true),
+  ('. Pack my box with five dozen liquor jugs!', false, false),
+];
+
 TextLayout _demoLayout(FontCollection fonts) => TextLayout(fonts, [
-  const StyledText(
-    demoText,
-    TextRunStyle(size: _paragraphSize, color: 0xffeef2ff),
-  ),
+  for (final (text, underline, strike) in _demoSpans)
+    StyledText(
+      text,
+      TextRunStyle(
+        size: _paragraphSize,
+        color: 0xffeef2ff,
+        underline: underline,
+        strikethrough: strike,
+      ),
+    ),
 ], maxWidth: _paragraphWidth);
 
-ui.Paragraph _demoParagraph(String family) =>
-    (ui.ParagraphBuilder(
-            ui.ParagraphStyle(fontFamily: family, fontSize: _paragraphSize),
-          )
-          ..pushStyle(ui.TextStyle(color: const Color(0xffeef2ff)))
-          ..addText(demoText))
-        .build()
-      ..layout(const ui.ParagraphConstraints(width: _paragraphWidth));
+ui.Paragraph _demoParagraph(String family) {
+  final builder = ui.ParagraphBuilder(
+    ui.ParagraphStyle(fontFamily: family, fontSize: _paragraphSize),
+  );
+  for (final (text, underline, strike) in _demoSpans) {
+    builder
+      ..pushStyle(
+        ui.TextStyle(
+          color: const Color(0xffeef2ff),
+          decoration: underline
+              ? ui.TextDecoration.underline
+              : (strike ? ui.TextDecoration.lineThrough : null),
+        ),
+      )
+      ..addText(text)
+      ..pop();
+  }
+  return builder.build()
+    ..layout(const ui.ParagraphConstraints(width: _paragraphWidth));
+}
 
 /// The extruded word in a lit scene, and the node that turns it.
 Future<(Scene, Node)> _demoScene(

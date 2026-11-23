@@ -96,4 +96,20 @@ void main() {
     expect(a.bottom, closeTo(8.5 - 7, 1e-9));
     expect(a.top, closeTo(8.5, 1e-9));
   });
+
+  test('gives runs their pen extent and baseline', () {
+    final layout = TextLayout(fonts, [
+      const StyledText('AV', style),
+      StyledText('A', style.copyWith(underline: true)),
+    ]);
+    final first = layout.runs[0], second = layout.runs[1];
+    expect(first.left, 0);
+    // A kerned against V, but V keeps its full advance, since kerning does
+    // not cross the style change.
+    expect(first.right, closeTo(5.2 + 6, 1e-9));
+    expect(second.left, closeTo(first.right, 1e-9));
+    expect(second.right, closeTo(first.right + 6, 1e-9));
+    expect(second.baseline, closeTo(8.5, 1e-9));
+    expect(second.style.underline, isTrue);
+  });
 }

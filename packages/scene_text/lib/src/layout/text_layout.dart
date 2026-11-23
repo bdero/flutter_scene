@@ -17,6 +17,9 @@ final class TextRunStyle {
     this.wordSpacing = 0,
     this.height,
     this.color = 0xff000000,
+    this.underline = false,
+    this.strikethrough = false,
+    this.overline = false,
   });
 
   /// The font family, or null for the collection's first fallback face.
@@ -43,6 +46,10 @@ final class TextRunStyle {
   /// The color as 32-bit ARGB.
   final int color;
 
+  /// Whether lines under, through and over the run draw, at the positions
+  /// and thicknesses the font's metrics give.
+  final bool underline, strikethrough, overline;
+
   TextRunStyle copyWith({
     String? family,
     double? size,
@@ -52,6 +59,9 @@ final class TextRunStyle {
     double? wordSpacing,
     double? height,
     int? color,
+    bool? underline,
+    bool? strikethrough,
+    bool? overline,
   }) => TextRunStyle(
     family: family ?? this.family,
     size: size ?? this.size,
@@ -61,6 +71,9 @@ final class TextRunStyle {
     wordSpacing: wordSpacing ?? this.wordSpacing,
     height: height ?? this.height,
     color: color ?? this.color,
+    underline: underline ?? this.underline,
+    strikethrough: strikethrough ?? this.strikethrough,
+    overline: overline ?? this.overline,
   );
 }
 
@@ -124,6 +137,9 @@ final class GlyphRun {
     required this.glyphs,
     required this.positions,
     required this.clusters,
+    required this.left,
+    required this.right,
+    required this.baseline,
   });
 
   final FontFace face;
@@ -142,6 +158,12 @@ final class GlyphRun {
 
   /// The UTF-16 index where each glyph's cluster starts.
   final Int32List clusters;
+
+  /// The pen's start and end along the line, in layout units.
+  final double left, right;
+
+  /// The run's line's baseline, y down.
+  final double baseline;
 
   int get length => glyphs.length;
 
@@ -361,6 +383,7 @@ final class TextLayout {
           runEnd++;
         }
         final n = runEnd - e;
+        final runLeft = x;
         final glyphs = Int32List(n);
         final positions = Float64List(n * 2);
         final clusters = Int32List(n);
@@ -381,6 +404,9 @@ final class TextLayout {
             glyphs: glyphs,
             positions: positions,
             clusters: clusters,
+            left: runLeft,
+            right: x,
+            baseline: baseline,
           ),
         );
         glyphBase += n;
