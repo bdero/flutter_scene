@@ -340,6 +340,19 @@ void main() {
       }
     });
 
+    test('ends a closed contour at a closing line shorter than a float', () {
+      // Long enough that a float step near its end is 2.4e-4, more than
+      // the closing line, which meets the last curve at a corner.
+      final path = _build(0, -600, [
+        _cubic(331, -600, 600, -331, 600, 0),
+        _cubic(600, 331, 331, 600, 0, 600),
+        _cubic(-331, 600, -600, 331, -600, 0),
+        _cubic(-600, -331, -331, -600.0001, 0, -600.0001),
+      ], close: true);
+      final contour = contoursOfPath(path)!.single;
+      expect(contour.verbs, List.filled(4, PathVerb.cubic));
+    });
+
     test('recovers arcs added by addArc', () {
       final path = ui.Path()
         ..addArc(const ui.Rect.fromLTWH(0, 0, 200, 120), 0.3, 1.2);

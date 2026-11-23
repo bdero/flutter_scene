@@ -132,7 +132,11 @@ final class PathRecovery {
       _failed = true;
       return;
     }
-    if (contour.a < metric.length) return;
+    // A curve ending a few floats short of the contour's end leaves less
+    // than the distances there resolve, such as a closing line shorter
+    // than a float step, which cannot be measured, so the contour ends.
+    final left = metric.length - contour.a;
+    if (left > (contour.exact ? 0 : _ulp(metric.length) * 4)) return;
     _contours.add(_finish(contour));
     _contour = null;
     _index++;
