@@ -1388,8 +1388,9 @@ final class SceneCanvas implements ui.Canvas {
   // for a curve), so a frame spends about this long on it. A path that
   // outlasts the rest of the budget falls back and resumes in later frames.
   // TODO(scene-canvas-curves): a curve's fit runs whole, so a frame can
-  // overshoot by one curve (up to about 2 ms for detailed SVG icons in a
-  // debug build); yield inside recoverCurve if that shows as jank.
+  // overshoot by one curve, up to about 6 ms for detailed SVG icons drawn
+  // 600 px wide (the curves that land off their true ends). Make those
+  // cheaper, or yield inside recoverCurve.
   static const int _pathBudgetMicros = 2000;
   int _pathMicros = 0;
   int _pathBudgetFrame = -1;
