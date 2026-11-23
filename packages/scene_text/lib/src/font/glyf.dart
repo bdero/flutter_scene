@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'font_data.dart';
+import 'gvar.dart';
 import 'outline.dart';
 
 const int _onCurve = 0x01;
@@ -29,6 +30,7 @@ const int glyfOverlapCompound = 0x0400;
 /// glyph may have.
 const int _maxDepth = 16;
 const int _maxPoints = 1 << 16;
+const int _maxComponents = 1 << 16;
 
 /// A glyph's points after decomposing components: contour end indices, and
 /// per point its position and flags.
@@ -39,6 +41,8 @@ final class GlyfPoints {
     this.flags,
     this.endPoints, {
     this.overlaps = false,
+    this.phantomLeftDelta = 0,
+    this.advanceDelta = 0,
   });
 
   final Float64List x;
@@ -53,6 +57,12 @@ final class GlyfPoints {
   /// Whether the font marks the glyph's contours or components as
   /// overlapping.
   final bool overlaps;
+
+  /// The left horizontal phantom point's variation adjustment.
+  final double phantomLeftDelta;
+
+  /// The advance adjustment from the horizontal phantom points.
+  final double advanceDelta;
 
   int get length => x.length;
 }
@@ -73,6 +83,7 @@ final class GlyfTable {
 
   static Uint32List _readLoca(FontBytes loca, bool long, int numGlyphs) {
     final count = numGlyphs + 1;
+    loca.check(0, count * (long ? 4 : 2));
     final out = Uint32List(count);
     for (var i = 0; i < count; i++) {
       out[i] = long ? loca.u32(i * 4) : loca.u16(i * 2) * 2;
@@ -91,9 +102,20 @@ final class GlyfTable {
   }
 
   /// The glyph's decomposed points, or null for an empty glyph.
-  GlyfPoints? points(int glyph) {
+  GlyfPoints? points(
+    int glyph, {
+    GvarTable? variations,
+    Float64List? coordinates,
+  }) {
     final out = _PointList();
-    final overlaps = _append(glyph, out, 0);
+    final overlaps = _append(
+      glyph,
+      out,
+      0,
+      variations,
+      coordinates,
+      _ComponentBudget(),
+    );
     if (out.length == 0) return null;
     return GlyfPoints(
       Float64List.fromList(out.x),
@@ -101,7 +123,20 @@ final class GlyfTable {
       Uint8List.fromList(out.flags),
       out.ends,
       overlaps: overlaps,
+      phantomLeftDelta: out.phantomLeftDelta,
+      advanceDelta: out.advanceDelta,
     );
+  }
+
+  /// The advance adjustment from the glyph's horizontal phantom points.
+  double advanceDelta(
+    int glyph,
+    GvarTable variations,
+    Float64List coordinates,
+  ) {
+    final out = _PointList();
+    _append(glyph, out, 0, variations, coordinates, _ComponentBudget());
+    return out.advanceDelta;
   }
 
   /// Whether the glyph is a composite.
@@ -110,23 +145,59 @@ final class GlyfTable {
     return data != null && data.i16(0) < 0;
   }
 
+  /// The default horizontal bound used to place the left phantom point.
+  int xMin(int glyph) => _glyph(glyph)?.i16(2) ?? 0;
+
   // Appends [glyph]'s points to [out], returning whether any part is marked
   // overlapping.
-  bool _append(int glyph, _PointList out, int depth) {
+  bool _append(
+    int glyph,
+    _PointList out,
+    int depth,
+    GvarTable? variations,
+    Float64List? coordinates,
+    _ComponentBudget budget,
+  ) {
     if (depth > _maxDepth) {
       throw const FontFormatException('glyph components nest too deeply');
     }
     final data = _glyph(glyph);
-    if (data == null) return false;
+    if (data == null) {
+      if (variations != null && coordinates != null) {
+        out.setPhantoms(variations.apply(glyph, [], [], [], coordinates), 0);
+      }
+      return false;
+    }
     final contours = data.i16(0);
     return contours >= 0
-        ? _appendSimple(data, contours, out)
-        : _appendComposite(data, out, depth);
+        ? _appendSimple(data, glyph, contours, out, variations, coordinates)
+        : _appendComposite(
+            data,
+            glyph,
+            out,
+            depth,
+            variations,
+            coordinates,
+            budget,
+          );
   }
 
-  bool _appendSimple(FontBytes data, int contours, _PointList out) {
-    if (contours == 0) return false;
+  bool _appendSimple(
+    FontBytes data,
+    int glyph,
+    int contours,
+    _PointList out,
+    GvarTable? variations,
+    Float64List? coordinates,
+  ) {
+    if (contours == 0) {
+      if (variations != null && coordinates != null) {
+        out.setPhantoms(variations.apply(glyph, [], [], [], coordinates), 0);
+      }
+      return false;
+    }
     final base = out.length;
+    data.check(10, contours * 2 + 2);
     var o = 10;
     final ends = <int>[];
     var last = -1;
@@ -158,7 +229,7 @@ final class GlyfTable {
       }
     }
     var x = 0;
-    final xs = Int32List(count);
+    final xs = Float64List(count), ys = Float64List(count);
     for (var i = 0; i < count; i++) {
       final f = flags[i];
       if (f & _xShort != 0) {
@@ -168,7 +239,7 @@ final class GlyfTable {
         x += data.i16(o);
         o += 2;
       }
-      xs[i] = x;
+      xs[i] = x.toDouble();
     }
     var y = 0;
     for (var i = 0; i < count; i++) {
@@ -180,7 +251,18 @@ final class GlyfTable {
         y += data.i16(o);
         o += 2;
       }
-      out.add(xs[i].toDouble(), y.toDouble(), f & (_onCurve | _cubic));
+      ys[i] = y.toDouble();
+    }
+    final delta = variations != null && coordinates != null
+        ? variations.apply(glyph, xs, ys, ends, coordinates)
+        : null;
+    if (delta != null) out.setPhantoms(delta, count);
+    for (var i = 0; i < count; i++) {
+      out.add(
+        delta?.x[i] ?? xs[i],
+        delta?.y[i] ?? ys[i],
+        flags[i] & (_onCurve | _cubic),
+      );
     }
     for (final end in ends) {
       out.ends.add(base + end);
@@ -188,10 +270,20 @@ final class GlyfTable {
     return overlaps;
   }
 
-  bool _appendComposite(FontBytes data, _PointList out, int depth) {
+  bool _appendComposite(
+    FontBytes data,
+    int glyph,
+    _PointList out,
+    int depth,
+    GvarTable? variations,
+    Float64List? coordinates,
+    _ComponentBudget budget,
+  ) {
     var o = 10;
     var overlaps = false;
+    final components = <_Component>[];
     while (true) {
+      budget.consume();
       final flags = data.u16(o);
       final component = data.u16(o + 2);
       o += 4;
@@ -207,7 +299,6 @@ final class GlyfTable {
         o += 2;
       }
       var a = 1.0, b = 0.0, c = 0.0, d = 1.0;
-      var transformed = true;
       if (flags & _haveScale != 0) {
         a = d = data.f2dot14(o);
         o += 2;
@@ -221,12 +312,38 @@ final class GlyfTable {
         c = data.f2dot14(o + 4);
         d = data.f2dot14(o + 6);
         o += 8;
-      } else {
-        transformed = false;
       }
-
+      components.add(_Component(flags, component, arg1, arg2, a, b, c, d));
+      if (flags & _moreComponents == 0) break;
+    }
+    final delta = variations != null && coordinates != null
+        ? variations.apply(
+            glyph,
+            [for (final c in components) c.arg1.toDouble()],
+            [for (final c in components) c.arg2.toDouble()],
+            [],
+            coordinates,
+          )
+        : null;
+    if (delta != null) out.setPhantoms(delta, components.length);
+    for (var p = 0; p < components.length; p++) {
+      final component = components[p];
+      final flags = component.flags;
+      final arg1 = component.arg1, arg2 = component.arg2;
+      final a = component.a, b = component.b, c = component.c, d = component.d;
+      final transformed =
+          flags & (_haveScale | _haveXYScale | _haveTwoByTwo) != 0;
       final child = _PointList();
-      if (_append(component, child, depth + 1)) overlaps = true;
+      if (_append(
+        component.glyph,
+        child,
+        depth + 1,
+        variations,
+        coordinates,
+        budget,
+      )) {
+        overlaps = true;
+      }
       if (transformed) {
         for (var i = 0; i < child.length; i++) {
           final x = child.x[i], y = child.y[i];
@@ -236,13 +353,15 @@ final class GlyfTable {
       }
       double dx, dy;
       if (flags & _argsAreXY != 0) {
+        final offsetX = delta?.x[p] ?? arg1.toDouble();
+        final offsetY = delta?.y[p] ?? arg2.toDouble();
         if (transformed && flags & _scaledOffset != 0) {
           // The offset is in the component's space and scales with it.
-          dx = a * arg1 + c * arg2;
-          dy = b * arg1 + d * arg2;
+          dx = a * offsetX + c * offsetY;
+          dy = b * offsetX + d * offsetY;
         } else {
-          dx = arg1.toDouble();
-          dy = arg2.toDouble();
+          dx = offsetX;
+          dy = offsetY;
         }
       } else {
         // Point matching: point arg1 of the components so far meets the
@@ -266,10 +385,35 @@ final class GlyfTable {
       for (final end in child.ends) {
         out.ends.add(base + end);
       }
-      if (flags & _moreComponents == 0) break;
     }
     return overlaps;
   }
+}
+
+final class _ComponentBudget {
+  var remaining = _maxComponents;
+
+  void consume() {
+    if (remaining-- == 0) {
+      throw const FontFormatException('glyph expands too many components');
+    }
+  }
+}
+
+final class _Component {
+  _Component(
+    this.flags,
+    this.glyph,
+    this.arg1,
+    this.arg2,
+    this.a,
+    this.b,
+    this.c,
+    this.d,
+  );
+
+  final int flags, glyph, arg1, arg2;
+  final double a, b, c, d;
 }
 
 final class _PointList {
@@ -277,8 +421,15 @@ final class _PointList {
   final List<double> y = [];
   final List<int> flags = [];
   final List<int> ends = [];
+  double phantomLeftDelta = 0;
+  double advanceDelta = 0;
 
   int get length => x.length;
+
+  void setPhantoms(GlyphVariation delta, int count) {
+    phantomLeftDelta = delta.x[count];
+    advanceDelta = delta.x[count + 1] - phantomLeftDelta;
+  }
 
   void add(double px, double py, int f) {
     x.add(px);

@@ -4,8 +4,10 @@ import 'cff.dart';
 import 'cmap.dart';
 import 'font_data.dart';
 import 'glyf.dart';
+import 'gvar.dart';
 import 'kerning.dart';
 import 'outline.dart';
+import 'variations.dart';
 
 /// A face's vertical metrics in font units, y up (the descender is
 /// negative).
@@ -55,9 +57,14 @@ final class FontFace {
     if (metricCount == 0 || metricCount > glyphCount) {
       throw const FontFormatException('bad numberOfHMetrics');
     }
+    hmtx.check(0, metricCount * 4 + (glyphCount - metricCount) * 2);
     _advances = Uint16List(glyphCount);
+    _leftSideBearings = Int16List(glyphCount);
     for (var g = 0; g < glyphCount; g++) {
       _advances[g] = hmtx.u16((g < metricCount ? g : metricCount - 1) * 4);
+      _leftSideBearings[g] = hmtx.i16(
+        g < metricCount ? g * 4 + 2 : metricCount * 4 + (g - metricCount) * 2,
+      );
     }
 
     final os2 = _table('OS/2');
@@ -95,6 +102,7 @@ final class FontFace {
           ? unitsPerEm * 0.05
           : os2.i16(26).toDouble(),
     );
+    _defaultMetrics = metrics;
 
     final name = _table('name');
     familyName =
@@ -120,6 +128,65 @@ final class FontFace {
         _cff = CffTable(cff, cff2: cff2 != null, numGlyphs: glyphCount);
       }
     }
+    final fvar = _table('fvar');
+    _variations = fvar == null
+        ? null
+        : VariationTables.parse(fvar, _table('avar'));
+    _coordinates = Float64List(axes.length);
+    _interpolationCoordinates = Float64List(axes.length);
+    final gvar = _table('gvar');
+    final hvar = _table('HVAR');
+    final mvar = _table('MVAR');
+    if (_variations == null && (gvar != null || hvar != null || mvar != null)) {
+      throw const FontFormatException('variation tables require fvar');
+    }
+    _gvar = gvar == null || axes.isEmpty
+        ? null
+        : GvarTable(gvar, axisCount: axes.length, glyphCount: glyphCount);
+    _hvar = hvar == null || axes.isEmpty
+        ? null
+        : HvarTable.parse(hvar, axisCount: axes.length);
+    _mvar = mvar == null || axes.isEmpty
+        ? null
+        : MvarTable.parse(mvar, axisCount: axes.length);
+  }
+
+  FontFace._instance(FontFace source, Map<String, double> coordinates)
+    : _tables = source._tables,
+      index = source.index {
+    unitsPerEm = source.unitsPerEm;
+    glyphCount = source.glyphCount;
+    familyName = source.familyName;
+    styleName = source.styleName;
+    weight = source.weight;
+    italic = source.italic;
+    _advances = source._advances;
+    _leftSideBearings = source._leftSideBearings;
+    _cmap = source._cmap;
+    _glyf = source._glyf;
+    _cff = source._cff;
+    _variations = source._variations;
+    _gvar = source._gvar;
+    _hvar = source._hvar;
+    _mvar = source._mvar;
+    _defaultMetrics = source._defaultMetrics;
+    _coordinates = _variations?.normalize(coordinates) ?? Float64List(0);
+    _interpolationCoordinates =
+        _variations?.normalizeForInterpolation(coordinates) ?? Float64List(0);
+    double delta(String tag) =>
+        _mvar?.delta(tag, _interpolationCoordinates) ?? 0;
+    final base = _defaultMetrics;
+    metrics = FontMetrics(
+      ascender: base.ascender + delta('hasc'),
+      descender: base.descender + delta('hdsc'),
+      lineGap: base.lineGap + delta('hlgp'),
+      capHeight: base.capHeight + delta('cpht'),
+      xHeight: base.xHeight + delta('xhgt'),
+      underlinePosition: base.underlinePosition + delta('undo'),
+      underlineThickness: base.underlineThickness + delta('unds'),
+      strikeoutPosition: base.strikeoutPosition + delta('stro'),
+      strikeoutThickness: base.strikeoutThickness + delta('strs'),
+    );
   }
 
   /// The faces in a font file: one for a plain font, or each face of a
@@ -139,6 +206,7 @@ final class FontFace {
     final magic = data.u32(0);
     if (magic == tagOf('ttcf')) {
       final count = data.u32(8);
+      data.check(12, count * 4);
       if (index < 0 || index >= count) {
         throw RangeError.range(index, 0, count - 1, 'index');
       }
@@ -160,6 +228,7 @@ final class FontFace {
       );
     }
     final count = data.u16(offset + 4);
+    data.check(offset + 12, count * 16);
     final tables = <int, FontBytes>{};
     for (var i = 0; i < count; i++) {
       final r = offset + 12 + i * 16;
@@ -194,11 +263,50 @@ final class FontFace {
 
   late final FontMetrics metrics;
 
+  /// Variation axes in their font-defined order, empty for static fonts.
+  List<VariationAxis> get axes => _variations?.axes ?? const [];
+
+  /// Named variation locations declared by the font.
+  List<NamedInstance> get namedInstances =>
+      _variations?.namedInstances ?? const [];
+
+  /// The instance's normalized F2DOT14 coordinates in [axes] order.
+  ///
+  /// The returned copy can be changed without affecting this face.
+  Float64List get normalizedCoordinates => Float64List.fromList(_coordinates);
+
+  /// Creates an instance sharing this face's parsed tables.
+  ///
+  /// Unknown tags are ignored and omitted axes use their defaults. Each
+  /// instance has its own outline cache. Reinstancing uses the font defaults,
+  /// rather than inheriting this face's current coordinates.
+  FontFace instance(Map<String, double> coordinates) =>
+      FontFace._instance(this, coordinates);
+
+  /// The horizontal metric variation store, available to package readers.
+  ItemVariationStore? get horizontalVariationStore => _hvar?.store;
+
+  /// The global metric variation store, available to package readers.
+  ItemVariationStore? get metricVariationStore => _mvar?.store;
+
+  /// Normalized coordinates retaining precision for delta interpolation.
+  Float64List get interpolationCoordinates =>
+      Float64List.fromList(_interpolationCoordinates);
+
   late final Uint16List _advances;
+  late final Int16List _leftSideBearings;
+  late final FontMetrics _defaultMetrics;
+  late final VariationTables? _variations;
+  late final GvarTable? _gvar;
+  late final HvarTable? _hvar;
+  late final MvarTable? _mvar;
+  late final Float64List _coordinates;
+  late final Float64List _interpolationCoordinates;
   CharacterMap? _cmap;
   GlyfTable? _glyf;
   CffTable? _cff;
   final Map<int, GlyphOutline> _outlines = {};
+  final Map<int, double> _instanceAdvances = {};
   final Set<int> _overlapping = {};
 
   /// Whether this reader can decode the face's outlines.
@@ -214,18 +322,45 @@ final class FontFace {
   int glyphOf(int codePoint) => _cmap?.glyphOf(codePoint) ?? 0;
 
   /// The horizontal advance of [glyph] in font units.
-  double advanceOf(int glyph) =>
-      glyph >= 0 && glyph < glyphCount ? _advances[glyph].toDouble() : 0;
+  double advanceOf(int glyph) {
+    if (glyph < 0 || glyph >= glyphCount) return 0;
+    return _instanceAdvances.putIfAbsent(glyph, () {
+      if (_hvar != null) {
+        return _advances[glyph] +
+            _hvar.advanceDelta(glyph, _interpolationCoordinates);
+      }
+      if (_gvar == null || _glyf == null) return _advances[glyph].toDouble();
+      final delta = _glyf!.advanceDelta(
+        glyph,
+        _gvar,
+        _interpolationCoordinates,
+      );
+      return (_advances[glyph] + delta + 0.5).floorToDouble();
+    });
+  }
 
   /// The outline of [glyph] in font units, y up, empty for a glyph with no
   /// contours (a space) or one this reader cannot decode.
   GlyphOutline outline(int glyph) {
     final cached = _outlines[glyph];
     if (cached != null) return cached;
-    final points = _glyf?.points(glyph);
-    final outline = points == null
-        ? _cff?.outline(glyph) ?? GlyphOutline.empty
+    final points = _glyf?.points(
+      glyph,
+      variations: _gvar,
+      coordinates: _interpolationCoordinates,
+    );
+    var outline = points == null
+        ? _cff?.outline(glyph, _interpolationCoordinates) ?? GlyphOutline.empty
         : outlineOfGlyfPoints(points);
+    if (_gvar != null && points != null && !_glyf!.isComposite(glyph)) {
+      final offset =
+          (_leftSideBearings[glyph] -
+                  _glyf!.xMin(glyph) -
+                  points.phantomLeftDelta +
+                  0.5)
+              .floorToDouble();
+      if (offset != 0) outline = outline.transformed(1, 0, 0, 1, offset, 0);
+    }
     if (points != null && points.overlaps) _overlapping.add(glyph);
     _outlines[glyph] = outline;
     return outline;
@@ -253,6 +388,7 @@ final class FontFace {
   // record, then Mac Roman.
   static String? _name(FontBytes name, int nameId) {
     final count = name.u16(2);
+    name.check(6, count * 12);
     final strings = name.u16(4);
     String? fallback;
     for (var i = 0; i < count; i++) {

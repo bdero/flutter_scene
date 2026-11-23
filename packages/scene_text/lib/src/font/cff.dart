@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'font_data.dart';
 import 'outline.dart';
+import 'variations.dart';
 
 /// CFF or CFF2 outlines in their charstrings' font units.
 final class CffTable {
@@ -49,6 +50,12 @@ final class CffTable {
     _regions = cff2 && variationOffset != 0
         ? _variationRegions(_data, variationOffset)
         : const [];
+    if (cff2 && variationOffset != 0) {
+      final length = _data.u16(variationOffset);
+      _storeBytes = length == 65535
+          ? _data.from(variationOffset + 2)
+          : _data.sub(variationOffset + 2, length);
+    }
     final fdArray = _dictInt(top, 1236, fallback: 0);
     if (fdArray != 0) {
       final array = _Index.read(_data, fdArray, cff2);
@@ -87,18 +94,49 @@ final class CffTable {
   late final List<_Private> _private;
   late final Uint16List _fdSelect;
   late final List<int> _regions;
+  FontBytes? _storeBytes;
+  ItemVariationStore? _store;
   List<int>? _sids;
   int _stringCount = 0;
 
   /// Decodes one glyph, returning an empty outline for an invalid glyph ID.
-  GlyphOutline outline(int glyph) {
+  /// A CFF2 glyph's blends apply at the normalized [coordinates], one per
+  /// axis, and at the default instance when they are empty or all zero.
+  GlyphOutline outline(int glyph, [List<double> coordinates = const []]) {
     if (glyph < 0 || glyph >= _charStrings.count) return GlyphOutline.empty;
     final sink = OutlineBuilder();
-    _draw(glyph, sink, 0, _Budget());
+    _draw(glyph, sink, 0, _Budget(), _blendScalars(coordinates));
     return sink.build();
   }
 
-  void _draw(int glyph, PathSink sink, int depth, _Budget budget) {
+  // Per vsindex, the scalars of its regions at [coordinates], or null at the
+  // default instance.
+  List<Float64List>? _blendScalars(List<double> coordinates) {
+    final bytes = _storeBytes;
+    if (bytes == null || coordinates.every((c) => c == 0)) return null;
+    // OpenType 1.9.1, CFF2 table, VariationStore: an item variation store
+    // whose item data list region indices and no delta sets.
+    final store = _store ??= ItemVariationStore.parse(
+      bytes,
+      0,
+      axisCount: coordinates.length,
+    );
+    final all = store.scalars(coordinates);
+    return [
+      for (var k = 0; k < _regions.length; k++)
+        Float64List.fromList([
+          for (final index in store.regionIndexes(k)) all[index],
+        ]),
+    ];
+  }
+
+  void _draw(
+    int glyph,
+    PathSink sink,
+    int depth,
+    _Budget budget,
+    List<Float64List>? scalars,
+  ) {
     if (depth > 10) {
       throw const FontFormatException('CFF components nest too deeply');
     }
@@ -108,6 +146,7 @@ final class CffTable {
       sink,
       depth,
       budget,
+      scalars,
     );
     interpreter.run(_charStrings.at(glyph), 0);
     interpreter.close();
@@ -122,7 +161,7 @@ final class CffTable {
     if (glyph < 0) {
       throw const FontFormatException('missing CFF accent component');
     }
-    _draw(glyph, sink, depth + 1, budget);
+    _draw(glyph, sink, depth + 1, budget, null);
   }
 
   _Private _readPrivate(Map<int, List<double>> dict) {
@@ -445,7 +484,10 @@ int _regionCount(List<int> regions, int index) {
   return regions[index];
 }
 
-void _blend(List<double> stack, int regions) {
+// Replaces the blend's count defaults and their deltas with the defaults
+// moved by each delta times its region's scalar (none at the default
+// instance). The deltas follow the defaults, [regions] per default.
+void _blend(List<double> stack, int regions, [Float64List? scalars]) {
   if (stack.isEmpty) {
     throw const FontFormatException('CFF blend stack underflow');
   }
@@ -453,8 +495,17 @@ void _blend(List<double> stack, int regions) {
   if (count < 1 || count > stack.length ~/ (regions + 1)) {
     throw const FontFormatException('invalid CFF blend operand count');
   }
-  // TODO(text-cff2-blend): use the item variation store's region scalars at
-  // the face's normalized coordinates when variation coordinates are added.
+  final first = stack.length - count * (regions + 1);
+  if (scalars != null && scalars.length == regions) {
+    for (var i = 0; i < count; i++) {
+      final deltas = first + count + i * regions;
+      var moved = stack[first + i];
+      for (var r = 0; r < regions; r++) {
+        moved += stack[deltas + r] * scalars[r];
+      }
+      stack[first + i] = moved;
+    }
+  }
   stack.removeRange(stack.length - count * regions, stack.length);
 }
 
@@ -477,12 +528,16 @@ final class _CharString {
     this.sink,
     this.componentDepth,
     this.budget,
+    this.scalars,
   ) : vsindex = private.vsindex;
   final CffTable font;
   final _Private private;
   final PathSink sink;
   final int componentDepth;
   final _Budget budget;
+
+  /// Per vsindex, region scalars at the instance, or null at the default.
+  final List<Float64List>? scalars;
   final List<double> stack = [];
   final Float64List transient = Float64List(32);
   double x = 0, y = 0;
@@ -781,7 +836,11 @@ final class _CharString {
           if (!font._cff2) {
             throw const FontFormatException('blend in a CFF charstring');
           }
-          _blend(stack, _regionCount(font._regions, vsindex));
+          _blend(
+            stack,
+            _regionCount(font._regions, vsindex),
+            scalars?[vsindex],
+          );
         case 12:
           escaped(reader.byte());
         default:

@@ -13,6 +13,7 @@ export 'src/font/font_face.dart' show FontFace, FontMetrics;
 export 'src/font/kerning.dart' show PairAdjustment, PairKerning;
 export 'src/font/outline.dart'
     show GlyphOutline, OutlineBuilder, OutlineVerb, PathSink;
+export 'src/font/variations.dart' show VariationAxis, NamedInstance;
 export 'src/layout/text_layout.dart'
     show
         GlyphRun,
