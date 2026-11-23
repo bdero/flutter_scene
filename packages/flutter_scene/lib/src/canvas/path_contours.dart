@@ -607,16 +607,37 @@ ui.RRect? roundRectOfContours(List<PathContour> contours) {
   }
   final shape = _RoundedShape.of(c);
   if (shape == null) return null;
+  // Radii built equal come back a little apart, and the engine draws a
+  // rounded rect with unequal corners another way, so radii within float
+  // noise of each other take their mean.
+  final radii = [...shape.radiiX, ...shape.radiiY];
+  final order = List.generate(radii.length, (i) => i)
+    ..sort((a, b) => radii[a].compareTo(radii[b]));
+  for (var first = 0; first < order.length;) {
+    var last = first + 1;
+    while (last < order.length &&
+        radii[order[last]] - radii[order[first]] <= shape.tolerance) {
+      last++;
+    }
+    var sum = 0.0;
+    for (var k = first; k < last; k++) {
+      sum += radii[order[k]];
+    }
+    for (var k = first; k < last; k++) {
+      radii[order[k]] = sum / (last - first);
+    }
+    first = last;
+  }
   final r = shape.rect;
   return ui.RRect.fromLTRBAndCorners(
     r.left,
     r.top,
     r.right,
     r.bottom,
-    topLeft: ui.Radius.elliptical(shape.radiiX[0], shape.radiiY[0]),
-    topRight: ui.Radius.elliptical(shape.radiiX[1], shape.radiiY[1]),
-    bottomRight: ui.Radius.elliptical(shape.radiiX[2], shape.radiiY[2]),
-    bottomLeft: ui.Radius.elliptical(shape.radiiX[3], shape.radiiY[3]),
+    topLeft: ui.Radius.elliptical(radii[0], radii[4]),
+    topRight: ui.Radius.elliptical(radii[1], radii[5]),
+    bottomRight: ui.Radius.elliptical(radii[2], radii[6]),
+    bottomLeft: ui.Radius.elliptical(radii[3], radii[7]),
   );
 }
 

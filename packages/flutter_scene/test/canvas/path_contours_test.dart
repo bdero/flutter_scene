@@ -348,6 +348,31 @@ void main() {
       expect(c.weights.single, closeTo(math.cos(0.6), 1e-4));
     });
 
+    test('gives a rounded rect built with equal radii equal radii', () {
+      // The engine draws a rounded rect with unequal corners another way.
+      for (final (size, radius) in [
+        (600.0, 150.0),
+        (100.0, 25.0),
+        (37.0, 5.5),
+      ]) {
+        final path =
+            (ui.Path()..addRRect(
+                  ui.RRect.fromRectAndRadius(
+                    ui.Rect.fromLTWH(0, 0, size, size),
+                    ui.Radius.circular(radius),
+                  ),
+                ))
+                .shift(ui.Offset(-size / 2, -size / 2));
+        final r = roundRectOfContours(contoursOfPath(path)!)!;
+        final radii = [
+          r.tlRadiusX, r.tlRadiusY, r.trRadiusX, r.trRadiusY, //
+          r.brRadiusX, r.brRadiusY, r.blRadiusX, r.blRadiusY,
+        ];
+        expect(radii.toSet(), hasLength(1), reason: 'size $size');
+        expect(radii.first, closeTo(radius, size * 1e-5));
+      }
+    });
+
     test('finds ovals and rounded rects, axis-aligned only', () {
       const rect = ui.Rect.fromLTRB(10, 20, 110, 80);
       final oval = contoursOfPath(ui.Path()..addOval(rect))!;
