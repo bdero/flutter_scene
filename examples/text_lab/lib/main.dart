@@ -63,6 +63,7 @@ Future<void> main() async {
   }
   final results = <Map<String, Object>>[];
   _routingCheck();
+  await _evictionCheck();
   for (final path in _fontPaths()) {
     final fonts = FontCollection()..add(File(path).readAsBytesSync());
     final name = path.split('/').last.split('.').first;
@@ -543,4 +544,40 @@ Future<void> _gammaTuning() async {
       )
       .join(' ');
   debugPrint('TEXT_LAB gamma identity $identity');
+}
+
+// With the atlas capped at one page, many sizes over many frames must reuse
+// pages rather than grow without bound (pages drawn from within the last
+// three frames are not reused, so a few exist), and later checks must still
+// draw correctly.
+Future<void> _evictionCheck() async {
+  final fonts = FontCollection()
+    ..add(File(_fontPaths().first).readAsBytesSync());
+  GlyphAtlas.maxPages = 1;
+  for (var size = 10.0; size < 80; size += 0.5) {
+    final layout = TextLayout(fonts, [
+      StyledText(
+        'The quick brown fox jumps over the lazy dog',
+        TextRunStyle(size: size),
+      ),
+    ]);
+    _list
+      ..reset()
+      ..devicePixelRatio = 1
+      ..drawText(layout, lane: TextLane.atlas);
+    final recorder = ui.PictureRecorder();
+    _renderer.render(
+      _list.records,
+      ui.Canvas(recorder),
+      const ui.Rect.fromLTWH(0, 0, 400, 60),
+      pixelRatio: 1,
+    );
+    recorder.endRecording().dispose();
+  }
+  debugPrint(
+    'TEXT_LAB eviction pages=${GlyphAtlas.instance.pages.length} '
+    'evictions=${GlyphAtlas.instance.evictions} (expect evictions > 0 and '
+    'at most 4 pages, since pages drawn from within 3 frames are not reused)',
+  );
+  GlyphAtlas.maxPages = 4;
 }

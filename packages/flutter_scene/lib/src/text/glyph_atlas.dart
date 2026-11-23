@@ -43,6 +43,18 @@ final class AtlasPage {
   final Uint8List _pixels = Uint8List(kAtlasPageSize * kAtlasPageSize);
   final List<(int, int, int)> _shelves = []; // (y, height, next x)
   int _shelfTop = 0;
+
+  // The last frame a glyph on the page was drawn.
+  int _lastUsed = 0;
+
+  // Empties the page for reuse.
+  void _clear() {
+    _shelves.clear();
+    _shelfTop = 0;
+    _pixels.fillRange(0, _pixels.length, 0);
+    _dirty = true;
+  }
+
   bool _dirty = true;
   gpu.Texture? _texture;
 
@@ -87,10 +99,25 @@ final class AtlasPage {
 /// Entries are keyed by face, glyph, size in pixels per em (to a quarter
 /// pixel) and phase. Sizes must not follow an animated scale, or every frame
 /// mints new entries; the router sends such text to the curve lane.
-// TODO(text-atlas-evict): evict entries unused for a number of frames and
-// reuse their space, rather than adding pages without bound.
+///
+/// Pages grow to [maxPages]; past that, the page drawn from least recently
+/// (and not within the frames a GPU may still be reading) is emptied and its
+/// glyphs rasterized again on next use.
 final class GlyphAtlas {
   GlyphAtlas._();
+
+  /// The most pages before the least recently used is reused.
+  static int maxPages = 4;
+
+  /// Frames a page must go undrawn before it is reused, covering the frames
+  /// in flight.
+  static const int _evictAfterFrames = 3;
+
+  int _frame = 0;
+
+  /// The number of pages emptied for reuse so far.
+  int get evictions => _evictions;
+  int _evictions = 0;
 
   /// The atlas every canvas shares.
   static final GlyphAtlas instance = GlyphAtlas._();
@@ -104,6 +131,7 @@ final class GlyphAtlas {
   /// Uploads every page changed since the last flush. Call before encoding
   /// records that draw from the atlas.
   void flush() {
+    _frame++;
     for (final page in _pages) {
       page._upload();
     }
@@ -126,8 +154,31 @@ final class GlyphAtlas {
     // phase, all inside 32 bits for the web.
     final key = (glyph * 16384 + quarter.clamp(0, 16383)) * 4 + phase;
     final glyphs = _faces.putIfAbsent(face, () => {});
-    if (glyphs.containsKey(key)) return glyphs[key];
-    return glyphs[key] = _rasterize(face, glyph, quarter / 4, phase);
+    if (glyphs.containsKey(key)) {
+      final entry = glyphs[key];
+      entry?.page._lastUsed = _frame;
+      return entry;
+    }
+    final entry = glyphs[key] = _rasterize(face, glyph, quarter / 4, phase);
+    entry?.page._lastUsed = _frame;
+    return entry;
+  }
+
+  // The least recently drawn page old enough to reuse, emptied and with its
+  // entries forgotten, or null when every page is in recent use.
+  AtlasPage? _evict() {
+    AtlasPage? oldest;
+    for (final page in _pages) {
+      if (_frame - page._lastUsed < _evictAfterFrames) continue;
+      if (oldest == null || page._lastUsed < oldest._lastUsed) oldest = page;
+    }
+    if (oldest == null) return null;
+    for (final glyphs in _faces.values) {
+      glyphs.removeWhere((_, entry) => identical(entry?.page, oldest));
+    }
+    oldest._clear();
+    _evictions++;
+    return oldest;
   }
 
   AtlasGlyph? _rasterize(FontFace face, int glyph, double ppem, int phase) {
@@ -168,8 +219,11 @@ final class GlyphAtlas {
       }
     }
     if (page == null) {
-      page = AtlasPage._();
-      _pages.add(page);
+      page = _pages.length >= maxPages ? _evict() : null;
+      if (page == null) {
+        page = AtlasPage._();
+        _pages.add(page);
+      }
       at = page._place(width, height)!;
     }
     final (x, y) = at!;
