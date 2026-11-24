@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../unicode/unicode_properties.dart';
 import 'font_face.dart';
 
 /// The fonts text can draw with: faces grouped by family, and an ordered
@@ -67,5 +68,28 @@ final class FontCollection {
       if (face.glyphOf(codePoint) != 0) return face;
     }
     return primary;
+  }
+
+  /// [primary] when it has a glyph for every one of [codePoints], else the
+  /// first fallback face that does, else [faceFor] the first code point.
+  ///
+  /// Default ignorable code points (joiners, variation selectors) need no
+  /// glyph, since shaping hides them.
+  FontFace faceForAll(List<int> codePoints, FontFace primary) {
+    bool covers(FontFace face) {
+      for (final cp in codePoints) {
+        if (face.glyphOf(cp) == 0 &&
+            !UnicodeProperties.isDefaultIgnorable(cp)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (covers(primary)) return primary;
+    for (final face in _fallbacks) {
+      if (covers(face)) return face;
+    }
+    return codePoints.isEmpty ? primary : faceFor(codePoints.first, primary);
   }
 }

@@ -63,7 +63,7 @@ void main() {
       final text = 'א${brackets[0]}א${brackets[1]}a';
       final paragraph = BidiParagraph.analyze(
         text,
-        direction: TextDirection.ltr,
+        direction: WritingDirection.ltr,
       );
       expect(paragraph.levels, [1, 1, 1, 1, 0]);
       expect(paragraph.visualOrder(0, 5), [3, 2, 1, 0, 4]);
@@ -76,7 +76,7 @@ void main() {
   test('BD16 overflow discards pairs matched before the stack overflow', () {
     BidiParagraph nested(int depth) => BidiParagraph.analyze(
       'א(א)a${'(' * depth}א',
-      direction: TextDirection.ltr,
+      direction: WritingDirection.ltr,
     );
     final atLimit = nested(63);
     expect(atLimit.levels.sublist(0, 5), [1, 1, 1, 1, 0]);
@@ -100,8 +100,8 @@ void main() {
   });
 
   test('L4 includes mirrored glyphs without another code point', () {
-    final rtl = BidiParagraph.analyze('(∫)', direction: TextDirection.rtl);
-    final ltr = BidiParagraph.analyze('(∫)', direction: TextDirection.ltr);
+    final rtl = BidiParagraph.analyze('(∫)', direction: WritingDirection.rtl);
+    final ltr = BidiParagraph.analyze('(∫)', direction: WritingDirection.ltr);
     for (var index = 0; index < 3; index++) {
       expect(rtl.mirrored(index), isTrue);
       expect(ltr.mirrored(index), isFalse);
@@ -128,9 +128,9 @@ void main() {
   });
 
   test('analyzes an empty paragraph in either direction', () {
-    for (final direction in [null, TextDirection.ltr, TextDirection.rtl]) {
+    for (final direction in [null, WritingDirection.ltr, WritingDirection.rtl]) {
       final paragraph = BidiParagraph.analyze('', direction: direction);
-      expect(paragraph.level, direction == TextDirection.rtl ? 1 : 0);
+      expect(paragraph.level, direction == WritingDirection.rtl ? 1 : 0);
       expect(paragraph.levels, isEmpty);
       expect(paragraph.lineRuns(0, 0), isEmpty);
       expect(paragraph.visualOrder(0, 0), isEmpty);

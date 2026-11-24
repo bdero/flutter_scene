@@ -112,4 +112,89 @@ void main() {
     expect(second.baseline, closeTo(8.5, 1e-9));
     expect(second.style.underline, isTrue);
   });
+
+  test('aligns a right-to-left paragraph from the right', () {
+    final layout = TextLayout(
+      fonts,
+      [const StyledText('AV', style)],
+      maxWidth: 30,
+      direction: WritingDirection.rtl,
+    );
+    final line = layout.lines.single;
+    expect(line.rightToLeft, isTrue);
+    expect(line.left + line.width, closeTo(30, 1e-9));
+    // Latin inside a right-to-left paragraph still reads left to right.
+    expect(layout.runs.single.glyphs, [2, 3]);
+    expect(layout.runs.single.rightToLeft, isFalse);
+  });
+
+  test('hangs trailing spaces off the left of a right-to-left line', () {
+    final layout = TextLayout(
+      fonts,
+      [const StyledText('AA VV', style)],
+      maxWidth: 13,
+      direction: WritingDirection.rtl,
+    );
+    expect(lineTexts(layout), ['AA ', 'VV']);
+    final line = layout.lines.first;
+    final run = layout.runs.first;
+    // The space is visually first, left of the line box, then A A.
+    expect(run.clusters, [2, 0, 1]);
+    expect(run.left, closeTo(line.left - 2.5, 1e-9));
+    expect(run.positions[2], closeTo(line.left, 1e-9));
+  });
+
+  test('breaks at line separators and ends paragraphs at CR LF', () {
+    expect(lineTexts(TextLayout(fonts, [const StyledText('AA VV', style)])), [
+      'AA ',
+      'VV',
+    ]);
+    expect(
+      lineTexts(TextLayout(fonts, [const StyledText('AA\r\nVV\rT', style)])),
+      ['AA\r\n', 'VV\r', 'T'],
+    );
+  });
+
+  const hebrew = '/System/Library/Fonts/SFHebrew.ttf';
+  test('places a right-to-left run inside a left-to-right line', () {
+    final mixed = FontCollection()
+      ..add(File('test/fonts/scene_text_test.ttf').readAsBytesSync())
+      ..add(File(hebrew).readAsBytesSync());
+    final layout = TextLayout(mixed, [const StyledText('AV אב TA', style)]);
+    expect(layout.lines.single.rightToLeft, isFalse);
+    expect(
+      [for (final run in layout.runs) ...run.clusters],
+      [
+        0, 1, 2, 4, 3, 5, 6, 7, //
+      ],
+    );
+    expect(
+      [for (final run in layout.runs) run.rightToLeft],
+      [false, true, false, false],
+    );
+    for (var r = 1; r < layout.runs.length; r++) {
+      expect(layout.runs[r].left, closeTo(layout.runs[r - 1].right, 1e-9));
+    }
+  }, skip: File(hebrew).existsSync() ? false : 'system font is absent');
+
+  const arabic = '/System/Library/Fonts/SFArabic.ttf';
+  test('breaks and aligns an Arabic paragraph', () {
+    final arabicFonts = FontCollection()..add(File(arabic).readAsBytesSync());
+    const text = 'مرحبا بالعالم مرحبا';
+    final layout = TextLayout(arabicFonts, [
+      const StyledText(text, TextRunStyle(size: 20)),
+    ], maxWidth: 120);
+    expect(layout.lines.length, greaterThan(1));
+    for (final line in layout.lines) {
+      expect(line.rightToLeft, isTrue);
+      expect(line.left + line.width, closeTo(120, 1e-9));
+    }
+    expect(lineTexts(layout).join(), text);
+    for (final run in layout.runs) {
+      expect(run.rightToLeft, isTrue);
+      for (var g = 1; g < run.length; g++) {
+        expect(run.clusters[g], lessThanOrEqualTo(run.clusters[g - 1]));
+      }
+    }
+  }, skip: File(arabic).existsSync() ? false : 'system font is absent');
 }

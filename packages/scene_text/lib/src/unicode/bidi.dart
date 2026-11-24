@@ -5,7 +5,7 @@ import 'unicode_properties.dart';
 part 'bidi_brackets.g.dart';
 
 /// The base direction of a paragraph.
-enum TextDirection {
+enum WritingDirection {
   /// Left to right.
   ltr,
 
@@ -53,7 +53,7 @@ final class BidiParagraph {
     String text, {
     int start = 0,
     int? end,
-    TextDirection? direction,
+    WritingDirection? direction,
   }) {
     final stop = RangeError.checkValidRange(start, end, text.length);
     _checkBoundary(text, start);
@@ -81,8 +81,8 @@ final class BidiParagraph {
     offsets.add(stop - start);
     final resolver = _Resolver(codePoints, original);
     final base = switch (direction) {
-      TextDirection.ltr => 0,
-      TextDirection.rtl => 1,
+      WritingDirection.ltr => 0,
+      WritingDirection.rtl => 1,
       null => resolver.firstStrong(0, original.length),
     };
     resolver.resolve(base);

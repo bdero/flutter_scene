@@ -50,8 +50,8 @@ void main() {
       ),
     );
     final direction = switch (fields[2]) {
-      '0' => TextDirection.ltr,
-      '1' => TextDirection.rtl,
+      '0' => WritingDirection.ltr,
+      '1' => WritingDirection.rtl,
       _ => null,
     };
     final paragraph = BidiParagraph.analyze(text, direction: direction);

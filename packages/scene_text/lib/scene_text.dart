@@ -25,6 +25,7 @@ export 'src/layout/text_layout.dart'
         TextRunStyle;
 export 'src/shaping/text_shaper.dart'
     show OpenTypeFeature, OpenTypeShaper, ShapedRun, SimpleShaper, TextShaper;
+export 'src/unicode/bidi.dart' show WritingDirection;
 export 'src/unicode/unicode_properties.dart'
     show
         UnicodeProperties,

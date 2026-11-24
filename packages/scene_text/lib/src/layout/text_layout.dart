@@ -5,6 +5,9 @@ import '../font/font_collection.dart';
 import '../font/font_face.dart';
 import '../font/outline.dart';
 import '../shaping/text_shaper.dart';
+import '../unicode/bidi.dart';
+import '../unicode/line_break.dart';
+import '../unicode/segmentation.dart';
 import '../unicode/unicode_properties.dart';
 
 /// How a run of text is set: its font, size, spacing and color.
@@ -21,6 +24,7 @@ final class TextRunStyle {
     this.underline = false,
     this.strikethrough = false,
     this.overline = false,
+    this.language,
   });
 
   /// The font family, or null for the collection's first fallback face.
@@ -51,6 +55,10 @@ final class TextRunStyle {
   /// and thicknesses the font's metrics give.
   final bool underline, strikethrough, overline;
 
+  /// The BCP 47 language tag shaping uses for language-specific forms, or
+  /// null to infer from the text.
+  final String? language;
+
   TextRunStyle copyWith({
     String? family,
     double? size,
@@ -63,6 +71,7 @@ final class TextRunStyle {
     bool? underline,
     bool? strikethrough,
     bool? overline,
+    String? language,
   }) => TextRunStyle(
     family: family ?? this.family,
     size: size ?? this.size,
@@ -75,6 +84,7 @@ final class TextRunStyle {
     underline: underline ?? this.underline,
     strikethrough: strikethrough ?? this.strikethrough,
     overline: overline ?? this.overline,
+    language: language ?? this.language,
   );
 }
 
@@ -86,7 +96,8 @@ final class StyledText {
   final TextRunStyle style;
 }
 
-/// Where lines sit horizontally in the layout's width.
+/// Where lines sit horizontally in the layout's width. Start and end follow
+/// each paragraph's direction.
 enum LineAlignment { start, center, end }
 
 /// One laid-out line.
@@ -102,6 +113,7 @@ final class TextLine {
     required this.width,
     required this.ascent,
     required this.descent,
+    required this.rightToLeft,
   });
 
   final int index;
@@ -126,6 +138,9 @@ final class TextLine {
 
   /// The tallest ascent and deepest descent of the line's fonts, positive.
   final double ascent, descent;
+
+  /// Whether the line's paragraph runs right to left.
+  final bool rightToLeft;
 }
 
 /// Glyphs of one face and style on one line, positioned in layout units.
@@ -141,6 +156,7 @@ final class GlyphRun {
     required this.left,
     required this.right,
     required this.baseline,
+    required this.rightToLeft,
   });
 
   final FontFace face;
@@ -166,6 +182,10 @@ final class GlyphRun {
   /// The run's line's baseline, y down.
   final double baseline;
 
+  /// Whether the run's text reads right to left. Its glyphs are in visual
+  /// order either way, so [clusters] fall from left to right when true.
+  final bool rightToLeft;
+
   int get length => glyphs.length;
 
   /// Layout units per font unit.
@@ -174,16 +194,24 @@ final class GlyphRun {
 
 /// Shapes and breaks styled text into lines of positioned glyph runs.
 ///
-/// Lines break greedily after spaces and at `\n`, and inside a word only
-/// when the word alone is wider than [maxWidth]. Text runs left to right.
-// TODO(text-layout-unicode): break lines at UAX #14 opportunities, reorder
-// runs by UAX #9, and add ellipsis, max lines and placeholders.
+/// Paragraphs end at line and paragraph separators. Each resolves its
+/// bidirectional levels (UAX #9), splits into runs of one level, script and
+/// font, choosing fonts per grapheme cluster, and shapes each run in its own
+/// direction. Lines break greedily at line break opportunities (UAX #14),
+/// inside a word only when the word alone is wider than [maxWidth], and
+/// their runs are then placed in visual order.
+// TODO(text-layout-production): ellipsis, max lines, placeholders and
+// justification.
+// TODO(text-break-reshape): reshape the two sides of a break that falls
+// where ShapedRun.unsafeToBreak is set, so joining and kerning across it
+// are undone.
 final class TextLayout {
   TextLayout(
     this.fonts,
     List<StyledText> spans, {
     this.maxWidth = double.infinity,
     this.align = LineAlignment.start,
+    this.direction,
     this.shaper = const OpenTypeShaper(),
   }) : _spans = List.unmodifiable(spans) {
     _layout();
@@ -193,6 +221,11 @@ final class TextLayout {
   final List<StyledText> _spans;
   final double maxWidth;
   final LineAlignment align;
+
+  /// Every paragraph's base direction, or null to take each paragraph's
+  /// from its first strong character, left to right when it has none.
+  final WritingDirection? direction;
+
   final TextShaper shaper;
 
   List<StyledText> get spans => _spans;
@@ -239,6 +272,8 @@ final class TextLayout {
     }
   }
 
+  late final List<int> _spanStarts;
+
   void _layout() {
     final buffer = StringBuffer();
     final spanStarts = <int>[];
@@ -247,6 +282,7 @@ final class TextLayout {
       buffer.write(span.text);
     }
     text = buffer.toString();
+    _spanStarts = spanStarts;
     final missing = <int>{};
     final primaries = <FontFace?>[
       for (final span in _spans)
@@ -256,18 +292,6 @@ final class TextLayout {
           italic: span.style.italic,
         ),
     ];
-    int spanAt(int i) {
-      var lo = 0, hi = spanStarts.length - 1;
-      while (lo < hi) {
-        final mid = (lo + hi + 1) >> 1;
-        if (spanStarts[mid] <= i) {
-          lo = mid;
-        } else {
-          hi = mid - 1;
-        }
-      }
-      return lo;
-    }
 
     final outLines = <TextLine>[];
     final outRuns = <GlyphRun>[];
@@ -275,36 +299,60 @@ final class TextLayout {
     var y = 0.0;
     var glyphBase = 0;
     var paragraphStart = 0;
-    while (paragraphStart <= text.length) {
-      var paragraphEnd = text.indexOf('\n', paragraphStart);
-      final hasBreak = paragraphEnd >= 0;
-      if (!hasBreak) paragraphEnd = text.length;
-      final lineEnd = hasBreak ? paragraphEnd + 1 : paragraphEnd;
-
+    while (true) {
+      final (paragraphEnd, separator) = _paragraphEnd(paragraphStart);
+      final bidi = BidiParagraph.analyze(
+        text,
+        start: paragraphStart,
+        end: paragraphEnd,
+        direction: direction,
+      );
       final items = _itemize(
         paragraphStart,
         paragraphEnd,
-        spanAt,
+        bidi,
         primaries,
         missing,
       );
       // The span an empty line takes its metrics from.
       final emptySpan = _spans.isEmpty
           ? -1
-          : spanAt(math.min(paragraphStart, math.max(0, text.length - 1)));
+          : _spanAt(math.min(paragraphStart, math.max(0, text.length - 1)));
+
+      // 1 where a line may break before the paragraph-relative index, 2
+      // where it must.
+      final breakKind = Uint8List(paragraphEnd - paragraphStart + 1);
+      for (final o in lineBreaks(text, paragraphStart, paragraphEnd)) {
+        breakKind[o.index - paragraphStart] = o.mandatory ? 2 : 1;
+      }
+
+      // Entries run in logical order, so right-to-left runs are read from
+      // their last glyph back.
       final entries = _Entries();
       for (var k = 0; k < items.length; k++) {
         final item = items[k];
-        // TODO(text-itemization): shape each bidi, script and language run
-        // in its own direction and reorder lines visually; until then every
-        // run is left to right.
-        final shaped = shaper.shape(text, item.start, item.end, item.face);
+        final shaped = shaper.shape(
+          text,
+          item.start,
+          item.end,
+          item.face,
+          rightToLeft: item.level.isOdd,
+          script: item.script,
+          language: item.style.language,
+        );
         item.shaped = shaped;
         final scale = item.style.size / item.face.unitsPerEm;
-        for (var g = 0; g < shaped.length; g++) {
+        final n = shaped.length;
+        var previous = -1;
+        for (var i = 0; i < n; i++) {
+          final g = item.level.isOdd ? n - 1 - i : i;
           final cluster = shaped.clusters[g];
-          final space = _isSpace(text.codeUnitAt(cluster));
-          final firstOfCluster = g == 0 || shaped.clusters[g - 1] != cluster;
+          final unit = text.codeUnitAt(cluster);
+          final firstOfCluster = cluster != previous;
+          previous = cluster;
+          final kind = firstOfCluster && cluster > paragraphStart
+              ? breakKind[cluster - paragraphStart]
+              : 0;
           entries.add(
             item: k,
             glyph: g,
@@ -312,14 +360,11 @@ final class TextLayout {
             advance:
                 shaped.advances[g] * scale +
                 item.style.letterSpacing +
-                (space ? item.style.wordSpacing : 0),
-            space: space,
+                (_isSpace(unit) ? item.style.wordSpacing : 0),
+            space: _isSpace(unit) || _isLineEnd(unit),
             clusterStart: firstOfCluster,
-            breakBefore:
-                firstOfCluster &&
-                !space &&
-                cluster > paragraphStart &&
-                _isSpace(text.codeUnitAt(cluster - 1)),
+            breakBefore: kind == 1,
+            mandatoryBefore: kind == 2,
           );
         }
       }
@@ -331,20 +376,23 @@ final class TextLayout {
             entries,
             range.$1,
             range.$2,
+            bidi: bidi,
+            paragraphStart: paragraphStart,
+            paragraphEnd: paragraphEnd,
             textStart: range.$1 < entries.length
                 ? entries.cluster[range.$1]
                 : paragraphStart,
             textEnd: range.$2 < entries.length
                 ? entries.cluster[range.$2]
-                : lineEnd,
+                : paragraphEnd + separator,
             emptyStyle: emptySpan < 0
                 ? null
                 : (_spans[emptySpan].style, primaries[emptySpan]),
           ),
         );
       }
-      paragraphStart = paragraphEnd + 1;
-      if (!hasBreak) break;
+      if (separator == 0) break;
+      paragraphStart = paragraphEnd + separator;
     }
 
     var widest = 0.0;
@@ -354,10 +402,11 @@ final class TextLayout {
     final alignWidth = maxWidth.isFinite ? maxWidth : widest;
     for (final line in pending) {
       final (ascent, descent, lineHeight, leading) = line.metrics();
+      final rtl = line.bidi.level.isOdd;
       final left = switch (align) {
-        LineAlignment.start => 0.0,
+        LineAlignment.start => rtl ? alignWidth - line.width : 0.0,
         LineAlignment.center => (alignWidth - line.width) / 2,
-        LineAlignment.end => alignWidth - line.width,
+        LineAlignment.end => rtl ? 0.0 : alignWidth - line.width,
       };
       final baseline = y + leading / 2 + ascent;
       final index = outLines.length;
@@ -373,31 +422,36 @@ final class TextLayout {
           width: line.width,
           ascent: ascent,
           descent: descent,
+          rightToLeft: rtl,
         ),
       );
-      var x = left;
-      var e = line.from;
-      while (e < line.to) {
-        final item = line.items[line.entries.item[e]];
+      // Trailing spaces take the paragraph's level (UAX #9 L1), so in a
+      // right-to-left paragraph they hang off the line's left edge.
+      var x = rtl ? left - line.trailingWidth : left;
+      final order = line.visualOrder();
+      var i = 0;
+      while (i < order.length) {
+        final itemIndex = line.entries.item[order[i]];
+        final item = line.items[itemIndex];
         final shaped = item.shaped!;
         final scale = item.style.size / item.face.unitsPerEm;
-        var runEnd = e;
-        while (runEnd < line.to &&
-            line.entries.item[runEnd] == line.entries.item[e]) {
-          runEnd++;
+        var j = i;
+        while (j < order.length && line.entries.item[order[j]] == itemIndex) {
+          j++;
         }
-        final n = runEnd - e;
+        final n = j - i;
         final runLeft = x;
         final glyphs = Int32List(n);
         final positions = Float64List(n * 2);
         final clusters = Int32List(n);
         for (var k = 0; k < n; k++) {
-          final g = line.entries.glyph[e + k];
+          final e = order[i + k];
+          final g = line.entries.glyph[e];
           glyphs[k] = shaped.glyphs[g];
           clusters[k] = shaped.clusters[g];
           positions[k * 2] = x + shaped.offsets[g * 2] * scale;
           positions[k * 2 + 1] = baseline - shaped.offsets[g * 2 + 1] * scale;
-          x += line.entries.advance[e + k];
+          x += line.entries.advance[e];
         }
         outRuns.add(
           GlyphRun._(
@@ -411,10 +465,11 @@ final class TextLayout {
             left: runLeft,
             right: x,
             baseline: baseline,
+            rightToLeft: item.level.isOdd,
           ),
         );
         glyphBase += n;
-        e = runEnd;
+        i = j;
       }
       y += lineHeight;
     }
@@ -426,57 +481,180 @@ final class TextLayout {
     missingCodePoints = Set.unmodifiable(missing);
   }
 
-  // Splits a paragraph into items of one span and one face each. Spaces and
-  // marks stay in the item before them when its face covers them, so a
-  // fallback face does not split runs at every space.
+  int _spanAt(int i) {
+    var lo = 0, hi = _spanStarts.length - 1;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) >> 1;
+      if (_spanStarts[mid] <= i) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo;
+  }
+
+  int _spanEnd(int span) =>
+      span + 1 < _spanStarts.length ? _spanStarts[span + 1] : text.length;
+
+  // The end of the paragraph starting at [start] and the length of the
+  // separator after it (CR LF counts as one), zero at the end of the text.
+  (int, int) _paragraphEnd(int start) {
+    for (var i = start; i < text.length; i++) {
+      final unit = text.codeUnitAt(i);
+      if (unit == 0x0d) {
+        final crlf = i + 1 < text.length && text.codeUnitAt(i + 1) == 0x0a;
+        return (i, crlf ? 2 : 1);
+      }
+      if (unit == 0x0a ||
+          unit == 0x85 ||
+          unit == 0x2029 ||
+          (unit >= 0x1c && unit <= 0x1e)) {
+        return (i, 1);
+      }
+    }
+    return (text.length, 0);
+  }
+
+  // Splits a paragraph into items of one span, bidi level, script and face.
+  // A grapheme cluster takes one face that has every character of it; a
+  // cluster of common characters (spaces, punctuation) stays in the face
+  // before it when that face has them, so fallback does not split runs at
+  // every space.
   List<_Item> _itemize(
     int start,
     int end,
-    int Function(int) spanAt,
+    BidiParagraph bidi,
     List<FontFace?> primaries,
     Set<int> missing,
   ) {
+    final scripts = _scriptRuns(start, end);
     final items = <_Item>[];
     _Item? current;
-    for (var i = start; i < end;) {
-      final unit = text.codeUnitAt(i);
-      var cp = unit;
-      var width = 1;
-      if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < end) {
-        final low = text.codeUnitAt(i + 1);
-        if (low >= 0xdc00 && low < 0xe000) {
-          cp = 0x10000 + ((unit - 0xd800) << 10) + (low - 0xdc00);
-          width = 2;
+    final codePoints = <int>[];
+    void place(int from, int to, int span) {
+      final primary = primaries[span];
+      if (primary == null) return;
+      codePoints.clear();
+      var common = true;
+      for (var i = from; i < to;) {
+        final cp = _codePointAt(i, to);
+        codePoints.add(cp);
+        final script = UnicodeProperties.script(cp);
+        if (script != UnicodeScript.common &&
+            script != UnicodeScript.inherited) {
+          common = false;
+        }
+        i += cp > 0xffff ? 2 : 1;
+      }
+      final level = bidi.levels[from - start];
+      final script = scripts[from - start];
+      final sticky =
+          current != null &&
+          current!.span == span &&
+          current!.level == level &&
+          (identical(current!.face, primary) || common);
+      final face = sticky && _covers(current!.face, codePoints)
+          ? current!.face
+          : fonts.faceForAll(codePoints, primary);
+      for (final cp in codePoints) {
+        if (cp >= 0x20 &&
+            face.glyphOf(cp) == 0 &&
+            !UnicodeProperties.isDefaultIgnorable(cp)) {
+          missing.add(cp);
         }
       }
-      final span = spanAt(i);
-      final primary = primaries[span];
-      if (primary == null) {
-        i += width;
-        continue;
-      }
-      // A space or mark stays in the item before it when that face has it,
-      // as does any text while the item is in the span's own face.
-      final FontFace face;
-      if (current != null &&
-          current.span == span &&
-          current.face.glyphOf(cp) != 0 &&
-          (identical(current.face, primary) || _isSpace(unit) || _isMark(cp))) {
-        face = current.face;
-      } else {
-        face = fonts.faceFor(cp, primary);
-      }
-      if (face.glyphOf(cp) == 0 && cp >= 0x20) missing.add(cp);
       if (current == null ||
-          current.span != span ||
-          !identical(current.face, face)) {
-        current = _Item(span, _spans[span].style, face, i);
-        items.add(current);
+          current!.span != span ||
+          !identical(current!.face, face) ||
+          current!.level != level ||
+          current!.script != script) {
+        current = _Item(_spans[span].style, span, face, level, script, from);
+        items.add(current!);
       }
-      i += width;
-      current.end = i;
+      current!.end = to;
+    }
+
+    var clusterStart = start;
+    for (final boundary in graphemeBoundaries(text, start, end)) {
+      if (boundary == clusterStart) continue;
+      // A style change inside a cluster splits it.
+      for (var from = clusterStart; from < boundary;) {
+        final span = _spanAt(from);
+        final to = math.min(boundary, _spanEnd(span));
+        place(from, to, span);
+        from = to;
+      }
+      clusterStart = boundary;
     }
     return items;
+  }
+
+  // Each code unit's script run, resolved through script extensions:
+  // common and inherited characters join the run around them, and a run
+  // keeps the scripts all of its characters share.
+  // TODO(text-script-brackets): resolve paired brackets to the script of
+  // their opening bracket, as UAX #24 suggests.
+  List<UnicodeScript?> _scriptRuns(int start, int end) {
+    final out = List<UnicodeScript?>.filled(end - start, null);
+    var runStart = start;
+    List<UnicodeScript>? shared;
+    void close(int at) {
+      final script = shared?.first;
+      for (var i = runStart; i < at; i++) {
+        out[i - start] = script;
+      }
+    }
+
+    for (var i = start; i < end;) {
+      final cp = _codePointAt(i, end);
+      final scripts = UnicodeProperties.scriptExtensions(cp);
+      final wildcard =
+          scripts.length == 1 &&
+          (scripts.first == UnicodeScript.common ||
+              scripts.first == UnicodeScript.inherited);
+      if (!wildcard) {
+        final previous = shared;
+        if (previous == null) {
+          shared = scripts;
+        } else {
+          final both = [
+            for (final s in previous)
+              if (scripts.contains(s)) s,
+          ];
+          if (both.isNotEmpty) {
+            shared = both;
+          } else {
+            close(i);
+            runStart = i;
+            shared = scripts;
+          }
+        }
+      }
+      i += cp > 0xffff ? 2 : 1;
+    }
+    close(end);
+    return out;
+  }
+
+  int _codePointAt(int i, int end) {
+    final unit = text.codeUnitAt(i);
+    if (unit >= 0xd800 && unit < 0xdc00 && i + 1 < end) {
+      final low = text.codeUnitAt(i + 1);
+      if (low >= 0xdc00 && low < 0xe000) {
+        return 0x10000 + (unit - 0xd800) * 0x400 + (low - 0xdc00);
+      }
+    }
+    return unit;
+  }
+
+  static bool _covers(FontFace face, List<int> codePoints) {
+    for (final cp in codePoints) {
+      if (face.glyphOf(cp) == 0 && !UnicodeProperties.isDefaultIgnorable(cp)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // Greedy line ranges of [entries] as (from, to) entry indices.
@@ -488,6 +666,12 @@ final class TextLayout {
     var x = 0.0;
     var lastBreak = -1;
     for (var e = 0; e < n; e++) {
+      if (entries.mandatoryBefore[e] && e > lineStart) {
+        out.add((lineStart, e));
+        lineStart = e;
+        lastBreak = -1;
+        x = 0;
+      }
       if (entries.breakBefore[e] && e > lineStart) lastBreak = e;
       final advance = entries.advance[e];
       if (!entries.space[e] && e > lineStart && x + advance > maxWidth) {
@@ -516,25 +700,27 @@ final class TextLayout {
     return out;
   }
 
-  // Marks stay with their base's face.
-  static bool _isMark(int cp) =>
-      switch (UnicodeProperties.generalCategory(cp)) {
-        GeneralCategory.nonspacingMark ||
-        GeneralCategory.spacingMark ||
-        GeneralCategory.enclosingMark => true,
-        _ => false,
-      };
-
   static bool _isSpace(int unit) =>
       unit == 0x20 || unit == 0x09 || unit == 0xa0 || unit == 0x3000;
+
+  // Forced line ends inside a paragraph, which hang like trailing spaces.
+  static bool _isLineEnd(int unit) =>
+      unit == 0x0b || unit == 0x0c || unit == 0x2028;
 }
 
 final class _Item {
-  _Item(this.span, this.style, this.face, this.start) : end = start;
+  _Item(this.style, this.span, this.face, this.level, this.script, this.start)
+    : end = start;
 
-  final int span;
   final TextRunStyle style;
+  final int span;
   final FontFace face;
+
+  /// The bidi level, odd for right to left.
+  final int level;
+
+  /// The script run, or null when only common characters were seen.
+  final UnicodeScript? script;
   final int start;
   int end;
   ShapedRun? shaped;
@@ -548,6 +734,7 @@ final class _Entries {
   final List<bool> space = [];
   final List<bool> clusterStart = [];
   final List<bool> breakBefore = [];
+  final List<bool> mandatoryBefore = [];
 
   int get length => item.length;
 
@@ -559,6 +746,7 @@ final class _Entries {
     required bool space,
     required bool clusterStart,
     required bool breakBefore,
+    required bool mandatoryBefore,
   }) {
     this.item.add(item);
     this.glyph.add(glyph);
@@ -567,6 +755,7 @@ final class _Entries {
     this.space.add(space);
     this.clusterStart.add(clusterStart);
     this.breakBefore.add(breakBefore);
+    this.mandatoryBefore.add(mandatoryBefore);
   }
 }
 
@@ -576,6 +765,9 @@ final class _Line {
     this.entries,
     this.from,
     this.to, {
+    required this.bidi,
+    required this.paragraphStart,
+    required this.paragraphEnd,
     required this.textStart,
     required this.textEnd,
     required this.emptyStyle,
@@ -584,8 +776,58 @@ final class _Line {
   final List<_Item> items;
   final _Entries entries;
   final int from, to;
+  final BidiParagraph bidi;
+  final int paragraphStart, paragraphEnd;
   final int textStart, textEnd;
   final (TextRunStyle, FontFace?)? emptyStyle;
+
+  /// The width of the spaces at the line's logical end.
+  double get trailingWidth {
+    var w = 0.0;
+    for (var e = to; e > from && entries.space[e - 1]; e--) {
+      w += entries.advance[e - 1];
+    }
+    return w;
+  }
+
+  /// The line's entries in visual order, from the bidi runs of its text.
+  /// Entries are in logical order, sorted by cluster.
+  List<int> visualOrder() {
+    final order = <int>[];
+    if (from == to) return order;
+    final lineEnd = math.min(textEnd, paragraphEnd);
+    // The first entry at or after [index], within the line.
+    int lowerBound(int index) {
+      var lo = from, hi = to;
+      while (lo < hi) {
+        final mid = (lo + hi) >> 1;
+        if (entries.cluster[mid] < index) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      return lo;
+    }
+
+    for (final run in bidi.lineRuns(
+      textStart - paragraphStart,
+      lineEnd - paragraphStart,
+    )) {
+      final a = lowerBound(paragraphStart + run.start);
+      final b = lowerBound(paragraphStart + run.end);
+      if (run.level.isOdd) {
+        for (var e = b - 1; e >= a; e--) {
+          order.add(e);
+        }
+      } else {
+        for (var e = a; e < b; e++) {
+          order.add(e);
+        }
+      }
+    }
+    return order;
+  }
 
   /// The width without trailing spaces.
   double get width {

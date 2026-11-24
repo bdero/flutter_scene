@@ -67,7 +67,7 @@ BidiConformanceResult runBidiTest(File file) {
       if (bitset & (1 << direction) == 0) continue;
       result.check(
         codePoints,
-        direction == 0 ? null : TextDirection.values[direction - 1],
+        direction == 0 ? null : WritingDirection.values[direction - 1],
         expectedLevels,
         expectedOrder,
         '${file.path} line $lineNumber direction $direction [$line]',
@@ -90,7 +90,7 @@ BidiConformanceResult runBidiCharacterTest(File file) {
     final direction = int.parse(fields[1].trim());
     result.check(
       _integers(fields[0], radix: 16),
-      direction == 2 ? null : TextDirection.values[direction],
+      direction == 2 ? null : WritingDirection.values[direction],
       _levels(fields[3]),
       _integers(fields[4]),
       '${file.path} line $lineNumber [$line]',
@@ -130,7 +130,7 @@ final class _Results {
 
   void check(
     List<int> codePoints,
-    TextDirection? direction,
+    WritingDirection? direction,
     List<int> expectedLevels,
     List<int> expectedOrder,
     String label, {
