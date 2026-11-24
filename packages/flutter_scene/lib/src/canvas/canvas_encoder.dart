@@ -231,6 +231,8 @@ final class CanvasEncoder {
       baseShaderLibrary['CanvasGlyphFragment']!;
   static gpu.Shader get _textAtlasFragmentShader =>
       baseShaderLibrary['CanvasTextAtlasFragment']!;
+  static gpu.Shader get _colorGlyphFragmentShader =>
+      baseShaderLibrary['CanvasColorGlyphFragment']!;
 
   static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
@@ -351,13 +353,17 @@ final class CanvasEncoder {
           );
           boundTexture = texture;
         }
-      } else if (run.kind == CanvasRecordKind.glyph) {
+      } else if (run.kind == CanvasRecordKind.glyph ||
+          run.kind == CanvasRecordKind.colorGlyph) {
         // Glyph data is read with texelFetch, and float textures filtered
         // linearly are incomplete on WebGL2 without an extension.
         final texture = CurveGlyphCache.instance.texture();
         if (!identical(texture, boundTexture)) {
+          final shader = run.kind == CanvasRecordKind.glyph
+              ? _glyphFragmentShader
+              : _colorGlyphFragmentShader;
           pass.bindTexture(
-            _glyphFragmentShader.cachedUniformSlot('glyph_data'),
+            shader.cachedUniformSlot('glyph_data'),
             texture,
             sampler: _nearest,
           );
@@ -447,6 +453,12 @@ final class CanvasEncoder {
       CanvasRecordKind.glyph => (
         _glyphVertexShader,
         _glyphFragmentShader,
+        kCanvasGlyphLayout,
+        'GlyphInfo',
+      ),
+      CanvasRecordKind.colorGlyph => (
+        _glyphVertexShader,
+        _colorGlyphFragmentShader,
         kCanvasGlyphLayout,
         'GlyphInfo',
       ),

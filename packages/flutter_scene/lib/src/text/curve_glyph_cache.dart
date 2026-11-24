@@ -61,20 +61,7 @@ final class CurveGlyphCache {
     // rings) by splitting quadratics at their crossings, so the lane stays
     // exact; the atlas raster has the same gap.
     if (encoded == null) return glyphs[glyph] = null;
-    final location = _used;
-    final needed = (location + encoded.texelCount) * 4;
-    if (needed > _data.length) {
-      var size = _data.length;
-      while (size < needed) {
-        size *= 2;
-      }
-      _data = Float32List(size)..setRange(0, _used * 4, _data);
-    }
-    // A block's offsets are relative to its first texel, so it copies in
-    // unchanged.
-    _data.setRange(location * 4, needed, encoded.texels);
-    _used += encoded.texelCount;
-    _dirty = true;
+    final location = append(encoded.texels);
     return glyphs[glyph] = CurveGlyph(
       location,
       encoded.xMin,
@@ -82,6 +69,24 @@ final class CurveGlyphCache {
       encoded.xMax,
       encoded.yMax,
     );
+  }
+
+  /// Appends a self-contained block of texels, whose offsets are relative to
+  /// its first texel, and returns the texel it starts at.
+  int append(Float32List texels) {
+    final location = _used;
+    final needed = (location * 4) + texels.length;
+    if (needed > _data.length) {
+      var size = _data.length;
+      while (size < needed) {
+        size *= 2;
+      }
+      _data = Float32List(size)..setRange(0, _used * 4, _data);
+    }
+    _data.setRange(location * 4, needed, texels);
+    _used += texels.length ~/ 4;
+    _dirty = true;
+    return location;
   }
 
   /// The data texture with every glyph encoded so far uploaded.

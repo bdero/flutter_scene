@@ -64,6 +64,10 @@ enum CanvasRecordKind {
   /// Atlas-lane glyphs, one quad slot each, shaded from a single-channel
   /// coverage page with text gamma.
   textAtlas,
+
+  /// Curve-lane color glyphs (COLR), laid out like [glyph], shaded by
+  /// walking a paint program in the glyph data texture.
+  colorGlyph,
 }
 
 /// The analytic shapes, numbered as the shape shader reads them.
@@ -430,9 +434,12 @@ final class QuadRecordList {
     required double g,
     required double b,
     required double a,
+    bool color = false,
+    int foregroundRgb = 0,
+    double foregroundAlpha = 0,
   }) {
     final run = _runFor(
-      CanvasRecordKind.glyph,
+      color ? CanvasRecordKind.colorGlyph : CanvasRecordKind.glyph,
       null,
       CanvasFilter.nearest,
       blendMode,
@@ -464,7 +471,10 @@ final class QuadRecordList {
     d[o + 15] = yMax;
     d[o + 16] = location.toDouble();
     d[o + 17] = unitsPerEm.toDouble();
-    d.fillRange(o + 18, o + 32, 0);
+    // A color glyph's foreground, its 24-bit RGB exact in a float.
+    d[o + 18] = foregroundRgb.toDouble();
+    d[o + 19] = foregroundAlpha;
+    d.fillRange(o + 20, o + 32, 0);
     _length++;
     _slots += 2;
     run.count++;

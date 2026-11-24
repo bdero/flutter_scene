@@ -26,10 +26,13 @@ in vec4 i_axes;    // one font unit along x (xy) and y (zw), in layer units
 in vec4 i_origin;  // xy the glyph origin in layer units, z flags, w depth
 in vec4 i_color;   // premultiplied RGBA
 in vec4 i_extents; // the curve extents in font units, min xy then max xy
-in vec4 i_glyph;   // x the glyph's first data texel, y units per em
+in vec4 i_glyph;   // x the glyph's first data texel, y units per em, zw
+                   // the record kind's own values
 
 out vec4 v_color;
-out vec2 v_glyph;
+// x the first data texel, y units per em, zw what the record kind adds (a
+// color glyph's foreground as 24-bit RGB and alpha).
+out vec4 v_glyph;
 // Rows of the map from target pixels (x, y, 1), y down, to font units
 // (x, y, w); constant across the glyph, so rasterizer snapping cannot shift
 // it the way it shifts interpolated values.
@@ -66,7 +69,7 @@ void main() {
   // out of its plane (a perspective tilt) is not clipped by depth.
   gl_Position.z = i_origin.w * gl_Position.w;
   v_color = i_color;
-  v_glyph = i_glyph.xy;
+  v_glyph = i_glyph;
 
   // Font units to target pixels as a projective map: font units to layer
   // (the record's axes and origin), layer to clip (the view's x, y and w

@@ -58,6 +58,19 @@ Journal of Computer Graphics Techniques, 2017;
 the pixel's footprint in closed form, the box-filtered winding number of
 Matt DesLauriers' Windfoil (arXiv 2610.02468, 2026).
 
+## Color glyph painting
+
+The color glyph program (`lib/src/text/color_glyphs.dart`: one op stream per
+glyph of solid and gradient layers clipped by glyph outlines and of group
+pushes and pops, interpreted per pixel by
+`shaders/flutter_scene_canvas_color_glyph.frag` with a fixed-depth group
+stack) follows HarfBuzz's GPU paint renderer (`src/hb-gpu-paint.hh`,
+`src/hb-gpu-paint.cc` and `src/hb-gpu-paint-fragment.glsl`, release 14.6.0),
+and its composite modes and premultiplied color-line evaluation follow
+HarfBuzz's rasterizer (`src/hb-raster-image.cc` and `src/hb-raster-paint.cc`),
+Copyright (C) 2026 Behdad Esfahbod, under the terms quoted in Glyph curve
+encoding above.
+
 ## Exact-area accumulator
 
 The signed-area accumulator in `lib/src/text/glyph_raster.dart` is ported

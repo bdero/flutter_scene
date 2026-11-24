@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/text/color_glyph_cache.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
@@ -715,10 +716,30 @@ final class DrawList2D {
       final a = (color?.a ?? ((argb >> 24) & 0xff) / 255) * s[o + 13];
       final face = run.face;
       final scale = run.scale;
+      final colorFace = face.hasColorGlyphs;
       for (var i = 0; i < run.length; i++) {
         final gx = x + run.positions[i * 2], gy = y + run.positions[i * 2 + 1];
         final ox = ta * gx + tc * gy + s[o + 4];
         final oy = tb * gx + td * gy + s[o + 5];
+        if (colorFace && face.isColorGlyph(run.glyphs[i])) {
+          final drawn = _colorGlyph(
+            run,
+            i,
+            ox,
+            oy,
+            ta,
+            tb,
+            tc,
+            td,
+            argb,
+            color,
+            hasScissor,
+          );
+          // TODO(text-bitmap-glyphs): draw sbix and CBDT glyphs from an RGBA
+          // atlas of their decoded PNGs; until then they draw nothing, as
+          // they have no outlines.
+          if (drawn || face.outline(run.glyphs[i]).isEmpty) continue;
+        }
         if (useAtlas) {
           _atlasGlyph(run, i, ox, oy, ta, r, g, b, a, hasScissor);
           continue;
@@ -759,6 +780,68 @@ final class DrawList2D {
         _decorations(run, x, y, color ?? ui.Color(argb), yScale);
       }
     }
+  }
+
+  // Draws glyph [i] of [run] as a color glyph (COLR) from its paint program
+  // in the curve lane, its origin at layer ([ox], [oy]) under the linear
+  // part (ta, tb, tc, td) of the current transform. Layers that take the
+  // foreground use the run's color or [color]; the tint multiplies all.
+  // Returns false when the glyph has no paint program, and true without
+  // drawing when its paint draws nothing.
+  bool _colorGlyph(
+    GlyphRun run,
+    int i,
+    double ox,
+    double oy,
+    double ta,
+    double tb,
+    double tc,
+    double td,
+    int argb,
+    ui.Color? color,
+    bool hasScissor,
+  ) {
+    final glyph = ColorGlyphCache.instance.glyph(run.face, run.glyphs[i]);
+    if (glyph == null) return false;
+    if (glyph.isEmpty) return true;
+    final s = _stack;
+    final o = _o;
+    final scale = run.scale;
+    int channel(double? v, int shift) =>
+        v == null ? (argb >> shift) & 0xff : (v * 255).round().clamp(0, 255);
+    final fr = channel(color?.r, 16);
+    final fg = channel(color?.g, 8);
+    final fb = channel(color?.b, 0);
+    final fa = color?.a ?? ((argb >> 24) & 0xff) / 255;
+    records.addGlyph(
+      blendMode: _blendMode,
+      hasScissor: hasScissor,
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      // Font units are y up and layer units y down.
+      axX: ta * scale,
+      axY: tb * scale,
+      ayX: -tc * scale,
+      ayY: -td * scale,
+      originX: ox,
+      originY: oy,
+      xMin: glyph.xMin,
+      yMin: glyph.yMin,
+      xMax: glyph.xMax,
+      yMax: glyph.yMax,
+      location: glyph.location,
+      unitsPerEm: run.face.unitsPerEm,
+      r: s[o + 10],
+      g: s[o + 11],
+      b: s[o + 12],
+      a: s[o + 13],
+      color: true,
+      foregroundRgb: fr * 65536 + fg * 256 + fb,
+      foregroundAlpha: fa,
+    );
+    return true;
   }
 
   // Draws [run]'s underline, strikethrough and overline from its font's
