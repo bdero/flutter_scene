@@ -146,6 +146,17 @@ final class OtNormalizeContext {
         plan.shaper.normalizationPreference !=
         NormalizationMode.composedDiacriticsNoShortCircuit;
     final input = buffer.info;
+    if (mightShortCircuit) {
+      var i = 0;
+      for (; i < input.length; i++) {
+        final info = input[i];
+        if (info.isUnicodeMark) break;
+        final glyph = font.glyphOf(info.codepoint);
+        if (glyph == 0) break;
+        info.glyph = glyph;
+      }
+      if (i == input.length) return;
+    }
     final out = <GlyphInfo>[];
     var allSimple = true;
     for (var i = 0; i < input.length;) {
@@ -163,7 +174,14 @@ final class OtNormalizeContext {
       while (end < input.length && input[end].isUnicodeMark) {
         end++;
       }
-      if (input.sublist(i, end).any((g) => _variationSelector(g.codepoint))) {
+      var hasSelector = false;
+      for (var j = i; j < end; j++) {
+        if (_variationSelector(input[j].codepoint)) {
+          hasSelector = true;
+          break;
+        }
+      }
+      if (hasSelector) {
         _handleVariationSelectorCluster(input, i, end, out);
         i = end;
       } else {

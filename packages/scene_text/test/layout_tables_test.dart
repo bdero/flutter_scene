@@ -57,6 +57,76 @@ void main() {
       }
     });
 
+    test('coverage preserves gaps and indices beyond the glyph id range', () {
+      final coverage = Coverage.parse(
+        _words([2, 3, 1, 3, 65534, 8, 9, 7, 65535, 65535, 0]),
+      );
+      expect(coverage.length, 65537);
+      expect(
+        [
+          for (final glyph in [-1, 0, 1, 2, 3, 4, 8, 9, 10, 65535, 65536])
+            coverage.indexOf(glyph),
+        ],
+        [-1, -1, 65534, 65535, 65536, -1, 7, 8, -1, 0, -1],
+      );
+      expect(Coverage.parse(_words([1, 0])).indexOf(0), -1);
+      expect(Coverage.parse(_words([2, 0])).indexOf(65535), -1);
+    });
+
+    test('compact and sparse ranges preserve every membership result', () {
+      for (final spacing in [3, 500]) {
+        final coverageWords = <int>[2, 32];
+        final classWords = <int>[2, 32];
+        final indices = <int, int>{};
+        final values = <int, int>{};
+        for (var i = 0; i < 32; i++) {
+          final first = i * spacing;
+          final index = 65534 - i;
+          coverageWords.addAll([first, first + 1, index]);
+          classWords.addAll([first, first + 1, i * 1000]);
+          indices[first] = index;
+          indices[first + 1] = index + 1;
+          values[first] = values[first + 1] = i * 1000;
+        }
+        final coverage = Coverage.parse(_words(coverageWords));
+        final classes = ClassDef.parse(_words(classWords));
+        for (var glyph = -1; glyph <= 31 * spacing + 2; glyph++) {
+          expect(coverage.indexOf(glyph), indices[glyph] ?? -1);
+          expect(classes.classOf(glyph), values[glyph] ?? 0);
+        }
+      }
+      final coverage = Coverage.parse(_words([2, 1, 1, 3, 65534]));
+      expect(coverage.indexOf(3), 65536);
+    });
+
+    test('sparse compact coverage preserves isolated ranges and holes', () {
+      final words = <int>[2, 16];
+      final expected = <int, int>{};
+      for (var i = 0; i < 16; i++) {
+        final glyph = 17 + i * 97;
+        final index = 65535 - i * 3;
+        words.addAll([glyph, glyph, index]);
+        expected[glyph] = index;
+      }
+      final coverage = Coverage.parse(_words(words));
+      for (var glyph = -1; glyph <= 17 + 15 * 97 + 1; glyph++) {
+        expect(coverage.indexOf(glyph), expected[glyph] ?? -1);
+      }
+    });
+
+    test('classes retain the glyph limit and full unsigned class values', () {
+      final classes = ClassDef.parse(_words([1, 65534, 3, 65535, 8, 9]));
+      expect(
+        [
+          for (final glyph in [-1, 65533, 65534, 65535, 65536])
+            classes.classOf(glyph),
+        ],
+        [0, 0, 65535, 8, 0],
+      );
+      expect(ClassDef.parse(_words([1, 0, 0])).classOf(0), 0);
+      expect(ClassDef.parse(_words([2, 0])).classOf(65535), 0);
+    });
+
     for (final (format, packed, expected) in [
       (1, 0xb100, [-2, -1, 0, 1]),
       (2, 0x8f07, [-8, -1, 0, 7]),
@@ -400,6 +470,29 @@ void main() {
       expect(pair.value2.xAdvance, 9);
       expect((pair.value1.xPlacementDevice as VariationDevice).outerIndex, 7);
     });
+    test('pair set search retains first duplicates and unordered entries', () {
+      for (final glyphs in [
+        [1, 2, 3, 3, 4, 5, 6, 7, 8, 9],
+        [9, 2, 3, 3, 4, 5, 6, 7, 8, 1],
+        [3, 2, 3],
+      ]) {
+        final words = <int>[1, 0, 4, 0, 1, 12, glyphs.length];
+        for (var i = 0; i < glyphs.length; i++) {
+          words.addAll([glyphs[i], -i - 1]);
+        }
+        final pair = PairPositioning1.parse(_words(words));
+        for (var glyph = 0; glyph < 11; glyph++) {
+          final index = glyphs.indexOf(glyph);
+          expect(
+            pair.record(0, glyph)?.value1.xAdvance,
+            index < 0 ? null : -index - 1,
+          );
+        }
+        expect(pair.record(-1, 3), isNull);
+        expect(pair.record(1, 3), isNull);
+      }
+    });
+
     test('pair format 2 reads class pairs without expanding the matrix', () {
       final sub = _Build([2, 0, 4, 1, 0, 0, 2, 2, -1, 2, -3, 4, -5, 6, -7, 8]);
       sub.set(2, sub.add([1, 1, 3]));
@@ -415,6 +508,28 @@ void main() {
       expect(parsed.record(1, 1)!.value2.xPlacement, 8);
       expect(parsed.record(2, 0), isNull);
     });
+    test('class pair cache retains devices and zero-size matrix bounds', () {
+      final pair = PairPositioning2.parse(
+        _words([2, 0, 0x14, 0, 0, 0, 1, 1, -8, 20, 7, 9, 0x8000]),
+      );
+      for (var i = 0; i < 3; i++) {
+        final record = pair.record(0, 0)!;
+        expect(record.value1.xAdvance, -8);
+        final device = record.value1.xPlacementDevice as VariationDevice;
+        expect(device.outerIndex, 7);
+        expect(device.innerIndex, 9);
+        expect(pair.record(-1, 0), isNull);
+        expect(pair.record(0, 1), isNull);
+      }
+      final zero = PairPositioning2.parse(
+        _words([2, 0, 0, 0, 0, 0, 65535, 65535]),
+      );
+      expect(zero.recordCount, 0);
+      expect(zero.record(65534, 65534)!.value1.xAdvance, 0);
+      expect(zero.record(65535, 0), isNull);
+      expect(identical(zero.record(0, 0), zero.record(65534, 65534)), isTrue);
+    });
+
     test('cursive positioning retains all anchor formats', () {
       final sub = _Build([1, 0, 2, 0, 0, 0, 0]);
       sub.set(2, sub.add([1, 2, 3, 4]));

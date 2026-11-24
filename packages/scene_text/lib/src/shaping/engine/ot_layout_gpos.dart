@@ -91,39 +91,30 @@ extension _GposApply on _OtApplyContext {
         final index = table.coverage?.indexOf(glyph) ?? -1;
         if (index < 0 || index >= table.pairSets.length) return false;
         final second = next(idx, 1);
-        if (!second.$1) {
-          buffer.unsafeToConcat(idx, second.$2);
+        if (second < 0) {
+          buffer.unsafeToConcat(idx, -second - 1);
           return false;
         }
-        final records = table.pairSets[index];
-        if (records == null) return false;
-        final otherGlyph = buffer.info[second.$2].glyph;
-        for (final record in records) {
-          if (record.secondGlyph == otherGlyph) {
-            applyPair(
-              record.value1,
-              record.value2,
-              second.$2,
-              table.valueFormat2,
-            );
-            return true;
-          }
+        if (table.pairSets[index] == null) return false;
+        final record = table.record(index, buffer.info[second].glyph);
+        if (record != null) {
+          applyPair(record.value1, record.value2, second, table.valueFormat2);
+          return true;
         }
-        buffer.unsafeToConcat(idx, second.$2 + 1);
+        buffer.unsafeToConcat(idx, second + 1);
         return false;
       case PairPositioning2():
         if ((table.coverage?.indexOf(glyph) ?? -1) < 0) return false;
         final second = next(idx, 1);
-        if (!second.$1) {
-          buffer.unsafeToConcat(idx, second.$2);
+        if (second < 0) {
+          buffer.unsafeToConcat(idx, -second - 1);
           return false;
         }
         final class1 = table.classDef1?.classOf(glyph) ?? 0;
-        final class2 =
-            table.classDef2?.classOf(buffer.info[second.$2].glyph) ?? 0;
+        final class2 = table.classDef2?.classOf(buffer.info[second].glyph) ?? 0;
         final record = table.record(class1, class2);
         if (record == null) return false;
-        applyPair(record.value1, record.value2, second.$2, table.valueFormat2);
+        applyPair(record.value1, record.value2, second, table.valueFormat2);
         return true;
       case CursivePositioning():
         return applyGPOSCursive(table);
@@ -142,32 +133,51 @@ extension _GposApply on _OtApplyContext {
   }
 
   bool applyGPOSValueRecord(ValueRecord value, GlyphPosition pos) {
+    if (value.format == 0) return false;
     final horizontal = buffer.direction.isHorizontal;
-    var applied = value.xPlacement != 0 || value.yPlacement != 0;
-    pos.xOffset += font.emScaleX(value.xPlacement);
-    pos.yOffset += font.emScaleY(value.yPlacement);
-    if (horizontal) {
-      pos.xAdvance += font.emScaleX(value.xAdvance);
-      applied = applied || value.xAdvance != 0;
-    } else {
-      pos.yAdvance -= font.emScaleY(value.yAdvance);
-      applied = applied || value.yAdvance != 0;
+    var applied = false;
+    final xPlacement = value.xPlacement, yPlacement = value.yPlacement;
+    if (xPlacement != 0) {
+      pos.xOffset += xUnitScale ? xPlacement : font.emScaleX(xPlacement);
+      applied = true;
     }
+    if (yPlacement != 0) {
+      pos.yOffset += yUnitScale ? yPlacement : font.emScaleY(yPlacement);
+      applied = true;
+    }
+    if (horizontal) {
+      final advance = value.xAdvance;
+      if (advance != 0) {
+        pos.xAdvance += xUnitScale ? advance : font.emScaleX(advance);
+        applied = true;
+      }
+    } else {
+      final advance = value.yAdvance;
+      if (advance != 0) {
+        pos.yAdvance -= yUnitScale ? advance : font.emScaleY(advance);
+        applied = true;
+      }
+    }
+    if (value.format & 0xf0 == 0) return applied;
     final store = gdef?.itemVariationStore;
     if (font.xPpem != 0 || hasNonzeroCoords) {
-      pos.xOffset += font.getXDelta(store, value.xPlacementDevice);
-      applied = applied || value.xPlacementDevice != null;
-      if (horizontal) {
+      if (value.xPlacementDevice != null) {
+        pos.xOffset += font.getXDelta(store, value.xPlacementDevice);
+        applied = true;
+      }
+      if (horizontal && value.xAdvanceDevice != null) {
         pos.xAdvance += font.getXDelta(store, value.xAdvanceDevice);
-        applied = applied || value.xAdvanceDevice != null;
+        applied = true;
       }
     }
     if (font.yPpem != 0 || hasNonzeroCoords) {
-      pos.yOffset += font.getYDelta(store, value.yPlacementDevice);
-      applied = applied || value.yPlacementDevice != null;
-      if (!horizontal) {
+      if (value.yPlacementDevice != null) {
+        pos.yOffset += font.getYDelta(store, value.yPlacementDevice);
+        applied = true;
+      }
+      if (!horizontal && value.yAdvanceDevice != null) {
         pos.yAdvance -= font.getYDelta(store, value.yAdvanceDevice);
-        applied = applied || value.yAdvanceDevice != null;
+        applied = true;
       }
     }
     return applied;
@@ -180,7 +190,8 @@ extension _GposApply on _OtApplyContext {
     int secondFormat,
   ) {
     final appliedFirst = applyGPOSValueRecord(first, buffer.pos[idx]);
-    final appliedSecond = applyGPOSValueRecord(second, buffer.pos[at]);
+    final appliedSecond =
+        secondFormat != 0 && applyGPOSValueRecord(second, buffer.pos[at]);
     if (appliedFirst || appliedSecond) {
       buffer.unsafeToBreak(idx, at + 1);
     } else {
@@ -339,8 +350,8 @@ extension _GposApply on _OtApplyContext {
     final mark = data.mark1Coverage?.indexOf(buffer.info[idx].glyph) ?? -1;
     if (mark < 0) return false;
     final previous = next(idx, -1, flags: lookupProps & ~14);
-    if (!previous.$1) return false;
-    final base = previous.$2;
+    if (previous < 0) return false;
+    final base = previous;
     if (buffer.info[base].glyphProps & _markGlyph == 0) return false;
     final id1 = _ligID(buffer.info[idx]), id2 = _ligID(buffer.info[base]);
     final comp1 = _ligComp(buffer.info[idx]),
@@ -380,11 +391,11 @@ extension _GposApply on _OtApplyContext {
     final entry = data.entries[index].entryAnchor;
     if (entry == null) return false;
     final previous = next(idx, -1);
-    if (!previous.$1) {
-      buffer.unsafeToConcat(previous.$2, idx + 1);
+    if (previous < 0) {
+      buffer.unsafeToConcat(-previous - 1, idx + 1);
       return false;
     }
-    final i = previous.$2, j = idx;
+    final i = previous, j = idx;
     final prevIndex = data.coverage?.indexOf(buffer.info[i].glyph) ?? -1;
     if (prevIndex < 0 || prevIndex >= data.entries.length) {
       buffer.unsafeToConcat(i, j + 1);

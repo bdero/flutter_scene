@@ -4,6 +4,15 @@ import '../font/font_face.dart';
 import '../unicode/unicode_properties.dart';
 import 'engine/engine.dart' as engine;
 
+final _shapingStates = Expando<_ShapingState>();
+
+final class _ShapingState {
+  _ShapingState(FontFace face) : font = engine.ShapingFont(face);
+
+  final engine.ShapingFont font;
+  final engine.ShapingBuffer buffer = engine.ShapingBuffer();
+}
+
 /// Glyphs shaped from a range of text in one face, positioned in font units.
 final class ShapedRun {
   ShapedRun({
@@ -99,9 +108,15 @@ final class OpenTypeShaper implements TextShaper {
     String? language,
     List<OpenTypeFeature> features = const [],
   }) {
-    // TODO(text-shaper-speed): reuse buffers and fonts across calls.
-    final buffer = engine.ShapingBuffer()
-      ..addUtf16(text, itemOffset: start, itemLength: end - start)
+    final state = _shapingStates[face] ??= _ShapingState(face);
+    final buffer = state.buffer
+      ..clear()
+      ..addUtf16(
+        text,
+        itemOffset: start,
+        itemLength: end - start,
+        withPositions: false,
+      )
       ..direction = rightToLeft
           ? engine.ShapingDirection.rtl
           : engine.ShapingDirection.ltr
@@ -116,12 +131,14 @@ final class OpenTypeShaper implements TextShaper {
     }
     if (language != null) buffer.language = engine.parseLanguage(language);
     engine.shape(
-      engine.ShapingFont(face),
+      state.font,
       buffer,
-      features: [
-        for (final f in features)
-          engine.ShapingFeature(f.tag.padRight(4), value: f.value),
-      ],
+      features: features.isEmpty
+          ? const []
+          : [
+              for (final f in features)
+                engine.ShapingFeature(f.tag.padRight(4), value: f.value),
+            ],
       ignoreAat: true,
     );
     final n = buffer.info.length;

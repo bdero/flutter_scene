@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'font_data.dart';
 
 /// Maps code points to glyph ids through one `cmap` subtable.
@@ -111,9 +113,42 @@ final class _GroupMap extends CharacterMap {
   final FontBytes _t;
   final bool manyToOne;
   final int _groups;
+  late final _GroupData? _decoded = _decode();
+
+  _GroupData? _decode() {
+    if (_groups > (_t.length - 16) ~/ 12) return null;
+    final data = _GroupData(_groups);
+    for (var i = 0; i < _groups; i++) {
+      final offset = 16 + i * 12;
+      data.starts[i] = _t.u32(offset);
+      data.ends[i] = _t.u32(offset + 4);
+      data.glyphs[i] = _t.u32(offset + 8);
+    }
+    return data;
+  }
 
   @override
   int glyphOf(int c) {
+    final data = _decoded;
+    if (data == null) return _glyphOfRaw(c);
+    final ends = data.ends;
+    var lo = 0, hi = ends.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (ends[mid] < c) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    if (lo >= ends.length) return 0;
+    final start = data.starts[lo];
+    if (c < start) return 0;
+    final glyph = data.glyphs[lo];
+    return manyToOne ? glyph : glyph + (c - start);
+  }
+
+  int _glyphOfRaw(int c) {
     var lo = 0, hi = _groups;
     while (lo < hi) {
       final mid = (lo + hi) >> 1;
@@ -131,6 +166,15 @@ final class _GroupMap extends CharacterMap {
     final glyph = _t.u32(g + 8);
     return manyToOne ? glyph : glyph + (c - start);
   }
+}
+
+final class _GroupData {
+  _GroupData(int count)
+    : starts = Uint32List(count),
+      ends = Uint32List(count),
+      glyphs = Uint32List(count);
+
+  final Uint32List starts, ends, glyphs;
 }
 
 final class _SymbolMap extends CharacterMap {

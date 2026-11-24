@@ -55,6 +55,9 @@ final class ShapingFont {
   /// Normalized coordinates quantized to F2DOT14.
   final List<double> normalizedCoords;
   final _FontData _data;
+  final _advanceGlyphs = Uint32List(256);
+  final _advanceValues = List<int>.filled(256, 0);
+  int _advanceScale = 0;
 
   /// The normalized coordinates used by variation stores.
   List<double> get varCoords => normalizedCoords;
@@ -67,6 +70,11 @@ final class ShapingFont {
 
   int _emScale(num value, int scale) {
     if (value is! int) return _emScalef(value, scale);
+    if (scale == face.unitsPerEm &&
+        value >= -0x7fffffff &&
+        value <= 0x7fffffff) {
+      return value;
+    }
     final multiplier = (scale * 65536 / face.unitsPerEm).truncate();
     return ((value * multiplier + 32768) / 65536).floor();
   }
@@ -93,19 +101,40 @@ final class ShapingFont {
 
   /// Resolves a nominal character, retaining whether it was found.
   (int, bool) nominalGlyph(int codePoint, [int notFound = 0]) {
-    final glyph = _data.nominalMap.glyphOf(codePoint);
+    final glyph = glyphOf(codePoint);
     return glyph == 0 ? (notFound, false) : (glyph, true);
   }
 
   /// Whether the character has a nominal glyph.
-  bool hasGlyph(int codePoint) => _data.nominalMap.glyphOf(codePoint) != 0;
+  bool hasGlyph(int codePoint) => glyphOf(codePoint) != 0;
 
   /// The nominal glyph, returning zero when unmapped.
-  int glyphOf(int codePoint) => _data.nominalMap.glyphOf(codePoint);
+  int glyphOf(int codePoint) {
+    if (codePoint < 0 || codePoint > 0x10ffff) return 0;
+    final slot = (codePoint ^ (codePoint >> 8)) & 255, key = codePoint + 1;
+    if (_data.nominalKeys[slot] == key) return _data.nominalGlyphs[slot];
+    final glyph = _data.nominalMap.glyphOf(codePoint);
+    _data.nominalKeys[slot] = key;
+    _data.nominalGlyphs[slot] = glyph;
+    return glyph;
+  }
 
   /// The scaled horizontal advance.
   int glyphHAdvance(int glyph) {
     if (glyph < 0 || glyph >= face.glyphCount) return 0;
+    if (_advanceScale != xScale) {
+      _advanceScale = xScale;
+      _advanceGlyphs.fillRange(0, _advanceGlyphs.length, 0);
+    }
+    final slot = glyph & 255, key = glyph + 1;
+    if (_advanceGlyphs[slot] == key) return _advanceValues[slot];
+    final value = _glyphHAdvance(glyph);
+    _advanceGlyphs[slot] = key;
+    _advanceValues[slot] = value;
+    return value;
+  }
+
+  int _glyphHAdvance(int glyph) {
     try {
       if (!_data.hasVariations) return emScaleX(face.advanceOf(glyph).round());
       final store = face.horizontalVariationStore;
@@ -328,6 +357,8 @@ final class _FontData {
   _FontData(this.face);
   final FontFace face;
   late final nominalMap = ShapingNominalMap(face);
+  final nominalKeys = Uint32List(256);
+  final nominalGlyphs = List<int>.filled(256, 0);
   late final coordinates = face.normalizedCoordinates;
   late final hasVariations = coordinates.any((value) => value != 0);
   late final defaultFace = hasVariations ? face.instance({}) : face;

@@ -10,6 +10,7 @@ import 'buffer.dart';
 import 'font.dart';
 import 'glyph.dart';
 import 'harfbuzz.dart';
+import 'set_digest.dart';
 
 part 'ot_layout_gsub.dart';
 part 'ot_layout_gsub_would.dart';
@@ -61,6 +62,100 @@ const _preserve = _substituted | _ligated | _multiplied;
 const _maxContextLength = 64;
 const _maxNestingLevel = 6;
 
+final _layoutCaches = Expando<_LayoutCache>();
+
+_LayoutCache _layoutCacheFor(ShapingFont font) =>
+    _layoutCaches[font.face] ??= _LayoutCache(font);
+
+final class _LayoutCache {
+  _LayoutCache(ShapingFont font) : gdef = _readGlyphDefinition(font);
+  _LayoutCache._(this.gdef);
+
+  final GdefTable? gdef;
+  final _accelerators = Map<Object, _LookupAccelerator>.identity();
+  final _classMatchers = Map<ClassDef, _Matcher>.identity();
+  final _coverageMatchers = Map<List<Coverage?>, _Matcher>.identity();
+  final _validLigatureSets = Map<List<Ligature?>, bool>.identity();
+  final _synthesizedLookups = Expando<_LayoutCache>();
+
+  _LayoutCache synthesizedLookup(GsubLookup lookup) =>
+      _synthesizedLookups[lookup] ??= _LayoutCache._(gdef);
+
+  _LookupAccelerator acceleratorFor(
+    Object lookup,
+    List<LayoutSubtable?> subtables,
+  ) => _accelerators[lookup] ??= _LookupAccelerator(subtables);
+
+  _Matcher matchClass(ClassDef? classes) => classes == null
+      ? _matchClassZero
+      : _classMatchers[classes] ??= _Matcher(1, classes);
+
+  _Matcher matchCoverage(List<Coverage?> coverages) =>
+      _coverageMatchers[coverages] ??= _Matcher(2, null, coverages);
+
+  bool validLigatures(List<Ligature?> ligatures) =>
+      _validLigatureSets[ligatures] ??= !ligatures.any(
+        (ligature) => ligature == null,
+      );
+}
+
+final class _LookupAccelerator {
+  _LookupAccelerator(List<LayoutSubtable?> tables) {
+    for (final table in tables) {
+      if (table == null) continue;
+      final coverage = switch (table) {
+        SingleSubstitution() => table.coverage,
+        MultipleSubstitution() => table.coverage,
+        AlternateSubstitution() => table.coverage,
+        LigatureSubstitution() => table.coverage,
+        ReverseChainedSingleSubstitution() => table.coverage,
+        SinglePositioning() => table.coverage,
+        PairPositioning1() => table.coverage,
+        PairPositioning2() => table.coverage,
+        CursivePositioning() => table.coverage,
+        MarkBasePositioning() => table.markCoverage,
+        MarkLigaturePositioning() => table.markCoverage,
+        MarkMarkPositioning() => table.mark1Coverage,
+        ContextSubtable() => table.coverage,
+        ChainedContextSubtable() => table.coverage,
+        _ => null,
+      };
+      if (coverage == null || coverage.ranges.isEmpty) continue;
+      final subDigest = SetDigest();
+      for (final range in coverage.ranges) {
+        subDigest.addRange(range.first, range.last);
+      }
+      subtables.add(table);
+      digests.add(subDigest);
+      digest.union(subDigest);
+    }
+  }
+
+  final SetDigest digest = SetDigest();
+  final List<LayoutSubtable> subtables = [];
+  final List<SetDigest> digests = [];
+
+  bool applyGsub(_OtApplyContext context, int glyph) {
+    if (subtables.length == 1) return context.applyGSUB(subtables[0]);
+    for (var i = 0; i < subtables.length; i++) {
+      if (digests[i].mayHave(glyph) && context.applyGSUB(subtables[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool applyGpos(_OtApplyContext context, int glyph) {
+    if (subtables.length == 1) return context.applyGPOS(subtables[0]);
+    for (var i = 0; i < subtables.length; i++) {
+      if (digests[i].mayHave(glyph) && context.applyGPOS(subtables[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
 int _glyphProps(GdefTable? gdef, int glyph) {
   final klass = gdef?.glyphClassDef?.classOf(glyph) ?? 0;
   return (klass >= 1 && klass <= 3 ? 1 << klass : 0) |
@@ -87,8 +182,9 @@ void applyGsub(
   ShapingBuffer buffer,
   List<OtMapLookup> lookups,
 ) {
+  if (lookups.isEmpty || buffer.info.isEmpty) return;
   final table = gsubTableOf(font.face);
-  if (table == null || buffer.info.isEmpty) return;
+  if (table == null) return;
   final c = _OtApplyContext(font, buffer, false);
   for (final descriptor in lookups) {
     if (buffer.maxOps <= 0) break;
@@ -106,7 +202,12 @@ void applyGsubLookup(
   OtMapLookup descriptor,
 ) {
   if (buffer.info.isEmpty) return;
-  _applyGsubLookup(_OtApplyContext(font, buffer, false), lookup, descriptor);
+  final cache = _layoutCacheFor(font).synthesizedLookup(lookup);
+  _applyGsubLookup(
+    _OtApplyContext._(font, buffer, false, cache),
+    lookup,
+    descriptor,
+  );
 }
 
 void _applyGsubLookup(
@@ -115,22 +216,28 @@ void _applyGsubLookup(
   OtMapLookup descriptor,
 ) {
   final buffer = c.buffer;
+  if (buffer.maxOps <= 0) return;
+  final accelerator = c.cache.acceleratorFor(lookup, lookup.subtables);
+  if (!accelerator.digest.mayIntersects(buffer.digest)) {
+    final count = buffer.info.length > buffer.maxLen ? 1 : buffer.info.length;
+    buffer.maxOps = math.max(0, buffer.maxOps - count);
+    return;
+  }
   c.descriptor = descriptor;
   c.lookupProps = lookup.flag;
   c.markFilteringSet = lookup.markFilteringSet;
+  final checkProperties = lookup.flag & 0xff1e != 0;
   final reverse = lookup.type == 8;
   c.idx = reverse ? buffer.info.length - 1 : 0;
+  // TODO(text-shaper-speed): Specialize apply loops by lookup type to reduce dispatch.
   while (c.idx >= 0 && c.idx < buffer.info.length && buffer.maxOps > 0) {
     final old = c.idx;
     final info = buffer.info[old];
     var applied = false;
-    if (info.mask & descriptor.mask != 0 && c.checkGlyphProperty(info)) {
-      for (final subtable in lookup.subtables) {
-        if (subtable != null && c.applyGSUB(subtable)) {
-          applied = true;
-          break;
-        }
-      }
+    if (info.mask & descriptor.mask != 0 &&
+        accelerator.digest.mayHave(info.glyph) &&
+        (!checkProperties || c.checkGlyphProperty(info))) {
+      applied = accelerator.applyGsub(c, info.glyph);
     }
     buffer.maxOps--;
     if (reverse) {
@@ -148,28 +255,32 @@ void applyGpos(
   ShapingBuffer buffer,
   List<OtMapLookup> lookups,
 ) {
+  if (lookups.isEmpty || buffer.info.isEmpty) return;
   final table = gposTableOf(font.face);
-  if (table == null || buffer.info.isEmpty) return;
+  if (table == null) return;
   final c = _OtApplyContext(font, buffer, true);
   for (final descriptor in lookups) {
     if (buffer.maxOps <= 0) break;
     final lookup = table.lookup(descriptor.index);
     if (lookup == null) continue;
+    final accelerator = c.cache.acceleratorFor(lookup, lookup.subtables);
+    if (!accelerator.digest.mayIntersects(buffer.digest)) {
+      buffer.maxOps = math.max(0, buffer.maxOps - buffer.info.length);
+      continue;
+    }
     c.descriptor = descriptor;
     c.lookupProps = lookup.flag;
     c.markFilteringSet = lookup.markFilteringSet;
+    final checkProperties = lookup.flag & 0xff1e != 0;
     c.idx = 0;
     while (c.idx < buffer.info.length && buffer.maxOps > 0) {
       final old = c.idx;
       final info = buffer.info[old];
       var applied = false;
-      if (info.mask & descriptor.mask != 0 && c.checkGlyphProperty(info)) {
-        for (final subtable in lookup.subtables) {
-          if (subtable != null && c.applyGPOS(subtable)) {
-            applied = true;
-            break;
-          }
-        }
+      if (info.mask & descriptor.mask != 0 &&
+          accelerator.digest.mayHave(info.glyph) &&
+          (!checkProperties || c.checkGlyphProperty(info))) {
+        applied = accelerator.applyGpos(c, info.glyph);
       }
       buffer.maxOps--;
       if (!applied || c.idx <= old) c.idx = old + 1;
@@ -199,7 +310,9 @@ double _float32(num value) {
 
 int _roundFloat(double value) => shapingRound(value);
 
-GdefTable? _gdefFor(ShapingFont font) {
+GdefTable? _gdefFor(ShapingFont font) => _layoutCacheFor(font).gdef;
+
+GdefTable? _readGlyphDefinition(ShapingFont font) {
   final face = font.face;
   final key = (
     face.tableBytes('GDEF')?.lengthInBytes ?? 0,

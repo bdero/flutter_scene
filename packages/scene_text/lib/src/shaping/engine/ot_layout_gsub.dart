@@ -95,16 +95,28 @@ extension _GsubApply on _OtApplyContext {
         final index = table.coverage?.indexOf(glyph) ?? -1;
         if (index < 0 || index >= table.ligatureSets.length) return false;
         final ligatures = table.ligatureSets[index];
-        if (ligatures == null ||
-            ligatures.any((ligature) => ligature == null)) {
+        if (ligatures == null || !cache.validLigatures(ligatures)) {
           return false;
         }
+        final nextAt = idx + 1;
+        final immediate =
+            nextAt < buffer.info.length &&
+                maySkip(buffer.info[nextAt], false) == 0
+            ? buffer.info[nextAt].glyph
+            : -1;
         for (final ligature in ligatures) {
           if (ligature == null) continue;
           if (ligature.components.isEmpty) {
             setGlyphClass(info, ligature.glyph);
             idx++;
             return true;
+          }
+          if (immediate >= 0 &&
+              ligature.components.length < _maxContextLength &&
+              ligature.components[0] != immediate) {
+            final end = --buffer.maxOps < 0 ? buffer.info.length : nextAt + 1;
+            buffer.unsafeToConcat(idx, end);
+            continue;
           }
           if (!matchInput(ligature.components, _matchGlyph)) {
             buffer.unsafeToConcat(idx, matchEnd);
@@ -124,12 +136,12 @@ extension _GsubApply on _OtApplyContext {
         if (index < 0 || index >= table.substitutes.length) return false;
         final back = matchBacktrack(
           _indices(0, table.backtrackCoverages.length),
-          _matchCoverage(table.backtrackCoverages),
+          cache.matchCoverage(table.backtrackCoverages),
         );
         if (!back.$1) return false;
         final ahead = matchLookahead(
           _indices(0, table.lookaheadCoverages.length),
-          _matchCoverage(table.lookaheadCoverages),
+          cache.matchCoverage(table.lookaheadCoverages),
           idx + 1,
         );
         if (!ahead.$1) return false;
@@ -149,7 +161,8 @@ extension _GsubApply on _OtApplyContext {
     var baseLigature = first.glyphProps & _baseGlyph != 0;
     var markLigature = first.glyphProps & _markGlyph != 0;
     var components = _ligNumComps(first);
-    for (final at in positions.skip(1)) {
+    for (var i = 1; i < matchCount; i++) {
+      final at = positions[i];
       if (info[at].glyphProps & _markGlyph == 0) {
         baseLigature = false;
         markLigature = false;
@@ -174,7 +187,8 @@ extension _GsubApply on _OtApplyContext {
       ligature: true,
     );
     var previous = start;
-    for (final at in positions.skip(1)) {
+    for (var i = 1; i < matchCount; i++) {
+      final at = positions[i];
       if (isLigature) {
         for (var j = previous + 1; j < at; j++) {
           var component = _ligComp(info[j]);
@@ -205,9 +219,9 @@ extension _GsubApply on _OtApplyContext {
         );
       }
     }
-    for (var j = positions.length - 1; j > 0; j--) {
+    for (var j = matchCount - 1; j > 0; j--) {
       info.removeAt(positions[j]);
     }
-    idx = matchEnd - positions.length + 1;
+    idx = matchEnd - matchCount + 1;
   }
 }

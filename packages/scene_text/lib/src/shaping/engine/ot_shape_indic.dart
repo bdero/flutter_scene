@@ -92,12 +92,33 @@ final class IndicWouldSubstituteFeature {
 
   /// Whether contextual lookups must have empty surrounding context.
   final bool zeroContext;
+  final Map<(int, int, int), bool> _probes = {};
 
   /// Whether any selected lookup substitutes the supplied glyph sequence.
-  bool wouldSubstitute(List<int> glyphs, ShapingFont font) => lookups.any(
-    (lookup) =>
-        otLayoutLookupWouldSubstitute(font, lookup.index, glyphs, zeroContext),
-  );
+  bool wouldSubstitute(List<int> glyphs, ShapingFont font) {
+    if (lookups.isEmpty) return false;
+    final key = glyphs.length == 2 || glyphs.length == 3
+        ? (glyphs[0], glyphs[1], glyphs.length == 3 ? glyphs[2] : -1)
+        : null;
+    if (key != null) {
+      final cached = _probes[key];
+      if (cached != null) return cached;
+    }
+    var result = false;
+    for (var i = 0; i < lookups.length; i++) {
+      if (otLayoutLookupWouldSubstitute(
+        font,
+        lookups[i].index,
+        glyphs,
+        zeroContext,
+      )) {
+        result = true;
+        break;
+      }
+    }
+    if (key != null) _probes[key] = result;
+    return result;
+  }
 }
 
 const _rephModeImplicit = 0;
@@ -323,8 +344,10 @@ final class ComplexShaperIndic extends OtComplexShaper {
       indSMExRepha,
       posEnd,
     );
-    for (final (start, end) in buffer.syllableIterator()) {
+    for (var start = 0; start < buffer.info.length;) {
+      final end = _indicSyllableEnd(buffer.info, start);
       _plan.initialReorderingSyllableIndic(font, buffer, start, end);
+      start = end;
     }
     return ret;
   }
@@ -334,8 +357,10 @@ final class ComplexShaperIndic extends OtComplexShaper {
     ShapingFont font,
     ShapingBuffer buffer,
   ) {
-    for (final (start, end) in buffer.syllableIterator()) {
+    for (var start = 0; start < buffer.info.length;) {
+      final end = _indicSyllableEnd(buffer.info, start);
       _plan.finalReorderingSyllableIndic(buffer, start, end);
+      start = end;
     }
     return false;
   }
@@ -347,10 +372,22 @@ bool _setupSyllablesIndic(
   ShapingBuffer buffer,
 ) {
   findSyllablesIndic(buffer);
-  for (final (start, end) in buffer.syllableIterator()) {
+  for (var start = 0; start < buffer.info.length;) {
+    final end = _indicSyllableEnd(buffer.info, start);
     buffer.unsafeToBreak(start, end);
+    start = end;
   }
   return false;
+}
+
+int _indicSyllableEnd(List<GlyphInfo> info, int start) {
+  final limit = math.min(start + 64, info.length);
+  final syllable = info[start].syllable;
+  var end = start + 1;
+  while (end < limit && info[end].syllable == syllable) {
+    end++;
+  }
+  return end;
 }
 
 final class _IndicShapePlan {
@@ -381,6 +418,7 @@ final class _IndicShapePlan {
   late _IndicConfig config;
   late final bool isOldSpec;
   int viramaGlyph = -1;
+  final Map<int, int> _consonantPositions = {};
 
   int loadViramaGlyph(ShapingFont font) {
     if (viramaGlyph == -1) {
@@ -390,6 +428,14 @@ final class _IndicShapePlan {
   }
 
   int consonantPositionFromFace(int consonant, int virama, ShapingFont font) {
+    final cached = _consonantPositions[consonant];
+    if (cached != null) return cached;
+    final position = _consonantPositionFromFace(consonant, virama, font);
+    _consonantPositions[consonant] = position;
+    return position;
+  }
+
+  int _consonantPositionFromFace(int consonant, int virama, ShapingFont font) {
     final before = [virama, consonant], after = [consonant, virama];
     if (blwf.wouldSubstitute(before, font) ||
         blwf.wouldSubstitute(after, font) ||

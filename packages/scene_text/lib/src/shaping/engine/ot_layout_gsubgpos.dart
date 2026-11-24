@@ -1,26 +1,60 @@
 part of 'ot_layout.dart';
 
-typedef _Matcher = bool Function(int glyph, int value);
+final class _Matcher {
+  const _Matcher(this.kind, [this.classes, this.coverages]);
 
-bool _matchGlyph(int glyph, int value) => glyph == value;
-_Matcher _matchClass(ClassDef? classes) =>
-    (glyph, value) => (classes?.classOf(glyph) ?? 0) == value;
-_Matcher _matchCoverage(List<Coverage?> coverages) =>
-    (glyph, value) =>
-        value >= 0 &&
-        value < coverages.length &&
-        (coverages[value]?.indexOf(glyph) ?? -1) >= 0;
-List<int> _indices(int start, int end) => [for (var i = start; i < end; i++) i];
+  final int kind;
+  final ClassDef? classes;
+  final List<Coverage?>? coverages;
+
+  bool matches(int glyph, int value) {
+    if (kind == 0) return glyph == value;
+    if (kind == 1) return (classes?.classOf(glyph) ?? 0) == value;
+    final coverage = coverages!;
+    return value >= 0 &&
+        value < coverage.length &&
+        (coverage[value]?.indexOf(glyph) ?? -1) >= 0;
+  }
+}
+
+const _matchGlyph = _Matcher(0);
+const _matchClassZero = _Matcher(1);
+
+final _zeroIndices = <int, List<int>>{};
+final _oneIndices = <int, List<int>>{};
+List<int> _indices(int start, int end) {
+  final cache = start == 0 ? _zeroIndices : _oneIndices;
+  final cached = cache[end];
+  if (cached != null) return cached;
+  final values = List<int>.generate(
+    math.max(0, end - start),
+    (i) => i + start,
+    growable: false,
+  );
+  if (end <= _maxContextLength) cache[end] = values;
+  return values;
+}
 
 final class _OtApplyContext {
-  _OtApplyContext(this.font, this.buffer, this.positioning)
-    : gdef = _gdefFor(font),
-      hasNonzeroCoords = font.normalizedCoords.any((value) => value != 0);
+  _OtApplyContext(ShapingFont font, ShapingBuffer buffer, bool positioning)
+    : this._(font, buffer, positioning, _layoutCacheFor(font));
+
+  _OtApplyContext._(this.font, this.buffer, this.positioning, this.cache)
+    : gdef = cache.gdef,
+      xUnitScale = font.xScale == font.face.unitsPerEm,
+      yUnitScale = font.yScale == font.face.unitsPerEm,
+      hasNonzeroCoords =
+          positioning && font.normalizedCoords.any((value) => value != 0) {
+    buffer.updateDigest();
+  }
 
   final ShapingFont font;
   final ShapingBuffer buffer;
   final bool positioning;
+  final _LayoutCache cache;
   final GdefTable? gdef;
+  final bool xUnitScale;
+  final bool yUnitScale;
   final bool hasNonzeroCoords;
   OtMapLookup descriptor = const OtMapLookup(0, 1);
   int lookupProps = 0;
@@ -30,8 +64,9 @@ final class _OtApplyContext {
   int randomState = 1;
   int lastBase = -1;
   int lastBaseUntil = 0;
-  // TODO(text-shaper-speed): Reuse match arrays across lookup recursion.
-  List<int> matchPositions = [];
+  List<List<int>?>? _matchBuffers;
+  List<int> matchPositions = const [];
+  int matchCount = 0;
   int matchEnd = 0;
 
   bool checkGlyphProperty(GlyphInfo info, [int? flags]) {
@@ -62,8 +97,8 @@ final class _OtApplyContext {
     return 0;
   }
 
-  /// Returns a match or the boundary where the search failed.
-  (bool, int) next(
+  /// Returns a match index, or minus one minus the failure boundary.
+  int next(
     int from,
     int step, {
     bool context = false,
@@ -72,24 +107,40 @@ final class _OtApplyContext {
     int? flags,
   }) {
     final info = buffer.info;
+    final props = flags ?? lookupProps;
+    final ignoreZwnj = positioning || (context && descriptor.autoZwnj);
+    final ignoreZwj = context || descriptor.autoZwj;
+    final mask = descriptor.mask;
+    final syllable = !positioning && descriptor.perSyllable
+        ? info[idx].syllable
+        : 0;
     for (var at = from + step; at >= 0 && at < info.length; at += step) {
-      if (--buffer.maxOps < 0) return (false, step > 0 ? info.length : 0);
+      if (--buffer.maxOps < 0) return step > 0 ? -info.length - 1 : -1;
       final glyph = info[at];
-      final skip = maySkip(glyph, context, flags);
-      if (skip == 2) continue;
-      final syllable = info[idx].syllable;
-      final maskMatches =
-          (context || glyph.mask & descriptor.mask != 0) &&
-          (positioning ||
-              !descriptor.perSyllable ||
-              syllable == 0 ||
-              glyph.syllable == syllable);
-      if (maskMatches && (match?.call(glyph.glyph, value) ?? skip == 0)) {
-        return (true, at);
+      if (glyph.glyphProps & props & 14 != 0) continue;
+      if (glyph.glyphProps & _markGlyph != 0 &&
+          !checkGlyphProperty(glyph, props)) {
+        continue;
       }
-      if (skip == 0) return (false, step > 0 ? at + 1 : math.max(1, at) - 1);
+      final skip =
+          glyph.isDefaultIgnorable &&
+          (ignoreZwnj || !glyph.isZwnj) &&
+          (ignoreZwj || !glyph.isZwj) &&
+          (positioning || !glyph.isHidden);
+      final maskMatches =
+          (context || glyph.mask & mask != 0) &&
+          (syllable == 0 || glyph.syllable == syllable);
+      if (maskMatches &&
+          (match == null
+              ? !skip
+              : match.kind == 0
+              ? glyph.glyph == value
+              : match.matches(glyph.glyph, value))) {
+        return at;
+      }
+      if (!skip) return step > 0 ? -at - 2 : -math.max(1, at);
     }
-    return (false, step > 0 ? info.length : 0);
+    return step > 0 ? -info.length - 1 : -1;
   }
 
   void setGlyphClass(
@@ -109,22 +160,31 @@ final class _OtApplyContext {
     }
     info.glyphProps = props;
     info.glyph = glyph;
+    buffer.digest.add(glyph);
   }
 
   bool matchInput(List<int> input, _Matcher match) {
-    matchPositions = [idx];
+    final matchBuffers = _matchBuffers ??= List.filled(
+      _maxNestingLevel + 1,
+      null,
+    );
+    matchPositions = matchBuffers[nestingLevel] ??= Uint32List(
+      _maxContextLength,
+    );
+    matchCount = 1;
+    matchPositions[0] = idx;
     matchEnd = idx + 1;
     if (input.length + 1 > _maxContextLength) return false;
     final first = buffer.info[idx];
     final firstID = _ligID(first), firstComp = _ligComp(first);
     var at = idx;
-    for (final value in input) {
-      final result = next(at, 1, match: match, value: value);
-      if (!result.$1) {
-        matchEnd = result.$2;
+    for (var i = 0; i < input.length; i++) {
+      final result = next(at, 1, match: match, value: input[i]);
+      if (result < 0) {
+        matchEnd = -result - 1;
         return false;
       }
-      at = result.$2;
+      at = result;
       final current = buffer.info[at];
       final id = _ligID(current), comp = _ligComp(current);
       if (firstID != 0 && firstComp != 0) {
@@ -146,7 +206,7 @@ final class _OtApplyContext {
         matchEnd = 0;
         return false;
       }
-      matchPositions.add(at);
+      matchPositions[matchCount++] = at;
     }
     matchEnd = at + 1;
     return true;
@@ -156,8 +216,8 @@ final class _OtApplyContext {
     var at = idx;
     for (final value in values) {
       final result = next(at, -1, context: true, match: match, value: value);
-      if (!result.$1) return result;
-      at = result.$2;
+      if (result < 0) return (false, -result - 1);
+      at = result;
     }
     return (true, at);
   }
@@ -166,8 +226,8 @@ final class _OtApplyContext {
     var at = from - 1;
     for (final value in values) {
       final result = next(at, 1, context: true, match: match, value: value);
-      if (!result.$1) return result;
-      at = result.$2;
+      if (result < 0) return (false, -result - 1);
+      at = result;
     }
     return (true, at + 1);
   }
@@ -180,6 +240,7 @@ final class _OtApplyContext {
     }
     final savedProps = lookupProps, savedSet = markFilteringSet;
     final savedPositions = matchPositions, savedEnd = matchEnd;
+    final savedCount = matchCount;
     nestingLevel++;
     var applied = false;
     try {
@@ -188,23 +249,21 @@ final class _OtApplyContext {
         if (lookup == null) return false;
         lookupProps = lookup.flag;
         markFilteringSet = lookup.markFilteringSet;
-        for (final sub in lookup.subtables) {
-          if (sub != null && applyGPOS(sub)) {
-            applied = true;
-            break;
-          }
-        }
+        final accelerator = cache.acceleratorFor(lookup, lookup.subtables);
+        final glyph = buffer.info[idx].glyph;
+        applied =
+            accelerator.digest.mayHave(glyph) &&
+            accelerator.applyGpos(this, glyph);
       } else {
         final lookup = gsubTableOf(font.face)?.lookup(lookupIndex);
         if (lookup == null) return false;
         lookupProps = lookup.flag;
         markFilteringSet = lookup.markFilteringSet;
-        for (final sub in lookup.subtables) {
-          if (sub != null && applyGSUB(sub)) {
-            applied = true;
-            break;
-          }
-        }
+        final accelerator = cache.acceleratorFor(lookup, lookup.subtables);
+        final glyph = buffer.info[idx].glyph;
+        applied =
+            accelerator.digest.mayHave(glyph) &&
+            accelerator.applyGsub(this, glyph);
       }
       return applied;
     } finally {
@@ -212,16 +271,18 @@ final class _OtApplyContext {
       lookupProps = savedProps;
       markFilteringSet = savedSet;
       matchPositions = savedPositions;
+      matchCount = savedCount;
       matchEnd = savedEnd;
     }
   }
 
   void applyLookup(List<SequenceLookupRecord> records) {
     var end = matchEnd;
-    var positions = matchPositions;
+    final positions = matchPositions;
+    var count = matchCount;
     for (final record in records) {
       final sequence = record.sequenceIndex;
-      if (sequence >= positions.length) continue;
+      if (sequence >= count) continue;
       final originalLength = buffer.info.length;
       final at = positions[sequence];
       if (at >= originalLength || buffer.maxOps <= 0) continue;
@@ -236,19 +297,27 @@ final class _OtApplyContext {
       }
       var nextIndex = sequence + 1;
       if (delta > 0) {
-        if (positions.length + delta > _maxContextLength) break;
-        positions.insertAll(nextIndex, [
-          for (var j = 0; j < delta; j++) at + j + 1,
-        ]);
+        if (count + delta > _maxContextLength) break;
+        for (var j = count - 1; j >= nextIndex; j--) {
+          positions[j + delta] = positions[j];
+        }
+        for (var j = 0; j < delta; j++) {
+          positions[nextIndex + j] = at + j + 1;
+        }
+        count += delta;
         nextIndex += delta;
       } else {
-        delta = math.max(delta, nextIndex - positions.length);
-        positions.removeRange(nextIndex, nextIndex - delta);
+        delta = math.max(delta, nextIndex - count);
+        for (var j = nextIndex; j < count + delta; j++) {
+          positions[j] = positions[j - delta];
+        }
+        count += delta;
       }
-      for (var j = nextIndex; j < positions.length; j++) {
+      for (var j = nextIndex; j < count; j++) {
         positions[j] += delta;
       }
       matchPositions = positions;
+      matchCount = count;
     }
     idx = end.clamp(0, buffer.info.length);
   }
@@ -306,10 +375,12 @@ final class _OtApplyContext {
       return contextApplyLookup(
         _indices(1, data.coverages.length),
         data.lookupRecords,
-        _matchCoverage(data.coverages),
+        cache.matchCoverage(data.coverages),
       );
     }
-    final match = data.format == 2 ? _matchClass(data.classDef) : _matchGlyph;
+    final match = data.format == 2
+        ? cache.matchClass(data.classDef)
+        : _matchGlyph;
     if (data.format == 2) index = data.classDef?.classOf(glyph) ?? 0;
     if (index >= data.ruleSets.length) return false;
     for (final rule in data.ruleSets[index] ?? const <SequenceRule?>[]) {
@@ -332,21 +403,21 @@ final class _OtApplyContext {
         _indices(1, data.inputCoverages.length),
         _indices(0, data.lookaheadCoverages.length),
         data.lookupRecords,
-        _matchCoverage(data.backtrackCoverages),
-        _matchCoverage(data.inputCoverages),
-        _matchCoverage(data.lookaheadCoverages),
+        cache.matchCoverage(data.backtrackCoverages),
+        cache.matchCoverage(data.inputCoverages),
+        cache.matchCoverage(data.lookaheadCoverages),
       );
     }
     if (data.format == 2) index = data.inputClassDef?.classOf(glyph) ?? 0;
     if (index >= data.ruleSets.length) return false;
     final back = data.format == 2
-        ? _matchClass(data.backtrackClassDef)
+        ? cache.matchClass(data.backtrackClassDef)
         : _matchGlyph;
     final input = data.format == 2
-        ? _matchClass(data.inputClassDef)
+        ? cache.matchClass(data.inputClassDef)
         : _matchGlyph;
     final ahead = data.format == 2
-        ? _matchClass(data.lookaheadClassDef)
+        ? cache.matchClass(data.lookaheadClassDef)
         : _matchGlyph;
     for (final rule in data.ruleSets[index] ?? const <ChainedSequenceRule?>[]) {
       if (rule != null &&

@@ -1,5 +1,10 @@
+import 'dart:typed_data';
+
 import '../../unicode/unicode_properties.dart';
 import 'unicode.dart' as uni;
+
+final _unicodeKeys = Uint32List(256);
+final _unicodeValues = Uint32List(256);
 
 /// Mutable advances, offsets and attachment bookkeeping for one glyph.
 final class GlyphPosition {
@@ -50,6 +55,18 @@ final class GlyphInfo {
     setUnicodeProps();
   }
 
+  GlyphInfo._copy(GlyphInfo source)
+    : codepoint = source.codepoint,
+      glyph = source.glyph,
+      cluster = source.cluster,
+      mask = source.mask,
+      unicodeProps = source.unicodeProps,
+      glyphProps = source.glyphProps,
+      ligProps = source.ligProps,
+      syllable = source.syllable,
+      complexCategory = source.complexCategory,
+      complexAux = source.complexAux;
+
   /// The source Unicode code point.
   int codepoint;
 
@@ -81,17 +98,26 @@ final class GlyphInfo {
   int complexAux = 0;
 
   /// Copies all glyph state.
-  GlyphInfo copy() =>
-      GlyphInfo(codepoint, cluster: cluster, glyph: glyph, mask: mask)
-        ..unicodeProps = unicodeProps
-        ..glyphProps = glyphProps
-        ..ligProps = ligProps
-        ..syllable = syllable
-        ..complexCategory = complexCategory
-        ..complexAux = complexAux;
+  GlyphInfo copy() => GlyphInfo._copy(this);
 
   /// Refreshes Unicode properties after changing the source character.
   void setUnicodeProps() {
+    final cp = codepoint;
+    if (cp >= 0 && cp <= 0x10ffff) {
+      final slot = (cp ^ (cp >> 8)) & 255;
+      if (_unicodeKeys[slot] == cp + 1) {
+        unicodeProps = _unicodeValues[slot];
+        return;
+      }
+      _setUnicodeProps();
+      _unicodeKeys[slot] = cp + 1;
+      _unicodeValues[slot] = unicodeProps;
+      return;
+    }
+    _setUnicodeProps();
+  }
+
+  void _setUnicodeProps() {
     final gc = UnicodeProperties.generalCategory(codepoint);
     unicodeProps = gc.index;
     if (codepoint < 0x80) return;

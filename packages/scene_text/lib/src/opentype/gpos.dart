@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../font/font_data.dart';
 import '../font/font_face.dart';
 import 'layout_common.dart';
@@ -364,7 +366,22 @@ final class PairPositioning1 implements LayoutSubtable {
     this.valueFormat1,
     this.valueFormat2,
     this.pairSets,
-  );
+  ) : _orderedSets = Uint8List(pairSets.length) {
+    for (var i = 0; i < pairSets.length; i++) {
+      final records = pairSets[i];
+      if (records == null) continue;
+      var ordered = true;
+      for (var j = 1; j < records.length; j++) {
+        if (records[j].secondGlyph < records[j - 1].secondGlyph) {
+          ordered = false;
+          break;
+        }
+      }
+      if (ordered) _orderedSets[i] = 1;
+    }
+  }
+
+  final Uint8List _orderedSets;
 
   /// Reads pair positioning format 1.
   factory PairPositioning1.parse(FontBytes data) {
@@ -409,6 +426,32 @@ final class PairPositioning1 implements LayoutSubtable {
 
   /// Pairs ordered by second glyph id within each coverage slot.
   final List<List<PairValueRecord>?> pairSets;
+
+  /// The first pair for [glyph] in the covered first glyph's [index] slot.
+  PairValueRecord? record(int index, int glyph) {
+    if (index < 0 || index >= pairSets.length) return null;
+    final records = pairSets[index];
+    if (records == null) return null;
+    if (records.length < 8 || _orderedSets[index] == 0) {
+      for (var i = 0; i < records.length; i++) {
+        final record = records[i];
+        if (record.secondGlyph == glyph) return record;
+      }
+      return null;
+    }
+    var low = 0, high = records.length;
+    while (low < high) {
+      final middle = (low + high) ~/ 2;
+      if (records[middle].secondGlyph < glyph) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low < records.length && records[low].secondGlyph == glyph
+        ? records[low]
+        : null;
+  }
 }
 
 /// Adjustments to a pair of glyph classes.
@@ -422,7 +465,7 @@ final class ClassPairRecord {
   final ValueRecord value2;
 }
 
-/// A compact class pair matrix decoded one record at a time.
+/// A compact class pair matrix with records cached on first use.
 final class PairPositioning2 implements LayoutSubtable {
   PairPositioning2._(
     this._data,
@@ -434,6 +477,8 @@ final class PairPositioning2 implements LayoutSubtable {
     this.class1Count,
     this.class2Count,
     this.recordCount,
+    this._size1,
+    this._recordSize,
   );
 
   /// Reads pair positioning format 2 without expanding its value matrix.
@@ -442,7 +487,8 @@ final class PairPositioning2 implements LayoutSubtable {
     data.check(0, 16);
     final format1 = data.u16(4), format2 = data.u16(6);
     final count1 = data.u16(12), count2 = data.u16(14);
-    final size = ValueRecord.sizeOf(format1) + ValueRecord.sizeOf(format2);
+    final size1 = ValueRecord.sizeOf(format1);
+    final size = size1 + ValueRecord.sizeOf(format2);
     return PairPositioning2._(
       data,
       layoutOffset(data, data.u16(2), Coverage.parse),
@@ -453,10 +499,15 @@ final class PairPositioning2 implements LayoutSubtable {
       count1,
       count2,
       size == 0 ? 0 : layoutCount(data, 16, count1 * count2, size),
+      size1,
+      size,
     );
   }
 
   final FontBytes _data;
+  final int _size1;
+  final int _recordSize;
+  final Map<int, ClassPairRecord> _records = {};
 
   @override
   int get format => 2;
@@ -493,17 +544,19 @@ final class PairPositioning2 implements LayoutSubtable {
         class2 >= class2Count) {
       return null;
     }
-    final size1 = ValueRecord.sizeOf(valueFormat1);
-    final size = size1 + ValueRecord.sizeOf(valueFormat2);
-    final index = class1 * class2Count + class2;
-    if (size != 0 && index >= recordCount) return null;
-    final offset = 16 + index * size;
-    return layoutGuard(
-      () => ClassPairRecord._(
+    final index = _recordSize == 0 ? 0 : class1 * class2Count + class2;
+    if (_recordSize != 0 && index >= recordCount) return null;
+    final cached = _records[index];
+    if (cached != null) return cached;
+    final offset = 16 + index * _recordSize;
+    try {
+      return _records[index] = ClassPairRecord._(
         ValueRecord.parse(_data, offset, valueFormat1),
-        ValueRecord.parse(_data, offset + size1, valueFormat2),
-      ),
-    );
+        ValueRecord.parse(_data, offset + _size1, valueFormat2),
+      );
+    } on FontFormatException {
+      return null;
+    }
   }
 }
 

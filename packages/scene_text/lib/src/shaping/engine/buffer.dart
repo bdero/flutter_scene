@@ -138,7 +138,14 @@ final class ShapingBuffer {
   }
 
   /// Appends UTF-16 text, using UTF-16 code-unit indices as clusters.
-  void addUtf16(String text, {int itemOffset = 0, int? itemLength}) {
+  ///
+  /// With [withPositions] false, [clearPositions] allocates positions later.
+  void addUtf16(
+    String text, {
+    int itemOffset = 0,
+    int? itemLength,
+    bool withPositions = true,
+  }) {
     final length = itemLength == null || itemLength < 0
         ? text.length - itemOffset
         : itemLength;
@@ -165,7 +172,7 @@ final class ShapingBuffer {
       final decoded = _decodeUtf16(text, i, limit);
       i = decoded.$2;
       info.add(GlyphInfo(decoded.$1, cluster: cluster));
-      pos.add(GlyphPosition());
+      if (withPositions) pos.add(GlyphPosition());
     }
     context[1].clear();
     while (i < text.length && context[1].length < 5) {
@@ -274,6 +281,7 @@ final class ShapingBuffer {
       glyph.mask = globalMask;
       glyph.setUnicodeProps();
       final cp = glyph.codepoint;
+      if (cp >= 0 && cp < 0x80) continue;
       if (glyph.isDefaultIgnorable) scratchFlags |= 2;
       if (cp == 0x034f) scratchFlags |= 16;
       if (cp == 0x2044) scratchFlags |= 1;

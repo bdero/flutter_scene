@@ -55,6 +55,37 @@ void main() {
     expect(shaper.shape('AV', 1, 1, _face).length, 0);
   });
 
+  test('reused shaping storage resets context and preserves earlier runs', () {
+    final first = shaper.shape('AVATo', 0, 5, _face);
+    shaper.shape('xA\u{1F600}Vx', 1, 5, _face, rightToLeft: true);
+    shaper.shape('AV', 1, 1, _face);
+    final last = shaper.shape('AV', 0, 2, _face);
+    expect(last.glyphs, [2, 3]);
+    expect(last.clusters, [0, 1]);
+    expect(_advances(last), [520, 600]);
+    expect(first.glyphs, [2, 3, 2, 4, 5]);
+    expect(first.clusters, [0, 1, 2, 3, 4]);
+    expect(_advances(first), [520, 530, 600, 550, 600]);
+  });
+
+  test('plan reuse follows changes to the requested feature list', () {
+    final features = [const OpenTypeFeature('kern', 0)];
+    expect(_advances(shaper.shape('AV', 0, 2, _face, features: features)), [
+      600,
+      600,
+    ]);
+    features[0] = const OpenTypeFeature('kern');
+    expect(_advances(shaper.shape('AV', 0, 2, _face, features: features)), [
+      520,
+      600,
+    ]);
+    features.clear();
+    expect(_advances(shaper.shape('AV', 0, 2, _face, features: features)), [
+      520,
+      600,
+    ]);
+  });
+
   const arabic = '/System/Library/Fonts/SFArabic.ttf';
   test('joins Arabic and forms the lam-alef ligature', () {
     final face = FontFace.parse(File(arabic).readAsBytesSync());

@@ -12,18 +12,26 @@ bool otLayoutLookupWouldSubstitute(
   if (glyphs.isEmpty) return false;
   final lookup = gsubTableOf(font.face)?.lookup(lookupIndex);
   if (lookup == null) return false;
-  final context = _WouldApplyContext(glyphs, zeroContext);
-  for (final table in lookup.subtables) {
-    if (table != null && context.wouldApplyGSUB(table)) return true;
+  final cache = _layoutCacheFor(font);
+  final accelerator = cache.acceleratorFor(lookup, lookup.subtables);
+  final first = glyphs.first;
+  if (!accelerator.digest.mayHave(first)) return false;
+  final context = _WouldApplyContext(glyphs, zeroContext, cache);
+  for (var i = 0; i < accelerator.subtables.length; i++) {
+    if (accelerator.digests[i].mayHave(first) &&
+        context.wouldApplyGSUB(accelerator.subtables[i])) {
+      return true;
+    }
   }
   return false;
 }
 
 final class _WouldApplyContext {
-  _WouldApplyContext(this.glyphs, this.zeroContext);
+  _WouldApplyContext(this.glyphs, this.zeroContext, this.cache);
 
   final List<int> glyphs;
   final bool zeroContext;
+  final _LayoutCache cache;
 
   bool wouldApplyGSUB(LayoutSubtable table) {
     final coverage = switch (table) {
@@ -58,11 +66,11 @@ final class _WouldApplyContext {
         if (table.format == 3) {
           return wouldMatchInput(
             _indices(1, table.coverages.length),
-            _matchCoverage(table.coverages),
+            cache.matchCoverage(table.coverages),
           );
         }
         final match = table.format == 2
-            ? _matchClass(table.classDef)
+            ? cache.matchClass(table.classDef)
             : _matchGlyph;
         if (table.format == 2) {
           index = table.classDef?.classOf(glyphs.first) ?? 0;
@@ -81,11 +89,11 @@ final class _WouldApplyContext {
           }
           return wouldMatchInput(
             _indices(1, table.inputCoverages.length),
-            _matchCoverage(table.inputCoverages),
+            cache.matchCoverage(table.inputCoverages),
           );
         }
         final match = table.format == 2
-            ? _matchClass(table.inputClassDef)
+            ? cache.matchClass(table.inputClassDef)
             : _matchGlyph;
         if (table.format == 2) {
           index = table.inputClassDef?.classOf(glyphs.first) ?? 0;
@@ -108,7 +116,7 @@ final class _WouldApplyContext {
   bool wouldMatchInput(List<int> input, _Matcher match) {
     if (glyphs.length != input.length + 1) return false;
     for (var i = 0; i < input.length; i++) {
-      if (!match(glyphs[i + 1], input[i])) return false;
+      if (!match.matches(glyphs[i + 1], input[i])) return false;
     }
     return true;
   }

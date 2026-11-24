@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../font/font_data.dart';
 
 /// Converts a malformed optional layout structure to an absent value.
@@ -87,7 +89,25 @@ final class CoverageRange {
 
 /// Glyph membership and coverage order in OpenType common table formats.
 final class Coverage {
-  Coverage._(this.format, this.ranges, this.length);
+  Coverage._(this.format, this.ranges, this.length)
+    : _starts = Uint16List(ranges.length),
+      _ends = Uint16List(ranges.length),
+      _indices = Uint16List(ranges.length),
+      _firstGlyph = ranges.isEmpty ? 0 : ranges.first.first,
+      _denseIndices = _coverageIndices(ranges) {
+    for (var i = 0; i < ranges.length; i++) {
+      final range = ranges[i];
+      _starts[i] = range.first;
+      _ends[i] = range.last;
+      _indices[i] = range.firstIndex;
+    }
+  }
+
+  final Uint16List _starts;
+  final Uint16List _ends;
+  final Uint16List _indices;
+  final int _firstGlyph;
+  final Uint32List? _denseIndices;
 
   /// Reads coverage format 1 or 2.
   factory Coverage.parse(FontBytes bytes) {
@@ -140,16 +160,22 @@ final class Coverage {
 
   /// Returns a coverage index, or -1 when [glyph] is absent.
   int indexOf(int glyph) {
-    var low = 0, high = ranges.length;
+    final dense = _denseIndices;
+    if (dense != null) {
+      final at = glyph - _firstGlyph;
+      return at >= 0 && at < dense.length ? dense[at] - 1 : -1;
+    }
+    final starts = _starts, ends = _ends;
+    var low = 0, high = starts.length;
     while (low < high) {
       final mid = (low + high) ~/ 2;
-      final range = ranges[mid];
-      if (glyph < range.first) {
+      final first = starts[mid];
+      if (glyph < first) {
         high = mid;
-      } else if (glyph > range.last) {
+      } else if (glyph > ends[mid]) {
         low = mid + 1;
       } else {
-        return range.firstIndex + glyph - range.first;
+        return _indices[mid] + glyph - first;
       }
     }
     return -1;
@@ -161,6 +187,25 @@ final class Coverage {
       visit(range.first, range.last, range.firstIndex);
     }
   }
+}
+
+Uint32List? _coverageIndices(List<CoverageRange> ranges) {
+  if (ranges.isEmpty) return null;
+  final first = ranges.first.first;
+  final span = ranges.last.last - first + 1;
+  if (span > 4096) return null;
+  var count = 0;
+  for (final range in ranges) {
+    count += range.last - range.first + 1;
+  }
+  if (count * 4 < span && ranges.length < 16) return null;
+  final indices = Uint32List(span);
+  for (final range in ranges) {
+    for (var glyph = range.first; glyph <= range.last; glyph++) {
+      indices[glyph - first] = range.firstIndex + glyph - range.first + 1;
+    }
+  }
+  return indices;
 }
 
 /// A consecutive glyph range assigned to one class.
@@ -180,7 +225,25 @@ final class ClassRange {
 
 /// Explicit glyph classes, with class zero for unlisted glyphs.
 final class ClassDef {
-  ClassDef._(this.format, this.ranges);
+  ClassDef._(this.format, this.ranges)
+    : _starts = Uint16List(ranges.length),
+      _ends = Uint16List(ranges.length),
+      _classes = Uint16List(ranges.length),
+      _firstGlyph = ranges.isEmpty ? 0 : ranges.first.first,
+      _denseClasses = _classValues(ranges) {
+    for (var i = 0; i < ranges.length; i++) {
+      final range = ranges[i];
+      _starts[i] = range.first;
+      _ends[i] = range.last;
+      _classes[i] = range.classValue;
+    }
+  }
+
+  final Uint16List _starts;
+  final Uint16List _ends;
+  final Uint16List _classes;
+  final int _firstGlyph;
+  final Uint16List? _denseClasses;
 
   /// Reads class definition format 1 or 2.
   factory ClassDef.parse(FontBytes bytes) {
@@ -229,16 +292,21 @@ final class ClassDef {
 
   /// Returns the class of [glyph], or zero when it is unlisted.
   int classOf(int glyph) {
-    var low = 0, high = ranges.length;
+    final dense = _denseClasses;
+    if (dense != null) {
+      final at = glyph - _firstGlyph;
+      return at >= 0 && at < dense.length ? dense[at] : 0;
+    }
+    final starts = _starts, ends = _ends;
+    var low = 0, high = starts.length;
     while (low < high) {
       final mid = (low + high) ~/ 2;
-      final range = ranges[mid];
-      if (glyph < range.first) {
+      if (glyph < starts[mid]) {
         high = mid;
-      } else if (glyph > range.last) {
+      } else if (glyph > ends[mid]) {
         low = mid + 1;
       } else {
-        return range.classValue;
+        return _classes[mid];
       }
     }
     return 0;
@@ -250,6 +318,27 @@ final class ClassDef {
       visit(range.first, range.last, range.classValue);
     }
   }
+}
+
+Uint16List? _classValues(List<ClassRange> ranges) {
+  if (ranges.isEmpty) return null;
+  final first = ranges.first.first;
+  final span = ranges.last.last - first + 1;
+  if (span > 4096) return null;
+  var count = 0;
+  for (final range in ranges) {
+    count += range.last - range.first + 1;
+  }
+  if (count * 4 < span) return null;
+  final classes = Uint16List(span);
+  for (final range in ranges) {
+    classes.fillRange(
+      range.first - first,
+      range.last - first + 1,
+      range.classValue,
+    );
+  }
+  return classes;
 }
 
 /// A pixel-size adjustment or variation-store reference.

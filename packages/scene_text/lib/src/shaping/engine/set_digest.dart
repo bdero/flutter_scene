@@ -1,36 +1,48 @@
-import 'dart:typed_data';
-
 /// Approximate glyph membership with three independent 32-bit filters.
 final class SetDigest {
   /// Creates an empty membership filter.
   SetDigest();
-  final Uint32List _masks = Uint32List(3);
-  static const _shifts = [4, 0, 6];
+  int _middle = 0;
+  int _low = 0;
+  int _high = 0;
   static int _bit(int value) => value == 31 ? 0x80000000 : 1 << value;
 
   /// Clears every filter.
-  void clear() => _masks.fillRange(0, 3, 0);
+  void clear() {
+    _middle = 0;
+    _low = 0;
+    _high = 0;
+  }
 
   /// Includes a glyph in the filter.
   void add(int glyph) {
-    for (var i = 0; i < 3; i++) {
-      _masks[i] |= _bit((glyph >> _shifts[i]) & 31);
-    }
+    _middle |= _bit((glyph >> 4) & 31);
+    _low |= _bit(glyph & 31);
+    _high |= _bit((glyph >> 6) & 31);
   }
 
   /// Includes an inclusive glyph range.
   void addRange(int first, int last) {
     if (last < first) return;
-    for (var i = 0; i < 3; i++) {
-      final start = first >> _shifts[i], end = last >> _shifts[i];
-      if (end - start >= 31) {
-        _masks[i] = 0xffffffff;
-      } else {
-        for (var value = start; value <= end; value++) {
-          _masks[i] |= _bit(value & 31);
-        }
-      }
+    _middle |= _rangeMask(first >> 4, last >> 4);
+    _low |= _rangeMask(first, last);
+    _high |= _rangeMask(first >> 6, last >> 6);
+  }
+
+  static int _rangeMask(int first, int last) {
+    if (last - first >= 31) return 0xffffffff;
+    var mask = 0;
+    for (var value = first; value <= last; value++) {
+      mask |= _bit(value & 31);
     }
+    return mask;
+  }
+
+  /// Includes every glyph covered by [other].
+  void union(SetDigest other) {
+    _middle |= other._middle;
+    _low |= other._low;
+    _high |= other._high;
   }
 
   /// Includes a list of glyphs.
@@ -41,18 +53,14 @@ final class SetDigest {
   }
 
   /// Whether a glyph might occur in the covered set.
-  bool mayHave(int glyph) {
-    for (var i = 0; i < 3; i++) {
-      if ((_masks[i] & _bit((glyph >> _shifts[i]) & 31)) == 0) return false;
-    }
-    return true;
-  }
+  bool mayHave(int glyph) =>
+      (_middle & _bit((glyph >> 4) & 31)) != 0 &&
+      (_low & _bit(glyph & 31)) != 0 &&
+      (_high & _bit((glyph >> 6) & 31)) != 0;
 
   /// Whether two covered sets might intersect.
-  bool mayIntersects(SetDigest other) {
-    for (var i = 0; i < 3; i++) {
-      if ((_masks[i] & other._masks[i]) == 0) return false;
-    }
-    return true;
-  }
+  bool mayIntersects(SetDigest other) =>
+      (_middle & other._middle) != 0 &&
+      (_low & other._low) != 0 &&
+      (_high & other._high) != 0;
 }
