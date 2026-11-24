@@ -51,8 +51,12 @@ Future<ui.Image> imageFromAsset(String assetPath, {AssetBundle? bundle}) async {
 
   // Decode the image.
   final codec = await ui.instantiateImageCodecFromBuffer(buffer);
-  final frame = await codec.getNextFrame();
-  return frame.image;
+  try {
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec.dispose();
+  }
 }
 
 /// Reads the raw bytes of the asset at [assetPath] from the bundle.
@@ -80,8 +84,12 @@ Future<ui.Image> imageFromBytes(Uint8List bytes, {int? maxWidth}) async {
         ? const ui.TargetImageSize()
         : ui.TargetImageSize(width: maxWidth),
   );
-  final frame = await codec.getNextFrame();
-  return frame.image;
+  try {
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec.dispose();
+  }
 }
 
 /// Loads an image from the asset bundle at [assetPath] and uploads it as
@@ -93,5 +101,10 @@ Future<ui.Image> imageFromBytes(Uint8List bytes, {int? maxWidth}) async {
 /// present in the bundle or cannot be decoded.
 /// {@category Assets and loading}
 Future<gpu.Texture> gpuTextureFromAsset(String assetPath) async {
-  return await gpuTextureFromImage(await imageFromAsset(assetPath));
+  final image = await imageFromAsset(assetPath);
+  try {
+    return await gpuTextureFromImage(image);
+  } finally {
+    image.dispose();
+  }
 }

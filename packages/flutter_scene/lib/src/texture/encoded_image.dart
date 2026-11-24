@@ -48,6 +48,10 @@ Future<ui.Image> decodeEncodedImage(Uint8List bytes, {int? maxSize}) async {
       return ui.TargetImageSize(width: fitWidth, height: fitHeight);
     },
   );
-  final frame = await codec.getNextFrame();
-  return frame.image;
+  try {
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec.dispose();
+  }
 }

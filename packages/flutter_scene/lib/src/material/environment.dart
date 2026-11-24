@@ -406,10 +406,16 @@ base class EnvironmentMap {
     required String radianceImagePath,
     List<Vector3>? diffuseSphericalHarmonics,
   }) async {
-    final environment = await fromUIImages(
-      radianceImage: await imageFromAsset(radianceImagePath),
-      diffuseSphericalHarmonics: diffuseSphericalHarmonics,
-    );
+    final image = await imageFromAsset(radianceImagePath);
+    final EnvironmentMap environment;
+    try {
+      environment = await fromUIImages(
+        radianceImage: image,
+        diffuseSphericalHarmonics: diffuseSphericalHarmonics,
+      );
+    } finally {
+      image.dispose();
+    }
     _environmentAssetPaths[environment] = radianceImagePath;
     return environment;
   }
@@ -499,10 +505,15 @@ base class EnvironmentMap {
     // LDR decodes through the platform image codec on the main isolate; only
     // the CPU-heavy HDR/EXR decode (and its SH projection) is worth an isolate.
     if (detectEquirectImageFormat(bytes) == EquirectImageFormat.ldr) {
-      return fromUIImages(
-        radianceImage: await imageFromBytes(bytes, maxWidth: maxWidth),
-        diffuseSphericalHarmonics: diffuseSphericalHarmonics,
-      );
+      final image = await imageFromBytes(bytes, maxWidth: maxWidth);
+      try {
+        return await fromUIImages(
+          radianceImage: image,
+          diffuseSphericalHarmonics: diffuseSphericalHarmonics,
+        );
+      } finally {
+        image.dispose();
+      }
     }
     final (pixels, width, height, shFlat) = await compute(
       _decodeEquirectHdrOnIsolate,

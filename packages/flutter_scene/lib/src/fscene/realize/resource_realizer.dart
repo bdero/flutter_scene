@@ -405,7 +405,12 @@ class ResourceRealizer {
   ) async {
     final direct = await gpuTextureFromEncodedBytes(bytes, content: content);
     if (direct != null) return direct;
-    return _mippedTextureFromImage(await imageFromBytes(bytes), content);
+    final image = await imageFromBytes(bytes);
+    try {
+      return await _mippedTextureFromImage(image, content);
+    } finally {
+      image.dispose();
+    }
   }
 
   // Decodes [image] to straight-alpha RGBA and uploads it with a mip chain
