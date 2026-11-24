@@ -39,6 +39,9 @@ flutter:
     # of packages/scene_text/test/fonts, built by its tool scripts).
     - assets/fonts/scene_text_test.ttf
     - assets/fonts/scene_text_cff.otf
+    # Synthetic COLRv0 and COLRv1 fonts (copies from the same place), every
+    # color glyph of which the text lanes test draws.
+    - assets/fonts/color/
     # Skinned animated test model (assets_src is a symlink into
     # examples/assets_src), for the skinned_animation scene.
     - assets_src/two_triangles.glb

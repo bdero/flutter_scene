@@ -1,8 +1,11 @@
 // Proves the text lanes draw what their CPU references compute, on whatever
 // backend runs it: the curve lane against its shader's CPU mirror (and, where
 // the footprint is aligned to the font, against exact area), and the atlas
-// lane against an exact-area raster placed with the same pixel snapping. The
-// fonts are the synthetic TrueType and CFF fonts scene_text tests with.
+// lane against an exact-area raster placed with the same pixel snapping, and
+// every COLR color glyph of the fonts under assets/fonts/color/ against the
+// color shader's CPU mirror. The fonts are the synthetic ones scene_text
+// tests with; another COLR font dropped into assets/fonts/color/ is checked
+// too.
 //
 // Not part of the smoke matrix. Run on macOS:
 //
@@ -13,11 +16,14 @@
 // The web, Android and Linux lanes take the same target with the device and
 // flags notes/ci/local_smoke_render_matrix.md gives for smoke_test.dart.
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
@@ -26,6 +32,10 @@ import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/text/area_coverage.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/text/color_coverage.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/text/color_glyphs.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
 // ignore: implementation_imports
@@ -41,7 +51,7 @@ final CanvasRenderer _renderer = CanvasRenderer();
 final CanvasRenderer _singleSample = CanvasRenderer(msaa: false);
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   final fonts = <(String, String, String)>[
     ('truetype', 'assets/fonts/scene_text_test.ttf', 'AVATo TVA o∘'),
@@ -54,7 +64,10 @@ void main() {
     'rotated': [0.955336, 0.295520, -0.295520, 0.955336, 40.2, 5.1],
   };
 
-  setUpAll(Scene.initializeStaticResources);
+  setUpAll(() async {
+    await Scene.initializeStaticResources();
+    await _chooseReadback();
+  });
 
   for (final (name, asset, text) in fonts) {
     for (final size in [11.0, 24.0, 72.0]) {
@@ -151,6 +164,58 @@ void main() {
         expect(worst, lessThanOrEqualTo(2));
       });
     }
+  }
+
+  for (final entry in {
+    ...transforms,
+    'skewed': const <double>[1, 0.1, 0.35, 1, 2.2, 1.6],
+  }.entries) {
+    testWidgets('color glyphs ${entry.key} match the mirror', (tester) async {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final assets =
+          manifest
+              .listAssets()
+              .where(
+                (a) =>
+                    a.startsWith('assets/fonts/color/') &&
+                    !a.split('/').last.startsWith('.'),
+              )
+              .toList()
+            ..sort();
+      expect(assets, isNotEmpty);
+      for (final asset in assets) {
+        final layout = await _colorLayout(asset);
+        if (layout == null) continue;
+        final name = '${asset.split('/').last.split('.').first} ${entry.key}';
+        final key = 'text_color_${name.replaceAll(' ', '_')}';
+        binding.reportData ??= {};
+        final check =
+            await tester.runAsync(() async {
+                  try {
+                    return await _colorCheck(layout, List.of(entry.value));
+                  } catch (e, s) {
+                    // The web driver collapses exceptions, so keep it whole.
+                    binding.reportData!['$key.error.txt'] = base64Encode(
+                      utf8.encode('$e\n$s'),
+                    );
+                    rethrow;
+                  }
+                })
+                as _ColorCheck;
+        final line =
+            'TEXT_LANES color $name ${check.summary} '
+            'msaa=${_renderer.multisampled} backend=$_backend '
+            'direct_readback=$_readsTargetDirectly';
+        debugPrint(line);
+        binding.reportData!['$key.png'] = base64Encode(check.png);
+        binding.reportData!['$key.txt'] = base64Encode(utf8.encode(line));
+        if (_readbackRequantizes) {
+          expect(check.max, lessThanOrEqualTo(6), reason: line);
+        } else {
+          expect(check.over2, 0, reason: line);
+        }
+      }
+    });
   }
 }
 
@@ -307,4 +372,338 @@ Float32List _exact(
     }
   }
   return out;
+}
+
+// Every color glyph of the font at [asset] on one layout, or null when it
+// has none.
+Future<TextLayout?> _colorLayout(String asset) async {
+  final bytes = (await rootBundle.load(asset)).buffer.asUint8List();
+  final fonts = FontCollection()..add(bytes);
+  final face = fonts.faces.first;
+  final text = StringBuffer();
+  for (final (first, last) in const [
+    (0x20, 0x7e),
+    (0x2000, 0x2bff),
+    (0xe000, 0xf8ff),
+    (0x1f000, 0x1faff),
+    (0xf0000, 0xf0fff),
+  ]) {
+    for (var cp = first; cp <= last; cp++) {
+      final glyph = face.glyphOf(cp);
+      if (glyph != 0 && face.isColorGlyph(glyph)) text.writeCharCode(cp);
+    }
+  }
+  if (text.isEmpty) return null;
+  return TextLayout(fonts, [
+    StyledText(text.toString(), const TextRunStyle(size: 40, color: _ink)),
+  ], maxWidth: 640);
+}
+
+// Whether color checks read the canvas target itself. Drawing it into a
+// picture and reading that is lossy on Apple GPUs (compressed offscreen
+// targets) and on Android (a few levels on colorful pixels), but GLES
+// engines before flutter/flutter#195927 read a GPU image on a thread that
+// misses its latest draws, so GLES still goes through a picture.
+// TODO(gles-readback): read the target directly everywhere once the
+// supported floor carries flutter/flutter#195927.
+bool _readsTargetDirectly = false;
+
+// Whether the readback requantizes colors, so a color check allows a few
+// levels rather than two: the picture path on Android.
+bool _readbackRequantizes = false;
+
+Future<void> _chooseReadback() async {
+  if (kIsWeb) return;
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.macOS || TargetPlatform.iOS:
+      _readsTargetDirectly = true;
+    case TargetPlatform.android:
+      final backend =
+          await const MethodChannel(
+            'dev.bdero.smoke_render/android_manifest',
+          ).invokeMethod<String>(
+            'getApplicationMetadataValue',
+            'io.flutter.embedding.android.ImpellerBackend',
+          );
+      _readsTargetDirectly = backend == 'vulkan';
+      _readbackRequantizes = !_readsTargetDirectly;
+    default:
+      break;
+  }
+}
+
+// The backend the test runs on, as far as the build says.
+final String _backend = kIsWeb
+    ? (const bool.fromEnvironment('flutter_scene.webgpu') ? 'webgpu' : 'webgl2')
+    : defaultTargetPlatform.name;
+
+// The text color, which paints the foreground layers.
+const int _ink = 0xff3366cc;
+const Rgba _foreground = Rgba(0x33 / 255, 0x66 / 255, 0xcc / 255, 1);
+
+final class _ColorCheck {
+  _ColorCheck(this.summary, this.max, this.over2, this.png);
+  final String summary;
+  final int max;
+  final int over2;
+
+  /// GPU, mirror and their difference times 16, top to bottom, over white.
+  final Uint8List png;
+}
+
+// Draws [layout]'s color glyphs under [m] and compares every channel of
+// every pixel with the mirror.
+Future<_ColorCheck> _colorCheck(TextLayout layout, List<double> m) async {
+  // Each glyph's program, placement and pixel footprint, then the image
+  // sized to the ink with a margin.
+  final placed =
+      <
+        (
+          ColorGlyphProgram,
+          (double, double),
+          (double, double, double, double),
+          (double, double),
+          (double, double, double, double),
+        )
+      >[];
+  var minX = double.infinity, minY = double.infinity;
+  var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+  for (final run in layout.runs) {
+    final s = run.scale;
+    final a00 = m[0] * s, a10 = m[1] * s, a01 = -m[2] * s, a11 = -m[3] * s;
+    final det = a00 * a11 - a01 * a10;
+    final i00 = a11 / det, i01 = -a01 / det, i10 = -a10 / det, i11 = a00 / det;
+    final box = (
+      math.sqrt(i00 * i00 + i01 * i01),
+      math.sqrt(i10 * i10 + i11 * i11),
+    );
+    for (var i = 0; i < run.length; i++) {
+      final program = encodeColorGlyph(run.face, run.glyphs[i]);
+      if (program == null || program.isEmpty) continue;
+      final px = run.positions[i * 2], py = run.positions[i * 2 + 1];
+      final ox = m[0] * px + m[2] * py, oy = m[1] * px + m[3] * py;
+      var x0 = double.infinity, y0 = double.infinity;
+      var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
+      for (final (ex, ey) in [
+        (program.xMin, program.yMin),
+        (program.xMax, program.yMin),
+        (program.xMin, program.yMax),
+        (program.xMax, program.yMax),
+      ]) {
+        final x = ox + a00 * ex + a01 * ey, y = oy + a10 * ex + a11 * ey;
+        x0 = math.min(x0, x);
+        y0 = math.min(y0, y);
+        x1 = math.max(x1, x);
+        y1 = math.max(y1, y);
+      }
+      minX = math.min(minX, x0);
+      minY = math.min(minY, y0);
+      maxX = math.max(maxX, x1);
+      maxY = math.max(maxY, y1);
+      placed.add((
+        program,
+        (ox, oy),
+        (i00, i01, i10, i11),
+        box,
+        (x0, y0, x1, y1),
+      ));
+    }
+  }
+  final shiftX = m[4] + 6 - (minX + m[4]).floorToDouble();
+  final shiftY = m[5] + 6 - (minY + m[5]).floorToDouble();
+  final width = (maxX - minX).ceil() + 12, height = (maxY - minY).ceil() + 12;
+  _list
+    ..reset()
+    ..devicePixelRatio = 1
+    ..transform(m[0], m[1], m[2], m[3], shiftX, shiftY)
+    ..drawText(layout);
+  final watch = Stopwatch()..start();
+  final bytes = await _renderTarget(_renderer, width, height);
+  final renderMs = watch.elapsedMilliseconds;
+  // The same draw single sampled, which separates the paint math from how a
+  // backend shades multisampled pixels.
+  final single = await _renderTarget(_singleSample, width, height);
+
+  // The mirror, glyph by glyph, composited source over as the GPU blends.
+  final mirror = Float64List(width * height * 4);
+  for (final (program, o, inverse, box, bounds) in placed) {
+    final ox = o.$1 + shiftX, oy = o.$2 + shiftY;
+    final yEnd = math.min(height, (bounds.$4 + shiftY).ceil() + 1);
+    final xEnd = math.min(width, (bounds.$3 + shiftX).ceil() + 1);
+    for (var y = math.max(0, (bounds.$2 + shiftY).floor() - 1); y < yEnd; y++) {
+      for (
+        var x = math.max(0, (bounds.$1 + shiftX).floor() - 1);
+        x < xEnd;
+        x++
+      ) {
+        final dx = x + 0.5 - ox, dy = y + 0.5 - oy;
+        final c = colorCoverage(
+          program.texels,
+          inverse.$1 * dx + inverse.$2 * dy,
+          inverse.$3 * dx + inverse.$4 * dy,
+          box.$1,
+          box.$2,
+          _foreground,
+        );
+        final p = (y * width + x) * 4;
+        final k = 1 - c.a;
+        mirror[p] = c.r + mirror[p] * k;
+        mirror[p + 1] = c.g + mirror[p + 1] * k;
+        mirror[p + 2] = c.b + mirror[p + 2] * k;
+        mirror[p + 3] = c.a + mirror[p + 3] * k;
+      }
+    }
+  }
+  // The mirror at one point, every glyph composited.
+  Rgba mirrorAt(double x, double y) {
+    var color = Rgba.transparent;
+    for (final (program, o, inverse, box, _) in placed) {
+      final dx = x - o.$1 - shiftX, dy = y - o.$2 - shiftY;
+      final c = colorCoverage(
+        program.texels,
+        inverse.$1 * dx + inverse.$2 * dy,
+        inverse.$3 * dx + inverse.$4 * dy,
+        box.$1,
+        box.$2,
+        _foreground,
+      );
+      color = c + color * (1 - c.a);
+    }
+    return color;
+  }
+
+  int differenceFrom(Uint8List gpu, List<double> rgba, int p) {
+    var pixel = 0;
+    for (var k = 0; k < 4; k++) {
+      pixel = math.max(pixel, ((rgba[k] * 255).round() - gpu[p * 4 + k]).abs());
+    }
+    return pixel;
+  }
+
+  // A pixel centered on a color discontinuity (a repeating gradient's seam)
+  // falls either side of it in single and double precision; one that
+  // matches once nudged a thousandth of a pixel is counted as a seam.
+  ({int max, int over2, int seams, int worst}) compare(Uint8List gpu) {
+    var maxDiff = 0, over2 = 0, seams = 0, worstPixel = 0;
+    for (var p = 0; p < width * height; p++) {
+      final pixel = differenceFrom(
+        gpu,
+        Float64List.sublistView(mirror, p * 4, p * 4 + 4),
+        p,
+      );
+      if (pixel <= 2) {
+        maxDiff = math.max(maxDiff, pixel);
+        continue;
+      }
+      final x = p % width + 0.5, y = p ~/ width + 0.5;
+      var seam = false;
+      for (final (jx, jy) in const [
+        (-1e-3, 0.0),
+        (1e-3, 0.0),
+        (0.0, -1e-3),
+        (0.0, 1e-3),
+      ]) {
+        final c = mirrorAt(x + jx, y + jy);
+        if (differenceFrom(gpu, [c.r, c.g, c.b, c.a], p) <= 2) seam = true;
+      }
+      if (seam) {
+        seams++;
+        continue;
+      }
+      over2++;
+      if (pixel > maxDiff) {
+        maxDiff = pixel;
+        worstPixel = p;
+      }
+    }
+    return (max: maxDiff, over2: over2, seams: seams, worst: worstPixel);
+  }
+
+  final msaa = compare(bytes);
+  final singleResult = compare(single);
+  final maxDiff = msaa.max, over2 = msaa.over2, seams = msaa.seams;
+  final worstPixel = msaa.worst;
+  var inked = 0;
+  var sum = 0.0;
+  for (var p = 0; p < width * height; p++) {
+    for (var k = 0; k < 4; k++) {
+      sum += ((mirror[p * 4 + k] * 255).round() - bytes[p * 4 + k]).abs();
+    }
+    if (bytes[p * 4 + 3] > 0 || mirror[p * 4 + 3] > 0) inked++;
+  }
+  final mean = inked == 0 ? 0.0 : sum / (inked * 4);
+
+  final n = width * height;
+  final panels = Uint8List(n * 3 * 4);
+  for (var p = 0; p < n; p++) {
+    for (var k = 0; k < 3; k++) {
+      panels[p * 4 + k] = 255 - bytes[p * 4 + 3] + bytes[p * 4 + k];
+      final mv = ((mirror[p * 4 + k] + 1 - mirror[p * 4 + 3]) * 255).round();
+      panels[(n + p) * 4 + k] = mv.clamp(0, 255);
+      final d = ((mirror[p * 4 + k] * 255).round() - bytes[p * 4 + k]).abs();
+      panels[(2 * n + p) * 4 + k] = (255 - d * 16).clamp(0, 255);
+    }
+    for (var panel = 0; panel < 3; panel++) {
+      panels[(panel * n + p) * 4 + 3] = 255;
+    }
+  }
+  final image = await _decode(panels, width, height * 3);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  final worst = over2 == 0
+      ? ''
+      : ' worst at ${worstPixel % width},${worstPixel ~/ width} gpu '
+            '${bytes.sublist(worstPixel * 4, worstPixel * 4 + 4)} mirror '
+            '${[for (var k = 0; k < 4; k++) (mirror[worstPixel * 4 + k] * 255).round()]}';
+  return _ColorCheck(
+    'glyphs=${placed.length} ${width}x$height render ${renderMs}ms '
+    'gpu_vs_mirror max=$maxDiff '
+    'mean_inked=${mean.toStringAsFixed(3)} over2=$over2 seams=$seams '
+    'of $inked inked$worst single_sample max=${singleResult.max} '
+    'over2=${singleResult.over2}',
+    maxDiff,
+    over2,
+    png!.buffer.asUint8List(),
+  );
+}
+
+// Renders [_list] through [renderer] into a target [width] by [height] and
+// reads it back, from the target itself where [_readsTargetDirectly] and
+// otherwise through a picture.
+Future<Uint8List> _renderTarget(
+  CanvasRenderer renderer,
+  int width,
+  int height,
+) async {
+  final area = ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+  if (_readsTargetDirectly) {
+    // ignore: invalid_use_of_internal_member
+    renderer.beginFrame();
+    // ignore: invalid_use_of_internal_member
+    final segment = renderer.renderSegment(_list.records, area, pixelRatio: 1);
+    // ignore: invalid_use_of_internal_member
+    renderer.endFrame();
+    final data = await segment!.image.toByteData(
+      format: ui.ImageByteFormat.rawRgba,
+    );
+    return data!.buffer.asUint8List();
+  }
+  final recorder = ui.PictureRecorder();
+  renderer.render(_list.records, ui.Canvas(recorder), area, pixelRatio: 1);
+  final image = await recorder.endRecording().toImage(width, height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return data!.buffer.asUint8List();
+}
+
+Future<ui.Image> _decode(Uint8List bytes, int width, int height) {
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    bytes,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
 }
