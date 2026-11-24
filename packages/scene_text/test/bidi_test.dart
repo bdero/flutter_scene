@@ -128,7 +128,11 @@ void main() {
   });
 
   test('analyzes an empty paragraph in either direction', () {
-    for (final direction in [null, WritingDirection.ltr, WritingDirection.rtl]) {
+    for (final direction in [
+      null,
+      WritingDirection.ltr,
+      WritingDirection.rtl,
+    ]) {
       final paragraph = BidiParagraph.analyze('', direction: direction);
       expect(paragraph.level, direction == WritingDirection.rtl ? 1 : 0);
       expect(paragraph.levels, isEmpty);

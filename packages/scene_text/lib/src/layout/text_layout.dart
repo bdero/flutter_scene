@@ -212,10 +212,15 @@ final class TextLayout {
     this.maxWidth = double.infinity,
     this.align = LineAlignment.start,
     this.direction,
-    this.shaper = const OpenTypeShaper(),
-  }) : _spans = List.unmodifiable(spans) {
+    TextShaper? shaper,
+  }) : shaper = shaper ?? defaultShaper,
+       _spans = List.unmodifiable(spans) {
     _layout();
   }
+
+  /// The shaper layouts use unless given one: OpenType shaping with words
+  /// cached across layouts.
+  static final TextShaper defaultShaper = CachingShaper();
 
   final FontCollection fonts;
   final List<StyledText> _spans;

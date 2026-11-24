@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../font/font_face.dart';
 import '../unicode/unicode_properties.dart';
 import 'engine/engine.dart' as engine;
+import 'word_shaping.dart';
 
 final _shapingStates = Expando<_ShapingState>();
 
@@ -47,6 +48,23 @@ final class ShapedRun {
   bool unsafeToBreak(int glyph) {
     final flags = _unsafeToBreak;
     return flags != null && flags[glyph] != 0;
+  }
+
+  // The same glyphs with every cluster moved by [delta].
+  ShapedRun _shifted(int delta) {
+    if (delta == 0) return this;
+    final moved = Int32List(length);
+    for (var g = 0; g < length; g++) {
+      moved[g] = clusters[g] + delta;
+    }
+    return ShapedRun(
+      face: face,
+      glyphs: glyphs,
+      advances: advances,
+      offsets: offsets,
+      clusters: moved,
+      unsafeToBreak: _unsafeToBreak,
+    );
   }
 }
 
@@ -236,3 +254,212 @@ final class SimpleShaper implements TextShaper {
     );
   }
 }
+
+/// Shapes through [inner] and reuses results across calls: word by word
+/// for faces where that gives the same glyphs as shaping the run whole (see
+/// [canShapeWordByWord]), and whole runs otherwise, so laying the same text
+/// out again, at another width for instance, shapes nothing.
+///
+/// Each face keeps its own least-recently-used cache of [capacity] entries,
+/// released with the face. Words longer than [maxWordLength] and runs longer
+/// than [maxRunLength] UTF-16 units are shaped without it.
+final class CachingShaper implements TextShaper {
+  CachingShaper({
+    this.inner = const OpenTypeShaper(),
+    this.capacity = 2048,
+    this.maxWordLength = 64,
+    this.maxRunLength = 4096,
+  });
+
+  final TextShaper inner;
+
+  /// Entries kept per face.
+  final int capacity;
+
+  /// The longest word, in UTF-16 units, that is cached.
+  final int maxWordLength;
+
+  /// The longest run, in UTF-16 units, cached whole.
+  final int maxRunLength;
+
+  final _caches = Expando<Map<String, ShapedRun>>();
+
+  /// The number of words and runs cached for [face].
+  int cachedEntries(FontFace face) => _caches[face]?.length ?? 0;
+
+  @override
+  ShapedRun shape(
+    String text,
+    int start,
+    int end,
+    FontFace face, {
+    bool rightToLeft = false,
+    UnicodeScript? script,
+    String? language,
+    List<OpenTypeFeature> features = const [],
+  }) {
+    if (start == end) {
+      return inner.shape(text, start, end, face, rightToLeft: rightToLeft);
+    }
+    // Every word takes the script the whole run would guess.
+    var runScript = script;
+    if (runScript != null && _isCommon(runScript)) runScript = null;
+    if (runScript == null) {
+      for (final cp in text.substring(start, end).runes) {
+        final s = UnicodeProperties.script(cp);
+        if (!_isCommon(s)) {
+          runScript = s;
+          break;
+        }
+      }
+    }
+    final request = _Request(
+      this,
+      text,
+      face,
+      rightToLeft,
+      runScript,
+      language,
+      features,
+      start,
+      end,
+    );
+    // Shaping reverses a run set against its script's direction, which puts
+    // a space before its word, so such a run is cached whole.
+    final native = engine.getHorizontalDirection(runScript?.iso15924);
+    final reversed =
+        native != engine.ShapingDirection.invalid &&
+        (native == engine.ShapingDirection.rtl) != rightToLeft;
+    if (reversed || !canShapeWordByWord(face)) {
+      if (end - start > maxRunLength) return request.direct(start, end);
+      return request.cached(start, end)!._shifted(start);
+    }
+
+    final cuts = wordCuts(text, start, end);
+    final pieces = <ShapedRun>[];
+    final offsets = <int>[];
+    for (var k = 0; k + 1 < cuts.length; k++) {
+      final a = cuts[k], b = cuts[k + 1];
+      if (b - a > maxWordLength) {
+        pieces.add(request.direct(a, b));
+        offsets.add(0);
+        continue;
+      }
+      final run = request.cached(a, b, guard: true);
+      // A font that multiplies glyphs this much can reach shaping's per-run
+      // length and work limits, which apply per call, so it shapes whole
+      // from now on.
+      if (run == null) {
+        disableWordByWord(face);
+        return request.direct(start, end);
+      }
+      pieces.add(run);
+      offsets.add(a);
+    }
+    if (pieces.length == 1) return pieces.single._shifted(offsets.single);
+    var n = 0;
+    for (final piece in pieces) {
+      n += piece.length;
+    }
+    final glyphs = Int32List(n);
+    final clusters = Int32List(n);
+    final advances = Float64List(n);
+    final glyphOffsets = Float64List(n * 2);
+    final unsafe = Uint8List(n);
+    var at = 0;
+    // Right-to-left words come back in visual order, so the run's visual
+    // order is its words reversed.
+    for (var k = 0; k < pieces.length; k++) {
+      final index = rightToLeft ? pieces.length - 1 - k : k;
+      final piece = pieces[index];
+      final offset = offsets[index];
+      for (var g = 0; g < piece.length; g++, at++) {
+        glyphs[at] = piece.glyphs[g];
+        clusters[at] = piece.clusters[g] + offset;
+        advances[at] = piece.advances[g];
+        glyphOffsets[at * 2] = piece.offsets[g * 2];
+        glyphOffsets[at * 2 + 1] = piece.offsets[g * 2 + 1];
+        if (piece.unsafeToBreak(g)) unsafe[at] = 1;
+      }
+    }
+    return ShapedRun(
+      face: face,
+      glyphs: glyphs,
+      advances: advances,
+      offsets: glyphOffsets,
+      clusters: clusters,
+      unsafeToBreak: unsafe,
+    );
+  }
+}
+
+// One shape call's settings, for shaping and caching its pieces.
+final class _Request {
+  _Request(
+    this.shaper,
+    this.text,
+    this.face,
+    this.rightToLeft,
+    this.script,
+    this.language,
+    this.features,
+    this.start,
+    this.end,
+  );
+
+  final CachingShaper shaper;
+  final String text;
+  final FontFace face;
+  final bool rightToLeft;
+  final UnicodeScript? script;
+  final String? language;
+  final List<OpenTypeFeature> features;
+  final int start, end;
+
+  ShapedRun direct(int a, int b) => shaper.inner.shape(
+    text,
+    a,
+    b,
+    face,
+    rightToLeft: rightToLeft,
+    script: script,
+    language: language,
+    features: features,
+  );
+
+  /// The cached result for [a] to [b], with clusters relative to [a], or
+  /// null when [guard] is set and the result has far more glyphs than
+  /// characters.
+  ShapedRun? cached(int a, int b, {bool guard = false}) {
+    final cache = shaper._caches[face] ??= <String, ShapedRun>{};
+    // Context reaches a piece only at the run's edges: inside the run a
+    // word follows a space and ends in spaces, which no shaping looks past.
+    final key = [
+      rightToLeft ? 'r' : 'l',
+      script?.iso15924 ?? '',
+      language ?? '',
+      for (final f in features) '${f.tag}=${f.value}',
+      a == start ? text.substring(a < 10 ? 0 : a - 10, a) : '',
+      b == end
+          ? text.substring(b, b + 10 > text.length ? text.length : b + 10)
+          : '',
+      a == 0 ? 'B' : '',
+      b == text.length ? 'E' : '',
+      text.substring(a, b),
+    ].join('\u0000');
+    var run = cache.remove(key);
+    if (run == null) {
+      final shaped = direct(a, b);
+      if (guard && shaped.length > 4 * (b - a) + 16) return null;
+      run = shaped._shifted(-a);
+      if (cache.length >= shaper.capacity) cache.remove(cache.keys.first);
+    }
+    cache[key] = run;
+    return run;
+  }
+}
+
+bool _isCommon(UnicodeScript script) =>
+    script == UnicodeScript.common ||
+    script == UnicodeScript.inherited ||
+    script == UnicodeScript.unknown;

@@ -108,4 +108,62 @@ void main() {
     expect(run.length, greaterThan(0));
     expect(run.glyphs, isNot(contains(0)));
   }, skip: File(aatOnly).existsSync() ? false : 'system font is absent');
+
+  group('CachingShaper', () {
+    String describe(ShapedRun run) => [
+      for (var g = 0; g < run.length; g++)
+        '${run.glyphs[g]}@${run.clusters[g]}+${run.advances[g]}'
+            '${run.unsafeToBreak(g) ? '!' : ''}',
+    ].join(' ');
+
+    for (final rtl in [false, true]) {
+      test(
+        'matches whole-run shaping ${rtl ? 'right to left' : 'left to right'}',
+        () {
+          const text = 'xAV To  AVATo Tx';
+          final cache = CachingShaper();
+          final expected = shaper.shape(text, 1, 15, _face, rightToLeft: rtl);
+          for (var pass = 0; pass < 2; pass++) {
+            expect(
+              describe(cache.shape(text, 1, 15, _face, rightToLeft: rtl)),
+              describe(expected),
+            );
+          }
+        },
+      );
+    }
+
+    test('caches each word once and reuses it', () {
+      final cache = CachingShaper();
+      cache.shape('AV To AV', 0, 8, _face);
+      // "AV " at the start, "To ", and "AV" at the end differ in context.
+      expect(cache.cachedEntries(_face), 3);
+      cache.shape('AV To AV', 0, 8, _face);
+      expect(cache.cachedEntries(_face), 3);
+      // Only the first "To ", which follows other text, is new; the second
+      // "To " and the final "AV" are reused.
+      cache.shape('xx To To AV', 3, 11, _face);
+      expect(cache.cachedEntries(_face), 4);
+    });
+
+    test('caches a run against its script direction whole', () {
+      final cache = CachingShaper();
+      const text = 'AV To AV';
+      final run = cache.shape(text, 0, 8, _face, rightToLeft: true);
+      expect(
+        describe(run),
+        describe(shaper.shape(text, 0, 8, _face, rightToLeft: true)),
+      );
+      expect(cache.cachedEntries(_face), 1);
+    });
+
+    test('evicts the least recently used entry', () {
+      final cache = CachingShaper(capacity: 2);
+      cache.shape('AV', 0, 2, _face);
+      cache.shape('To', 0, 2, _face);
+      cache.shape('AV', 0, 2, _face);
+      cache.shape('TA', 0, 2, _face);
+      expect(cache.cachedEntries(_face), 2);
+    });
+  });
 }

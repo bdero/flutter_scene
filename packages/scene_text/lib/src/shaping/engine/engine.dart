@@ -9,6 +9,7 @@ export 'harfbuzz.dart'
         ShapingDirection,
         ShapingFeature,
         ShapingNotSupported,
+        getHorizontalDirection,
         parseDirection,
         parseScriptTag,
         parseLanguage;
