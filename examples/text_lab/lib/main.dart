@@ -6,7 +6,8 @@
 //
 // Fonts are read from disk (the app is not sandboxed): Roboto from the
 // Flutter SDK cache and Georgia and SF from macOS, or a comma-separated
-// TEXT_LAB_FONTS list.
+// TEXT_LAB_FONTS list. Color glyphs draw from TEXT_LAB_COLOR_FONTS, and are
+// compared with the color shader's CPU mirror.
 //
 //   flutter run -d macos --enable-flutter-gpu
 
@@ -22,6 +23,8 @@ import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/text/area_coverage.dart';
+import 'package:flutter_scene/src/text/color_coverage.dart';
+import 'package:flutter_scene/src/text/color_glyphs.dart';
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
 import 'package:flutter_scene/src/text/glyph_curves.dart';
 import 'package:flutter_scene/src/text/glyph_raster.dart';
@@ -34,6 +37,7 @@ const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
 const bool _capture = bool.fromEnvironment('TEXT_LAB_CAPTURE');
 const bool _gamma = bool.fromEnvironment('TEXT_LAB_GAMMA');
 const String _fontList = String.fromEnvironment('TEXT_LAB_FONTS');
+const String _colorFontList = String.fromEnvironment('TEXT_LAB_COLOR_FONTS');
 
 const String _sample = 'Hamburgefonstiv Quartz & jumps 0123456789';
 
@@ -69,6 +73,7 @@ Future<void> main() async {
     final name = path.split('/').last.split('.').first;
     results.addAll(await _checks(name, fonts));
   }
+  results.addAll(await _colorChecks());
   debugPrint('TEXT_LAB_JSON ${jsonEncode(results)}');
   if (!_stay) exit(0);
   runApp(const SizedBox());
@@ -150,18 +155,7 @@ Future<Map<String, Object>> _check(
     ..transform(m[0], m[1], m[2], m[3], m[4], m[5])
     ..drawText(layout, lane: lane);
   final recordMicros = watch.elapsedMicroseconds;
-  final recorder = ui.PictureRecorder();
-  _renderer.render(
-    _list.records,
-    ui.Canvas(recorder),
-    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-    pixelRatio: 1,
-  );
-  final image = await recorder.endRecording().toImage(width, height);
-  final bytes = (await image.toByteData(
-    format: ui.ImageByteFormat.rawRgba,
-  ))!.buffer.asUint8List();
-  image.dispose();
+  final bytes = await _renderTarget(width, height);
 
   final reference = _reference(layout, lane, m, width, height);
   var maxDiff = 0, sum = 0, over2 = 0, inked = 0;
@@ -353,6 +347,281 @@ Float32List _mirror(TextLayout layout, List<double> m, int width, int height) {
     }
   }
   return out;
+}
+
+// The color fonts the color glyph checks draw: a comma-separated
+// TEXT_LAB_COLOR_FONTS list, or scene_text's synthetic COLR test fonts when
+// started from this directory.
+List<String> _colorFontPaths() {
+  if (_colorFontList.isNotEmpty) return _colorFontList.split(',');
+  const fonts = '../../packages/scene_text/test/fonts';
+  return [
+    '$fonts/scene_text_color_colrv1.ttf',
+    '$fonts/scene_text_color_colrv0.ttf',
+  ].where((p) => File(p).existsSync()).toList();
+}
+
+// Every color glyph of each color font, drawn through the curve lane's
+// color path and compared with the color shader's CPU mirror.
+Future<List<Map<String, Object>>> _colorChecks() async {
+  final out = <Map<String, Object>>[];
+  for (final path in _colorFontPaths()) {
+    final name = path.split('/').last.split('.').first;
+    final fonts = FontCollection()..add(File(path).readAsBytesSync());
+    final face = fonts.faces.first;
+    final text = StringBuffer();
+    for (final range in [
+      (0x20, 0x7e),
+      (0x2000, 0x2bff),
+      (0xe000, 0xf8ff),
+      (0x1f000, 0x1faff),
+      (0xf0000, 0xf0fff),
+    ]) {
+      for (var cp = range.$1; cp <= range.$2; cp++) {
+        final glyph = face.glyphOf(cp);
+        if (glyph != 0 && face.isColorGlyph(glyph)) text.writeCharCode(cp);
+      }
+    }
+    if (text.isEmpty) continue;
+    final layout = TextLayout(fonts, [
+      StyledText(
+        text.toString(),
+        const TextRunStyle(size: 40, color: 0xff3366cc),
+      ),
+    ], maxWidth: 640);
+    for (final entry in _transforms.entries) {
+      out.add(
+        await _colorCheck('$name 40px color ${entry.key}', layout, entry.value),
+      );
+    }
+  }
+  return out;
+}
+
+// Renders the draw list and reads its canvas target directly. Drawing the
+// target into a picture and reading that back goes through an offscreen
+// target Impeller compresses lossily on Apple GPUs, which shifts colorful
+// edges by several levels.
+Future<Uint8List> _renderTarget(int width, int height) async {
+  // ignore: invalid_use_of_internal_member
+  _renderer.beginFrame();
+  // ignore: invalid_use_of_internal_member
+  final segment = _renderer.renderSegment(
+    _list.records,
+    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    pixelRatio: 1,
+  );
+  // ignore: invalid_use_of_internal_member
+  _renderer.endFrame();
+  final data = await segment!.image.toByteData(
+    format: ui.ImageByteFormat.rawRgba,
+  );
+  return data!.buffer.asUint8List();
+}
+
+Future<Map<String, Object>> _colorCheck(
+  String name,
+  TextLayout layout,
+  List<double> m,
+) async {
+  var maxX = 0.0, maxY = 0.0;
+  for (final corner in [
+    (0.0, 0.0),
+    (layout.width, 0.0),
+    (0.0, layout.height),
+    (layout.width, layout.height),
+  ]) {
+    maxX = math.max(maxX, m[0] * corner.$1 + m[2] * corner.$2 + m[4]);
+    maxY = math.max(maxY, m[1] * corner.$1 + m[3] * corner.$2 + m[5]);
+  }
+  final width = (maxX + 8).ceil(), height = (maxY + 8).ceil();
+  _list
+    ..reset()
+    ..devicePixelRatio = 1
+    ..transform(m[0], m[1], m[2], m[3], m[4], m[5])
+    ..drawText(layout);
+  final bytes = await _renderTarget(width, height);
+
+  // The mirror, glyph by glyph, composited source-over as the GPU blends.
+  final mirror = Float64List(width * height * 4);
+  const foreground = Rgba(0x33 / 255, 0x66 / 255, 0xcc / 255, 1);
+  final placed =
+      <
+        (
+          ColorGlyphProgram,
+          (double, double),
+          (double, double, double, double),
+          double,
+          double,
+        )
+      >[];
+  for (final run in layout.runs) {
+    final s = run.scale;
+    final a00 = m[0] * s, a10 = m[1] * s, a01 = -m[2] * s, a11 = -m[3] * s;
+    final det = a00 * a11 - a01 * a10;
+    final i00 = a11 / det, i01 = -a01 / det, i10 = -a10 / det, i11 = a00 / det;
+    final boxW = math.sqrt(i00 * i00 + i01 * i01);
+    final boxH = math.sqrt(i10 * i10 + i11 * i11);
+    for (var i = 0; i < run.length; i++) {
+      final program = encodeColorGlyph(run.face, run.glyphs[i]);
+      if (program == null || program.isEmpty) continue;
+      final px = run.positions[i * 2], py = run.positions[i * 2 + 1];
+      final ox = m[0] * px + m[2] * py + m[4];
+      final oy = m[1] * px + m[3] * py + m[5];
+      placed.add((program, (ox, oy), (i00, i01, i10, i11), boxW, boxH));
+      var x0 = double.infinity, y0 = double.infinity;
+      var x1 = double.negativeInfinity, y1 = double.negativeInfinity;
+      for (final (ex, ey) in [
+        (program.xMin, program.yMin),
+        (program.xMax, program.yMin),
+        (program.xMin, program.yMax),
+        (program.xMax, program.yMax),
+      ]) {
+        final x = ox + a00 * ex + a01 * ey, y = oy + a10 * ex + a11 * ey;
+        x0 = math.min(x0, x);
+        y0 = math.min(y0, y);
+        x1 = math.max(x1, x);
+        y1 = math.max(y1, y);
+      }
+      for (
+        var y = math.max(0, y0.floor() - 1);
+        y < math.min(height, y1.ceil() + 1);
+        y++
+      ) {
+        for (
+          var x = math.max(0, x0.floor() - 1);
+          x < math.min(width, x1.ceil() + 1);
+          x++
+        ) {
+          final dx = x + 0.5 - ox, dy = y + 0.5 - oy;
+          final c = colorCoverage(
+            program.texels,
+            i00 * dx + i01 * dy,
+            i10 * dx + i11 * dy,
+            boxW,
+            boxH,
+            foreground,
+          );
+          final p = (y * width + x) * 4;
+          final k = 1 - c.a;
+          mirror[p] = c.r + mirror[p] * k;
+          mirror[p + 1] = c.g + mirror[p + 1] * k;
+          mirror[p + 2] = c.b + mirror[p + 2] * k;
+          mirror[p + 3] = c.a + mirror[p + 3] * k;
+        }
+      }
+    }
+  }
+  // The mirror at one point, every glyph composited.
+  Rgba mirrorAt(double x, double y) {
+    var color = Rgba.transparent;
+    for (final (program, o, inverse, boxW, boxH) in placed) {
+      final dx = x - o.$1, dy = y - o.$2;
+      final c = colorCoverage(
+        program.texels,
+        inverse.$1 * dx + inverse.$2 * dy,
+        inverse.$3 * dx + inverse.$4 * dy,
+        boxW,
+        boxH,
+        foreground,
+      );
+      color = c + color * (1 - c.a);
+    }
+    return color;
+  }
+
+  int differenceFrom(List<double> rgba, int p) {
+    var pixel = 0;
+    for (var k = 0; k < 4; k++) {
+      pixel = math.max(
+        pixel,
+        ((rgba[k] * 255).round() - bytes[p * 4 + k]).abs(),
+      );
+    }
+    return pixel;
+  }
+
+  // A pixel centered on a color discontinuity (a repeating gradient's seam)
+  // falls either side of it in single and double precision; one that
+  // matches once nudged a thousandth of a pixel is counted as a seam.
+  var maxDiff = 0, inked = 0, over2 = 0, seams = 0, worstPixel = 0;
+  var sum = 0.0;
+  for (var p = 0; p < width * height; p++) {
+    final pixel = differenceFrom(
+      Float64List.sublistView(mirror, p * 4, p * 4 + 4),
+      p,
+    );
+    for (var k = 0; k < 4; k++) {
+      sum += ((mirror[p * 4 + k] * 255).round() - bytes[p * 4 + k]).abs();
+    }
+    if (bytes[p * 4 + 3] > 0 || mirror[p * 4 + 3] > 0) inked++;
+    if (pixel <= 2) {
+      maxDiff = math.max(maxDiff, pixel);
+      continue;
+    }
+    final x = p % width + 0.5, y = p ~/ width + 0.5;
+    var seam = false;
+    for (final (jx, jy) in const [
+      (-1e-3, 0.0),
+      (1e-3, 0.0),
+      (0.0, -1e-3),
+      (0.0, 1e-3),
+    ]) {
+      final c = mirrorAt(x + jx, y + jy);
+      if (differenceFrom([c.r, c.g, c.b, c.a], p) <= 2) seam = true;
+    }
+    if (seam) {
+      seams++;
+      continue;
+    }
+    over2++;
+    if (pixel > maxDiff) {
+      maxDiff = pixel;
+      worstPixel = p;
+    }
+  }
+  final mean = inked == 0 ? 0.0 : sum / (inked * 4);
+
+  // GPU, mirror and their difference times 16, top to bottom, over white.
+  final dir = Directory('${Directory.systemTemp.path}/text_lab')
+    ..createSync(recursive: true);
+  final n = width * height;
+  final panels = Uint8List(n * 3 * 4);
+  for (var p = 0; p < n; p++) {
+    for (var k = 0; k < 3; k++) {
+      panels[p * 4 + k] = 255 - bytes[p * 4 + 3] + bytes[p * 4 + k];
+      final mv = ((mirror[p * 4 + k] + 1 - mirror[p * 4 + 3]) * 255).round();
+      panels[(n + p) * 4 + k] = mv.clamp(0, 255);
+      final d = ((mirror[p * 4 + k] * 255).round() - bytes[p * 4 + k]).abs();
+      panels[(2 * n + p) * 4 + k] = (255 - d * 16).clamp(0, 255);
+    }
+    for (var panel = 0; panel < 3; panel++) {
+      panels[(panel * n + p) * 4 + 3] = 255;
+    }
+  }
+  final image = await _decode(panels, width, height * 3);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  File(
+    '${dir.path}/color_${name.replaceAll(' ', '_')}.png',
+  ).writeAsBytesSync(png!.buffer.asUint8List());
+  final worst = [
+    for (var k = 0; k < 4; k++) (mirror[worstPixel * 4 + k] * 255).round(),
+  ];
+  debugPrint(
+    'TEXT_LAB color $name glyphs=${placed.length} gpu_vs_mirror '
+    'max=$maxDiff mean_inked=${mean.toStringAsFixed(3)} over2=$over2 '
+    'seams=$seams of $inked inked'
+    '${over2 == 0 ? '' : ', worst at ${worstPixel % width},${worstPixel ~/ width} gpu ${bytes.sublist(worstPixel * 4, worstPixel * 4 + 4)} mirror $worst'}',
+  );
+  return {
+    'name': name,
+    'max': maxDiff,
+    'mean_inked': mean,
+    'over2': over2,
+    'seams': seams,
+    'inked': inked,
+  };
 }
 
 // The demo draws Roboto through Scene text and, registered with Flutter
