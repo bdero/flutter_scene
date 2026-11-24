@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'cff.dart';
@@ -53,21 +54,11 @@ final class FontFace {
     final maxp = _required('maxp');
     glyphCount = maxp.u16(4);
 
-    final hhea = _required('hhea');
-    final hmtx = _required('hmtx');
-    final metricCount = hhea.u16(34);
-    if (metricCount == 0 || metricCount > glyphCount) {
-      throw const FontFormatException('bad numberOfHMetrics');
-    }
-    hmtx.check(0, metricCount * 4 + (glyphCount - metricCount) * 2);
-    _advances = Uint16List(glyphCount);
-    _leftSideBearings = Int16List(glyphCount);
-    for (var g = 0; g < glyphCount; g++) {
-      _advances[g] = hmtx.u16((g < metricCount ? g : metricCount - 1) * 4);
-      _leftSideBearings[g] = hmtx.i16(
-        g < metricCount ? g * 4 + 2 : metricCount * 4 + (g - metricCount) * 2,
-      );
-    }
+    final hhea = _table('hhea');
+    _readHorizontalMetrics(
+      hhea != null && hhea.length >= 36 ? hhea.u16(34) : 0,
+      _table('hmtx'),
+    );
 
     final os2 = _table('OS/2');
     final post = _table('post');
@@ -75,9 +66,10 @@ final class FontFace {
     final selection = os2?.u16(62) ?? 0;
     italic = os2 == null ? macStyle & 2 != 0 : selection & 1 != 0;
 
-    double ascender = hhea.i16(4).toDouble();
-    double descender = hhea.i16(6).toDouble();
-    double lineGap = hhea.i16(8).toDouble();
+    final hasHhea = hhea != null && hhea.length >= 10;
+    double ascender = hasHhea ? hhea.i16(4).toDouble() : 0;
+    double descender = hasHhea ? hhea.i16(6).toDouble() : 0;
+    double lineGap = hasHhea ? hhea.i16(8).toDouble() : 0;
     final useTypo = selection & 0x80 != 0;
     if (os2 != null &&
         os2.length >= 78 &&
@@ -85,6 +77,9 @@ final class FontFace {
       ascender = os2.i16(68).toDouble();
       descender = os2.i16(70).toDouble();
       lineGap = os2.i16(72).toDouble();
+    } else if (!hasHhea) {
+      ascender = unitsPerEm * 0.8;
+      descender = unitsPerEm * -0.2;
     }
     final hasHeights = os2 != null && os2.u16(0) >= 2 && os2.length >= 90;
     metrics = FontMetrics(
@@ -192,10 +187,45 @@ final class FontFace {
   }
 
   /// The faces in a font file: one for a plain font, or each face of a
-  /// collection.
+  /// collection or Mac resource-fork suitcase.
   static int countIn(Uint8List bytes) {
     final data = FontBytes(ByteData.sublistView(decodeWebFont(bytes)));
-    return data.u32(0) == tagOf('ttcf') ? data.u32(8) : 1;
+    final magic = data.u32(0);
+    if (magic == tagOf('ttcf')) return data.u32(8);
+    if (magic == _resourceForkMagic) return _resourceForkFaces(data).length;
+    return 1;
+  }
+
+  // A resource fork's data offset, which suitcase fonts always set to 256.
+  static const _resourceForkMagic = 0x100;
+
+  // The sfnt resources of a Mac resource fork, in stored order.
+  //
+  // Inside Macintosh: More Macintosh Toolbox, Resource Manager, resource
+  // fork format.
+  static List<FontBytes> _resourceForkFaces(FontBytes data) {
+    data.check(0, 16);
+    final dataOffset = data.u32(0);
+    final map = data.u32(4);
+    data.check(map, 28);
+    final typeList = map + data.u16(map + 24);
+    final typeCount = data.u16(typeList) + 1;
+    data.check(typeList + 2, typeCount * 8);
+    for (var i = 0; i < typeCount; i++) {
+      final type = typeList + 2 + i * 8;
+      if (data.u32(type) != tagOf('sfnt')) continue;
+      final count = data.u16(type + 4) + 1;
+      final records = typeList + data.u16(type + 6);
+      data.check(records, count * 12);
+      final faces = <FontBytes>[];
+      for (var r = 0; r < count; r++) {
+        // Each resource is its length followed by an sfnt.
+        final start = dataOffset + data.u24(records + r * 12 + 5);
+        faces.add(data.sub(start + 4, data.u32(start)));
+      }
+      return faces;
+    }
+    return const [];
   }
 
   /// Parses face [index] of a TrueType or OpenType font file or collection.
@@ -203,10 +233,16 @@ final class FontFace {
   /// Throws [FontFormatException] for malformed data or an unsupported
   /// container. WOFF and WOFF2 are decoded before parsing.
   factory FontFace.parse(Uint8List bytes, {int index = 0}) {
-    final data = FontBytes(ByteData.sublistView(decodeWebFont(bytes)));
+    var data = FontBytes(ByteData.sublistView(decodeWebFont(bytes)));
     var offset = 0;
     final magic = data.u32(0);
-    if (magic == tagOf('ttcf')) {
+    if (magic == _resourceForkMagic) {
+      final faces = _resourceForkFaces(data);
+      if (index < 0 || index >= faces.length) {
+        throw RangeError.range(index, 0, faces.length - 1, 'index');
+      }
+      data = faces[index];
+    } else if (magic == tagOf('ttcf')) {
       final count = data.u32(8);
       data.check(12, count * 4);
       if (index < 0 || index >= count) {
@@ -395,6 +431,36 @@ final class FontFace {
   );
 
   FontBytes? _table(String tag) => _tables[tagOf(tag)];
+
+  // Reads advances and left side bearings as leniently as the reference:
+  // records past the table read as zero, and with no metrics table at all
+  // every advance is half an em.
+  void _readHorizontalMetrics(int longCount, FontBytes? hmtx) {
+    var length = hmtx == null ? 0 : hmtx.length - hmtx.length % 2;
+    if (longCount > length ~/ 4) longCount = length ~/ 4;
+    length -= longCount * 4;
+    var bearingCount = math.max(glyphCount, longCount);
+    if ((bearingCount - longCount) * 2 > length) {
+      bearingCount = longCount + length ~/ 2;
+    }
+    length -= (bearingCount - longCount) * 2;
+    if (longCount == 0) bearingCount = 0;
+    final missingAdvance = bearingCount + length ~/ 2 == 0
+        ? unitsPerEm ~/ 2
+        : 0;
+    _advances = Uint16List(glyphCount);
+    _leftSideBearings = Int16List(glyphCount);
+    for (var g = 0; g < glyphCount; g++) {
+      if (g >= bearingCount) {
+        _advances[g] = missingAdvance;
+        continue;
+      }
+      _advances[g] = hmtx!.u16(math.min(g, longCount - 1) * 4);
+      _leftSideBearings[g] = hmtx.i16(
+        g < longCount ? g * 4 + 2 : longCount * 4 + (g - longCount) * 2,
+      );
+    }
+  }
 
   FontBytes _required(String tag) =>
       _table(tag) ?? (throw FontFormatException('missing $tag table'));

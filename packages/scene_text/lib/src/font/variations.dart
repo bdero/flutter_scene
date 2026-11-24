@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'font_data.dart';
@@ -78,18 +79,20 @@ final class VariationTables {
     final instanceOffset = axisOffset + axisCount * axisSize;
     fvar.check(instanceOffset, instanceCount * instanceSize);
     final axes = <VariationAxis>[];
-    final tags = <String>{};
     for (var i = 0; i < axisCount; i++) {
       final o = axisOffset + i * axisSize;
-      final tag = tagName(fvar.u32(o));
-      final min = fvar.fixed(o + 4);
       final def = fvar.fixed(o + 8);
-      final max = fvar.fixed(o + 12);
-      if (min > def || def > max || !tags.add(tag)) {
-        throw const FontFormatException('invalid fvar axis');
-      }
+      // A range that excludes the default widens to include it, and axes
+      // that share a tag are kept; a coordinate for that tag sets them all.
       axes.add(
-        VariationAxis._(tag, min, def, max, fvar.u16(o + 16), fvar.u16(o + 18)),
+        VariationAxis._(
+          tagName(fvar.u32(o)),
+          math.min(fvar.fixed(o + 4), def),
+          def,
+          math.max(fvar.fixed(o + 12), def),
+          fvar.u16(o + 16),
+          fvar.u16(o + 18),
+        ),
       );
     }
     final instances = <NamedInstance>[];
@@ -211,8 +214,9 @@ final class VariationTables {
         }
       }
       normalized = normalized.clamp(-1.0, 1.0);
+      // Floor division rather than a shift, which is unsigned on the web.
       result[i] = fixedPrecision
-          ? (((normalized * 65536).round() + 2) >> 2) / 16384
+          ? (((normalized * 65536).round() + 2) / 4).floor() / 16384
           : normalized;
     }
     return result;
