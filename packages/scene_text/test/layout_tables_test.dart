@@ -337,11 +337,11 @@ void main() {
 
   for (final gpos in [false, true]) {
     for (final chained in [false, true]) {
-      test(
-        '${gpos ? 'GPOS' : 'GSUB'} class context requires intact class definitions',
-        () {
+      for (final offset in [0, 65535]) {
+        test('${gpos ? 'GPOS' : 'GSUB'} class context reads class definition '
+            'offset $offset as all class 0', () {
           final data = _Build([])..append(_context(2, chained));
-          data.set(4, 65535);
+          data.set(4, offset);
           final type = (gpos ? 7 : 5) + (chained ? 1 : 0);
           final subtable = gpos
               ? GposTable.parse(
@@ -350,9 +350,15 @@ void main() {
               : GsubTable.parse(
                   _layout(type, [data.bytes]),
                 ).lookup(0)!.subtables.single;
-          expect(subtable, isNull);
-        },
-      );
+          if (chained) {
+            final context = subtable! as ChainedContextSubtable;
+            expect(context.backtrackClassDef, isNull);
+            expect(context.inputClassDef, isNotNull);
+          } else {
+            expect((subtable! as ContextSubtable).classDef, isNull);
+          }
+        });
+      }
     }
   }
 

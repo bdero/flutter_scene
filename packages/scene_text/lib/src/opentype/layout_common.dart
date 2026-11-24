@@ -757,7 +757,8 @@ final class SequenceRule {
   /// Reads a contextual rule.
   factory SequenceRule.parse(FontBytes bytes) {
     final glyphCount = bytes.u16(0), recordCount = bytes.u16(2);
-    if (glyphCount == 0) throw const FontFormatException('empty context input');
+    // A rule with no input still matches, but none of its lookups can run.
+    if (glyphCount == 0) return SequenceRule._(const [], const []);
     return SequenceRule._(
       layoutUint16s(bytes, 4, glyphCount - 1),
       _lookupRecords(bytes, 4 + (glyphCount - 1) * 2, recordCount),
@@ -771,11 +772,20 @@ final class SequenceRule {
   final List<SequenceLookupRecord> lookupRecords;
 }
 
-List<SequenceRule?> _sequenceRules(FontBytes bytes) => layoutOffsets(
-  bytes,
-  layoutUint16s(bytes, 2, bytes.u16(0)),
-  SequenceRule.parse,
-);
+List<SequenceRule?> _sequenceRules(FontBytes bytes) =>
+    layoutOffsets(bytes, _ruleOffsets(bytes), SequenceRule.parse);
+
+// A rule set whose offsets run past the table is dropped whole, not
+// truncated.
+//
+// TODO(text-layout-sanitize): other arrays still clamp to the data they
+// index; audit them against the reference, failing the containing record
+// wherever the reference rejects it instead of truncating.
+List<int> _ruleOffsets(FontBytes bytes) {
+  final count = bytes.u16(0);
+  bytes.check(2, count * 2);
+  return layoutUint16s(bytes, 2, count);
+}
 
 /// Shared contextual substitution and positioning formats 1 through 3.
 final class ContextSubtable implements LayoutSubtable {
@@ -797,8 +807,9 @@ final class ContextSubtable implements LayoutSubtable {
       final classDef = format == 2
           ? layoutOffset(bytes, bytes.u16(4), ClassDef.parse)
           : null;
-      if (coverage == null || (format == 2 && classDef == null)) {
-        throw const FontFormatException('missing class context definition');
+      // An absent class definition puts every glyph in class 0.
+      if (coverage == null) {
+        throw const FontFormatException('missing context coverage');
       }
       return ContextSubtable._(
         format,
@@ -837,7 +848,7 @@ final class ContextSubtable implements LayoutSubtable {
   /// The first input coverage.
   final Coverage? coverage;
 
-  /// Input classes for format 2.
+  /// Input classes for format 2, null when every glyph is class 0.
   final ClassDef? classDef;
 
   /// Rule sets by first-glyph coverage or class, for formats 1 and 2.
@@ -864,15 +875,15 @@ final class ChainedSequenceRule {
     final cursor = _LayoutCursor(bytes, 0);
     final backtrack = cursor.words();
     final inputCount = cursor.u16();
-    if (inputCount == 0) throw const FontFormatException('empty chained input');
-    final input = cursor.words(inputCount - 1);
+    final input = cursor.words(inputCount == 0 ? 0 : inputCount - 1);
     final lookahead = cursor.words();
     final count = cursor.u16();
     return ChainedSequenceRule._(
       backtrack,
       input,
       lookahead,
-      _lookupRecords(bytes, cursor.offset, count),
+      // A rule with no input still matches, but none of its lookups can run.
+      inputCount == 0 ? const [] : _lookupRecords(bytes, cursor.offset, count),
     );
   }
 
@@ -889,11 +900,8 @@ final class ChainedSequenceRule {
   final List<SequenceLookupRecord> lookupRecords;
 }
 
-List<ChainedSequenceRule?> _chainedRules(FontBytes bytes) => layoutOffsets(
-  bytes,
-  layoutUint16s(bytes, 2, bytes.u16(0)),
-  ChainedSequenceRule.parse,
-);
+List<ChainedSequenceRule?> _chainedRules(FontBytes bytes) =>
+    layoutOffsets(bytes, _ruleOffsets(bytes), ChainedSequenceRule.parse);
 
 /// Shared chained-context substitution and positioning formats 1 through 3.
 final class ChainedContextSubtable implements LayoutSubtable {
@@ -925,14 +933,9 @@ final class ChainedContextSubtable implements LayoutSubtable {
       final lookaheadClassDef = format == 2
           ? layoutOffset(bytes, bytes.u16(8), ClassDef.parse)
           : null;
-      if (coverage == null ||
-          (format == 2 &&
-              (backtrackClassDef == null ||
-                  inputClassDef == null ||
-                  lookaheadClassDef == null))) {
-        throw const FontFormatException(
-          'missing chained class context definition',
-        );
+      // An absent class definition puts every glyph in class 0.
+      if (coverage == null) {
+        throw const FontFormatException('missing chained context coverage');
       }
       return ChainedContextSubtable._(
         format,
@@ -983,13 +986,13 @@ final class ChainedContextSubtable implements LayoutSubtable {
   /// The first input coverage.
   final Coverage? coverage;
 
-  /// Backtrack classes for format 2.
+  /// Backtrack classes for format 2, null when every glyph is class 0.
   final ClassDef? backtrackClassDef;
 
-  /// Input classes for format 2.
+  /// Input classes for format 2, null when every glyph is class 0.
   final ClassDef? inputClassDef;
 
-  /// Lookahead classes for format 2.
+  /// Lookahead classes for format 2, null when every glyph is class 0.
   final ClassDef? lookaheadClassDef;
 
   /// Rule sets by first-glyph coverage or class, for formats 1 and 2.

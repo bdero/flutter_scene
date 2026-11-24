@@ -73,14 +73,13 @@ def format_read(self, reader):
         raise ValueError('unsupported table format ' + str(self.Format))
     if self.Format in (1, 2) and type(self).__name__ in (
             'ContextSubst', 'ContextPos', 'ChainContextSubst', 'ChainContextPos'):
-        fields = ((2,) if self.Format == 1 else (2, 4, 6, 8)
-                  if type(self).__name__.startswith('Chain') else (2, 4))
-        for field in fields:
-            offset = struct.unpack_from('>H', reader.data, reader.offset + field)[0]
-            if offset == 0:
-                raise ValueError('missing required context definition')
-            at = reader.offset + offset
-            validate_definition(reader.data, at, field == 2)
+        # Only the coverage is required. An absent or malformed class
+        # definition reads as None (every glyph in class 0), as HarfBuzz
+        # neuters it.
+        offset = struct.unpack_from('>H', reader.data, reader.offset + 2)[0]
+        if offset == 0:
+            raise ValueError('missing required context coverage')
+        validate_definition(reader.data, reader.offset + offset, True)
 
 
 def table_read(self, reader, font, table_dict):
@@ -307,6 +306,9 @@ class LayoutDump:
                 convert = self.gid if table.Format == 1 else int
                 inp = rule.Input if chained or table.Format == 1 else rule.Class
                 record = dict(input=[convert(g) for g in inp], records=self.records(rule, pos))
+                # A rule with no input matches but never runs its lookups.
+                if getattr(rule, 'InputGlyphCount' if chained else 'GlyphCount', 1) == 0:
+                    record['records'] = []
                 if chained:
                     record.update(backtrack=[convert(g) for g in rule.Backtrack],
                                   lookahead=[convert(g) for g in rule.LookAhead])

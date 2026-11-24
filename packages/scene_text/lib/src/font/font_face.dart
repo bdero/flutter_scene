@@ -365,7 +365,11 @@ final class FontFace {
   /// The stored post name, then the name-keyed CFF charset name, or null.
   String? glyphName(int glyph) {
     if (glyph < 0 || glyph >= glyphCount) return null;
-    return _postNames?.glyphName(glyph) ?? _cff?.glyphName(glyph);
+    // An empty stored name counts as none.
+    final post = _postNames?.glyphName(glyph);
+    if (post != null && post.isNotEmpty) return post;
+    final cff = _cff?.glyphName(glyph);
+    return cff == null || cff.isEmpty ? null : cff;
   }
 
   late final PostGlyphNames? _postNames = _table('post') == null
