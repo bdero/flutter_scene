@@ -61,6 +61,7 @@ final class BidiParagraph {
     final codePoints = <int>[];
     final offsets = <int>[];
     final original = <BidiClass>[];
+    var simple = true;
     for (var i = start; i < stop;) {
       offsets.add(i - start);
       var cp = text.codeUnitAt(i++);
@@ -77,8 +78,21 @@ final class BidiParagraph {
       }
       codePoints.add(cp);
       original.add(type);
+      if (simple && _complex(type)) simple = false;
     }
     offsets.add(stop - start);
+    // With no right-to-left, Arabic number or explicit formatting character
+    // in a left-to-right paragraph, every character resolves to level 0.
+    if (simple && direction != WritingDirection.rtl) {
+      return BidiParagraph._(
+        0,
+        codePoints,
+        offsets,
+        original,
+        Uint8List(codePoints.length),
+        Uint8List(stop - start),
+      );
+    }
     final resolver = _Resolver(codePoints, original);
     final base = switch (direction) {
       WritingDirection.ltr => 0,
@@ -617,3 +631,17 @@ const _lri = BidiClass.leftToRightIsolate;
 const _rli = BidiClass.rightToLeftIsolate;
 const _fsi = BidiClass.firstStrongIsolate;
 const _pdi = BidiClass.popDirectionalIsolate;
+
+bool _complex(BidiClass type) =>
+    type == _r ||
+    type == _al ||
+    type == _an ||
+    type == _lre ||
+    type == _rle ||
+    type == _lro ||
+    type == _rlo ||
+    type == _pdf ||
+    type == _lri ||
+    type == _rli ||
+    type == _fsi ||
+    type == _pdi;

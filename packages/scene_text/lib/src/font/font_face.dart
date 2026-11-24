@@ -352,7 +352,18 @@ final class FontFace {
   ByteData? tableBytes(String tag) => _tables[tagOf(tag)]?.data;
 
   /// The glyph for [codePoint], or 0 (`.notdef`) when the face lacks it.
-  int glyphOf(int codePoint) => _cmap?.glyphOf(codePoint) ?? 0;
+  int glyphOf(int codePoint) {
+    // A direct-mapped cache of recent lookups: code points, then glyphs.
+    final cache = _glyphCache;
+    final slot = (codePoint ^ (codePoint >> 8)) & 0xff;
+    if (cache[slot] == codePoint) return cache[slot + 256];
+    final glyph = _cmap?.glyphOf(codePoint) ?? 0;
+    cache[slot] = codePoint;
+    cache[slot + 256] = glyph;
+    return glyph;
+  }
+
+  late final Int32List _glyphCache = Int32List(512)..fillRange(0, 256, -1);
 
   /// The glyph for a Unicode variation sequence, or null when unsupported.
   int? variationGlyphOf(int codePoint, int selector) =>

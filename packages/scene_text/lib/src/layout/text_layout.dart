@@ -202,6 +202,10 @@ final class GlyphRun {
 /// their runs are then placed in visual order.
 // TODO(text-layout-production): ellipsis, max lines, placeholders and
 // justification.
+// TODO(text-layout-speed): a warm re-layout spends its time in per-cluster
+// itemization, line break opportunity objects, per-line visual order lists
+// and bidi analysis lists; flat typed buffers reused across paragraphs
+// would cut most of it.
 // TODO(text-break-reshape): reshape the two sides of a break that falls
 // where ShapedRun.unsafeToBreak is set, so joining and kerning across it
 // are undone.
@@ -333,9 +337,8 @@ final class TextLayout {
 
       // Entries run in logical order, so right-to-left runs are read from
       // their last glyph back.
-      final entries = _Entries();
-      for (var k = 0; k < items.length; k++) {
-        final item = items[k];
+      var glyphTotal = 0;
+      for (final item in items) {
         final shaped = shaper.shape(
           text,
           item.start,
@@ -346,6 +349,12 @@ final class TextLayout {
           language: item.style.language,
         );
         item.shaped = shaped;
+        glyphTotal += shaped.length;
+      }
+      final entries = _Entries(glyphTotal);
+      for (var k = 0; k < items.length; k++) {
+        final item = items[k];
+        final shaped = item.shaped!;
         final scale = item.style.size / item.face.unitsPerEm;
         final n = shaped.length;
         var previous = -1;
@@ -580,9 +589,8 @@ final class TextLayout {
       current!.end = to;
     }
 
-    var clusterStart = start;
-    for (final boundary in graphemeBoundaries(text, start, end)) {
-      if (boundary == clusterStart) continue;
+    for (var clusterStart = start; clusterStart < end;) {
+      final boundary = math.min(nextGraphemeBoundary(text, clusterStart), end);
       // A style change inside a cluster splits it.
       for (var from = clusterStart; from < boundary;) {
         final span = _spanAt(from);
@@ -622,6 +630,11 @@ final class TextLayout {
         final previous = shared;
         if (previous == null) {
           shared = scripts;
+        } else if (identical(previous, scripts) ||
+            (previous.length == 1 &&
+                scripts.length == 1 &&
+                previous.first == scripts.first)) {
+          // The run continues in the same script.
         } else {
           final both = [
             for (final s in previous)
@@ -732,16 +745,26 @@ final class _Item {
 }
 
 final class _Entries {
-  final List<int> item = [];
-  final List<int> glyph = [];
-  final List<int> cluster = [];
-  final List<double> advance = [];
-  final List<bool> space = [];
-  final List<bool> clusterStart = [];
-  final List<bool> breakBefore = [];
-  final List<bool> mandatoryBefore = [];
+  _Entries(int capacity)
+    : item = Int32List(capacity),
+      glyph = Int32List(capacity),
+      cluster = Int32List(capacity),
+      advance = Float64List(capacity),
+      space = List.filled(capacity, false),
+      clusterStart = List.filled(capacity, false),
+      breakBefore = List.filled(capacity, false),
+      mandatoryBefore = List.filled(capacity, false);
 
-  int get length => item.length;
+  final Int32List item;
+  final Int32List glyph;
+  final Int32List cluster;
+  final Float64List advance;
+  final List<bool> space;
+  final List<bool> clusterStart;
+  final List<bool> breakBefore;
+  final List<bool> mandatoryBefore;
+
+  int length = 0;
 
   void add({
     required int item,
@@ -753,14 +776,15 @@ final class _Entries {
     required bool breakBefore,
     required bool mandatoryBefore,
   }) {
-    this.item.add(item);
-    this.glyph.add(glyph);
-    this.cluster.add(cluster);
-    this.advance.add(advance);
-    this.space.add(space);
-    this.clusterStart.add(clusterStart);
-    this.breakBefore.add(breakBefore);
-    this.mandatoryBefore.add(mandatoryBefore);
+    final at = length++;
+    this.item[at] = item;
+    this.glyph[at] = glyph;
+    this.cluster[at] = cluster;
+    this.advance[at] = advance;
+    this.space[at] = space;
+    this.clusterStart[at] = clusterStart;
+    this.breakBefore[at] = breakBefore;
+    this.mandatoryBefore[at] = mandatoryBefore;
   }
 }
 
