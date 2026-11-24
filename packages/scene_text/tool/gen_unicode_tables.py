@@ -340,11 +340,33 @@ def generate():
     ]
     for _, enum, key, _, _ in PROPERTIES:
         lines.extend(["", f"/// Unicode {enum} property values.", f"enum {enum} {{"])
+        script_codes = {
+            row[2]: row[1]
+            for row in records(read("PropertyValueAliases.txt"))
+            if row[0] == "sc"
+        } if key == "sc" else {}
         for index, name in enumerate(names[key]):
             if index:
                 lines.append("")
-            lines.extend([f"  /// {name.replace('_', ' ')}.", f"  {camel_case(name)},"])
+            value = f"{camel_case(name)}('{script_codes[name]}')" if key == "sc" else camel_case(name)
+            suffix = ";" if key == "sc" and index == len(names[key]) - 1 else ","
+            lines.extend([f"  /// {name.replace('_', ' ')}.", f"  {value}{suffix}"])
+        if key == "sc":
+            lines.extend([
+                "", "  const UnicodeScript(this.iso15924);", "",
+                "  /// The four-letter ISO 15924 script code.",
+                "  final String iso15924;", "",
+                "  /// The script with [code], or unknown for an unrecognized code.",
+                "  static UnicodeScript fromIso15924(String code) =>",
+                "      _unicodeScriptsByCode[code] ?? UnicodeScript.unknown;",
+            ])
         lines.append("}")
+        if key == "sc":
+            lines.extend([
+                "", "final Map<String, UnicodeScript> _unicodeScriptsByCode = {",
+                "  for (final script in UnicodeScript.values) script.iso15924: script,",
+                "};",
+            ])
     tables = []
     for prop in PROPERTIES:
         method, _, key, _, default = prop

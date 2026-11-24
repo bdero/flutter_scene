@@ -103,542 +103,555 @@ enum GeneralCategory {
 /// Unicode UnicodeScript property values.
 enum UnicodeScript {
   /// Adlam.
-  adlam,
+  adlam('Adlm'),
 
   /// Caucasian Albanian.
-  caucasianAlbanian,
+  caucasianAlbanian('Aghb'),
 
   /// Ahom.
-  ahom,
+  ahom('Ahom'),
 
   /// Arabic.
-  arabic,
+  arabic('Arab'),
 
   /// Imperial Aramaic.
-  imperialAramaic,
+  imperialAramaic('Armi'),
 
   /// Armenian.
-  armenian,
+  armenian('Armn'),
 
   /// Avestan.
-  avestan,
+  avestan('Avst'),
 
   /// Balinese.
-  balinese,
+  balinese('Bali'),
 
   /// Bamum.
-  bamum,
+  bamum('Bamu'),
 
   /// Bassa Vah.
-  bassaVah,
+  bassaVah('Bass'),
 
   /// Batak.
-  batak,
+  batak('Batk'),
 
   /// Bengali.
-  bengali,
+  bengali('Beng'),
 
   /// Beria Erfe.
-  beriaErfe,
+  beriaErfe('Berf'),
 
   /// Bhaiksuki.
-  bhaiksuki,
+  bhaiksuki('Bhks'),
 
   /// Bopomofo.
-  bopomofo,
+  bopomofo('Bopo'),
 
   /// Brahmi.
-  brahmi,
+  brahmi('Brah'),
 
   /// Braille.
-  braille,
+  braille('Brai'),
 
   /// Buginese.
-  buginese,
+  buginese('Bugi'),
 
   /// Buhid.
-  buhid,
+  buhid('Buhd'),
 
   /// Chakma.
-  chakma,
+  chakma('Cakm'),
 
   /// Canadian Aboriginal.
-  canadianAboriginal,
+  canadianAboriginal('Cans'),
 
   /// Carian.
-  carian,
+  carian('Cari'),
 
   /// Cham.
-  cham,
+  cham('Cham'),
 
   /// Cherokee.
-  cherokee,
+  cherokee('Cher'),
 
   /// Chorasmian.
-  chorasmian,
+  chorasmian('Chrs'),
 
   /// Coptic.
-  coptic,
+  coptic('Copt'),
 
   /// Cypro Minoan.
-  cyproMinoan,
+  cyproMinoan('Cpmn'),
 
   /// Cypriot.
-  cypriot,
+  cypriot('Cprt'),
 
   /// Cyrillic.
-  cyrillic,
+  cyrillic('Cyrl'),
 
   /// Devanagari.
-  devanagari,
+  devanagari('Deva'),
 
   /// Dives Akuru.
-  divesAkuru,
+  divesAkuru('Diak'),
 
   /// Dogra.
-  dogra,
+  dogra('Dogr'),
 
   /// Deseret.
-  deseret,
+  deseret('Dsrt'),
 
   /// Duployan.
-  duployan,
+  duployan('Dupl'),
 
   /// Egyptian Hieroglyphs.
-  egyptianHieroglyphs,
+  egyptianHieroglyphs('Egyp'),
 
   /// Elbasan.
-  elbasan,
+  elbasan('Elba'),
 
   /// Elymaic.
-  elymaic,
+  elymaic('Elym'),
 
   /// Ethiopic.
-  ethiopic,
+  ethiopic('Ethi'),
 
   /// Garay.
-  garay,
+  garay('Gara'),
 
   /// Georgian.
-  georgian,
+  georgian('Geor'),
 
   /// Glagolitic.
-  glagolitic,
+  glagolitic('Glag'),
 
   /// Gunjala Gondi.
-  gunjalaGondi,
+  gunjalaGondi('Gong'),
 
   /// Masaram Gondi.
-  masaramGondi,
+  masaramGondi('Gonm'),
 
   /// Gothic.
-  gothic,
+  gothic('Goth'),
 
   /// Grantha.
-  grantha,
+  grantha('Gran'),
 
   /// Greek.
-  greek,
+  greek('Grek'),
 
   /// Gujarati.
-  gujarati,
+  gujarati('Gujr'),
 
   /// Gurung Khema.
-  gurungKhema,
+  gurungKhema('Gukh'),
 
   /// Gurmukhi.
-  gurmukhi,
+  gurmukhi('Guru'),
 
   /// Hangul.
-  hangul,
+  hangul('Hang'),
 
   /// Han.
-  han,
+  han('Hani'),
 
   /// Hanunoo.
-  hanunoo,
+  hanunoo('Hano'),
 
   /// Hatran.
-  hatran,
+  hatran('Hatr'),
 
   /// Hebrew.
-  hebrew,
+  hebrew('Hebr'),
 
   /// Hiragana.
-  hiragana,
+  hiragana('Hira'),
 
   /// Anatolian Hieroglyphs.
-  anatolianHieroglyphs,
+  anatolianHieroglyphs('Hluw'),
 
   /// Pahawh Hmong.
-  pahawhHmong,
+  pahawhHmong('Hmng'),
 
   /// Nyiakeng Puachue Hmong.
-  nyiakengPuachueHmong,
+  nyiakengPuachueHmong('Hmnp'),
 
   /// Katakana Or Hiragana.
-  katakanaOrHiragana,
+  katakanaOrHiragana('Hrkt'),
 
   /// Old Hungarian.
-  oldHungarian,
+  oldHungarian('Hung'),
 
   /// Old Italic.
-  oldItalic,
+  oldItalic('Ital'),
 
   /// Javanese.
-  javanese,
+  javanese('Java'),
 
   /// Jurchen.
-  jurchen,
+  jurchen('Jurc'),
 
   /// Kayah Li.
-  kayahLi,
+  kayahLi('Kali'),
 
   /// Katakana.
-  katakana,
+  katakana('Kana'),
 
   /// Kawi.
-  kawi,
+  kawi('Kawi'),
 
   /// Kharoshthi.
-  kharoshthi,
+  kharoshthi('Khar'),
 
   /// Khmer.
-  khmer,
+  khmer('Khmr'),
 
   /// Khojki.
-  khojki,
+  khojki('Khoj'),
 
   /// Khitan Small Script.
-  khitanSmallScript,
+  khitanSmallScript('Kits'),
 
   /// Kannada.
-  kannada,
+  kannada('Knda'),
 
   /// Kirat Rai.
-  kiratRai,
+  kiratRai('Krai'),
 
   /// Kaithi.
-  kaithi,
+  kaithi('Kthi'),
 
   /// Tai Tham.
-  taiTham,
+  taiTham('Lana'),
 
   /// Lao.
-  lao,
+  lao('Laoo'),
 
   /// Latin.
-  latin,
+  latin('Latn'),
 
   /// Lepcha.
-  lepcha,
+  lepcha('Lepc'),
 
   /// Limbu.
-  limbu,
+  limbu('Limb'),
 
   /// Linear A.
-  linearA,
+  linearA('Lina'),
 
   /// Linear B.
-  linearB,
+  linearB('Linb'),
 
   /// Lisu.
-  lisu,
+  lisu('Lisu'),
 
   /// Lycian.
-  lycian,
+  lycian('Lyci'),
 
   /// Lydian.
-  lydian,
+  lydian('Lydi'),
 
   /// Mahajani.
-  mahajani,
+  mahajani('Mahj'),
 
   /// Makasar.
-  makasar,
+  makasar('Maka'),
 
   /// Mandaic.
-  mandaic,
+  mandaic('Mand'),
 
   /// Manichaean.
-  manichaean,
+  manichaean('Mani'),
 
   /// Marchen.
-  marchen,
+  marchen('Marc'),
 
   /// Medefaidrin.
-  medefaidrin,
+  medefaidrin('Medf'),
 
   /// Mende Kikakui.
-  mendeKikakui,
+  mendeKikakui('Mend'),
 
   /// Meroitic Cursive.
-  meroiticCursive,
+  meroiticCursive('Merc'),
 
   /// Meroitic Hieroglyphs.
-  meroiticHieroglyphs,
+  meroiticHieroglyphs('Mero'),
 
   /// Malayalam.
-  malayalam,
+  malayalam('Mlym'),
 
   /// Modi.
-  modi,
+  modi('Modi'),
 
   /// Mongolian.
-  mongolian,
+  mongolian('Mong'),
 
   /// Mro.
-  mro,
+  mro('Mroo'),
 
   /// Meetei Mayek.
-  meeteiMayek,
+  meeteiMayek('Mtei'),
 
   /// Multani.
-  multani,
+  multani('Mult'),
 
   /// Myanmar.
-  myanmar,
+  myanmar('Mymr'),
 
   /// Nag Mundari.
-  nagMundari,
+  nagMundari('Nagm'),
 
   /// Nandinagari.
-  nandinagari,
+  nandinagari('Nand'),
 
   /// Old North Arabian.
-  oldNorthArabian,
+  oldNorthArabian('Narb'),
 
   /// Nabataean.
-  nabataean,
+  nabataean('Nbat'),
 
   /// Newa.
-  newa,
+  newa('Newa'),
 
   /// Nko.
-  nko,
+  nko('Nkoo'),
 
   /// Nushu.
-  nushu,
+  nushu('Nshu'),
 
   /// Ogham.
-  ogham,
+  ogham('Ogam'),
 
   /// Ol Chiki.
-  olChiki,
+  olChiki('Olck'),
 
   /// Ol Onal.
-  olOnal,
+  olOnal('Onao'),
 
   /// Old Turkic.
-  oldTurkic,
+  oldTurkic('Orkh'),
 
   /// Oriya.
-  oriya,
+  oriya('Orya'),
 
   /// Osage.
-  osage,
+  osage('Osge'),
 
   /// Osmanya.
-  osmanya,
+  osmanya('Osma'),
 
   /// Old Uyghur.
-  oldUyghur,
+  oldUyghur('Ougr'),
 
   /// Palmyrene.
-  palmyrene,
+  palmyrene('Palm'),
 
   /// Pau Cin Hau.
-  pauCinHau,
+  pauCinHau('Pauc'),
 
   /// Proto Cuneiform.
-  protoCuneiform,
+  protoCuneiform('Pcun'),
 
   /// Old Permic.
-  oldPermic,
+  oldPermic('Perm'),
 
   /// Phags Pa.
-  phagsPa,
+  phagsPa('Phag'),
 
   /// Inscriptional Pahlavi.
-  inscriptionalPahlavi,
+  inscriptionalPahlavi('Phli'),
 
   /// Psalter Pahlavi.
-  psalterPahlavi,
+  psalterPahlavi('Phlp'),
 
   /// Phoenician.
-  phoenician,
+  phoenician('Phnx'),
 
   /// Miao.
-  miao,
+  miao('Plrd'),
 
   /// Inscriptional Parthian.
-  inscriptionalParthian,
+  inscriptionalParthian('Prti'),
 
   /// Rejang.
-  rejang,
+  rejang('Rjng'),
 
   /// Hanifi Rohingya.
-  hanifiRohingya,
+  hanifiRohingya('Rohg'),
 
   /// Runic.
-  runic,
+  runic('Runr'),
 
   /// Samaritan.
-  samaritan,
+  samaritan('Samr'),
 
   /// Old South Arabian.
-  oldSouthArabian,
+  oldSouthArabian('Sarb'),
 
   /// Saurashtra.
-  saurashtra,
+  saurashtra('Saur'),
 
   /// Seal.
-  seal,
+  seal('Seal'),
 
   /// SignWriting.
-  signWriting,
+  signWriting('Sgnw'),
 
   /// Shavian.
-  shavian,
+  shavian('Shaw'),
 
   /// Sharada.
-  sharada,
+  sharada('Shrd'),
 
   /// Siddham.
-  siddham,
+  siddham('Sidd'),
 
   /// Sidetic.
-  sidetic,
+  sidetic('Sidt'),
 
   /// Khudawadi.
-  khudawadi,
+  khudawadi('Sind'),
 
   /// Sinhala.
-  sinhala,
+  sinhala('Sinh'),
 
   /// Sogdian.
-  sogdian,
+  sogdian('Sogd'),
 
   /// Old Sogdian.
-  oldSogdian,
+  oldSogdian('Sogo'),
 
   /// Sora Sompeng.
-  soraSompeng,
+  soraSompeng('Sora'),
 
   /// Soyombo.
-  soyombo,
+  soyombo('Soyo'),
 
   /// Sundanese.
-  sundanese,
+  sundanese('Sund'),
 
   /// Sunuwar.
-  sunuwar,
+  sunuwar('Sunu'),
 
   /// Syloti Nagri.
-  sylotiNagri,
+  sylotiNagri('Sylo'),
 
   /// Syriac.
-  syriac,
+  syriac('Syrc'),
 
   /// Tagbanwa.
-  tagbanwa,
+  tagbanwa('Tagb'),
 
   /// Takri.
-  takri,
+  takri('Takr'),
 
   /// Tai Le.
-  taiLe,
+  taiLe('Tale'),
 
   /// New Tai Lue.
-  newTaiLue,
+  newTaiLue('Talu'),
 
   /// Tamil.
-  tamil,
+  tamil('Taml'),
 
   /// Tangut.
-  tangut,
+  tangut('Tang'),
 
   /// Tai Viet.
-  taiViet,
+  taiViet('Tavt'),
 
   /// Tai Yo.
-  taiYo,
+  taiYo('Tayo'),
 
   /// Telugu.
-  telugu,
+  telugu('Telu'),
 
   /// Tifinagh.
-  tifinagh,
+  tifinagh('Tfng'),
 
   /// Tagalog.
-  tagalog,
+  tagalog('Tglg'),
 
   /// Thaana.
-  thaana,
+  thaana('Thaa'),
 
   /// Thai.
-  thai,
+  thai('Thai'),
 
   /// Tibetan.
-  tibetan,
+  tibetan('Tibt'),
 
   /// Tirhuta.
-  tirhuta,
+  tirhuta('Tirh'),
 
   /// Tangsa.
-  tangsa,
+  tangsa('Tnsa'),
 
   /// Todhri.
-  todhri,
+  todhri('Todr'),
 
   /// Tolong Siki.
-  tolongSiki,
+  tolongSiki('Tols'),
 
   /// Toto.
-  toto,
+  toto('Toto'),
 
   /// Tulu Tigalari.
-  tuluTigalari,
+  tuluTigalari('Tutg'),
 
   /// Ugaritic.
-  ugaritic,
+  ugaritic('Ugar'),
 
   /// Vai.
-  vai,
+  vai('Vaii'),
 
   /// Vithkuqi.
-  vithkuqi,
+  vithkuqi('Vith'),
 
   /// Warang Citi.
-  warangCiti,
+  warangCiti('Wara'),
 
   /// Wancho.
-  wancho,
+  wancho('Wcho'),
 
   /// Old Persian.
-  oldPersian,
+  oldPersian('Xpeo'),
 
   /// Cuneiform.
-  cuneiform,
+  cuneiform('Xsux'),
 
   /// Yezidi.
-  yezidi,
+  yezidi('Yezi'),
 
   /// Yi.
-  yi,
+  yi('Yiii'),
 
   /// Zanabazar Square.
-  zanabazarSquare,
+  zanabazarSquare('Zanb'),
 
   /// Inherited.
-  inherited,
+  inherited('Zinh'),
 
   /// Common.
-  common,
+  common('Zyyy'),
 
   /// Unknown.
-  unknown,
+  unknown('Zzzz');
+
+  const UnicodeScript(this.iso15924);
+
+  /// The four-letter ISO 15924 script code.
+  final String iso15924;
+
+  /// The script with [code], or unknown for an unrecognized code.
+  static UnicodeScript fromIso15924(String code) =>
+      _unicodeScriptsByCode[code] ?? UnicodeScript.unknown;
 }
+
+final Map<String, UnicodeScript> _unicodeScriptsByCode = {
+  for (final script in UnicodeScript.values) script.iso15924: script,
+};
 
 /// Unicode LineBreakClass property values.
 enum LineBreakClass {
