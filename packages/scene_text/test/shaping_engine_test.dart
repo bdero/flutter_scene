@@ -7,6 +7,10 @@ import 'dart:typed_data';
 
 import 'package:scene_text/scene_text.dart';
 import 'package:scene_text/src/shaping/engine/engine.dart';
+import 'package:scene_text/src/shaping/engine/ot_shape_indic_machine.g.dart';
+import 'package:scene_text/src/shaping/engine/ot_shape_khmer_machine.g.dart';
+import 'package:scene_text/src/shaping/engine/ot_shape_myanmar_machine.g.dart';
+import 'package:scene_text/src/shaping/engine/ot_shape_use_machine.g.dart';
 import 'package:test/test.dart';
 
 import '../tool/hb_tests/engine_adapter.dart';
@@ -260,6 +264,101 @@ void main() {
     expect(buffer.pos.map((p) => p.xAdvance), [500]);
   });
 
+  group('syllable machines', () {
+    test('accepts empty and entirely filtered input', () {
+      for (final find in [
+        findSyllablesIndic,
+        findSyllablesKhmer,
+        findSyllablesMyanmar,
+        findSyllablesUse,
+      ]) {
+        final buffer = ShapingBuffer();
+        find(buffer);
+        expect(buffer.info, isEmpty);
+        expect(buffer.scratchFlags, 0);
+      }
+      final filtered = _machineBuffer([useSMExCGJ, useSMExCGJ]);
+      findSyllablesUse(filtered);
+      expect(filtered.info.map((g) => g.syllable), [0, 0]);
+      expect(filtered.scratchFlags, 0);
+    });
+
+    test('resolves a trailing halant at end of input', () {
+      for (final (find, categories) in [
+        (findSyllablesIndic, [indSMExC, indSMExH]),
+        (findSyllablesKhmer, [khmSMExC, khmSMExH]),
+        (findSyllablesMyanmar, [myaSMExC, myaSMExH]),
+      ]) {
+        final buffer = _machineBuffer(categories);
+        find(buffer);
+        expect(buffer.info.map((g) => g.syllable), [16, 16]);
+        expect(buffer.scratchFlags, 0);
+      }
+    });
+
+    test('marks a lone Khmer pre-base vowel as broken at end of input', () {
+      final buffer = _machineBuffer([khmSMExVPre]);
+      findSyllablesKhmer(buffer);
+      expect(buffer.info.single.syllable, 16 | khmerBrokenCluster);
+      expect(buffer.scratchFlags, 32);
+    });
+
+    test('finishes a broken Myanmar cluster before a trailing joiner', () {
+      final buffer = _machineBuffer([myaSMExH, myaSMExZWJ]);
+      findSyllablesMyanmar(buffer);
+      expect(buffer.info.map((g) => g.syllable), [
+        16 | myanmarBrokenCluster,
+        32 | myanmarNonMyanmarCluster,
+      ]);
+      expect(buffer.scratchFlags, 32);
+    });
+
+    test('wraps syllable serials without using zero', () {
+      final buffer = _machineBuffer(List.filled(32, indSMExX));
+      findSyllablesIndic(buffer);
+      expect(buffer.info.map((g) => g.syllable), [
+        for (var i = 0; i < 32; i++) ((i % 15 + 1) << 4) | indicNonIndicCluster,
+      ]);
+      expect(buffer.scratchFlags, 0);
+    });
+
+    test('maps filtered controls back to their original USE clusters', () {
+      final joined = _machineBuffer(
+        [
+          useSMExCGJ,
+          useSMExB,
+          useSMExZWNJ,
+          useSMExCGJ,
+          useSMExVAbv,
+          useSMExCGJ,
+        ],
+        marks: {4},
+      );
+      findSyllablesUse(joined);
+      expect(joined.info.map((g) => g.syllable), [0, 18, 18, 18, 18, 18]);
+      expect(joined.scratchFlags, 0);
+
+      final broken = _machineBuffer(
+        [useSMExCGJ, useSMExZWNJ, useSMExCGJ, useSMExVAbv, useSMExCGJ],
+        marks: {3},
+      );
+      findSyllablesUse(broken);
+      expect(broken.info.map((g) => g.syllable), [0, 0, 0, 23, 23]);
+      expect(broken.scratchFlags, 32);
+
+      final retained = _machineBuffer([
+        useSMExCGJ,
+        useSMExZWNJ,
+        useSMExCGJ,
+        useSMExB,
+        useSMExCGJ,
+      ]);
+      findSyllablesUse(retained);
+      expect(retained.info.map((g) => g.syllable), [0, 23, 23, 34, 34]);
+      expect(retained.scratchFlags, 32);
+    });
+  });
+
   final data = Directory('tool/hb_tests/data');
   for (final name in [
     'simple.tests',
@@ -292,6 +391,10 @@ void main() {
   }
 
   final scriptPatterns = {
+    'indic-*.tests': RegExp(r'^indic-.*\.tests$'),
+    'khmer-*.tests': RegExp(r'^khmer-.*\.tests$'),
+    'myanmar-*.tests': RegExp(r'^myanmar-.*\.tests$'),
+    'use-*.tests': RegExp(r'^use-.*\.tests$'),
     'arabic-*.tests': RegExp(r'^arabic-.*\.tests$'),
     'hebrew-diacritics.tests': RegExp(r'^hebrew-diacritics\.tests$'),
     'sara-am.tests': RegExp(r'^sara-am\.tests$'),
@@ -325,4 +428,18 @@ void main() {
       }
     }, skip: paths.isEmpty ? 'reference data is absent' : false);
   }
+}
+
+ShapingBuffer _machineBuffer(
+  List<int> categories, {
+  Set<int> marks = const {},
+}) {
+  final buffer = ShapingBuffer();
+  for (var i = 0; i < categories.length; i++) {
+    buffer.info.add(
+      GlyphInfo(marks.contains(i) ? 0x0300 : 0x41)
+        ..complexCategory = categories[i],
+    );
+  }
+  return buffer;
 }

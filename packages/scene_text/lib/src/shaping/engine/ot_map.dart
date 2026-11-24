@@ -31,6 +31,15 @@ const ffGlobalSearch = 16;
 
 /// Selects random alternates for the maximum feature value.
 const ffRandom = 32;
+
+/// Restricts substitution matching to the starting syllable.
+const ffPerSyllable = 64;
+
+/// Leaves both join controls visible to lookup matching.
+const ffManualJoiners = ffManualZwnj | ffManualZwj;
+
+/// Enables a feature globally with explicit join control handling.
+const ffGlobalManualJoiners = ffGlobal | ffManualJoiners;
 const _globalBitShift = 30;
 const _globalBitMask = 0x40000000;
 
@@ -47,6 +56,7 @@ final class FeatureMap {
     this.autoZwj,
     this.random,
     this.needsFallback,
+    this.perSyllable,
   );
 
   /// The four-letter feature tag.
@@ -75,6 +85,9 @@ final class FeatureMap {
 
   /// Whether no table supplies the feature.
   final bool needsFallback;
+
+  /// Whether substitution matches stay within one syllable.
+  final bool perSyllable;
 
   /// The mask for feature value one.
   int get mask1 => (1 << shift) & mask;
@@ -480,6 +493,7 @@ final class OtMapBuilder {
         info.flags & ffManualZwj == 0,
         info.flags & ffRandom != 0,
         !found,
+        info.flags & ffPerSyllable != 0,
       );
     }
     for (var t = 0; t < 2; t++) {
@@ -493,6 +507,7 @@ final class OtMapBuilder {
           bool autoZwnj,
           bool autoZwj,
           bool random,
+          bool perSyllable,
         ) {
           for (final index in table.featureLookups(featureIndex)) {
             final old = lookups[index];
@@ -503,6 +518,7 @@ final class OtMapBuilder {
               autoZwnj: (old?.autoZwnj ?? true) && autoZwnj,
               autoZwj: (old?.autoZwj ?? true) && autoZwj,
               random: (old?.random ?? false) || random,
+              perSyllable: old?.perSyllable ?? perSyllable,
             );
           }
         }
@@ -515,6 +531,7 @@ final class OtMapBuilder {
             true,
             true,
             false,
+            false,
           );
         }
         for (final feature in map.features.values) {
@@ -526,6 +543,7 @@ final class OtMapBuilder {
               feature.autoZwnj,
               feature.autoZwj,
               feature.random,
+              feature.perSyllable,
             );
           }
         }

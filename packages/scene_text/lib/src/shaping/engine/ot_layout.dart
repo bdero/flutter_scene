@@ -12,6 +12,7 @@ import 'glyph.dart';
 import 'harfbuzz.dart';
 
 part 'ot_layout_gsub.dart';
+part 'ot_layout_gsub_would.dart';
 part 'ot_layout_gpos.dart';
 part 'ot_layout_gsubgpos.dart';
 
@@ -24,6 +25,7 @@ final class OtMapLookup {
     this.autoZwj = true,
     this.autoZwnj = true,
     this.random = false,
+    this.perSyllable = false,
     this.shift = 0,
   });
 
@@ -41,6 +43,9 @@ final class OtMapLookup {
 
   /// Whether the maximum alternate value selects randomly.
   final bool random;
+
+  /// Whether substitution matches stay within one syllable.
+  final bool perSyllable;
 
   /// The least significant bit of the feature mask.
   final int shift;

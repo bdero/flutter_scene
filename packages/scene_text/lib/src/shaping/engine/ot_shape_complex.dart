@@ -1,6 +1,7 @@
 import '../../unicode/unicode_properties.dart';
 import 'buffer.dart';
 import 'font.dart';
+import 'glyph.dart';
 import 'harfbuzz.dart';
 import 'ot_map.dart';
 import 'ot_shape.dart';
@@ -242,3 +243,63 @@ const _useScripts = <String>{
   'Pcun',
   'Seal',
 };
+
+/// Inserts a dotted-circle glyph in each broken syllable.
+bool syllabicInsertDottedCircles(
+  ShapingFont font,
+  ShapingBuffer buffer,
+  int brokenSyllableType,
+  int dottedcircleCategory,
+  int rephaCategory,
+  int dottedCirclePosition,
+) {
+  if (buffer.flags & ShapingBuffer.flagDoNotInsertDottedCircle != 0 ||
+      buffer.scratchFlags & 32 == 0) {
+    return false;
+  }
+  final glyph = font.glyphOf(0x25cc);
+  if (glyph == 0) return false;
+  buffer.clearOutput();
+  var lastSyllable = 0;
+  while (buffer.idx < buffer.info.length) {
+    final current = buffer.cur();
+    final syllable = current.syllable;
+    if (lastSyllable != syllable && syllable & 15 == brokenSyllableType) {
+      lastSyllable = syllable;
+      final circle =
+          GlyphInfo(
+              0,
+              glyph: glyph,
+              cluster: current.cluster,
+              mask: current.mask,
+            )
+            ..complexCategory = dottedcircleCategory
+            ..syllable = syllable;
+      if (dottedCirclePosition != -1) circle.complexAux = dottedCirclePosition;
+      if (rephaCategory != -1) {
+        while (buffer.idx < buffer.info.length &&
+            buffer.cur().syllable == lastSyllable &&
+            buffer.cur().complexCategory == rephaCategory) {
+          buffer.nextGlyph();
+        }
+      }
+      buffer.outInfo.add(circle);
+    } else {
+      buffer.nextGlyph();
+    }
+  }
+  buffer.swapBuffers();
+  return true;
+}
+
+/// Clears substitution tracking between script feature stages.
+bool clearSubstitutionFlags(
+  OtShapePlan plan,
+  ShapingFont font,
+  ShapingBuffer buffer,
+) {
+  for (final info in buffer.info) {
+    info.glyphProps &= ~0x10;
+  }
+  return false;
+}

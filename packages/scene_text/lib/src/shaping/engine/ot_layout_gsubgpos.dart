@@ -77,7 +77,13 @@ final class _OtApplyContext {
       final glyph = info[at];
       final skip = maySkip(glyph, context, flags);
       if (skip == 2) continue;
-      final maskMatches = context || glyph.mask & descriptor.mask != 0;
+      final syllable = info[idx].syllable;
+      final maskMatches =
+          (context || glyph.mask & descriptor.mask != 0) &&
+          (positioning ||
+              !descriptor.perSyllable ||
+              syllable == 0 ||
+              glyph.syllable == syllable);
       if (maskMatches && (match?.call(glyph.glyph, value) ?? skip == 0)) {
         return (true, at);
       }

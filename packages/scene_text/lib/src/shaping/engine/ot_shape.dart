@@ -14,6 +14,10 @@ import 'ot_kern.dart';
 import 'ot_layout.dart';
 import 'ot_map.dart';
 import 'ot_shape_complex.dart';
+import 'ot_shape_indic.dart';
+import 'ot_shape_khmer.dart';
+import 'ot_shape_myanmar.dart';
+import 'ot_shape_use.dart';
 import 'ot_shape_arabic.dart';
 import 'ot_shape_arabic_joining.dart';
 import 'ot_shape_hebrew.dart';
@@ -60,6 +64,11 @@ final class OtShapePlan {
       'hebrew' => ComplexShaperHebrew(),
       'thai' => ComplexShaperThai(),
       'hangul' => ComplexShaperHangul(),
+      'indic' => ComplexShaperIndic(),
+      'khmer' => ComplexShaperKhmer(),
+      'myanmar' => ComplexShaperMyanmar(),
+      'myanmar_zawgyi' => ComplexShaperMyanmarZawgyi(),
+      'use' => ComplexShaperUSE(),
       _ => throw ShapingNotSupported('shaper $shaperName'),
     };
     builder.collectFeatures(buffer.direction, features, shaper);
