@@ -98,6 +98,28 @@ vec4 EvalStops(int stops, int count, float t, vec4 foreground) {
   return color;
 }
 
+// atan(y, x) by polynomial, within 3e-7 radians on every backend. The
+// built-in may be thousands of ulps off (Vulkan allows 4096), which a sweep
+// repeated many times turns into visible color error.
+float Atan2(float y, float x) {
+  float ax = abs(x);
+  float ay = abs(y);
+  float hi = max(ax, ay);
+  float a = hi > 0.0 ? min(ax, ay) / hi : 0.0;
+  float s = a * a;
+  float r = -0.004054559;
+  r = r * s + 0.021862930;
+  r = r * s - 0.055912290;
+  r = r * s + 0.096421950;
+  r = r * s - 0.139086291;
+  r = r * s + 0.199465662;
+  r = r * s - 0.333298594;
+  r = (r * s + 0.999999344) * a;
+  if (ay > ax) r = 1.5707963267948966 - r;
+  if (x < 0.0) r = 3.141592653589793 - r;
+  return y < 0.0 ? -r : r;
+}
+
 // The premultiplied color of the gradient block at gradient for the font
 // unit position p.
 vec4 Gradient(int gradient, vec2 p, vec4 foreground) {
@@ -144,7 +166,7 @@ vec4 Gradient(int gradient, vec2 p, vec4 foreground) {
   } else {
     float span = g3.w - g3.z;
     valid = abs(span) > 1.0e-9;
-    float angle = atan(q.y - g3.y, q.x - g3.x);
+    float angle = Atan2(q.y - g3.y, q.x - g3.x);
     angle = angle < 0.0 ? angle + 6.283185307179586 : angle;
     t = valid ? (angle - g3.z) / span : 0.0;
   }
@@ -178,25 +200,41 @@ vec3 SetSaturation(vec3 c, float s) {
   return r;
 }
 
-float BlendChannel(float s, float d, int mode) {
-  float hard = s <= 0.5 ? 2.0 * s * d : 1.0 - 2.0 * (1.0 - s) * (1.0 - d);
-  float soft_d = d <= 0.25 ? ((16.0 * d - 12.0) * d + 4.0) * d : sqrt(d);
-  float soft = s <= 0.5 ? d - (1.0 - 2.0 * s) * d * (1.0 - d)
-                        : d + (2.0 * s - 1.0) * (soft_d - d);
-  float dodge = d <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, d / (1.0 - s)));
-  float burn = d >= 1.0 ? 1.0 : (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - d) / s));
-  float overlay = d <= 0.5 ? 2.0 * s * d : 1.0 - 2.0 * (1.0 - s) * (1.0 - d);
-  float r = s * d;
-  if (mode == 13) r = s + d - s * d;
-  if (mode == 14) r = overlay;
-  if (mode == 15) r = min(s, d);
-  if (mode == 16) r = max(s, d);
-  if (mode == 17) r = dodge;
-  if (mode == 18) r = burn;
-  if (mode == 19) r = hard;
-  if (mode == 20) r = soft;
-  if (mode == 21) r = abs(s - d);
-  if (mode == 22) r = s + d - 2.0 * s * d;
+// The separable blend of modes 13 to 23 on straight colors, all three
+// channels in one copy: three inlined per-channel copies in the paint loop
+// took minutes to compile on SwiftShader under ANGLE.
+vec3 BlendSeparable(vec3 s, vec3 d, int mode) {
+  vec3 r = s * d;
+  if (mode == 13) {
+    r = s + d - s * d;
+  } else if (mode == 14) {
+    r = mix(2.0 * s * d, 1.0 - 2.0 * (1.0 - s) * (1.0 - d),
+            greaterThan(d, vec3(0.5)));
+  } else if (mode == 15) {
+    r = min(s, d);
+  } else if (mode == 16) {
+    r = max(s, d);
+  } else if (mode == 17) {
+    vec3 q = min(vec3(1.0), d / max(1.0 - s, vec3(1.0e-30)));
+    r = mix(mix(q, vec3(1.0), greaterThanEqual(s, vec3(1.0))), vec3(0.0),
+            lessThanEqual(d, vec3(0.0)));
+  } else if (mode == 18) {
+    vec3 q = 1.0 - min(vec3(1.0), (1.0 - d) / max(s, vec3(1.0e-30)));
+    r = mix(mix(q, vec3(0.0), lessThanEqual(s, vec3(0.0))), vec3(1.0),
+            greaterThanEqual(d, vec3(1.0)));
+  } else if (mode == 19) {
+    r = mix(2.0 * s * d, 1.0 - 2.0 * (1.0 - s) * (1.0 - d),
+            greaterThan(s, vec3(0.5)));
+  } else if (mode == 20) {
+    vec3 soft_d = mix(((16.0 * d - 12.0) * d + 4.0) * d, sqrt(d),
+                      greaterThan(d, vec3(0.25)));
+    r = mix(d - (1.0 - 2.0 * s) * d * (1.0 - d),
+            d + (2.0 * s - 1.0) * (soft_d - d), greaterThan(s, vec3(0.5)));
+  } else if (mode == 21) {
+    r = abs(s - d);
+  } else if (mode == 22) {
+    r = s + d - 2.0 * s * d;
+  }
   return r;
 }
 
@@ -220,8 +258,7 @@ vec4 Composite(vec4 src, vec4 dst, int mode) {
   if (mode >= 13) {
     vec3 us = sa > 0.0 ? src.rgb / sa : vec3(0.0);
     vec3 ud = da > 0.0 ? dst.rgb / da : vec3(0.0);
-    vec3 b = vec3(BlendChannel(us.r, ud.r, mode), BlendChannel(us.g, ud.g, mode),
-                  BlendChannel(us.b, ud.b, mode));
+    vec3 b = BlendSeparable(us, ud, mode);
     if (mode == 24) {
       b = SetLuminosity(SetSaturation(us, Saturation(ud)), Luminosity(ud));
     } else if (mode == 25) {

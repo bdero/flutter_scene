@@ -954,6 +954,13 @@ compiles it. Use `shading_model: unlit` for effect materials that shade
 themselves, and table-free noise (`NoiseValue*`, `NoiseHash*`) or a baked
 texture in loops.
 
+**Call a large branchy function once per loop body.** Every call inlines, and
+some driver compilers slow down far faster than the code grows. Three
+per-channel calls of a branchy blend function inside a loop took minutes to
+compile on SwiftShader under ANGLE (the software renderer browsers and CI
+fall back to without a GPU), where one `vec3` call took half a second. Work
+on vectors, or restructure so there is one call site.
+
 **Build bit masks with left shifts.** Right-shifting a uint whose high bit is
 set (`0xFFFFFFFFu >> n`) executes as a signed arithmetic shift on the
 Direct3D path and smears the sign bit. A low mask of `count` bits is
