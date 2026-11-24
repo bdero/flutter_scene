@@ -78,7 +78,7 @@ def put(values, interval, value):
 
 
 def header_ranges(filename):
-    # LineBreak.txt and EastAsianWidth.txt document additional defaults.
+    # EastAsianWidth.txt documents additional defaults in prose.
     current = None
     for line in (UCD / filename).read_text(encoding="utf-8").splitlines():
         if line.strip() and not line.startswith("#"):
@@ -272,7 +272,7 @@ def expected_properties(normalization):
     yield "script", enumerated(aliases, "sc", "Scripts.txt")
     yield "scriptExtensions", script_extensions(aliases)
     for name, family, filename, selector in (
-        ("lineBreak", "lb", "LineBreak.txt", None),
+        ("lineBreak", "lb", "extracted/DerivedLineBreak.txt", None),
         ("graphemeBreak", "GCB", "auxiliary/GraphemeBreakProperty.txt", None),
         ("wordBreak", "WB", "auxiliary/WordBreakProperty.txt", None),
         ("sentenceBreak", "SB", "auxiliary/SentenceBreakProperty.txt", None),

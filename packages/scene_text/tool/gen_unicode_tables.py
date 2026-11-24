@@ -25,7 +25,7 @@ OUTPUT = HERE.parent / "lib/src/unicode/unicode_tables.g.dart"
 PROPERTIES = (
     ("generalCategory", "GeneralCategory", "gc", "UnicodeData.txt", "Cn"),
     ("script", "UnicodeScript", "sc", "Scripts.txt", "Zzzz"),
-    ("lineBreak", "LineBreakClass", "lb", "LineBreak.txt", "XX"),
+    ("lineBreak", "LineBreakClass", "lb", "extracted/DerivedLineBreak.txt", "XX"),
     ("graphemeBreak", "GraphemeBreak", "GCB", "auxiliary/GraphemeBreakProperty.txt", "XX"),
     ("wordBreak", "WordBreak", "WB", "auxiliary/WordBreakProperty.txt", "XX"),
     ("sentenceBreak", "SentenceBreak", "SB", "auxiliary/SentenceBreakProperty.txt", "XX"),
@@ -110,7 +110,9 @@ def aliases():
 
 
 def header_defaults(values, text, mapping):
-    # LineBreak and EastAsianWidth document additional defaults in prose.
+    # EastAsianWidth documents additional defaults in prose. Line_Break reads
+    # them as @missing lines from DerivedLineBreak.txt, since LineBreak.txt's
+    # prose lags the data.
     default = None
     for line in text.splitlines():
         if not line.startswith("#"):
@@ -156,7 +158,7 @@ def property_values(prop, mapping):
         if key == "InCB" and row[1] != key:
             continue
         fill(values, *bounds(row[0]), mapping[row[-1]])
-    if method in ("lineBreak", "eastAsianWidth"):
+    if method == "eastAsianWidth":
         header_defaults(values, text, mapping)
     for row in records(text):
         if key == "InCB" and row[1] != key:
