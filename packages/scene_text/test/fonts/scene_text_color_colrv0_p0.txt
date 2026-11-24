@@ -1,0 +1,26 @@
+glyph 0
+  clip glyph 0
+    solid fg 18 52 86 128
+  end clip
+glyph 1
+  clip glyph 1
+    solid fg 18 52 86 128
+  end clip
+glyph 2
+  clip glyph 1
+    solid 255 32 64 255
+  end clip
+  clip glyph 1
+    solid 32 191 255 128
+  end clip
+  clip glyph 1
+    solid 64 255 32 191
+  end clip
+glyph 3
+  clip glyph 1
+    solid fg 18 52 86 128
+  end clip
+glyph 4
+  clip glyph 1
+    solid 0 0 0 0
+  end clip

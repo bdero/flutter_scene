@@ -1,0 +1,28 @@
+glyph 0
+  clip glyph 0
+    solid fg 18 52 86 128
+  end clip
+glyph 1
+  image png  size 3 3 slant 0.000000 extents -125 250 188 -187 bytes 74 hash ebbf4b35
+glyph 2
+  clip glyph 2
+    solid fg 18 52 86 128
+  end clip
+glyph 3
+  image png  size 2 3 slant 0.000000 extents -125 250 125 -187 bytes 74 hash 6d08cf2e
+glyph 4
+  clip glyph 4
+    solid fg 18 52 86 128
+  end clip
+glyph 5
+  clip glyph 5
+    solid fg 18 52 86 128
+  end clip
+glyph 6
+  clip glyph 6
+    solid fg 18 52 86 128
+  end clip
+glyph 7
+  clip glyph 7
+    solid fg 18 52 86 128
+  end clip

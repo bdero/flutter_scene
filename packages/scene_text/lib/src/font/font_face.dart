@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../color/color_glyphs.dart';
+import '../color/glyph_painter.dart';
 import 'cff.dart';
 import 'cmap.dart';
 import 'font_data.dart';
@@ -45,14 +47,15 @@ final class FontMetrics {
 /// decoded on first request and cached.
 final class FontFace {
   FontFace._(this._tables, this.index) {
-    final head = _required('head');
-    unitsPerEm = head.u16(18);
-    if (unitsPerEm < 16 || unitsPerEm > 16384) {
-      throw FontFormatException('unitsPerEm $unitsPerEm out of range');
-    }
-    final macStyle = head.u16(44);
-    final maxp = _required('maxp');
-    glyphCount = maxp.u16(4);
+    // An absent or short head reads as 1000 units per em and no style, and
+    // an absent maxp as no glyphs, as the reference shaper treats them.
+    var head = _table('head');
+    if (head != null && head.length < 54) head = null;
+    final upem = head?.u16(18) ?? 1000;
+    unitsPerEm = upem < 16 || upem > 16384 ? 1000 : upem;
+    final macStyle = head?.u16(44) ?? 0;
+    final maxp = _table('maxp');
+    glyphCount = maxp != null && maxp.length >= 6 ? maxp.u16(4) : 0;
 
     final hhea = _table('hhea');
     _readHorizontalMetrics(
@@ -102,9 +105,18 @@ final class FontFace {
     _defaultMetrics = metrics;
 
     final name = _table('name');
-    familyName =
-        (name == null ? null : _name(name, 16) ?? _name(name, 1)) ?? '';
-    styleName = (name == null ? null : _name(name, 17) ?? _name(name, 2)) ?? '';
+    // A malformed name table leaves the names empty.
+    String? named(int id, int fallback) {
+      if (name == null) return null;
+      try {
+        return _name(name, id) ?? _name(name, fallback);
+      } on FontFormatException {
+        return null;
+      }
+    }
+
+    familyName = named(16, 1) ?? '';
+    styleName = named(17, 2) ?? '';
 
     final cmap = _table('cmap');
     _cmap = cmap == null ? null : CharacterMap.parse(cmap);
@@ -115,7 +127,7 @@ final class FontFace {
       _glyf = GlyfTable(
         glyf,
         loca,
-        longOffsets: head.i16(50) == 1,
+        longOffsets: head?.i16(50) == 1,
         numGlyphs: glyphCount,
       );
     } else {
@@ -267,10 +279,10 @@ final class FontFace {
       final r = offset + 12 + i * 16;
       final tag = data.u32(r);
       final start = data.u32(r + 8), length = data.u32(r + 12);
-      if (start + length > data.length) {
-        throw FontFormatException('table ${tagName(tag)} runs past the file');
-      }
-      tables[tag] = data.sub(start, length);
+      // A table that runs past the file keeps the bytes that exist, and one
+      // starting past it, or empty, is absent, as the reference reads them.
+      if (start >= data.length || length == 0) continue;
+      tables[tag] = data.sub(start, math.min(length, data.length - start));
     }
     return FontFace._(tables, index);
   }
@@ -358,6 +370,26 @@ final class FontFace {
 
   /// The raw bytes of the table with [tag], or null.
   ByteData? tableBytes(String tag) => _tables[tagOf(tag)]?.data;
+
+  late final _colorGlyphs = ColorGlyphs(this);
+
+  /// Paints [glyph] as color operations in font units, with y up.
+  ///
+  /// Missing color data falls back to its outline in [foreground], packed
+  /// as ARGB. [ppem] selects a bitmap strike, with zero choosing the largest.
+  void paintGlyph(
+    int glyph,
+    GlyphPainter painter, {
+    int palette = 0,
+    int foreground = 0xff000000,
+    int? ppem,
+  }) => _colorGlyphs.paint(glyph, painter, palette, foreground, ppem ?? 0);
+
+  /// Whether [glyph] has supported color layers or a bitmap image.
+  bool isColorGlyph(int glyph) => _colorGlyphs.hasGlyph(glyph);
+
+  /// The font's CPAL palettes, with entries packed as ARGB.
+  List<List<int>> get colorPalettes => _colorGlyphs.palettes;
 
   /// The glyph for [codePoint], or 0 (`.notdef`) when the face lacks it.
   int glyphOf(int codePoint) {
@@ -484,9 +516,6 @@ final class FontFace {
       );
     }
   }
-
-  FontBytes _required(String tag) =>
-      _table(tag) ?? (throw FontFormatException('missing $tag table'));
 
   // The string for [nameId], preferring Windows English, then any Unicode
   // record, then Mac Roman.

@@ -1,0 +1,258 @@
+[
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p0_default.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p0_min.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--variations",
+      "wght=100",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p0_max.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--variations",
+      "wght=900",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p0_medium.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--variations",
+      "wght=650",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p0_mixed.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--variations",
+      "wght=713,wdth=89",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p1_default.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p1_min.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--variations",
+      "wght=100",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p1_max.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--variations",
+      "wght=900",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p1_medium.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--variations",
+      "wght=650",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv1.ttf",
+    "golden": "scene_text_color_colrv1_p1_mixed.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--variations",
+      "wght=713,wdth=89",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv0.ttf",
+    "golden": "scene_text_color_colrv0_p0.txt",
+    "arguments": [
+      "--palette",
+      "0",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_colrv0.ttf",
+    "golden": "scene_text_color_colrv0_p1.txt",
+    "arguments": [
+      "--palette",
+      "1",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem0.txt",
+    "arguments": [
+      "--ppem",
+      "0",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem16.txt",
+    "arguments": [
+      "--ppem",
+      "16",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem20.txt",
+    "arguments": [
+      "--ppem",
+      "20",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem64.txt",
+    "arguments": [
+      "--ppem",
+      "64",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem109.txt",
+    "arguments": [
+      "--ppem",
+      "109",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_sbix.ttf",
+    "golden": "scene_text_color_sbix_ppem160.txt",
+    "arguments": [
+      "--ppem",
+      "160",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem0.txt",
+    "arguments": [
+      "--ppem",
+      "0",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem16.txt",
+    "arguments": [
+      "--ppem",
+      "16",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem20.txt",
+    "arguments": [
+      "--ppem",
+      "20",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem64.txt",
+    "arguments": [
+      "--ppem",
+      "64",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem109.txt",
+    "arguments": [
+      "--ppem",
+      "109",
+      "--foreground",
+      "12345680"
+    ]
+  },
+  {
+    "font": "scene_text_color_cbdt.ttf",
+    "golden": "scene_text_color_cbdt_ppem160.txt",
+    "arguments": [
+      "--ppem",
+      "160",
+      "--foreground",
+      "12345680"
+    ]
+  }
+]

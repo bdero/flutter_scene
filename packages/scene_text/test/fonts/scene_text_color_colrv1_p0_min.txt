@@ -1,0 +1,1013 @@
+glyph 0
+  clip glyph 0
+    solid fg 18 52 86 128
+  end clip
+glyph 1
+  clip glyph 1
+    solid fg 18 52 86 128
+  end clip
+glyph 2
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid 255 32 64 191
+        end clip
+      end transform
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid 32 191 255 64
+        end clip
+      end transform
+    end clip
+  end transform
+glyph 3
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      solid 255 32 64 191
+    end clip
+  end transform
+glyph 4
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      solid 32 191 255 64
+    end clip
+  end transform
+glyph 5
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      linear 20.000000 30.000000 420.000000 70.000000 10.000000 650.000000
+        extend 1
+        stop 0.750000 32 191 255 64
+        stop 0.000000 255 32 64 255
+        stop 0.750000 fg 18 52 86 80
+        stop 1.000000 64 255 32 143
+    end clip
+  end transform
+glyph 6
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      linear -10.000000 50.000000 370.000000 55.000000 20.000000 610.000000
+        extend 1
+        stop 0.718750 32 191 255 72
+        stop -0.031250 255 32 64 255
+        stop 0.718750 fg 18 52 86 88
+        stop 0.968750 64 255 32 155
+    end clip
+  end transform
+glyph 7
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      radial 50.000000 70.000000 30.000000 270.000000 350.000000 200.000000
+        extend 2
+        stop 0.750000 32 191 255 64
+        stop 0.000000 255 32 64 255
+        stop 0.750000 fg 18 52 86 80
+        stop 1.000000 64 255 32 143
+    end clip
+  end transform
+glyph 8
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      radial 30.000000 30.000000 20.000000 300.000000 320.000000 150.000000
+        extend 2
+        stop 0.718750 32 191 255 72
+        stop -0.031250 255 32 64 255
+        stop 0.718750 fg 18 52 86 88
+        stop 0.968750 64 255 32 155
+    end clip
+  end transform
+glyph 9
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      sweep 200.000000 300.000000 -1.570796 3.926991
+        extend 0
+        stop 0.750000 32 191 255 64
+        stop 0.000000 255 32 64 255
+        stop 0.750000 fg 18 52 86 80
+        stop 1.000000 64 255 32 143
+    end clip
+  end transform
+glyph 10
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      sweep 160.000000 330.000000 -1.767146 4.319690
+        extend 0
+        stop 0.718750 32 191 255 72
+        stop -0.031250 255 32 64 255
+        stop 0.718750 fg 18 52 86 88
+        stop 0.968750 64 255 32 155
+    end clip
+  end transform
+glyph 11
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid 64 255 32 96
+        end clip
+      end transform
+    end clip
+  end transform
+glyph 12
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      end transform
+      clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 96
+          end clip
+        end transform
+      end clip
+    end clip
+  end transform
+glyph 13
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.875000 0.125000 -0.250000 1.125000 30.000000 -20.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 255 32 64 191
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 14
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.812500 0.093750 -0.187500 1.000000 20.000000 -5.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 255 32 64 191
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 15
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 45.000000 -30.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 16
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 25.000000 -55.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 17
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.750000 0.000000 0.000000 1.125000 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 18
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.625000 0.000000 0.000000 1.187500 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 19
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.250000 0.000000 0.000000 0.625000 -55.000000 112.500000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 20
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.375000 0.000000 0.000000 0.375000 -71.250000 218.750000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 21
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.875000 0.000000 0.000000 0.875000 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 22
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.750000 0.000000 0.000000 0.750000 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 23
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.125000 0.000000 0.000000 1.125000 -27.500000 -37.500000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 24
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.250000 0.000000 0.000000 1.250000 -47.500000 -87.500000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 25
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.865993 0.500055 -0.500055 0.865993 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 26
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.991437 0.130590 -0.130590 0.991437 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 27
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.707107 -0.707107 0.707107 0.707107 -147.695526 243.431458
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 28
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 0.555570 -0.831470 0.831470 0.555570 -96.759964 318.974854
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 29
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 -0.466411 -0.267881 1.000000 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 30
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 -0.244789 -0.065479 1.000000 0.000000 0.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 31
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.176283 0.577435 1.000000 -173.230652 -38.782269
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 32
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.388830 0.877090 1.000000 -306.981354 -73.877640
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+      end transform
+    end clip
+  end transform
+glyph 33
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 96
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 191
+            end clip
+          end transform
+        end group 3
+      end group 3
+    end clip
+  end transform
+glyph 34
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 0
+      end group 3
+    end clip
+  end transform
+glyph 35
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 1
+      end group 3
+    end clip
+  end transform
+glyph 36
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 2
+      end group 3
+    end clip
+  end transform
+glyph 37
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 3
+      end group 3
+    end clip
+  end transform
+glyph 38
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 4
+      end group 3
+    end clip
+  end transform
+glyph 39
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 5
+      end group 3
+    end clip
+  end transform
+glyph 40
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 6
+      end group 3
+    end clip
+  end transform
+glyph 41
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 7
+      end group 3
+    end clip
+  end transform
+glyph 42
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 8
+      end group 3
+    end clip
+  end transform
+glyph 43
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 9
+      end group 3
+    end clip
+  end transform
+glyph 44
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 10
+      end group 3
+    end clip
+  end transform
+glyph 45
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 11
+      end group 3
+    end clip
+  end transform
+glyph 46
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 12
+      end group 3
+    end clip
+  end transform
+glyph 47
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 13
+      end group 3
+    end clip
+  end transform
+glyph 48
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 14
+      end group 3
+    end clip
+  end transform
+glyph 49
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 15
+      end group 3
+    end clip
+  end transform
+glyph 50
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 16
+      end group 3
+    end clip
+  end transform
+glyph 51
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 17
+      end group 3
+    end clip
+  end transform
+glyph 52
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 18
+      end group 3
+    end clip
+  end transform
+glyph 53
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 19
+      end group 3
+    end clip
+  end transform
+glyph 54
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 20
+      end group 3
+    end clip
+  end transform
+glyph 55
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 21
+      end group 3
+    end clip
+  end transform
+glyph 56
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 22
+      end group 3
+    end clip
+  end transform
+glyph 57
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 23
+      end group 3
+    end clip
+  end transform
+glyph 58
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 24
+      end group 3
+    end clip
+  end transform
+glyph 59
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 25
+      end group 3
+    end clip
+  end transform
+glyph 60
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 26
+      end group 3
+    end clip
+  end transform
+glyph 61
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      group
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 143
+          end clip
+        end transform
+        group
+          transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+            clip glyph 1
+              solid 255 32 64 128
+            end clip
+          end transform
+        end group 27
+      end group 3
+    end clip
+  end transform
+glyph 62
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+    end clip
+  end transform
+glyph 63
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      end transform
+      clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        end transform
+        clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        end clip
+      end clip
+    end clip
+  end transform
+glyph 64
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      end transform
+      clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        end transform
+        clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        end clip
+      end clip
+    end clip
+  end transform
+glyph 65
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      clip glyph 1
+        solid 32 191 255 64
+      end clip
+    end transform
+  end transform
+glyph 66
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid 0 0 0 0
+        end clip
+      end transform
+    end clip
+  end transform
+glyph 67
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid fg 18 52 86 48
+        end clip
+      end transform
+    end clip
+  end transform
+glyph 68
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -30.000000 -40.000000 450.000000 680.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+        clip glyph 1
+          solid 255 32 64 191
+        end clip
+      end transform
+    end clip
+  end transform
+glyph 69
+  transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+    clip rectangle -40.000000 -60.000000 480.000000 720.000000
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      end transform
+      clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 255 32 64 191
+          end clip
+        end transform
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 32 191 255 64
+          end clip
+        end transform
+      end clip
+      transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+      end transform
+      clip rectangle -40.000000 -60.000000 480.000000 720.000000
+        transform 1.000000 0.000000 0.000000 1.000000 0.000000 0.000000
+          clip glyph 1
+            solid 64 255 32 96
+          end clip
+        end transform
+      end clip
+    end clip
+  end transform

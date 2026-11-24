@@ -6,6 +6,15 @@
 /// it produces.
 library;
 
+export 'src/color/glyph_painter.dart'
+    show
+        GlyphPainter,
+        PaintColor,
+        ColorLine,
+        ColorStop,
+        ExtendMode,
+        CompositeMode,
+        GlyphImage;
 export 'src/font/cubic_to_quadratic.dart' show cubicToQuadratic;
 export 'src/font/font_collection.dart' show FontCollection;
 export 'src/font/font_data.dart' show FontFormatException;
