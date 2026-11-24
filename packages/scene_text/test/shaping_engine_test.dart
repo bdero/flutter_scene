@@ -166,6 +166,100 @@ void main() {
     });
   }
 
+  test('retains Arabic joining boundaries without presentation glyphs', () {
+    final buffer = ShapingBuffer()
+      ..addCodePoints([0x0628, 0x0628, 0x0628])
+      ..clusterLevel = 1
+      ..flags =
+          ShapingBuffer.flagProduceUnsafeToConcat |
+          ShapingBuffer.flagProduceSafeToInsertTatweel;
+    shape(ShapingFont(face), buffer);
+    expect(buffer.info.map((g) => g.glyph), [0, 0, 0]);
+    expect(buffer.info.map((g) => g.cluster), [2, 1, 0]);
+    expect(buffer.info.map((g) => g.mask), [7, 7, 2]);
+    expect(buffer.pos.map((p) => p.xAdvance), [500, 500, 500]);
+  });
+
+  test('positions Hebrew marks without Hebrew glyphs or layout', () {
+    final buffer = ShapingBuffer()
+      ..addCodePoints([0x05d0, 0x05b7, 0x05bc])
+      ..clusterLevel = 1;
+    shape(ShapingFont(face), buffer);
+    expect(buffer.info.map((g) => g.glyph), [0, 0, 0]);
+    expect(buffer.info.map((g) => g.cluster), [1, 1, 0]);
+    expect(buffer.info.map((g) => g.mask), [1, 1, 0]);
+    expect(buffer.pos.map((p) => p.xAdvance), [0, 0, 500]);
+    expect(buffer.pos.map((p) => p.yOffset), [-762, 0, 0]);
+  });
+
+  for (final (name, offset) in [('Thai', 0), ('Lao', 0x80)]) {
+    for (final level in [0, 1]) {
+      test('$name sara am reorders without glyphs at cluster level $level', () {
+        final buffer = ShapingBuffer()
+          ..addCodePoints([0x0e01 + offset, 0x0e48 + offset, 0x0e33 + offset])
+          ..clusterLevel = level;
+        shape(ShapingFont(face), buffer);
+        expect(buffer.info.map((g) => g.codepoint), [
+          0x0e01 + offset,
+          0x0e4d + offset,
+          0x0e48 + offset,
+          0x0e32 + offset,
+        ]);
+        expect(buffer.info.map((g) => g.glyph), [0, 0, 0, 0]);
+        expect(
+          buffer.info.map((g) => g.cluster),
+          level == 0 ? [0, 0, 0, 0] : [0, 1, 1, 1],
+        );
+        expect(
+          buffer.info.map((g) => g.mask),
+          level == 0 ? [0, 0, 0, 0] : [0, 1, 1, 1],
+        );
+        expect(buffer.pos.map((p) => p.xAdvance), [500, 0, 0, 500]);
+      });
+    }
+  }
+
+  for (final level in [0, 1]) {
+    test('Hangul jamo boundaries without glyphs at cluster level $level', () {
+      final buffer = ShapingBuffer()
+        ..addCodePoints([0x1100, 0x1161, 0x11a8])
+        ..clusterLevel = level;
+      shape(ShapingFont(face), buffer);
+      expect(buffer.info.map((g) => g.glyph), [0, 0, 0]);
+      expect(
+        buffer.info.map((g) => g.cluster),
+        level == 0 ? [0, 0, 0] : [0, 1, 2],
+      );
+      expect(
+        buffer.info.map((g) => g.mask),
+        level == 0 ? [0, 0, 0] : [0, 1, 1],
+      );
+      expect(buffer.pos.map((p) => p.xAdvance), [500, 500, 500]);
+    });
+  }
+
+  test('Hangul tone moves before a syllable and retains its advance', () {
+    final buffer = ShapingBuffer()
+      ..addCodePoints([0x1100, 0x1161, 0x11a8, 0x302e])
+      ..clusterLevel = 1;
+    shape(ShapingFont(face), buffer);
+    expect(buffer.info.map((g) => g.codepoint), [
+      0x302e,
+      0x1100,
+      0x1161,
+      0x11a8,
+    ]);
+    expect(buffer.info.map((g) => g.cluster), [0, 0, 0, 0]);
+    expect(buffer.pos.map((p) => p.xAdvance), [500, 500, 500, 500]);
+  });
+
+  test('isolated Hangul tone survives an absent dotted circle', () {
+    final buffer = ShapingBuffer()..addCodePoints([0x302e]);
+    shape(ShapingFont(face), buffer);
+    expect(buffer.info.map((g) => g.codepoint), [0x302e]);
+    expect(buffer.pos.map((p) => p.xAdvance), [500]);
+  });
+
   final data = Directory('tool/hb_tests/data');
   for (final name in [
     'simple.tests',
@@ -197,29 +291,38 @@ void main() {
     }, skip: data.existsSync() ? false : 'reference data is absent');
   }
 
-  const systemFont = '/System/Library/Fonts/SFNS.ttf';
-  test('shaping benchmark for first corpus string', () {
-    final font = ShapingFont(
-      FontFace.parse(File(systemFont).readAsBytesSync()),
-    );
-    const text = 'The quick brown fox jumps over the lazy dog.';
-    void run() {
-      final buffer = ShapingBuffer()..addUtf16(text);
-      shape(font, buffer);
-    }
-
-    for (var i = 0; i < 1000; i++) {
-      run();
-    }
-    final watch = Stopwatch()..start();
-    for (var i = 0; i < 10000; i++) {
-      run();
-    }
-    watch.stop();
-    stdout.writeln(
-      'SFNS ${text.length} characters, 10000 calls, '
-      '${watch.elapsedMicroseconds} us total, '
-      '${watch.elapsedMicroseconds / 10000} us per call',
-    );
-  }, skip: File(systemFont).existsSync() ? false : 'system font is absent');
+  final scriptPatterns = {
+    'arabic-*.tests': RegExp(r'^arabic-.*\.tests$'),
+    'hebrew-diacritics.tests': RegExp(r'^hebrew-diacritics\.tests$'),
+    'sara-am.tests': RegExp(r'^sara-am\.tests$'),
+    'hangul-*.tests': RegExp(r'^hangul-.*\.tests$'),
+  };
+  for (final entry in scriptPatterns.entries) {
+    final paths = data.existsSync()
+        ? (data
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((file) => entry.value.hasMatch(file.uri.pathSegments.last))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path)))
+        : <File>[];
+    test('script reference ${entry.key}', () {
+      final adapter = EngineAdapter();
+      for (final file in paths) {
+        final (cases, _) = parseTestFile(file.path);
+        expect(cases, isNotEmpty);
+        adapter.prepare(cases);
+        for (final c in cases) {
+          final result = runCase(c, adapter);
+          expect(
+            result.outcome,
+            Outcome.pass,
+            reason:
+                '${c.location}\nexpected ${c.expected}\nactual ${result.got}'
+                '\n${result.reason}',
+          );
+        }
+      }
+    }, skip: paths.isEmpty ? 'reference data is absent' : false);
+  }
 }

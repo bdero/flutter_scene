@@ -89,31 +89,51 @@ void applyGsub(
     if (buffer.maxOps <= 0) break;
     final lookup = table.lookup(descriptor.index);
     if (lookup == null) continue;
-    c.descriptor = descriptor;
-    c.lookupProps = lookup.flag;
-    c.markFilteringSet = lookup.markFilteringSet;
-    final reverse = lookup.type == 8;
-    c.idx = reverse ? buffer.info.length - 1 : 0;
-    while (c.idx >= 0 && c.idx < buffer.info.length && buffer.maxOps > 0) {
-      final old = c.idx;
-      final info = buffer.info[old];
-      var applied = false;
-      if (info.mask & descriptor.mask != 0 && c.checkGlyphProperty(info)) {
-        for (final subtable in lookup.subtables) {
-          if (subtable != null && c.applyGSUB(subtable)) {
-            applied = true;
-            break;
-          }
+    _applyGsubLookup(c, lookup, descriptor);
+  }
+}
+
+/// Applies a synthesized substitution lookup with the standard matcher.
+void applyGsubLookup(
+  ShapingFont font,
+  ShapingBuffer buffer,
+  GsubLookup lookup,
+  OtMapLookup descriptor,
+) {
+  if (buffer.info.isEmpty) return;
+  _applyGsubLookup(_OtApplyContext(font, buffer, false), lookup, descriptor);
+}
+
+void _applyGsubLookup(
+  _OtApplyContext c,
+  GsubLookup lookup,
+  OtMapLookup descriptor,
+) {
+  final buffer = c.buffer;
+  c.descriptor = descriptor;
+  c.lookupProps = lookup.flag;
+  c.markFilteringSet = lookup.markFilteringSet;
+  final reverse = lookup.type == 8;
+  c.idx = reverse ? buffer.info.length - 1 : 0;
+  while (c.idx >= 0 && c.idx < buffer.info.length && buffer.maxOps > 0) {
+    final old = c.idx;
+    final info = buffer.info[old];
+    var applied = false;
+    if (info.mask & descriptor.mask != 0 && c.checkGlyphProperty(info)) {
+      for (final subtable in lookup.subtables) {
+        if (subtable != null && c.applyGSUB(subtable)) {
+          applied = true;
+          break;
         }
       }
-      buffer.maxOps--;
-      if (reverse) {
-        c.idx = old - 1;
-      } else if (!applied) {
-        c.idx = old + 1;
-      }
-      if (buffer.info.length > buffer.maxLen) return;
     }
+    buffer.maxOps--;
+    if (reverse) {
+      c.idx = old - 1;
+    } else if (!applied) {
+      c.idx = old + 1;
+    }
+    if (buffer.info.length > buffer.maxLen) return;
   }
 }
 

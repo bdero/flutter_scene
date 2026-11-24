@@ -1,7 +1,8 @@
-import '../../unicode/unicode_properties.dart';
 import 'buffer.dart';
 import 'font.dart';
 import 'glyph.dart';
+import 'ot_shape.dart';
+import 'ot_shape_complex.dart';
 
 /// Maximum combining run sorted by insertion sort.
 const shapeComplexMaxCombiningMarks = 32;
@@ -28,7 +29,10 @@ int _spaceType(int cp) => switch (cp) {
 /// Font-supported canonical decomposition and recomposition.
 final class OtNormalizeContext {
   /// Creates a normalization context.
-  OtNormalizeContext(this.font, this.buffer);
+  OtNormalizeContext(this.plan, this.font, this.buffer);
+
+  /// The script normalization behavior.
+  final OtShapePlan plan;
 
   /// Font supplying supported characters.
   final ShapingFont font;
@@ -43,7 +47,7 @@ final class OtNormalizeContext {
     int depth = 0,
   ]) {
     if (depth > 32) return null;
-    final pair = UnicodeProperties.decompose(cp);
+    final pair = plan.shaper.decompose(this, cp);
     if (pair == null) return null;
     final (a, b) = pair;
     final bGlyph = b == 0 ? 0 : font.glyphOf(b);
@@ -136,6 +140,11 @@ final class OtNormalizeContext {
   /// Decomposes, orders combining marks and recomposes supported composites.
   void normalize() {
     if (buffer.info.isEmpty) return;
+    final alwaysShortCircuit =
+        plan.shaper.normalizationPreference == NormalizationMode.none;
+    final mightShortCircuit =
+        plan.shaper.normalizationPreference !=
+        NormalizationMode.composedDiacriticsNoShortCircuit;
     final input = buffer.info;
     final out = <GlyphInfo>[];
     var allSimple = true;
@@ -146,7 +155,7 @@ final class OtNormalizeContext {
       }
       if (end < input.length) end--;
       while (i < end) {
-        _decomposeCurrentCharacter(input[i++], true, out);
+        _decomposeCurrentCharacter(input[i++], mightShortCircuit, out);
       }
       if (i == input.length) break;
       allSimple = false;
@@ -159,7 +168,7 @@ final class OtNormalizeContext {
         i = end;
       } else {
         while (i < end) {
-          _decomposeCurrentCharacter(input[i++], false, out);
+          _decomposeCurrentCharacter(input[i++], alwaysShortCircuit, out);
         }
       }
     }
@@ -188,6 +197,7 @@ final class OtNormalizeContext {
             out[k] = current;
           }
         }
+        plan.shaper.reorderMarks(plan, buffer, i, end);
       }
       i = end - 1;
     }
@@ -199,6 +209,7 @@ final class OtNormalizeContext {
         out[i].unhide();
       }
     }
+    if (alwaysShortCircuit) return;
     var starter = 0;
     for (var i = 1; i < out.length;) {
       final current = out[i];
@@ -206,7 +217,8 @@ final class OtNormalizeContext {
           (starter == i - 1 ||
               out[i - 1].modifiedCombiningClass <
                   current.modifiedCombiningClass)) {
-        final composed = UnicodeProperties.compose(
+        final composed = plan.shaper.compose(
+          this,
           out[starter].codepoint,
           current.codepoint,
         );
@@ -228,5 +240,8 @@ final class OtNormalizeContext {
 }
 
 /// Normalizes a default-shaper run using the selected font.
-void otShapeNormalize(ShapingFont font, ShapingBuffer buffer) =>
-    OtNormalizeContext(font, buffer).normalize();
+void otShapeNormalize(
+  OtShapePlan plan,
+  ShapingFont font,
+  ShapingBuffer buffer,
+) => OtNormalizeContext(plan, font, buffer).normalize();

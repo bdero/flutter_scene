@@ -14,6 +14,11 @@ import 'ot_kern.dart';
 import 'ot_layout.dart';
 import 'ot_map.dart';
 import 'ot_shape_complex.dart';
+import 'ot_shape_arabic.dart';
+import 'ot_shape_arabic_joining.dart';
+import 'ot_shape_hebrew.dart';
+import 'ot_shape_thai.dart';
+import 'ot_shape_hangul.dart';
 import 'ot_shape_fallback.dart';
 import 'ot_shape_normalize.dart';
 
@@ -24,7 +29,7 @@ final class OtShapePlan {
     ShapingFont font,
     ShapingBuffer buffer,
     List<ShapingFeature> features,
-  ) {
+  ) : script = buffer.script {
     final builder = OtMapBuilder(font, buffer);
     final face = font.face;
     final gsub = gsubTableOf(face);
@@ -43,15 +48,27 @@ final class OtShapePlan {
         (nonemptyAat('morx') || nonemptyAat('mort')) &&
         (buffer.direction.isHorizontal || (gsub?.lookupCount ?? 0) == 0);
     if (morx) throw const ShapingNotSupported('aat');
-    final shaper = categorizeComplex(
+    final shaperName = categorizeComplex(
       buffer.script,
       buffer.direction,
       builder.tables[0].chosenScript,
     );
-    if (shaper != 'default') throw ShapingNotSupported('shaper $shaper');
-    builder.collectFeatures(buffer.direction, features);
+    shaper = switch (shaperName) {
+      'default' => const OtComplexShaper(),
+      'arabic' => ComplexShaperArabic(),
+      'arabic_joining' => ComplexShaperArabicJoining(),
+      'hebrew' => ComplexShaperHebrew(),
+      'thai' => ComplexShaperThai(),
+      'hangul' => ComplexShaperHangul(),
+      _ => throw ShapingNotSupported('shaper $shaperName'),
+    };
+    builder.collectFeatures(buffer.direction, features, shaper);
     otMap = builder.compile();
-    applyGpos = gpos != null;
+    applyGpos =
+        gpos != null &&
+        (shaper.gposTag == null ||
+            shaper.gposTag == builder.tables[1].chosenScript);
+    hasGposMark = otMap.getMask1('mark') != 0;
     final kernTag = buffer.direction.isHorizontal ? 'kern' : 'vkrn';
     kernMask = otMap.getMask(kernTag);
     final hasGposKern = otMap.hasFeature(1, kernTag);
@@ -62,10 +79,23 @@ final class OtShapePlan {
         trackingAdjustment(font, buffer.direction) != 0) {
       throw const ShapingNotSupported('aat');
     }
-    applyKern = !hasGposKern && kernTableOf(face) != null;
-    fallbackMarkPositioning = !applyGpos;
+    applyKern =
+        (!hasGposKern || !applyGpos) &&
+        shaper.fallbackPosition &&
+        kernTableOf(face) != null;
+    fallbackMarkPositioning = !applyGpos && shaper.fallbackPosition;
     adjustMarkPositioningWhenZeroing = !applyGpos;
+    shaper.dataCreate(this);
   }
+
+  /// The requested Unicode script.
+  final String? script;
+
+  /// Script-specific behavior.
+  late final OtComplexShaper shaper;
+
+  /// Whether the compiled map supplies mark attachment.
+  late final bool hasGposMark;
 
   /// Compiled feature masks and stages.
   late final OtMap otMap;
@@ -185,6 +215,7 @@ final class OtContext {
 
   void _setupMasks() {
     _setupMasksFraction();
+    plan.shaper.setupMasks(plan, buffer, font);
     for (final feature in userFeatures) {
       if (feature.isGlobal) continue;
       final map = plan.otMap.features[feature.tag];
@@ -218,17 +249,7 @@ final class OtContext {
     fallbackSpaces(font, buffer);
   }
 
-  void _positionComplex() {
-    if (plan.applyGpos) {
-      for (final stage in plan.otMap.lookups[1]) {
-        applyGpos(font, buffer, stage);
-      }
-    }
-    if (plan.applyKern && plan.kernMask != 0) {
-      positionKern(font, buffer, kernMask: plan.kernMask);
-    }
-    final adjustOffsets =
-        plan.adjustMarkPositioningWhenZeroing && buffer.direction.isForward;
+  void _zeroMarkWidths(bool adjustOffsets) {
     for (var i = 0; i < buffer.info.length; i++) {
       if (buffer.info[i].glyphProps & 8 == 0) continue;
       final pos = buffer.pos[i];
@@ -237,6 +258,25 @@ final class OtContext {
         pos.yOffset -= pos.yAdvance;
       }
       pos.xAdvance = pos.yAdvance = 0;
+    }
+  }
+
+  void _positionComplex() {
+    final adjustOffsets =
+        plan.adjustMarkPositioningWhenZeroing && buffer.direction.isForward;
+    if (plan.shaper.zeroWidthMarks == ZeroWidthMarks.byGdefEarly) {
+      _zeroMarkWidths(adjustOffsets);
+    }
+    if (plan.applyGpos) {
+      for (final stage in plan.otMap.lookups[1]) {
+        applyGpos(font, buffer, stage);
+      }
+    }
+    if (plan.applyKern && plan.kernMask != 0) {
+      positionKern(font, buffer, kernMask: plan.kernMask);
+    }
+    if (plan.shaper.zeroWidthMarks == ZeroWidthMarks.byGdefLate) {
+      _zeroMarkWidths(adjustOffsets);
     }
     if (buffer.flags &
             (ShapingBuffer.flagPreserveDefaultIgnorables |
@@ -290,20 +330,24 @@ final class OtContext {
     _insertDottedCircle();
     buffer.formClusters();
     buffer.ensureNativeDirection();
+    plan.shaper.preprocessText(plan, buffer, font);
     _rotateChars();
-    otShapeNormalize(font, buffer);
+    otShapeNormalize(plan, font, buffer);
     _setupMasks();
     if (plan.fallbackMarkPositioning) {
       fallbackMarkPositionRecategorizeMarks(buffer);
     }
     layoutSubstituteStart(font, buffer);
-    for (final stage in plan.otMap.lookups[0]) {
-      applyGsub(font, buffer, stage);
+    final stages = plan.otMap.lookups[0];
+    for (var i = 0; i < stages.length; i++) {
+      applyGsub(font, buffer, stages[i]);
+      plan.otMap.gsubPauses[i]?.call(plan, font, buffer);
     }
     _positionDefault();
     _positionComplex();
     if (buffer.direction.isBackward) buffer.reverse();
     _substituteAfterPosition();
+    plan.shaper.postprocessGlyphs(plan, buffer, font);
     propagateFlags(buffer);
     buffer.direction = targetDirection;
   }

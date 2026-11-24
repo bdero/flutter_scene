@@ -10,13 +10,27 @@ import 'font.dart';
 import 'harfbuzz.dart';
 import 'ot_layout.dart';
 import 'ot_tag.dart';
+import 'ot_shape.dart';
+import 'ot_shape_complex.dart';
 
-const _ffGlobal = 1;
-const _ffHasFallback = 2;
-const _ffManualZwnj = 4;
-const _ffManualZwj = 8;
-const _ffGlobalSearch = 16;
-const _ffRandom = 32;
+/// Enables a feature for every glyph.
+const ffGlobal = 1;
+
+/// Allocates a mask even when a feature is absent.
+const ffHasFallback = 2;
+
+/// Leaves nonjoiners visible to contextual matching.
+const ffManualZwnj = 4;
+
+/// Leaves joiners visible to input matching.
+const ffManualZwj = 8;
+
+/// Enables a feature for every glyph.
+/// Searches all language systems for the feature.
+const ffGlobalSearch = 16;
+
+/// Selects random alternates for the maximum feature value.
+const ffRandom = 32;
 const _globalBitShift = 30;
 const _globalBitMask = 0x40000000;
 
@@ -68,7 +82,7 @@ final class FeatureMap {
 
 final class _FeatureInfo {
   _FeatureInfo(this.tag, this.flags, this.maxValue, this.stage)
-    : defaultValue = flags & _ffGlobal != 0 ? maxValue : 0;
+    : defaultValue = flags & ffGlobal != 0 ? maxValue : 0;
   final String tag;
   int flags, maxValue, defaultValue;
   final List<int> stage;
@@ -273,7 +287,7 @@ final class _ConditionEvaluator {
 /// Compiles feature values and lookup stages for the default shaper.
 final class OtMapBuilder {
   /// Selects the face's layout systems.
-  OtMapBuilder(this.font, ShapingBuffer buffer) {
+  OtMapBuilder(this.font, ShapingBuffer buffer) : script = buffer.script {
     final (scriptTags, languageTags) = otTagsFromScriptAndLanguage(
       buffer.script,
       buffer.language,
@@ -305,10 +319,27 @@ final class OtMapBuilder {
   /// The font whose feature variations are selected.
   final ShapingFont font;
 
+  /// The requested Unicode script.
+  final String? script;
+
   /// GSUB and GPOS selections.
   late final List<OtMapTable> tables;
   final List<_FeatureInfo> _featureInfos = [];
   final List<int> _currentStage = [0, 0];
+  final Map<int, OtMapPause> _gsubPauses = {};
+
+  /// Ends a substitution stage and optionally runs a script callback.
+  void addGSUBPause(OtMapPause? pause) {
+    if (pause != null) _gsubPauses[_currentStage[0]] = pause;
+    _currentStage[0]++;
+  }
+
+  /// Enables a feature with the given selection flags.
+  void enableFeature(String tag, [int flags = ffGlobal, int value = 1]) =>
+      addFeatureExt(tag, flags, value);
+
+  /// Whether the selected substitution system contains a feature.
+  bool hasFeature(String tag) => tables[0].findFeature(tag) >= 0;
 
   /// Adds a feature setting to the current stage.
   void addFeatureExt(String tag, int flags, int value) {
@@ -319,22 +350,27 @@ final class OtMapBuilder {
   void collectFeatures(
     ShapingDirection direction,
     List<ShapingFeature> features,
+    OtComplexShaper shaper,
   ) {
-    addFeatureExt('rvrn', _ffGlobal, 1);
-    _currentStage[0]++;
+    addFeatureExt('rvrn', ffGlobal, 1);
+    addGSUBPause(null);
     if (direction == ShapingDirection.ltr) {
-      addFeatureExt('ltra', _ffGlobal, 1);
-      addFeatureExt('ltrm', _ffGlobal, 1);
+      addFeatureExt('ltra', ffGlobal, 1);
+      addFeatureExt('ltrm', ffGlobal, 1);
     } else if (direction == ShapingDirection.rtl) {
-      addFeatureExt('rtla', _ffGlobal, 1);
+      addFeatureExt('rtla', ffGlobal, 1);
       addFeatureExt('rtlm', 0, 1);
     }
     for (final tag in ['frac', 'numr', 'dnom']) {
       addFeatureExt(tag, 0, 1);
     }
-    addFeatureExt('rand', _ffGlobal | _ffRandom, 255);
-    for (final tag in ['Harf', 'HARF', 'Buzz', 'BUZZ']) {
-      addFeatureExt(tag, _ffGlobal, 1);
+    addFeatureExt('rand', ffGlobal | ffRandom, 255);
+    for (final tag in ['Harf', 'HARF']) {
+      addFeatureExt(tag, ffGlobal, 1);
+    }
+    shaper.collectFeatures(this);
+    for (final tag in ['Buzz', 'BUZZ']) {
+      addFeatureExt(tag, ffGlobal, 1);
     }
     for (final tag in [
       'abvm',
@@ -347,8 +383,8 @@ final class OtMapBuilder {
     ]) {
       addFeatureExt(
         tag,
-        _ffGlobal |
-            (tag == 'mark' || tag == 'mkmk' ? _ffManualZwnj | _ffManualZwj : 0),
+        ffGlobal |
+            (tag == 'mark' || tag == 'mkmk' ? ffManualZwnj | ffManualZwj : 0),
         1,
       );
     }
@@ -362,23 +398,24 @@ final class OtMapBuilder {
         'liga',
         'rclt',
       ]) {
-        addFeatureExt(tag, _ffGlobal | (tag == 'kern' ? _ffHasFallback : 0), 1);
+        addFeatureExt(tag, ffGlobal | (tag == 'kern' ? ffHasFallback : 0), 1);
       }
     } else {
-      addFeatureExt('vert', _ffGlobal | _ffGlobalSearch, 1);
+      addFeatureExt('vert', ffGlobal | ffGlobalSearch, 1);
     }
     for (final feature in features) {
       addFeatureExt(
         feature.tag,
-        feature.start == 0 && feature.end == 0xffffffff ? _ffGlobal : 0,
+        feature.start == 0 && feature.end == 0xffffffff ? ffGlobal : 0,
         feature.value,
       );
     }
+    shaper.overrideFeatures(this);
   }
 
   /// Allocates 32-bit mask lanes and orders lookups within each stage.
   OtMap compile() {
-    final map = OtMap(tables);
+    final map = OtMap(tables)..gsubPauses.addAll(_gsubPauses);
     final merged = <String, _FeatureInfo>{};
     for (final info in _featureInfos) {
       final previous = merged[info.tag];
@@ -386,15 +423,15 @@ final class OtMapBuilder {
         merged[info.tag] = info;
         continue;
       }
-      if (info.flags & _ffGlobal != 0) {
-        previous.flags |= _ffGlobal;
+      if (info.flags & ffGlobal != 0) {
+        previous.flags |= ffGlobal;
         previous.maxValue = info.maxValue;
         previous.defaultValue = info.defaultValue;
       } else {
-        previous.flags &= ~_ffGlobal;
+        previous.flags &= ~ffGlobal;
         previous.maxValue = math.max(previous.maxValue, info.maxValue);
       }
-      previous.flags |= info.flags & _ffHasFallback;
+      previous.flags |= info.flags & ffHasFallback;
       for (var t = 0; t < 2; t++) {
         previous.stage[t] = math.min(previous.stage[t], info.stage[t]);
       }
@@ -404,7 +441,7 @@ final class OtMapBuilder {
     var nextBit = 4;
     final requiredStage = [0, 0];
     for (final info in infos) {
-      final global = info.flags & _ffGlobal != 0 && info.maxValue == 1;
+      final global = info.flags & ffGlobal != 0 && info.maxValue == 1;
       final bitsNeeded = global ? 0 : math.min(8, info.maxValue.bitLength);
       if (info.maxValue == 0 || nextBit + bitsNeeded >= _globalBitShift) {
         continue;
@@ -420,13 +457,13 @@ final class OtMapBuilder {
         indices[t] = table.findFeature(info.tag);
       }
       var found = indices.any((i) => i >= 0);
-      if (!found && info.flags & _ffGlobalSearch != 0) {
+      if (!found && info.flags & ffGlobalSearch != 0) {
         for (var t = 0; t < 2; t++) {
           indices[t] = tables[t].findFeature(info.tag, global: true);
         }
         found = indices.any((i) => i >= 0);
       }
-      if (!found && info.flags & _ffHasFallback == 0) continue;
+      if (!found && info.flags & ffHasFallback == 0) continue;
       final shift = global ? _globalBitShift : nextBit;
       final mask = global ? _globalBitMask : ((1 << bitsNeeded) - 1) << shift;
       if (!global) {
@@ -439,9 +476,9 @@ final class OtMapBuilder {
         info.stage,
         shift,
         mask,
-        info.flags & _ffManualZwnj == 0,
-        info.flags & _ffManualZwj == 0,
-        info.flags & _ffRandom != 0,
+        info.flags & ffManualZwnj == 0,
+        info.flags & ffManualZwj == 0,
+        info.flags & ffRandom != 0,
         !found,
       );
     }
@@ -501,6 +538,10 @@ final class OtMapBuilder {
   }
 }
 
+/// A callback at a substitution stage boundary.
+typedef OtMapPause =
+    bool Function(OtShapePlan plan, ShapingFont font, ShapingBuffer buffer);
+
 /// Compiled default feature values and ordered lookup stages.
 final class OtMap {
   /// Creates an empty map for selected tables.
@@ -514,6 +555,12 @@ final class OtMap {
 
   /// Lookup stages by table.
   final List<List<List<OtMapLookup>>> lookups = [[], []];
+
+  /// Script callbacks indexed by substitution stage.
+  final Map<int, OtMapPause> gsubPauses = {};
+
+  /// Whether a feature requires synthesized substitutions.
+  bool needsFallback(String tag) => features[tag]?.needsFallback ?? false;
 
   /// Initial mask applied to each glyph.
   int globalMask = _globalBitMask;

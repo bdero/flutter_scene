@@ -1,4 +1,95 @@
+import '../../unicode/unicode_properties.dart';
+import 'buffer.dart';
+import 'font.dart';
 import 'harfbuzz.dart';
+import 'ot_map.dart';
+import 'ot_shape.dart';
+import 'ot_shape_normalize.dart';
+
+/// The phase in which mark advances are cleared.
+enum ZeroWidthMarks {
+  /// Retains mark advances.
+  none,
+
+  /// Clears mark advances before positioning.
+  byGdefEarly,
+
+  /// Clears mark advances after positioning.
+  byGdefLate,
+}
+
+/// The script's font-supported normalization policy.
+enum NormalizationMode {
+  /// Prefers the original characters and skips recomposition.
+  none,
+
+  /// Decomposes and recomposes supported diacritics.
+  composedDiacritics,
+
+  /// Decomposes supported characters before considering recomposition.
+  composedDiacriticsNoShortCircuit,
+}
+
+/// Script-specific behavior within the common shaping pipeline.
+class OtComplexShaper {
+  /// Creates the default script behavior.
+  const OtComplexShaper();
+
+  /// The phase in which mark advances are cleared.
+  ZeroWidthMarks get zeroWidthMarks => ZeroWidthMarks.byGdefLate;
+
+  /// Whether geometric mark attachment and legacy kerning are enabled.
+  bool get fallbackPosition => true;
+
+  /// The normalization policy for this script.
+  NormalizationMode get normalizationPreference =>
+      NormalizationMode.composedDiacritics;
+
+  /// Required positioning script tag, or null for any tag.
+  String? get gposTag => null;
+
+  /// Adds script features before common features.
+  void collectFeatures(OtMapBuilder builder) {}
+
+  /// Overrides features after caller settings.
+  void overrideFeatures(OtMapBuilder builder) {}
+
+  /// Compiles script data after feature masks are allocated.
+  void dataCreate(OtShapePlan plan) {}
+
+  /// Transforms characters before normalization.
+  void preprocessText(
+    OtShapePlan plan,
+    ShapingBuffer buffer,
+    ShapingFont font,
+  ) {}
+
+  /// Returns a canonical decomposition supported by the script.
+  (int, int)? decompose(OtNormalizeContext context, int ab) =>
+      UnicodeProperties.decompose(ab);
+
+  /// Returns a composition supported by the script.
+  int? compose(OtNormalizeContext context, int a, int b) =>
+      UnicodeProperties.compose(a, b);
+
+  /// Assigns script feature masks after normalization.
+  void setupMasks(OtShapePlan plan, ShapingBuffer buffer, ShapingFont font) {}
+
+  /// Adjusts a canonically ordered combining run.
+  void reorderMarks(
+    OtShapePlan plan,
+    ShapingBuffer buffer,
+    int start,
+    int end,
+  ) {}
+
+  /// Finishes glyph processing after positioning and visual reordering.
+  void postprocessGlyphs(
+    OtShapePlan plan,
+    ShapingBuffer buffer,
+    ShapingFont font,
+  ) {}
+}
 
 /// Returns the script shaper selected by script, direction and GSUB system.
 String categorizeComplex(
@@ -14,6 +105,18 @@ String categorizeComplex(
               (gsubScript != 'DFLT' || script == 'Arab')
           ? 'arabic'
           : 'default';
+    case 'Adlm':
+    case 'Chrs':
+    case 'Rohg':
+    case 'Mand':
+    case 'Mani':
+    case 'Mong':
+    case 'Nkoo':
+    case 'Ougr':
+    case 'Phag':
+    case 'Phlp':
+    case 'Sogd':
+      return fallback ? 'default' : 'arabic_joining';
     case 'Thai':
     case 'Laoo':
       return 'thai';
