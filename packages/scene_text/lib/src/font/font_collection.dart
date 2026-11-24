@@ -70,12 +70,19 @@ final class FontCollection {
     return primary;
   }
 
-  /// [primary] when it has a glyph for every one of [codePoints], else the
-  /// first fallback face that does, else [faceFor] the first code point.
+  /// The face to draw a cluster of [codePoints] with: [primary] when it has
+  /// a glyph for every one of them, else the first fallback face that does,
+  /// else [faceFor] the first code point.
   ///
-  /// Default ignorable code points (joiners, variation selectors) need no
-  /// glyph, since shaping hides them.
-  FontFace faceForAll(List<int> codePoints, FontFace primary) {
+  /// For an [emoji] presentation cluster, faces with color glyphs that cover
+  /// it come first, [primary] included; otherwise they come after every
+  /// other fallback. Default ignorable code points (joiners, variation
+  /// selectors) need no glyph, since shaping hides them.
+  FontFace faceForAll(
+    List<int> codePoints,
+    FontFace primary, {
+    bool emoji = false,
+  }) {
     bool covers(FontFace face) {
       for (final cp in codePoints) {
         if (face.glyphOf(cp) == 0 &&
@@ -86,9 +93,18 @@ final class FontCollection {
       return true;
     }
 
+    if (emoji) {
+      if (primary.hasColorGlyphs && covers(primary)) return primary;
+      for (final face in _fallbacks) {
+        if (face.hasColorGlyphs && covers(face)) return face;
+      }
+    }
     if (covers(primary)) return primary;
     for (final face in _fallbacks) {
-      if (covers(face)) return face;
+      if (!face.hasColorGlyphs && covers(face)) return face;
+    }
+    for (final face in _fallbacks) {
+      if (face.hasColorGlyphs && covers(face)) return face;
     }
     return codePoints.isEmpty ? primary : faceFor(codePoints.first, primary);
   }

@@ -197,4 +197,48 @@ void main() {
       }
     }
   }, skip: File(arabic).existsSync() ? false : 'system font is absent');
+
+  group('emoji', () {
+    final withEmoji = FontCollection()
+      ..add(File('test/fonts/scene_text_test.ttf').readAsBytesSync())
+      ..add(File('test/fonts/scene_text_emoji.ttf').readAsBytesSync());
+    // Glyphs of the synthetic color font.
+    const smiley = 5, heart = 6, flag = 11, technologist = 12;
+
+    // Each run as its face's family and its glyphs.
+    List<String> runsOf(String text) => [
+      for (final run in TextLayout(withEmoji, [StyledText(text, style)]).runs)
+        '${run.face.familyName} ${run.glyphs.join(',')}',
+    ];
+
+    test('draws emoji presentation from the color face', () {
+      // The text face has its own smiley, but emoji presentation wins.
+      expect(runsOf('A\u{1F600}'), [
+        'Scene Test 2',
+        'Scene Emoji Test $smiley',
+      ]);
+    });
+
+    test('keeps text presentation in the text face', () {
+      expect(runsOf('A\u{1F600}︎').single, startsWith('Scene Test '));
+    });
+
+    test('falls back to the color face only when nothing else has it', () {
+      expect(runsOf('❤'), ['Scene Emoji Test $heart']);
+      expect(runsOf('❤️').single, startsWith('Scene Emoji Test '));
+    });
+
+    test('forms ZWJ sequences and flags as one glyph', () {
+      expect(runsOf('\u{1F469}‍\u{1F4BB}'), ['Scene Emoji Test $technologist']);
+      expect(runsOf('\u{1F1FA}\u{1F1F8}'), ['Scene Emoji Test $flag']);
+    });
+
+    test('returns to the text face after an emoji', () {
+      expect(runsOf('A\u{1F600} V'), [
+        'Scene Test 2',
+        'Scene Emoji Test $smiley',
+        'Scene Test 1,3',
+      ]);
+    });
+  });
 }

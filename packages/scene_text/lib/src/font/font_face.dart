@@ -348,6 +348,14 @@ final class FontFace {
   /// Whether the face has a table with [tag].
   bool hasTable(String tag) => _tables.containsKey(tagOf(tag));
 
+  /// Whether the face draws color glyphs (`COLR`, `CBDT`, `sbix` or
+  /// `SVG `), as emoji fonts do.
+  late final bool hasColorGlyphs =
+      hasTable('COLR') ||
+      hasTable('CBDT') ||
+      hasTable('sbix') ||
+      hasTable('SVG ');
+
   /// The raw bytes of the table with [tag], or null.
   ByteData? tableBytes(String tag) => _tables[tagOf(tag)]?.data;
 

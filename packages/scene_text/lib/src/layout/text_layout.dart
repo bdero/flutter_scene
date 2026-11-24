@@ -563,14 +563,19 @@ final class TextLayout {
       }
       final level = bidi.levels[from - start];
       final script = scripts[from - start];
+      final emoji = _emojiPresentation(codePoints);
+      // Emoji never stay in the face before them, and nothing else stays in
+      // an emoji face.
       final sticky =
           current != null &&
           current!.span == span &&
           current!.level == level &&
+          !emoji &&
+          !current!.face.hasColorGlyphs &&
           (identical(current!.face, primary) || common);
       final face = sticky && _covers(current!.face, codePoints)
           ? current!.face
-          : fonts.faceForAll(codePoints, primary);
+          : fonts.faceForAll(codePoints, primary, emoji: emoji);
       for (final cp in codePoints) {
         if (cp >= 0x20 &&
             face.glyphOf(cp) == 0 &&
@@ -664,6 +669,27 @@ final class TextLayout {
       }
     }
     return unit;
+  }
+
+  // Whether a grapheme cluster asks for emoji presentation (UTS #51):
+  // VS15 asks for text and VS16 for emoji; keycaps, emoji ZWJ sequences,
+  // modifiers, flags and tag sequences are emoji; otherwise the first
+  // character's Emoji_Presentation property decides.
+  static bool _emojiPresentation(List<int> codePoints) {
+    if (codePoints.isEmpty) return false;
+    var joined = false, pictographic = false;
+    for (final cp in codePoints) {
+      if (cp == 0xfe0e) return false;
+      if (cp == 0xfe0f || cp == 0x20e3) return true;
+      if (cp >= 0xe0020 && cp <= 0xe007f) return true;
+      if (UnicodeProperties.isEmojiModifier(cp)) return true;
+      if (cp == 0x200d) joined = true;
+      if (UnicodeProperties.isExtendedPictographic(cp)) pictographic = true;
+    }
+    if (joined && pictographic) return true;
+    final first = codePoints.first;
+    if (first >= 0x1f1e6 && first <= 0x1f1ff) return true;
+    return UnicodeProperties.isEmojiPresentation(first);
   }
 
   static bool _covers(FontFace face, List<int> codePoints) {
