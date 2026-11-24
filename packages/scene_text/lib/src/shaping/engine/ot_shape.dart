@@ -32,8 +32,9 @@ final class OtShapePlan {
   OtShapePlan(
     ShapingFont font,
     ShapingBuffer buffer,
-    List<ShapingFeature> features,
-  ) : script = buffer.script {
+    List<ShapingFeature> features, {
+    bool ignoreAat = false,
+  }) : script = buffer.script {
     final builder = OtMapBuilder(font, buffer);
     final face = font.face;
     final gsub = gsubTableOf(face);
@@ -49,6 +50,7 @@ final class OtShapePlan {
     }
 
     final morx =
+        !ignoreAat &&
         (nonemptyAat('morx') || nonemptyAat('mort')) &&
         (buffer.direction.isHorizontal || (gsub?.lookupCount ?? 0) == 0);
     if (morx) throw const ShapingNotSupported('aat');
@@ -81,10 +83,13 @@ final class OtShapePlan {
     final kernTag = buffer.direction.isHorizontal ? 'kern' : 'vkrn';
     kernMask = otMap.getMask(kernTag);
     final hasGposKern = otMap.hasFeature(1, kernTag);
-    if (nonemptyAat('kerx') && (!(gsub != null && applyGpos) || !hasGposKern)) {
+    if (!ignoreAat &&
+        nonemptyAat('kerx') &&
+        (!(gsub != null && applyGpos) || !hasGposKern)) {
       throw const ShapingNotSupported('aat');
     }
-    if (face.hasTable('STAT') &&
+    if (!ignoreAat &&
+        face.hasTable('STAT') &&
         trackingAdjustment(font, buffer.direction) != 0) {
       throw const ShapingNotSupported('aat');
     }

@@ -23,7 +23,8 @@ export 'src/layout/text_layout.dart'
         TextLayout,
         TextLine,
         TextRunStyle;
-export 'src/shaping/text_shaper.dart' show ShapedRun, SimpleShaper, TextShaper;
+export 'src/shaping/text_shaper.dart'
+    show OpenTypeFeature, OpenTypeShaper, ShapedRun, SimpleShaper, TextShaper;
 export 'src/unicode/unicode_properties.dart'
     show
         UnicodeProperties,

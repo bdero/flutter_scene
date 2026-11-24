@@ -184,7 +184,7 @@ final class TextLayout {
     List<StyledText> spans, {
     this.maxWidth = double.infinity,
     this.align = LineAlignment.start,
-    this.shaper = const SimpleShaper(),
+    this.shaper = const OpenTypeShaper(),
   }) : _spans = List.unmodifiable(spans) {
     _layout();
   }
@@ -295,6 +295,9 @@ final class TextLayout {
       final entries = _Entries();
       for (var k = 0; k < items.length; k++) {
         final item = items[k];
+        // TODO(text-itemization): shape each bidi, script and language run
+        // in its own direction and reorder lines visually; until then every
+        // run is left to right.
         final shaped = shaper.shape(text, item.start, item.end, item.face);
         item.shaped = shaped;
         final scale = item.style.size / item.face.unitsPerEm;
