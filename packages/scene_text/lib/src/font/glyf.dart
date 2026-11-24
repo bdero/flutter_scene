@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'font_data.dart';
@@ -81,9 +82,11 @@ final class GlyfTable {
 
   int get numGlyphs => _offsets.length - 1;
 
+  // A short loca holds fewer glyphs than maxp counts, as the reference
+  // reads it; the glyphs past it are empty.
   static Uint32List _readLoca(FontBytes loca, bool long, int numGlyphs) {
-    final count = numGlyphs + 1;
-    loca.check(0, count * (long ? 4 : 2));
+    final count = math.min(numGlyphs + 1, loca.length ~/ (long ? 4 : 2));
+    if (count < 2) return Uint32List(1);
     final out = Uint32List(count);
     for (var i = 0; i < count; i++) {
       out[i] = long ? loca.u32(i * 4) : loca.u16(i * 2) * 2;
@@ -94,10 +97,8 @@ final class GlyfTable {
   FontBytes? _glyph(int glyph) {
     if (glyph < 0 || glyph >= numGlyphs) return null;
     final start = _offsets[glyph], end = _offsets[glyph + 1];
-    if (end <= start) return null;
-    if (end > _glyf.length) {
-      throw FontFormatException('glyph $glyph ends past the glyf table');
-    }
+    // A glyph running past the table is empty, as the reference reads it.
+    if (end <= start || end > _glyf.length) return null;
     return _glyf.sub(start, end - start);
   }
 

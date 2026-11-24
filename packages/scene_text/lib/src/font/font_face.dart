@@ -121,7 +121,7 @@ final class FontFace {
     final cmap = _table('cmap');
     _cmap = cmap == null ? null : CharacterMap.parse(cmap);
 
-    final glyf = _table('glyf');
+    final glyf = _tables[tagOf('glyf')];
     final loca = _table('loca');
     if (glyf != null && loca != null) {
       _glyf = GlyfTable(
@@ -134,30 +134,31 @@ final class FontFace {
       final cff2 = _table('CFF2');
       final cff = cff2 ?? _table('CFF ');
       if (cff != null) {
-        _cff = CffTable(cff, cff2: cff2 != null, numGlyphs: glyphCount);
+        _cff = _lenient(
+          () => CffTable(cff, cff2: cff2 != null, numGlyphs: glyphCount),
+        );
       }
     }
     final fvar = _table('fvar');
     _variations = fvar == null
         ? null
-        : VariationTables.parse(fvar, _table('avar'));
+        : _lenient(() => VariationTables.parse(fvar, _table('avar')));
     _coordinates = Float64List(axes.length);
     _interpolationCoordinates = Float64List(axes.length);
     final gvar = _table('gvar');
     final hvar = _table('HVAR');
     final mvar = _table('MVAR');
-    if (_variations == null && (gvar != null || hvar != null || mvar != null)) {
-      throw const FontFormatException('variation tables require fvar');
-    }
     _gvar = gvar == null || axes.isEmpty
         ? null
-        : GvarTable(gvar, axisCount: axes.length, glyphCount: glyphCount);
+        : _lenient(
+            () => GvarTable(gvar, axisCount: axes.length, glyphCount: glyphCount),
+          );
     _hvar = hvar == null || axes.isEmpty
         ? null
-        : HvarTable.parse(hvar, axisCount: axes.length);
+        : _lenient(() => HvarTable.parse(hvar, axisCount: axes.length));
     _mvar = mvar == null || axes.isEmpty
         ? null
-        : MvarTable.parse(mvar, axisCount: axes.length);
+        : _lenient(() => MvarTable.parse(mvar, axisCount: axes.length));
   }
 
   FontFace._instance(FontFace source, Map<String, double> coordinates)
@@ -280,9 +281,9 @@ final class FontFace {
       final tag = data.u32(r);
       final start = data.u32(r + 8), length = data.u32(r + 12);
       // A table that runs past the file keeps the bytes that exist, and one
-      // starting past it, or empty, is absent, as the reference reads them.
-      if (start >= data.length || length == 0) continue;
-      tables[tag] = data.sub(start, math.min(length, data.length - start));
+      // starting past it is empty, as the reference reads them.
+      final from = math.min(start, data.length);
+      tables[tag] = data.sub(from, math.min(length, data.length - from));
     }
     return FontFace._(tables, index);
   }
@@ -485,7 +486,22 @@ final class FontFace {
     kern: _table('kern'),
   );
 
-  FontBytes? _table(String tag) => _tables[tagOf(tag)];
+  // An empty table reads as absent, except that an empty glyf with a loca
+  // still holds empty glyphs.
+  FontBytes? _table(String tag) {
+    final table = _tables[tagOf(tag)];
+    return table == null || table.length == 0 ? null : table;
+  }
+
+  // A malformed optional table reads as absent, as the reference's
+  // sanitizer drops it.
+  static T? _lenient<T>(T Function() parse) {
+    try {
+      return parse();
+    } on FontFormatException {
+      return null;
+    }
+  }
 
   // Reads advances and left side bearings as leniently as the reference:
   // records past the table read as zero, and with no metrics table at all

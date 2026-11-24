@@ -66,6 +66,43 @@ void main() {
     expect(run.clusters, [0, 1, 2, 3, 4, 5, 6, 7]);
   });
 
+  test('reads an empty glyf and a short loca as empty glyphs', () {
+    final o = face.glyphOf(0x6f);
+    final empty = FontFace.parse(_patchTable(_font, 'glyf', length: 0));
+    // Present though empty, so shaping still reads its glyphs' extents.
+    expect(empty.hasTable('glyf'), isTrue);
+    expect(empty.glyphCount, face.glyphCount);
+    expect(empty.outline(o).isEmpty, isTrue);
+    expect(empty.advanceOf(o), face.advanceOf(o));
+
+    final half = face.glyphCount ~/ 2;
+    final short = FontFace.parse(
+      _patchTable(_font, 'loca', length: (half + 1) * 2),
+    );
+    for (var g = 0; g < face.glyphCount; g++) {
+      final drawn = !face.outline(g).isEmpty;
+      expect(!short.outline(g).isEmpty, g < half && drawn, reason: 'glyph $g');
+    }
+  });
+
+  test('drops a malformed variation table', () {
+    final variable = File(
+      'test/fonts/scene_text_variations.ttf',
+    ).readAsBytesSync();
+    final dropped = FontFace.parse(_patchTable(variable, 'gvar', version: 9));
+    final reference = FontFace.parse(variable);
+    expect(dropped.axes.length, reference.axes.length);
+    final axis = reference.axes.first;
+    final g = reference.glyphOf(0x41);
+    final at = {axis.tag: axis.maxValue};
+    // The intact gvar moves the outline; without it the default stays.
+    expect(
+      reference.instance(at).outline(g).points,
+      isNot(reference.outline(g).points),
+    );
+    expect(dropped.instance(at).outline(g).points, reference.outline(g).points);
+  });
+
   test('throws only FontFormatException on corrupted fonts', () {
     final random = math.Random(7);
     var parsed = 0;
@@ -96,4 +133,19 @@ void main() {
     }
     expect(parsed, greaterThan(0));
   });
+}
+
+// [font] with table [tag]'s directory length set to [length], or its first
+// 16-bit field set to [version].
+Uint8List _patchTable(Uint8List font, String tag, {int? length, int? version}) {
+  final bytes = Uint8List.fromList(font);
+  final data = ByteData.sublistView(bytes);
+  for (var i = 0; i < data.getUint16(4); i++) {
+    final r = 12 + i * 16;
+    if (String.fromCharCodes(bytes, r, r + 4) != tag) continue;
+    if (length != null) data.setUint32(r + 12, length);
+    if (version != null) data.setUint16(data.getUint32(r + 8), version);
+    return bytes;
+  }
+  throw StateError('no $tag table');
 }
