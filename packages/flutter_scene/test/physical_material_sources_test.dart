@@ -374,6 +374,61 @@ void main() {
     }
   });
 
+  // Text variants of the lit shaders add the glyph data sampler and leave
+  // out SSAO, which only opaque surfaces take, so a text variant never
+  // declares more than the worst lit variant without text. Glyph quads read
+  // no vertex sampler, so their combined count is the fragment count.
+  test('text variants trade SSAO for glyph data in the budget', () async {
+    final temp = Directory.systemTemp.createTempSync('text_sampler_budget');
+    try {
+      final impellerc = await findImpellerC();
+      for (final backend in _backends) {
+        final vertex =
+            await _compileVertexReflection(
+                  impellerc,
+                  temp,
+                  'flutter_scene_text',
+                  File('shaders/flutter_scene_text.vert').readAsStringSync(),
+                  backend: backend,
+                )
+                as Map<String, Object?>;
+        expect(
+          vertex['sampled_images'] as List<Object?>? ?? const [],
+          isEmpty,
+          reason: 'TextVertex reads no sampler on $backend.',
+        );
+        for (final entry in [
+          'flutter_scene_standard_text',
+          'flutter_scene_standard_text_cube',
+          'flutter_scene_standard_text_no_shadow',
+          'flutter_scene_standard_text_no_shadow_cube',
+          'flutter_scene_unlit_text',
+          'flutter_scene_text_depth',
+        ]) {
+          final reflection =
+              await _compileReflection(
+                    impellerc,
+                    temp,
+                    entry,
+                    File('shaders/$entry.frag').readAsStringSync(),
+                    backend: backend,
+                  )
+                  as Map<String, Object?>;
+          final samplers = reflection['sampled_images']! as List<Object?>;
+          expect(
+            samplers,
+            hasLength(lessThanOrEqualTo(maxFragmentSamplers)),
+            reason: '$entry declares ${samplers.length} fragment samplers.',
+          );
+          expect(_hasNamedResource(reflection, 'glyph_data'), isTrue);
+          expect(_hasNamedResource(reflection, 'ssao_texture'), isFalse);
+        }
+      }
+    } finally {
+      temp.deleteSync(recursive: true);
+    }
+  });
+
   test('the baked lightmap ships as a define-gated variant axis', () {
     final compiled = _compile('physical_opaque');
     final plain = emitFragmentShaderVariants(

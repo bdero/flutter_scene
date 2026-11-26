@@ -6,6 +6,10 @@ precision mediump float;
 precision highp int;
 
 #include <material_varyings.glsl>
+#ifdef FLUTTER_SCENE_TEXT
+// Right after the standard varyings, in the order TextVertex writes them.
+#include <text.glsl>
+#endif
 #include <normals.glsl>
 #include <pbr.glsl>
 #include <texture.glsl>
@@ -179,6 +183,10 @@ void Surface(inout MaterialInputs material) {
 }
 
 void main() {
+#ifdef FLUTTER_SCENE_TEXT
+  // Derivatives first, in uniform control flow.
+  float text_coverage = TextCoverage();
+#endif
   MaterialInputs material = InitMaterialInputs();
   Surface(material);
   // The surface debug view when one is active, the lit result otherwise, or
@@ -192,4 +200,8 @@ void main() {
   }
   frag_color = DebugViewOutput(material, lit);
   frag_color *= LodFadeOpacity(frag_info.fade);
+#ifdef FLUTTER_SCENE_TEXT
+  // Premultiplied, so coverage scales color and alpha alike.
+  frag_color *= text_coverage;
+#endif
 }

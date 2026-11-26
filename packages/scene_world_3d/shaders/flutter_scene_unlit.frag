@@ -29,6 +29,10 @@ uniform TextureTransform {
 texture_transform;
 
 #include <material_varyings.glsl>
+#ifdef FLUTTER_SCENE_TEXT
+// Right after the standard varyings, in the order TextVertex writes them.
+#include <text.glsl>
+#endif
 #include <material_inputs.glsl>
 #include <material_debug.glsl>
 
@@ -51,6 +55,10 @@ highp vec3 LinearToSRGB(highp vec3 color) {
 }
 
 void main() {
+#ifdef FLUTTER_SCENE_TEXT
+  // Derivatives first, in uniform control flow.
+  float text_coverage = TextCoverage();
+#endif
   vec4 vertex_color = mix(vec4(1), v_color, frag_info.vertex_color_weight);
   highp vec2 uv = MaterialTextureUv(texture_transform.uv_transform,
                               texture_transform.uv_rotation);
@@ -95,4 +103,8 @@ void main() {
     frag_color = shaded;
   }
   frag_color *= LodFadeOpacity(frag_info.fade);
+#ifdef FLUTTER_SCENE_TEXT
+  // Premultiplied, so coverage scales color and alpha alike.
+  frag_color *= text_coverage;
+#endif
 }
