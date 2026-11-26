@@ -303,10 +303,20 @@ final class ShapingFont {
   /// A store delta with single precision scalar and accumulation rounding.
   double variationDelta(ItemVariationStore? store, int outer, int inner) {
     if (store == null || normalizedCoords.length != store.axisCount) return 0;
+    // The coordinates never change, so each delta is computed once.
+    final cache = _deltas[store] ??= {};
+    final key = outer * 0x10000 + inner;
+    return cache[key] ??= _variationDelta(store, outer, inner);
+  }
+
+  final Map<ItemVariationStore, Map<int, double>> _deltas = Map.identity();
+  final Map<ItemVariationStore, Float64List> _scalars = Map.identity();
+
+  double _variationDelta(ItemVariationStore store, int outer, int inner) {
     try {
       // TODO(text-shaper-variation-scalars): expose per-axis float32 rounding
       // in ItemVariationStore.scalars before evaluating multi-axis regions.
-      final scalars = store.scalars(normalizedCoords);
+      final scalars = _scalars[store] ??= store.scalars(normalizedCoords);
       final indexes = store.regionIndexes(outer);
       final basis = Float64List(scalars.length);
       var delta = 0.0;
