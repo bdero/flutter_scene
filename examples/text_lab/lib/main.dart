@@ -32,10 +32,13 @@ import 'package:scene_text/scene_text.dart';
 
 import 'demo.dart';
 import 'layout_capture.dart';
+import 'scene_text_capture.dart';
 
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
 const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
 const bool _capture = bool.fromEnvironment('TEXT_LAB_CAPTURE');
+// One capture alone, `scene` for text in the 3D scene.
+const String _captureOnly = String.fromEnvironment('TEXT_LAB_CAPTURE_ONLY');
 const bool _gamma = bool.fromEnvironment('TEXT_LAB_GAMMA');
 const String _fontList = String.fromEnvironment('TEXT_LAB_FONTS');
 const String _colorFontList = String.fromEnvironment('TEXT_LAB_COLOR_FONTS');
@@ -639,13 +642,18 @@ Future<void> _runDemo() async {
   if (_capture) {
     final out = Directory('${Directory.systemTemp.path}/text_lab_demo')
       ..createSync(recursive: true);
-    await captureDemo(
-      fonts: fonts,
-      flutterFamily: 'LabRoboto',
-      boldFamily: 'Roboto',
-      dir: out.path,
-    );
-    await captureLayout(out.path);
+    if (_captureOnly.isEmpty) {
+      await captureDemo(
+        fonts: fonts,
+        flutterFamily: 'LabRoboto',
+        boldFamily: 'Roboto',
+        dir: out.path,
+      );
+      await captureLayout(out.path);
+    }
+    if (_captureOnly.isEmpty || _captureOnly == 'scene') {
+      await captureSceneText(out.path);
+    }
     exit(0);
   }
   runApp(
