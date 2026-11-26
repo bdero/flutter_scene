@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
 import 'package:flutter_scene/src/text/color_glyph_cache.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
@@ -735,10 +736,11 @@ final class DrawList2D {
             color,
             hasScissor,
           );
-          // TODO(text-bitmap-glyphs): draw sbix and CBDT glyphs from an RGBA
-          // atlas of their decoded PNGs; until then they draw nothing, as
-          // they have no outlines.
-          if (drawn || face.outline(run.glyphs[i]).isEmpty) continue;
+          if (drawn ||
+              _bitmapGlyph(run, i, ox, oy, ta, tb, tc, td, hasScissor) ||
+              face.outline(run.glyphs[i]).isEmpty) {
+            continue;
+          }
         }
         if (useAtlas) {
           _atlasGlyph(run, i, ox, oy, ta, r, g, b, a, hasScissor);
@@ -764,6 +766,7 @@ final class DrawList2D {
           yMin: glyph.yMin,
           xMax: glyph.xMax,
           yMax: glyph.yMax,
+          dataPage: glyph.page,
           location: glyph.location,
           unitsPerEm: face.unitsPerEm,
           r: r,
@@ -831,6 +834,7 @@ final class DrawList2D {
       yMin: glyph.yMin,
       xMax: glyph.xMax,
       yMax: glyph.yMax,
+      dataPage: glyph.page!,
       location: glyph.location,
       unitsPerEm: run.face.unitsPerEm,
       r: s[o + 10],
@@ -840,6 +844,69 @@ final class DrawList2D {
       color: true,
       foregroundRgb: fr * 65536 + fg * 256 + fb,
       foregroundAlpha: fa,
+    );
+    return true;
+  }
+
+  // Draws glyph [i] of [run] as a bitmap color glyph (sbix, CBDT): its
+  // image, from the strike and level of detail for its size on screen,
+  // stretched over the image's font-unit box under the linear part (ta, tb,
+  // tc, td) of the current transform, origin at layer ([ox], [oy]). The tint
+  // multiplies it; the text color does not, as for color glyphs' own
+  // colors. Returns false when the glyph has no bitmap.
+  bool _bitmapGlyph(
+    GlyphRun run,
+    int i,
+    double ox,
+    double oy,
+    double ta,
+    double tb,
+    double tc,
+    double td,
+    bool hasScissor,
+  ) {
+    final scale = run.scale;
+    // The longer of the em's two axes on screen, in device pixels.
+    final ppem =
+        run.style.size *
+        math.max(math.sqrt(ta * ta + tb * tb), math.sqrt(tc * tc + td * td)) *
+        devicePixelRatio;
+    final glyph = BitmapGlyphCache.instance.glyph(
+      run.face,
+      run.glyphs[i],
+      ppem,
+    );
+    if (glyph == null) return false;
+    final box = glyph.box;
+    // Font units are y up and layer units y down.
+    final axX = ta * scale, axY = tb * scale;
+    final ayX = -tc * scale, ayY = -td * scale;
+    final s = _stack;
+    final o = _o;
+    const page = kBitmapPageSize;
+    records.add(
+      texture: glyph.page.texture,
+      filter: CanvasFilter.linear,
+      blendMode: _blendMode,
+      hasScissor: hasScissor,
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      axX: axX * box.width,
+      axY: axY * box.width,
+      ayX: ayX * box.height,
+      ayY: ayY * box.height,
+      originX: ox + axX * box.xBearing + ayX * box.yBearing,
+      originY: oy + axY * box.xBearing + ayY * box.yBearing,
+      u0: glyph.x / page,
+      v0: glyph.y / page,
+      u1: (glyph.x + glyph.width) / page,
+      v1: (glyph.y + glyph.height) / page,
+      r: s[o + 10],
+      g: s[o + 11],
+      b: s[o + 12],
+      a: s[o + 13],
     );
     return true;
   }

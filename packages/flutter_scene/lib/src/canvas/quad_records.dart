@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 
 /// Floats in one quad record.
 ///
@@ -109,6 +110,10 @@ final class CanvasRun {
   /// only.
   gpu.Texture? texture;
 
+  /// The glyph data page a glyph run reads, bound at encode time since a
+  /// growing page replaces its texture.
+  GlyphDataPage? dataPage;
+
   CanvasFilter filter = CanvasFilter.linear;
 
   ui.BlendMode blendMode = ui.BlendMode.srcOver;
@@ -136,6 +141,7 @@ final class CanvasRun {
   bool _sameState(
     CanvasRecordKind kind,
     gpu.Texture? texture,
+    GlyphDataPage? dataPage,
     CanvasFilter filter,
     ui.BlendMode blendMode,
     bool preventOverdraw,
@@ -146,6 +152,7 @@ final class CanvasRun {
     double bottom,
   ) {
     if (kind != this.kind) return false;
+    if (!identical(dataPage, this.dataPage)) return false;
     if (preventOverdraw != this.preventOverdraw) return false;
     if (!identical(texture, this.texture) && texture != null) {
       // A solid run adopts the first texture that joins it, since its records
@@ -428,6 +435,7 @@ final class QuadRecordList {
     required double yMin,
     required double xMax,
     required double yMax,
+    required GlyphDataPage dataPage,
     required int location,
     required int unitsPerEm,
     required double r,
@@ -449,6 +457,7 @@ final class QuadRecordList {
       scissorTop,
       scissorRight,
       scissorBottom,
+      dataPage: dataPage,
     );
     _reserve(2);
     final d = _data;
@@ -497,14 +506,16 @@ final class QuadRecordList {
     double left,
     double top,
     double right,
-    double bottom,
-  ) {
+    double bottom, {
+    GlyphDataPage? dataPage,
+  }) {
     if (preventOverdraw) _needsDepth = true;
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(
         kind,
         texture,
+        dataPage,
         filter,
         blendMode,
         preventOverdraw,
@@ -526,6 +537,7 @@ final class QuadRecordList {
     final run = _runs[_runCount++]
       ..kind = kind
       ..texture = texture
+      ..dataPage = dataPage
       ..filter = filter
       ..blendMode = blendMode
       ..preventOverdraw = preventOverdraw

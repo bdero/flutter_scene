@@ -12,6 +12,7 @@ import 'package:flutter_scene/src/render/render_stats.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -280,9 +281,8 @@ final class CanvasEncoder {
   /// since an upload can submit work of its own.
   static void prepare() {
     GlyphAtlas.instance.flush();
-    if (CurveGlyphCache.instance.texelCount > 0) {
-      CurveGlyphCache.instance.texture();
-    }
+    CurveGlyphCache.instance.flush();
+    BitmapGlyphCache.instance.flush();
   }
 
   final Float32List _viewScratch = Float32List(16);
@@ -357,7 +357,7 @@ final class CanvasEncoder {
           run.kind == CanvasRecordKind.colorGlyph) {
         // Glyph data is read with texelFetch, and float textures filtered
         // linearly are incomplete on WebGL2 without an extension.
-        final texture = CurveGlyphCache.instance.texture();
+        final texture = run.dataPage!.texture;
         if (!identical(texture, boundTexture)) {
           final shader = run.kind == CanvasRecordKind.glyph
               ? _glyphFragmentShader
