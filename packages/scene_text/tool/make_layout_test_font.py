@@ -4,6 +4,10 @@ joining forms and a lam-alef ligature, a few CJK characters, a combining
 acute, hyphens, an ellipsis and spaces. Glyphs are boxes whose advances
 differ, so positions in tests follow from the advances alone.
 
+Also writes test/fonts/scene_text_layout_opsz.ttf, a variable font with
+weight and optical size axes whose advances vary with each, for automatic
+optical sizing tests.
+
     python3 tool/make_layout_test_font.py
 """
 
@@ -13,7 +17,9 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-OUT = Path(__file__).resolve().parent.parent / "test" / "fonts" / "scene_text_layout.ttf"
+FONTS = Path(__file__).resolve().parent.parent / "test" / "fonts"
+OUT = FONTS / "scene_text_layout.ttf"
+OPSZ_OUT = FONTS / "scene_text_layout_opsz.ttf"
 
 # Each glyph's name maps to its code point (None when unmapped) and advance.
 GLYPHS = {".notdef": (None, 500)}
@@ -134,6 +140,72 @@ def main():
     addOpenTypeFeaturesFromString(fb.font, FEATURES)
     fb.save(OUT)
     print(f"{OUT.name} {OUT.stat().st_size} bytes")
+    optical_size_font()
+
+
+# Glyph name to code point, advance, and the advance deltas at the smallest
+# optical size, the largest, and the heaviest weight.
+OPSZ_GLYPHS = {
+    ".notdef": (None, 500, 0, 0, 0),
+    "space": (0x20, 250, 50, -50, 0),
+    "a": (0x61, 500, 100, -100, 200),
+    "b": (0x62, 400, 80, -80, 100),
+    "uniE000": (0xE000, 600, 60, -60, 0),
+}
+
+
+def optical_size_font():
+    from fontTools.designspaceLib import AxisDescriptor
+    from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+    order = list(OPSZ_GLYPHS)
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder(order)
+    fb.setupCharacterMap({cp: name for name, (cp, *_) in OPSZ_GLYPHS.items() if cp is not None})
+    fb.setupGlyf({name: box(advance, name) for name, (_, advance, *_) in OPSZ_GLYPHS.items()})
+    metrics = {}
+    for name, (_, advance, *_) in OPSZ_GLYPHS.items():
+        g = fb.font["glyf"][name]
+        g.recalcBounds(fb.font["glyf"])
+        metrics[name] = (advance, getattr(g, "xMin", 0))
+    fb.setupHorizontalMetrics(metrics)
+    fb.setupHorizontalHeader(ascent=800, descent=-200, lineGap=0)
+    fb.setupNameTable({"familyName": "Scene Layout Opsz", "styleName": "Regular"})
+    fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, sTypoLineGap=0,
+                usWinAscent=800, usWinDescent=200, sxHeight=500, sCapHeight=700,
+                fsSelection=0xC0, usWeightClass=400, version=4)
+    fb.setupPost()
+    axes = [("wght", 100, 400, 900, "Weight"), ("opsz", 8, 12, 72, "Optical size")]
+    fb.setupFvar(axes, [{"location": {"wght": 400, "opsz": 12}, "stylename": "Regular"}])
+    descriptors = []
+    for tag, minimum, default, maximum, name in axes:
+        axis = AxisDescriptor()
+        axis.tag, axis.name = tag, name
+        axis.minimum, axis.default, axis.maximum = minimum, default, maximum
+        descriptors.append(axis)
+    fb.setupAvar(descriptors)
+
+    # A box glyph has four points, then the four phantom points; the second
+    # phantom point is the advance. A delta moves the box's right edge and
+    # the advance together.
+    def deltas(name, delta):
+        if name in ("space", ".notdef") or delta == 0:
+            points = [] if name == "space" else [(0, 0)] * 4
+            return points + [(0, 0), (delta, 0), (0, 0), (0, 0)]
+        return [(0, 0), (delta, 0), (delta, 0), (0, 0), (0, 0), (delta, 0), (0, 0), (0, 0)]
+
+    variations = {}
+    for name, (_, _, small, large, heavy) in OPSZ_GLYPHS.items():
+        variations[name] = [
+            TupleVariation({"opsz": (-1, -1, 0)}, deltas(name, small)),
+            TupleVariation({"opsz": (0, 1, 1)}, deltas(name, large)),
+            TupleVariation({"wght": (0, 1, 1)}, deltas(name, heavy)),
+        ]
+    fb.setupGvar(variations)
+    fb.font["head"].created = fb.font["head"].modified = 3406620150
+    fb.font.recalcTimestamp = False
+    fb.save(OPSZ_OUT)
+    print(f"{OPSZ_OUT.name} {OPSZ_OUT.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,13 @@ final _bytes = File(
 const _family = 'Scene Layout';
 const _size = 10.0;
 
+// A variable font with wght and opsz axes. Flutter's test paragraph keeps a
+// face's default optical size, so cases give it the opsz scene_text picks.
+final _opszBytes = File(
+  '../scene_text/test/fonts/scene_text_layout_opsz.ttf',
+).readAsBytesSync();
+const _opszFamily = 'Scene Layout Opsz';
+
 final class _Case {
   const _Case(
     this.name,
@@ -30,6 +37,12 @@ final class _Case {
     this.maxLines,
     this.ellipsis,
     this.placeholders = const {},
+    this.family = _family,
+    this.size = _size,
+    this.fallback = false,
+    this.variations = const {},
+    this.flutterVariations = const {},
+    this.tolerance = 1e-3,
     this.known = const [],
   });
 
@@ -42,6 +55,23 @@ final class _Case {
 
   /// Placeholders by the index of the U+FFFC they replace.
   final Map<int, TextPlaceholder> placeholders;
+
+  final String family;
+  final double size;
+
+  /// Whether Flutter falls back to the variable font, as scene_text's
+  /// collection does.
+  final bool fallback;
+
+  /// Axis values both layouts are given.
+  final Map<String, double> variations;
+
+  /// Axis values only Flutter is given, standing for what scene_text sets
+  /// itself.
+  final Map<String, double> flutterVariations;
+
+  /// How far positions may differ, in layout units.
+  final double tolerance;
 
   /// Differences this case is expected to show, as patterns, each a choice
   /// scene_text makes on purpose.
@@ -134,9 +164,82 @@ const _cases = [
       5: TextPlaceholder(10, 12, alignment: TextPlaceholderAlignment.middle),
     },
   ),
+  _Case(
+    'optical size, small',
+    'ab ba ab',
+    family: _opszFamily,
+    size: 8,
+    width: 15,
+    flutterVariations: {'opsz': 8},
+  ),
+  _Case(
+    'optical size, between masters',
+    'ab ba ab',
+    family: _opszFamily,
+    size: 16,
+    width: 30,
+    flutterVariations: {'opsz': 16},
+  ),
+  // Flutter's varied advances carry about 1e-5 em of fixed-point error,
+  // which adds up past 0.001 at large sizes.
+  _Case(
+    'optical size, large',
+    'ab ba',
+    family: _opszFamily,
+    size: 40,
+    width: 400,
+    flutterVariations: {'opsz': 40},
+    tolerance: 5e-3,
+  ),
+  _Case(
+    'optical size past the axis',
+    'ab ba',
+    family: _opszFamily,
+    size: 100,
+    width: 400,
+    flutterVariations: {'opsz': 100},
+    tolerance: 5e-3,
+  ),
+  _Case(
+    'optical size with weight',
+    'ab ba ab',
+    family: _opszFamily,
+    size: 8,
+    width: 15,
+    variations: {'wght': 900},
+    flutterVariations: {'opsz': 8},
+  ),
+  _Case(
+    'explicit optical size',
+    'ab ba ab',
+    family: _opszFamily,
+    size: 8,
+    width: 15,
+    variations: {'opsz': 72},
+  ),
+  _Case(
+    'optical size in a fallback',
+    'ab \uE000\uE000b ab',
+    size: 8,
+    width: 15,
+    fallback: true,
+    flutterVariations: {'opsz': 8},
+  ),
 ];
 
 ui.Paragraph _flutter(_Case c) {
+  final style = ui.TextStyle(
+    fontFamily: c.family,
+    fontFamilyFallback: c.fallback ? const [_opszFamily] : null,
+    fontSize: c.size,
+    fontVariations: [
+      for (final MapEntry(:key, :value) in {
+        ...c.variations,
+        ...c.flutterVariations,
+      }.entries)
+        ui.FontVariation(key, value),
+    ],
+  );
   final builder = ui.ParagraphBuilder(
     ui.ParagraphStyle(
       textDirection: c.rtl ? ui.TextDirection.rtl : ui.TextDirection.ltr,
@@ -151,7 +254,7 @@ ui.Paragraph _flutter(_Case c) {
       maxLines: c.maxLines,
       ellipsis: c.ellipsis,
     ),
-  )..pushStyle(ui.TextStyle(fontFamily: _family, fontSize: _size));
+  )..pushStyle(style);
   var from = 0;
   for (final MapEntry(key: at, value: p) in c.placeholders.entries) {
     builder.addText(c.text.substring(from, at));
@@ -178,7 +281,11 @@ ui.Paragraph _flutter(_Case c) {
 }
 
 TextLayout _scene(FontCollection fonts, _Case c) {
-  const style = TextRunStyle(family: _family, size: _size);
+  final style = TextRunStyle(
+    family: c.family,
+    size: c.size,
+    variations: c.variations,
+  );
   final spans = <StyledText>[];
   var from = 0;
   for (final MapEntry(key: at, value: p) in c.placeholders.entries) {
@@ -329,16 +436,19 @@ List<String> _compare(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final fonts = FontCollection()..add(_bytes);
+  final fonts = FontCollection()
+    ..add(_bytes)
+    ..add(_opszBytes);
 
   setUpAll(() async {
     await ui.loadFontFromList(_bytes, fontFamily: _family);
+    await ui.loadFontFromList(_opszBytes, fontFamily: _opszFamily);
   });
 
   for (final c in _cases) {
     test(c.name, () {
       final differences = [
-        for (final d in _compare(fonts, c))
+        for (final d in _compare(fonts, c, tolerance: c.tolerance))
           if (!c.known.any((k) => RegExp(k).hasMatch(d))) d,
       ];
       expect(differences, isEmpty, reason: differences.join('\n'));

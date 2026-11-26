@@ -29,6 +29,8 @@ final class TextRunStyle {
     this.overline = false,
     this.language,
     this.hyphenator,
+    this.variations = const {},
+    this.opticalSizing = true,
   });
 
   /// The font family, or null for the collection's first fallback face.
@@ -67,6 +69,20 @@ final class TextRunStyle {
   /// soft hyphens (U+00AD).
   final Hyphenator? hyphenator;
 
+  /// Variable font axis values by tag, such as `wght` or `wdth`. A face
+  /// without an axis ignores its value, and values are clamped to each
+  /// axis's range. Each distinct set of values is an instance kept as long
+  /// as its font.
+  final Map<String, double> variations;
+
+  /// Whether a face with an optical size axis (`opsz`) is set at the run's
+  /// [size], unless [variations] sets the axis.
+  ///
+  /// The axis takes [size] in layout units, as browsers take CSS pixels,
+  /// rounded to a quarter unit so nearby sizes share an instance. Turn it
+  /// off, or set `opsz` in [variations], for layouts in other units.
+  final bool opticalSizing;
+
   TextRunStyle copyWith({
     String? family,
     double? size,
@@ -81,6 +97,8 @@ final class TextRunStyle {
     bool? overline,
     String? language,
     Hyphenator? hyphenator,
+    Map<String, double>? variations,
+    bool? opticalSizing,
   }) => TextRunStyle(
     family: family ?? this.family,
     size: size ?? this.size,
@@ -95,6 +113,8 @@ final class TextRunStyle {
     overline: overline ?? this.overline,
     language: language ?? this.language,
     hyphenator: hyphenator ?? this.hyphenator,
+    variations: variations ?? this.variations,
+    opticalSizing: opticalSizing ?? this.opticalSizing,
   );
 }
 
@@ -329,10 +349,6 @@ final class GlyphRun {
 // greedy breaking, with hyphen and looseness penalties.
 // TODO(text-tabs): tab stops; a tab is set as the font's tab or space glyph.
 // TODO(text-kashida): justify Arabic by elongating joins rather than spaces.
-// TODO(text-optical-size): instance a face with an opsz axis at the run's
-// size unless the style sets the axis (automatic optical sizing, the usual
-// platform default); 16 px text in SF Arabic then lays out at opsz 17,
-// wider than its default instance.
 final class TextLayout {
   TextLayout(
     this.fonts,
@@ -531,11 +547,14 @@ final class TextLayout {
     final missing = <int>{};
     final primaries = <FontFace?>[
       for (final span in _spans)
-        fonts.resolve(
+        switch (fonts.resolve(
           span.style.family,
           weight: span.style.weight,
           italic: span.style.italic,
-        ),
+        )) {
+          final face? => _instanced(face, span.style),
+          null => null,
+        },
     ];
 
     final pending = <_Line>[];
@@ -1033,9 +1052,14 @@ final class _Paragraph {
           !emoji &&
           !current!.face.hasColorGlyphs &&
           (identical(current!.face, primary) || common);
-      final face = sticky && TextLayout._covers(current!.face, codePoints)
+      var face = sticky && TextLayout._covers(current!.face, codePoints)
           ? current!.face
           : fonts.faceForAll(codePoints, primary, emoji: emoji);
+      // A fallback face takes the span's variations too.
+      if (!identical(face, primary) &&
+          !(current?.span == span && identical(face, current!.face))) {
+        face = _instanced(face, spans[span].style);
+      }
       for (final cp in codePoints) {
         if (cp >= 0x20 &&
             face.glyphOf(cp) == 0 &&
@@ -1445,9 +1469,12 @@ final class _Paragraph {
   // [s] shaped alone in [source]'s face, or a fallback face that has it.
   _Item? _shapeString(String s, _Item source, int level) {
     final codePoints = s.runes.toList();
-    final face = TextLayout._covers(source.face, codePoints)
+    var face = TextLayout._covers(source.face, codePoints)
         ? source.face
         : layout.fonts.faceForAll(codePoints, source.primary);
+    if (!identical(face, source.face) && !identical(face, source.primary)) {
+      face = _instanced(face, source.style);
+    }
     final shaped = layout.shaper.shape(
       s,
       0,
@@ -1491,6 +1518,49 @@ final class _Paragraph {
         clusters: clusters,
       );
   }
+}
+
+// Variable instances by their base face, keyed by axis values, so runs in
+// one style share a face, as do the glyph caches keyed by face.
+final _instances = Expando<Map<String, FontFace>>('TextLayout instances');
+final _bases = Expando<FontFace>('TextLayout instance base');
+
+// [face] instanced at [style]'s variations and optical size, or its default
+// face when every axis stays at its default.
+// TODO(text-variation-instances): instances live as long as their base face;
+// evict unused ones once the glyph caches can forget a face.
+// TODO(text-weight-axis): set wght, wdth and slnt from the style's weight and
+// slant when the family has no face nearer them, as CSS font matching does.
+FontFace _instanced(FontFace face, TextRunStyle style) {
+  final base = _bases[face] ?? face;
+  final axes = base.axes;
+  if (axes.isEmpty) return base;
+  final variations = style.variations;
+  final optical =
+      style.opticalSizing &&
+      style.size.isFinite &&
+      !variations.containsKey('opsz');
+  final coordinates = <String, double>{};
+  final key = StringBuffer();
+  for (final axis in axes) {
+    var value = variations[axis.tag];
+    if (value == null && optical && axis.tag == 'opsz') {
+      value = (style.size.clamp(axis.minValue, axis.maxValue) * 4).round() / 4;
+    }
+    if (value == null) continue;
+    if (value.isNaN) {
+      throw ArgumentError.value(value, 'variations', 'NaN for ${axis.tag}');
+    }
+    coordinates[axis.tag] = value;
+    final clamped = value.clamp(axis.minValue, axis.maxValue);
+    if (clamped != axis.defaultValue) key.write('${axis.tag}=$clamped ');
+  }
+  if (key.isEmpty) return base;
+  return (_instances[base] ??= {}).putIfAbsent(key.toString(), () {
+    final instance = base.instance(coordinates);
+    _bases[instance] = base;
+    return instance;
+  });
 }
 
 final class _Break {
