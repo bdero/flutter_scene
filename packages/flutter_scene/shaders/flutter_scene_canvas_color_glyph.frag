@@ -43,7 +43,7 @@ out vec4 frag_color;
 
 // Steps the walk may take: one per clip and one per op
 // (kPaintMaxSteps in lib/src/text/color_glyphs.dart).
-const int kMaxPaintSteps = 4096;
+const int kMaxPaintSteps = 16384;
 // Stops a gradient may have; the encoder keeps the first this many.
 const int kMaxStops = 64;
 
@@ -295,11 +295,15 @@ void main() {
   int cursor = base + int(header.y + 0.5);
 
   vec4 acc = vec4(0.0);
-  // The group stack, four deep, as plain registers.
+  // The group stack, eight deep (kPaintGroupDepth), as plain registers.
   vec4 g0 = vec4(0.0);
   vec4 g1 = vec4(0.0);
   vec4 g2 = vec4(0.0);
   vec4 g3 = vec4(0.0);
+  vec4 g4 = vec4(0.0);
+  vec4 g5 = vec4(0.0);
+  vec4 g6 = vec4(0.0);
+  vec4 g7 = vec4(0.0);
   int depth = 0;
   int clip_index = 0;
   float coverage = 1.0;
@@ -341,13 +345,19 @@ void main() {
       if (depth == 1) g1 = acc;
       if (depth == 2) g2 = acc;
       if (depth == 3) g3 = acc;
+      if (depth == 4) g4 = acc;
+      if (depth == 5) g5 = acc;
+      if (depth == 6) g6 = acc;
+      if (depth == 7) g7 = acc;
       depth++;
       acc = vec4(0.0);
       cursor += 1;
       remaining--;
     } else {
       depth--;
-      vec4 dst = depth == 0 ? g0 : (depth == 1 ? g1 : (depth == 2 ? g2 : g3));
+      vec4 dst = depth < 4
+          ? (depth == 0 ? g0 : (depth == 1 ? g1 : (depth == 2 ? g2 : g3)))
+          : (depth == 4 ? g4 : (depth == 5 ? g5 : (depth == 6 ? g6 : g7)));
       acc = Composite(acc, dst, int(op.y + 0.5));
       cursor += 1;
       remaining--;

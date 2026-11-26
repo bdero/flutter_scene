@@ -12,16 +12,17 @@ import 'package:flutter_scene/src/text/glyph_curves.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// The deepest group nesting the shader's stack holds.
-const int kPaintGroupDepth = 4;
+const int kPaintGroupDepth = 8;
 
-/// The most clips a layer intersects; deeper clips keep the innermost.
+/// The most clips a layer intersects, after dropping rectangles that cannot
+/// cut it.
 const int kPaintLayerClips = 4;
 
 /// The most stops a gradient keeps.
 const int kPaintMaxStops = 64;
 
 /// The most steps the shader walks, one per op and one per layer clip.
-const int kPaintMaxSteps = 4096;
+const int kPaintMaxSteps = 16384;
 
 /// A color glyph's paint program: texels whose offsets are relative to the
 /// first, and the extents in font units of everything it can paint.
@@ -108,10 +109,14 @@ final class _Clip {
 
 // A data block the ops refer to, placed after the ops.
 final class _Block {
-  _Block(this.texels, [this.extents]);
+  _Block(this.texels, [this.extents, this.box = false]);
 
   final Float32List texels;
   final (double, double, double, double)? extents;
+
+  /// Whether the block is an axis-aligned rectangle its extents describe
+  /// exactly.
+  final bool box;
   int offset = 0;
 }
 
@@ -350,13 +355,13 @@ final class _ProgramBuilder implements GlyphPainter {
   }
 
   // The clip blocks of the current clips, innermost last, or null when one
-  // of them is empty so the layer paints nothing.
+  // of them is empty so the layer paints nothing. A rectangle that contains
+  // the other clips cannot cut the layer and is dropped (fonts box every
+  // layer by the glyph's clip box), and more clips than the shader takes
+  // fail the program.
   List<_Block>? _layerClips() {
-    final clips = _clips.length > kPaintLayerClips
-        ? _clips.sublist(_clips.length - kPaintLayerClips)
-        : _clips;
-    final blocks = <_Block>[];
-    for (final clip in clips) {
+    var blocks = <_Block>[];
+    for (final clip in _clips) {
       final block = _clipBlocks.putIfAbsent(clip.key, () => _encodeClip(clip));
       if (block == null) return null;
       blocks.add(block);
@@ -372,11 +377,41 @@ final class _ProgramBuilder implements GlyphPainter {
       y1 = math.min(y1, e.$4);
     }
     if (x1 <= x0 || y1 <= y0) return null;
+    // A box containing the extents of the clips still kept cannot cut their
+    // region; checking against the kept ones keeps every drop exact.
+    for (var i = 0; i < blocks.length && blocks.length > 1;) {
+      final box = blocks[i];
+      if (!box.box || _cuts(box, blocks)) {
+        i++;
+        continue;
+      }
+      blocks = [...blocks]..removeAt(i);
+    }
+    if (blocks.length > kPaintLayerClips) {
+      _failed = true;
+      return null;
+    }
     _xMin = math.min(_xMin, x0);
     _yMin = math.min(_yMin, y0);
     _xMax = math.max(_xMax, x1);
     _yMax = math.max(_yMax, y1);
     return blocks;
+  }
+
+  // Whether [box] can cut the region of the other [blocks].
+  static bool _cuts(_Block box, List<_Block> blocks) {
+    var x0 = double.negativeInfinity, y0 = double.negativeInfinity;
+    var x1 = double.infinity, y1 = double.infinity;
+    for (final b in blocks) {
+      if (identical(b, box)) continue;
+      final e = b.extents!;
+      x0 = math.max(x0, e.$1);
+      y0 = math.max(y0, e.$2);
+      x1 = math.min(x1, e.$3);
+      y1 = math.min(y1, e.$4);
+    }
+    final e = box.extents!;
+    return x0 < e.$1 || y0 < e.$2 || x1 > e.$3 || y1 > e.$4;
   }
 
   _Block? _encodeClip(_Clip clip) {
@@ -397,13 +432,20 @@ final class _ProgramBuilder implements GlyphPainter {
       outline = builder.build().transformed(t.xx, t.yx, t.xy, t.yy, t.dx, t.dy);
     }
     final encoded = encodeGlyphCurves(outline, unitsPerEm: face.unitsPerEm);
-    if (encoded == null) return null;
+    if (encoded == null) {
+      // An outline with more curves than the lane takes fails the program
+      // rather than dropping the layer; one with none paints nothing.
+      if (exceedsGlyphCurves(outline, unitsPerEm: face.unitsPerEm)) {
+        _failed = true;
+      }
+      return null;
+    }
     final block = _Block(encoded.texels, (
       encoded.xMin,
       encoded.yMin,
       encoded.xMax,
       encoded.yMax,
-    ));
+    ), rect != null && t.yx == 0 && t.xy == 0);
     _blocks.add(block);
     return block;
   }

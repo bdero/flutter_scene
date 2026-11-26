@@ -7,7 +7,11 @@
 //     -I/opt/homebrew/include/harfbuzz -L/opt/homebrew/lib \
 //     -lharfbuzz -lharfbuzz-raster
 //   dart run tool/check_color_glyphs.dart --oracle /tmp/color_raster_oracle \
-//     [--ppem 32,96] [--out dir] <font>...
+//     [--ppem 32,96] [--every n] [--out dir] <font>...
+//
+// Only the fonts' color glyphs are rendered, every nth of them with --every.
+// Glyphs whose paint the program cannot express (drawn as their outline
+// instead) are counted and listed.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -29,20 +33,41 @@ void main(List<String> arguments) {
 
   final oracle = take('--oracle', 'color_raster_oracle');
   final sizes = take('--ppem', '32,96').split(',').map(double.parse).toList();
+  final every = int.parse(take('--every', '1'));
   final out = Directory(
     take('--out', '${Directory.systemTemp.path}/color_glyphs'),
   )..createSync(recursive: true);
-  var glyphs = 0, worstMax = 0, over16 = 0, pixels = 0;
+  var glyphs = 0, worstMax = 0, over16 = 0, pixels = 0, empty = 0;
+  final fallbacks = <String>[];
   var sumMean = 0.0;
   final worst = <(int, String)>[];
   for (final path in args) {
     final face = FontFace.parse(File(path).readAsBytesSync());
+    final colorGlyphs = [
+      for (var g = 0; g < face.glyphCount; g++)
+        if (face.isColorGlyph(g)) g,
+    ];
+    final checked = <int>[];
+    for (var i = 0; i < colorGlyphs.length; i += every) {
+      final glyph = colorGlyphs[i];
+      final program = encodeColorGlyph(face, glyph);
+      if (program == null) {
+        fallbacks.add('${path.split('/').last} $glyph');
+      } else if (program.isEmpty) {
+        empty++;
+      } else {
+        checked.add(glyph);
+      }
+    }
+    if (checked.isEmpty) continue;
     for (final ppem in sizes) {
       final result = Process.runSync(oracle, [
         path,
         '$ppem',
         '--foreground',
         '102030ff',
+        '--glyphs',
+        checked.join(','),
       ], stdoutEncoding: null);
       final bytes = result.stdout as List<int>;
       var at = 0;
@@ -61,9 +86,7 @@ void main(List<String> arguments) {
         final glyph = int.parse(line().split(' ')[1]);
         final reference = Uint8List.fromList(bytes.sublist(at, at + w * h * 4));
         at += w * h * 4 + 1;
-        if (!face.isColorGlyph(glyph)) continue;
-        final program = encodeColorGlyph(face, glyph);
-        if (program == null || program.isEmpty) continue;
+        final program = encodeColorGlyph(face, glyph)!;
         final mirror = Uint8List(w * h * 4);
         var maxDiff = 0, bad = 0;
         var total = 0;
@@ -116,6 +139,10 @@ void main(List<String> arguments) {
   stdout.writeln(
     'glyphs $glyphs, worst max $worstMax, mean ${(sumMean / glyphs).toStringAsFixed(3)}, '
     'pixels over 16 levels $over16 of $pixels; comparisons in ${out.path}',
+  );
+  stdout.writeln(
+    'empty paints $empty, fallbacks to outline ${fallbacks.length}'
+    '${fallbacks.isEmpty ? '' : ': ${fallbacks.take(20).join(', ')}'}',
   );
 }
 

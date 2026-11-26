@@ -10,7 +10,7 @@ uniform highp sampler2D glyph_data;
 
 // The most curves a band list may hold; lib/src/text/glyph_curves.dart
 // refuses glyphs with more.
-const int kMaxBandCurves = 4096;
+const int kMaxBandCurves = 16384;
 
 vec4 Fetch(int texel) {
   return texelFetch(glyph_data, ivec2(texel & 1023, texel >> 10), 0);

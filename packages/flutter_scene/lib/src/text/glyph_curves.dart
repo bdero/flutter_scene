@@ -18,10 +18,15 @@ const int kGlyphDataWidth = 1024;
 /// The most curves a glyph may have, which bounds the shader's loops.
 // TODO(text-curve-limit): draw glyphs past this from the atlas at their
 // size, or split them across several blocks, rather than not at all.
-const int kMaxGlyphCurves = 4096;
+const int kMaxGlyphCurves = 16384;
 
-/// The most bands, which bounds the texels a glyph's lists take.
+/// The most bands an ordinary glyph takes.
 const int _maxBands = 16;
+
+/// The most bands a glyph of many curves takes, one per [_curvesPerBand]
+/// curves, so a pixel still walks a short list.
+const int _maxManyBands = 64;
+const int _curvesPerBand = 64;
 
 /// Band membership is widened by this many band heights, so the shader's
 /// float32 band index cannot disagree with the encoder's at a boundary.
@@ -215,13 +220,22 @@ List<_Curve> _monotonePieces(List<_Curve> curves) {
   );
 }
 
-/// Encodes [outline] for the curve lane, or returns null when it has no
-/// curves (a space). Cubics become quadratics within [kCubicToleranceEm] of
-/// [unitsPerEm].
-EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
+/// Whether [outline] has more curves than [kMaxGlyphCurves], which
+/// [encodeGlyphCurves] refuses, as opposed to none.
+bool exceedsGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) =>
+    _curvesOf(outline, unitsPerEm).length > kMaxGlyphCurves;
+
+List<_Curve> _curvesOf(GlyphOutline outline, int unitsPerEm) {
   final collector = _CurveCollector(unitsPerEm * kCubicToleranceEm);
   outline.replay(collector);
-  final curves = _monotonePieces(collector.curves);
+  return _monotonePieces(collector.curves);
+}
+
+/// Encodes [outline] for the curve lane, or returns null when it has no
+/// curves (a space) or more than [kMaxGlyphCurves]. Cubics become
+/// quadratics within [kCubicToleranceEm] of [unitsPerEm].
+EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
+  final curves = _curvesOf(outline, unitsPerEm);
   final n = curves.length;
   if (n == 0 || n > kMaxGlyphCurves) return null;
 
@@ -234,7 +248,12 @@ EncodedGlyph? encodeGlyphCurves(GlyphOutline outline, {int unitsPerEm = 1000}) {
     maxY = math.max(maxY, c.maxY);
   }
   final height = maxY - minY;
-  final bands = height > 0 ? math.min(n, _maxBands) : 1;
+  final bands = height <= 0
+      ? 1
+      : math.min(
+          n,
+          math.max(_maxBands, math.min(_maxManyBands, n ~/ _curvesPerBand)),
+        );
   final bandSize = height > 0 ? height / bands : 1.0;
 
   // Curves per row band, plus a last band holding every curve for samples
