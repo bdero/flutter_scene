@@ -31,6 +31,7 @@ import 'package:flutter_scene/src/text/glyph_raster.dart';
 import 'package:scene_text/scene_text.dart';
 
 import 'demo.dart';
+import 'layout_capture.dart';
 
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
 const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
@@ -644,6 +645,7 @@ Future<void> _runDemo() async {
       boldFamily: 'Roboto',
       dir: out.path,
     );
+    await captureLayout(out.path);
     exit(0);
   }
   runApp(
