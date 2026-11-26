@@ -1437,6 +1437,12 @@ abstract class Geometry {
   @internal
   bool get isDoubleSided => false;
 
+  /// Whether this geometry casts shadows from both faces whatever its
+  /// material culls, as a card with no inside does (glyph quads), so its
+  /// shadow does not depend on which side the light is on.
+  @internal
+  bool get castsShadowFromBothFaces => false;
+
   /// Binds all of this geometry's vertex streams (to slots 0, 1, ...) and
   /// its index buffer onto [pass] without binding any uniforms.
   ///

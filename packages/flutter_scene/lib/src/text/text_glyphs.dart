@@ -1,0 +1,371 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:scene_text/scene_text.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
+import 'package:flutter_scene/src/geometry/geometry.dart';
+import 'package:flutter_scene/src/geometry/vertex_layout.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
+import 'package:flutter_scene/src/scene_encoder.dart'
+    show currentSceneEncoderViewport;
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+
+/// Floats in one glyph record: axes, origin, color, extents and glyph, a
+/// vec4 each, as `flutter_scene_text.vert` reads them.
+const int kTextGlyphFloats = 20;
+
+/// A layout's glyphs as records for the scene's text vertex stage, on the
+/// local XY plane with y up, grouped by the glyph data page each reads.
+@internal
+final class TextGlyphs {
+  TextGlyphs._(this.pages, this.bounds, this.uvBox);
+
+  /// Packs [layout]'s glyphs at [scale] local units per layout unit, the
+  /// point ([anchorX], [anchorY]) of the layout's box (fractions of its
+  /// width and height from the top left) at the local origin.
+  ///
+  /// Encodes each glyph into [CurveGlyphCache] on first use. Glyphs with no
+  /// curves (spaces) take no record.
+  // TODO(text-scene-color-glyphs): draw COLR and bitmap glyphs, which the
+  // canvas draws through its color glyph and bitmap lanes; here they take
+  // their outline when they have one.
+  // TODO(text-scene-decorations): underlines, strikethroughs and overlines.
+  factory TextGlyphs.pack(
+    TextLayout layout, {
+    required double scale,
+    double anchorX = 0.5,
+    double anchorY = 0.5,
+  }) {
+    final boxWidth = layout.maxWidth.isFinite ? layout.maxWidth : layout.width;
+    final boxHeight = layout.height;
+    final ax = anchorX * boxWidth, ay = anchorY * boxHeight;
+    final lists = <GlyphDataPage, List<double>>{};
+    var minX = double.infinity, minY = double.infinity;
+    var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
+    for (final run in layout.runs) {
+      final face = run.face;
+      final units = run.scale * scale;
+      final argb = run.style.color;
+      final r = _linear((argb >> 16) & 0xff), g = _linear((argb >> 8) & 0xff);
+      final b = _linear(argb & 0xff), a = ((argb >> 24) & 0xff) / 255;
+      for (var i = 0; i < run.length; i++) {
+        final glyph = CurveGlyphCache.instance.glyph(face, run.glyphs[i]);
+        if (glyph == null) continue;
+        final ox = (run.positions[i * 2] - ax) * scale;
+        final oy = (ay - run.positions[i * 2 + 1]) * scale;
+        lists.putIfAbsent(glyph.page, () => []).addAll([
+          units, 0, 0, units, // axes
+          ox, oy, 0, 0, // origin
+          r, g, b, a, // color
+          glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax, // extents
+          glyph.location.toDouble(), face.unitsPerEm.toDouble(), 0, 0,
+        ]);
+        minX = math.min(minX, ox + glyph.xMin * units);
+        maxX = math.max(maxX, ox + glyph.xMax * units);
+        minY = math.min(minY, oy + glyph.yMin * units);
+        maxY = math.max(maxY, oy + glyph.yMax * units);
+      }
+    }
+    return TextGlyphs._(
+      {
+        for (final MapEntry(:key, :value) in lists.entries)
+          key: Float32List.fromList(value),
+      },
+      minX > maxX
+          ? null
+          : vm.Aabb3.minMax(
+              vm.Vector3(minX, minY, 0),
+              vm.Vector3(maxX, maxY, 0),
+            ),
+      Float32List.fromList([
+        -ax * scale,
+        ay * scale,
+        boxWidth > 0 ? 1 / (boxWidth * scale) : 0,
+        boxHeight > 0 ? 1 / (boxHeight * scale) : 0,
+      ]),
+    );
+  }
+
+  /// The records drawn from each page, [kTextGlyphFloats] floats a glyph.
+  final Map<GlyphDataPage, Float32List> pages;
+
+  /// The local bounds of every glyph's curve extents, or null when no glyph
+  /// draws.
+  final vm.Aabb3? bounds;
+
+  /// The layout box's top left on the local plane and one over its width
+  /// and height, which map it to texture coordinates 0 to 1.
+  final Float32List uvBox;
+
+  static double _linear(int channel) {
+    final c = channel / 255;
+    return c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+  }
+}
+
+/// Glyph quads for one glyph data page, expanded by `TextVertex` from
+/// per-glyph records on the owning node's local XY plane.
+///
+/// Its own vertex stage writes the standard varyings plus the glyph
+/// varyings, so it draws under a material's text variant (see
+/// [TextGlyphMaterial]).
+@internal
+class TextGlyphGeometry extends Geometry {
+  TextGlyphGeometry(this.records, this.uvBox, vm.Aabb3? bounds) {
+    setVertexShader(baseShaderLibrary['TextVertex']!);
+    final quad = _sharedQuad();
+    setVertices(quad.vertices, 4);
+    setIndices(quad.indices, gpu.IndexType.int16);
+    if (bounds != null) {
+      final center = (bounds.min + bounds.max)..scale(0.5);
+      setLocalBounds(
+        bounds,
+        vm.Sphere.centerRadius(center, (bounds.max - center).length),
+      );
+    }
+  }
+
+  /// The glyph records, [kTextGlyphFloats] floats each.
+  final Float32List records;
+
+  /// See [TextGlyphs.uvBox].
+  final Float32List uvBox;
+
+  int get glyphCount => records.length ~/ kTextGlyphFloats;
+
+  @override
+  VertexLayoutDescriptor? get defaultVertexLayout => _kTextLayout;
+
+  @override
+  bool get bindsModelTransformInstance => false;
+
+  @override
+  bool get castsShadowFromBothFaces => true;
+
+  @override
+  String? get materialVertexVariant => null;
+
+  @override
+  void bind(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    vm.Matrix4 modelTransform,
+    vm.Matrix4 cameraTransform,
+    vm.Vector3 cameraPosition, {
+    // Glyph quads take no material vertex variant.
+    gpu.Shader? shaderOverride,
+    double depthBias = 0.0,
+  }) {
+    bindGeometryBuffers(pass);
+    pass.bindVertexBuffer(instanceTransients.emplaceTyped(records), slot: 1);
+    // TODO(text-shadow-dilation): a shadow pass draws with the screen's
+    // size here rather than its map's, so its pixel of dilation is a screen
+    // pixel's worth of the map.
+    final viewport = currentSceneEncoderViewport;
+    final info = _frameInfoScratch;
+    info.setRange(0, 16, cameraTransform.storage);
+    info.setRange(16, 32, modelTransform.storage);
+    info[32] = cameraPosition.x;
+    info[33] = cameraPosition.y;
+    info[34] = cameraPosition.z;
+    info[35] = 0;
+    info[36] = viewport.width;
+    info[37] = viewport.height;
+    info[38] = 0;
+    info[39] = 0;
+    info.setRange(40, 44, uvBox);
+    info[44] = currentDrawDepthOffset[0];
+    info[45] = currentDrawDepthOffset[1];
+    info[46] = 0;
+    info[47] = 0;
+    pass.bindUniform(
+      vertexShader.cachedUniformSlot('FrameInfo'),
+      transientsBuffer.emplace(scratchBytesOf(info)),
+    );
+  }
+
+  @override
+  void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
+    final count = glyphCount;
+    if (count == 0) return;
+    drawIndexedCompat(pass, 6, instanceCount: count);
+  }
+
+  // The unit quad every glyph expands, its front facing -z with the text.
+  static ({gpu.BufferView vertices, gpu.BufferView indices})? _quad;
+
+  static ({gpu.BufferView vertices, gpu.BufferView indices}) _sharedQuad() {
+    final cached = _quad;
+    if (cached != null) return cached;
+    final corners = Float32List.fromList([0, 0, 1, 0, 0, 1, 1, 1]);
+    final indices = Uint16List.fromList([0, 2, 1, 2, 3, 1]);
+    final vertices = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(corners),
+    );
+    final indexBuffer = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(indices),
+    );
+    return _quad = (
+      vertices: gpu.BufferView(
+        vertices,
+        offsetInBytes: 0,
+        lengthInBytes: corners.lengthInBytes,
+      ),
+      indices: gpu.BufferView(
+        indexBuffer,
+        offsetInBytes: 0,
+        lengthInBytes: indices.lengthInBytes,
+      ),
+    );
+  }
+}
+
+final Float32List _frameInfoScratch = Float32List(48);
+
+final VertexLayoutDescriptor _kTextLayout = VertexLayoutDescriptor(
+  buffers: [
+    const VertexBufferDescriptor(
+      strideInBytes: 8,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'corner',
+          format: gpu.VertexFormat.float32x2,
+        ),
+      ],
+    ),
+    VertexBufferDescriptor(
+      strideInBytes: kTextGlyphFloats * 4,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        for (final (i, name) in const [
+          'i_axes',
+          'i_origin',
+          'i_color',
+          'i_extents',
+          'i_glyph',
+        ].indexed)
+          VertexAttributeDescriptor(
+            name: name,
+            format: gpu.VertexFormat.float32x4,
+            offsetInBytes: i * 16,
+          ),
+      ],
+    ),
+  ],
+);
+
+/// Draws a [surface] material over glyph quads in its text variant: the
+/// same shading, multiplied by each pixel's glyph coverage, blended in the
+/// translucent pass and casting glyph-shaped shadows.
+///
+/// The encoder writes per-draw state onto this material, which hands it to
+/// [surface] before binding it with the glyph data of [page].
+@internal
+class TextGlyphMaterial extends Material {
+  TextGlyphMaterial(this.surface, this.page) {
+    name = surface.name;
+  }
+
+  /// The material shading the glyphs, which must support text
+  /// ([Material.supportsTextGlyphs]).
+  final Material surface;
+
+  /// The glyph data page the quads read.
+  final GlyphDataPage page;
+
+  // A linear sampler leaves float glyph data incomplete on WebGL2.
+  static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  // Coverage is fractional at every glyph edge, so glyphs always blend.
+  @override
+  bool isOpaque() => false;
+
+  @override
+  bool get castsShadowWhenTranslucent => true;
+
+  @override
+  gpu.CullMode get renderCullMode => surface.renderCullMode;
+
+  @override
+  double get depthBias => surface.depthBias;
+
+  @override
+  int get depthLayer => surface.depthLayer;
+
+  @override
+  gpu.CompareFunction get depthCompare => surface.depthCompare;
+
+  @override
+  gpu.Shader fragmentShaderForLighting(Lighting lighting) =>
+      _asText(lighting, () => surface.fragmentShaderForLighting(lighting));
+
+  @override
+  void bind(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    Lighting lighting,
+  ) {
+    surface
+      ..lodFade = lodFade
+      ..lightListOffset = lightListOffset
+      ..lightListCount = lightListCount
+      ..lightChannelMask = lightChannelMask
+      ..modelScaleX = modelScaleX
+      ..modelScaleY = modelScaleY
+      ..modelScaleZ = modelScaleZ;
+    _asText(lighting, () {
+      surface.bind(pass, transientsBuffer, lighting);
+      _bindGlyphData(pass, surface.fragmentShaderForLighting(lighting));
+    });
+  }
+
+  @override
+  gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
+      kind == DepthSurfaceKind.shadow
+      ? baseShaderLibrary['TextDepthFragment']
+      : null;
+
+  @override
+  void bindDepthSurface(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    required vm.Vector3 cameraPosition,
+    required vm.Vector3 cameraForward,
+  }) => _bindGlyphData(pass, shader);
+
+  void _bindGlyphData(gpu.RenderPass pass, gpu.Shader shader) {
+    pass.bindTexture(
+      shader.cachedUniformSlot('glyph_data'),
+      page.texture,
+      sampler: _nearest,
+    );
+  }
+
+  static T _asText<T>(Lighting lighting, T Function() body) {
+    final previous = lighting.drawsTextGlyphs;
+    lighting.drawsTextGlyphs = true;
+    try {
+      return body();
+    } finally {
+      lighting.drawsTextGlyphs = previous;
+    }
+  }
+}

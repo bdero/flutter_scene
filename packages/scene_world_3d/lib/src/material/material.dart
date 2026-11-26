@@ -543,6 +543,35 @@ abstract class Material {
   }
 
   _LeanFragmentShaders? _leanShaders;
+  _TextFragmentShaders? _textShaders;
+
+  /// Assigns the text variants of this material's shaders, by name from
+  /// [baseShaderLibrary]: the same shading over glyph coverage, for glyph
+  /// quads. Each named twin must exist wherever the matching entry of
+  /// [setFragmentShaderName] does, so the variant predicates
+  /// ([usesRadianceCubeVariant], [usesNoShadowVariant]) hold for both.
+  @internal
+  void setTextFragmentShaderNames(
+    String name, {
+    String? cubeName,
+    String? noShadowName,
+    String? noShadowCubeName,
+  }) {
+    _textShaders = _TextFragmentShaders(
+      name,
+      cubeName,
+      noShadowName,
+      noShadowCubeName,
+    );
+  }
+
+  /// Whether this material can shade glyph quads, carrying text variants of
+  /// its shaders. A text component under a material without them draws with
+  /// a plain unlit material instead.
+  // TODO(text-fmat-variants): give `.fmat` materials text variants through
+  // a `text: true` opt-in, and raw shader materials a way to supply them.
+  @internal
+  bool get supportsTextGlyphs => _textShaders != null;
 
   /// Assigns the `FLUTTER_SCENE_LEAN_LIGHTING` twins of the four entries
   /// named by [setFragmentShaderName], by name from [baseShaderLibrary].
@@ -691,6 +720,8 @@ abstract class Material {
   gpu.Shader _fragmentShaderForLighting(Lighting lighting) {
     final noShadow = usesNoShadowVariant(lighting);
     final cube = usesRadianceCubeVariant(lighting);
+    final text = lighting.drawsTextGlyphs ? _textShaders : null;
+    if (text != null) return text.select(cube: cube, noShadow: noShadow);
     if (usesLeanVariant(lighting)) {
       final lean = _leanShaders!;
       return cube
@@ -809,6 +840,13 @@ abstract class Material {
   @internal
   gpu.CullMode get renderCullMode =>
       doubleSided ? gpu.CullMode.none : gpu.CullMode.backFace;
+
+  /// Whether this material casts shadows though it is not opaque, through
+  /// its shadow [depthSurfaceShader]. Translucent materials cast none
+  /// otherwise; glyph quads blend their coverage but cast where it is
+  /// solid.
+  @internal
+  bool get castsShadowWhenTranslucent => false;
 
   /// Whether this translucent material writes the nearest fragment depth.
   ///
@@ -1132,6 +1170,43 @@ gpu.Shader _debugViewsTwin(gpu.Shader shader) {
           : _engineLibraryFor(name)?['$name$debugViewsEntrySuffix']) ??
       shader;
   return _debugViewsTwins[shader] = twin;
+}
+
+// A material's text variants, resolved on first use. Only the name is
+// required; a material without cube or no-shadow entries never asks for
+// their twins.
+class _TextFragmentShaders {
+  _TextFragmentShaders(
+    this._name,
+    this._cubeName,
+    this._noShadowName,
+    this._noShadowCubeName,
+  );
+
+  final String _name;
+  final String? _cubeName;
+  final String? _noShadowName;
+  final String? _noShadowCubeName;
+
+  final Map<String, gpu.Shader> _resolved = {};
+
+  gpu.Shader select({required bool cube, required bool noShadow}) {
+    final name = cube
+        ? (noShadow ? _noShadowCubeName : _cubeName)
+        : (noShadow ? _noShadowName : _name);
+    if (name == null) {
+      throw StateError(
+        'No text variant for cube: $cube, noShadow: $noShadow (base $_name).',
+      );
+    }
+    final cached = _resolved[name];
+    if (cached != null) return cached;
+    final shader = _baseShader(name);
+    if (shader == null) {
+      throw StateError('Text shader "$name" is not in the base library.');
+    }
+    return _resolved[name] = shader;
+  }
 }
 
 // The lean twins of a material's four standard entries, resolved on first use.

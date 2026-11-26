@@ -1,0 +1,181 @@
+import 'package:flutter/foundation.dart';
+import 'package:scene_text/scene_text.dart';
+
+import 'package:flutter_scene/src/components/mesh_component.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/unlit_material.dart';
+import 'package:flutter_scene/src/mesh.dart';
+import 'package:flutter_scene/src/node.dart';
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:flutter_scene/src/text/text_glyphs.dart';
+
+/// Draws a [TextLayout] in the scene, on the owning node's local XY plane
+/// with y up, facing -z: it reads left to right when viewed along the
+/// node's [Node.forward] (+z), so a label turned to match the camera's
+/// orientation faces it.
+///
+/// Glyphs draw from their outlines at any size, angle and distance, shaded
+/// by [material] in its text variant: the material's own surface and
+/// lighting, multiplied by each pixel's glyph coverage, blended over the
+/// scene and casting glyph-shaped shadows. Each run's color multiplies the
+/// material's base color through the vertex color. [UnlitMaterial] and
+/// `PhysicallyBasedMaterial` have text variants; any other material draws as
+/// a plain unlit one. Texture coordinates span the layout's box, so a
+/// texture stretches across the whole text, and the second set spans each
+/// glyph.
+///
+/// [layoutScale] is local units per layout unit, so 16 unit text stands
+/// 0.16 units tall at the default 0.01. The point of the layout's box at
+/// ([anchorX], [anchorY]), fractions from its top left, sits at the node's
+/// origin.
+// TODO(text-barrel): export through the text barrel with the rest of the
+// text stack.
+class TextComponent extends MeshComponent {
+  TextComponent(
+    TextLayout layout, {
+    Material? material,
+    double layoutScale = 0.01,
+    double anchorX = 0.5,
+    double anchorY = 0.5,
+  }) : _layout = layout,
+       _material = material ?? UnlitMaterial(),
+       _layoutScale = layoutScale,
+       _anchorX = anchorX,
+       _anchorY = anchorY,
+       super(Mesh.primitives(primitives: []));
+
+  TextLayout _layout;
+  Material _material;
+  double _layoutScale;
+  double _anchorX;
+  double _anchorY;
+
+  /// The text drawn.
+  TextLayout get layout => _layout;
+  set layout(TextLayout value) {
+    if (identical(value, _layout)) return;
+    _layout = value;
+    _invalidate();
+  }
+
+  /// The material the glyphs are shaded with.
+  Material get material => _material;
+  set material(Material value) {
+    if (identical(value, _material)) return;
+    _material = value;
+    _invalidate();
+  }
+
+  /// Local units per layout unit.
+  double get layoutScale => _layoutScale;
+  set layoutScale(double value) {
+    if (value == _layoutScale) return;
+    _layoutScale = value;
+    _invalidate();
+  }
+
+  /// The horizontal fraction of the layout's box at the node's origin, 0 at
+  /// its left edge.
+  double get anchorX => _anchorX;
+  set anchorX(double value) {
+    if (value == _anchorX) return;
+    _anchorX = value;
+    _invalidate();
+  }
+
+  /// The vertical fraction of the layout's box at the node's origin, 0 at
+  /// its top edge.
+  double get anchorY => _anchorY;
+  set anchorY(double value) {
+    if (value == _anchorY) return;
+    _anchorY = value;
+    _invalidate();
+  }
+
+  bool _dirty = true;
+  List<GlyphDataPage> _pages = const [];
+
+  void _invalidate() {
+    _dirty = true;
+    if (isMounted) _rebuild();
+  }
+
+  @override
+  void onMount() {
+    super.onMount();
+    _mounted.add(this);
+    if (!_listening) {
+      _listening = true;
+      CurveGlyphCache.instance.addEvictionListener(_evicted);
+    }
+    if (_dirty) _rebuild();
+  }
+
+  @override
+  void onUnmount() {
+    _mounted.remove(this);
+    super.onUnmount();
+  }
+
+  @override
+  void update(double deltaSeconds) {
+    super.update(deltaSeconds);
+    if (_dirty) _rebuild();
+    // Pages this text draws from stay in use, so the canvas never empties
+    // one for reuse while the text still points into it.
+    for (final page in _pages) {
+      CurveGlyphCache.instance.touch(page);
+    }
+    CurveGlyphCache.instance.upload();
+  }
+
+  void _rebuild() {
+    // Glyph quads need the engine's shaders; a text mounted before they
+    // load builds on the first update after.
+    if (loadedBaseShaderLibrary == null) return;
+    _dirty = false;
+    final glyphs = TextGlyphs.pack(
+      _layout,
+      scale: _layoutScale,
+      anchorX: _anchorX,
+      anchorY: _anchorY,
+    );
+    final surface = _surfaceFor(_material);
+    _pages = glyphs.pages.keys.toList(growable: false);
+    mesh = Mesh.primitives(
+      primitives: [
+        for (final MapEntry(key: page, value: records) in glyphs.pages.entries)
+          MeshPrimitive(
+            TextGlyphGeometry(records, glyphs.uvBox, glyphs.bounds),
+            TextGlyphMaterial(surface, page),
+          ),
+      ],
+    );
+    CurveGlyphCache.instance.upload();
+  }
+
+  static final Set<TextComponent> _mounted = {};
+  static bool _listening = false;
+
+  // A page emptied for reuse invalidates every text drawing from it.
+  static void _evicted(GlyphDataPage page) {
+    for (final text in _mounted) {
+      if (text._pages.contains(page)) text._dirty = true;
+    }
+  }
+
+  static final Expando<UnlitMaterial> _fallbacks = Expando();
+  static final Set<Type> _warned = {};
+
+  static Material _surfaceFor(Material material) {
+    if (material.supportsTextGlyphs) return material;
+    if (_warned.add(material.runtimeType)) {
+      debugPrint(
+        'TextComponent: ${material.runtimeType} has no text variant, so its '
+        'text draws unlit. TODO(text-fmat-variants).',
+      );
+    }
+    return _fallbacks[material] ??= UnlitMaterial();
+  }
+}

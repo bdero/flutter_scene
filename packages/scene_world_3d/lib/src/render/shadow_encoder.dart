@@ -165,13 +165,9 @@ class ShadowEncoder {
     // the whole item list (most of which is static), so the common case must
     // reject before any virtual call.
     if (!shadowCasterAccepted(item, _filter, _casterChannelMask)) return;
-    if (_coloredTransmissionOnly) {
-      if (item.material.isOpaque() ||
-          item.material.shadowTransmissionColor == null) {
-        return;
-      }
-    } else {
-      if (!item.material.isOpaque()) return;
+    if (!item.material.isOpaque() &&
+        !item.material.castsShadowWhenTranslucent) {
+      return;
     }
     // UI composited over the scene casts no shadow into it.
     if (item.material.displayReferred) return;
@@ -288,7 +284,10 @@ class ShadowEncoder {
     // from both faces too: it has no inside for the caster-face mode to pick
     // against, and culling one side of a card drops half of it from the map.
     final materialCull = item.material.renderCullMode;
-    final cullMode = item.shadowDoubleSided || materialCull == gpu.CullMode.none
+    final cullMode =
+        item.shadowDoubleSided ||
+            geometry.castsShadowFromBothFaces ||
+            materialCull == gpu.CullMode.none
         ? gpu.CullMode.none
         : (masked ? materialCull : _casterCullMode);
     if (cullMode != _currentCullMode) {

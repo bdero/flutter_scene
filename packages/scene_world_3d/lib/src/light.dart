@@ -1789,4 +1789,10 @@ class Lighting {
   /// with its shader built with the views (see [Material.fragmentShaderForLighting]).
   @internal
   final bool surfaceDebugViews;
+
+  /// Whether the draw being selected or bound is glyph quads, so a material
+  /// picks the text variant of its shaders (see
+  /// [Material.supportsTextGlyphs]). Set only around those calls.
+  @internal
+  bool drawsTextGlyphs = false;
 }

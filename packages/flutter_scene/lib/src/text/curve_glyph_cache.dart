@@ -154,6 +154,15 @@ final class CurveGlyphCache {
     }
   }
 
+  /// Uploads every page changed since its last upload, without starting a
+  /// new frame. For drawers outside the canvas (text in the scene), which
+  /// prepare before a render pass opens but do not pace eviction.
+  void upload() {
+    for (final page in _pages) {
+      page._upload();
+    }
+  }
+
   /// Marks [page] drawn this frame.
   void touch(GlyphDataPage page) => page._lastUsed = _frame;
 

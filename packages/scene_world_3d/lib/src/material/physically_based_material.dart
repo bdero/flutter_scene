@@ -1327,6 +1327,13 @@ class PhysicallyBasedMaterial extends Material {
       noShadowName: '${prefix}LeanNoShadowFragment',
       noShadowCubeName: '${prefix}LeanNoShadowCubeFragment',
     );
+    // Glyph quads carry no lightmap coordinates, so text has one set.
+    setTextFragmentShaderNames(
+      'StandardTextFragment',
+      cubeName: 'StandardTextCubeFragment',
+      noShadowName: 'StandardTextNoShadowFragment',
+      noShadowCubeName: 'StandardTextNoShadowCubeFragment',
+    );
   }
 
   @override
@@ -1710,8 +1717,14 @@ class PhysicallyBasedMaterial extends Material {
     return _preparedVariant?.fragmentShader ?? super.fragmentShader;
   }
 
+  // TODO(text-physical-extensions): text draws with the standard shading,
+  // so clearcoat, sheen, transmission and the other extensions are left off
+  // glyphs. Give the physical bundle text variants to keep them.
   @override
   gpu.Shader fragmentShaderForLighting(Lighting lighting) {
+    if (lighting.drawsTextGlyphs) {
+      return super.fragmentShaderForLighting(lighting);
+    }
     _ensurePreparedVariant();
     return _preparedVariant?.fragmentShaderForLighting(lighting) ??
         super.fragmentShaderForLighting(lighting);
@@ -1762,7 +1775,8 @@ class PhysicallyBasedMaterial extends Material {
     Lighting lighting,
   ) {
     _ensurePreparedVariant();
-    final prepared = _preparedVariant;
+    final text = lighting.drawsTextGlyphs;
+    final prepared = text ? null : _preparedVariant;
     if (prepared != null) {
       prepared
         ..name = name
@@ -1900,12 +1914,14 @@ class PhysicallyBasedMaterial extends Material {
       // The no-shadow twin declares no shadow_map sampler; the same call
       // that picked `shader` above decides whether the slot exists.
       bindShadows: !usesNoShadowVariant(lighting),
-      bindDiffuseSh: !_usesLightmapVariant,
+      // The text variants leave out SSAO and have no lightmap twin.
+      bindSsao: !text,
+      bindDiffuseSh: !_usesLightmapVariant || text,
       cubeShader: usesRadianceCubeVariant(lighting),
     );
     // The same condition picked `shader`, so the lightmap goes to a shader
     // that declares its sampler.
-    if (_usesLightmapVariant) {
+    if (_usesLightmapVariant && !text) {
       EngineLightingUniforms.bindLightmap(
         pass,
         shader,

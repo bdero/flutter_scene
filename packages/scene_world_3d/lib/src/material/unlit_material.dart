@@ -33,6 +33,7 @@ class UnlitMaterial extends Material {
   UnlitMaterial({TextureSource? colorTexture})
     : baseColorTexture = colorTexture {
     setFragmentShaderName('UnlitFragment');
+    setTextFragmentShaderNames('UnlitTextFragment');
   }
 
   /// The raw slot source, for serialization (same value as [baseColorTexture]).
@@ -159,6 +160,8 @@ class UnlitMaterial extends Material {
     Lighting lighting,
   ) {
     super.bind(pass, transientsBuffer, lighting);
+    // The text variant when the draw is glyph quads.
+    final fragmentShader = fragmentShaderForLighting(lighting);
 
     _fragInfoScratch
       ..[0] = baseColorFactor.r

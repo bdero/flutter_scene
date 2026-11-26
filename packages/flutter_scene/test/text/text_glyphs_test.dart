@@ -1,0 +1,92 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter_scene/src/text/text_glyphs.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_text/scene_text.dart';
+
+// The synthetic layout font: boxes inset 40 to 50 units from their advance,
+// 0 to 700 units tall, at 1000 units per em. "a" advances 400, "b" 440, a
+// space 250, so at size 10 they are 4, 4.4 and 2.5 layout units.
+final _fonts = FontCollection()
+  ..add(
+    File('../scene_text/test/fonts/scene_text_layout.ttf').readAsBytesSync(),
+  );
+
+TextLayout _layout(String text, {int color = 0xff000000}) => TextLayout(
+  _fonts,
+  [StyledText(text, TextRunStyle(size: 10, color: color))],
+);
+
+void main() {
+  test('records place glyphs on the local plane, y up', () {
+    final layout = _layout('ab a');
+    final glyphs = TextGlyphs.pack(layout, scale: 0.5, anchorX: 0, anchorY: 0);
+    expect(glyphs.pages, hasLength(1));
+    final r = glyphs.pages.values.single;
+    // The space has no curves and takes no record.
+    expect(r.length, 3 * kTextGlyphFloats);
+    final baseline = layout.lines.single.baseline;
+    final xs = [for (var g = 0; g < 3; g++) r[g * kTextGlyphFloats + 4]];
+    expect(xs, [0, 2, closeTo((4 + 4.4 + 2.5) * 0.5, 1e-6)]);
+    for (var g = 0; g < 3; g++) {
+      final o = g * kTextGlyphFloats;
+      // One font unit is size / units per em layout units, times the scale.
+      expect(r[o], closeTo(0.005, 1e-9));
+      expect(r[o + 3], closeTo(0.005, 1e-9));
+      expect([r[o + 1], r[o + 2]], [0, 0]);
+      expect(r[o + 5], closeTo(-baseline * 0.5, 1e-6));
+      expect(r[o + 17], 1000);
+    }
+  });
+
+  test('the anchor puts that point of the box at the origin', () {
+    final layout = _layout('ab');
+    final glyphs = TextGlyphs.pack(layout, scale: 1);
+    final r = glyphs.pages.values.single;
+    expect(r[4], closeTo(-layout.width / 2, 1e-6));
+    expect(
+      r[5],
+      closeTo(layout.height / 2 - layout.lines.single.baseline, 1e-6),
+    );
+    // Texture coordinates map the box's top left to 0 and its far corner
+    // to 1.
+    final box = glyphs.uvBox;
+    expect(box[0], closeTo(-layout.width / 2, 1e-6));
+    expect(box[1], closeTo(layout.height / 2, 1e-6));
+    expect(box[2], closeTo(1 / layout.width, 1e-6));
+    expect(box[3], closeTo(1 / layout.height, 1e-6));
+  });
+
+  test('bounds cover every glyph extent', () {
+    final layout = _layout('ab');
+    final glyphs = TextGlyphs.pack(layout, scale: 1, anchorX: 0, anchorY: 0);
+    final r = glyphs.pages.values.single;
+    final b = glyphs.bounds!;
+    final units = r[0];
+    expect(b.min.x, closeTo(r[4] + r[12] * units, 1e-6));
+    expect(
+      b.max.x,
+      closeTo(r[kTextGlyphFloats + 4] + r[kTextGlyphFloats + 14] * units, 1e-6),
+    );
+    expect(b.min.y, closeTo(r[5] + r[13] * units, 1e-6));
+    expect(b.max.y, closeTo(r[5] + r[15] * units, 1e-6));
+    expect(b.min.z, 0);
+    expect(b.max.z, 0);
+    expect(TextGlyphs.pack(_layout('   '), scale: 1).bounds, isNull);
+  });
+
+  test('run colors arrive linear with straight alpha', () {
+    final r = TextGlyphs.pack(
+      _layout('a', color: 0x80ff8000),
+      scale: 1,
+    ).pages.values.single;
+    double linear(double c) => c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+    expect(r[8], closeTo(1, 1e-6));
+    expect(r[9], closeTo(linear(128 / 255), 1e-6));
+    expect(r[10], 0);
+    expect(r[11], closeTo(128 / 255, 1e-6));
+  });
+}
