@@ -121,6 +121,11 @@ final class TextGlyphs {
 /// Its own vertex stage writes the standard varyings plus the glyph
 /// varyings, so it draws under a material's text variant (see
 /// [TextGlyphMaterial]).
+// TODO(canvas-bundle): the canvas and text shaders (TextVertex, the text
+// variants, TextDepthFragment, the canvas glyph and quad stages) ride the
+// base bundle; move them into a lazily loaded canvas bundle behind a hook
+// feature flag, as the physical materials load, so an app that draws no 2D
+// or text carries none of their entries.
 @internal
 class TextGlyphGeometry extends Geometry {
   TextGlyphGeometry(this.records, this.uvBox, vm.Aabb3? bounds) {
