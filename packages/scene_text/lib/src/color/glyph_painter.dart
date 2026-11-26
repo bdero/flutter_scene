@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'png.dart';
+
 /// Receives a color glyph's paint operations in font units, with y up.
 abstract interface class GlyphPainter {
   /// Saves the transform and concatenates this affine transform.
@@ -245,6 +247,12 @@ final class GlyphImage {
   /// Bearings and signed dimensions in font units, with y up.
   final ({double xBearing, double yBearing, double width, double height})
   extents;
+
+  /// The decoded pixels, or null for a format other than PNG or a malformed
+  /// image.
+  // TODO(text-bitmap-formats): decode sbix's 'jpg ' and 'tiff' images; no
+  // shipping emoji font uses them.
+  GlyphPixels? decode() => format == 'png ' ? decodePng(bytes) : null;
 }
 
 final _float = Float32List(1);

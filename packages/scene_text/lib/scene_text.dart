@@ -6,6 +6,7 @@
 /// it produces.
 library;
 
+export 'src/color/png.dart' show GlyphPixels, decodePng;
 export 'src/color/glyph_painter.dart'
     show
         GlyphPainter,
