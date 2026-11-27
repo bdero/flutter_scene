@@ -419,6 +419,9 @@ void main() {
             'flutter_scene_unlit_text',
             'flutter_scene_text_depth',
             'flutter_scene_text_mask',
+            'flutter_scene_text_color',
+            'flutter_scene_text_color_depth',
+            'flutter_scene_text_color_mask',
           ])
             entry: File('shaders/$entry.frag').readAsStringSync(),
           // The physical extensions on glyphs, the fullest text layout.

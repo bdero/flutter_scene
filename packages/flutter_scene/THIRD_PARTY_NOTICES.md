@@ -63,7 +63,7 @@ Matt DesLauriers' Windfoil (arXiv 2610.02468, 2026).
 The color glyph program (`lib/src/text/color_glyphs.dart`: one op stream per
 glyph of solid and gradient layers clipped by glyph outlines and of group
 pushes and pops, interpreted per pixel by
-`shaders/flutter_scene_canvas_color_glyph.frag` with a fixed-depth group
+`shaders/color_glyph_paint.glsl` with a fixed-depth group
 stack) follows HarfBuzz's GPU paint renderer (`src/hb-gpu-paint.hh`,
 `src/hb-gpu-paint.cc` and `src/hb-gpu-paint-fragment.glsl`, release 14.6.0),
 and its composite modes and premultiplied color-line evaluation follow

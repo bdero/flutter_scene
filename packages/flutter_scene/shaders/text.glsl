@@ -29,33 +29,46 @@ float TextShapeCoverage(vec2 em, vec2 box) {
   return Coverage(em, box, int(v_glyph.x + 0.5));
 }
 
+// The pixel center's position in font units, from the pixel map rather
+// than interpolated, and the footprint's extent along each font axis. Takes
+// derivatives, so call it in uniform control flow.
+void TextFootprint(out vec2 em, out vec2 box) {
+  vec3 pixel = vec3(gl_FragCoord.xy, 1.0);
+  vec3 h = vec3(dot(v_pixel_to_em0, pixel), dot(v_pixel_to_em1, pixel),
+                dot(v_pixel_to_em2, pixel));
+  em = h.xy / h.z;
+  vec2 dx = dFdx(em);
+  vec2 dy = dFdy(em);
+  box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
+}
+
+// The same from the interpolated font-unit position, for passes whose pixel
+// grid the vertex stage does not know (a shadow map's atlas tile). Exact
+// where the rasterizer interpolates exactly; a software rasterizer's vertex
+// snapping shifts it slightly, which a cut at half coverage does not
+// notice.
+void TextFootprintInterpolated(out vec2 em, out vec2 box) {
+  em = v_em;
+  vec2 dx = dFdx(v_em);
+  vec2 dy = dFdy(v_em);
+  box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
+}
+
 // The share of this pixel the glyph covers, in [0, 1]. Takes derivatives,
 // so call it in uniform control flow.
 // TODO(text-stem-darkening): darken stems of small scene-referred text,
 // which takes linear coverage with no gamma.
 float TextCoverage() {
-  // The sample's position in font units, from the pixel center rather than
-  // interpolated, and the footprint's extent along each font axis.
-  vec3 pixel = vec3(gl_FragCoord.xy, 1.0);
-  vec3 h = vec3(dot(v_pixel_to_em0, pixel), dot(v_pixel_to_em1, pixel),
-                dot(v_pixel_to_em2, pixel));
-  vec2 em = h.xy / h.z;
-  vec2 dx = dFdx(em);
-  vec2 dy = dFdy(em);
-  vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
+  vec2 em, box;
+  TextFootprint(em, box);
   return TextShapeCoverage(em, box);
 }
 
-// The same coverage from the interpolated font-unit position, for passes
-// whose pixel grid the vertex stage does not know (a shadow map's atlas
-// tile). Exact where the rasterizer interpolates exactly; a software
-// rasterizer's vertex snapping shifts it slightly, which a depth test at
-// half coverage does not notice.
+// TextCoverage() from the interpolated position (TextFootprintInterpolated).
 float TextCoverageInterpolated() {
-  vec2 dx = dFdx(v_em);
-  vec2 dy = dFdy(v_em);
-  vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
-  return TextShapeCoverage(v_em, box);
+  vec2 em, box;
+  TextFootprintInterpolated(em, box);
+  return TextShapeCoverage(em, box);
 }
 
 #ifdef FLUTTER_SCENE_DEFAULT_FLOAT_PRECISION

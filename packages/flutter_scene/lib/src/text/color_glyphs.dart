@@ -1,5 +1,5 @@
 // Encodes COLR color glyphs as paint programs for the curve lane: the op
-// stream shaders/flutter_scene_canvas_color_glyph.frag walks per pixel,
+// stream shaders/color_glyph_paint.glsl walks per pixel,
 // with each clip outline encoded as a curve lane glyph block under the
 // transform it is drawn with. The layout is documented in that shader; the
 // design follows the GPU paint renderer credited in THIRD_PARTY_NOTICES.md

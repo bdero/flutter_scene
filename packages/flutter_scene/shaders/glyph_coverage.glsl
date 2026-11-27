@@ -6,6 +6,9 @@
 // THIRD_PARTY_NOTICES.md, Glyph curve encoding).
 // lib/src/text/area_coverage.dart mirrors it in Dart.
 
+#ifndef GLYPH_COVERAGE_GLSL_
+#define GLYPH_COVERAGE_GLSL_
+
 uniform highp sampler2D glyph_data;
 
 // The most curves a band list may hold; lib/src/text/glyph_curves.dart
@@ -139,3 +142,5 @@ float Coverage(vec2 p, vec2 box, int glyph) {
   }
   return clamp(abs(total), 0.0, 1.0);
 }
+
+#endif  // GLYPH_COVERAGE_GLSL_

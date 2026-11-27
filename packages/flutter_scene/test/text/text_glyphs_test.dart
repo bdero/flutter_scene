@@ -118,4 +118,28 @@ void main() {
     expect(r[o + 19], closeTo(thickness, 1e-5));
     expect(glyphs.bounds!.min.y, lessThanOrEqualTo(r[o + 5] + 1e-6));
   });
+  test('color glyphs pack as paint programs with the run color', () {
+    final fonts = FontCollection()
+      ..add(
+        File(
+          '../scene_text/test/fonts/scene_text_color_colrv0.ttf',
+        ).readAsBytesSync(),
+      );
+    // An outline glyph, then a layered color glyph.
+    final layout = TextLayout(fonts, [
+      const StyledText(
+        '\uE000\uE001',
+        TextRunStyle(size: 10, color: 0x80336699),
+      ),
+    ]);
+    final glyphs = TextGlyphs.pack(layout, scale: 1);
+    expect(glyphs.pages.values.single.length, kTextGlyphFloats);
+    final r = glyphs.colorPages.values.single;
+    expect(r.length, kTextGlyphFloats);
+    // A white tint; the run's sRGB color is the foreground.
+    expect(r.sublist(8, 12), [1, 1, 1, 1]);
+    expect(r[18], 0x336699);
+    expect(r[19], closeTo(0x80 / 255, 1e-6));
+    expect(r[16], greaterThanOrEqualTo(0));
+  });
 }

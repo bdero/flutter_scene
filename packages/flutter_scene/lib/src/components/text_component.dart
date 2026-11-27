@@ -19,7 +19,8 @@ import 'package:flutter_scene/src/text/text_glyphs.dart';
 /// by [material] in its text variant: the material's own surface and
 /// lighting, multiplied by each pixel's glyph coverage, blended over the
 /// scene and casting glyph-shaped shadows. Each run's color multiplies the
-/// material's base color through the vertex color. [UnlitMaterial],
+/// material's base color through the vertex color. Color glyphs (COLR
+/// emoji) draw unlit from their own palettes. [UnlitMaterial],
 /// `PhysicallyBasedMaterial` and any `.fmat` declaring `text: true` have
 /// text variants; any other material draws as a plain unlit one. Texture coordinates span the layout's box, so a
 /// texture stretches across the whole text, and the second set spans each
@@ -142,13 +143,22 @@ class TextComponent extends MeshComponent {
       anchorY: _anchorY,
     );
     final surface = _surfaceFor(_material);
-    _pages = glyphs.pages.keys.toList(growable: false);
+    _pages = {
+      ...glyphs.pages.keys,
+      ...glyphs.colorPages.keys,
+    }.toList(growable: false);
     mesh = Mesh.primitives(
       primitives: [
         for (final MapEntry(key: page, value: records) in glyphs.pages.entries)
           MeshPrimitive(
             TextGlyphGeometry(records, glyphs.uvBox, glyphs.bounds),
             TextGlyphMaterial(surface, page),
+          ),
+        for (final MapEntry(key: page, value: records)
+            in glyphs.colorPages.entries)
+          MeshPrimitive(
+            TextGlyphGeometry(records, glyphs.uvBox, glyphs.bounds),
+            TextColorGlyphMaterial(surface, page),
           ),
       ],
     );

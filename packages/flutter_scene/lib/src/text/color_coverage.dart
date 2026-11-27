@@ -1,5 +1,5 @@
-// Mirrors the color glyph shader (shaders/flutter_scene_canvas_color_glyph
-// .frag) in doubles, for tests and for checking the GPU against the CPU. The
+// Mirrors the color glyph paint walk (shaders/color_glyph_paint.glsl) in
+// doubles, for tests and for checking the GPU against the CPU. The
 // program layout is documented there and written by color_glyphs.dart.
 
 import 'dart:math' as math;

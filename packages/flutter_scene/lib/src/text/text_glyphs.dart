@@ -20,6 +20,7 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart'
     show currentSceneEncoderViewport;
 import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/text/color_glyph_cache.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 
 /// Floats in one glyph record: axes, origin, color, extents and glyph, a
@@ -30,19 +31,20 @@ const int kTextGlyphFloats = 20;
 /// local XY plane with y up, grouped by the glyph data page each reads.
 @internal
 final class TextGlyphs {
-  TextGlyphs._(this.pages, this.bounds, this.uvBox);
+  TextGlyphs._(this.pages, this.colorPages, this.bounds, this.uvBox);
 
   /// Packs [layout]'s glyphs at [scale] local units per layout unit, the
   /// point ([anchorX], [anchorY]) of the layout's box (fractions of its
   /// width and height from the top left) at the local origin.
   ///
   /// Encodes each glyph into [CurveGlyphCache] on first use. Glyphs with no
-  /// curves (spaces) take no record. Underlines, strikethroughs and
-  /// overlines are solid boxes from the font's metrics, drawn from the
-  /// first page.
-  // TODO(text-scene-color-glyphs): draw COLR and bitmap glyphs, which the
-  // canvas draws through its color glyph and bitmap lanes; here they take
-  // their outline when they have one.
+  /// curves (spaces) take no record. Color glyphs (COLR) go to
+  /// [colorPages] as paint programs from [ColorGlyphCache]. Underlines,
+  /// strikethroughs and overlines are solid boxes from the font's metrics,
+  /// drawn from the first page.
+  // TODO(text-scene-bitmap-glyphs): draw sbix and CBDT glyphs from the
+  // bitmap atlas, as the canvas does; here they take their outline when they
+  // have one.
   factory TextGlyphs.pack(
     TextLayout layout, {
     required double scale,
@@ -53,6 +55,7 @@ final class TextGlyphs {
     final boxHeight = layout.height;
     final ax = anchorX * boxWidth, ay = anchorY * boxHeight;
     final lists = <GlyphDataPage, List<double>>{};
+    final colorLists = <GlyphDataPage, List<double>>{};
     final decorations = <double>[];
     var minX = double.infinity, minY = double.infinity;
     var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
@@ -97,11 +100,34 @@ final class TextGlyphs {
           metrics.underlineThickness,
         );
       }
+      final colorFace = face.hasColorGlyphs;
       for (var i = 0; i < run.length; i++) {
-        final glyph = CurveGlyphCache.instance.glyph(face, run.glyphs[i]);
-        if (glyph == null) continue;
+        final id = run.glyphs[i];
         final ox = (run.positions[i * 2] - ax) * scale;
         final oy = (ay - run.positions[i * 2 + 1]) * scale;
+        if (colorFace && face.isColorGlyph(id)) {
+          final color = ColorGlyphCache.instance.glyph(face, id);
+          if (color != null) {
+            if (color.isEmpty) continue;
+            // The run's color is the foreground its layers may take, in the
+            // palette's encoding; the tint is white.
+            colorLists.putIfAbsent(color.page!, () => []).addAll([
+              units, 0, 0, units, // axes
+              ox, oy, 0, 0, // origin
+              1, 1, 1, 1, // tint
+              color.xMin, color.yMin, color.xMax, color.yMax, // extents
+              color.location.toDouble(), face.unitsPerEm.toDouble(),
+              (argb & 0xffffff).toDouble(), a,
+            ]);
+            minX = math.min(minX, ox + color.xMin * units);
+            maxX = math.max(maxX, ox + color.xMax * units);
+            minY = math.min(minY, oy + color.yMin * units);
+            maxY = math.max(maxY, oy + color.yMax * units);
+            continue;
+          }
+        }
+        final glyph = CurveGlyphCache.instance.glyph(face, id);
+        if (glyph == null) continue;
         lists.putIfAbsent(glyph.page, () => []).addAll([
           units, 0, 0, units, // axes
           ox, oy, 0, 0, // origin
@@ -121,7 +147,8 @@ final class TextGlyphs {
       // inked glyph a page when the cache holds none yet; they skip now.
       final page = lists.isNotEmpty
           ? lists.keys.first
-          : CurveGlyphCache.instance.pages.firstOrNull;
+          : (colorLists.keys.firstOrNull ??
+                CurveGlyphCache.instance.pages.firstOrNull);
       if (page != null) {
         (lists[page] ??= []).addAll(decorations);
       }
@@ -129,6 +156,10 @@ final class TextGlyphs {
     return TextGlyphs._(
       {
         for (final MapEntry(:key, :value) in lists.entries)
+          key: Float32List.fromList(value),
+      },
+      {
+        for (final MapEntry(:key, :value) in colorLists.entries)
           key: Float32List.fromList(value),
       },
       minX > maxX
@@ -148,6 +179,11 @@ final class TextGlyphs {
 
   /// The records drawn from each page, [kTextGlyphFloats] floats a glyph.
   final Map<GlyphDataPage, Float32List> pages;
+
+  /// The color glyph records drawn from each page, laid out as [pages]' but
+  /// with a white tint, the paint program's first texel in place of the
+  /// glyph's, and the foreground's 24-bit RGB and alpha after units per em.
+  final Map<GlyphDataPage, Float32List> colorPages;
 
   /// The local bounds of every glyph's curve extents, or null when no glyph
   /// draws.
@@ -461,5 +497,81 @@ class TextGlyphMaterial extends Material {
     } finally {
       lighting.drawsTextGlyphs = previous;
     }
+  }
+}
+
+/// Draws color glyph (COLR) quads unlit, from their paint programs in
+/// [page] (`TextColorFragment`), ordered, culled and cut like the text's
+/// [surface] material, and casting shadows shaped by the paint.
+@internal
+class TextColorGlyphMaterial extends Material {
+  TextColorGlyphMaterial(this.surface, this.page) {
+    name = surface.name;
+    setFragmentShaderName('TextColorFragment');
+  }
+
+  /// The text's material, whose ordering state the color glyphs share.
+  final Material surface;
+
+  /// The glyph data page the paint programs live in.
+  final GlyphDataPage page;
+
+  @override
+  bool isOpaque() => false;
+
+  @override
+  bool get castsShadowWhenTranslucent => true;
+
+  @override
+  gpu.CullMode get renderCullMode => surface.renderCullMode;
+
+  @override
+  double get depthBias => surface.depthBias;
+
+  @override
+  int get depthLayer => surface.depthLayer;
+
+  @override
+  gpu.CompareFunction get depthCompare => surface.depthCompare;
+
+  @override
+  void bind(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    Lighting lighting,
+  ) {
+    super.bind(pass, transientsBuffer, lighting);
+    _bindPage(pass, fragmentShaderForLighting(lighting));
+  }
+
+  @override
+  gpu.Shader? get objectMaskShader =>
+      baseShaderLibrary['TextColorMaskFragment'];
+
+  @override
+  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
+      _bindPage(pass, shader);
+
+  @override
+  gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
+      kind == DepthSurfaceKind.shadow
+      ? baseShaderLibrary['TextColorDepthFragment']
+      : null;
+
+  @override
+  void bindDepthSurface(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    required vm.Vector3 cameraPosition,
+    required vm.Vector3 cameraForward,
+  }) => _bindPage(pass, shader);
+
+  void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {
+    pass.bindTexture(
+      shader.cachedUniformSlot('glyph_data'),
+      page.texture,
+      sampler: TextGlyphMaterial._nearest,
+    );
   }
 }
