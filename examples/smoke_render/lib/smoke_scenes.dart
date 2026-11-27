@@ -1208,10 +1208,17 @@ PreprocessedMaterial? _textBandsMaterial;
 /// material.
 Future<void> loadSceneText() async {
   if (_sceneTextFonts != null) return;
-  final data = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+  Future<Uint8List> font(String name) async {
+    final data = await rootBundle.load('assets/fonts/$name');
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  final text = await font('scene_text_test.ttf');
+  final color = await font('color/scene_text_color_colrv1.ttf');
   _textBandsMaterial = await loadFmatMaterial('assets/text_material.fmat');
   _sceneTextFonts = FontCollection()
-    ..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    ..add(text)
+    ..add(color, family: 'Color');
 }
 
 
@@ -3640,8 +3647,9 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // a floor that catches its glyph-shaped shadow, an unlit two-color line
   // above it with an underline, a strikethrough and an overline, a label
   // lying on the floor with a selection outline around its glyphs, a line
-  // under a custom .fmat with a text variant, and small text turned away
-  // from the eye. Text faces -z, so the camera looks along +z.
+  // under a custom .fmat with a text variant, COLRv1 color glyphs with
+  // gradients, and small text turned away from the eye. Text faces -z, so
+  // the camera looks along +z.
   SmokeScene('scene_text', () {
     final scene = Scene();
     scene.add(
@@ -3715,6 +3723,18 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       vm.Matrix4.translationValues(0, 0.005, -0.85)..rotateX(math.pi / 2),
     );
     label.highlightColor = vm.Vector4(1.0, 0.85, 0.1, 1.0);
+    add(
+      TextComponent(
+        TextLayout(fonts, [
+          StyledText(
+            '\uE001\uE002\uE003\uE004',
+            TextRunStyle(family: 'Color', size: 44, color: 0xff20c060),
+          ),
+        ]),
+        anchorY: 1,
+      ),
+      vm.Matrix4.translationValues(1.0, 0.01, -1.3),
+    );
     add(
       TextComponent(
         TextLayout(fonts, [StyledText('TOTAVA', style(36, 0xffffffff))]),
