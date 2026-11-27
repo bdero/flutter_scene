@@ -1,0 +1,27 @@
+// A custom material with a text variant, for the scene_text scene: lit,
+// banded across the whole text by the first UV set (which spans the layout
+// box on glyph quads), and darker toward each glyph's foot by the second
+// (which spans the glyph) in the text variant only.
+
+material {
+  name: "TextBands",
+  shading_model: lit,
+  text: true,
+  parameters: [
+    { type: vec4, name: color_a, hint: source_color, default: [0.95, 0.25, 0.55, 1.0] },
+    { type: vec4, name: color_b, hint: source_color, default: [0.2, 0.8, 0.45, 1.0] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    float band = step(0.5, fract(GetUV0().x * 4.0));
+    vec4 color = mix(material_params.color_a, material_params.color_b, band);
+#ifdef FLUTTER_SCENE_TEXT
+    color.rgb *= mix(0.4, 1.0, clamp(GetUV1().y, 0.0, 1.0));
+#endif
+    material.base_color = color;
+    material.metallic = 0.0;
+    material.roughness = 0.4;
+  }
+}

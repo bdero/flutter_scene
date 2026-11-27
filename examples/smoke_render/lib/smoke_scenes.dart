@@ -9,7 +9,9 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
+import 'package:flutter_scene/src/components/text_component.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
 import 'package:scene_world_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
 // ignore: implementation_imports
@@ -23,7 +25,8 @@ import 'package:scene_core/src/gpu/shared/half_float.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/texture/ktx2_image.dart';
+import 'package:flutter_scene/src/texture/ktx2_image.dart';
+import 'package:scene_text/scene_text.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
 import 'package:smoke_render/synthetic_morph_glb.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -1198,6 +1201,19 @@ void _drawImage(Canvas canvas, Size size, ui.Image image) {
 
 /// Whether this web build renders through the WebGPU backend.
 const bool _webGpuBackend = bool.fromEnvironment('flutter_scene.webgpu');
+FontCollection? _sceneTextFonts;
+PreprocessedMaterial? _textBandsMaterial;
+
+/// Loads the synthetic font the scene_text scene draws and its custom text
+/// material.
+Future<void> loadSceneText() async {
+  if (_sceneTextFonts != null) return;
+  final data = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+  _textBandsMaterial = await loadFmatMaterial('assets/text_material.fmat');
+  _sceneTextFonts = FontCollection()
+    ..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+}
+
 
 final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // The stereo scene through an emulated WebXR session: the real runtime,
@@ -3620,6 +3636,109 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: _shadowCamera());
   }, preload: () => Scene.preload(parallaxOcclusion: true)),
+  // Text drawn in the scene from glyph outlines: a metallic line standing on
+  // a floor that catches its glyph-shaped shadow, an unlit two-color line
+  // above it with an underline, a strikethrough and an overline, a label
+  // lying on the floor with a selection outline around its glyphs, a line
+  // under a custom .fmat with a text variant, and small text turned away
+  // from the eye. Text faces -z, so the camera looks along +z.
+  SmokeScene('scene_text', () {
+    final scene = Scene();
+    scene.add(
+      _directionalLightNode(
+        vm.Vector3(0.6, -0.6, 0.5),
+        // Sharp enough that strokes a few centimeters wide keep their shape.
+        DirectionalLight(
+          intensity: 3.0,
+          castsShadow: true,
+          shadowMaxDistance: 20.0,
+          shadowSoftness: 0.01,
+        ),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 3.0, depth: 3.0),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.78, 0.78, 0.80, 1.0)
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.9
+            ..vertexColorWeight = 0.0,
+        ),
+      ),
+    );
+    TextRunStyle style(double size, int color) =>
+        TextRunStyle(size: size, color: color);
+    Node add(TextComponent text, vm.Matrix4 transform) {
+      final node = Node(localTransform: transform)..addComponent(text);
+      scene.add(node);
+      return node;
+    }
+
+    final fonts = _sceneTextFonts!;
+    add(
+      TextComponent(
+        TextLayout(fonts, [StyledText('AVATo', style(72, 0xffffffff))]),
+        material: PhysicallyBasedMaterial()
+          ..baseColorFactor = vm.Vector4(1.0, 0.78, 0.34, 1.0)
+          ..metallicFactor = 1.0
+          ..roughnessFactor = 0.3,
+        anchorY: 1,
+      ),
+      vm.Matrix4.translationValues(0, 0.01, 0),
+    );
+    add(
+      TextComponent(
+        TextLayout(fonts, [
+          StyledText(
+            'TVA ',
+            style(40, 0xffff5a3c).copyWith(underline: true, overline: true),
+          ),
+          StyledText(
+            'o\u2218o',
+            style(40, 0xff3cd2ff).copyWith(strikethrough: true),
+          ),
+        ]),
+        anchorY: 1,
+      ),
+      vm.Matrix4.translationValues(0, 0.9, 0.1),
+    );
+    // Facing up, its top away from the camera.
+    final label = add(
+      TextComponent(
+        TextLayout(fonts, [StyledText('TAVo', style(48, 0xffffffff))]),
+        material: PhysicallyBasedMaterial()
+          ..baseColorFactor = vm.Vector4(0.25, 0.55, 1.0, 1.0)
+          ..roughnessFactor = 0.5,
+      ),
+      vm.Matrix4.translationValues(0, 0.005, -0.85)..rotateX(math.pi / 2),
+    );
+    label.highlightColor = vm.Vector4(1.0, 0.85, 0.1, 1.0);
+    add(
+      TextComponent(
+        TextLayout(fonts, [StyledText('TOTAVA', style(36, 0xffffffff))]),
+        material: _textBandsMaterial,
+        anchorY: 1,
+      ),
+      vm.Matrix4.translationValues(-0.95, 1.3, 0.3)..rotateY(-0.5),
+    );
+    add(
+      TextComponent(
+        TextLayout(fonts, [
+          StyledText('AVATo TVA o\u2218', style(14, 0xffffffff)),
+        ]),
+      ),
+      vm.Matrix4.translationValues(0.95, 1.3, 0.3)..rotateY(0.6),
+    );
+    return (
+      scene: scene,
+      camera: PerspectiveCamera(
+        position: vm.Vector3(1.3, 2.0, -3.6),
+        target: vm.Vector3(0, 0.4, 0),
+      ),
+    );
+  }, preload: loadSceneText),
 ];
 
 /// A near red square in front of a far green wall, for the anti-aliasing

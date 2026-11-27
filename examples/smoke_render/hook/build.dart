@@ -20,6 +20,7 @@ void main(List<String> args) {
         'assets/planar_mirror.fmat',
         'assets/decal.fmat',
         'assets/lit_cutout.fmat',
+        'assets/text_material.fmat',
       ],
       assetMode: dataAssetsLane
           ? MaterialAssetMode.dataAssetsRequired
