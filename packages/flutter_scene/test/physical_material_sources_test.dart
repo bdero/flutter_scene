@@ -33,6 +33,14 @@ bool _hasNamedResource(Object? value, String name) {
 /// The backends a lit variant has to compile for.
 const _backends = ['--opengl-es', '--metal-desktop', '--vulkan'];
 
+/// The text entries of the physical opaque material (`text: true`).
+const _physicalOpaqueText = {
+  'PhysicalOpaqueText',
+  'PhysicalOpaqueTextShadow',
+  'PhysicalOpaqueTextCube',
+  'PhysicalOpaqueTextShadowCube',
+};
+
 Future<Object?> _compileReflection(
   Uri impellerc,
   Directory temp,
@@ -123,6 +131,7 @@ void main() {
         'PhysicalOpaqueShadow',
         'PhysicalOpaqueCube',
         'PhysicalOpaqueShadowCube',
+        ..._physicalOpaqueText,
       }),
     );
     final temp = Directory.systemTemp.createTempSync('physical_variants');
@@ -397,20 +406,31 @@ void main() {
           isEmpty,
           reason: 'TextVertex reads no sampler on $backend.',
         );
-        for (final entry in [
-          'flutter_scene_standard_text',
-          'flutter_scene_standard_text_cube',
-          'flutter_scene_standard_text_no_shadow',
-          'flutter_scene_standard_text_no_shadow_cube',
-          'flutter_scene_unlit_text',
-          'flutter_scene_text_depth',
-        ]) {
+        final physical = emitFragmentShaderVariants(
+          _compile('physical_opaque'),
+          generateShadowVariant: true,
+        );
+        final sources = {
+          for (final entry in [
+            'flutter_scene_standard_text',
+            'flutter_scene_standard_text_cube',
+            'flutter_scene_standard_text_no_shadow',
+            'flutter_scene_standard_text_no_shadow_cube',
+            'flutter_scene_unlit_text',
+            'flutter_scene_text_depth',
+            'flutter_scene_text_mask',
+          ])
+            entry: File('shaders/$entry.frag').readAsStringSync(),
+          // The physical extensions on glyphs, the fullest text layout.
+          for (final entry in _physicalOpaqueText) entry: physical[entry]!,
+        };
+        for (final MapEntry(key: entry, value: source) in sources.entries) {
           final reflection =
               await _compileReflection(
                     impellerc,
                     temp,
                     entry,
-                    File('shaders/$entry.frag').readAsStringSync(),
+                    source,
                     backend: backend,
                   )
                   as Map<String, Object?>;
@@ -452,6 +472,8 @@ void main() {
         'PhysicalOpaqueLightmapShadow',
         'PhysicalOpaqueLightmapCube',
         'PhysicalOpaqueLightmapShadowCube',
+        // Glyph quads carry no lightmap, so text takes no lightmap twin.
+        ..._physicalOpaqueText,
       }),
     );
     // The axis adds entries; it does not disturb the ones already shipping.

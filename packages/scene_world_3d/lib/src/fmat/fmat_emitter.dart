@@ -223,6 +223,14 @@ const String kParallaxOcclusionDefine = 'FLUTTER_SCENE_PARALLAX_OCCLUSION';
 /// The bundle entry name of [entryName]'s parallax occlusion twin.
 String parallaxEntryName(String entryName) => '${entryName}Parallax';
 
+/// Compiles a material's text variant (see `FmatMaterial.text`), which
+/// shades glyph quads: `text.glsl` is included, `Surface()` can test for it,
+/// and the output is multiplied by glyph coverage.
+const String kTextDefine = 'FLUTTER_SCENE_TEXT';
+
+/// The bundle entry name of [entryName]'s text variant.
+String textEntryName(String entryName) => '${entryName}Text';
+
 /// Whether the material described by sidecar [metadata] samples the
 /// environment, and so ships a [radianceCubeEntryName] twin.
 bool sidecarSamplesEnvironment(Map<String, Object?> metadata) =>
@@ -465,6 +473,7 @@ String emitFragmentGlsl(
   FmatMaterial material, {
   Iterable<String> defines = const [],
   DepthSurfaceKind? depthSurface,
+  bool text = false,
 }) {
   if (material.domain == FmatDomain.sky) {
     return _emitSkyGlsl(material, defines: defines);
@@ -482,13 +491,17 @@ String emitFragmentGlsl(
   for (final define in defines) {
     sb.writeln('#define $define');
   }
+  if (text) sb.writeln('#define $kTextDefine');
   if (material.shadingModel == FmatShadingModel.physical) {
     sb.writeln('#define FLUTTER_SCENE_PHYSICAL_MATERIAL');
   }
   if (material.shadingModel == FmatShadingModel.shadowCatcher) {
     sb.writeln('#define FLUTTER_SCENE_SHADOW_CATCHER');
   }
-  if (material.engineInputs.contains('filtered_scene_color') ||
+  // A text variant trades the SSAO sampler for its glyph data, which keeps
+  // it inside the lit sampler budget.
+  if (text ||
+      material.engineInputs.contains('filtered_scene_color') ||
       !material.environmentLighting) {
     sb.writeln('#define FLUTTER_SCENE_SKIP_SSAO');
   }
@@ -561,6 +574,7 @@ String emitFragmentGlsl(
     sb.writeln('#define FLUTTER_SCENE_NO_ENGINE_RADIANCE');
   }
   sb.writeln('#include <material_varyings.glsl>');
+  if (text) sb.writeln('#include <text.glsl>');
   sb.writeln('#include <pbr.glsl>');
   if (material.shadingModel != FmatShadingModel.shadowCatcher) {
     sb.writeln('#include <texture.glsl>');
@@ -576,7 +590,9 @@ String emitFragmentGlsl(
   // Only the color entry writes coverage. A depth surface cuts with discard
   // instead, and must not even declare the sample mask: an output it never
   // writes reaches Vulkan and WebGPU as a mask of 0, dropping every sample.
-  if (material.alphaToCoverage && depthSurface == null) {
+  // A text entry's glyph coverage takes its place.
+  final alphaToCoverage = material.alphaToCoverage && !text;
+  if (alphaToCoverage && depthSurface == null) {
     sb.writeln('#include <material_coverage.glsl>');
   }
   if (material.alphaHash) {
@@ -814,12 +830,14 @@ String emitFragmentGlsl(
   sb.writeln();
 
   sb.writeln('void main() {');
+  if (text) {
+    // Before Surface(), whose branches would leave the derivatives
+    // undefined.
+    sb.writeln('  float text_coverage = TextCoverage();');
+  }
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
-  if (material.writesDepthOverride) {
-    sb.writeln('  gl_FragDepth = material.depth_override;');
-  }
-  if (material.alphaToCoverage) {
+  if (alphaToCoverage) {
     // Coverage carries the alpha; the covered samples take the full color.
     sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
     sb.writeln('  material.base_color.a = 1.0;');
@@ -844,6 +862,7 @@ String emitFragmentGlsl(
     );
     sb.writeln('  }');
   }
+  if (text) sb.writeln('  frag_color *= text_coverage;');
   sb.writeln('}');
 
   return sb.toString();
@@ -1531,8 +1550,7 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
     'shading_model': material.shadingModel.name,
     if (!material.environmentLighting) 'environment_lighting': false,
     if (material.alphaToCoverage) 'alpha_to_coverage': true,
-    if (material.alphaHash) 'alpha_hash': true,
-    if (material.writesDepthOverride) 'writes_depth_override': true,
+    if (material.text) 'text': textEntryName(material.name),
     'blending': material.blending.name,
     if (material.blendEquation != null)
       'blend_equation': material.blendEquation!.toJson(),

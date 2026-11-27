@@ -27,8 +27,9 @@ import 'fmat_emitter.dart'
         materialDepthSurfaceKinds,
         lightmapEntryName,
         materialSamplesEnvironment,
-        radianceCubeEntryName;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+        radianceCubeEntryName,
+        textEntryName;
+import '../gpu/web/shader_bundle_generated.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';
@@ -791,15 +792,22 @@ Map<String, String> emitFragmentShaderVariants(
     if (generateParallaxVariant)
       parallaxEntryName(entryName): [...base, kParallaxOcclusionDefine],
   };
+  // A text variant takes the shadow and radiance axes but never a lightmap,
+  // since glyph quads carry no lightmap coordinates.
+  if (material.text) byLightmap[textEntryName(entryName)] = base;
+  final textEntries = <String>{};
   // The unsuffixed entry is the no-shadow fast path. The Shadow entry keeps
   // the complete sampler layout used when the scene binds a shadow atlas.
   final byShadow = <String, List<String>>{};
   byLightmap.forEach((name, defines) {
+    final text = material.text && name == textEntryName(entryName);
     if (generateShadowVariant) {
       byShadow[name] = [...defines, 'FLUTTER_SCENE_SKIP_SHADOWS'];
       byShadow['${name}Shadow'] = defines;
+      if (text) textEntries.addAll([name, '${name}Shadow']);
     } else {
       byShadow[name] = defines;
+      if (text) textEntries.add(name);
     }
   });
   // Cutouts emit all depth passes; opaque lit/physical materials emit
@@ -811,13 +819,18 @@ Map<String, String> emitFragmentShaderVariants(
         depthSurface: kind,
       ),
   };
+  String emit(String name, List<String> defines) {
+    final text = textEntries.contains(name);
+    return defines.isEmpty && !text
+        ? compiled.glsl
+        : emitFragmentGlsl(material, defines: defines, text: text);
+  }
+
   if (!materialSamplesEnvironment(material)) {
     return <String, String>{
       ...depthSurfaces,
       for (final entry in byShadow.entries)
-        entry.key: entry.value.isEmpty
-            ? compiled.glsl
-            : emitFragmentGlsl(material, defines: entry.value),
+        entry.key: emit(entry.key, entry.value),
     };
   }
   // Backends build the prefiltered radiance in one of two layouts and each
@@ -825,12 +838,11 @@ Map<String, String> emitFragmentShaderVariants(
   // the runtime picks from the bound environment.
   final variants = <String, String>{...depthSurfaces};
   byShadow.forEach((name, defines) {
-    variants[name] = defines.isEmpty
-        ? compiled.glsl
-        : emitFragmentGlsl(material, defines: defines);
+    variants[name] = emit(name, defines);
     variants[radianceCubeEntryName(name)] = emitFragmentGlsl(
       material,
       defines: [...defines, kRadianceCubeDefine],
+      text: textEntries.contains(name),
     );
   });
   return variants;

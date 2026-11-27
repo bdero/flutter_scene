@@ -566,10 +566,11 @@ abstract class Material {
   }
 
   /// Whether this material can shade glyph quads, carrying text variants of
-  /// its shaders. A text component under a material without them draws with
-  /// a plain unlit material instead.
-  // TODO(text-fmat-variants): give `.fmat` materials text variants through
-  // a `text: true` opt-in, and raw shader materials a way to supply them.
+  /// its shaders: the built-in unlit and physically based materials, and a
+  /// `.fmat` declaring `text: true`. A text component under a material
+  /// without them draws with a plain unlit material instead.
+  // TODO(text-shader-material): a way for a raw shader material to supply
+  // text variants.
   @internal
   bool get supportsTextGlyphs => _textShaders != null;
 

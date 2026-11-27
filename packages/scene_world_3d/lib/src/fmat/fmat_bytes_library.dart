@@ -95,6 +95,7 @@ final class FmatBytesLibrary {
       );
     }
     material.setDepthSurfaceShadersFromMetadata(metadata, (e) => _library[e]);
+    material.setTextShadersFromMetadata(metadata, (e) => _library[e]);
     if (sourcePath != null) setFmatSourcePath(material, sourcePath);
     _instances.add((entryName: entryName, instance: WeakReference(material)));
     return material;

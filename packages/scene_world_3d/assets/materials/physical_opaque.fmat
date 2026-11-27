@@ -3,6 +3,8 @@ material {
   shading_model: physical,
   blending: opaque,
   culling: back,
+  // Text components keep the extensions on glyphs.
+  text: true,
   parameters: [
     { type: vec4, name: base_color_factor, default: [1, 1, 1, 1] },
     { type: float, name: metallic_factor, default: 1 },

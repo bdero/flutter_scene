@@ -126,6 +126,7 @@ into one bundle; each becomes an entry keyed by its `name`.
 | `parameters` | list of objects | `[]` | The material's parameters (see below). |
 | `engine_inputs` | list of `scene_color`, `scene_depth`, `planar_reflection` | `[]` | Per-frame engine textures the shader samples (see below). Surface materials, `lit` or `unlit` (`planar_reflection` is lit only). |
 | `scene_color_reach` | number | unbounded | How far past its own surface the shader samples, in local units. Lets readers whose screen rects are disjoint share one scene-color capture. Requires `engine_inputs`. |
+| `text` | boolean | `false` | Also build a text variant, so a text component can shade its glyphs with the material. The variant runs the same `Surface()` with `FLUTTER_SCENE_TEXT` defined (test it with `#ifdef` to read glyph-only inputs), multiplies the output by glyph coverage, and leaves out SSAO to stay in the sampler budget. On glyph quads `GetUV0()` spans the whole text's box and `GetUV1()` each glyph, and the vertex color carries the run's color. Not yet with a `vertex` block, `varyings`, `attributes` or `instance_attributes`. |
 
 ## Engine inputs (`engine_inputs`)
 

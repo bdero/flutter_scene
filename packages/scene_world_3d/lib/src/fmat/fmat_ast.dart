@@ -361,11 +361,7 @@ class FmatMaterial {
     this.environmentLighting = true,
     this.directionalLight = true,
     this.alphaToCoverage = false,
-    this.alphaHash = false,
-    this.writesDepthOverride = false,
-    this.depthNormalSurface = false,
-    this.vertexDisplacesPosition = true,
-    this.blendEquation,
+    this.text = false,
   });
 
   final String name;
@@ -389,26 +385,11 @@ class FmatMaterial {
   /// such as foliage cards.
   final bool alphaToCoverage;
 
-  /// Whether an opaque material uses scale-adaptive hashed alpha testing
-  /// (`alpha_hash:`, default false) for sort-free, depth-writing stochastic
-  /// transparency.
-  final bool alphaHash;
-
-  /// Whether `Surface()` may override fragment depth via `material.depth_override`
-  /// (`writes_depth_override:`, default false), emitted as `gl_FragDepth` in
-  /// color and depth/shadow passes. Opt-in so standard materials retain Early-Z.
-  final bool writesDepthOverride;
-
-  /// Whether an opaque lit/physical material emits a `DepthNormalSurface`
-  /// prepass shader (`depth_normal_surface:`, default false) so procedural
-  /// normals, roughness, and metallic feed SSR and SSGI.
-  final bool depthNormalSurface;
-
-  /// Whether a `vertex { }` stage may displace vertex positions
-  /// (`vertex_displaces_position:`, default true when a vertex block exists).
-  /// Authors with varying-only vertex hooks can set this to false so depth and
-  /// shadow passes stay on the engine's position-only fast path.
-  final bool vertexDisplacesPosition;
+  /// Whether the material also ships a text variant (`text:`, default
+  /// false), so a text component can shade glyph quads with it. The variant
+  /// runs the same `Surface()` with `FLUTTER_SCENE_TEXT` defined, and
+  /// multiplies its output by glyph coverage.
+  final bool text;
 
   /// The rendering contract this `.fmat` targets (surface material or sky).
   final FmatDomain domain;

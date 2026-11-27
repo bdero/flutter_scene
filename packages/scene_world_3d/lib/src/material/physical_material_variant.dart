@@ -319,6 +319,17 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
             require(radianceCubeEntryName(entry)),
             shadow: require(radianceCubeEntryName('${entry}Shadow')),
           );
+    // Glyph quads have no lightmap, so both opaque variants share the
+    // unlightmapped text entries.
+    final text = metadata['text'];
+    if (text is String) {
+      material.setTextFragmentShaders(
+        require(text),
+        shadow: require('${text}Shadow'),
+        cube: require(radianceCubeEntryName(text)),
+        cubeShadow: require(radianceCubeEntryName('${text}Shadow')),
+      );
+    }
     material.updateDescriptor(descriptor);
     return material;
   }

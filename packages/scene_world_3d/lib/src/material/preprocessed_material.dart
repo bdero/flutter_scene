@@ -1,27 +1,24 @@
 import 'dart:math' as math;
 
-import 'dart:typed_data';
-import 'package:scene_core/src/base/foundation.dart';
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
-import 'package:scene_world_3d/src/geometry/geometry.dart' show Geometry;
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/render/render_pass_compat.dart'
-    show supportsNativeMinMaxBlend;
-import 'package:scene_world_3d/src/hot_reload/hot_reloadable_fmat.dart';
-import 'package:scene_world_3d/src/light.dart';
-import 'package:scene_world_3d/src/material/blend_state.dart';
-import 'package:scene_world_3d/src/material/engine_lighting.dart';
-import 'package:scene_world_3d/src/material/environment.dart';
-import 'package:scene_world_3d/src/material/instance_attributes.dart';
-import 'package:scene_world_3d/src/material/vertex_attributes.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/material/material_parameters.dart';
-import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/render/custom_render_pass.dart';
-import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
-import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
-import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/fmat/fmat_ast.dart';
+import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
+    show radianceCubeEntryName, sidecarSamplesEnvironment;
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
+import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/engine_lighting.dart';
+import 'package:flutter_scene/src/material/environment.dart';
+import 'package:flutter_scene/src/material/instance_attributes.dart';
+import 'package:flutter_scene/src/material/vertex_attributes.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/material_parameters.dart';
+import 'package:flutter_scene/src/material/physically_based_material.dart';
+import 'package:flutter_scene/src/render/custom_render_pass.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:vector_math/vector_math.dart' show Vector3;
+import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
 /// metadata (produced at build time by `buildMaterials`).
@@ -214,6 +211,53 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     _cubeFragmentShader = shader;
     _cubeShadowFragmentShader = shadow;
   }
+
+  gpu.Shader? _textShader;
+  gpu.Shader? _textShadowShader;
+  gpu.Shader? _textCubeShader;
+  gpu.Shader? _textCubeShadowShader;
+
+  /// Sets the text variants (a `.fmat` declaring `text: true`), which shade
+  /// glyph quads: [shader] and its twins for a bound shadow atlas and for
+  /// cube radiance, matching the twins of the main entry.
+  @internal
+  void setTextFragmentShaders(
+    gpu.Shader shader, {
+    gpu.Shader? shadow,
+    gpu.Shader? cube,
+    gpu.Shader? cubeShadow,
+  }) {
+    _textShader = shader;
+    _textShadowShader = shadow;
+    _textCubeShader = cube;
+    _textCubeShadowShader = cubeShadow;
+  }
+
+  /// Sets the text variant the sidecar [metadata] names (`text`) and its
+  /// cube twin when the material samples the environment, looking each up
+  /// with [shaderFor].
+  // TODO(text-fmat-hot-reload): a hot reload keeps the text variants it
+  // loaded with, as it keeps the cube twin.
+  @internal
+  void setTextShadersFromMetadata(
+    Map<String, Object?> metadata,
+    gpu.Shader? Function(String entryName) shaderFor,
+  ) {
+    final entry = metadata['text'];
+    if (entry is! String) return;
+    gpu.Shader require(String name) =>
+        shaderFor(name) ??
+        (throw StateError('Text shader entry "$name" is missing.'));
+    setTextFragmentShaders(
+      require(entry),
+      cube: sidecarSamplesEnvironment(metadata)
+          ? require(radianceCubeEntryName(entry))
+          : null,
+    );
+  }
+
+  @override
+  bool get supportsTextGlyphs => _textShader != null;
 
   Map<DepthSurfaceKind, gpu.Shader>? _depthSurfaceShaders;
 
@@ -426,6 +470,15 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   @override
   gpu.Shader fragmentShaderForLighting(Lighting lighting) {
     final shadow = lighting.shadowMap != null;
+    final text = lighting.drawsTextGlyphs ? _textShader : null;
+    if (text != null) {
+      if (usesRadianceCubeVariant(lighting)) {
+        return shadow
+            ? (_textCubeShadowShader ?? _textCubeShader!)
+            : _textCubeShader!;
+      }
+      return shadow ? (_textShadowShader ?? text) : text;
+    }
     // The layout variant wins over the shadow one: a shadow variant in the
     // wrong layout would be handed a texture its sampler cannot read, while
     // dropping the shadow variant only loses the shadow term.
@@ -714,6 +767,9 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     pass.setCullMode(renderCullMode);
     pass.setWindingOrder(gpu.WindingOrder.counterClockwise);
     final shader = fragmentShaderForLighting(lighting);
+    // A text variant swaps SSAO for glyph data and never takes the lightmap.
+    final text = lighting.drawsTextGlyphs && _textShader != null;
+    final lightmap = usesLightmapVariant && !text;
 
     if (shadingModel == FmatShadingModel.shadowCatcher) {
       _packEngineFragInfo(lighting, lighting.environmentMap);
@@ -764,14 +820,15 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
           lighting,
           env,
           bindSsao:
+              !text &&
               _environmentLighting &&
               !_sceneInputs.contains(RenderInput.filteredSceneColor),
           bindEnvironment: _environmentLighting,
           bindShadows: lighting.shadowMap != null,
-          bindDiffuseSh: !usesLightmapVariant,
+          bindDiffuseSh: !lightmap,
           cubeShader: usesRadianceCubeVariant(lighting),
         );
-        if (usesLightmapVariant) {
+        if (lightmap) {
           bindLightmap(pass, shader, transientsBuffer);
         }
         if (_usesPlanarReflection) {

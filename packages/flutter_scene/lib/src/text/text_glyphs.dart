@@ -12,6 +12,8 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/render/custom_render_pass.dart'
+    show RenderInput;
 import 'package:flutter_scene/src/render/depth_raster.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -367,6 +369,35 @@ class TextGlyphMaterial extends Material {
 
   @override
   gpu.CompareFunction get depthCompare => surface.depthCompare;
+
+  // What the encoder reads to prepare and bind the surface's own shading:
+  // the debug view block its shaders declare, the bundle it waits on, and
+  // the scene inputs it samples.
+  @override
+  bool get participatesInDebugViews => surface.participatesInDebugViews;
+
+  @override
+  bool get awaitsDeferredResources => surface.awaitsDeferredResources;
+
+  @override
+  bool get drawsNothing => surface.drawsNothing;
+
+  @override
+  bool get displayReferred => surface.displayReferred;
+
+  @override
+  Set<RenderInput> get sceneInputs => surface.sceneInputs;
+
+  @override
+  bool get usesPlanarReflection => surface.usesPlanarReflection;
+
+  @override
+  double? get sceneColorSampleBoundsExpansion =>
+      surface.sceneColorSampleBoundsExpansion;
+
+  @override
+  double get sceneColorSampleFilterLodFraction =>
+      surface.sceneColorSampleFilterLodFraction;
 
   @override
   gpu.Shader fragmentShaderForLighting(Lighting lighting) =>

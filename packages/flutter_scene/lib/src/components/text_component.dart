@@ -19,9 +19,9 @@ import 'package:flutter_scene/src/text/text_glyphs.dart';
 /// by [material] in its text variant: the material's own surface and
 /// lighting, multiplied by each pixel's glyph coverage, blended over the
 /// scene and casting glyph-shaped shadows. Each run's color multiplies the
-/// material's base color through the vertex color. [UnlitMaterial] and
-/// `PhysicallyBasedMaterial` have text variants; any other material draws as
-/// a plain unlit one. Texture coordinates span the layout's box, so a
+/// material's base color through the vertex color. [UnlitMaterial],
+/// `PhysicallyBasedMaterial` and any `.fmat` declaring `text: true` have
+/// text variants; any other material draws as a plain unlit one. Texture coordinates span the layout's box, so a
 /// texture stretches across the whole text, and the second set spans each
 /// glyph.
 ///
@@ -173,7 +173,7 @@ class TextComponent extends MeshComponent {
     if (_warned.add(material.runtimeType)) {
       debugPrint(
         'TextComponent: ${material.runtimeType} has no text variant, so its '
-        'text draws unlit. TODO(text-fmat-variants).',
+        'text draws unlit. A .fmat material takes one with `text: true`.',
       );
     }
     return _fallbacks[material] ??= UnlitMaterial();

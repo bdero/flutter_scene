@@ -27,10 +27,11 @@ import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
         kRadianceCubeDefine,
         materialDepthSurfaceKinds,
         materialSamplesEnvironment,
-        radianceCubeEntryName;
-import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
-import 'package:scene_world_3d/src/importer/build_cache.dart';
-import 'package:scene_world_3d/src/shader_reflection/shader_diagnostics.dart';
+        radianceCubeEntryName,
+        textEntryName;
+import 'package:flutter_scene/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:flutter_scene/src/importer/build_cache.dart';
+import 'package:flutter_scene/src/shader_reflection/shader_diagnostics.dart';
 
 /// A failed `.fmat` runtime compile. A parse error surfaces as the underlying
 /// [FmatException]; this carries impellerc's GLSL errors.
@@ -149,6 +150,11 @@ final class FmatRuntimeCompiler {
         '${stat.modified.microsecondsSinceEpoch}';
   }();
 
+  static String _textEntry(String entryName, bool cube) {
+    final text = textEntryName(entryName);
+    return cube ? radianceCubeEntryName(text) : text;
+  }
+
   Future<FmatCompileResult> _compileToCache(
     FmatCompilation compiled,
     Directory entryDir,
@@ -188,15 +194,31 @@ final class FmatRuntimeCompiler {
             ),
           ),
         },
-      for (final kind in materialDepthSurfaceKinds(compiled.material))
-        depthSurfaceEntryName(compiled.material, kind): {
-          'type': 'fragment',
-          'file': _writeShader(
-            genDir,
-            '${depthSurfaceEntryName(compiled.material, kind)}.frag',
-            emitFragmentGlsl(compiled.material, depthSurface: kind),
-          ),
-        },
+      // The text variant and its cube twin, as the offline build emits them.
+      if (compiled.material.text)
+        for (final cube in [false, if (needsCube) true])
+          _textEntry(entryName, cube): {
+            'type': 'fragment',
+            'file': _writeShader(
+              genDir,
+              '${_textEntry(entryName, cube)}.frag',
+              emitFragmentGlsl(
+                compiled.material,
+                defines: [..._shadedDefines, if (cube) kRadianceCubeDefine],
+                text: true,
+              ),
+            ),
+          },
+      if (materialHasDepthSurface(compiled.material))
+        for (final kind in DepthSurfaceKind.values)
+          depthSurfaceEntryName(compiled.material, kind): {
+            'type': 'fragment',
+            'file': _writeShader(
+              genDir,
+              '${depthSurfaceEntryName(compiled.material, kind)}.frag',
+              emitFragmentGlsl(compiled.material, depthSurface: kind),
+            ),
+          },
       for (final MapEntry(key: vertexEntry, value: vertexGlsl)
           in compiled.vertexGlsl.entries)
         vertexEntry: {

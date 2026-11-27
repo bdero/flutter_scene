@@ -514,6 +514,7 @@ class _ValueParser {
 // ---------------------------------------------------------------------------
 
 const _reservedNames = <String>{
+  'glyph_data',
   'frag_info',
   'FragInfo',
   'frag_color',
@@ -580,10 +581,7 @@ FmatMaterial _build(
     'environment_lighting',
     'directional_light',
     'alpha_to_coverage',
-    'alpha_hash',
-    'writes_depth_override',
-    'depth_normal_surface',
-    'vertex_displaces_position',
+    'text',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -680,55 +678,34 @@ FmatMaterial _build(
     );
   }
 
-  final alphaHashValue = tree['alpha_hash'];
-  if (alphaHashValue != null && alphaHashValue is! bool) {
-    throw FmatException('`alpha_hash` must be a boolean.', fileName: fileName);
+  final textValue = tree['text'];
+  if (textValue != null && textValue is! bool) {
+    throw FmatException('`text` must be a boolean.', fileName: fileName);
   }
-  final alphaHash = alphaHashValue as bool? ?? false;
-  if (alphaHash &&
-      (blending != FmatBlending.opaque ||
-          shadingModel == FmatShadingModel.shadowCatcher)) {
-    throw FmatException(
-      '`alpha_hash` needs `blending: opaque`; blended materials '
-      'already use their alpha.',
-      fileName: fileName,
-    );
+  final text = textValue as bool? ?? false;
+  if (text) {
+    if (domain != FmatDomain.surface ||
+        shadingModel == FmatShadingModel.shadowCatcher) {
+      throw FmatException(
+        '`text` needs a surface material that is `lit`, `physical` or '
+        '`unlit`.',
+        fileName: fileName,
+      );
+    }
+    // TODO(text-fmat-vertex): a text vertex stage for `vertex { }` blocks,
+    // custom varyings and attributes, which glyph quads cannot feed today.
+    if (vertex != null ||
+        tree['varyings'] != null ||
+        tree['attributes'] != null ||
+        tree['instance_attributes'] != null) {
+      throw FmatException(
+        '`text` materials cannot declare a `vertex` block, `varyings`, '
+        '`attributes` or `instance_attributes` yet, since glyph quads draw '
+        'through the engine\'s text vertex stage.',
+        fileName: fileName,
+      );
+    }
   }
-  if (alphaHash && alphaToCoverage) {
-    throw FmatException(
-      '`alpha_hash` and `alpha_to_coverage` cannot both be true.',
-      fileName: fileName,
-    );
-  }
-
-  final writesDepthOverrideValue = tree['writes_depth_override'];
-  if (writesDepthOverrideValue != null && writesDepthOverrideValue is! bool) {
-    throw FmatException(
-      '`writes_depth_override` must be a boolean.',
-      fileName: fileName,
-    );
-  }
-  final writesDepthOverride = writesDepthOverrideValue as bool? ?? false;
-
-  final depthNormalSurfaceValue = tree['depth_normal_surface'];
-  if (depthNormalSurfaceValue != null && depthNormalSurfaceValue is! bool) {
-    throw FmatException(
-      '`depth_normal_surface` must be a boolean.',
-      fileName: fileName,
-    );
-  }
-  final depthNormalSurface = depthNormalSurfaceValue as bool? ?? false;
-
-  final vertexDisplacesPositionValue = tree['vertex_displaces_position'];
-  if (vertexDisplacesPositionValue != null &&
-      vertexDisplacesPositionValue is! bool) {
-    throw FmatException(
-      '`vertex_displaces_position` must be a boolean.',
-      fileName: fileName,
-    );
-  }
-  final vertexDisplacesPosition =
-      vertexDisplacesPositionValue as bool? ?? (vertex != null);
 
   final directionalLightValue = tree['directional_light'];
   if (directionalLightValue != null && directionalLightValue is! bool) {
@@ -1074,10 +1051,7 @@ FmatMaterial _build(
     environmentLighting: environmentLighting,
     directionalLight: directionalLight,
     alphaToCoverage: alphaToCoverage,
-    alphaHash: alphaHash,
-    writesDepthOverride: writesDepthOverride,
-    depthNormalSurface: depthNormalSurface,
-    vertexDisplacesPosition: vertexDisplacesPosition,
+    text: text,
   );
 }
 

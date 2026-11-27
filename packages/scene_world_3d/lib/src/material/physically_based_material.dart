@@ -1717,18 +1717,23 @@ class PhysicallyBasedMaterial extends Material {
     return _preparedVariant?.fragmentShader ?? super.fragmentShader;
   }
 
-  // TODO(text-physical-extensions): text draws with the standard shading,
-  // so clearcoat, sheen, transmission and the other extensions are left off
-  // glyphs. Give the physical bundle text variants to keep them.
-  @override
-  gpu.Shader fragmentShaderForLighting(Lighting lighting) {
-    if (lighting.drawsTextGlyphs) {
-      return super.fragmentShaderForLighting(lighting);
-    }
+  // The prepared physical variant draws this material, glyph quads included
+  // when it has text variants (the opaque one does).
+  // TODO(text-transmission): transmissive text draws with the standard
+  // shading, as the transmission bundle entry has no text variant.
+  PhysicalMaterialVariant? _variantFor(Lighting lighting) {
     _ensurePreparedVariant();
-    return _preparedVariant?.fragmentShaderForLighting(lighting) ??
-        super.fragmentShaderForLighting(lighting);
+    final variant = _preparedVariant;
+    if (lighting.drawsTextGlyphs && !(variant?.supportsTextGlyphs ?? false)) {
+      return null;
+    }
+    return variant;
   }
+
+  @override
+  gpu.Shader fragmentShaderForLighting(Lighting lighting) =>
+      _variantFor(lighting)?.fragmentShaderForLighting(lighting) ??
+      super.fragmentShaderForLighting(lighting);
 
   // The filtered pyramid is only sampled when the lod fraction is nonzero
   // (a rough surface behind a refractive index), so smooth glass declares
@@ -1774,9 +1779,8 @@ class PhysicallyBasedMaterial extends Material {
     TransientWriter transientsBuffer,
     Lighting lighting,
   ) {
-    _ensurePreparedVariant();
     final text = lighting.drawsTextGlyphs;
-    final prepared = text ? null : _preparedVariant;
+    final prepared = _variantFor(lighting);
     if (prepared != null) {
       prepared
         ..name = name

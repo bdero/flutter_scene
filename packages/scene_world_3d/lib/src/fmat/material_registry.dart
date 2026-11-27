@@ -266,6 +266,10 @@ final class FmatMaterialRegistry {
       metadata,
       (entry) => shaderLibrary[entry],
     );
+    material.setTextShadersFromMetadata(
+      metadata,
+      (entry) => shaderLibrary[entry],
+    );
     _fmatSourcePaths[material] = sourcePath;
     // Track for in-place hot reload: a `.fmat` edit refreshes this material
     // from its regenerated sidecar without rebuilding the scene. Debug-only.
