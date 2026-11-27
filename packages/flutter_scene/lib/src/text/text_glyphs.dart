@@ -201,6 +201,82 @@ final class TextGlyphs {
   }
 }
 
+/// An outline drawn around a text's glyphs, beneath them, crisp at any
+/// scale.
+@immutable
+final class TextOutline {
+  const TextOutline({required this.width, this.color = 0xff000000});
+
+  /// How far it reaches outside the glyphs, in layout units.
+  final double width;
+
+  /// Its color, ARGB in sRGB like `TextRunStyle.color`.
+  final int color;
+}
+
+/// A soft shadow beneath a text's glyphs; with no offset and a bright
+/// color, a glow.
+@immutable
+final class TextShadow {
+  const TextShadow({
+    this.dx = 0,
+    this.dy = 0,
+    this.blur = 0,
+    this.spread = 0,
+    this.color = 0x80000000,
+  });
+
+  /// Its offset from the glyphs in layout units, x right and y down.
+  final double dx, dy;
+
+  /// How far its edge fades either side, in layout units.
+  final double blur;
+
+  /// How far it grows past the glyphs before fading, in layout units.
+  final double spread;
+
+  /// Its color, ARGB in sRGB like `TextRunStyle.color`.
+  final int color;
+}
+
+/// The `TextEffectInfo` block the text variants read for [outline] and
+/// [shadow] at [scale] local units per layout unit, and how far the effects
+/// reach past the glyphs in local units.
+@internal
+({Float32List info, double reach}) packTextEffects(
+  TextOutline? outline,
+  TextShadow? shadow,
+  double scale,
+) {
+  final info = Float32List(16);
+  void color(int at, int argb) {
+    final a = ((argb >> 24) & 0xff) / 255;
+    info[at] = TextGlyphs._linear((argb >> 16) & 0xff) * a;
+    info[at + 1] = TextGlyphs._linear((argb >> 8) & 0xff) * a;
+    info[at + 2] = TextGlyphs._linear(argb & 0xff) * a;
+    info[at + 3] = a;
+  }
+
+  var reach = 0.0;
+  if (outline != null && outline.width > 0) {
+    color(0, outline.color);
+    info[8] = outline.width * scale;
+    reach = outline.width;
+  }
+  if (shadow != null) {
+    color(4, shadow.color);
+    info[9] = shadow.spread * scale;
+    info[10] = shadow.blur * scale;
+    // Layout y runs down and the local plane's up.
+    info[12] = shadow.dx * scale;
+    info[13] = -shadow.dy * scale;
+    final offset = math.sqrt(shadow.dx * shadow.dx + shadow.dy * shadow.dy);
+    reach = math.max(reach, offset + shadow.spread + shadow.blur);
+  }
+  info[11] = reach > 0 ? 1 : 0;
+  return (info: info, reach: reach * scale);
+}
+
 /// Glyph quads for one glyph data page, expanded by `TextVertex` from
 /// per-glyph records on the owning node's local XY plane.
 ///
@@ -214,7 +290,12 @@ final class TextGlyphs {
 // or text carries none of their entries.
 @internal
 class TextGlyphGeometry extends Geometry {
-  TextGlyphGeometry(this.records, this.uvBox, vm.Aabb3? bounds) {
+  TextGlyphGeometry(
+    this.records,
+    this.uvBox,
+    vm.Aabb3? bounds, {
+    this.effectReach = 0,
+  }) {
     setVertexShader(baseShaderLibrary['TextVertex']!);
     final quad = _sharedQuad();
     setVertices(quad.vertices, 4);
@@ -230,6 +311,10 @@ class TextGlyphGeometry extends Geometry {
 
   /// The glyph records, [kTextGlyphFloats] floats each.
   final Float32List records;
+
+  /// How far the text's effects reach past its glyphs, in local units;
+  /// each quad grows by it.
+  final double effectReach;
 
   /// See [TextGlyphs.uvBox].
   final Float32List uvBox;
@@ -284,6 +369,7 @@ class TextGlyphGeometry extends Geometry {
     info[45] = currentDrawDepthOffset[1];
     info[46] = 0;
     info[47] = 0;
+    info[48] = effectReach;
     pass.bindUniform(
       vertexShader.cachedUniformSlot('FrameInfo'),
       transientsBuffer.emplace(scratchBytesOf(info)),
@@ -326,7 +412,7 @@ class TextGlyphGeometry extends Geometry {
   }
 }
 
-final Float32List _frameInfoScratch = Float32List(48);
+final Float32List _frameInfoScratch = Float32List(52);
 
 final VertexLayoutDescriptor _kTextLayout = VertexLayoutDescriptor(
   buffers: [
@@ -368,9 +454,12 @@ final VertexLayoutDescriptor _kTextLayout = VertexLayoutDescriptor(
 /// [surface] before binding it with the glyph data of [page].
 @internal
 class TextGlyphMaterial extends Material {
-  TextGlyphMaterial(this.surface, this.page) {
+  TextGlyphMaterial(this.surface, this.page, {Float32List? effects})
+    : effects = effects ?? _noEffects {
     name = surface.name;
   }
+
+  static final Float32List _noEffects = Float32List(16);
 
   /// The material shading the glyphs, which must support text
   /// ([Material.supportsTextGlyphs]).
@@ -378,6 +467,9 @@ class TextGlyphMaterial extends Material {
 
   /// The glyph data page the quads read.
   final GlyphDataPage page;
+
+  /// The `TextEffectInfo` block (see [packTextEffects]).
+  final Float32List effects;
 
   // A linear sampler leaves float glyph data incomplete on WebGL2.
   static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
@@ -455,7 +547,12 @@ class TextGlyphMaterial extends Material {
       ..modelScaleZ = modelScaleZ;
     _asText(lighting, () {
       surface.bind(pass, transientsBuffer, lighting);
-      _bindGlyphData(pass, surface.fragmentShaderForLighting(lighting));
+      final shader = surface.fragmentShaderForLighting(lighting);
+      _bindGlyphData(pass, shader);
+      pass.bindUniform(
+        shader.cachedUniformSlot('TextEffectInfo'),
+        transientsBuffer.emplace(scratchBytesOf(effects)),
+      );
     });
   }
 

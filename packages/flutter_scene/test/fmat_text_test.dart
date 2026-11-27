@@ -73,10 +73,10 @@ void main() {
       // Coverage is taken before Surface() can branch, and the cutout's
       // alpha to coverage gives way to it.
       expect(
-        glsl.indexOf('TextCoverage()'),
+        glsl.indexOf('TextBegin()'),
         lessThan(glsl.indexOf('  Surface(material);')),
       );
-      expect(glsl, contains('frag_color *= text_coverage;'));
+      expect(glsl, contains('TextFinish(frag_color, text_coverage)'));
       expect(glsl, isNot(contains('ApplyAlphaToCoverage')));
     }
     // The plain entries are unchanged.

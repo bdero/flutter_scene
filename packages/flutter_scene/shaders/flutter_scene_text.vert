@@ -24,6 +24,8 @@ uniform FrameInfo {
   vec4 uv_box;
   // The material's depth-layer offset (xy), see ApplyDepthOffset.
   vec4 depth_offset;
+  // x how far the text's effects reach past its glyphs, in local units.
+  vec4 effect;
 }
 frame_info;
 
@@ -49,11 +51,17 @@ out highp vec3 v_pixel_to_em2;
 // The position in font units, interpolated, for passes that cannot use the
 // pixel map (see text.glsl).
 out highp vec2 v_em;
+// Font units per local unit along the glyph's axes.
+out highp float v_local_to_em;
 
 void main() {
   mat4 model = frame_info.model_transform;
   mat4 m = frame_info.camera_transform * model;
-  vec2 em = mix(i_extents.xy, i_extents.zw, corner);
+  // Font units per local unit; the axes are an equal, orthogonal pair.
+  float local_to_em = 1.0 / max(length(i_axes.xy), 1.0e-12);
+  // The quad grows to hold the effects drawn beneath the glyph.
+  float reach = frame_info.effect.x * local_to_em;
+  vec2 em = mix(i_extents.xy - reach, i_extents.zw + reach, corner);
   vec3 position =
       i_origin.xyz + vec3(i_axes.xy * em.x + i_axes.zw * em.y, 0.0);
 
@@ -105,6 +113,7 @@ void main() {
   v_texture_coords_1 = (v_em - i_extents.xy) / max(i_extents.zw - i_extents.xy, 1e-6);
   v_color = i_color;
   v_glyph = i_glyph;
+  v_local_to_em = local_to_em;
 
   // Font units to target pixels as a projective map: font units to clip
   // (the record's axes and origin through the model and camera, keeping

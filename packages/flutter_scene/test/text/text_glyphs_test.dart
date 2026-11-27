@@ -142,4 +142,25 @@ void main() {
     expect(r[19], closeTo(0x80 / 255, 1e-6));
     expect(r[16], greaterThanOrEqualTo(0));
   });
+  test('effects pack in local units with linear premultiplied colors', () {
+    final packed = packTextEffects(
+      const TextOutline(width: 2, color: 0xffffffff),
+      const TextShadow(dx: 3, dy: 4, blur: 1, spread: 0.5, color: 0x80000000),
+      0.1,
+    );
+    final info = packed.info;
+    expect(info.sublist(0, 4), [1, 1, 1, 1]);
+    expect(info.sublist(4, 8), [0, 0, 0, closeTo(0x80 / 255, 1e-6)]);
+    expect(info[8], closeTo(0.2, 1e-6));
+    expect(info[9], closeTo(0.05, 1e-6));
+    expect(info[10], closeTo(0.1, 1e-6));
+    expect(info[11], 1);
+    // Layout y runs down, the local plane's up.
+    expect([info[12], info[13]], [closeTo(0.3, 1e-6), closeTo(-0.4, 1e-6)]);
+    // The shadow reaches past the outline: its offset, spread and blur.
+    expect(packed.reach, closeTo((5 + 0.5 + 1) * 0.1, 1e-9));
+    final none = packTextEffects(null, null, 1);
+    expect(none.reach, 0);
+    expect(none.info[11], 0);
+  });
 }

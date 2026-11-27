@@ -833,7 +833,7 @@ String emitFragmentGlsl(
   if (text) {
     // Before Surface(), whose branches would leave the derivatives
     // undefined.
-    sb.writeln('  float text_coverage = TextCoverage();');
+    sb.writeln('  float text_coverage = TextBegin();');
   }
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
@@ -862,7 +862,9 @@ String emitFragmentGlsl(
     );
     sb.writeln('  }');
   }
-  if (text) sb.writeln('  frag_color *= text_coverage;');
+  if (text) {
+    sb.writeln('  frag_color = TextFinish(frag_color, text_coverage);');
+  }
   sb.writeln('}');
 
   return sb.toString();

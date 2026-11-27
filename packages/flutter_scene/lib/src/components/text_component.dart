@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:scene_text/scene_text.dart';
+import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/components/mesh_component.dart';
 import 'package:flutter_scene/src/material/material.dart';
@@ -26,6 +27,10 @@ import 'package:flutter_scene/src/text/text_glyphs.dart';
 /// texture stretches across the whole text, and the second set spans each
 /// glyph.
 ///
+/// [outline] and [shadow] draw beneath the glyphs in the same draw: an
+/// outline crisp at any scale, and a soft shadow or glow from the glyphs'
+/// exact distance field.
+///
 /// [layoutScale] is local units per layout unit, so 16 unit text stands
 /// 0.16 units tall at the default 0.01. The point of the layout's box at
 /// ([anchorX], [anchorY]), fractions from its top left, sits at the node's
@@ -39,11 +44,15 @@ class TextComponent extends MeshComponent {
     double layoutScale = 0.01,
     double anchorX = 0.5,
     double anchorY = 0.5,
+    TextOutline? outline,
+    TextShadow? shadow,
   }) : _layout = layout,
        _material = material ?? UnlitMaterial(),
        _layoutScale = layoutScale,
        _anchorX = anchorX,
        _anchorY = anchorY,
+       _outline = outline,
+       _shadow = shadow,
        super(Mesh.primitives(primitives: []));
 
   TextLayout _layout;
@@ -91,6 +100,25 @@ class TextComponent extends MeshComponent {
   set anchorY(double value) {
     if (value == _anchorY) return;
     _anchorY = value;
+    _invalidate();
+  }
+
+  TextOutline? _outline;
+  TextShadow? _shadow;
+
+  /// An outline around the glyphs, drawn beneath them in its own color.
+  TextOutline? get outline => _outline;
+  set outline(TextOutline? value) {
+    if (identical(value, _outline)) return;
+    _outline = value;
+    _invalidate();
+  }
+
+  /// A soft shadow or glow beneath the glyphs and their outline.
+  TextShadow? get shadow => _shadow;
+  set shadow(TextShadow? value) {
+    if (identical(value, _shadow)) return;
+    _shadow = value;
     _invalidate();
   }
 
@@ -143,6 +171,16 @@ class TextComponent extends MeshComponent {
       anchorY: _anchorY,
     );
     final surface = _surfaceFor(_material);
+    final effects = packTextEffects(_outline, _shadow, _layoutScale);
+    final reach = effects.reach;
+    final glyphBounds = glyphs.bounds;
+    // Culling sees the effects too.
+    final bounds = glyphBounds == null || reach == 0
+        ? glyphBounds
+        : vm.Aabb3.minMax(
+            glyphBounds.min - vm.Vector3(reach, reach, 0),
+            glyphBounds.max + vm.Vector3(reach, reach, 0),
+          );
     _pages = {
       ...glyphs.pages.keys,
       ...glyphs.colorPages.keys,
@@ -151,9 +189,16 @@ class TextComponent extends MeshComponent {
       primitives: [
         for (final MapEntry(key: page, value: records) in glyphs.pages.entries)
           MeshPrimitive(
-            TextGlyphGeometry(records, glyphs.uvBox, glyphs.bounds),
-            TextGlyphMaterial(surface, page),
+            TextGlyphGeometry(
+              records,
+              glyphs.uvBox,
+              bounds,
+              effectReach: reach,
+            ),
+            TextGlyphMaterial(surface, page, effects: effects.info),
           ),
+        // TODO(text-color-glyph-effects): outlines and shadows under color
+        // glyphs.
         for (final MapEntry(key: page, value: records)
             in glyphs.colorPages.entries)
           MeshPrimitive(

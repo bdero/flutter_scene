@@ -57,7 +57,7 @@ highp vec3 LinearToSRGB(highp vec3 color) {
 void main() {
 #ifdef FLUTTER_SCENE_TEXT
   // Derivatives first, in uniform control flow.
-  float text_coverage = TextCoverage();
+  float text_coverage = TextBegin();
 #endif
   vec4 vertex_color = mix(vec4(1), v_color, frag_info.vertex_color_weight);
   highp vec2 uv = MaterialTextureUv(texture_transform.uv_transform,
@@ -105,6 +105,6 @@ void main() {
   frag_color *= LodFadeOpacity(frag_info.fade);
 #ifdef FLUTTER_SCENE_TEXT
   // Premultiplied, so coverage scales color and alpha alike.
-  frag_color *= text_coverage;
+  frag_color = TextFinish(frag_color, text_coverage);
 #endif
 }

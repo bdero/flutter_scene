@@ -185,7 +185,7 @@ void Surface(inout MaterialInputs material) {
 void main() {
 #ifdef FLUTTER_SCENE_TEXT
   // Derivatives first, in uniform control flow.
-  float text_coverage = TextCoverage();
+  float text_coverage = TextBegin();
 #endif
   MaterialInputs material = InitMaterialInputs();
   Surface(material);
@@ -202,6 +202,6 @@ void main() {
   frag_color *= LodFadeOpacity(frag_info.fade);
 #ifdef FLUTTER_SCENE_TEXT
   // Premultiplied, so coverage scales color and alpha alike.
-  frag_color *= text_coverage;
+  frag_color = TextFinish(frag_color, text_coverage);
 #endif
 }
