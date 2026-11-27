@@ -216,9 +216,13 @@ class _ObjectMaskEncoder {
         ? item.material.vertexAttributesFor(materialVertex)
         : VertexAttributeSchema.none;
     geometry.useVertexAttributes(attributes);
-    // The masked fragment reads the full-vertex varyings.
-    final masked = _fullVertex && item.material.depthAlphaMasked;
-    final fragmentShader = masked ? _maskedMaskShader : _maskShader;
+    // The masked fragment reads the full-vertex varyings. A material with
+    // its own mask shader (glyph quads) cuts the mask to its surface.
+    final ownMask = item.material.objectMaskShader;
+    final masked =
+        ownMask == null && _fullVertex && item.material.depthAlphaMasked;
+    final fragmentShader =
+        ownMask ?? (masked ? _maskedMaskShader : _maskShader);
     final pipeline = resolvePipeline(
       activeVertex,
       fragmentShader,
@@ -257,6 +261,9 @@ class _ObjectMaskEncoder {
         fragmentShader,
         _transientsBuffer,
       );
+    }
+    if (ownMask != null) {
+      item.material.bindObjectMask(_renderPass, ownMask);
     }
 
     // Layers order coplanar surfaces the way the color pass does.

@@ -7,7 +7,8 @@ precision highp float;
 
 #include <glyph_coverage.glsl>
 
-// x the glyph's first data texel, y units per em.
+// x the glyph's first data texel, y units per em; a solid box (a
+// decoration) has x below zero and its size in zw.
 in highp vec4 v_glyph;
 // Rows of the map from target pixels to font units.
 in highp vec3 v_pixel_to_em0;
@@ -15,6 +16,18 @@ in highp vec3 v_pixel_to_em1;
 in highp vec3 v_pixel_to_em2;
 // The position in font units, interpolated.
 in highp vec2 v_em;
+
+// The share of the box centered on em, box its size in font units, that
+// the record's glyph or solid box covers.
+float TextShapeCoverage(vec2 em, vec2 box) {
+  if (v_glyph.x < 0.0) {
+    vec2 lo = max(em - 0.5 * box, vec2(0.0));
+    vec2 hi = min(em + 0.5 * box, v_glyph.zw);
+    vec2 overlap = max(hi - lo, vec2(0.0)) / box;
+    return overlap.x * overlap.y;
+  }
+  return Coverage(em, box, int(v_glyph.x + 0.5));
+}
 
 // The share of this pixel the glyph covers, in [0, 1]. Takes derivatives,
 // so call it in uniform control flow.
@@ -30,7 +43,7 @@ float TextCoverage() {
   vec2 dx = dFdx(em);
   vec2 dy = dFdy(em);
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
-  return Coverage(em, box, int(v_glyph.x + 0.5));
+  return TextShapeCoverage(em, box);
 }
 
 // The same coverage from the interpolated font-unit position, for passes
@@ -42,7 +55,7 @@ float TextCoverageInterpolated() {
   vec2 dx = dFdx(v_em);
   vec2 dy = dFdy(v_em);
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
-  return Coverage(v_em, box, int(v_glyph.x + 0.5));
+  return TextShapeCoverage(v_em, box);
 }
 
 #ifdef FLUTTER_SCENE_DEFAULT_FLOAT_PRECISION

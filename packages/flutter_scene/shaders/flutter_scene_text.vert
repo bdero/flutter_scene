@@ -17,7 +17,8 @@ uniform FrameInfo {
   mat4 camera_transform;
   mat4 model_transform;
   vec4 camera_position;  // xyz
-  vec4 viewport;         // xy the target size in pixels
+  // xy the view's size in pixels, zw its top left in the target.
+  vec4 viewport;
   // xy the layout box's top-left on the local plane, zw one over its width
   // and height, for texture coordinates over the whole text.
   vec4 uv_box;
@@ -107,7 +108,8 @@ void main() {
 
   // Font units to target pixels as a projective map: font units to clip
   // (the record's axes and origin through the model and camera, keeping
-  // clip x, y and w), then clip to pixels with row 0 at the top. Its inverse
+  // clip x, y and w), then clip to the view's pixels with row 0 at the top,
+  // offset by where the view sits in its target. Its inverse
   // by adjugate, since WGSL has no matrix inverse.
   vec4 per_x = m * vec4(i_axes.xy, 0.0, 0.0);
   vec4 per_y = m * vec4(i_axes.zw, 0.0, 0.0);
@@ -116,9 +118,10 @@ void main() {
                          vec3(per_y.x, per_y.y, per_y.w),
                          vec3(at_origin.x, at_origin.y, at_origin.w));
   vec2 size = frame_info.viewport.xy;
-  mat3 clip_to_pixels = mat3(vec3(0.5 * size.x, 0.0, 0.0),
-                             vec3(0.0, -0.5 * size.y, 0.0),
-                             vec3(0.5 * size.x, 0.5 * size.y, 1.0));
+  vec2 origin = frame_info.viewport.zw;
+  mat3 clip_to_pixels =
+      mat3(vec3(0.5 * size.x, 0.0, 0.0), vec3(0.0, -0.5 * size.y, 0.0),
+           vec3(0.5 * size.x + origin.x, 0.5 * size.y + origin.y, 1.0));
   mat3 h = clip_to_pixels * em_to_clip;
   vec3 c0 = h[0], c1 = h[1], c2 = h[2];
   v_pixel_to_em0 = cross(c1, c2);

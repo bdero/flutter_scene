@@ -1133,6 +1133,17 @@ abstract class Material {
     Lighting lighting,
   ) {}
 
+  /// The fragment shader the object mask passes (the selection outline,
+  /// object-filtered draws) draw this material with in place of the
+  /// engine's, or null for the engine's. It writes `MaskInfo.color` where
+  /// the surface is, and binds the rest through [bindObjectMask].
+  @internal
+  gpu.Shader? get objectMaskShader => null;
+
+  /// Binds what an [objectMaskShader] reads besides `MaskInfo`.
+  @internal
+  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) {}
+
   /// Binds the mask texture and MaskInfo parameters consumed by the masked
   /// depth fragment shaders; [shader] is the masked variant the pass drew
   /// with. Called only when [depthAlphaMasked] is true.

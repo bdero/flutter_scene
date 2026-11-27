@@ -35,11 +35,12 @@ final class TextGlyphs {
   /// width and height from the top left) at the local origin.
   ///
   /// Encodes each glyph into [CurveGlyphCache] on first use. Glyphs with no
-  /// curves (spaces) take no record.
+  /// curves (spaces) take no record. Underlines, strikethroughs and
+  /// overlines are solid boxes from the font's metrics, drawn from the
+  /// first page.
   // TODO(text-scene-color-glyphs): draw COLR and bitmap glyphs, which the
   // canvas draws through its color glyph and bitmap lanes; here they take
   // their outline when they have one.
-  // TODO(text-scene-decorations): underlines, strikethroughs and overlines.
   factory TextGlyphs.pack(
     TextLayout layout, {
     required double scale,
@@ -50,6 +51,7 @@ final class TextGlyphs {
     final boxHeight = layout.height;
     final ax = anchorX * boxWidth, ay = anchorY * boxHeight;
     final lists = <GlyphDataPage, List<double>>{};
+    final decorations = <double>[];
     var minX = double.infinity, minY = double.infinity;
     var maxX = double.negativeInfinity, maxY = double.negativeInfinity;
     for (final run in layout.runs) {
@@ -58,6 +60,41 @@ final class TextGlyphs {
       final argb = run.style.color;
       final r = _linear((argb >> 16) & 0xff), g = _linear((argb >> 8) & 0xff);
       final b = _linear(argb & 0xff), a = ((argb >> 24) & 0xff) / 255;
+      // A line [top] font units above the baseline, [thickness] thick, as a
+      // box in layout units from its bottom left.
+      void line(double top, double thickness) {
+        final w = run.right - run.left;
+        final t = thickness * run.scale;
+        if (w <= 0 || t <= 0) return;
+        final ox = (run.left - ax) * scale;
+        final oy = (ay - (run.baseline - top * run.scale) - t) * scale;
+        decorations.addAll([
+          scale, 0, 0, scale, // axes
+          ox, oy, 0, 0, // origin
+          r, g, b, a, // color
+          0, 0, w, t, // extents
+          -1, 0, w, t, // a solid box of this size
+        ]);
+        minX = math.min(minX, ox);
+        maxX = math.max(maxX, ox + w * scale);
+        minY = math.min(minY, oy);
+        maxY = math.max(maxY, oy + t * scale);
+      }
+
+      final style = run.style;
+      final metrics = face.metrics;
+      if (style.underline) {
+        line(metrics.underlinePosition, metrics.underlineThickness);
+      }
+      if (style.strikethrough) {
+        line(metrics.strikeoutPosition, metrics.strikeoutThickness);
+      }
+      if (style.overline) {
+        line(
+          metrics.ascender + metrics.underlineThickness,
+          metrics.underlineThickness,
+        );
+      }
       for (var i = 0; i < run.length; i++) {
         final glyph = CurveGlyphCache.instance.glyph(face, run.glyphs[i]);
         if (glyph == null) continue;
@@ -74,6 +111,17 @@ final class TextGlyphs {
         maxX = math.max(maxX, ox + glyph.xMax * units);
         minY = math.min(minY, oy + glyph.yMin * units);
         maxY = math.max(maxY, oy + glyph.yMax * units);
+      }
+    }
+    if (decorations.isNotEmpty) {
+      // Boxes read no glyph data, but every draw binds a page.
+      // TODO(text-scene-decorations): give decorations under text with no
+      // inked glyph a page when the cache holds none yet; they skip now.
+      final page = lists.isNotEmpty
+          ? lists.keys.first
+          : CurveGlyphCache.instance.pages.firstOrNull;
+      if (page != null) {
+        (lists[page] ??= []).addAll(decorations);
       }
     }
     return TextGlyphs._(
@@ -175,9 +223,9 @@ class TextGlyphGeometry extends Geometry {
   }) {
     bindGeometryBuffers(pass);
     pass.bindVertexBuffer(instanceTransients.emplaceTyped(records), slot: 1);
-    // TODO(text-shadow-dilation): a shadow pass draws with the screen's
-    // size here rather than its map's, so its pixel of dilation is a screen
-    // pixel's worth of the map.
+    // A shadow pass draws with the screen's size here rather than its map's,
+    // which is harmless: its depth cut keeps texels at least half covered,
+    // and those centers lie inside the extents, so it needs no dilation.
     final viewport = currentSceneEncoderViewport;
     final info = _frameInfoScratch;
     info.setRange(0, 16, cameraTransform.storage);
@@ -188,6 +236,9 @@ class TextGlyphGeometry extends Geometry {
     info[35] = 0;
     info[36] = viewport.width;
     info[37] = viewport.height;
+    // TODO(text-view-origin): a view drawn into a rectangle of a shared
+    // target (an XR eye atlas) needs that rectangle's top left here. Every
+    // view has its own target today.
     info[38] = 0;
     info[39] = 0;
     info.setRange(40, 44, uvBox);
@@ -340,6 +391,13 @@ class TextGlyphMaterial extends Material {
       _bindGlyphData(pass, surface.fragmentShaderForLighting(lighting));
     });
   }
+
+  @override
+  gpu.Shader? get objectMaskShader => baseShaderLibrary['TextMaskFragment'];
+
+  @override
+  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
+      _bindGlyphData(pass, shader);
 
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>

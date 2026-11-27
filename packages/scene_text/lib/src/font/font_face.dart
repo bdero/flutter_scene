@@ -85,22 +85,23 @@ final class FontFace {
       descender = unitsPerEm * -0.2;
     }
     final hasHeights = os2 != null && os2.u16(0) >= 2 && os2.length >= 90;
+    // A zero thickness says nothing, like a missing table.
+    final underline = post != null && post.i16(10) > 0;
+    final strikeout = os2 != null && os2.i16(26) > 0;
     metrics = FontMetrics(
       ascender: ascender,
       descender: descender,
       lineGap: lineGap,
       capHeight: hasHeights ? os2.i16(88).toDouble() : ascender * 0.7,
       xHeight: hasHeights ? os2.i16(86).toDouble() : ascender * 0.5,
-      underlinePosition: post == null
-          ? -unitsPerEm * 0.1
-          : post.i16(8).toDouble(),
-      underlineThickness: post == null
-          ? unitsPerEm * 0.05
-          : post.i16(10).toDouble(),
-      strikeoutPosition: os2 == null ? ascender * 0.3 : os2.i16(28).toDouble(),
-      strikeoutThickness: os2 == null
-          ? unitsPerEm * 0.05
-          : os2.i16(26).toDouble(),
+      underlinePosition: underline ? post.i16(8).toDouble() : -unitsPerEm * 0.1,
+      underlineThickness: underline
+          ? post.i16(10).toDouble()
+          : unitsPerEm * 0.05,
+      strikeoutPosition: strikeout ? os2.i16(28).toDouble() : ascender * 0.3,
+      strikeoutThickness: strikeout
+          ? os2.i16(26).toDouble()
+          : unitsPerEm * 0.05,
     );
     _defaultMetrics = metrics;
 
@@ -151,7 +152,8 @@ final class FontFace {
     _gvar = gvar == null || axes.isEmpty
         ? null
         : _lenient(
-            () => GvarTable(gvar, axisCount: axes.length, glyphCount: glyphCount),
+            () =>
+                GvarTable(gvar, axisCount: axes.length, glyphCount: glyphCount),
           );
     _hvar = hvar == null || axes.isEmpty
         ? null

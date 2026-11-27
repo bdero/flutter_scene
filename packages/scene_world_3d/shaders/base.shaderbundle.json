@@ -79,6 +79,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_text_depth.frag"
   },
+  "TextMaskFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_mask.frag"
+  },
   "UnlitTextFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_unlit_text.frag"

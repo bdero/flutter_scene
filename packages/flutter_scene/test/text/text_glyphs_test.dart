@@ -89,4 +89,33 @@ void main() {
     expect(r[10], 0);
     expect(r[11], closeTo(128 / 255, 1e-6));
   });
+  test('decorations are solid boxes from the font metrics', () {
+    final layout = TextLayout(_fonts, [
+      const StyledText(
+        'ab',
+        TextRunStyle(size: 10, color: 0xffffffff, underline: true),
+      ),
+    ]);
+    final glyphs = TextGlyphs.pack(layout, scale: 1, anchorX: 0, anchorY: 0);
+    final r = glyphs.pages.values.single;
+    expect(r.length, 3 * kTextGlyphFloats);
+    // Glyphs first, then the line.
+    final o = 2 * kTextGlyphFloats;
+    final run = layout.runs.single;
+    final metrics = run.face.metrics;
+    final width = run.right - run.left;
+    final thickness = metrics.underlineThickness * run.scale;
+    // One layout unit per axis step, the box from its bottom left.
+    expect([r[o], r[o + 1], r[o + 2], r[o + 3]], [1, 0, 0, 1]);
+    expect(r[o + 4], closeTo(run.left, 1e-6));
+    final top = run.baseline - metrics.underlinePosition * run.scale;
+    expect(r[o + 5], closeTo(-(top + thickness), 1e-5));
+    expect(r[o + 14], closeTo(width, 1e-5));
+    expect(r[o + 15], closeTo(thickness, 1e-5));
+    // A negative glyph marks the solid box, its size beside it.
+    expect(r[o + 16], -1);
+    expect(r[o + 18], closeTo(width, 1e-5));
+    expect(r[o + 19], closeTo(thickness, 1e-5));
+    expect(glyphs.bounds!.min.y, lessThanOrEqualTo(r[o + 5] + 1e-6));
+  });
 }
