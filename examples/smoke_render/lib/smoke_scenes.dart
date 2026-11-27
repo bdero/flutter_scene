@@ -11,6 +11,9 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/components/text_component.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/text/text_glyphs.dart'
+    show TextOutline, TextShadow;
+// ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
 import 'package:scene_world_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
@@ -3647,9 +3650,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // a floor that catches its glyph-shaped shadow, an unlit two-color line
   // above it with an underline, a strikethrough and an overline, a label
   // lying on the floor with a selection outline around its glyphs, a line
-  // under a custom .fmat with a text variant, COLRv1 color glyphs with
-  // gradients, and small text turned away from the eye. Text faces -z, so
-  // the camera looks along +z.
+  // under a custom .fmat with a text variant and an outline, COLRv1 color
+  // glyphs with gradients, and small glowing text turned away from the eye.
+  // The unlit line casts a soft drop shadow. Text faces -z, so the camera
+  // looks along +z.
   SmokeScene('scene_text', () {
     final scene = Scene();
     scene.add(
@@ -3709,6 +3713,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           ),
         ]),
         anchorY: 1,
+        shadow: const TextShadow(dx: 3, dy: 4, blur: 2, color: 0xa0000000),
       ),
       vm.Matrix4.translationValues(0, 0.9, 0.1),
     );
@@ -3740,6 +3745,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         TextLayout(fonts, [StyledText('TOTAVA', style(36, 0xffffffff))]),
         material: _textBandsMaterial,
         anchorY: 1,
+        outline: const TextOutline(width: 2.5, color: 0xff101830),
       ),
       vm.Matrix4.translationValues(-0.95, 1.3, 0.3)..rotateY(-0.5),
     );
@@ -3748,6 +3754,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         TextLayout(fonts, [
           StyledText('AVATo TVA o\u2218', style(14, 0xffffffff)),
         ]),
+        shadow: const TextShadow(blur: 2.5, spread: 0.5, color: 0xd0ffc030),
       ),
       vm.Matrix4.translationValues(0.95, 1.3, 0.3)..rotateY(0.6),
     );
