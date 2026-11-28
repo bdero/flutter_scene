@@ -119,5 +119,31 @@ void main() {
       );
       expect(Uint32List.sublistView(swapped32), [7, 9, 70000]);
     });
+
+    test('non-indexed geometry gets sequential indices to swap', () {
+      final seq = ResourceRealizer.sequentialIndices(6, uint32: false);
+      expect(Uint16List.sublistView(seq), [0, 1, 2, 3, 4, 5]);
+      final wide = ResourceRealizer.sequentialIndices(3, uint32: true);
+      expect(Uint32List.sublistView(wide), [0, 1, 2]);
+      final swapped = ResourceRealizer.swapTriangleWinding(seq, uint32: false);
+      expect(Uint16List.sublistView(swapped), [0, 2, 1, 3, 5, 4]);
+    });
+
+    test('a strip reverses by repeating its first index', () {
+      final strip = Uint16List.fromList([4, 5, 6, 7]);
+      final reversed = ResourceRealizer.reverseStripWinding(
+        Uint8List.sublistView(strip),
+        uint32: false,
+      );
+      // Triangle k of a strip winds (k, k+1, k+2) for even k and the reverse
+      // for odd k, so the repeated index flips every real triangle.
+      expect(Uint16List.sublistView(reversed), [4, 4, 5, 6, 7]);
+      final strip32 = Uint32List.fromList([70000, 1, 2]);
+      final reversed32 = ResourceRealizer.reverseStripWinding(
+        Uint8List.sublistView(strip32),
+        uint32: true,
+      );
+      expect(Uint32List.sublistView(reversed32), [70000, 70000, 1, 2]);
+    });
   });
 }

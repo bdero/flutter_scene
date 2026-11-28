@@ -607,26 +607,24 @@ class ResourceRealizer {
     // per-element read as any wider element type (see
     // InterleavedLayoutAdapter.indexUploadView for the packer's opposite case).
     Uint8List? indexBytes;
-    var indexType = gpu.IndexType.int16;
     final indexId = res.indices;
-    if (indexId != null) {
-      final rawIndexBytes = _payloadBytes(indexId, 'index');
-      final isUint32 = document.payload(indexId)!.format == 'uint32';
-      indexType = isUint32 ? gpu.IndexType.int32 : gpu.IndexType.int16;
-      final isTriangleTopology = res.topology == 'triangle';
-      if (legacyIndicesSwapped(
-            legacyWinding: isLegacyWinding,
-            legacyLeftHanded: isLegacyLeftHanded,
-          ) &&
-          isTriangleTopology) {
-        indexBytes = swapTriangleWinding(rawIndexBytes, uint32: isUint32);
-      } else {
-        // TODO(winding): Support legacy winding migration for triangleStrip
-        // topology (requires vertex-order reversal, not index-triple swap).
-        // TODO(winding): Support non-indexed geometry winding migration.
-        indexBytes = rawIndexBytes;
-      }
+    final isUint32 = indexId != null
+        ? document.payload(indexId)!.format == 'uint32'
+        : vertexCount > 0xFFFF;
+    if (indexId != null) indexBytes = _payloadBytes(indexId, 'index');
+    final topology = res.topology;
+    if (legacyIndicesSwapped(
+          legacyWinding: isLegacyWinding,
+          legacyLeftHanded: isLegacyLeftHanded,
+        ) &&
+        (topology == 'triangle' || topology == 'triangleStrip')) {
+      // Non-indexed geometry gets a sequential index list to reverse.
+      indexBytes ??= sequentialIndices(vertexCount, uint32: isUint32);
+      indexBytes = topology == 'triangle'
+          ? swapTriangleWinding(indexBytes, uint32: isUint32)
+          : reverseStripWinding(indexBytes, uint32: isUint32);
     }
+    final indexType = isUint32 ? gpu.IndexType.int32 : gpu.IndexType.int16;
 
     // Set baked bounds before upload so the position scan is skipped; without
     // bounds, the upload scans unskinned positions (and leaves skinned
@@ -742,6 +740,33 @@ class ResourceRealizer {
     required bool legacyWinding,
     required bool legacyLeftHanded,
   }) => legacyWinding != legacyLeftHanded;
+
+  /// Indices `0` through `vertexCount - 1`, for drawing non-indexed geometry
+  /// through an index buffer.
+  @visibleForTesting
+  static Uint8List sequentialIndices(int vertexCount, {required bool uint32}) {
+    final indices = uint32 ? Uint32List(vertexCount) : Uint16List(vertexCount);
+    for (var i = 0; i < vertexCount; i++) {
+      indices[i] = i;
+    }
+    return Uint8List.sublistView(indices);
+  }
+
+  /// A copy of triangle strip [indexBytes] with its first index repeated.
+  /// The degenerate triangle that adds shifts every later triangle's parity,
+  /// which reverses its winding.
+  @visibleForTesting
+  static Uint8List reverseStripWinding(
+    Uint8List indexBytes, {
+    required bool uint32,
+  }) {
+    final width = uint32 ? 4 : 2;
+    if (indexBytes.lengthInBytes < width) return Uint8List.fromList(indexBytes);
+    final out = Uint8List(indexBytes.lengthInBytes + width);
+    out.setRange(0, width, indexBytes);
+    out.setRange(width, out.length, indexBytes);
+    return out;
+  }
 
   /// A copy of triangle list [indexBytes] with each triangle's last two
   /// indices swapped.
