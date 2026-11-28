@@ -317,6 +317,11 @@ class SoloudAudioVoice implements AudioVoice {
   final Vector3 _position = Vector3.zero();
   final Vector3 _velocity = Vector3.zero();
 
+  // The attenuation of the last update3d, also the one received before
+  // start(). Null until the first update3d: a positional voice started
+  // without one uses the contract's defaults.
+  AudioAttenuation? _attenuation;
+
   // Last attenuation values pushed natively, to skip the extra FFI
   // calls on the steady-state path.
   double? _appliedMin, _appliedMax, _appliedRolloffFactor, _appliedDoppler;
@@ -340,15 +345,18 @@ class SoloudAudioVoice implements AudioVoice {
   void start() {
     if (_started || _stopped) return;
     _started = true;
-    unawaited(_startNative());
-  }
-
-  Future<void> _startNative() async {
     final soloud = _engine._soloud;
+    final source = _clip.source;
     final sl.SoundHandle handle;
     if (_positional) {
+      // The 3D settings go on the sound right before play3d, so the new
+      // voice copies them when it is created and has them from its first
+      // sample. Setting them on the handle afterwards would leave a moment
+      // with SoLoud's defaults (no distance attenuation), and a paused start
+      // would lose the render-ahead low-latency start when unpaused.
+      _applySoundDefaults(soloud, source, _attenuation ?? _defaultAttenuation);
       handle = soloud.play3d(
-        _clip.source,
+        source,
         _position.x,
         _position.y,
         _position.z,
@@ -357,23 +365,55 @@ class SoloudAudioVoice implements AudioVoice {
         velZ: _velocity.z,
         volume: _effectiveVolume,
         looping: _looping,
+        scale: _pitch,
       );
     } else {
       handle = soloud.play(
-        _clip.source,
+        source,
         volume: _effectiveVolume,
         looping: _looping,
+        scale: _pitch,
       );
     }
     _handle = handle;
-    // State may have changed while the handle was in flight.
-    if (_stopped) {
-      unawaited(soloud.stop(handle));
-      return;
-    }
-    if (_pitch != 1.0) soloud.setRelativePlaySpeed(handle, _pitch);
     if (_paused) soloud.setPause(handle, true);
   }
+
+  static final AudioAttenuation _defaultAttenuation = AudioAttenuation();
+
+  // Sets the 3D defaults of [source] that the next voice started from it
+  // begins with, and records them as already applied to this voice.
+  void _applySoundDefaults(
+    sl.SoLoud soloud,
+    sl.AudioSource source,
+    AudioAttenuation attenuation,
+  ) {
+    soloud
+      ..set3dDefaultMinMaxDistance(
+        source,
+        attenuation.minDistance,
+        attenuation.maxDistance,
+      )
+      ..set3dDefaultAttenuation(
+        source,
+        _attenuationModel(attenuation.rolloff),
+        attenuation.rolloffFactor,
+      )
+      ..set3dDefaultDopplerFactor(source, attenuation.dopplerFactor);
+    _appliedMin = attenuation.minDistance;
+    _appliedMax = attenuation.maxDistance;
+    _appliedRolloff = attenuation.rolloff;
+    _appliedRolloffFactor = attenuation.rolloffFactor;
+    _appliedDoppler = attenuation.dopplerFactor;
+  }
+
+  // SoLoud's attenuation model number for [rolloff].
+  static int _attenuationModel(AudioRolloff rolloff) => switch (rolloff) {
+    AudioRolloff.none => 0,
+    AudioRolloff.inverse => 1,
+    AudioRolloff.linear => 2,
+    AudioRolloff.exponential => 3,
+  };
 
   @override
   void pause() {
@@ -460,6 +500,7 @@ class SoloudAudioVoice implements AudioVoice {
         !SoloudAudioEngine._closeEnough(velocity, _velocity);
     _position.setFrom(position);
     _velocity.setFrom(velocity);
+    _attenuation = attenuation;
     final handle = _handle;
     if (handle == null || !isPlaying) return;
     final soloud = _engine._soloud;
@@ -502,7 +543,7 @@ class SoloudAudioVoice implements AudioVoice {
       _appliedRolloffFactor = attenuation.rolloffFactor;
       soloud.set3dSourceAttenuation(
         handle,
-        attenuation.rolloff.index,
+        _attenuationModel(attenuation.rolloff),
         attenuation.rolloffFactor,
       );
     }
