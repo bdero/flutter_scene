@@ -6,9 +6,8 @@ import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
 import 'package:vector_math/vector_math.dart';
 
-// The engine world is left-handed (+Z is the look direction); SoLoud's
-// 3D math is right-handed. Every vector crossing into SoLoud negates Z
-// so stereo panning comes out on the correct ear.
+// The engine world and SoLoud's 3D math are both right-handed, so vectors
+// pass through unconverted.
 
 /// SoLoud implementation of the flutter_scene [AudioEngine] contract.
 ///
@@ -154,16 +153,16 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _soloud.set3dListenerParameters(
       position.x,
       position.y,
-      -position.z,
+      position.z,
       forward.x,
       forward.y,
-      -forward.z,
+      forward.z,
       up.x,
       up.y,
-      -up.z,
+      up.z,
       velocity.x,
       velocity.y,
-      -velocity.z,
+      velocity.z,
     );
   }
 
@@ -342,10 +341,10 @@ class SoloudAudioVoice implements AudioVoice {
         _clip.source,
         _position.x,
         _position.y,
-        -_position.z,
+        _position.z,
         velX: _velocity.x,
         velY: _velocity.y,
-        velZ: -_velocity.z,
+        velZ: _velocity.z,
         volume: _effectiveVolume,
         looping: _looping,
       );
@@ -456,10 +455,10 @@ class SoloudAudioVoice implements AudioVoice {
       handle,
       position.x,
       position.y,
-      -position.z,
+      position.z,
       velocity.x,
       velocity.y,
-      -velocity.z,
+      velocity.z,
     );
     _apply3dConfig(soloud, handle, attenuation);
   }

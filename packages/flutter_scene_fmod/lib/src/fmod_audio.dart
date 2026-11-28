@@ -7,8 +7,9 @@ import 'package:flutter_scene/audio.dart';
 import 'package:fmod/fmod.dart' as fmod;
 import 'package:vector_math/vector_math.dart';
 
-// FMOD's 3D math is left-handed by default, matching the engine world
-// (+Z is the look direction), so vectors pass through unconverted.
+// FMOD's 3D math is left-handed by default and the engine world is
+// right-handed, so every vector crossing into FMOD negates Z.
+Vector3 _toFmod(Vector3 v) => Vector3(v.x, v.y, -v.z);
 
 /// FMOD Studio implementation of the flutter_scene [AudioEngine]
 /// contract, over the `fmod` bindings package.
@@ -196,10 +197,10 @@ class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
     Vector3 velocity,
   ) {
     _system?.setListenerAttributes(
-      position: position,
-      velocity: velocity,
-      forward: forward,
-      up: up,
+      position: _toFmod(position),
+      velocity: _toFmod(velocity),
+      forward: _toFmod(forward),
+      up: _toFmod(up),
     );
   }
 
@@ -392,7 +393,7 @@ class FmodAudioVoice implements AudioVoice {
     AudioAttenuation attenuation,
   ) {
     if (_stopped) return;
-    _channel.set3dAttributes(position, velocity);
+    _channel.set3dAttributes(_toFmod(position), _toFmod(velocity));
     // AudioRolloff.none has no FMOD mode flag; a linear rolloff whose
     // min distance never ends approximates it. Exponential maps to
     // FMOD's inverse-tapered curve, the closest available.
@@ -594,10 +595,10 @@ class FmodEventSource extends AudioSource {
     final transform = node.globalTransform;
     final rotation = transform.getRotation();
     instance.set3dAttributes(
-      position: transform.getTranslation(),
-      velocity: velocity ?? Vector3.zero(),
-      forward: rotation.transform(Vector3(0, 0, 1))..normalize(),
-      up: rotation.transform(Vector3(0, 1, 0))..normalize(),
+      position: _toFmod(transform.getTranslation()),
+      velocity: _toFmod(velocity ?? Vector3.zero()),
+      forward: _toFmod(rotation.transform(Vector3(0, 0, -1))..normalize()),
+      up: _toFmod(rotation.transform(Vector3(0, 1, 0))..normalize()),
     );
     if (overrideDistances) {
       instance.minimumDistance = attenuation.minDistance;
