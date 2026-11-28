@@ -12,9 +12,13 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/web/_gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
+import 'package:web/web.dart' as web;
 
 /// Counts calls to the named `WebGL2RenderingContext` methods.
 class _GlCallCounter {
@@ -99,5 +103,154 @@ void main() {
     expect(counter.counts['createFramebuffer'], 1);
 
     targets.forEach(gpu.gpuHost.releaseTexture);
+  });
+
+  test(
+    'MSAA resolve ignores active scissor and reuses cached framebuffer',
+    () async {
+      await gpu.initializeGpuBackend();
+      final gl = (gpu.gpuContext as WebGlContext).gl;
+      final msaa = gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        8,
+        8,
+        sampleCount: 4,
+      );
+      final resolve = gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        8,
+        8,
+      );
+      addTearDown(() {
+        gpu.gpuHost.releaseTexture(msaa);
+        gpu.gpuHost.releaseTexture(resolve);
+      });
+
+      Uint8List readPixel(int x, int y) {
+        final fbo = gl.createFramebuffer()!;
+        final pixel = JSUint8Array.withLength(4);
+        gl.bindFramebuffer(web.WebGL2RenderingContext.READ_FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(
+          web.WebGL2RenderingContext.READ_FRAMEBUFFER,
+          web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
+          web.WebGL2RenderingContext.TEXTURE_2D,
+          (resolve as WebGlTexture).glTexture,
+          0,
+        );
+        gl.readPixels(
+          x,
+          y,
+          1,
+          1,
+          web.WebGL2RenderingContext.RGBA,
+          web.WebGL2RenderingContext.UNSIGNED_BYTE,
+          pixel,
+        );
+        gl.bindFramebuffer(web.WebGL2RenderingContext.READ_FRAMEBUFFER, null);
+        gl.deleteFramebuffer(fbo);
+        return pixel.toDart;
+      }
+
+      // Seed red so any scissor-clipped resolve region stays visibly stale.
+      final seed = gpu.gpuContext.createCommandBuffer();
+      seed.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: resolve,
+            clearValue: Vector4(1, 0, 0, 1),
+          ),
+        ),
+      );
+      seed.submit();
+
+      void resolveGreenWithScissor() {
+        final commands = gpu.gpuContext.createCommandBuffer();
+        commands
+            .createRenderPass(
+              gpu.RenderTarget.singleColor(
+                gpu.ColorAttachment(
+                  texture: msaa,
+                  resolveTexture: resolve,
+                  clearValue: Vector4(0, 1, 0, 1),
+                  storeAction: gpu.StoreAction.multisampleResolve,
+                ),
+              ),
+            )
+            .setScissor(gpu.Scissor(x: 0, y: 0, width: 2, height: 2));
+        commands.submit();
+      }
+
+      resolveGreenWithScissor();
+      expect(readPixel(1, 1), [0, 255, 0, 255]);
+      expect(readPixel(6, 6), [0, 255, 0, 255]);
+
+      final counter = _GlCallCounter([
+        'createFramebuffer',
+        'deleteFramebuffer',
+      ]);
+      addTearDown(counter.dispose);
+
+      resolveGreenWithScissor();
+      expect(counter.counts, {'createFramebuffer': 0, 'deleteFramebuffer': 0});
+      expect(readPixel(6, 6), [0, 255, 0, 255]);
+      expect(gl.getError(), web.WebGL2RenderingContext.NO_ERROR);
+    },
+  );
+
+  test('inline vertex buffer pass deletes its VAO on finish', () async {
+    await gpu.initializeGpuBackend();
+    final gl = (gpu.gpuContext as WebGlContext).gl;
+    final color = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      4,
+      4,
+    );
+    final library = WebGlShaderLibrary.fromInlineMap({
+      'v': (
+        stage: gpu.ShaderStage.vertex,
+        source:
+            '#version 100\nattribute vec2 position;\n'
+            'void main() { gl_Position = vec4(position, 0.0, 1.0); }\n',
+      ),
+      'f': (
+        stage: gpu.ShaderStage.fragment,
+        source:
+            '#version 100\nprecision mediump float;\n'
+            'void main() { gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }\n',
+      ),
+    });
+    final pipeline = gpu.gpuContext.createRenderPipeline(
+      library['v']!,
+      library['f']!,
+    );
+    final data = Float32List.fromList([-1, -1, 1, -1, 0, 1]);
+    final buffer = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(data),
+    );
+    addTearDown(() {
+      gpu.gpuHost.releaseBuffer(buffer);
+      gpu.gpuHost.releaseTexture(color);
+    });
+
+    final counter = _GlCallCounter(['createVertexArray', 'deleteVertexArray']);
+    addTearDown(counter.dispose);
+
+    final commands = gpu.gpuContext.createCommandBuffer();
+    commands.createRenderPass(
+        gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: color)),
+      )
+      ..bindPipeline(pipeline)
+      ..bindVertexBuffer(
+        gpu.BufferView(
+          buffer,
+          offsetInBytes: 0,
+          lengthInBytes: data.lengthInBytes,
+        ),
+      )
+      ..draw(3);
+    commands.submit();
+
+    expect(counter.counts, {'createVertexArray': 1, 'deleteVertexArray': 1});
+    expect(gl.getError(), web.WebGL2RenderingContext.NO_ERROR);
   });
 }

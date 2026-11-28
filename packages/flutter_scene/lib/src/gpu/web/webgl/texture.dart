@@ -344,15 +344,20 @@ final class WebGlTexture extends Texture {
   bool get isDepthOrStencil => _isDepthOrStencilFormat(format);
 
   /// Deletes the GL objects, and every cached framebuffer attaching them.
+  /// External handles stay owned by their caller; only cached framebuffers
+  /// built around them are dropped.
   void _release() {
     if (!_valid) return;
     _valid = false;
     _gpuContext._forgetFramebuffersOf(this);
-    final gl = _gpuContext._gl;
-    if (_texture != null) gl.deleteTexture(_texture);
-    if (_renderbuffer != null) gl.deleteRenderbuffer(_renderbuffer);
+    if (!_isExternal) {
+      final gl = _gpuContext._gl;
+      if (_texture != null) gl.deleteTexture(_texture);
+      if (_renderbuffer != null) gl.deleteRenderbuffer(_renderbuffer);
+    }
     _texture = null;
     _renderbuffer = null;
+    _externalFramebuffer = null;
   }
 
   /// Internal: GL texture object (single-sample) or null for MSAA.
