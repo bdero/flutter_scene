@@ -70,9 +70,23 @@ abstract class AudioSource extends Component {
   @override
   void update(double deltaSeconds) {
     if (!positional || _engine == null) return;
+    if (!needsTransformSync) {
+      // The next sync starts from a zero velocity instead of a delta
+      // measured across the frames that were skipped.
+      _velocity.reset();
+      return;
+    }
     final position = node.globalTransform.getTranslation();
     onTransformSync(position, _velocity.derive(node, position, deltaSeconds));
   }
+
+  /// Whether this frame's world position and velocity are needed.
+  ///
+  /// Returning `false` while nothing plays skips [onTransformSync] and the
+  /// world transform it is computed from, which matters in scenes with many
+  /// silent emitters. Defaults to `true`.
+  @protected
+  bool get needsTransformSync => true;
 
   /// Concrete-source hook receiving this frame's world position and
   /// velocity while the source is positional and mounted under an
