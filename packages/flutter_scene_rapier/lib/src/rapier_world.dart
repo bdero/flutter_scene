@@ -590,6 +590,12 @@ class RapierWorld extends PhysicsSimulation {
           desc.axes,
           desc.collisionsEnabled,
         );
+      case DistanceJointDesc():
+        // TODO(rapier-distance-joint): bind a distance/spring joint in the
+        // rapier native crate.
+        throw UnsupportedError(
+          'rapier3d does not support DistanceJointDesc yet.',
+        );
     }
   }
 
@@ -643,6 +649,10 @@ class RapierWorld extends PhysicsSimulation {
           desc.localBasisB,
           desc.axes,
           desc.collisionsEnabled,
+        );
+      case DistanceJointDesc():
+        throw UnsupportedError(
+          'rapier3d does not support DistanceJointDesc yet.',
         );
     }
   }

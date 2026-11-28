@@ -13,7 +13,7 @@ uniform sampler2D coc_color; // half res, signed CoC in alpha
 uniform sampler2D near_coc;  // dilated near-field CoC (r) and its reach (g)
 
 uniform GatherInfo {
-  // x: tap vec4 count in use   yz: half-res texel size   w: unused
+  // x: tap vec4 count in use   yz: half-res texel size   w: > 0.5 backgroundOnly
   vec4 params0;
   // Unit-disc tap positions, two vec2 taps per vec4.
   vec4 taps[24];
@@ -26,13 +26,14 @@ out vec4 frag_color;
 
 void main() {
   vec4 center = texture(coc_color, v_uv);
-  vec2 near = texture(near_coc, v_uv).rg;
+  bool bgOnly = gather_info.params0.w > 0.5;
+  vec2 near = bgOnly ? vec2(0.0) : texture(near_coc, v_uv).rg;
   float nearC = near.r;
   float farC = max(center.a, 0.0);
   // Inside an out-of-focus foreground object its own CoC is the search
   // radius; only pixels beside one look as far as the dilated CoC, since a
   // wider disc spreads the fixed taps thin and patterns the blur.
-  float ownNear = max(-center.a, 0.0);
+  float ownNear = bgOnly ? 0.0 : max(-center.a, 0.0);
   float radius = ownNear >= 0.5 ? ownNear : max(nearC, farC);
   // Keep one exit from main. Some GLES translators fail this shader when main
   // returns before the dynamic gather loop.
@@ -63,6 +64,11 @@ void main() {
           sCoc = min(sCoc, centerAbs * 2.0);
         }
         float w = clamp((sCoc - dist) * 0.5 + 0.5, 0.0, 1.0);
+        // In backgroundOnly mode, reject in-focus/foreground samples so sharp
+        // foreground edges never bleed onto a blurred background.
+        if (bgOnly && s.a < 0.5) {
+          w = 0.0;
+        }
         accum += s.rgb * w;
         weightSum += w;
       }

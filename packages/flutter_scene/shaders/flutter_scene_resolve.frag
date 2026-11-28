@@ -61,6 +61,26 @@ uniform ResolveInfo {
   // x: grading-LUT blend, 0 disables. y: the cube edge length (the strip
   // texture is y*y wide and y tall). zw: reserved.
   vec4 lut_params;
+
+  // xyz: CPU-computed Bradford/LMS white balance gain, w: vibrance.
+  vec4 white_balance_vibrance;
+  // x: contrast pivot, y: working space (0 linear, 1 log),
+  // z: split toning balance, w: split toning strength.
+  vec4 grading_space_pivot;
+  // xyz: shadows tint, w: shadowsStart.
+  vec4 smh_shadows;
+  // xyz: midtones tint, w: shadowsEnd.
+  vec4 smh_midtones;
+  // xyz: highlights tint, w: highlightsStart.
+  vec4 smh_highlights;
+  // xyz: split toning shadows RGB, w: highlightsEnd.
+  vec4 split_shadows;
+  // xyz: split toning highlights RGB, w: reserved.
+  vec4 split_highlights;
+  // xy: vignette center, z: vignette roundness, w: reserved.
+  vec4 vignette_extra;
+  // xyz: vignette linear RGB tint, w: reserved.
+  vec4 vignette_color;
 }
 resolve_info;
 
@@ -128,11 +148,8 @@ vec3 LinearToSRGB(vec3 color) {
 // Color grading on the exposed linear HDR color, before tone mapping.
 // Neutral defaults leave the color unchanged.
 vec3 ApplyColorGrading(vec3 color) {
-  // White balance: warm or cool on temperature, green or magenta on tint.
-  vec3 white_balance = vec3(1.0 + resolve_info.temperature * 0.2,
-                            1.0 + resolve_info.tint * 0.2,
-                            1.0 - resolve_info.temperature * 0.2);
-  color *= white_balance;
+  // Luminance-normalized Bradford/LMS white balance (computed on CPU).
+  color *= resolve_info.white_balance_vibrance.rgb;
 
   // Brightness.
   color *= resolve_info.brightness;
@@ -143,16 +160,64 @@ vec3 ApplyColorGrading(vec3 color) {
   color = pow(max(color, vec3(0.0)),
               1.0 / max(resolve_info.gamma.rgb, vec3(1e-4)));
 
-  // Contrast around linear mid-gray.
-  const float kMidGray = 0.18;
-  color = (color - kMidGray) * resolve_info.contrast + kMidGray;
-  color = max(color, vec3(0.0));
+  // Shadows / midtones / highlights luminance-range weighting.
+  float band_luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float s_weight = 1.0 - smoothstep(
+      resolve_info.smh_shadows.w,
+      max(resolve_info.smh_midtones.w, resolve_info.smh_shadows.w + 1e-4),
+      band_luma);
+  float h_weight = smoothstep(
+      resolve_info.smh_highlights.w,
+      max(resolve_info.split_shadows.w, resolve_info.smh_highlights.w + 1e-4),
+      band_luma);
+  float m_weight = max(1.0 - s_weight - h_weight, 0.0);
+  color *= resolve_info.smh_shadows.rgb * s_weight +
+           resolve_info.smh_midtones.rgb * m_weight +
+           resolve_info.smh_highlights.rgb * h_weight;
+
+  // Contrast around contrast_pivot in linear or log working space.
+  float pivot = resolve_info.grading_space_pivot.x;
+  if (resolve_info.grading_space_pivot.y > 0.5) {
+    color = pow(max(color, vec3(0.0)) / pivot, vec3(resolve_info.contrast)) *
+            pivot;
+  } else {
+    color = (color - pivot) * resolve_info.contrast + pivot;
+    color = max(color, vec3(0.0));
+  }
+
+  // Vibrance (adaptive saturation boosting less-saturated colors more).
+  float vibrance = resolve_info.white_balance_vibrance.w;
+  if (abs(vibrance) > 1e-4) {
+    float max_c = max(color.r, max(color.g, color.b));
+    float min_c = min(color.r, min(color.g, color.b));
+    float sat = (max_c > 1e-5) ? (max_c - min_c) / max_c : 0.0;
+    float v_luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(vec3(v_luma), color, 1.0 + vibrance * (1.0 - sat));
+  }
 
   // Saturation.
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  color = mix(vec3(luma), color, resolve_info.saturation);
+  color = max(mix(vec3(luma), color, resolve_info.saturation), vec3(0.0));
 
   return color;
+}
+
+// Chroma-only post-tonemap split toning that preserves pixel luminance.
+vec3 ApplySplitToning(vec3 mapped) {
+  float strength = resolve_info.grading_space_pivot.w;
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  float t = clamp(luma + resolve_info.grading_space_pivot.z * 0.5, 0.0, 1.0);
+  vec3 tint = mix(resolve_info.split_shadows.rgb,
+                  resolve_info.split_highlights.rgb, t);
+  // Soft-light style chroma shift around neutral 0.5.
+  vec3 shifted = clamp(mapped + (tint - 0.5) * 2.0 * mapped * (1.0 - mapped),
+                       vec3(0.0), vec3(1.0));
+  // Restore original luminance so split toning affects chroma only.
+  float shifted_luma = dot(shifted, vec3(0.2126, 0.7152, 0.0722));
+  if (shifted_luma > 1e-5) {
+    shifted *= luma / shifted_luma;
+  }
+  return mix(mapped, clamp(shifted, vec3(0.0), vec3(1.0)), strength);
 }
 
 // Un-premultiplies a sampled premultiplied-alpha color.
@@ -199,14 +264,26 @@ vec3 Display(vec3 color, float exposure, bool grain) {
     mapped = AgXToneMapping(color, resolve_info.agx_params);
   }
 
-  // Vignette: darken toward the edges of the screen.
+  // Post-tonemap chroma-only split toning.
+  if (resolve_info.grading_enabled > 0.5 &&
+      resolve_info.grading_space_pivot.w > 0.0) {
+    mapped = ApplySplitToning(mapped);
+  }
+
+  // Vignette: darken or tint toward the edges of the screen.
   if (resolve_info.vignette_enabled > 0.5) {
-    float dist = length((v_uv - 0.5) * 2.0);
+    vec2 d = abs((v_uv - resolve_info.vignette_extra.xy) * 2.0);
+    float roundness = resolve_info.vignette_extra.z;
+    float p = mix(6.0, 2.0, roundness);
+    float dist = roundness > 0.999
+        ? length(d)
+        : pow(pow(d.x, p) + pow(d.y, p), 1.0 / p);
     float falloff = smoothstep(
         resolve_info.vignette_radius,
         resolve_info.vignette_radius + resolve_info.vignette_smoothness,
         dist);
-    mapped *= 1.0 - falloff * resolve_info.vignette_intensity;
+    mapped = mix(mapped, resolve_info.vignette_color.rgb,
+                 falloff * resolve_info.vignette_intensity);
   }
 
   // Film grain: animated per-pixel noise.

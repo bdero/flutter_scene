@@ -42,6 +42,24 @@ class DepthOfField {
   /// Distance to the focus plane in world units.
   double focusDistance = 10.0;
 
+  /// Width of the sharp in-focus plateau centered on [focusDistance], in world
+  /// units. `0` (the default) focuses on a single plane. Ignored where
+  /// [focusNear] or [focusFar] is explicitly set.
+  double focusRange = 0.0;
+
+  /// Optional near edge of the sharp focus plateau, in world units. Overrides
+  /// `focusDistance - focusRange / 2` when non-null.
+  double? focusNear;
+
+  /// Optional far edge of the sharp focus plateau, in world units. Overrides
+  /// `focusDistance + focusRange / 2` when non-null.
+  double? focusFar;
+
+  /// When true, blurs only the background beyond the focus range, skips the
+  /// near-field CoC dilation passes, and prevents sharp foreground silhouettes
+  /// from bleeding into blurred backgrounds.
+  bool backgroundOnly = false;
+
   /// The aperture f-number. Smaller stops (1.4, 2.8) give a shallower depth
   /// of field and larger bokeh; the aperture diameter is
   /// [focalLength] / [fStop]. Uses the same vocabulary as
@@ -115,6 +133,16 @@ class DepthOfField {
   @internal
   bool get usePostFilter => quality != DepthOfFieldQuality.low;
 
+  /// Resolves the `(near, far)` focus plateau bounds in world units, ensuring
+  /// `near <= far` and both are positive.
+  @internal
+  (double, double) resolveFocusRange() {
+    final half = math.max(focusRange, 0.0) * 0.5;
+    final near = math.max(focusNear ?? (focusDistance - half), 1e-4);
+    final far = math.max(focusFar ?? (focusDistance + half), near);
+    return (near, far);
+  }
+
   /// The packed `GatherInfo` uniform block for a half-res target of the given
   /// size, memoized against the kernel-shaping parameters so steady-state
   /// frames reuse one buffer (the render pass is rebuilt every frame; this
@@ -128,6 +156,7 @@ class DepthOfField {
       tapCount,
       halfWidth,
       halfHeight,
+      backgroundOnly,
     );
     final cached = _gatherInfoCache;
     if (cached != null && _gatherInfoKey == key) return cached;
@@ -136,6 +165,7 @@ class DepthOfField {
     info[0] = (tapCount / 2).floorToDouble();
     info[1] = 1.0 / halfWidth;
     info[2] = 1.0 / halfHeight;
+    info[3] = backgroundOnly ? 1.0 : 0.0;
     for (var i = 0; i < taps.length && i < 24 * 4; i++) {
       info[4 + i] = taps[i];
     }
@@ -145,7 +175,7 @@ class DepthOfField {
   }
 
   Float32List? _gatherInfoCache;
-  (int, double, double, int, int, int)? _gatherInfoKey;
+  (int, double, double, int, int, int, bool)? _gatherInfoKey;
 
   /// Builds the unit-disc gather kernel, a Vogel spiral warped to the
   /// aperture polygon ([bladeCount]/[bladeRotation]/[bladeCurvature]), packed
