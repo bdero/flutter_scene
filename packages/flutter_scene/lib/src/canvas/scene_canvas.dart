@@ -1118,6 +1118,7 @@ final class SceneCanvas implements ui.Canvas {
       _area,
       pixelRatio: _pixelRatio,
       slot: _segmentCount++,
+      bounds: ui.Rect.fromLTRB(_segLeft, _segTop, _segRight, _segBottom),
     );
     stats.segments++;
     if (segment == null) return;

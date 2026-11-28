@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -120,6 +121,10 @@ final class CanvasRenderer {
   /// image with the rectangles to draw it with, or null when the area has no
   /// pixels. Segment [slot] has its own target ring, so the segments of one
   /// frame never share a target.
+  ///
+  /// [bounds], in [area]'s space after [transform], is where the records
+  /// can draw. The target then covers only that part of [area], so a
+  /// segment holding a few small draws costs a small target.
   @internal
   ({ui.Image image, ui.Rect source, ui.Rect destination})? renderSegment(
     QuadRecordList records,
@@ -128,12 +133,28 @@ final class CanvasRenderer {
     int slot = 0,
     ui.Color clearColor = const ui.Color(0x00000000),
     vm.Matrix4? transform,
+    ui.Rect? bounds,
   }) {
     assert(_inFrame);
     final dpr = pixelRatio ?? _defaultPixelRatio();
-    final width = (area.width * dpr).ceil();
-    final height = (area.height * dpr).ceil();
-    if (width < 1 || height < 1) return null;
+    final areaWidth = (area.width * dpr).ceil();
+    final areaHeight = (area.height * dpr).ceil();
+    // The used part of the target, in whole device pixels from area's
+    // origin, so the target stays on area's pixel grid.
+    var x0 = 0, y0 = 0, x1 = areaWidth, y1 = areaHeight;
+    if (bounds != null) {
+      x0 = math.max(x0, ((bounds.left - area.left) * dpr).floor() - _pad);
+      y0 = math.max(y0, ((bounds.top - area.top) * dpr).floor() - _pad);
+      x1 = math.min(x1, ((bounds.right - area.left) * dpr).ceil() + _pad);
+      y1 = math.min(y1, ((bounds.bottom - area.top) * dpr).ceil() + _pad);
+    }
+    final usedWidth = x1 - x0;
+    final usedHeight = y1 - y0;
+    if (usedWidth < 1 || usedHeight < 1) return null;
+    // Whole buckets, so content moving or growing a little keeps its target
+    // instead of allocating one a frame.
+    final width = _bucket(usedWidth, areaWidth);
+    final height = _bucket(usedHeight, areaHeight);
 
     final target = _surface.getNextSwapchainColorTexture(
       ui.Size(width.toDouble(), height.toDouble()),
@@ -194,8 +215,8 @@ final class CanvasRenderer {
     // The target rounds up to whole pixels, so map exactly its extent, which
     // keeps one logical pixel at dpr target pixels.
     final extent = ui.Rect.fromLTWH(
-      area.left,
-      area.top,
+      area.left + x0 / dpr,
+      area.top + y0 / dpr,
       width / dpr,
       height / dpr,
     );
@@ -217,9 +238,33 @@ final class CanvasRenderer {
     }
     return (
       image: image,
-      source: ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-      destination: extent,
+      source: ui.Rect.fromLTWH(
+        0,
+        0,
+        usedWidth.toDouble(),
+        usedHeight.toDouble(),
+      ),
+      destination: ui.Rect.fromLTWH(
+        extent.left,
+        extent.top,
+        usedWidth / dpr,
+        usedHeight / dpr,
+      ),
     );
+  }
+
+  // Device pixels kept around a segment's bounds for antialiased edges.
+  static const int _pad = 2;
+
+  // Target sizes round up to multiples of this many pixels.
+  static const int _bucketPixels = 64;
+
+  // [used] pixels rounded up to a whole bucket, or [whole] when that is no
+  // larger, as a target covering the whole area is.
+  static int _bucket(int used, int whole) {
+    final bucketed =
+        (used + _bucketPixels - 1) ~/ _bucketPixels * _bucketPixels;
+    return bucketed >= whole ? whole : bucketed;
   }
 
   // Maps area's logical pixels (y down) to clip space (y up).
