@@ -367,7 +367,10 @@ List<_FunctionDefinition> _functionDefinitions(String code) {
 /// (`alpha_to_coverage` or `alpha_hash`) or `effects_depth` material whose
 /// shader reads no engine scene inputs.
 bool materialHasDepthSurface(FmatMaterial material) =>
-    (material.alphaToCoverage || material.alphaHash || material.effectsDepth) &&
+    (material.alphaToCoverage ||
+        material.alphaHash ||
+        material.effectsDepth ||
+        material.writesDepthOverride) &&
     material.engineInputs.isEmpty;
 
 /// The bundle entry name of [material]'s depth-pass fragment for [kind].
@@ -389,6 +392,9 @@ String emitFragmentGlsl(
     '// Generated from a .fmat material by flutter_scene. '
     'Do not edit.',
   );
+  if (material.writesDepthOverride) {
+    sb.writeln('#define FLUTTER_SCENE_DEPTH_OVERRIDE');
+  }
   for (final define in defines) {
     sb.writeln('#define $define');
   }
@@ -661,6 +667,9 @@ String emitFragmentGlsl(
   sb.writeln('void main() {');
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
+  if (material.writesDepthOverride) {
+    sb.writeln('  gl_FragDepth = material.depth_override;');
+  }
   if (material.alphaToCoverage) {
     // Coverage carries the alpha; the covered samples take the full color.
     sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
@@ -732,9 +741,12 @@ void _writeDepthSurfaceMain(
   sb.writeln('void main() {');
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
+  if (material.writesDepthOverride) {
+    sb.writeln('  gl_FragDepth = material.depth_override;');
+  }
   if (material.alphaHash) {
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
-  } else {
+  } else if (material.alphaToCoverage || material.effectsDepth) {
     sb.writeln('  if (material.base_color.a < 0.5) {');
     sb.writeln('    discard;');
     sb.writeln('  }');
@@ -760,7 +772,13 @@ void _writeDepthSurfaceMain(
         'clamp(material.roughness, 0.0, 1.0));',
       );
     case DepthSurfaceKind.shadow:
-      sb.writeln('  frag_color = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0);');
+      if (material.writesDepthOverride) {
+        sb.writeln(
+          '  frag_color = vec4(material.depth_override, 1.0, 1.0, 1.0);',
+        );
+      } else {
+        sb.writeln('  frag_color = vec4(gl_FragCoord.z, 1.0, 1.0, 1.0);');
+      }
   }
   // The engine blocks the pass binds (the camera ones Surface() may read)
   // are kept too, so binding them is always valid.
@@ -1259,6 +1277,7 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
     if (!material.environmentLighting) 'environment_lighting': false,
     if (material.alphaToCoverage) 'alpha_to_coverage': true,
     if (material.alphaHash) 'alpha_hash': true,
+    if (material.writesDepthOverride) 'writes_depth_override': true,
     'blending': material.blending.name,
     if (material.blendEquation != null)
       'blend_equation': material.blendEquation!.toJson(),

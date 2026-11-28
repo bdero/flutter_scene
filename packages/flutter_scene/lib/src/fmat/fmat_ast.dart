@@ -361,6 +361,7 @@ class FmatMaterial {
     this.directionalLight = true,
     this.alphaToCoverage = false,
     this.alphaHash = false,
+    this.writesDepthOverride = false,
     this.blendEquation,
   });
 
@@ -389,6 +390,11 @@ class FmatMaterial {
   /// (`alpha_hash:`, default false) for sort-free, depth-writing stochastic
   /// transparency.
   final bool alphaHash;
+
+  /// Whether `Surface()` may override fragment depth via `material.depth_override`
+  /// (`writes_depth_override:`, default false), emitted as `gl_FragDepth` in
+  /// color and depth/shadow passes. Opt-in so standard materials retain Early-Z.
+  final bool writesDepthOverride;
 
   /// The rendering contract this `.fmat` targets (surface material or sky).
   final FmatDomain domain;

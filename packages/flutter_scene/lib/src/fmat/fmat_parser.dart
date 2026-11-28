@@ -579,6 +579,7 @@ FmatMaterial _build(
     'directional_light',
     'alpha_to_coverage',
     'alpha_hash',
+    'writes_depth_override',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -695,6 +696,15 @@ FmatMaterial _build(
       fileName: fileName,
     );
   }
+
+  final writesDepthOverrideValue = tree['writes_depth_override'];
+  if (writesDepthOverrideValue != null && writesDepthOverrideValue is! bool) {
+    throw FmatException(
+      '`writes_depth_override` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final writesDepthOverride = writesDepthOverrideValue as bool? ?? false;
 
   final directionalLightValue = tree['directional_light'];
   if (directionalLightValue != null && directionalLightValue is! bool) {
@@ -995,6 +1005,7 @@ FmatMaterial _build(
     directionalLight: directionalLight,
     alphaToCoverage: alphaToCoverage,
     alphaHash: alphaHash,
+    writesDepthOverride: writesDepthOverride,
   );
 }
 

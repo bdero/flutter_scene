@@ -30,5 +30,9 @@
   "GiMaterialTileFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_gi_material_tile.frag"
+  },
+  "GpuParticles": {
+    "type": "compute",
+    "file": "shaders/flutter_scene_gpu_particles.comp"
   }
 }
