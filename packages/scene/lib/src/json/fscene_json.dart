@@ -145,10 +145,10 @@ bool _migrateGenericJointOverrideV5ToV6(
   if (value is! Map) return false;
   final field = parts[4];
   if (parts.length == 5 && (field == 'lowerLimit' || field == 'upperLimit')) {
-    if (value['d'] is! num) return false;
+    if (_taggedNum(value) == null) return false;
     final other = field == 'lowerLimit' ? 'upperLimit' : 'lowerLimit';
     ov['path'] = [...parts.sublist(0, 4), other].join('.');
-    ov['value'] = {'d': _negateNum(value['d'] as num)};
+    ov['value'] = _negateTaggedNum(value);
     return true;
   }
   if (field == 'motor') {
@@ -157,8 +157,8 @@ bool _migrateGenericJointOverrideV5ToV6(
       final motor = copy['map'] as Map;
       for (final key in const ['targetPosition', 'targetVelocity']) {
         final entry = motor[key];
-        if (entry is Map && entry['d'] is num) {
-          motor[key] = {'d': _negateNum(entry['d'] as num)};
+        if (_taggedNum(entry) != null) {
+          motor[key] = _negateTaggedNum(entry as Map);
         }
       }
       ov['value'] = copy;
@@ -166,16 +166,26 @@ bool _migrateGenericJointOverrideV5ToV6(
     }
     if (parts.length == 6 &&
         (parts[5] == 'targetPosition' || parts[5] == 'targetVelocity') &&
-        value['d'] is num) {
-      ov['value'] = {'d': _negateNum(value['d'] as num)};
+        _taggedNum(value) != null) {
+      ov['value'] = _negateTaggedNum(value);
       return true;
     }
   }
   return false;
 }
 
-num _taggedDouble(Object? entry) =>
-    entry is Map && entry['d'] is num ? entry['d'] as num : 0;
+// The codec reads joint numbers tagged as doubles (`d`) or ints (`i`).
+num? _taggedNum(Object? entry) => switch (entry) {
+  {'d': final num value} => value,
+  {'i': final num value} => value,
+  _ => null,
+};
+
+// The negation of a tagged number, keeping its tag.
+Map<String, Object> _negateTaggedNum(Map<dynamic, dynamic> entry) =>
+    entry['i'] is num
+    ? {'i': _negateNum(entry['i'] as num)}
+    : {'d': _negateNum(entry['d'] as num)};
 
 // Negates one degree of freedom's config: the limits swap and negate, and the
 // motor's target position and velocity negate.
@@ -184,18 +194,23 @@ void _negateJointAxisConfig(Object? configTagged) {
   final config = configTagged['map'];
   if (config is! Map) return;
   if (config.containsKey('lowerLimit') || config.containsKey('upperLimit')) {
-    final lower = _taggedDouble(config['lowerLimit']);
-    final upper = _taggedDouble(config['upperLimit']);
-    config['lowerLimit'] = {'d': _negateNum(upper)};
-    config['upperLimit'] = {'d': _negateNum(lower)};
+    final lower = config['lowerLimit'];
+    final upper = config['upperLimit'];
+    // An absent bound decodes as 0.
+    config['lowerLimit'] = _taggedNum(upper) != null
+        ? _negateTaggedNum(upper as Map)
+        : {'d': 0.0};
+    config['upperLimit'] = _taggedNum(lower) != null
+        ? _negateTaggedNum(lower as Map)
+        : {'d': 0.0};
   }
   final motor = config['motor'];
   if (motor is Map && motor['map'] is Map) {
     final motorMap = motor['map'] as Map;
     for (final key in const ['targetPosition', 'targetVelocity']) {
       final entry = motorMap[key];
-      if (entry is Map && entry['d'] is num) {
-        motorMap[key] = {'d': _negateNum(entry['d'] as num)};
+      if (_taggedNum(entry) != null) {
+        motorMap[key] = _negateTaggedNum(entry as Map);
       }
     }
   }
@@ -331,14 +346,57 @@ Map<String, dynamic>? _reflectOverrideValueV5ToV6(
         value['v3'] is List) {
       return v3();
     }
+    // Whole containers: the shape, the module list, or one module.
+    final isContainer =
+        (prop == 'shape' && path.length == 1 && value['map'] is Map) ||
+        (prop == 'modules' && path.length == 1 && value['list'] is List) ||
+        (prop == 'modules' && path.length == 2 && value['map'] is Map);
+    if (isContainer) {
+      final copy = (_deepCopyJson(value) as Map).cast<String, dynamic>();
+      if (prop == 'shape') {
+        _migrateEmitterShapeV5ToV6(copy);
+      } else if (path.length == 1) {
+        _migrateEmitterModulesV5ToV6(copy);
+      } else {
+        _migrateEmitterModuleV5ToV6(copy);
+      }
+      return copy;
+    }
   }
   return null;
+}
+
+void _migrateEmitterShapeV5ToV6(Object? shapeTagged) {
+  if (shapeTagged is Map && shapeTagged['map'] is Map) {
+    _reflectTaggedVec3Z(shapeTagged['map'] as Map, 'direction');
+  }
+}
+
+void _migrateEmitterModuleV5ToV6(Object? moduleTagged) {
+  if (moduleTagged is Map && moduleTagged['map'] is Map) {
+    final module = moduleTagged['map'] as Map;
+    _reflectTaggedVec3Z(module, 'acceleration');
+    _reflectTaggedVec3Z(module, 'scroll');
+  }
+}
+
+void _migrateEmitterModulesV5ToV6(Object? modulesTagged) {
+  if (modulesTagged is Map && modulesTagged['list'] is List) {
+    for (final module in modulesTagged['list'] as List) {
+      _migrateEmitterModuleV5ToV6(module);
+    }
+  }
 }
 
 void _migrateComponentV5ToV6(Object? comp) {
   if (comp is! Map) return;
   final type = comp['type'];
-  final props = comp['properties'];
+  var props = comp['properties'];
+  // A default revolute joint is written without properties, but its default
+  // axis still needs the reflection below.
+  if (props == null && type == 'revoluteJoint') {
+    props = comp['properties'] = <String, dynamic>{};
+  }
   if (props is! Map) return;
   switch (type) {
     case 'directionalLight':
@@ -389,20 +447,8 @@ void _migrateComponentV5ToV6(Object? comp) {
     case 'particleEmitter':
     case 'meshParticleEmitter':
       _reflectTaggedVec3Z(props, 'gravity');
-      final shapeEntry = props['shape'];
-      if (shapeEntry is Map && shapeEntry['map'] is Map) {
-        _reflectTaggedVec3Z(shapeEntry['map'] as Map, 'direction');
-      }
-      final modulesEntry = props['modules'];
-      if (modulesEntry is Map && modulesEntry['list'] is List) {
-        for (final mod in modulesEntry['list'] as List) {
-          if (mod is Map && mod['map'] is Map) {
-            final modMap = mod['map'] as Map;
-            _reflectTaggedVec3Z(modMap, 'acceleration');
-            _reflectTaggedVec3Z(modMap, 'scroll');
-          }
-        }
-      }
+      _migrateEmitterShapeV5ToV6(props['shape']);
+      _migrateEmitterModulesV5ToV6(props['modules']);
   }
 }
 
@@ -413,7 +459,9 @@ Map<String, dynamic> _migrateV5ToV6(Map<String, dynamic> json) {
       if (res is! Map) continue;
       final kind = res['kind'];
       if (kind == 'geometry') {
-        if (res['vertices'] != null) {
+        // Procedural geometry is flagged too, so it rebuilds as the format 5
+        // builders shaped it.
+        if (res['vertices'] != null || res['procedural'] != null) {
           res['legacyLeftHanded'] = true;
         }
         final bounds = res['bounds'];
