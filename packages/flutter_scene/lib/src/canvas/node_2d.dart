@@ -146,8 +146,8 @@ base class Node2D extends Node {
   /// its parts never interleave with other content.
   bool sortGroup = false;
 
-  /// A color multiplied into everything this node and its descendants draw,
-  /// as linear RGBA.
+  /// An RGBA color multiplied into everything this node and its descendants
+  /// draw, in their canvas layer's color space.
   final Vector4 modulate = Vector4(1, 1, 1, 1);
 
   // Writes the matrix from the components.

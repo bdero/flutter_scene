@@ -57,6 +57,7 @@ import 'canvas/canvas_shaders.dart'
     show
         canvasShaderLibraryLoad,
         canvasShaderLibraryPending,
+        canvasShadersReady,
         initializeCanvasShaderLibrary;
 import 'material/environment.dart';
 import 'material/material.dart';
@@ -123,6 +124,7 @@ import 'render/render_quality.dart';
 import 'scene_encoder.dart' show maxSceneColorCaptureBatches;
 import 'render/ssr_pass.dart';
 import 'screen_space_reflections.dart';
+import 'render/canvas_overlay_pass.dart';
 import 'render/display_referred_pass.dart';
 import 'render/selection_outline_pass.dart';
 import 'depth_of_field.dart';
@@ -5867,6 +5869,19 @@ base class Scene implements SceneGraph {
     if (displayReferredActive && enableMsaa) {
       displaySteps.add(
         (output) => DisplayReferredCompositePass(output: output),
+      );
+    }
+
+    // 2D canvas layers draw over everything 3D, after anti-aliasing, with
+    // colors blended as authored.
+    if (!renderScene.canvas.isEmpty && canvasShadersReady()) {
+      final logicalSize = viewportSize ?? pixelSize;
+      displaySteps.add(
+        (output) => CanvasOverlayPass(
+          output: output,
+          renderScene: renderScene,
+          viewportSize: logicalSize,
+        ),
       );
     }
 

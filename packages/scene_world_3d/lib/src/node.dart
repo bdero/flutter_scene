@@ -1,27 +1,27 @@
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
-import 'dart:typed_data';
-import 'package:scene_core/src/base/foundation.dart';
-import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_core/src/base/assets.dart';
-import 'package:scene_world_3d/src/camera.dart';
-import 'package:scene_world_3d/src/components/component.dart';
-import 'package:scene_world_3d/src/components/instanced_mesh_component.dart';
-import 'package:scene_world_3d/src/components/mesh_component.dart';
-import 'package:scene_world_3d/src/geometry/mesh_data.dart';
-import 'package:scene_world_3d/src/geometry/morph_targets.dart';
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/light.dart' show ShadowCastingMode;
-import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
-import 'package:scene_world_3d/src/scene.dart';
-import 'package:scene_world_3d/src/animation.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/mesh.dart';
-import 'package:scene_world_3d/src/render/debug_view.dart';
-import 'package:scene_world_3d/src/render/render_layers.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
-import 'package:scene_world_3d/src/skin.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' hide Matrix4;
+import 'package:flutter_scene/src/camera.dart';
+import 'package:flutter_scene/src/canvas/canvas_layer.dart'
+    show CanvasDrawable, CanvasLayer;
+import 'package:flutter_scene/src/components/component.dart';
+import 'package:flutter_scene/src/components/instanced_mesh_component.dart';
+import 'package:flutter_scene/src/components/mesh_component.dart';
+import 'package:flutter_scene/src/geometry/mesh_data.dart';
+import 'package:flutter_scene/src/geometry/morph_targets.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/light.dart' show ShadowCastingMode;
+import 'package:flutter_scene/src/runtime_importer/runtime_importer.dart';
+import 'package:flutter_scene/src/scene.dart';
+import 'package:flutter_scene/src/animation.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/mesh.dart';
+import 'package:flutter_scene/src/render/debug_view.dart';
+import 'package:flutter_scene/src/render/render_layers.dart';
+import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:flutter_scene/src/skin.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -815,6 +815,18 @@ base class Node implements SceneGraph {
   // without scanning the full component list.
   final List<MeshComponent> _meshComponents = [];
   final List<InstancedMeshComponent> _instancedMeshComponents = [];
+  final List<CanvasDrawable> _canvasDrawables = [];
+  CanvasLayer? _canvasLayer;
+
+  /// The 2D drawables attached to this node, in attach order, for the canvas
+  /// walk.
+  @internal
+  List<CanvasDrawable> get canvasDrawables => _canvasDrawables;
+
+  /// The first [CanvasLayer] attached to this node, which makes its subtree
+  /// a layer of its own.
+  @internal
+  CanvasLayer? get canvasLayer => _canvasLayer;
 
   /// Attaches [component] to this node.
   ///
@@ -831,6 +843,10 @@ base class Node implements SceneGraph {
       markBoundsDirty();
     } else if (component is InstancedMeshComponent) {
       _instancedMeshComponents.add(component);
+    } else if (component is CanvasDrawable) {
+      _canvasDrawables.add(component);
+    } else if (component is CanvasLayer) {
+      _canvasLayer ??= component;
     }
     component.attachTo(this);
     if (_renderScene != null) {
@@ -856,6 +872,10 @@ base class Node implements SceneGraph {
       markBoundsDirty();
     } else if (component is InstancedMeshComponent) {
       _instancedMeshComponents.remove(component);
+    } else if (component is CanvasDrawable) {
+      _canvasDrawables.remove(component);
+    } else if (identical(component, _canvasLayer)) {
+      _canvasLayer = getComponent<CanvasLayer>();
     }
   }
 
