@@ -9,6 +9,7 @@ import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_stats.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -324,7 +325,7 @@ final class CanvasEncoder {
     CanvasRecordKind? boundKind;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
-    ui.BlendMode? boundBlend;
+    gpu.ColorBlendEquation? boundEquation;
     var boundScissor = false;
     var boundDepth = false;
     for (var i = 0; i < records.runCount; i++) {
@@ -389,10 +390,14 @@ final class CanvasEncoder {
           boundFilter = run.filter;
         }
       }
-      if (run.blendMode != boundBlend) {
-        // Unsupported modes never reach a list; DrawList2D rejects them.
-        pass.setColorBlendEquation(canvasBlendEquation(run.blendMode)!);
-        boundBlend = run.blendMode;
+      final blending = run.blending;
+      // Unsupported modes never reach a list; DrawList2D rejects them.
+      final equation = blending != null
+          ? blendEquationFor(blending)
+          : canvasBlendEquation(run.blendMode)!;
+      if (!identical(equation, boundEquation)) {
+        pass.setColorBlendEquation(equation);
+        boundEquation = equation;
       }
       if (run.preventOverdraw != boundDepth) {
         // Each overdraw-prevented draw has its own increasing depth, so its

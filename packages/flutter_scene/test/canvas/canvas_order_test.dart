@@ -1,4 +1,6 @@
 // ignore_for_file: implementation_imports
+import 'dart:ui' as ui;
+
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
@@ -120,5 +122,39 @@ void main() {
     root.debugMountInto(RenderScene());
     final order = CanvasOrder()..collect(root);
     expect(order.sorted.single.modulate, Vector4(0.5, 0.5, 1, 0.5));
+  });
+
+  test('a record with another blending starts its own run', () {
+    final records = QuadRecordList();
+    void add(MaterialBlending? blending) => records.add(
+      texture: null,
+      filter: CanvasFilter.linear,
+      blendMode: ui.BlendMode.srcOver,
+      hasScissor: false,
+      axX: 1,
+      axY: 0,
+      ayX: 0,
+      ayY: 1,
+      originX: 0,
+      originY: 0,
+      u0: 0,
+      v0: 0,
+      u1: 1,
+      v1: 1,
+      r: 1,
+      g: 1,
+      b: 1,
+      a: 1,
+      flags: kQuadFlagSolid,
+      blending: blending,
+    );
+    add(null);
+    add(null);
+    add(MaterialBlending.additive);
+    add(MaterialBlending.additive);
+    add(MaterialBlending.multiply);
+    expect(records.runCount, 3);
+    expect([for (var i = 0; i < 3; i++) records.run(i).count], [2, 2, 1]);
+    expect(records.run(1).blending, MaterialBlending.additive);
   });
 }

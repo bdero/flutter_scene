@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Draws a region of a texture as a quad on its node's XY plane, in its
@@ -28,6 +29,7 @@ class Sprite2D extends CanvasDrawable {
     this.flipY = false,
     this.filter = CanvasFilter.linear,
     this.straightAlpha = false,
+    this.blending = MaterialBlending.normal,
   }) : region =
            region ??
            ui.Rect.fromLTWH(
@@ -70,6 +72,9 @@ class Sprite2D extends CanvasDrawable {
 
   /// Whether [texture] holds straight rather than premultiplied alpha.
   bool straightAlpha;
+
+  /// How the sprite combines with what its layer has drawn behind it.
+  MaterialBlending blending;
 
   /// The size in effect, in units.
   Vector2 get effectiveSize {
@@ -117,6 +122,8 @@ class Sprite2D extends CanvasDrawable {
       b: color.z * modulate.z,
       a: color.w * modulate.w,
       flags: straightAlpha ? kQuadFlagStraightAlpha : 0,
+      // Normal blending is source over, so it shares runs with other content.
+      blending: blending == MaterialBlending.normal ? null : blending,
     );
   }
 }

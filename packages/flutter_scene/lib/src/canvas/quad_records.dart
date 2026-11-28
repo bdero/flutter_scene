@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 
 /// Floats in one quad record.
@@ -118,6 +119,10 @@ final class CanvasRun {
 
   ui.BlendMode blendMode = ui.BlendMode.srcOver;
 
+  /// A material blending the run draws with in place of [blendMode], or
+  /// null for [blendMode].
+  MaterialBlending? blending;
+
   /// Whether the run's records each carry their draw's depth and draw only
   /// where it is greater than the target's, so a draw covers each sample
   /// once however its triangles overlap. Needs a depth attachment.
@@ -144,6 +149,7 @@ final class CanvasRun {
     GlyphDataPage? dataPage,
     CanvasFilter filter,
     ui.BlendMode blendMode,
+    MaterialBlending? blending,
     bool preventOverdraw,
     bool hasScissor,
     double left,
@@ -152,6 +158,7 @@ final class CanvasRun {
     double bottom,
   ) {
     if (kind != this.kind) return false;
+    if (blending != this.blending) return false;
     if (!identical(dataPage, this.dataPage)) return false;
     if (preventOverdraw != this.preventOverdraw) return false;
     if (!identical(texture, this.texture) && texture != null) {
@@ -242,7 +249,9 @@ final class QuadRecordList {
   /// The quad covers `origin + ax * s + ay * t` for `s` and `t` in [0, 1],
   /// with uv `(u0, v0)` at the origin corner and `(u1, v1)` opposite. The
   /// color is straight-alpha RGBA, premultiplied here. A positive [depth]
-  /// joins an overdraw-prevented run (see [CanvasRun.preventOverdraw]).
+  /// joins an overdraw-prevented run (see [CanvasRun.preventOverdraw]). A
+  /// [blending] draws the record with that material blending in place of
+  /// [blendMode].
   void add({
     required gpu.Texture? texture,
     required CanvasFilter filter,
@@ -269,6 +278,7 @@ final class QuadRecordList {
     int flags = 0,
     double depth = 0,
     CanvasRecordKind kind = CanvasRecordKind.quad,
+    MaterialBlending? blending,
   }) {
     final run = _runFor(
       kind,
@@ -281,6 +291,7 @@ final class QuadRecordList {
       scissorTop,
       scissorRight,
       scissorBottom,
+      blending: blending,
     );
     _reserve(1);
     final d = _data;
@@ -508,6 +519,7 @@ final class QuadRecordList {
     double right,
     double bottom, {
     GlyphDataPage? dataPage,
+    MaterialBlending? blending,
   }) {
     if (preventOverdraw) _needsDepth = true;
     if (_runCount > 0) {
@@ -518,6 +530,7 @@ final class QuadRecordList {
         dataPage,
         filter,
         blendMode,
+        blending,
         preventOverdraw,
         hasScissor,
         left,
@@ -540,6 +553,7 @@ final class QuadRecordList {
       ..dataPage = dataPage
       ..filter = filter
       ..blendMode = blendMode
+      ..blending = blending
       ..preventOverdraw = preventOverdraw
       ..hasScissor = hasScissor
       ..scissorLeft = left

@@ -11,6 +11,12 @@ import 'package:flutter_scene/gpu.dart' as gpu show ExternalTargetHandleKind;
 import 'package:flutter_scene/noise.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/canvas_layer.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/node_2d.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/sprite_2d.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/components/text_component.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
@@ -1505,7 +1511,9 @@ void main() {
   // every sort key but tree order, which is past the length where the sort
   // stays stable, and the last node in tree order must end up on top. All
   // stand in one column at x = 0, so the check holds under either view
-  // handedness. Runs alone with SMOKE_ONLY=blending.
+  // handedness. A second column of 2D sprites on a canvas layer repeats the
+  // modes over a solid sprite, blended as authored, in display values. Runs
+  // alone with SMOKE_ONLY=blending.
   testWidgets('blending modes and sort ties draw as specified', (tester) async {
     if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('blending')) return;
     await tester.pumpWidget(
@@ -1515,7 +1523,7 @@ void main() {
       ),
     );
     await tester.pump();
-    await Scene.preload(smaa: true);
+    await Scene.preload(smaa: true, canvas: true);
 
     const background = Color(0xFFA08060);
     const source = Color(0xBF406030);
@@ -1558,6 +1566,43 @@ void main() {
         )..position = vm.Vector3(0, -1.0, 0),
       );
     }
+
+    // The 2D column, at x = 1.8 units of 100 logical pixels.
+    final white =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          1,
+          1,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(Uint8List.fromList([255, 255, 255, 255])),
+        );
+    vm.Vector4 straight(Color c) => vm.Vector4(c.r, c.g, c.b, c.a);
+    const spriteY = [1.6, 0.8, 0.0, -0.8, -1.6];
+    scene.add(
+      Node2D()
+        ..addComponent(CanvasLayer(followFactor: 0))
+        ..add(
+          Node2D(position: vm.Vector2(1.8, 0))..addComponent(
+            Sprite2D(
+              white,
+              size: vm.Vector2(0.8, 4.5),
+              color: straight(background),
+            ),
+          ),
+        )
+        ..addAll([
+          for (final (i, mode) in MaterialBlending.values.indexed)
+            Node2D(position: vm.Vector2(1.8, spriteY[i]))..addComponent(
+              Sprite2D(
+                white,
+                size: vm.Vector2.all(0.5),
+                color: straight(source),
+                blending: mode,
+              ),
+            ),
+        ]),
+    );
 
     final boundaryKey = GlobalKey();
     await tester.pumpWidget(
@@ -1656,6 +1701,42 @@ void main() {
         }
       }
     }
+    // 2D sprites blend display values as authored.
+    final row2D = <String>[];
+    for (final (i, mode) in MaterialBlending.values.indexed) {
+      final expected = <int>[];
+      for (final (dst, sc) in [
+        (background.r, source.r),
+        (background.g, source.g),
+        (background.b, source.b),
+      ]) {
+        final src = sc * alpha;
+        final value = switch (mode) {
+          MaterialBlending.normal => src + dst * (1 - alpha),
+          MaterialBlending.additive => src + dst,
+          MaterialBlending.multiply => src * dst + dst * (1 - alpha),
+          MaterialBlending.screen => src + dst * (1 - src),
+          MaterialBlending.subtract => dst - src,
+        };
+        expected.add((value.clamp(0.0, 1.0) * 255).round());
+      }
+      final px = (kSmokeSize / 2 + 1.8 * 100).round();
+      final py = (kSmokeSize / 2 - spriteY[i] * 100).round();
+      final o = (py * width + px) * 4;
+      final out = [
+        rgba.getUint8(o),
+        rgba.getUint8(o + 1),
+        rgba.getUint8(o + 2),
+      ];
+      row2D.add('${mode.name} $expected->$out');
+      for (var c = 0; c < 3; c++) {
+        if ((out[c] - expected[c]).abs() > 2) {
+          mismatches.add('2D ${mode.name} expected $expected, got $out');
+          break;
+        }
+      }
+    }
+    debugPrint('SMOKE blending 2D: ${row2D.join('  ')}');
     final top = tieColor(ties - 1);
     final tie = pixelAt(-1.0);
     final tieExpected = [
