@@ -1,7 +1,6 @@
 part of 'webgpu_backend.dart';
 
 /// Reads [length] bytes of [buffer] back from the GPU, from [offset].
-@visibleForTesting
 Future<Uint8List> webGpuReadBuffer(
   DeviceBuffer buffer, {
   int offset = 0,
@@ -23,7 +22,6 @@ Future<Uint8List> webGpuReadBuffer(
 
 /// Reads one [mipLevel] and [slice] of [texture] back from the GPU, rows
 /// packed tightly.
-@visibleForTesting
 Future<Uint8List> webGpuReadTexture(
   Texture texture, {
   int mipLevel = 0,

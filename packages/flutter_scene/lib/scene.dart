@@ -280,6 +280,13 @@ export 'src/light.dart'
         SpotCookiePattern,
         SpotLight,
         TubeAreaLight;
+export 'src/gpu/indirect_buffer.dart'
+    show
+        DispatchIndirectArgs,
+        DrawIndexedIndirectArgs,
+        DrawIndirectArgs,
+        IndirectDrawBuffer;
+export 'src/gpu/readback_ring.dart' show GpuReadbackCallback, GpuReadbackRing;
 export 'src/gpu/storage_buffer.dart' show StorageBuffer;
 export 'src/render/custom_render_pass.dart'
     show

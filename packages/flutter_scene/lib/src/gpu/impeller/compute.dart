@@ -105,6 +105,102 @@ void bindRenderPassStorageBuffer(
   }
 }
 
+/// Whether render passes support GPU-driven indirect draws.
+// TODO(flutter-gpu-indirect-draw): query directly once package:flutter_gpu
+// exposes RenderPass.drawIndirect and RenderPass.drawIndexedIndirect.
+bool get supportsIndirectDraw => false;
+
+/// Whether compute passes support GPU-driven indirect dispatch.
+// TODO(flutter-gpu-indirect-dispatch): query directly once package:flutter_gpu
+// exposes ComputePass.dispatchIndirect.
+bool get supportsIndirectDispatch => false;
+
+/// Whether GPU buffers can be read back asynchronously into CPU memory.
+// TODO(flutter-gpu-buffer-readback): query directly once package:flutter_gpu
+// exposes DeviceBuffer host readback.
+bool get supportsBufferReadback => false;
+
+/// Whether GPU textures can be read back asynchronously into CPU memory.
+// TODO(flutter-gpu-buffer-readback): wire CommandBuffer.copyTextureToBuffer +
+// DeviceBuffer readback once package:flutter_gpu exposes host buffer reads.
+bool get supportsTextureReadback => false;
+
+/// Encodes a non-indexed indirect draw reading a 16-byte `DrawIndirectArgs`
+/// struct from [indirectBuffer] at [offsetInBytes].
+void drawIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) {
+  try {
+    (pass as dynamic).drawIndirect(
+      indirectBuffer,
+      offsetInBytes: offsetInBytes,
+    );
+  } on NoSuchMethodError {
+    throw UnsupportedError(
+      'Indirect draws require a backend where supportsIndirectDraw is true.',
+    );
+  }
+}
+
+/// Encodes an indexed indirect draw reading a 20-byte
+/// `DrawIndexedIndirectArgs` struct from [indirectBuffer] at [offsetInBytes].
+void drawIndexedIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) {
+  try {
+    (pass as dynamic).drawIndexedIndirect(
+      indirectBuffer,
+      offsetInBytes: offsetInBytes,
+    );
+  } on NoSuchMethodError {
+    throw UnsupportedError(
+      'Indexed indirect draws require a backend where supportsIndirectDraw is '
+      'true.',
+    );
+  }
+}
+
+/// Asynchronously reads [lengthInBytes] bytes from [buffer] starting at
+/// [offsetInBytes].
+Future<Uint8List> readBufferAsync(
+  DeviceBuffer buffer, {
+  int offsetInBytes = 0,
+  required int lengthInBytes,
+}) async {
+  try {
+    final data =
+        (buffer as dynamic).asByteData(
+              offsetInBytes: offsetInBytes,
+              lengthInBytes: lengthInBytes,
+            )
+            as ByteData;
+    return Uint8List.fromList(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+  } on NoSuchMethodError {
+    throw UnsupportedError(
+      'Async GPU buffer readback requires a backend where '
+      'supportsBufferReadback is true.',
+    );
+  }
+}
+
+/// Asynchronously reads one [mipLevel] and [slice] of [texture].
+Future<Uint8List> readTextureAsync(
+  Texture texture, {
+  int mipLevel = 0,
+  int slice = 0,
+}) async {
+  throw UnsupportedError(
+    'Async GPU texture readback requires a backend where '
+    'supportsTextureReadback is true.',
+  );
+}
+
 /// A Flutter GPU `ComputePipeline`.
 /// {@category Rendering}
 extension type GpuComputePipeline._(Object _pipeline) {
@@ -168,6 +264,22 @@ extension type GpuComputePass._(Object _pass) {
     workgroupCountY,
     workgroupCountZ,
   );
+
+  // TODO(flutter-gpu-indirect-dispatch): call directly once package:flutter_gpu
+  // exposes ComputePass.dispatchIndirect.
+  void dispatchIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0}) {
+    try {
+      (_pass as dynamic).dispatchIndirect(
+        indirectBuffer,
+        offsetInBytes: offsetInBytes,
+      );
+    } on NoSuchMethodError {
+      throw UnsupportedError(
+        'Indirect compute dispatch requires a backend where '
+        'supportsIndirectDispatch is true.',
+      );
+    }
+  }
 
   void end() => (_pass as dynamic).end();
 }

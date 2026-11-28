@@ -279,4 +279,50 @@ final class _WebGpuBackend extends WebBackend {
     GpuStorageBufferSlot slot,
     BufferView bufferView,
   ) => (pass as _WebGpuRenderPass).bindStorageBuffer(slot, bufferView);
+
+  @override
+  bool get supportsIndirectDraw => true;
+
+  @override
+  bool get supportsIndirectDispatch => true;
+
+  @override
+  bool get supportsBufferReadback => true;
+
+  @override
+  bool get supportsTextureReadback => true;
+
+  @override
+  void drawIndirectPass(
+    RenderPass pass,
+    DeviceBuffer indirectBuffer, {
+    int offsetInBytes = 0,
+  }) => (pass as _WebGpuRenderPass).drawIndirect(
+    indirectBuffer,
+    offsetInBytes: offsetInBytes,
+  );
+
+  @override
+  void drawIndexedIndirectPass(
+    RenderPass pass,
+    DeviceBuffer indirectBuffer, {
+    int offsetInBytes = 0,
+  }) => (pass as _WebGpuRenderPass).drawIndexedIndirect(
+    indirectBuffer,
+    offsetInBytes: offsetInBytes,
+  );
+
+  @override
+  Future<Uint8List> readBufferAsync(
+    DeviceBuffer buffer, {
+    int offsetInBytes = 0,
+    required int lengthInBytes,
+  }) => webGpuReadBuffer(buffer, offset: offsetInBytes, length: lengthInBytes);
+
+  @override
+  Future<Uint8List> readTextureAsync(
+    Texture texture, {
+    int mipLevel = 0,
+    int slice = 0,
+  }) => webGpuReadTexture(texture, mipLevel: mipLevel, slice: slice);
 }

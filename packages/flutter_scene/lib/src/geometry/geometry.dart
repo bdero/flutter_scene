@@ -10,6 +10,7 @@ import 'package:flutter_scene/src/geometry/morph_targets.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 import 'package:flutter_scene/src/importer/constants.dart';
 import 'package:flutter_scene/src/material/instance_attributes.dart';
 import 'package:flutter_scene/src/material/vertex_attributes.dart';
@@ -1172,7 +1173,33 @@ abstract class Geometry {
   });
 
   /// Emits this geometry's draw call after [bind] has prepared the render pass.
+  /// Optional GPU buffer holding a `DrawIndirectArgs` (16 bytes, non-indexed)
+  /// or `DrawIndexedIndirectArgs` (20 bytes, indexed) struct. When non-null,
+  /// [draw] encodes an indirect draw reading counts from this buffer at
+  /// [indirectDrawOffset] with zero CPU readback. Null by default (zero cost).
+  StorageBuffer? indirectDrawBuffer;
+
+  /// Byte offset into [indirectDrawBuffer] (must be a multiple of 4).
+  int indirectDrawOffset = 0;
+
   void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
+    final indirect = indirectDrawBuffer;
+    if (indirect != null) {
+      if (_indices != null) {
+        gpu.drawIndexedIndirectPass(
+          pass,
+          indirect.deviceBuffer,
+          offsetInBytes: indirectDrawOffset,
+        );
+      } else {
+        gpu.drawIndirectPass(
+          pass,
+          indirect.deviceBuffer,
+          offsetInBytes: indirectDrawOffset,
+        );
+      }
+      return;
+    }
     if (_indices != null) {
       final count = _windowIndexCount;
       if (count == 0) return;

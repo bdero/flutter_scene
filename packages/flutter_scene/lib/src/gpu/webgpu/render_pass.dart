@@ -531,6 +531,59 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     _encoder.drawIndexed(indexCount, instanceCount);
   }
 
+  void drawIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0}) {
+    _checkOpen();
+    final pipeline = _bound('drawIndirect');
+    if (offsetInBytes < 0 || (offsetInBytes & 3) != 0) {
+      throw ArgumentError.value(
+        offsetInBytes,
+        'offsetInBytes',
+        'must be non-negative and 4-byte aligned',
+      );
+    }
+    _prepare(pipeline);
+    _encoder.drawIndirect(
+      (indirectBuffer as _WebGpuDeviceBuffer).buffer,
+      offsetInBytes,
+    );
+  }
+
+  void drawIndexedIndirect(
+    DeviceBuffer indirectBuffer, {
+    int offsetInBytes = 0,
+  }) {
+    _checkOpen();
+    final pipeline = _bound('drawIndexedIndirect');
+    if (offsetInBytes < 0 || (offsetInBytes & 3) != 0) {
+      throw ArgumentError.value(
+        offsetInBytes,
+        'offsetInBytes',
+        'must be non-negative and 4-byte aligned',
+      );
+    }
+    final buffer = _indexBuffer;
+    if (!_hasIndexBuffer || buffer == null) {
+      throw StateError('drawIndexedIndirect called before bindIndexBuffer');
+    }
+    _prepare(pipeline);
+    if (!identical(_encodedIndexBuffer, buffer) ||
+        _encodedIndexOffset != _indexOffset ||
+        _encodedIndexType != _indexType) {
+      _encoder.setIndexBuffer(
+        buffer.buffer,
+        _indexType == IndexType.int16 ? 'uint16' : 'uint32',
+        _indexOffset,
+      );
+      _encodedIndexBuffer = buffer;
+      _encodedIndexOffset = _indexOffset;
+      _encodedIndexType = _indexType;
+    }
+    _encoder.drawIndexedIndirect(
+      (indirectBuffer as _WebGpuDeviceBuffer).buffer,
+      offsetInBytes,
+    );
+  }
+
   /// Sets the variant, bind group, and vertex buffers a draw needs.
   void _prepare(_WebGpuRenderPipeline pipeline) {
     final sampled = pipeline.sampledTextures;

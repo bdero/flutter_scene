@@ -109,6 +109,7 @@ abstract final class GPUBufferUsage {
   static const int vertex = 0x0020;
   static const int uniform = 0x0040;
   static const int storage = 0x0080;
+  static const int indirect = 0x0100;
 }
 
 /// `GPUTextureUsage` flags.
@@ -251,6 +252,11 @@ extension type GPURenderPassEncoder._(JSObject _) implements JSObject {
   external void setStencilReference(int reference);
   external void draw(int vertexCount, [int instanceCount]);
   external void drawIndexed(int indexCount, [int instanceCount]);
+  external void drawIndirect(GPUBuffer indirectBuffer, int indirectOffset);
+  external void drawIndexedIndirect(
+    GPUBuffer indirectBuffer,
+    int indirectOffset,
+  );
   external void end();
 }
 
@@ -258,6 +264,10 @@ extension type GPUComputePassEncoder._(JSObject _) implements JSObject {
   external void setPipeline(GPUComputePipeline pipeline);
   external void setBindGroup(int index, GPUBindGroup bindGroup);
   external void dispatchWorkgroups(int x, [int y, int z]);
+  external void dispatchWorkgroupsIndirect(
+    GPUBuffer indirectBuffer,
+    int indirectOffset,
+  );
   external void end();
 }
 

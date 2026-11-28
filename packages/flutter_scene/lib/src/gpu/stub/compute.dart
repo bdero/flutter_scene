@@ -34,6 +34,46 @@ void bindRenderPassStorageBuffer(
   BufferView bufferView,
 ) => _stub();
 
+/// Whether render passes support GPU-driven indirect draws.
+bool get supportsIndirectDraw => _stub();
+
+/// Whether compute passes support GPU-driven indirect dispatch.
+bool get supportsIndirectDispatch => _stub();
+
+/// Whether GPU buffers can be read back asynchronously into CPU memory.
+bool get supportsBufferReadback => _stub();
+
+/// Whether GPU textures can be read back asynchronously into CPU memory.
+bool get supportsTextureReadback => _stub();
+
+/// Encodes a non-indexed indirect draw.
+void drawIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) => _stub();
+
+/// Encodes an indexed indirect draw.
+void drawIndexedIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) => _stub();
+
+/// Asynchronously reads [lengthInBytes] bytes from [buffer].
+Future<Uint8List> readBufferAsync(
+  DeviceBuffer buffer, {
+  int offsetInBytes = 0,
+  required int lengthInBytes,
+}) => _stub();
+
+/// Asynchronously reads one [mipLevel] and [slice] of [texture].
+Future<Uint8List> readTextureAsync(
+  Texture texture, {
+  int mipLevel = 0,
+  int slice = 0,
+}) => _stub();
+
 /// A compute pipeline built from one compute shader.
 /// {@category Rendering}
 abstract base class GpuComputePipeline {
@@ -78,5 +118,8 @@ abstract base class GpuComputePass {
     int workgroupCountY = 1,
     int workgroupCountZ = 1,
   ]);
+
+  /// Dispatches workgroups using a 12-byte `DispatchIndirectArgs` struct.
+  void dispatchIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0});
   void end();
 }

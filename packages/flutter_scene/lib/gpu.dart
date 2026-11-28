@@ -26,6 +26,13 @@ export 'src/gpu/external_targets.dart'
         textureToPlatformImage,
         wrapExternalColorTarget;
 
+export 'src/gpu/indirect_buffer.dart'
+    show
+        DispatchIndirectArgs,
+        DrawIndexedIndirectArgs,
+        DrawIndirectArgs,
+        IndirectDrawBuffer;
+export 'src/gpu/readback_ring.dart' show GpuReadbackCallback, GpuReadbackRing;
 export 'src/gpu/storage_buffer.dart' show StorageBuffer;
 
 export 'src/gpu/gpu.dart'
@@ -53,6 +60,14 @@ export 'src/gpu/gpu.dart'
         supportsRenderStorageBuffers,
         bindRenderPassStorageBuffer,
         supportsTexture3D,
+        supportsIndirectDraw,
+        supportsIndirectDispatch,
+        supportsBufferReadback,
+        supportsTextureReadback,
+        drawIndirectPass,
+        drawIndexedIndirectPass,
+        readBufferAsync,
+        readTextureAsync,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,
