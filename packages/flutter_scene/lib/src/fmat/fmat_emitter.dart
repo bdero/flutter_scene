@@ -871,6 +871,7 @@ String? _fragmentKeepAliveTerm(
 String _samplerKeepAliveFetch(FmatParameter p) => switch (p.type) {
   FmatType.samplerCube => 'texture(${p.name}, vec3(0.0, 0.0, 1.0)).x',
   FmatType.sampler2DArray => 'texture(${p.name}, vec3(0.0)).x',
+  FmatType.sampler3d => 'texture(${p.name}, vec3(0.0)).x',
   _ => 'texture(${p.name}, vec2(0.0)).x',
 };
 
@@ -1118,6 +1119,7 @@ String _emitVertexVariant(
         FmatType.samplerCube =>
           'textureLod(${p.name}, vec3(0.0, 0.0, 1.0), 0.0).x',
         FmatType.sampler2DArray => 'textureLod(${p.name}, vec3(0.0), 0.0).x',
+        FmatType.sampler3d => 'textureLod(${p.name}, vec3(0.0), 0.0).x',
         _ => 'textureLod(${p.name}, vec2(0.0), 0.0).x',
       },
   ];

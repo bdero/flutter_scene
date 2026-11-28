@@ -37,6 +37,12 @@ class _SamplerSlot {
         '2D-array textures (see Texture2DArray.isSupported).',
       );
     }
+    if (type == FmatType.sampler3d && !gpu.supportsTexture3D) {
+      throw UnsupportedError(
+        'This material declares a sampler3D, but this backend has no native '
+        '3D textures (see Texture3D.isSupported).',
+      );
+    }
   }
 
   final FmatHintKind? defaultPlaceholder;
@@ -563,7 +569,8 @@ class MaterialParameters {
       // _layout, so _slot never returns one of these for a plain parameter.
       FmatType.sampler2d ||
       FmatType.samplerCube ||
-      FmatType.sampler2DArray => throw StateError('unreachable: sampler type'),
+      FmatType.sampler2DArray ||
+      FmatType.sampler3d => throw StateError('unreachable: sampler type'),
     };
   }
 
@@ -767,9 +774,11 @@ class MaterialParameters {
     gpu.Texture texture,
   ) {
     final isArray = gpu.isTexture2DArray(texture);
+    final is3d = gpu.isTexture3D(texture);
     final String? expected = switch (type) {
       FmatType.sampler2DArray when !isArray => 'a 2D-array texture',
-      FmatType.sampler2d when isArray => 'a 2D texture',
+      FmatType.sampler3d when !is3d => 'a 3D texture',
+      FmatType.sampler2d when isArray || is3d => 'a 2D texture',
       _ => null,
     };
     if (expected != null) {
@@ -784,6 +793,9 @@ class MaterialParameters {
     if (type == FmatType.sampler2DArray) {
       return _arrayPlaceholders[kind] ??= _arrayPlaceholder(kind);
     }
+    if (type == FmatType.sampler3d) {
+      return _volumePlaceholders[kind] ??= _volumePlaceholder(kind);
+    }
     return switch (kind) {
       FmatHintKind.defaultNormal => Material.normalPlaceholder(null),
       FmatHintKind.defaultBlack => Material.getBlackPlaceholderTexture(),
@@ -797,6 +809,20 @@ class MaterialParameters {
   /// One-layer 1x1 placeholders for array samplers, which cannot take the 2D
   /// ones [Material] keeps, keyed by hint.
   static final Map<FmatHintKind?, gpu.Texture> _arrayPlaceholders = {};
+  static final Map<FmatHintKind?, gpu.Texture> _volumePlaceholders = {};
+
+  static gpu.Texture _volumePlaceholder(FmatHintKind? kind) {
+    final texture = gpu.createTexture3D(gpu.StorageMode.hostVisible, 1, 1, 1);
+    final rgba = switch (kind) {
+      FmatHintKind.defaultNormal => 0xFFFF7F7F,
+      FmatHintKind.defaultBlack => 0xFF000000,
+      FmatHintKind.defaultTransparent => 0x00000000,
+      _ => 0xFFFFFFFF,
+    };
+    final bytes = ByteData(4)..setUint32(0, rgba, Endian.little);
+    texture.overwrite(bytes, slice: 0);
+    return texture;
+  }
 
   static gpu.Texture _arrayPlaceholder(FmatHintKind? kind) {
     final texture = gpu.createTexture2DArray(

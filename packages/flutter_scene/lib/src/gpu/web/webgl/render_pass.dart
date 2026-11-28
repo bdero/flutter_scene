@@ -822,6 +822,15 @@ final class WebGlRenderPass extends RenderPass {
           wrapT,
         );
       }
+      if (texture.textureType == TextureType.texture3D &&
+          texture.webGl._lastWrapR != wrapT) {
+        texture.webGl._lastWrapR = wrapT;
+        gl.texParameteri(
+          target,
+          web.WebGL2RenderingContext.TEXTURE_WRAP_R,
+          wrapT,
+        );
+      }
       final maxAniso = _gpuContext.maxSupportedAnisotropy;
       if (sampler.maxAnisotropy > 1 && maxAniso > 1) {
         // EXT_texture_filter_anisotropic: TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE.

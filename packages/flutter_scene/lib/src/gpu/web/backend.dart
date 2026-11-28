@@ -78,6 +78,8 @@ abstract base class WebBackend {
   GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
       _noCompute();
 
+  bool get supportsStorageTextures => false;
+
   bool get supportsRenderStorageBuffers => false;
 
   void bindRenderPassStorageBuffer(
@@ -132,6 +134,36 @@ bool isTexture2DArray(Texture texture) =>
 
 /// The layers of a 2D-array [texture], or 1 for every other kind.
 int textureLayerCount(Texture texture) => texture.layerCount;
+
+/// Whether the active context creates 3D volumetric textures.
+bool get supportsTexture3D => true;
+
+/// Creates a [width] x [height] x [depth] 3D volumetric texture.
+Texture createTexture3D(
+  StorageMode storageMode,
+  int width,
+  int height,
+  int depth, {
+  PixelFormat format = PixelFormat.r8g8b8a8UNormInt,
+  bool enableShaderWriteUsage = false,
+}) => gpuContext.createTexture(
+  storageMode,
+  width,
+  height,
+  format: format,
+  textureType: TextureType.texture3D,
+  enableRenderTargetUsage: false,
+  enableShaderWriteUsage: enableShaderWriteUsage,
+  layerCount: depth,
+);
+
+/// Whether [texture] is a 3D volumetric texture.
+bool isTexture3D(Texture texture) =>
+    texture.textureType == TextureType.texture3D;
+
+/// The depth slices of a 3D [texture], or 1 for every other kind.
+int textureDepth(Texture texture) =>
+    texture.textureType == TextureType.texture3D ? texture.layerCount : 1;
 
 abstract base class GpuContext {
   PixelFormat get defaultColorFormat;
@@ -459,6 +491,9 @@ GpuComputePass createComputePass(CommandBuffer commandBuffer) =>
 GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
     _backend.getStorageBufferSlot(shader, name);
 
+/// Whether compute shaders can write directly to storage textures.
+bool get supportsStorageTextures => _backend.supportsStorageTextures;
+
 /// Whether render passes can bind read-only storage buffers to vertex/fragment
 /// shaders.
 bool get supportsRenderStorageBuffers => _backend.supportsRenderStorageBuffers;
@@ -497,6 +532,11 @@ abstract base class GpuComputePass {
     UniformSlot slot,
     Texture texture, {
     SamplerOptions? sampler,
+  });
+  void bindStorageTexture(
+    UniformSlot slot,
+    Texture texture, {
+    int mipLevel = 0,
   });
   void clearBindings();
 

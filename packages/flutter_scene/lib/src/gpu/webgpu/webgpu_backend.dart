@@ -268,6 +268,9 @@ final class _WebGpuBackend extends WebBackend {
       (shader as _WebGpuShader).getStorageBufferSlot(name);
 
   @override
+  bool get supportsStorageTextures => true;
+
+  @override
   bool get supportsRenderStorageBuffers => true;
 
   @override

@@ -151,4 +151,7 @@ enum TextureType {
 
   /// Layers of one size, sampled as `sampler2DArray`.
   texture2DArray,
+
+  /// A 3D volumetric texture, sampled as `sampler3D`.
+  texture3D,
 }
