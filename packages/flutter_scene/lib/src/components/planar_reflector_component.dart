@@ -51,6 +51,10 @@ class PlanarReflectorComponent extends Component {
     this.reflectionGroupId = -1,
     this.clipBias = 1e-3,
     Vector3? localNormal,
+    this.prefilterRoughness = false,
+    this.blurMipLevels = 5,
+    this.maxRoughness = 1.0,
+    this.excludeNodes,
   }) : localNormal = localNormal ?? Vector3(0, 1, 0),
        assert(
          resolutionScale > 0.0 && resolutionScale.isFinite,
@@ -85,6 +89,23 @@ class PlanarReflectorComponent extends Component {
   /// The mirror plane's facing direction in the node's local space.
   /// Defaults to `+Y` (a floor mirror when the node is unrotated).
   Vector3 localNormal;
+
+  /// Whether to generate a filtered mip chain after capturing so materials
+  /// sampling `GetPlanarReflection(roughness)` blur glossy reflections by
+  /// surface roughness. Off by default so sharp mirrors pay no extra passes.
+  bool prefilterRoughness;
+
+  /// Number of mip levels generated when [prefilterRoughness] is true,
+  /// clamped to `2..6` and bounded by the capture dimensions.
+  int blurMipLevels;
+
+  /// Surface roughness above which `GetPlanarReflection(roughness)` fades its
+  /// alpha to zero so rough surfaces fall back cleanly to the environment.
+  double maxRoughness;
+
+  /// Optional nodes (and their subtrees) excluded from this reflector's
+  /// capture pass.
+  Set<Node>? excludeNodes;
 
   /// The mirror plane in world space, derived from the node's transform:
   /// through the node's origin, facing [localNormal] under the node's

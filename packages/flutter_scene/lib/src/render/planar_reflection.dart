@@ -10,13 +10,24 @@ import 'package:vector_math/vector_math.dart';
 /// frame; the material projects its fragment's world position through
 /// [viewProjection] to find the capture UV holding that point's reflection.
 class PlanarReflectionFrame {
-  PlanarReflectionFrame({required this.texture, required this.viewProjection});
+  PlanarReflectionFrame({
+    required this.texture,
+    required this.viewProjection,
+    this.maxMipLevel = 0.0,
+    this.maxRoughness = 1.0,
+  });
 
   /// The linear HDR capture rendered from the reflected camera.
   final gpu.Texture texture;
 
   /// The capture camera's combined projection-and-view transform.
   final Matrix4 viewProjection;
+
+  /// Highest valid mip level of [texture] (`0` for a sharp unmipped capture).
+  final double maxMipLevel;
+
+  /// Roughness cutoff above which `GetPlanarReflection(roughness)` fades out.
+  final double maxRoughness;
 }
 
 /// The world-space transform reflecting points across [plane]

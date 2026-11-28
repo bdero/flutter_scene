@@ -12,6 +12,7 @@ import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/fog.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/environment.dart';
+import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/punctual_lights.dart';
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
@@ -45,6 +46,16 @@ const String kSceneColorBlackboardKey = 'scene_color';
 
 const int _maxTransmissionFilterBands = 8;
 bool _reportedSceneColorPassCap = false;
+
+/// Returns true when [node] or any ancestor lies in [excluded].
+bool _isNodeExcluded(Object? node, Set<Node> excluded) {
+  Node? cursor = node is Node ? node : null;
+  while (cursor != null) {
+    if (excluded.contains(cursor)) return true;
+    cursor = cursor.parent;
+  }
+  return false;
+}
 
 /// Number of half-resolution rough-transmission bands for a viewport.
 int transmissionFilterBandCount(int width, int height) {
@@ -114,9 +125,13 @@ class ScenePass extends RenderGraphPass {
     DebugViewFrame? debugView,
     bool primaryView = false,
     bool holdShadowVariant = false,
+    List<Vector3>? hemisphereSh,
+    Set<Node>? excludeNodes,
   }) : _debugView = debugView,
        _holdShadowVariant = holdShadowVariant,
        _primaryView = primaryView,
+       _hemisphereSh = hemisphereSh,
+       _excludeNodes = excludeNodes,
        _cullingFrustum = cullingFrustum,
        _captureOpaqueColor = captureOpaqueColor,
        _displayReferredLayer = displayReferredLayer,
@@ -172,6 +187,8 @@ class ScenePass extends RenderGraphPass {
   final bool _enableMsaa;
   final DirectionalLight? _directionalLight;
   final Vector3? _directionalLightDirection;
+  final List<Vector3>? _hemisphereSh;
+  final Set<Node>? _excludeNodes;
   final PunctualLighting _punctualLighting;
   final int _layerMask;
   final List<ShadowCascade> _cascades;
@@ -324,14 +341,16 @@ class ScenePass extends RenderGraphPass {
     final ssaoMap = context.blackboard.get<gpu.Texture>(
       kSsaoTextureBlackboardKey,
     );
-    // During an environment cross-fade, copy both environments' diffuse-SH
-    // coefficients into one 9x2 composite so the lit shader reads them
-    // through a single sampler. Without a cross-fade the primary's own 9x1
-    // texture is bound directly (both shader row coordinates land on its
-    // single row).
+    // During an environment cross-fade or when a hemisphere light is active,
+    // compose the 9x2 diffuse-SH strip so the lit shader reads everything
+    // through the single sh_coefficients sampler. Without either, the
+    // primary's own 9x1 texture is bound directly with zero extra pass.
     final envB = _environmentMapB;
+    final hemiSh = _hemisphereSh;
+    var effectiveEnvMap = _environmentMap;
+    var effectiveEnvIntensity = _environmentIntensity;
     gpu.Texture? shComposite;
-    if (envB != null) {
+    if (envB != null || hemiSh != null) {
       shComposite = context.texturePool.acquire(
         const TransientTextureDescriptor.color(
           width: 9,
@@ -340,10 +359,27 @@ class ScenePass extends RenderGraphPass {
           debugName: 'sh_composite',
         ),
       );
+      List<Vector3>? scaledHemi = hemiSh;
+      var envScale = 1.0;
+      if (hemiSh != null) {
+        if (effectiveEnvIntensity > 1e-4) {
+          final inv = 1.0 / effectiveEnvIntensity;
+          scaledHemi = <Vector3>[for (final c in hemiSh) c * inv];
+        } else {
+          // Environment intensity is zero; keep specular black and evaluate
+          // only the hemisphere SH at unit scale.
+          effectiveEnvMap = EnvironmentMap.empty();
+          effectiveEnvIntensity = 1.0;
+          envScale = 0.0;
+        }
+      }
       encodeShComposite(
         shComposite,
         _environmentMap.diffuseShTexture,
-        envB.diffuseShTexture,
+        (envB ?? _environmentMap).diffuseShTexture,
+        transientsBuffer: context.transientsBuffer,
+        hemisphereSh: scaledHemi,
+        environmentScale: envScale,
       );
     }
     final camera = _camera;
@@ -361,12 +397,12 @@ class ScenePass extends RenderGraphPass {
       projection: projection,
     );
     final lighting = Lighting(
-      environmentMap: _environmentMap,
+      environmentMap: effectiveEnvMap,
       environmentMapB: _environmentMapB,
       diffuseShTexture: shComposite,
       irradianceField: _irradianceField,
       environmentBlend: _environmentBlend,
-      environmentIntensity: _environmentIntensity,
+      environmentIntensity: effectiveEnvIntensity,
       environmentTransform: _environmentTransform,
       directionalLight: _directionalLight,
       directionalLightDirection: _directionalLightDirection,
@@ -464,15 +500,23 @@ class ScenePass extends RenderGraphPass {
       primaryView: _primaryView,
       cullingFrustum: _cullingFrustum,
     );
+    final excluded = _excludeNodes;
+    void submitItem(RenderItem item) {
+      if (excluded != null && _isNodeExcluded(item.sourceNode, excluded)) {
+        return;
+      }
+      encoder.submit(item);
+    }
+
     final cullWatch = profileRendering ? (Stopwatch()..start()) : null;
     if (_includeOffscreen) {
       for (final item in _renderScene.items) {
-        encoder.submit(item);
+        submitItem(item);
       }
     } else {
       final rejected = _renderScene.cull(
         encoder.frustum,
-        encoder.submit,
+        excluded == null ? encoder.submit : submitItem,
         additionalPlanes: _cullingPlanes,
       );
       // A rejected subtree never reaches `encoder.submit`, so nothing else

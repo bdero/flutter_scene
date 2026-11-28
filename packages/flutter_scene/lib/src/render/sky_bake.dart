@@ -298,11 +298,18 @@ EnvironmentMap buildEnvironmentFromFaces(
   List<gpu.Texture> faces,
   int faceResolution, {
   int equirectWidth = 512,
+  bool specularOnly = false,
+  gpu.Texture? fallbackDiffuseSh,
 }) {
   final equirect = _hdrRenderTarget(equirectWidth, equirectWidth ~/ 2);
   _assembleEquirect(faces, equirect, faceResolution);
-  final sh = _createShTarget();
-  _projectSh(equirect, sh);
+  final gpu.Texture sh;
+  if (specularOnly) {
+    sh = fallbackDiffuseSh ?? EnvironmentMap.empty().diffuseShTexture;
+  } else {
+    sh = _createShTarget();
+    _projectSh(equirect, sh);
+  }
   final atlas = EnvironmentMap.effectiveMipRadianceLayout
       ? prefilterEquirectRadianceToCube(
           equirect,

@@ -5,7 +5,26 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/components/component.dart';
 import 'package:flutter_scene/src/environment_settings.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/environment.dart';
+import 'package:flutter_scene/src/node.dart';
+import 'package:flutter_scene/src/render/render_layers.dart';
+
+/// When a [ReflectionProbeComponent] captures the scene into its cubemap.
+/// {@category Lighting and environment}
+enum ReflectionProbeRefreshMode {
+  /// Captures once before the probe's first rendered frame, and again only
+  /// when `requestCapture()` is called. The default.
+  onActivate,
+
+  /// Never captures automatically; waits for explicit `requestCapture()` calls.
+  onDemand,
+
+  /// Continuously refreshes the probe across rendered frames. Pair with
+  /// [ReflectionProbeComponent.timeSlice] to spread the six cube faces across
+  /// frames instead of rendering all six in one frame.
+  everyFrame,
+}
 
 /// A [Component] that captures the scene's lighting at its node into a local
 /// [EnvironmentMap] and feeds it to nearby reflections with
@@ -34,7 +53,19 @@ class ReflectionProbeComponent extends Component {
     this.weight = 1.0,
     this.faceResolution = 128,
     this.captureOnActivate = true,
-  }) : extents = extents ?? Vector3.all(5.0);
+    ReflectionProbeRefreshMode? refreshMode,
+    this.timeSlice = true,
+    this.affectDiffuse = true,
+    this.layerMask = kRenderLayerAll,
+    this.excludeNodes,
+    this.near = 0.1,
+    this.far = 100.0,
+  }) : extents = extents ?? Vector3.all(5.0),
+       refreshMode =
+           refreshMode ??
+           (captureOnActivate
+               ? ReflectionProbeRefreshMode.onActivate
+               : ReflectionProbeRefreshMode.onDemand);
 
   /// World-space half-size of the probe's box (influence volume and
   /// parallax proxy).
@@ -56,9 +87,35 @@ class ReflectionProbeComponent extends Component {
   int faceResolution;
 
   /// Whether the probe captures automatically before its first rendered
-  /// frame. With this false, nothing renders from the probe until
-  /// [requestCapture].
+  /// frame. Kept for compatibility; prefer [refreshMode].
   bool captureOnActivate;
+
+  /// Controls automatic capture cadence; see [ReflectionProbeRefreshMode].
+  ReflectionProbeRefreshMode refreshMode;
+
+  /// When [refreshMode] is [ReflectionProbeRefreshMode.everyFrame], renders
+  /// one cube face per frame into a persistent face ring and prefilters once
+  /// all six faces complete, avoiding six-face frame stalls. Ignored for
+  /// one-shot captures (which finish in one frame).
+  bool timeSlice;
+
+  /// Whether this probe supplies diffuse spherical harmonics in addition to
+  /// specular reflections. Set false for specular-only box-projected probes so
+  /// lightmaps, irradiance fields, or scene ambient lighting are not
+  /// double-counted (and skips the probe's diffuse SH projection pass).
+  bool affectDiffuse;
+
+  /// Bitmask selecting which node layers render into this probe's capture.
+  int layerMask;
+
+  /// Optional nodes (and their subtrees) excluded from this probe's capture.
+  Set<Node>? excludeNodes;
+
+  /// Near clip plane for the probe's cube-face cameras.
+  double near;
+
+  /// Far clip plane for the probe's cube-face cameras.
+  double far;
 
   /// The captured local environment, or null before the first capture
   /// completes. Carries the parallax box in
@@ -68,9 +125,27 @@ class ReflectionProbeComponent extends Component {
 
   bool _capturePending = false;
 
-  /// Whether a capture will run before the next frame renders.
+  /// Persistent six-face capture ring used when [timeSlice] spreads live
+  /// captures across frames.
+  @internal
+  List<gpu.Texture?>? internalTimeSliceFaces;
+
+  /// Face resolution of [internalTimeSliceFaces].
+  @internal
+  int internalTimeSliceResolution = 0;
+
+  /// Next cube face index (`0..5`) to capture when time-slicing.
+  @internal
+  int internalTimeSliceFaceIndex = 0;
+
+  /// Whether a capture (or next time-sliced face) will run before the next
+  /// frame renders.
   bool get capturePending =>
-      _capturePending || (captureOnActivate && _environment == null);
+      _capturePending ||
+      refreshMode == ReflectionProbeRefreshMode.everyFrame ||
+      (refreshMode == ReflectionProbeRefreshMode.onActivate &&
+          captureOnActivate &&
+          _environment == null);
 
   /// Schedules a fresh capture before the next frame renders, replacing the
   /// previous one when it completes.

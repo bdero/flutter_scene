@@ -586,6 +586,15 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  static final gpu.SamplerOptions _planarReflectionMipSampler =
+      gpu.SamplerOptions(
+        minFilter: gpu.MinMagFilter.linear,
+        magFilter: gpu.MinMagFilter.linear,
+        mipFilter: gpu.MipFilter.linear,
+        widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+        heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+      );
+
   static final Float32List _planarReflectionScratch = Float32List(20);
   static final ByteData _planarReflectionBytes = ByteData.sublistView(
     _planarReflectionScratch,
@@ -603,11 +612,14 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     final frame = lighting.planarReflectionsSuppressed
         ? null
         : planarReflectionFrame;
-    // PlanarReflectionInfo: mat4 view_projection + vec4 params (x gate).
+    // PlanarReflectionInfo: mat4 view_projection + vec4 params
+    // (x: bound gate, y: max mip level, z: max roughness cutoff).
     final info = _planarReflectionScratch..fillRange(0, 20, 0);
     if (frame != null) {
       info.setAll(0, frame.viewProjection.storage);
       info[16] = 1.0;
+      info[17] = frame.maxMipLevel;
+      info[18] = frame.maxRoughness;
     }
     pass.bindUniform(
       shader.cachedUniformSlot('PlanarReflectionInfo'),
@@ -616,7 +628,9 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     pass.bindTexture(
       shader.cachedUniformSlot('planar_reflection'),
       frame?.texture ?? Material.getBlackPlaceholderTexture(),
-      sampler: _planarReflectionSampler,
+      sampler: (frame != null && frame.maxMipLevel > 0.0)
+          ? _planarReflectionMipSampler
+          : _planarReflectionSampler,
     );
   }
 

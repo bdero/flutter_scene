@@ -10,6 +10,7 @@ import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/components/camera_component.dart';
 import 'package:flutter_scene/src/components/directional_light_component.dart';
 import 'package:flutter_scene/src/components/environment_volume_component.dart';
+import 'package:flutter_scene/src/components/hemisphere_light_component.dart';
 import 'package:flutter_scene/src/components/irradiance_volume_component.dart';
 import 'package:flutter_scene/src/components/point_light_component.dart';
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
@@ -896,6 +897,45 @@ class RenderScene {
   /// Unregisters [probe]. Called when its owning node unmounts.
   void removeReflectionProbeComponent(ReflectionProbeComponent probe) {
     reflectionProbeComponents.remove(probe);
+  }
+
+  /// The hemisphere lights contributed by mounted [HemisphereLightComponent]s.
+  final List<HemisphereLightComponent> hemisphereLights = [];
+
+  /// Registers [light] as an active hemisphere light.
+  void addHemisphereLightComponent(HemisphereLightComponent light) {
+    hemisphereLights.add(light);
+  }
+
+  /// Unregisters [light].
+  void removeHemisphereLightComponent(HemisphereLightComponent light) {
+    hemisphereLights.remove(light);
+  }
+
+  /// Sums the exact L0/L1 diffuse spherical harmonics of every enabled,
+  /// visible [HemisphereLightComponent] in the scene, or null when none are
+  /// active (keeping the zero-cost path when unused).
+  List<Vector3>? activeHemisphereSh({Matrix3? environmentTransform}) {
+    List<Vector3>? sum;
+    for (final component in hemisphereLights) {
+      if (!component.enabled ||
+          !component.node.internalEffectiveVisible ||
+          component.light.intensity <= 0.0) {
+        continue;
+      }
+      final sh = component.light.toSphericalHarmonics(
+        directionOverride: component.worldDirection,
+        environmentTransform: environmentTransform,
+      );
+      if (sum == null) {
+        sum = sh;
+      } else {
+        for (var i = 0; i < 4; i++) {
+          sum[i].add(sh[i]);
+        }
+      }
+    }
+    return sum;
   }
 
   /// The planar reflectors contributed by mounted
