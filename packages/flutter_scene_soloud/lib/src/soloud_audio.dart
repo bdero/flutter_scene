@@ -18,6 +18,28 @@ import 'package:vector_math/vector_math.dart';
 /// app already initialized untouched) and stops its live voices on
 /// unmount. The SoLoud engine itself is never deinitialized here, since
 /// clips and other engines may outlive this component.
+///
+/// ## Low latency
+///
+/// A sound starts at the next mix buffer, so with the default [bufferSize]
+/// of 2048 frames a shot or an impact can be heard up to about 46 ms after
+/// it was played. For games, keep the default [bufferSize] and turn on
+/// flutter_soloud's render-ahead ring instead of shrinking the buffer:
+///
+/// ```dart
+/// scene.root.addComponent(
+///   SoloudAudioEngine(renderAheadFrames: 2048, devicePeriodFrames: 512),
+/// );
+/// ```
+///
+/// The engine then mixes ahead into a ring and mixes a new sound back into
+/// the part not played yet, so it is heard about one device period later
+/// (about 12 ms with 512 frames at 44.1 kHz) without the dropouts a tiny
+/// buffer causes. The ring is native only and ignored on the web. With it,
+/// the end of a voice is reported up to [renderAheadFrames] early.
+///
+/// These options take effect only when this engine initializes SoLoud; an
+/// instance the app already started keeps its own settings.
 // TODO(audio): configure the platform audio session (iOS category,
 // Android focus) instead of only pausing on lifecycle changes.
 class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
@@ -25,6 +47,9 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     this.maxActiveVoices = 32,
     this.pauseWhenBackgrounded = true,
     this.bufferSize,
+    this.renderAheadFrames,
+    this.devicePeriodFrames,
+    this.lowLatency,
   });
 
   /// Maximum simultaneous voices. SoLoud's default of 16 is low for
@@ -37,11 +62,39 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// Mix buffer size in frames, or null for SoLoud's default of 2048 (about
   /// 46 ms at 44.1 kHz).
   ///
-  /// A smaller buffer shortens the delay between starting a sound and hearing
-  /// it, which matters for impacts and other reactive one-shots, at a higher
-  /// risk of crackling on slow devices. Takes effect only when this engine
-  /// initializes SoLoud; an instance the app already started keeps its buffer.
+  /// A smaller buffer shortens the delay before a new sound is heard, at a
+  /// higher risk of crackling, above all on mobile. For reactive sounds
+  /// prefer [renderAheadFrames], which lowers that delay while keeping this
+  /// buffer large (see "Low latency" above).
   final int? bufferSize;
+
+  /// How many frames the engine mixes ahead into its render-ahead ring, or
+  /// null to leave the ring off (the default).
+  ///
+  /// With the ring on, a new sound is mixed into audio that is not played
+  /// yet, so it starts about one [devicePeriodFrames] after it was played
+  /// whatever [bufferSize] is. A value equal to [bufferSize] is a good
+  /// start. Native only; ignored on the web.
+  final int? renderAheadFrames;
+
+  /// The output device period in frames used with the render-ahead ring, or
+  /// null for flutter_soloud's default of 512 (about 12 ms at 44.1 kHz).
+  ///
+  /// Native only; ignored on the web.
+  final int? devicePeriodFrames;
+
+  /// The backend's performance profile, or null for flutter_soloud's default
+  /// (`true`).
+  ///
+  /// On Android `true` uses AAudio's low-latency path, which screen
+  /// recorders cannot capture and which leaves less CPU headroom for heavy
+  /// effects; `false` is capturable, with a higher output latency. Native
+  /// only.
+  final bool? lowLatency;
+
+  // flutter_soloud's own defaults, used when an option is null.
+  static const int _defaultBufferSize = 2048;
+  static const bool _defaultLowLatency = true;
 
   final sl.SoLoud _soloud = sl.SoLoud.instance;
   final Completer<void> _ready = Completer<void>();
@@ -62,9 +115,16 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
 
   @override
   Future<void> onLoad() async {
+    // A component unmounted before its load completed loads again on its
+    // next mount.
+    if (_ready.isCompleted) return;
     if (!_soloud.isInitialized) {
-      final size = bufferSize;
-      await (size == null ? _soloud.init() : _soloud.init(bufferSize: size));
+      await _soloud.init(
+        bufferSize: bufferSize ?? _defaultBufferSize,
+        lowLatency: lowLatency ?? _defaultLowLatency,
+        renderAheadFrames: renderAheadFrames,
+        devicePeriodFrames: devicePeriodFrames,
+      );
     }
     _soloud.setMaxActiveVoiceCount(maxActiveVoices);
     _master._pushNative();

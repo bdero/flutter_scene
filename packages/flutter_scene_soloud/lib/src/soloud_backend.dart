@@ -6,25 +6,30 @@ import 'package:flutter_scene_soloud/src/soloud_audio.dart';
 /// at startup.
 ///
 /// Recognized `config` keys are `maxActiveVoices` (int),
-/// `pauseWhenBackgrounded` (bool), and `bufferSize` (int frames).
+/// `pauseWhenBackgrounded` (bool), `bufferSize`, `renderAheadFrames` and
+/// `devicePeriodFrames` (int frames), and `lowLatency` (bool). See
+/// [SoloudAudioEngine] for what each one does.
 void registerSoloudAudioBackend() {
   registerAudioEngineBackend(
     'soloud',
     (config) => SoloudAudioEngine(
-      maxActiveVoices: switch (config['maxActiveVoices']) {
-        IntValue(:final value) => value,
-        DoubleValue(:final value) => value.round(),
-        _ => 32,
-      },
-      pauseWhenBackgrounded: switch (config['pauseWhenBackgrounded']) {
-        BoolValue(:final value) => value,
-        _ => true,
-      },
-      bufferSize: switch (config['bufferSize']) {
-        IntValue(:final value) => value,
-        DoubleValue(:final value) => value.round(),
-        _ => null,
-      },
+      maxActiveVoices: _int(config['maxActiveVoices']) ?? 32,
+      pauseWhenBackgrounded: _bool(config['pauseWhenBackgrounded']) ?? true,
+      bufferSize: _int(config['bufferSize']),
+      renderAheadFrames: _int(config['renderAheadFrames']),
+      devicePeriodFrames: _int(config['devicePeriodFrames']),
+      lowLatency: _bool(config['lowLatency']),
     ),
   );
 }
+
+int? _int(PropertyValue? value) => switch (value) {
+  IntValue(:final value) => value,
+  DoubleValue(:final value) => value.round(),
+  _ => null,
+};
+
+bool? _bool(PropertyValue? value) => switch (value) {
+  BoolValue(:final value) => value,
+  _ => null,
+};
