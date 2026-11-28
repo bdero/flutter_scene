@@ -1,0 +1,15 @@
+# Tests tagged `device` start SoLoud, which opens an audio output device, so
+# they are skipped by default (CI has no audio device). Run them on a machine
+# with one:
+#
+#   flutter test -P device
+tags:
+  device:
+    skip: "Needs an audio output device. Run with: flutter test -P device"
+    timeout: 2x
+
+presets:
+  device:
+    tags:
+      device:
+        skip: false
