@@ -280,8 +280,10 @@ export 'src/light.dart'
         SpotCookiePattern,
         SpotLight,
         TubeAreaLight;
+export 'src/gpu/storage_buffer.dart' show StorageBuffer;
 export 'src/render/custom_render_pass.dart'
     show
+        ComputeDispatch,
         CustomRenderPass,
         RenderHistoryTarget,
         RenderInput,

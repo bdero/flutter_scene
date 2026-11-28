@@ -397,7 +397,7 @@ String _blendFactor(BlendFactor factor) => switch (factor) {
 };
 
 /// What fills one entry of a bind group layout.
-enum _EntryKind { uniform, texture, sampler }
+enum _EntryKind { uniform, storage, texture, sampler }
 
 /// One entry of a [_BindingLayout], as a pass fills it.
 typedef _LayoutEntry = ({
@@ -445,6 +445,7 @@ final class _BindingLayout {
     for (final e in entries) {
       total += switch (e.kind) {
         _EntryKind.uniform => e.dynamic ? 2 : 3,
+        _EntryKind.storage => 3,
         _EntryKind.texture || _EntryKind.sampler => 1,
       };
     }
@@ -765,6 +766,14 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
           'visibility': _visibility(u.shader),
           'buffer': {'type': 'uniform', 'hasDynamicOffset': dynamicLeft-- > 0},
         },
+      for (final shader in [vertexShader, fragmentShader])
+        for (final block in shader.storageBuffers.values)
+          if (block.declared)
+            {
+              'binding': block.binding,
+              'visibility': _visibility(shader),
+              'buffer': {'type': 'read-only-storage'},
+            },
     ];
     for (var i = 0; i < _sampled.length; i++) {
       final sampled = _sampled[i];

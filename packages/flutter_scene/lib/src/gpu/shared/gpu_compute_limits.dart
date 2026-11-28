@@ -1,5 +1,6 @@
 /// The active context's compute limits, all zero where compute is
 /// unsupported.
+/// {@category Rendering}
 final class GpuComputeLimits {
   const GpuComputeLimits({
     required this.maxWorkgroupInvocations,

@@ -168,6 +168,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   /// name across both stages and the renderer is written against that.
   final PassBindingTable<_WebGpuDeviceBuffer, _WebGpuTexture, SamplerOptions>
   _bindings = PassBindingTable();
+  final Map<int, BufferView> _storageBuffers = {};
 
   _WebGpuDeviceBuffer? _indexBuffer;
   int _indexOffset = 0;
@@ -375,9 +376,28 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     }
   }
 
+  void bindStorageBuffer(GpuStorageBufferSlot slot, BufferView bufferView) {
+    final pipeline = _bound('bindStorageBuffer');
+    final s = slot as _WebGpuStorageBufferSlot;
+    final alignment = _context.computeLimits.minStorageBufferOffsetAlignment;
+    s._validate(bufferView, alignment);
+    final isVertex = s.shader.stage == ShaderStage.vertex;
+    final own = isVertex ? pipeline.vertexShader : pipeline.fragmentShader;
+    final other = isVertex ? pipeline.fragmentShader : pipeline.vertexShader;
+    final ownBlock = own.storageBuffers[s.storageBufferName];
+    final otherBlock = other.storageBuffers[s.storageBufferName];
+    if (ownBlock != null) {
+      _storageBuffers[ownBlock.binding] = bufferView;
+    }
+    if (otherBlock != null) {
+      _storageBuffers.putIfAbsent(otherBlock.binding, () => bufferView);
+    }
+  }
+
   @override
   void clearBindings() {
     _bindings.clear();
+    _storageBuffers.clear();
     _hasIndexBuffer = false;
   }
 
@@ -595,6 +615,19 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
           } else {
             keyScratch[keyIndex++] = offset;
           }
+        case _EntryKind.storage:
+          final bound = _storageBuffers[entry.binding];
+          if (bound == null) {
+            final zero = _context.zeroUniformBuffer(16);
+            keyScratch[keyIndex++] = zero._id;
+            keyScratch[keyIndex++] = 0;
+            keyScratch[keyIndex++] = 16;
+          } else {
+            final buffer = bound.buffer as _WebGpuDeviceBuffer;
+            keyScratch[keyIndex++] = buffer._id;
+            keyScratch[keyIndex++] = bound.offsetInBytes;
+            keyScratch[keyIndex++] = bound.lengthInBytes;
+          }
         case _EntryKind.texture:
           keyScratch[keyIndex++] = _textureOrBlank(entry)._id;
         case _EntryKind.sampler:
@@ -668,6 +701,28 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
               'buffer': buffer.buffer,
               'offset': offset,
               'size': bindSize,
+            },
+          });
+        case _EntryKind.storage:
+          final bound = _storageBuffers[entry.binding];
+          final _WebGpuDeviceBuffer buffer;
+          final int offset;
+          final int size;
+          if (bound == null) {
+            buffer = _context.zeroUniformBuffer(16);
+            offset = 0;
+            size = 16;
+          } else {
+            buffer = bound.buffer as _WebGpuDeviceBuffer;
+            offset = bound.offsetInBytes;
+            size = bound.lengthInBytes;
+          }
+          entries.add({
+            'binding': entry.binding,
+            'resource': {
+              'buffer': buffer.buffer,
+              'offset': offset,
+              'size': size,
             },
           });
         case _EntryKind.texture:

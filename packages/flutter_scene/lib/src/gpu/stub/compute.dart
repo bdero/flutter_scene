@@ -20,12 +20,25 @@ GpuComputePass createComputePass(CommandBuffer commandBuffer) => _stub();
 GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
     _stub();
 
+/// Whether render passes can bind read-only storage buffers to vertex/fragment
+/// shaders.
+bool get supportsRenderStorageBuffers => _stub();
+
+/// Binds a read-only storage buffer to [pass] for a vertex/fragment shader.
+void bindRenderPassStorageBuffer(
+  RenderPass pass,
+  GpuStorageBufferSlot slot,
+  BufferView bufferView,
+) => _stub();
+
 /// A compute pipeline built from one compute shader.
+/// {@category Rendering}
 abstract base class GpuComputePipeline {
   Shader get shader;
 }
 
 /// A storage buffer a compute shader declares.
+/// {@category Rendering}
 abstract base class GpuStorageBufferSlot {
   Shader get shader;
   String get storageBufferName;
@@ -39,6 +52,7 @@ abstract base class GpuStorageBufferSlot {
 
 /// A pass that dispatches compute shaders. Bindings persist across
 /// dispatches, and each dispatch sees every earlier write.
+/// {@category Rendering}
 abstract base class GpuComputePass {
   void bindPipeline(GpuComputePipeline pipeline);
   void bindStorageBuffer(GpuStorageBufferSlot slot, BufferView bufferView);

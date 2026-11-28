@@ -75,12 +75,38 @@ GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) {
   );
 }
 
+/// Whether render passes can bind read-only storage buffers to vertex/fragment
+/// shaders.
+// TODO(flutter-gpu-render-storage-buffer): query RenderPass.bindStorageBuffer
+// directly once package:flutter_gpu exposes storage-buffer bindings on
+// RenderPass.
+bool get supportsRenderStorageBuffers => false;
+
+/// Binds a read-only storage buffer to [pass] for a vertex/fragment shader.
+void bindRenderPassStorageBuffer(
+  RenderPass pass,
+  GpuStorageBufferSlot slot,
+  BufferView bufferView,
+) {
+  try {
+    (pass as dynamic).bindStorageBuffer(slot._slot, bufferView);
+  } on NoSuchMethodError {
+    throw UnsupportedError(
+      'RenderPass storage buffer bindings require a backend that supports '
+      'supportsRenderStorageBuffers (or bind the StorageBuffer as a vertex '
+      'stream instead).',
+    );
+  }
+}
+
 /// A Flutter GPU `ComputePipeline`.
+/// {@category Rendering}
 extension type GpuComputePipeline._(Object _pipeline) {
   Shader get shader => (_pipeline as dynamic).shader as Shader;
 }
 
 /// A Flutter GPU `StorageBufferSlot`.
+/// {@category Rendering}
 extension type GpuStorageBufferSlot._(Object _slot) {
   Shader get shader => (_slot as dynamic).shader as Shader;
   String get storageBufferName =>
@@ -91,6 +117,7 @@ extension type GpuStorageBufferSlot._(Object _slot) {
 }
 
 /// A Flutter GPU `ComputePass`.
+/// {@category Rendering}
 extension type GpuComputePass._(Object _pass) {
   void bindPipeline(GpuComputePipeline pipeline) =>
       (_pass as dynamic).bindPipeline(pipeline._pipeline);

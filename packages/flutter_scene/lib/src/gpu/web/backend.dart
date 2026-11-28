@@ -78,6 +78,14 @@ abstract base class WebBackend {
   GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
       _noCompute();
 
+  bool get supportsRenderStorageBuffers => false;
+
+  void bindRenderPassStorageBuffer(
+    RenderPass pass,
+    GpuStorageBufferSlot slot,
+    BufferView bufferView,
+  ) => _noCompute();
+
   static Never _noCompute() => throw UnsupportedError(
     'Compute is unsupported on this backend; WebGL2 has none. Check '
     'supportsCompute first.',
@@ -450,6 +458,17 @@ GpuComputePass createComputePass(CommandBuffer commandBuffer) =>
 /// The storage buffer whose block is named [name] in [shader].
 GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
     _backend.getStorageBufferSlot(shader, name);
+
+/// Whether render passes can bind read-only storage buffers to vertex/fragment
+/// shaders.
+bool get supportsRenderStorageBuffers => _backend.supportsRenderStorageBuffers;
+
+/// Binds a read-only storage buffer to [pass] for a vertex/fragment shader.
+void bindRenderPassStorageBuffer(
+  RenderPass pass,
+  GpuStorageBufferSlot slot,
+  BufferView bufferView,
+) => _backend.bindRenderPassStorageBuffer(pass, slot, bufferView);
 
 /// A compute pipeline built from one compute shader.
 abstract base class GpuComputePipeline {
