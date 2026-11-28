@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
+import 'package:flutter_scene_soloud/src/shared_cache.dart';
 import 'package:vector_math/vector_math.dart';
 
 // The engine world and SoLoud's 3D space are both right-handed, with +X
@@ -88,18 +89,46 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     }
   }
 
+  // One decoded sound per asset key (or bytes key), shared by every clip
+  // loaded for it. flutter_soloud loads a second, independent copy when the
+  // same file is loaded again, so without this every source with the same
+  // asset would hold its own decoded copy.
+  late final SharedCache<_ClipKey, sl.AudioSource> _sources = SharedCache(
+    release: (source) => unawaited(_soloud.disposeSource(source)),
+  );
+
+  /// Loads [assetKey], or shares the sound already loaded for it.
+  ///
+  /// Every clip loaded for the same asset key plays the same decoded sound,
+  /// which is freed when the last of them is disposed.
   @override
-  Future<AudioClip> loadClip(String assetKey) async {
+  Future<AudioClip> loadClip(String assetKey) =>
+      _loadShared(('asset', assetKey), () => _soloud.loadAsset(assetKey));
+
+  /// Loads [bytes] under [key], or shares the sound already loaded for
+  /// [key].
+  ///
+  /// The clips loaded with the same [key] share one decoded sound, so [key]
+  /// must name one logical sound, as the contract asks.
+  @override
+  Future<AudioClip> loadClipFromBytes(String key, Uint8List bytes) =>
+      _loadShared(('bytes', key), () => _soloud.loadMem(key, bytes));
+
+  Future<AudioClip> _loadShared(
+    _ClipKey key,
+    Future<sl.AudioSource> Function() load,
+  ) async {
     await _ready.future;
-    final source = await _soloud.loadAsset(assetKey);
-    return SoloudAudioClip._(this, source, _soloud.getLength(source));
+    final source = await _sources.acquire(key, load);
+    return SoloudAudioClip._(this, key, source, _soloud.getLength(source));
   }
 
-  @override
-  Future<AudioClip> loadClipFromBytes(String key, Uint8List bytes) async {
-    await _ready.future;
-    final source = await _soloud.loadMem(key, bytes);
-    return SoloudAudioClip._(this, source, _soloud.getLength(source));
+  // Stops the voices started from [clip] (not those of other clips that
+  // share its sound).
+  void _stopVoicesOf(SoloudAudioClip clip) {
+    for (final voice in _liveVoices.toList()) {
+      if (identical(voice._clip, clip)) voice.stop();
+    }
   }
 
   @override
@@ -266,14 +295,23 @@ class SoloudAudioBus implements AudioBus {
       _isMaster ? 1.0 : _volume * _parent!._effectiveVolume;
 }
 
+/// Identifies a shared sound: where it was loaded from, and its key.
+typedef _ClipKey = (String kind, String key);
+
 /// A clip decoded by SoLoud.
+///
+/// Clips loaded for the same asset key share one decoded [source].
 class SoloudAudioClip implements AudioClip {
-  SoloudAudioClip._(this._engine, this.source, this._duration);
+  SoloudAudioClip._(this._engine, this._key, this.source, this._duration);
 
   final SoloudAudioEngine _engine;
+  final _ClipKey _key;
 
   /// The underlying flutter_soloud source, for interop with the raw
   /// SoLoud API.
+  ///
+  /// Other clips loaded for the same asset key may share it, so do not
+  /// dispose it directly: dispose the clip.
   final sl.AudioSource source;
 
   final Duration _duration;
@@ -286,12 +324,14 @@ class SoloudAudioClip implements AudioClip {
   @override
   bool get isDisposed => _disposed;
 
+  /// Stops the voices started from this clip and releases its share of the
+  /// decoded sound, which is freed once no other clip uses it.
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    // Stops any voices still playing this clip natively.
-    unawaited(_engine._soloud.disposeSource(source));
+    _engine._stopVoicesOf(this);
+    _engine._sources.release(_key);
   }
 }
 
