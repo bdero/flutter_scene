@@ -125,6 +125,7 @@ class ScenePass extends RenderGraphPass {
     DebugViewFrame? debugView,
     bool primaryView = false,
     bool holdShadowVariant = false,
+    bool hasColoredShadowTransmission = false,
     List<Vector3>? hemisphereSh,
     Set<Node>? excludeNodes,
     Vector4? clearColor,
@@ -134,6 +135,7 @@ class ScenePass extends RenderGraphPass {
     bool disableDepth = false,
   }) : _debugView = debugView,
        _holdShadowVariant = holdShadowVariant,
+       _hasColoredShadowTransmission = hasColoredShadowTransmission,
        _primaryView = primaryView,
        _hemisphereSh = hemisphereSh,
        _excludeNodes = excludeNodes,
@@ -209,6 +211,7 @@ class ScenePass extends RenderGraphPass {
   final List<ShadowCascade> _cascades;
   // The sun's shadow is paused; see shadowMapForShading.
   final bool _holdShadowVariant;
+  final bool _hasColoredShadowTransmission;
   final double _specularOcclusionMode;
   final double _ssaoDirectLightAffect;
   final double _ssaoMultiBounce;
@@ -459,6 +462,8 @@ class ScenePass extends RenderGraphPass {
               kShadowAtlasLayoutBlackboardKey,
             ),
       cascades: shadowAtlasTexture == null ? const [] : _cascades,
+      hasColoredShadowTransmission:
+          shadowAtlasTexture != null && _hasColoredShadowTransmission,
       ssaoMap: ssaoMap,
       specularOcclusionMode: ssaoMap == null ? 0.0 : _specularOcclusionMode,
       ssaoDirectLightAffect: ssaoMap == null ? 0.0 : _ssaoDirectLightAffect,

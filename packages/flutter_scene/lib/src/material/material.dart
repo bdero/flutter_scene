@@ -297,6 +297,13 @@ abstract class Material {
   /// each other once both sides draw.
   bool doubleSided = false;
 
+  /// Optional linear RGB shadow transmittance tint for translucent materials
+  /// (such as stained glass or colored acrylic). When non-null on a translucent
+  /// shadow-casting mesh, the shadow pass multiplies this tint into the shadow
+  /// atlas transmittance channels so sunlight passing through the surface casts
+  /// a colored shadow. Null by default (zero extra shadow pass cost).
+  Vector3? shadowTransmissionColor;
+
   /// World-space offset toward the camera used for coplanar surface details.
   /// Positive values keep an overlay in front of its supporting surface
   /// without modifying its node transform. Zero and negative values leave the

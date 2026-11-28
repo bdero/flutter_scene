@@ -370,5 +370,17 @@
   "SvgfAtrousFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_svgf_atrous.frag"
+  },
+  "VsmConvertFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_vsm_convert.frag"
+  },
+  "VsmBlurFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_vsm_blur.frag"
+  },
+  "ShadowTransmissionFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_shadow_transmission.frag"
   }
 }
