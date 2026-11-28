@@ -1,3 +1,7 @@
+## 0.3.0
+
+* Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
+
 ## 0.2.0
 
 * Widen the `flutter_scene` constraint to `^0.24.0`.
