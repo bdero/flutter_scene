@@ -1179,6 +1179,7 @@ class ResourceRealizer {
   AlphaMode _alphaMode(String name) => switch (name) {
     'mask' => AlphaMode.mask,
     'blend' => AlphaMode.blend,
+    'hash' => AlphaMode.hash,
     _ => AlphaMode.opaque,
   };
 

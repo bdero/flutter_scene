@@ -97,6 +97,62 @@ enum ScenePresentation {
   domCanvas,
 }
 
+/// Controls how [SceneView] schedules frame ticks.
+/// {@category Widgets}
+enum SceneRenderMode {
+  /// Ticks and renders every display frame while [SceneView.autoTick] is true.
+  /// The default.
+  continuous,
+
+  /// Renders only while settling after reveal, widget updates, pointer
+  /// interaction, scene repaint signals, or [SceneViewController.requestFrame],
+  /// then stops the ticker until the next change so idle views spend zero
+  /// CPU/GPU time.
+  onDemand,
+}
+
+/// How [SceneView] exposes platform reduced-motion preferences through
+/// [SceneScope.reducedMotion].
+/// {@category Widgets}
+enum ReducedMotionPolicy {
+  /// Reads `MediaQuery.disableAnimationsOf(context)` and exposes it via
+  /// [SceneScope.reducedMotion]. The default.
+  respectPlatform,
+
+  /// Always reports `false` for [SceneScope.reducedMotion].
+  ignore,
+}
+
+/// Imperative handle for waking an on-demand [SceneView] or requesting extra
+/// settle frames (for example after mutating scene state from outside the
+/// widget tree).
+/// {@category Widgets}
+class SceneViewController {
+  _SceneViewState? _state;
+
+  /// Whether this controller is currently attached to a mounted [SceneView].
+  bool get isAttached => _state != null;
+
+  /// Requests one or more frames on the attached [SceneView].
+  ///
+  /// In [SceneRenderMode.onDemand], wakes the view's ticker for
+  /// [settleFrames] frames (defaulting to [SceneView.settleFrames]) before
+  /// sleeping again. When `autoTick` is false, triggers an immediate repaint.
+  void requestFrame({int? settleFrames}) {
+    _state?._handleControllerRequestFrame(settleFrames: settleFrames);
+  }
+
+  void _attach(_SceneViewState state) {
+    _state = state;
+  }
+
+  void _detach(_SceneViewState state) {
+    if (identical(_state, state)) {
+      _state = null;
+    }
+  }
+}
+
 /// A widget that renders a [Scene] and drives its per-frame repaint.
 ///
 /// This is the supported way to display a scene: it owns the frame ticker and
@@ -147,6 +203,10 @@ class SceneView extends StatefulWidget {
     this.cameraBuilder,
     this.viewsBuilder,
     this.autoTick = true,
+    this.renderMode = SceneRenderMode.continuous,
+    this.settleFrames = 1,
+    this.controller,
+    this.reducedMotion = ReducedMotionPolicy.respectPlatform,
     this.pixelRatio,
     this.onTick,
     this.clock,
@@ -197,6 +257,10 @@ class SceneView extends StatefulWidget {
     this.cameraBuilder,
     this.viewsBuilder,
     this.autoTick = true,
+    this.renderMode = SceneRenderMode.continuous,
+    this.settleFrames = 1,
+    this.controller,
+    this.reducedMotion = ReducedMotionPolicy.respectPlatform,
     this.pixelRatio,
     this.onTick,
     this.clock,
@@ -274,6 +338,22 @@ class SceneView extends StatefulWidget {
   /// animations by the wall time since it last ran, the time spent off
   /// included, unless the app calls [Scene.update] itself.
   final bool autoTick;
+
+  /// Whether the view ticks continuously or settles and sleeps when idle.
+  /// Defaults to [SceneRenderMode.continuous].
+  final SceneRenderMode renderMode;
+
+  /// Number of frames rendered after each wake in [SceneRenderMode.onDemand]
+  /// before the ticker stops. Increase (for example to `8`) when temporal
+  /// anti-aliasing or ambient occlusion needs several frames to converge.
+  final int settleFrames;
+
+  /// Optional controller for waking an on-demand view from imperative code.
+  final SceneViewController? controller;
+
+  /// Whether [SceneScope.reducedMotion] reflects
+  /// `MediaQuery.disableAnimationsOf(context)`.
+  final ReducedMotionPolicy reducedMotion;
 
   /// Logical-to-physical pixel multiplier for the offscreen render target,
   /// forwarded to [Scene.render]. Defaults to the view's device pixel ratio.
@@ -463,9 +543,43 @@ class _SceneViewState extends State<SceneView>
   // widget surfaces; refreshed by the painter after each rendered frame.
   late SceneSemanticsCoordinator _sceneSemantics;
 
+  // Remaining frames to tick before sleeping in SceneRenderMode.onDemand.
+  int _remainingSettleFrames = 0;
+
+  bool get _isOnDemand => widget.renderMode == SceneRenderMode.onDemand;
+
+  void _wakeOnDemand({int? frames}) {
+    if (!mounted) return;
+    if (!widget.autoTick) {
+      _repaint.notify();
+      return;
+    }
+    final count = (frames ?? widget.settleFrames).clamp(1, 1000000);
+    if (_remainingSettleFrames < count) {
+      _remainingSettleFrames = count;
+    }
+    if (_revealed && !(_ticker?.isActive ?? false)) {
+      (_ticker ??= createTicker(_onTick)).start();
+      _resumed = true;
+    }
+  }
+
+  void _handleControllerRequestFrame({int? settleFrames}) {
+    if (_isOnDemand) {
+      _wakeOnDemand(frames: settleFrames);
+    } else if (!widget.autoTick) {
+      _repaint.notify();
+    } else if (_pace.isSleeping) {
+      _pace.cancelTimer();
+      _frameDue = null;
+      _resumePacedTicker();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.controller?._attach(this);
     if (widget.scene == null) {
       _ensureOwnedScene();
     }
@@ -476,6 +590,9 @@ class _SceneViewState extends State<SceneView>
     );
     _scene.repaintRequested.addListener(_onRepaintRequested);
     if (widget.autoTick) {
+      if (_isOnDemand) {
+        _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
+      }
       _ticker = createTicker(_onTick)..start();
     }
     if (kDebugMode) {
@@ -491,7 +608,13 @@ class _SceneViewState extends State<SceneView>
     }
   }
 
-  void _onAssetsRefreshed() => _repaint.notify();
+  void _onAssetsRefreshed() {
+    if (_isOnDemand) {
+      _wakeOnDemand();
+    } else {
+      _repaint.notify();
+    }
+  }
 
   void _resumePacedTicker() {
     _pace.wakeTimer = null;
@@ -554,6 +677,10 @@ class _SceneViewState extends State<SceneView>
   // A paced frame's GPU work, or a deferred load, finished. A running or
   // sleeping ticker paints on its next vsync with a tick.
   void _onRepaintRequested() {
+    if (_isOnDemand) {
+      _wakeOnDemand();
+      return;
+    }
     if (widget.autoTick && _revealed) {
       if (_pace.isSleeping) {
         _pace.cancelTimer();
@@ -608,6 +735,10 @@ class _SceneViewState extends State<SceneView>
   @override
   void didUpdateWidget(SceneView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.controller, oldWidget.controller)) {
+      oldWidget.controller?._detach(this);
+      widget.controller?._attach(this);
+    }
     if (widget.maxFrameRate != oldWidget.maxFrameRate ||
         (widget.clock != null && _pace.isSleeping)) {
       _resetPacing(wakeIfSleeping: true);
@@ -617,10 +748,25 @@ class _SceneViewState extends State<SceneView>
       // single-ticker mixin rejects a second.
       _resetPacing(wakeIfSleeping: false);
       if (widget.autoTick) {
+        if (_isOnDemand) {
+          _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
+        }
         (_ticker ??= createTicker(_onTick)).start();
         _resumed = true;
       } else {
         _ticker?.stop();
+      }
+    } else if (widget.renderMode != oldWidget.renderMode && widget.autoTick) {
+      _resetPacing(wakeIfSleeping: false);
+      if (_isOnDemand) {
+        _remainingSettleFrames = widget.settleFrames.clamp(1, 1000000);
+        if (_revealed && !(_ticker?.isActive ?? false)) {
+          (_ticker ??= createTicker(_onTick)).start();
+          _resumed = true;
+        }
+      } else if (!(_ticker?.isActive ?? false)) {
+        (_ticker ??= createTicker(_onTick)).start();
+        _resumed = true;
       }
     }
     final oldScene = oldWidget.scene ?? _ownedScene;
@@ -670,8 +816,12 @@ class _SceneViewState extends State<SceneView>
       }
     }
     // Repaint immediately so a changed camera / scene is reflected even when
-    // not auto-ticking.
-    _repaint.notify();
+    // not auto-ticking or sleeping on demand.
+    if (_isOnDemand && widget.autoTick) {
+      _wakeOnDemand();
+    } else {
+      _repaint.notify();
+    }
   }
 
   // Waits for the engine's shared static resources and the `loading` group,
@@ -739,6 +889,9 @@ class _SceneViewState extends State<SceneView>
     }
     if (!mounted || generation != _revealGeneration) return;
     setState(() => _revealed = true);
+    if (_isOnDemand && widget.autoTick) {
+      _wakeOnDemand();
+    }
   }
 
   // The errorBuilder's retry. A failed physical bundle loads again too, so
@@ -808,6 +961,16 @@ class _SceneViewState extends State<SceneView>
     _elapsed.value = revealElapsed;
     widget.onTick?.call(revealElapsed, deltaSeconds);
     _repaint.notify();
+    if (_isOnDemand) {
+      if (_remainingSettleFrames > 0) {
+        _remainingSettleFrames--;
+      }
+      if (_remainingSettleFrames <= 0) {
+        _resetPacing(wakeIfSleeping: false);
+        _ticker?.stop();
+        return;
+      }
+    }
     _afterFrameTick(rate, now, frameTimeStamp);
   }
 
@@ -858,6 +1021,7 @@ class _SceneViewState extends State<SceneView>
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (!_autoInputAvailable || _activePlatformPointer != null) return;
     _autoPoint(event.localPosition);
     final hovered = _pointer.hoveredWidget;
@@ -868,11 +1032,13 @@ class _SceneViewState extends State<SceneView>
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (event.pointer != _activePlatformPointer) return;
     _autoPoint(event.localPosition);
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (event.pointer != _activePlatformPointer) return;
     _activePlatformPointer = null;
     _autoPoint(event.localPosition);
@@ -880,12 +1046,14 @@ class _SceneViewState extends State<SceneView>
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (event.pointer != _activePlatformPointer) return;
     _activePlatformPointer = null;
     _pointer.cancel();
   }
 
   void _onPointerSignal(PointerSignalEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (!_autoInputAvailable || event is! PointerScrollEvent) return;
     _autoPoint(event.localPosition);
     final hovered = _pointer.hoveredWidget;
@@ -900,12 +1068,14 @@ class _SceneViewState extends State<SceneView>
   Offset _panZoomLastPan = Offset.zero;
 
   void _onPointerPanZoomStart(PointerPanZoomStartEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (!_autoInputAvailable) return;
     _panZoomLastPan = Offset.zero;
     _autoPoint(event.localPosition);
   }
 
   void _onPointerPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    if (_isOnDemand && widget.autoTick) _wakeOnDemand();
     if (!_autoInputAvailable) return;
     _autoPoint(event.localPosition);
     final hovered = _pointer.hoveredWidget;
@@ -927,6 +1097,7 @@ class _SceneViewState extends State<SceneView>
 
   @override
   void dispose() {
+    widget.controller?._detach(this);
     if (kDebugMode) {
       HotReloadCoordinator.instance.assetsRefreshed.removeListener(
         _onAssetsRefreshed,
@@ -972,9 +1143,13 @@ class _SceneViewState extends State<SceneView>
         ],
       );
     }
+    final reducedMotion =
+        widget.reducedMotion == ReducedMotionPolicy.respectPlatform &&
+        MediaQuery.disableAnimationsOf(context);
     return SceneScope(
       scene: _scene,
       elapsed: _elapsed,
+      reducedMotion: reducedMotion,
       internalChildLoads: _childLoads,
       child: view,
     );
@@ -1297,6 +1472,7 @@ class SceneScope extends InheritedWidget {
     super.key,
     required this.scene,
     required this.elapsed,
+    this.reducedMotion = false,
     this.internalChildLoads,
     required super.child,
   });
@@ -1311,6 +1487,11 @@ class SceneScope extends InheritedWidget {
   /// each frame.
   final ValueListenable<Duration> elapsed;
 
+  /// Whether reduced motion is active for the enclosing [SceneView] (true when
+  /// [SceneView.reducedMotion] is [ReducedMotionPolicy.respectPlatform] and
+  /// `MediaQuery.disableAnimationsOf(context)` is true).
+  final bool reducedMotion;
+
   /// The enclosing view's tracker for declarative child loads, so a gated
   /// view's reveal waits for them. Engine plumbing, not application surface.
   @internal
@@ -1319,6 +1500,11 @@ class SceneScope extends InheritedWidget {
   /// The nearest [SceneScope], or null if there is none.
   static SceneScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SceneScope>();
+
+  /// Whether reduced motion is active in the nearest [SceneScope], or false if
+  /// none is present.
+  static bool reducedMotionOf(BuildContext context) =>
+      maybeOf(context)?.reducedMotion ?? false;
 
   /// The [Scene] of the nearest enclosing [SceneView].
   ///
@@ -1331,5 +1517,7 @@ class SceneScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(SceneScope oldWidget) =>
-      scene != oldWidget.scene || elapsed != oldWidget.elapsed;
+      scene != oldWidget.scene ||
+      elapsed != oldWidget.elapsed ||
+      reducedMotion != oldWidget.reducedMotion;
 }

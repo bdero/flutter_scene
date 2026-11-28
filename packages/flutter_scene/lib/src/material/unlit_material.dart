@@ -53,8 +53,11 @@ class UnlitMaterial extends Material {
   /// Texture-coordinate channel used by [baseColorTexture].
   int baseColorTextureTexCoord = 0;
 
-  static final Float32List _fragInfoScratch = Float32List(7);
+  static final Float32List _fragInfoScratch = Float32List(8);
   static final ByteData _fragInfoBytes = ByteData.sublistView(_fragInfoScratch);
+
+  static final Float32List _maskInfoScratch = Float32List(12);
+  static final ByteData _maskInfoBytes = ByteData.sublistView(_maskInfoScratch);
 
   static final gpu.SamplerOptions _repeatSampler = gpu.SamplerOptions(
     widthAddressMode: gpu.SamplerAddressMode.repeat,
@@ -65,16 +68,53 @@ class UnlitMaterial extends Material {
       TextureTransformCache.single();
 
   /// How the material's alpha is interpreted. [AlphaMode.opaque] ignores
-  /// alpha; [AlphaMode.blend] routes the material through the depth-sorted
-  /// translucent pass with alpha blending (use for widget textures and
-  /// other surfaces with transparency).
-  // TODO(materials): support AlphaMode.mask for unlit (needs a cutoff
-  // uniform and a discard in the unlit fragment shader); it currently
-  // behaves like blend.
+  /// alpha; [AlphaMode.mask] cuts fragments below [alphaCutoff];
+  /// [AlphaMode.hash] applies scale-adaptive hashed alpha testing in the
+  /// opaque pass; [AlphaMode.blend] routes the material through the
+  /// depth-sorted translucent pass with alpha blending.
   AlphaMode alphaMode = AlphaMode.opaque;
 
+  /// Alpha-test threshold used when [alphaMode] is [AlphaMode.mask].
+  double alphaCutoff = 0.5;
+
   @override
-  bool isOpaque() => alphaMode == AlphaMode.opaque;
+  bool get depthAlphaMasked =>
+      alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash;
+
+  @override
+  void bindDepthAlphaMask(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer,
+  ) {
+    final params = _maskInfoScratch
+      ..[0] = alphaCutoff
+      ..[1] = baseColorFactor.a
+      ..[2] = vertexColorWeight
+      ..[3] = alphaMode == AlphaMode.hash ? 1.0 : 0.0;
+    packTextureTransformRecord(
+      params,
+      4,
+      baseColorTextureTransform,
+      baseColorTextureTexCoord,
+    );
+    pass.bindUniform(
+      shader.cachedUniformSlot('MaskInfo'),
+      transientsBuffer.emplace(_maskInfoBytes),
+    );
+    final resolved = resolveTextureSource(baseColorTexture);
+    pass.bindTexture(
+      shader.cachedUniformSlot('mask_texture'),
+      Material.whitePlaceholder(resolved),
+      sampler: samplerOrPlaceholder(
+        resolved,
+        textureSourceSampler(baseColorTexture) ?? _repeatSampler,
+      ),
+    );
+  }
+
+  @override
+  bool isOpaque() => alphaMode != AlphaMode.blend;
 
   @override
   bool get lodCrossFades => true;
@@ -128,7 +168,8 @@ class UnlitMaterial extends Material {
       ..[3] = baseColorFactor.a
       ..[4] = vertexColorWeight
       ..[5] = lodFade
-      ..[6] = displayReferred ? 1.0 : 0.0;
+      ..[6] = displayReferred ? 1.0 : 0.0
+      ..[7] = alphaMode.index.toDouble();
     pass.bindUniform(
       fragmentShader.cachedUniformSlot("FragInfo"),
       transientsBuffer.emplace(_fragInfoBytes),

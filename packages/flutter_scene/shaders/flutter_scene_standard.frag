@@ -101,11 +101,10 @@ void Surface(inout MaterialInputs material) {
   vec3 albedo = SRGBToLinear(base_color_srgb.rgb) * vertex_color.rgb *
                 frag_info.color.rgb;
   float alpha = base_color_srgb.a * vertex_color.a * frag_info.color.a;
-  // MASK alpha mode renders fully opaque (glTF treats MASK output as binary).
-  // The cutout itself comes from the main pass's coverage pre-draw, so this
-  // shader never discards; a discard would turn off early depth testing and
-  // hidden-surface removal for every draw on tiled GPUs.
-  if (frag_info.alpha_mode == 1.0) {
+  // MASK and HASH alpha modes render fully opaque (cutout comes from the main
+  // pass's coverage pre-draw, so this shader never discards; a discard would
+  // turn off early depth testing and hidden-surface removal on tiled GPUs).
+  if (frag_info.alpha_mode == 1.0 || frag_info.alpha_mode == 3.0) {
     alpha = 1.0;
   }
   material.base_color = vec4(albedo, alpha);

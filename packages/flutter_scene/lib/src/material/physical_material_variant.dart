@@ -349,16 +349,17 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
     _parallaxSilhouette = descriptor.parallaxSilhouette;
     _reflectionRoughnessTexture = descriptor.metallicRoughnessTexture;
     _reflectionRoughnessFactor = descriptor.roughness;
+    final isHashed = descriptor.alphaMode == AlphaMode.hash;
+    final isCutout = descriptor.alphaMode == AlphaMode.mask || isHashed;
     _isOpaque =
         !transmissive &&
         descriptor.alphaMode != AlphaMode.blend &&
-        descriptor.baseColor.a >= 1.0;
+        (isHashed || descriptor.baseColor.a >= 1.0);
     _apply(descriptor);
     configureDepthAlphaMask(
-      masked: descriptor.alphaMode == AlphaMode.mask,
-      texture: descriptor.alphaMode == AlphaMode.mask
-          ? descriptor.baseColorTexture.source
-          : null,
+      masked: isCutout,
+      hashed: isHashed,
+      texture: isCutout ? descriptor.baseColorTexture.source : null,
       transform: descriptor.baseColorTexture.transform,
       texCoord: descriptor.baseColorTexture.texCoord,
       cutoff: descriptor.alphaCutoff,

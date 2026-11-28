@@ -185,11 +185,17 @@ class FmatParameter {
     required this.name,
     this.hint,
     this.defaultValue,
+    this.vertexStage = false,
   });
 
   final FmatType type;
   final String name;
   final FmatHint? hint;
+
+  /// Whether this sampler is read in `Vertex()` (`stage: vertex`) instead of
+  /// `Surface()`. Declared and bound only in the vertex variants so it costs
+  /// no fragment texture unit.
+  final bool vertexStage;
 
   /// The default value: a `num` for scalars, a `List<num>` for vectors and
   /// matrices, or `null`. Samplers carry their default via [hint].
@@ -304,6 +310,7 @@ class FmatMaterial {
     this.environmentLighting = true,
     this.directionalLight = true,
     this.alphaToCoverage = false,
+    this.alphaHash = false,
   });
 
   final String name;
@@ -326,6 +333,11 @@ class FmatMaterial {
   /// (`alpha_to_coverage:`, default false), for crisp, sort-free cutouts
   /// such as foliage cards.
   final bool alphaToCoverage;
+
+  /// Whether an opaque material uses scale-adaptive hashed alpha testing
+  /// (`alpha_hash:`, default false) for sort-free, depth-writing stochastic
+  /// transparency.
+  final bool alphaHash;
 
   /// The rendering contract this `.fmat` targets (surface material or sky).
   final FmatDomain domain;
@@ -422,9 +434,17 @@ class FmatMaterial {
   Iterable<FmatParameter> get uniformParameters =>
       parameters.where((p) => !p.isSampler);
 
-  /// Parameters declared as top-level sampler uniforms.
+  /// Parameters declared as top-level sampler uniforms, in either stage.
   Iterable<FmatParameter> get samplerParameters =>
       parameters.where((p) => p.isSampler);
+
+  /// Samplers the fragment stage declares.
+  Iterable<FmatParameter> get fragmentSamplerParameters =>
+      samplerParameters.where((p) => !p.vertexStage);
+
+  /// Samplers only the vertex variants declare (`stage: vertex`).
+  Iterable<FmatParameter> get vertexSamplerParameters =>
+      samplerParameters.where((p) => p.vertexStage);
 }
 
 /// Thrown when a `.fmat` source is malformed or fails validation. Carries a

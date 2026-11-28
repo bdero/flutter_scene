@@ -26,7 +26,11 @@ class _ParamSlot {
 }
 
 class _SamplerSlot {
-  _SamplerSlot(this.defaultPlaceholder, [this.type = FmatType.sampler2d]) {
+  _SamplerSlot(
+    this.defaultPlaceholder, [
+    this.type = FmatType.sampler2d,
+    this.vertexStage = false,
+  ]) {
     if (type == FmatType.sampler2DArray && !gpu.supportsTextureArrays) {
       throw UnsupportedError(
         'This material declares a sampler2DArray, but this backend has no '
@@ -39,6 +43,9 @@ class _SamplerSlot {
 
   /// The declared sampler type, which the bound texture's type must match.
   final FmatType type;
+
+  /// Declared `stage: vertex`, so it binds to the vertex shader only.
+  final bool vertexStage;
   gpu.Texture? texture;
   gpu.SamplerOptions? sampler;
 }
@@ -301,6 +308,7 @@ class MaterialParameters {
       slots[s['name'] as String] = _SamplerSlot(
         _hintKind(hint?['kind'] as String?),
         FmatType.fromToken((s['type'] as String?) ?? '') ?? FmatType.sampler2d,
+        s['stage'] == 'vertex',
       );
     }
     return slots;
@@ -600,12 +608,12 @@ class MaterialParameters {
   /// `FragmentKeepAlive` block, so the runtime binds it exactly when the
   /// generated shader carries it.
   @internal
-  bool get hasAnyParameters => hasUniformBlock || _samplers.isNotEmpty;
+  bool get hasAnyParameters =>
+      hasUniformBlock || _samplers.values.any((s) => !s.vertexStage);
 
   /// Binds only the `MaterialParams` uniform block on [shader] into [pass],
   /// not the sampler parameters. Used to make the block available to the
-  /// vertex stage, whose generated shader declares the block but not the
-  /// material's samplers.
+  /// vertex stage.
   void bindUniformBlock(
     gpu.RenderPass pass,
     gpu.Shader shader,
@@ -619,7 +627,21 @@ class MaterialParameters {
     }
   }
 
-  /// Binds the uniform block and the sampler parameters on [shader] into [pass].
+  /// Binds the `stage: vertex` samplers on the material's vertex [shader].
+  void bindVertexSamplers(gpu.RenderPass pass, gpu.Shader shader) {
+    for (final entry in _samplers.entries) {
+      final slot = entry.value;
+      if (!slot.vertexStage) continue;
+      pass.bindTexture(
+        shader.cachedUniformSlot(entry.key),
+        slot.texture ?? _placeholder(slot.type, slot.defaultPlaceholder),
+        sampler: slot.sampler ?? _defaultSampler,
+      );
+    }
+  }
+
+  /// Binds the uniform block and the fragment sampler parameters on [shader]
+  /// into [pass].
   void bind(
     gpu.RenderPass pass,
     gpu.Shader shader,
@@ -628,6 +650,7 @@ class MaterialParameters {
     bindUniformBlock(pass, shader, transientsBuffer);
     for (final entry in _samplers.entries) {
       final slot = entry.value;
+      if (slot.vertexStage) continue;
       pass.bindTexture(
         shader.cachedUniformSlot(entry.key),
         slot.texture ?? _placeholder(slot.type, slot.defaultPlaceholder),

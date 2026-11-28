@@ -364,9 +364,10 @@ List<_FunctionDefinition> _functionDefinitions(String code) {
 }
 
 /// Whether [material] ships its own depth-pass fragments: an opaque cutout
-/// (`alpha_to_coverage`) whose shader reads no engine scene inputs.
+/// (`alpha_to_coverage` or `alpha_hash`) or `effects_depth` material whose
+/// shader reads no engine scene inputs.
 bool materialHasDepthSurface(FmatMaterial material) =>
-    (material.alphaToCoverage || material.effectsDepth) &&
+    (material.alphaToCoverage || material.alphaHash || material.effectsDepth) &&
     material.engineInputs.isEmpty;
 
 /// The bundle entry name of [material]'s depth-pass fragment for [kind].
@@ -475,6 +476,9 @@ String emitFragmentGlsl(
   if (material.alphaToCoverage && depthSurface == null) {
     sb.writeln('#include <material_coverage.glsl>');
   }
+  if (material.alphaHash) {
+    sb.writeln('#include <alpha_hash.glsl>');
+  }
   if (surfaceOnly) {
     // FragInfo and the scene-input accessors Surface() may read, without the
     // lighting samplers, RadianceLayoutInfo, or FogInfo.
@@ -502,7 +506,7 @@ String emitFragmentGlsl(
   _writeInstanceAccessors(sb, material);
 
   final uniforms = material.uniformParameters.toList();
-  final samplers = material.samplerParameters.toList();
+  final samplers = material.fragmentSamplerParameters.toList();
   if (uniforms.isNotEmpty) {
     // The vertex stage declares the same block at its highp default, and a
     // block shared by both stages must match member precision to link on
@@ -656,6 +660,9 @@ String emitFragmentGlsl(
     // Coverage carries the alpha; the covered samples take the full color.
     sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
     sb.writeln('  material.base_color.a = 1.0;');
+  } else if (material.alphaHash) {
+    sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
+    sb.writeln('  material.base_color.a = 1.0;');
   }
   final keepAlive = _fragmentKeepAliveTerm(material, uniforms, samplers);
   _writeDebugViewSelect(sb);
@@ -720,9 +727,13 @@ void _writeDepthSurfaceMain(
   sb.writeln('void main() {');
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
-  sb.writeln('  if (material.base_color.a < 0.5) {');
-  sb.writeln('    discard;');
-  sb.writeln('  }');
+  if (material.alphaHash) {
+    sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
+  } else {
+    sb.writeln('  if (material.base_color.a < 0.5) {');
+    sb.writeln('    discard;');
+    sb.writeln('  }');
+  }
   switch (kind) {
     case DepthSurfaceKind.linearDepth:
       sb.writeln(
@@ -902,10 +913,12 @@ void _writeAttributes(
   if (material.attributes.isEmpty) return;
   if (isDepth) {
     sb.writeln(
-      '// Custom vertex attributes are not fetched in the depth pass; they '
-      'read',
+      '// Position-only depth variant fallback; materials with custom '
+      'attributes run',
     );
-    sb.writeln('// zero here (attribute-driven displacement does not shadow).');
+    sb.writeln(
+      '// their full vertex variant in depth and shadow passes instead.',
+    );
     for (final a in material.attributes) {
       sb.writeln('${a.type.glslType} ${a.name} = ${_zeroLiteral(a.type)};');
     }
@@ -1061,6 +1074,14 @@ String _emitVertexVariant(
   sb.writeln('$kVertexKeepAliveInstance;');
   sb.writeln();
 
+  // Samplers Vertex() reads (`stage: vertex`), bound by the runtime to this
+  // stage only.
+  final vertexSamplers = material.vertexSamplerParameters.toList();
+  for (final p in vertexSamplers) {
+    sb.writeln('uniform ${p.type.glslType} ${p.name};');
+  }
+  if (vertexSamplers.isNotEmpty) sb.writeln();
+
   // The material supplies its own Vertex(), so suppress the no-op hook in
   // material_vertex.glsl.
   sb.writeln('#define HAS_MATERIAL_VERTEX');
@@ -1086,6 +1107,14 @@ String _emitVertexVariant(
     if (fetchesInstanceAttributes)
       for (final a in material.instanceAttributes)
         a.type == FmatType.float_ ? a.inputName : '${a.inputName}.x',
+    // The runtime binds every vertex sampler, so none may be stripped.
+    for (final p in vertexSamplers)
+      switch (p.type) {
+        FmatType.samplerCube =>
+          'textureLod(${p.name}, vec3(0.0, 0.0, 1.0), 0.0).x',
+        FmatType.sampler2DArray => 'textureLod(${p.name}, vec3(0.0), 0.0).x',
+        _ => 'textureLod(${p.name}, vec2(0.0), 0.0).x',
+      },
   ];
   if (keepAliveTerms.isNotEmpty) {
     sb.writeln(
@@ -1133,7 +1162,7 @@ String _emitSkyGlsl(
   sb.writeln();
 
   final uniforms = material.uniformParameters.toList();
-  final samplers = material.samplerParameters.toList();
+  final samplers = material.fragmentSamplerParameters.toList();
   if (uniforms.isNotEmpty) {
     // The vertex stage declares the same block at its highp default, and a
     // block shared by both stages must match member precision to link on
@@ -1222,6 +1251,7 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
     'shading_model': material.shadingModel.name,
     if (!material.environmentLighting) 'environment_lighting': false,
     if (material.alphaToCoverage) 'alpha_to_coverage': true,
+    if (material.alphaHash) 'alpha_hash': true,
     'blending': material.blending.name,
     'culling': material.culling.name,
     if (material.depthWrite) 'depth_write': true,
@@ -1277,6 +1307,7 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
         <String, Object?>{
           'name': p.name,
           'type': p.type.glslType,
+          if (p.vertexStage) 'stage': 'vertex',
           if (p.hint != null) 'hint': _hintJson(p.hint!),
         },
     ],

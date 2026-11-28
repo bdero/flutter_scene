@@ -333,6 +333,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   final MaterialParameters parameters;
 
   bool _depthMasked = false;
+  bool _depthMaskHashed = false;
   TextureSource? _depthMaskTexture;
   TextureTransform _depthMaskTransform = TextureTransform();
   double _depthMaskCutoff = 0.5;
@@ -344,7 +345,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   /// what cuts the surface out on screen.
   ///
   /// [masked] defaults to whether a [texture] is given; pass true to mask by
-  /// the constant and vertex-color alpha alone (sampling white).
+  /// the constant and vertex-color alpha alone (sampling white). Pass [hashed]
+  /// true for scale-adaptive hashed alpha testing instead of a hard [cutoff].
   @protected
   void configureDepthAlphaMask({
     bool? masked,
@@ -353,8 +355,10 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     int texCoord = 0,
     double cutoff = 0.5,
     double alpha = 1.0,
+    bool hashed = false,
   }) {
     _depthMasked = masked ?? texture != null;
+    _depthMaskHashed = hashed;
     _depthMaskTexture = texture;
     _depthMaskTransform = transform ?? TextureTransform();
     _depthMaskTexCoord = texCoord.clamp(0, 1);
@@ -405,6 +409,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     // even when Vertex() reads no parameter; binding an optimized-out block
     // crashes the Metal backend.
     parameters.bindUniformBlock(pass, vertexShader, transientsBuffer);
+    parameters.bindVertexSamplers(pass, vertexShader);
     // Bind the keep-alive block (name must match kVertexKeepAliveBlock in the
     // emitter) to zero: the generated shader multiplies the mesh inputs by it
     // so the optimizer cannot strip a declared attribute when a Vertex() hook
@@ -667,7 +672,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       ..[0] = _depthMaskCutoff
       ..[1] = _depthMaskAlpha
       ..[2] = 1.0
-      ..[3] = 0.0
+      ..[3] = _depthMaskHashed ? 1.0 : 0.0
       ..[4] = transform.offset.x
       ..[5] = transform.offset.y
       ..[6] = transform.scale.x

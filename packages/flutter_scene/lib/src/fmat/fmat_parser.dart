@@ -577,6 +577,7 @@ FmatMaterial _build(
     'environment_lighting',
     'directional_light',
     'alpha_to_coverage',
+    'alpha_hash',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -664,6 +665,30 @@ FmatMaterial _build(
     throw FmatException(
       '`alpha_to_coverage` needs `blending: opaque`; blended materials '
       'already use their alpha.',
+      fileName: fileName,
+    );
+  }
+
+  final alphaHashValue = tree['alpha_hash'];
+  if (alphaHashValue != null && alphaHashValue is! bool) {
+    throw FmatException(
+      '`alpha_hash` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final alphaHash = alphaHashValue as bool? ?? false;
+  if (alphaHash &&
+      (blending != FmatBlending.opaque ||
+          shadingModel == FmatShadingModel.shadowCatcher)) {
+    throw FmatException(
+      '`alpha_hash` needs `blending: opaque`; blended materials '
+      'already use their alpha.',
+      fileName: fileName,
+    );
+  }
+  if (alphaHash && alphaToCoverage) {
+    throw FmatException(
+      '`alpha_hash` and `alpha_to_coverage` cannot both be true.',
       fileName: fileName,
     );
   }
@@ -913,6 +938,16 @@ FmatMaterial _build(
     );
   }
 
+  // A vertex-stage sampler is declared only in the generated vertex variants.
+  final vertexSampler = parameters.where((p) => p.vertexStage).firstOrNull;
+  if (vertexSampler != null && vertex == null) {
+    throw FmatException(
+      'Sampler `${vertexSampler.name}` is `stage: vertex`, so the material '
+      'must declare a `vertex { }` block that reads it.',
+      fileName: fileName,
+    );
+  }
+
   if (instanceAttributes.isNotEmpty && domain != FmatDomain.surface) {
     throw FmatException(
       '`instance_attributes` is only supported in surface materials.',
@@ -955,6 +990,7 @@ FmatMaterial _build(
     environmentLighting: environmentLighting,
     directionalLight: directionalLight,
     alphaToCoverage: alphaToCoverage,
+    alphaHash: alphaHash,
   );
 }
 
@@ -1273,7 +1309,7 @@ List<FmatParameter> _buildParameters(Object? raw, String? fileName) {
       );
     }
     for (final key in entry.keys) {
-      if (!{'type', 'name', 'hint', 'default'}.contains(key)) {
+      if (!{'type', 'name', 'hint', 'default', 'stage'}.contains(key)) {
         throw FmatException(
           'Unknown parameter key `$key`.',
           fileName: fileName,
@@ -1321,6 +1357,7 @@ List<FmatParameter> _buildParameters(Object? raw, String? fileName) {
 
     final hint = _buildHint(entry['hint'], type, pname, fileName);
     final defaultValue = _buildDefault(entry['default'], type, pname, fileName);
+    final vertexStage = _buildStage(entry['stage'], type, pname, fileName);
 
     params.add(
       FmatParameter(
@@ -1328,10 +1365,32 @@ List<FmatParameter> _buildParameters(Object? raw, String? fileName) {
         name: pname,
         hint: hint,
         defaultValue: defaultValue,
+        vertexStage: vertexStage,
       ),
     );
   }
   return params;
+}
+
+/// Parses a parameter's `stage:` (`vertex` or `fragment`, default fragment).
+/// Only samplers take one, since the uniform block is bound to both stages.
+bool _buildStage(Object? raw, FmatType type, String name, String? fileName) {
+  if (raw == null) return false;
+  if (raw is! _Ident || (raw.name != 'vertex' && raw.name != 'fragment')) {
+    throw FmatException(
+      'Parameter `$name` has an invalid `stage`; use `vertex` or `fragment`.',
+      fileName: fileName,
+    );
+  }
+  if (!type.isSampler) {
+    throw FmatException(
+      'Only sampler parameters take a `stage`; `$name` is readable in both '
+      'stages already.',
+      fileName: fileName,
+      line: raw.line,
+    );
+  }
+  return raw.name == 'vertex';
 }
 
 void _validateParamName(String name, String? fileName) {

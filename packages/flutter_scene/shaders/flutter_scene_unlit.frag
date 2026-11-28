@@ -13,6 +13,8 @@ uniform FragInfo {
   // 1 when the base color is display-referred and passes through unchanged
   // (see Material.displayReferred); 0 for ordinary scene-referred shading.
   float display_referred;
+  // 0 = opaque, 1 = mask, 2 = blend, 3 = hash.
+  float alpha_mode;
 }
 frag_info;
 
@@ -65,6 +67,9 @@ void main() {
   vec3 rgb = display_referred ? base.rgb * LinearToSRGB(tint)
                               : SRGBToLinear(base.rgb) * tint;
   float alpha = base.a * vertex_color.a * frag_info.color.a;
+  if (frag_info.alpha_mode == 1.0 || frag_info.alpha_mode == 3.0) {
+    alpha = 1.0;
+  }
   // Unlit has no environment bound, so pass the flat fog color as the sky color;
   // the sky-color mix in ApplyFog is then inert (sky-colored fog is a lit-path
   // feature).
