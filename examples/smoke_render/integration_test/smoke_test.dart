@@ -11,7 +11,9 @@ import 'package:flutter_scene/gpu.dart' as gpu show ExternalTargetHandleKind;
 import 'package:flutter_scene/noise.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
+import 'package:flutter_scene/src/components/text_component.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/render/env_prefilter.dart'
     show radiancePrefilterPending;
@@ -812,6 +814,122 @@ void main() {
     expect(clearPixels, inExclusiveRange(0.05, 0.99), reason: 'bad coverage');
     expect(backedDiff, lessThan(1.0), reason: 'the background is off');
     expect(_coverage(backedPixels), 1.0, reason: 'the background left a hole');
+  });
+
+  // The scene_text scene through two off-axis eyes in one external target,
+  // each half against that eye rendered alone, so glyph coverage, effects
+  // and glyph shadows hold in a view drawn into a region. Runs alone with
+  // SMOKE_ONLY=text_stereo.
+  testWidgets('text in each eye of a stereo pair matches that eye alone', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('text_stereo')) {
+      return;
+    }
+    // One ordinary frame first, so the backend context exists.
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(smaa: true);
+    final smoke = kSmokeScenes.firstWhere((s) => s.id == 'scene_text');
+    await smoke.preload!();
+    final built = smoke.setup();
+    final scene = built.scene;
+    final eyes = stereoEyes(built.camera);
+
+    const width = 512, height = 512, half = width ~/ 2;
+    gpu_shim.Texture texture(int w, int h) => gpu_shim.gpuContext.createTexture(
+      gpu_shim.StorageMode.devicePrivate,
+      w,
+      h,
+      format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+      enableRenderTargetUsage: true,
+      enableShaderReadUsage: true,
+    );
+    final frames = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? 2
+        : 3;
+    Future<Uint8List> render(
+      gpu_shim.Texture target,
+      List<RenderView> Function(ExternalRenderTarget target) views,
+    ) async {
+      final external = ExternalRenderTarget.texture(target);
+      for (var i = 0; i < frames; i++) {
+        final frame = scene.renderViewsToTargets([
+          RenderViewGroup(views(external)),
+        ]);
+        expect(frame.skipped, isFalse);
+        await frame.whenGpuDone;
+      }
+      return _rasterRgbaBytes(target.asImage());
+    }
+
+    final pair = await render(
+      texture(width, height),
+      (target) => [
+        RenderView(
+          camera: eyes.left,
+          externalTarget: target,
+          viewport: const Rect.fromLTWH(0, 0, 0.5, 1),
+        ),
+        RenderView(
+          camera: eyes.right,
+          externalTarget: target,
+          viewport: const Rect.fromLTWH(0.5, 0, 0.5, 1),
+        ),
+      ],
+    );
+    final texts = <Node>[];
+    void collect(Node node) {
+      if (node.getComponent<TextComponent>() != null) texts.add(node);
+      node.children.forEach(collect);
+    }
+
+    collect(scene.root);
+    expect(texts, isNotEmpty, reason: 'the scene has no text');
+    final eyeDiffs = <double>[];
+    final textPixels = <int>[];
+    for (final (index, eye) in [eyes.left, eyes.right].indexed) {
+      List<RenderView> views(ExternalRenderTarget target) => [
+        RenderView(camera: eye, externalTarget: target),
+      ];
+      final alone = await render(texture(half, height), views);
+      final reference = _columns(pair, width, height, index * half, half);
+      eyeDiffs.add(_coveredDiff(alone, reference, reference));
+      // The pixels the text changes, so a pair with no text in it fails.
+      for (final node in texts) {
+        node.visible = false;
+      }
+      final bare = await render(texture(half, height), views);
+      for (final node in texts) {
+        node.visible = true;
+      }
+      var changed = 0;
+      for (var i = 0; i < alone.length; i += 4) {
+        var delta = 0;
+        for (var c = 0; c < 4; c++) {
+          delta = math.max(delta, (alone[i + c] - bare[i + c]).abs());
+        }
+        if (delta > 16) changed++;
+      }
+      textPixels.add(changed);
+    }
+    // ignore: avoid_print
+    print(
+      'SMOKE text_stereo: '
+      'eyeDiff=${eyeDiffs.map((d) => d.toStringAsFixed(3)).join('/')} '
+      'textPixels=${textPixels.join('/')}',
+    );
+    for (final diff in eyeDiffs) {
+      expect(diff, lessThan(0.5), reason: 'an eye differs from the pair');
+    }
+    for (final pixels in textPixels) {
+      expect(pixels, greaterThan(500), reason: 'an eye shows no text');
+    }
   });
 
   testWidgets('ETC1S block uploads sample like their decoded pixels', (

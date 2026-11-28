@@ -1085,6 +1085,10 @@ void _paintThroughExternalTarget(
   );
 }
 
+/// The eyes an XR rig would place around [head], for tests that render a
+/// scene in stereo.
+({Camera left, Camera right}) stereoEyes(Camera head) => _stereoEyes(head);
+
 /// The stereo scene with its two eyes, for the external-target comparison
 /// test.
 ({Scene scene, Camera left, Camera right}) buildStereoPairScene() {
@@ -1223,7 +1227,6 @@ Future<void> loadSceneText() async {
     ..add(text)
     ..add(color, family: 'Color');
 }
-
 
 final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // The stereo scene through an emulated WebXR session: the real runtime,
