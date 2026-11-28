@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
@@ -66,6 +67,66 @@ class InstancedMesh implements MeshDrawSource {
   int _boundsGeometryVersion = -1;
   int _revision = 0;
 
+  // Coalesced half-open dirty instance ranges `[start, end)` since the last
+  // consumer sync. Collapses to full dirty when structure changes or more
+  // than [_kMaxDirtyRanges] disjoint spans accumulate.
+  static const int _kMaxDirtyRanges = 8;
+  static const int _kCoalesceGap = 64;
+  bool _fullDirty = true;
+  final List<({int start, int end})> _dirtyRanges = [];
+
+  void _markDirtyRange(int start, int end) {
+    if (_fullDirty || start >= end) return;
+    if (_dirtyRanges.isEmpty) {
+      _dirtyRanges.add((start: start, end: end));
+      return;
+    }
+    var newStart = start;
+    var newEnd = end;
+    var write = 0;
+    for (var i = 0; i < _dirtyRanges.length; i++) {
+      final r = _dirtyRanges[i];
+      if (r.end + _kCoalesceGap < newStart) {
+        _dirtyRanges[write++] = r;
+      } else if (newEnd + _kCoalesceGap < r.start) {
+        // Insert merged range ahead of this one, then shift tail.
+        _dirtyRanges.insert(write, (start: newStart, end: newEnd));
+        if (_dirtyRanges.length > _kMaxDirtyRanges) {
+          _markFullDirty();
+        }
+        return;
+      } else {
+        if (r.start < newStart) newStart = r.start;
+        if (r.end > newEnd) newEnd = r.end;
+      }
+    }
+    _dirtyRanges.length = write;
+    _dirtyRanges.add((start: newStart, end: newEnd));
+    if (_dirtyRanges.length > _kMaxDirtyRanges) {
+      _markFullDirty();
+    }
+  }
+
+  void _markFullDirty() {
+    _fullDirty = true;
+    _dirtyRanges.clear();
+  }
+
+  /// Drains pending dirty instance ranges for incremental packing, or returns
+  /// null when the whole instance list needs repacking.
+  @internal
+  List<({int start, int end})>? consumeDirtyRanges() {
+    if (_fullDirty) {
+      _fullDirty = false;
+      _dirtyRanges.clear();
+      return null;
+    }
+    if (_dirtyRanges.isEmpty) return const [];
+    final out = List<({int start, int end})>.from(_dirtyRanges);
+    _dirtyRanges.clear();
+    return out;
+  }
+
   /// The number of instances.
   int get instanceCount => _instances.length;
 
@@ -79,6 +140,7 @@ class InstancedMesh implements MeshDrawSource {
     _windingFlipped.add(transform.determinant() < 0);
     _growAttributeStorage();
     _boundsDirty = true;
+    _markFullDirty();
     _revision++;
     return _instances.length - 1;
   }
@@ -90,6 +152,7 @@ class InstancedMesh implements MeshDrawSource {
     _instances[index].setFrom(transform);
     _windingFlipped[index] = transform.determinant() < 0;
     _boundsDirty = true;
+    _markDirtyRange(index, index + 1);
     _revision++;
   }
 
@@ -111,6 +174,42 @@ class InstancedMesh implements MeshDrawSource {
         }
       }
       _boundsDirty = true;
+      _markFullDirty();
+      _revision++;
+    }
+  }
+
+  /// Updates a contiguous slice `[start, start + count)` of instance
+  /// transforms in place and records only that range as dirty, avoiding a
+  /// full-buffer repack on large semi-static batches such as ring-buffered
+  /// tracks or decals.
+  ///
+  /// Set [recomputeWinding] to false only when the edits cannot change any
+  /// transform's winding parity.
+  void updateInstanceRange(
+    int start,
+    int count,
+    void Function(int index, Matrix4 transform) update, {
+    bool recomputeWinding = true,
+  }) {
+    if (count < 0) {
+      throw ArgumentError.value(count, 'count', 'must be non-negative');
+    }
+    if (count == 0) return;
+    RangeError.checkValidRange(start, start + count, _instances.length);
+    final end = start + count;
+    try {
+      for (var i = start; i < end; i++) {
+        update(i, _instances[i]);
+      }
+    } finally {
+      if (recomputeWinding) {
+        for (var i = start; i < end; i++) {
+          _windingFlipped[i] = _instances[i].determinant() < 0;
+        }
+      }
+      _boundsDirty = true;
+      _markDirtyRange(start, end);
       _revision++;
     }
   }
@@ -118,6 +217,7 @@ class InstancedMesh implements MeshDrawSource {
   /// Replaces the color multiplier of the instance at [index].
   void setInstanceColor(int index, Vector4 color) {
     _colors[index].setFrom(color);
+    _markDirtyRange(index, index + 1);
     _revision++;
   }
 
@@ -151,6 +251,7 @@ class InstancedMesh implements MeshDrawSource {
           'a ${value.runtimeType}.',
         );
     }
+    _markDirtyRange(index, index + 1);
     _revision++;
   }
 
@@ -172,6 +273,7 @@ class InstancedMesh implements MeshDrawSource {
       );
     }
     _attributeData.setAll(index * schema.floatCount, packed);
+    _markDirtyRange(index, index + 1);
     _revision++;
   }
 
@@ -197,6 +299,7 @@ class InstancedMesh implements MeshDrawSource {
     _colors.removeAt(index);
     _windingFlipped.removeAt(index);
     _boundsDirty = true;
+    _markFullDirty();
     _revision++;
   }
 
@@ -208,6 +311,7 @@ class InstancedMesh implements MeshDrawSource {
     _attributeUsed = 0;
     _attributeView = null;
     _boundsDirty = true;
+    _markFullDirty();
     _revision++;
   }
 
@@ -334,4 +438,275 @@ class InstancedMesh implements MeshDrawSource {
     }
     return result;
   }
+
+  // Lazily built instance-space AABB BVH for raycasting dense instanced
+  // meshes. Never allocated unless the mesh is actually raycast with at
+  // least [_kRaycastBvhThreshold] instances.
+  static const int _kRaycastBvhThreshold = 64;
+  _InstanceRaycastBvh? _raycastBvh;
+  int _raycastBvhRevision = -1;
+  int _raycastBvhGeometryVersion = -1;
+
+  /// Invokes [visit] for each instance index in `0..activeCount - 1` whose
+  /// local-space AABB intersects [nodeLocalRay] within [maxDistance].
+  @internal
+  void visitRaycastCandidates(
+    Ray nodeLocalRay,
+    double maxDistance,
+    int activeCount,
+    void Function(int instanceIndex) visit,
+  ) {
+    final base = geometry.localBounds;
+    final count = math.min(activeCount, _instances.length);
+    if (count <= 0) return;
+    if (base == null) {
+      for (var i = 0; i < count; i++) {
+        visit(i);
+      }
+      return;
+    }
+    if (count < _kRaycastBvhThreshold) {
+      final aabb = Aabb3();
+      for (var i = 0; i < count; i++) {
+        aabb
+          ..copyFrom(base)
+          ..transform(_instances[i]);
+        if (_rayHitsAabb(nodeLocalRay, aabb, maxDistance)) {
+          visit(i);
+        }
+      }
+      return;
+    }
+    final geoVersion = geometry.localBoundsVersion;
+    var bvh = _raycastBvh;
+    if (bvh == null ||
+        _raycastBvhRevision != _revision ||
+        _raycastBvhGeometryVersion != geoVersion) {
+      bvh = _InstanceRaycastBvh.build(_instances, base);
+      _raycastBvh = bvh;
+      _raycastBvhRevision = _revision;
+      _raycastBvhGeometryVersion = geoVersion;
+    }
+    bvh.query(nodeLocalRay, maxDistance, count, visit);
+  }
+}
+
+bool _rayHitsAabb(Ray ray, Aabb3 box, double maxDistance) {
+  final o = ray.origin;
+  final d = ray.direction;
+  var tMin = 0.0;
+  var tMax = maxDistance;
+  for (var axis = 0; axis < 3; axis++) {
+    final origin = o[axis];
+    final dir = d[axis];
+    final minVal = box.min[axis];
+    final maxVal = box.max[axis];
+    if (dir.abs() < 1e-12) {
+      if (origin < minVal || origin > maxVal) return false;
+    } else {
+      final inv = 1.0 / dir;
+      var t0 = (minVal - origin) * inv;
+      var t1 = (maxVal - origin) * inv;
+      if (t0 > t1) {
+        final tmp = t0;
+        t0 = t1;
+        t1 = tmp;
+      }
+      if (t0 > tMin) tMin = t0;
+      if (t1 < tMax) tMax = t1;
+      if (tMin > tMax) return false;
+    }
+  }
+  return true;
+}
+
+class _InstanceRaycastBvh {
+  // Flat binary tree: each node stores (minX, minY, minZ, maxX, maxY, maxZ,
+  // leftOrStart, rightOrNegCount). Negative rightOrNegCount encodes a leaf
+  // of `-rightOrNegCount` entries starting at `leftOrStart` in [_order].
+  final Float32List _bounds;
+  final Int32List _meta;
+  final Int32List _order;
+  final int _nodes;
+
+  factory _InstanceRaycastBvh.build(List<Matrix4> instances, Aabb3 base) {
+    final count = instances.length;
+    final instanceMinMax = Float32List(count * 6);
+    final centroids = Float32List(count * 3);
+    final aabb = Aabb3();
+    for (var i = 0; i < count; i++) {
+      aabb
+        ..copyFrom(base)
+        ..transform(instances[i]);
+      final o = i * 6;
+      instanceMinMax[o] = aabb.min.x;
+      instanceMinMax[o + 1] = aabb.min.y;
+      instanceMinMax[o + 2] = aabb.min.z;
+      instanceMinMax[o + 3] = aabb.max.x;
+      instanceMinMax[o + 4] = aabb.max.y;
+      instanceMinMax[o + 5] = aabb.max.z;
+      centroids[i * 3] = (aabb.min.x + aabb.max.x) * 0.5;
+      centroids[i * 3 + 1] = (aabb.min.y + aabb.max.y) * 0.5;
+      centroids[i * 3 + 2] = (aabb.min.z + aabb.max.z) * 0.5;
+    }
+    final order = Int32List.fromList(List<int>.generate(count, (i) => i));
+    final maxNodes = count * 2;
+    final bounds = Float32List(maxNodes * 6);
+    final meta = Int32List(maxNodes * 2);
+    var nodeCount = 0;
+
+    int buildRange(int start, int end) {
+      final node = nodeCount++;
+      var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
+      var maxX = double.negativeInfinity,
+          maxY = double.negativeInfinity,
+          maxZ = double.negativeInfinity;
+      var cMinX = double.infinity,
+          cMinY = double.infinity,
+          cMinZ = double.infinity;
+      var cMaxX = double.negativeInfinity,
+          cMaxY = double.negativeInfinity,
+          cMaxZ = double.negativeInfinity;
+      for (var i = start; i < end; i++) {
+        final idx = order[i];
+        final o = idx * 6;
+        if (instanceMinMax[o] < minX) minX = instanceMinMax[o];
+        if (instanceMinMax[o + 1] < minY) minY = instanceMinMax[o + 1];
+        if (instanceMinMax[o + 2] < minZ) minZ = instanceMinMax[o + 2];
+        if (instanceMinMax[o + 3] > maxX) maxX = instanceMinMax[o + 3];
+        if (instanceMinMax[o + 4] > maxY) maxY = instanceMinMax[o + 4];
+        if (instanceMinMax[o + 5] > maxZ) maxZ = instanceMinMax[o + 5];
+        final cx = centroids[idx * 3];
+        final cy = centroids[idx * 3 + 1];
+        final cz = centroids[idx * 3 + 2];
+        if (cx < cMinX) cMinX = cx;
+        if (cy < cMinY) cMinY = cy;
+        if (cz < cMinZ) cMinZ = cz;
+        if (cx > cMaxX) cMaxX = cx;
+        if (cy > cMaxY) cMaxY = cy;
+        if (cz > cMaxZ) cMaxZ = cz;
+      }
+      final bo = node * 6;
+      bounds[bo] = minX;
+      bounds[bo + 1] = minY;
+      bounds[bo + 2] = minZ;
+      bounds[bo + 3] = maxX;
+      bounds[bo + 4] = maxY;
+      bounds[bo + 5] = maxZ;
+
+      final span = end - start;
+      if (span <= 4) {
+        meta[node * 2] = start;
+        meta[node * 2 + 1] = -span;
+        return node;
+      }
+      final ex = cMaxX - cMinX;
+      final ey = cMaxY - cMinY;
+      final ez = cMaxZ - cMinZ;
+      final axis = ex >= ey && ex >= ez ? 0 : (ey >= ez ? 1 : 2);
+      final pivot =
+          (axis == 0
+              ? cMinX + cMaxX
+              : (axis == 1 ? cMinY + cMaxY : cMinZ + cMaxZ)) *
+          0.5;
+      var mid = start;
+      for (var i = start; i < end; i++) {
+        if (centroids[order[i] * 3 + axis] < pivot) {
+          final tmp = order[i];
+          order[i] = order[mid];
+          order[mid] = tmp;
+          mid++;
+        }
+      }
+      if (mid == start || mid == end) {
+        mid = (start + end) >> 1;
+      }
+      final left = buildRange(start, mid);
+      final right = buildRange(mid, end);
+      meta[node * 2] = left;
+      meta[node * 2 + 1] = right;
+      return node;
+    }
+
+    buildRange(0, count);
+    return _InstanceRaycastBvh._(nodeCount, bounds, meta, order);
+  }
+
+  _InstanceRaycastBvh._(this._nodes, this._bounds, this._meta, this._order);
+
+  void query(
+    Ray ray,
+    double maxDistance,
+    int activeCount,
+    void Function(int) visit,
+  ) {
+    if (_nodes == 0) return;
+    final stack = <int>[0];
+    final ox = ray.origin.x, oy = ray.origin.y, oz = ray.origin.z;
+    final dx = ray.direction.x, dy = ray.direction.y, dz = ray.direction.z;
+    final box = Aabb3();
+    while (stack.isNotEmpty) {
+      final node = stack.removeLast();
+      final bo = node * 6;
+      box.min.setValues(_bounds[bo], _bounds[bo + 1], _bounds[bo + 2]);
+      box.max.setValues(_bounds[bo + 3], _bounds[bo + 4], _bounds[bo + 5]);
+      if (!_rayHitsAabbComponents(
+        ox,
+        oy,
+        oz,
+        dx,
+        dy,
+        dz,
+        box,
+        maxDistance,
+      )) {
+        continue;
+      }
+      final a = _meta[node * 2];
+      final b = _meta[node * 2 + 1];
+      if (b < 0) {
+        final end = a - b;
+        for (var i = a; i < end; i++) {
+          final idx = _order[i];
+          if (idx < activeCount) visit(idx);
+        }
+      } else {
+        stack
+          ..add(b)
+          ..add(a);
+      }
+    }
+  }
+}
+
+bool _rayHitsAabbComponents(
+  double ox,
+  double oy,
+  double oz,
+  double dx,
+  double dy,
+  double dz,
+  Aabb3 box,
+  double maxDistance,
+) {
+  var tMin = 0.0;
+  var tMax = maxDistance;
+  bool slab(double o, double d, double minVal, double maxVal) {
+    if (d.abs() < 1e-12) return o >= minVal && o <= maxVal;
+    final inv = 1.0 / d;
+    var t0 = (minVal - o) * inv;
+    var t1 = (maxVal - o) * inv;
+    if (t0 > t1) {
+      final tmp = t0;
+      t0 = t1;
+      t1 = tmp;
+    }
+    if (t0 > tMin) tMin = t0;
+    if (t1 < tMax) tMax = t1;
+    return tMin <= tMax;
+  }
+
+  return slab(ox, dx, box.min.x, box.max.x) &&
+      slab(oy, dy, box.min.y, box.max.y) &&
+      slab(oz, dz, box.min.z, box.max.z);
 }

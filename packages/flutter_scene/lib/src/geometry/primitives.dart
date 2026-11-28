@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:vector_math/vector_math.dart';
 
+import 'package:flutter_scene/src/geometry/mesh_data.dart';
 import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
 import 'package:scene/physics.dart'
     show
@@ -118,6 +119,86 @@ class CuboidGeometry extends MeshGeometry {
   /// The matching physics collision shape, a box of half the cuboid's
   /// extents centered on the local origin.
   Shape get collisionShape => cuboidCollisionShape(_extents);
+}
+
+/// An axis-aligned box with smoothly rounded edges and corners, spanning
+/// `-extents/2` to `+extents/2` on each axis.
+///
+/// Built as the Minkowski sum of an inner box and a sphere of [radius], so
+/// the outer dimensions stay exact and vertex normals vary smoothly across
+/// every bevel seam. [segments] sets the number of equal-angle subdivisions
+/// per 45-degree half-bevel (`1` gives a 45-degree chamfer). Passing
+/// `radius <= 0` or `segments <= 0` produces a sharp cuboid.
+/// {@category Geometry}
+class RoundedBoxGeometry extends MeshGeometry {
+  /// Builds a rounded cuboid sized to [extents] with corner [radius] and
+  /// [segments] bevel divisions.
+  factory RoundedBoxGeometry(
+    Vector3 extents, {
+    double radius = 0.1,
+    int segments = 4,
+  }) => RoundedBoxGeometry._(
+    extents,
+    buildRoundedBoxMeshData(extents, radius: radius, segments: segments),
+  );
+
+  RoundedBoxGeometry._(this._extents, MeshData data)
+    : super.fromArrays(
+        positions: data.positions,
+        normals: data.normals,
+        texCoords: data.texCoords,
+        tangents: data.tangents,
+        indices: data.indices,
+      );
+
+  final Vector3 _extents;
+
+  /// The matching physics collision shape, a box of half the cuboid's
+  /// extents centered on the local origin.
+  Shape get collisionShape => cuboidCollisionShape(_extents);
+}
+
+/// A surface of revolution built by spinning a 2D `(radius, y)` profile around
+/// the `+Y` axis.
+///
+/// Each entry in [points] gives a radial distance `x >= 0` from the Y axis
+/// and a height `y`. Ordering points from bottom to top yields outward
+/// counter-clockwise winding. [segments] divides the circumference across
+/// [phiLength] radians starting at [phiStart]. Profile corners sharper than
+/// [creaseAngle] radians split their normals so stepped silhouettes stay crisp
+/// while smooth curves shade continuously; pass `null` to smooth every corner.
+/// [capStart] and [capEnd] close non-zero-radius open ends with flat discs.
+/// {@category Geometry}
+class LatheGeometry extends MeshGeometry {
+  /// Builds a surface of revolution from [points].
+  factory LatheGeometry(
+    List<Vector2> points, {
+    int segments = 24,
+    double phiStart = 0.0,
+    double phiLength = 2 * math.pi,
+    double? creaseAngle = math.pi / 3,
+    bool capStart = false,
+    bool capEnd = false,
+  }) => LatheGeometry._(
+    buildLatheMeshData(
+      points,
+      segments: segments,
+      phiStart: phiStart,
+      phiLength: phiLength,
+      creaseAngle: creaseAngle,
+      capStart: capStart,
+      capEnd: capEnd,
+    ),
+  );
+
+  LatheGeometry._(MeshData data)
+    : super.fromArrays(
+        positions: data.positions,
+        normals: data.normals,
+        texCoords: data.texCoords,
+        tangents: data.tangents,
+        indices: data.indices,
+      );
 }
 
 /// A triangular-prism wedge (a ramp), centered on the origin in X and Z
@@ -1301,6 +1382,443 @@ PrimitiveArrays buildIcosphereArrays({
     normals: normals,
     texCoords: texCoords,
     colors: null,
+    indices: indices,
+  );
+}
+
+/// Builds a [MeshData] for a [RoundedBoxGeometry] of full [extents], bevel
+/// [radius], and [segments] equal-angle steps per 45-degree half-bevel.
+MeshData buildRoundedBoxMeshData(
+  Vector3 extents, {
+  double radius = 0.1,
+  int segments = 4,
+}) {
+  if (extents.x <= 0 || extents.y <= 0 || extents.z <= 0) {
+    throw ArgumentError('RoundedBoxGeometry extents must all be positive');
+  }
+  final hx = extents.x * 0.5;
+  final hy = extents.y * 0.5;
+  final hz = extents.z * 0.5;
+  final maxRadius = math.min(hx, math.min(hy, hz));
+  final r = radius.clamp(0.0, maxRadius);
+  if (r <= 1e-6 || segments <= 0) {
+    final box = buildCuboidArrays(extents);
+    return MeshData(
+      positions: box.positions,
+      vertexCount: box.positions.length ~/ 3,
+      normals: box.normals,
+      texCoords: box.texCoords,
+      indices: box.indices,
+    );
+  }
+
+  final inner = Vector3(hx - r, hy - r, hz - r);
+  final positions = <double>[];
+  final normals = <double>[];
+  final texCoords = <double>[];
+  final tangents = <double>[];
+  final indices = <int>[];
+
+  // Builds the 1D bevel samples along one face axis: negative bevel
+  // (-pi/4..0), then positive bevel (0..+pi/4). When the flat span between
+  // the two bevels has zero width, the duplicated middle sample collapses.
+  List<({double tan, double sign})> buildAxisSamples(double innerHalf) {
+    final samples = <({double tan, double sign})>[];
+    for (var k = 0; k <= segments; k++) {
+      final theta = -math.pi * 0.25 + (k / segments) * (math.pi * 0.25);
+      samples.add((tan: math.tan(theta), sign: -1.0));
+    }
+    final startPos = innerHalf <= 1e-7 ? 1 : 0;
+    for (var k = startPos; k <= segments; k++) {
+      final theta = (k / segments) * (math.pi * 0.25);
+      samples.add((tan: math.tan(theta), sign: 1.0));
+    }
+    return samples;
+  }
+
+  // Six faces: (normal, +U axis, +V axis, half-extent along N, U, V).
+  // Cross(uAxis, vAxis) equals faceNormal so CCW quads face outward.
+  final faces =
+      <
+        ({
+          Vector3 n,
+          Vector3 u,
+          Vector3 v,
+          double innerN,
+          double innerU,
+          double innerV,
+          double extU,
+          double extV,
+        })
+      >[
+        (
+          n: Vector3(0, 0, 1),
+          u: Vector3(1, 0, 0),
+          v: Vector3(0, 1, 0),
+          innerN: inner.z,
+          innerU: inner.x,
+          innerV: inner.y,
+          extU: extents.x,
+          extV: extents.y,
+        ),
+        (
+          n: Vector3(0, 0, -1),
+          u: Vector3(-1, 0, 0),
+          v: Vector3(0, 1, 0),
+          innerN: inner.z,
+          innerU: inner.x,
+          innerV: inner.y,
+          extU: extents.x,
+          extV: extents.y,
+        ),
+        (
+          n: Vector3(1, 0, 0),
+          u: Vector3(0, 0, -1),
+          v: Vector3(0, 1, 0),
+          innerN: inner.x,
+          innerU: inner.z,
+          innerV: inner.y,
+          extU: extents.z,
+          extV: extents.y,
+        ),
+        (
+          n: Vector3(-1, 0, 0),
+          u: Vector3(0, 0, 1),
+          v: Vector3(0, 1, 0),
+          innerN: inner.x,
+          innerU: inner.z,
+          innerV: inner.y,
+          extU: extents.z,
+          extV: extents.y,
+        ),
+        (
+          n: Vector3(0, 1, 0),
+          u: Vector3(1, 0, 0),
+          v: Vector3(0, 0, -1),
+          innerN: inner.y,
+          innerU: inner.x,
+          innerV: inner.z,
+          extU: extents.x,
+          extV: extents.z,
+        ),
+        (
+          n: Vector3(0, -1, 0),
+          u: Vector3(1, 0, 0),
+          v: Vector3(0, 0, 1),
+          innerN: inner.y,
+          innerU: inner.x,
+          innerV: inner.z,
+          extU: extents.x,
+          extV: extents.z,
+        ),
+      ];
+
+  for (final face in faces) {
+    final uSamples = buildAxisSamples(face.innerU);
+    final vSamples = buildAxisSamples(face.innerV);
+    final cols = uSamples.length;
+    final rows = vSamples.length;
+    final baseVertex = positions.length ~/ 3;
+
+    for (var j = 0; j < rows; j++) {
+      final vs = vSamples[j];
+      for (var i = 0; i < cols; i++) {
+        final us = uSamples[i];
+        final dir = (face.n + face.u * us.tan + face.v * vs.tan)..normalize();
+        final core =
+            face.n * face.innerN +
+            face.u * (us.sign * face.innerU) +
+            face.v * (vs.sign * face.innerV);
+        final pos = core + dir * r;
+        positions
+          ..add(pos.x)
+          ..add(pos.y)
+          ..add(pos.z);
+        normals
+          ..add(dir.x)
+          ..add(dir.y)
+          ..add(dir.z);
+        final pu = pos.dot(face.u);
+        final pv = pos.dot(face.v);
+        texCoords
+          ..add(pu / face.extU + 0.5)
+          ..add(0.5 - pv / face.extV);
+        var tangent = face.u - dir * face.u.dot(dir);
+        if (tangent.length2 < 1e-12) {
+          tangent = face.v.cross(dir);
+        }
+        tangent.normalize();
+        tangents
+          ..add(tangent.x)
+          ..add(tangent.y)
+          ..add(tangent.z)
+          ..add(1.0);
+      }
+    }
+
+    for (var j = 0; j < rows - 1; j++) {
+      for (var i = 0; i < cols - 1; i++) {
+        final a = baseVertex + j * cols + i;
+        final b = a + 1;
+        final c = a + cols;
+        final d = c + 1;
+        indices
+          ..addAll([a, b, d])
+          ..addAll([a, d, c]);
+      }
+    }
+  }
+
+  final outPositions = Float32List.fromList(positions);
+  return MeshData(
+    positions: outPositions,
+    vertexCount: outPositions.length ~/ 3,
+    normals: Float32List.fromList(normals),
+    texCoords: Float32List.fromList(texCoords),
+    tangents: Float32List.fromList(tangents),
+    indices: indices,
+  );
+}
+
+/// Builds a [MeshData] for a [LatheGeometry] by revolving [points] around `+Y`.
+MeshData buildLatheMeshData(
+  List<Vector2> points, {
+  int segments = 24,
+  double phiStart = 0.0,
+  double phiLength = 2 * math.pi,
+  double? creaseAngle = math.pi / 3,
+  bool capStart = false,
+  bool capEnd = false,
+}) {
+  if (points.length < 2) {
+    throw ArgumentError('LatheGeometry needs at least two profile points');
+  }
+  if (segments < 3) {
+    throw ArgumentError.value(segments, 'segments', 'must be at least three');
+  }
+  if (phiLength <= 0 || phiLength > 2 * math.pi + 1e-5) {
+    throw ArgumentError.value(
+      phiLength,
+      'phiLength',
+      'must be in (0, 2 * pi]',
+    );
+  }
+  for (final p in points) {
+    if (p.x < -1e-6) {
+      throw ArgumentError('LatheGeometry profile radii must be non-negative');
+    }
+  }
+
+  final clamped = <Vector2>[
+    for (final p in points) Vector2(math.max(0.0, p.x), p.y),
+  ];
+
+  // Cumulative 2D arc-length along the profile for distortion-free V coords.
+  final n = clamped.length;
+  final cumLen = List<double>.filled(n, 0.0);
+  for (var j = 1; j < n; j++) {
+    cumLen[j] = cumLen[j - 1] + clamped[j].distanceTo(clamped[j - 1]);
+  }
+  final totalLen = cumLen.last > 1e-12 ? cumLen.last : 1.0;
+
+  // Outward 2D segment normals in the (r, y) plane. For a bottom-to-top
+  // segment (dr, dy) with dy > 0, (dy, -dr) points radially outward (+r).
+  final segNormals = List<Vector2>.filled(n - 1, Vector2(1, 0));
+  for (var j = 0; j < n - 1; j++) {
+    final dr = clamped[j + 1].x - clamped[j].x;
+    final dy = clamped[j + 1].y - clamped[j].y;
+    final len = math.sqrt(dr * dr + dy * dy);
+    if (len > 1e-12) {
+      segNormals[j] = Vector2(dy / len, -dr / len);
+    } else if (j > 0) {
+      segNormals[j] = segNormals[j - 1];
+    }
+  }
+
+  // Split the profile into smooth spans at corners exceeding [creaseAngle].
+  final creaseCos = creaseAngle == null ? -2.0 : math.cos(creaseAngle);
+  final spans = <({int start, int end})>[];
+  var spanStart = 0;
+  for (var j = 1; j < n - 1; j++) {
+    final prev = segNormals[j - 1];
+    final next = segNormals[j];
+    if (prev.dot(next) < creaseCos) {
+      spans.add((start: spanStart, end: j));
+      spanStart = j;
+    }
+  }
+  spans.add((start: spanStart, end: n - 1));
+
+  final positions = <double>[];
+  final normals = <double>[];
+  final texCoords = <double>[];
+  final tangents = <double>[];
+  final indices = <int>[];
+
+  int addVert(
+    double px,
+    double py,
+    double pz,
+    double nx,
+    double ny,
+    double nz,
+    double u,
+    double v,
+    double tx,
+    double ty,
+    double tz,
+  ) {
+    final idx = positions.length ~/ 3;
+    positions
+      ..add(px)
+      ..add(py)
+      ..add(pz);
+    normals
+      ..add(nx)
+      ..add(ny)
+      ..add(nz);
+    texCoords
+      ..add(u)
+      ..add(v);
+    tangents
+      ..add(tx)
+      ..add(ty)
+      ..add(tz)
+      ..add(1.0);
+    return idx;
+  }
+
+  const poleEps = 1e-6;
+  final fullLoop = (phiLength - 2 * math.pi).abs() < 1e-5;
+
+  for (final span in spans) {
+    final spanCount = span.end - span.start + 1;
+    final profileNormals = List<Vector2>.filled(spanCount, Vector2(1, 0));
+    for (var k = 0; k < spanCount; k++) {
+      final j = span.start + k;
+      if (k == 0) {
+        profileNormals[k] = segNormals[j];
+      } else if (k == spanCount - 1) {
+        profileNormals[k] = segNormals[j - 1];
+      } else {
+        final avg = segNormals[j - 1] + segNormals[j];
+        profileNormals[k] = avg.length2 > 1e-12
+            ? avg.normalized()
+            : segNormals[j];
+      }
+      // At a pole whose incoming tangent is nearly horizontal, snap the
+      // normal straight onto the Y axis so domes shade without pinching.
+      if (clamped[j].x <= poleEps && profileNormals[k].x.abs() < 0.2) {
+        profileNormals[k] = Vector2(
+          0.0,
+          profileNormals[k].y >= 0.0 ? 1.0 : -1.0,
+        );
+      }
+    }
+
+    final cols = segments + 1;
+    final baseVertex = positions.length ~/ 3;
+    for (var k = 0; k < spanCount; k++) {
+      final j = span.start + k;
+      final r = clamped[j].x;
+      final y = clamped[j].y;
+      final v = cumLen[j] / totalLen;
+      final pn = profileNormals[k];
+      for (var i = 0; i <= segments; i++) {
+        final u = i / segments;
+        final phi = fullLoop && i == segments
+            ? phiStart
+            : phiStart + u * phiLength;
+        final sinP = math.sin(phi);
+        final cosP = math.cos(phi);
+        final px = r * sinP;
+        final pz = r * cosP;
+        final nx = pn.x * sinP;
+        final ny = pn.y;
+        final nz = pn.x * cosP;
+        // Analytical circumferential tangent dP/dphi.
+        addVert(px, y, pz, nx, ny, nz, u, v, cosP, 0.0, -sinP);
+      }
+    }
+
+    for (var k = 0; k < spanCount - 1; k++) {
+      final r0 = clamped[span.start + k].x;
+      final r1 = clamped[span.start + k + 1].x;
+      final row0 = baseVertex + k * cols;
+      final row1 = baseVertex + (k + 1) * cols;
+      if (r0 <= poleEps && r1 <= poleEps) continue;
+      for (var i = 0; i < segments; i++) {
+        final a = row0 + i;
+        final b = row0 + i + 1;
+        final c = row1 + i;
+        final d = row1 + i + 1;
+        if (r0 <= poleEps) {
+          // Single fan triangle from the bottom pole.
+          indices.addAll([a, d, c]);
+        } else if (r1 <= poleEps) {
+          // Single fan triangle to the top pole.
+          indices.addAll([a, b, c]);
+        } else {
+          indices
+            ..addAll([a, b, d])
+            ..addAll([a, d, c]);
+        }
+      }
+    }
+  }
+
+  void addEndCap(double r, double y, {required bool facingUp}) {
+    if (r <= poleEps) return;
+    final ny = facingUp ? 1.0 : -1.0;
+    final center = addVert(0.0, y, 0.0, 0.0, ny, 0.0, 0.5, 0.5, 1.0, 0.0, 0.0);
+    final ringStart = positions.length ~/ 3;
+    for (var i = 0; i <= segments; i++) {
+      final u = i / segments;
+      final phi = fullLoop && i == segments
+          ? phiStart
+          : phiStart + u * phiLength;
+      final sinP = math.sin(phi);
+      final cosP = math.cos(phi);
+      addVert(
+        r * sinP,
+        y,
+        r * cosP,
+        0.0,
+        ny,
+        0.0,
+        0.5 + 0.5 * sinP,
+        0.5 + 0.5 * cosP,
+        1.0,
+        0.0,
+        0.0,
+      );
+    }
+    for (var i = 0; i < segments; i++) {
+      final a = ringStart + i;
+      final b = ringStart + i + 1;
+      if (facingUp) {
+        indices.addAll([center, a, b]);
+      } else {
+        indices.addAll([center, b, a]);
+      }
+    }
+  }
+
+  final upwardProfile = clamped.last.y >= clamped.first.y;
+  if (capStart) {
+    addEndCap(clamped.first.x, clamped.first.y, facingUp: !upwardProfile);
+  }
+  if (capEnd) {
+    addEndCap(clamped.last.x, clamped.last.y, facingUp: upwardProfile);
+  }
+
+  final outPositions = Float32List.fromList(positions);
+  return MeshData(
+    positions: outPositions,
+    vertexCount: outPositions.length ~/ 3,
+    normals: Float32List.fromList(normals),
+    texCoords: Float32List.fromList(texCoords),
+    tangents: Float32List.fromList(tangents),
     indices: indices,
   );
 }

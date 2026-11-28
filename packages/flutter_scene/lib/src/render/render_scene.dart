@@ -297,9 +297,11 @@ class RenderItem {
   static final Aabb3 _instanceAabbScratch = Aabb3();
 
   /// Rebuilds cached world-space bounds and draw data after a node, geometry,
-  /// or instance change. Static groups pay this once during setup.
+  /// or instance change. Static groups pay this once during setup. When
+  /// [dirtyRanges] is non-null and existing buffers already match the current
+  /// instance layout, only the dirty index spans are repacked.
   @internal
-  void refreshInstanceData() {
+  void refreshInstanceData({List<({int start, int end})>? dirtyRanges}) {
     _depthFitInstanceBounds = null;
     final instances = instanceTransforms;
     final bounds = geometry.localBounds;
@@ -311,6 +313,10 @@ class RenderItem {
       return;
     }
     final boundsLength = instances.length * 6;
+    final boundsSameLayout =
+        (bounds == null || !cullInstances)
+            ? _instanceWorldBounds == null
+            : _instanceWorldBounds?.length == boundsLength;
     final packedBounds = bounds == null || !cullInstances
         ? null
         : (_instanceWorldBounds?.length == boundsLength
@@ -320,17 +326,22 @@ class RenderItem {
     final attributeFloats = attributes == null ? 0 : instanceAttributeFloats;
     final recordFloats = 20 + attributeFloats;
     final dataLength = instances.length * recordFloats;
+    final dataSameLayout = colors == null || colors.length != instances.length
+        ? instanceWorldData == null
+        : instanceWorldData?.length == dataLength;
     final packedData = colors == null || colors.length != instances.length
         ? null
         : (instanceWorldData?.length == dataLength
               ? instanceWorldData!
               : Float32List(dataLength));
-    final packedWinding =
-        instanceWorldWindingFlipped?.length == instances.length
+    final windingSameLayout =
+        instanceWorldWindingFlipped?.length == instances.length;
+    final packedWinding = windingSameLayout
         ? instanceWorldWindingFlipped!
         : Uint8List(instances.length);
     final retainedWinding = instanceWindingFlipped;
-    for (var i = 0; i < instances.length; i++) {
+
+    void packIndex(int i) {
       _instanceWorldScratch
         ..setFrom(worldTransform)
         ..multiply(instances[i]);
@@ -362,6 +373,23 @@ class RenderItem {
       final instanceFlipped =
           retainedWinding?[i] ?? (instances[i].determinant() < 0);
       packedWinding[i] = windingFlipped != instanceFlipped ? 1 : 0;
+    }
+
+    if (dirtyRanges != null &&
+        boundsSameLayout &&
+        dataSameLayout &&
+        windingSameLayout) {
+      for (final range in dirtyRanges) {
+        final start = range.start < 0 ? 0 : range.start;
+        final end = range.end > instances.length ? instances.length : range.end;
+        for (var i = start; i < end; i++) {
+          packIndex(i);
+        }
+      }
+    } else {
+      for (var i = 0; i < instances.length; i++) {
+        packIndex(i);
+      }
     }
     _instanceWorldBounds = packedBounds;
     if (packedData != null) invalidateRetainedInstanceData(packedData);

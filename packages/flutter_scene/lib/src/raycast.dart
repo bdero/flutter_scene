@@ -14,10 +14,12 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_scene/src/components/instanced_mesh_component.dart';
 import 'package:flutter_scene/src/components/mesh_component.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart' show SkinnedGeometry;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/importer/constants.dart';
+import 'package:flutter_scene/src/instanced_mesh.dart';
 import 'package:flutter_scene/src/mesh.dart';
 import 'package:flutter_scene/src/node.dart';
 import 'package:vector_math/vector_math.dart';
@@ -35,6 +37,7 @@ class SceneRaycastHit {
     required this.barycentrics,
     required this.triangleIndex,
     required this.primitiveIndex,
+    this.instanceIndex,
   });
 
   /// The node whose mesh was hit.
@@ -65,6 +68,10 @@ class SceneRaycastHit {
 
   /// The index of the hit [MeshPrimitive] within the node's mesh.
   final int primitiveIndex;
+
+  /// The zero-based instance index when the hit came from an
+  /// [InstancedMeshComponent], or null for a regular [MeshComponent].
+  final int? instanceIndex;
 }
 
 /// Casts [ray] (direction need not be normalized) through [root]'s subtree
@@ -147,6 +154,15 @@ void _walk(
         emit,
       );
     }
+    for (final component in node.getComponents<InstancedMeshComponent>()) {
+      _testInstancedMesh(
+        node,
+        component.instancedMesh,
+        ray,
+        maxDistance,
+        emit,
+      );
+    }
   }
   for (final child in node.children) {
     _walk(
@@ -219,6 +235,7 @@ void _testNodeMesh(
     _testTriangles(
       node: node,
       primitiveIndex: p,
+      instanceIndex: null,
       vertices: vertices,
       stride: stride,
       positions: positions,
@@ -235,6 +252,85 @@ void _testNodeMesh(
       emit: emit,
     );
   }
+}
+
+void _testInstancedMesh(
+  Node node,
+  InstancedMesh instancedMesh,
+  Ray ray,
+  double maxDistance,
+  void Function(SceneRaycastHit) emit,
+) {
+  final instanceCount = instancedMesh.instanceCount;
+  if (instanceCount == 0) return;
+  final geometry = instancedMesh.geometry;
+  if (geometry.primitiveType != gpu.PrimitiveType.triangle) return;
+  final data = geometry.cpuMeshData;
+  if (data.vertexCount == 0) return;
+
+  final positions = data.positions;
+  final vertices = data.vertices;
+  int? stride;
+  if (positions == null) {
+    if (vertices == null) return;
+    stride = vertices.lengthInBytes ~/ data.vertexCount;
+    if (stride != kUnskinnedPerVertexSize && stride != kSkinnedPerVertexSize) {
+      return;
+    }
+  }
+
+  final nodeWorld = node.globalTransform;
+  final toNodeLocal = Matrix4.zero();
+  if (toNodeLocal.copyInverse(nodeWorld) == 0.0) return;
+
+  final worldDirection = ray.direction.normalized();
+  final nodeLocalOrigin = toNodeLocal.transform3(ray.origin.clone());
+  final nodeLocalTip = toNodeLocal.transform3(ray.origin + worldDirection);
+  final nodeLocalRay = Ray.originDirection(
+    nodeLocalOrigin,
+    nodeLocalTip - nodeLocalOrigin,
+  );
+
+  final aggregate = instancedMesh.aggregateBounds;
+  if (aggregate != null &&
+      !_rayIntersectsAabb(nodeLocalRay, aggregate, maxDistance)) {
+    return;
+  }
+
+  final instances = instancedMesh.instances;
+  final instanceWorld = Matrix4.zero();
+  final toInstanceLocal = Matrix4.zero();
+
+  instancedMesh.visitRaycastCandidates(nodeLocalRay, maxDistance, instanceCount, (
+    i,
+  ) {
+    instanceWorld
+      ..setFrom(nodeWorld)
+      ..multiply(instances[i]);
+    if (toInstanceLocal.copyInverse(instanceWorld) == 0.0) return;
+    final localOrigin = toInstanceLocal.transform3(ray.origin.clone());
+    final localTip = toInstanceLocal.transform3(ray.origin + worldDirection);
+    final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
+    _testTriangles(
+      node: node,
+      primitiveIndex: 0,
+      instanceIndex: i,
+      vertices: vertices,
+      stride: stride,
+      positions: positions,
+      texCoords: data.texCoords,
+      indices: data.indices,
+      indexType: data.indexType,
+      indexCount: data.indexCount,
+      vertexCount: data.vertexCount,
+      localRay: localRay,
+      worldTransform: instanceWorld,
+      worldOrigin: ray.origin,
+      worldDirection: worldDirection,
+      maxDistance: maxDistance,
+      emit: emit,
+    );
+  });
 }
 
 // Byte offsets within the engine vertex layout (see importer/constants.dart):
@@ -387,6 +483,7 @@ void _intersectTriangles({
 void _testTriangles({
   required Node node,
   required int primitiveIndex,
+  required int? instanceIndex,
   ByteData? vertices,
   int? stride,
   Float32List? positions,
@@ -418,6 +515,7 @@ void _testTriangles({
         barycentrics: hit.barycentrics,
         triangleIndex: hit.triangleIndex,
         primitiveIndex: primitiveIndex,
+        instanceIndex: instanceIndex,
       ),
     );
   }
