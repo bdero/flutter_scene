@@ -1499,6 +1499,181 @@ void main() {
     );
   });
 
+  // Unlit quads in each Material.blending mode over an opaque background,
+  // under linear tone mapping, read back against the blend computed in
+  // linear light. Below them, 40 identical coplanar translucent quads tie on
+  // every sort key but tree order, which is past the length where the sort
+  // stays stable, and the last node in tree order must end up on top. All
+  // stand in one column at x = 0, so the check holds under either view
+  // handedness. Runs alone with SMOKE_ONLY=blending.
+  testWidgets('blending modes and sort ties draw as specified', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('blending')) return;
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(smaa: true);
+
+    const background = Color(0xFFA08060);
+    const source = Color(0xBF406030);
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(4, 4, 0.01)),
+          UnlitMaterial()..setBaseColor(background),
+        ),
+      )..position = vm.Vector3(0, 0, -0.5),
+    );
+    const modeY = [1.0, 0.6, 0.2, -0.2, -0.6];
+    for (final (i, mode) in MaterialBlending.values.indexed) {
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(0.6, 0.3, 0.01)),
+            UnlitMaterial()
+              ..alphaMode = AlphaMode.blend
+              ..setBaseColor(source)
+              ..blending = mode,
+          ),
+        )..position = vm.Vector3(0, modeY[i], 0),
+      );
+    }
+    Color tieColor(int i) => Color.fromARGB(255, i * 6, 255 - i * 6, 128);
+    const ties = 40;
+    for (var i = 0; i < ties; i++) {
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(0.6, 0.2, 0.01)),
+            UnlitMaterial()
+              ..alphaMode = AlphaMode.blend
+              ..setBaseColor(tieColor(i)),
+          ),
+        )..position = vm.Vector3(0, -1.0, 0),
+      );
+    }
+
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: kSmokeSize.toDouble(),
+                height: kSmokeSize.toDouble(),
+                child: SceneView(
+                  scene,
+                  camera: PerspectiveCamera(position: vm.Vector3(0, 0, 3)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    await _settleGpu();
+    var paced = false;
+    for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+      paced = await _pumpSettled(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+      );
+    }
+    await _capturableFrame(
+      tester,
+      scene,
+      const Duration(milliseconds: 50),
+      paced,
+      null,
+    );
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final width = image.width;
+    image.dispose();
+    // The camera sees 3 tan(22.5 deg) units either side of the z = 0 plane.
+    final half = 3 * math.tan(22.5 * math.pi / 180);
+    List<int> pixelAt(double y) {
+      final px = kSmokeSize ~/ 2;
+      final py = (kSmokeSize / 2 - y / half * kSmokeSize / 2).round();
+      final o = (py * width + px) * 4;
+      return [rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)];
+    }
+
+    double decode(double c) => c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+    int encode(double l) {
+      final c = l.clamp(0.0, 1.0);
+      final e = c <= 0.0031308
+          ? c * 12.92
+          : 1.055 * math.pow(c, 1 / 2.4) - 0.055;
+      return (e * 255).round();
+    }
+
+    final alpha = source.a;
+    final mismatches = <String>[];
+    final row = <String>[];
+    for (final (i, mode) in MaterialBlending.values.indexed) {
+      final expected = <int>[];
+      for (final (d, sc) in [
+        (background.r, source.r),
+        (background.g, source.g),
+        (background.b, source.b),
+      ]) {
+        final dst = decode(d);
+        final src = decode(sc) * alpha;
+        expected.add(
+          encode(switch (mode) {
+            MaterialBlending.normal => src + dst * (1 - alpha),
+            MaterialBlending.additive => src + dst,
+            MaterialBlending.multiply => src * dst + dst * (1 - alpha),
+            MaterialBlending.screen => src + dst * (1 - src),
+            MaterialBlending.subtract => dst - src,
+          }),
+        );
+      }
+      final out = pixelAt(modeY[i]);
+      row.add('${mode.name} $expected->$out');
+      for (var c = 0; c < 3; c++) {
+        if ((out[c] - expected[c]).abs() > 2) {
+          mismatches.add('${mode.name} expected $expected, got $out');
+          break;
+        }
+      }
+    }
+    final top = tieColor(ties - 1);
+    final tie = pixelAt(-1.0);
+    final tieExpected = [
+      (top.r * 255).round(),
+      (top.g * 255).round(),
+      (top.b * 255).round(),
+    ];
+    debugPrint('SMOKE blending: ${row.join('  ')}  tie $tieExpected->$tie');
+    expect(mismatches, isEmpty);
+    for (var c = 0; c < 3; c++) {
+      expect(
+        (tie[c] - tieExpected[c]).abs(),
+        lessThanOrEqualTo(1),
+        reason: 'the last tied quad in tree order is not on top',
+      );
+    }
+  });
+
   testWidgets('an unlit Color reaches the screen as its widget value', (
     tester,
   ) async {
