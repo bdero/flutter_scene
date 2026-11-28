@@ -129,6 +129,7 @@ const _frameworkShaderFiles = <String>[
   'flutter_scene_unskinned_body.glsl',
   'flutter_scene_unskinned_depth_body.glsl',
   'fog.glsl',
+  'impostor_depth.glsl',
   'interleaved_gradient_noise.glsl',
   'irradiance_field.glsl',
   'irradiance_receiver.glsl',
@@ -142,6 +143,7 @@ const _frameworkShaderFiles = <String>[
   'material_shadow_sampling.glsl',
   'material_varyings.glsl',
   'material_vertex.glsl',
+  'motion_vectors.glsl',
   'noise.glsl',
   'normals.glsl',
   'octahedral.glsl',
@@ -151,8 +153,11 @@ const _frameworkShaderFiles = <String>[
   'smaa.glsl',
   'ssao_depth_pack.glsl',
   'ssao_geometry.glsl',
+  'surface_gradient.glsl',
   'texture.glsl',
   'tone_mapping.glsl',
+  'triplanar.glsl',
+  'volume3d.glsl',
   'wireframe.glsl',
 ];
 
