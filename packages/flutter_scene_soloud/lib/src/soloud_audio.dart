@@ -156,6 +156,34 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   @override
   String get backendName => 'soloud';
 
+  /// The SoLoud engine this backend drives, for everything the flutter_scene
+  /// audio contract does not cover; null until the engine has loaded.
+  ///
+  /// The whole flutter_soloud API is reachable through it (filters,
+  /// waveforms, streams, visualization, scheduling, ...), and the engine's
+  /// own objects expose their native counterparts: [SoloudAudioClip.source],
+  /// [SoloudAudioVoice.handle] and [SoloudAudioBus.bus].
+  ///
+  /// The engine owns part of SoLoud's state. Calling it directly works as
+  /// long as these hold:
+  ///
+  /// * Do not call `init()` or `deinit()`: the engine and its clips would
+  ///   stop working until the scene recreates them.
+  /// * Leave `set3dAutoUpdate` alone. The engine turns it off and calls
+  ///   `update3dAudio()` once per frame, so a 3D setter called directly
+  ///   takes effect at the next frame.
+  /// * Positions and directions are in the scene's space: right-handed,
+  ///   with -Z forward.
+  /// * A sound played directly goes to the output outside the engine's
+  ///   buses, so the master volume and the background pause do not reach
+  ///   it. Pass a bus's `busId` (see [SoloudAudioBus.bus]) to route it.
+  /// * At the voice limit SoLoud may stop such a voice to make room;
+  ///   protect the ones that must keep playing with `setProtectVoice`.
+  /// * The 3D defaults of a clip's [SoloudAudioClip.source] are set by the
+  ///   engine before each positional voice it starts, so a voice played
+  ///   directly from that sound starts with the last voice's attenuation.
+  sl.SoLoud? get system => _ready.isCompleted ? _soloud : null;
+
   @override
   AudioBus get masterBus => _master;
 
@@ -408,6 +436,16 @@ class SoloudAudioBus implements AudioBus {
   // when it unmounts.
   sl.Bus? _bus;
 
+  /// The native flutter_soloud bus, or null while the engine is not loaded
+  /// or not mounted.
+  ///
+  /// Use it with [SoloudAudioEngine.system] for what the contract does not
+  /// cover: `bus.filters` for effects on everything routed through the bus,
+  /// `bus.busId` to play a sound into it directly, or its visualization.
+  /// Do not dispose it: the engine owns it, and creates a new one after
+  /// SoLoud is re-initialized.
+  sl.Bus? get bus => _bus;
+
   double _volume = 1.0;
 
   @override
@@ -515,6 +553,14 @@ class SoloudAudioVoice implements AudioVoice {
   final SoloudAudioClip _clip;
 
   sl.SoundHandle? _handle;
+
+  /// The flutter_soloud handle of this voice while it plays, or null before
+  /// [start] and after the voice ended.
+  ///
+  /// Use it with [SoloudAudioEngine.system] for what the contract does not
+  /// cover, such as fades, filters on the voice, or a loop region.
+  sl.SoundHandle? get handle => isPlaying ? _handle : null;
+
   bool _started = false;
   bool _stopped = false;
   bool _finished = false;
