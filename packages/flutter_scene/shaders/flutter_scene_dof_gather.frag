@@ -29,22 +29,29 @@ void main() {
   bool bgOnly = gather_info.params0.w > 0.5;
   vec2 near = bgOnly ? vec2(0.0) : texture(near_coc, v_uv).rg;
   float nearC = near.r;
-  float farC = max(center.a, 0.0);
-  // Inside an out-of-focus foreground object its own CoC is the search
-  // radius; only pixels beside one look as far as the dilated CoC, since a
-  // wider disc spreads the fixed taps thin and patterns the blur.
   float ownNear = bgOnly ? 0.0 : max(-center.a, 0.0);
-  float radius = ownNear >= 0.5 ? ownNear : max(nearC, farC);
+  float farC = max(center.a, 0.0);
+  float radius = max(nearC, farC);
   // Keep one exit from main. Some GLES translators fail this shader when main
   // returns before the dynamic gather loop.
-  if (radius < 0.5) {
+  if (radius < 0.25) {
     frag_color = vec4(0.0);
   } else {
     vec2 texel = gather_info.params0.yz;
-    float centerAbs = max(abs(center.a), 1.0);
-    vec3 accum = center.rgb;
-    float weightSum = 1.0;
     int pairs = int(gather_info.params0.x);
+    float totalTaps = max(float(pairs * 2), 1.0);
+    float farLimit = max(farC, 1.0) * 2.0;
+
+    // Separate far and near fields so blurred foreground silhouettes feather
+    // smoothly over the background instead of saturating to opaque coverage.
+    float farSeed = (center.a >= 0.0 && (!bgOnly || center.a >= 0.5)) ? 1.0 : 0.0;
+    vec3 farAccum = center.rgb * farSeed;
+    float farWeight = farSeed;
+
+    float ownNearPresence = smoothstep(0.25, 1.5, ownNear);
+    vec3 nearAccum = center.rgb * ownNearPresence;
+    float nearWeight = ownNearPresence;
+    float nearCoverageSum = 0.0;
 
     for (int i = 0; i < 24; i++) {
       if (i >= pairs) break;
@@ -54,33 +61,40 @@ void main() {
         float dist = length(k) * radius;
         vec2 uv = v_uv + k * radius * texel;
         vec4 s = texture(coc_color, uv);
-        // A sample spreads by its own CoC; the dilated near CoC only sets how
-        // far this pixel looks, so an in-focus background beside a blurred
-        // foreground object stays sharp under the object's spill.
-        float sCoc = abs(s.a);
-        // CoC is monotonic in depth around the focus plane, so a larger signed
-        // CoC means farther away; clamp how far behind-samples can spread.
-        if (s.a > center.a) {
-          sCoc = min(sCoc, centerAbs * 2.0);
+
+        if (!bgOnly && nearC > 0.25) {
+          float sNear = max(-s.a, 0.0);
+          float presence = smoothstep(0.25, 1.5, sNear);
+          float nw = smoothstep(dist - 1.0, dist + 1.0, sNear) * presence;
+          float ratio = radius / max(sNear, 1.0);
+          float areaWeight = clamp(ratio * ratio, 1.0, 8.0);
+          nearAccum += s.rgb * nw;
+          nearWeight += nw;
+          nearCoverageSum += nw * areaWeight;
         }
-        float w = clamp((sCoc - dist) * 0.5 + 0.5, 0.0, 1.0);
-        // In backgroundOnly mode, reject in-focus/foreground samples so sharp
-        // foreground edges never bleed onto a blurred background.
-        if (bgOnly && s.a < 0.5) {
-          w = 0.0;
+
+        if (farC > 0.25 && s.a >= 0.0 && (!bgOnly || s.a >= 0.5)) {
+          float sFar = s.a > center.a ? min(s.a, farLimit) : s.a;
+          float fw = clamp((sFar - dist) * 0.5 + 0.5, 0.0, 1.0);
+          farAccum += s.rgb * fw;
+          farWeight += fw;
         }
-        accum += s.rgb * w;
-        weightSum += w;
       }
     }
-    // How much of this pixel the blur covers: its own far-field CoC, or how
-    // far a nearby foreground object's spill reaches it.
-    float coverage = clamp(max(near.g, farC) - 0.5, 0.0, 1.0);
-    // Premultiplied by coverage: the postfilter and the composite's bilinear
-    // upsample average this output against the transparent-black pixels at the
-    // focus boundary, and only premultiplied color survives that filtering
-    // without pulling toward black (a dark seam along the focus plane
-    // otherwise).
-    frag_color = vec4(accum / weightSum * coverage, coverage);
+
+    vec3 farColor = farWeight > 1e-4 ? farAccum / farWeight : center.rgb;
+    float farAlpha = smoothstep(0.25, 1.5, farC);
+
+    vec3 nearColor = nearWeight > 1e-4 ? nearAccum / nearWeight : center.rgb;
+    float reachGate = smoothstep(0.0, 1.5, near.g);
+    float nearAlpha = bgOnly
+        ? 0.0
+        : clamp(nearCoverageSum / totalTaps, 0.0, 1.0) * reachGate;
+
+    // Premultiplied near-over-far composite; full-res composite blends the
+    // remainder with the sharp scene color.
+    vec3 outRgb = nearColor * nearAlpha + (1.0 - nearAlpha) * (farColor * farAlpha);
+    float outAlpha = nearAlpha + (1.0 - nearAlpha) * farAlpha;
+    frag_color = vec4(outRgb, outAlpha);
   }
 }

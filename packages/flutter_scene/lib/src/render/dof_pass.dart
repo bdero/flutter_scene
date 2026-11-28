@@ -111,6 +111,8 @@ class DofPass extends RenderGraphPass {
           : context.texturePool.acquire(descriptor);
     }
 
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+
     // 1. Half-res downsample + signed CoC (in half-res pixel radii).
     final cocColor = acquire('dof_coc_color');
     // An orthographic camera stands in the perspective lens that frames the
@@ -137,6 +139,7 @@ class DofPass extends RenderGraphPass {
       ..[10] = _settings.backgroundOnly ? 1.0 : 0.0;
     _draw(
       context,
+      commandBuffer,
       _cocShader,
       target: cocColor,
       uniforms: {'CocInfo': cocInfo},
@@ -154,6 +157,7 @@ class DofPass extends RenderGraphPass {
       final radius = _settings.maxForegroundBlur;
       _draw(
         context,
+        commandBuffer,
         _dilateShader,
         target: nearRow,
         uniforms: {
@@ -165,6 +169,7 @@ class DofPass extends RenderGraphPass {
       );
       _draw(
         context,
+        commandBuffer,
         _dilateShader,
         target: dilated,
         uniforms: {
@@ -185,6 +190,7 @@ class DofPass extends RenderGraphPass {
     final gathered = acquire('dof_gather');
     _draw(
       context,
+      commandBuffer,
       _gatherShader,
       target: gathered,
       uniforms: {
@@ -206,6 +212,7 @@ class DofPass extends RenderGraphPass {
         ..[1] = 1.0 / halfHeight;
       _draw(
         context,
+        commandBuffer,
         _postFilterShader,
         target: filtered,
         uniforms: {'PostFilterInfo': postInfo},
@@ -220,10 +227,12 @@ class DofPass extends RenderGraphPass {
     final output = acquire('dof_output', half: false);
     _draw(
       context,
+      commandBuffer,
       _compositeShader,
       target: output,
       textures: {'scene_color': scene, 'dof_texture': dof},
     );
+    rendererSubmissions.submit(commandBuffer);
     context.texturePool.releaseScoped(dof);
     context.blackboard.set(kSceneColorBlackboardKey, output);
   }
@@ -231,13 +240,13 @@ class DofPass extends RenderGraphPass {
   /// One fullscreen fragment pass into [target].
   void _draw(
     RenderGraphContext context,
+    gpu.CommandBuffer commandBuffer,
     gpu.Shader fragment, {
     required gpu.Texture target,
     Map<String, Float32List> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
     Map<String, gpu.SamplerOptions> samplers = const {},
   }) {
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -260,6 +269,5 @@ class DofPass extends RenderGraphPass {
       );
     }
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
   }
 }
