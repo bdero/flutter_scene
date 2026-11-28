@@ -452,6 +452,13 @@ final class SceneCanvas implements ui.Canvas {
   static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
   static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
   static final Expando<bool> _copying = Expando('SceneCanvas copying');
+  static final Expando<int> _wrapFailedAt = Expando('SceneCanvas wrap failed');
+  static final Stopwatch _clock = Stopwatch()..start();
+  static final bool _hostWraps = gpu.gpuHost.capabilities.imageToTexture;
+
+  // How long an image may refuse wrapping, on a backend that wraps, before
+  // it is drawn by the wrapped canvas for good.
+  static const int _wrapPatienceMicros = 2000000;
 
   ui.Canvas? _target;
   int _frame = 0;
@@ -1151,12 +1158,32 @@ final class SceneCanvas implements ui.Canvas {
   // cannot be read, so callers fall back meanwhile.
   // TODO(scene-canvas-copy-mips): give copies a mip chain, which wrapped
   // images may carry, so minified mipmapped draws match.
+  // TODO(scene-canvas-copy-lifetime): copies live until the collector takes
+  // their image, and Flutter GPU textures report no size to it, so images
+  // replaced often (a text box's per-character image) pile up GPU memory
+  // for a while. Release copies no longer drawn once flutter_gpu can free a
+  // texture (see GpuHost.releaseTexture).
   static gpu.Texture? _textureOf(ui.Image image) {
     final known = _wrapped[image];
     if (known != null) return known;
     if (_unwrappable[image] == true || _copying[image] == true) return null;
     final texture = gpu.gpuHost.imageToTexture(image);
     if (texture != null) return _wrapped[image] = texture;
+    if (_hostWraps) {
+      // A toImageSync image wraps once the raster thread has drawn it, so
+      // try again on later draws. A read-back copy is no substitute here:
+      // some drivers (Mali on Vulkan) read images back stale.
+      // TODO(scene-canvas-deferred-race): on Vulkan a toImageSync image can
+      // wrap before the raster thread has submitted its drawing (Impeller
+      // submits it with the next frame), so the first frame or so samples
+      // garbage. Flutter GPU work ordered on the raster thread
+      // (flutter/flutter#194882) should end it; recheck on an SDK with it,
+      // else hold freshly wrapped images back a frame.
+      final now = _clock.elapsedMicroseconds;
+      final since = _wrapFailedAt[image] ??= now;
+      if (now - since > _wrapPatienceMicros) _unwrappable[image] = true;
+      return null;
+    }
     _copying[image] = true;
     // Premultiplied, like a wrapped image's own texture.
     image
