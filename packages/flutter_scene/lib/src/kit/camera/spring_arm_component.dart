@@ -116,7 +116,9 @@ class SpringArmComponent extends Component {
     final qz = ownerRot.z;
     final qw = ownerRot.w;
     final sinp = (2 * (qw * qx - qy * qz)).clamp(-1.0, 1.0);
-    final ownerPitch = math.asin(sinp);
+    // A positive X rotation tips a -Z forward up, which lowers the eye
+    // behind it, while a positive boom pitch raises the eye.
+    final ownerPitch = -math.asin(sinp);
     return (ownerPitch + pitch).clamp(-1.4, 1.4);
   }
 
