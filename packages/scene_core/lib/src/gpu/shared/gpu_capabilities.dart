@@ -39,6 +39,7 @@ class GpuCapabilities {
     required this.presentAsImage,
     required this.compute,
     this.externalColorTargets = false,
+    this.liveTextureImages = false,
   });
 
   /// A rendered texture can be handed to Flutter as a `ui.Image` without a
@@ -59,6 +60,13 @@ class GpuCapabilities {
   /// Compute pipelines and dispatches are available.
   final bool compute;
 
+  /// An image from `textureToImage` is a view of the texture, showing what
+  /// the texture holds when Flutter draws it, rather than a copy made at the
+  /// call. Such an image can be made before the texture's rendering is
+  /// submitted, and kept for later frames that render into the texture
+  /// again.
+  final bool liveTextureImages;
+
   /// A color texture or framebuffer the backend did not allocate can be
   /// wrapped as a render target, which is what rendering into a swapchain
   /// image a platform runtime owns needs. See `wrapExternalColorTarget`.
@@ -78,5 +86,6 @@ class GpuCapabilities {
   String toString() =>
       'GpuCapabilities(${hostTier.name}, textureToImage: $textureToImage, '
       'imageToTexture: $imageToTexture, presentAsImage: $presentAsImage, '
-      'compute: $compute, externalColorTargets: $externalColorTargets)';
+      'compute: $compute, externalColorTargets: $externalColorTargets, '
+      'liveTextureImages: $liveTextureImages)';
 }

@@ -17,6 +17,8 @@ class GpuHost {
     // Flutter GPU allocates every texture itself; wrapping a swapchain image
     // a runtime owns is proposed as flutter/flutter#192059.
     externalColorTargets: false,
+    // Texture.asImage wraps the texture itself.
+    liveTextureImages: true,
   );
 
   /// The platform graphics context behind this backend, for a runtime that

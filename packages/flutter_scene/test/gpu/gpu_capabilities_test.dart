@@ -54,6 +54,7 @@ void main() {
       expect(text, contains('imageToTexture: true'));
       expect(text, contains('presentAsImage: false'));
       expect(text, contains('compute: false'));
+      expect(text, contains('liveTextureImages: false'));
     });
   });
 

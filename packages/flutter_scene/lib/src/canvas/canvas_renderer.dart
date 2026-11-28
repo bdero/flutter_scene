@@ -49,6 +49,20 @@ final class CanvasRenderer {
   // Every segment of a frame presents an image, so keep a few frames' worth.
   static const int _keptPresentedImages = 24;
   bool _inFrame = false;
+  int _frame = 0;
+
+  // Where images are live views of their textures (see
+  // GpuCapabilities.liveTextureImages), a frame's segments share one command
+  // buffer submitted at the frame's end, and each target keeps one image.
+  // Elsewhere an image is a copy of what the target held, so each segment
+  // submits before its image is taken.
+  static final bool _liveImages = gpu.gpuHost.capabilities.liveTextureImages;
+  gpu.CommandBuffer? _frameCommands;
+  final Map<gpu.Texture, ({ui.Image image, int frame})> _targetImages = {};
+
+  // Frames a target's image is kept after its last use. The ring reuses a
+  // target every few frames; one left longer was released or resized away.
+  static const int _targetImageIdleFrames = 8;
 
   static double _defaultPixelRatio() =>
       ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
@@ -98,6 +112,7 @@ final class CanvasRenderer {
   void beginFrame() {
     assert(!_inFrame);
     _inFrame = true;
+    _frame++;
     _slotsThisFrame.clear();
     uniformTransients.beginFrame();
     instanceTransients.beginFrame();
@@ -114,7 +129,19 @@ final class CanvasRenderer {
   void endFrame() {
     assert(_inFrame);
     _inFrame = false;
+    final commands = _frameCommands;
+    if (commands != null) {
+      _frameCommands = null;
+      rendererSubmissions.submit(commands);
+    }
     rendererSubmissions.endFrame();
+    if (_targetImages.isNotEmpty) {
+      _targetImages.removeWhere((_, entry) {
+        if (_frame - entry.frame <= _targetImageIdleFrames) return false;
+        entry.image.dispose();
+        return true;
+      });
+    }
   }
 
   /// Renders [records] into a target covering [area] and returns it as an
@@ -208,7 +235,9 @@ final class CanvasRenderer {
       );
     }
     CanvasEncoder.prepare();
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = _liveImages
+        ? _frameCommands ??= gpu.gpuContext.createCommandBuffer()
+        : gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(attachment, depthStencilAttachment: depth),
     );
@@ -229,12 +258,18 @@ final class CanvasRenderer {
       targetHeight: height,
       uniforms: uniformTransients,
     );
-    rendererSubmissions.submit(commandBuffer);
-
-    final image = gpu.gpuHost.textureToImage(target);
-    _presented.add(image);
-    while (_presented.length > _keptPresentedImages) {
-      _presented.removeAt(0).dispose();
+    final ui.Image image;
+    if (_liveImages) {
+      final kept = _targetImages[target];
+      image = kept?.image ?? gpu.gpuHost.textureToImage(target);
+      _targetImages[target] = (image: image, frame: _frame);
+    } else {
+      rendererSubmissions.submit(commandBuffer);
+      image = gpu.gpuHost.textureToImage(target);
+      _presented.add(image);
+      while (_presented.length > _keptPresentedImages) {
+        _presented.removeAt(0).dispose();
+      }
     }
     return (
       image: image,
@@ -287,5 +322,9 @@ final class CanvasRenderer {
       image.dispose();
     }
     _presented.clear();
+    for (final entry in _targetImages.values) {
+      entry.image.dispose();
+    }
+    _targetImages.clear();
   }
 }
