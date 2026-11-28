@@ -6,8 +6,11 @@ import 'package:vector_math/vector_math.dart';
 import 'package:flutter_scene/src/components/directional_light_component.dart';
 import 'package:flutter_scene/src/components/point_light_component.dart';
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
+import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/components/spot_light_component.dart';
+import 'package:flutter_scene/src/components/tube_area_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/light.dart' show SpotCookiePattern;
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/bvh.dart';
 import 'package:flutter_scene/src/render/light_culling.dart';
@@ -62,6 +65,8 @@ const double _typeDirectional = 0.0;
 const double _typePoint = 1.0;
 const double _typeSpot = 2.0;
 const double _typeArea = 3.0;
+const double _typeSphereArea = 4.0;
+const double _typeTubeArea = 5.0;
 
 /// The GPU-side punctual lighting for a frame: the parameters texture holding
 /// every scene light, the per-object light-index texture, and their dimensions
@@ -283,6 +288,8 @@ class PunctualLightBuffer {
     required List<PointLightComponent> points,
     required List<SpotLightComponent> spots,
     List<RectAreaLightComponent> areas = const [],
+    List<SphereAreaLightComponent> sphereAreas = const [],
+    List<TubeAreaLightComponent> tubeAreas = const [],
     required List<RenderItem> items,
     required Bvh bvh,
     SpotShadowFrame? spotShadows,
@@ -298,6 +305,8 @@ class PunctualLightBuffer {
       points,
       spots,
       areas,
+      sphereAreas,
+      tubeAreas,
       primaryDirectional: primaryDirectional,
     );
     final count = packed.count;
@@ -371,6 +380,8 @@ class PunctualLightBuffer {
       packed.params,
     );
 
+    final totalAreaLights =
+        areas.length + sphereAreas.length + tubeAreas.length;
     final indexLength = cull.indices.length;
     if (indexLength == 0) {
       // Every item was culled out (lights exist but reach nothing this frame).
@@ -382,7 +393,7 @@ class PunctualLightBuffer {
         indexHeight: 0,
         spotShadowCount: spotTileCount,
         pointShadowTileCount: pointTileCount,
-        rectAreaLightCount: areas.length,
+        rectAreaLightCount: totalAreaLights,
         internalBuffer: _froxelsEligible ? this : null,
       );
     }
@@ -411,7 +422,7 @@ class PunctualLightBuffer {
       indexHeight: indexHeight,
       spotShadowCount: spotTileCount,
       pointShadowTileCount: pointTileCount,
-      rectAreaLightCount: areas.length,
+      rectAreaLightCount: totalAreaLights,
       internalBuffer: _froxelsEligible ? this : null,
     );
   }
@@ -820,12 +831,16 @@ class PunctualLightBuffer {
     required List<PointLightComponent> points,
     required List<SpotLightComponent> spots,
     List<RectAreaLightComponent> areas = const [],
+    List<SphereAreaLightComponent> sphereAreas = const [],
+    List<TubeAreaLightComponent> tubeAreas = const [],
   }) {
     final packed = _packLights(
       directionals,
       points,
       spots,
       areas,
+      sphereAreas,
+      tubeAreas,
       primaryDirectional:
           primaryDirectional ??
           (directionals.isEmpty ? null : directionals.first),
@@ -837,7 +852,9 @@ class PunctualLightBuffer {
     List<DirectionalLightComponent> directionals,
     List<PointLightComponent> points,
     List<SpotLightComponent> spots,
-    List<RectAreaLightComponent> areas, {
+    List<RectAreaLightComponent> areas,
+    List<SphereAreaLightComponent> sphereAreas,
+    List<TubeAreaLightComponent> tubeAreas, {
     DirectionalLightComponent? primaryDirectional,
   }) {
     final additionalDirectionalCount = directionals
@@ -847,7 +864,9 @@ class PunctualLightBuffer {
         additionalDirectionalCount +
         points.length +
         spots.length +
-        areas.length;
+        areas.length +
+        sphereAreas.length +
+        tubeAreas.length;
     final floats = Float32List(count * _floatsPerLight);
     final cullables = <CullableLight>[];
     var row = 0;
@@ -926,6 +945,19 @@ class PunctualLightBuffer {
       floats[base + 13] = -1.0;
       floats[base + 14] = math.max(light.falloffExponent, 0.0);
       floats[base + 15] = math.max(light.radius, 0.0);
+      // Projected cookie/gobo: when a procedural pattern or cookie texture is
+      // configured, write the spot projection matrix into cols 4..7 (shared
+      // with shadow stamping if the spot also casts shadows) and cookie params
+      // into col 10 (pattern, scale, rotation, strength).
+      if (light.cookiePattern != SpotCookiePattern.none ||
+          light.cookieTexture != null) {
+        final vp = light.shadowViewProjection(position, direction);
+        floats.setRange(base + 16, base + 32, vp.storage);
+        floats[base + 40] = light.cookiePattern.index.toDouble();
+        floats[base + 41] = math.max(light.cookieScale, 0.01);
+        floats[base + 42] = light.cookieRotation;
+        floats[base + 43] = light.cookieStrength.clamp(0.0, 1.0);
+      }
       cullables.add(
         CullableLight(
           row,
@@ -965,6 +997,64 @@ class PunctualLightBuffer {
       final reach = light.range > 0.0
           ? light.range + 0.5 * math.max(light.width, light.height)
           : 0.0;
+      cullables.add(
+        CullableLight(
+          row,
+          reach > 0.0 ? lightInfluenceBounds(position, reach) : null,
+          worldPosition: position,
+          channelMask: light.channelMask,
+        ),
+      );
+      row++;
+    }
+
+    for (final component in sphereAreas) {
+      final light = component.light;
+      final base = row * _floatsPerLight;
+      final position = component.worldPosition;
+      final radius = math.max(light.radius, 1e-4);
+      floats[base + 0] = position.x;
+      floats[base + 1] = position.y;
+      floats[base + 2] = position.z;
+      floats[base + 3] = _typeSphereArea;
+      floats[base + 4] = light.color.x * light.intensity;
+      floats[base + 5] = light.color.y * light.intensity;
+      floats[base + 6] = light.color.z * light.intensity;
+      floats[base + 7] = light.range > 0.0 ? 1.0 / light.range : 0.0;
+      floats[base + 8] = radius;
+      final reach = light.range > 0.0 ? light.range + radius : 0.0;
+      cullables.add(
+        CullableLight(
+          row,
+          reach > 0.0 ? lightInfluenceBounds(position, reach) : null,
+          worldPosition: position,
+          channelMask: light.channelMask,
+        ),
+      );
+      row++;
+    }
+
+    for (final component in tubeAreas) {
+      final light = component.light;
+      final base = row * _floatsPerLight;
+      final position = component.worldPosition;
+      final axis = component.worldAxis;
+      final halfLength = math.max(light.length * 0.5, 1e-4);
+      final radius = math.max(light.radius, 1e-4);
+      floats[base + 0] = position.x;
+      floats[base + 1] = position.y;
+      floats[base + 2] = position.z;
+      floats[base + 3] = _typeTubeArea;
+      floats[base + 4] = light.color.x * light.intensity;
+      floats[base + 5] = light.color.y * light.intensity;
+      floats[base + 6] = light.color.z * light.intensity;
+      floats[base + 7] = light.range > 0.0 ? 1.0 / light.range : 0.0;
+      floats[base + 8] = axis.x;
+      floats[base + 9] = axis.y;
+      floats[base + 10] = axis.z;
+      floats[base + 11] = halfLength;
+      floats[base + 12] = radius;
+      final reach = light.range > 0.0 ? light.range + halfLength + radius : 0.0;
       cullables.add(
         CullableLight(
           row,

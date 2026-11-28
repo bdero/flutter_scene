@@ -207,6 +207,10 @@ export 'src/components/materials_variants_component.dart'
 export 'src/components/point_light_component.dart' show PointLightComponent;
 export 'src/components/rect_area_light_component.dart'
     show RectAreaLightComponent;
+export 'src/components/sphere_area_light_component.dart'
+    show SphereAreaLightComponent;
+export 'src/components/tube_area_light_component.dart'
+    show TubeAreaLightComponent;
 export 'src/components/semantics_component.dart' show SemanticsComponent;
 export 'src/components/splat_component.dart' show SplatComponent;
 export 'src/components/spot_light_component.dart' show SpotLightComponent;
@@ -264,11 +268,16 @@ export 'src/light.dart'
         HemisphereLight,
         Lighting,
         PointLight,
+        ProjectorLight,
         RectAreaLight,
         ShadowCascade,
         ShadowCasterFaces,
         ShadowCastingMode,
-        SpotLight;
+        ShadowRefreshMode,
+        SphereAreaLight,
+        SpotCookiePattern,
+        SpotLight,
+        TubeAreaLight;
 export 'src/render/custom_render_pass.dart'
     show
         CustomRenderPass,

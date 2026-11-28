@@ -26,15 +26,8 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 /// [PhysicallyBasedMaterial] and `PreprocessedMaterial` use it so the lighting
 /// packing lives in one place.
 class EngineLightingUniforms {
-  /// The float count of the full `FragInfo` block (832 bytes / 208 floats:
-  /// the mat4 `environment_transform` ends at float 155, the `ssao_params`
-  /// vec4 at floats 156..159, then the `radiance_blend` vec4 at floats
-  /// 160..163, `ssao_lighting` at 164..167, `model_scale` at 168..171,
-  /// `dielectric_f0` at 172..175, the five irradiance-field vec4s at
-  /// 176..195, `froxel_grid` at 196..199, `view_projection` at 200..203, and
-  /// `camera_position` at 204..207). See the layout map in the
-  /// implementation.
-  static const fragInfoFloatCount = 208;
+  /// The float count of the full `FragInfo` block (864 bytes / 216 floats).
+  static const fragInfoFloatCount = 216;
 
   /// Index of the `dielectric_f0` vec4 in `FragInfo`. [packInto] writes the
   /// standard 0.04 dielectric reflectance; a material with a non-default
@@ -292,6 +285,17 @@ class EngineLightingUniforms {
     fragInfo[205] = cameraPosition?.y ?? 0.0;
     fragInfo[206] = cameraPosition?.z ?? 0.0;
     fragInfo[207] = light?.shadowStrength.clamp(0.0, 1.0) ?? 1.0;
+    // cloud_shadow_params [208..211] and cloud_shadow_offset [212..215]:
+    // procedural world-XZ cloud shadow mask, VSM light-bleed reduction cutoff,
+    // and colored translucent shadow transmittance flag.
+    fragInfo[208] = light?.cloudShadowStrength.clamp(0.0, 1.0) ?? 0.0;
+    fragInfo[209] = light?.cloudShadowScale ?? 0.05;
+    fragInfo[210] = light?.cloudShadowCoverage.clamp(0.0, 1.0) ?? 0.5;
+    fragInfo[211] = light?.cloudShadowSharpness.clamp(0.05, 0.95) ?? 0.35;
+    fragInfo[212] = light?.cloudShadowOffset.x ?? 0.0;
+    fragInfo[213] = light?.cloudShadowOffset.y ?? 0.0;
+    fragInfo[214] = light?.shadowLightBleedReduction.clamp(0.0, 0.95) ?? 0.2;
+    fragInfo[215] = lighting.hasColoredShadowTransmission ? 1.0 : 0.0;
     // shadow_atlas_params [12..15] (more of the unused SH region). x is the
     // spot plus point-shadow tile count, 0 disabling both; yz one cascade
     // tile's extent in atlas UV, and w the cascades per atlas row.
@@ -621,14 +625,17 @@ class EngineLightingUniforms {
       );
     }
     if (bindShadows) {
+      final useVsmLinear =
+          lighting.shadowMap != null &&
+          lighting.directionalLight?.shadowFilter ==
+              DirectionalShadowFilter.vsm;
       pass.bindTexture(
         shader.cachedUniformSlot('shadow_map'),
         Material.whitePlaceholder(lighting.shadowMap),
-        // The atlas is fp32. GLES devices may support rendering/sampling float
-        // textures without GL_OES_texture_float_linear, making linear filtering
-        // incomplete. The shader already performs PCF explicitly, so nearest is
-        // the portable choice.
-        sampler: _nearestSampler,
+        // VSM stores moments in RGBA16F (linearly filterable across all
+        // backends); standard depth atlases are fp32 with explicit shader PCF,
+        // so nearest stays portable.
+        sampler: useVsmLinear ? _clampLinearSampler : _nearestSampler,
       );
     }
     // The environment's diffuse SH coefficients, or the irradiance field's

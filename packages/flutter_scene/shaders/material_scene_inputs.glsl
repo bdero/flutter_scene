@@ -192,6 +192,12 @@ uniform FragInfo {
   // xyz: the camera's world-space position. w: the directional light's
   // shadowStrength (0 to 1), how far its cast shadow darkens toward unlit.
   highp vec4 camera_position;
+  // Directional cloud shadow mask (procedural world-XZ projection, zero extra
+  // samplers). x: strength (0 off), y: scale, z: coverage, w: sharpness.
+  highp vec4 cloud_shadow_params;
+  // xy: cloud shadow world XZ scroll offset. z: VSM light-bleed reduction
+  // cutoff (0..0.95). w: 1 when shadow_map .gba holds colored transmittance.
+  highp vec4 cloud_shadow_offset;
 }
 frag_info;
 

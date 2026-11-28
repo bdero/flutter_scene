@@ -101,6 +101,8 @@ class DirectionalShadowCache {
   int _resolution = 0;
   ShadowCasterFaces _casterFaces = ShadowCasterFaces.front;
   int _casterChannelMask = 0xFF;
+  int _renderedShadowRevision = -1;
+  ShadowRefreshMode _refreshMode = ShadowRefreshMode.everyFrame;
 
   /// The depth attachment every tile refresh renders with, allocated lazily by
   /// the shadow pass and dropped with the tiles on a resolution change.
@@ -126,10 +128,15 @@ class DirectionalShadowCache {
   }) {
     final resolution = light.shadowMapResolution;
     final dir = lightDirection.normalized();
+    final onDemand = light.shadowRefreshMode == ShadowRefreshMode.onDemand;
+    final revisionChanged =
+        onDemand && light.shadowRevision != _renderedShadowRevision;
     final paramsChanged =
         resolution != _resolution ||
         light.shadowCasterFaces != _casterFaces ||
         light.shadowCasterChannelMask != _casterChannelMask ||
+        light.shadowRefreshMode != _refreshMode ||
+        revisionChanged ||
         _entries.length != idealCascades.length;
     if (paramsChanged) {
       if (resolution != _resolution) {
@@ -152,6 +159,8 @@ class DirectionalShadowCache {
       _resolution = resolution;
       _casterFaces = light.shadowCasterFaces;
       _casterChannelMask = light.shadowCasterChannelMask;
+      _refreshMode = light.shadowRefreshMode;
+      _renderedShadowRevision = light.shadowRevision;
     }
 
     final refreshes = <ShadowTileRefresh>[];
@@ -161,17 +170,20 @@ class DirectionalShadowCache {
       final ideal = idealCascades[i];
       final entry = _entries[i];
       final center = ideal.center ?? Vector3.zero();
-      // A tile is reusable while the ideal sphere still fits inside its
-      // slack box; the radius only changes with camera/shadow parameters.
+      // When refresh mode is onDemand, keep rendered tiles indefinitely until
+      // invalidateShadow() bumps shadowRevision or parameters change.
       final directionCos = entry.direction.dot(dir);
-      final fits =
-          entry.hasContent &&
-          directionCos >= _minDirectionLagCos &&
-          (ideal.radius - entry.radius).abs() <= entry.radius * 1e-3 &&
-          (center - entry.center).length <= entry.radius * (slackFactor - 1.0);
+      final fits = onDemand
+          ? entry.hasContent
+          : (entry.hasContent &&
+                directionCos >= _minDirectionLagCos &&
+                (ideal.radius - entry.radius).abs() <= entry.radius * 1e-3 &&
+                (center - entry.center).length <=
+                    entry.radius * (slackFactor - 1.0));
       final stale =
-          entry.renderedSignature != staticSignature ||
-          entry.direction.distanceToSquared(dir) > 1e-10;
+          !onDemand &&
+          (entry.renderedSignature != staticSignature ||
+              entry.direction.distanceToSquared(dir) > 1e-10);
       var refresh = false;
       if (!fits) {
         // Unusable (first render, coverage drift, a large turn, or a

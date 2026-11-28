@@ -14,6 +14,8 @@ import 'package:flutter_scene/src/components/hemisphere_light_component.dart';
 import 'package:flutter_scene/src/components/irradiance_volume_component.dart';
 import 'package:flutter_scene/src/components/point_light_component.dart';
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
+import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
+import 'package:flutter_scene/src/components/tube_area_light_component.dart';
 import 'package:flutter_scene/src/components/planar_reflector_component.dart';
 import 'package:flutter_scene/src/components/reflection_probe_component.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
@@ -832,6 +834,34 @@ class RenderScene {
   /// Unregisters [light]. Called when its owning node unmounts.
   void removeRectAreaLight(RectAreaLightComponent light) {
     rectAreaLights.remove(light);
+  }
+
+  /// The spherical area lights contributed by mounted
+  /// [SphereAreaLightComponent]s, in registration order.
+  final List<SphereAreaLightComponent> sphereAreaLights = [];
+
+  /// Registers [light] as an active sphere area light.
+  void addSphereAreaLight(SphereAreaLightComponent light) {
+    sphereAreaLights.add(light);
+  }
+
+  /// Unregisters [light] when its owning node unmounts.
+  void removeSphereAreaLight(SphereAreaLightComponent light) {
+    sphereAreaLights.remove(light);
+  }
+
+  /// The tube area lights contributed by mounted [TubeAreaLightComponent]s,
+  /// in registration order.
+  final List<TubeAreaLightComponent> tubeAreaLights = [];
+
+  /// Registers [light] as an active tube area light.
+  void addTubeAreaLight(TubeAreaLightComponent light) {
+    tubeAreaLights.add(light);
+  }
+
+  /// Unregisters [light] when its owning node unmounts.
+  void removeTubeAreaLight(TubeAreaLightComponent light) {
+    tubeAreaLights.remove(light);
   }
 
   /// The spot lights contributed by mounted [SpotLightComponent]s, in

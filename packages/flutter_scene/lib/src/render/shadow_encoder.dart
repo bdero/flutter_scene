@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart'
     show Geometry, bindUnskinnedFrameInfo;
 import 'package:flutter_scene/src/geometry/vertex_layout.dart'
@@ -66,12 +69,30 @@ class ShadowEncoder {
     ShadowCasterFilter filter = ShadowCasterFilter.all,
     int casterChannelMask = 0xFF,
     this.receiverPlanes = const [],
+    bool coloredTransmissionOnly = false,
   }) : _filter = filter,
-       _casterChannelMask = casterChannelMask {
+       _casterChannelMask = casterChannelMask,
+       _coloredTransmissionOnly = coloredTransmissionOnly {
     frustum = Frustum.matrix(_lightSpaceMatrix);
-    _renderPass.setDepthWriteEnable(true);
-    _renderPass.setColorBlendEnable(false);
-    _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    if (_coloredTransmissionOnly) {
+      _renderPass.setDepthWriteEnable(false);
+      _renderPass.setColorBlendEnable(true);
+      _renderPass.setColorBlendEquation(
+        gpu.ColorBlendEquation(
+          colorBlendOperation: gpu.BlendOperation.add,
+          sourceColorBlendFactor: gpu.BlendFactor.zero,
+          destinationColorBlendFactor: gpu.BlendFactor.sourceColor,
+          alphaBlendOperation: gpu.BlendOperation.add,
+          sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+          destinationAlphaBlendFactor: gpu.BlendFactor.sourceAlpha,
+        ),
+      );
+      _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    } else {
+      _renderPass.setDepthWriteEnable(true);
+      _renderPass.setColorBlendEnable(false);
+      _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+    }
     // TODO(shadow-slope-bias): set a slope-scaled caster bias with
     // RenderPass.setDepthBias once Flutter GPU has it, so grazing casters stop
     // relying on the receiver's shadowNormalBias alone.
@@ -94,6 +115,7 @@ class ShadowEncoder {
   final TransientWriter _transientsBuffer;
   final Matrix4 _lightSpaceMatrix;
   final ShadowCasterFilter _filter;
+  final bool _coloredTransmissionOnly;
 
   // The light's shadow-caster channels. An item casts only when its node's
   // light channels intersect these, independently of whether the light
@@ -116,6 +138,9 @@ class ShadowEncoder {
       baseShaderLibrary['DepthOnlyFragment']!;
   static final gpu.Shader _maskedDepthShader =
       baseShaderLibrary['DepthOnlyMaskedFragment']!;
+  static final gpu.Shader _transmissionShader =
+      baseShaderLibrary['ShadowTransmissionFragment']!;
+  static final Float32List _transmissionScratch = Float32List(4);
 
   /// The cull mode the light's caster-face setting maps to, applied to
   /// non-masked casters.
@@ -155,7 +180,14 @@ class ShadowEncoder {
     // the whole item list (most of which is static), so the common case must
     // reject before any virtual call.
     if (!shadowCasterAccepted(item, _filter, _casterChannelMask)) return;
-    if (!item.material.isOpaque()) return;
+    if (_coloredTransmissionOnly) {
+      if (item.material.isOpaque() ||
+          item.material.shadowTransmissionColor == null) {
+        return;
+      }
+    } else {
+      if (!item.material.isOpaque()) return;
+    }
     // UI composited over the scene casts no shadow into it.
     if (item.material.displayReferred) return;
     if (!alreadyCulled && item.frustumCulled) {
@@ -255,12 +287,16 @@ class ShadowEncoder {
     // A cutout `.fmat` casts through its own depth fragment, cut by its
     // surface alpha; it culls like a masked caster.
     // An explicitly configured mask wins over the automatic surface variant.
-    final surfaceShader = item.material.depthAlphaMasked
+    final surfaceShader =
+        _coloredTransmissionOnly || item.material.depthAlphaMasked
         ? null
         : item.material.depthSurfaceShader(DepthSurfaceKind.shadow);
-    final masked = surfaceShader != null || item.material.depthAlphaMasked;
-    final fragmentShader =
-        surfaceShader ?? (masked ? _maskedDepthShader : _depthShader);
+    final masked =
+        !_coloredTransmissionOnly &&
+        (surfaceShader != null || item.material.depthAlphaMasked);
+    final fragmentShader = _coloredTransmissionOnly
+        ? _transmissionShader
+        : (surfaceShader ?? (masked ? _maskedDepthShader : _depthShader));
     // A double-sided caster records every face regardless of the light's
     // caster-face mode or the material's culling, which is what closes the
     // light leak through single-sided geometry. A double-sided material casts
@@ -546,7 +582,17 @@ class ShadowEncoder {
         _transientsBuffer,
       );
     }
-    if (surfaceShader != null) {
+    if (_coloredTransmissionOnly) {
+      final tint = item.material.shadowTransmissionColor!;
+      _transmissionScratch[0] = tint.x;
+      _transmissionScratch[1] = tint.y;
+      _transmissionScratch[2] = tint.z;
+      _transmissionScratch[3] = 1.0;
+      _renderPass.bindUniform(
+        fragmentShader.cachedUniformSlot('ShadowTransmissionInfo'),
+        _transientsBuffer.emplace(ByteData.sublistView(_transmissionScratch)),
+      );
+    } else if (surfaceShader != null) {
       item.material.bindDepthSurface(
         _renderPass,
         fragmentShader,

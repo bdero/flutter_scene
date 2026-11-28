@@ -73,17 +73,49 @@ float ShadowTapBilinear(vec2 p, highp float radius, highp vec2 uv,
   return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
-// Applies the directional shadow receiver's normal-offset bias. A soft PCF
-// kernel on a surface tilted relative to the light straddles a depth gradient,
-// so lift the receiver far enough that the whole kernel clears the surface.
-// The offset depends only on world-space geometry, so every cascade agrees.
+// Applies the directional shadow receiver's smooth-normal slope offset bias.
+// Uses bounded sin(theta) scaling along the geometric normal so curved and
+// grazing surfaces clear PCF/PCSS kernels without excessive peter-panning.
 highp vec3 BiasDirectionalShadowPosition(highp vec3 world_pos, vec3 n) {
   vec3 light_toward = -normalize(frag_info.directional_light_direction.xyz);
-  float ndotl = max(dot(n, light_toward), 0.15);
-  float slope = min(sqrt(max(1.0 - ndotl * ndotl, 0.0)) / (ndotl * ndotl), 8.0);
+  float ndotl = clamp(dot(n, light_toward), 0.0, 1.0);
+  float sin_theta = sqrt(max(1.0 - ndotl * ndotl, 0.0));
+  float slope = min(sin_theta / max(ndotl, 0.2), 6.0);
   highp float normal_offset =
-      frag_info.shadow_normal_bias + frag_info.shadow_softness * slope;
+      frag_info.shadow_normal_bias * (0.5 + 0.5 * sin_theta) +
+      frag_info.shadow_softness * slope;
   return world_pos + n * normal_offset;
+}
+
+// Receiver-plane depth bias (dz/du, dz/dv) in cascade UV space, computed from
+// screen-space derivatives of the light-space projection. Clamped to prevent
+// silhouette derivative spikes from detaching shadows.
+highp vec2 ComputeReceiverPlaneDepthBias(highp vec3 proj) {
+  highp vec2 uv = proj.xy * 0.5 + 0.5;
+  highp vec3 dpdx = dFdx(vec3(uv, proj.z));
+  highp vec3 dpdy = dFdy(vec3(uv, proj.z));
+  highp float det = dpdx.x * dpdy.y - dpdx.y * dpdy.x;
+  if (abs(det) < 1e-8) {
+    return vec2(0.0);
+  }
+  highp float inv_det = 1.0 / det;
+  highp vec2 dz_duv = vec2(
+      dpdy.y * dpdx.z - dpdx.y * dpdy.z,
+      dpdx.x * dpdy.z - dpdy.x * dpdx.z) * inv_det;
+  return clamp(dz_duv, vec2(-0.02), vec2(0.02));
+}
+
+// Variance Shadow Map Chebyshev upper bound with linear light-bleed reduction.
+float EvaluateVsmVisibility(highp vec2 moments, highp float receiver_depth,
+                            float bleed_reduction) {
+  if (receiver_depth <= moments.x) {
+    return 1.0;
+  }
+  highp float variance = max(moments.y - moments.x * moments.x, 1e-5);
+  highp float d = receiver_depth - moments.x;
+  float p_max = variance / (variance + d * d);
+  float cut = clamp(bleed_reduction, 0.0, 0.95);
+  return clamp((p_max - cut) / max(1.0 - cut, 1e-4), 0.0, 1.0);
 }
 
 vec2 PoissonShadowTap(int i) {
@@ -153,6 +185,9 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   highp float max_radius =
       max(frag_info.shadow_softness / box, frag_info.shadow_texel_size);
   highp float radius = max_radius;
+  // Screen-space receiver-plane depth gradient for PCSS blocker search.
+  // Computed before branching so derivatives remain in uniform control flow.
+  highp vec2 receiver_plane_bias = ComputeReceiverPlaneDepthBias(proj);
   if (filter_index > 1.5 && filter_index < 2.5) {
     // Percentage-closer soft shadows: find the mean blocker depth inside the
     // light's angular cone, then widen the filter with the blocker distance
@@ -165,9 +200,14 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
     highp float blocker_sum = 0.0;
     float blocker_count = 0.0;
     for (int i = 0; i < 9; i++) {
-      highp float caster = ShadowTapDepth(PoissonShadowTap(i), ca, sa, search_radius,
+      vec2 tap = PoissonShadowTap(i);
+      highp vec2 rot_offset =
+          vec2(tap.x * ca - tap.y * sa, tap.x * sa + tap.y * ca) * search_radius;
+      highp float tap_receiver =
+          receiver_depth + dot(rot_offset, receiver_plane_bias);
+      highp float caster = ShadowTapDepth(tap, ca, sa, search_radius,
                                     uv, origin, extent);
-      float hit = step(caster, receiver_depth);
+      float hit = step(caster, tap_receiver);
       blocker_sum += caster * hit;
       blocker_count += hit;
     }
@@ -186,9 +226,18 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   // Most fragments are fully lit or fully shadowed. Probe the kernel's center
   // and corners first and run the full kernel only where they disagree (the
   // penumbra), which cuts the shadow-map reads on texture-rate-bound GPUs.
-  // PCSS keeps its own path, since its blocker search sizes the kernel.
+  // PCSS and VSM take their own paths.
   bool settled = false;
-  if (filter_index < 1.5 || filter_index > 2.5) {
+  if (filter_index > 3.5) {
+    // Variance Shadow Map: single filtered moment lookup + Chebyshev bound.
+    highp vec2 cuv = clamp(uv, vec2(frag_info.shadow_texel_size),
+                     vec2(1.0 - frag_info.shadow_texel_size));
+    highp vec2 moments =
+        textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).rg;
+    shadow = EvaluateVsmVisibility(
+        moments, receiver_depth, frag_info.cloud_shadow_offset.z);
+    settled = true;
+  } else if (filter_index < 1.5 || (filter_index > 2.5 && filter_index < 3.5)) {
     float probe =
         ShadowTap(vec2(0.0), ca, sa, radius, uv, origin, extent,
                   receiver_depth) +
@@ -204,7 +253,7 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
     shadow = probe * 0.2;
   }
   if (settled) {
-    // The probes agree, so the kernel would too.
+    // The probes agree or VSM resolved directly.
   } else if (filter_index > 2.5) {
     // 4-tap bilinear PCF: 4 taps x 4 texels = 16 samples total (matching the
     // 16-sample budget), producing continuous analog filtering with zero
@@ -343,7 +392,85 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
   float shadow = shadow_sum + (1.0 - weight);
   return mix(shadow, 1.0, fade);
 }
+
+// Samples accumulated RGB shadow transmittance from colored translucent
+// casters stored in shadow_map.gba when frag_info.cloud_shadow_offset.w > 0.5.
+// Returns vec3(1.0) immediately when no colored shadow casters are active.
+vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
+  if (frag_info.cloud_shadow_offset.w < 0.5 ||
+      frag_info.directional_light_direction.w > 3.5) {
+    return vec3(1.0);
+  }
+  int count = int(frag_info.shadow_cascade_count);
+  highp vec3 biased_world_pos = BiasDirectionalShadowPosition(world_pos, n);
+  highp vec2 extent = frag_info.shadow_atlas_params.yz;
+  highp float columns = frag_info.shadow_atlas_params.w;
+  for (int i = 0; i < count; i++) {
+    highp vec4 pos = vec4(biased_world_pos, 1.0);
+    highp vec4 light_clip;
+    if (i == 0) {
+      light_clip = frag_info.light_space_matrix[0] * pos;
+    } else if (i == 1) {
+      light_clip = frag_info.light_space_matrix[1] * pos;
+    } else if (i == 2) {
+      light_clip = frag_info.light_space_matrix[2] * pos;
+    } else {
+      light_clip = frag_info.light_space_matrix[3] * pos;
+    }
+    highp vec3 proj = light_clip.xyz / light_clip.w;
+    highp vec2 uv = proj.xy * 0.5 + 0.5;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+        proj.z >= 0.0 && proj.z <= 1.0) {
+      highp float fc = float(i);
+      highp vec2 origin =
+          vec2(mod(fc, columns), floor((fc + 0.5) / columns)) * extent;
+      highp vec2 cuv = clamp(uv, vec2(frag_info.shadow_texel_size),
+                       vec2(1.0 - frag_info.shadow_texel_size));
+      return textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).gba;
+    }
+  }
+  return vec3(1.0);
+}
 #endif
+
+// Fast procedural world-space cloud shadow mask (0 extra texture samplers).
+// Projects world_pos along the directional light onto the XZ plane and blends
+// a 3-octave value-noise cloud transmittance field.
+float _CloudHash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float _CloudNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = _CloudHash(i);
+  float b = _CloudHash(i + vec2(1.0, 0.0));
+  float c = _CloudHash(i + vec2(0.0, 1.0));
+  float d = _CloudHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float EvaluateDirectionalCloudShadow(highp vec3 world_pos) {
+  float strength = clamp(frag_info.cloud_shadow_params.x, 0.0, 1.0);
+  if (strength <= 0.0) {
+    return 1.0;
+  }
+  vec3 ldir = normalize(frag_info.directional_light_direction.xyz);
+  highp float inv_y = 1.0 / max(abs(ldir.y), 0.15);
+  highp vec2 projected_xz = world_pos.xz - ldir.xz * (world_pos.y * inv_y);
+  highp vec2 uv =
+      projected_xz * frag_info.cloud_shadow_params.y +
+      frag_info.cloud_shadow_offset.xy;
+  float n = _CloudNoise(uv) * 0.55 + _CloudNoise(uv * 2.07 + vec2(13.1, 7.7)) * 0.30 +
+            _CloudNoise(uv * 4.13 + vec2(5.3, 19.4)) * 0.15;
+  float coverage = clamp(frag_info.cloud_shadow_params.z, 0.0, 1.0);
+  float sharpness = clamp(frag_info.cloud_shadow_params.w, 0.05, 0.95);
+  float threshold = 1.0 - coverage;
+  float cloud = smoothstep(threshold - sharpness * 0.5,
+                           threshold + sharpness * 0.5, n);
+  return mix(1.0, 1.0 - cloud, strength);
+}
 
 
 // A shadow catcher's no-shadow variant declares no punctual textures (its
@@ -413,6 +540,57 @@ highp vec2 PunctualLightSlice() {
     return vec2(entry.r, entry.g);
   }
   return vec2(frag_info.radiance_blend.w, frag_info.radiance_blend.z);
+}
+
+// Evaluates a spot light's projected procedural gobo/cookie mask using the
+// spot projection matrix in cols 4..7 and cookie params in col 10
+// (x = pattern, y = scale, z = rotation, w = strength). Zero extra samplers.
+float EvaluateSpotCookie(int light_row, highp vec3 world_pos) {
+  highp vec4 c = FetchPunctualTexel(light_row, 10);
+  if (c.x < 0.5 || c.w <= 0.0) {
+    return 1.0;
+  }
+  highp mat4 m = mat4(
+      FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
+      FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
+  highp vec4 clip = m * vec4(world_pos, 1.0);
+  if (clip.w <= 0.0) {
+    return 0.0;
+  }
+  highp vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+    return 0.0;
+  }
+  vec2 centered = (uv - vec2(0.5)) * max(c.y, 0.01);
+  float ca = cos(c.z);
+  float sa = sin(c.z);
+  vec2 p = vec2(centered.x * ca - centered.y * sa,
+                centered.x * sa + centered.y * ca) + vec2(0.5);
+  float mask = 1.0;
+  int pattern = int(c.x + 0.5);
+  if (pattern == 1) {
+    // Grid: square light panes separated by dark mullions.
+    vec2 f = abs(fract(p * 4.0) - vec2(0.5));
+    float bar = max(smoothstep(0.38, 0.42, f.x), smoothstep(0.38, 0.42, f.y));
+    mask = 1.0 - bar;
+  } else if (pattern == 2) {
+    // Venetian blinds: parallel horizontal slats.
+    float f = abs(fract(p.y * 8.0) - 0.5);
+    mask = 1.0 - smoothstep(0.28, 0.34, f);
+  } else if (pattern == 3) {
+    // Concentric radial rings.
+    float r = length(p - vec2(0.5)) * 10.0;
+    mask = smoothstep(-0.1, 0.1, sin(r * 6.2831853));
+  } else if (pattern == 4) {
+    // Four-pane architectural window frame with outer border.
+    vec2 edge = abs(p - vec2(0.5));
+    float border = max(smoothstep(0.42, 0.45, edge.x),
+                       smoothstep(0.42, 0.45, edge.y));
+    float cross_bar = 1.0 - min(smoothstep(0.03, 0.05, edge.x),
+                                smoothstep(0.03, 0.05, edge.y));
+    mask = (1.0 - border) * (1.0 - cross_bar);
+  }
+  return mix(1.0, clamp(mask, 0.0, 1.0), clamp(c.w, 0.0, 1.0));
 }
 #endif  // punctual fetch helpers
 

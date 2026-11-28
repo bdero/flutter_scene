@@ -1726,6 +1726,8 @@ base class Scene implements SceneGraph {
       points: renderScene.pointLights,
       spots: renderScene.spotLights,
       areas: renderScene.rectAreaLights,
+      sphereAreas: renderScene.sphereAreaLights,
+      tubeAreas: renderScene.tubeAreaLights,
       items: renderScene.items,
       bvh: renderScene.bvh,
       spotShadows: spotShadowFrame,
@@ -1906,6 +1908,8 @@ base class Scene implements SceneGraph {
       points: renderScene.pointLights,
       spots: renderScene.spotLights,
       areas: renderScene.rectAreaLights,
+      sphereAreas: renderScene.sphereAreaLights,
+      tubeAreas: renderScene.tubeAreaLights,
       items: renderScene.items,
       bvh: renderScene.bvh,
       spotShadows: spotShadowFrame,
@@ -2267,9 +2271,7 @@ base class Scene implements SceneGraph {
   );
   final List<CustomHistoryStore> _liveCustomHistoryStores = [];
   final Map<int, Matrix4> _screenPreviousViewProj = {};
-  final Expando<Matrix4> _offscreenPreviousViewProj = Expando(
-    'custom_prev_vp',
-  );
+  final Expando<Matrix4> _offscreenPreviousViewProj = Expando('custom_prev_vp');
 
   CustomHistoryStore _customHistoryStoreFor(RenderView view, int viewIndex) {
     if (viewIndex >= 0) {
@@ -3125,6 +3127,14 @@ base class Scene implements SceneGraph {
       for (final light in renderScene.rectAreaLights)
         if (light.node.internalEffectiveVisible) light,
     ];
+    final visibleSphereAreas = [
+      for (final light in renderScene.sphereAreaLights)
+        if (light.node.internalEffectiveVisible) light,
+    ];
+    final visibleTubeAreas = [
+      for (final light in renderScene.tubeAreaLights)
+        if (light.node.internalEffectiveVisible) light,
+    ];
 
     // Cascaded shadows and other single-sun features use the selected primary.
     // All other directional lights remain in the additional-light buffer.
@@ -3199,6 +3209,8 @@ base class Scene implements SceneGraph {
       points: visiblePoints,
       spots: visibleSpots,
       areas: visibleAreas,
+      sphereAreas: visibleSphereAreas,
+      tubeAreas: visibleTubeAreas,
       items: renderScene.items,
       bvh: renderScene.bvh,
       spotShadows: spotShadowFrame,
@@ -4618,6 +4630,23 @@ base class Scene implements SceneGraph {
             : identical(cascades, groupCascades))
         ? groupShared?.shadows
         : null;
+    final onDemandShadows =
+        light != null && light.shadowRefreshMode == ShadowRefreshMode.onDemand;
+    var hasColoredShadowCasters = false;
+    for (final item in renderScene.items) {
+      if (item.visible &&
+          item.castsShadows &&
+          !item.material.isOpaque() &&
+          item.material.shadowTransmissionColor != null) {
+        hasColoredShadowCasters = true;
+        break;
+      }
+    }
+    final useColoredShadowTransmission =
+        hasColoredShadowCasters &&
+        light != null &&
+        light.shadowFilter != DirectionalShadowFilter.vsm;
+
     ShadowCachePlan? shadowCachePlan;
     var effectiveCascades = cascades;
     if (groupShadows != null && groupShadows.planned) {
@@ -4629,10 +4658,12 @@ base class Scene implements SceneGraph {
           : ShadowCachePlan(plan.cascades, const [], plan.entries, plan.cache);
       effectiveCascades = groupShadows.effectiveCascades;
     } else {
-      if (cascades.isNotEmpty &&
-          hasStaticShadowCasters &&
+      final useShadowCache =
+          cascades.isNotEmpty &&
           light != null &&
-          light.cacheStaticShadows) {
+          (onDemandShadows ||
+              (hasStaticShadowCasters && light.cacheStaticShadows));
+      if (useShadowCache) {
         shadowCachePlan = (_directionalShadowCache ??= DirectionalShadowCache())
             .plan(
               light: light,
@@ -4642,9 +4673,9 @@ base class Scene implements SceneGraph {
             );
         effectiveCascades = shadowCachePlan.cascades;
       } else if (sunShadow != DirectionalShadowState.paused ||
-          !hasStaticShadowCasters ||
           light == null ||
-          !light.cacheStaticShadows) {
+          (!onDemandShadows &&
+              (!hasStaticShadowCasters || !light.cacheStaticShadows))) {
         _directionalShadowCache = null;
       }
       // Otherwise the sun is paused and keeps its static tiles to resume with.
@@ -4793,6 +4824,7 @@ base class Scene implements SceneGraph {
               ),
               punctualLighting: punctualLighting,
               cascades: effectiveCascades,
+              hasColoredShadowTransmission: useColoredShadowTransmission,
               holdShadowVariant: sunShadow == DirectionalShadowState.paused,
               layerMask: layerMask,
               excludeNodes: excludeNodes,
@@ -4858,6 +4890,11 @@ base class Scene implements SceneGraph {
           spotShadows: spotShadowFrame,
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,
+          directionalFilter:
+              light?.shadowFilter ?? DirectionalShadowFilter.rotatedPoisson,
+          directionalSoftness: light?.shadowSoftness ?? 0.0,
+          hasColoredShadowCasters: useColoredShadowTransmission,
+          onDemandStaticOnly: onDemandShadows,
           shared:
               groupShadows?.atlas ??
               (cascades.isEmpty &&
@@ -5284,6 +5321,7 @@ base class Scene implements SceneGraph {
         includeOffscreen: _warmUpIncludeOffscreen,
         cameraTransform: currentJitteredViewProjection,
         debugView: debugFrame,
+        hasColoredShadowTransmission: useColoredShadowTransmission,
         holdShadowVariant: sunShadow == DirectionalShadowState.paused,
       ),
     );
