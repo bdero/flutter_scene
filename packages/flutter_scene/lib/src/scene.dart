@@ -123,6 +123,7 @@ import 'render/shadow_atlas_layout.dart';
 import 'render/shadow_pass.dart';
 import 'render/shadow_receiver_culling.dart';
 import 'render/ssao_pass.dart';
+import 'render/svgf_pass.dart';
 import 'render/resolve_pass.dart';
 import 'render_texture.dart';
 import 'render_view.dart';
@@ -1067,6 +1068,7 @@ base class Scene implements SceneGraph {
     _externalSurface.dispose();
     _disposeTaaStates();
     _disposeCustomHistoryStores();
+    _disposeSvgfStates();
     _irradianceField.dispose();
     _punctualLightBuffer.releaseTextures();
     _autoExposureState = null;
@@ -1092,6 +1094,7 @@ base class Scene implements SceneGraph {
   Set<String> get debugHeldHistoryTargets => {
     if (_liveTaaStates.isNotEmpty) 'taa',
     if (_liveCustomHistoryStores.any((s) => s.isNotEmpty)) 'customHistory',
+    if (_liveSvgfStates.any((s) => s.isAllocated)) 'svgf',
     if (_irradianceField.layout != null) 'irradiance',
     if (_autoExposureState != null) 'autoExposure',
     if (_directionalShadowCache != null) 'shadowCache',
@@ -2306,6 +2309,56 @@ base class Scene implements SceneGraph {
     _liveCustomHistoryStores.clear();
     _screenCustomHistory.clear();
     _screenPreviousViewProj.clear();
+  }
+
+  // Per-view SVGF temporal denoiser states for ambient occlusion and
+  // screen-space reflections, allocated lazily when temporalDenoise is enabled.
+  final Map<int, SvgfHistoryState> _screenAoSvgfStates = {};
+  final Expando<SvgfHistoryState> _offscreenAoSvgfStates = Expando('ao_svgf');
+  final Map<int, SvgfHistoryState> _screenSsrSvgfStates = {};
+  final Expando<SvgfHistoryState> _offscreenSsrSvgfStates = Expando('ssr_svgf');
+  final List<SvgfHistoryState> _liveSvgfStates = [];
+  int _stochasticSsrFrame = 0;
+
+  SvgfHistoryState _aoSvgfStateFor(RenderView view, int viewIndex) {
+    if (viewIndex >= 0) {
+      return _screenAoSvgfStates.putIfAbsent(viewIndex, () {
+        final state = SvgfHistoryState();
+        _liveSvgfStates.add(state);
+        return state;
+      });
+    }
+    final Object key = view.target ?? view.camera;
+    return _offscreenAoSvgfStates[key] ??= () {
+      final state = SvgfHistoryState();
+      _liveSvgfStates.add(state);
+      return state;
+    }();
+  }
+
+  SvgfHistoryState _ssrSvgfStateFor(RenderView view, int viewIndex) {
+    if (viewIndex >= 0) {
+      return _screenSsrSvgfStates.putIfAbsent(viewIndex, () {
+        final state = SvgfHistoryState();
+        _liveSvgfStates.add(state);
+        return state;
+      });
+    }
+    final Object key = view.target ?? view.camera;
+    return _offscreenSsrSvgfStates[key] ??= () {
+      final state = SvgfHistoryState();
+      _liveSvgfStates.add(state);
+      return state;
+    }();
+  }
+
+  void _disposeSvgfStates() {
+    for (final state in _liveSvgfStates) {
+      state.dispose();
+    }
+    _liveSvgfStates.clear();
+    _screenAoSvgfStates.clear();
+    _screenSsrSvgfStates.clear();
   }
 
   /// Distance fog. Off by default; set [Fog.enabled] and a [Fog.mode] to turn it
@@ -4920,8 +4973,18 @@ base class Scene implements SceneGraph {
         wantCustomNormals ||
         wantCustomVelocity ||
         customInputs.contains(RenderInput.depth);
+    final wantAoSvgf =
+        !captureLinearColor &&
+        !debugActive &&
+        projectionValid &&
+        ambientOcclusion.enabled &&
+        ambientOcclusion.temporalDenoise;
+    final wantSsrSvgf = wantSsr && screenSpaceReflections.temporalDenoise;
     final wantVelocity =
-        (enableTaa && temporalAntiAliasing.objectMotion) || wantCustomVelocity;
+        (enableTaa && temporalAntiAliasing.objectMotion) ||
+        wantCustomVelocity ||
+        wantAoSvgf ||
+        wantSsrSvgf;
     // Flutter GPU does not expose whether a stored depth/stencil attachment is
     // shader-readable, so its readability cannot be assumed.
     // TODO(flutter-gpu): Reuse stored depth once that capability is exposed.
@@ -4968,6 +5031,37 @@ base class Scene implements SceneGraph {
         ambientOcclusion.enabled ||
         wantContactShadows ||
         wantCustomDepth;
+    final aoSvgfState = wantAoSvgf ? _aoSvgfStateFor(view, viewIndex) : null;
+    final ssrSvgfState = wantSsrSvgf ? _ssrSvgfStateFor(view, viewIndex) : null;
+    Matrix4? svgfCurrentToPrev;
+    if (wantAoSvgf || wantSsrSvgf) {
+      final cf = camera.forward.normalized();
+      final cr = camera.up.cross(cf)..normalize();
+      final cu = cf.cross(cr)..normalize();
+      final viewToWorld = Matrix4(
+        cr.x,
+        cr.y,
+        cr.z,
+        0.0, //
+        cu.x,
+        cu.y,
+        cu.z,
+        0.0, //
+        cf.x,
+        cf.y,
+        cf.z,
+        0.0, //
+        camera.position.x,
+        camera.position.y,
+        camera.position.z,
+        1.0,
+      );
+      final prevVp =
+          taaState?.previousViewTransform ??
+          viewPreviousVp ??
+          camera.getViewTransform(pixelSize);
+      svgfCurrentToPrev = prevVp * viewToWorld;
+    }
     IrradianceFieldBinding? irradianceBinding;
     if (projectionValid) {
       // The occlusion chain also carries the sun contact-shadow term, so it
@@ -5101,7 +5195,8 @@ base class Scene implements SceneGraph {
                 : 0.0,
             sceneRadiance: wantIndirectLight ? _ssgiHistoryColor : null,
             ssgiReprojection: ssgiReprojection,
-            temporalNoiseFrame: taaState?.frameIndex ?? 0,
+            temporalNoiseFrame:
+                taaState?.frameIndex ?? aoSvgfState?.frameIndex ?? 0,
           ),
         );
         graph.addPass(
@@ -5109,6 +5204,11 @@ base class Scene implements SceneGraph {
             dimensions: pixelSize,
             settings: ambientOcclusion,
             orthographic: projection.orthographic,
+            svgfState: aoSvgfState,
+            currentToPreviousViewProjection: svgfCurrentToPrev,
+            projection: projection,
+            currentJitterNdc: currentJitterNdc,
+            previousJitterNdc: prevJitterNdc,
           ),
         );
       }
@@ -5223,11 +5323,20 @@ base class Scene implements SceneGraph {
     // bloom and tone mapping, so reflected highlights bloom and tone-map
     // with the rest of the image.
     if (wantSsr) {
+      final ssrNoiseFrame =
+          taaState?.frameIndex ??
+          ssrSvgfState?.frameIndex ??
+          (screenSpaceReflections.stochastic ? _stochasticSsrFrame++ : 0);
       graph.addPass(
         SsrPass(
           dimensions: pixelSize,
           settings: screenSpaceReflections,
           projection: projection,
+          temporalNoiseFrame: ssrNoiseFrame,
+          svgfState: ssrSvgfState,
+          currentToPreviousViewProjection: svgfCurrentToPrev,
+          currentJitterNdc: currentJitterNdc,
+          previousJitterNdc: prevJitterNdc,
         ),
       );
     }
@@ -5598,7 +5707,7 @@ base class Scene implements SceneGraph {
       stats: viewStats,
     );
     customHistoryStore?.advanceFrame();
-    if (hasUserPasses || wantCustomVelocity) {
+    if (hasUserPasses || wantCustomVelocity || wantAoSvgf || wantSsrSvgf) {
       _setPreviousViewProjFor(
         view,
         viewIndex,

@@ -362,5 +362,13 @@
   "DisplayReferredCompositeFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_display_referred_composite.frag"
+  },
+  "SvgfTemporalFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_svgf_temporal.frag"
+  },
+  "SvgfAtrousFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_svgf_atrous.frag"
   }
 }

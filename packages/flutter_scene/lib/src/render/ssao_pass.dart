@@ -11,6 +11,9 @@ import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart'
     show kSceneColorBlackboardKey;
 import 'package:flutter_scene/src/render/render_graph.dart';
+import 'package:flutter_scene/src/render/svgf_pass.dart';
+import 'package:flutter_scene/src/render/velocity_pass.dart'
+    show kVelocityBlackboardKey;
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/material/material.dart';
@@ -429,9 +432,19 @@ class SsaoBlurPass extends RenderGraphPass {
     required ui.Size dimensions,
     required AmbientOcclusionSettings settings,
     bool orthographic = false,
+    SvgfHistoryState? svgfState,
+    Matrix4? currentToPreviousViewProjection,
+    ProjectionParams? projection,
+    Vector2? currentJitterNdc,
+    Vector2? previousJitterNdc,
   }) : _dimensions = dimensions,
        _settings = settings,
-       _orthographic = orthographic;
+       _orthographic = orthographic,
+       _svgfState = svgfState,
+       _currentToPreviousViewProjection = currentToPreviousViewProjection,
+       _projection = projection,
+       _currentJitterNdc = currentJitterNdc,
+       _previousJitterNdc = previousJitterNdc;
 
   final ui.Size _dimensions;
   final AmbientOcclusionSettings _settings;
@@ -439,6 +452,11 @@ class SsaoBlurPass extends RenderGraphPass {
   // Whether the depth is from an orthographic camera, where planes are
   // linear in depth rather than in its reciprocal.
   final bool _orthographic;
+  final SvgfHistoryState? _svgfState;
+  final Matrix4? _currentToPreviousViewProjection;
+  final ProjectionParams? _projection;
+  final Vector2? _currentJitterNdc;
+  final Vector2? _previousJitterNdc;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -461,6 +479,48 @@ class SsaoBlurPass extends RenderGraphPass {
     final blurFormat = ambientOcclusionCarriesIndirectLight(_settings)
         ? gpu.PixelFormat.r16g16b16a16Float
         : _aoFormat;
+
+    final svgfState = _svgfState;
+    final currentToPrev = _currentToPreviousViewProjection;
+    final projection = _projection;
+    if (_settings.temporalDenoise &&
+        svgfState != null &&
+        currentToPrev != null &&
+        projection != null) {
+      final indirect = ambientOcclusionCarriesIndirectLight(_settings);
+      final bent = ambientOcclusionCarriesBentNormals(_settings);
+      final packMode = indirect
+          ? SvgfOutputPackMode.ssgiAlphaDither
+          : bent
+          ? SvgfOutputPackMode.aoBentNormal
+          : SvgfOutputPackMode.aoDepthPack;
+      final velocity = context.blackboard.get<gpu.Texture>(
+        kVelocityBlackboardKey,
+      );
+      final denoised = executeSvgfDenoise(
+        context: context,
+        rawSignal: raw,
+        linearDepth: linearDepth,
+        velocityTexture: velocity,
+        history: svgfState,
+        config: SvgfDenoiseConfig(
+          temporalBlend: _settings.temporalBlend,
+          iterations: _settings.denoiseIterations,
+          hasNormals: linearDepth.format == gpu.PixelFormat.r32g32b32a32Float,
+          lumaMode: indirect ? SvgfLumaMode.rgb : SvgfLumaMode.red,
+          finalPackMode: packMode,
+          finalFormat: blurFormat,
+        ),
+        currentToPreviousViewProjection: currentToPrev,
+        projection: projection,
+        currentJitterNdc: _currentJitterNdc,
+        previousJitterNdc: _previousJitterNdc,
+        debugPrefix: 'ao',
+      );
+      context.texturePool.releaseScoped(raw);
+      context.blackboard.set(kSsaoTextureBlackboardKey, denoised);
+      return;
+    }
 
     // The floor of the blur's depth tolerance, which is otherwise relative to
     // depth. Keeps close-up and orthographic surfaces filtering.

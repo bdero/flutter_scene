@@ -98,4 +98,33 @@ class ScreenSpaceReflectionsSettings {
   /// A diagnostic visualization to render instead of the composited image.
   /// Defaults to [SsrDebugView.composite] (the normal output).
   SsrDebugView debugView = SsrDebugView.composite;
+
+  /// Enables stochastic VNDF GGX microfacet importance sampling and per-frame
+  /// ray-start jitter so rough surfaces trace physically shaped glossy cones.
+  /// Off by default (preserves deterministic mirror ray marching). Pair with
+  /// [temporalDenoise] for clean glossy reflections.
+  bool stochastic = false;
+
+  /// Trims the extreme grazing tail of the GGX microfacet distribution when
+  /// [stochastic] is enabled (`0.0` unbiased, `0.2` default, clamped to
+  /// `0.0..0.95`), reducing high-variance fireflies on rough surfaces.
+  double ggxBias = 0.2;
+
+  /// Upper perceptual roughness bound where screen-space reflections fade out
+  /// into environment reflections. Defaults to `0.6` (clamped to `0.05..1.0`).
+  double maxRoughness = 0.6;
+
+  /// Enables temporal reprojection and variance-guided a-trous spatial
+  /// denoising (SVGF) on the reflection buffer before compositing. Off by
+  /// default (zero extra history memory or velocity pass).
+  bool temporalDenoise = false;
+
+  /// Number of a-trous spatial wavelet iterations when [temporalDenoise] is
+  /// enabled, clamped to `1..5`. Defaults to `3`.
+  int denoiseIterations = 3;
+
+  /// Replaces the underlying specular contribution proportionally to hit
+  /// confidence instead of layering reflections additively over glossy
+  /// environment reflections. Defaults to `false`.
+  bool replaceEnvironmentSpecular = false;
 }
