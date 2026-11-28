@@ -26,6 +26,8 @@ export 'src/gpu/external_targets.dart'
         textureToPlatformImage,
         wrapExternalColorTarget;
 
+export 'src/gpu/storage_buffer.dart' show StorageBuffer;
+
 export 'src/gpu/gpu.dart'
     show
         Shader,
@@ -33,7 +35,22 @@ export 'src/gpu/gpu.dart'
         loadShaderLibraryAsync,
         Texture,
         PixelFormat,
+        StorageMode,
+        DeviceBuffer,
+        BufferView,
         ExternalTargetHandleKind,
+        // Compute pipeline and pass primitives.
+        supportsCompute,
+        computeLimits,
+        GpuComputeLimits,
+        GpuComputePipeline,
+        GpuComputePass,
+        GpuStorageBufferSlot,
+        createComputePipeline,
+        createComputePass,
+        getStorageBufferSlot,
+        supportsRenderStorageBuffers,
+        bindRenderPassStorageBuffer,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,

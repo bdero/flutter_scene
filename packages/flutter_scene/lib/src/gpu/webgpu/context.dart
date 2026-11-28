@@ -219,7 +219,9 @@ final class _WebGpuContext extends GpuContext {
         (
           binding: e['binding']! as int,
           kind: e.containsKey('buffer')
-              ? _EntryKind.uniform
+              ? ((e['buffer'] as Map?)?['type'] == 'read-only-storage'
+                    ? _EntryKind.storage
+                    : _EntryKind.uniform)
               : e.containsKey('texture')
               ? _EntryKind.texture
               : _EntryKind.sampler,

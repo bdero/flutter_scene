@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -218,6 +219,43 @@ enum SubSceneDepthMode {
 
   /// Render without a depth attachment.
   none,
+}
+
+/// Describes one compute shader dispatch inside a [RenderPassContext] compute
+/// pass (`dispatchCompute` or `dispatchComputeBatch`).
+/// {@category Rendering}
+class ComputeDispatch {
+  /// Creates a compute dispatch descriptor.
+  const ComputeDispatch({
+    required this.pipeline,
+    this.workgroupCountX = 1,
+    this.workgroupCountY = 1,
+    this.workgroupCountZ = 1,
+    this.storageBuffers = const {},
+    this.uniforms = const {},
+    this.textures = const {},
+    this.samplers = const {},
+  });
+
+  /// The compiled compute pipeline to run.
+  final gpu.GpuComputePipeline pipeline;
+
+  /// Number of workgroups along X, Y, and Z.
+  final int workgroupCountX;
+  final int workgroupCountY;
+  final int workgroupCountZ;
+
+  /// Storage buffer bindings keyed by shader block name.
+  final Map<String, StorageBuffer> storageBuffers;
+
+  /// Uniform block bindings keyed by shader uniform struct name.
+  final Map<String, ByteData> uniforms;
+
+  /// Sampled texture bindings keyed by shader texture name.
+  final Map<String, gpu.Texture> textures;
+
+  /// Optional sampler overrides for entries in [textures].
+  final Map<String, gpu.SamplerOptions> samplers;
 }
 
 /// A persistent ping-pong texture pair managed per view for a
@@ -1042,6 +1080,69 @@ class RenderPassContext {
     if (isChainPass) {
       _wrote = true;
     }
+  }
+
+  /// Dispatches a single compute shader pass in this render-graph stage.
+  ///
+  /// Throws [UnsupportedError] when `gpu.supportsCompute` is false. Prefer
+  /// [dispatchComputeBatch] when running multiple sequential compute kernels so
+  /// they share one command buffer and pass encoder.
+  void dispatchCompute(
+    gpu.GpuComputePipeline pipeline, {
+    int workgroupCountX = 1,
+    int workgroupCountY = 1,
+    int workgroupCountZ = 1,
+    Map<String, StorageBuffer> storageBuffers = const {},
+    Map<String, ByteData> uniforms = const {},
+    Map<String, gpu.Texture> textures = const {},
+    Map<String, gpu.SamplerOptions> samplers = const {},
+  }) => dispatchComputeBatch([
+    ComputeDispatch(
+      pipeline: pipeline,
+      workgroupCountX: workgroupCountX,
+      workgroupCountY: workgroupCountY,
+      workgroupCountZ: workgroupCountZ,
+      storageBuffers: storageBuffers,
+      uniforms: uniforms,
+      textures: textures,
+      samplers: samplers,
+    ),
+  ]);
+
+  /// Dispatches an ordered batch of compute kernels inside one command buffer
+  /// and compute pass encoder. Each dispatch's writes are visible to subsequent
+  /// dispatches and downstream render passes.
+  void dispatchComputeBatch(List<ComputeDispatch> dispatches) {
+    if (dispatches.isEmpty) return;
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final pass = gpu.createComputePass(commandBuffer);
+    for (final job in dispatches) {
+      final shader = job.pipeline.shader;
+      pass.clearBindings();
+      pass.bindPipeline(job.pipeline);
+      for (final entry in job.storageBuffers.entries) {
+        final slot = gpu.getStorageBufferSlot(shader, entry.key);
+        pass.bindStorageBuffer(slot, entry.value.asBufferView());
+      }
+      for (final entry in job.uniforms.entries) {
+        final view = _context.transientsBuffer.emplace(entry.value);
+        pass.bindUniform(shader.cachedUniformSlot(entry.key), view);
+      }
+      for (final entry in job.textures.entries) {
+        pass.bindTexture(
+          shader.cachedUniformSlot(entry.key),
+          entry.value,
+          sampler: job.samplers[entry.key] ?? _linearClamp,
+        );
+      }
+      pass.dispatch(
+        job.workgroupCountX,
+        job.workgroupCountY,
+        job.workgroupCountZ,
+      );
+    }
+    pass.end();
+    rendererSubmissions.submit(commandBuffer);
   }
 }
 

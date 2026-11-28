@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show debugPrint, internal, setEquals, visibleForTesting;
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
@@ -536,6 +537,40 @@ class ShaderMaterial extends Material {
   /// All currently-bound vertex sampler names, in insertion order.
   Iterable<String> get vertexTextureNames => _vertexTextures.keys;
 
+  final Map<String, StorageBuffer> _storageBuffers = {};
+  final Map<String, StorageBuffer> _vertexStorageBuffers = {};
+
+  Map<String, StorageBuffer> _storageBuffersFor(ShaderStage stage) =>
+      stage == ShaderStage.vertex ? _vertexStorageBuffers : _storageBuffers;
+
+  /// Assigns a read-only [StorageBuffer] to a shader storage-buffer binding by
+  /// [name]. Pass null to clear.
+  void setStorageBuffer(
+    String name,
+    StorageBuffer? buffer, {
+    ShaderStage stage = ShaderStage.fragment,
+  }) {
+    final map = _storageBuffersFor(stage);
+    if (buffer == null) {
+      map.remove(name);
+    } else {
+      map[name] = buffer;
+    }
+  }
+
+  /// Returns the [StorageBuffer] currently bound to [name] for [stage], or
+  /// null when none is bound.
+  StorageBuffer? getStorageBuffer(
+    String name, {
+    ShaderStage stage = ShaderStage.fragment,
+  }) => _storageBuffersFor(stage)[name];
+
+  /// All currently-bound fragment storage buffer names, in insertion order.
+  Iterable<String> get storageBufferNames => _storageBuffers.keys;
+
+  /// All currently-bound vertex storage buffer names, in insertion order.
+  Iterable<String> get vertexStorageBufferNames => _vertexStorageBuffers.keys;
+
   @override
   bool isOpaque() => isOpaqueOverride;
 
@@ -623,6 +658,12 @@ class ShaderMaterial extends Material {
               defaultSamplerOptions,
         ),
       );
+    }
+    final storageBuffers = _storageBuffersFor(stage);
+    for (final name in storageBuffers.keys) {
+      final storage = storageBuffers[name]!;
+      final slot = gpu.getStorageBufferSlot(shader, name);
+      gpu.bindRenderPassStorageBuffer(pass, slot, storage.asBufferView());
     }
   }
 
