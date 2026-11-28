@@ -3,7 +3,8 @@ import 'package:flutter_scene/scene.dart' show Node, Scene;
 import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The sounds the demos play, loaded once per audio engine.
+/// The sounds the demos play, loaded once per audio engine. The footstep
+/// is the interface click of the buses demo.
 typedef Sounds = ({AudioClip footstep, AudioClip gunshot, AudioClip siren});
 
 /// The scene and the audio engine shared by every demo.
@@ -52,12 +53,15 @@ final class AudioStack extends ChangeNotifier {
   Future<void> start({bool lowLatency = false}) async {
     _lowLatency = lowLatency;
     _error = null;
-    // The render-ahead ring mixes a new sound into audio not played yet, so
-    // it is heard about one device period (512 frames, about 12 ms) after it
-    // was played instead of up to one 2048-frame mix buffer.
+    // A 1024-frame mix buffer (about 23 ms at 44.1 kHz). The render-ahead
+    // ring mixes that far ahead, and a new sound is mixed into audio not
+    // played yet, so it can be heard about one device period after it was
+    // played. Four device periods per ring (256 frames, about 6 ms) is the
+    // ratio flutter_soloud's own setup uses (2048 and 512).
     final engine = SoloudAudioEngine(
-      renderAheadFrames: lowLatency ? 2048 : null,
-      devicePeriodFrames: lowLatency ? 512 : null,
+      bufferSize: 1024,
+      renderAheadFrames: lowLatency ? 1024 : null,
+      devicePeriodFrames: lowLatency ? 256 : null,
     );
     _engine = engine;
     scene.root.addComponent(engine);
