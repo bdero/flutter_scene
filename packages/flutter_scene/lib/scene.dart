@@ -362,6 +362,7 @@ export 'src/post_process/post_process.dart'
         BloomSettings,
         ChromaticAberrationSettings,
         ColorGradingSettings,
+        ColorGradingSpace,
         FilmGrainSettings,
         LensFlareSettings,
         PostProcessSettings,

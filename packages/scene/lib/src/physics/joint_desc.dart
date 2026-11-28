@@ -76,7 +76,9 @@ sealed class JointDesc {
   final bool collisionsEnabled;
 }
 
-/// Welds the two bodies at their current relative pose.
+/// Welds the two bodies at their current relative pose. Positive
+/// [linearHertz] or [angularHertz] makes the weld a soft spring on backends
+/// that support compliant welds (0 is rigid).
 /// {@category Physics}
 class FixedJointDesc extends JointDesc {
   FixedJointDesc({
@@ -84,12 +86,51 @@ class FixedJointDesc extends JointDesc {
     required super.bodyB,
     Vector3? localAnchorA,
     Vector3? localAnchorB,
+    this.linearHertz = 0.0,
+    this.angularHertz = 0.0,
+    this.linearDampingRatio = 0.0,
+    this.angularDampingRatio = 0.0,
     super.collisionsEnabled,
   }) : localAnchorA = localAnchorA ?? Vector3.zero(),
        localAnchorB = localAnchorB ?? Vector3.zero();
 
   final Vector3 localAnchorA;
   final Vector3 localAnchorB;
+  final double linearHertz;
+  final double angularHertz;
+  final double linearDampingRatio;
+  final double angularDampingRatio;
+}
+
+/// Holds two anchors at [length] apart, optionally with a spring, length
+/// limits ([minLength]..[maxLength]), or a linear motor.
+/// {@category Physics}
+class DistanceJointDesc extends JointDesc {
+  DistanceJointDesc({
+    required super.bodyA,
+    required super.bodyB,
+    required this.length,
+    Vector3? localAnchorA,
+    Vector3? localAnchorB,
+    this.minLength,
+    this.maxLength,
+    this.springHertz,
+    this.springDampingRatio = 0.0,
+    this.motorTargetVelocity,
+    this.motorMaxForce,
+    super.collisionsEnabled,
+  }) : localAnchorA = localAnchorA ?? Vector3.zero(),
+       localAnchorB = localAnchorB ?? Vector3.zero();
+
+  final double length;
+  final Vector3 localAnchorA;
+  final Vector3 localAnchorB;
+  final double? minLength;
+  final double? maxLength;
+  final double? springHertz;
+  final double springDampingRatio;
+  final double? motorTargetVelocity;
+  final double? motorMaxForce;
 }
 
 /// A ball-and-socket constraint at the local anchors.

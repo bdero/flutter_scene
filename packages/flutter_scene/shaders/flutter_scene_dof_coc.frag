@@ -16,6 +16,8 @@ uniform CocInfo {
   vec4 params0;
   // xy: full-res texel size   z: 1 for an orthographic camera   w: unused
   vec4 params1;
+  // x: focusNear   y: focusFar   z: 1 for backgroundOnly   w: unused
+  vec4 params2;
 }
 coc_info;
 
@@ -24,12 +26,15 @@ in vec2 v_uv;
 out vec4 frag_color;
 
 float CocAt(float depth) {
-  float focus = coc_info.params0.y;
+  float focus = clamp(depth, coc_info.params2.x, coc_info.params2.y);
   // An orthographic camera has no eye to divide by, so it takes the thin-lens
-  // term's first-order form around the focus plane, (d - S) / S.
+  // term's first-order form around the focus range, (d - S) / S.
   float coc = coc_info.params1.z > 0.5
       ? coc_info.params0.x * (depth - focus) / max(focus, 1e-4)
       : coc_info.params0.x * (1.0 - focus / max(depth, 1e-4));
+  if (coc_info.params2.z > 0.5) {
+    coc = max(coc, 0.0);
+  }
   coc = clamp(coc, -coc_info.params0.z, coc_info.params0.w);
   return abs(coc) < 1.0 ? 0.0 : coc;
 }

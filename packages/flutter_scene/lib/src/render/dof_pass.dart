@@ -123,14 +123,18 @@ class DofPass extends RenderGraphPass {
               ? projection.scaleY / math.max(_settings.focusDistance, 1e-4)
               : projection.scaleY,
         );
-    final cocInfo = Float32List(8)
+    final (focusNear, focusFar) = _settings.resolveFocusRange();
+    final cocInfo = Float32List(12)
       ..[0] = _settings.cocScale(fovRadiansY, halfHeight.toDouble())
       ..[1] = _settings.focusDistance
       ..[2] = _settings.maxForegroundBlur
       ..[3] = _settings.maxBackgroundBlur
       ..[4] = 1.0 / fullWidth
       ..[5] = 1.0 / fullHeight
-      ..[6] = projection.orthographicFlag;
+      ..[6] = projection.orthographicFlag
+      ..[8] = focusNear
+      ..[9] = focusFar
+      ..[10] = _settings.backgroundOnly ? 1.0 : 0.0;
     _draw(
       context,
       _cocShader,
@@ -142,34 +146,38 @@ class DofPass extends RenderGraphPass {
 
     // 2. Near-field CoC dilation, so foreground blur crosses silhouettes: the
     // largest near CoC within the foreground radius, horizontally then
-    // vertically.
-    final nearRow = acquire('dof_near_coc_row');
-    final nearCoc = acquire('dof_near_coc');
-    final radius = _settings.maxForegroundBlur;
-    _draw(
-      context,
-      _dilateShader,
-      target: nearRow,
-      uniforms: {
-        'DilateInfo': Float32List(4)
-          ..[0] = radius
-          ..[1] = 1.0 / halfWidth,
-      },
-      textures: {'coc_color': cocColor},
-    );
-    _draw(
-      context,
-      _dilateShader,
-      target: nearCoc,
-      uniforms: {
-        'DilateInfo': Float32List(4)
-          ..[0] = radius
-          ..[2] = 1.0 / halfHeight
-          ..[3] = 1,
-      },
-      textures: {'coc_color': nearRow},
-    );
-    context.texturePool.releaseScoped(nearRow);
+    // vertically. Skipped entirely in backgroundOnly mode.
+    gpu.Texture? nearCoc;
+    if (!_settings.backgroundOnly) {
+      final nearRow = acquire('dof_near_coc_row');
+      final dilated = acquire('dof_near_coc');
+      final radius = _settings.maxForegroundBlur;
+      _draw(
+        context,
+        _dilateShader,
+        target: nearRow,
+        uniforms: {
+          'DilateInfo': Float32List(4)
+            ..[0] = radius
+            ..[1] = 1.0 / halfWidth,
+        },
+        textures: {'coc_color': cocColor},
+      );
+      _draw(
+        context,
+        _dilateShader,
+        target: dilated,
+        uniforms: {
+          'DilateInfo': Float32List(4)
+            ..[0] = radius
+            ..[2] = 1.0 / halfHeight
+            ..[3] = 1,
+        },
+        textures: {'coc_color': nearRow},
+      );
+      context.texturePool.releaseScoped(nearRow);
+      nearCoc = dilated;
+    }
 
     // 3. The bokeh gather. The kernel block is memoized on the settings
     // object against the shape parameters (this pass is rebuilt every frame),
@@ -182,10 +190,12 @@ class DofPass extends RenderGraphPass {
       uniforms: {
         'GatherInfo': _settings.gatherInfoBlock(halfWidth, halfHeight),
       },
-      textures: {'coc_color': cocColor, 'near_coc': nearCoc},
+      textures: {'coc_color': cocColor, 'near_coc': nearCoc ?? cocColor},
     );
     context.texturePool.releaseScoped(cocColor);
-    context.texturePool.releaseScoped(nearCoc);
+    if (nearCoc != null) {
+      context.texturePool.releaseScoped(nearCoc);
+    }
 
     // 4. Postfilter (skipped on the low tier).
     var dof = gathered;

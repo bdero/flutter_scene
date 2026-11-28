@@ -1,5 +1,8 @@
+import 'dart:ui' show Color;
+
 import 'package:vector_math/vector_math.dart';
 
+import 'package:flutter_scene/src/color_conversion.dart';
 import 'package:flutter_scene/src/post_process/color_lut.dart';
 import 'package:flutter_scene/src/post_process/post_effect.dart';
 
@@ -33,8 +36,19 @@ class PostProcessSettings {
   final List<PostEffect> customEffects = [];
 }
 
+/// Working space used for contrast and tonal curves in [ColorGradingSettings].
+/// {@category Rendering}
+enum ColorGradingSpace {
+  /// Linear scene-referred HDR space. The default.
+  linear,
+
+  /// Log-encoded HDR space around [ColorGradingSettings.contrastPivot], giving
+  /// filmic highlight roll-off without clipping bright speculars.
+  log,
+}
+
 /// Color grading applied to the linear HDR scene color, before exposure
-/// and tone mapping.
+/// and tone mapping (with optional post-tonemap split toning).
 ///
 /// The defaults are neutral: with [enabled] off, or every field left at
 /// its default, the image is unchanged.
@@ -43,23 +57,33 @@ class ColorGradingSettings {
   /// Whether color grading runs. Off by default.
   bool enabled = false;
 
+  /// Working space for contrast shaping; see [ColorGradingSpace].
+  ColorGradingSpace workingSpace = ColorGradingSpace.linear;
+
   /// Overall color multiplier. `1.0` is neutral.
   double brightness = 1.0;
 
-  /// Contrast around mid-gray. `1.0` is neutral. Higher values raise
+  /// Contrast around [contrastPivot]. `1.0` is neutral. Higher values raise
   /// contrast, lower values flatten it.
   double contrast = 1.0;
+
+  /// Linear luminance pivot for [contrast]. Defaults to `0.18` (18% mid-gray).
+  double contrastPivot = 0.18;
 
   /// Color saturation. `1.0` is neutral, `0.0` is grayscale, higher
   /// values are more saturated.
   double saturation = 1.0;
 
-  /// White-balance temperature, from `-1` to `1`. Positive is warmer
-  /// (more red, less blue), negative is cooler.
+  /// Adaptive saturation (`-1` to `1`) that boosts muted colors more than
+  /// already-saturated colors. `0.0` is neutral.
+  double vibrance = 0.0;
+
+  /// White-balance temperature, from `-1` to `1`. Positive is warmer,
+  /// negative is cooler (applied via luminance-normalized LMS adaptation).
   double temperature = 0.0;
 
-  /// White-balance tint, from `-1` to `1`. Positive adds green, negative
-  /// adds magenta.
+  /// White-balance tint, from `-1` to `1`. Positive shifts toward green,
+  /// negative toward magenta.
   double tint = 0.0;
 
   /// Per-channel shadow offset (lift). `(0, 0, 0)` is neutral.
@@ -70,6 +94,42 @@ class ColorGradingSettings {
 
   /// Per-channel highlight scale (gain). `(1, 1, 1)` is neutral.
   Vector3 gain = Vector3.all(1.0);
+
+  /// Per-channel luminance-band shadow tint multiplier. `(1, 1, 1)` is neutral.
+  Vector3 shadows = Vector3.all(1.0);
+
+  /// Per-channel luminance-band midtone tint multiplier. `(1, 1, 1)` is neutral.
+  Vector3 midtones = Vector3.all(1.0);
+
+  /// Per-channel luminance-band highlight tint multiplier. `(1, 1, 1)` is neutral.
+  Vector3 highlights = Vector3.all(1.0);
+
+  /// Luminance where the shadows band is full strength.
+  double shadowsStart = 0.0;
+
+  /// Luminance where the shadows band fades out into midtones.
+  double shadowsEnd = 0.3;
+
+  /// Luminance where the highlights band begins fading in from midtones.
+  double highlightsStart = 0.55;
+
+  /// Luminance where the highlights band reaches full strength.
+  double highlightsEnd = 1.0;
+
+  /// Post-tonemap chroma-only split-toning tint for shadows (linear RGB).
+  /// `(0.5, 0.5, 0.5)` is neutral.
+  Vector3 splitToningShadows = Vector3.all(0.5);
+
+  /// Post-tonemap chroma-only split-toning tint for highlights (linear RGB).
+  /// `(0.5, 0.5, 0.5)` is neutral.
+  Vector3 splitToningHighlights = Vector3.all(0.5);
+
+  /// Split-toning crossover balance, from `-1` (more highlights) to `1`
+  /// (more shadows). `0.0` is centered.
+  double splitToningBalance = 0.0;
+
+  /// Strength of post-tonemap split toning (`0` to `1`). `0.0` disables it.
+  double splitToningStrength = 0.0;
 
   /// A 3D lookup-table film look applied after tone mapping, or null for
   /// none. Applies independently of [enabled] (the parametric controls
@@ -91,21 +151,33 @@ class ChromaticAberrationSettings {
   double intensity = 0.2;
 }
 
-/// Darkens the image toward the edges, after tone mapping.
+/// Darkens or tints the image toward the edges, after tone mapping.
 /// {@category Rendering}
 class VignetteSettings {
   /// Whether the vignette runs. Off by default.
   bool enabled = false;
 
-  /// How dark the edges become. `0` is none, `1` is fully dark.
+  /// How strongly the edges blend toward [color]. `0` is none, `1` is full.
   double intensity = 0.5;
 
-  /// Where the darkening begins, measured from the center. Smaller values
-  /// darken more of the image.
+  /// Where the falloff begins, measured from [center]. Smaller values
+  /// affect more of the image.
   double radius = 0.75;
 
-  /// Softness of the falloff from clear to dark.
+  /// Softness of the falloff from clear to tinted/dark.
   double smoothness = 0.5;
+
+  /// Normalized UV center of the vignette (`(0.5, 0.5)` is screen center).
+  Vector2 center = Vector2(0.5, 0.5);
+
+  /// Shape roundness (`1.0` circular, `0.0` boxy/squircle).
+  double roundness = 1.0;
+
+  /// Linear RGB edge tint color. `(0, 0, 0)` (black) darkens the edges.
+  Vector3 color = Vector3.zero();
+
+  /// Sets [color] from a Flutter [Color], decoding it from sRGB to linear.
+  void setColor(Color value) => color = value.toLinearRgb();
 }
 
 /// Adds animated noise over the final image, after tone mapping.

@@ -10,6 +10,7 @@ library;
 export 'src/physics/basic_simulation.dart' show BasicSimulation;
 export 'src/physics/joint_desc.dart'
     show
+        DistanceJointDesc,
         FixedJointDesc,
         GenericJointDesc,
         JointAxis,

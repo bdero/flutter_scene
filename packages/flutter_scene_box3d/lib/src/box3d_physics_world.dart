@@ -42,6 +42,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   // and to its owning body handle.
   final Map<int, b3.Box3dShape> _shapes = {};
   final Map<int, int> _shapeOwners = {};
+  final Set<int> _triggerShapes = {};
 
   final Map<int, b3.Box3dJoint> _joints = {};
   int _nextJointHandle = 1;
@@ -100,6 +101,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     for (final shapeHandle in record.shapeHandles) {
       _shapes.remove(shapeHandle);
       _shapeOwners.remove(shapeHandle);
+      _triggerShapes.remove(shapeHandle);
     }
     record.body.destroy();
   }
@@ -191,6 +193,14 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   ) => _body(bodyHandle).setTransform(translation, rotation);
 
   @override
+  void setBodyPose(int bodyHandle, Vector3 translation, Quaternion rotation) {
+    final record = _record(bodyHandle);
+    record.body.setTransform(translation, rotation);
+    record.body.wakeUp();
+    record.resyncPoses();
+  }
+
+  @override
   void applyForce(int bodyHandle, Vector3 force, {Vector3? atWorldPoint}) =>
       _body(bodyHandle).applyForce(force, point: atWorldPoint);
 
@@ -250,6 +260,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
       b3Shape.sensorEventsEnabled = true;
       _shapes[b3Shape.handle] = b3Shape;
       _shapeOwners[b3Shape.handle] = bodyHandle;
+      if (isTrigger) _triggerShapes.add(b3Shape.handle);
       record.shapeHandles.add(b3Shape.handle);
       handles.add(b3Shape.handle);
     }
@@ -260,14 +271,25 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   void destroyCollider(int colliderHandle) {
     final shape = _shapes.remove(colliderHandle);
     if (shape == null) return;
+    _triggerShapes.remove(colliderHandle);
     final owner = _shapeOwners.remove(colliderHandle);
-    _bodies[owner]?.shapeHandles.remove(colliderHandle);
+    final ownerRecord = owner == null ? null : _bodies[owner];
+    ownerRecord?.shapeHandles.remove(colliderHandle);
     shape.destroy();
+    if (ownerRecord != null && ownerRecord.type == BodyType.dynamic_) {
+      ownerRecord.body.recomputeMass();
+    }
   }
 
   @override
-  void setColliderMaterial(int colliderHandle, PhysicsMaterial material) =>
-      _shape(colliderHandle).setMaterial(_b3Material(material));
+  void setColliderMaterial(int colliderHandle, PhysicsMaterial material) {
+    _shape(colliderHandle).setMaterial(_b3Material(material));
+    final owner = _shapeOwners[colliderHandle];
+    final ownerRecord = owner == null ? null : _bodies[owner];
+    if (ownerRecord != null && ownerRecord.type == BodyType.dynamic_) {
+      ownerRecord.body.recomputeMass();
+    }
+  }
 
   @override
   void setColliderFilter(int colliderHandle, int layer, int mask) =>
@@ -495,6 +517,25 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
             rotation: Quaternion.fromRotation(relative.getRotation()),
           ),
           collideConnected: desc.collisionsEnabled,
+          linearHertz: desc.linearHertz,
+          angularHertz: desc.angularHertz,
+          linearDampingRatio: desc.linearDampingRatio,
+          angularDampingRatio: desc.angularDampingRatio,
+        );
+      case DistanceJointDesc():
+        return _world.createDistanceJoint(
+          bodyA,
+          bodyB,
+          length: desc.length,
+          frameA: b3.Box3dFrame(position: desc.localAnchorA),
+          frameB: b3.Box3dFrame(position: desc.localAnchorB),
+          collideConnected: desc.collisionsEnabled,
+          minLength: desc.minLength,
+          maxLength: desc.maxLength,
+          springHertz: desc.springHertz,
+          springDampingRatio: desc.springDampingRatio,
+          motorSpeed: desc.motorTargetVelocity,
+          maxMotorForce: desc.motorMaxForce,
         );
       case SphericalJointDesc():
         return _world.createSphericalJoint(
@@ -561,9 +602,31 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   // --- Queries ---------------------------------------------------------------
   //
   // box3d's category/mask filter matches the contract's layer/mask
-  // semantics. The include* body-type flags are not part of box3d's query
-  // filter; TODO(box3d-query-typefilter) apply them by post-filtering hits
-  // on the owning body type once bodies expose it here.
+  // semantics; body-type and trigger flags are post-filtered against the
+  // tracked owner records and trigger set.
+  // TODO(box3d-ffi): expose contactHertz, joint constraint force queries,
+  // world inverse rotational inertia, and hit-event approach speed once the
+  // box3d C/WASM package exports those symbols.
+
+  bool _matchesQueryFilter(
+    int shapeHandle, {
+    required bool includeFixed,
+    required bool includeKinematic,
+    required bool includeDynamic,
+    required bool includeTriggers,
+  }) {
+    if (!includeTriggers && _triggerShapes.contains(shapeHandle)) {
+      return false;
+    }
+    final owner = _shapeOwners[shapeHandle];
+    final record = owner == null ? null : _bodies[owner];
+    if (record == null) return true;
+    return switch (record.type) {
+      BodyType.fixed => includeFixed,
+      BodyType.kinematic => includeKinematic,
+      BodyType.dynamic_ => includeDynamic,
+    };
+  }
 
   @override
   SimRaycastHit? raycast(
@@ -575,13 +638,31 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     bool includeDynamic = true,
     bool includeTriggers = false,
   }) {
-    final hit = _world.raycast(
-      ray.origin,
-      ray.direction,
-      maxDistance: maxDistance.isFinite ? maxDistance : 1e6,
-      mask: layerMask,
+    final allTypes = includeFixed && includeKinematic && includeDynamic;
+    if (allTypes && includeTriggers) {
+      final hit = _world.raycast(
+        ray.origin,
+        ray.direction,
+        maxDistance: maxDistance.isFinite ? maxDistance : 1e6,
+        mask: layerMask,
+      );
+      return hit == null ? null : _raycastHit(hit);
+    }
+    final hits = raycastAll(
+      ray,
+      maxDistance: maxDistance,
+      layerMask: layerMask,
+      includeFixed: includeFixed,
+      includeKinematic: includeKinematic,
+      includeDynamic: includeDynamic,
+      includeTriggers: includeTriggers,
     );
-    return hit == null ? null : _raycastHit(hit);
+    if (hits.isEmpty) return null;
+    SimRaycastHit best = hits.first;
+    for (var i = 1; i < hits.length; i++) {
+      if (hits[i].distance < best.distance) best = hits[i];
+    }
+    return best;
   }
 
   @override
@@ -600,7 +681,17 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
       maxDistance: maxDistance.isFinite ? maxDistance : 1e6,
       mask: layerMask,
     );
-    return [for (final h in hits) _raycastHit(h)];
+    return [
+      for (final h in hits)
+        if (_matchesQueryFilter(
+          h.shape,
+          includeFixed: includeFixed,
+          includeKinematic: includeKinematic,
+          includeDynamic: includeDynamic,
+          includeTriggers: includeTriggers,
+        ))
+          _raycastHit(h),
+    ];
   }
 
   @override
@@ -614,7 +705,14 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     bool includeTriggers = false,
   }) => [
     for (final handle in _world.overlapSphere(center, radius, mask: layerMask))
-      SimOverlapHit(colliderHandle: handle),
+      if (_matchesQueryFilter(
+        handle,
+        includeFixed: includeFixed,
+        includeKinematic: includeKinematic,
+        includeDynamic: includeDynamic,
+        includeTriggers: includeTriggers,
+      ))
+        SimOverlapHit(colliderHandle: handle),
   ];
 
   @override
@@ -634,7 +732,14 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
       rotation: rotation,
       mask: layerMask,
     ))
-      SimOverlapHit(colliderHandle: handle),
+      if (_matchesQueryFilter(
+        handle,
+        includeFixed: includeFixed,
+        includeKinematic: includeKinematic,
+        includeDynamic: includeDynamic,
+        includeTriggers: includeTriggers,
+      ))
+        SimOverlapHit(colliderHandle: handle),
   ];
 
   @override
@@ -778,6 +883,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     _bodies.clear();
     _shapes.clear();
     _shapeOwners.clear();
+    _triggerShapes.clear();
     _joints.clear();
     _world.dispose();
   }
