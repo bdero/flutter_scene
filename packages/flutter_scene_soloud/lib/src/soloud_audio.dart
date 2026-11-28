@@ -40,6 +40,22 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// These options take effect only when this engine initializes SoLoud; an
 /// instance the app already started keeps its own settings.
+///
+/// ## Buses and the output device
+///
+/// Every bus, the master bus included, is a native SoLoud mixing bus, so a
+/// bus volume change is one call whatever the number of voices on it. SoLoud
+/// counts a bus as a playing voice even while it is silent, so the output
+/// device keeps running while the engine is mounted: a sound that follows a
+/// silence does not wait for the device to start again. Each bus takes one
+/// voice, added on top of [maxActiveVoices].
+///
+/// With [pauseWhenBackgrounded], the engine pauses the master bus and stops
+/// the output device while the app is in the background, and starts both
+/// again when it returns. Sounds played directly through SoLoud, outside
+/// the engine's buses, are suspended with the device too: set
+/// [pauseWhenBackgrounded] to false to keep audio running in the
+/// background.
 // TODO(audio): configure the platform audio session (iOS category,
 // Android focus) instead of only pausing on lifecycle changes.
 class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
@@ -56,7 +72,8 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// scenes with many emitters.
   final int maxActiveVoices;
 
-  /// Pause all live voices while the app is backgrounded.
+  /// Whether to silence the engine and stop the output device while the app
+  /// is in the background (see "Buses and the output device" above).
   final bool pauseWhenBackgrounded;
 
   /// Mix buffer size in frames, or null for SoLoud's default of 2048 (about
@@ -100,8 +117,18 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   final Completer<void> _ready = Completer<void>();
   bool _observing = false;
 
-  late final SoloudAudioBus _master = SoloudAudioBus._(this, 'master', null);
+  // Every bus of this engine, the master first, in creation order, so a
+  // parent always comes before its children.
+  final List<SoloudAudioBus> _buses = [];
+  late final SoloudAudioBus _master = _track(
+    SoloudAudioBus._(this, 'master', null),
+  );
   final Set<SoloudAudioVoice> _liveVoices = {};
+
+  SoloudAudioBus _track(SoloudAudioBus bus) {
+    _buses.add(bus);
+    return bus;
+  }
 
   @override
   String get backendName => 'soloud';
@@ -110,8 +137,11 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   AudioBus get masterBus => _master;
 
   @override
-  AudioBus onCreateBus(String name, AudioBus parent) =>
-      SoloudAudioBus._(this, name, parent as SoloudAudioBus);
+  AudioBus onCreateBus(String name, AudioBus parent) {
+    final bus = _track(SoloudAudioBus._(this, name, parent as SoloudAudioBus));
+    if (_ready.isCompleted && isMounted) bus._running();
+    return bus;
+  }
 
   @override
   Future<void> onLoad() async {
@@ -126,11 +156,16 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
         devicePeriodFrames: devicePeriodFrames,
       );
     }
-    _soloud.setMaxActiveVoiceCount(maxActiveVoices);
-    _master._pushNative();
+    _startBuses();
     WidgetsBinding.instance.addObserver(this);
     _observing = true;
     _ready.complete();
+  }
+
+  @override
+  void onMount() {
+    // The first mount starts the buses once SoLoud is ready, in onLoad.
+    if (_ready.isCompleted) _startBuses();
   }
 
   @override
@@ -139,7 +174,30 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       voice.stop();
     }
     _liveVoices.clear();
+    // Children first: disposing a bus also stops the buses inside it.
+    for (final bus in _buses.reversed) {
+      bus._dispose();
+    }
+    _updateVoiceLimit();
   }
+
+  void _startBuses() {
+    for (final bus in _buses) {
+      bus._running();
+    }
+  }
+
+  // The buses are voices too, so they come on top of maxActiveVoices.
+  void _updateVoiceLimit() {
+    if (!_soloud.isInitialized) return;
+    final running = _buses.where((bus) => bus._bus != null).length;
+    _soloud.setMaxActiveVoiceCount(
+      (maxActiveVoices + running).clamp(1, _maxVoiceCount),
+    );
+  }
+
+  // SoLoud ignores a voice limit above this.
+  static const int _maxVoiceCount = 1023;
 
   @override
   void onDetach() {
@@ -270,49 +328,38 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _liveVoices.removeWhere((voice) => !voice.isPlaying);
   }
 
-  // Voices already paused by the user stay paused across a background
-  // round trip; only the ones this observer paused are resumed.
-  final Set<SoloudAudioVoice> _pausedByLifecycle = {};
+  bool _backgrounded = false;
 
+  // Pausing the master bus silences every voice of the engine, also one
+  // started while in the background, and leaves the pause state of each
+  // voice alone, so a voice the app paused stays paused afterwards. The bus
+  // voices keep the device running, so it is stopped explicitly.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!pauseWhenBackgrounded) return;
+    if (!pauseWhenBackgrounded || !_soloud.isInitialized) return;
     switch (state) {
-      case AppLifecycleState.paused:
-      case AppLifecycleState.hidden:
-        for (final voice in _liveVoices) {
-          if (!voice.isPaused) {
-            voice.pause();
-            _pausedByLifecycle.add(voice);
-          }
-        }
+      case AppLifecycleState.paused || AppLifecycleState.hidden:
+        if (_backgrounded) return;
+        _backgrounded = true;
+        _master._setPaused(true);
+        unawaited(_soloud.stopAudioDevice(force: true));
       case AppLifecycleState.resumed:
-        for (final voice in _pausedByLifecycle) {
-          voice.resume();
-        }
-        _pausedByLifecycle.clear();
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.detached:
+        if (!_backgrounded) return;
+        _backgrounded = false;
+        _master._setPaused(false);
+        unawaited(_soloud.startAudioDevice());
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
-    }
-  }
-
-  // Bus volumes multiply into each voice's native volume, so a bus
-  // change re-pushes every live voice.
-  void _busVolumeChanged() {
-    for (final voice in _liveVoices) {
-      voice._pushVolume();
     }
   }
 }
 
-/// SoLoud mix bus.
+/// A SoLoud mixing bus.
 ///
-/// The master bus maps to SoLoud's global volume; child buses are
-/// applied per voice (SoLoud's native bus objects are not exposed by
-/// flutter_soloud).
-// TODO(audio): route through native SoLoud buses if flutter_soloud
-// exposes them, so bus volume changes stop touching every voice.
+/// Each bus is a native flutter_soloud `Bus` playing inside its parent's,
+/// the master bus at the root. A volume change is one call on the bus
+/// voice, and applies to every voice routed through the bus and its
+/// children.
 class SoloudAudioBus implements AudioBus {
   SoloudAudioBus._(this._engine, this.name, this._parent);
 
@@ -326,7 +373,9 @@ class SoloudAudioBus implements AudioBus {
   @override
   AudioBus? get parent => _parent;
 
-  bool get _isMaster => _parent == null;
+  // The native bus while it runs: created when the engine is ready, disposed
+  // when it unmounts.
+  sl.Bus? _bus;
 
   double _volume = 1.0;
 
@@ -336,23 +385,55 @@ class SoloudAudioBus implements AudioBus {
   @override
   set volume(double value) {
     _volume = value;
-    if (_isMaster) {
-      _pushNative();
-    } else {
-      _engine._busVolumeChanged();
+    final handle = _bus?.soundHandle;
+    if (handle != null && _engine._soloud.isInitialized) {
+      _engine._soloud.setVolume(handle, value);
     }
   }
 
-  void _pushNative() {
-    if (_engine._soloud.isInitialized) {
-      _engine._soloud.setGlobalVolume(_volume);
+  // Returns the native bus, playing inside its parent's, and starts it (or
+  // starts it again) when needed: on the first use, after the app
+  // re-initialized SoLoud (which invalidates every bus), or after its voice
+  // was stopped from outside the engine.
+  sl.Bus _running() {
+    final soloud = _engine._soloud;
+    final parent = _parent?._running();
+    var bus = _bus;
+    if (bus != null &&
+        bus.isActive &&
+        soloud.getIsValidVoiceHandle(bus.soundHandle!)) {
+      return bus;
     }
+    if (bus == null || !bus.isActive) {
+      bus = soloud.createMixingBus(name: name);
+      _bus = bus;
+    }
+    // SoLoud protects a bus voice itself: the voice limit never stops it.
+    final handle = bus.playOnEngine(volume: _volume, paused: _paused);
+    parent?.annexSound(handle);
+    _engine._updateVoiceLimit();
+    return bus;
   }
 
-  // The gain this bus chain contributes to a voice. The master's gain
-  // is excluded, since it is applied natively as the global volume.
-  double get _effectiveVolume =>
-      _isMaster ? 1.0 : _volume * _parent!._effectiveVolume;
+  void _dispose() {
+    final bus = _bus;
+    _bus = null;
+    // An inactive bus was invalidated by a re-init of SoLoud.
+    if (bus != null && bus.isActive) bus.dispose();
+  }
+
+  bool _paused = false;
+
+  void _setPaused(bool paused) {
+    _paused = paused;
+    final handle = _bus?.soundHandle;
+    final soloud = _engine._soloud;
+    if (handle != null &&
+        soloud.isInitialized &&
+        soloud.getIsValidVoiceHandle(handle)) {
+      soloud.setPause(handle, paused);
+    }
+  }
 }
 
 /// Identifies a shared sound: where it was loaded from, and its key.
@@ -447,6 +528,7 @@ class SoloudAudioVoice implements AudioVoice {
     _started = true;
     final soloud = _engine._soloud;
     final source = _clip.source;
+    final bus = (_bus ?? _engine._master)._running();
     final sl.SoundHandle handle;
     if (_positional) {
       // The 3D settings go on the sound right before play3d, so the new
@@ -455,7 +537,7 @@ class SoloudAudioVoice implements AudioVoice {
       // with SoLoud's defaults (no distance attenuation), and a paused start
       // would lose the render-ahead low-latency start when unpaused.
       _applySoundDefaults(soloud, source, _attenuation ?? _defaultAttenuation);
-      handle = soloud.play3d(
+      handle = bus.play3d(
         source,
         _position.x,
         _position.y,
@@ -463,14 +545,14 @@ class SoloudAudioVoice implements AudioVoice {
         velX: _velocity.x,
         velY: _velocity.y,
         velZ: _velocity.z,
-        volume: _effectiveVolume,
+        volume: _volume,
         looping: _looping,
         scale: _pitch,
       );
     } else {
-      handle = soloud.play(
+      handle = bus.play(
         source,
-        volume: _effectiveVolume,
+        volume: _volume,
         looping: _looping,
         scale: _pitch,
       );
@@ -519,14 +601,15 @@ class SoloudAudioVoice implements AudioVoice {
   void pause() {
     _paused = true;
     final handle = _handle;
-    if (handle != null) _engine._soloud.setPause(handle, true);
+    // SoLoud throws when pausing a voice that has ended.
+    if (handle != null && isPlaying) _engine._soloud.setPause(handle, true);
   }
 
   @override
   void resume() {
     _paused = false;
     final handle = _handle;
-    if (handle != null) _engine._soloud.setPause(handle, false);
+    if (handle != null && isPlaying) _engine._soloud.setPause(handle, false);
   }
 
   @override
@@ -537,22 +620,14 @@ class SoloudAudioVoice implements AudioVoice {
     if (handle != null) unawaited(_engine._soloud.stop(handle));
   }
 
-  double get _effectiveVolume => _volume * (_bus?._effectiveVolume ?? 1.0);
-
-  void _pushVolume() {
-    final handle = _handle;
-    if (handle != null && isPlaying) {
-      _engine._soloud.setVolume(handle, _effectiveVolume);
-    }
-  }
-
   @override
   double get volume => _volume;
 
   @override
   set volume(double value) {
     _volume = value;
-    _pushVolume();
+    final handle = _handle;
+    if (handle != null && isPlaying) _engine._soloud.setVolume(handle, value);
   }
 
   @override
@@ -572,10 +647,16 @@ class SoloudAudioVoice implements AudioVoice {
     if (handle != null) _engine._soloud.setLooping(handle, value);
   }
 
+  /// Routes this voice through [bus], or the master bus when null.
+  ///
+  /// A voice that already started moves to the new bus while it plays.
   @override
   void setBus(AudioBus? bus) {
     _bus = bus as SoloudAudioBus?;
-    _pushVolume();
+    final handle = _handle;
+    if (handle != null && isPlaying) {
+      (_bus ?? _engine._master)._running().annexSound(handle);
+    }
   }
 
   @override
