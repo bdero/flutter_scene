@@ -13,6 +13,8 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/canvas_pick.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/sprite_2d.dart';
@@ -1753,6 +1755,169 @@ void main() {
         reason: 'the last tied quad in tree order is not on top',
       );
     }
+  });
+
+  // Opaque sprites of distinct colors across a zoomed, offset camera, a
+  // y-sorted row, z overlaps, a turned sprite, a parallax layer and a
+  // heads-up layer. On a grid of points, the topmost pick must be the
+  // sprite whose color shows there, away from edges where neighboring picks
+  // disagree. Runs alone with SMOKE_ONLY=pick2d.
+  testWidgets('pick2D finds the 2D content that draws on top', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('pick2d')) return;
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    final white =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          1,
+          1,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(Uint8List.fromList([255, 255, 255, 255])),
+        );
+    var hue = 0;
+    Node2D box(double x, double y, double w, double h, {int z = 0}) {
+      hue++;
+      final color = vm.Vector4(
+        (hue * 53 % 200 + 40) / 255,
+        (hue * 97 % 200 + 40) / 255,
+        (hue * 31 % 200 + 40) / 255,
+        1,
+      );
+      return Node2D(position: vm.Vector2(x, y))
+        ..zIndex = z
+        ..addComponent(Sprite2D(white, size: vm.Vector2(w, h), color: color));
+    }
+
+    final scene = Scene()..environment = EnvironmentMap.empty();
+    scene.add(
+      Node2D(position: vm.Vector2(0.4, -0.2))
+        ..addComponent(Camera2D(zoom: 1.25)),
+    );
+    scene.add(
+      Node2D()
+        ..ySort = true
+        ..addAll([
+          box(-1.2, 0.8, 0.7, 0.7),
+          box(-0.9, 0.5, 0.7, 0.7),
+          box(-0.6, 0.2, 0.7, 0.7),
+        ]),
+    );
+    scene.add(box(0.6, 0.6, 0.9, 0.5, z: 2));
+    scene.add(box(0.9, 0.4, 0.6, 0.9, z: 1));
+    scene.add(box(0.7, -0.9, 1.0, 0.4)..rotation2D = 0.7);
+    scene.add(
+      Node2D(position: vm.Vector2(0, -1.5))
+        ..addComponent(CanvasLayer(layer: -1, followFactor: 0.5))
+        ..add(box(0, 0, 3.0, 0.5)),
+    );
+    scene.add(
+      Node2D()
+        ..addComponent(CanvasLayer(layer: 2, followFactor: 0))
+        ..add(box(-1.4, 1.4, 0.6, 0.4)),
+    );
+
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: kSmokeSize.toDouble(),
+                height: kSmokeSize.toDouble(),
+                child: SceneView(
+                  scene,
+                  camera: PerspectiveCamera(position: vm.Vector3(0, 0, 3)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    await _settleGpu();
+    var paced = false;
+    for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+      paced = await _pumpSettled(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+      );
+    }
+    await _capturableFrame(
+      tester,
+      scene,
+      const Duration(milliseconds: 50),
+      paced,
+      null,
+    );
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final width = image.width;
+    image.dispose();
+
+    const size = Size(kSmokeSize + 0.0, kSmokeSize + 0.0);
+    Sprite2D? topAt(double x, double y) =>
+        scene.pick2D(Offset(x, y), size)?.drawable as Sprite2D?;
+    var checked = 0, hit = 0;
+    List<int>? background;
+    final mismatches = <String>[];
+    for (var gy = 0; gy < 32; gy++) {
+      for (var gx = 0; gx < 32; gx++) {
+        final px = gx * 16 + 8, py = gy * 16 + 8;
+        final top = topAt(px + 0.5, py + 0.5);
+        // Edges blend, so only points whose neighbors pick the same.
+        var interior = true;
+        for (final (dx, dy) in [(-3, 0), (3, 0), (0, -3), (0, 3)]) {
+          if (!identical(topAt(px + 0.5 + dx, py + 0.5 + dy), top)) {
+            interior = false;
+          }
+        }
+        if (!interior) continue;
+        checked++;
+        final o = (py * width + px) * 4;
+        final out = [
+          rgba.getUint8(o),
+          rgba.getUint8(o + 1),
+          rgba.getUint8(o + 2),
+        ];
+        // Where nothing is picked, the background, the same everywhere.
+        final expected = top == null
+            ? (background ??= out)
+            : [
+                (top.color.x * 255).round(),
+                (top.color.y * 255).round(),
+                (top.color.z * 255).round(),
+              ];
+        if (top != null) hit++;
+        for (var c = 0; c < 3; c++) {
+          if ((out[c] - expected[c]).abs() > 2) {
+            mismatches.add('($px, $py) picked $expected, drew $out');
+            break;
+          }
+        }
+      }
+    }
+    debugPrint(
+      'SMOKE pick2d: checked=$checked hit=$hit mismatches=${mismatches.length}',
+    );
+    expect(hit, greaterThan(100), reason: 'too few points landed on sprites');
+    expect(mismatches, isEmpty);
   });
 
   testWidgets('an unlit Color reaches the screen as its widget value', (
