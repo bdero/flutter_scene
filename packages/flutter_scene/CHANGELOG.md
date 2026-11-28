@@ -15,6 +15,7 @@
 * `PhysicallyBasedMaterial.parallaxScale` adds parallax occlusion mapping, marching a height field carried in `normalTexture`'s alpha. `parallaxMaxSteps` caps the march, `parallaxShadowStrength` lets the relief shadow itself from the sun, and `parallaxSilhouette` (`ParallaxSilhouette`) cuts the outline, depth prepass, and shadows along the relief. Its shaders load the first time a material uses it, so other materials pay nothing.
 * `Scene.preload(parallaxOcclusion: true)` loads the parallax shaders up front, and `material_features: {parallax_occlusion: false}` under the hook user-defines leaves them out of the build.
 * `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material, and `.fmat` `blending:` takes `multiply`, `screen`, and `subtract` too.
+* On the OpenGL ES backend, images Flutter rendered are read back and uploaded instead of wrapped, since a wrapped image leaked about a texture of GPU memory every frame it was drawn (100 MB a second on a Galaxy A16).
 * `SpriteBlendMode`, `SpriteMaterial.blendMode`, and `Sprite(blendMode:)` are deprecated for `Material.blending`. Particle emitter documents save `blending` and still read `blendMode`.
 * Translucent draws that tie on render order and depth keep tree order, so coplanar ones no longer swap from frame to frame.
 * `buildTextures(parallaxHeights:)` packs a height image into a normal map's alpha at cook time.
