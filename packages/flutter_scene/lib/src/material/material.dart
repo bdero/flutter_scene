@@ -680,7 +680,8 @@ abstract class Material {
       vertexShaderForGeometry(geometry) != null &&
       (geometry.hasCustomAttributes ||
           instanceAttributes != null ||
-          (vertexAttributes != null && vertexAttributes!.attributes.isNotEmpty));
+          (vertexAttributes != null &&
+              vertexAttributes!.attributes.isNotEmpty));
 
   /// The custom vertex attributes this material's own vertex shaders read, or
   /// null to bind every stream the geometry carries (a raw `ShaderMaterial`,

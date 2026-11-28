@@ -92,7 +92,7 @@ void main() {
       final light = HemisphereLight();
       final component = HemisphereLightComponent(light);
       final renderScene = RenderScene();
-      final node = Node(name: 'hemi')
+      Node(name: 'hemi')
         ..rotation = Quaternion.axisAngle(Vector3(0, 0, 1), -math.pi / 2)
         ..addComponent(component);
       renderScene.addHemisphereLightComponent(component);
@@ -106,29 +106,32 @@ void main() {
   });
 
   group('ReflectionProbeComponent refresh and filtering', () {
-    test('refreshMode defaults match captureOnActivate and support everyFrame', () {
-      final onAct = ReflectionProbeComponent();
-      expect(onAct.refreshMode, ReflectionProbeRefreshMode.onActivate);
-      expect(onAct.capturePending, isTrue);
+    test(
+      'refreshMode defaults match captureOnActivate and support everyFrame',
+      () {
+        final onAct = ReflectionProbeComponent();
+        expect(onAct.refreshMode, ReflectionProbeRefreshMode.onActivate);
+        expect(onAct.capturePending, isTrue);
 
-      final onDem = ReflectionProbeComponent(captureOnActivate: false);
-      expect(onDem.refreshMode, ReflectionProbeRefreshMode.onDemand);
-      expect(onDem.capturePending, isFalse);
+        final onDem = ReflectionProbeComponent(captureOnActivate: false);
+        expect(onDem.refreshMode, ReflectionProbeRefreshMode.onDemand);
+        expect(onDem.capturePending, isFalse);
 
-      final live = ReflectionProbeComponent(
-        refreshMode: ReflectionProbeRefreshMode.everyFrame,
-        timeSlice: true,
-        affectDiffuse: false,
-        layerMask: 1 << 2,
-        near: 0.25,
-        far: 50.0,
-      );
-      expect(live.capturePending, isTrue);
-      expect(live.affectDiffuse, isFalse);
-      expect(live.layerMask, 1 << 2);
-      expect(live.near, 0.25);
-      expect(live.far, 50.0);
-    });
+        final live = ReflectionProbeComponent(
+          refreshMode: ReflectionProbeRefreshMode.everyFrame,
+          timeSlice: true,
+          affectDiffuse: false,
+          layerMask: 1 << 2,
+          near: 0.25,
+          far: 50.0,
+        );
+        expect(live.capturePending, isTrue);
+        expect(live.affectDiffuse, isFalse);
+        expect(live.layerMask, 1 << 2);
+        expect(live.near, 0.25);
+        expect(live.far, 50.0);
+      },
+    );
   });
 
   group('PlanarReflectorComponent roughness mips and fmat overload', () {

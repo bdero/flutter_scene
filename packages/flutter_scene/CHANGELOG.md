@@ -1,3 +1,18 @@
+## Unreleased
+
+* `LatheGeometry` (`MeshData.lathe`) and `RoundedBoxGeometry` (`MeshData.roundedBox`) build revolved profiles and beveled boxes with analytical outward normals and UVs.
+* `MeshData.weld` deduplicates vertices within a tolerance using spatial hashing while preserving attributes by default (with `positionOnly` and degenerate-triangle removal options).
+* `ScenePath`, `PolylinePath`, and `CatmullRomPath` support closed loops (`closed: true`) with seamless tangent/normal closure and `CatmullRomPath.alpha` parameterization; `TubeGeometry` and `ExtrudeGeometry` omit end caps on closed paths.
+* `raycastNode`/`raycastNodeAll` hit `InstancedMeshComponent` instances and report `SceneRaycastHit.instanceIndex`, accelerating large instance counts with a lazy AABB BVH; `InstancedMesh.updateInstanceRange` uploads only the dirty slice of instance data.
+* `HemisphereLight`, `HemisphereLightComponent`, and `Scene.hemisphereLight` add two-color sky/ground ambient lighting folded into the diffuse spherical harmonics composite at zero extra shader cost when unused.
+* `EnvironmentMap.fromScene` captures a scene into a prefiltered environment map in one call, and `ReflectionProbeComponent` adds `ReflectionProbeRefreshMode` (`onActivate`, `onDemand`, `everyFrame`), `timeSlice`, `affectDiffuse`, `layerMask`, `excludeNodes`, `near`, and `far`.
+* `PlanarReflectorComponent` adds roughness-blurred reflections (`prefilterRoughness`, `blurMipLevels`, `maxRoughness`, `excludeNodes`) and `.fmat` materials gain a `GetPlanarReflection(float roughness)` overload.
+* `.fmat` materials gain `surface_gradient.glsl` and `triplanar.glsl` shader includes, `stage: vertex` sampler parameters, `alpha_hash: true`, and full-vertex attribute binding across depth, shadow, wireframe, and selection mask passes.
+* `AlphaMode.hash` adds scale-adaptive hashed alpha testing to `PhysicallyBasedMaterial` and `UnlitMaterial` through the coverage pre-draw so standard opaque draws keep early depth testing.
+* `SceneView` adds `SceneRenderMode.onDemand` settle-and-sleep rendering (`settleFrames`, `SceneViewController`) and platform reduced-motion exposure (`ReducedMotionPolicy`, `SceneScope.reducedMotion`).
+* `ColorGradingSettings` adds luminance-normalized Bradford/LMS white balance, linear/log contrast around `contrastPivot` (`ColorGradingSpace`), `vibrance`, shadows/midtones/highlights luminance ranges, and post-tonemap chroma-only split toning; `VignetteSettings` adds `center`, `roundness`, and `color`.
+* `DepthOfField` adds sharp focus plateaus (`focusRange`, `focusNear`, `focusFar`) and `backgroundOnly` mode, which skips near-field dilation passes and prevents foreground edge bleeding.
+
 ## 0.25.0
 
 * BREAKING: World space is right-handed (`+X` right, `+Y` up, `+Z` toward the viewer, `-Z` forward), matching glTF and `vector_math`. A camera on `+Z` looking at the origin now puts world `+X` on the right of the screen, and `Camera.right` and `Camera.horizontalRight` follow `forward.cross(up)`.

@@ -68,75 +68,81 @@ fragment {
 ''';
 
 void main() {
-  test('surface_gradient, triplanar, and alpha_hash compile on all backends', () async {
-    final impellerc = await findImpellerC();
-    final temp = Directory.systemTemp.createTempSync('shader_includes');
-    try {
-      final triParsed = parseFmat(_triplanarAndGradientFmat);
-      final hashParsed = parseFmat(_alphaHashFmat);
-      expect(hashParsed.alphaHash, isTrue);
-      expect(materialHasDepthSurface(hashParsed), isTrue);
+  test(
+    'surface_gradient, triplanar, and alpha_hash compile on all backends',
+    () async {
+      final impellerc = await findImpellerC();
+      final temp = Directory.systemTemp.createTempSync('shader_includes');
+      try {
+        final triParsed = parseFmat(_triplanarAndGradientFmat);
+        final hashParsed = parseFmat(_alphaHashFmat);
+        expect(hashParsed.alphaHash, isTrue);
+        expect(materialHasDepthSurface(hashParsed), isTrue);
 
-      final sources = <String, String>{
-        'triplanar_lit': emitFragmentGlsl(triParsed),
-        'alpha_hash_lit': emitFragmentGlsl(hashParsed),
-        'alpha_hash_depth': emitFragmentGlsl(
-          hashParsed,
-          depthSurface: DepthSurfaceKind.linearDepth,
-        ),
-        'alpha_hash_shadow': emitFragmentGlsl(
-          hashParsed,
-          depthSurface: DepthSurfaceKind.shadow,
-        ),
-      };
+        final sources = <String, String>{
+          'triplanar_lit': emitFragmentGlsl(triParsed),
+          'alpha_hash_lit': emitFragmentGlsl(hashParsed),
+          'alpha_hash_depth': emitFragmentGlsl(
+            hashParsed,
+            depthSurface: DepthSurfaceKind.linearDepth,
+          ),
+          'alpha_hash_shadow': emitFragmentGlsl(
+            hashParsed,
+            depthSurface: DepthSurfaceKind.shadow,
+          ),
+        };
 
-      expect(sources['alpha_hash_lit'], contains('ApplyAlphaHash('));
-      expect(sources['alpha_hash_shadow'], contains('ApplyAlphaHash('));
+        expect(sources['alpha_hash_lit'], contains('ApplyAlphaHash('));
+        expect(sources['alpha_hash_shadow'], contains('ApplyAlphaHash('));
 
-      for (final entry in sources.entries) {
-        for (final backend in _backends) {
-          final tag = '${entry.key}${backend.replaceAll('-', '_')}';
-          final input = File.fromUri(temp.uri.resolve('$tag.frag'))
-            ..writeAsStringSync(entry.value);
-          final result = await Process.run(impellerc.toFilePath(), [
-            backend,
-            '--input-type=frag',
-            '--input=${input.path}',
-            '--sl=${temp.uri.resolve('$tag.out').toFilePath()}',
-            '--spirv=${temp.uri.resolve('$tag.spirv').toFilePath()}',
-            '--reflection-json=${temp.uri.resolve('$tag.json').toFilePath()}',
-            '--include=${Directory.current.uri.resolve('shaders/').toFilePath()}',
-            '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
-            if (backend == '--opengl-es') '--gles-language-version=300',
-          ]);
-          expect(
-            result.exitCode,
-            0,
-            reason: '$tag\n${result.stdout}\n${result.stderr}',
-          );
+        for (final entry in sources.entries) {
+          for (final backend in _backends) {
+            final tag = '${entry.key}${backend.replaceAll('-', '_')}';
+            final input = File.fromUri(temp.uri.resolve('$tag.frag'))
+              ..writeAsStringSync(entry.value);
+            final result = await Process.run(impellerc.toFilePath(), [
+              backend,
+              '--input-type=frag',
+              '--input=${input.path}',
+              '--sl=${temp.uri.resolve('$tag.out').toFilePath()}',
+              '--spirv=${temp.uri.resolve('$tag.spirv').toFilePath()}',
+              '--reflection-json=${temp.uri.resolve('$tag.json').toFilePath()}',
+              '--include=${Directory.current.uri.resolve('shaders/').toFilePath()}',
+              '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
+              if (backend == '--opengl-es') '--gles-language-version=300',
+            ]);
+            expect(
+              result.exitCode,
+              0,
+              reason: '$tag\n${result.stdout}\n${result.stderr}',
+            );
+          }
         }
+      } finally {
+        temp.deleteSync(recursive: true);
       }
-    } finally {
-      temp.deleteSync(recursive: true);
-    }
-  });
+    },
+  );
 
-  test('fmat rejects alpha_hash with non-opaque blending or alpha_to_coverage', () {
-    expect(
-      () => parseFmat('''
+  test(
+    'fmat rejects alpha_hash with non-opaque blending or alpha_to_coverage',
+    () {
+      expect(
+        () => parseFmat('''
 material { name: "Bad", blending: alpha, alpha_hash: true }
 fragment { void Surface(inout MaterialInputs material) { PrepareMaterial(material); } }
 '''),
-      throwsA(isA<FmatException>()),
-    );
-    expect(
-      () => parseFmat('''
+        throwsA(isA<FmatException>()),
+      );
+      expect(
+        () => parseFmat('''
 material { name: "Both", blending: opaque, alpha_hash: true, alpha_to_coverage: true }
 fragment { void Surface(inout MaterialInputs material) { PrepareMaterial(material); } }
 '''),
-      throwsA(isA<FmatException>()),
-    );
-  });
+        throwsA(isA<FmatException>()),
+      );
+    },
+  );
 
   test('AlphaMode.hash stays in the opaque depth-masked pass', () {
     final pbr = PhysicallyBasedMaterial()

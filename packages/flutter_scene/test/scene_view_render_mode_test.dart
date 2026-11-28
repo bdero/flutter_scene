@@ -84,7 +84,10 @@ void main() {
         ),
       ),
     );
-    expect(tester.widget<SceneScope>(find.byType(SceneScope)).reducedMotion, isTrue);
+    expect(
+      tester.widget<SceneScope>(find.byType(SceneScope)).reducedMotion,
+      isTrue,
+    );
 
     await tester.pumpWidget(
       MediaQuery(

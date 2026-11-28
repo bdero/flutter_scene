@@ -23,8 +23,7 @@ Vector3 computeWhiteBalanceGains(double temperature, double tint) {
   // Standard CIE D65 chromaticity (0.31271, 0.32902) shifted by temperature
   // and tint along the Planckian/duv axes.
   final x = (0.31271 - t1 * (t1 < 0.0 ? 0.1 : 0.05)).clamp(0.1, 0.6);
-  final y =
-      (2.87 * x - 3.0 * x * x - 0.27509507 + t2 * 0.05).clamp(0.1, 0.6);
+  final y = (2.87 * x - 3.0 * x * x - 0.27509507 + t2 * 0.05).clamp(0.1, 0.6);
 
   // Reference D65 XYZ -> Bradford LMS cone response.
   const d65X = 0.95047;
@@ -52,13 +51,25 @@ Vector3 computeWhiteBalanceGains(double temperature, double tint) {
   final adaptedM = lmsRef.y * scaleM;
   final adaptedS = lmsRef.z * scaleS;
   // Inverse Bradford LMS -> XYZ.
-  final outX = 0.9869929 * adaptedL - 0.1470543 * adaptedM + 0.1599627 * adaptedS;
-  final outY = 0.4323053 * adaptedL + 0.5183603 * adaptedM + 0.0492912 * adaptedS;
-  final outZ = -0.0085287 * adaptedL + 0.0400428 * adaptedM + 0.9684867 * adaptedS;
+  final outX =
+      0.9869929 * adaptedL - 0.1470543 * adaptedM + 0.1599627 * adaptedS;
+  final outY =
+      0.4323053 * adaptedL + 0.5183603 * adaptedM + 0.0492912 * adaptedS;
+  final outZ =
+      -0.0085287 * adaptedL + 0.0400428 * adaptedM + 0.9684867 * adaptedS;
   // XYZ -> linear Rec.709 RGB.
-  var r = math.max(3.2404542 * outX - 1.5371385 * outY - 0.4985314 * outZ, 0.05);
-  var g = math.max(-0.9692660 * outX + 1.8760108 * outY + 0.0415560 * outZ, 0.05);
-  var b = math.max(0.0556434 * outX - 0.2040259 * outY + 1.0572252 * outZ, 0.05);
+  var r = math.max(
+    3.2404542 * outX - 1.5371385 * outY - 0.4985314 * outZ,
+    0.05,
+  );
+  var g = math.max(
+    -0.9692660 * outX + 1.8760108 * outY + 0.0415560 * outZ,
+    0.05,
+  );
+  var b = math.max(
+    0.0556434 * outX - 0.2040259 * outY + 1.0572252 * outZ,
+    0.05,
+  );
   // Normalize by Rec.709 luminance so white balance does not shift exposure.
   final luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   if (luma > 1e-5) {

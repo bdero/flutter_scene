@@ -1597,11 +1597,7 @@ MeshData buildLatheMeshData(
     throw ArgumentError.value(segments, 'segments', 'must be at least three');
   }
   if (phiLength <= 0 || phiLength > 2 * math.pi + 1e-5) {
-    throw ArgumentError.value(
-      phiLength,
-      'phiLength',
-      'must be in (0, 2 * pi]',
-    );
+    throw ArgumentError.value(phiLength, 'phiLength', 'must be in (0, 2 * pi]');
   }
   for (final p in points) {
     if (p.x < -1e-6) {

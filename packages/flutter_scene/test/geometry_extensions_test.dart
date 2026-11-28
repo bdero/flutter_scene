@@ -149,18 +149,21 @@ void main() {
   });
 
   group('MeshData.lathe', () {
-    test('revolves a closed dome-cone profile with no degenerate pole tris', () {
-      final profile = <Vector2>[
-        Vector2(0.0, 0.0),
-        Vector2(0.5, 0.0),
-        Vector2(1.0, 0.5),
-        Vector2(0.5, 1.2),
-        Vector2(0.0, 1.5),
-      ];
-      final data = MeshData.lathe(profile, segments: 16);
-      expect(data.tangents, isNotNull);
-      _expectOutwardWinding(data);
-    });
+    test(
+      'revolves a closed dome-cone profile with no degenerate pole tris',
+      () {
+        final profile = <Vector2>[
+          Vector2(0.0, 0.0),
+          Vector2(0.5, 0.0),
+          Vector2(1.0, 0.5),
+          Vector2(0.5, 1.2),
+          Vector2(0.0, 1.5),
+        ];
+        final data = MeshData.lathe(profile, segments: 16);
+        expect(data.tangents, isNotNull);
+        _expectOutwardWinding(data);
+      },
+    );
 
     test('splits normals across sharp profile creases and caps open ends', () {
       final profile = <Vector2>[
@@ -205,16 +208,44 @@ void main() {
     test('welds vertices straddling a spatial cell boundary', () {
       // Place two vertices 1e-5 apart straddling x = 0.0001 (cell boundary).
       final positions = Float32List.fromList([
-        0.000095, 0, 0,
-        1, 0, 0,
-        0, 1, 0,
-        0.000105, 0, 0,
-        0, 1, 0,
-        -1, 0, 0,
+        0.000095,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0.000105,
+        0,
+        0,
+        0,
+        1,
+        0,
+        -1,
+        0,
+        0,
       ]);
       final normals = Float32List.fromList([
-        0, 0, 1, 0, 0, 1, 0, 0, 1,
-        0, 0, 1, 0, 0, 1, 0, 0, 1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
       ]);
       final mesh = MeshData(
         positions: positions,
@@ -228,12 +259,44 @@ void main() {
 
     test('preserves hard normal creases unless positionOnly is set', () {
       final positions = Float32List.fromList([
-        0, 0, 0, 1, 0, 0, 0, 1, 0,
-        0, 0, 0, 0, 1, 0, 0, 0, 1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
       ]);
       final normals = Float32List.fromList([
-        0, 0, 1, 0, 0, 1, 0, 0, 1,
-        1, 0, 0, 1, 0, 0, 1, 0, 0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
       ]);
       final mesh = MeshData(
         positions: positions,
@@ -244,33 +307,66 @@ void main() {
       expect(mesh.weld(positionOnly: true).vertexCount, 4);
     });
 
-    test('removes degenerate triangles after welding and compacts vertices', () {
-      final positions = Float32List.fromList([
-        0, 0, 0, 1, 0, 0, 0, 1, 0,
-        0, 0, 0, 0.00001, 0, 0, 5, 5, 5,
-      ]);
-      final mesh = MeshData(positions: positions, vertexCount: 6);
-      final welded = mesh.weld(tolerance: 1e-3, removeDegenerates: true);
-      expect(welded.triangleCount, 1);
-      expect(welded.vertexCount, 3);
-    });
+    test(
+      'removes degenerate triangles after welding and compacts vertices',
+      () {
+        final positions = Float32List.fromList([
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0.00001,
+          0,
+          0,
+          5,
+          5,
+          5,
+        ]);
+        final mesh = MeshData(positions: positions, vertexCount: 6);
+        final welded = mesh.weld(tolerance: 1e-3, removeDegenerates: true);
+        expect(welded.triangleCount, 1);
+        expect(welded.vertexCount, 3);
+      },
+    );
   });
 
   group('Closed ScenePath and centripetal CatmullRomPath', () {
-    test('closed PolylinePath wraps parameters and strips trailing duplicate', () {
-      final loop = PolylinePath([
-        Vector3(0, 0, 0),
-        Vector3(2, 0, 0),
-        Vector3(2, 0, 2),
-        Vector3(0, 0, 2),
-        Vector3(0, 0, 0),
-      ], closed: true);
-      expect(loop.closed, isTrue);
-      expect(loop.length, closeTo(8.0, 1e-5));
-      expect(loop.positionAt(0.0).distanceTo(loop.positionAt(1.0)), closeTo(0, 1e-6));
-      expect(loop.positionAt(1.25).distanceTo(loop.positionAt(0.25)), closeTo(0, 1e-6));
-      expect(loop.positionAtDistance(10.0).distanceTo(loop.positionAtDistance(2.0)), closeTo(0, 1e-5));
-    });
+    test(
+      'closed PolylinePath wraps parameters and strips trailing duplicate',
+      () {
+        final loop = PolylinePath([
+          Vector3(0, 0, 0),
+          Vector3(2, 0, 0),
+          Vector3(2, 0, 2),
+          Vector3(0, 0, 2),
+          Vector3(0, 0, 0),
+        ], closed: true);
+        expect(loop.closed, isTrue);
+        expect(loop.length, closeTo(8.0, 1e-5));
+        expect(
+          loop.positionAt(0.0).distanceTo(loop.positionAt(1.0)),
+          closeTo(0, 1e-6),
+        );
+        expect(
+          loop.positionAt(1.25).distanceTo(loop.positionAt(0.25)),
+          closeTo(0, 1e-6),
+        );
+        expect(
+          loop
+              .positionAtDistance(10.0)
+              .distanceTo(loop.positionAtDistance(2.0)),
+          closeTo(0, 1e-5),
+        );
+      },
+    );
 
     test('closed 3D CatmullRomPath closes frame holonomy twist seamlessly', () {
       // Non-planar 3D trefoil-like loop that accumulates non-zero RMF twist.
@@ -307,42 +403,56 @@ void main() {
   });
 
   group('InstancedMesh raycasting and partial range updates', () {
-    test('raycastNode hits InstancedMeshComponent and reports instanceIndex', () {
-      final quad = MeshData(
-        positions: Float32List.fromList([
-          -0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0,
-        ]),
-        vertexCount: 4,
-        texCoords: Float32List.fromList([0, 1, 1, 1, 1, 0, 0, 0]),
-        indices: [0, 1, 2, 0, 2, 3],
-      );
-      final instanced = InstancedMesh(
-        geometry: _FakeGeometry(quad),
-        material: _FakeMaterial(),
-      );
-      // Add 100 instances along +X (exercises the lazy BVH path >= 64).
-      for (var i = 0; i < 100; i++) {
-        instanced.addInstance(Matrix4.translationValues(i * 2.0, 0.0, 0.0));
-      }
-      final root = Node(name: 'root')
-        ..addComponent(InstancedMeshComponent(instanced));
+    test(
+      'raycastNode hits InstancedMeshComponent and reports instanceIndex',
+      () {
+        final quad = MeshData(
+          positions: Float32List.fromList([
+            -0.5,
+            -0.5,
+            0,
+            0.5,
+            -0.5,
+            0,
+            0.5,
+            0.5,
+            0,
+            -0.5,
+            0.5,
+            0,
+          ]),
+          vertexCount: 4,
+          texCoords: Float32List.fromList([0, 1, 1, 1, 1, 0, 0, 0]),
+          indices: [0, 1, 2, 0, 2, 3],
+        );
+        final instanced = InstancedMesh(
+          geometry: _FakeGeometry(quad),
+          material: _FakeMaterial(),
+        );
+        // Add 100 instances along +X (exercises the lazy BVH path >= 64).
+        for (var i = 0; i < 100; i++) {
+          instanced.addInstance(Matrix4.translationValues(i * 2.0, 0.0, 0.0));
+        }
+        final root = Node(name: 'root')
+          ..addComponent(InstancedMeshComponent(instanced));
 
-      final ray = Ray.originDirection(
-        Vector3(84.0, 0.0, 5.0),
-        Vector3(0.0, 0.0, -1.0),
-      );
-      final hit = raycastNode(root, ray);
-      expect(hit, isNotNull);
-      expect(hit!.instanceIndex, 42);
-      expect(hit.distance, closeTo(5.0, 1e-5));
-      expect(hit.worldPoint.x, closeTo(84.0, 1e-5));
+        final ray = Ray.originDirection(
+          Vector3(84.0, 0.0, 5.0),
+          Vector3(0.0, 0.0, -1.0),
+        );
+        final hit = raycastNode(root, ray);
+        expect(hit, isNotNull);
+        expect(hit!.instanceIndex, 42);
+        expect(hit.distance, closeTo(5.0, 1e-5));
+        expect(hit.worldPoint.x, closeTo(84.0, 1e-5));
 
-      // Moving an instance invalidates the lazy BVH and updates raycast hits.
-      instanced.updateInstanceRange(42, 1, (index, m) {
-        m.setTranslationRaw(84.0, 10.0, 0.0);
-      });
-      expect(raycastNode(root, ray), isNull);
-    });
+        // Moving an instance invalidates the lazy BVH and updates raycast hits.
+        instanced.updateInstanceRange(42, 1, (index, m) {
+          m.setTranslationRaw(84.0, 10.0, 0.0);
+        });
+        expect(raycastNode(root, ray), isNull);
+      },
+    );
 
     test('updateInstanceRange coalesces dirty ranges accurately', () {
       final quad = MeshData(

@@ -314,10 +314,9 @@ class RenderItem {
       return;
     }
     final boundsLength = instances.length * 6;
-    final boundsSameLayout =
-        (bounds == null || !cullInstances)
-            ? _instanceWorldBounds == null
-            : _instanceWorldBounds?.length == boundsLength;
+    final boundsSameLayout = (bounds == null || !cullInstances)
+        ? _instanceWorldBounds == null
+        : _instanceWorldBounds?.length == boundsLength;
     final packedBounds = bounds == null || !cullInstances
         ? null
         : (_instanceWorldBounds?.length == boundsLength
