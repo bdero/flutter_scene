@@ -298,6 +298,68 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     return SoloudAudioClip._(this, key, source, _soloud.getLength(source));
   }
 
+  /// Plays [clip] again and again, a new pass starting [every] after the one
+  /// before, until the returned voice is told to stop: automatic fire, a
+  /// ticking clock, steady footsteps.
+  ///
+  /// One-shots played from the game loop start at the next mix buffer, so
+  /// the frame rate and the buffer size both shift them and a fast cadence
+  /// sounds uneven. Here SoLoud starts every pass itself, on its exact
+  /// sample, and the game loop is out of the timing:
+  ///
+  /// ```dart
+  /// // When the trigger is pressed:
+  /// final burst = engine.playRepeating(
+  ///   gunshot,
+  ///   every: const Duration(milliseconds: 100),
+  ///   position: muzzle,
+  /// );
+  /// // When it is released: no further shot, the last ones ring out.
+  /// burst.stopRepeating();
+  /// ```
+  ///
+  /// The first pass starts at once. A pass does not cut the ones that still
+  /// sound, so a clip longer than [every] overlaps itself. The whole
+  /// repetition is one voice: its volume, pitch, bus and position are those
+  /// of the returned voice, and with a [position]
+  /// [SoloudAudioVoice.update3d] moves every pass together. [every] is the
+  /// time between two passes at the [pitch] the voice starts with; changing
+  /// the pitch afterwards, as a Doppler shift does, changes the cadence with
+  /// it.
+  ///
+  /// [SoloudAudioVoice.stopRepeating] ends the repetition and lets the
+  /// passes that sound play out; [AudioVoice.stop] cuts them at once.
+  ///
+  /// This uses the `repeatEvery` argument of flutter_soloud's
+  /// `playScheduled` and `play3dScheduled`, which throw for an [every] that
+  /// is not positive, is shorter than one frame of the clip, or would make
+  /// more than 256 passes sound at once.
+  SoloudAudioVoice playRepeating(
+    AudioClip clip, {
+    required Duration every,
+    Vector3? position,
+    double volume = 1.0,
+    double pitch = 1.0,
+    AudioBus? bus,
+    AudioAttenuation? attenuation,
+  }) {
+    final voice = createVoice(clip) as SoloudAudioVoice
+      ..volume = volume
+      ..pitch = pitch
+      ..setBus(bus)
+      ..setPositional(position != null)
+      .._repeatEvery = every;
+    if (position != null) {
+      voice.update3d(
+        position,
+        Vector3.zero(),
+        attenuation ?? SoloudAudioVoice._defaultAttenuation,
+      );
+    }
+    voice.start();
+    return voice;
+  }
+
   // Stops the voices started from [clip] (not those of other clips that
   // share its sound).
   void _stopVoicesOf(SoloudAudioClip clip) {
@@ -575,6 +637,10 @@ class SoloudAudioVoice implements AudioVoice {
   final Vector3 _position = Vector3.zero();
   final Vector3 _velocity = Vector3.zero();
 
+  // When set, the voice starts the clip again at this period until it is
+  // stopped (see SoloudAudioEngine.playRepeating).
+  Duration? _repeatEvery;
+
   // The attenuation of the last update3d, also the one received before
   // start(). Null until the first update3d: a positional voice started
   // without one uses the contract's defaults.
@@ -617,25 +683,51 @@ class SoloudAudioVoice implements AudioVoice {
       // with SoLoud's defaults (no distance attenuation), and a paused start
       // would lose the render-ahead low-latency start when unpaused.
       _applySoundDefaults(soloud, source, _attenuation ?? _defaultAttenuation);
-      handle = bus.play3d(
-        source,
-        _position.x,
-        _position.y,
-        _position.z,
-        velX: _velocity.x,
-        velY: _velocity.y,
-        velZ: _velocity.z,
-        volume: _volume,
-        looping: _looping,
-        scale: _pitch,
-      );
+      handle = switch (_repeatEvery) {
+        null => bus.play3d(
+          source,
+          _position.x,
+          _position.y,
+          _position.z,
+          velX: _velocity.x,
+          velY: _velocity.y,
+          velZ: _velocity.z,
+          volume: _volume,
+          looping: _looping,
+          scale: _pitch,
+        ),
+        // A time of zero is as soon as possible: the first pass starts as
+        // a plain play does.
+        final every => bus.play3dScheduled(
+          source,
+          Duration.zero,
+          _position.x,
+          _position.y,
+          _position.z,
+          velX: _velocity.x,
+          velY: _velocity.y,
+          velZ: _velocity.z,
+          volume: _volume,
+          scale: _pitch,
+          repeatEvery: every,
+        ),
+      };
     } else {
-      handle = bus.play(
-        source,
-        volume: _volume,
-        looping: _looping,
-        scale: _pitch,
-      );
+      handle = switch (_repeatEvery) {
+        null => bus.play(
+          source,
+          volume: _volume,
+          looping: _looping,
+          scale: _pitch,
+        ),
+        final every => bus.playScheduled(
+          source,
+          Duration.zero,
+          volume: _volume,
+          scale: _pitch,
+          repeatEvery: every,
+        ),
+      };
     }
     _handle = handle;
     _applyVoicePolicy();
@@ -648,7 +740,13 @@ class SoloudAudioVoice implements AudioVoice {
     if (handle == null || !isPlaying) return;
     final soloud = _engine._soloud;
     if (_positional) {
-      soloud.setInaudibleBehavior(handle, false, !_looping);
+      // A voice that goes on by itself (a loop, a repetition) waits while it
+      // is out of earshot; a one-shot ends there.
+      soloud.setInaudibleBehavior(
+        handle,
+        false,
+        !_looping && _repeatEvery == null,
+      );
     } else {
       soloud.setProtectVoice(handle, true);
     }
@@ -713,6 +811,24 @@ class SoloudAudioVoice implements AudioVoice {
     if (handle != null) unawaited(_engine._soloud.stop(handle));
   }
 
+  /// Ends the repetition of a voice from [SoloudAudioEngine.playRepeating]:
+  /// no further pass starts, the passes that sound play to their end, and
+  /// the voice then ends by itself ([isPlaying] turns false).
+  ///
+  /// [stop] cuts every pass at once instead. A pass SoLoud has already
+  /// mixed, at most a mix buffer ahead, still plays. Does nothing on a voice
+  /// that does not repeat.
+  void stopRepeating() {
+    if (_repeatEvery == null || _stopped) return;
+    final handle = _handle;
+    if (handle == null) {
+      // Not started: there is no pass to let finish.
+      _stopped = true;
+    } else if (isPlaying) {
+      _engine._soloud.stopRepeating(handle);
+    }
+  }
+
   @override
   double get volume => _volume;
 
@@ -735,6 +851,9 @@ class SoloudAudioVoice implements AudioVoice {
 
   @override
   set looping(bool value) {
+    // A repeating voice plays until it is stopped: it has no end to loop
+    // from.
+    if (_repeatEvery != null) return;
     _looping = value;
     final handle = _handle;
     if (handle == null || !isPlaying) return;
