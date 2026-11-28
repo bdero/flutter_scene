@@ -41,6 +41,7 @@ import 'auto_exposure.dart';
 import 'camera.dart';
 import 'components/camera_component.dart';
 import 'components/directional_light_component.dart';
+import 'components/hemisphere_light_component.dart';
 import 'components/irradiance_volume_component.dart';
 import 'components/planar_reflector_component.dart';
 import 'components/reflection_probe_component.dart';
@@ -1266,6 +1267,28 @@ base class Scene implements SceneGraph {
     }
   }
 
+  HemisphereLightComponent? _hemisphereLightComponent;
+
+  /// Optional two-tone ambient hemisphere light layered on top of the scene's
+  /// diffuse image-based lighting. Null (the default) adds no pass or cost.
+  ///
+  /// Convenience over attaching a [HemisphereLightComponent] to [root].
+  /// {@category Lighting and environment}
+  HemisphereLight? get hemisphereLight => _hemisphereLightComponent?.light;
+
+  set hemisphereLight(HemisphereLight? value) {
+    final existing = _hemisphereLightComponent;
+    if (existing != null) {
+      root.removeComponent(existing);
+      _hemisphereLightComponent = null;
+    }
+    if (value != null) {
+      final component = HemisphereLightComponent(value, useLightDirection: true);
+      root.addComponent(component);
+      _hemisphereLightComponent = component;
+    }
+  }
+
   /// Whether camera passes store depth reversed, 1 at the near plane and 0 at
   /// the far plane.
   ///
@@ -1544,7 +1567,11 @@ base class Scene implements SceneGraph {
         key,
         _PlanarCaptureResources.new,
       );
-      final texture = resources.acquire(width, height);
+      final mipCount =
+          lead.prefilterRoughness && EnvironmentMap.mipRadianceLayoutSupported
+          ? planarReflectionMipCount(width, height, lead.blurMipLevels)
+          : 1;
+      final texture = resources.acquire(width, height, mipCount: mipCount);
       final reflectedCamera = PlanarReflectionCamera(
         source: camera,
         plane: plane,
@@ -1565,6 +1592,8 @@ base class Scene implements SceneGraph {
       final frame = PlanarReflectionFrame(
         texture: texture,
         viewProjection: reflectedCamera.getViewTransform(captureSize),
+        maxMipLevel: (mipCount - 1).toDouble(),
+        maxRoughness: lead.maxRoughness.clamp(0.0, 1.0),
       );
       for (final member in members) {
         member.internalDistributeFrame(frame);
@@ -1584,6 +1613,10 @@ base class Scene implements SceneGraph {
             enableMsaa: false,
             directionalLight: light,
             directionalLightDirection: lightDirection,
+            hemisphereSh: renderScene.activeHemisphereSh(
+              environmentTransform: environmentTransform,
+            ),
+            excludeNodes: lead.excludeNodes,
             punctualLighting: punctualLighting,
             cascades: cascades,
             layerMask: lead.layerMask,
@@ -1605,6 +1638,7 @@ base class Scene implements SceneGraph {
           groupKey: key,
           layerMask: lead.layerMask,
           dimensions: captureSize,
+          mipCount: mipCount,
         ),
       );
     });
@@ -1630,6 +1664,10 @@ base class Scene implements SceneGraph {
     int faceResolution = 128,
     int equirectWidth = 512,
     int layerMask = 0xFFFFFFFF,
+    Set<Node>? excludeNodes,
+    double near = 0.1,
+    double far = 100.0,
+    bool specularOnly = false,
   }) {
     _checkNotDisposed('captureEnvironment');
     if (!isReadyToRender) {
@@ -1687,12 +1725,18 @@ base class Scene implements SceneGraph {
       shadowAtlas: shadowAtlas,
       enableFroxels: punctualLightClustering,
     );
+    final activeEnv = environment ?? Material.getDefaultEnvironmentMap();
     return _captureEnvironmentAt(
       position: position,
       faceResolution: faceResolution,
       equirectWidth: equirectWidth,
       layerMask: layerMask,
-      environmentMap: environment ?? Material.getDefaultEnvironmentMap(),
+      excludeNodes: excludeNodes,
+      near: near,
+      far: far,
+      specularOnly: specularOnly,
+      fallbackDiffuseSh: specularOnly ? activeEnv.diffuseShTexture : null,
+      environmentMap: activeEnv,
       transientsBuffer: uniformTransients,
       lightComponent: lightComponent,
       sunShadow: sunShadow,
@@ -1702,11 +1746,15 @@ base class Scene implements SceneGraph {
     );
   }
 
-  EnvironmentMap _captureEnvironmentAt({
+  void _captureEnvironmentFace({
     required Vector3 position,
+    required int faceIndex,
+    required gpu.Texture face,
     required int faceResolution,
-    required int equirectWidth,
     required int layerMask,
+    required Set<Node>? excludeNodes,
+    required double near,
+    required double far,
     required EnvironmentMap environmentMap,
     required TransientWriter transientsBuffer,
     required DirectionalLightComponent? lightComponent,
@@ -1720,23 +1768,65 @@ base class Scene implements SceneGraph {
     // equirect's edge texel centers land on the cube-edge directions.
     final fov = 2.0 * math.atan(1.0 / cubeFaceOverscan(faceResolution));
     final size = ui.Size(faceResolution.toDouble(), faceResolution.toDouble());
-    final faces = <gpu.Texture>[];
-    for (final (forward, up) in cubeFaceBases) {
-      final face = createHdrCaptureTarget(faceResolution);
-      pool.beginFrame();
-      _renderViewToTexture(
-        view: RenderView(
-          camera: PerspectiveCamera(
-            fovRadiansY: fov,
-            position: position,
-            target: position + forward,
-            up: up,
-          ),
-          layerMask: layerMask,
+    final (forward, up) = cubeFaceBases[faceIndex];
+    pool.beginFrame();
+    _renderViewToTexture(
+      view: RenderView(
+        camera: PerspectiveCamera(
+          fovRadiansY: fov,
+          position: position,
+          target: position + forward,
+          up: up,
+          fovNear: near,
+          fovFar: far,
         ),
-        outputColor: face,
-        pixelSize: size,
-        pool: pool,
+        layerMask: layerMask,
+      ),
+      outputColor: face,
+      pixelSize: size,
+      pool: pool,
+      environmentMap: environmentMap,
+      transientsBuffer: transientsBuffer,
+      lightComponent: lightComponent,
+      sunShadow: sunShadow,
+      punctualLighting: punctualLighting,
+      spotShadowFrame: spotShadowFrame,
+      pointShadowFrame: pointShadowFrame,
+      captureLinearColor: true,
+      excludeNodes: excludeNodes,
+    );
+  }
+
+  EnvironmentMap _captureEnvironmentAt({
+    required Vector3 position,
+    required int faceResolution,
+    required int equirectWidth,
+    required int layerMask,
+    Set<Node>? excludeNodes,
+    double near = 0.1,
+    double far = 100.0,
+    bool specularOnly = false,
+    gpu.Texture? fallbackDiffuseSh,
+    required EnvironmentMap environmentMap,
+    required TransientWriter transientsBuffer,
+    required DirectionalLightComponent? lightComponent,
+    required DirectionalShadowState sunShadow,
+    required PunctualLighting punctualLighting,
+    required SpotShadowFrame? spotShadowFrame,
+    required PointShadowFrame? pointShadowFrame,
+  }) {
+    final faces = <gpu.Texture>[];
+    for (var i = 0; i < cubeFaceBases.length; i++) {
+      final face = createHdrCaptureTarget(faceResolution);
+      _captureEnvironmentFace(
+        position: position,
+        faceIndex: i,
+        face: face,
+        faceResolution: faceResolution,
+        layerMask: layerMask,
+        excludeNodes: excludeNodes,
+        near: near,
+        far: far,
         environmentMap: environmentMap,
         transientsBuffer: transientsBuffer,
         lightComponent: lightComponent,
@@ -1744,7 +1834,6 @@ base class Scene implements SceneGraph {
         punctualLighting: punctualLighting,
         spotShadowFrame: spotShadowFrame,
         pointShadowFrame: pointShadowFrame,
-        captureLinearColor: true,
       );
       faces.add(face);
     }
@@ -1752,6 +1841,8 @@ base class Scene implements SceneGraph {
       faces,
       faceResolution,
       equirectWidth: equirectWidth,
+      specularOnly: specularOnly,
+      fallbackDiffuseSh: fallbackDiffuseSh,
     );
   }
 
@@ -3012,12 +3103,71 @@ base class Scene implements SceneGraph {
       if (!probe.capturePending) {
         continue;
       }
+      final specularOnly = !probe.affectDiffuse;
+      final fallbackDiffuseSh = specularOnly
+          ? environmentMap.diffuseShTexture
+          : null;
+      final useTimeSlice =
+          probe.refreshMode == ReflectionProbeRefreshMode.everyFrame &&
+          probe.timeSlice &&
+          probe.environment != null;
+      if (useTimeSlice) {
+        var faces = probe.internalTimeSliceFaces;
+        if (faces == null ||
+            probe.internalTimeSliceResolution != probe.faceResolution) {
+          faces = List<gpu.Texture?>.filled(cubeFaceBases.length, null);
+          probe.internalTimeSliceFaces = faces;
+          probe.internalTimeSliceResolution = probe.faceResolution;
+          probe.internalTimeSliceFaceIndex = 0;
+        }
+        final faceIndex = probe.internalTimeSliceFaceIndex;
+        final face = faces[faceIndex] ??= createHdrCaptureTarget(
+          probe.faceResolution,
+        );
+        _captureEnvironmentFace(
+          position: probe.worldCenter,
+          faceIndex: faceIndex,
+          face: face,
+          faceResolution: probe.faceResolution,
+          layerMask: probe.layerMask,
+          excludeNodes: probe.excludeNodes,
+          near: probe.near,
+          far: probe.far,
+          environmentMap: environmentMap,
+          transientsBuffer: transientsBuffer,
+          lightComponent: lightComponent,
+          sunShadow: sunShadow,
+          punctualLighting: punctualLighting,
+          spotShadowFrame: spotShadowFrame,
+          pointShadowFrame: pointShadowFrame,
+        );
+        if (faceIndex + 1 >= cubeFaceBases.length) {
+          probe.internalTimeSliceFaceIndex = 0;
+          probe.internalStoreCapture(
+            buildEnvironmentFromFaces(
+              [for (final f in faces) f!],
+              probe.faceResolution,
+              equirectWidth: 512,
+              specularOnly: specularOnly,
+              fallbackDiffuseSh: fallbackDiffuseSh,
+            ),
+          );
+        } else {
+          probe.internalTimeSliceFaceIndex = faceIndex + 1;
+        }
+        continue;
+      }
       probe.internalStoreCapture(
         _captureEnvironmentAt(
           position: probe.worldCenter,
           faceResolution: probe.faceResolution,
           equirectWidth: 512,
-          layerMask: 0xFFFFFFFF,
+          layerMask: probe.layerMask,
+          excludeNodes: probe.excludeNodes,
+          near: probe.near,
+          far: probe.far,
+          specularOnly: specularOnly,
+          fallbackDiffuseSh: fallbackDiffuseSh,
           environmentMap: environmentMap,
           transientsBuffer: transientsBuffer,
           lightComponent: lightComponent,
@@ -4143,6 +4293,8 @@ base class Scene implements SceneGraph {
     // containing every view in the group, and cascades fitted once for all
     // of them. Null when the view renders alone.
     _GroupShared? groupShared,
+    // Optional nodes (and subtrees) skipped while encoding the scene pass.
+    Set<Node>? excludeNodes,
   }) {
     // The entry points check first with their own names; this catches a bake
     // stepper taken before dispose.
@@ -4836,6 +4988,10 @@ base class Scene implements SceneGraph {
         enableMsaa: enableMsaa,
         directionalLight: light,
         directionalLightDirection: lightDirection,
+        hemisphereSh: renderScene.activeHemisphereSh(
+          environmentTransform: environmentTransform,
+        ),
+        excludeNodes: excludeNodes,
         punctualLighting: punctualLighting,
         cascades: effectiveCascades,
         // The cone mode needs the bent normal; fall back to the simple
@@ -5552,24 +5708,29 @@ class _PlanarCaptureResources {
   gpu.Texture? _texture;
   int _width = 0;
   int _height = 0;
+  int _mipCount = 1;
 
-  // The group's capture target at the requested size, reallocated when the
-  // size changes (the old texture is released to finalizers; any in-flight
-  // frame object keeps it alive until sampled).
-  gpu.Texture acquire(int width, int height) {
+  // The group's capture target at the requested size and mip count,
+  // reallocated when either changes.
+  gpu.Texture acquire(int width, int height, {int mipCount = 1}) {
     var texture = _texture;
-    if (texture == null || _width != width || _height != height) {
+    if (texture == null ||
+        _width != width ||
+        _height != height ||
+        _mipCount != mipCount) {
       texture = gpu.gpuContext.createTexture(
         gpu.StorageMode.devicePrivate,
         width,
         height,
         format: gpu.PixelFormat.r16g16b16a16Float,
+        mipLevelCount: mipCount,
         enableRenderTargetUsage: true,
         enableShaderReadUsage: true,
       );
       _texture = texture;
       _width = width;
       _height = height;
+      _mipCount = mipCount;
       pool.clear();
     }
     return texture;

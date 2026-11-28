@@ -93,6 +93,99 @@ enum DirectionalShadowFilter {
   bilinearPcf,
 }
 
+/// A two-tone ambient light blending a sky color from above and a ground color
+/// from below by surface normal cosine:
+/// `(sky + ground) / 2 + (sky - ground) / 2 * dot(N, direction)`.
+///
+/// Folded into the scene's L0/L1 diffuse spherical harmonics on the CPU, so it
+/// reproduces the exact Lambertian diffuse integral with no extra fragment
+/// shader cost, no extra uniforms, and no extra samplers. Specular reflections
+/// still come from `Scene.environment`.
+/// {@category Lighting and environment}
+class HemisphereLight {
+  /// Creates a hemisphere light with linear [skyColor], [groundColor],
+  /// [intensity], and skyward [direction] (default `+Y`).
+  HemisphereLight({
+    Vector3? skyColor,
+    Vector3? groundColor,
+    this.intensity = 1.0,
+    Vector3? direction,
+  }) : skyColor = skyColor ?? Vector3(1.0, 1.0, 1.0),
+       groundColor = groundColor ?? Vector3(0.2, 0.2, 0.2),
+       direction = direction ?? Vector3(0.0, 1.0, 0.0);
+
+  /// Linear RGB radiance from the sky hemisphere (`+direction`). Flutter
+  /// colors are sRGB; set one with [setSkyColor].
+  Vector3 skyColor;
+
+  /// Linear RGB radiance from the ground hemisphere (`-direction`). Flutter
+  /// colors are sRGB; set one with [setGroundColor].
+  Vector3 groundColor;
+
+  /// Scalar multiplier applied to both [skyColor] and [groundColor].
+  double intensity;
+
+  /// Skyward axis in world space (need not be unit length; defaults to `+Y`).
+  Vector3 direction;
+
+  /// Sets [skyColor] from an sRGB Flutter [ui.Color].
+  void setSkyColor(ui.Color value) => skyColor = value.toLinearRgb();
+
+  /// Sets [groundColor] from an sRGB Flutter [ui.Color].
+  void setGroundColor(ui.Color value) => groundColor = value.toLinearRgb();
+
+  /// Evaluates the exact linear Lambertian diffuse radiance `E(N) / pi` for
+  /// surface normal [normal].
+  Vector3 evaluate(Vector3 normal, {Vector3? directionOverride}) {
+    if (intensity <= 0.0) return Vector3.zero();
+    final n = normal.normalized();
+    final rawDir = directionOverride ?? direction;
+    final up = rawDir.length2 > 1e-12
+        ? rawDir.normalized()
+        : Vector3(0.0, 1.0, 0.0);
+    final t = (n.dot(up) * 0.5 + 0.5).clamp(0.0, 1.0);
+    return (groundColor * (1.0 - t) + skyColor * t) * intensity;
+  }
+
+  /// Exact L0 and L1 diffuse spherical-harmonic coefficients `[c0, c1, c2, c3]`
+  /// matching `EvaluateDiffuseSH` (`c0` constant, `c1` Y, `c2` Z, `c3` X).
+  ///
+  /// When [environmentTransform] is supplied, the sky axis is rotated into the
+  /// environment frame so `EvaluateDiffuseSH(envTransform * normal)` produces
+  /// the exact world-space cosine blend.
+  List<Vector3> toSphericalHarmonics({
+    Vector3? directionOverride,
+    Matrix3? environmentTransform,
+  }) {
+    if (intensity <= 0.0) {
+      return <Vector3>[
+        Vector3.zero(),
+        Vector3.zero(),
+        Vector3.zero(),
+        Vector3.zero(),
+      ];
+    }
+    const sh0 = 0.28209479177387814;
+    const sh1 = 0.4886025119029199;
+    final rawDir = directionOverride ?? direction;
+    var up = rawDir.length2 > 1e-12
+        ? rawDir.normalized()
+        : Vector3(0.0, 1.0, 0.0);
+    if (environmentTransform != null) {
+      up = (environmentTransform * up) as Vector3;
+      if (up.length2 > 1e-12) up.normalize();
+    }
+    final avg = (skyColor + groundColor) * (0.5 * intensity);
+    final diff = (skyColor - groundColor) * (0.5 * intensity);
+    return <Vector3>[
+      avg / sh0,
+      diff * (up.y / sh1),
+      diff * (up.z / sh1),
+      diff * (up.x / sh1),
+    ];
+  }
+}
+
 /// An infinitely-distant light source (e.g. the sun) that illuminates
 /// the whole scene from a single direction.
 ///

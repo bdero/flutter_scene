@@ -186,6 +186,8 @@ export 'src/components/camera_component.dart' show CameraComponent, NodeCamera;
 export 'src/components/component.dart' show Component;
 export 'src/components/directional_light_component.dart'
     show DirectionalLightComponent;
+export 'src/components/hemisphere_light_component.dart'
+    show HemisphereLightComponent;
 export 'src/components/environment_volume_component.dart'
     show EnvironmentVolumeComponent, EnvironmentVolumeShape;
 export 'src/components/irradiance_volume_component.dart'
@@ -193,7 +195,7 @@ export 'src/components/irradiance_volume_component.dart'
 export 'src/components/planar_reflector_component.dart'
     show PlanarReflectorComponent;
 export 'src/components/reflection_probe_component.dart'
-    show ReflectionProbeComponent;
+    show ReflectionProbeComponent, ReflectionProbeRefreshMode;
 export 'src/components/image_based_light_component.dart'
     show ImageBasedLightComponent;
 export 'src/components/instanced_mesh_component.dart'
@@ -259,6 +261,7 @@ export 'src/light.dart'
     show
         DirectionalLight,
         DirectionalShadowFilter,
+        HemisphereLight,
         Lighting,
         PointLight,
         RectAreaLight,
