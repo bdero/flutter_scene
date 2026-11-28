@@ -1,12 +1,15 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/object_filter.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
@@ -17,6 +20,8 @@ import 'package:flutter_scene/src/render/render_scene.dart';
 import 'package:flutter_scene/src/render/resolve_pass.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
 import 'package:flutter_scene/src/render/shadow_pass.dart';
+import 'package:flutter_scene/src/render/velocity_pass.dart'
+    show kVelocityBlackboardKey;
 import 'package:flutter_scene/src/shader_uniform_bindings.dart';
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
@@ -63,6 +68,300 @@ ByteData packPostShadowInfo(
   return ByteData.sublistView(f);
 }
 
+/// Packs the `PostCameraPrevInfo` std140 block consumed by
+/// `shaders/motion_vectors.glsl` (exposed as
+/// [RenderPassContext.cameraPrevInfo]).
+///
+/// Layout: `mat4 current_to_previous_view_projection`, `vec4 projection_params`
+/// (xy scale, z far, w near), `vec4 jitter_params` (xy current NDC, zw previous
+/// NDC), and `vec4 projection_offset` (xy NDC axis offset, z 1 if orthographic,
+/// w 1 when a velocity texture is bound).
+ByteData packPostCameraPrevInfo({
+  required Camera camera,
+  required ui.Size dimensions,
+  required Matrix4 previousViewProjection,
+  Vector2? currentJitterNdc,
+  Vector2? previousJitterNdc,
+  bool hasVelocityTexture = false,
+}) {
+  final f = Float32List(28); // 1 mat4 (16) + 3 vec4 (12)
+  final forward = camera.forward.normalized();
+  final right = camera.up.cross(forward)..normalize();
+  final up = forward.cross(right)..normalize();
+  final viewToWorld = Matrix4(
+    right.x,
+    right.y,
+    right.z,
+    0.0, //
+    up.x,
+    up.y,
+    up.z,
+    0.0, //
+    forward.x,
+    forward.y,
+    forward.z,
+    0.0, //
+    camera.position.x,
+    camera.position.y,
+    camera.position.z,
+    1.0,
+  );
+  final currentToPrev = previousViewProjection * viewToWorld;
+  f.setRange(0, 16, currentToPrev.storage);
+  if (dimensions.height > 0) {
+    final projection = ProjectionParams.of(camera.projection, dimensions);
+    f[16] = projection.scaleX;
+    f[17] = projection.scaleY;
+    f[18] = projection.far;
+    f[19] = projection.near;
+    f[24] = projection.offsetX;
+    f[25] = projection.offsetY;
+    f[26] = projection.orthographicFlag;
+  }
+  if (currentJitterNdc != null) {
+    f[20] = currentJitterNdc.x;
+    f[21] = currentJitterNdc.y;
+  }
+  if (previousJitterNdc != null) {
+    f[22] = previousJitterNdc.x;
+    f[23] = previousJitterNdc.y;
+  }
+  f[27] = hasVelocityTexture ? 1.0 : 0.0;
+  return ByteData.sublistView(f);
+}
+
+/// Populates mip levels `1..texture.mipLevelCount - 1` of [texture] by
+/// bilinear downsampling through pooled transient staging targets so no pass
+/// ever reads and writes the same texture simultaneously.
+@internal
+void generateTextureMipmaps(
+  gpu.Texture texture,
+  TransientTexturePool pool,
+  TransientWriter transientsBuffer, {
+  String debugPrefix = 'mipgen',
+}) {
+  final mipCount = texture.mipLevelCount;
+  if (mipCount <= 1) return;
+  final vertexShader = baseShaderLibrary['FullscreenVertex']!;
+  final copyShader = baseShaderLibrary['CopyFragment']!;
+  final copyPipeline = resolvePipeline(vertexShader, copyShader);
+  final linearClamp = RenderPassContext._linearClamp;
+
+  var srcTexture = texture;
+  var srcWidth = math.max(1, texture.width);
+  var srcHeight = math.max(1, texture.height);
+
+  for (var level = 1; level < mipCount; level++) {
+    final dstWidth = math.max(1, srcWidth >> 1);
+    final dstHeight = math.max(1, srcHeight >> 1);
+    final staged = pool.acquire(
+      TransientTextureDescriptor.color(
+        width: dstWidth,
+        height: dstHeight,
+        format: texture.format,
+        debugName: '${debugPrefix}_stage_$level',
+      ),
+    );
+
+    final downCmd = gpu.gpuContext.createCommandBuffer();
+    final downPass = downCmd.createRenderPass(
+      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: staged)),
+    );
+    downPass.bindPipeline(copyPipeline);
+    downPass.setColorBlendEnable(false);
+    downPass.setCullMode(gpu.CullMode.none);
+    downPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    bindVertexBufferCompat(downPass, RenderPassContext._quadView, 6);
+    downPass.bindTexture(
+      copyShader.cachedUniformSlot('source_texture'),
+      srcTexture,
+      sampler: linearClamp,
+    );
+    drawCompat(downPass, 6);
+    rendererSubmissions.submit(downCmd);
+
+    final copyCmd = gpu.gpuContext.createCommandBuffer();
+    final copyPass = copyCmd.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: texture, mipLevel: level),
+      ),
+    );
+    copyPass.bindPipeline(copyPipeline);
+    copyPass.setColorBlendEnable(false);
+    copyPass.setCullMode(gpu.CullMode.none);
+    copyPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    bindVertexBufferCompat(copyPass, RenderPassContext._quadView, 6);
+    copyPass.bindTexture(
+      copyShader.cachedUniformSlot('source_texture'),
+      staged,
+      sampler: linearClamp,
+    );
+    drawCompat(copyPass, 6);
+    rendererSubmissions.submit(copyCmd);
+
+    srcTexture = staged;
+    srcWidth = dstWidth;
+    srcHeight = dstHeight;
+  }
+}
+
+/// Depth attachment policy for [RenderPassContext.drawLitScene].
+/// {@category Rendering}
+enum SubSceneDepthMode {
+  /// Allocate and clear a fresh depth buffer for the sub-scene pass.
+  clear,
+
+  /// Reuse the main view's depth buffer when available (falling back to
+  /// [clear] if the view has no stored prepass depth).
+  loadSceneDepth,
+
+  /// Render without a depth attachment.
+  none,
+}
+
+/// A persistent ping-pong texture pair managed per view for a
+/// [CustomRenderPass].
+///
+/// Sample [previous] to read last frame's written result and write this
+/// frame's result into [current]. On the first frame (or immediately after a
+/// resize or format change), [valid] is `false` so shaders can initialize
+/// cleanly instead of reading undefined history.
+/// {@category Rendering}
+class RenderHistoryTarget {
+  /// Creates a history handle referencing the [previous] and [current]
+  /// textures and whether [previous] holds valid data from a prior frame.
+  const RenderHistoryTarget({
+    required this.previous,
+    required this.current,
+    required this.valid,
+  });
+
+  /// The texture written by the previous frame.
+  final gpu.Texture previous;
+
+  /// The texture to write during the current frame.
+  final gpu.Texture current;
+
+  /// Whether [previous] contains valid pixels from an earlier frame.
+  final bool valid;
+}
+
+class _HistoryEntry {
+  _HistoryEntry({
+    required this.a,
+    required this.b,
+    required this.width,
+    required this.height,
+    required this.format,
+  });
+
+  final gpu.Texture a;
+  final gpu.Texture b;
+  final int width;
+  final int height;
+  final gpu.PixelFormat format;
+  bool flip = false;
+  bool valid = false;
+  bool touchedThisFrame = false;
+
+  RenderHistoryTarget get handle => RenderHistoryTarget(
+    previous: flip ? b : a,
+    current: flip ? a : b,
+    valid: valid,
+  );
+
+  void release() {
+    gpu.gpuHost.releaseTexture(a);
+    gpu.gpuHost.releaseTexture(b);
+  }
+}
+
+/// Per-view persistent ping-pong texture store backing
+/// [RenderPassContext.getHistoryTarget].
+@internal
+class CustomHistoryStore {
+  final Map<String, _HistoryEntry> _entries = {};
+
+  /// Whether any persistent history textures are currently allocated.
+  bool get isNotEmpty => _entries.isNotEmpty;
+
+  /// Acquires or reallocates the ping-pong pair keyed by [key].
+  RenderHistoryTarget acquire(
+    String key, {
+    required int width,
+    required int height,
+    required gpu.PixelFormat format,
+  }) {
+    var entry = _entries[key];
+    if (entry == null ||
+        entry.width != width ||
+        entry.height != height ||
+        entry.format != format) {
+      entry?.release();
+      final a = gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        width,
+        height,
+        format: format,
+        enableRenderTargetUsage: true,
+        enableShaderReadUsage: true,
+      );
+      final b = gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        width,
+        height,
+        format: format,
+        enableRenderTargetUsage: true,
+        enableShaderReadUsage: true,
+      );
+      entry = _HistoryEntry(
+        a: a,
+        b: b,
+        width: width,
+        height: height,
+        format: format,
+      );
+      _entries[key] = entry;
+    }
+    entry.touchedThisFrame = true;
+    return entry.handle;
+  }
+
+  /// Swaps read/write sides for every entry touched this frame.
+  void advanceFrame() {
+    for (final entry in _entries.values) {
+      if (!entry.touchedThisFrame) continue;
+      entry.touchedThisFrame = false;
+      entry.flip = !entry.flip;
+      entry.valid = true;
+    }
+  }
+
+  /// Releases all held history textures.
+  void dispose() {
+    for (final entry in _entries.values) {
+      entry.release();
+    }
+    _entries.clear();
+  }
+}
+
+/// Callback supplied by `Scene` so [RenderPassContext.drawLitScene] renders
+/// with the active view's lighting, shadows, environment, and fog.
+@internal
+typedef SubSceneRenderer =
+    void Function({
+      required RenderGraphContext graphContext,
+      required gpu.Texture target,
+      required Camera camera,
+      required ui.Size dimensions,
+      required int layerMask,
+      Set<Node>? excludeNodes,
+      Vector4? clearColor,
+      required SubSceneDepthMode depthMode,
+      required bool includeSkybox,
+    });
+
 /// A named anchor point in the built-in render pipeline where a
 /// [CustomRenderPass] runs. Ordering within one stage follows the order the
 /// passes were added.
@@ -80,8 +379,8 @@ enum RenderStage {
   /// read, such as a [RenderPassContext.drawObjects] mask a material samples.
   ///
   /// There is no color chain, so [RenderPassContext.currentColor] and
-  /// [RenderPassContext.applyShader] throw here, and the pass's
-  /// [CustomRenderPass.inputs] are not produced for it.
+  /// [RenderPassContext.applyShader] without an explicit target throw here,
+  /// and the pass's [CustomRenderPass.inputs] are not produced for it.
   beforeScene,
 
   /// Right after the scene is drawn (opaque and transparent), on the linear
@@ -104,10 +403,10 @@ enum RenderStage {
 /// An engine geometry buffer a [CustomRenderPass] can request through
 /// [CustomRenderPass.inputs]. Declaring one makes the engine produce it this
 /// frame and exposes it on the [RenderPassContext], so a pass can read the
-/// scene's geometry (depth, normals, shadows), not just its color. Together
-/// they turn the custom-pass API into a general depth/shadow-aware
-/// post-process system (contact shadows, custom occlusion, volumetrics, and so
-/// on).
+/// scene's geometry (depth, normals, shadows, motion vectors), not just its
+/// color. Together they turn the custom-pass API into a general depth/shadow-
+/// aware post-process system (contact shadows, custom occlusion, volumetrics,
+/// temporal effects, and so on).
 /// {@category Rendering}
 enum RenderInput {
   /// The linear (view-space) depth buffer, on
@@ -139,32 +438,26 @@ enum RenderInput {
   /// current material draw. Materials use it for rough refraction. This
   /// implies [opaqueSceneColor] capture and is produced only when requested.
   filteredSceneColor,
+
+  /// The screen-space object velocity buffer, on
+  /// [RenderPassContext.velocityTexture], paired with
+  /// [RenderPassContext.cameraPrevInfo] and `shaders/motion_vectors.glsl` for
+  /// full camera + dynamic-object motion reprojection even when TAA is off.
+  /// Implies [depth].
+  velocity,
 }
 
 /// A user-supplied render pass inserted into the built-in pipeline at a
 /// named [stage]. Add one with `Scene.addRenderPass`.
 ///
-/// A pass composes two engine-driven primitives on the [RenderPassContext]:
-/// [RenderPassContext.drawObjects] (render a filtered set of nodes flat into
-/// a mask texture) and [RenderPassContext.applyShader] (run a full-screen
-/// fragment shader that reads the current color and writes the next). The
-/// built-in selection outline is exactly a [drawObjects] mask composited by
-/// an [applyShader] outline shader, so anything it does, a custom pass can.
-///
-/// ```dart
-/// class TintPass extends CustomRenderPass {
-///   TintPass(this.shader);
-///   final gpu.Shader shader;
-///   @override
-///   String get name => 'tint';
-///   @override
-///   RenderStage get stage => RenderStage.afterToneMapping;
-///   @override
-///   void execute(RenderPassContext context) {
-///     context.applyShader(shader); // reads input_color, writes the chain
-///   }
-/// }
-/// ```
+/// A pass composes engine-driven primitives on the [RenderPassContext]:
+/// [RenderPassContext.createTransientTarget] and
+/// [RenderPassContext.getHistoryTarget] for intermediate and persistent
+/// targets, [RenderPassContext.drawObjects] and
+/// [RenderPassContext.drawLitScene] for filtered scene draws,
+/// [RenderPassContext.generateMipmaps] for mip pyramids, and
+/// [RenderPassContext.applyShader] for single-target or MRT full-screen
+/// passes.
 /// {@category Rendering}
 abstract class CustomRenderPass {
   /// A short human-readable name, used for debugging.
@@ -190,11 +483,11 @@ abstract class CustomRenderPass {
 /// The frame context handed to [CustomRenderPass.execute].
 ///
 /// A friendlier facade over the internal render graph. It exposes the
-/// standard pipeline buffers as read-only [gpu.Texture] handles, an
-/// object-filtered draw ([drawObjects]), and a full-screen shader step
-/// ([applyShader]) that advances this stage's color chain. The engine owns
-/// all GPU orchestration; a pass never creates command buffers or pipelines
-/// itself. It is created by the engine; do not construct one.
+/// standard pipeline buffers as read-only [gpu.Texture] handles, transient and
+/// persistent history targets, object/sub-scene draws, mipmap generation, and
+/// full-screen or MRT shader passes ([applyShader]). The engine owns all GPU
+/// orchestration; a pass never creates command buffers or pipelines itself.
+/// It is created by the engine; do not construct one.
 /// {@category Rendering}
 class RenderPassContext {
   RenderPassContext._(
@@ -206,8 +499,17 @@ class RenderPassContext {
     this._renderScene,
     this._viewLayerMask,
     this._passKey,
-    this._time,
-  );
+    this._time, {
+    Matrix4? previousViewProjection,
+    Vector2? currentJitterNdc,
+    Vector2? previousJitterNdc,
+    CustomHistoryStore? historyStore,
+    SubSceneRenderer? subSceneRenderer,
+  }) : _previousViewProjection = previousViewProjection,
+       _currentJitterNdc = currentJitterNdc,
+       _previousJitterNdc = previousJitterNdc,
+       _historyStore = historyStore,
+       _subSceneRenderer = subSceneRenderer;
 
   final RenderGraphContext _context;
 
@@ -226,6 +528,11 @@ class RenderPassContext {
   final int _viewLayerMask;
   final String _passKey;
   final double _time;
+  final Matrix4? _previousViewProjection;
+  final Vector2? _currentJitterNdc;
+  final Vector2? _previousJitterNdc;
+  final CustomHistoryStore? _historyStore;
+  final SubSceneRenderer? _subSceneRenderer;
   bool _wrote = false;
   int _drawCounter = 0;
 
@@ -269,17 +576,43 @@ class RenderPassContext {
   /// The linear (view-space) depth buffer: planar view-space depth (world
   /// units) in the red channel, with the octahedral-packed view-space normal in
   /// green/blue when [RenderInput.normals] was requested. Non-null when the pass
-  /// declared [RenderInput.depth] (or [RenderInput.normals]); also present when
-  /// ambient occlusion or reflections ran. Its format is `r32Float` when the
-  /// prepass wrote no normals, and `r32g32b32a32Float` when it did.
+  /// declared [RenderInput.depth] (or [RenderInput.normals] or
+  /// [RenderInput.velocity]); also present when ambient occlusion or
+  /// reflections ran. Its format is `r32Float` when the prepass wrote no
+  /// normals, and `r32g32b32a32Float` when it did.
   gpu.Texture? get sceneDepthLinear =>
       _context.blackboard.get<gpu.Texture>(kLinearDepthBlackboardKey);
+
+  /// The screen-space object velocity buffer produced when
+  /// [RenderInput.velocity] (or TAA with object motion) ran this frame.
+  /// Channels: RG dynamic object UV delta (`current_uv - prev_uv`), B mask
+  /// (`> 0.5` for moving objects). Combine with [cameraPrevInfo] via
+  /// `shaders/motion_vectors.glsl`.
+  gpu.Texture? get velocityTexture =>
+      _context.blackboard.get<gpu.Texture>(kVelocityBlackboardKey);
+
+  /// The unjittered view-projection matrix from the previous frame for this
+  /// view, or null on the first frame.
+  Matrix4? get previousViewProjection => _previousViewProjection;
+
+  /// Packed `PostCameraPrevInfo` std140 uniform block for
+  /// `shaders/motion_vectors.glsl`. On the first frame, falls back to the
+  /// current view-projection so camera motion evaluates to zero.
+  ByteData get cameraPrevInfo => packPostCameraPrevInfo(
+    camera: camera,
+    dimensions: dimensions,
+    previousViewProjection:
+        _previousViewProjection ?? camera.getViewTransform(dimensions),
+    currentJitterNdc: _currentJitterNdc,
+    previousJitterNdc: _previousJitterNdc,
+    hasVelocityTexture: velocityTexture != null,
+  );
 
   /// The shared shadow atlas (square tiles, window-space depth in the red
   /// channel, stored top-down): the directional cascades in a grid at its
   /// top-left corner (see [shadowInfo]), one tile per casting spot (see
-  /// [spotShadows]), and the point lights' cube faces. Non-null when the pass declared
-  /// [RenderInput.shadowMap] and a light cast this frame. Pair with
+  /// [spotShadows]), and the point lights' cube faces. Non-null when the pass
+  /// declared [RenderInput.shadowMap] and a light cast this frame. Pair with
   /// [shadowInfo] for the cascades.
   gpu.Texture? get shadowMap =>
       _context.blackboard.get<gpu.Texture>(kShadowMapBlackboardKey);
@@ -369,7 +702,8 @@ class RenderPassContext {
 
   /// The current color for this stage's chain (HDR at the HDR stages, the
   /// display image at the display stages). [applyShader] binds this as
-  /// `input_color` automatically; this getter is for sampling it explicitly.
+  /// `input_color` automatically when advancing the chain; this getter is for
+  /// sampling it explicitly.
   gpu.Texture get currentColor =>
       _context.blackboard.require<gpu.Texture>(_chainKey);
 
@@ -381,6 +715,75 @@ class RenderPassContext {
   gpu.Texture? debugBlackboardTexture(String key) {
     if (!RenderGraphDebug.enabled) return null;
     return _context.blackboard.get<gpu.Texture>(key);
+  }
+
+  /// Acquires a pooled transient render target for this frame, scaled from the
+  /// view's [dimensions] by [scale] (default `1.0`).
+  ///
+  /// Calling with distinct [name]s returns distinct live targets within the
+  /// same frame so a pass can chain multiple shader steps or write MRT
+  /// attachments. Set [mipLevelCount] > `1` (clamped to the texture's maximum
+  /// mip count) to render into mip levels or call [generateMipmaps].
+  gpu.Texture createTransientTarget(
+    String name, {
+    RenderTargetFormat format = RenderTargetFormat.rgba16Float,
+    double scale = 1.0,
+    int mipLevelCount = 1,
+  }) {
+    assert(scale.isFinite && scale > 0.0, 'scale must be positive and finite');
+    final width = scaledResolutionDimension(dimensions.width.toInt(), scale);
+    final height = scaledResolutionDimension(dimensions.height.toInt(), scale);
+    final maxMips = maxMipLevelCount(width, height);
+    final clampedMips = mipLevelCount.clamp(1, maxMips);
+    return _context.texturePool.acquire(
+      TransientTextureDescriptor.color(
+        width: width,
+        height: height,
+        format: resolveRenderTargetFormat(format),
+        mipLevelCount: clampedMips,
+        debugName: 'custom_target_${_passKey}_$name',
+      ),
+    );
+  }
+
+  /// Acquires a persistent per-view ping-pong history pair keyed by [name].
+  ///
+  /// Read last frame's output from [RenderHistoryTarget.previous] (guarded by
+  /// [RenderHistoryTarget.valid]) and write this frame's result to
+  /// [RenderHistoryTarget.current]. Resizing the view or changing [format] or
+  /// [scale] reallocates the pair and sets [RenderHistoryTarget.valid] to
+  /// `false` for one frame.
+  RenderHistoryTarget getHistoryTarget(
+    String name, {
+    RenderTargetFormat format = RenderTargetFormat.rgba16Float,
+    double scale = 1.0,
+  }) {
+    assert(scale.isFinite && scale > 0.0, 'scale must be positive and finite');
+    final store = _historyStore;
+    if (store == null) {
+      throw StateError(
+        'Persistent history targets are unavailable in this render context.',
+      );
+    }
+    final width = scaledResolutionDimension(dimensions.width.toInt(), scale);
+    final height = scaledResolutionDimension(dimensions.height.toInt(), scale);
+    return store.acquire(
+      '${_passKey}_$name',
+      width: width,
+      height: height,
+      format: resolveRenderTargetFormat(format),
+    );
+  }
+
+  /// Generates mip levels `1..texture.mipLevelCount - 1` of [texture] via
+  /// bilinear downsampling. No-op when `texture.mipLevelCount <= 1`.
+  void generateMipmaps(gpu.Texture texture) {
+    generateTextureMipmaps(
+      texture,
+      _context.texturePool,
+      _context.transientsBuffer,
+      debugPrefix: 'custom_mip_${_passKey}_${_drawCounter++}',
+    );
   }
 
   /// Draws a filtered set of the scene's geometry flat into a returned mask
@@ -438,46 +841,174 @@ class RenderPassContext {
     return mask;
   }
 
-  /// Runs [fragmentShader] as a full-screen pass that advances this stage's
-  /// color chain: the engine binds the current color as `sampler2D
-  /// input_color` (sampled at the `v_uv` varying), renders into the next
-  /// buffer, and makes it the current color for downstream passes.
+  /// Renders a full lit sub-scene pass (respecting the frame's environment,
+  /// lights, shadows, and fog) into [target] (or a fresh HDR transient target
+  /// when omitted) and returns the rendered texture.
+  ///
+  /// Filter geometry with [layerMask] (defaults to the active view's layer
+  /// mask) and [excludeNodes], override [camera], pick a transparent or custom
+  /// [clearColor] (default transparent black), choose [depthMode], and toggle
+  /// [includeSkybox] (default false).
+  gpu.Texture drawLitScene({
+    gpu.Texture? target,
+    int? layerMask,
+    Set<Node>? excludeNodes,
+    Camera? camera,
+    Vector4? clearColor,
+    SubSceneDepthMode depthMode = SubSceneDepthMode.clear,
+    bool includeSkybox = false,
+  }) {
+    final renderer = _subSceneRenderer;
+    if (renderer == null) {
+      throw StateError(
+        'drawLitScene is unavailable in this render context.',
+      );
+    }
+    final resolvedTarget =
+        target ??
+        createTransientTarget(
+          'lit_subscene_${_drawCounter++}',
+          format: RenderTargetFormat.rgba16Float,
+        );
+    final targetSize = ui.Size(
+      resolvedTarget.width.toDouble(),
+      resolvedTarget.height.toDouble(),
+    );
+    renderer(
+      graphContext: _context,
+      target: resolvedTarget,
+      camera: camera ?? this.camera,
+      dimensions: targetSize,
+      layerMask: layerMask ?? _viewLayerMask,
+      excludeNodes: excludeNodes,
+      clearColor: clearColor ?? Vector4.zero(),
+      depthMode: depthMode,
+      includeSkybox: includeSkybox,
+    );
+    return resolvedTarget;
+  }
+
+  /// Runs [fragmentShader] as a full-screen pass.
+  ///
+  /// When both [target] and [targets] are omitted, advances this stage's color
+  /// chain by binding the current color as `sampler2D input_color` (sampled at
+  /// `v_uv`), rendering into the chain's next buffer, and publishing it for
+  /// downstream passes.
+  ///
+  /// Pass [target] to render into an intermediate or history texture (such as
+  /// one from [createTransientTarget] or [getHistoryTarget]), or pass
+  /// [targets] (1 to 4 equal-sized textures) for multiple render targets
+  /// (MRT). Writing to an explicit [target] or [targets] does not advance the
+  /// stage's color chain and only binds `input_color` automatically when
+  /// [bindInputColor] is true (otherwise pass `'input_color': currentColor` in
+  /// [textures]). Set [mipLevel] to target a specific mip level, [clearColors]
+  /// for per-attachment clear values, [clearTarget] to load existing pixels
+  /// instead of clearing, and [blendEquation] to enable alpha/custom blending.
   ///
   /// Bind extra inputs with [textures] (each a `sampler2D` by name, sampled
   /// with [samplers] or a default linear-clamp sampler) and [uniforms] (each
   /// a std140 uniform block by name). Set [frameInfo] when the shader
   /// declares a `PostFrameInfo` block (resolution / texel_size / time), the
   /// same contract as a `PostEffect`.
-  ///
-  /// Call at most once per pass; for multiple chained effects use multiple
-  /// [CustomRenderPass]es. At an HDR stage the shader must output linear HDR
-  /// premultiplied by alpha (the material-shader contract).
   void applyShader(
     gpu.Shader fragmentShader, {
     Map<String, gpu.Texture> textures = const {},
     Map<String, gpu.SamplerOptions> samplers = const {},
     Map<String, ByteData> uniforms = const {},
     bool frameInfo = false,
+    gpu.Texture? target,
+    List<gpu.Texture>? targets,
+    List<Vector4>? clearColors,
+    int mipLevel = 0,
+    gpu.ColorBlendEquation? blendEquation,
+    bool clearTarget = true,
+    bool? bindInputColor,
   }) {
-    final input = _context.blackboard.require<gpu.Texture>(_chainKey);
-    final destination = _destination!;
+    if (target != null && targets != null) {
+      throw ArgumentError(
+        'Pass either target or targets to applyShader, not both.',
+      );
+    }
+    final isChainPass = target == null && targets == null;
+    final List<gpu.Texture> destinations;
+    if (isChainPass) {
+      destinations = [_destination!];
+    } else if (target != null) {
+      destinations = [target];
+    } else {
+      if (targets!.isEmpty || targets.length > 4) {
+        throw RangeError.range(
+          targets.length,
+          1,
+          4,
+          'targets',
+          'MRT supports between 1 and 4 color attachments.',
+        );
+      }
+      final refW = targets.first.width;
+      final refH = targets.first.height;
+      for (var i = 1; i < targets.length; i++) {
+        if (targets[i].width != refW || targets[i].height != refH) {
+          throw ArgumentError(
+            'All MRT targets must share dimensions '
+            '(${refW}x$refH != ${targets[i].width}x${targets[i].height}).',
+          );
+        }
+      }
+      destinations = targets;
+    }
+
+    final shouldBindInputColor = bindInputColor ?? isChainPass;
+    final gpu.Texture? inputColor = shouldBindInputColor
+        ? _context.blackboard.require<gpu.Texture>(_chainKey)
+        : null;
+
+    final loadAction = clearTarget ? gpu.LoadAction.clear : gpu.LoadAction.load;
+    final attachments = <gpu.ColorAttachment>[
+      for (var i = 0; i < destinations.length; i++)
+        gpu.ColorAttachment(
+          texture: destinations[i],
+          mipLevel: mipLevel,
+          loadAction: loadAction,
+          clearValue: clearColors != null && i < clearColors.length
+              ? clearColors[i]
+              : null,
+        ),
+    ];
+    final renderTarget = attachments.length == 1
+        ? gpu.RenderTarget.singleColor(attachments.first)
+        : gpu.RenderTarget(colorAttachments: attachments);
 
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
-    final renderPass = commandBuffer.createRenderPass(
-      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: destination)),
-    );
+    final renderPass = commandBuffer.createRenderPass(renderTarget);
     renderPass.bindPipeline(resolvePipeline(_vertexShader, fragmentShader));
+    if (blendEquation != null) {
+      for (var i = 0; i < attachments.length; i++) {
+        renderPass.setColorBlendEnable(true, colorAttachmentIndex: i);
+        renderPass.setColorBlendEquation(
+          blendEquation,
+          colorAttachmentIndex: i,
+        );
+      }
+    } else {
+      for (var i = 0; i < attachments.length; i++) {
+        renderPass.setColorBlendEnable(false, colorAttachmentIndex: i);
+      }
+    }
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
-    renderPass.bindTexture(
-      fragmentShader.cachedUniformSlot('input_color'),
-      input,
-      sampler: _linearClamp,
-    );
+    if (inputColor != null && !textures.containsKey('input_color')) {
+      renderPass.bindTexture(
+        fragmentShader.cachedUniformSlot('input_color'),
+        inputColor,
+        sampler: samplers['input_color'] ?? _linearClamp,
+      );
+    }
 
     if (frameInfo) {
-      final w = dimensions.width;
-      final h = dimensions.height;
+      final first = destinations.first;
+      final w = math.max(1, first.width >> mipLevel).toDouble();
+      final h = math.max(1, first.height >> mipLevel).toDouble();
       final info = Float32List(8)
         ..[0] = w
         ..[1] = h
@@ -508,7 +1039,9 @@ class RenderPassContext {
     drawCompat(renderPass, 6);
     rendererSubmissions.submit(commandBuffer);
 
-    _wrote = true;
+    if (isChainPass) {
+      _wrote = true;
+    }
   }
 }
 
@@ -524,6 +1057,11 @@ class UserRenderGraphPass extends RenderGraphPass {
     required int viewLayerMask,
     required int passIndex,
     required double time,
+    Matrix4? previousViewProjection,
+    Vector2? currentJitterNdc,
+    Vector2? previousJitterNdc,
+    CustomHistoryStore? historyStore,
+    SubSceneRenderer? subSceneRenderer,
   }) : _pass = pass,
        _camera = camera,
        _dimensions = dimensions,
@@ -531,7 +1069,12 @@ class UserRenderGraphPass extends RenderGraphPass {
        _renderScene = renderScene,
        _viewLayerMask = viewLayerMask,
        _passIndex = passIndex,
-       _time = time;
+       _time = time,
+       _previousViewProjection = previousViewProjection,
+       _currentJitterNdc = currentJitterNdc,
+       _previousJitterNdc = previousJitterNdc,
+       _historyStore = historyStore,
+       _subSceneRenderer = subSceneRenderer;
 
   final CustomRenderPass _pass;
   final Camera _camera;
@@ -541,6 +1084,11 @@ class UserRenderGraphPass extends RenderGraphPass {
   final int _viewLayerMask;
   final int _passIndex;
   final double _time;
+  final Matrix4? _previousViewProjection;
+  final Vector2? _currentJitterNdc;
+  final Vector2? _previousJitterNdc;
+  final CustomHistoryStore? _historyStore;
+  final SubSceneRenderer? _subSceneRenderer;
 
   @override
   String get name => _pass.name;
@@ -557,6 +1105,11 @@ class UserRenderGraphPass extends RenderGraphPass {
       _viewLayerMask,
       '${_pass.stage.name}_$_passIndex',
       _time,
+      previousViewProjection: _previousViewProjection,
+      currentJitterNdc: _currentJitterNdc,
+      previousJitterNdc: _previousJitterNdc,
+      historyStore: _historyStore,
+      subSceneRenderer: _subSceneRenderer,
     );
     _pass.execute(passContext);
     final destination = _destination;

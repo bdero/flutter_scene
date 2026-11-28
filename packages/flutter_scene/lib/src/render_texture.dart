@@ -70,6 +70,7 @@ class RenderTextureSampling {
   const RenderTextureSampling({
     this.filter = gpu.MinMagFilter.linear,
     this.wrap = gpu.SamplerAddressMode.clampToEdge,
+    this.mipFilter,
   });
 
   /// The minification/magnification filter.
@@ -79,14 +80,24 @@ class RenderTextureSampling {
   /// to both axes.
   final gpu.SamplerAddressMode wrap;
 
+  /// Optional mipmap filter used when sampling a mipmapped [RenderTexture].
+  /// When null, defaults to [gpu.MipFilter.linear] if
+  /// [RenderTexture.generateMipmaps] is enabled and [gpu.MipFilter.nearest]
+  /// otherwise.
+  final gpu.MipFilter? mipFilter;
+
   /// The equivalent sampler description.
   @internal
-  gpu.SamplerOptions toSamplerOptions() => gpu.SamplerOptions(
-    minFilter: filter,
-    magFilter: filter,
-    widthAddressMode: wrap,
-    heightAddressMode: wrap,
-  );
+  gpu.SamplerOptions toSamplerOptions({bool hasMipmaps = false}) =>
+      gpu.SamplerOptions(
+        minFilter: filter,
+        magFilter: filter,
+        mipFilter:
+            mipFilter ??
+            (hasMipmaps ? gpu.MipFilter.linear : gpu.MipFilter.nearest),
+        widthAddressMode: wrap,
+        heightAddressMode: wrap,
+      );
 }
 
 /// An offscreen render target a `RenderView` can render into.
@@ -124,6 +135,7 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
     this.update = RenderTextureUpdate.everyFrame,
     this.sampling = const RenderTextureSampling(),
     this.linearColor = false,
+    this.generateMipmaps = false,
   }) : assert(width > 0 && height > 0, 'RenderTexture size must be positive'),
        _size = ui.Size(width.toDouble(), height.toDouble());
 
@@ -131,7 +143,8 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
   gpu.Texture? get sampledTexture => texture;
 
   @override
-  gpu.SamplerOptions get sampledSampler => sampling.toSamplerOptions();
+  gpu.SamplerOptions get sampledSampler =>
+      sampling.toSamplerOptions(hasMipmaps: generateMipmaps);
 
   // The ring + transient pool live in a single-view Surface, the same
   // machinery (and frames-in-flight depth) backing the screen swapchain.
@@ -148,6 +161,11 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
   /// tone mapping, or anti-aliasing, so it suits captures that feed further
   /// lighting (mirrors composited in HDR, probes).
   final bool linearColor;
+
+  /// Whether to allocate a full mipmap chain and downsample into every mip
+  /// level after each render. Defaults to false (single mip level, zero extra
+  /// passes or memory).
+  final bool generateMipmaps;
 
   /// Sampling options used when a material samples this target.
   RenderTextureSampling sampling;
@@ -224,6 +242,7 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
         _size,
         0,
         linearColor ? gpu.PixelFormat.r16g16b16a16Float : null,
+        generateMipmaps ? maxMipLevelCount(width, height) : 1,
       );
 
   /// The transient texture pool for this target's render passes.

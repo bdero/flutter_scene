@@ -161,6 +161,87 @@ ui.Size halfResolutionSize(ui.Size dimensions) => ui.Size(
 int scaledResolutionDimension(int dimension, double scale) =>
     math.max(1, (dimension * scale).floor());
 
+/// Full mip-chain count for a [width] x [height] texture (`1` for 1x1).
+int maxMipLevelCount(int width, int height) {
+  var w = math.max(1, width);
+  var h = math.max(1, height);
+  var levels = 1;
+  while (w > 1 || h > 1) {
+    w = math.max(1, w >> 1);
+    h = math.max(1, h >> 1);
+    levels++;
+  }
+  return levels;
+}
+
+/// Requested pixel format for a transient or history render target in a
+/// [CustomRenderPass].
+///
+/// Compact float formats ([r16Float], [r16g16Float], [r11g11b10Float]) select
+/// native compact storage when the active backend exposes it, and fall back
+/// transparently to [rgba16Float] otherwise so shaders work identically on
+/// every platform.
+/// {@category Rendering}
+enum RenderTargetFormat {
+  /// 16-bit floating-point RGBA (HDR color, full-precision intermediaries).
+  rgba16Float,
+
+  /// 8-bit normalized RGBA (display-referred masks and overlays).
+  rgba8,
+
+  /// 32-bit single-channel float (linear depth, distance fields).
+  r32Float,
+
+  /// 16-bit single-channel float (occlusion, masks, scalar fields).
+  r16Float,
+
+  /// 16-bit two-channel float (motion vectors, variance moments).
+  r16g16Float,
+
+  /// Packed unsigned 11/11/10-bit HDR RGB (no alpha channel).
+  r11g11b10Float,
+}
+
+final Map<RenderTargetFormat, gpu.PixelFormat> _resolvedRenderTargetFormats =
+    {};
+
+gpu.PixelFormat? _probePixelFormatByNames(List<String> names) {
+  for (final candidate in gpu.PixelFormat.values) {
+    if (names.contains(candidate.name)) return candidate;
+  }
+  return null;
+}
+
+/// Resolves [format] to a concrete [gpu.PixelFormat] supported by the active
+/// backend, falling back to `r16g16b16a16Float` when a compact float format
+/// is unavailable.
+gpu.PixelFormat resolveRenderTargetFormat(RenderTargetFormat format) =>
+    _resolvedRenderTargetFormats.putIfAbsent(format, () {
+      switch (format) {
+        case RenderTargetFormat.rgba16Float:
+          return gpu.PixelFormat.r16g16b16a16Float;
+        case RenderTargetFormat.rgba8:
+          return gpu.PixelFormat.r8g8b8a8UNormInt;
+        case RenderTargetFormat.r32Float:
+          return gpu.PixelFormat.r32Float;
+        case RenderTargetFormat.r16Float:
+          // TODO(flutter-gpu-compact-formats): bind directly once
+          // package:flutter_gpu exposes r16Float, r16g16Float, and
+          // r11g11b10Float on every backend.
+          return _probePixelFormatByNames(const ['r16Float']) ??
+              gpu.PixelFormat.r16g16b16a16Float;
+        case RenderTargetFormat.r16g16Float:
+          return _probePixelFormatByNames(const ['r16g16Float']) ??
+              gpu.PixelFormat.r16g16b16a16Float;
+        case RenderTargetFormat.r11g11b10Float:
+          return _probePixelFormatByNames(const [
+                'r11g11b10Float',
+                'rg11b10Float',
+              ]) ??
+              gpu.PixelFormat.r16g16b16a16Float;
+      }
+    });
+
 /// Description of a transient GPU texture requested from a
 /// [TransientTexturePool].
 ///
@@ -175,6 +256,7 @@ class TransientTextureDescriptor {
     required this.height,
     required this.format,
     this.sampleCount = 1,
+    this.mipLevelCount = 1,
     this.storageMode = gpu.StorageMode.devicePrivate,
     this.enableShaderReadUsage = true,
     this.debugName,
@@ -186,12 +268,14 @@ class TransientTextureDescriptor {
     required int width,
     required int height,
     required gpu.PixelFormat format,
+    int mipLevelCount = 1,
     String? debugName,
     String? attachmentKey,
   }) : this(
          width: width,
          height: height,
          format: format,
+         mipLevelCount: mipLevelCount,
          storageMode: gpu.StorageMode.devicePrivate,
          enableShaderReadUsage: true,
          debugName: debugName,
@@ -223,6 +307,7 @@ class TransientTextureDescriptor {
   final int height;
   final gpu.PixelFormat format;
   final int sampleCount;
+  final int mipLevelCount;
   final gpu.StorageMode storageMode;
   final bool enableShaderReadUsage;
 
@@ -254,6 +339,7 @@ class TransientTextureDescriptor {
       other.height == height &&
       other.format == format &&
       other.sampleCount == sampleCount &&
+      other.mipLevelCount == mipLevelCount &&
       other.storageMode == storageMode &&
       other.enableShaderReadUsage == enableShaderReadUsage &&
       other.debugName == debugName &&
@@ -265,6 +351,7 @@ class TransientTextureDescriptor {
     height,
     format,
     sampleCount,
+    mipLevelCount,
     storageMode,
     enableShaderReadUsage,
     debugName,
@@ -281,6 +368,7 @@ TransientTextureDescriptor _physicalKey(
   height: descriptor.height,
   format: descriptor.format,
   sampleCount: descriptor.sampleCount,
+  mipLevelCount: descriptor.mipLevelCount,
   storageMode: descriptor.storageMode,
   enableShaderReadUsage: descriptor.enableShaderReadUsage,
   attachmentKey: descriptor.attachmentKey,
@@ -337,6 +425,7 @@ class TransientTexturePool {
       descriptor.width,
       descriptor.height,
       sampleCount: descriptor.sampleCount,
+      mipLevelCount: descriptor.mipLevelCount,
       format: descriptor.format,
       enableRenderTargetUsage: true,
       enableShaderReadUsage: descriptor.enableShaderReadUsage,
