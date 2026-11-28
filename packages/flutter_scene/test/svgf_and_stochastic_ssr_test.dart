@@ -10,8 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 String? _findImpellerc() {
   final flutterWhich = Process.runSync('which', ['flutter']);
   if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File((flutterWhich.stdout as String).trim())
-      .resolveSymbolicLinksSync();
+  final flutterBin = File(
+    (flutterWhich.stdout as String).trim(),
+  ).resolveSymbolicLinksSync();
   final sdkRoot = File(flutterBin).parent.parent.path;
   final candidates = [
     '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',

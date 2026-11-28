@@ -14,8 +14,9 @@ import 'package:vector_math/vector_math.dart';
 String? _findImpellerc() {
   final flutterWhich = Process.runSync('which', ['flutter']);
   if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File((flutterWhich.stdout as String).trim())
-      .resolveSymbolicLinksSync();
+  final flutterBin = File(
+    (flutterWhich.stdout as String).trim(),
+  ).resolveSymbolicLinksSync();
   final sdkRoot = File(flutterBin).parent.parent.path;
   final candidates = [
     '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
@@ -146,9 +147,7 @@ void main() {
         width: 64,
         height: 64,
         generateMipmaps: true,
-        sampling: const RenderTextureSampling(
-          mipFilter: gpu.MipFilter.nearest,
-        ),
+        sampling: const RenderTextureSampling(mipFilter: gpu.MipFilter.nearest),
       );
       expect(overrideNearest.sampledSampler.mipFilter, gpu.MipFilter.nearest);
     });
@@ -221,8 +220,7 @@ void main() {
         expect(
           result.exitCode,
           0,
-          reason:
-              'impellerc failed for ${target.join(' ')}: ${result.stderr}',
+          reason: 'impellerc failed for ${target.join(' ')}: ${result.stderr}',
         );
       }
     });
