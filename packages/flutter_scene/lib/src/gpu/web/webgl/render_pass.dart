@@ -92,21 +92,12 @@ final class WebGlRenderPass extends RenderPass {
 
   void _bindFramebuffer() {
     final gl = _gpuContext._gl;
+    final colorAttachments = _target.colorAttachments;
 
-    if (_target.colorAttachments.isEmpty) {
+    if (colorAttachments.isEmpty) {
       throw Exception('RenderTarget must have at least one color attachment');
     }
-    final colorAttachment = _target.colorAttachments.first;
-    final color = colorAttachment.texture;
-    final mipLevel = colorAttachment.mipLevel;
-    final slice = colorAttachment.slice;
     final depth = _target.depthStencilAttachment?.texture;
-    // A color slice selects a cube face; depth slices/mips are not supported.
-    if (slice != 0 && color.textureType != TextureType.textureCube) {
-      throw UnsupportedError(
-        'Rendering to a 2D texture slice is not supported on the web backend',
-      );
-    }
     if ((_target.depthStencilAttachment?.slice ?? 0) != 0) {
       throw UnsupportedError(
         'Rendering to a depth texture slice is not supported on the web backend',
@@ -118,42 +109,152 @@ final class WebGlRenderPass extends RenderPass {
       );
     }
 
-    // A wrapped external framebuffer is complete already; bind it as is. Its
-    // depth is whatever the owner attached, so a depth attachment of ours
-    // cannot join it.
-    final external = color.webGl.externalFramebuffer;
-    if (external != null) {
-      if (depth != null) {
+    if (colorAttachments.length == 1) {
+      final colorAttachment = colorAttachments.first;
+      final color = colorAttachment.texture;
+      final mipLevel = colorAttachment.mipLevel;
+      final slice = colorAttachment.slice;
+      // A color slice selects a cube face or array layer; 2D slices are unsupported.
+      if (slice != 0 &&
+          color.textureType != TextureType.textureCube &&
+          color.textureType != TextureType.texture2DArray) {
         throw UnsupportedError(
-          'An external framebuffer brings its own depth attachment; render '
-          'the scene into a flutter_scene texture and copy into it instead.',
+          'Rendering to a 2D texture slice is not supported on the web backend',
         );
       }
-      _fbo = external;
-      _targetHeight = color.height;
-      gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, external);
-      gl.viewport(0, 0, color.width, color.height);
+
+      // A wrapped external framebuffer is complete already; bind it as is. Its
+      // depth is whatever the owner attached, so a depth attachment of ours
+      // cannot join it.
+      final external = color.webGl.externalFramebuffer;
+      if (external != null) {
+        if (depth != null) {
+          throw UnsupportedError(
+            'An external framebuffer brings its own depth attachment; render '
+            'the scene into a flutter_scene texture and copy into it instead.',
+          );
+        }
+        _fbo = external;
+        _targetHeight = color.height;
+        gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, external);
+        gl.viewport(0, 0, color.width, color.height);
+        return;
+      }
+
+      // Configured framebuffers (including the completeness check, a
+      // synchronous GPU round trip) are cached per attachment combination.
+      final fbo = _gpuContext._framebufferFor(
+        color,
+        mipLevel,
+        slice,
+        depth,
+        () => _createFramebuffer(gl, color, mipLevel, slice, depth),
+      );
+      _fbo = fbo;
+      _targetHeight = (color.height >> mipLevel).clamp(1, color.height).toInt();
+      gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
+      gl.viewport(
+        0,
+        0,
+        (color.width >> mipLevel).clamp(1, color.width).toInt(),
+        _targetHeight,
+      );
       return;
     }
 
-    // Configured framebuffers (including the completeness check, a
-    // synchronous GPU round trip) are cached per attachment combination.
-    final fbo = _gpuContext._framebufferFor(
-      color,
-      mipLevel,
-      slice,
+    for (final att in colorAttachments) {
+      if (att.texture.webGl.externalFramebuffer != null) {
+        throw UnsupportedError(
+          'Multiple color attachments cannot include an external framebuffer.',
+        );
+      }
+      if (att.slice != 0 &&
+          att.texture.textureType != TextureType.textureCube &&
+          att.texture.textureType != TextureType.texture2DArray) {
+        throw UnsupportedError(
+          'Rendering to a 2D texture slice is not supported on the web backend',
+        );
+      }
+    }
+
+    final first = colorAttachments.first;
+    final fbo = _gpuContext._multiFramebufferFor(
+      colorAttachments,
       depth,
-      () => _createFramebuffer(gl, color, mipLevel, slice, depth),
+      () => _createMultiFramebuffer(gl, colorAttachments, depth),
     );
     _fbo = fbo;
-    _targetHeight = (color.height >> mipLevel).clamp(1, color.height).toInt();
+    _targetHeight = (first.texture.height >> first.mipLevel)
+        .clamp(1, first.texture.height)
+        .toInt();
     gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
     gl.viewport(
       0,
       0,
-      (color.width >> mipLevel).clamp(1, color.width).toInt(),
+      (first.texture.width >> first.mipLevel)
+          .clamp(1, first.texture.width)
+          .toInt(),
       _targetHeight,
     );
+  }
+
+  static void _attachColor(
+    web.WebGL2RenderingContext gl,
+    int attachmentPoint,
+    Texture color,
+    int mipLevel,
+    int slice,
+  ) {
+    if (color.textureType == TextureType.texture2DArray) {
+      // A layer attaches through its z offset.
+      gl.framebufferTextureLayer(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        attachmentPoint,
+        color.webGl.glTexture,
+        mipLevel,
+        slice,
+      );
+    } else if (color.sampleCount == 1) {
+      // For a cube the attachment target is the face; for 2D it is TEXTURE_2D.
+      gl.framebufferTexture2D(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        attachmentPoint,
+        color.webGl.glSliceTarget(slice),
+        color.webGl.glTexture,
+        mipLevel,
+      );
+    } else {
+      assert(
+        mipLevel == 0,
+        'Multisampled attachments cannot target a mip level',
+      );
+      gl.framebufferRenderbuffer(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        attachmentPoint,
+        web.WebGL2RenderingContext.RENDERBUFFER,
+        color.webGl.glRenderbuffer,
+      );
+    }
+  }
+
+  static void _attachDepth(web.WebGL2RenderingContext gl, Texture? depth) {
+    if (depth == null) return;
+    if (depth.sampleCount == 1) {
+      gl.framebufferTexture2D(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
+        web.WebGL2RenderingContext.TEXTURE_2D,
+        depth.webGl.glTexture,
+        0,
+      );
+    } else {
+      gl.framebufferRenderbuffer(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
+        web.WebGL2RenderingContext.RENDERBUFFER,
+        depth.webGl.glRenderbuffer,
+      );
+    }
   }
 
   static web.WebGLFramebuffer _createFramebuffer(
@@ -168,56 +269,14 @@ final class WebGlRenderPass extends RenderPass {
       throw StateError('Failed to create WebGL framebuffer');
     }
     gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
-
-    if (color.textureType == TextureType.texture2DArray) {
-      // A layer attaches through its z offset.
-      gl.framebufferTextureLayer(
-        web.WebGL2RenderingContext.FRAMEBUFFER,
-        web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
-        color.webGl.glTexture,
-        mipLevel,
-        slice,
-      );
-    } else if (color.sampleCount == 1) {
-      // For a cube the attachment target is the face; for 2D it is TEXTURE_2D.
-      gl.framebufferTexture2D(
-        web.WebGL2RenderingContext.FRAMEBUFFER,
-        web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
-        color.webGl.glSliceTarget(slice),
-        color.webGl.glTexture,
-        mipLevel,
-      );
-    } else {
-      assert(
-        mipLevel == 0,
-        'Multisampled attachments cannot target a mip level',
-      );
-      gl.framebufferRenderbuffer(
-        web.WebGL2RenderingContext.FRAMEBUFFER,
-        web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
-        web.WebGL2RenderingContext.RENDERBUFFER,
-        color.webGl.glRenderbuffer,
-      );
-    }
-
-    if (depth != null) {
-      if (depth.sampleCount == 1) {
-        gl.framebufferTexture2D(
-          web.WebGL2RenderingContext.FRAMEBUFFER,
-          web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
-          web.WebGL2RenderingContext.TEXTURE_2D,
-          depth.webGl.glTexture,
-          0,
-        );
-      } else {
-        gl.framebufferRenderbuffer(
-          web.WebGL2RenderingContext.FRAMEBUFFER,
-          web.WebGL2RenderingContext.DEPTH_STENCIL_ATTACHMENT,
-          web.WebGL2RenderingContext.RENDERBUFFER,
-          depth.webGl.glRenderbuffer,
-        );
-      }
-    }
+    _attachColor(
+      gl,
+      web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
+      color,
+      mipLevel,
+      slice,
+    );
+    _attachDepth(gl, depth);
 
     final status = gl.checkFramebufferStatus(
       web.WebGL2RenderingContext.FRAMEBUFFER,
@@ -230,19 +289,69 @@ final class WebGlRenderPass extends RenderPass {
     return fbo;
   }
 
+  static web.WebGLFramebuffer _createMultiFramebuffer(
+    web.WebGL2RenderingContext gl,
+    List<ColorAttachment> colorAttachments,
+    Texture? depth,
+  ) {
+    final fbo = gl.createFramebuffer();
+    if (fbo == null) {
+      throw StateError('Failed to create WebGL framebuffer');
+    }
+    gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
+    final buffers = <JSNumber>[];
+    for (var i = 0; i < colorAttachments.length; i++) {
+      final att = colorAttachments[i];
+      final point = web.WebGL2RenderingContext.COLOR_ATTACHMENT0 + i;
+      _attachColor(gl, point, att.texture, att.mipLevel, att.slice);
+      buffers.add(point.toJS);
+    }
+    gl.drawBuffers(buffers.toJS);
+    _attachDepth(gl, depth);
+
+    final status = gl.checkFramebufferStatus(
+      web.WebGL2RenderingContext.FRAMEBUFFER,
+    );
+    if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE) {
+      throw Exception(
+        'Framebuffer incomplete (status 0x${status.toRadixString(16)})',
+      );
+    }
+    return fbo;
+  }
+
+  static final Float32List _clearColorScratch = Float32List(4);
+
   void _applyLoadActions() {
     final gl = _gpuContext._gl;
     int clearMask = 0;
 
-    final color = _target.colorAttachments.first;
-    if (color.loadAction == LoadAction.clear) {
-      gl.clearColor(
-        color.clearValue.x,
-        color.clearValue.y,
-        color.clearValue.z,
-        color.clearValue.w,
-      );
-      clearMask |= web.WebGL2RenderingContext.COLOR_BUFFER_BIT;
+    final colorAttachments = _target.colorAttachments;
+    if (colorAttachments.length == 1) {
+      final color = colorAttachments.first;
+      if (color.loadAction == LoadAction.clear) {
+        gl.clearColor(
+          color.clearValue.x,
+          color.clearValue.y,
+          color.clearValue.z,
+          color.clearValue.w,
+        );
+        clearMask |= web.WebGL2RenderingContext.COLOR_BUFFER_BIT;
+      }
+    } else {
+      for (var i = 0; i < colorAttachments.length; i++) {
+        final color = colorAttachments[i];
+        if (color.loadAction != LoadAction.clear) continue;
+        _clearColorScratch[0] = color.clearValue.x;
+        _clearColorScratch[1] = color.clearValue.y;
+        _clearColorScratch[2] = color.clearValue.z;
+        _clearColorScratch[3] = color.clearValue.w;
+        gl.clearBufferfv(
+          web.WebGL2RenderingContext.COLOR,
+          i,
+          _clearColorScratch.toJS,
+        );
+      }
     }
     final depth = _target.depthStencilAttachment;
     if (depth != null) {
@@ -1164,7 +1273,8 @@ final class WebGlRenderPass extends RenderPass {
     if (_finished) return;
     _finished = true;
     final gl = _gpuContext._gl;
-    for (final att in _target.colorAttachments) {
+    for (var i = 0; i < _target.colorAttachments.length; i++) {
+      final att = _target.colorAttachments[i];
       final resolve = att.resolveTexture;
       final needsResolve =
           att.texture.sampleCount > 1 &&
@@ -1172,7 +1282,7 @@ final class WebGlRenderPass extends RenderPass {
           (att.storeAction == StoreAction.multisampleResolve ||
               att.storeAction == StoreAction.storeAndMultisampleResolve);
       if (needsResolve) {
-        _resolveColor(gl, att.texture, resolve);
+        _resolveColor(gl, att.texture, resolve, attachmentIndex: i);
       }
     }
   }
@@ -1180,10 +1290,16 @@ final class WebGlRenderPass extends RenderPass {
   void _resolveColor(
     web.WebGL2RenderingContext gl,
     Texture msaa,
-    Texture resolve,
-  ) {
+    Texture resolve, {
+    int attachmentIndex = 0,
+  }) {
     final resolveFbo = gl.createFramebuffer();
     gl.bindFramebuffer(web.WebGL2RenderingContext.READ_FRAMEBUFFER, _fbo);
+    if (attachmentIndex > 0) {
+      gl.readBuffer(
+        web.WebGL2RenderingContext.COLOR_ATTACHMENT0 + attachmentIndex,
+      );
+    }
     gl.bindFramebuffer(web.WebGL2RenderingContext.DRAW_FRAMEBUFFER, resolveFbo);
     gl.framebufferTexture2D(
       web.WebGL2RenderingContext.DRAW_FRAMEBUFFER,
@@ -1204,6 +1320,9 @@ final class WebGlRenderPass extends RenderPass {
       web.WebGL2RenderingContext.COLOR_BUFFER_BIT,
       web.WebGL2RenderingContext.NEAREST,
     );
+    if (attachmentIndex > 0) {
+      gl.readBuffer(web.WebGL2RenderingContext.COLOR_ATTACHMENT0);
+    }
     gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, null);
     gl.deleteFramebuffer(resolveFbo);
   }

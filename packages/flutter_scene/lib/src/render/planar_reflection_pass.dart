@@ -214,7 +214,7 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
       copyPass.setPrimitiveType(gpu.PrimitiveType.triangle);
       bindVertexBufferCompat(copyPass, _planarMipQuadView, 6);
       copyPass.bindTexture(
-        copyShader.cachedUniformSlot('source'),
+        copyShader.cachedUniformSlot('source_texture'),
         filtered,
         sampler: _planarMipLinearClamp,
       );

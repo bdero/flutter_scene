@@ -75,7 +75,8 @@ class Surface {
     Size size, [
     int viewIndex = 0,
     gpu.PixelFormat? format,
-  ]) => _view(viewIndex).nextSwapchainColor(size, format);
+    int mipLevelCount = 1,
+  ]) => _view(viewIndex).nextSwapchainColor(size, format, mipLevelCount);
 
   /// The color texture most recently issued for [viewIndex] (the previous
   /// frame's output once the next frame begins), or null before the first
@@ -175,10 +176,11 @@ class Surface {
 /// One output size's render targets: the swapchain color ring and the
 /// transient texture pool.
 class _SizedTargets {
-  _SizedTargets(this.size, this.format);
+  _SizedTargets(this.size, this.format, this.mipLevelCount);
 
   final Size size;
   final gpu.PixelFormat? format;
+  final int mipLevelCount;
   final TransientTexturePool pool = TransientTexturePool(
     framesInFlight: Surface._maxFramesInFlight,
   );
@@ -212,7 +214,7 @@ class _ViewSurface {
   gpu.Texture? _lastIssued;
 
   _SizedTargets get _current {
-    if (_sizes.isEmpty) _sizes.add(_SizedTargets(Size.zero, null));
+    if (_sizes.isEmpty) _sizes.add(_SizedTargets(Size.zero, null, 1));
     return _sizes.last;
   }
 
@@ -238,16 +240,28 @@ class _ViewSurface {
     return bytes;
   }
 
-  gpu.Texture nextSwapchainColor(Size size, [gpu.PixelFormat? format]) {
+  gpu.Texture nextSwapchainColor(
+    Size size, [
+    gpu.PixelFormat? format,
+    int mipLevelCount = 1,
+  ]) {
     _frame++;
     var sized = _sizes.isEmpty ? null : _sizes.last;
-    if (sized == null || sized.size != size || sized.format != format) {
+    if (sized == null ||
+        sized.size != size ||
+        sized.format != format ||
+        sized.mipLevelCount != mipLevelCount) {
       // Another size's previous output is the wrong size to sample.
       _lastIssued = null;
       final index = _sizes.indexWhere(
-        (s) => s.size == size && s.format == format,
+        (s) =>
+            s.size == size &&
+            s.format == format &&
+            s.mipLevelCount == mipLevelCount,
       );
-      sized = index < 0 ? _SizedTargets(size, format) : _sizes.removeAt(index);
+      sized = index < 0
+          ? _SizedTargets(size, format, mipLevelCount)
+          : _sizes.removeAt(index);
       _sizes.add(sized);
       while (_sizes.length > _keptSizes) {
         _sizes.removeAt(0).release();
@@ -268,6 +282,7 @@ class _ViewSurface {
           size.width.toInt(),
           size.height.toInt(),
           format: format ?? gpu.PixelFormat.r8g8b8a8UNormInt,
+          mipLevelCount: mipLevelCount,
           enableRenderTargetUsage: true,
           enableShaderReadUsage: true,
         ),

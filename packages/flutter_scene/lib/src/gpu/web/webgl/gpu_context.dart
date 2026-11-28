@@ -381,12 +381,13 @@ final class WebGlContext extends GpuContext {
 
   // Framebuffer cache, keyed by the attachment textures, so the synchronous
   // checkFramebufferStatus round trip runs once per attachment combination
-  // rather than every pass. Releasing a texture drops its entries; the
-  // capacity only bounds targets dropped without a release, and evicts the
-  // least recently used so a frame's working set stays resident.
+  // rather than every pass. Single-color passes use a record key to avoid
+  // extra allocations; multi-color (MRT) passes use [_MultiAttachmentFboKey].
+  // Releasing a texture drops its entries; the capacity only bounds targets
+  // dropped without a release, and evicts the least recently used so a frame's
+  // working set stays resident.
   static const _framebufferCacheCapacity = 256;
-  final Map<(Texture, int, int, Texture?), web.WebGLFramebuffer>
-  _framebufferCache = {};
+  final Map<Object, web.WebGLFramebuffer> _framebufferCache = {};
 
   web.WebGLFramebuffer _framebufferFor(
     Texture color,
@@ -399,7 +400,29 @@ final class WebGlContext extends GpuContext {
       color.isValid && (depth?.isValid ?? true),
       'A released Texture was used as a render target.',
     );
-    final key = (color, mipLevel, slice, depth);
+    return _framebufferForKey((color, mipLevel, slice, depth), create);
+  }
+
+  web.WebGLFramebuffer _multiFramebufferFor(
+    List<ColorAttachment> colorAttachments,
+    Texture? depth,
+    web.WebGLFramebuffer Function() create,
+  ) {
+    assert(
+      colorAttachments.every((a) => a.texture.isValid) &&
+          (depth?.isValid ?? true),
+      'A released Texture was used as a render target.',
+    );
+    final key = _MultiAttachmentFboKey([
+      for (final a in colorAttachments) (a.texture, a.mipLevel, a.slice),
+    ], depth);
+    return _framebufferForKey(key, create);
+  }
+
+  web.WebGLFramebuffer _framebufferForKey(
+    Object key,
+    web.WebGLFramebuffer Function() create,
+  ) {
     // Reinserting moves the entry to the end of the map's iteration order,
     // which keeps the first entry the least recently used.
     final cached = _framebufferCache.remove(key);
@@ -414,9 +437,13 @@ final class WebGlContext extends GpuContext {
   /// Deletes the cached framebuffers that attach [texture].
   void _forgetFramebuffersOf(Texture texture) {
     _framebufferCache.removeWhere((key, fbo) {
-      if (!identical(key.$1, texture) && !identical(key.$4, texture)) {
-        return false;
-      }
+      final matches = switch (key) {
+        (Texture color, int _, int _, Texture? depth) =>
+          identical(color, texture) || identical(depth, texture),
+        _MultiAttachmentFboKey() => key.containsTexture(texture),
+        _ => false,
+      };
+      if (!matches) return false;
       _gl.deleteFramebuffer(fbo);
       return true;
     });
@@ -610,5 +637,43 @@ final class _CachedVao {
 
   void recordInstanceBinding(int slot, BufferView view) {
     _instanceBindings[slot] = (view.buffer.webGl._id, view.offsetInBytes);
+  }
+}
+
+/// Framebuffer cache key for multi-color-attachment (MRT) render targets.
+final class _MultiAttachmentFboKey {
+  _MultiAttachmentFboKey(this.colors, this.depth)
+    : hashCode = Object.hash(Object.hashAll(colors), depth);
+
+  final List<(Texture, int, int)> colors;
+  final Texture? depth;
+
+  @override
+  final int hashCode;
+
+  bool containsTexture(Texture texture) {
+    if (identical(depth, texture)) return true;
+    for (final (color, _, _) in colors) {
+      if (identical(color, texture)) return true;
+    }
+    return false;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! _MultiAttachmentFboKey ||
+        other.hashCode != hashCode ||
+        !identical(other.depth, depth) ||
+        other.colors.length != colors.length) {
+      return false;
+    }
+    for (var i = 0; i < colors.length; i++) {
+      final a = colors[i];
+      final b = other.colors[i];
+      if (!identical(a.$1, b.$1) || a.$2 != b.$2 || a.$3 != b.$3) {
+        return false;
+      }
+    }
+    return true;
   }
 }

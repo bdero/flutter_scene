@@ -270,7 +270,14 @@ export 'src/light.dart'
         ShadowCastingMode,
         SpotLight;
 export 'src/render/custom_render_pass.dart'
-    show CustomRenderPass, RenderInput, RenderPassContext, RenderStage;
+    show
+        CustomRenderPass,
+        RenderHistoryTarget,
+        RenderInput,
+        RenderPassContext,
+        RenderStage,
+        SubSceneDepthMode;
+export 'src/render/render_graph.dart' show RenderTargetFormat;
 export 'src/render/frame_transients.dart' show TransientWriter;
 export 'src/render/shadow_pass.dart' show SpotShadowInfo;
 export 'src/render/draw_recorder.dart'

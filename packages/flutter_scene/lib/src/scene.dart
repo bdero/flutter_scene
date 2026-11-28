@@ -1066,6 +1066,7 @@ base class Scene implements SceneGraph {
     surface.dispose();
     _externalSurface.dispose();
     _disposeTaaStates();
+    _disposeCustomHistoryStores();
     _irradianceField.dispose();
     _punctualLightBuffer.releaseTextures();
     _autoExposureState = null;
@@ -1090,6 +1091,7 @@ base class Scene implements SceneGraph {
   @visibleForTesting
   Set<String> get debugHeldHistoryTargets => {
     if (_liveTaaStates.isNotEmpty) 'taa',
+    if (_liveCustomHistoryStores.any((s) => s.isNotEmpty)) 'customHistory',
     if (_irradianceField.layout != null) 'irradiance',
     if (_autoExposureState != null) 'autoExposure',
     if (_directionalShadowCache != null) 'shadowCache',
@@ -2253,6 +2255,59 @@ base class Scene implements SceneGraph {
     _screenTaaStates.clear();
   }
 
+  // Per-view persistent history stores for CustomRenderPass.getHistoryTarget
+  // and previous unjittered view-projection matrices for motion reprojection
+  // when TAA is disabled.
+  final Map<int, CustomHistoryStore> _screenCustomHistory = {};
+  final Expando<CustomHistoryStore> _offscreenCustomHistory = Expando(
+    'custom_history',
+  );
+  final List<CustomHistoryStore> _liveCustomHistoryStores = [];
+  final Map<int, Matrix4> _screenPreviousViewProj = {};
+  final Expando<Matrix4> _offscreenPreviousViewProj = Expando(
+    'custom_prev_vp',
+  );
+
+  CustomHistoryStore _customHistoryStoreFor(RenderView view, int viewIndex) {
+    if (viewIndex >= 0) {
+      return _screenCustomHistory.putIfAbsent(viewIndex, () {
+        final store = CustomHistoryStore();
+        _liveCustomHistoryStores.add(store);
+        return store;
+      });
+    }
+    final Object key = view.target ?? view.camera;
+    return _offscreenCustomHistory[key] ??= () {
+      final store = CustomHistoryStore();
+      _liveCustomHistoryStores.add(store);
+      return store;
+    }();
+  }
+
+  Matrix4? _previousViewProjFor(RenderView view, int viewIndex) {
+    if (viewIndex >= 0) return _screenPreviousViewProj[viewIndex];
+    final Object key = view.target ?? view.camera;
+    return _offscreenPreviousViewProj[key];
+  }
+
+  void _setPreviousViewProjFor(RenderView view, int viewIndex, Matrix4 vp) {
+    if (viewIndex >= 0) {
+      _screenPreviousViewProj[viewIndex] = vp;
+    } else {
+      final Object key = view.target ?? view.camera;
+      _offscreenPreviousViewProj[key] = vp;
+    }
+  }
+
+  void _disposeCustomHistoryStores() {
+    for (final store in _liveCustomHistoryStores) {
+      store.dispose();
+    }
+    _liveCustomHistoryStores.clear();
+    _screenCustomHistory.clear();
+    _screenPreviousViewProj.clear();
+  }
+
   /// Distance fog. Off by default; set [Fog.enabled] and a [Fog.mode] to turn it
   /// on. Applied per-fragment by every material in linear HDR before tone
   /// mapping, so it works on any camera type.
@@ -3240,9 +3295,10 @@ base class Scene implements SceneGraph {
         continue;
       }
       final deferred = deferredPipelineBuilds;
+      final outputTexture = target.acquireNextTexture();
       _renderViewToTexture(
         view: view,
-        outputColor: target.acquireNextTexture(),
+        outputColor: outputTexture,
         pixelSize: ui.Size(target.width.toDouble(), target.height.toDouble()),
         pool: target.transientTexturePool,
         environmentMap: environmentMap,
@@ -3261,6 +3317,14 @@ base class Scene implements SceneGraph {
       if (deferredPipelineBuilds > deferred) {
         target.requestUpdate();
         continue;
+      }
+      if (target.generateMipmaps) {
+        generateTextureMipmaps(
+          outputTexture,
+          target.transientTexturePool,
+          transientsBuffer,
+          debugPrefix: 'render_texture_mip',
+        );
       }
       target.markUpdated(now);
     }
@@ -4613,6 +4677,83 @@ base class Scene implements SceneGraph {
     final postTime =
         DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
 
+    final hasUserPasses = _renderPasses.any((p) => p.enabled);
+    final customHistoryStore = hasUserPasses
+        ? _customHistoryStoreFor(view, viewIndex)
+        : null;
+    final viewPreviousVp = _previousViewProjFor(view, viewIndex);
+    final SubSceneRenderer? subSceneRenderer = hasUserPasses
+        ? ({
+            required RenderGraphContext graphContext,
+            required gpu.Texture target,
+            required Camera camera,
+            required ui.Size dimensions,
+            required int layerMask,
+            Set<Node>? excludeNodes,
+            Vector4? clearColor,
+            required SubSceneDepthMode depthMode,
+            required bool includeSkybox,
+          }) {
+            final subBlackboard = Blackboard();
+            final shadowMap = graphContext.blackboard.get<gpu.Texture>(
+              kShadowMapBlackboardKey,
+            );
+            if (shadowMap != null) {
+              subBlackboard.set(kShadowMapBlackboardKey, shadowMap);
+              subBlackboard.set(
+                kShadowAtlasLayoutBlackboardKey,
+                graphContext.blackboard.get<ShadowAtlasLayout>(
+                  kShadowAtlasLayoutBlackboardKey,
+                ),
+              );
+            }
+            final subContext = RenderGraphContext(
+              transientsBuffer: graphContext.transientsBuffer,
+              texturePool: graphContext.texturePool,
+              blackboard: subBlackboard,
+            );
+            final prepassDepth = depthMode == SubSceneDepthMode.loadSceneDepth
+                ? graphContext.blackboard.get<gpu.Texture>(
+                    kPrepassDepthStencilBlackboardKey,
+                  )
+                : null;
+            final canLoadDepth =
+                prepassDepth != null &&
+                prepassDepth.width == target.width &&
+                prepassDepth.height == target.height &&
+                prepassDepth.sampleCount == 1;
+            ScenePass(
+              camera: camera,
+              renderScene: renderScene,
+              dimensions: dimensions,
+              environmentMap: environmentMap,
+              environmentMapB: _crossfadeEnvironment,
+              environmentBlend: _crossfadeBlend,
+              environmentIntensity: environmentIntensity,
+              environmentTransform: environmentTransform,
+              skybox: includeSkybox ? skybox : null,
+              enableMsaa: false,
+              directionalLight: light,
+              directionalLightDirection: lightDirection,
+              hemisphereSh: renderScene.activeHemisphereSh(
+                environmentTransform: environmentTransform,
+              ),
+              punctualLighting: punctualLighting,
+              cascades: effectiveCascades,
+              holdShadowVariant: sunShadow == DirectionalShadowState.paused,
+              layerMask: layerMask,
+              excludeNodes: excludeNodes,
+              fog: fog,
+              time: postTime,
+              outputTarget: target,
+              clearColor: clearColor,
+              externalDepth: canLoadDepth ? prepassDepth : null,
+              loadExternalDepth: canLoadDepth,
+              disableDepth: depthMode == SubSceneDepthMode.none,
+            ).execute(subContext);
+          }
+        : null;
+
     // Custom passes whose output this frame's own draws read, before any of
     // them (shadows, depth prepass, scene). They have no color chain, so they
     // get no destination.
@@ -4628,6 +4769,9 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: beforeSceneIndex++,
           time: postTime,
+          previousViewProjection: viewPreviousVp,
+          historyStore: customHistoryStore,
+          subSceneRenderer: subSceneRenderer,
         ),
       );
     }
@@ -4768,10 +4912,16 @@ base class Scene implements SceneGraph {
         !debugActive &&
         projectionValid &&
         screenSpaceReflections.enabled;
-    // A custom pass may request depth/normals; normals imply depth.
+    // A custom pass may request depth/normals/velocity; normals and velocity
+    // imply depth.
     final wantCustomNormals = customInputs.contains(RenderInput.normals);
+    final wantCustomVelocity = customInputs.contains(RenderInput.velocity);
     final wantCustomDepth =
-        wantCustomNormals || customInputs.contains(RenderInput.depth);
+        wantCustomNormals ||
+        wantCustomVelocity ||
+        customInputs.contains(RenderInput.depth);
+    final wantVelocity =
+        (enableTaa && temporalAntiAliasing.objectMotion) || wantCustomVelocity;
     // Flutter GPU does not expose whether a stored depth/stencil attachment is
     // shader-readable, so its readability cannot be assumed.
     // TODO(flutter-gpu): Reuse stored depth once that capability is exposed.
@@ -4843,6 +4993,7 @@ base class Scene implements SceneGraph {
             (wantAo &&
                 !ambientOcclusion.depthMipChain &&
                 !enableTaa &&
+                !wantVelocity &&
                 !wantSsr &&
                 !wantCustomNormals &&
                 !wantScreenSpaceIrradiance &&
@@ -4866,9 +5017,7 @@ base class Scene implements SceneGraph {
             // attachment. Storing it (a non-transient attachment plus store
             // bandwidth) is paid whenever the patch is wanted, whether or
             // not a translucent surface qualifies.
-            keepDepthStencil:
-                patchTranslucentDepth ||
-                (enableTaa && temporalAntiAliasing.objectMotion),
+            keepDepthStencil: patchTranslucentDepth || wantVelocity,
             cameraRight: cameraRight,
             cameraUp: cameraUp,
             cullingPlanes: view.cullingPlanes,
@@ -4878,9 +5027,10 @@ base class Scene implements SceneGraph {
           ),
         );
       }
-      if (enableTaa && temporalAntiAliasing.objectMotion) {
+      if (wantVelocity) {
         final prevViewProj =
-            taaState!.previousViewTransform ??
+            taaState?.previousViewTransform ??
+            viewPreviousVp ??
             (currentJitteredViewProjection ??
                 camera.getViewTransform(pixelSize));
         graph.addPass(
@@ -5138,6 +5288,7 @@ base class Scene implements SceneGraph {
     }
 
     // Custom HDR passes right after the scene is drawn.
+    final customPrevVp = taaState?.previousViewTransform ?? viewPreviousVp;
     _addHdrCustomPasses(
       graph,
       RenderStage.afterScene,
@@ -5148,6 +5299,11 @@ base class Scene implements SceneGraph {
       height,
       view.layerMask,
       postTime,
+      previousViewProjection: customPrevVp,
+      currentJitterNdc: currentJitterNdc,
+      previousJitterNdc: prevJitterNdc,
+      historyStore: customHistoryStore,
+      subSceneRenderer: subSceneRenderer,
     );
 
     // Depth of field on the linear HDR scene color, before the custom
@@ -5254,6 +5410,11 @@ base class Scene implements SceneGraph {
       height,
       view.layerMask,
       postTime,
+      previousViewProjection: customPrevVp,
+      currentJitterNdc: currentJitterNdc,
+      previousJitterNdc: prevJitterNdc,
+      historyStore: customHistoryStore,
+      subSceneRenderer: subSceneRenderer,
     );
 
     // The display-referred chain is an ordered list of color-writing passes.
@@ -5313,6 +5474,11 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: index,
           time: postTime,
+          previousViewProjection: customPrevVp,
+          currentJitterNdc: currentJitterNdc,
+          previousJitterNdc: prevJitterNdc,
+          historyStore: customHistoryStore,
+          subSceneRenderer: subSceneRenderer,
         ),
       );
     }
@@ -5378,6 +5544,11 @@ base class Scene implements SceneGraph {
           viewLayerMask: view.layerMask,
           passIndex: index,
           time: postTime,
+          previousViewProjection: customPrevVp,
+          currentJitterNdc: currentJitterNdc,
+          previousJitterNdc: prevJitterNdc,
+          historyStore: customHistoryStore,
+          subSceneRenderer: subSceneRenderer,
         ),
       );
     }
@@ -5426,6 +5597,14 @@ base class Scene implements SceneGraph {
       observer: capturer,
       stats: viewStats,
     );
+    customHistoryStore?.advanceFrame();
+    if (hasUserPasses || wantCustomVelocity) {
+      _setPreviousViewProjFor(
+        view,
+        viewIndex,
+        camera.getViewTransform(pixelSize),
+      );
+    }
     _finishViewStats(viewStats, viewWatch);
   }
 
@@ -5673,8 +5852,13 @@ base class Scene implements SceneGraph {
     int width,
     int height,
     int viewLayerMask,
-    double time,
-  ) {
+    double time, {
+    Matrix4? previousViewProjection,
+    Vector2? currentJitterNdc,
+    Vector2? previousJitterNdc,
+    CustomHistoryStore? historyStore,
+    SubSceneRenderer? subSceneRenderer,
+  }) {
     var i = 0;
     for (final pass in _passesAt(stage)) {
       final output = pool.acquire(
@@ -5695,6 +5879,11 @@ base class Scene implements SceneGraph {
           viewLayerMask: viewLayerMask,
           passIndex: i,
           time: time,
+          previousViewProjection: previousViewProjection,
+          currentJitterNdc: currentJitterNdc,
+          previousJitterNdc: previousJitterNdc,
+          historyStore: historyStore,
+          subSceneRenderer: subSceneRenderer,
         ),
       );
       i++;
