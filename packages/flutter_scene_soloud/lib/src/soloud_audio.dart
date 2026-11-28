@@ -6,8 +6,9 @@ import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
 import 'package:vector_math/vector_math.dart';
 
-// The engine world and SoLoud's 3D math are both right-handed, so vectors
-// pass through unconverted.
+// The engine world and SoLoud's 3D space are both right-handed, with +X
+// right, +Y up and -Z forward, in the same units. Positions, directions and
+// velocities cross into SoLoud unchanged.
 
 /// SoLoud implementation of the flutter_scene [AudioEngine] contract.
 ///
