@@ -201,6 +201,54 @@ void main() {
     expect(voice.handle, isNull);
   });
 
+  test('a repeating voice keeps its exact spacing', () async {
+    final click = await engine.loadClipFromBytes('click', _clickWav());
+    final output = _captureMono(seconds: 1.4);
+    final burst = engine.playRepeating(
+      click,
+      every: const Duration(milliseconds: 100),
+      position: Vector3(0, 0, -1),
+    );
+    final onsets = _onsets(await output, soloud.sampleRate);
+
+    expect(onsets.length, greaterThanOrEqualTo(10));
+    for (var i = 1; i < onsets.length; i++) {
+      expect(onsets[i] - onsets[i - 1], closeTo(0.1, 0.0005));
+    }
+    // One voice for the whole repetition, which goes on until it is ended.
+    expect(burst.isPlaying, isTrue);
+    expect(soloud.getIsValidVoiceHandle(burst.handle!), isTrue);
+    expect((click as SoloudAudioClip).source.handles, hasLength(1));
+
+    burst.stop();
+    expect(burst.isPlaying, isFalse);
+  });
+
+  test('stopRepeating lets the passes that sound finish', () async {
+    // A second of tone every 400 ms: three passes sound together.
+    final clip = await loadTone('repeating');
+    final burst = engine.playRepeating(
+      clip,
+      every: const Duration(milliseconds: 400),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    burst.stopRepeating();
+
+    // Not cut: the passes that started are still sounding...
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(burst.isPlaying, isTrue);
+    // ...and the voice ends by itself with the last of them, which started
+    // at 800 ms and lasts a second.
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
+    expect(burst.isPlaying, isFalse);
+    expect(burst.handle, isNull);
+
+    // On a voice that does not repeat it does nothing.
+    final plain = engine.playOneShot(clip) as SoloudAudioVoice..stopRepeating();
+    expect(plain.isPlaying, isTrue);
+    plain.stop();
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');
@@ -429,6 +477,70 @@ Uint8List _sineWav() {
     data.setInt16(44 + i * 2, (sample * 32767).round(), Endian.little);
   }
   return data.buffer.asUint8List();
+}
+
+/// A 60 ms WAV: a 2 ms burst, then silence.
+Uint8List _clickWav() {
+  const sampleRate = 44100;
+  final frames = (sampleRate * 0.06).round();
+  final data = ByteData(44 + frames * 2);
+  void ascii(int offset, String text) {
+    for (var i = 0; i < text.length; i++) {
+      data.setUint8(offset + i, text.codeUnitAt(i));
+    }
+  }
+
+  ascii(0, 'RIFF');
+  data.setUint32(4, 36 + frames * 2, Endian.little);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  data
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, sampleRate, Endian.little)
+    ..setUint32(28, sampleRate * 2, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little);
+  ascii(36, 'data');
+  data.setUint32(40, frames * 2, Endian.little);
+  for (var i = 0; i < (sampleRate * 0.002).round(); i++) {
+    data.setInt16(44 + i * 2, 26000, Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
+
+/// The left channel of the mixer output over [seconds].
+Future<List<double>> _captureMono({required double seconds}) async {
+  final soloud = sl.SoLoud.instance;
+  final wanted = (seconds * soloud.sampleRate).round();
+  final samples = <double>[];
+  final stream = soloud.startMixerOutputStream(chunkPCMFrames: 2048);
+  try {
+    await for (final chunk in stream) {
+      final frames = Uint8List.fromList(chunk).buffer.asFloat32List();
+      for (var i = 0; i < frames.length; i += 2) {
+        samples.add(frames[i]);
+      }
+      if (samples.length >= wanted) break;
+    }
+  } finally {
+    soloud.stopMixerOutputStream();
+  }
+  return samples;
+}
+
+/// The times, in seconds, where a sound starts after 50 ms of silence.
+List<double> _onsets(List<double> samples, int sampleRate) {
+  final onsets = <double>[];
+  var quietUntil = -1;
+  for (var i = 0; i < samples.length; i++) {
+    if (i > quietUntil && samples[i].abs() > 0.005) {
+      onsets.add(i / sampleRate);
+      quietUntil = i + (sampleRate * 0.05).round();
+    }
+  }
+  return onsets;
 }
 
 /// RMS of each output channel over a short window of the mixer output.

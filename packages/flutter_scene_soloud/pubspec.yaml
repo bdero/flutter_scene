@@ -16,7 +16,7 @@ dependencies:
   # TODO(release): require ^0.25.0 when flutter_scene's version is bumped,
   # since this package assumes its right-handed world.
   flutter_scene: ^0.24.0
-  flutter_soloud: ^5.4.0
+  flutter_soloud: ^5.4.1
   vector_math: ^2.1.4
 
 dev_dependencies:
