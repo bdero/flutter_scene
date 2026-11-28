@@ -359,9 +359,9 @@ class TextGlyphGeometry extends Geometry {
     info[35] = 0;
     info[36] = viewport.width;
     info[37] = viewport.height;
-    // TODO(text-view-origin): a view drawn into a rectangle of a shared
-    // target (an XR eye atlas) needs that rectangle's top left here. Every
-    // view has its own target today.
+    // Every view renders into a texture of its own, so its pixels start at
+    // the origin. An eye drawn into a region of a shared target is copied
+    // into place afterwards.
     info[38] = 0;
     info[39] = 0;
     info.setRange(40, 44, uvBox);
@@ -496,6 +496,12 @@ class TextGlyphMaterial extends Material {
   int get depthLayer => surface.depthLayer;
 
   @override
+  double get renderOrder => surface.renderOrder;
+
+  @override
+  set renderOrder(double value) => surface.renderOrder = value;
+
+  @override
   gpu.CompareFunction get depthCompare => surface.depthCompare;
 
   // What the encoder reads to prepare and bind the surface's own shading:
@@ -576,6 +582,7 @@ class TextGlyphMaterial extends Material {
     TransientWriter transientsBuffer, {
     required vm.Vector3 cameraPosition,
     required vm.Vector3 cameraForward,
+    bool orthographic = false,
   }) => _bindGlyphData(pass, shader);
 
   void _bindGlyphData(gpu.RenderPass pass, gpu.Shader shader) {
@@ -629,6 +636,12 @@ class TextColorGlyphMaterial extends Material {
   int get depthLayer => surface.depthLayer;
 
   @override
+  double get renderOrder => surface.renderOrder;
+
+  @override
+  set renderOrder(double value) => surface.renderOrder = value;
+
+  @override
   gpu.CompareFunction get depthCompare => surface.depthCompare;
 
   @override
@@ -662,6 +675,7 @@ class TextColorGlyphMaterial extends Material {
     TransientWriter transientsBuffer, {
     required vm.Vector3 cameraPosition,
     required vm.Vector3 cameraForward,
+    bool orthographic = false,
   }) => _bindPage(pass, shader);
 
   void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {
