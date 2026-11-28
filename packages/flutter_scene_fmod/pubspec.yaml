@@ -13,6 +13,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # TODO(release): require ^0.25.0 when flutter_scene's version is bumped,
+  # since this package assumes its right-handed world.
   flutter_scene: ^0.24.0
   # The standalone FMOD bindings; this package adapts them to the
   # flutter_scene audio contract.
