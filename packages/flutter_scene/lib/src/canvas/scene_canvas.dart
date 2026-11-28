@@ -51,6 +51,11 @@ enum SceneCanvasFallback {
 
   /// The frame already used [SceneCanvas.maxSegments] GPU segments.
   segments,
+
+  /// Part of a segment too small to pay for a GPU pass, judged by the
+  /// segment opened at the same point last frame (see
+  /// [SceneCanvas.minimumSegmentRecords]).
+  cost,
 }
 
 /// Counters for the last [SceneCanvas] frame.
@@ -73,6 +78,17 @@ final class SceneCanvasStats {
   /// Microseconds spent rendering segments, compositing them and submitting
   /// the frame's GPU work.
   int segmentMicros = 0;
+
+  /// Segments too small to pay for themselves, drawn through the wrapped
+  /// canvas instead (see [SceneCanvas.minimumSegmentRecords]).
+  int inlinedSegments = 0;
+
+  /// GPU-ready calls in [inlinedSegments], not counted in [gpuCalls].
+  int inlinedCalls = 0;
+
+  /// Segments predicted too small to pay for themselves, whose calls drew
+  /// through the wrapped canvas as they came (counted as `cost` fallbacks).
+  int directSegments = 0;
 
   /// Microseconds spent recording new text rasterizations.
   int textRasterMicros = 0;
@@ -100,6 +116,9 @@ final class SceneCanvasStats {
     segments = 0;
     cachedText = 0;
     segmentMicros = 0;
+    inlinedSegments = 0;
+    inlinedCalls = 0;
+    directSegments = 0;
     textRasterMicros = 0;
     pathsRecovered = 0;
     pathRecoveryMicros = 0;
@@ -122,6 +141,8 @@ final class SceneCanvasStats {
         '${fallbacksByCall.isEmpty ? '' : '[${fallbacksByCall.entries.map((e) => '${e.key}=${e.value}').join(' ')}] '}'
         'state_syncs=$stateSyncs '
         'segment_us=$segmentMicros text_raster_us=$textRasterMicros '
+        'inlined_segments=$inlinedSegments inlined_calls=$inlinedCalls '
+        'direct_segments=$directSegments '
         'paths_recovered=$pathsRecovered path_recovery_us=$pathRecoveryMicros';
   }
 }
@@ -301,6 +322,28 @@ final class _Level {
   }
 }
 
+// How a segment draws (see SceneCanvas._planSegment).
+enum _SegmentPlan {
+  // Its calls draw through the wrapped canvas as they come.
+  direct,
+  // Its calls also record into a side picture until it is large enough, and
+  // the size it closes with picks the picture or the GPU.
+  measure,
+  // On the GPU.
+  gpu,
+}
+
+// A canvas the adapter brings up to its save stack, clips and transform, and
+// what that canvas holds relative to its state when it was taken.
+final class _SyncedCanvas {
+  ui.Canvas? canvas;
+  int baseSaveCount = 0;
+  final List<int> appliedIds = [];
+  final List<int> appliedClipCounts = [];
+  final List<Float64List> matrixBeforeLevel = [];
+  final Float64List appliedMatrix = Float64List(16);
+}
+
 /// How the engine antialiases shapes, which decides how the adapter draws
 /// them to match.
 enum _EngineShapes {
@@ -463,7 +506,6 @@ final class SceneCanvas implements ui.Canvas {
 
   ui.Canvas? _target;
   int _frame = 0;
-  int _baseSaveCount = 0;
   ui.Rect _area = ui.Rect.zero;
   double _pixelRatio = 1;
   bool _gpuEnabled = false;
@@ -474,14 +516,53 @@ final class SceneCanvas implements ui.Canvas {
   int _depth = 0;
   int _nextLevelId = 1;
 
-  // What the wrapped canvas holds, relative to its state at begin.
-  final List<int> _appliedIds = [];
-  final List<int> _appliedClipCounts = [];
-  final List<Float64List> _matrixBeforeLevel = [];
-  final Float64List _appliedMatrix = Float64List(16);
+  // The wrapped canvas, the side recording of a small open segment (see
+  // minimumSegmentRecords), and which of them the sync helpers bring up to
+  // date.
+  final _SyncedCanvas _targetSync = _SyncedCanvas();
+  final _SyncedCanvas _sideSync = _SyncedCanvas();
+  late _SyncedCanvas _syncing = _targetSync;
+  ui.PictureRecorder? _sideRecorder;
+  int _sideCallsStart = 0;
+  int _sideRecordsStart = 0;
+
+  // Records in each segment closed this frame and last frame, in the order
+  // they opened.
+  List<int> _segmentRecords = [];
+  List<int> _lastSegmentRecords = [];
+
+  /// A GPU segment that closes with fewer records than this draws through
+  /// the wrapped canvas instead, as a picture of the same calls.
+  ///
+  /// A segment has a fixed cost (a render pass, its encoding and the
+  /// composite, about 0.35 ms of UI time on a low-end phone) that a handful
+  /// of sprites does not pay back, while Flutter draws them for a few
+  /// microseconds each. Segments are planned from the one opened at the same
+  /// point last frame. After a small one, calls draw through the wrapped
+  /// canvas as they come; after one of at least twice this many records,
+  /// they go to the GPU. Otherwise, and on a segment's first frame, calls
+  /// also record into a picture until the segment reaches this many records,
+  /// and a segment closing smaller draws as that picture. Text weighs by its
+  /// area. Zero turns this off.
+  // TODO(scene-canvas-cost-bias): a GPU segment trades UI time for raster
+  // time, a win only when raster is the frame's slower thread (text on a
+  // Mali phone saved 1.7 ms of raster for 1 ms of UI, a loss where UI was
+  // already slower). Scale this by recent FrameTimings, lower when raster
+  // bound and higher when UI bound.
+  static int minimumSegmentRecords = 32;
 
   bool _segmentOpen = false;
   int _segmentCount = 0;
+  // Segments this frame that cost a GPU pass or a side recording, the ones
+  // maxSegments caps.
+  int _costlySegments = 0;
+  // Whether the open segment draws its calls through the wrapped canvas as
+  // they come, and the records it would have held.
+  bool _segmentDirect = false;
+  int _segmentUnits = 0;
+  // Set by _admitGpu when it turns a draw away for the open direct segment,
+  // and taken by the fallback that draws it.
+  bool _directDraw = false;
   double _segLeft = 0, _segTop = 0, _segRight = 0, _segBottom = 0;
   // Union of fallback draws since the open segment started.
   bool _passEmpty = true;
@@ -524,7 +605,12 @@ final class SceneCanvas implements ui.Canvas {
     _target = target;
     _frame++;
     stats._reset();
-    _baseSaveCount = target.getSaveCount();
+    _targetSync
+      ..canvas = target
+      ..baseSaveCount = target.getSaveCount();
+    final last = _lastSegmentRecords;
+    _lastSegmentRecords = _segmentRecords;
+    _segmentRecords = last..clear();
     _baseTransform.setAll(0, target.getTransform());
     _baseDestinationClip = target.getDestinationClipBounds();
     _area = ui.Offset.zero & size;
@@ -556,6 +642,7 @@ final class SceneCanvas implements ui.Canvas {
       ..isLayer = false;
     _segmentOpen = false;
     _segmentCount = 0;
+    _costlySegments = 0;
     _resetTarget();
   }
 
@@ -564,7 +651,7 @@ final class SceneCanvas implements ui.Canvas {
   void end() {
     final target = _wrappedCanvas;
     _flushSegment();
-    target.restoreToCount(_baseSaveCount);
+    target.restoreToCount(_targetSync.baseSaveCount);
     if (_gpuEnabled) {
       _watch
         ..reset()
@@ -575,19 +662,21 @@ final class SceneCanvas implements ui.Canvas {
     _target = null;
   }
 
-  // Returns the wrapped canvas to its state at begin, inside one save of our
-  // own so level 0's clips can be undone too.
+  // Returns the canvas being synced (the wrapped one but while mirroring) to
+  // its state when taken, inside one save of our own so level 0's clips can
+  // be undone too.
   void _resetTarget() {
-    final target = _wrappedCanvas;
-    target.restoreToCount(_baseSaveCount);
+    final synced = _syncing;
+    final target = synced.canvas!;
+    target.restoreToCount(synced.baseSaveCount);
     target.save();
-    _appliedIds
+    synced.appliedIds
       ..clear()
       ..add(_levels[0].id);
-    _appliedClipCounts
+    synced.appliedClipCounts
       ..clear()
       ..add(0);
-    _identity(_appliedMatrix);
+    _identity(synced.appliedMatrix);
   }
 
   // ---------------------------------------------------------------------------
@@ -926,45 +1015,47 @@ final class SceneCanvas implements ui.Canvas {
   // The wrapped canvas.
 
   void _setTargetMatrix(Float64List matrix) {
+    final applied = _syncing.appliedMatrix;
     var same = true;
     for (var i = 0; i < 16; i++) {
-      if (_appliedMatrix[i] != matrix[i]) {
+      if (applied[i] != matrix[i]) {
         same = false;
         break;
       }
     }
     if (same) return;
     _inverse.setValues(
-      _appliedMatrix[0],
-      _appliedMatrix[1],
-      _appliedMatrix[2],
-      _appliedMatrix[3], //
-      _appliedMatrix[4],
-      _appliedMatrix[5],
-      _appliedMatrix[6],
-      _appliedMatrix[7], //
-      _appliedMatrix[8],
-      _appliedMatrix[9],
-      _appliedMatrix[10],
-      _appliedMatrix[11], //
-      _appliedMatrix[12],
-      _appliedMatrix[13],
-      _appliedMatrix[14],
-      _appliedMatrix[15],
+      applied[0],
+      applied[1],
+      applied[2],
+      applied[3], //
+      applied[4],
+      applied[5],
+      applied[6],
+      applied[7], //
+      applied[8],
+      applied[9],
+      applied[10],
+      applied[11], //
+      applied[12],
+      applied[13],
+      applied[14],
+      applied[15],
     );
     // The applied matrix is never singular (see _sync), so this inverts.
     _inverse.invert();
     _delta.setFrom(_inverse);
     _goal.storage.setAll(0, matrix);
     _delta.multiply(_goal);
-    _wrappedCanvas.transform(_delta.storage);
-    _appliedMatrix.setAll(0, matrix);
+    _syncing.canvas!.transform(_delta.storage);
+    applied.setAll(0, matrix);
   }
 
   void _applyClips(int index) {
     final level = _levels[index];
-    final target = _wrappedCanvas;
-    for (var i = _appliedClipCounts[index]; i < level.clipCount; i++) {
+    final target = _syncing.canvas!;
+    final applied = _syncing.appliedClipCounts;
+    for (var i = applied[index]; i < level.clipCount; i++) {
       final clip = level.clips[i];
       _setTargetMatrix(clip.matrix);
       switch (clip.kind) {
@@ -985,7 +1076,7 @@ final class SceneCanvas implements ui.Canvas {
           target.clipPath(clip.shape as ui.Path, doAntiAlias: clip.antiAlias);
       }
     }
-    _appliedClipCounts[index] = level.clipCount;
+    applied[index] = level.clipCount;
   }
 
   // Brings the wrapped canvas to the current save stack, clips and transform.
@@ -998,11 +1089,12 @@ final class SceneCanvas implements ui.Canvas {
       final probe = vm.Matrix4.fromFloat64List(Float64List.fromList(m));
       if (probe.determinant() == 0) return false;
     }
-    stats.stateSyncs++;
-    final target = _wrappedCanvas;
+    final synced = _syncing;
+    if (identical(synced, _targetSync)) stats.stateSyncs++;
+    final target = synced.canvas!;
     var kept = 0;
-    final n = math.min(_appliedIds.length, _depth + 1);
-    while (kept < n && _appliedIds[kept] == _levels[kept].id) {
+    final n = math.min(synced.appliedIds.length, _depth + 1);
+    while (kept < n && synced.appliedIds[kept] == _levels[kept].id) {
       kept++;
     }
     if (kept == 0) {
@@ -1010,29 +1102,29 @@ final class SceneCanvas implements ui.Canvas {
       _resetTarget();
       kept = 1;
     }
-    if (kept < _appliedIds.length) {
-      target.restoreToCount(_baseSaveCount + kept);
-      _appliedMatrix.setAll(0, _matrixBeforeLevel[kept]);
-      _appliedIds.length = kept;
-      _appliedClipCounts.length = kept;
+    if (kept < synced.appliedIds.length) {
+      target.restoreToCount(synced.baseSaveCount + kept);
+      synced.appliedMatrix.setAll(0, synced.matrixBeforeLevel[kept]);
+      synced.appliedIds.length = kept;
+      synced.appliedClipCounts.length = kept;
     }
     _applyClips(kept - 1);
     for (var i = kept; i <= _depth; i++) {
       final level = _levels[i];
-      while (_matrixBeforeLevel.length <= i) {
-        _matrixBeforeLevel.add(Float64List(16));
+      while (synced.matrixBeforeLevel.length <= i) {
+        synced.matrixBeforeLevel.add(Float64List(16));
       }
       // A layer's transform is set in the enclosing level, so it is what a
       // restore of this level returns to.
       if (level.isLayer) _setTargetMatrix(level.layerMatrix);
-      _matrixBeforeLevel[i].setAll(0, _appliedMatrix);
+      synced.matrixBeforeLevel[i].setAll(0, synced.appliedMatrix);
       if (level.isLayer) {
         target.saveLayer(level.layerBounds, level.layerPaint!);
       } else {
         target.save();
       }
-      _appliedIds.add(level.id);
-      _appliedClipCounts.add(0);
+      synced.appliedIds.add(level.id);
+      synced.appliedClipCounts.add(0);
       _applyClips(i);
     }
     _setTargetMatrix(m);
@@ -1043,10 +1135,15 @@ final class SceneCanvas implements ui.Canvas {
   // scratch, closing the open segment first when they overlap it. Returns
   // false when the draw can be skipped.
   bool _fallback(SceneCanvasFallback reason, String call) {
+    // A draw the open direct segment turned away is that segment's own, so
+    // it neither closes it nor counts as drawn beside it.
+    final direct = _directDraw;
+    _directDraw = false;
     if (_top.emptyClip) return false;
-    stats.fallbacks[reason.index]++;
+    final counted = direct ? SceneCanvasFallback.cost : reason;
+    stats.fallbacks[counted.index]++;
     stats.fallbacksByCall.update(call, (n) => n + 1, ifAbsent: () => 1);
-    if (_segmentOpen) {
+    if (_segmentOpen && !direct) {
       if (_overlaps(_segLeft, _segTop, _segRight, _segBottom)) {
         _flushSegment();
       } else if (_passEmpty) {
@@ -1068,33 +1165,47 @@ final class SceneCanvas implements ui.Canvas {
   bool _overlaps(double l, double t, double r, double b) =>
       _bLeft < r && l < _bRight && _bTop < b && t < _bBottom;
 
-  // Admits a GPU draw whose bounds are in the scratch into a segment.
-  // Returns false when it has to fall back instead.
-  // TODO(scene-canvas-thrash): GPU draws interleaved with overlapping
-  // fallbacks (stroked antennae drawn between curved insect bodies) open a
-  // segment per switch until the cap, costing more than falling back the
-  // whole run. Stop opening segments past the first after a frame that hit
-  // the cap, with hysteresis so frames do not alternate.
-  bool _admitGpu() {
+  // Admits a GPU draw whose bounds are in the scratch, about [records]
+  // records, into a segment. Returns false when it has to fall back instead,
+  // which a draw for a direct segment does too (see _planSegment).
+  bool _admitGpu([int records = 1]) {
+    _directDraw = false;
     if (_segmentOpen &&
         !_passEmpty &&
         _overlaps(_passLeft, _passTop, _passRight, _passBottom)) {
       _flushSegment();
     }
     if (!_segmentOpen) {
-      if (_segmentCount >= maxSegments) return false;
+      final plan = _planSegment();
+      final direct = plan == _SegmentPlan.direct;
+      if (!direct) {
+        if (_costlySegments >= maxSegments) return false;
+        _costlySegments++;
+      }
       _segmentOpen = true;
+      _segmentDirect = direct;
+      _segmentUnits = 0;
       _passEmpty = true;
       _segLeft = _bLeft;
       _segTop = _bTop;
       _segRight = _bRight;
       _segBottom = _bBottom;
-      _list.reset();
+      if (direct) {
+        stats.directSegments++;
+      } else {
+        _list.reset();
+        if (plan == _SegmentPlan.measure) _openSide();
+      }
     } else {
       _segLeft = math.min(_segLeft, _bLeft);
       _segTop = math.min(_segTop, _bTop);
       _segRight = math.max(_segRight, _bRight);
       _segBottom = math.max(_segBottom, _bBottom);
+    }
+    _segmentUnits += records;
+    if (_segmentDirect) {
+      _directDraw = true;
+      return false;
     }
     final level = _top;
     final m = level.matrix;
@@ -1112,10 +1223,125 @@ final class SceneCanvas implements ui.Canvas {
     return true;
   }
 
+  // How a segment opening now should draw, going by the one opened at the
+  // same point last frame: directly when that was small, on the GPU when it
+  // was large, and otherwise both until its size decides at the flush.
+  _SegmentPlan _planSegment() {
+    final threshold = minimumSegmentRecords;
+    if (threshold <= 0) return _SegmentPlan.gpu;
+    final ordinal = _segmentRecords.length;
+    final last = _lastSegmentRecords;
+    if (ordinal >= last.length) return _SegmentPlan.measure;
+    final records = last[ordinal];
+    if (records < threshold) return _SegmentPlan.direct;
+    if (records >= 2 * threshold) return _SegmentPlan.gpu;
+    return _SegmentPlan.measure;
+  }
+
+  // Whether a GPU-ready draw with bounds in the scratch belongs to a direct
+  // segment, joining or opening it if so, which spares the draw its GPU
+  // preparation. Its fallback then counts as that segment's own.
+  bool _takesDirect(int units) {
+    if (_segmentOpen &&
+        !_passEmpty &&
+        _overlaps(_passLeft, _passTop, _passRight, _passBottom)) {
+      _flushSegment();
+    }
+    final direct = _segmentOpen
+        ? _segmentDirect
+        : _planSegment() == _SegmentPlan.direct;
+    if (!direct) return false;
+    _admitGpu(units);
+    return true;
+  }
+
+  // What a draw covering w by h local units weighs against
+  // minimumSegmentRecords: one per 64 by 64 device pixels. Text weighs by
+  // area because the engine draws it glyph by glyph, where a cached
+  // paragraph is one quad.
+  int _areaUnits(double w, double h) {
+    final m = _top.matrix;
+    final sx = math.sqrt(m[0] * m[0] + m[1] * m[1]) * _pixelRatio;
+    final sy = math.sqrt(m[4] * m[4] + m[5] * m[5]) * _pixelRatio;
+    final area = w * sx * h * sy;
+    return area.isFinite ? math.max(1, (area / 4096).ceil()) : 1;
+  }
+
+  // Starts recording the segment just opened into a side picture too.
+  void _openSide() {
+    final recorder = _sideRecorder = ui.PictureRecorder();
+    _sideSync
+      ..canvas = ui.Canvas(recorder)
+      ..baseSaveCount = 1;
+    _sideCallsStart = stats.gpuCalls;
+    _sideRecordsStart = stats.gpuRecords;
+    _syncing = _sideSync;
+    _resetTarget();
+    _syncing = _targetSync;
+  }
+
+  // Ends the side recording and returns its picture, or null when there is
+  // none.
+  ui.Picture? _closeSide() {
+    final recorder = _sideRecorder;
+    if (recorder == null) return null;
+    _sideRecorder = null;
+    _sideSync.canvas = null;
+    return recorder.endRecording();
+  }
+
+  bool get _mirroring => _sideRecorder != null;
+
+  // Draws a call the open segment took onto the side recording as well,
+  // while the segment is small enough to be drawn directly. Call sites check
+  // [_mirroring] first, so nothing is allocated otherwise.
+  void _mirror(void Function(ui.Canvas canvas) draw) {
+    if (_segmentUnits >= minimumSegmentRecords) {
+      _closeSide()?.dispose();
+      return;
+    }
+    _syncing = _sideSync;
+    try {
+      if (_sync()) draw(_sideSync.canvas!);
+    } finally {
+      _syncing = _targetSync;
+    }
+  }
+
+  // [_mirror] for a shape drawPath may stand in for, which mirrors the path.
+  void _mirrorShape(ui.Paint paint, void Function(ui.Canvas canvas) draw) {
+    final source = _sourcePath;
+    _mirror(source == null ? draw : (canvas) => canvas.drawPath(source, paint));
+  }
+
   void _flushSegment() {
     if (!_segmentOpen) return;
     _segmentOpen = false;
-    if (_list.length == 0) return;
+    if (_segmentDirect) {
+      // Its calls already drew; keep its size for next frame's plan.
+      _segmentRecords.add(_segmentUnits);
+      return;
+    }
+    final side = _closeSide();
+    final records = _list.length;
+    _segmentRecords.add(_segmentUnits);
+    if (records == 0) {
+      side?.dispose();
+      return;
+    }
+    if (side != null) {
+      // Too small to pay for a GPU segment, so Flutter draws its calls.
+      final calls = stats.gpuCalls - _sideCallsStart;
+      stats
+        ..gpuCalls -= calls
+        ..gpuRecords = _sideRecordsStart
+        ..inlinedCalls += calls
+        ..inlinedSegments += 1;
+      _resetTarget();
+      _wrappedCanvas.drawPicture(side);
+      side.dispose();
+      return;
+    }
     stats.gpuDraws += _list.runCount;
     _watch
       ..reset()
@@ -1281,6 +1507,9 @@ final class SceneCanvas implements ui.Canvas {
         );
         stats.gpuCalls++;
         stats.gpuRecords++;
+        if (_mirroring) {
+          _mirror((canvas) => canvas.drawImageRect(image, src, dst, paint));
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -1337,6 +1566,9 @@ final class SceneCanvas implements ui.Canvas {
             miterLimit: paint.strokeMiterLimit + _miterLimitBias,
           );
         })) {
+          if (_mirroring) {
+            _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
+          }
           return;
         }
         blocker = SceneCanvasFallback.segments;
@@ -1349,6 +1581,9 @@ final class SceneCanvas implements ui.Canvas {
         if (_drawShape(rect, paint, (color) {
           _list.drawRect(rect, color, antiAlias: true);
         })) {
+          if (_mirroring) {
+            _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
+          }
           return;
         }
         blocker = SceneCanvasFallback.segments;
@@ -1374,6 +1609,9 @@ final class SceneCanvas implements ui.Canvas {
           );
           stats.gpuCalls++;
           stats.gpuRecords++;
+          if (_mirroring) {
+            _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
+          }
           return;
         }
         blocker = SceneCanvasFallback.segments;
@@ -1821,7 +2059,10 @@ final class SceneCanvas implements ui.Canvas {
     final blocker = blendMode == ui.BlendMode.srcOver
         ? _gpuBlocker(null)
         : SceneCanvasFallback.paint;
-    if (blocker == null && _fillClip(color)) return;
+    if (blocker == null && _fillClip(color)) {
+      if (_mirroring) _mirror((canvas) => canvas.drawColor(color, blendMode));
+      return;
+    }
     _fallbackBounds(null);
     final reason = blocker ?? SceneCanvasFallback.segments;
     if (!_fallback(reason, 'drawColor')) return;
@@ -1831,7 +2072,10 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawPaint(ui.Paint paint) {
     final blocker = _gpuBlocker(paint);
-    if (blocker == null && _fillClip(paint.color)) return;
+    if (blocker == null && _fillClip(paint.color)) {
+      if (_mirroring) _mirror((canvas) => canvas.drawPaint(paint));
+      return;
+    }
     _fallbackBounds(null);
     final reason = blocker ?? SceneCanvasFallback.segments;
     if (!_fallback(reason, 'drawPaint')) return;
@@ -1861,7 +2105,7 @@ final class SceneCanvas implements ui.Canvas {
     if (blocker == null) {
       if (_top.emptyClip) return;
       if (!_atlasBounds(rstTransforms, rects)) return;
-      if (_admitGpu()) {
+      if (_admitGpu(rects.length ~/ 4)) {
         final before = _list.length;
         _list
           ..save()
@@ -1877,6 +2121,19 @@ final class SceneCanvas implements ui.Canvas {
           ..restore();
         stats.gpuCalls++;
         stats.gpuRecords += _list.length - before;
+        if (_mirroring) {
+          _mirror(
+            (canvas) => canvas.drawRawAtlas(
+              atlas,
+              rstTransforms,
+              rects,
+              colors,
+              blendMode,
+              cullRect,
+              paint,
+            ),
+          );
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -1996,6 +2253,9 @@ final class SceneCanvas implements ui.Canvas {
           cap: paint.strokeCap,
         ),
       )) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawLine(p1, p2, paint));
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -2049,6 +2309,9 @@ final class SceneCanvas implements ui.Canvas {
         stroke: _strokeOf(paint),
         (color) => _list.drawRRect(rrect, color, strokeWidth: _strokeOf(paint)),
       )) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawRRect(rrect, paint));
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -2085,6 +2348,9 @@ final class SceneCanvas implements ui.Canvas {
         stroke: _strokeOf(paint),
         (color) => _list.drawOval(rect, color, strokeWidth: _strokeOf(paint)),
       )) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawOval(rect, paint));
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -2108,6 +2374,9 @@ final class SceneCanvas implements ui.Canvas {
         (color) =>
             _list.drawCircle(c, radius, color, strokeWidth: _strokeOf(paint)),
       )) {
+        if (_mirroring) {
+          _mirror((canvas) => canvas.drawCircle(c, radius, paint));
+        }
         return;
       }
       blocker = SceneCanvasFallback.segments;
@@ -2148,6 +2417,12 @@ final class SceneCanvas implements ui.Canvas {
     var blocker = _gpuBlocker(paint);
     if (blocker == null) {
       if (_top.emptyClip) return;
+      _fallbackDraw(path.getBounds(), paint);
+      if (_takesDirect(1)) {
+        if (!_fallback(SceneCanvasFallback.cost, 'drawPath')) return;
+        _wrappedCanvas.drawPath(path, paint);
+        return;
+      }
       final cache = _contoursOf(path);
       final fill = paint.style == ui.PaintingStyle.fill;
       // DisplayListBuilder::DrawPath draws a rect (filled, or stroked and
@@ -2171,7 +2446,10 @@ final class SceneCanvas implements ui.Canvas {
       if (!_pathsMatch || cache?.contours == null) {
         blocker = SceneCanvasFallback.shape;
       } else if (!fill) {
-        if (_strokeContours(path, cache!, paint)) return;
+        if (_strokeContours(path, cache!, paint)) {
+          if (_mirroring) _mirror((canvas) => canvas.drawPath(path, paint));
+          return;
+        }
         blocker = SceneCanvasFallback.segments;
       } else {
         final triangles = _fillTriangles(
@@ -2191,7 +2469,11 @@ final class SceneCanvas implements ui.Canvas {
           _bBottom += 1;
           _clipBounds();
           if (_bRight <= _bLeft || _bBottom <= _bTop) return;
-          if (_admitGpu()) {
+          var triangleCount = 0;
+          for (final list in triangles) {
+            triangleCount += list.length ~/ 3;
+          }
+          if (_admitGpu(triangleCount)) {
             final color = paint.color;
             final polygons = cache.fillVertices!;
             var records = 0;
@@ -2208,6 +2490,7 @@ final class SceneCanvas implements ui.Canvas {
             }
             stats.gpuCalls++;
             stats.gpuRecords += records;
+            if (_mirroring) _mirror((canvas) => canvas.drawPath(path, paint));
             return;
           }
           blocker = SceneCanvasFallback.segments;
@@ -2247,7 +2530,17 @@ final class SceneCanvas implements ui.Canvas {
         : paragraph.longestLine;
     if (_gpuBlocker(null) == null &&
         !_top.emptyClip &&
-        _drawCachedText(paragraph, offset, width, pad)) {
+        !_takesDirectText(paragraph, offset, width, pad) &&
+        _drawCachedText(
+          paragraph,
+          offset,
+          width,
+          pad,
+          _areaUnits(width, paragraph.height),
+        )) {
+      if (_mirroring) {
+        _mirror((canvas) => canvas.drawParagraph(paragraph, offset));
+      }
       return;
     }
     _fallbackBounds(
@@ -2256,6 +2549,20 @@ final class SceneCanvas implements ui.Canvas {
     );
     if (!_fallback(SceneCanvasFallback.call, 'drawParagraph')) return;
     _wrappedCanvas.drawParagraph(paragraph, offset);
+  }
+
+  // _takesDirect for a paragraph, before its text cache does any work.
+  bool _takesDirectText(
+    ui.Paragraph paragraph,
+    ui.Offset offset,
+    double width,
+    double pad,
+  ) {
+    _fallbackBounds(
+      ui.Rect.fromLTWH(offset.dx, offset.dy, width, paragraph.height),
+      pad,
+    );
+    return _takesDirect(_areaUnits(width, paragraph.height));
   }
 
   static final Expando<_ParagraphCache> _paragraphCaches = Expando(
@@ -2281,6 +2588,7 @@ final class SceneCanvas implements ui.Canvas {
     ui.Offset offset,
     double width,
     double pad,
+    int units,
   ) {
     if (!_affine || !width.isFinite) return false;
     final m = _top.matrix;
@@ -2504,7 +2812,7 @@ final class SceneCanvas implements ui.Canvas {
     }
     _clipBounds();
     if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
-    if (!_admitGpu()) return false;
+    if (!_admitGpu(units)) return false;
     _list
       ..setTransform(ma, mb, mc, md, mx, my)
       ..drawTextureRectComponents(
