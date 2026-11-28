@@ -367,7 +367,35 @@ void _paintMixedSprites(Sprites sprites, Atlas atlas, Canvas canvas) {
 
 const Size _paritySize = Size(256, 256);
 
+// Some drivers (Mali on Vulkan, at least) now and then read a picture back
+// blank or stale, so a capture counts once two in a row agree.
 Future<ByteData> _capture(void Function(Canvas canvas) draw) async {
+  ByteData? previous;
+  for (var attempt = 1; attempt <= 5; attempt++) {
+    final bytes = await _captureOnce(draw);
+    if (previous != null && _sameBytes(previous, bytes)) {
+      if (attempt > 2) {
+        debugPrint('CANVAS_BENCH capture agreed after $attempt readbacks');
+      }
+      return bytes;
+    }
+    previous = bytes;
+  }
+  debugPrint('CANVAS_BENCH capture never agreed in 5 readbacks');
+  return previous!;
+}
+
+bool _sameBytes(ByteData a, ByteData b) {
+  final x = a.buffer.asUint8List(a.offsetInBytes, a.lengthInBytes);
+  final y = b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes);
+  if (x.length != y.length) return false;
+  for (var i = 0; i < x.length; i++) {
+    if (x[i] != y[i]) return false;
+  }
+  return true;
+}
+
+Future<ByteData> _captureOnce(void Function(Canvas canvas) draw) async {
   final recorder = ui.PictureRecorder();
   draw(Canvas(recorder));
   final image = await recorder.endRecording().toImage(
