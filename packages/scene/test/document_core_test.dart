@@ -493,6 +493,12 @@ void main() {
             "motion": {"s": "limited"},
             "lowerLimit": {"d": -1.0},
             "upperLimit": {"d": 2.0}
+          }},
+          "angularY": {"map": {
+            "motion": {"s": "limited"},
+            "lowerLimit": {"i": 1},
+            "upperLimit": {"i": 2},
+            "motor": {"map": {"targetVelocity": {"i": 3}}}
           }}
         }}}},
         {"type": "collider", "properties": {"shape": {"map": {
@@ -500,7 +506,8 @@ void main() {
         }}}},
         {"type": "splat", "properties": {"crop": {"map": {
           "box": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}
-        }}}}
+        }}}},
+        {"type": "revoluteJoint"}
       ]
     },
     "n:${instanceId.toToken()}": {
@@ -532,7 +539,16 @@ void main() {
            }}},
           {"target": "$target",
            "path": "components.splat.crop.box",
-           "value": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}}
+           "value": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}},
+          {"target": "$target",
+           "path": "components.particleEmitter.shape",
+           "value": {"map": {"direction": {"v3": [0, 0, 1]}}}},
+          {"target": "$target",
+           "path": "components.meshParticleEmitter.modules",
+           "value": {"list": [{"map": {"acceleration": {"v3": [0, 0, 2]}}}]}},
+          {"target": "$target",
+           "path": "components.particleEmitter.modules.0",
+           "value": {"map": {"scroll": {"v3": [0, 0, 3]}}}}
         ]
       }
     }
@@ -609,6 +625,26 @@ void main() {
       final boxOverride = (overrides[5].value as Matrix4Value).value;
       expect(boxOverride.getTranslation().storage, [1.0, 2.0, -3.0]);
 
+      // Whole particle containers migrate like their inline fields.
+      final emitterShape = (overrides[6].value as MapValue).values;
+      expect(vec(emitterShape['direction']!), [0.0, 0.0, -1.0]);
+      final modules = (overrides[7].value as ListValue).values;
+      final module = (modules.single as MapValue).values;
+      expect(vec(module['acceleration']!), [0.0, 0.0, -2.0]);
+      final singleModule = (overrides[8].value as MapValue).values;
+      expect(vec(singleModule['scroll']!), [0.0, 0.0, -3.0]);
+
+      // Integer-tagged numbers flip and keep their tag.
+      int i(PropertyValue? v) => (v! as IntValue).value;
+      expect(i(axis('angularY')['lowerLimit']), -2);
+      expect(i(axis('angularY')['upperLimit']), -1);
+      final yMotor = (axis('angularY')['motor']! as MapValue).values;
+      expect(i(yMotor['targetVelocity']), -3);
+
+      // A default revolute joint written without properties still gets the
+      // reflected default axis.
+      expect(vec(props(5)['localAxisA']!), [-1.0, 0.0, 0.0]);
+
       // An absent azimuth reads as 0, which reflects to pi (wrapped to -pi).
       expect(doc.editor!.camera!.azimuth.abs(), closeTo(math.pi, 1e-9));
     },
@@ -619,6 +655,7 @@ void main() {
     final docId = DocumentId.generate().toToken();
     final geomId = alloc.mint();
     final chunkId = alloc.mint();
+    final boxId = alloc.mint();
     final v4Json =
         '''
 {
@@ -629,6 +666,10 @@ void main() {
     "geo:${geomId.toToken()}": {
       "kind": "geometry",
       "vertices": "chunk:${chunkId.toToken()}"
+    },
+    "geo:${boxId.toToken()}": {
+      "kind": "geometry",
+      "procedural": {"shape": "cuboid", "extents": [1, 1, 1]}
     }
   },
   "nodes": {},
@@ -646,5 +687,9 @@ void main() {
     // The two reversals cancel, so the realizer leaves the triangles alone.
     expect(geom.legacyWinding, isTrue);
     expect(geom.legacyLeftHanded, isTrue);
+    // A procedural primitive rebuilds as the old builders shaped it.
+    final box = readFscene(v4Json).resources[boxId]! as GeometryResource;
+    expect(box.procedural, isA<CuboidGeometrySpec>());
+    expect(box.legacyLeftHanded, isTrue);
   });
 }
