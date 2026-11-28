@@ -8,11 +8,15 @@ import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
+import 'package:flutter_scene/src/render/svgf_pass.dart';
+import 'package:flutter_scene/src/render/velocity_pass.dart'
+    show kVelocityBlackboardKey;
 import 'package:flutter_scene/src/screen_space_reflections.dart';
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
+import 'package:vector_math/vector_math.dart';
 
 // Two triangles of NDC positions covering the screen (6 vec2s).
 gpu.BufferView _fullscreenQuad() {
@@ -62,13 +66,28 @@ class SsrPass extends RenderGraphPass {
     required ui.Size dimensions,
     required ScreenSpaceReflectionsSettings settings,
     required ProjectionParams projection,
+    int temporalNoiseFrame = 0,
+    SvgfHistoryState? svgfState,
+    Matrix4? currentToPreviousViewProjection,
+    Vector2? currentJitterNdc,
+    Vector2? previousJitterNdc,
   }) : _dimensions = dimensions,
        _settings = settings,
-       _projection = projection;
+       _projection = projection,
+       _temporalNoiseFrame = temporalNoiseFrame,
+       _svgfState = svgfState,
+       _currentToPreviousViewProjection = currentToPreviousViewProjection,
+       _currentJitterNdc = currentJitterNdc,
+       _previousJitterNdc = previousJitterNdc;
 
   final ui.Size _dimensions;
   final ScreenSpaceReflectionsSettings _settings;
   final ProjectionParams _projection;
+  final int _temporalNoiseFrame;
+  final SvgfHistoryState? _svgfState;
+  final Matrix4? _currentToPreviousViewProjection;
+  final Vector2? _currentJitterNdc;
+  final Vector2? _previousJitterNdc;
 
   // The shader's constant march-loop bound; user step counts clamp to this.
   static const int _maxStepCeiling = 256;
@@ -140,9 +159,13 @@ class SsrPass extends RenderGraphPass {
       ..[14] = _settings.blur
       ..[15] = _settings.stride
       ..[16] = _settings.distanceFadeStart
+      ..[17] = _settings.maxRoughness.clamp(0.05, 1.0)
+      ..[18] = _settings.stochastic ? 1.0 : 0.0
+      ..[19] = _settings.ggxBias.clamp(0.0, 0.95)
       ..[20] = projection.offsetX
       ..[21] = projection.offsetY
-      ..[22] = projection.orthographicFlag;
+      ..[22] = projection.orthographicFlag
+      ..[23] = (_temporalNoiseFrame % 64).toDouble();
 
     final traceCmd = gpu.gpuContext.createCommandBuffer();
     final tracePass = traceCmd.createRenderPass(
@@ -168,6 +191,37 @@ class SsrPass extends RenderGraphPass {
     drawCompat(tracePass, 6);
     rendererSubmissions.submit(traceCmd);
 
+    var resolvedReflection = reflection;
+    final svgfState = _svgfState;
+    final currentToPrev = _currentToPreviousViewProjection;
+    if (_settings.temporalDenoise &&
+        _settings.debugView == SsrDebugView.composite &&
+        svgfState != null &&
+        currentToPrev != null) {
+      final velocity = context.blackboard.get<gpu.Texture>(
+        kVelocityBlackboardKey,
+      );
+      resolvedReflection = executeSvgfDenoise(
+        context: context,
+        rawSignal: reflection,
+        linearDepth: linearDepth,
+        velocityTexture: velocity,
+        history: svgfState,
+        config: SvgfDenoiseConfig(
+          temporalBlend: 0.1,
+          iterations: _settings.denoiseIterations,
+          hasNormals: linearDepth.format == gpu.PixelFormat.r32g32b32a32Float,
+          lumaMode: SvgfLumaMode.rgb,
+          finalPackMode: SvgfOutputPackMode.raw,
+        ),
+        currentToPreviousViewProjection: currentToPrev,
+        projection: projection,
+        currentJitterNdc: _currentJitterNdc,
+        previousJitterNdc: _previousJitterNdc,
+        debugPrefix: 'ssr',
+      );
+    }
+
     // Composite: bilinear-upscale the reflection and blend it over the
     // full-resolution scene color.
     final output = context.texturePool.acquire(
@@ -178,7 +232,9 @@ class SsrPass extends RenderGraphPass {
         debugName: 'ssr_scene_color',
       ),
     );
-    final compositeInfo = Float32List(4)..[0] = debugView;
+    final compositeInfo = Float32List(4)
+      ..[0] = debugView
+      ..[1] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0;
     final compositeCmd = gpu.gpuContext.createCommandBuffer();
     final compositePass = compositeCmd.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: output)),
@@ -199,7 +255,7 @@ class SsrPass extends RenderGraphPass {
     );
     compositePass.bindTexture(
       _compositeShader.cachedUniformSlot('ssr_reflection'),
-      reflection,
+      resolvedReflection,
       sampler: _linearClamp,
     );
     drawCompat(compositePass, 6);

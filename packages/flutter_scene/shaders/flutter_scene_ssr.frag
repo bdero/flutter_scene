@@ -35,15 +35,17 @@ uniform SsrInfo {
   // UV, 2 = hit mask, 3 = normal, 4 = confidence, 5 = raw depth). z: glossy
   // blur strength (0 = sharp mirror). w: march stride (pixels per step).
   vec4 params;
-  // x: distance fade start, as a fraction (0..1) of the reflection's
-  // reachable range. The reflection ramps to zero from here to the range
-  // limit, so it tapers out instead of hard-cutting.
+  // x: distance fade start (0..1). y: max roughness cutoff (<= 0 uses 0.55).
+  // z: 1 enables stochastic VNDF GGX importance sampling and ray jitter.
+  // w: GGX lobe trim bias (0..0.95) clamping extreme grazing rays.
   vec4 fade;
   // xy: the NDC position of the view axis. z: 1 for an orthographic camera.
+  // w: temporal frame index for spatiotemporal noise jitter.
   vec4 proj_offset;
 }
 ssr;
 
+#include <interleaved_gradient_noise.glsl>
 #include <view_projection.glsl>
 
 in vec2 v_uv;
@@ -110,12 +112,28 @@ vec3 OctDecode(vec2 e) {
   return normalize(n);
 }
 
-// Perceptual-roughness window over which the trace fades out: a screen-space
-// reflection is only coherent on smooth surfaces, so below kSsrRoughnessLow it
-// is full strength and above kSsrRoughnessHigh it is gone (the surface keeps
-// the image-based reflection instead).
-const float kSsrRoughnessLow = 0.25;
-const float kSsrRoughnessHigh = 0.55;
+// Perceptual-roughness default upper cutoff when ssr.fade.y is unset.
+const float kSsrDefaultMaxRoughness = 0.55;
+const float kTwoPi = 6.28318530718;
+
+// Sampling the GGX Distribution of Visible Normals (Heitz 2018).
+// Takes view direction [ve] in local tangent space (z = surface normal),
+// isotropic GGX roughness [alpha], and uniform random numbers [u] in [0, 1)^2.
+vec3 SampleGgxVndf(vec3 ve, float alpha, vec2 u) {
+  vec3 vh = normalize(vec3(alpha * ve.x, alpha * ve.y, max(ve.z, 1e-4)));
+  float lensq = vh.x * vh.x + vh.y * vh.y;
+  vec3 t1 = lensq > 1e-7 ? vec3(-vh.y, vh.x, 0.0) * inversesqrt(lensq)
+                         : vec3(1.0, 0.0, 0.0);
+  vec3 t2 = cross(vh, t1);
+  float r = sqrt(clamp(u.x, 0.0, 0.9999));
+  float phi = kTwoPi * u.y;
+  float tx = r * cos(phi);
+  float ty = r * sin(phi);
+  float s = 0.5 * (1.0 + vh.z);
+  ty = (1.0 - s) * sqrt(max(0.0, 1.0 - tx * tx)) + s * ty;
+  vec3 nh = tx * t1 + ty * t2 + sqrt(max(0.0, 1.0 - tx * tx - ty * ty)) * vh;
+  return normalize(vec3(alpha * nh.x, alpha * nh.y, max(0.0, nh.z)));
+}
 
 void main() {
   float near = ssr.proj.z;
@@ -129,6 +147,12 @@ void main() {
   float blur = ssr.params.z;
   float stride = max(ssr.params.w, 1.0);
   float fade_start = clamp(ssr.fade.x, 0.0, 0.999);
+  float max_roughness =
+      ssr.fade.y > 0.0 ? clamp(ssr.fade.y, 0.05, 1.0) : kSsrDefaultMaxRoughness;
+  float min_roughness_fade = max_roughness * 0.45;
+  bool stochastic = ssr.fade.z > 0.5;
+  float ggx_bias = clamp(ssr.fade.w, 0.0, 0.95);
+  float frame_idx = ssr.proj_offset.w;
 
   vec4 depth_sample = texture(linear_depth, v_uv);
   vec3 origin = ViewPositionAt(v_uv);
@@ -159,18 +183,48 @@ void main() {
   vec3 normal = OctDecode(depth_sample.gb);
   float roughness = depth_sample.a;
 
-  // Screen-space reflections are only coherent on smooth surfaces; fade the
-  // whole trace out as roughness rises, leaving the image-based reflection.
+  // Screen-space reflections fade out as roughness approaches max_roughness,
+  // handing rough lobes back to the environment map.
   float roughness_fade =
-      1.0 - smoothstep(kSsrRoughnessLow, kSsrRoughnessHigh, roughness);
+      1.0 - smoothstep(min_roughness_fade, max_roughness, roughness);
   if (roughness_fade <= 0.0) {
     frag_color = vec4(0.0);
     return;
   }
 
-  // View-space reflection of the eye-to-pixel ray about the surface normal.
+  // View-space reflection of the eye-to-pixel ray about the surface normal
+  // (or a VNDF GGX microfacet normal when stochastic mode is enabled).
   vec3 incident = -ViewDirectionAt(origin, ssr.proj_offset.xyz);
-  vec3 reflection = reflect(incident, normal);
+  vec3 view_dir = -incident;
+  vec3 reflection;
+  float ray_jitter = 0.0;
+  if (stochastic) {
+    // Spatiotemporal interleaved gradient noise decorrelated per frame.
+    vec2 seed_px = gl_FragCoord.xy + vec2(frame_idx * 5.588238, frame_idx * 3.171573);
+    float u1 = InterleavedGradientNoise(seed_px);
+    float u2 = InterleavedGradientNoise(seed_px + vec2(17.0, 31.0));
+    ray_jitter = InterleavedGradientNoise(seed_px + vec2(43.0, 11.0));
+    float alpha = max(roughness * roughness, 0.002);
+    if (roughness > 0.04) {
+      vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+      vec3 tangent = normalize(cross(up, normal));
+      vec3 bitangent = cross(normal, tangent);
+      vec3 ve = vec3(dot(view_dir, tangent), dot(view_dir, bitangent),
+                     max(dot(view_dir, normal), 1e-4));
+      vec2 biased_u = vec2(u1 * (1.0 - ggx_bias), u2);
+      vec3 h_local = SampleGgxVndf(ve, alpha, biased_u);
+      vec3 h_view = normalize(tangent * h_local.x + bitangent * h_local.y +
+                              normal * h_local.z);
+      reflection = reflect(incident, h_view);
+      if (dot(reflection, normal) <= 0.0) {
+        reflection = reflect(incident, normal);
+      }
+    } else {
+      reflection = reflect(incident, normal);
+    }
+  } else {
+    reflection = reflect(incident, normal);
+  }
 
   // March the reflected ray in screen space: project the ray's start and end
   // to UVs and walk the screen-space segment in equal steps. View-space
@@ -215,7 +269,7 @@ void main() {
     if (i > max_steps) {
       break;
     }
-    float traveled = float(i) * stride;
+    float traveled = (float(i) - ray_jitter * 0.75) * stride;
     // Stop at the ray's end (the max-distance point).
     if (traveled >= total_px) {
       break;
@@ -318,12 +372,11 @@ void main() {
   float strength =
       clamp(confidence * intensity * fresnel * roughness_fade, 0.0, 1.0);
 
-  // Glossy blur of the reflected color. The radius grows with the blur
-  // strength and the hit distance, so a rougher surface (or a more distant
-  // reflection) softens, which also hides the noise the trace produces at
-  // grazing contact points. A zero strength keeps a single sharp tap.
+  // Glossy blur of the reflected color. Stochastic mode already spreads rays
+  // across the GGX microfacet lobe and relies on SVGF denoising, so it keeps a
+  // single clean hit tap instead of adding screen-space blur halos.
   vec3 reflected_rgb;
-  if (blur <= 0.0) {
+  if (blur <= 0.0 || stochastic) {
     reflected_rgb = Unpremultiply(texture(input_color, hit_uv));
   } else {
     float radius = blur * (0.004 + 0.03 * hit_t);

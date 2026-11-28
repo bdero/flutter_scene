@@ -63,6 +63,18 @@ class AmbientOcclusionSettings {
   /// `0.0` affects indirect lighting only, while `1.0` affects both equally.
   double directLightAffect = 0.0;
 
+  /// Restricts ambient occlusion to indirect (IBL/environment) lighting only
+  /// when true (`directLightAffect == 0.0`). Setting `false` enables direct
+  /// light modulation (`0.5` unless [directLightAffect] is already positive).
+  bool get indirectOnly => directLightAffect <= 0.0;
+  set indirectOnly(bool value) {
+    if (value) {
+      directLightAffect = 0.0;
+    } else if (directLightAffect <= 0.0) {
+      directLightAffect = 0.5;
+    }
+  }
+
   /// How much bounce light the occluded indirect diffuse term keeps, from
   /// `0.0` (occlusion darkens toward black) to `1.0` (occlusion converges
   /// toward the surface albedo, so creases keep color instead of going
@@ -158,6 +170,23 @@ class AmbientOcclusionSettings {
   /// How indirect specular reflections are occluded. See
   /// [SpecularAmbientOcclusionMode].
   SpecularAmbientOcclusionMode specularMode = SpecularAmbientOcclusionMode.none;
+
+  /// Enables temporal reprojection and variance-guided a-trous spatial
+  /// denoising (SVGF) over the raw occlusion and indirect-light buffer.
+  ///
+  /// Off by default (uses the spatial-only bilateral blur with zero extra
+  /// history memory or velocity pass). Enabling this stabilizes low-sample
+  /// GTAO and 1-bounce screen-space indirect light across frames.
+  bool temporalDenoise = false;
+
+  /// Number of a-trous spatial wavelet iterations when [temporalDenoise] is
+  /// enabled, clamped to `1..5`. Defaults to `3`.
+  int denoiseIterations = 3;
+
+  /// Minimum per-frame blend weight for new samples when [temporalDenoise] is
+  /// enabled, clamped to `0.01..1.0`. Lower values accumulate longer history;
+  /// higher values react faster to dynamic lighting changes.
+  double temporalBlend = 0.08;
 }
 
 /// Which screen-space occlusion estimator [AmbientOcclusionSettings] runs.
