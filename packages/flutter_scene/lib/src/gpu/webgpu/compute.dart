@@ -295,6 +295,44 @@ final class _WebGpuComputePass extends GpuComputePass
     );
   }
 
+  @override
+  void dispatchIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0}) {
+    _checkOpen();
+    if (offsetInBytes < 0 || (offsetInBytes & 3) != 0) {
+      throw ArgumentError.value(
+        offsetInBytes,
+        'offsetInBytes',
+        'must be non-negative and 4-byte aligned',
+      );
+    }
+    final pipeline = _pipeline;
+    if (pipeline == null) {
+      throw StateError(
+        'ComputePass.dispatchIndirect() was called before a ComputePipeline '
+        'was bound with ComputePass.bindPipeline().',
+      );
+    }
+    pipeline._refresh();
+    final error = pipeline._error;
+    if (error != null) {
+      throw Exception('"${pipeline.shader.name}" did not build: $error');
+    }
+    final entries = _bindGroupEntries(pipeline.shader);
+    _encoder.setPipeline(pipeline._pipeline);
+    if (entries.isNotEmpty) {
+      _encoder.setBindGroup(
+        0,
+        _context.device.device.createBindGroup(
+          _obj({'layout': pipeline._layout, 'entries': entries}),
+        ),
+      );
+    }
+    _encoder.dispatchWorkgroupsIndirect(
+      (indirectBuffer as _WebGpuDeviceBuffer).buffer,
+      offsetInBytes,
+    );
+  }
+
   /// The bind group entries for [shader] from what is bound. Throws naming
   /// the first reflected resource with nothing bound, including one Tint
   /// dropped, so a pass that dispatches here dispatches on every backend.

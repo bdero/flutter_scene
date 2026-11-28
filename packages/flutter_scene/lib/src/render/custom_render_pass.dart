@@ -231,6 +231,8 @@ class ComputeDispatch {
     this.workgroupCountX = 1,
     this.workgroupCountY = 1,
     this.workgroupCountZ = 1,
+    this.indirectBuffer,
+    this.indirectOffsetInBytes = 0,
     this.storageBuffers = const {},
     this.uniforms = const {},
     this.textures = const {},
@@ -241,10 +243,18 @@ class ComputeDispatch {
   /// The compiled compute pipeline to run.
   final gpu.GpuComputePipeline pipeline;
 
-  /// Number of workgroups along X, Y, and Z.
+  /// Number of workgroups along X, Y, and Z (ignored when [indirectBuffer] is
+  /// non-null).
   final int workgroupCountX;
   final int workgroupCountY;
   final int workgroupCountZ;
+
+  /// Optional GPU buffer holding a 12-byte `DispatchIndirectArgs` record at
+  /// [indirectOffsetInBytes].
+  final StorageBuffer? indirectBuffer;
+
+  /// Byte offset into [indirectBuffer] (must be 4-byte aligned).
+  final int indirectOffsetInBytes;
 
   /// Storage buffer bindings keyed by shader block name.
   final Map<String, StorageBuffer> storageBuffers;
@@ -1097,6 +1107,8 @@ class RenderPassContext {
     int workgroupCountX = 1,
     int workgroupCountY = 1,
     int workgroupCountZ = 1,
+    StorageBuffer? indirectBuffer,
+    int indirectOffsetInBytes = 0,
     Map<String, StorageBuffer> storageBuffers = const {},
     Map<String, ByteData> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
@@ -1109,6 +1121,8 @@ class RenderPassContext {
       workgroupCountX: workgroupCountX,
       workgroupCountY: workgroupCountY,
       workgroupCountZ: workgroupCountZ,
+      indirectBuffer: indirectBuffer,
+      indirectOffsetInBytes: indirectOffsetInBytes,
       storageBuffers: storageBuffers,
       uniforms: uniforms,
       textures: textures,
@@ -1150,11 +1164,18 @@ class RenderPassContext {
           mipLevel: entry.value.mipLevel,
         );
       }
-      pass.dispatch(
-        job.workgroupCountX,
-        job.workgroupCountY,
-        job.workgroupCountZ,
-      );
+      if (job.indirectBuffer != null) {
+        pass.dispatchIndirect(
+          job.indirectBuffer!.deviceBuffer,
+          offsetInBytes: job.indirectOffsetInBytes,
+        );
+      } else {
+        pass.dispatch(
+          job.workgroupCountX,
+          job.workgroupCountY,
+          job.workgroupCountZ,
+        );
+      }
     }
     pass.end();
     rendererSubmissions.submit(commandBuffer);

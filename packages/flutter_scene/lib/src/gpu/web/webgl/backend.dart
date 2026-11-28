@@ -87,6 +87,16 @@ final class _WebGlBackend extends WebBackend {
   @override
   bool isPipelineReady(RenderPipeline pipeline) =>
       pipeline.webGl.isLinkComplete;
+
+  @override
+  bool get supportsTextureReadback => true;
+
+  @override
+  Future<Uint8List> readTextureAsync(
+    Texture texture, {
+    int mipLevel = 0,
+    int slice = 0,
+  }) => _readTextureAsync(texture, mipLevel: mipLevel, slice: slice);
 }
 
 // Downcasts for values that cross the facade typed as the neutral interfaces.

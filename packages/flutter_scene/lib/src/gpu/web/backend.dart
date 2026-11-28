@@ -88,6 +88,35 @@ abstract base class WebBackend {
     BufferView bufferView,
   ) => _noCompute();
 
+  bool get supportsIndirectDraw => false;
+  bool get supportsIndirectDispatch => false;
+  bool get supportsBufferReadback => false;
+  bool get supportsTextureReadback => false;
+
+  void drawIndirectPass(
+    RenderPass pass,
+    DeviceBuffer indirectBuffer, {
+    int offsetInBytes = 0,
+  }) => _noCompute();
+
+  void drawIndexedIndirectPass(
+    RenderPass pass,
+    DeviceBuffer indirectBuffer, {
+    int offsetInBytes = 0,
+  }) => _noCompute();
+
+  Future<Uint8List> readBufferAsync(
+    DeviceBuffer buffer, {
+    int offsetInBytes = 0,
+    required int lengthInBytes,
+  }) => _noCompute();
+
+  Future<Uint8List> readTextureAsync(
+    Texture texture, {
+    int mipLevel = 0,
+    int slice = 0,
+  }) => _noCompute();
+
   static Never _noCompute() => throw UnsupportedError(
     'Compute is unsupported on this backend; WebGL2 has none. Check '
     'supportsCompute first.',
@@ -505,6 +534,61 @@ void bindRenderPassStorageBuffer(
   BufferView bufferView,
 ) => _backend.bindRenderPassStorageBuffer(pass, slot, bufferView);
 
+/// Whether render passes support GPU-driven indirect draws.
+bool get supportsIndirectDraw => _backend.supportsIndirectDraw;
+
+/// Whether compute passes support GPU-driven indirect dispatch.
+bool get supportsIndirectDispatch => _backend.supportsIndirectDispatch;
+
+/// Whether GPU buffers can be read back asynchronously into CPU memory.
+bool get supportsBufferReadback => _backend.supportsBufferReadback;
+
+/// Whether GPU textures can be read back asynchronously into CPU memory.
+bool get supportsTextureReadback => _backend.supportsTextureReadback;
+
+/// Encodes a non-indexed indirect draw reading a 16-byte `DrawIndirectArgs`
+/// struct from [indirectBuffer] at [offsetInBytes].
+void drawIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) => _backend.drawIndirectPass(
+  pass,
+  indirectBuffer,
+  offsetInBytes: offsetInBytes,
+);
+
+/// Encodes an indexed indirect draw reading a 20-byte
+/// `DrawIndexedIndirectArgs` struct from [indirectBuffer] at [offsetInBytes].
+void drawIndexedIndirectPass(
+  RenderPass pass,
+  DeviceBuffer indirectBuffer, {
+  int offsetInBytes = 0,
+}) => _backend.drawIndexedIndirectPass(
+  pass,
+  indirectBuffer,
+  offsetInBytes: offsetInBytes,
+);
+
+/// Asynchronously reads [lengthInBytes] bytes from [buffer] starting at
+/// [offsetInBytes].
+Future<Uint8List> readBufferAsync(
+  DeviceBuffer buffer, {
+  int offsetInBytes = 0,
+  required int lengthInBytes,
+}) => _backend.readBufferAsync(
+  buffer,
+  offsetInBytes: offsetInBytes,
+  lengthInBytes: lengthInBytes,
+);
+
+/// Asynchronously reads one [mipLevel] and [slice] of [texture].
+Future<Uint8List> readTextureAsync(
+  Texture texture, {
+  int mipLevel = 0,
+  int slice = 0,
+}) => _backend.readTextureAsync(texture, mipLevel: mipLevel, slice: slice);
+
 /// A compute pipeline built from one compute shader.
 abstract base class GpuComputePipeline {
   Shader get shader;
@@ -546,5 +630,9 @@ abstract base class GpuComputePass {
     int workgroupCountY = 1,
     int workgroupCountZ = 1,
   ]);
+
+  /// Dispatches workgroups using a 12-byte `DispatchIndirectArgs` struct in
+  /// [indirectBuffer] at [offsetInBytes].
+  void dispatchIndirect(DeviceBuffer indirectBuffer, {int offsetInBytes = 0});
   void end();
 }

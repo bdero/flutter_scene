@@ -10,6 +10,7 @@ const int _bufferUsage =
     GPUBufferUsage.index |
     GPUBufferUsage.uniform |
     GPUBufferUsage.storage |
+    GPUBufferUsage.indirect |
     GPUBufferUsage.copyDst |
     GPUBufferUsage.copySrc;
 

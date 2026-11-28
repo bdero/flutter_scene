@@ -573,6 +573,79 @@ Future<ui.Image> _presentTextureAsImage(
   transferOwnership: transferOwnership,
 );
 
+/// Reads back one [mipLevel] and [slice] of [texture] via a temporary
+/// framebuffer and `gl.readPixels`.
+Future<Uint8List> _readTextureAsync(
+  Texture texture, {
+  int mipLevel = 0,
+  int slice = 0,
+}) async {
+  final glTex = texture.webGl;
+  final gl = webGlContext._gl;
+  final w = (glTex.width >> mipLevel).clamp(1, glTex.width).toInt();
+  final h = (glTex.height >> mipLevel).clamp(1, glTex.height).toInt();
+  final fbo = gl.createFramebuffer();
+  if (fbo == null) {
+    throw StateError('Failed to allocate temporary framebuffer for readback');
+  }
+  gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
+  try {
+    if (glTex.textureType == TextureType.texture2DArray ||
+        glTex.textureType == TextureType.texture3D) {
+      gl.framebufferTextureLayer(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
+        glTex.glTexture,
+        mipLevel,
+        slice,
+      );
+    } else {
+      gl.framebufferTexture2D(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+        web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
+        glTex.glSliceTarget(slice),
+        glTex.glTexture,
+        mipLevel,
+      );
+    }
+    final isFloat =
+        glTex.format == PixelFormat.r16g16b16a16Float ||
+        glTex.format == PixelFormat.r32g32b32a32Float ||
+        glTex.format == PixelFormat.r32Float;
+    if (isFloat) {
+      final floats = Float32List(w * h * 4);
+      gl.readPixels(
+        0,
+        0,
+        w,
+        h,
+        web.WebGL2RenderingContext.RGBA,
+        web.WebGL2RenderingContext.FLOAT,
+        floats.toJS,
+      );
+      return Uint8List.view(
+        floats.buffer,
+        floats.offsetInBytes,
+        floats.lengthInBytes,
+      );
+    }
+    final pixels = Uint8List(w * h * 4);
+    gl.readPixels(
+      0,
+      0,
+      w,
+      h,
+      web.WebGL2RenderingContext.RGBA,
+      web.WebGL2RenderingContext.UNSIGNED_BYTE,
+      pixels.toJS,
+    );
+    return pixels;
+  } finally {
+    gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fbo);
+  }
+}
+
 /// Writes mesh data into a buffer from [_createGeometryBuffers] (or an arena's).
 /// [source] keeps its element type so the web backend can hand it to GL as-is;
 /// see [DeviceBuffer.overwriteTypedData].
