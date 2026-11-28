@@ -181,12 +181,6 @@ class ShadowPass extends RenderGraphPass {
       baseShaderLibrary['VsmConvertFragment']!;
   static final gpu.Shader _vsmBlurShader =
       baseShaderLibrary['VsmBlurFragment']!;
-  static final gpu.SamplerOptions _vsmLinearClamp = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.linear,
-    magFilter: gpu.MinMagFilter.linear,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
   static final gpu.SamplerOptions _vsmNearestClamp = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.nearest,
     magFilter: gpu.MinMagFilter.nearest,
@@ -546,8 +540,11 @@ class ShadowPass extends RenderGraphPass {
     drawCompat(pass, 6);
   }
 
-  // Converts depth atlas to RGBA16F VSM moments (d, d^2 + slope bias) and runs
-  // a separable 5-tap Gaussian blur per cascade tile clamped to tile bounds.
+  // Converts depth atlas to RGBA32F VSM moments (d, d^2 + slope bias) and runs
+  // a dense unit-step separable Gaussian blur per cascade tile clamped to tile
+  // bounds. FP32 avoids FP16 depth quantization and variance cancellation bands
+  // on curved shadow receivers, and nearest sampling keeps float32 portable
+  // across every backend.
   gpu.Texture _buildVsmMomentsAtlas(
     RenderGraphContext context,
     gpu.Texture depthAtlas,
@@ -557,7 +554,7 @@ class ShadowPass extends RenderGraphPass {
       TransientTextureDescriptor.color(
         width: layout.width,
         height: layout.height,
-        format: gpu.PixelFormat.r16g16b16a16Float,
+        format: gpu.PixelFormat.r32g32b32a32Float,
         debugName: 'vsm_moments_a',
       ),
     );
@@ -565,7 +562,7 @@ class ShadowPass extends RenderGraphPass {
       TransientTextureDescriptor.color(
         width: layout.width,
         height: layout.height,
-        format: gpu.PixelFormat.r16g16b16a16Float,
+        format: gpu.PixelFormat.r32g32b32a32Float,
         debugName: 'vsm_moments_b',
       ),
     );
@@ -592,7 +589,7 @@ class ShadowPass extends RenderGraphPass {
     drawCompat(convertPass, 6);
     rendererSubmissions.submit(convertCmd);
 
-    final blurRadius = (_directionalSoftness * 12.0).clamp(0.5, 4.0);
+    final blurRadius = (_directionalSoftness * 24.0).round().clamp(1, 16);
     final blurPipeline = resolvePipeline(_copyVertexShader, _vsmBlurShader);
     final invW = 1.0 / layout.width;
     final invH = 1.0 / layout.height;
@@ -652,7 +649,7 @@ class ShadowPass extends RenderGraphPass {
         pass.bindTexture(
           _vsmBlurShader.cachedUniformSlot('source_moments'),
           source,
-          sampler: _vsmLinearClamp,
+          sampler: _vsmNearestClamp,
         );
         drawCompat(pass, 6);
       }

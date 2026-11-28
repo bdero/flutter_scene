@@ -1692,6 +1692,33 @@ base class Node implements SceneGraph {
     }
   }
 
+  /// Refreshes render items and visibility flags across this subtree without
+  /// ticking components or animations, so offscreen captures such as
+  /// `Scene.captureEnvironment` see freshly added nodes and updated transforms
+  /// even before the scene has rendered a frame.
+  @internal
+  void syncRenderItems([bool ancestorsVisible = true]) {
+    _effectiveVisible = ancestorsVisible && visible;
+    if (_effectiveVisible) {
+      for (final meshComponent in _meshComponents) {
+        meshComponent.refreshRenderItems();
+      }
+      for (final instancedMeshComponent in _instancedMeshComponents) {
+        instancedMeshComponent.refreshRenderItem();
+      }
+    } else {
+      for (final meshComponent in _meshComponents) {
+        meshComponent.hideRenderItems();
+      }
+      for (final instancedMeshComponent in _instancedMeshComponents) {
+        instancedMeshComponent.hideRenderItem();
+      }
+    }
+    for (final child in children) {
+      child.syncRenderItems(_effectiveVisible);
+    }
+  }
+
   // The closures live here, off the per-node path, so [scenePrePass] does
   // not allocate a capture context.
   void _tickComponentsFrom(int index, Component visited, double dt) {

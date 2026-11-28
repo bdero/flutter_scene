@@ -16,6 +16,7 @@ void main() {
   highp float d = clamp(sample_val.r, 0.0, 1.0);
   highp float dx = dFdx(d);
   highp float dy = dFdy(d);
-  highp float moment2 = d * d + 0.25 * (dx * dx + dy * dy);
+  highp float slope_var = min(dx * dx + dy * dy, 0.002);
+  highp float moment2 = d * d + 0.25 * slope_var;
   frag_color = vec4(d, moment2, sample_val.g, sample_val.b);
 }
