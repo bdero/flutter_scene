@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
@@ -27,6 +28,46 @@ typedef PrimitiveArrays = ({
   List<int> indices,
 });
 
+/// [arrays] as a format 5 document's primitive appeared, reflected across
+/// Z into the right-handed world: positions and normals reflect, triangles
+/// reverse to stay front facing, and [restoreU] undoes the `u` mirror these
+/// builders gained with the right-handed world.
+@visibleForTesting
+PrimitiveArrays legacyLeftHandedArrays(
+  PrimitiveArrays arrays, {
+  required bool restoreU,
+}) {
+  Float32List? reflected(Float32List? values) {
+    if (values == null) return null;
+    final out = Float32List.fromList(values);
+    for (var i = 2; i < out.length; i += 3) {
+      out[i] = -out[i];
+    }
+    return out;
+  }
+
+  var texCoords = arrays.texCoords;
+  if (restoreU && texCoords != null) {
+    texCoords = Float32List.fromList(texCoords);
+    for (var i = 0; i < texCoords.length; i += 2) {
+      texCoords[i] = 1 - texCoords[i];
+    }
+  }
+  final indices = List<int>.of(arrays.indices);
+  for (var i = 0; i + 2 < indices.length; i += 3) {
+    final tmp = indices[i + 1];
+    indices[i + 1] = indices[i + 2];
+    indices[i + 2] = tmp;
+  }
+  return (
+    positions: reflected(arrays.positions)!,
+    normals: reflected(arrays.normals),
+    texCoords: texCoords,
+    colors: arrays.colors,
+    indices: indices,
+  );
+}
+
 /// An axis-aligned box geometry spanning `-extents/2` to `+extents/2` on
 /// each axis, with flat per-face normals.
 ///
@@ -48,6 +89,20 @@ class CuboidGeometry extends MeshGeometry {
         extents,
         buildCuboidArrays(extents, debugColors: debugColors),
       );
+
+  /// A cuboid as a format 5 document built it, reflected into the
+  /// right-handed world. Not application API.
+  @internal
+  factory CuboidGeometry.legacyLeftHanded(
+    Vector3 extents, {
+    bool debugColors = false,
+  }) => CuboidGeometry._(
+    extents,
+    legacyLeftHandedArrays(
+      buildCuboidArrays(extents, debugColors: debugColors),
+      restoreU: true,
+    ),
+  );
 
   CuboidGeometry._(this._extents, PrimitiveArrays arrays)
     : super.fromArrays(
@@ -124,6 +179,26 @@ class PlaneGeometry extends MeshGeometry {
     );
   }
 
+  /// A plane as a format 5 document built it, reflected into the
+  /// right-handed world. Not application API.
+  @internal
+  factory PlaneGeometry.legacyLeftHanded({
+    double width = 1.0,
+    double depth = 1.0,
+    int segmentsX = 1,
+    int segmentsZ = 1,
+  }) => PlaneGeometry._(
+    legacyLeftHandedArrays(
+      buildPlaneArrays(
+        width: width,
+        depth: depth,
+        segmentsX: segmentsX,
+        segmentsZ: segmentsZ,
+      ),
+      restoreU: false,
+    ),
+  );
+
   PlaneGeometry._(PrimitiveArrays arrays)
     : super.fromArrays(
         positions: arrays.positions,
@@ -152,6 +227,21 @@ class SphereGeometry extends MeshGeometry {
       buildSphereArrays(radius: radius, segments: segments, rings: rings),
     );
   }
+
+  /// A sphere as a format 5 document built it, reflected into the
+  /// right-handed world. Not application API.
+  @internal
+  factory SphereGeometry.legacyLeftHanded({
+    double radius = 0.5,
+    int segments = 32,
+    int rings = 16,
+  }) => SphereGeometry._(
+    radius,
+    legacyLeftHandedArrays(
+      buildSphereArrays(radius: radius, segments: segments, rings: rings),
+      restoreU: true,
+    ),
+  );
 
   SphereGeometry._(this._radius, PrimitiveArrays arrays)
     : super.fromArrays(
@@ -306,6 +396,28 @@ class TorusGeometry extends MeshGeometry {
     );
   }
 
+  /// A torus as a format 5 document built it, reflected into the
+  /// right-handed world. Not application API.
+  @internal
+  factory TorusGeometry.legacyLeftHanded({
+    double radius = 0.5,
+    double tubeRadius = 0.2,
+    int radialSegments = 32,
+    int tubularSegments = 16,
+  }) => TorusGeometry._(
+    radius,
+    tubeRadius,
+    legacyLeftHandedArrays(
+      buildTorusArrays(
+        radius: radius,
+        tubeRadius: tubeRadius,
+        radialSegments: radialSegments,
+        tubularSegments: tubularSegments,
+      ),
+      restoreU: true,
+    ),
+  );
+
   TorusGeometry._(this._radius, this._tubeRadius, PrimitiveArrays arrays)
     : super.fromArrays(
         positions: arrays.positions,
@@ -413,6 +525,20 @@ class IcosphereGeometry extends MeshGeometry {
       buildIcosphereArrays(radius: radius, subdivisions: subdivisions),
     );
   }
+
+  /// An icosphere as a format 5 document built it, reflected into the
+  /// right-handed world. Not application API.
+  @internal
+  factory IcosphereGeometry.legacyLeftHanded({
+    double radius = 0.5,
+    int subdivisions = 2,
+  }) => IcosphereGeometry._(
+    radius,
+    legacyLeftHandedArrays(
+      buildIcosphereArrays(radius: radius, subdivisions: subdivisions),
+      restoreU: true,
+    ),
+  );
 
   IcosphereGeometry._(this._radius, PrimitiveArrays arrays)
     : super.fromArrays(
