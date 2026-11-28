@@ -1347,6 +1347,8 @@ final class SceneCanvas implements ui.Canvas {
     _fallbackBounds(rect, _strokeInflation(paint));
     if (_unboundedPaint(paint)) _fallbackBounds(null);
     if (!_fallback(blocker, 'drawRect')) return;
+    final source = _sourcePath;
+    if (source != null) return _wrappedCanvas.drawPath(source, paint);
     _wrappedCanvas.drawRect(rect, paint);
   }
 
@@ -1969,6 +1971,8 @@ final class SceneCanvas implements ui.Canvas {
       math.max(paint.strokeWidth, 1.0) / 2,
     );
     if (!_fallback(blocker, 'drawLine')) return;
+    final source = _sourcePath;
+    if (source != null) return _wrappedCanvas.drawPath(source, paint);
     _wrappedCanvas.drawLine(p1, p2, paint);
   }
 
@@ -2016,6 +2020,8 @@ final class SceneCanvas implements ui.Canvas {
     }
     _fallbackDraw(rrect.outerRect, paint);
     if (!_fallback(blocker, 'drawRRect')) return;
+    final source = _sourcePath;
+    if (source != null) return _wrappedCanvas.drawPath(source, paint);
     _wrappedCanvas.drawRRect(rrect, paint);
   }
 
@@ -2050,6 +2056,8 @@ final class SceneCanvas implements ui.Canvas {
     }
     _fallbackDraw(rect, paint);
     if (!_fallback(blocker, 'drawOval')) return;
+    final source = _sourcePath;
+    if (source != null) return _wrappedCanvas.drawPath(source, paint);
     _wrappedCanvas.drawOval(rect, paint);
   }
 
@@ -2087,6 +2095,19 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
   }
 
+  // The path a shape call stands in for, drawn instead if the shape falls
+  // back.
+  ui.Path? _sourcePath;
+
+  void _asSourcePath(ui.Path path, void Function() draw) {
+    _sourcePath = path;
+    try {
+      draw();
+    } finally {
+      _sourcePath = null;
+    }
+  }
+
   @override
   void drawPath(ui.Path path, ui.Paint paint) {
     var blocker = _gpuBlocker(paint);
@@ -2097,22 +2118,20 @@ final class SceneCanvas implements ui.Canvas {
       // DisplayListBuilder::DrawPath draws a rect (filled, or stroked and
       // closed), a rounded rect, an oval and a line as their own calls,
       // whatever the paint.
+      // A fallback replays [path] itself, since recovered geometry carries
+      // float noise that flips samples under MSAA.
       if (cache?.rect != null && (fill || cache!.fingerprint[6] == 1)) {
-        drawRect(cache!.rect!, paint);
-        return;
+        return _asSourcePath(path, () => drawRect(cache!.rect!, paint));
       }
       if (cache?.roundRect != null) {
-        drawRRect(cache!.roundRect!, paint);
-        return;
+        return _asSourcePath(path, () => drawRRect(cache!.roundRect!, paint));
       }
       if (cache?.oval != null) {
-        drawOval(cache!.oval!, paint);
-        return;
+        return _asSourcePath(path, () => drawOval(cache!.oval!, paint));
       }
       if (cache?.line != null) {
         final (p1, p2) = cache!.line!;
-        drawLine(p1, p2, paint);
-        return;
+        return _asSourcePath(path, () => drawLine(p1, p2, paint));
       }
       if (!_pathsMatch || cache?.contours == null) {
         blocker = SceneCanvasFallback.shape;
