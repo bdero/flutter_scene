@@ -181,6 +181,7 @@ ResourceSpec _copyResource(ResourceSpec r, _Remap remap) => switch (r) {
         ? null
         : _copyMorphTargets(g.morphTargets!, remap),
     legacyWinding: g.legacyWinding,
+    legacyLeftHanded: g.legacyLeftHanded,
     unknown: g.unknown,
   ),
   TextureResource t => TextureResource(
@@ -235,6 +236,7 @@ SkinSpec _copySkin(SkinSpec s, _Remap remap) => SkinSpec(
   joints: [for (final j in s.joints) remap(j)],
   inverseBindMatrices: remap(s.inverseBindMatrices),
   skeleton: s.skeleton == null ? null : remap(s.skeleton!),
+  legacyLeftHanded: s.legacyLeftHanded,
   unknown: s.unknown,
 );
 
@@ -269,6 +271,7 @@ AnimationSpec _copyAnimation(AnimationSpec a, _Remap remap) => AnimationSpec(
         unknown: c.unknown,
       ),
   ],
+  legacyLeftHanded: a.legacyLeftHanded,
   unknown: a.unknown,
 );
 

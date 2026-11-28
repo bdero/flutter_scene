@@ -301,6 +301,7 @@ bool _skinsEqual(
   }
   if (!_listEquals(oldSkin.joints, newSkin.joints)) return false;
   if (oldSkin.skeleton != newSkin.skeleton) return false;
+  if (oldSkin.legacyLeftHanded != newSkin.legacyLeftHanded) return false;
   if (newSkin.joints.any(staleNodes.contains)) return false;
   return _payloadsEqual(
     oldDocument.payload(oldSkin.inverseBindMatrices),
@@ -330,6 +331,9 @@ bool _animationsChanged(
     final newAnimation = newDocument.animations[id]!;
     if (oldAnimation == null) return true;
     if (oldAnimation.name != newAnimation.name) return true;
+    if (oldAnimation.legacyLeftHanded != newAnimation.legacyLeftHanded) {
+      return true;
+    }
     if (oldAnimation.channels.length != newAnimation.channels.length ||
         oldAnimation.pathChannels.length != newAnimation.pathChannels.length) {
       return true;

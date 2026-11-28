@@ -3537,6 +3537,7 @@ final splitMeshByGrid = CommandEntry(
           cellSize: cellSize,
           axes: axes,
           origin: origin,
+          legacyLeftHanded: geometry.legacyLeftHanded,
         );
       } on ArgumentError catch (e) {
         throw CommandException('${e.message}');
@@ -3566,6 +3567,7 @@ final splitMeshByGrid = CommandEntry(
           indices: newIndexPayload.id,
           bounds: BoundsSpec(min: cell.boundsMin, max: cell.boundsMax),
           legacyWinding: geometry.legacyWinding,
+          legacyLeftHanded: geometry.legacyLeftHanded,
         );
         final child = NodeSpec(
           id: doc.newId(),

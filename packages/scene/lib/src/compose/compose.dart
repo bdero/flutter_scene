@@ -657,6 +657,8 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
                 targetNames: r.morphTargets!.targetNames,
                 defaultWeights: r.morphTargets!.defaultWeights,
               ),
+        legacyWinding: r.legacyWinding,
+        legacyLeftHanded: r.legacyLeftHanded,
       ),
       TextureResource() => TextureResource(
         remap(r.id),
@@ -690,6 +692,7 @@ ResourceSpec _remapResource(ResourceSpec r, LocalId Function(LocalId) remap) =>
         agxWhite: r.agxWhite,
         agxContrast: r.agxContrast,
         environmentRotationY: r.environmentRotationY,
+        environmentMirrorZ: r.environmentMirrorZ,
         radianceCubeSize: r.radianceCubeSize,
         skybox: r.skybox == null ? null : _copySkybox(r.skybox!),
         skyEnvironment: r.skyEnvironment == null
@@ -717,6 +720,7 @@ SkinSpec _remapSkin(SkinSpec s, LocalId Function(LocalId) remap) => SkinSpec(
   joints: [for (final j in s.joints) remap(j)],
   inverseBindMatrices: remap(s.inverseBindMatrices),
   skeleton: s.skeleton == null ? null : remap(s.skeleton!),
+  legacyLeftHanded: s.legacyLeftHanded,
 );
 
 AnimationSpec _remapAnimation(
@@ -751,6 +755,7 @@ AnimationSpec _remapAnimation(
         outTangents: ch.outTangents == null ? null : remap(ch.outTangents!),
       ),
   ],
+  legacyLeftHanded: a.legacyLeftHanded,
 );
 
 StageMetadata _copyStage(StageMetadata s) => StageMetadata(
