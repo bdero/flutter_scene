@@ -499,7 +499,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
         range: 3.0,
       );
       final flySprite = Sprite(texture: dot, width: 0.045, height: 0.045);
-      flySprite.material.blendMode = SpriteBlendMode.additive;
+      flySprite.material.blending = MaterialBlending.additive;
       final flyTrail = TrailComponent(
         width: _fireflyTrailWidth,
         lifetime: _fireflyTrailLife,
@@ -2188,7 +2188,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 2,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.additive;
+      ..blending = MaterialBlending.additive;
     // Billboards center on the particle, so lift the emitter until the
     // quad's bottom (the flame base in the texture) sits at the coal bed
     // instead of being depth-clipped below the ground.
@@ -2251,7 +2251,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 3,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.additive;
+      ..blending = MaterialBlending.additive;
     final (node, emitter) = _emitterNode(
       _tongueSystem,
       material,
@@ -2290,7 +2290,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 4,
     );
     final material = SpriteMaterial(colorTexture: dot)
-      ..blendMode = SpriteBlendMode.additive
+      ..blending = MaterialBlending.additive
       // The halo quads intersect the coal bed and ground; the soft depth
       // fade dissolves the intersection instead of clipping a hard line.
       ..softDepthFade = 1.1;
@@ -2347,7 +2347,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 5,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.alpha
+      ..blending = MaterialBlending.normal
       // Soft particles: the column dissolves through the logs, terrain, and
       // grass instead of slicing them with quad edges.
       ..softDepthFade = 0.6;
@@ -2401,7 +2401,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 7,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.alpha
+      ..blending = MaterialBlending.normal
       ..softDepthFade = 1.4
       ..cameraNearFade = 2.0;
     return _emitterNode(
@@ -2458,7 +2458,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 6,
     );
     final material = SpriteMaterial(colorTexture: dot)
-      ..blendMode = SpriteBlendMode.additive;
+      ..blending = MaterialBlending.additive;
     return _emitterNode(
       _emberSystem,
       material,
@@ -2617,7 +2617,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
       seed: 16,
     );
     final material = SpriteMaterial(colorTexture: dot)
-      ..blendMode = SpriteBlendMode.additive
+      ..blending = MaterialBlending.additive
       ..softDepthFade = 0.4;
     // Centered a little above the coals, where the firelight is strongest.
     return _emitterNode(_moteSystem, material, y: 1.1).$1;

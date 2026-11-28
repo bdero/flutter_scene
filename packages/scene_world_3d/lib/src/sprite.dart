@@ -1,7 +1,8 @@
-import 'package:scene_world_3d/src/geometry/billboard_geometry.dart';
-import 'package:scene_world_3d/src/material/sprite_material.dart';
-import 'package:scene_world_3d/src/mesh.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:flutter_scene/src/geometry/billboard_geometry.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
+import 'package:flutter_scene/src/material/sprite_material.dart';
+import 'package:flutter_scene/src/mesh.dart';
+import 'package:flutter_scene/src/texture/texture2d.dart';
 
 import 'package:vector_math/vector_math.dart';
 
@@ -26,12 +27,19 @@ class Sprite {
     Vector4? color,
     double rotation = 0.0,
     BillboardFacing facing = BillboardFacing.spherical,
-    SpriteBlendMode blendMode = SpriteBlendMode.alpha,
+    MaterialBlending blending = MaterialBlending.normal,
+    @Deprecated('Use blending instead.')
+    // ignore: deprecated_member_use_from_same_package
+    SpriteBlendMode? blendMode,
   }) : _width = width,
        _height = height,
        _color = color ?? Vector4(1, 1, 1, 1),
        _rotation = rotation {
-    material = SpriteMaterial(colorTexture: texture)..blendMode = blendMode;
+    material = SpriteMaterial(colorTexture: texture)
+      // ignore: deprecated_member_use_from_same_package
+      ..blending = blendMode == SpriteBlendMode.additive
+          ? MaterialBlending.additive
+          : blending;
     geometry.facing = facing;
     mesh = Mesh(geometry, material);
     _refresh();
@@ -40,7 +48,7 @@ class Sprite {
   /// The backing billboard batch (a single instance).
   final BillboardGeometry geometry = BillboardGeometry(capacity: 1);
 
-  /// The sprite's material; set its `colorTexture`, `tint`, or `blendMode`.
+  /// The sprite's material; set its `colorTexture`, `tint`, or `blending`.
   late final SpriteMaterial material;
 
   /// The mesh to attach to a node (`node.mesh = sprite.mesh`).

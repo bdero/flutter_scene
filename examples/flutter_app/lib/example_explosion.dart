@@ -314,7 +314,7 @@ class ExampleExplosionState extends State<ExampleExplosion> {
       seed: 21,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.additive;
+      ..blending = MaterialBlending.additive;
     final emitter = ParticleEmitterComponent(system: system, material: material)
       ..flipbookColumns = 8
       ..flipbookRows = 8
@@ -359,7 +359,7 @@ class ExampleExplosionState extends State<ExampleExplosion> {
       seed: 22,
     );
     final material = SpriteMaterial(colorTexture: dot)
-      ..blendMode = SpriteBlendMode.additive;
+      ..blending = MaterialBlending.additive;
     final emitter = ParticleEmitterComponent(system: system, material: material)
       ..facing = BillboardFacing.velocityStretched
       ..velocityStretch = 0.05;
@@ -412,7 +412,7 @@ class ExampleExplosionState extends State<ExampleExplosion> {
       seed: 23,
     );
     final material = SpriteMaterial(colorTexture: atlas)
-      ..blendMode = SpriteBlendMode.alpha
+      ..blending = MaterialBlending.normal
       ..softDepthFade = 0.7;
     final emitter = ParticleEmitterComponent(system: system, material: material)
       ..flipbookColumns = 4

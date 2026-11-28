@@ -159,7 +159,9 @@ final class ComponentField<C extends Component> {
           },
   );
 
-  /// An enum property carried as its value name string.
+  /// An enum property carried as its value name string. [formerValues] maps
+  /// names documents saved before a value was renamed to the value they read
+  /// as.
   static ComponentField<C> enumString<C extends Component, T extends Enum>(
     String name, {
     required List<T> values,
@@ -169,6 +171,7 @@ final class ComponentField<C extends Component> {
     String? doc,
     String? group,
     List<String> formerNames = const [],
+    Map<String, T> formerValues = const {},
     bool transient = false,
   }) => ComponentField(
     ComponentPropertyDef(
@@ -186,6 +189,11 @@ final class ComponentField<C extends Component> {
         ? null
         : (c, v, _) {
             if (v is! StringValue) return;
+            final former = formerValues[v.value];
+            if (former != null) {
+              set(c, former);
+              return;
+            }
             for (final value in values) {
               if (value.name == v.value) {
                 set(c, value);

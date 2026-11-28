@@ -1,12 +1,14 @@
 import 'dart:typed_data';
 
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/light.dart';
-import 'package:scene_world_3d/src/material/engine_lighting.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/render/custom_render_pass.dart';
-import 'package:scene_world_3d/src/shaders.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/engine_lighting.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
+import 'package:flutter_scene/src/render/custom_render_pass.dart';
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/texture/texture2d.dart';
 
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
@@ -14,6 +16,9 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 
 /// Selects how a sprite's color is blended into the scene.
 /// {@category Materials}
+// TODO(sprite-blend-mode): remove this and SpriteMaterial.blendMode at the
+// first breaking release after their deprecation.
+@Deprecated('Use Material.blending instead.')
 enum SpriteBlendMode {
   /// Premultiplied source-over: the sprite occludes what is behind it by its
   /// alpha. Use for smoke, dust, and other absorbing media.
@@ -29,8 +34,9 @@ enum SpriteBlendMode {
 ///
 /// Samples [colorTexture] at the billboard's (flipbook-aware) UV, multiplies
 /// by the per-instance color and [tint], and outputs linear HDR premultiplied
-/// alpha. [blendMode] chooses alpha vs additive compositing; both run in the
-/// renderer's one translucent pass.
+/// alpha. [Material.blending] chooses how it composites (normal or
+/// additive for most effects); every mode runs in the renderer's translucent
+/// pass.
 ///
 /// Sprites are always treated as translucent (so they are depth-sorted
 /// against the scene and skip the shadow and depth passes) and are drawn
@@ -55,8 +61,23 @@ class SpriteMaterial extends Material {
   /// Linear RGBA tint multiplied into every sprite of this material.
   Vector4 tint = Colors.white;
 
-  /// How sprites of this material composite into the scene.
-  SpriteBlendMode blendMode = SpriteBlendMode.alpha;
+  /// How sprites of this material composite into the scene, as
+  /// [Material.blending] reads it. A blending other than additive reads as
+  /// [SpriteBlendMode.alpha].
+  @Deprecated('Use Material.blending instead.')
+  // ignore: deprecated_member_use_from_same_package
+  SpriteBlendMode get blendMode => blending == MaterialBlending.additive
+      // ignore: deprecated_member_use_from_same_package
+      ? SpriteBlendMode.additive
+      // ignore: deprecated_member_use_from_same_package
+      : SpriteBlendMode.alpha;
+  @Deprecated('Use Material.blending instead.')
+  // ignore: deprecated_member_use_from_same_package
+  set blendMode(SpriteBlendMode value) =>
+      // ignore: deprecated_member_use_from_same_package
+      blending = value == SpriteBlendMode.additive
+      ? MaterialBlending.additive
+      : MaterialBlending.normal;
 
   /// Soft-particle fade distance in world units, `0` (the default) off.
   ///
@@ -110,7 +131,7 @@ class SpriteMaterial extends Material {
     fragInfo[1] = tint.g;
     fragInfo[2] = tint.b;
     fragInfo[3] = tint.a;
-    fragInfo[4] = blendMode == SpriteBlendMode.additive ? 1.0 : 0.0;
+    fragInfo[4] = blending == MaterialBlending.additive ? 1.0 : 0.0;
     fragInfo[5] = depthAvailable && softDepthFade > 0.0
         ? 1.0 / softDepthFade
         : 0.0;

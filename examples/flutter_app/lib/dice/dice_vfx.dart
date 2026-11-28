@@ -112,7 +112,7 @@ class DiceVfx {
       ],
       seed: _random.nextInt(1 << 30),
     );
-    final material = SpriteMaterial(colorTexture: _star)..blendMode = _blend;
+    final material = SpriteMaterial(colorTexture: _star)..blending = _blend;
     final emitter = ParticleEmitterComponent(system: system, material: material)
       ..randomFlipX = true;
     _spawn(position, emitter, lifetime: 1.2);
@@ -146,7 +146,7 @@ class DiceVfx {
       ],
       seed: _random.nextInt(1 << 30),
     );
-    final material = SpriteMaterial(colorTexture: _dot)..blendMode = _blend;
+    final material = SpriteMaterial(colorTexture: _dot)..blending = _blend;
     final emitter = ParticleEmitterComponent(system: system, material: material)
       ..facing = BillboardFacing.velocityStretched
       ..velocityStretch = 0.04;
@@ -171,7 +171,7 @@ class DiceVfx {
     final sprite = Sprite(
       texture: _ring,
       color: _hdr(color, 2.5),
-      blendMode: _blend,
+      blending: _blend,
     );
     final node = Node(
       mesh: sprite.mesh,
@@ -241,7 +241,7 @@ class DiceVfx {
       seed: _random.nextInt(1 << 30),
     );
     final glitterMaterial = SpriteMaterial(colorTexture: _dot)
-      ..blendMode = _blend;
+      ..blending = _blend;
     final glitterNode = _spawn(
       position,
       ParticleEmitterComponent(system: glitter, material: glitterMaterial)
@@ -376,7 +376,7 @@ class DiceVfx {
       width: 0.16,
       height: 0.16,
       color: vm.Vector4(6.0, 5.0, 3.0, 1.0),
-      blendMode: _blend,
+      blending: _blend,
     );
     final node = Node(localTransform: vm.Matrix4.translation(from))
       ..shadowCastingMode = ShadowCastingMode.off
@@ -427,8 +427,7 @@ class DiceVfx {
       ],
       seed: _random.nextInt(1 << 30),
     );
-    final shellMaterial = SpriteMaterial(colorTexture: _dot)
-      ..blendMode = _blend;
+    final shellMaterial = SpriteMaterial(colorTexture: _dot)..blending = _blend;
     _spawn(
       apex,
       ParticleEmitterComponent(system: shell, material: shellMaterial)
@@ -442,7 +441,7 @@ class DiceVfx {
       width: 1.4,
       height: 1.4,
       color: vm.Vector4(8.0, 7.5, 6.0, 1.0),
-      blendMode: _blend,
+      blending: _blend,
     );
     final flashNode = Node(
       mesh: flash.mesh,
@@ -510,8 +509,8 @@ class DiceVfx {
     scene.screenDistortion.enabled = false;
   }
 
-  SpriteBlendMode get _blend =>
-      additive ? SpriteBlendMode.additive : SpriteBlendMode.alpha;
+  MaterialBlending get _blend =>
+      additive ? MaterialBlending.additive : MaterialBlending.normal;
 
   /// Brightens [color] for a sprite. Alpha-blended sprites keep a lower gain
   /// so their hue survives the tone curve.

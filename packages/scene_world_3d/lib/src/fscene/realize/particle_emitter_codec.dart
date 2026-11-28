@@ -5,22 +5,23 @@ import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/components/mesh_particle_emitter_component.dart';
 import 'package:scene_world_3d/src/components/particle_emitter_component.dart';
 import 'package:scene/scene.dart';
-import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
-import 'package:scene_world_3d/src/fscene/realize/component_schema.dart';
-import 'package:scene_world_3d/src/fscene/realize/declarative_codec.dart';
-import 'package:scene_world_3d/src/fscene/realize/particle_property_values.dart';
-import 'package:scene_world_3d/src/fscene/realize/resource_copy.dart';
-import 'package:scene_world_3d/src/fscene/realize/resource_origin.dart';
-import 'package:scene_world_3d/src/geometry/billboard_geometry.dart';
-import 'package:scene_world_3d/src/geometry/geometry.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/material/sprite_material.dart';
-import 'package:scene_world_3d/src/particles/distribution.dart';
-import 'package:scene_world_3d/src/particles/emitter_shape.dart';
-import 'package:scene_world_3d/src/particles/particle_module.dart';
-import 'package:scene_world_3d/src/particles/particle_system.dart';
-import 'package:scene_world_3d/src/particles/spawner.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
+import 'package:flutter_scene/src/fscene/realize/component_schema.dart';
+import 'package:flutter_scene/src/fscene/realize/declarative_codec.dart';
+import 'package:flutter_scene/src/fscene/realize/particle_property_values.dart';
+import 'package:flutter_scene/src/fscene/realize/resource_copy.dart';
+import 'package:flutter_scene/src/fscene/realize/resource_origin.dart';
+import 'package:flutter_scene/src/geometry/billboard_geometry.dart';
+import 'package:flutter_scene/src/geometry/geometry.dart';
+import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
+import 'package:flutter_scene/src/material/sprite_material.dart';
+import 'package:flutter_scene/src/particles/distribution.dart';
+import 'package:flutter_scene/src/particles/emitter_shape.dart';
+import 'package:flutter_scene/src/particles/particle_module.dart';
+import 'package:flutter_scene/src/particles/particle_system.dart';
+import 'package:flutter_scene/src/particles/spawner.dart';
+import 'package:flutter_scene/src/texture/texture2d.dart';
 
 // Authored texture refs that could not be resolved at realize time (no
 // resource realizer); serialize falls back to these.
@@ -768,12 +769,15 @@ class ParticleEmitterCodec
   List<ComponentField<ParticleEmitterComponent>> get fields => [
     ...particleSystemFields<ParticleEmitterComponent>((c) => c.system),
     ComponentField.enumString(
-      'blendMode',
-      values: SpriteBlendMode.values,
-      defaultValue: SpriteBlendMode.alpha,
+      'blending',
+      values: MaterialBlending.values,
+      defaultValue: MaterialBlending.normal,
       doc: 'How particles composite into the scene.',
-      get: (c) => c.material.blendMode,
-      set: (c, v) => c.material.blendMode = v,
+      formerNames: const ['blendMode'],
+      // `alpha` was SpriteBlendMode's name for normal blending.
+      formerValues: const {'alpha': MaterialBlending.normal},
+      get: (c) => c.material.blending,
+      set: (c, v) => c.material.blending = v,
     ),
     ComponentField.enumString(
       'facing',

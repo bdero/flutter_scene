@@ -9,8 +9,6 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 /// pass, back to front, without writing depth, and leaves the alpha of what
 /// is behind unchanged.
 /// {@category Materials}
-// TODO(sprite-blend-mode): fold SpriteMaterial's SpriteBlendMode into this
-// at the next breaking release.
 enum MaterialBlending {
   /// Covers what is behind by its alpha (source over). An opaque material
   /// draws in the opaque pass.
