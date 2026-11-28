@@ -316,6 +316,19 @@ class LodCodec extends DeclarativeComponentCodec<LodComponent> {
 // to lift that.
 final Expando<String> _splatAsset = Expando('splat component asset');
 
+// Marks a component whose splat asset is left-handed source data, reflected
+// at load, so serialize keeps the flag (the file itself is unchanged).
+final Expando<bool> _splatLegacyLeftHanded = Expando(
+  'splat component legacy left-handed',
+);
+
+// Undeclared in the schema, since it describes the source file rather than
+// anything a user edits.
+// TODO(legacy-left-handed): the flag follows the component, not the file, so
+// pointing a legacy component at a new asset still mirrors it; clear the flag
+// when the `splats` asset changes once editing exposes that hook.
+const String _kSplatLegacyLeftHanded = 'legacyLeftHanded';
+
 /// Stands in for a [SplatComponent] while its splat asset decodes (decoding
 /// is asynchronous, realization is not). [onLoad] loads the set, mounts the
 /// real component in its place, and removes itself; until then it serializes
@@ -332,7 +345,9 @@ class _DeferredSplatComponent extends Component {
     if (asset is! StringValue) return;
     final GaussianSplats splats;
     try {
-      splats = await GaussianSplats.fromAsset(asset.value);
+      splats = readBool(spec.properties, _kSplatLegacyLeftHanded, false)
+          ? await GaussianSplats.fromLegacyLeftHandedAsset(asset.value)
+          : await GaussianSplats.fromAsset(asset.value);
     } catch (error) {
       debugPrint('fscene: splat asset "${asset.value}" failed to load: $error');
       return;
@@ -433,8 +448,17 @@ class SplatCodec extends ComponentCodec {
       debugPrint('fscene: splat component has no splats asset; skipped');
       return null;
     }
+    // Resolved here, where the document's format is known, and retained so a
+    // save before the asset loads keeps it.
+    final legacy = readBool(
+      spec.properties,
+      _kSplatLegacyLeftHanded,
+      context.document.formatVersion < 6,
+    );
+    final properties = {...spec.properties}..remove(_kSplatLegacyLeftHanded);
+    if (legacy) properties[_kSplatLegacyLeftHanded] = const BoolValue(true);
     return _DeferredSplatComponent(
-      ComponentSpec(spec.type, properties: {...spec.properties}),
+      ComponentSpec(spec.type, properties: properties),
     );
   }
 
@@ -449,6 +473,9 @@ class SplatCodec extends ComponentCodec {
     final asset = properties['splats'];
     if (asset is StringValue && asset.value.isNotEmpty) {
       _splatAsset[component] = asset.value;
+    }
+    if (readBool(properties, _kSplatLegacyLeftHanded, false)) {
+      _splatLegacyLeftHanded[component] = true;
     }
     component.opacity = readDouble(properties, 'opacity', component.opacity);
     component.splatScale = readDouble(
@@ -494,6 +521,9 @@ class SplatCodec extends ComponentCodec {
       return null;
     }
     final properties = <String, PropertyValue>{'splats': StringValue(asset)};
+    if (_splatLegacyLeftHanded[component] ?? false) {
+      properties[_kSplatLegacyLeftHanded] = const BoolValue(true);
+    }
     if (component.opacity != 1.0) {
       properties['opacity'] = DoubleValue(component.opacity);
     }

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
+
 import 'package:flutter_scene/src/splats/splat_data.dart';
 
 /// The splat file formats the runtime loader understands.
@@ -20,6 +22,7 @@ class SplatDecodeOptions {
   const SplatDecodeOptions({
     this.alphaCullThreshold = 1.0 / 255.0,
     this.maxShDegree = 2,
+    this.mirrorZ = false,
   });
 
   /// Splats whose decoded opacity falls below this are dropped at load.
@@ -28,6 +31,11 @@ class SplatDecodeOptions {
   /// The highest spherical-harmonic degree to keep (0 to 2). Coefficients
   /// beyond it are discarded at load, saving GPU memory.
   final int maxShDegree;
+
+  /// Reflects the decoded set across its local `z = 0` plane (see
+  /// [mirrorSplatsZ]), for sets authored under the legacy left-handed
+  /// convention.
+  final bool mirrorZ;
 }
 
 /// A decoded splat set together with its GPU-ready texel arrays.
@@ -92,7 +100,48 @@ PackedSplats decodeSplats(
     SplatFormat.ply => parseSplatPly(bytes, options: options),
     SplatFormat.splat => parseSplatFile(bytes, options: options),
   };
+  if (options.mirrorZ) mirrorSplatsZ(data);
   return packSplats(data);
+}
+
+/// Reflects [data] in place across its local `z = 0` plane, `S = diag(1, 1,
+/// -1)`, so a set authored in a left-handed frame lines up with the
+/// right-handed world.
+///
+/// Positions negate z and rotations become `S R S` (x and y negate). Rest SH
+/// coefficients whose basis function is odd in z negate, which in the
+/// shader's order are the band-1 `z` term (rest index 1) and the band-2 `yz`
+/// and `xz` terms (rest indices 4 and 6). Scales, colors, and opacities are
+/// unchanged.
+///
+/// Mutates [data], so call it only on a freshly decoded set that nothing
+/// else shares.
+@visibleForTesting
+void mirrorSplatsZ(SplatData data) {
+  final count = data.count;
+  final positions = data.positions;
+  for (var i = 2; i < count * 3; i += 3) {
+    positions[i] = -positions[i];
+  }
+  final rotations = data.rotations;
+  for (var i = 0; i < count * 4; i += 4) {
+    rotations[i] = -rotations[i];
+    rotations[i + 1] = -rotations[i + 1];
+  }
+  final sh = data.sh;
+  if (sh == null) return;
+  final coeffs = SplatData.shRestCoeffCount(data.shDegree);
+  const zOdd = [1, 4, 6];
+  for (var i = 0; i < count; i++) {
+    final base = i * coeffs * 3;
+    for (final c in zOdd) {
+      if (c >= coeffs) break;
+      final o = base + c * 3;
+      sh[o] = -sh[o];
+      sh[o + 1] = -sh[o + 1];
+      sh[o + 2] = -sh[o + 2];
+    }
+  }
 }
 
 /// The top-level `compute` entry point for [decodeSplats].
@@ -102,6 +151,7 @@ PackedSplats decodeSplatsForIsolate(
     SplatFormat format,
     double alphaCullThreshold,
     int maxShDegree,
+    bool mirrorZ,
   })
   args,
 ) {
@@ -111,6 +161,7 @@ PackedSplats decodeSplatsForIsolate(
     options: SplatDecodeOptions(
       alphaCullThreshold: args.alphaCullThreshold,
       maxShDegree: args.maxShDegree,
+      mirrorZ: args.mirrorZ,
     ),
   );
 }

@@ -243,9 +243,24 @@ sim.Shape? decodePhysicsShape(PropertyValue? value, SceneDocument document) {
     case 'heightField':
       final heights = _readFloatsPayload(document, m['heights']);
       if (heights == null) return null;
+      final width = readInt(m, 'width', 2);
+      final depth = readInt(m, 'depth', 2);
+      if (readBool(m, 'legacyLeftHanded', document.formatVersion < 6) &&
+          heights.length >= width * depth) {
+        // Rows run along Z about a centered origin, so reflecting Z reverses
+        // their order.
+        for (var r = 0; r < depth ~/ 2; r++) {
+          final a = r * width, b = (depth - 1 - r) * width;
+          for (var x = 0; x < width; x++) {
+            final tmp = heights[a + x];
+            heights[a + x] = heights[b + x];
+            heights[b + x] = tmp;
+          }
+        }
+      }
       return sim.HeightFieldShape(
-        width: readInt(m, 'width', 2),
-        depth: readInt(m, 'depth', 2),
+        width: width,
+        depth: depth,
         heights: heights,
         scale: readVec3(m, 'scale', Vector3.all(1)),
       );
