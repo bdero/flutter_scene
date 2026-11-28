@@ -193,6 +193,47 @@ MapValue encodePhysicsShape(sim.Shape shape, SceneDocument document) {
   }
 }
 
+/// A format 5 heightfield reflected across Z, as a triangle mesh. A reflected
+/// grid would need each cell split along its other diagonal, which a
+/// heightfield cannot express, so the cells are emitted as triangles. Cell
+/// layout follows the physics backend: the grid spans `scale` on X and Z
+/// centered on the origin, and each cell splits along the diagonal from
+/// (column 0, row 1) to (column 1, row 0).
+// TODO(heightfield-extent): shape_queries and the native backend's comment
+// read `scale` as the cell spacing, while the backend uses it as the full
+// extent; settle one meaning and update this conversion with it.
+@visibleForTesting
+sim.TriMeshShape legacyHeightFieldMesh(
+  int width,
+  int depth,
+  Float32List heights,
+  Vector3 scale,
+) {
+  final vertices = Float32List(width * depth * 3);
+  for (var r = 0; r < depth; r++) {
+    for (var c = 0; c < width; c++) {
+      final v = (r * width + c) * 3;
+      vertices[v] = (-0.5 + c / (width - 1)) * scale.x;
+      vertices[v + 1] = heights[r * width + c] * scale.y;
+      vertices[v + 2] = -(-0.5 + r / (depth - 1)) * scale.z;
+    }
+  }
+  final indices = Uint32List((width - 1) * (depth - 1) * 6);
+  var i = 0;
+  for (var r = 0; r + 1 < depth; r++) {
+    for (var c = 0; c + 1 < width; c++) {
+      final p00 = r * width + c;
+      final p01 = p00 + 1;
+      final p10 = p00 + width;
+      final p11 = p10 + 1;
+      // Counter-clockwise seen from above once Z is reflected.
+      indices.setAll(i, [p00, p01, p10, p10, p01, p11]);
+      i += 6;
+    }
+  }
+  return sim.TriMeshShape(vertices: vertices, indices: indices);
+}
+
 /// Decodes a [sim.Shape] from [value], resolving payload references against
 /// [document]. Returns null when the value is malformed or references a
 /// missing payload.
@@ -245,24 +286,18 @@ sim.Shape? decodePhysicsShape(PropertyValue? value, SceneDocument document) {
       if (heights == null) return null;
       final width = readInt(m, 'width', 2);
       final depth = readInt(m, 'depth', 2);
+      final scale = readVec3(m, 'scale', Vector3.all(1));
       if (readBool(m, 'legacyLeftHanded', document.formatVersion < 6) &&
+          width >= 2 &&
+          depth >= 2 &&
           heights.length >= width * depth) {
-        // Rows run along Z about a centered origin, so reflecting Z reverses
-        // their order.
-        for (var r = 0; r < depth ~/ 2; r++) {
-          final a = r * width, b = (depth - 1 - r) * width;
-          for (var x = 0; x < width; x++) {
-            final tmp = heights[a + x];
-            heights[a + x] = heights[b + x];
-            heights[b + x] = tmp;
-          }
-        }
+        return legacyHeightFieldMesh(width, depth, heights, scale);
       }
       return sim.HeightFieldShape(
         width: width,
         depth: depth,
         heights: heights,
-        scale: readVec3(m, 'scale', Vector3.all(1)),
+        scale: scale,
       );
     case 'compound':
       final children = m['children'];

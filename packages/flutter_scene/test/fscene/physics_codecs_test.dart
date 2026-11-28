@@ -346,14 +346,16 @@ void main() {
       expect(shape.scale, Vector3(2, 1, 2));
     });
 
-    test('a legacy left-handed heightfield reverses its rows', () {
+    test('a legacy left-handed heightfield becomes its reflected mesh', () {
       final doc = SceneDocument();
+      // One nonplanar cell; the backend splits it from (col 0, row 1) to
+      // (col 1, row 0), so its center sits at height 0.
       final encoded = encodePhysicsShape(
         sim.HeightFieldShape(
           width: 2,
-          depth: 3,
-          heights: Float32List.fromList([1, 2, 3, 4, 5, 6]),
-          scale: Vector3.all(1),
+          depth: 2,
+          heights: Float32List.fromList([0, 0, 0, 2]),
+          scale: Vector3(2, 1, 2),
         ),
         doc,
       );
@@ -361,8 +363,28 @@ void main() {
         ...encoded.values,
         'legacyLeftHanded': const BoolValue(true),
       });
-      final shape = decodePhysicsShape(legacy, doc)! as sim.HeightFieldShape;
-      expect(shape.heights, orderedEquals([5.0, 6.0, 3.0, 4.0, 1.0, 2.0]));
+      final mesh = decodePhysicsShape(legacy, doc)! as sim.TriMeshShape;
+      Vector3 vertex(int i) => Vector3(
+        mesh.vertices[i * 3],
+        mesh.vertices[i * 3 + 1],
+        mesh.vertices[i * 3 + 2],
+      );
+      // Row 1 reflects to -Z, and the raised corner keeps its height.
+      expect(vertex(3), Vector3(1, 2, -1));
+      expect(vertex(0), Vector3(-1, 0, 1));
+      expect(mesh.indices, hasLength(6));
+      for (var t = 0; t < 6; t += 3) {
+        final a = vertex(mesh.indices[t]);
+        final b = vertex(mesh.indices[t + 1]);
+        final c = vertex(mesh.indices[t + 2]);
+        // Both triangles face up, and both hold the low diagonal (1, 2).
+        expect((b - a).cross(c - a).y, greaterThan(0));
+        expect([
+          mesh.indices[t],
+          mesh.indices[t + 1],
+          mesh.indices[t + 2],
+        ], containsAll([1, 2]));
+      }
     });
 
     test('compound children keep their shapes and local poses', () {
