@@ -321,8 +321,8 @@ void main() {
       final cascades = light.computeCascades(camera, aspectRatio);
       // The pinned first cascade still fits its own frustum slice.
       final forward = (camera.target - camera.position).normalized();
-      final right = camera.up.cross(forward).normalized();
-      final up = forward.cross(right).normalized();
+      final right = forward.cross(camera.up).normalized();
+      final up = right.cross(forward).normalized();
       final tanV = tan(camera.fovRadiansY * 0.5);
       final tanH = tanV * aspectRatio;
       for (final depth in [camera.fovNear, 25.0]) {

@@ -13,8 +13,9 @@
 //
 // Pairs with the engine's full vertex shaders (UnskinnedVertex /
 // SkinnedVertex), which provide the world-space v_normal and v_viewvector.
-// The world normal is rotated into view space with the camera basis passed
-// in, matching the lookAt view matrix (+X right, +Y up, +Z forward).
+// The world normal is rotated into the trace's view space with the camera
+// basis passed in (+X right, +Y up, +Z forward), which mirrors the view
+// matrix's -Z forward.
 
 // Varyings only; nothing here reads the view axis.
 #define FLUTTER_SCENE_NO_VIEW_INFO
