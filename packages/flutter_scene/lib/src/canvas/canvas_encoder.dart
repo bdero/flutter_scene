@@ -293,8 +293,9 @@ final class CanvasEncoder {
   /// [targetHeight] pixels, mapping layer space to clip space through
   /// [viewTransform].
   ///
-  /// Leaves blending enabled and the scissor set to the last run's, so a
-  /// caller drawing more afterwards sets its own state.
+  /// Clears the pass's bindings first. Leaves blending enabled and the
+  /// scissor set to the last run's, so a caller drawing more afterwards sets
+  /// its own state.
   void encode(
     gpu.RenderPass pass,
     QuadRecordList records, {
@@ -304,6 +305,9 @@ final class CanvasEncoder {
     required TransientWriter uniforms,
   }) {
     if (records.isEmpty) return;
+    // The pass may hold another draw's bindings in the slots these shaders
+    // use, and a stale one can win over the run's.
+    pass.clearBindings();
     pass.setCullMode(gpu.CullMode.none);
     pass.setDepthWriteEnable(false);
     pass.setDepthCompareOperation(gpu.CompareFunction.always);
