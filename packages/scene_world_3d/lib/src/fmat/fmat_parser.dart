@@ -741,8 +741,8 @@ FmatMaterial _build(
   }
   if (depthTest != FmatDepthTest.lessEqual && blending == FmatBlending.opaque) {
     throw FmatException(
-      '`depth_test` applies to the translucent pass, so it needs '
-      'a non-opaque `blending` mode.',
+      '`depth_test` applies to the translucent pass, so it needs a '
+      '`blending` other than `opaque`.',
       fileName: fileName,
     );
   }

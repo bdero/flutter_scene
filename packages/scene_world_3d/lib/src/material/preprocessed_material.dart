@@ -10,6 +10,7 @@ import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
 import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_scene/src/material/instance_attributes.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/material/vertex_attributes.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/material/material_parameters.dart';
@@ -73,12 +74,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     depthLayer = _declaredDepthLayer;
     _declaredRenderOrder = _parseRenderOrder(metadata['render_order']);
     renderOrder = _declaredRenderOrder;
-    _declaredBlendState = resolveDeclaredBlendState(
-      _blending,
-      metadata['blend_equation'],
-    );
-    blendState = _declaredBlendState;
-    _rebuildEffectiveSceneInputs();
+    blending = _materialBlending(_blending);
   }
 
   late Set<RenderInput> _effectiveSceneInputs;
@@ -709,7 +705,13 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     Map<String, Object?> metadata,
   ) {
     _shadingModel = _parseShadingModel(metadata['shading_model']);
-    _blending = _parseBlending(metadata['blending']);
+    final declaredBlending = _parseBlending(metadata['blending']);
+    // Reapplied only when the `.fmat` changes it, so blending set at runtime
+    // survives an unrelated edit.
+    if (declaredBlending != _blending) {
+      blending = _materialBlending(declaredBlending);
+    }
+    _blending = declaredBlending;
     _culling = _parseCulling(metadata['culling']);
     _depthWrite = metadata['depth_write'] == true;
     _effectsDepth = metadata['effects_depth'] == true;
@@ -1024,13 +1026,20 @@ FmatShadingModel _parseShadingModel(Object? value) => switch (value) {
   _ => FmatShadingModel.lit,
 };
 
+MaterialBlending _materialBlending(FmatBlending blending) => switch (blending) {
+  FmatBlending.opaque || FmatBlending.alpha => MaterialBlending.normal,
+  FmatBlending.additive => MaterialBlending.additive,
+  FmatBlending.multiply => MaterialBlending.multiply,
+  FmatBlending.screen => MaterialBlending.screen,
+  FmatBlending.subtract => MaterialBlending.subtract,
+};
+
 FmatBlending _parseBlending(Object? value) => switch (value) {
   'alpha' => FmatBlending.alpha,
   'additive' => FmatBlending.additive,
   'multiply' => FmatBlending.multiply,
+  'screen' => FmatBlending.screen,
   'subtract' => FmatBlending.subtract,
-  'min' => FmatBlending.min,
-  'max' => FmatBlending.max,
   _ => FmatBlending.opaque,
 };
 

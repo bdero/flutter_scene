@@ -14,7 +14,7 @@
 * glTF animations play `STEP` and `CUBICSPLINE` samplers as authored instead of as linear, whether imported at runtime or preprocessed into a `.fscene` document, so steps hold each keyframe and cubic splines follow their tangents. Baked skinned pose bounds follow those curves too, so a cubic overshoot is no longer culled.
 * `PhysicallyBasedMaterial.parallaxScale` adds parallax occlusion mapping, marching a height field carried in `normalTexture`'s alpha. `parallaxMaxSteps` caps the march, `parallaxShadowStrength` lets the relief shadow itself from the sun, and `parallaxSilhouette` (`ParallaxSilhouette`) cuts the outline, depth prepass, and shadows along the relief. Its shaders load the first time a material uses it, so other materials pay nothing.
 * `Scene.preload(parallaxOcclusion: true)` loads the parallax shaders up front, and `material_features: {parallax_occlusion: false}` under the hook user-defines leaves them out of the build.
-* `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material.
+* `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material, and `.fmat` `blending:` takes `multiply`, `screen`, and `subtract` too.
 * Translucent draws that tie on render order and depth keep tree order, so coplanar ones no longer swap from frame to frame.
 * `buildTextures(parallaxHeights:)` packs a height image into a normal map's alpha at cook time.
 * `.fmat` materials can `#include <parallax.glsl>` for the same march, self-shadowing, and silhouette helpers.

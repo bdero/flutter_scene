@@ -115,8 +115,7 @@ into one bundle; each becomes an entry keyed by its `name`.
 | --- | --- | --- | --- |
 | `name` | string (required) | | The bundle entry name and sidecar key. |
 | `shading_model` | `lit`, `unlit` | `lit` | `lit` runs the engine's PBR lighting; `unlit` outputs your color directly. |
-| `blending` | `opaque`, `alpha`, `additive`, `multiply`, `subtract`, `min`, `max` | `opaque` | Every non-opaque mode routes through the depth-sorted translucent pass. `alpha` is premultiplied source-over; `additive` zeroes output alpha so the destination only brightens; `multiply`, `subtract`, `min`, and `max` select the matching blend presets. Use `blend_equation` for custom factor/operation tuples. |
-| `blend_equation` | object | none | Custom color/alpha blend operation and factors on non-opaque materials (`color_op`, `alpha_op`, `src_color`, `dst_color`, `src_alpha`, `dst_alpha`). |
+| `blending` | `opaque`, `alpha`, `additive`, `multiply`, `screen`, `subtract` | `opaque` | Everything but `opaque` routes the material through the depth-sorted translucent pass with the matching `MaterialBlending`. `additive` forces the output alpha to zero, so the destination is never darkened, only brightened; allowed on `lit` and `unlit` alike. |
 | `culling` | `back`, `front`, `none` | `back` | Which faces are culled; `none` is double-sided. |
 | `depth_write` | boolean | `false` | For `blending: alpha` surfaces, write depth in the color pass (self-sorting) and join the post-effect depth, so depth of field focuses on the surface instead of the backdrop seen through it. |
 | `effects_depth` | boolean | `false` | For `blending: alpha` surfaces, join the post-effect depth (depth of field, custom passes that read depth) where `Surface()` alpha is at least one half, without writing depth in the color pass. For soft cutouts such as fins that must blur with what they are attached to. |
@@ -1464,14 +1463,17 @@ sampler budget has room for the two inputs.
 # Render state
 
 A `.fmat` material declares render state in its `material` block: `culling`
-(`back`/`front`/`none`), `blending` (`opaque`/`alpha`/`additive`/`multiply`/`subtract`/`min`/`max`), and optional `blend_equation`. A
-`ShaderMaterial` exposes `cullingMode`, `windingOrder`, `blendState`, and `isOpaqueOverride`.
+(`back`/`front`/`none`) and `blending` (`opaque`/`alpha`/`additive`/`multiply`/`screen`/`subtract`). A
+`ShaderMaterial` exposes `cullingMode`, `windingOrder`, and `isOpaqueOverride`
+constructor fields.
 
-`blending` selects `opaque` (depth-write on, drawn in order) or a depth-sorted
-translucent preset (`alpha`, `additive`, `multiply`, `subtract`, `min`, `max`),
-and `blend_equation` overrides the individual color/alpha blend factors and
-operations. A translucent material also picks its depth write (`depth_write`)
-and depth test (`depth_test`).
+Today `blending` is `opaque` (depth-write on, drawn in order), `alpha`
+(depth-write off, depth-sorted, premultiplied source-over), or `additive`
+(depth-write off, depth-sorted, output alpha forced to zero so the destination
+is only ever brightened), or `multiply`, `screen` or `subtract` (depth-write
+off, depth-sorted, blended by the matching `MaterialBlending`, which
+`Material.blending` can also change at runtime). A translucent material also
+picks its depth write (`depth_write`) and its depth test (`depth_test`).
 
 ---
 

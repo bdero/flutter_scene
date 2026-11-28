@@ -142,8 +142,23 @@ fragment { void Surface(inout MaterialInputs material) {} }
 material { name: "X", depth_test: always }
 fragment { void Surface(inout MaterialInputs material) {} }
 '''),
-        _throwsFmat('needs a non-opaque `blending` mode'),
+        _throwsFmat('needs a `blending` other than `opaque`'),
       );
+    });
+
+    test('parses the multiply, screen and subtract blendings', () {
+      for (final mode in [
+        FmatBlending.multiply,
+        FmatBlending.screen,
+        FmatBlending.subtract,
+      ]) {
+        final m = parseFmat('''
+material { name: "M", blending: ${mode.name}, depth_test: always }
+fragment { void Surface(inout MaterialInputs material) {} }
+''');
+        expect(m.blending, mode);
+        expect(buildSidecar(m)['blending'], mode.name);
+      }
     });
 
     test('parses blending: additive on lit and unlit alike', () {

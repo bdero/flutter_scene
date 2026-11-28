@@ -11,8 +11,6 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 /// {@category Materials}
 // TODO(sprite-blend-mode): fold SpriteMaterial's SpriteBlendMode into this
 // at the next breaking release.
-// TODO(fmat-blending-modes): accept multiply, screen and subtract under the
-// `.fmat` `blending` key.
 enum MaterialBlending {
   /// Covers what is behind by its alpha (source over). An opaque material
   /// draws in the opaque pass.
