@@ -1,13 +1,15 @@
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_scene/scene.dart' show Component, Node;
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart'
+    show SoloudAudioVoice;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart';
 
 import '../audio_stack.dart';
 import '../widgets.dart';
 
-/// Automatic fire at the pointer while the button is held: repeated
-/// positional one-shots, and what the low-latency setup changes.
+/// Automatic fire at the pointer while the button is held: a positional
+/// sound that the engine repeats by itself, and the low-latency setup.
 class MachineGunDemo extends StatefulWidget {
   /// Creates the demo on [stack].
   const MachineGunDemo({required this.stack, super.key});
@@ -85,7 +87,7 @@ class _MachineGunDemoState extends State<MachineGunDemo> {
           fractionDigits: 0,
           value: _trigger.roundsPerMinute,
           min: 120,
-          max: 1200,
+          max: 2000,
           onChanged: (rate) => setState(() => _trigger.roundsPerMinute = rate),
         ),
         SwitchListTile(
@@ -103,18 +105,19 @@ class _MachineGunDemoState extends State<MachineGunDemo> {
             'Device and route: '
             '${soloud.getHardwareOutputLatency().inMilliseconds} ms',
           ),
-        const SizedBox(height: 8),
-        const Text(
-          'Each shot starts at the next mix buffer, so at a high rate shots '
-          'that fall in the same buffer start together and the cadence '
-          'sounds uneven.',
-        ),
       ],
     );
   }
 }
 
-/// Fires one shot per interval while [firing], at [target].
+/// Fires at [target] while [firing].
+///
+/// The burst is one voice that SoLoud repeats by itself. It starts when the
+/// trigger is pressed and follows the target; on release it starts no
+/// further shot and lets the last ones ring out. SoLoud starts every shot
+/// on its exact sample, so the frame loop takes no part in the timing: a
+/// one-shot per shot played from it would start at the next mix buffer, and
+/// the frame and the buffer would both shift it.
 class _Trigger extends Component {
   _Trigger(this.stack);
 
@@ -129,8 +132,9 @@ class _Trigger extends Component {
   /// Shots per minute.
   double roundsPerMinute = 600;
 
-  // Seconds until the next shot; zero or less means now.
-  double _untilNextShot = 0;
+  // The voice of the burst while the trigger is held, and its cadence.
+  SoloudAudioVoice? _burst;
+  double _burstRate = 0;
 
   // Gunfire carries: full volume up to 2 m, silent past 40 m.
   static final AudioAttenuation _attenuation = AudioAttenuation(
@@ -139,23 +143,34 @@ class _Trigger extends Component {
     rolloff: AudioRolloff.linear,
   );
 
+  static final Vector3 _still = Vector3.zero();
+
   @override
   void update(double deltaSeconds) {
-    if (!firing) {
-      _untilNextShot = 0;
-      return;
-    }
-    _untilNextShot -= deltaSeconds;
-    // Counting the interval from the ideal time of the previous shot keeps
-    // the rate steady when frames arrive late.
-    while (_untilNextShot <= 0) {
-      stack.engine.playOneShot(
-        stack.sounds.gunshot,
-        position: target,
-        volume: 0.8,
-        attenuation: _attenuation,
-      );
-      _untilNextShot += 60 / roundsPerMinute;
-    }
+    // A new cadence is a new burst.
+    if (!firing || _burstRate != roundsPerMinute) _endBurst();
+    if (!firing) return;
+    final burst = _burst ??= _startBurst();
+    burst.update3d(target, _still, _attenuation);
+  }
+
+  @override
+  void onUnmount() => _endBurst();
+
+  SoloudAudioVoice _startBurst() {
+    _burstRate = roundsPerMinute;
+    return stack.engine.playRepeating(
+      stack.sounds.gunshot,
+      every: Duration(microseconds: (60e6 / roundsPerMinute).round()),
+      position: target,
+      volume: 0.8,
+      attenuation: _attenuation,
+    );
+  }
+
+  // No further shot; the ones that sound keep their tail.
+  void _endBurst() {
+    _burst?.stopRepeating();
+    _burst = null;
   }
 }

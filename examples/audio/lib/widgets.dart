@@ -14,7 +14,7 @@ final class FieldGeometry {
   final Size size;
 
   /// Logical pixels per meter. One scene unit is one meter.
-  static const double pixelsPerMeter = 40;
+  static const double pixelsPerMeter = 20;
 
   /// The listener's position on screen.
   Offset get center => size.center(Offset.zero);

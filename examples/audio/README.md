@@ -25,11 +25,9 @@ The native platform folders are not committed. Generate the one you need,
 then run with Flutter GPU enabled, as every flutter_scene app needs:
 
 ```sh
-flutter create . --platforms=macos --org dev.bdero --project-name audio_example
+flutter create . --platforms=macos,ios,android,linux,windows
 flutter run -d macos --enable-flutter-gpu
 ```
-
-Replace `macos` with `windows`, `linux`, `ios` or `android` as needed.
 
 ### Web
 
@@ -49,14 +47,15 @@ Pick a demo with the menu at the top left. Its settings are in the panel at
 the bottom right, which collapses into a button.
 
 In every spatial demo the listener sits in the center of the window and
-faces up. One scene unit is one meter, drawn as 40 logical pixels, and the
+faces up. One scene unit is one meter, drawn as 20 logical pixels, and the
 grey rings around the listener are 5 m apart.
+
+The engine runs with a 1024-frame mix buffer (about 23 ms at 44.1 kHz).
 
 | Demo | What to do | What it shows |
 | --- | --- | --- |
 | 3D position | Drag anywhere to move the siren. | Panning and distance attenuation of a looping sound, and the Doppler shift while it moves. The settings switch Doppler and looping, pick the rolloff model and set the minimum and maximum distance (the circles around the siren). |
-| Machine gun | Hold the mouse button. | Repeated positional one-shots at the pointer. The low-latency switch restarts SoLoud with the render-ahead ring, so a shot is heard about one device period after it was fired, and shows the latency SoLoud reports. |
-| Footsteps | Move the mouse, or drag on a touch screen. | A footstep every step length, played where it lands. Turn positional off to hear them all flat. |
+| Machine gun | Hold the mouse button. | Automatic fire at the pointer. The burst is one voice that SoLoud repeats by itself (`playRepeating`): each shot starts on its exact sample, whatever the frame rate and the mix buffer, and releasing the button lets the last shots ring out (`stopRepeating`). The low-latency switch restarts SoLoud with the render-ahead ring (1024 frames, 256-frame device period) and shows the latency SoLoud reports. |
 | Buses | Play the sounds, then move the sliders. | Ambience, effects and interface sounds on their own buses, each with its volume under the master's. |
 
 ## Sounds
@@ -65,6 +64,6 @@ The sound files are in `assets/sounds/`. All of them are CC0.
 
 | File | Source |
 | --- | --- |
-| `footstep.mp3` | [Footsteps single 13](https://sfxmint.com/sounds/footsteps-single-13), shortened |
+| `footstep.mp3` | [Footsteps single 13](https://sfxmint.com/sounds/footsteps-single-13), shortened; the interface click of the buses demo |
 | `gunshot.mp3` | [Impact gunshot 25](https://sfxmint.com/sounds/impact-gunshot-25), shortened |
 | `siren.mp3` | [Police siren (US)](https://sfxjar.com/police-siren/) |
