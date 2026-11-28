@@ -413,13 +413,16 @@ export 'src/widgets/camera_controls.dart' show CameraControls;
 export 'src/widgets/render_texture_view.dart' show RenderTextureView;
 export 'src/widgets/scene_view.dart'
     show
+        ReducedMotionPolicy,
         SceneCameraBuilder,
         SceneErrorBuilder,
         SceneLoadingBuilder,
         ScenePresentation,
+        SceneRenderMode,
         SceneScope,
         SceneTickCallback,
         SceneView,
+        SceneViewController,
         SceneViewsBuilder;
 export 'src/widgets/widget_host.dart' show WidgetHost;
 export 'src/tone_mapping.dart' show ToneMappingMode;

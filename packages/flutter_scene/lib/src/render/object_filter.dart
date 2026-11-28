@@ -202,7 +202,10 @@ class _ObjectMaskEncoder {
     // A `vertex { }` material displaces geometry, so pick against its displaced
     // silhouette by running the material's vertex variant here too. This pass
     // binds the real camera, so a camera-relative displacement is correct.
-    final depthVertex = _fullVertex ? null : geometry.depthOnlyVertex;
+    final depthVertex =
+        (_fullVertex || item.material.needsFullVertexForDepth(geometry))
+        ? null
+        : geometry.depthOnlyVertex;
     final materialVertex = item.material.vertexShaderForGeometry(
       geometry,
       depth: depthVertex != null,

@@ -141,9 +141,11 @@ class _WireframeEncoder {
     _pass.clearBindings();
     item.applyJointsTexture(geometry);
     item.applyMorphWeights(geometry);
-    // Position-only where the geometry offers it; otherwise the full vertex
-    // path, exactly as the selection mask draws.
-    final depthVertex = geometry.depthOnlyVertex;
+    // Position-only where the geometry offers it and the material does not
+    // require custom or per-instance vertex attributes; otherwise full vertex.
+    final depthVertex = material.needsFullVertexForDepth(geometry)
+        ? null
+        : geometry.depthOnlyVertex;
     final materialVertex = material.vertexShaderForGeometry(
       geometry,
       depth: depthVertex != null,

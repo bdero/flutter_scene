@@ -4,9 +4,11 @@
 // `texture.a * vertex_color.a (weighted) * constant alpha`, tested against the
 // material's cutoff. Requires the full-vertex varyings (material_varyings.glsl).
 
+#include <alpha_hash.glsl>
+
 uniform MaskInfo {
   // x: alpha cutoff   y: constant alpha factor (the material's base color
-  // factor alpha)   z: vertex-color alpha weight   w: unused
+  // factor alpha)   z: vertex-color alpha weight   w: > 0.5 for hashed alpha
   highp vec4 params;
   // xy: UV offset, zw: UV scale.
   highp vec4 uv_transform;
@@ -76,7 +78,9 @@ void ApplyDepthAlphaMask() {
     discard;
   }
 #endif
-  if (alpha < mask_info.params.x) {
+  if (mask_info.params.w > 0.5) {
+    ApplyAlphaHash(alpha, v_position);
+  } else if (alpha < mask_info.params.x) {
     discard;
   }
 }

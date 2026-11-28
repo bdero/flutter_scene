@@ -37,6 +37,11 @@ enum AlphaMode {
   /// Alpha-blended: drawn in the depth-sorted translucent pass with
   /// source-over blending.
   blend,
+
+  /// Hashed alpha: order-independent, depth-writing stochastic coverage using
+  /// a 3D scale-adaptive hash threshold. Draws in the opaque pass with no
+  /// sorting required and casts hashed shadows.
+  hash,
 }
 
 /// A texture-coordinate transform applied before sampling a material slot.
@@ -2030,7 +2035,7 @@ class PhysicallyBasedMaterial extends Material {
     required Vector3 cameraForward,
     required bool orthographic,
   }) {
-    if (alphaMode == AlphaMode.mask) {
+    if (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) {
       bindDepthAlphaMask(pass, shader, transientsBuffer);
     } else {
       _maskInfoScratch
@@ -2133,7 +2138,8 @@ class PhysicallyBasedMaterial extends Material {
   @override
   // A silhouette's own depth and coverage shaders apply the mask too.
   bool get depthAlphaMasked =>
-      alphaMode == AlphaMode.mask && !_usesParallaxSilhouette;
+      (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) &&
+      !_usesParallaxSilhouette;
 
   @override
   bool get lodCrossFades => true;
@@ -2153,7 +2159,7 @@ class PhysicallyBasedMaterial extends Material {
       ..[0] = alphaCutoff
       ..[1] = baseColorFactor.a
       ..[2] = vertexColorWeight
-      ..[3] = 0.0;
+      ..[3] = alphaMode == AlphaMode.hash ? 1.0 : 0.0;
     packTextureTransformRecord(
       params,
       4,
@@ -2177,12 +2183,11 @@ class PhysicallyBasedMaterial extends Material {
 
   @override
   bool isOpaque() {
-    // BLEND always goes through the translucent pass. OPAQUE and MASK
-    // are drawn in the opaque pass (MASK relies on the shader's
-    // alpha-test discard); a sub-1 baseColorFactor alpha still forces
-    // the translucent pass so directly-constructed translucent
-    // materials keep working without an explicit alpha mode.
+    // BLEND always goes through the translucent pass. HASH always draws in the
+    // opaque pass with coverage pre-draw regardless of baseColorFactor.a.
+    // OPAQUE and MASK draw in the opaque pass unless baseColorFactor.a < 1.0.
     if (transmission > 0.0 || alphaMode == AlphaMode.blend) return false;
+    if (alphaMode == AlphaMode.hash) return true;
     return baseColorFactor.a >= 1.0;
   }
 }
