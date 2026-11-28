@@ -1569,7 +1569,7 @@ void main() {
       );
     }
 
-    // The 2D column, at x = 1.8 units of 100 logical pixels.
+    // The 2D column, at x = 1.4 units of 100 logical pixels.
     final white =
         gpu_shim.gpuContext.createTexture(
           gpu_shim.StorageMode.hostVisible,
@@ -1585,7 +1585,7 @@ void main() {
       Node2D()
         ..addComponent(CanvasLayer(followFactor: 0))
         ..add(
-          Node2D(position: vm.Vector2(1.8, 0))..addComponent(
+          Node2D(position: vm.Vector2(1.4, 0))..addComponent(
             Sprite2D(
               white,
               size: vm.Vector2(0.8, 4.5),
@@ -1595,7 +1595,7 @@ void main() {
         )
         ..addAll([
           for (final (i, mode) in MaterialBlending.values.indexed)
-            Node2D(position: vm.Vector2(1.8, spriteY[i]))..addComponent(
+            Node2D(position: vm.Vector2(1.4, spriteY[i]))..addComponent(
               Sprite2D(
                 white,
                 size: vm.Vector2.all(0.5),
@@ -1650,13 +1650,15 @@ void main() {
         boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
     final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
     final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    // A phone may give the view less than kSmokeSize across.
     final width = image.width;
+    final height = image.height;
     image.dispose();
-    // The camera sees 3 tan(22.5 deg) units either side of the z = 0 plane.
+    // The camera sees 3 tan(22.5 deg) units above and below the z = 0 plane.
     final half = 3 * math.tan(22.5 * math.pi / 180);
     List<int> pixelAt(double y) {
-      final px = kSmokeSize ~/ 2;
-      final py = (kSmokeSize / 2 - y / half * kSmokeSize / 2).round();
+      final px = width ~/ 2;
+      final py = (height / 2 - y / half * height / 2).round();
       final o = (py * width + px) * 4;
       return [rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)];
     }
@@ -1722,8 +1724,8 @@ void main() {
         };
         expected.add((value.clamp(0.0, 1.0) * 255).round());
       }
-      final px = (kSmokeSize / 2 + 1.8 * 100).round();
-      final py = (kSmokeSize / 2 - spriteY[i] * 100).round();
+      final px = (width / 2 + 1.4 * 100).round();
+      final py = (height / 2 - spriteY[i] * 100).round();
       final o = (py * width + px) * 4;
       final out = [
         rgba.getUint8(o),
@@ -1869,16 +1871,18 @@ void main() {
     final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
     final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
     final width = image.width;
+    final height = image.height;
     image.dispose();
 
-    const size = Size(kSmokeSize + 0.0, kSmokeSize + 0.0);
+    // A phone may give the view less than kSmokeSize across.
+    final size = Size(width.toDouble(), height.toDouble());
     Sprite2D? topAt(double x, double y) =>
         scene.pick2D(Offset(x, y), size)?.drawable as Sprite2D?;
     var checked = 0, hit = 0;
     List<int>? background;
     final mismatches = <String>[];
-    for (var gy = 0; gy < 32; gy++) {
-      for (var gx = 0; gx < 32; gx++) {
+    for (var gy = 0; gy < height ~/ 16; gy++) {
+      for (var gx = 0; gx < width ~/ 16; gx++) {
         final px = gx * 16 + 8, py = gy * 16 + 8;
         final top = topAt(px + 0.5, py + 0.5);
         // Edges blend, so only points whose neighbors pick the same.

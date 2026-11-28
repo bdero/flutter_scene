@@ -3743,7 +3743,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     scene.add(
       Node(
         mesh: Mesh(
-          PlaneGeometry(width: 3.0, depth: 3.0),
+          PlaneGeometry(width: 2.4, depth: 2.4),
           PhysicallyBasedMaterial()
             ..baseColorFactor = vm.Vector4(0.78, 0.78, 0.80, 1.0)
             ..metallicFactor = 0.0
