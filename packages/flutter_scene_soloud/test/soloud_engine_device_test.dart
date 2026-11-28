@@ -1,0 +1,468 @@
+// SoloudAudioEngine with the real SoLoud engine: what is heard is measured
+// on the captured mixer output. Skipped unless run with `-P device` (see
+// dart_test.yaml), since it needs an audio output device.
+@Tags(['device'])
+library;
+
+// The engine's per-frame hook and the bare render scene are internal to
+// flutter_scene; a test drives them directly instead of rendering a Scene,
+// which needs a GPU.
+// ignore_for_file: invalid_use_of_internal_member, implementation_imports
+
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/audio.dart';
+import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
+import 'package:flutter_soloud/flutter_soloud.dart' as sl;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final soloud = sl.SoLoud.instance;
+  final tone = _sineWav();
+
+  setUpAll(() async {
+    // SoLoud.init() asks path_provider for a temporary directory.
+    final temp = Directory.systemTemp.createTempSync('soloud_scene_test');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => temp.path,
+        );
+    addTearDown(() => temp.deleteSync(recursive: true));
+  });
+
+  // Initialized here, at a low global volume, so the tests are quiet; the
+  // engine keeps an instance that is already running.
+  Future<void> initSoloud() async {
+    if (!soloud.isInitialized) await soloud.init();
+    soloud.setGlobalVolume(0.05);
+  }
+
+  late Node root;
+  late Node holder;
+  late SoloudAudioEngine engine;
+
+  Future<void> waitForLoad() async {
+    while (!engine.isLoaded) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
+  Future<void> mountEngine() async {
+    await initSoloud();
+    root = Node()..debugMountInto(RenderScene());
+    holder = Node();
+    engine = SoloudAudioEngine();
+    holder.addComponent(engine);
+    // An unrotated listener at the origin.
+    holder.add(Node()..addComponent(AudioListener()));
+    root.add(holder);
+    await waitForLoad();
+    engine.frameSync(1 / 60);
+  }
+
+  setUp(mountEngine);
+  tearDown(() => root.remove(holder));
+  tearDownAll(() => soloud.deinit());
+
+  Future<AudioClip> loadTone([String key = 'tone']) =>
+      engine.loadClipFromBytes(key, tone);
+
+  test('a positional one-shot gets quieter with distance', () async {
+    final clip = await loadTone();
+
+    final nearVoice = engine.playOneShot(clip, position: Vector3(0, 0, -1));
+    final near = (await _capture()).level;
+    nearVoice.stop();
+    final farVoice = engine.playOneShot(clip, position: Vector3(0, 0, -50));
+    final far = (await _capture()).level;
+    farVoice.stop();
+
+    // Inverse distance with the default attenuation: 1 / 50.
+    expect(far / near, closeTo(1 / 50, 0.01));
+  });
+
+  test('a voice started before any frame has its attenuation', () async {
+    final clip = await loadTone();
+    final source = ClipAudioSource(clip: clip, looping: true, autoplay: true);
+    holder.add(
+      Node()
+        ..position = Vector3(0, 0, -50)
+        ..addComponent(source),
+    );
+    final far = (await _capture()).level;
+    source.stop();
+
+    final reference = engine.playOneShot(clip, position: Vector3(0, 0, -1));
+    final near = (await _capture()).level;
+    reference.stop();
+
+    expect(far / near, lessThan(0.05));
+  });
+
+  test('a moving source is heard where it is after the frame', () async {
+    final clip = await loadTone();
+    final source = ClipAudioSource(clip: clip, looping: true, autoplay: true);
+    final node = Node()
+      ..position = Vector3(-5, 0, 0)
+      ..addComponent(source);
+    holder.add(node);
+    final before = await _capture();
+
+    node.position = Vector3(5, 0, 0);
+    source.tick(1 / 60);
+    engine.frameSync(1 / 60);
+    final after = await _capture();
+    source.stop();
+
+    // Which ear is which depends on the listener's facing; the source must
+    // have changed side.
+    expect(before.left > before.right, isNot(after.left > after.right));
+    expect((before.left - before.right).abs(), greaterThan(0.001));
+    expect((after.left - after.right).abs(), greaterThan(0.001));
+  });
+
+  test('the engine batches 3D updates only while mounted', () async {
+    expect(soloud.get3dAutoUpdate(), isFalse);
+
+    root.remove(holder);
+    expect(soloud.get3dAutoUpdate(), isTrue);
+
+    root.add(holder);
+    expect(soloud.get3dAutoUpdate(), isFalse);
+  });
+
+  // Silent beyond 10 m.
+  final shortRange = AudioAttenuation(
+    minDistance: 1,
+    maxDistance: 10,
+    rolloff: AudioRolloff.linear,
+  );
+
+  test('a positional one-shot out of earshot is stopped', () async {
+    final clip = await loadTone();
+    final voice = engine.playOneShot(
+      clip,
+      position: Vector3(0, 0, -20),
+      attenuation: shortRange,
+    );
+    engine.frameSync(1 / 60);
+    await _settle();
+
+    expect(voice.isPlaying, isFalse);
+  });
+
+  test('a positional loop out of earshot waits until it is heard', () async {
+    final clip = await loadTone();
+    final source = ClipAudioSource(
+      clip: clip,
+      looping: true,
+      autoplay: true,
+      attenuation: shortRange,
+    );
+    final node = Node()
+      ..position = Vector3(0, 0, -20)
+      ..addComponent(source);
+    holder.add(node);
+    engine.frameSync(1 / 60);
+    await _settle();
+    expect(source.isPlaying, isTrue);
+
+    node.position = Vector3(0, 0, -2);
+    source.tick(1 / 60);
+    engine.frameSync(1 / 60);
+    final level = (await _capture()).level;
+    source.stop();
+
+    expect(level, greaterThan(0.001));
+  });
+
+  test('system exposes the SoLoud engine and its native objects', () async {
+    final clip = await loadTone();
+    final sfx = engine.createBus('sfx') as SoloudAudioBus;
+    final voice = engine.playOneShot(clip, bus: sfx) as SoloudAudioVoice;
+
+    expect(engine.system, same(soloud));
+    expect(sfx.bus!.isActive, isTrue);
+    expect(sfx.bus!.getActiveVoiceCount(), 1);
+    final handle = voice.handle!;
+    expect(soloud.getIsValidVoiceHandle(handle), isTrue);
+    expect(soloud.getProtectVoice(handle), isTrue);
+
+    voice.stop();
+    expect(voice.handle, isNull);
+  });
+
+  test('clips of one asset share one decoded sound', () async {
+    final before = soloud.activeSounds.length;
+    final a = await loadTone('shared');
+    final b = await loadTone('shared');
+    expect(soloud.activeSounds.length, before + 1);
+
+    a.dispose();
+    expect(soloud.activeSounds.length, before + 1);
+    expect(b.isDisposed, isFalse);
+
+    b.dispose();
+    await _settle();
+    expect(soloud.activeSounds.length, before);
+  });
+
+  test('disposing a clip stops only its own voices', () async {
+    final a = await loadTone('shared');
+    final b = await loadTone('shared');
+    final voiceA = engine.playOneShot(a);
+    final voiceB = engine.playOneShot(b);
+
+    a.dispose();
+    await _settle();
+
+    expect(voiceA.isPlaying, isFalse);
+    expect(voiceB.isPlaying, isTrue);
+    b.dispose();
+  });
+
+  test('a bus volume scales the voices routed through it', () async {
+    final clip = await loadTone();
+    final sfx = engine.createBus('sfx');
+
+    final voice = engine.playOneShot(clip, bus: sfx);
+    final full = (await _capture()).level;
+    sfx.volume = 0.25;
+    final quarter = (await _capture()).level;
+    voice.stop();
+
+    expect(quarter / full, closeTo(0.25, 0.03));
+  });
+
+  test('nested bus volumes multiply', () async {
+    final clip = await loadTone();
+    final sfx = engine.createBus('sfx');
+    final steps = engine.createBus('steps', parent: sfx);
+
+    final voice = engine.playOneShot(clip, bus: steps);
+    final full = (await _capture()).level;
+    sfx.volume = 0.5;
+    steps.volume = 0.5;
+    final quarter = (await _capture()).level;
+    voice.stop();
+
+    expect(quarter / full, closeTo(0.25, 0.03));
+  });
+
+  test('a bus volume set before the engine loaded is applied', () async {
+    root.remove(holder);
+    holder = Node();
+    engine = SoloudAudioEngine();
+    final sfx = engine.createBus('sfx')..volume = 0.25;
+    holder.addComponent(engine);
+    root.add(holder);
+    await waitForLoad();
+    final clip = await loadTone();
+
+    final quiet = engine.playOneShot(clip, bus: sfx);
+    final quarter = (await _capture()).level;
+    quiet.stop();
+    final loud = engine.playOneShot(clip);
+    final full = (await _capture()).level;
+    loud.stop();
+
+    expect(quarter / full, closeTo(0.25, 0.03));
+  });
+
+  test('the master volume scales every bus', () async {
+    final clip = await loadTone();
+    final sfx = engine.createBus('sfx');
+
+    final voice = engine.playOneShot(clip, bus: sfx);
+    final full = (await _capture()).level;
+    engine.masterVolume = 0.5;
+    final half = (await _capture()).level;
+    voice.stop();
+
+    expect(half / full, closeTo(0.5, 0.05));
+    expect(soloud.getGlobalVolume(), closeTo(0.05, 1e-6));
+  });
+
+  test('a playing voice can move to another bus', () async {
+    final clip = await loadTone();
+    final muted = engine.createBus('muted')..volume = 0;
+
+    final voice = engine.playOneShot(clip);
+    final before = (await _capture()).level;
+    voice.setBus(muted);
+    final after = (await _capture()).level;
+    voice.stop();
+
+    expect(before, greaterThan(0.001));
+    expect(after, lessThan(before * 0.01));
+  });
+
+  test(
+    'backgrounding stops the device and resuming restores the sound',
+    () async {
+      final clip = await loadTone();
+      final voice = engine.playOneShot(clip);
+      final playing = (await _capture()).level;
+
+      engine
+        ..didChangeAppLifecycleState(AppLifecycleState.hidden)
+        ..didChangeAppLifecycleState(AppLifecycleState.paused);
+      await _until(
+        () => soloud.getAudioDeviceState() == sl.AudioDeviceState.stopped,
+      );
+      engine.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _until(
+        () => soloud.getAudioDeviceState() == sl.AudioDeviceState.started,
+      );
+      final resumed = (await _capture()).level;
+      voice.stop();
+
+      expect(resumed / playing, closeTo(1, 0.1));
+    },
+  );
+
+  test('a voice started in the background stays silent', () async {
+    final clip = await loadTone();
+    engine.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await _until(
+      () => soloud.getAudioDeviceState() == sl.AudioDeviceState.stopped,
+    );
+
+    final voice = engine.playOneShot(clip);
+    final level = (await _capture()).level;
+    voice.stop();
+    engine.didChangeAppLifecycleState(AppLifecycleState.resumed);
+
+    expect(level, lessThan(0.0001));
+  });
+
+  test('a voice the app paused stays paused after a round trip', () async {
+    final clip = await loadTone();
+    final voice = engine.playOneShot(clip)..pause();
+
+    engine.didChangeAppLifecycleState(AppLifecycleState.paused);
+    engine.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    final level = (await _capture()).level;
+    voice.stop();
+
+    expect(voice.isPaused, isTrue);
+    expect(level, lessThan(0.0001));
+  });
+
+  test('the buses come back after the app re-initialized SoLoud', () async {
+    final sfx = engine.createBus('sfx');
+    soloud.deinit();
+    await initSoloud();
+    final clip = await loadTone();
+
+    final voice = engine.playOneShot(clip, bus: sfx);
+    final level = (await _capture()).level;
+    voice.stop();
+
+    expect(level, greaterThan(0.001));
+  });
+
+  test('unmounting stops the voices and the buses', () async {
+    final clip = await loadTone();
+    engine
+      ..createBus('sfx')
+      ..playOneShot(clip);
+
+    root.remove(holder);
+    await _settle();
+    expect(soloud.getActiveVoiceCount(), 0);
+
+    // Mounted again for tearDown.
+    root.add(holder);
+  });
+}
+
+/// Waits until [done] holds, or fails after two seconds.
+Future<void> _until(bool Function() done) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 2));
+  while (!done()) {
+    if (DateTime.now().isAfter(deadline)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
+/// Lets SoLoud report ended voices and disposed sounds.
+Future<void> _settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 300));
+
+/// The bytes of a one-second, 440 Hz mono WAV at half amplitude.
+Uint8List _sineWav() {
+  const sampleRate = 44100;
+  const frames = sampleRate;
+  final data = ByteData(44 + frames * 2);
+  void ascii(int offset, String text) {
+    for (var i = 0; i < text.length; i++) {
+      data.setUint8(offset + i, text.codeUnitAt(i));
+    }
+  }
+
+  ascii(0, 'RIFF');
+  data.setUint32(4, 36 + frames * 2, Endian.little);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  data
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, sampleRate, Endian.little)
+    ..setUint32(28, sampleRate * 2, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little);
+  ascii(36, 'data');
+  data.setUint32(40, frames * 2, Endian.little);
+  for (var i = 0; i < frames; i++) {
+    final sample = 0.5 * math.sin(2 * math.pi * 440 * i / sampleRate);
+    data.setInt16(44 + i * 2, (sample * 32767).round(), Endian.little);
+  }
+  return data.buffer.asUint8List();
+}
+
+/// RMS of each output channel over a short window of the mixer output.
+typedef _Output = ({double left, double right});
+
+extension on _Output {
+  double get level => math.max(left, right);
+}
+
+Future<_Output> _capture({int frames = 8192, int skipFrames = 2048}) async {
+  const channels = 2;
+  final wanted = (frames + skipFrames) * channels * 4;
+  final builder = BytesBuilder(copy: false);
+  final soloud = sl.SoLoud.instance;
+  final stream = soloud.startMixerOutputStream(chunkPCMFrames: 2048);
+  try {
+    await for (final chunk in stream) {
+      builder.add(chunk);
+      if (builder.length >= wanted) break;
+    }
+  } finally {
+    soloud.stopMixerOutputStream();
+  }
+  final bytes = builder.takeBytes();
+  final samples = Uint8List.fromList(
+    bytes.sublist(skipFrames * channels * 4, wanted),
+  ).buffer.asFloat32List();
+  double rms(int channel) {
+    var sum = 0.0;
+    for (var i = channel; i < samples.length; i += channels) {
+      sum += samples[i] * samples[i];
+    }
+    return math.sqrt(sum / (samples.length / channels));
+  }
+
+  return (left: rms(0), right: rms(1));
+}
