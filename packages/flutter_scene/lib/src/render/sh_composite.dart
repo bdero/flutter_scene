@@ -39,10 +39,11 @@ void encodeShComposite(
   gpu.Texture target,
   gpu.Texture primary,
   gpu.Texture secondary, {
-  required TransientWriter transientsBuffer,
+  TransientWriter? transientsBuffer,
   List<Vector3>? hemisphereSh,
   double environmentScale = 1.0,
 }) {
+  final writer = transientsBuffer ?? uniformTransients;
   final commandBuffer = gpu.gpuContext.createCommandBuffer();
   final pass = commandBuffer.createRenderPass(
     gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
@@ -72,7 +73,7 @@ void encodeShComposite(
   uniformData[3] = environmentScale;
   pass.bindUniform(
     fragmentShader.cachedUniformSlot('ShCompositeInfo'),
-    transientsBuffer.emplace(ByteData.sublistView(uniformData)),
+    writer.emplace(ByteData.sublistView(uniformData)),
   );
   pass.bindTexture(
     fragmentShader.cachedUniformSlot('sh_primary'),

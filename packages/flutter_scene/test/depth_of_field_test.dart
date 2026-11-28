@@ -99,22 +99,25 @@ void main() {
       expect(bg[3], 1.0);
     });
 
-    test('resolveFocusRange computes symmetric and explicit focus plateaus', () {
-      final dof = DepthOfField()..focusDistance = 10.0;
-      expect(dof.resolveFocusRange(), (10.0, 10.0));
+    test(
+      'resolveFocusRange computes symmetric and explicit focus plateaus',
+      () {
+        final dof = DepthOfField()..focusDistance = 10.0;
+        expect(dof.resolveFocusRange(), (10.0, 10.0));
 
-      dof.focusRange = 4.0;
-      expect(dof.resolveFocusRange(), (8.0, 12.0));
+        dof.focusRange = 4.0;
+        expect(dof.resolveFocusRange(), (8.0, 12.0));
 
-      dof.focusNear = 5.0;
-      dof.focusFar = 15.0;
-      expect(dof.resolveFocusRange(), (5.0, 15.0));
+        dof.focusNear = 5.0;
+        dof.focusFar = 15.0;
+        expect(dof.resolveFocusRange(), (5.0, 15.0));
 
-      // Inverted explicit bounds clamp far >= near.
-      dof.focusNear = 12.0;
-      dof.focusFar = 9.0;
-      expect(dof.resolveFocusRange(), (12.0, 12.0));
-    });
+        // Inverted explicit bounds clamp far >= near.
+        dof.focusNear = 12.0;
+        dof.focusFar = 9.0;
+        expect(dof.resolveFocusRange(), (12.0, 12.0));
+      },
+    );
   });
 
   group('DofPass', () {

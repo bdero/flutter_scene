@@ -671,10 +671,7 @@ FmatMaterial _build(
 
   final alphaHashValue = tree['alpha_hash'];
   if (alphaHashValue != null && alphaHashValue is! bool) {
-    throw FmatException(
-      '`alpha_hash` must be a boolean.',
-      fileName: fileName,
-    );
+    throw FmatException('`alpha_hash` must be a boolean.', fileName: fileName);
   }
   final alphaHash = alphaHashValue as bool? ?? false;
   if (alphaHash &&

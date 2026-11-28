@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `DistanceJointDesc` adds a distance/spring/motor joint description to the physics contract, and `FixedJointDesc` adds optional compliant weld frequency and damping parameters (`linearHertz`, `angularHertz`, `linearDampingRatio`, `angularDampingRatio`).
+
 ## 0.5.0
 
 - `.fscene` format version 6 stores right-handed coordinates (`-Z` forward). Versions 2 through 5 migrate on read: node transforms, bounds, light, joint, particle, physics, and character-controller vectors, prefab overrides of those properties, and the editor camera azimuth reflect across Z.

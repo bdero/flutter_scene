@@ -212,69 +212,72 @@ void main() {
       expect(info[43], greaterThan(0.0));
     });
 
-    test('computes luminance-normalized Bradford white balance and packs extended grading + vignette', () {
-      expect(computeWhiteBalanceGains(0.0, 0.0), Vector3.all(1.0));
-      final warm = computeWhiteBalanceGains(0.6, 0.0);
-      final cool = computeWhiteBalanceGains(-0.6, 0.0);
-      // Warm boosts red relative to blue; cool does the reverse; both preserve
-      // Rec.709 white luminance.
-      expect(warm.x, greaterThan(warm.z));
-      expect(cool.z, greaterThan(cool.x));
-      expect(
-        0.2126 * warm.x + 0.7152 * warm.y + 0.0722 * warm.z,
-        closeTo(1.0, 1e-5),
-      );
-      expect(
-        0.2126 * cool.x + 0.7152 * cool.y + 0.0722 * cool.z,
-        closeTo(1.0, 1e-5),
-      );
+    test(
+      'computes luminance-normalized Bradford white balance and packs extended grading + vignette',
+      () {
+        expect(computeWhiteBalanceGains(0.0, 0.0), Vector3.all(1.0));
+        final warm = computeWhiteBalanceGains(0.6, 0.0);
+        final cool = computeWhiteBalanceGains(-0.6, 0.0);
+        // Warm boosts red relative to blue; cool does the reverse; both preserve
+        // Rec.709 white luminance.
+        expect(warm.x, greaterThan(warm.z));
+        expect(cool.z, greaterThan(cool.x));
+        expect(
+          0.2126 * warm.x + 0.7152 * warm.y + 0.0722 * warm.z,
+          closeTo(1.0, 1e-5),
+        );
+        expect(
+          0.2126 * cool.x + 0.7152 * cool.y + 0.0722 * cool.z,
+          closeTo(1.0, 1e-5),
+        );
 
-      final settings = PostProcessSettings();
-      settings.colorGrading
-        ..enabled = true
-        ..workingSpace = ColorGradingSpace.log
-        ..contrastPivot = 0.22
-        ..vibrance = 0.4
-        ..shadows = Vector3(0.9, 0.95, 1.1)
-        ..midtones = Vector3(1.0, 1.0, 1.0)
-        ..highlights = Vector3(1.1, 1.05, 0.95)
-        ..shadowsStart = 0.05
-        ..shadowsEnd = 0.35
-        ..highlightsStart = 0.6
-        ..highlightsEnd = 0.95
-        ..splitToningShadows = Vector3(0.3, 0.4, 0.7)
-        ..splitToningHighlights = Vector3(0.7, 0.55, 0.35)
-        ..splitToningBalance = -0.2
-        ..splitToningStrength = 0.5;
-      settings.vignette
-        ..enabled = true
-        ..center = Vector2(0.4, 0.6)
-        ..roundness = 0.5
-        ..color = Vector3(0.1, 0.05, 0.2);
+        final settings = PostProcessSettings();
+        settings.colorGrading
+          ..enabled = true
+          ..workingSpace = ColorGradingSpace.log
+          ..contrastPivot = 0.22
+          ..vibrance = 0.4
+          ..shadows = Vector3(0.9, 0.95, 1.1)
+          ..midtones = Vector3(1.0, 1.0, 1.0)
+          ..highlights = Vector3(1.1, 1.05, 0.95)
+          ..shadowsStart = 0.05
+          ..shadowsEnd = 0.35
+          ..highlightsStart = 0.6
+          ..highlightsEnd = 0.95
+          ..splitToningShadows = Vector3(0.3, 0.4, 0.7)
+          ..splitToningHighlights = Vector3(0.7, 0.55, 0.35)
+          ..splitToningBalance = -0.2
+          ..splitToningStrength = 0.5;
+        settings.vignette
+          ..enabled = true
+          ..center = Vector2(0.4, 0.6)
+          ..roundness = 0.5
+          ..color = Vector3(0.1, 0.05, 0.2);
 
-      final info = packResolveInfo(
-        exposure: 1.0,
-        toneMappingMode: ToneMappingMode.pbrNeutral,
-        flipY: false,
-        time: 0.0,
-        settings: settings,
-      );
-      expect(info[51], closeTo(0.4, 1e-6));
-      expect(info[52], closeTo(0.22, 1e-6));
-      expect(info[53], ColorGradingSpace.log.index.toDouble());
-      expect(info[54], closeTo(-0.2, 1e-6));
-      expect(info[55], closeTo(0.5, 1e-6));
-      expect(info[56], closeTo(0.9, 1e-6));
-      expect(info[59], closeTo(0.05, 1e-6));
-      expect(info[63], closeTo(0.35, 1e-6));
-      expect(info[67], closeTo(0.6, 1e-6));
-      expect(info[71], closeTo(0.95, 1e-6));
-      expect(info[76], closeTo(0.4, 1e-6));
-      expect(info[77], closeTo(0.6, 1e-6));
-      expect(info[78], closeTo(0.5, 1e-6));
-      expect(info[80], closeTo(0.1, 1e-6));
-      expect(info[81], closeTo(0.05, 1e-6));
-      expect(info[82], closeTo(0.2, 1e-6));
-    });
+        final info = packResolveInfo(
+          exposure: 1.0,
+          toneMappingMode: ToneMappingMode.pbrNeutral,
+          flipY: false,
+          time: 0.0,
+          settings: settings,
+        );
+        expect(info[51], closeTo(0.4, 1e-6));
+        expect(info[52], closeTo(0.22, 1e-6));
+        expect(info[53], ColorGradingSpace.log.index.toDouble());
+        expect(info[54], closeTo(-0.2, 1e-6));
+        expect(info[55], closeTo(0.5, 1e-6));
+        expect(info[56], closeTo(0.9, 1e-6));
+        expect(info[59], closeTo(0.05, 1e-6));
+        expect(info[63], closeTo(0.35, 1e-6));
+        expect(info[67], closeTo(0.6, 1e-6));
+        expect(info[71], closeTo(0.95, 1e-6));
+        expect(info[76], closeTo(0.4, 1e-6));
+        expect(info[77], closeTo(0.6, 1e-6));
+        expect(info[78], closeTo(0.5, 1e-6));
+        expect(info[80], closeTo(0.1, 1e-6));
+        expect(info[81], closeTo(0.05, 1e-6));
+        expect(info[82], closeTo(0.2, 1e-6));
+      },
+    );
   });
 }

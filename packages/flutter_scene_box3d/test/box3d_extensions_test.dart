@@ -30,10 +30,7 @@ void main() {
 
     final fixedTarget = SimplePoseTarget()
       ..setWorldPose(Vector3(0, 0, 2), Quaternion.identity());
-    final fixedBody = sim.createBody(
-      target: fixedTarget,
-      type: BodyType.fixed,
-    );
+    final fixedBody = sim.createBody(target: fixedTarget, type: BodyType.fixed);
     final fixedCol = sim
         .createColliders(fixedBody, BoxShape(halfExtents: Vector3.all(0.5)))
         .single;

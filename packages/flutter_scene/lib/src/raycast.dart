@@ -155,13 +155,7 @@ void _walk(
       );
     }
     for (final component in node.getComponents<InstancedMeshComponent>()) {
-      _testInstancedMesh(
-        node,
-        component.instancedMesh,
-        ray,
-        maxDistance,
-        emit,
-      );
+      _testInstancedMesh(node, component.instancedMesh, ray, maxDistance, emit);
     }
   }
   for (final child in node.children) {
@@ -301,36 +295,39 @@ void _testInstancedMesh(
   final instanceWorld = Matrix4.zero();
   final toInstanceLocal = Matrix4.zero();
 
-  instancedMesh.visitRaycastCandidates(nodeLocalRay, maxDistance, instanceCount, (
-    i,
-  ) {
-    instanceWorld
-      ..setFrom(nodeWorld)
-      ..multiply(instances[i]);
-    if (toInstanceLocal.copyInverse(instanceWorld) == 0.0) return;
-    final localOrigin = toInstanceLocal.transform3(ray.origin.clone());
-    final localTip = toInstanceLocal.transform3(ray.origin + worldDirection);
-    final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
-    _testTriangles(
-      node: node,
-      primitiveIndex: 0,
-      instanceIndex: i,
-      vertices: vertices,
-      stride: stride,
-      positions: positions,
-      texCoords: data.texCoords,
-      indices: data.indices,
-      indexType: data.indexType,
-      indexCount: data.indexCount,
-      vertexCount: data.vertexCount,
-      localRay: localRay,
-      worldTransform: instanceWorld,
-      worldOrigin: ray.origin,
-      worldDirection: worldDirection,
-      maxDistance: maxDistance,
-      emit: emit,
-    );
-  });
+  instancedMesh.visitRaycastCandidates(
+    nodeLocalRay,
+    maxDistance,
+    instanceCount,
+    (i) {
+      instanceWorld
+        ..setFrom(nodeWorld)
+        ..multiply(instances[i]);
+      if (toInstanceLocal.copyInverse(instanceWorld) == 0.0) return;
+      final localOrigin = toInstanceLocal.transform3(ray.origin.clone());
+      final localTip = toInstanceLocal.transform3(ray.origin + worldDirection);
+      final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
+      _testTriangles(
+        node: node,
+        primitiveIndex: 0,
+        instanceIndex: i,
+        vertices: vertices,
+        stride: stride,
+        positions: positions,
+        texCoords: data.texCoords,
+        indices: data.indices,
+        indexType: data.indexType,
+        indexCount: data.indexCount,
+        vertexCount: data.vertexCount,
+        localRay: localRay,
+        worldTransform: instanceWorld,
+        worldOrigin: ray.origin,
+        worldDirection: worldDirection,
+        maxDistance: maxDistance,
+        emit: emit,
+      );
+    },
+  );
 }
 
 // Byte offsets within the engine vertex layout (see importer/constants.dart):

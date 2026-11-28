@@ -557,7 +557,9 @@ class _InstanceRaycastBvh {
 
     int buildRange(int start, int end) {
       final node = nodeCount++;
-      var minX = double.infinity, minY = double.infinity, minZ = double.infinity;
+      var minX = double.infinity,
+          minY = double.infinity,
+          minZ = double.infinity;
       var maxX = double.negativeInfinity,
           maxY = double.negativeInfinity,
           maxZ = double.negativeInfinity;
@@ -650,16 +652,7 @@ class _InstanceRaycastBvh {
       final bo = node * 6;
       box.min.setValues(_bounds[bo], _bounds[bo + 1], _bounds[bo + 2]);
       box.max.setValues(_bounds[bo + 3], _bounds[bo + 4], _bounds[bo + 5]);
-      if (!_rayHitsAabbComponents(
-        ox,
-        oy,
-        oz,
-        dx,
-        dy,
-        dz,
-        box,
-        maxDistance,
-      )) {
+      if (!_rayHitsAabbComponents(ox, oy, oz, dx, dy, dz, box, maxDistance)) {
         continue;
       }
       final a = _meta[node * 2];

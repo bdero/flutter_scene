@@ -1,3 +1,7 @@
+## Unreleased
+
+* Implement `setBodyPose`, dynamic `recomputeMass` on collider removal and material updates, query body-type and trigger filtering (`includeFixed`, `includeKinematic`, `includeDynamic`, `includeTriggers`), compliant `FixedJointDesc` welds, and `DistanceJointDesc` in `Box3dPhysicsWorld`.
+
 ## 0.2.3
 
 * Require `scene` 0.5.0.

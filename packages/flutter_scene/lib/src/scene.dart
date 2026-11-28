@@ -1283,7 +1283,10 @@ base class Scene implements SceneGraph {
       _hemisphereLightComponent = null;
     }
     if (value != null) {
-      final component = HemisphereLightComponent(value, useLightDirection: true);
+      final component = HemisphereLightComponent(
+        value,
+        useLightDirection: true,
+      );
       root.addComponent(component);
       _hemisphereLightComponent = component;
     }
