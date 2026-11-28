@@ -9,6 +9,14 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/canvas_layer.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/node_2d.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/quad_records.dart' show CanvasFilter;
+// ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/sprite_2d.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/components/text_component.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/text/text_glyphs.dart'
@@ -1228,6 +1236,66 @@ Future<void> loadSceneText() async {
     ..add(text)
     ..add(color, family: 'Color');
 }
+
+gpu_shim.Texture? _quadrantTexture;
+
+/// A 16 by 16 texture in four colored quadrants (red top left, green top
+/// right, blue bottom left, yellow bottom right) inside a dark border, so a
+/// flip or turn shows.
+gpu_shim.Texture _quadrants() {
+  final existing = _quadrantTexture;
+  if (existing != null) return existing;
+  const size = 16;
+  final pixels = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final border = x == 0 || y == 0 || x == size - 1 || y == size - 1;
+      final top = y < size / 2;
+      final left = x < size / 2;
+      final rgb = border
+          ? const [30, 30, 30]
+          : top
+          ? (left ? const [220, 40, 40] : const [40, 200, 60])
+          : (left ? const [40, 80, 230] : const [240, 210, 40]);
+      final o = (y * size + x) * 4;
+      pixels
+        ..[o] = rgb[0]
+        ..[o + 1] = rgb[1]
+        ..[o + 2] = rgb[2]
+        ..[o + 3] = 255;
+    }
+  }
+  final texture = gpu_shim.gpuContext.createTexture(
+    gpu_shim.StorageMode.hostVisible,
+    size,
+    size,
+    format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+  );
+  texture.overwrite(ByteData.sublistView(pixels));
+  return _quadrantTexture = texture;
+}
+
+/// A sprite of the quadrant texture on a new 2D node.
+Node2D _sprite2D({
+  required double x,
+  required double y,
+  double size = 0.6,
+  double rotation = 0,
+  int z = 0,
+  vm.Vector4? color,
+  bool flipX = false,
+  CanvasFilter filter = CanvasFilter.linear,
+}) => Node2D(position: vm.Vector2(x, y), rotation: rotation)
+  ..zIndex = z
+  ..addComponent(
+    Sprite2D(
+      _quadrants(),
+      size: vm.Vector2.all(size),
+      color: color,
+      flipX: flipX,
+      filter: filter,
+    ),
+  );
 
 final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // The stereo scene through an emulated WebXR session: the real runtime,
@@ -3770,6 +3838,59 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
   }, preload: loadSceneText),
+  // Retained 2D over a lit cube, drawn after anti-aliasing. The default
+  // layer (follow 1) holds a y-sorted row (the higher box behind), a sort
+  // group whose parts never interleave with the rock between their z
+  // values, a turned and a mirrored sprite, and a half-transparent tinted
+  // pair. A parallax strip on layer -1 follows the camera at half speed, and
+  // a heads-up sprite on layer 2 stays in the top left corner, drawn from a
+  // 16 texel image at 6 pixels a texel with nearest filtering.
+  SmokeScene('canvas_layers', () {
+    final scene = Scene();
+    scene.add(_cuboid(vm.Vector4(0.85, 0.30, 0.20, 1.0), 0.1, 0.5));
+    scene.add(Node2D(position: vm.Vector2(0.3, 0.1))..addComponent(Camera2D()));
+    scene.add(
+      Node2D()
+        ..ySort = true
+        ..addAll([
+          _sprite2D(x: -1.9, y: 0.9),
+          _sprite2D(x: -1.6, y: 0.6),
+          _sprite2D(x: -1.3, y: 0.3),
+        ]),
+    );
+    scene.add(_sprite2D(x: 0.75, y: 1.15, size: 0.5, z: 3));
+    scene.add(
+      _sprite2D(x: 0.4, y: 1.0, z: 1)
+        ..sortGroup = true
+        ..addAll([
+          _sprite2D(x: 0.3, y: 0.2, size: 0.4, z: 5),
+          _sprite2D(x: -0.3, y: -0.2, size: 0.4, z: -5),
+        ]),
+    );
+    scene.add(_sprite2D(x: 1.6, y: -0.8, rotation: 0.6, size: 0.8));
+    scene.add(_sprite2D(x: -1.2, y: -1.2, size: 0.8, flipX: true));
+    scene.add(
+      Node2D(position: vm.Vector2(0.4, -1.6))
+        ..modulate.setValues(0.4, 1, 1, 0.6)
+        ..addAll([
+          _sprite2D(x: -0.25, y: 0, size: 0.6),
+          _sprite2D(x: 0.25, y: 0.15, size: 0.6),
+        ]),
+    );
+    scene.add(
+      Node2D(position: vm.Vector2(0, -2.25))
+        ..addComponent(CanvasLayer(layer: -1, followFactor: 0.5))
+        ..add(_sprite2D(x: 0, y: 0, size: 1)..scale2D = vm.Vector2(5, 0.3)),
+    );
+    scene.add(
+      Node2D()
+        ..addComponent(CanvasLayer(layer: 2, followFactor: 0))
+        ..add(
+          _sprite2D(x: -1.9, y: 1.9, size: 0.96, filter: CanvasFilter.nearest),
+        ),
+    );
+    return (scene: scene, camera: _camera());
+  }, preload: () => Scene.preload(canvas: true)),
 ];
 
 /// A near red square in front of a far green wall, for the anti-aliasing
