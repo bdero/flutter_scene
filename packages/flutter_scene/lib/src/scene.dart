@@ -2819,7 +2819,7 @@ base class Scene implements SceneGraph {
     // in place, so it is registered with the graph once and updated thereafter.
     final sun = _sunLight;
     if (sun != null) {
-      final resolved = sun.resolve();
+      final resolved = sun.resolve(environmentTransform: environmentTransform);
       if (!identical(directionalLight, resolved)) {
         directionalLight = resolved;
       }
