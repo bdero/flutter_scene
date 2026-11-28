@@ -3,13 +3,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/render_scene.dart';
