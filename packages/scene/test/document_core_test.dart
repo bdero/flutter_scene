@@ -447,4 +447,153 @@ void main() {
       expect(camera.azimuth, closeTo(math.pi - 0.5, 1e-9));
     },
   );
+
+  test(
+    'v5 joints, height fields, splats, and editor camera defaults migrate',
+    () {
+      final alloc = IdAllocator(session: 1);
+      final docId = DocumentId.generate().toToken();
+      final nodeId = alloc.mint();
+      final instanceId = alloc.mint();
+      final target = 'n:${nodeId.toToken()}';
+      final v5Json =
+          '''
+{
+  "fscene": 5,
+  "documentId": "$docId",
+  "stage": {},
+  "nodes": {
+    "$target": {
+      "name": "Rig",
+      "transform": {"trs": {"t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}},
+      "components": [
+        {"type": "revoluteJoint", "properties": {
+          "localAxisB": {"v3": [0, 0.6, 0.8]},
+          "lowerLimit": {"d": -0.5},
+          "upperLimit": {"d": 1.0}
+        }},
+        {"type": "prismaticJoint", "properties": {
+          "localAxisA": {"v3": [0, 0.6, 0.8]}
+        }},
+        {"type": "genericJoint", "properties": {"axes": {"map": {
+          "linearZ": {"map": {
+            "motion": {"s": "limited"},
+            "lowerLimit": {"d": -1.0},
+            "upperLimit": {"d": 2.0}
+          }},
+          "angularX": {"map": {
+            "motion": {"s": "free"},
+            "motor": {"map": {
+              "targetPosition": {"d": 0.25},
+              "targetVelocity": {"d": 3.0},
+              "stiffness": {"d": 5.0}
+            }}
+          }},
+          "angularZ": {"map": {
+            "motion": {"s": "limited"},
+            "lowerLimit": {"d": -1.0},
+            "upperLimit": {"d": 2.0}
+          }}
+        }}}},
+        {"type": "collider", "properties": {"shape": {"map": {
+          "kind": {"s": "heightField"}
+        }}}},
+        {"type": "splat", "properties": {"crop": {"map": {
+          "box": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}
+        }}}}
+      ]
+    },
+    "n:${instanceId.toToken()}": {
+      "name": "Instance",
+      "transform": {"trs": {"t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}},
+      "instance": {
+        "source": "prefabs/rig.fscene",
+        "overrides": [
+          {"target": "$target",
+           "path": "components.revoluteJoint.localAxisA",
+           "value": {"v3": [0.5, 0, 0.75]}},
+          {"target": "$target",
+           "path": "components.genericJoint.axes.angularY.lowerLimit",
+           "value": {"d": -0.75}},
+          {"target": "$target",
+           "path": "components.genericJoint.axes.linearZ.motor.targetVelocity",
+           "value": {"d": 2.0}},
+          {"target": "$target",
+           "path": "components.genericJoint.axes.linearX.lowerLimit",
+           "value": {"d": -0.75}},
+          {"target": "$target",
+           "path": "components.splat.crop.box",
+           "value": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}}
+        ]
+      }
+    }
+  },
+  "roots": ["$target", "n:${instanceId.toToken()}"],
+  "editor": {"camera": {"elevation": 0.2, "radius": 10.0, "target": [0, 0, 0]}}
+}
+''';
+      final doc = readFscene(v5Json);
+      final components = doc.nodes[nodeId]!.components;
+      Map<String, PropertyValue> props(int i) => components[i].properties;
+      List<double> vec(PropertyValue v) => (v as Vec3Value).value.storage;
+      double d(PropertyValue? v) => (v! as DoubleValue).value;
+
+      // A revolute axis reflects as an axial vector, so its limits hold; an
+      // absent axis takes the reflected default.
+      expect(vec(props(0)['localAxisA']!), [-1.0, 0.0, 0.0]);
+      expect(vec(props(0)['localAxisB']!)[1], closeTo(-0.6, 1e-6));
+      expect(vec(props(0)['localAxisB']!)[2], closeTo(0.8, 1e-6));
+      expect(d(props(0)['lowerLimit']), -0.5);
+      expect(d(props(0)['upperLimit']), 1.0);
+
+      // A prismatic axis is a direction and reflects as one.
+      expect(vec(props(1)['localAxisA']!)[2], closeTo(-0.8, 1e-6));
+
+      // linearZ and angularX flip sign; angularZ does not.
+      final axes = (props(2)['axes']! as MapValue).values;
+      Map<String, PropertyValue> axis(String name) =>
+          (axes[name]! as MapValue).values;
+      expect(d(axis('linearZ')['lowerLimit']), -2.0);
+      expect(d(axis('linearZ')['upperLimit']), 1.0);
+      final motor = (axis('angularX')['motor']! as MapValue).values;
+      expect(d(motor['targetPosition']), -0.25);
+      expect(d(motor['targetVelocity']), -3.0);
+      expect(d(motor['stiffness']), 5.0);
+      expect(d(axis('angularZ')['lowerLimit']), -1.0);
+      expect(d(axis('angularZ')['upperLimit']), 2.0);
+
+      final shape = (props(3)['shape']! as MapValue).values;
+      expect((shape['legacyLeftHanded']! as BoolValue).value, isTrue);
+
+      expect((props(4)['legacyLeftHanded']! as BoolValue).value, isTrue);
+      final crop = (props(4)['crop']! as MapValue).values;
+      final box = (crop['box']! as Matrix4Value).value;
+      expect(box.getTranslation().storage, [1.0, 2.0, -3.0]);
+
+      final overrides = doc.nodes[instanceId]!.instance!.overrides;
+      expect((overrides[0].value as Vec3Value).value.storage, [
+        -0.5,
+        0.0,
+        0.75,
+      ]);
+      // A lone limit on a flipped axis moves to the opposite bound.
+      expect(
+        overrides[1].path,
+        'components.genericJoint.axes.angularY.upperLimit',
+      );
+      expect((overrides[1].value as DoubleValue).value, 0.75);
+      expect((overrides[2].value as DoubleValue).value, -2.0);
+      // linearX does not flip.
+      expect(
+        overrides[3].path,
+        'components.genericJoint.axes.linearX.lowerLimit',
+      );
+      expect((overrides[3].value as DoubleValue).value, -0.75);
+      final boxOverride = (overrides[4].value as Matrix4Value).value;
+      expect(boxOverride.getTranslation().storage, [1.0, 2.0, -3.0]);
+
+      // An absent azimuth reads as 0, which reflects to pi (wrapped to -pi).
+      expect(doc.editor!.camera!.azimuth.abs(), closeTo(math.pi, 1e-9));
+    },
+  );
 }

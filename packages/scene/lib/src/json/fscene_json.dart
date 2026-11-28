@@ -102,6 +102,113 @@ void _reflectTaggedMatrix4Z(Map<dynamic, dynamic> props, String key) {
   }
 }
 
+// A revolute axis reflects as an axial vector, (-x, -y, z). The mirror
+// conjugates a rotation by angle t about axis a into one by t about
+// (-x, -y, z), so limits and motor velocity keep their values.
+List<dynamic> _reflectAxialZList(List<dynamic> raw) {
+  if (raw.length < 3 || raw[0] is! num || raw[1] is! num) return raw;
+  final copy = List<dynamic>.of(raw);
+  copy[0] = _negateNum(raw[0] as num);
+  copy[1] = _negateNum(raw[1] as num);
+  return copy;
+}
+
+// The generic joint degrees of freedom whose sign flips when its basis is
+// conjugated across Z. The basis keeps x and y but negates z, so motion along
+// z reverses, and so does rotation about x and y.
+const Set<String> _genericJointFlippedAxesV5 = {
+  'linearZ',
+  'angularX',
+  'angularY',
+};
+
+Object? _deepCopyJson(Object? value) => switch (value) {
+  Map() => {for (final e in value.entries) e.key: _deepCopyJson(e.value)},
+  List() => [for (final e in value) _deepCopyJson(e)],
+  _ => value,
+};
+
+// Rewrites a generic joint override that targets one field inside a flipped
+// degree of freedom (`axes.<axis>.lowerLimit` and deeper). A lone limit moves
+// to the opposite bound, negated; a motor target negates. Returns whether the
+// override was one of these.
+bool _migrateGenericJointOverrideV5ToV6(
+  Map<dynamic, dynamic> ov,
+  List<String> parts,
+) {
+  // parts: ['components', 'genericJoint', 'axes', axis, field, ...]
+  if (parts.length < 5 || parts[1] != 'genericJoint' || parts[2] != 'axes') {
+    return false;
+  }
+  if (!_genericJointFlippedAxesV5.contains(parts[3])) return false;
+  final value = ov['value'];
+  if (value is! Map) return false;
+  final field = parts[4];
+  if (parts.length == 5 && (field == 'lowerLimit' || field == 'upperLimit')) {
+    if (value['d'] is! num) return false;
+    final other = field == 'lowerLimit' ? 'upperLimit' : 'lowerLimit';
+    ov['path'] = [...parts.sublist(0, 4), other].join('.');
+    ov['value'] = {'d': _negateNum(value['d'] as num)};
+    return true;
+  }
+  if (field == 'motor') {
+    final copy = _deepCopyJson(value) as Map;
+    if (parts.length == 5 && copy['map'] is Map) {
+      final motor = copy['map'] as Map;
+      for (final key in const ['targetPosition', 'targetVelocity']) {
+        final entry = motor[key];
+        if (entry is Map && entry['d'] is num) {
+          motor[key] = {'d': _negateNum(entry['d'] as num)};
+        }
+      }
+      ov['value'] = copy;
+      return true;
+    }
+    if (parts.length == 6 &&
+        (parts[5] == 'targetPosition' || parts[5] == 'targetVelocity') &&
+        value['d'] is num) {
+      ov['value'] = {'d': _negateNum(value['d'] as num)};
+      return true;
+    }
+  }
+  return false;
+}
+
+num _taggedDouble(Object? entry) =>
+    entry is Map && entry['d'] is num ? entry['d'] as num : 0;
+
+// Negates one degree of freedom's config: the limits swap and negate, and the
+// motor's target position and velocity negate.
+void _negateJointAxisConfig(Object? configTagged) {
+  if (configTagged is! Map) return;
+  final config = configTagged['map'];
+  if (config is! Map) return;
+  if (config.containsKey('lowerLimit') || config.containsKey('upperLimit')) {
+    final lower = _taggedDouble(config['lowerLimit']);
+    final upper = _taggedDouble(config['upperLimit']);
+    config['lowerLimit'] = {'d': _negateNum(upper)};
+    config['upperLimit'] = {'d': _negateNum(lower)};
+  }
+  final motor = config['motor'];
+  if (motor is Map && motor['map'] is Map) {
+    final motorMap = motor['map'] as Map;
+    for (final key in const ['targetPosition', 'targetVelocity']) {
+      final entry = motorMap[key];
+      if (entry is Map && entry['d'] is num) {
+        motorMap[key] = {'d': _negateNum(entry['d'] as num)};
+      }
+    }
+  }
+}
+
+void _migrateGenericJointAxesV5ToV6(Object? axesTagged) {
+  if (axesTagged is! Map || axesTagged['map'] is! Map) return;
+  final axes = axesTagged['map'] as Map;
+  for (final name in _genericJointFlippedAxesV5) {
+    _negateJointAxisConfig(axes[name]);
+  }
+}
+
 void _migratePhysicsShapeV5ToV6(Object? shapeTagged) {
   if (shapeTagged is! Map) return;
   final shapeMap = shapeTagged['map'];
@@ -109,7 +216,7 @@ void _migratePhysicsShapeV5ToV6(Object? shapeTagged) {
   final kindEntry = shapeMap['kind'];
   if (kindEntry is Map) {
     final kind = kindEntry['s'];
-    if (kind == 'convexHull' || kind == 'triMesh') {
+    if (kind == 'convexHull' || kind == 'triMesh' || kind == 'heightField') {
       shapeMap['legacyLeftHanded'] = {'b': true};
     } else if (kind == 'compound') {
       final childrenEntry = shapeMap['children'];
@@ -170,8 +277,36 @@ Map<String, dynamic>? _reflectOverrideValueV5ToV6(
       'localAxisA',
       'localAxisB',
     };
+    if ((prop == 'localAxisA' || prop == 'localAxisB') &&
+        type == 'revoluteJoint' &&
+        vec3()) {
+      return {'v3': _reflectAxialZList(value['v3'] as List)};
+    }
     if (anchors.contains(prop) && vec3()) return v3();
     if ((prop == 'localBasisA' || prop == 'localBasisB') && quat()) return q();
+    if (type == 'genericJoint' && prop == 'axes') {
+      // Limit overrides deeper than one axis are rewritten in place by
+      // _migrateGenericJointOverrideV5ToV6.
+      final copy = _deepCopyJson(value) as Map;
+      if (path.length == 1) {
+        _migrateGenericJointAxesV5ToV6(copy);
+        return copy.cast<String, dynamic>();
+      }
+      if (path.length == 2 && _genericJointFlippedAxesV5.contains(path[1])) {
+        _negateJointAxisConfig(copy);
+        return copy.cast<String, dynamic>();
+      }
+    }
+  }
+  if (type == 'splat' && prop == 'crop') {
+    if (path.length == 1 && value['map'] is Map) {
+      final copy = _deepCopyJson(value) as Map;
+      _reflectTaggedMatrix4Z(copy['map'] as Map, 'box');
+      return copy.cast<String, dynamic>();
+    }
+    if (path.length == 2 && path[1] == 'box' && value['m4'] is List) {
+      return m4();
+    }
   }
   if (_emitterTypesV5.contains(type)) {
     if (prop == 'gravity' && vec3()) return v3();
@@ -215,10 +350,33 @@ void _migrateComponentV5ToV6(Object? comp) {
     case 'genericJoint':
       _reflectTaggedVec3Z(props, 'localAnchorA');
       _reflectTaggedVec3Z(props, 'localAnchorB');
-      _reflectTaggedVec3Z(props, 'localAxisA');
-      _reflectTaggedVec3Z(props, 'localAxisB');
+      if (type == 'revoluteJoint') {
+        // An absent axis is the codec default (1, 0, 0), written out so it
+        // can take the reflection.
+        for (final key in const ['localAxisA', 'localAxisB']) {
+          final entry = props[key];
+          final raw = entry is Map && entry['v3'] is List
+              ? entry['v3'] as List
+              : const [1.0, 0.0, 0.0];
+          props[key] = {'v3': _reflectAxialZList(raw)};
+        }
+      } else {
+        _reflectTaggedVec3Z(props, 'localAxisA');
+        _reflectTaggedVec3Z(props, 'localAxisB');
+      }
       _reflectTaggedQuatXY(props, 'localBasisA');
       _reflectTaggedQuatXY(props, 'localBasisB');
+      if (type == 'genericJoint') {
+        _migrateGenericJointAxesV5ToV6(props['axes']);
+      }
+    case 'splat':
+      // The splat data is stored left-handed and reflects at load, so its
+      // crop box, which lives in the set's local space, reflects with it.
+      props['legacyLeftHanded'] = {'b': true};
+      final crop = props['crop'];
+      if (crop is Map && crop['map'] is Map) {
+        _reflectTaggedMatrix4Z(crop['map'] as Map, 'box');
+      }
     case 'particleEmitter':
     case 'meshParticleEmitter':
       _reflectTaggedVec3Z(props, 'gravity');
@@ -320,6 +478,7 @@ Map<String, dynamic> _migrateV5ToV6(Map<String, dynamic> json) {
               ov['value'] = {'m4': _reflectMatrix4ZList(value['m4'] as List)};
             } else if (path is String && path.startsWith('components.')) {
               final parts = path.split('.');
+              if (_migrateGenericJointOverrideV5ToV6(ov, parts)) continue;
               if (parts.length >= 3) {
                 final reflected = _reflectOverrideValueV5ToV6(
                   parts[1],
@@ -373,12 +532,12 @@ Map<String, dynamic> _migrateV5ToV6(Map<String, dynamic> json) {
         camera['target'] = _reflectVec3ZList(camera['target'] as List);
       }
       // The orbit eye sits at target + (sin a, ., cos a) * r, so the
-      // reflected eye is azimuth pi - a (wrapped to [-pi, pi)).
-      if (camera['azimuth'] is num) {
-        var azimuth = math.pi - (camera['azimuth'] as num).toDouble();
-        azimuth -= 2 * math.pi * ((azimuth + math.pi) / (2 * math.pi)).floor();
-        camera['azimuth'] = azimuth;
-      }
+      // reflected eye is azimuth pi - a (wrapped to [-pi, pi)). An absent
+      // azimuth decodes as 0, so it migrates too.
+      final authored = camera['azimuth'];
+      var azimuth = math.pi - (authored is num ? authored.toDouble() : 0.0);
+      azimuth -= 2 * math.pi * ((azimuth + math.pi) / (2 * math.pi)).floor();
+      camera['azimuth'] = azimuth;
     }
   }
 

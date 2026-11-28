@@ -346,6 +346,25 @@ void main() {
       expect(shape.scale, Vector3(2, 1, 2));
     });
 
+    test('a legacy left-handed heightfield reverses its rows', () {
+      final doc = SceneDocument();
+      final encoded = encodePhysicsShape(
+        sim.HeightFieldShape(
+          width: 2,
+          depth: 3,
+          heights: Float32List.fromList([1, 2, 3, 4, 5, 6]),
+          scale: Vector3.all(1),
+        ),
+        doc,
+      );
+      final legacy = MapValue({
+        ...encoded.values,
+        'legacyLeftHanded': const BoolValue(true),
+      });
+      final shape = decodePhysicsShape(legacy, doc)! as sim.HeightFieldShape;
+      expect(shape.heights, orderedEquals([5.0, 6.0, 3.0, 4.0, 1.0, 2.0]));
+    });
+
     test('compound children keep their shapes and local poses', () {
       final pose = Matrix4.translationValues(0, 1.5, 0);
       final shape =

@@ -59,9 +59,38 @@ class GaussianSplats {
     double alphaCullThreshold = 1.0 / 255.0,
     int maxShDegree = 2,
     SplatColorSpace colorSpace = SplatColorSpace.displayReferred,
+  }) => _loadAsset(
+    assetPath,
+    format: format,
+    alphaCullThreshold: alphaCullThreshold,
+    maxShDegree: maxShDegree,
+    colorSpace: colorSpace,
+    mirrorZ: false,
+  );
+
+  /// Like [fromAsset], reflecting the set across its local `z = 0` plane on
+  /// decode. Loads splat files referenced by legacy left-handed `.fscene`
+  /// documents; not application API.
+  @internal
+  static Future<GaussianSplats> fromLegacyLeftHandedAsset(String assetPath) =>
+      _loadAsset(
+        assetPath,
+        alphaCullThreshold: 1.0 / 255.0,
+        maxShDegree: 2,
+        colorSpace: SplatColorSpace.displayReferred,
+        mirrorZ: true,
+      );
+
+  static Future<GaussianSplats> _loadAsset(
+    String assetPath, {
+    SplatFormat? format,
+    required double alphaCullThreshold,
+    required int maxShDegree,
+    required SplatColorSpace colorSpace,
+    required bool mirrorZ,
   }) async {
     final bytes = await rootBundle.load(assetPath);
-    return fromBytes(
+    return _decode(
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
       format:
           format ??
@@ -71,6 +100,7 @@ class GaussianSplats {
       alphaCullThreshold: alphaCullThreshold,
       maxShDegree: maxShDegree,
       colorSpace: colorSpace,
+      mirrorZ: mirrorZ,
     );
   }
 
@@ -81,6 +111,22 @@ class GaussianSplats {
     double alphaCullThreshold = 1.0 / 255.0,
     int maxShDegree = 2,
     SplatColorSpace colorSpace = SplatColorSpace.displayReferred,
+  }) => _decode(
+    bytes,
+    format: format,
+    alphaCullThreshold: alphaCullThreshold,
+    maxShDegree: maxShDegree,
+    colorSpace: colorSpace,
+    mirrorZ: false,
+  );
+
+  static Future<GaussianSplats> _decode(
+    Uint8List bytes, {
+    SplatFormat? format,
+    required double alphaCullThreshold,
+    required int maxShDegree,
+    required SplatColorSpace colorSpace,
+    required bool mirrorZ,
   }) async {
     final sniffed = sniffSplatFormat(bytes, fallback: format);
     final packed = await compute(decodeSplatsForIsolate, (
@@ -88,6 +134,7 @@ class GaussianSplats {
       format: sniffed,
       alphaCullThreshold: alphaCullThreshold,
       maxShDegree: maxShDegree,
+      mirrorZ: mirrorZ,
     ), debugLabel: 'decodeSplats');
     return GaussianSplats._(packed, colorSpace);
   }
