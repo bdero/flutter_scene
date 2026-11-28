@@ -36,7 +36,7 @@ float CocAt(float depth) {
     coc = max(coc, 0.0);
   }
   coc = clamp(coc, -coc_info.params0.z, coc_info.params0.w);
-  return abs(coc) < 1.0 ? 0.0 : coc;
+  return abs(coc) < 0.05 ? 0.0 : coc;
 }
 
 void main() {
