@@ -70,6 +70,50 @@ enum FmatBlending {
   /// (the output alpha is forced to zero, so the destination is never
   /// darkened). Allowed on `lit` and `unlit` alike.
   additive,
+
+  /// Drawn in the depth-sorted translucent pass with premultiplied multiply
+  /// blending (`dst * (src + (1 - srcA))`).
+  multiply,
+
+  /// Drawn in the depth-sorted translucent pass with subtractive darkening
+  /// (`dst - src`).
+  subtract,
+
+  /// Drawn in the depth-sorted translucent pass with component-wise minimum
+  /// blending (`min(src, dst)`).
+  min,
+
+  /// Drawn in the depth-sorted translucent pass with component-wise maximum
+  /// blending (`max(src, dst)`).
+  max,
+}
+
+/// Custom blend equation declared in a `.fmat` `blend_equation: { ... }` block.
+class FmatBlendEquation {
+  const FmatBlendEquation({
+    this.colorOp = 'add',
+    this.alphaOp = 'add',
+    this.srcColor = 'one',
+    this.dstColor = 'one_minus_src_alpha',
+    this.srcAlpha = 'one',
+    this.dstAlpha = 'one_minus_src_alpha',
+  });
+
+  final String colorOp;
+  final String alphaOp;
+  final String srcColor;
+  final String dstColor;
+  final String srcAlpha;
+  final String dstAlpha;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'color_op': colorOp,
+    'alpha_op': alphaOp,
+    'src_color': srcColor,
+    'dst_color': dstColor,
+    'src_alpha': srcAlpha,
+    'dst_alpha': dstAlpha,
+  };
 }
 
 /// Which triangle faces are culled.
@@ -311,6 +355,7 @@ class FmatMaterial {
     this.directionalLight = true,
     this.alphaToCoverage = false,
     this.alphaHash = false,
+    this.blendEquation,
   });
 
   final String name;
@@ -348,6 +393,7 @@ class FmatMaterial {
 
   final FmatShadingModel shadingModel;
   final FmatBlending blending;
+  final FmatBlendEquation? blendEquation;
   final FmatCulling culling;
   final bool depthWrite;
 

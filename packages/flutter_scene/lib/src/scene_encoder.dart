@@ -6,6 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart'
     show debugPrint, internal, kDebugMode, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
+    show applyMaterialBlendState;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -14,6 +16,7 @@ import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/fmat/material_registry.dart'
     show fmatSourcePathOf;
+import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/material/instance_attributes.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
@@ -2771,8 +2774,17 @@ base class SceneEncoder {
       ),
     );
 
+    MaterialBlendState? activeBlend;
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
+      final desiredBlend = record.material.blendState;
+      if (desiredBlend != activeBlend) {
+        applyMaterialBlendState(
+          _renderPass,
+          desiredBlend ?? MaterialBlendState.premultiplied,
+        );
+        activeBlend = desiredBlend;
+      }
       _renderPass.setDepthWriteEnable(record.material.translucentDepthWrite);
       // Set per record, like the depth write above, so a projection volume
       // drawn with `always` cannot leak that test into the next draw.
@@ -2868,7 +2880,16 @@ base class SceneEncoder {
       ),
     );
 
+    MaterialBlendState? activeBlend;
     for (final record in _displayReferredRecords) {
+      final desiredBlend = record.material.blendState;
+      if (desiredBlend != activeBlend) {
+        applyMaterialBlendState(
+          _renderPass,
+          desiredBlend ?? MaterialBlendState.premultiplied,
+        );
+        activeBlend = desiredBlend;
+      }
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),
       );

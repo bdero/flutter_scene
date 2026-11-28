@@ -1,4 +1,5 @@
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/render/draw_recorder.dart';
 import 'package:flutter_scene/src/render/render_stats.dart';
 
@@ -65,4 +66,71 @@ void drawIndexedCompat(
   } on NoSuchMethodError {
     (pass as dynamic).draw();
   }
+}
+
+gpu.BlendOperation? _nativeBlendOpByName(String name) {
+  for (final op in gpu.BlendOperation.values) {
+    if (op.name == name) return op;
+  }
+  return null;
+}
+
+gpu.BlendOperation _toGpuBlendOp(MaterialBlendOperation op) => switch (op) {
+  MaterialBlendOperation.add => gpu.BlendOperation.add,
+  MaterialBlendOperation.subtract => gpu.BlendOperation.subtract,
+  MaterialBlendOperation.reverseSubtract => gpu.BlendOperation.reverseSubtract,
+  // TODO(flutter-gpu-blend-minmax): wire native min/max directly once
+  // flutter_gpu exposes BlendOperation.min and BlendOperation.max.
+  MaterialBlendOperation.min =>
+    _nativeBlendOpByName('min') ?? gpu.BlendOperation.add,
+  MaterialBlendOperation.max =>
+    _nativeBlendOpByName('max') ?? gpu.BlendOperation.add,
+};
+
+/// Applies [state] to [pass] for [colorAttachmentIndex].
+///
+/// Uses standard `setColorBlendEquation` for add/subtract/reverseSubtract, and
+/// routes min/max through the WebGL2/WebGPU shim extension (falling back to a
+/// dynamic native enum probe on Impeller).
+void applyMaterialBlendState(
+  gpu.RenderPass pass,
+  MaterialBlendState state, {
+  int colorAttachmentIndex = 0,
+}) {
+  final srcColor = state.sourceColorFactor.toGpuBlendFactor();
+  final dstColor = state.destinationColorFactor.toGpuBlendFactor();
+  final srcAlpha = state.sourceAlphaFactor.toGpuBlendFactor();
+  final dstAlpha = state.destinationAlphaFactor.toGpuBlendFactor();
+  final needsExtended =
+      state.colorOperation == MaterialBlendOperation.min ||
+      state.colorOperation == MaterialBlendOperation.max ||
+      state.alphaOperation == MaterialBlendOperation.min ||
+      state.alphaOperation == MaterialBlendOperation.max;
+  if (needsExtended) {
+    try {
+      (pass as dynamic).setExtendedColorBlendEquation(
+        colorOp: state.colorOperation.index,
+        alphaOp: state.alphaOperation.index,
+        srcColor: srcColor,
+        dstColor: dstColor,
+        srcAlpha: srcAlpha,
+        dstAlpha: dstAlpha,
+        colorAttachmentIndex: colorAttachmentIndex,
+      );
+      return;
+    } on NoSuchMethodError {
+      // Native Impeller render pass falls through to standard equation probe.
+    }
+  }
+  pass.setColorBlendEquation(
+    gpu.ColorBlendEquation(
+      colorBlendOperation: _toGpuBlendOp(state.colorOperation),
+      sourceColorBlendFactor: srcColor,
+      destinationColorBlendFactor: dstColor,
+      alphaBlendOperation: _toGpuBlendOp(state.alphaOperation),
+      sourceAlphaBlendFactor: srcAlpha,
+      destinationAlphaBlendFactor: dstAlpha,
+    ),
+    colorAttachmentIndex: colorAttachmentIndex,
+  );
 }

@@ -75,7 +75,7 @@ final class WebGlRenderPass extends RenderPass {
   bool _finished = false;
 
   bool? _blendEnabled;
-  (BlendOperation, BlendOperation)? _blendOperations;
+  (int, int)? _blendOperations;
   (BlendFactor, BlendFactor, BlendFactor, BlendFactor)? _blendFactors;
   bool? _depthWriteEnabled;
   CompareFunction? _depthCompare;
@@ -921,34 +921,63 @@ final class WebGlRenderPass extends RenderPass {
     ColorBlendEquation equation, {
     int colorAttachmentIndex = 0,
   }) {
+    _applyBlendState(
+      _glBlendOp(equation.colorBlendOperation),
+      _glBlendOp(equation.alphaBlendOperation),
+      equation.sourceColorBlendFactor,
+      equation.destinationColorBlendFactor,
+      equation.sourceAlphaBlendFactor,
+      equation.destinationAlphaBlendFactor,
+    );
+  }
+
+  /// Internal extension supporting `min` (`3`) and `max` (`4`) blend operators
+  /// alongside standard `add` (`0`), `subtract` (`1`), and `reverseSubtract`
+  /// (`2`).
+  void setExtendedColorBlendEquation({
+    required int colorOp,
+    required int alphaOp,
+    required BlendFactor srcColor,
+    required BlendFactor dstColor,
+    required BlendFactor srcAlpha,
+    required BlendFactor dstAlpha,
+    int colorAttachmentIndex = 0,
+  }) {
+    _applyBlendState(
+      _glExtendedBlendOp(colorOp),
+      _glExtendedBlendOp(alphaOp),
+      srcColor,
+      dstColor,
+      srcAlpha,
+      dstAlpha,
+    );
+  }
+
+  void _applyBlendState(
+    int glColorOp,
+    int glAlphaOp,
+    BlendFactor srcColor,
+    BlendFactor dstColor,
+    BlendFactor srcAlpha,
+    BlendFactor dstAlpha,
+  ) {
     final gl = _gpuContext._gl;
-    if (_blendOperations?.$1 != equation.colorBlendOperation ||
-        _blendOperations?.$2 != equation.alphaBlendOperation) {
-      gl.blendEquationSeparate(
-        _glBlendOp(equation.colorBlendOperation),
-        _glBlendOp(equation.alphaBlendOperation),
-      );
-      _blendOperations = (
-        equation.colorBlendOperation,
-        equation.alphaBlendOperation,
-      );
+    if (_blendOperations?.$1 != glColorOp ||
+        _blendOperations?.$2 != glAlphaOp) {
+      gl.blendEquationSeparate(glColorOp, glAlphaOp);
+      _blendOperations = (glColorOp, glAlphaOp);
     }
-    if (_blendFactors?.$1 != equation.sourceColorBlendFactor ||
-        _blendFactors?.$2 != equation.destinationColorBlendFactor ||
-        _blendFactors?.$3 != equation.sourceAlphaBlendFactor ||
-        _blendFactors?.$4 != equation.destinationAlphaBlendFactor) {
+    if (_blendFactors?.$1 != srcColor ||
+        _blendFactors?.$2 != dstColor ||
+        _blendFactors?.$3 != srcAlpha ||
+        _blendFactors?.$4 != dstAlpha) {
       gl.blendFuncSeparate(
-        _glBlendFactor(equation.sourceColorBlendFactor),
-        _glBlendFactor(equation.destinationColorBlendFactor),
-        _glBlendFactor(equation.sourceAlphaBlendFactor),
-        _glBlendFactor(equation.destinationAlphaBlendFactor),
+        _glBlendFactor(srcColor),
+        _glBlendFactor(dstColor),
+        _glBlendFactor(srcAlpha),
+        _glBlendFactor(dstAlpha),
       );
-      _blendFactors = (
-        equation.sourceColorBlendFactor,
-        equation.destinationColorBlendFactor,
-        equation.sourceAlphaBlendFactor,
-        equation.destinationAlphaBlendFactor,
-      );
+      _blendFactors = (srcColor, dstColor, srcAlpha, dstAlpha);
     }
   }
 
@@ -1109,6 +1138,14 @@ final class WebGlRenderPass extends RenderPass {
         return web.WebGL2RenderingContext.FUNC_REVERSE_SUBTRACT;
     }
   }
+
+  static int _glExtendedBlendOp(int opIndex) => switch (opIndex) {
+    1 => web.WebGL2RenderingContext.FUNC_SUBTRACT,
+    2 => web.WebGL2RenderingContext.FUNC_REVERSE_SUBTRACT,
+    3 => web.WebGL2RenderingContext.MIN,
+    4 => web.WebGL2RenderingContext.MAX,
+    _ => web.WebGL2RenderingContext.FUNC_ADD,
+  };
 
   static int _glBlendFactor(BlendFactor f) {
     switch (f) {

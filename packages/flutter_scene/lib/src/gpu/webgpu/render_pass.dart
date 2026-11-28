@@ -393,6 +393,24 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     int colorAttachmentIndex = 0,
   }) => _state.setColorBlendEquation(equation, colorAttachmentIndex);
 
+  void setExtendedColorBlendEquation({
+    required int colorOp,
+    required int alphaOp,
+    required BlendFactor srcColor,
+    required BlendFactor dstColor,
+    required BlendFactor srcAlpha,
+    required BlendFactor dstAlpha,
+    int colorAttachmentIndex = 0,
+  }) => _state.setExtendedColorBlendEquation(
+    colorOp: colorOp,
+    alphaOp: alphaOp,
+    srcColor: srcColor,
+    dstColor: dstColor,
+    srcAlpha: srcAlpha,
+    dstAlpha: dstAlpha,
+    attachment: colorAttachmentIndex,
+  );
+
   @override
   void setDepthWriteEnable(bool enable) => _state.setDepthWriteEnable(enable);
 
