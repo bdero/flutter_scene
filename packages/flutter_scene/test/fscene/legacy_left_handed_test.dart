@@ -6,8 +6,10 @@
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/fscene/realize/resource_realizer.dart';
+import 'package:flutter_scene/src/geometry/primitives.dart';
 import 'package:flutter_scene/src/geometry/interleaved_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
 
 Uint8List _bytes(List<double> floats) =>
     Uint8List.sublistView(Float32List.fromList(floats));
@@ -144,6 +146,57 @@ void main() {
         uint32: true,
       );
       expect(Uint32List.sublistView(reversed32), [70000, 70000, 1, 2]);
+
+      // Each strip after a restart repeats its own first index.
+      final restarted = ResourceRealizer.reverseStripWinding(
+        Uint8List.sublistView(
+          Uint16List.fromList([0, 1, 2, 3, 0xFFFF, 4, 5, 6, 7]),
+        ),
+        uint32: false,
+      );
+      expect(Uint16List.sublistView(restarted), [
+        0, 0, 1, 2, 3, 0xFFFF, 4, 4, 5, 6, 7, //
+      ]);
+      final restarted32 = ResourceRealizer.reverseStripWinding(
+        Uint8List.sublistView(
+          Uint32List.fromList([0, 1, 2, 0xFFFFFFFF, 0xFFFFFFFF, 4, 5, 6]),
+        ),
+        uint32: true,
+      );
+      expect(Uint32List.sublistView(restarted32), [
+        0, 0, 1, 2, 0xFFFFFFFF, 0xFFFFFFFF, 4, 4, 5, 6, //
+      ]);
+    });
+
+    test('a legacy primitive reflects and keeps its old texture mapping', () {
+      final plane = buildPlaneArrays(
+        width: 2,
+        depth: 4,
+        segmentsX: 1,
+        segmentsZ: 1,
+      );
+      final legacyPlane = legacyLeftHandedArrays(plane, restoreU: false);
+      for (var i = 0; i < plane.positions.length; i += 3) {
+        expect(legacyPlane.positions[i], plane.positions[i]);
+        expect(legacyPlane.positions[i + 2], -plane.positions[i + 2]);
+      }
+      // The plane's mapping did not change, so its UVs pass through.
+      expect(legacyPlane.texCoords, plane.texCoords);
+      expect(legacyPlane.indices.sublist(0, 3), [
+        plane.indices[0],
+        plane.indices[2],
+        plane.indices[1],
+      ]);
+
+      final cuboid = buildCuboidArrays(Vector3.all(1), debugColors: true);
+      final legacyCuboid = legacyLeftHandedArrays(cuboid, restoreU: true);
+      for (var i = 0; i < cuboid.texCoords!.length; i += 2) {
+        expect(legacyCuboid.texCoords![i], 1 - cuboid.texCoords![i]);
+        expect(legacyCuboid.texCoords![i + 1], cuboid.texCoords![i + 1]);
+      }
+      // Colors ride their vertices, so a face's debug colors reflect with it.
+      expect(legacyCuboid.colors, cuboid.colors);
+      expect(legacyCuboid.normals![2], -cuboid.normals![2]);
     });
   });
 }

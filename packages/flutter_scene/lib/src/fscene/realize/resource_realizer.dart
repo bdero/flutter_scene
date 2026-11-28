@@ -519,7 +519,11 @@ class ResourceRealizer {
       throw FsceneFormatException('Resource $id is not a geometry');
     }
     final procedural = res.procedural;
-    if (procedural != null) return _buildProcedural(procedural);
+    if (procedural != null) {
+      return res.legacyLeftHanded || document.formatVersion < 6
+          ? _buildLegacyProcedural(procedural)
+          : _buildProcedural(procedural);
+    }
     return _buildPayloadGeometry(res);
   }
 
@@ -752,20 +756,36 @@ class ResourceRealizer {
     return Uint8List.sublistView(indices);
   }
 
-  /// A copy of triangle strip [indexBytes] with its first index repeated.
-  /// The degenerate triangle that adds shifts every later triangle's parity,
-  /// which reverses its winding.
+  /// A copy of triangle strip [indexBytes] with the first index of every
+  /// strip repeated. The degenerate triangle that adds shifts every later
+  /// triangle's parity, which reverses its winding. A primitive restart
+  /// (all bits set) begins a new strip, whose parity resets, so each strip
+  /// gets its own repeat.
   @visibleForTesting
   static Uint8List reverseStripWinding(
     Uint8List indexBytes, {
     required bool uint32,
   }) {
-    final width = uint32 ? 4 : 2;
-    if (indexBytes.lengthInBytes < width) return Uint8List.fromList(indexBytes);
-    final out = Uint8List(indexBytes.lengthInBytes + width);
-    out.setRange(0, width, indexBytes);
-    out.setRange(width, out.length, indexBytes);
-    return out;
+    // Copied so the views are aligned.
+    final aligned = Uint8List.fromList(indexBytes);
+    final List<int> source = uint32
+        ? aligned.buffer.asUint32List(0, aligned.lengthInBytes ~/ 4)
+        : aligned.buffer.asUint16List(0, aligned.lengthInBytes ~/ 2);
+    final restart = uint32 ? 0xFFFFFFFF : 0xFFFF;
+    final out = <int>[];
+    var stripStart = true;
+    for (final index in source) {
+      if (index == restart) {
+        stripStart = true;
+      } else if (stripStart) {
+        out.add(index);
+        stripStart = false;
+      }
+      out.add(index);
+    }
+    return Uint8List.sublistView(
+      uint32 ? Uint32List.fromList(out) : Uint16List.fromList(out),
+    );
   }
 
   /// A copy of triangle list [indexBytes] with each triangle's last two
@@ -960,6 +980,48 @@ class ResourceRealizer {
       ),
     IcosphereGeometrySpec(:final radius, :final subdivisions) =>
       IcosphereGeometry(radius: radius, subdivisions: subdivisions),
+  };
+
+  // A format 5 primitive, reflected into the right-handed world with the
+  // texture coordinates its builder had then.
+  Geometry _buildLegacyProcedural(ProceduralGeometry p) => switch (p) {
+    CuboidGeometrySpec(:final extents, :final debugColors) =>
+      CuboidGeometry.legacyLeftHanded(extents, debugColors: debugColors),
+    PlaneGeometrySpec(
+      :final width,
+      :final depth,
+      :final segmentsX,
+      :final segmentsZ,
+    ) =>
+      PlaneGeometry.legacyLeftHanded(
+        width: width,
+        depth: depth,
+        segmentsX: segmentsX,
+        segmentsZ: segmentsZ,
+      ),
+    SphereGeometrySpec(:final radius, :final segments, :final rings) =>
+      SphereGeometry.legacyLeftHanded(
+        radius: radius,
+        segments: segments,
+        rings: rings,
+      ),
+    TorusGeometrySpec(
+      :final radius,
+      :final tubeRadius,
+      :final radialSegments,
+      :final tubularSegments,
+    ) =>
+      TorusGeometry.legacyLeftHanded(
+        radius: radius,
+        tubeRadius: tubeRadius,
+        radialSegments: radialSegments,
+        tubularSegments: tubularSegments,
+      ),
+    IcosphereGeometrySpec(:final radius, :final subdivisions) =>
+      IcosphereGeometry.legacyLeftHanded(
+        radius: radius,
+        subdivisions: subdivisions,
+      ),
   };
 
   Material _buildMaterial(LocalId id) {
