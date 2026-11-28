@@ -59,6 +59,11 @@ struct MaterialInputs {
   // entries carry it.
   float parallax_sun_visibility;
 #endif
+#ifdef FLUTTER_SCENE_DEPTH_OVERRIDE
+  // Optional fragment depth written to gl_FragDepth when the material declares
+  // `writes_depth_override: true`. Defaults to gl_FragCoord.z.
+  float depth_override;
+#endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   // Advanced physical fields. These exist only in physical shader variants,
   // so standard/unlit materials keep their original interface and cost.
@@ -99,6 +104,9 @@ MaterialInputs InitMaterialInputs() {
   material.debug = vec3(0.0);
 #ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
   material.parallax_sun_visibility = 1.0;
+#endif
+#ifdef FLUTTER_SCENE_DEPTH_OVERRIDE
+  material.depth_override = gl_FragCoord.z;
 #endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   material.specular_color = vec3(1.0);
