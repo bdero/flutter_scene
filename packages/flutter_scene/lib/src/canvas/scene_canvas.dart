@@ -70,7 +70,8 @@ final class SceneCanvasStats {
   /// Paragraphs drawn on the GPU from a cached rasterization.
   int cachedText = 0;
 
-  /// Microseconds spent rendering segments and compositing them.
+  /// Microseconds spent rendering segments, compositing them and submitting
+  /// the frame's GPU work.
   int segmentMicros = 0;
 
   /// Microseconds spent recording new text rasterizations.
@@ -564,7 +565,13 @@ final class SceneCanvas implements ui.Canvas {
     final target = _wrappedCanvas;
     _flushSegment();
     target.restoreToCount(_baseSaveCount);
-    if (_gpuEnabled) _renderer.endFrame();
+    if (_gpuEnabled) {
+      _watch
+        ..reset()
+        ..start();
+      _renderer.endFrame();
+      stats.segmentMicros += _watch.elapsedMicroseconds;
+    }
     _target = null;
   }
 
