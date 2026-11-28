@@ -1,7 +1,9 @@
 // Glyph coverage for a material's text variant (FLUTTER_SCENE_TEXT): the
 // exact area of the pixel's footprint the glyph covers, from the varyings
 // TextVertex (flutter_scene_text.vert) writes and the curve lane's glyph
-// data. Runs in highp, then restores the including shader's default.
+// data. With FLUTTER_SCENE_TEXT_EFFECTS, the text's outline, shadow or glow
+// from the exact distance to its curves instead. Runs in highp, then
+// restores the including shader's default.
 
 precision highp float;
 
@@ -16,7 +18,7 @@ in highp vec3 v_pixel_to_em1;
 in highp vec3 v_pixel_to_em2;
 // The position in font units, interpolated.
 in highp vec2 v_em;
-#ifdef FLUTTER_SCENE_TEXT
+#ifdef FLUTTER_SCENE_TEXT_EFFECTS
 // Font units per local unit along the glyph's axes, for effect sizes.
 in highp float v_local_to_em;
 #endif
@@ -142,9 +144,31 @@ float TextCoverageInterpolated() {
   return TextShapeCoverage(em, box);
 }
 
+#if defined(FLUTTER_SCENE_TEXT) || defined(FLUTTER_SCENE_TEXT_EFFECTS)
+highp vec2 text_em;
+highp vec2 text_box;
+
+// Starts a text fragment: its footprint, taken in uniform control flow, and
+// the glyph's coverage of it.
+// TODO(text-stem-darkening): darken stems of small scene-referred text,
+// which takes linear coverage with no gamma.
+float TextBegin() {
+  TextFootprint(text_em, text_box);
+  return TextShapeCoverage(text_em, text_box);
+}
+#endif
+
 #ifdef FLUTTER_SCENE_TEXT
-// The text's effects, drawn beneath its glyphs in the same draw. Colors are
-// linear and premultiplied; lengths are local units.
+// Ends a text variant's fragment: the shaded color, premultiplied, cut to
+// the glyph's coverage. Effects draw beneath it on their own.
+vec4 TextFinish(vec4 color, float coverage) {
+  return color * coverage;
+}
+#endif
+
+#ifdef FLUTTER_SCENE_TEXT_EFFECTS
+// The text's effects. Colors are premultiplied, linear or, for a
+// display-referred text, display values; lengths are local units.
 uniform TextEffectInfo {
   vec4 outline_color;
   vec4 shadow_color;
@@ -155,18 +179,6 @@ uniform TextEffectInfo {
   vec4 shadow_offset;
 }
 text_effect;
-
-highp vec2 text_em;
-highp vec2 text_box;
-
-// Starts a text variant's fragment: its footprint, taken in uniform control
-// flow, and the glyph's coverage of it.
-// TODO(text-stem-darkening): darken stems of small scene-referred text,
-// which takes linear coverage with no gamma.
-float TextBegin() {
-  TextFootprint(text_em, text_box);
-  return TextShapeCoverage(text_em, text_box);
-}
 
 // The text's shadow with its outline over it at this pixel, premultiplied.
 // TODO(text-effect-records): per-span effects as records in the glyph data.
@@ -192,13 +204,6 @@ vec4 TextEffects() {
     }
   }
   return result;
-}
-
-// Ends a text variant's fragment: the shaded color, premultiplied, cut to
-// the glyph's coverage and laid over its effects.
-vec4 TextFinish(vec4 color, float coverage) {
-  vec4 face = color * coverage;
-  return face + TextEffects() * (1.0 - face.a);
 }
 #endif
 

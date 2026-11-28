@@ -163,4 +163,20 @@ void main() {
     expect(none.reach, 0);
     expect(none.info[11], 0);
   });
+
+  test('effects for display-referred text pack display values', () {
+    const outline = TextOutline(width: 1, color: 0x80808080);
+    final linear = packTextEffects(outline, null, 1).info;
+    final display = packTextEffects(
+      outline,
+      null,
+      1,
+      displayReferred: true,
+    ).info;
+    final alpha = 0x80 / 255;
+    expect(display[0], closeTo(0x80 / 255 * alpha, 1e-6));
+    expect(display[3], closeTo(alpha, 1e-6));
+    // 0x80 decodes to about 0.216 in linear light.
+    expect(linear[0], closeTo(0.2159 * alpha, 1e-3));
+  });
 }

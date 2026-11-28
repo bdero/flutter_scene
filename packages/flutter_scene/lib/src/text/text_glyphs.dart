@@ -244,21 +244,25 @@ final class TextShadow {
   final int color;
 }
 
-/// The `TextEffectInfo` block the text variants read for [outline] and
+/// The `TextEffectInfo` block `TextEffectFragment` reads for [outline] and
 /// [shadow] at [scale] local units per layout unit, and how far the effects
-/// reach past the glyphs in local units.
+/// reach past the glyphs in local units. Colors are linear, or display
+/// values for a [displayReferred] text.
 @internal
 ({Float32List info, double reach}) packTextEffects(
   TextOutline? outline,
   TextShadow? shadow,
-  double scale,
-) {
+  double scale, {
+  bool displayReferred = false,
+}) {
   final info = Float32List(16);
+  double channel(int value) =>
+      displayReferred ? value / 255 : TextGlyphs._linear(value);
   void color(int at, int argb) {
     final a = ((argb >> 24) & 0xff) / 255;
-    info[at] = TextGlyphs._linear((argb >> 16) & 0xff) * a;
-    info[at + 1] = TextGlyphs._linear((argb >> 8) & 0xff) * a;
-    info[at + 2] = TextGlyphs._linear(argb & 0xff) * a;
+    info[at] = channel((argb >> 16) & 0xff) * a;
+    info[at + 1] = channel((argb >> 8) & 0xff) * a;
+    info[at + 2] = channel(argb & 0xff) * a;
     info[at + 3] = a;
   }
 
@@ -460,12 +464,9 @@ bool get _withoutCanvas => loadedCanvasShaderLibrary == null;
 /// [surface] before binding it with the glyph data of [page].
 @internal
 class TextGlyphMaterial extends Material {
-  TextGlyphMaterial(this.surface, this.page, {Float32List? effects})
-    : effects = effects ?? _noEffects {
+  TextGlyphMaterial(this.surface, this.page) {
     name = surface.name;
   }
-
-  static final Float32List _noEffects = Float32List(16);
 
   /// The material shading the glyphs, which must support text
   /// ([Material.supportsTextGlyphs]).
@@ -473,9 +474,6 @@ class TextGlyphMaterial extends Material {
 
   /// The glyph data page the quads read.
   final GlyphDataPage page;
-
-  /// The `TextEffectInfo` block (see [packTextEffects]).
-  final Float32List effects;
 
   // A linear sampler leaves float glyph data incomplete on WebGL2.
   static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
@@ -566,12 +564,7 @@ class TextGlyphMaterial extends Material {
       ..modelScaleZ = modelScaleZ;
     _asText(lighting, () {
       surface.bind(pass, transientsBuffer, lighting);
-      final shader = surface.fragmentShaderForLighting(lighting);
-      _bindGlyphData(pass, shader);
-      pass.bindUniform(
-        shader.cachedUniformSlot('TextEffectInfo'),
-        transientsBuffer.emplace(scratchBytesOf(effects)),
-      );
+      _bindGlyphData(pass, surface.fragmentShaderForLighting(lighting));
     });
   }
 
@@ -703,6 +696,110 @@ class TextColorGlyphMaterial extends Material {
     required vm.Vector3 cameraForward,
     bool orthographic = false,
   }) => _bindPage(pass, shader);
+
+  void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {
+    pass.bindTexture(
+      shader.cachedUniformSlot('glyph_data'),
+      page.texture,
+      sampler: TextGlyphMaterial._nearest,
+    );
+  }
+}
+
+/// Draws a text's outline, shadow or glow (`TextEffectFragment`) over glyph
+/// quads expanded by the effects' reach, beneath the glyphs, ordered and
+/// culled like the text's [surface] material.
+///
+/// It must draw before the glyphs it sits under: the text gives its effect
+/// quads the same bounds as its glyph quads and creates them first, so the
+/// translucent sort's tree-order tie-break keeps them below.
+// TODO(text-effect-shadows): cast shadows shaped by the effects.
+@internal
+class TextEffectMaterial extends Material {
+  TextEffectMaterial(
+    this.surface,
+    this.page, {
+    required this.linearEffects,
+    required this.displayEffects,
+  }) {
+    name = surface.name;
+    setFragmentShaderName('TextEffectFragment');
+  }
+
+  /// The text's material, whose ordering state the effects share.
+  final Material surface;
+
+  /// The glyph data page the quads read.
+  final GlyphDataPage page;
+
+  /// The `TextEffectInfo` block with linear colors (see [packTextEffects]).
+  final Float32List linearEffects;
+
+  /// The same block with display values, for a display-referred [surface].
+  final Float32List displayEffects;
+
+  @override
+  bool isOpaque() => false;
+
+  @override
+  gpu.CullMode get renderCullMode => surface.renderCullMode;
+
+  @override
+  double get depthBias => surface.depthBias;
+
+  @override
+  int get depthLayer => surface.depthLayer;
+
+  @override
+  gpu.CompareFunction get depthCompare => surface.depthCompare;
+
+  @override
+  double get renderOrder => surface.renderOrder;
+
+  @override
+  set renderOrder(double value) => surface.renderOrder = value;
+
+  @override
+  MaterialBlending get blending => surface.blending;
+
+  @override
+  set blending(MaterialBlending value) => surface.blending = value;
+
+  @override
+  bool get displayReferred => surface.displayReferred;
+
+  @override
+  bool get awaitsDeferredResources => _awaitsCanvas;
+
+  @override
+  bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
+
+  @override
+  void bind(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    Lighting lighting,
+  ) {
+    super.bind(pass, transientsBuffer, lighting);
+    final shader = fragmentShaderForLighting(lighting);
+    _bindPage(pass, shader);
+    pass.bindUniform(
+      shader.cachedUniformSlot('TextEffectInfo'),
+      transientsBuffer.emplace(
+        scratchBytesOf(
+          surface.displayReferred ? displayEffects : linearEffects,
+        ),
+      ),
+    );
+  }
+
+  @override
+  gpu.Shader? get objectMaskShader =>
+      loadedCanvasShaderLibrary?['TextMaskFragment'];
+
+  @override
+  void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
+      _bindPage(pass, shader);
 
   void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {
     pass.bindTexture(

@@ -29,7 +29,7 @@ import 'package:flutter_scene/src/text/text_glyphs.dart';
 /// texture stretches across the whole text, and the second set spans each
 /// glyph.
 ///
-/// [outline] and [shadow] draw beneath the glyphs in the same draw: an
+/// [outline] and [shadow] draw beneath the glyphs in their own draws: an
 /// outline crisp at any scale, and a soft shadow or glow from the glyphs'
 /// exact distance field.
 ///
@@ -176,6 +176,12 @@ class TextComponent extends MeshComponent {
     );
     final surface = _surfaceFor(_material);
     final effects = packTextEffects(_outline, _shadow, _layoutScale);
+    final displayEffects = packTextEffects(
+      _outline,
+      _shadow,
+      _layoutScale,
+      displayReferred: true,
+    ).info;
     final reach = effects.reach;
     final glyphBounds = glyphs.bounds;
     // Culling sees the effects too.
@@ -189,24 +195,38 @@ class TextComponent extends MeshComponent {
       ...glyphs.pages.keys,
       ...glyphs.colorPages.keys,
     }.toList(growable: false);
+    // Every effect draws before every glyph. Effect and glyph quads share
+    // their bounds, so they tie in the translucent sort and keep this order.
     mesh = Mesh.primitives(
       primitives: [
+        if (reach > 0)
+          for (final MapEntry(key: page, value: records)
+              in glyphs.pages.entries)
+            MeshPrimitive(
+              TextGlyphGeometry(
+                records,
+                glyphs.uvBox,
+                bounds,
+                effectReach: reach,
+              ),
+              TextEffectMaterial(
+                surface,
+                page,
+                linearEffects: effects.info,
+                displayEffects: displayEffects,
+              ),
+            ),
         for (final MapEntry(key: page, value: records) in glyphs.pages.entries)
           MeshPrimitive(
-            TextGlyphGeometry(
-              records,
-              glyphs.uvBox,
-              bounds,
-              effectReach: reach,
-            ),
-            TextGlyphMaterial(surface, page, effects: effects.info),
+            TextGlyphGeometry(records, glyphs.uvBox, bounds),
+            TextGlyphMaterial(surface, page),
           ),
         // TODO(text-color-glyph-effects): outlines and shadows under color
         // glyphs.
         for (final MapEntry(key: page, value: records)
             in glyphs.colorPages.entries)
           MeshPrimitive(
-            TextGlyphGeometry(records, glyphs.uvBox, glyphs.bounds),
+            TextGlyphGeometry(records, glyphs.uvBox, bounds),
             TextColorGlyphMaterial(surface, page),
           ),
       ],
