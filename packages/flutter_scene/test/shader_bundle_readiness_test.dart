@@ -7,10 +7,13 @@ library;
 
 import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
@@ -82,6 +85,10 @@ void main() {
     // A probe that drifted from the real entry name would fail every load.
     expect(baseShaderBundleProbeName, 'UnskinnedVertex');
     expect(physicalBundleProbeName, 'PhysicalOpaque');
+    final canvas =
+        jsonDecode(File('shaders/canvas.shaderbundle.json').readAsStringSync())
+            as Map<String, dynamic>;
+    expect(canvas, contains(canvasBundleProbeName));
   });
 
   test('a bundle built only for another platform does not resolve', () async {

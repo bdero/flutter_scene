@@ -6,32 +6,30 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 
-import 'package:scene_world_3d/src/render/depth_raster.dart';
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
-import 'package:scene_core/src/generated_assets/generated_assets.dart'
-    show debugViewsEntrySuffix, engineAssetPackage;
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/geometry/geometry.dart';
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
-import 'package:scene_world_3d/src/light.dart';
-import 'package:scene_world_3d/src/material/blend_state.dart';
-import 'package:scene_world_3d/src/material/dfg_lut.dart';
-import 'package:scene_world_3d/src/material/dfg_lut_data.dart';
+import 'package:flutter_scene/src/engine_shader_libraries.dart';
+import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
+import 'package:flutter_scene/src/generated_assets/generated_assets.dart'
+    show debugViewsEntrySuffix;
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/geometry/geometry.dart';
+import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
+import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/dfg_lut.dart';
+import 'package:flutter_scene/src/material/dfg_lut_data.dart';
 
-import 'package:scene_world_3d/src/material/environment.dart';
-import 'package:scene_world_3d/src/material/instance_attributes.dart';
-import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/material/unlit_material.dart';
-import 'package:scene_world_3d/src/material/vertex_attributes.dart';
-import 'package:scene_world_3d/src/render/custom_render_pass.dart';
-import 'package:scene_world_3d/src/render/planar_reflection.dart';
-import 'package:scene_world_3d/src/render_texture.dart';
-import 'package:scene_world_3d/src/shaders.dart';
-import 'package:scene_world_3d/src/material/parallax_shaders.dart'
-    show isParallaxEntryName, loadedParallaxShaderLibrary;
-import 'package:scene_world_3d/src/texture/texture2d.dart';
-import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:flutter_scene/src/material/environment.dart';
+import 'package:flutter_scene/src/material/instance_attributes.dart';
+import 'package:flutter_scene/src/material/physically_based_material.dart';
+import 'package:flutter_scene/src/material/unlit_material.dart';
+import 'package:flutter_scene/src/material/vertex_attributes.dart';
+import 'package:flutter_scene/src/render/custom_render_pass.dart';
+import 'package:flutter_scene/src/render/planar_reflection.dart';
+import 'package:flutter_scene/src/render_texture.dart';
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 int _sceneInputsRevision = 0;
 
@@ -1162,15 +1160,10 @@ final Expando<String> _baseShaderNames = Expando('base shader name');
 final Expando<gpu.Shader> _debugViewsTwins = Expando('debug views twin');
 
 gpu.Shader? _baseShader(String name) {
-  final shader = _engineLibraryFor(name)?[name];
+  final shader = engineShaderLibraryFor(name)?[name];
   if (shader != null) _baseShaderNames[shader] = name;
   return shader;
 }
-
-// The parallax entries live in their own lazily loaded bundle, null until it
-// loads.
-gpu.ShaderLibrary? _engineLibraryFor(String name) =>
-    isParallaxEntryName(name) ? loadedParallaxShaderLibrary : baseShaderLibrary;
 
 gpu.Shader _debugViewsTwin(gpu.Shader shader) {
   final cached = _debugViewsTwins[shader];
@@ -1179,7 +1172,7 @@ gpu.Shader _debugViewsTwin(gpu.Shader shader) {
   final twin =
       (name == null
           ? null
-          : _engineLibraryFor(name)?['$name$debugViewsEntrySuffix']) ??
+          : engineShaderLibraryFor(name)?['$name$debugViewsEntrySuffix']) ??
       shader;
   return _debugViewsTwins[shader] = twin;
 }

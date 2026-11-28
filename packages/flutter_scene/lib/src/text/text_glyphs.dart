@@ -5,6 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show
+        canvasShaderLibraryPending,
+        canvasShadersReady,
+        loadedCanvasShaderLibrary;
 import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
@@ -19,7 +24,6 @@ import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart'
     show currentSceneEncoderViewport;
-import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/text/color_glyph_cache.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 
@@ -283,11 +287,6 @@ final class TextShadow {
 /// Its own vertex stage writes the standard varyings plus the glyph
 /// varyings, so it draws under a material's text variant (see
 /// [TextGlyphMaterial]).
-// TODO(canvas-bundle): the canvas and text shaders (TextVertex, the text
-// variants, TextDepthFragment, the canvas glyph and quad stages) ride the
-// base bundle; move them into a lazily loaded canvas bundle behind a hook
-// feature flag, as the physical materials load, so an app that draws no 2D
-// or text carries none of their entries.
 @internal
 class TextGlyphGeometry extends Geometry {
   TextGlyphGeometry(
@@ -296,7 +295,7 @@ class TextGlyphGeometry extends Geometry {
     vm.Aabb3? bounds, {
     this.effectReach = 0,
   }) {
-    setVertexShader(baseShaderLibrary['TextVertex']!);
+    setVertexShaderName('TextVertex');
     final quad = _sharedQuad();
     setVertices(quad.vertices, 4);
     setIndices(quad.indices, gpu.IndexType.int16);
@@ -446,6 +445,12 @@ final VertexLayoutDescriptor _kTextLayout = VertexLayoutDescriptor(
   ],
 );
 
+// Glyph quads draw from the canvas bundle, which loads on first use. While
+// it loads a scene holds its frame, and the quads draw nothing until it
+// arrives (or ever, in a build that left it out).
+bool get _awaitsCanvas => !canvasShadersReady() && canvasShaderLibraryPending;
+bool get _withoutCanvas => loadedCanvasShaderLibrary == null;
+
 /// Draws a [surface] material over glyph quads in its text variant: the
 /// same shading, multiplied by each pixel's glyph coverage, blended in the
 /// translucent pass and casting glyph-shaped shadows.
@@ -511,10 +516,11 @@ class TextGlyphMaterial extends Material {
   bool get participatesInDebugViews => surface.participatesInDebugViews;
 
   @override
-  bool get awaitsDeferredResources => surface.awaitsDeferredResources;
+  bool get awaitsDeferredResources =>
+      _awaitsCanvas || surface.awaitsDeferredResources;
 
   @override
-  bool get drawsNothing => surface.drawsNothing;
+  bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
 
   @override
   bool get displayReferred => surface.displayReferred;
@@ -563,7 +569,8 @@ class TextGlyphMaterial extends Material {
   }
 
   @override
-  gpu.Shader? get objectMaskShader => baseShaderLibrary['TextMaskFragment'];
+  gpu.Shader? get objectMaskShader =>
+      loadedCanvasShaderLibrary?['TextMaskFragment'];
 
   @override
   void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
@@ -572,7 +579,7 @@ class TextGlyphMaterial extends Material {
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
       kind == DepthSurfaceKind.shadow
-      ? baseShaderLibrary['TextDepthFragment']
+      ? (loadedCanvasShaderLibrary?['TextDepthFragment'])
       : null;
 
   @override
@@ -624,6 +631,12 @@ class TextColorGlyphMaterial extends Material {
   bool isOpaque() => false;
 
   @override
+  bool get awaitsDeferredResources => _awaitsCanvas;
+
+  @override
+  bool get drawsNothing => _withoutCanvas || surface.drawsNothing;
+
+  @override
   bool get castsShadowWhenTranslucent => true;
 
   @override
@@ -656,7 +669,7 @@ class TextColorGlyphMaterial extends Material {
 
   @override
   gpu.Shader? get objectMaskShader =>
-      baseShaderLibrary['TextColorMaskFragment'];
+      loadedCanvasShaderLibrary?['TextColorMaskFragment'];
 
   @override
   void bindObjectMask(gpu.RenderPass pass, gpu.Shader shader) =>
@@ -665,7 +678,7 @@ class TextColorGlyphMaterial extends Material {
   @override
   gpu.Shader? depthSurfaceShader(DepthSurfaceKind kind) =>
       kind == DepthSurfaceKind.shadow
-      ? baseShaderLibrary['TextColorDepthFragment']
+      ? (loadedCanvasShaderLibrary?['TextColorDepthFragment'])
       : null;
 
   @override

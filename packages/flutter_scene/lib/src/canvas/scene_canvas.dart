@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/earcut.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
@@ -18,7 +20,8 @@ import 'package:vector_math/vector_math_64.dart' as vm;
 /// GPU.
 enum SceneCanvasFallback {
   /// A call with no GPU path yet (paths, pictures, shadows, vertices, rounded
-  /// shapes), or text the first frame it appears at a scale.
+  /// shapes), text the first frame it appears at a scale, or any call while
+  /// the engine or its 2D shaders are still loading.
   call,
 
   /// A paint with a shader, filter, mask, inverted colors, a stroke, or a
@@ -525,7 +528,7 @@ final class SceneCanvas implements ui.Canvas {
         pixelRatio ??
         (ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0) *
             (scale > 0 ? scale : 1);
-    _gpuEnabled = Scene.isReadyToRender;
+    _gpuEnabled = Scene.isReadyToRender && canvasShadersReady();
     if (_gpuEnabled) {
       _renderer.beginFrame();
       probeEngineShapes();

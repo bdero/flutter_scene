@@ -15,7 +15,12 @@ enum MaterialFeature {
   parallaxOcclusion('parallax_occlusion'),
 
   /// Silhouette parallax (`PhysicallyBasedMaterial.parallaxSilhouette`).
-  parallaxSilhouette('parallax_silhouette');
+  parallaxSilhouette('parallax_silhouette'),
+
+  /// Text and 2D drawing: glyphs in the scene, the text variants of the
+  /// built-in materials, and the 2D canvas. Off draws no text and sends 2D
+  /// canvas calls to Flutter's own canvas.
+  canvas('canvas');
 
   const MaterialFeature(this.key);
 

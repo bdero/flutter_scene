@@ -277,6 +277,8 @@ Future<void> buildBundledPhysicalMaterials({
       compiledOutMaterialFeatures.contains(MaterialFeature.parallaxOcclusion)
       ? const {}
       : const {'PhysicalOpaque'},
+  // Text twins are drawn only with the canvas bundle's glyph shaders.
+  textVariants: !compiledOutMaterialFeatures.contains(MaterialFeature.canvas),
   sourceRoot: sourceRoot,
   owner: owner,
   pruneGeneratedTree: pruneGeneratedTree,
@@ -295,6 +297,7 @@ Future<void> _buildMaterials({
   bool generateShadowVariants = false,
   Set<String> lightmapVariantMaterials = const {},
   Set<String> parallaxVariantMaterials = const {},
+  bool textVariants = true,
   Uri? sourceRoot,
   String? owner,
   bool pruneGeneratedTree = true,
@@ -433,7 +436,8 @@ Future<void> _buildMaterials({
       'lighting_off='
       '${describeCompiledOutLightingFeatures(compiledOutLightingFeatures)} '
       'lightmaps=${(lightmapVariantMaterials.toList()..sort()).join(',')} '
-      'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')}',
+      'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')} '
+      'text=$textVariants',
     ),
   );
   for (final materialPath in materialPaths) {
@@ -532,6 +536,7 @@ Future<void> _buildMaterials({
         generateParallaxVariant:
             parallaxVariantMaterials.contains(entryName) &&
             compiled.material.shadingModel != FmatShadingModel.unlit,
+        generateTextVariant: textVariants,
         debugViews: debugViews,
         compiledOutLightingFeatures: compiledOutLightingFeatures,
       );
@@ -572,7 +577,9 @@ Future<void> _buildMaterials({
         };
       });
 
-      sidecars[entryName] = compiled.sidecar;
+      sidecars[entryName] = textVariants
+          ? compiled.sidecar
+          : ({...compiled.sidecar}..remove('text'));
       materialSources[entryName] = materialPath;
     }
 
@@ -766,6 +773,7 @@ Map<String, String> emitFragmentShaderVariants(
   required bool generateShadowVariant,
   bool generateLightmapVariant = false,
   bool generateParallaxVariant = false,
+  bool generateTextVariant = true,
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
 }) {
@@ -794,20 +802,21 @@ Map<String, String> emitFragmentShaderVariants(
   };
   // A text variant takes the shadow and radiance axes but never a lightmap,
   // since glyph quads carry no lightmap coordinates.
-  if (material.text) byLightmap[textEntryName(entryName)] = base;
+  final text = material.text && generateTextVariant;
+  if (text) byLightmap[textEntryName(entryName)] = base;
   final textEntries = <String>{};
   // The unsuffixed entry is the no-shadow fast path. The Shadow entry keeps
   // the complete sampler layout used when the scene binds a shadow atlas.
   final byShadow = <String, List<String>>{};
   byLightmap.forEach((name, defines) {
-    final text = material.text && name == textEntryName(entryName);
+    final isText = text && name == textEntryName(entryName);
     if (generateShadowVariant) {
       byShadow[name] = [...defines, 'FLUTTER_SCENE_SKIP_SHADOWS'];
       byShadow['${name}Shadow'] = defines;
-      if (text) textEntries.addAll([name, '${name}Shadow']);
+      if (isText) textEntries.addAll([name, '${name}Shadow']);
     } else {
       byShadow[name] = defines;
-      if (text) textEntries.add(name);
+      if (isText) textEntries.add(name);
     }
   });
   // Cutouts emit all depth passes; opaque lit/physical materials emit

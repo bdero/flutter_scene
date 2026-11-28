@@ -1,0 +1,78 @@
+{
+  "CanvasQuadVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_quad.vert"
+  },
+  "CanvasQuadFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_quad.frag"
+  },
+  "CanvasShapeVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_shape.vert"
+  },
+  "CanvasShapeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_shape.frag"
+  },
+  "CanvasGlyphVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_glyph.vert"
+  },
+  "CanvasGlyphFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_glyph.frag"
+  },
+  "CanvasColorGlyphFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_color_glyph.frag"
+  },
+  "CanvasTextAtlasFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_text_atlas.frag"
+  },
+  "TextVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_text.vert"
+  },
+  "TextDepthFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_depth.frag"
+  },
+  "TextMaskFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_mask.frag"
+  },
+  "TextColorFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_color.frag"
+  },
+  "TextColorDepthFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_color_depth.frag"
+  },
+  "TextColorMaskFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_text_color_mask.frag"
+  },
+  "UnlitTextFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_unlit_text.frag"
+  },
+  "StandardTextFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_standard_text.frag"
+  },
+  "StandardTextCubeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_standard_text_cube.frag"
+  },
+  "StandardTextNoShadowFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_standard_text_no_shadow.frag"
+  },
+  "StandardTextNoShadowCubeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_standard_text_no_shadow_cube.frag"
+  }
+}

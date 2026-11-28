@@ -86,7 +86,7 @@ class Atlas {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Scene.initializeStaticResources();
+  await Scene.preload(physicalMaterials: false, canvas: true);
   final image = await _buildAtlasImage();
   // Wrap the image's own texture when the backend allows it (no copy, and
   // premultiplied like every Flutter image); otherwise upload straight alpha.

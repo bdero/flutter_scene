@@ -168,7 +168,7 @@ Future<void> captureDemo({
     }
   }
   final (scene, turn) = await _demoScene(fonts, boldFamily);
-  await Scene.preload();
+  await Scene.preload(canvas: true);
   for (final t in [0.0, 2.2]) {
     turn.localTransform = _turn(t);
     // A few renders, so assets that load on first use are in.

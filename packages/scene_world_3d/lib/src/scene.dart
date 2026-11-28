@@ -53,6 +53,11 @@ import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
 import 'light.dart';
+import 'canvas/canvas_shaders.dart'
+    show
+        canvasShaderLibraryLoad,
+        canvasShaderLibraryPending,
+        initializeCanvasShaderLibrary;
 import 'material/environment.dart';
 import 'material/material.dart';
 import 'material/physical_material_variant.dart'
@@ -401,7 +406,8 @@ base class Scene implements SceneGraph {
   /// extensions (clearcoat, sheen, transmission, and the rest) and
   /// [ShadowCatcherMaterial]. [parallaxOcclusion] loads the shaders behind
   /// [PhysicallyBasedMaterial.parallaxScale], which load only when asked for
-  /// since few scenes use them. [smaa] loads the tables
+  /// since few scenes use them. [canvas] loads the shaders text and 2D
+  /// drawing use, likewise loaded only when asked for. [smaa] loads the tables
   /// [AntiAliasingMode.smaa] needs. [compute] loads the compute shaders
   /// behind [IrradianceFeed.rayTraced] and compute skinning, where the device
   /// supports compute. Without this, a scene holds its last frame while one
@@ -419,6 +425,7 @@ base class Scene implements SceneGraph {
   static Future<void> preload({
     bool physicalMaterials = true,
     bool parallaxOcclusion = false,
+    bool canvas = false,
     bool smaa = false,
     bool compute = false,
   }) async {
@@ -426,6 +433,7 @@ base class Scene implements SceneGraph {
       initializeStaticResources(),
       if (physicalMaterials) initializePhysicalMaterialResources(),
       if (parallaxOcclusion) initializeParallaxShaderLibrary(),
+      if (canvas) initializeCanvasShaderLibrary(),
       if (smaa) SmaaPass.initializeStaticResources(),
       if (compute) EngineComputeShaders.whenLoaded(),
       ?stageInterfacesLoad,
@@ -449,10 +457,13 @@ base class Scene implements SceneGraph {
   static bool _awaitsDeferredResources(Material material) =>
       material.awaitsDeferredResources;
 
-  // Whether one of this scene's materials is waiting on the physical or
-  // parallax bundle. Only walks the materials while a load is in flight.
+  // Whether one of this scene's materials is waiting on the physical,
+  // parallax or canvas bundle. Only walks the materials while a load is in
+  // flight.
   bool get _awaitingPhysicalResources =>
-      (physicalMaterialResourcesPending || parallaxShaderLibraryPending) &&
+      (physicalMaterialResourcesPending ||
+          parallaxShaderLibraryPending ||
+          canvasShaderLibraryPending) &&
       renderScene.anyMaterial(_awaitsDeferredResources);
 
   // Whether one of this scene's materials is waiting on the shader reflection
@@ -474,6 +485,7 @@ base class Scene implements SceneGraph {
     final parallax = _awaitingPhysicalResources
         ? parallaxShaderLibraryLoad
         : null;
+    final canvas = _awaitingPhysicalResources ? canvasShaderLibraryLoad : null;
     final interfaces = _awaitingStageInterfaces ? stageInterfacesLoad : null;
     final wantsSmaa =
         effectiveAntiAliasingMode == AntiAliasingMode.smaa ||
@@ -488,7 +500,14 @@ base class Scene implements SceneGraph {
     final compute = _wantsTracedIrradiance
         ? EngineComputeShaders.whenLoaded()
         : null;
-    await Future.wait([?physical, ?parallax, ?interfaces, ?smaa, ?compute]);
+    await Future.wait([
+      ?physical,
+      ?parallax,
+      ?canvas,
+      ?interfaces,
+      ?smaa,
+      ?compute,
+    ]);
   }
 
   bool get _wantsTracedIrradiance =>

@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/frame_transients.dart';
@@ -53,7 +55,9 @@ final class CanvasRenderer {
   /// Draws [records] into [canvas] over [area].
   ///
   /// [pixelRatio] defaults to the implicit view's device pixel ratio. Nothing
-  /// draws until [Scene.initializeStaticResources] has completed.
+  /// draws until [Scene.initializeStaticResources] has completed and the 2D
+  /// shaders have loaded, which the first call starts (`Scene.preload` with
+  /// `canvas: true` loads them up front).
   ///
   /// [transform], when given, maps layer space before the area's own
   /// mapping, so records can be drawn in perspective. Only its x, y and w
@@ -67,7 +71,9 @@ final class CanvasRenderer {
     ui.FilterQuality filterQuality = ui.FilterQuality.low,
     vm.Matrix4? transform,
   }) {
-    if (!Scene.isReadyToRender || area.isEmpty) return;
+    if (!Scene.isReadyToRender || !canvasShadersReady() || area.isEmpty) {
+      return;
+    }
     beginFrame();
     final segment = renderSegment(
       records,

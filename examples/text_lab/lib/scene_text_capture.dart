@@ -117,7 +117,7 @@ Future<void> captureSceneText(String dir) async {
     position: vm.Vector3(0, 2.2, -6.5),
     target: vm.Vector3(0, 0.9, 0),
   );
-  await Scene.preload();
+  await Scene.preload(canvas: true);
   for (var k = 0; k < 6; k++) {
     scene.update(1 / 60);
     final recorder = ui.PictureRecorder();

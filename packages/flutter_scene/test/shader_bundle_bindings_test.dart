@@ -46,9 +46,13 @@ Future<Map<String, Object?>> _reflect(
 
 void main() {
   test('every bundled shader keeps all of its declared samplers', () async {
-    final manifest =
-        jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final manifest = <String, dynamic>{
+      for (final bundle in ['base', 'canvas'])
+        ...jsonDecode(
+              File('shaders/$bundle.shaderbundle.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>,
+    };
     final impellerc = await findImpellerC();
     final temp = Directory.systemTemp.createTempSync('bundle_bindings');
     try {

@@ -16,11 +16,11 @@ import 'package:scene_world_3d/src/material/instance_attributes.dart';
 import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import 'package:scene_world_3d/src/shaders.dart';
-import 'package:scene_world_3d/src/skin.dart';
-import 'package:scene_world_3d/src/render/depth_raster.dart';
-import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:flutter_scene/src/engine_shader_libraries.dart';
+import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 /// [data] as a [ByteData], without copying when it already is one.
 ///
@@ -243,9 +243,10 @@ abstract class Geometry {
   /// shader has been assigned, or before the base shader bundle has loaded
   /// for a named shader.
   gpu.Shader get vertexShader {
-    final resolved = _vertexShader ??= _vertexShaderName == null
+    final name = _vertexShaderName;
+    final resolved = _vertexShader ??= name == null
         ? null
-        : baseShaderLibrary[_vertexShaderName!];
+        : engineShaderLibraryFor(name)?[name];
     if (resolved == null) {
       throw Exception('Vertex shader has not been set');
     }

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show requestCanvasShaderLibrary;
 import 'package:flutter_scene/src/components/mesh_component.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/material/unlit_material.dart';
@@ -160,9 +162,11 @@ class TextComponent extends MeshComponent {
   }
 
   void _rebuild() {
-    // Glyph quads need the engine's shaders; a text mounted before they
-    // load builds on the first update after.
+    // Materials need the engine's shaders; a text mounted before they load
+    // builds on the first update after. The glyph shaders load on their own,
+    // and the scene holds its frame until they arrive.
     if (loadedBaseShaderLibrary == null) return;
+    requestCanvasShaderLibrary();
     _dirty = false;
     final glyphs = TextGlyphs.pack(
       _layout,

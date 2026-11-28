@@ -77,7 +77,7 @@ void main() {
   };
 
   setUpAll(() async {
-    await Scene.initializeStaticResources();
+    await Scene.preload(physicalMaterials: false, canvas: true);
     await _chooseReadback();
   });
 

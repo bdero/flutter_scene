@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show loadedCanvasShaderLibrary;
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -11,7 +13,6 @@ import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_stats.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
-import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 import 'package:flutter_scene/src/text/glyph_atlas.dart';
@@ -219,21 +220,20 @@ final VertexLayoutDescriptor kCanvasGlyphLayout = VertexLayoutDescriptor(
 // across frames while its version is unchanged, so static content uploads
 // once.
 final class CanvasEncoder {
-  static gpu.Shader get _vertexShader => baseShaderLibrary['CanvasQuadVertex']!;
-  static gpu.Shader get _fragmentShader =>
-      baseShaderLibrary['CanvasQuadFragment']!;
-  static gpu.Shader get _shapeVertexShader =>
-      baseShaderLibrary['CanvasShapeVertex']!;
+  // Callers draw only once canvasShadersReady() holds.
+  static gpu.ShaderLibrary get _library => loadedCanvasShaderLibrary!;
+  static gpu.Shader get _vertexShader => _library['CanvasQuadVertex']!;
+  static gpu.Shader get _fragmentShader => _library['CanvasQuadFragment']!;
+  static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
-      baseShaderLibrary['CanvasShapeFragment']!;
-  static gpu.Shader get _glyphVertexShader =>
-      baseShaderLibrary['CanvasGlyphVertex']!;
+      _library['CanvasShapeFragment']!;
+  static gpu.Shader get _glyphVertexShader => _library['CanvasGlyphVertex']!;
   static gpu.Shader get _glyphFragmentShader =>
-      baseShaderLibrary['CanvasGlyphFragment']!;
+      _library['CanvasGlyphFragment']!;
   static gpu.Shader get _textAtlasFragmentShader =>
-      baseShaderLibrary['CanvasTextAtlasFragment']!;
+      _library['CanvasTextAtlasFragment']!;
   static gpu.Shader get _colorGlyphFragmentShader =>
-      baseShaderLibrary['CanvasColorGlyphFragment']!;
+      _library['CanvasColorGlyphFragment']!;
 
   static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,

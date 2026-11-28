@@ -1214,6 +1214,7 @@ PreprocessedMaterial? _textBandsMaterial;
 /// Loads the synthetic font the scene_text scene draws and its custom text
 /// material.
 Future<void> loadSceneText() async {
+  await Scene.preload(canvas: true);
   if (_sceneTextFonts != null) return;
   Future<Uint8List> font(String name) async {
     final data = await rootBundle.load('assets/fonts/$name');
