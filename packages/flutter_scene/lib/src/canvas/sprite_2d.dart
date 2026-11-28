@@ -84,17 +84,36 @@ class Sprite2D extends CanvasDrawable {
     return Vector2(region.width / ppu, region.height / ppu);
   }
 
-  @override
-  @internal
-  void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
+  // The quad's bottom-left corner and size in local units.
+  ({double x, double y, double width, double height}) _localQuad() {
     final explicit = size;
     final ppu = pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
     final width = explicit?.x ?? region.width / ppu;
     final height = explicit?.y ?? region.height / ppu;
+    return (
+      x: -pivot.x * width,
+      y: -pivot.y * height,
+      width: width,
+      height: height,
+    );
+  }
+
+  /// Covers its whole quad, transparent texels included.
+  // TODO(canvas-pick-alpha): an option to skip texels below an alpha
+  // threshold, from a CPU copy of the region's alpha.
+  @override
+  bool hitTest(Vector2 localPosition) {
+    final quad = _localQuad();
+    final u = (localPosition.x - quad.x) / quad.width;
+    final v = (localPosition.y - quad.y) / quad.height;
+    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  }
+
+  @override
+  @internal
+  void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
+    final (x: x0, y: y0, :width, :height) = _localQuad();
     final m = toLayer.storage;
-    // The quad's bottom-left corner and edges, local then layer space.
-    final x0 = -pivot.x * width;
-    final y0 = -pivot.y * height;
     final tw = texture.width.toDouble();
     final th = texture.height.toDouble();
     final left = region.left / tw;
@@ -102,6 +121,7 @@ class Sprite2D extends CanvasDrawable {
     // The bottom-left corner samples the region's bottom row.
     final bottom = region.bottom / th;
     final top = region.top / th;
+    // The quad's edges and bottom-left corner in layer space.
     records.add(
       texture: texture,
       filter: filter,

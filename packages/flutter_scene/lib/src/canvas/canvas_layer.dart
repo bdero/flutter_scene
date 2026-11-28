@@ -30,6 +30,10 @@ abstract class CanvasDrawable extends Component {
   /// ancestors multiply in.
   @internal
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate);
+
+  /// Whether this drawable covers [localPosition], a point in its node's
+  /// local space, for 2D picks. Draws nothing pickable by default.
+  bool hitTest(Vector2 localPosition) => false;
 }
 
 /// A component whose node's subtree forms one canvas layer: its 2D content

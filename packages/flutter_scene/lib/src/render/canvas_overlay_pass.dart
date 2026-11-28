@@ -43,7 +43,6 @@ class CanvasOverlayPass extends RenderGraphPass {
   final ui.Size _viewportSize;
 
   static final CanvasEncoder _encoder = CanvasEncoder();
-  static final List<CanvasLayer> _layers = [];
   static final Matrix4 _view = Matrix4.zero();
   static final Matrix4 _toLayer = Matrix4.zero();
   static final Matrix4 _layerInverse = Matrix4.zero();
@@ -104,95 +103,36 @@ class CanvasOverlayPass extends RenderGraphPass {
     drawCompat(pass, 6);
 
     CanvasEncoder.prepare();
-    // The implicit layer sorts first among layer 0s, then mount order.
-    if (canvas.hasImplicitContent) {
-      final root = _sceneRoot();
-      if (root != null) {
-        _drawLayer(
-          pass,
-          context,
-          canvas.implicitRecords,
-          canvas.implicitOrder,
-          root,
-          layerRoot: null,
-          followFactor: 1,
-          camera: canvas.currentCamera,
-        );
-      }
+    for (final view in canvas.layersInDrawOrder()) {
+      _drawLayer(pass, context, view);
     }
-    _layers
-      ..clear()
-      ..addAll(canvas.layers);
-    _sortLayers(_layers);
-    for (final layer in _layers) {
-      if (!layer.isMounted || !layer.node.visible) continue;
-      _drawLayer(
-        pass,
-        context,
-        layer.records,
-        layer.order,
-        layer.node,
-        layerRoot: layer.node,
-        followFactor: layer.followFactor,
-        camera: layer.camera ?? canvas.currentCamera,
-      );
-    }
-    _layers.clear();
     rendererSubmissions.submit(commandBuffer);
     context.blackboard.set(kDisplayColorBlackboardKey, _output);
-  }
-
-  Node? _sceneRoot() {
-    for (final drawable in _renderScene.canvas.drawables) {
-      Node node = drawable.node;
-      while (node.parent != null) {
-        node = node.parent!;
-      }
-      return node;
-    }
-    return null;
-  }
-
-  // Stable by layer index, keeping mount order among equals.
-  static void _sortLayers(List<CanvasLayer> layers) {
-    for (var i = 1; i < layers.length; i++) {
-      final layer = layers[i];
-      var j = i - 1;
-      while (j >= 0 && layers[j].layer > layer.layer) {
-        layers[j + 1] = layers[j];
-        j--;
-      }
-      layers[j + 1] = layer;
-    }
   }
 
   void _drawLayer(
     gpu.RenderPass pass,
     RenderGraphContext context,
-    QuadRecordList records,
-    CanvasOrder order,
-    Node root, {
-    required Node? layerRoot,
-    required double followFactor,
-    required Camera2D? camera,
-  }) {
-    order.collect(root);
+    CanvasLayerView view,
+  ) {
+    final order = view.order..collect(view.root);
     if (order.sorted.isEmpty) return;
     // Records are relative to the layer's node, so its transform applies once
     // in the view.
+    final layerRoot = view.layerRoot;
     if (layerRoot == null) {
       _layerInverse.setIdentity();
     } else {
       _layerInverse.copyInverse(layerRoot.globalTransform);
     }
-    records.reset();
+    final records = view.records..reset();
     for (final entry in order.sorted) {
       _toLayer
         ..setFrom(_layerInverse)
         ..multiply(entry.drawable.node.globalTransform);
       entry.drawable.writeRecords(records, _toLayer, entry.modulate);
     }
-    _viewTransform(camera, followFactor, layerRoot);
+    canvasViewTransform(_view, view, _viewportSize);
     _encoder.encode(
       pass,
       records,
@@ -201,26 +141,5 @@ class CanvasOverlayPass extends RenderGraphPass {
       targetHeight: _output.height,
       uniforms: context.transientsBuffer,
     );
-  }
-
-  // Layer space to clip space: the layer's own transform, the camera's
-  // offset scaled by the follow factor, then pixels per unit and zoom over
-  // the view's logical size, y up.
-  void _viewTransform(Camera2D? camera, double followFactor, Node? layerRoot) {
-    final ppu =
-        (camera?.effectivePixelsPerUnit ?? Camera2D.defaultPixelsPerUnit) *
-        (camera?.zoom ?? 1);
-    final center = camera?.center;
-    final cx = (center?.x ?? 0) * followFactor;
-    final cy = (center?.y ?? 0) * followFactor;
-    final sx = 2 * ppu / _viewportSize.width;
-    final sy = 2 * ppu / _viewportSize.height;
-    _view
-      ..setIdentity()
-      ..setEntry(0, 0, sx)
-      ..setEntry(1, 1, sy)
-      ..setEntry(0, 3, -cx * sx)
-      ..setEntry(1, 3, -cy * sy);
-    if (layerRoot != null) _view.multiply(layerRoot.globalTransform);
   }
 }
