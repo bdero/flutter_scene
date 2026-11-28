@@ -14,6 +14,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
 import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/material/dfg_lut.dart';
 import 'package:flutter_scene/src/material/dfg_lut_data.dart';
 
@@ -303,6 +304,13 @@ abstract class Material {
   /// atlas transmittance channels so sunlight passing through the surface casts
   /// a colored shadow. Null by default (zero extra shadow pass cost).
   Vector3? shadowTransmissionColor;
+
+  /// Optional custom blend equation for translucent rendering.
+  ///
+  /// When null (the default), translucent draws use premultiplied source-over
+  /// blending ([MaterialBlendState.premultiplied]) with zero per-draw state
+  /// changes. Ignored for opaque materials.
+  MaterialBlendState? blendState;
 
   /// World-space offset toward the camera used for coplanar surface details.
   /// Positive values keep an overlay in front of its supporting surface

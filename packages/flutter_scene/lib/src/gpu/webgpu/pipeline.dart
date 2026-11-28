@@ -108,19 +108,59 @@ final class _RenderState {
     blends[attachment] = (blends[attachment] & 1) | _blendBits(equation);
   }
 
+  void setExtendedColorBlendEquation({
+    required int colorOp,
+    required int alphaOp,
+    required BlendFactor srcColor,
+    required BlendFactor dstColor,
+    required BlendFactor srcAlpha,
+    required BlendFactor dstAlpha,
+    required int attachment,
+  }) {
+    _growBlends(attachment);
+    blends[attachment] =
+        (blends[attachment] & 1) |
+        _packBlendBits(
+          colorOp,
+          srcColor.index,
+          dstColor.index,
+          alphaOp,
+          srcAlpha.index,
+          dstAlpha.index,
+        );
+  }
+
   void _growBlends(int attachment) {
     while (blends.length <= attachment) {
       blends.add(_blendBits(ColorBlendEquation()));
     }
   }
 
-  static int _blendBits(ColorBlendEquation e) =>
-      e.colorBlendOperation.index << 1 |
-      e.sourceColorBlendFactor.index << 3 |
-      e.destinationColorBlendFactor.index << 7 |
-      e.alphaBlendOperation.index << 11 |
-      e.sourceAlphaBlendFactor.index << 13 |
-      e.destinationAlphaBlendFactor.index << 17;
+  static int _blendBits(ColorBlendEquation e) => _packBlendBits(
+    e.colorBlendOperation.index,
+    e.sourceColorBlendFactor.index,
+    e.destinationColorBlendFactor.index,
+    e.alphaBlendOperation.index,
+    e.sourceAlphaBlendFactor.index,
+    e.destinationAlphaBlendFactor.index,
+  );
+
+  // 3 bits per op (supports add/subtract/reverseSubtract/min/max) + 4 bits
+  // per factor = 23 bits total (fits within dart2js 32-bit bitwise lane).
+  static int _packBlendBits(
+    int colorOp,
+    int srcColor,
+    int dstColor,
+    int alphaOp,
+    int srcAlpha,
+    int dstAlpha,
+  ) =>
+      (colorOp & 7) << 1 |
+      (srcColor & 0xf) << 4 |
+      (dstColor & 0xf) << 8 |
+      (alphaOp & 7) << 12 |
+      (srcAlpha & 0xf) << 15 |
+      (dstAlpha & 0xf) << 19;
 }
 
 /// Everything a variant depends on beyond its pipeline's shaders and vertex
@@ -289,24 +329,26 @@ final class _VariantKey {
   static Map<String, Object?> _blend(int bits) {
     String factor(int shift) =>
         _blendFactor(BlendFactor.values[(bits >> shift) & 0xf]);
-    String operation(int shift) =>
-        switch (BlendOperation.values[(bits >> shift) & 3]) {
-          BlendOperation.add => 'add',
-          BlendOperation.subtract => 'subtract',
-          BlendOperation.reverseSubtract => 'reverse-subtract',
-        };
-    return {
-      'color': {
-        'operation': operation(1),
-        'srcFactor': factor(3),
-        'dstFactor': factor(7),
-      },
-      'alpha': {
-        'operation': operation(11),
-        'srcFactor': factor(13),
-        'dstFactor': factor(17),
-      },
+    String operation(int shift) => switch ((bits >> shift) & 7) {
+      0 => 'add',
+      1 => 'subtract',
+      2 => 'reverse-subtract',
+      3 => 'min',
+      4 => 'max',
+      _ => 'add',
     };
+    Map<String, Object?> component(int opShift, int srcShift, int dstShift) {
+      final op = operation(opShift);
+      // WebGPU requires srcFactor and dstFactor to be 'one' for min/max.
+      final isMinMax = op == 'min' || op == 'max';
+      return {
+        'operation': op,
+        'srcFactor': isMinMax ? 'one' : factor(srcShift),
+        'dstFactor': isMinMax ? 'one' : factor(dstShift),
+      };
+    }
+
+    return {'color': component(1, 4, 8), 'alpha': component(12, 15, 19)};
   }
 }
 

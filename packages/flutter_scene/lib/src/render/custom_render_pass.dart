@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -860,9 +861,7 @@ class RenderPassContext {
   }) {
     final renderer = _subSceneRenderer;
     if (renderer == null) {
-      throw StateError(
-        'drawLitScene is unavailable in this render context.',
-      );
+      throw StateError('drawLitScene is unavailable in this render context.');
     }
     final resolvedTarget =
         target ??
@@ -903,7 +902,7 @@ class RenderPassContext {
   /// [bindInputColor] is true (otherwise pass `'input_color': currentColor` in
   /// [textures]). Set [mipLevel] to target a specific mip level, [clearColors]
   /// for per-attachment clear values, [clearTarget] to load existing pixels
-  /// instead of clearing, and [blendEquation] to enable alpha/custom blending.
+  /// instead of clearing, and [blendState] to enable alpha/custom blending.
   ///
   /// Bind extra inputs with [textures] (each a `sampler2D` by name, sampled
   /// with [samplers] or a default linear-clamp sampler) and [uniforms] (each
@@ -920,7 +919,7 @@ class RenderPassContext {
     List<gpu.Texture>? targets,
     List<Vector4>? clearColors,
     int mipLevel = 0,
-    gpu.ColorBlendEquation? blendEquation,
+    MaterialBlendState? blendState,
     bool clearTarget = true,
     bool? bindInputColor,
   }) {
@@ -982,11 +981,12 @@ class RenderPassContext {
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(renderTarget);
     renderPass.bindPipeline(resolvePipeline(_vertexShader, fragmentShader));
-    if (blendEquation != null) {
+    if (blendState != null) {
       for (var i = 0; i < attachments.length; i++) {
         renderPass.setColorBlendEnable(true, colorAttachmentIndex: i);
-        renderPass.setColorBlendEquation(
-          blendEquation,
+        applyMaterialBlendState(
+          renderPass,
+          blendState,
           colorAttachmentIndex: i,
         );
       }

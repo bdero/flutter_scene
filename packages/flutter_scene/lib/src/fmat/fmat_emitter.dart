@@ -644,6 +644,11 @@ String emitFragmentGlsl(
       sb.writeln(
         '  return vec4(material.base_color.rgb * material.base_color.a, 0.0);',
       );
+    } else if (material.blending == FmatBlending.min) {
+      sb.writeln(
+        '  return vec4(mix(vec3(1.0), material.base_color.rgb, '
+        'material.base_color.a), material.base_color.a);',
+      );
     } else {
       sb.writeln(
         '  return vec4(material.base_color.rgb, 1.0) * material.base_color.a;',
@@ -1253,6 +1258,8 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
     if (material.alphaToCoverage) 'alpha_to_coverage': true,
     if (material.alphaHash) 'alpha_hash': true,
     'blending': material.blending.name,
+    if (material.blendEquation != null)
+      'blend_equation': material.blendEquation!.toJson(),
     'culling': material.culling.name,
     if (material.depthWrite) 'depth_write': true,
     if (material.effectsDepth) 'effects_depth': true,

@@ -5,6 +5,7 @@ import 'package:flutter_scene/src/fmat/fmat_ast.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:flutter_scene/src/light.dart';
+import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
 import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_scene/src/material/instance_attributes.dart';
@@ -65,7 +66,14 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     depthLayer = _declaredDepthLayer;
     _declaredRenderOrder = _parseRenderOrder(metadata['render_order']);
     renderOrder = _declaredRenderOrder;
+    _declaredBlendState = resolveDeclaredBlendState(
+      _blending,
+      metadata['blend_equation'],
+    );
+    blendState = _declaredBlendState;
   }
+
+  MaterialBlendState? _declaredBlendState;
 
   // The `.fmat`'s `depth_layer:`, reapplied on reload only when it changes so
   // a layer set at runtime survives an unrelated edit.
@@ -468,6 +476,14 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       _declaredRenderOrder = declaredRenderOrder;
       renderOrder = declaredRenderOrder;
     }
+    final declaredBlendState = resolveDeclaredBlendState(
+      _blending,
+      metadata['blend_equation'],
+    );
+    if (declaredBlendState != _declaredBlendState) {
+      _declaredBlendState = declaredBlendState;
+      blendState = declaredBlendState;
+    }
     markMaterialSceneInputsChanged();
     setFragmentShader(fragmentShader);
     parameters.updateFromMetadata(fragmentShader, metadata);
@@ -735,8 +751,80 @@ FmatShadingModel _parseShadingModel(Object? value) => switch (value) {
 FmatBlending _parseBlending(Object? value) => switch (value) {
   'alpha' => FmatBlending.alpha,
   'additive' => FmatBlending.additive,
+  'multiply' => FmatBlending.multiply,
+  'subtract' => FmatBlending.subtract,
+  'min' => FmatBlending.min,
+  'max' => FmatBlending.max,
   _ => FmatBlending.opaque,
 };
+
+MaterialBlendOperation _parseBlendOp(Object? value) => switch (value) {
+  'subtract' => MaterialBlendOperation.subtract,
+  'reverse_subtract' => MaterialBlendOperation.reverseSubtract,
+  'min' => MaterialBlendOperation.min,
+  'max' => MaterialBlendOperation.max,
+  _ => MaterialBlendOperation.add,
+};
+
+MaterialBlendFactor _parseBlendFactor(
+  Object? value,
+  MaterialBlendFactor fallback,
+) => switch (value) {
+  'zero' => MaterialBlendFactor.zero,
+  'one' => MaterialBlendFactor.one,
+  'src_color' => MaterialBlendFactor.sourceColor,
+  'one_minus_src_color' => MaterialBlendFactor.oneMinusSourceColor,
+  'src_alpha' => MaterialBlendFactor.sourceAlpha,
+  'one_minus_src_alpha' => MaterialBlendFactor.oneMinusSourceAlpha,
+  'dst_color' => MaterialBlendFactor.destinationColor,
+  'one_minus_dst_color' => MaterialBlendFactor.oneMinusDestinationColor,
+  'dst_alpha' => MaterialBlendFactor.destinationAlpha,
+  'one_minus_dst_alpha' => MaterialBlendFactor.oneMinusDestinationAlpha,
+  'src_alpha_saturated' => MaterialBlendFactor.sourceAlphaSaturated,
+  _ => fallback,
+};
+
+/// Resolves the initial [Material.blendState] from a sidecar's `blending` mode
+/// and optional `blend_equation` block.
+///
+/// Returns null for `opaque`, `alpha`, and `additive` without an explicit
+/// `blend_equation`, preserving the zero-overhead default translucent path.
+@visibleForTesting
+MaterialBlendState? resolveDeclaredBlendState(
+  FmatBlending blending,
+  Object? blendEquationMeta,
+) {
+  if (blending == FmatBlending.opaque) return null;
+  if (blendEquationMeta is Map) {
+    return MaterialBlendState(
+      colorOperation: _parseBlendOp(blendEquationMeta['color_op']),
+      alphaOperation: _parseBlendOp(blendEquationMeta['alpha_op']),
+      sourceColorFactor: _parseBlendFactor(
+        blendEquationMeta['src_color'],
+        MaterialBlendFactor.one,
+      ),
+      destinationColorFactor: _parseBlendFactor(
+        blendEquationMeta['dst_color'],
+        MaterialBlendFactor.oneMinusSourceAlpha,
+      ),
+      sourceAlphaFactor: _parseBlendFactor(
+        blendEquationMeta['src_alpha'],
+        MaterialBlendFactor.one,
+      ),
+      destinationAlphaFactor: _parseBlendFactor(
+        blendEquationMeta['dst_alpha'],
+        MaterialBlendFactor.oneMinusSourceAlpha,
+      ),
+    );
+  }
+  return switch (blending) {
+    FmatBlending.multiply => MaterialBlendState.multiply,
+    FmatBlending.subtract => MaterialBlendState.subtract,
+    FmatBlending.min => MaterialBlendState.min,
+    FmatBlending.max => MaterialBlendState.max,
+    FmatBlending.opaque || FmatBlending.alpha || FmatBlending.additive => null,
+  };
+}
 
 gpu.CompareFunction _parseDepthCompare(Object? value) => switch (value) {
   'always' => gpu.CompareFunction.always,

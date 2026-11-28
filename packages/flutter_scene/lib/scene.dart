@@ -75,6 +75,8 @@ export 'src/environment_volume.dart'
         EnvironmentVolumeBounds,
         SphereVolumeBounds,
         blendEnvironmentVolumes;
+export 'src/material/blend_state.dart'
+    show MaterialBlendFactor, MaterialBlendOperation, MaterialBlendState;
 export 'src/material/diffuse_sh.dart'
     show
         ShDiffuseSummary,

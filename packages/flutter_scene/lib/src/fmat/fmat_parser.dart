@@ -561,6 +561,7 @@ FmatMaterial _build(
     'name',
     'shading_model',
     'blending',
+    'blend_equation',
     'culling',
     'depth_write',
     'effects_depth',
@@ -605,6 +606,11 @@ FmatMaterial _build(
     FmatBlending.values,
     'blending',
     defaultValue: FmatBlending.opaque,
+    fileName: fileName,
+  );
+  final blendEquation = _parseBlendEquation(
+    tree['blend_equation'],
+    blending,
     fileName: fileName,
   );
   final culling = _enum<FmatCulling>(
@@ -725,7 +731,7 @@ FmatMaterial _build(
   if (depthTest != FmatDepthTest.lessEqual && blending == FmatBlending.opaque) {
     throw FmatException(
       '`depth_test` applies to the translucent pass, so it needs '
-      '`blending: alpha` or `blending: additive`.',
+      'a non-opaque `blending` mode.',
       fileName: fileName,
     );
   }
@@ -968,6 +974,7 @@ FmatMaterial _build(
     useEnvironment: useEnvironment,
     shadingModel: shadingModel,
     blending: blending,
+    blendEquation: blendEquation,
     culling: culling,
     depthWrite: depthWrite,
     effectsDepth: effectsDepth,
@@ -1532,4 +1539,91 @@ Object? _buildDefault(
     );
   }
   return raw.map((e) => (e as num).toDouble()).toList();
+}
+
+const Set<String> _validBlendOps = {
+  'add',
+  'subtract',
+  'reverse_subtract',
+  'min',
+  'max',
+};
+
+const Set<String> _validBlendFactors = {
+  'zero',
+  'one',
+  'src_color',
+  'one_minus_src_color',
+  'src_alpha',
+  'one_minus_src_alpha',
+  'dst_color',
+  'one_minus_dst_color',
+  'dst_alpha',
+  'one_minus_dst_alpha',
+  'src_alpha_saturated',
+};
+
+FmatBlendEquation? _parseBlendEquation(
+  Object? raw,
+  FmatBlending blending, {
+  String? fileName,
+}) {
+  if (raw == null) return null;
+  if (blending == FmatBlending.opaque) {
+    throw FmatException(
+      '`blend_equation` applies to the translucent pass, so it needs a '
+      'non-opaque `blending` mode.',
+      fileName: fileName,
+    );
+  }
+  if (raw is! Map<String, Object?>) {
+    throw FmatException(
+      '`blend_equation` must be an object `{ color_op, alpha_op, src_color, '
+      'dst_color, src_alpha, dst_alpha }`.',
+      fileName: fileName,
+    );
+  }
+  const knownKeys = {
+    'color_op',
+    'alpha_op',
+    'src_color',
+    'dst_color',
+    'src_alpha',
+    'dst_alpha',
+  };
+  for (final key in raw.keys) {
+    if (!knownKeys.contains(key)) {
+      throw FmatException(
+        'Unknown `blend_equation` key `$key`.',
+        fileName: fileName,
+      );
+    }
+  }
+  String readToken(String key, Set<String> allowed, String fallback) {
+    final value = raw[key];
+    if (value == null) return fallback;
+    final token = switch (value) {
+      _Ident(:final name) => name,
+      String s => s,
+      _ => null,
+    };
+    if (token == null || !allowed.contains(token)) {
+      throw FmatException(
+        'Invalid `blend_equation.$key` value `$value`; expected one of '
+        '${allowed.join(', ')}.',
+        fileName: fileName,
+        line: value is _Ident ? value.line : null,
+      );
+    }
+    return token;
+  }
+
+  return FmatBlendEquation(
+    colorOp: readToken('color_op', _validBlendOps, 'add'),
+    alphaOp: readToken('alpha_op', _validBlendOps, 'add'),
+    srcColor: readToken('src_color', _validBlendFactors, 'one'),
+    dstColor: readToken('dst_color', _validBlendFactors, 'one_minus_src_alpha'),
+    srcAlpha: readToken('src_alpha', _validBlendFactors, 'one'),
+    dstAlpha: readToken('dst_alpha', _validBlendFactors, 'one_minus_src_alpha'),
+  );
 }
