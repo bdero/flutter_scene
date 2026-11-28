@@ -50,6 +50,15 @@ import 'package:vector_math/vector_math.dart';
 /// silence does not wait for the device to start again. Each bus takes one
 /// voice, added on top of [maxActiveVoices].
 ///
+/// ## 3D updates
+///
+/// By default every SoLoud 3D setter recomputes all the 3D voices before it
+/// returns, so a scene with many moving sources pays one full pass per
+/// source per frame. While mounted, the engine turns that off
+/// (`set3dAutoUpdate(false)`) and applies the listener and all the sources
+/// with one `update3dAudio()` per frame, in [onFrameCommit]. It turns the
+/// automatic update back on when it unmounts.
+///
 /// With [pauseWhenBackgrounded], the engine pauses the master bus and stops
 /// the output device while the app is in the background, and starts both
 /// again when it returns. Sounds played directly through SoLoud, outside
@@ -156,7 +165,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
         devicePeriodFrames: devicePeriodFrames,
       );
     }
-    _startBuses();
+    _activate();
     WidgetsBinding.instance.addObserver(this);
     _observing = true;
     _ready.complete();
@@ -164,8 +173,13 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
 
   @override
   void onMount() {
-    // The first mount starts the buses once SoLoud is ready, in onLoad.
-    if (_ready.isCompleted) _startBuses();
+    // The first mount activates the engine once SoLoud is ready, in onLoad.
+    if (_ready.isCompleted) _activate();
+  }
+
+  void _activate() {
+    _soloud.set3dAutoUpdate(false);
+    _startBuses();
   }
 
   @override
@@ -179,6 +193,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       bus._dispose();
     }
     _updateVoiceLimit();
+    if (_soloud.isInitialized) _soloud.set3dAutoUpdate(true);
   }
 
   void _startBuses() {
@@ -265,9 +280,8 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     return voice;
   }
 
-  // Last listener pose pushed natively. Every SoLoud 3D setter runs a
-  // full native 3D update under the audio mutex, so a listener that has
-  // not moved (the common static-camera case) skips the call entirely.
+  // Last listener pose pushed natively, so a listener that has not moved
+  // (the common static-camera case) costs no native call.
   final Vector3 _lastListenerPosition = Vector3(double.nan, 0, 0);
   final Vector3 _lastListenerForward = Vector3.zero();
   final Vector3 _lastListenerUp = Vector3.zero();
@@ -323,9 +337,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     );
   }
 
+  // Applies the 3D state stored during the frame, by the listener sync, the
+  // sources and any direct SoLoud call, in one pass over the 3D voices.
   @override
   void onFrameCommit(double deltaSeconds) {
     _liveVoices.removeWhere((voice) => !voice.isPlaying);
+    if (_soloud.isInitialized) _soloud.update3dAudio();
   }
 
   bool _backgrounded = false;
@@ -508,11 +525,14 @@ class SoloudAudioVoice implements AudioVoice {
   double? _appliedMin, _appliedMax, _appliedRolloffFactor, _appliedDoppler;
   AudioRolloff? _appliedRolloff;
 
+  // flutter_soloud keeps the handles of a sound's playing voices in
+  // AudioSource.handles, from its voice-ended event, so this costs no native
+  // call. A play that started no voice (at the voice limit) never joins it.
   @override
   bool get isPlaying {
     if (_stopped || _finished) return false;
     final handle = _handle;
-    if (handle != null && !_engine._soloud.getIsValidVoiceHandle(handle)) {
+    if (handle != null && !_clip.source.handles.contains(handle)) {
       _finished = true;
       return false;
     }
@@ -701,8 +721,7 @@ class SoloudAudioVoice implements AudioVoice {
     _apply3dConfig(soloud, handle, attenuation);
   }
 
-  // Pushes attenuation changes only; the values rarely change, and each
-  // native 3D setter is a full update pass.
+  // Pushes attenuation changes only; the values rarely change.
   void _apply3dConfig(
     sl.SoLoud soloud,
     sl.SoundHandle handle,
