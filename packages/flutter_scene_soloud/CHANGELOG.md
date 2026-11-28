@@ -1,6 +1,7 @@
 ## 0.3.0
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
+* Requires flutter_scene 0.25.0, whose right-handed world this conversion assumes.
 
 ## 0.2.0
 

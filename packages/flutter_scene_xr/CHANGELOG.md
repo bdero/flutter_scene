@@ -1,6 +1,7 @@
 ## 0.1.0-dev.2
 
 * `XrRig.defaultXrToScene` is the identity, since flutter_scene 0.25.0 shares the runtime's right-handed, `-Z` forward convention. Poses, eye cameras, and target rays map straight through.
+* Requires flutter_scene 0.25.0, whose right-handed world the identity mapping assumes.
 
 ## 0.1.0-dev.1
 
