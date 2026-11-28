@@ -1701,6 +1701,7 @@ base class Scene implements SceneGraph {
       }
       return true;
     }());
+    root.syncRenderItems();
     renderScene.rebuildIfDirty();
     final lightComponent = renderScene.primaryDirectionalLight;
     // The capture sees every direction, so only distance ranks the casters.
@@ -1891,6 +1892,7 @@ base class Scene implements SceneGraph {
       }
       return true;
     }());
+    root.syncRenderItems();
     renderScene.rebuildIfDirty();
     final lightComponent = renderScene.primaryDirectionalLight;
     final spotShadowFrame = collectSpotShadows(renderScene.spotLights);

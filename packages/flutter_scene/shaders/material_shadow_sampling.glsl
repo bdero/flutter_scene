@@ -111,11 +111,35 @@ float EvaluateVsmVisibility(highp vec2 moments, highp float receiver_depth,
   if (receiver_depth <= moments.x) {
     return 1.0;
   }
-  highp float variance = max(moments.y - moments.x * moments.x, 1e-5);
+  highp float variance = max(moments.y - moments.x * moments.x, 1e-6);
   highp float d = receiver_depth - moments.x;
   float p_max = variance / (variance + d * d);
   float cut = clamp(bleed_reduction, 0.0, 0.95);
   return clamp((p_max - cut) / max(1.0 - cut, 1e-4), 0.0, 1.0);
+}
+
+// Manual bilinear fetch over an FP32 VSM moment tile using nearest-filtered
+// taps, clamped strictly inside the cascade tile so float32 filtering stays
+// portable across all backends.
+highp vec2 SampleVsmMomentsBilinear(highp vec2 uv, highp vec2 origin,
+                                    highp vec2 extent) {
+  highp vec2 atlas_size = vec2(textureSize(shadow_map, 0));
+  highp vec2 inv_atlas = vec2(1.0) / atlas_size;
+  highp vec2 min_uv = origin + inv_atlas * 0.5;
+  highp vec2 max_uv = origin + extent - inv_atlas * 0.5;
+  highp vec2 atlas_uv = clamp(AtlasUv(uv, origin, extent), min_uv, max_uv);
+  highp vec2 texel = atlas_uv * atlas_size - 0.5;
+  highp vec2 f = fract(texel);
+  highp vec2 base = (floor(texel) + 0.5) * inv_atlas;
+  highp vec2 p00 = clamp(base, min_uv, max_uv);
+  highp vec2 p10 = clamp(base + vec2(inv_atlas.x, 0.0), min_uv, max_uv);
+  highp vec2 p01 = clamp(base + vec2(0.0, inv_atlas.y), min_uv, max_uv);
+  highp vec2 p11 = clamp(base + inv_atlas, min_uv, max_uv);
+  highp vec2 m00 = textureLod(shadow_map, p00, 0.0).rg;
+  highp vec2 m10 = textureLod(shadow_map, p10, 0.0).rg;
+  highp vec2 m01 = textureLod(shadow_map, p01, 0.0).rg;
+  highp vec2 m11 = textureLod(shadow_map, p11, 0.0).rg;
+  return mix(mix(m00, m10, f.x), mix(m01, m11, f.x), f.y);
 }
 
 vec2 PoissonShadowTap(int i) {
@@ -229,11 +253,8 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   // PCSS and VSM take their own paths.
   bool settled = false;
   if (filter_index > 3.5) {
-    // Variance Shadow Map: single filtered moment lookup + Chebyshev bound.
-    highp vec2 cuv = clamp(uv, vec2(frag_info.shadow_texel_size),
-                     vec2(1.0 - frag_info.shadow_texel_size));
-    highp vec2 moments =
-        textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).rg;
+    // Variance Shadow Map: bilinear FP32 moment lookup + Chebyshev bound.
+    highp vec2 moments = SampleVsmMomentsBilinear(uv, origin, extent);
     shadow = EvaluateVsmVisibility(
         moments, receiver_depth, frag_info.cloud_shadow_offset.z);
     settled = true;

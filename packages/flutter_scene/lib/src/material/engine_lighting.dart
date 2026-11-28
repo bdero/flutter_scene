@@ -625,17 +625,12 @@ class EngineLightingUniforms {
       );
     }
     if (bindShadows) {
-      final useVsmLinear =
-          lighting.shadowMap != null &&
-          lighting.directionalLight?.shadowFilter ==
-              DirectionalShadowFilter.vsm;
       pass.bindTexture(
         shader.cachedUniformSlot('shadow_map'),
         Material.whitePlaceholder(lighting.shadowMap),
-        // VSM stores moments in RGBA16F (linearly filterable across all
-        // backends); standard depth atlases are fp32 with explicit shader PCF,
-        // so nearest stays portable.
-        sampler: useVsmLinear ? _clampLinearSampler : _nearestSampler,
+        // Depth and FP32 VSM moment atlases use nearest sampling for portable
+        // float32 support across every backend; PCF and VSM filter in shader.
+        sampler: _nearestSampler,
       );
     }
     // The environment's diffuse SH coefficients, or the irradiance field's
