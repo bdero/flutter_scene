@@ -82,6 +82,10 @@ class MeshGridCell {
 /// deterministic coordinate order; a single-cell result means the mesh did
 /// not span the grid. Throws [ArgumentError] on an unsupported layout or
 /// malformed buffer.
+///
+/// Set [legacyLeftHanded] for vertices stored reflected across Z (a geometry
+/// flagged `legacyLeftHanded`). Binning and the cell bounds then use the
+/// reflected positions, while the cell bytes stay as stored.
 /// {@category Documents}
 List<MeshGridCell> splitTriangleMeshByGrid({
   required Uint8List vertexBytes,
@@ -91,6 +95,7 @@ List<MeshGridCell> splitTriangleMeshByGrid({
   required double cellSize,
   String axes = 'xz',
   Vector3? origin,
+  bool legacyLeftHanded = false,
 }) {
   if (cellSize <= 0) {
     throw ArgumentError.value(cellSize, 'cellSize', 'must be positive');
@@ -132,6 +137,10 @@ List<MeshGridCell> splitTriangleMeshByGrid({
       ? layoutInfo.bytesPerVertex ~/ 4
       : 3;
 
+  final binTransform = legacyLeftHanded
+      ? (worldTransform.clone()..scaleByVector3(Vector3(1, 1, -1)))
+      : worldTransform;
+
   final cells = <(int, int, int), List<int>>{};
   final local = Vector3.zero();
   final centroid = Vector3.zero();
@@ -140,7 +149,7 @@ List<MeshGridCell> splitTriangleMeshByGrid({
     for (var corner = 0; corner < 3; corner++) {
       final v = triangleIndices[tri + corner] * positionStride;
       local.setValues(floats[v], floats[v + 1], floats[v + 2]);
-      centroid.add(worldTransform.transformed3(local));
+      centroid.add(binTransform.transformed3(local));
     }
     centroid.scale(1 / 3);
     var cx = 0, cy = 0, cz = 0;
@@ -214,6 +223,11 @@ List<MeshGridCell> splitTriangleMeshByGrid({
         if (value < min[c]) min[c] = value;
         if (value > max[c]) max[c] = value;
       }
+    }
+    if (legacyLeftHanded) {
+      final minZ = min.z;
+      min.z = -max.z;
+      max.z = -minZ;
     }
 
     final wide = cellVertexCount > 0xFFFF;
@@ -331,6 +345,7 @@ String? _splitNodeInPlace(
       indices: indices,
       worldTransform: documentWorldMatrix(document, node.id),
       cellSize: cellSize,
+      legacyLeftHanded: geometry.legacyLeftHanded,
     );
   } on ArgumentError catch (e) {
     return '$e';
@@ -362,6 +377,7 @@ String? _splitNodeInPlace(
       indices: newIndexPayload.id,
       bounds: BoundsSpec(min: cell.boundsMin, max: cell.boundsMax),
       legacyWinding: geometry.legacyWinding,
+      legacyLeftHanded: geometry.legacyLeftHanded,
     );
     document.resources[newGeometry.id] = newGeometry;
     final child = NodeSpec(

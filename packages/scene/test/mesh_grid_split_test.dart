@@ -106,6 +106,29 @@ void main() {
       expect([for (final c in cells) c.suffix], ['x1_z0', 'x2_z0']);
     });
 
+    test('legacy left-handed vertices bin and bound reflected', () {
+      final data = _stripData(4);
+      final cells = splitTriangleMeshByGrid(
+        vertexBytes: data.soa,
+        layout: 'unskinned_soa_uv1_tangent',
+        indices: Uint16List.sublistView(data.indices),
+        worldTransform: Matrix4.identity(),
+        cellSize: 2.0,
+        legacyLeftHanded: true,
+      );
+      // Stored z spans [0, 1], so the reflected strip spans [-1, 0].
+      expect([for (final c in cells) c.suffix], ['x0_z-1', 'x1_z-1']);
+      for (final cell in cells) {
+        expect(cell.boundsMin.z, -1.0);
+        expect(cell.boundsMax.z, 0.0);
+      }
+      // The bytes stay as stored, z in [0, 1].
+      final positions = Float32List.sublistView(cells.first.vertexBytes);
+      expect([
+        for (var v = 0; v < 6; v++) positions[v * 3 + 2],
+      ], everyElement(greaterThanOrEqualTo(0)));
+    });
+
     test('rejects unknown layouts and bad cell sizes', () {
       final data = _stripData(1);
       expect(
