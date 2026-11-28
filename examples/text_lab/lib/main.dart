@@ -22,6 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 import 'package:flutter_scene/src/text/area_coverage.dart';
 import 'package:flutter_scene/src/text/color_coverage.dart';
 import 'package:flutter_scene/src/text/color_glyphs.dart';
@@ -60,6 +61,9 @@ List<String> _fontPaths() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The compatibility panel shows SceneCanvas's text lane, which a lone
+  // paragraph would otherwise skip as too small a segment.
+  SceneCanvas.minimumSegmentRecords = 0;
   await Scene.preload(physicalMaterials: false, canvas: true);
   if (_demo) {
     await _runDemo();

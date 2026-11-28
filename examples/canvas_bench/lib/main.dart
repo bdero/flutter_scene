@@ -108,7 +108,14 @@ Future<void> main() async {
     'CANVAS_BENCH atlas ${image.width}x${image.height} '
     '${wrapped != null ? 'wrapped (premultiplied)' : 'uploaded (straight)'}',
   );
-  if (_parity) await _parityChecks(atlas);
+  if (_parity) {
+    // Parity checks the GPU lanes, so even the smallest segment takes them
+    // rather than being drawn by Flutter.
+    final minimum = SceneCanvas.minimumSegmentRecords;
+    SceneCanvas.minimumSegmentRecords = 0;
+    await _parityChecks(atlas);
+    SceneCanvas.minimumSegmentRecords = minimum;
+  }
   runApp(BenchApp(atlas: atlas));
 }
 
