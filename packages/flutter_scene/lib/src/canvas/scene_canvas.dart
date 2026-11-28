@@ -451,6 +451,7 @@ final class SceneCanvas implements ui.Canvas {
 
   static final Expando<gpu.Texture> _wrapped = Expando('SceneCanvas texture');
   static final Expando<bool> _unwrappable = Expando('SceneCanvas no texture');
+  static final Expando<bool> _copying = Expando('SceneCanvas copying');
 
   ui.Canvas? _target;
   int _frame = 0;
@@ -1142,17 +1143,44 @@ final class SceneCanvas implements ui.Canvas {
     return null;
   }
 
-  gpu.Texture? _textureFor(ui.Image image) {
-    final cached = _wrapped[image];
-    if (cached != null) return cached;
-    if (_unwrappable[image] == true) return null;
+  gpu.Texture? _textureFor(ui.Image image) => _textureOf(image);
+
+  // The texture [image] draws from: its own, wrapped, or where the backend
+  // cannot wrap images (see GpuCapabilities.imageToTexture), a copy read
+  // back once. Null until the copy lands, and for good when the image
+  // cannot be read, so callers fall back meanwhile.
+  // TODO(scene-canvas-copy-mips): give copies a mip chain, which wrapped
+  // images may carry, so minified mipmapped draws match.
+  static gpu.Texture? _textureOf(ui.Image image) {
+    final known = _wrapped[image];
+    if (known != null) return known;
+    if (_unwrappable[image] == true || _copying[image] == true) return null;
     final texture = gpu.gpuHost.imageToTexture(image);
-    if (texture == null) {
-      _unwrappable[image] = true;
-      return null;
-    }
-    _wrapped[image] = texture;
-    return texture;
+    if (texture != null) return _wrapped[image] = texture;
+    _copying[image] = true;
+    // Premultiplied, like a wrapped image's own texture.
+    image
+        .toByteData(format: ui.ImageByteFormat.rawRgba)
+        .then<void>(
+          (bytes) {
+            _copying[image] = false;
+            if (bytes == null) {
+              _unwrappable[image] = true;
+              return;
+            }
+            _wrapped[image] = gpu.gpuContext.createTexture(
+              gpu.StorageMode.hostVisible,
+              image.width,
+              image.height,
+              format: gpu.PixelFormat.r8g8b8a8UNormInt,
+            )..overwrite(bytes);
+          },
+          onError: (Object _) {
+            _copying[image] = false;
+            _unwrappable[image] = true;
+          },
+        );
+    return null;
   }
 
   // How Flutter samples an image drawn with [paint].
@@ -2249,11 +2277,11 @@ final class SceneCanvas implements ui.Canvas {
     for (var i = rasters.length - 1; i >= 0; i--) {
       final raster = rasters[i];
       if (raster.texture != null || raster.frame == _frame) continue;
-      final texture = gpu.gpuHost.imageToTexture(raster.image);
+      final texture = _textureOf(raster.image);
       if (texture != null) {
         raster.texture = texture;
-      } else if (_frame - raster.frame > 4) {
-        // This backend cannot adopt it.
+      } else if (_unwrappable[raster.image] == true) {
+        // Neither wrapped nor copied.
         raster.image.dispose();
         rasters.removeAt(i);
       }
