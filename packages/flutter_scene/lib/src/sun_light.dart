@@ -142,11 +142,19 @@ class SunLight {
 
   /// Updates [light] from the current sun and returns it. Called by the engine
   /// once per frame before the scene is shaded; not part of the app-facing API.
-  DirectionalLight resolve() {
+  ///
+  /// [environmentTransform] is the scene's, which maps world directions into
+  /// the sky's frame when it is sampled. Its inverse places the light where
+  /// the sky draws the sun.
+  DirectionalLight resolve({Matrix3? environmentTransform}) {
     // The sun direction points toward the sun; the light travels the other way.
-    light.direction
-      ..setFrom(source.sunDirection)
-      ..negate();
+    light.direction.setFrom(source.sunDirection);
+    if (environmentTransform != null) {
+      // The transform is a rotation, possibly mirrored, so its inverse is its
+      // transpose.
+      environmentTransform.transposed().transform(light.direction);
+    }
+    light.direction.negate();
     light.color.setFrom(color ?? source.sunLightColor);
     light.castsShadow = castsShadow;
     light.shadowStrength = shadowStrength;

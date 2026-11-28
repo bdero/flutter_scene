@@ -1,5 +1,7 @@
 // Covers SunLight: deriving and updating a DirectionalLight from a sky's sun.
 
+import 'dart:math' as math;
+
 import 'package:flutter_scene/src/skybox.dart';
 import 'package:flutter_scene/src/sun_light.dart';
 import 'package:flutter_scene/src/light.dart';
@@ -47,6 +49,27 @@ void main() {
     final light = binding.resolve();
     expect(light.color, Vector3(0.2, 0.4, 0.6));
     expect(light.intensity, 1.0);
+  });
+
+  test('the light follows the sun the environment transform draws', () {
+    final sun = _FakeSun(Vector3(0, 0.6, 0.8), Vector3(1, 1, 1), 3.0);
+    final binding = SunLight(sun);
+
+    // A Z mirror draws the sun at (0, 0.6, -0.8), so light travels toward +Z.
+    final mirror = Matrix3.identity()..setEntry(2, 2, -1);
+    var light = binding.resolve(environmentTransform: mirror);
+    expect(light.direction.x, closeTo(0, 1e-6));
+    expect(light.direction.y, closeTo(-0.6, 1e-6));
+    expect(light.direction.z, closeTo(0.8, 1e-6));
+
+    // A quarter turn about Y samples world +X at sky +Z, so the sun draws at
+    // world +X.
+    final turn = Matrix3.rotationY(-math.pi / 2);
+    expect(turn.transformed(Vector3(1, 0, 0)).z, closeTo(1, 1e-6));
+    light = binding.resolve(environmentTransform: turn);
+    expect(light.direction.x, closeTo(-0.8, 1e-6));
+    expect(light.direction.y, closeTo(-0.6, 1e-6));
+    expect(light.direction.z, closeTo(0, 1e-6));
   });
 
   test('shadow knobs pass through to the managed light', () {

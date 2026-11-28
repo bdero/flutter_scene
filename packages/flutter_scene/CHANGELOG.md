@@ -7,6 +7,7 @@
 * `OrbitCameraController`, `FollowCameraController`, and `FlyCameraController` use standard spherical coordinates, with azimuth 0 on the `+Z` side.
 * `.fscene` format 6. Documents from formats 2 through 5 migrate on load, reflecting transforms, bounds, light, physics, particle, and prefab-override vectors across Z, converting geometry, skin, animation, and collider payloads, mirroring environments through `environmentMirrorZ`, and remapping the editor camera azimuth. Older engines refuse format 6 documents.
 * `Scene.environmentTransform` may carry a mirror as well as a rotation; a document's `environmentMirrorZ` (also a switch in the editor's stage inspector) sets one.
+* A sky's sun light follows `Scene.environmentTransform`, so a rotated or mirrored sky lights and shadows from where it draws the sun.
 * BREAKING: Code scenes written for 0.24 render as their horizontal mirror until authored Z coordinates are negated (quaternions negate X and Y); `lookAt`-aimed nodes need no change.
 * Every primitive geometry and `WidgetComponent` surface shows its texture unmirrored from the front. `PlaneGeometry` and `DiscGeometry` read mirrored before, and the rest now keep their reading in the right-handed world.
 * glTF animations play `STEP` and `CUBICSPLINE` samplers as authored instead of as linear, whether imported at runtime or preprocessed into a `.fscene` document, so steps hold each keyframe and cubic splines follow their tangents. Baked skinned pose bounds follow those curves too, so a cubic overshoot is no longer culled.
