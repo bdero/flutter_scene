@@ -48,6 +48,7 @@ final class _WebGpuContext extends GpuContext {
   _WebGpuTexture? _blank2d;
   _WebGpuTexture? _blankCube;
   _WebGpuTexture? _blank2dArray;
+  _WebGpuTexture? _blank3d;
 
   /// An opaque black texture of [viewDimension], bound to a texture the
   /// renderer never binds; GL samples an unbound unit the same way.
@@ -56,6 +57,7 @@ final class _WebGpuContext extends GpuContext {
     '2d-array' => _blank2dArray ??= _createBlankTexture(
       TextureType.texture2DArray,
     ),
+    '3d' => _blank3d ??= _createBlankTexture(TextureType.texture3D),
     _ => _blank2d ??= _createBlankTexture(TextureType.texture2D),
   };
 

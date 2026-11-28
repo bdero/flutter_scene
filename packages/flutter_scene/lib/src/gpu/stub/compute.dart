@@ -20,6 +20,9 @@ GpuComputePass createComputePass(CommandBuffer commandBuffer) => _stub();
 GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
     _stub();
 
+/// Whether compute shaders can write directly to storage textures.
+bool get supportsStorageTextures => _stub();
+
 /// Whether render passes can bind read-only storage buffers to vertex/fragment
 /// shaders.
 bool get supportsRenderStorageBuffers => _stub();
@@ -61,6 +64,11 @@ abstract base class GpuComputePass {
     UniformSlot slot,
     Texture texture, {
     SamplerOptions? sampler,
+  });
+  void bindStorageTexture(
+    UniformSlot slot,
+    Texture texture, {
+    int mipLevel = 0,
   });
   void clearBindings();
 

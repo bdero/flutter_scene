@@ -22,7 +22,9 @@ final class _WebGpuTexture extends Texture {
     this.layerCount = 1,
   }) : _format = _gpuFormatFor(format, _context.device) {
     if (layerCount < 1 ||
-        (layerCount > 1 && textureType != TextureType.texture2DArray)) {
+        (layerCount > 1 &&
+            textureType != TextureType.texture2DArray &&
+            textureType != TextureType.texture3D)) {
       throw ArgumentError(
         'layerCount ($layerCount) must be 1 for textures of type $textureType',
       );
@@ -57,7 +59,7 @@ final class _WebGpuTexture extends Texture {
         'size': [width, height, sliceCount],
         'mipLevelCount': mipLevelCount,
         'sampleCount': sampleCount,
-        'dimension': '2d',
+        'dimension': textureType == TextureType.texture3D ? '3d' : '2d',
         'format': _format.name,
         'usage': usage,
       }),
@@ -112,7 +114,7 @@ final class _WebGpuTexture extends Texture {
   @override
   int get sliceCount => switch (textureType) {
     TextureType.textureCube => 6,
-    TextureType.texture2DArray => layerCount,
+    TextureType.texture2DArray || TextureType.texture3D => layerCount,
     _ => 1,
   };
 
@@ -120,17 +122,36 @@ final class _WebGpuTexture extends Texture {
   int get bytesPerTexel => _format.compressed ? 0 : _format.bytesPerBlock;
 
   /// The view a shader samples: the whole chain, cube shaped for a cube map,
-  /// and depth only for a depth-stencil target sampled as a float.
+  /// 3D for a volume texture, and depth only for a depth-stencil target
+  /// sampled as a float.
   late final GPUTextureView sampledView = texture.createView(
     _obj({
       'dimension': switch (textureType) {
         TextureType.textureCube => 'cube',
         TextureType.texture2DArray => '2d-array',
+        TextureType.texture3D => '3d',
         _ => '2d',
       },
       if (_format.depth) 'aspect': 'depth-only',
     }),
   );
+
+  final Map<int, GPUTextureView> _storageViews = {};
+
+  /// A single-mip storage view for compute shader `texture_storage_2d` or
+  /// `texture_storage_3d` writes.
+  GPUTextureView storageView(int mipLevel) =>
+      _storageViews[mipLevel] ??= texture.createView(
+        _obj({
+          'dimension': switch (textureType) {
+            TextureType.texture3D => '3d',
+            TextureType.texture2DArray => '2d-array',
+            _ => '2d',
+          },
+          'baseMipLevel': mipLevel,
+          'mipLevelCount': 1,
+        }),
+      );
 
   final Map<int, GPUTextureView> _attachmentViews = {};
 

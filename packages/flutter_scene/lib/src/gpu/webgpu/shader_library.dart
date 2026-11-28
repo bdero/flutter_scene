@@ -81,8 +81,9 @@ final class _WebGpuShader extends Shader {
   final List<_VertexInput> inputs = [];
   final Map<String, _WebGpuUniformSlot> _slots = {};
 
-  /// A compute shader's storage buffers, and its `local_size`.
+  /// A compute shader's storage buffers, storage textures, and `local_size`.
   final Map<String, _StorageBlock> storageBuffers = {};
+  final Map<String, ({int group, int binding})> storageTextures = {};
   (int, int, int) workgroupSize = (1, 1, 1);
   final Map<String, _WebGpuStorageBufferSlot> _storageSlots = {};
 
@@ -220,9 +221,23 @@ final class _WebGpuShader extends Shader {
           ),
       ]);
     texturesByName.clear();
+    storageTextures.clear();
     for (final t in textures) {
       // First declaration wins, as the linear search it replaces did.
       texturesByName.putIfAbsent(t.name, () => t);
+      final decl = declared[(t.group, t.binding)];
+      if (decl != null && decl.type.startsWith('texture_storage_')) {
+        storageTextures[t.name] = (group: t.group, binding: t.binding);
+      }
+    }
+    for (final st
+        in (entry['storageTextures'] as List? ?? const []).cast<Map>()) {
+      final stName = st['name'] as String;
+      final group = st['group'] as int;
+      final binding = st['binding'] as int;
+      if (declared.containsKey((group, binding))) {
+        storageTextures[stName] = (group: group, binding: binding);
+      }
     }
     inputs
       ..clear()

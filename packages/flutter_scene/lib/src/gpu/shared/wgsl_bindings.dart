@@ -20,6 +20,10 @@ enum WgslResourceKind {
 
   /// A compute shader's storage buffer. Occupies one binding slot.
   storageBuffer,
+
+  /// A compute shader's writable storage texture (`image2D`/`image3D`).
+  /// Occupies one binding slot with no paired sampler.
+  storageTexture,
 }
 
 /// One resource as the shader bundle reflection describes it, before
@@ -44,6 +48,9 @@ typedef WgslBinding = ({
 
   /// Whether this is a [WgslResourceKind.storageBuffer].
   bool storage,
+
+  /// Whether this is a [WgslResourceKind.storageTexture].
+  bool storageTexture,
 });
 
 /// Raised when the emitted WGSL disagrees with the predicted layout.
@@ -101,13 +108,16 @@ class WgslBindingMap {
     for (final r in sorted) {
       final base = r.binding + shift;
       switch (r.kind) {
-        case WgslResourceKind.uniformBuffer || WgslResourceKind.storageBuffer:
+        case WgslResourceKind.uniformBuffer ||
+            WgslResourceKind.storageBuffer ||
+            WgslResourceKind.storageTexture:
           out[r.name] = (
             name: r.name,
             group: group,
             textureBinding: base,
             samplerBinding: null,
             storage: r.kind == WgslResourceKind.storageBuffer,
+            storageTexture: r.kind == WgslResourceKind.storageTexture,
           );
         case WgslResourceKind.combinedTextureSampler:
           out[r.name] = (
@@ -116,6 +126,7 @@ class WgslBindingMap {
             textureBinding: base,
             samplerBinding: base + 1,
             storage: false,
+            storageTexture: false,
           );
           shift += 1;
       }
@@ -161,6 +172,7 @@ class WgslBindingMap {
             ? r.binding + splitSamplerOffset
             : null,
         storage: r.kind == WgslResourceKind.storageBuffer,
+        storageTexture: r.kind == WgslResourceKind.storageTexture,
       );
     }
     return WgslBindingMap._(Map.unmodifiable(out));
@@ -201,11 +213,14 @@ class WgslBindingMap {
 
     final expectedSamplers = <int>{};
     final expectedTextures = <int>{};
+    final expectedStorageTextures = <int>{};
     final expectedUniforms = <int>{};
     final expectedStorage = <int>{};
     for (final b in bindings.values) {
       if (b.storage) {
         expectedStorage.add(b.textureBinding);
+      } else if (b.storageTexture) {
+        expectedStorageTextures.add(b.textureBinding);
       } else if (b.samplerBinding == null) {
         expectedUniforms.add(b.textureBinding);
       } else {
@@ -216,6 +231,7 @@ class WgslBindingMap {
 
     final actualSamplers = <int>{};
     final actualTextures = <int>{};
+    final actualStorageTextures = <int>{};
     final actualUniforms = <int>{};
     final actualStorage = <int>{};
     for (final d in actual) {
@@ -224,6 +240,8 @@ class WgslBindingMap {
           actualSamplers.add(d.binding);
         case WgslDeclarationKind.texture:
           actualTextures.add(d.binding);
+        case WgslDeclarationKind.storageTexture:
+          actualStorageTextures.add(d.binding);
         case WgslDeclarationKind.uniform:
           actualUniforms.add(d.binding);
         case WgslDeclarationKind.storage:
@@ -243,6 +261,7 @@ class WgslBindingMap {
 
     compare('uniform', expectedUniforms, actualUniforms);
     compare('texture', expectedTextures, actualTextures);
+    compare('storage texture', expectedStorageTextures, actualStorageTextures);
     compare('sampler', expectedSamplers, actualSamplers);
     if (actualStorage.isNotEmpty && expectedStorage.isEmpty) {
       // A bundle older than format 3 reflects no storage buffers at all.
@@ -256,7 +275,14 @@ class WgslBindingMap {
 }
 
 /// What a parsed WGSL module-scope declaration binds.
-enum WgslDeclarationKind { uniform, storage, texture, sampler, other }
+enum WgslDeclarationKind {
+  uniform,
+  storage,
+  texture,
+  storageTexture,
+  sampler,
+  other,
+}
 
 /// A `@group(G) @binding(B) var ...` declaration parsed out of WGSL source.
 ///
@@ -286,6 +312,8 @@ List<WgslDeclaration> parseWgslDeclarations(String wgsl) {
       _ when addressSpace.startsWith('storage') => WgslDeclarationKind.storage,
       _ when type == 'sampler' || type == 'sampler_comparison' =>
         WgslDeclarationKind.sampler,
+      _ when type.startsWith('texture_storage_') =>
+        WgslDeclarationKind.storageTexture,
       _ when type.startsWith('texture_') => WgslDeclarationKind.texture,
       _ => WgslDeclarationKind.other,
     };

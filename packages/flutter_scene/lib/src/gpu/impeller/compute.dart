@@ -75,6 +75,12 @@ GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) {
   );
 }
 
+/// Whether compute shaders can write directly to storage textures
+/// (`image2D`/`image3D`).
+// TODO(flutter-gpu-storage-texture): query ComputePass.bindStorageTexture
+// directly once package:flutter_gpu exposes writable storage-texture bindings.
+bool get supportsStorageTextures => false;
+
 /// Whether render passes can bind read-only storage buffers to vertex/fragment
 /// shaders.
 // TODO(flutter-gpu-render-storage-buffer): query RenderPass.bindStorageBuffer
@@ -133,6 +139,23 @@ extension type GpuComputePass._(Object _pass) {
     Texture texture, {
     SamplerOptions? sampler,
   }) => (_pass as dynamic).bindTexture(slot, texture, sampler: sampler);
+
+  // TODO(flutter-gpu-storage-texture): bind directly once package:flutter_gpu
+  // exposes ComputePass.bindStorageTexture.
+  void bindStorageTexture(
+    UniformSlot slot,
+    Texture texture, {
+    int mipLevel = 0,
+  }) {
+    try {
+      (_pass as dynamic).bindStorageTexture(slot, texture, mipLevel: mipLevel);
+    } on NoSuchMethodError {
+      throw UnsupportedError(
+        'Writable storage textures require a backend where '
+        'supportsStorageTextures is true.',
+      );
+    }
+  }
 
   void clearBindings() => (_pass as dynamic).clearBindings();
 

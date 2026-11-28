@@ -49,8 +49,10 @@ export 'src/gpu/gpu.dart'
         createComputePipeline,
         createComputePass,
         getStorageBufferSlot,
+        supportsStorageTextures,
         supportsRenderStorageBuffers,
         bindRenderPassStorageBuffer,
+        supportsTexture3D,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,

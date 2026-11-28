@@ -120,12 +120,14 @@ final class WebGlTexture extends Texture {
       throw Exception('Only a sample count of 1 or 4 is currently supported');
     }
     if (layerCount < 1 ||
-        (layerCount > 1 && textureType != TextureType.texture2DArray)) {
+        (layerCount > 1 &&
+            textureType != TextureType.texture2DArray &&
+            textureType != TextureType.texture3D)) {
       throw ArgumentError(
         'layerCount ($layerCount) must be 1 for textures of type $textureType',
       );
     }
-    if (_isArray && sampleCount != 1) {
+    if (_is3dAllocated && sampleCount != 1) {
       throw ArgumentError('$textureType does not support multisampling');
     }
     final entry = _formatTable[format];
@@ -144,8 +146,8 @@ final class WebGlTexture extends Texture {
       // The setup unit keeps this bind from replacing a texture a render
       // pass bound for its next draw.
       _gpuContext._bindTextureForSetup(target, _texture);
-      if (_isArray) {
-        // One allocation holds every layer and its mips.
+      if (_is3dAllocated) {
+        // One allocation holds every layer/slice and its mips.
         gl.texStorage3D(
           target,
           mipLevelCount,
@@ -194,6 +196,13 @@ final class WebGlTexture extends Texture {
         web.WebGL2RenderingContext.TEXTURE_WRAP_T,
         web.WebGL2RenderingContext.CLAMP_TO_EDGE,
       );
+      if (textureType == TextureType.texture3D) {
+        gl.texParameteri(
+          target,
+          web.WebGL2RenderingContext.TEXTURE_WRAP_R,
+          web.WebGL2RenderingContext.CLAMP_TO_EDGE,
+        );
+      }
     } else {
       // MSAA. We use a renderbuffer for color storage; bindable as an FBO
       // attachment but not directly sampleable. Resolve to a sibling
@@ -298,8 +307,10 @@ final class WebGlTexture extends Texture {
       !_gpuContext.float32Filterable;
 
   /// Whether this texture is allocated with `texStorage3D` and addressed by
-  /// layer.
-  bool get _isArray => textureType == TextureType.texture2DArray;
+  /// layer or Z slice.
+  bool get _is3dAllocated =>
+      textureType == TextureType.texture2DArray ||
+      textureType == TextureType.texture3D;
 
   // Sampler state last applied to this texture (GL sampler parameters are
   // per-texture-object state). Lets RenderPass.bindTexture skip redundant
@@ -308,6 +319,7 @@ final class WebGlTexture extends Texture {
   int _lastMagFilter = -1;
   int _lastWrapS = -1;
   int _lastWrapT = -1;
+  int _lastWrapR = -1;
   double _lastAnisotropy = -1;
 
   late final _GlFormat _glFormat;
@@ -353,6 +365,7 @@ final class WebGlTexture extends Texture {
   int get glTarget => switch (textureType) {
     TextureType.textureCube => web.WebGL2RenderingContext.TEXTURE_CUBE_MAP,
     TextureType.texture2DArray => web.WebGL2RenderingContext.TEXTURE_2D_ARRAY,
+    TextureType.texture3D => web.WebGL2RenderingContext.TEXTURE_3D,
     _ => web.WebGL2RenderingContext.TEXTURE_2D,
   };
 
@@ -366,7 +379,7 @@ final class WebGlTexture extends Texture {
   @override
   int get sliceCount => switch (textureType) {
     TextureType.textureCube => 6,
-    TextureType.texture2DArray => layerCount,
+    TextureType.texture2DArray || TextureType.texture3D => layerCount,
     _ => 1,
   };
 
@@ -421,7 +434,7 @@ final class WebGlTexture extends Texture {
       final blocks = sourceBytes.buffer
           .asUint8List(sourceBytes.offsetInBytes, sourceBytes.lengthInBytes)
           .toJS;
-      if (_isArray) {
+      if (_is3dAllocated) {
         gl.compressedTexSubImage3D(
           glTarget,
           mipLevel,
@@ -473,8 +486,8 @@ final class WebGlTexture extends Texture {
             .asUint8List(sourceBytes.offsetInBytes, sourceBytes.lengthInBytes)
             .toJS;
     }
-    if (_isArray) {
-      // A layer is one texel deep at its z offset.
+    if (_is3dAllocated) {
+      // A layer or 3D Z slice is one texel deep at its z offset.
       gl.texSubImage3D(
         glTarget,
         mipLevel,

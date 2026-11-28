@@ -234,6 +234,7 @@ class ComputeDispatch {
     this.storageBuffers = const {},
     this.uniforms = const {},
     this.textures = const {},
+    this.storageTextures = const {},
     this.samplers = const {},
   });
 
@@ -253,6 +254,10 @@ class ComputeDispatch {
 
   /// Sampled texture bindings keyed by shader texture name.
   final Map<String, gpu.Texture> textures;
+
+  /// Writable storage texture bindings (`image2D`/`image3D`) keyed by shader
+  /// name, with optional target mip level.
+  final Map<String, ({gpu.Texture texture, int mipLevel})> storageTextures;
 
   /// Optional sampler overrides for entries in [textures].
   final Map<String, gpu.SamplerOptions> samplers;
@@ -1095,6 +1100,8 @@ class RenderPassContext {
     Map<String, StorageBuffer> storageBuffers = const {},
     Map<String, ByteData> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
+    Map<String, ({gpu.Texture texture, int mipLevel})> storageTextures =
+        const {},
     Map<String, gpu.SamplerOptions> samplers = const {},
   }) => dispatchComputeBatch([
     ComputeDispatch(
@@ -1105,6 +1112,7 @@ class RenderPassContext {
       storageBuffers: storageBuffers,
       uniforms: uniforms,
       textures: textures,
+      storageTextures: storageTextures,
       samplers: samplers,
     ),
   ]);
@@ -1133,6 +1141,13 @@ class RenderPassContext {
           shader.cachedUniformSlot(entry.key),
           entry.value,
           sampler: job.samplers[entry.key] ?? _linearClamp,
+        );
+      }
+      for (final entry in job.storageTextures.entries) {
+        pass.bindStorageTexture(
+          shader.cachedUniformSlot(entry.key),
+          entry.value.texture,
+          mipLevel: entry.value.mipLevel,
         );
       }
       pass.dispatch(

@@ -149,6 +149,11 @@ final class _WebGpuComputePass extends GpuComputePass
   final Map<_WebGpuShader, Map<String, BufferView>> _storage = {};
   final Map<_WebGpuShader, Map<String, BufferView>> _uniforms = {};
   final Map<_WebGpuShader, Map<String, _TextureBinding>> _textures = {};
+  final Map<
+    _WebGpuShader,
+    Map<String, ({_WebGpuTexture texture, int mipLevel})>
+  >
+  _storageTextures = {};
 
   void _checkOpen() {
     if (_ended) {
@@ -208,11 +213,33 @@ final class _WebGpuComputePass extends GpuComputePass
   }
 
   @override
+  void bindStorageTexture(
+    UniformSlot slot,
+    Texture texture, {
+    int mipLevel = 0,
+  }) {
+    _checkOpen();
+    final s = slot as _WebGpuUniformSlot;
+    final tex = texture as _WebGpuTexture;
+    if (!tex.enableShaderWriteUsage) {
+      throw ArgumentError(
+        'Texture bound to storage texture "${s.uniformName}" must be created '
+        'with enableShaderWriteUsage: true.',
+      );
+    }
+    (_storageTextures[s.shader] ??= {})[s.uniformName] = (
+      texture: tex,
+      mipLevel: mipLevel,
+    );
+  }
+
+  @override
   void clearBindings() {
     _checkOpen();
     _storage.clear();
     _uniforms.clear();
     _textures.clear();
+    _storageTextures.clear();
   }
 
   @override
@@ -275,6 +302,7 @@ final class _WebGpuComputePass extends GpuComputePass
     final storage = _storage[shader] ?? const {};
     final uniforms = _uniforms[shader] ?? const {};
     final textures = _textures[shader] ?? const {};
+    final storageTextures = _storageTextures[shader] ?? const {};
     Never unbound(String kind, String name) => throw Exception(
       'Dispatching "${shader.name}" needs its $kind "$name" bound.',
     );
@@ -311,6 +339,7 @@ final class _WebGpuComputePass extends GpuComputePass
     // textures; resolve GpuSampleSlots as the render path does once layouts
     // are explicit, so unfilterable formats bind.
     for (final slot in shader.textures) {
+      if (shader.storageTextures.containsKey(slot.name)) continue;
       final bound = textures[slot.name] ?? unbound('texture', slot.name);
       if (slot.shape != null) {
         entries.add({
@@ -324,6 +353,14 @@ final class _WebGpuComputePass extends GpuComputePass
           'resource': _context.samplers.get(bound.sampler),
         });
       }
+    }
+    for (final entry in shader.storageTextures.entries) {
+      final bound =
+          storageTextures[entry.key] ?? unbound('storage texture', entry.key);
+      entries.add({
+        'binding': entry.value.binding,
+        'resource': bound.texture.storageView(bound.mipLevel),
+      });
     }
     return entries;
   }
