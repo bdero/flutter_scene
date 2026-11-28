@@ -85,8 +85,8 @@ void main() {
       final receiverFrustum = shadowReceiverFrustum(viewProjection, _size);
 
       final cameraForward = camera.forward;
-      final right = camera.up.cross(cameraForward).normalized();
-      final up = cameraForward.cross(right).normalized();
+      final right = cameraForward.cross(camera.up).normalized();
+      final up = right.cross(cameraForward).normalized();
       final tanV = tan(camera.fovRadiansY / 2);
       final tanH = tanV * aspect;
 
