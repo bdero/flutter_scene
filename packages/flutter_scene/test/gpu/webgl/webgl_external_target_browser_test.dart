@@ -118,6 +118,44 @@ void main() {
       expect(pixels[2], 255);
       expect(pixels[3], 255);
     });
+
+    test(
+      'releasing a wrapped target preserves caller-owned GL handles',
+      () async {
+        await gpu.initializeGpuBackend();
+        final gl = nativeGraphicsContext! as web.WebGL2RenderingContext;
+        final glTarget = _glTarget(gl);
+        addTearDown(() {
+          gl.deleteFramebuffer(glTarget.fbo);
+          gl.deleteTexture(glTarget.texture);
+        });
+
+        final wrappedTex = wrapExternalColorTarget(
+          glTarget.texture,
+          width: 8,
+          height: 8,
+          kind: gpu.ExternalTargetHandleKind.texture,
+        );
+        _clearInto(wrappedTex, Vector4(0.0, 1.0, 0.0, 1.0));
+        gpu.gpuHost.releaseTexture(wrappedTex);
+        gpu.gpuHost.releaseTexture(wrappedTex);
+        expect(wrappedTex.isValid, isFalse);
+        expect(gl.isTexture(glTarget.texture), isTrue);
+
+        final wrappedFbo = wrapExternalColorTarget(
+          glTarget.fbo,
+          width: 8,
+          height: 8,
+          kind: gpu.ExternalTargetHandleKind.framebuffer,
+        );
+        _clearInto(wrappedFbo, Vector4(1.0, 0.0, 0.0, 1.0));
+        gpu.gpuHost.releaseTexture(wrappedFbo);
+        gpu.gpuHost.releaseTexture(wrappedFbo);
+        expect(wrappedFbo.isValid, isFalse);
+        expect(gl.isFramebuffer(glTarget.fbo), isTrue);
+        expect(gl.getError(), web.WebGL2RenderingContext.NO_ERROR);
+      },
+    );
   });
 
   group('web image surfaces', () {

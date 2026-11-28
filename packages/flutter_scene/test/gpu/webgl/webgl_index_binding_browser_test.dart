@@ -397,5 +397,75 @@ void main() {
       fixture.draw(next, [0, 1, 0, 1]);
       fixture.expectPixel([0, 255, 0, 255]);
     });
+
+    test('blend and depth defaults reset across passes', () {
+      final pass1 = fixture.pass()
+        ..setColorBlendEnable(true)
+        ..setColorBlendEquation(
+          gpu.ColorBlendEquation(
+            sourceColorBlendFactor: gpu.BlendFactor.one,
+            destinationColorBlendFactor: gpu.BlendFactor.one,
+            sourceAlphaBlendFactor: gpu.BlendFactor.one,
+            destinationAlphaBlendFactor: gpu.BlendFactor.one,
+          ),
+        )
+        ..setDepthCompareOperation(gpu.CompareFunction.less)
+        ..setDepthWriteEnable(true);
+      fixture.draw(pass1, [1, 0, 0, 1], z: .2);
+
+      // Next pass sets neither blend nor depth: leaked blend would add onto
+      // red -> yellow; leaked LESS against .2 would reject .8.
+      final pass2 = fixture.pass(
+        colorLoad: gpu.LoadAction.load,
+        depthLoad: gpu.LoadAction.load,
+      );
+      fixture.draw(pass2, [0, 1, 0, 1], z: .8);
+      fixture.expectPixel([0, 255, 0, 255]);
+
+      // Setting only LESS must keep depthWrite defaulted to false so .1 does
+      // not overwrite the stored .2 depth, letting .15 pass afterwards.
+      final pass3 = fixture.pass(
+        colorLoad: gpu.LoadAction.load,
+        depthLoad: gpu.LoadAction.load,
+      )..setDepthCompareOperation(gpu.CompareFunction.less);
+      fixture.draw(pass3, [1, 0, 0, 1], z: .1);
+
+      final pass4 = fixture.pass(
+        colorLoad: gpu.LoadAction.load,
+        depthLoad: gpu.LoadAction.load,
+      )..setDepthCompareOperation(gpu.CompareFunction.less);
+      fixture.draw(pass4, [0, 0, 1, 1], z: .15);
+      fixture.expectPixel([0, 0, 255, 255]);
+
+      // Setting only depthWrite(true) mirrors Impeller's ALWAYS default and
+      // writes .3, so a subsequent LESS draw at .5 is rejected.
+      final pass5 = fixture.pass()..setDepthWriteEnable(true);
+      fixture.draw(pass5, [0, 1, 0, 1], z: .3);
+
+      final pass6 = fixture.pass(
+        colorLoad: gpu.LoadAction.load,
+        depthLoad: gpu.LoadAction.load,
+      )..setDepthCompareOperation(gpu.CompareFunction.less);
+      fixture.draw(pass6, [1, 0, 0, 1], z: .5);
+      fixture.expectPixel([0, 255, 0, 255]);
+
+      // A pass without a RenderTarget depth attachment (e.g. a wrapped
+      // external framebuffer with owner-attached depth) must also reset
+      // DEPTH_TEST and depthMask so GL matches the pass's cached defaults.
+      pass6.setDepthWriteEnable(true);
+      fixture.commands.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(texture: fixture.color),
+        ),
+      );
+      final gl = (gpu.gpuContext as WebGlContext).gl;
+      expect(gl.isEnabled(web.WebGL2RenderingContext.DEPTH_TEST), isFalse);
+      expect(
+        (gl.getParameter(web.WebGL2RenderingContext.DEPTH_WRITEMASK)
+                as JSBoolean)
+            .toDart,
+        isFalse,
+      );
+    });
   });
 }

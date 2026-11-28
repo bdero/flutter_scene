@@ -16,18 +16,21 @@ final class WebGlRenderPass extends RenderPass {
   WebGlRenderPass._(this._gpuContext, this._target)
     : _flipY = !_target.colorAttachments.first.texture.webGl.isExternal {
     _bindFramebuffer();
+    final gl = _gpuContext._gl;
     // A scissor is per pass too, and would clip the load action's clear.
-    _gpuContext._gl.disable(web.WebGL2RenderingContext.SCISSOR_TEST);
+    gl.disable(web.WebGL2RenderingContext.SCISSOR_TEST);
     _applyLoadActions();
     // Reset the fixed-function state that GL holds globally but Impeller
-    // scopes per pass. Cull mode and winding order otherwise leak from the
-    // previous pass's last draw into a pass that doesn't set them (e.g. the
-    // full-screen tonemap blit, which inherits whatever the scene pass left
-    // bound). A mirrored (negative-determinant) node leaves the winding
-    // flipped, which would then back-face cull the blit and blank the frame.
-    // Mirrors Impeller's GLES backend, which re-initialises this state at the
-    // start of every pass encode.
-    final gl = _gpuContext._gl;
+    // scopes per pass. Blend, depth, cull mode, and winding order otherwise
+    // leak from the previous pass's last draw into a pass that doesn't set
+    // them (e.g. the full-screen tonemap blit, which inherits whatever the
+    // scene pass left bound). A mirrored (negative-determinant) node leaves
+    // the winding flipped, which would then back-face cull the blit and blank
+    // the frame. Mirrors Impeller's GLES backend, which re-initialises this
+    // state at the start of every pass encode.
+    gl.disable(web.WebGL2RenderingContext.BLEND);
+    gl.disable(web.WebGL2RenderingContext.DEPTH_TEST);
+    gl.depthMask(false);
     gl.disable(web.WebGL2RenderingContext.CULL_FACE);
     // Matches the cached clockwise default under this pass's flip.
     gl.frontFace(
@@ -74,10 +77,10 @@ final class WebGlRenderPass extends RenderPass {
   web.WebGLFramebuffer? _fbo;
   bool _finished = false;
 
-  bool? _blendEnabled;
+  bool _blendEnabled = false;
   (int, int)? _blendOperations;
   (BlendFactor, BlendFactor, BlendFactor, BlendFactor)? _blendFactors;
-  bool? _depthWriteEnabled;
+  bool _depthWriteEnabled = false;
   CompareFunction? _depthCompare;
   CullMode _cullMode = CullMode.none;
   WindingOrder _windingOrder = WindingOrder.clockwise;
@@ -999,7 +1002,15 @@ final class WebGlRenderPass extends RenderPass {
   void setDepthWriteEnable(bool enable) {
     if (_depthWriteEnabled == enable) return;
     _depthWriteEnabled = enable;
-    _gpuContext._gl.depthMask(enable);
+    final gl = _gpuContext._gl;
+    // GL skips depth writes while DEPTH_TEST is off; mirror Impeller's ALWAYS
+    // default when writes are enabled without an explicit compare operation.
+    if (enable && _depthCompare == null) {
+      _depthCompare = CompareFunction.always;
+      gl.enable(web.WebGL2RenderingContext.DEPTH_TEST);
+      gl.depthFunc(web.WebGL2RenderingContext.ALWAYS);
+    }
+    gl.depthMask(enable);
   }
 
   @override
@@ -1324,6 +1335,11 @@ final class WebGlRenderPass extends RenderPass {
     if (_finished) return;
     _finished = true;
     final gl = _gpuContext._gl;
+    if (_vao != null) {
+      gl.bindVertexArray(null);
+      gl.deleteVertexArray(_vao);
+      _vao = null;
+    }
     for (var i = 0; i < _target.colorAttachments.length; i++) {
       final att = _target.colorAttachments[i];
       final resolve = att.resolveTexture;
@@ -1344,7 +1360,15 @@ final class WebGlRenderPass extends RenderPass {
     Texture resolve, {
     int attachmentIndex = 0,
   }) {
-    final resolveFbo = gl.createFramebuffer();
+    final resolveFbo =
+        resolve.webGl.externalFramebuffer ??
+        _gpuContext._framebufferFor(
+          resolve,
+          0,
+          0,
+          null,
+          () => _createFramebuffer(gl, resolve, 0, 0, null),
+        );
     gl.bindFramebuffer(web.WebGL2RenderingContext.READ_FRAMEBUFFER, _fbo);
     if (attachmentIndex > 0) {
       gl.readBuffer(
@@ -1352,13 +1376,9 @@ final class WebGlRenderPass extends RenderPass {
       );
     }
     gl.bindFramebuffer(web.WebGL2RenderingContext.DRAW_FRAMEBUFFER, resolveFbo);
-    gl.framebufferTexture2D(
-      web.WebGL2RenderingContext.DRAW_FRAMEBUFFER,
-      web.WebGL2RenderingContext.COLOR_ATTACHMENT0,
-      web.WebGL2RenderingContext.TEXTURE_2D,
-      resolve.webGl.glTexture,
-      0,
-    );
+    // Scissor and color write masks apply to blitFramebuffer in WebGL2.
+    gl.disable(web.WebGL2RenderingContext.SCISSOR_TEST);
+    gl.colorMask(true, true, true, true);
     gl.blitFramebuffer(
       0,
       0,
@@ -1375,7 +1395,6 @@ final class WebGlRenderPass extends RenderPass {
       gl.readBuffer(web.WebGL2RenderingContext.COLOR_ATTACHMENT0);
     }
     gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(resolveFbo);
   }
 
   static int _glPrimitiveType(PrimitiveType p) {
