@@ -671,7 +671,7 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
   String get name => 'TranslucentDepthPatchPass';
 
   static bool _qualifies(RenderItem item) =>
-      !item.material.isOpaque() && item.material.translucentEffectsDepth;
+      !item.material.drawsOpaque && item.material.translucentEffectsDepth;
 
   @override
   void execute(RenderGraphContext context) {
@@ -874,7 +874,7 @@ class _DepthPrepassEncoder {
     if (!item.drawsColor) return;
     if ((item.layers & _layerMask) == 0) return;
     if (_translucentPatch
-        ? (item.material.isOpaque() || !item.material.translucentEffectsDepth)
+        ? (item.material.drawsOpaque || !item.material.translucentEffectsDepth)
         : !item.material.depthPrepassParticipates) {
       return;
     }

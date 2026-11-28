@@ -44,6 +44,12 @@ class RenderItem {
       geometryIdentity = identityHashCode(geometry),
       materialIdentity = identityHashCode(material);
 
+  static int _nextSequence = 0;
+
+  /// The order this item was created in, which keeps one node's primitives
+  /// in their mesh order when nothing else separates them.
+  final int sequence = _nextSequence++;
+
   /// Vertex and index data for this primitive.
   final Geometry geometry;
 

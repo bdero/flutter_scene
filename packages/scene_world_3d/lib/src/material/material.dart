@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 
 import 'package:flutter_scene/src/engine_shader_libraries.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/render/depth_raster.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:flutter_scene/src/generated_assets/generated_assets.dart'
@@ -412,6 +413,18 @@ abstract class Material {
   /// default 0. Pair it with [depthLayer] for surfaces that share a plane.
   /// Shadow maps ignore it. Defaults to 0.
   double renderOrder = 0.0;
+
+  /// How this material's color combines with what is drawn behind it.
+  ///
+  /// Anything but [MaterialBlending.normal] draws in the translucent pass,
+  /// back to front and without writing depth, even when the material is
+  /// otherwise opaque. Defaults to [MaterialBlending.normal].
+  MaterialBlending blending = MaterialBlending.normal;
+
+  /// Whether the renderer draws this material in the opaque pass: it is
+  /// opaque ([isOpaque]) and blends normally.
+  @internal
+  bool get drawsOpaque => blending == MaterialBlending.normal && isOpaque();
 
   /// A rank in `0..2` from this material's creation order, which the
   /// automatic coplanar tie-break (`Scene.coplanarTieBreak`) turns into a
@@ -872,7 +885,7 @@ abstract class Material {
   @internal
   // A display-referred surface is composited past the scene's depth, so it
   // must not seed the prepass that ambient occlusion and reflections read.
-  bool get depthPrepassParticipates => isOpaque() && !displayReferred;
+  bool get depthPrepassParticipates => drawsOpaque && !displayReferred;
 
   /// Whether this material can cast shadows through the shadow pass.
   ///
@@ -910,10 +923,9 @@ abstract class Material {
 
   /// Whether geometry rendered with this material is fully opaque.
   ///
-  /// The renderer uses this to split draws into the opaque and
-  /// translucent passes (see [SceneEncoder]). Translucent draws are
-  /// depth-sorted and drawn after the opaque pass with alpha blending
-  /// enabled.
+  /// The renderer uses this, with [blending], to split draws into the opaque
+  /// and translucent passes (see [SceneEncoder]). Translucent draws are
+  /// depth-sorted and drawn after the opaque pass with blending enabled.
   bool isOpaque() {
     return true;
   }

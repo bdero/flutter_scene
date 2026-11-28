@@ -751,6 +751,15 @@ base class Node implements SceneGraph {
   Node? get parent => _parent;
   bool _isSceneRoot = false;
 
+  int _treeIndex = 0;
+  static int _nextTreeIndex = 0;
+
+  /// This node's place in its scene's pre-order walk, refreshed each frame
+  /// by [scenePrePass]. Draws that otherwise sort equal keep this order, so
+  /// they never swap from frame to frame.
+  @internal
+  int get treeIndex => _treeIndex;
+
   /// Whether an importer synthesized this node as an imported scene's root.
   @internal
   bool isImportRoot = false;
@@ -1693,6 +1702,8 @@ base class Node implements SceneGraph {
   /// tick. [ancestorsVisible] is whether every ancestor of this node is
   /// visible, and defaults to `true` for the root.
   void scenePrePass(double deltaSeconds, [bool ancestorsVisible = true]) {
+    if (_isSceneRoot) _nextTreeIndex = 0;
+    _treeIndex = _nextTreeIndex++;
     // Components tick whenever the node is mounted, independent of visibility.
     // These loops stay closure-free while nothing mutates the lists; a
     // mutation hands the rest of the walk to [_visitMutable].

@@ -17,6 +17,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/material.dart';
+import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/render/custom_render_pass.dart'
     show RenderInput;
 import 'package:flutter_scene/src/render/depth_raster.dart';
@@ -507,6 +508,12 @@ class TextGlyphMaterial extends Material {
   set renderOrder(double value) => surface.renderOrder = value;
 
   @override
+  MaterialBlending get blending => surface.blending;
+
+  @override
+  set blending(MaterialBlending value) => surface.blending = value;
+
+  @override
   gpu.CompareFunction get depthCompare => surface.depthCompare;
 
   // What the encoder reads to prepare and bind the surface's own shading:
@@ -653,6 +660,12 @@ class TextColorGlyphMaterial extends Material {
 
   @override
   set renderOrder(double value) => surface.renderOrder = value;
+
+  @override
+  MaterialBlending get blending => surface.blending;
+
+  @override
+  set blending(MaterialBlending value) => surface.blending = value;
 
   @override
   gpu.CompareFunction get depthCompare => surface.depthCompare;

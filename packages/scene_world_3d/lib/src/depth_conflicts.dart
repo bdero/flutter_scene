@@ -193,7 +193,7 @@ class DepthConflictIds {
     renderScene.cull(frustum, (item) {
       if (!item.drawsColor || (item.layers & layerMask) == 0) return;
       if (!_include(item) || _ids.containsKey(item)) return;
-      if (!item.material.isOpaque() || _coverageUnknown(item)) {
+      if (!item.material.drawsOpaque || _coverageUnknown(item)) {
         _ids[item] = 0;
         untested.add(item);
         return;
@@ -225,7 +225,7 @@ class DepthConflictIds {
   // What the id pass draws: blended surfaces never write the depth that
   // decides what the opaque scene shows.
   static bool _draws(RenderItem item) =>
-      _include(item) && item.material.isOpaque();
+      _include(item) && item.material.drawsOpaque;
 
   // A cutout `.fmat` cuts its depth passes with its own `Surface()`, which a
   // flat id fragment cannot run. Engine alpha masks are reproduced.
