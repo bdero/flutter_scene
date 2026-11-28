@@ -121,7 +121,14 @@ class InstancedMeshComponent extends Component {
       item.instanceBounds = instancedMesh.aggregateBounds;
     }
     if (boundsChangedByInput) {
-      item.refreshInstanceData();
+      final onlyInstancesChanged =
+          worldTransformVersion == _worldTransformVersion &&
+          geometryBoundsVersion == _geometryBoundsVersion &&
+          instanceRevision != _instanceRevision;
+      final dirtyRanges = onlyInstancesChanged
+          ? instancedMesh.consumeDirtyRanges()
+          : (instancedMesh.consumeDirtyRanges(), null).$2;
+      item.refreshInstanceData(dirtyRanges: dirtyRanges);
     }
 
     final wasBounded = item.worldBounds != null;

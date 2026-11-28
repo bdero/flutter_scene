@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/geometry/interleaved_layout.dart';
+import 'package:flutter_scene/src/geometry/primitives.dart'
+    show buildLatheMeshData, buildRoundedBoxMeshData;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:scene/physics.dart' show ConvexHullShape, TriMeshShape;
 
@@ -844,6 +846,276 @@ class MeshData {
       indices: indices,
       primitiveType: first.primitiveType,
       customAttributes: custom,
+    );
+  }
+
+  /// Builds an isolate-transferable [MeshData] for a rounded box of full
+  /// [extents], corner [radius], and [segments] bevel divisions.
+  static MeshData roundedBox(
+    vm.Vector3 extents, {
+    double radius = 0.1,
+    int segments = 4,
+  }) => buildRoundedBoxMeshData(extents, radius: radius, segments: segments);
+
+  /// Builds an isolate-transferable [MeshData] for a surface of revolution
+  /// around `+Y` from 2D `(radius, y)` [points].
+  static MeshData lathe(
+    List<vm.Vector2> points, {
+    int segments = 24,
+    double phiStart = 0.0,
+    double phiLength = 2 * math.pi,
+    double? creaseAngle = math.pi / 3,
+    bool capStart = false,
+    bool capEnd = false,
+  }) => buildLatheMeshData(
+    points,
+    segments: segments,
+    phiStart: phiStart,
+    phiLength: phiLength,
+    creaseAngle: creaseAngle,
+    capStart: capStart,
+    capEnd: capEnd,
+  );
+
+  /// Deduplicates coincident vertices within [tolerance] and re-indexes the
+  /// mesh.
+  ///
+  /// Uses a 3x3x3 spatial-grid probe over positions so pairs straddling a cell
+  /// boundary are never missed. By default ([positionOnly] false) two vertices
+  /// merge only when their present attributes also match within
+  /// [normalTolerance] (normals and tangents, with matching tangent handedness)
+  /// and [uvTolerance] (texture coordinates), preserving hard creases and UV
+  /// seams. Pass `positionOnly: true` to weld strictly on position (keeping
+  /// the first representative's attributes).
+  ///
+  /// When [removeDegenerates] is true on a triangle list, any triangle whose
+  /// welded corners collapse onto a shared vertex is dropped and unreferenced
+  /// vertices are compacted out.
+  MeshData weld({
+    double tolerance = 1e-4,
+    double normalTolerance = 1e-3,
+    double uvTolerance = 1e-4,
+    bool positionOnly = false,
+    bool removeDegenerates = true,
+  }) {
+    if (tolerance < 0 || tolerance.isNaN) {
+      throw ArgumentError.value(tolerance, 'tolerance', 'must be non-negative');
+    }
+    if (vertexCount == 0) return this;
+
+    final cellSize = math.max(tolerance, 1e-9);
+    final invCell = 1.0 / cellSize;
+    final tol2 = tolerance * tolerance;
+    final normalTol2 = normalTolerance * normalTolerance;
+    const colorTol = 1e-4;
+
+    final srcNormals = normals;
+    final srcUv0 = texCoords;
+    final srcUv1 = texCoords1;
+    final srcColors = colors;
+    final srcTangents = tangents;
+    final customEntries = customAttributes.entries.toList(growable: false);
+
+    bool attributesMatch(int a, int b) {
+      if (positionOnly) return true;
+      if (srcNormals != null) {
+        final dx = srcNormals[a * 3] - srcNormals[b * 3];
+        final dy = srcNormals[a * 3 + 1] - srcNormals[b * 3 + 1];
+        final dz = srcNormals[a * 3 + 2] - srcNormals[b * 3 + 2];
+        if (dx * dx + dy * dy + dz * dz > normalTol2) return false;
+      }
+      if (srcUv0 != null) {
+        if ((srcUv0[a * 2] - srcUv0[b * 2]).abs() > uvTolerance ||
+            (srcUv0[a * 2 + 1] - srcUv0[b * 2 + 1]).abs() > uvTolerance) {
+          return false;
+        }
+      }
+      if (srcUv1 != null) {
+        if ((srcUv1[a * 2] - srcUv1[b * 2]).abs() > uvTolerance ||
+            (srcUv1[a * 2 + 1] - srcUv1[b * 2 + 1]).abs() > uvTolerance) {
+          return false;
+        }
+      }
+      if (srcColors != null) {
+        final ao = a * 4;
+        final bo = b * 4;
+        if ((srcColors[ao] - srcColors[bo]).abs() > colorTol ||
+            (srcColors[ao + 1] - srcColors[bo + 1]).abs() > colorTol ||
+            (srcColors[ao + 2] - srcColors[bo + 2]).abs() > colorTol ||
+            (srcColors[ao + 3] - srcColors[bo + 3]).abs() > colorTol) {
+          return false;
+        }
+      }
+      if (srcTangents != null) {
+        final ao = a * 4;
+        final bo = b * 4;
+        final dx = srcTangents[ao] - srcTangents[bo];
+        final dy = srcTangents[ao + 1] - srcTangents[bo + 1];
+        final dz = srcTangents[ao + 2] - srcTangents[bo + 2];
+        if (dx * dx + dy * dy + dz * dz > normalTol2) return false;
+        if (srcTangents[ao + 3] * srcTangents[bo + 3] < 0.0) return false;
+      }
+      for (final entry in customEntries) {
+        final c = entry.value.components;
+        final data = entry.value.data;
+        final ao = a * c;
+        final bo = b * c;
+        for (var k = 0; k < c; k++) {
+          if ((data[ao + k] - data[bo + k]).abs() > tolerance) return false;
+        }
+      }
+      return true;
+    }
+
+    final grid = <(int, int, int), List<int>>{};
+    final keptSourceIndices = <int>[];
+    final remap = List<int>.filled(vertexCount, 0);
+
+    for (var v = 0; v < vertexCount; v++) {
+      final px = positions[v * 3];
+      final py = positions[v * 3 + 1];
+      final pz = positions[v * 3 + 2];
+      final cx = (px * invCell).floor();
+      final cy = (py * invCell).floor();
+      final cz = (pz * invCell).floor();
+
+      var matched = -1;
+      for (var dx = -1; dx <= 1 && matched < 0; dx++) {
+        for (var dy = -1; dy <= 1 && matched < 0; dy++) {
+          for (var dz = -1; dz <= 1 && matched < 0; dz++) {
+            final bucket = grid[(cx + dx, cy + dy, cz + dz)];
+            if (bucket == null) continue;
+            for (final candidate in bucket) {
+              final src = keptSourceIndices[candidate];
+              final ox = px - positions[src * 3];
+              final oy = py - positions[src * 3 + 1];
+              final oz = pz - positions[src * 3 + 2];
+              if (ox * ox + oy * oy + oz * oz <= tol2 &&
+                  attributesMatch(v, src)) {
+                matched = candidate;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (matched >= 0) {
+        remap[v] = matched;
+      } else {
+        final outIdx = keptSourceIndices.length;
+        keptSourceIndices.add(v);
+        remap[v] = outIdx;
+        (grid[(cx, cy, cz)] ??= <int>[]).add(outIdx);
+      }
+    }
+
+    final srcIndices = indices;
+    final rawCornerCount = srcIndices?.length ?? vertexCount;
+    var outIndices = List<int>.generate(
+      rawCornerCount,
+      (i) => remap[srcIndices != null ? srcIndices[i] : i],
+    );
+
+    List<int> finalSourceIndices = keptSourceIndices;
+    if (removeDegenerates &&
+        primitiveType == gpu.PrimitiveType.triangle &&
+        outIndices.length % 3 == 0) {
+      final filtered = <int>[];
+      for (var i = 0; i < outIndices.length; i += 3) {
+        final a = outIndices[i];
+        final b = outIndices[i + 1];
+        final c = outIndices[i + 2];
+        if (a == b || b == c || c == a) continue;
+        filtered
+          ..add(a)
+          ..add(b)
+          ..add(c);
+      }
+      if (filtered.length != outIndices.length) {
+        final compactMap = List<int>.filled(keptSourceIndices.length, -1);
+        final compactedSources = <int>[];
+        for (var i = 0; i < filtered.length; i++) {
+          final oldIdx = filtered[i];
+          var newIdx = compactMap[oldIdx];
+          if (newIdx < 0) {
+            newIdx = compactedSources.length;
+            compactMap[oldIdx] = newIdx;
+            compactedSources.add(keptSourceIndices[oldIdx]);
+          }
+          filtered[i] = newIdx;
+        }
+        outIndices = filtered;
+        finalSourceIndices = compactedSources;
+      }
+    }
+
+    final outCount = finalSourceIndices.length;
+    final outPositions = Float32List(outCount * 3);
+    final outNormals = srcNormals == null ? null : Float32List(outCount * 3);
+    final outUv0 = srcUv0 == null ? null : Float32List(outCount * 2);
+    final outUv1 = srcUv1 == null ? null : Float32List(outCount * 2);
+    final outColors = srcColors == null ? null : Float32List(outCount * 4);
+    final outTangents = srcTangents == null ? null : Float32List(outCount * 4);
+    final outCustom = <String, MeshAttributeData>{
+      for (final entry in customEntries)
+        entry.key: MeshAttributeData(
+          Float32List(outCount * entry.value.components),
+          components: entry.value.components,
+        ),
+    };
+
+    for (var i = 0; i < outCount; i++) {
+      final src = finalSourceIndices[i];
+      outPositions[i * 3] = positions[src * 3];
+      outPositions[i * 3 + 1] = positions[src * 3 + 1];
+      outPositions[i * 3 + 2] = positions[src * 3 + 2];
+      if (outNormals != null) {
+        outNormals[i * 3] = srcNormals![src * 3];
+        outNormals[i * 3 + 1] = srcNormals[src * 3 + 1];
+        outNormals[i * 3 + 2] = srcNormals[src * 3 + 2];
+      }
+      if (outUv0 != null) {
+        outUv0[i * 2] = srcUv0![src * 2];
+        outUv0[i * 2 + 1] = srcUv0[src * 2 + 1];
+      }
+      if (outUv1 != null) {
+        outUv1[i * 2] = srcUv1![src * 2];
+        outUv1[i * 2 + 1] = srcUv1[src * 2 + 1];
+      }
+      if (outColors != null) {
+        outColors[i * 4] = srcColors![src * 4];
+        outColors[i * 4 + 1] = srcColors[src * 4 + 1];
+        outColors[i * 4 + 2] = srcColors[src * 4 + 2];
+        outColors[i * 4 + 3] = srcColors[src * 4 + 3];
+      }
+      if (outTangents != null) {
+        outTangents[i * 4] = srcTangents![src * 4];
+        outTangents[i * 4 + 1] = srcTangents[src * 4 + 1];
+        outTangents[i * 4 + 2] = srcTangents[src * 4 + 2];
+        outTangents[i * 4 + 3] = srcTangents[src * 4 + 3];
+      }
+      for (final entry in customEntries) {
+        final c = entry.value.components;
+        final srcData = entry.value.data;
+        final dstData = outCustom[entry.key]!.data;
+        for (var k = 0; k < c; k++) {
+          dstData[i * c + k] = srcData[src * c + k];
+        }
+      }
+    }
+
+    return MeshData(
+      positions: outPositions,
+      vertexCount: outCount,
+      normals: outNormals,
+      texCoords: outUv0,
+      texCoords1: outUv1,
+      colors: outColors,
+      tangents: outTangents,
+      indices: outIndices,
+      primitiveType: primitiveType,
+      customAttributes: outCustom,
     );
   }
 

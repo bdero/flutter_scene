@@ -55,8 +55,10 @@ export 'src/geometry/primitives.dart'
         CylinderGeometry,
         DiscGeometry,
         IcosphereGeometry,
+        LatheGeometry,
         PlaneGeometry,
         RingGeometry,
+        RoundedBoxGeometry,
         SphereGeometry,
         TorusGeometry,
         WedgeGeometry;

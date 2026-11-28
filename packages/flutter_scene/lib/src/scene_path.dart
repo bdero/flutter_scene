@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:vector_math/vector_math.dart';
 
 /// An oriented coordinate frame at a point along a [ScenePath].
@@ -43,10 +45,19 @@ class ScenePathFrame {
 /// a swept profile.
 /// {@category Geometry}
 abstract class ScenePath {
-  /// The point on the curve at natural parameter [t] (clamped to `0..1`).
+  /// Whether the path forms a closed loop whose end rejoins its start.
+  ///
+  /// Closed paths wrap out-of-range parameters and distances modulo their
+  /// span instead of clamping, and distribute any rotation-minimizing frame
+  /// twist around the loop so `frameAt(0)` matches `frameAt(1)`.
+  bool get closed => false;
+
+  /// The point on the curve at natural parameter [t] (clamped to `0..1`, or
+  /// wrapped modulo `1` when [closed]).
   Vector3 positionAt(double t);
 
-  /// The unit tangent at natural parameter [t] (clamped to `0..1`).
+  /// The unit tangent at natural parameter [t] (clamped to `0..1`, or
+  /// wrapped modulo `1` when [closed]).
   Vector3 tangentAt(double t);
 
   /// The natural parameters at which the curve is sampled when baking
@@ -60,24 +71,26 @@ abstract class ScenePath {
   /// The total arc length of the curve.
   double get length => _baked.cumulativeLengths.last;
 
-  /// The point at arc-length distance [d] (clamped to `0..length`).
+  /// The point at arc-length distance [d] (clamped to `0..length`, or
+  /// wrapped modulo [length] when [closed]).
   Vector3 positionAtDistance(double d) => positionAt(parameterAtDistance(d));
 
-  /// An oriented frame at natural parameter [t] (clamped to `0..1`).
+  /// An oriented frame at natural parameter [t] (clamped to `0..1`, or
+  /// wrapped modulo `1` when [closed]).
   ScenePathFrame frameAt(double t) {
-    final clamped = _clamp01(t);
+    final normalized = closed ? _wrap01(t) : _clamp01(t);
     final table = _baked;
     final params = table.parameters;
     var hi = 1;
-    while (hi < params.length - 1 && params[hi] < clamped) {
+    while (hi < params.length - 1 && params[hi] < normalized) {
       hi++;
     }
     final lo = hi - 1;
     final span = params[hi] - params[lo];
-    final local = span > 1e-12 ? (clamped - params[lo]) / span : 0.0;
+    final local = span > 1e-12 ? (normalized - params[lo]) / span : 0.0;
 
-    final position = positionAt(clamped);
-    var tangent = tangentAt(clamped);
+    final position = positionAt(normalized);
+    var tangent = tangentAt(normalized);
     if (tangent.length2 < 1e-12) {
       tangent = table.tangents[hi].clone();
     }
@@ -98,18 +111,20 @@ abstract class ScenePath {
     );
   }
 
-  /// An oriented frame at arc-length distance [d] (clamped to
-  /// `0..length`).
+  /// An oriented frame at arc-length distance [d] (clamped to `0..length`,
+  /// or wrapped modulo [length] when [closed]).
   ScenePathFrame frameAtDistance(double d) => frameAt(parameterAtDistance(d));
 
   /// The natural parameter at arc-length distance [d] (clamped to
-  /// `0..length`).
+  /// `0..length`, or wrapped modulo [length] when [closed]).
   double parameterAtDistance(double d) {
     final table = _baked;
     final cumulative = table.cumulativeLengths;
     final total = cumulative.last;
     if (total <= 0.0) return 0.0;
-    final target = d < 0.0 ? 0.0 : (d > total ? total : d);
+    final target = closed
+        ? _wrapDistance(d, total)
+        : (d < 0.0 ? 0.0 : (d > total ? total : d));
     var lo = 0;
     var hi = cumulative.length - 1;
     while (lo + 1 < hi) {
@@ -149,6 +164,9 @@ abstract class ScenePath {
     final params = sampleParameters();
     final positions = <Vector3>[for (final t in params) positionAt(t)];
     final tangents = <Vector3>[for (final t in params) tangentAt(t)];
+    if (closed && tangents.length >= 2) {
+      tangents[tangents.length - 1] = tangents.first.clone();
+    }
 
     final cumulative = List<double>.filled(params.length, 0.0);
     for (var i = 1; i < params.length; i++) {
@@ -156,12 +174,48 @@ abstract class ScenePath {
           cumulative[i - 1] + positions[i].distanceTo(positions[i - 1]);
     }
 
+    final normals = _rotationMinimizingNormals(positions, tangents);
+    final total = cumulative.last;
+    if (closed && normals.length >= 2 && total > 1e-12) {
+      _closeLoopTwist(tangents, normals, cumulative, total);
+    }
+
     return _PathTable(
       parameters: params,
       tangents: tangents,
-      normals: _rotationMinimizingNormals(positions, tangents),
+      normals: normals,
       cumulativeLengths: cumulative,
     );
+  }
+
+  // Distributes any closed-loop frame twist across the curve in proportion to
+  // arc length so the ending normal aligns seamlessly with the starting one.
+  static void _closeLoopTwist(
+    List<Vector3> tangents,
+    List<Vector3> normals,
+    List<double> cumulative,
+    double total,
+  ) {
+    final t0 = tangents.first;
+    final n0 = normals.first;
+    var nEnd = normals.last - t0 * normals.last.dot(t0);
+    if (nEnd.length2 < 1e-12) {
+      normals[normals.length - 1] = n0.clone();
+      return;
+    }
+    nEnd = nEnd.normalized();
+    final twist = math.atan2(n0.cross(nEnd).dot(t0), n0.dot(nEnd));
+    if (twist.abs() > 1e-9) {
+      for (var i = 1; i < normals.length - 1; i++) {
+        final angle = -twist * (cumulative[i] / total);
+        final cosA = math.cos(angle);
+        final sinA = math.sin(angle);
+        final t = tangents[i];
+        final n = normals[i];
+        normals[i] = (n * cosA + t.cross(n) * sinA).normalized();
+      }
+    }
+    normals[normals.length - 1] = n0.clone();
   }
 
   // Propagates a normal along the sampled curve with the double
@@ -218,13 +272,39 @@ abstract class ScenePath {
 
 double _clamp01(double v) => v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
 
+double _wrap01(double v) {
+  if (v == 1.0) return 1.0;
+  final wrapped = v - v.floorToDouble();
+  return wrapped < 0.0 ? wrapped + 1.0 : wrapped;
+}
+
+double _wrapDistance(double d, double total) {
+  if (d == total) return total;
+  final wrapped = d % total;
+  return wrapped < 0.0 ? wrapped + total : wrapped;
+}
+
 // Maps natural parameter [t] to a segment index and a local `0..1`
 // offset within it, given a curve of [segments] equal-parameter spans.
-(int, double) _segmentOf(double t, int segments) {
-  final scaled = _clamp01(t) * segments;
+(int, double) _segmentOf(double t, int segments, {bool closed = false}) {
+  final normalized = closed ? _wrap01(t) : _clamp01(t);
+  final scaled = normalized * segments;
   var segment = scaled.floor();
   if (segment >= segments) segment = segments - 1;
   return (segment, scaled - segment);
+}
+
+List<Vector3> _preparePoints(List<Vector3> points, {required bool closed}) {
+  final copy = <Vector3>[for (final p in points) p.clone()];
+  if (closed) {
+    while (copy.length > 2 && copy.last.distanceToSquared(copy.first) < 1e-12) {
+      copy.removeLast();
+    }
+  }
+  if (copy.length < 2) {
+    throw ArgumentError('A path needs at least two points');
+  }
+  return copy;
 }
 
 class _PathTable {
@@ -245,33 +325,38 @@ class _PathTable {
 /// {@category Geometry}
 class PolylinePath extends ScenePath {
   /// Creates a polyline through [points], which is copied. At least two
-  /// points are required.
-  PolylinePath(List<Vector3> points)
-    : _points = <Vector3>[for (final p in points) p.clone()] {
-    if (_points.length < 2) {
-      throw ArgumentError('A path needs at least two points');
-    }
-  }
+  /// points are required. Set [closed] to join the last point back to the
+  /// first.
+  PolylinePath(List<Vector3> points, {this.closed = false})
+    : _points = _preparePoints(points, closed: closed);
 
   final List<Vector3> _points;
 
   @override
+  final bool closed;
+
+  int get _segments => closed ? _points.length : _points.length - 1;
+
+  Vector3 _pointAt(int index) =>
+      closed ? _points[index % _points.length] : _points[index];
+
+  @override
   Vector3 positionAt(double t) {
-    final (segment, local) = _segmentOf(t, _points.length - 1);
-    return _points[segment] * (1.0 - local) + _points[segment + 1] * local;
+    final (segment, local) = _segmentOf(t, _segments, closed: closed);
+    return _pointAt(segment) * (1.0 - local) + _pointAt(segment + 1) * local;
   }
 
   @override
   Vector3 tangentAt(double t) {
-    final (segment, _) = _segmentOf(t, _points.length - 1);
-    final direction = _points[segment + 1] - _points[segment];
+    final (segment, _) = _segmentOf(t, _segments, closed: closed);
+    final direction = _pointAt(segment + 1) - _pointAt(segment);
     if (direction.length2 < 1e-12) return Vector3(1.0, 0.0, 0.0);
     return direction.normalized();
   }
 
   @override
   List<double> sampleParameters() {
-    final segments = _points.length - 1;
+    final segments = _segments;
     return <double>[for (var i = 0; i <= segments; i++) i / segments];
   }
 }
@@ -293,55 +378,123 @@ List<double> _subdividedParameters(int segments) {
 
 /// A smooth curve passing through every one of a list of points.
 ///
-/// The curve interpolates its control points with uniform Catmull-Rom
-/// segments, so `positionAt` returns a control point exactly at that
-/// point's natural parameter.
+/// The curve interpolates its control points with Catmull-Rom segments, so
+/// `positionAt` returns a control point exactly at that point's natural
+/// parameter. [alpha] selects the knot parameterization: `0.0` is uniform
+/// (the default), `0.5` is centripetal (free of cusps and self-intersections
+/// on unevenly spaced points), and `1.0` is chordal.
 /// {@category Geometry}
 class CatmullRomPath extends ScenePath {
   /// Creates a Catmull-Rom curve through [points], which is copied. At
-  /// least two points are required.
-  CatmullRomPath(List<Vector3> points)
-    : _points = <Vector3>[for (final p in points) p.clone()] {
-    if (_points.length < 2) {
-      throw ArgumentError('A path needs at least two points');
+  /// least two points are required. Set [closed] to form a smooth loop.
+  CatmullRomPath(List<Vector3> points, {this.closed = false, this.alpha = 0.0})
+    : _points = _preparePoints(points, closed: closed) {
+    if (alpha < 0.0 || alpha > 1.0 || alpha.isNaN) {
+      throw ArgumentError.value(alpha, 'alpha', 'must be in 0..1');
     }
   }
 
   final List<Vector3> _points;
 
   @override
+  final bool closed;
+
+  /// Knot parameterization exponent in `0..1` (`0.0` uniform, `0.5`
+  /// centripetal, `1.0` chordal).
+  final double alpha;
+
+  int get _segments => closed ? _points.length : _points.length - 1;
+
+  @override
   Vector3 positionAt(double t) {
-    final (segment, s) = _segmentOf(t, _points.length - 1);
+    final (segment, s) = _segmentOf(t, _segments, closed: closed);
     final (p0, p1, p2, p3) = _controlPoints(segment);
-    final s2 = s * s;
-    final s3 = s2 * s;
-    return (p1 * 2.0 +
-            (p2 - p0) * s +
-            (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * s2 +
-            (p1 * 3.0 - p0 - p2 * 3.0 + p3) * s3) *
-        0.5;
+    if (alpha == 0.0) {
+      final s2 = s * s;
+      final s3 = s2 * s;
+      return (p1 * 2.0 +
+              (p2 - p0) * s +
+              (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * s2 +
+              (p1 * 3.0 - p0 - p2 * 3.0 + p3) * s3) *
+          0.5;
+    }
+    return _evaluateParameterized(p0, p1, p2, p3, s).$1;
   }
 
   @override
   Vector3 tangentAt(double t) {
-    final (segment, s) = _segmentOf(t, _points.length - 1);
+    final (segment, s) = _segmentOf(t, _segments, closed: closed);
     final (p0, p1, p2, p3) = _controlPoints(segment);
-    final derivative =
-        ((p2 - p0) +
-            (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * (2.0 * s) +
-            (p1 * 3.0 - p0 - p2 * 3.0 + p3) * (3.0 * s * s)) *
-        0.5;
+    final Vector3 derivative;
+    if (alpha == 0.0) {
+      derivative =
+          ((p2 - p0) +
+              (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * (2.0 * s) +
+              (p1 * 3.0 - p0 - p2 * 3.0 + p3) * (3.0 * s * s)) *
+          0.5;
+    } else {
+      derivative = _evaluateParameterized(p0, p1, p2, p3, s).$2;
+    }
     if (derivative.length2 < 1e-12) return Vector3(1.0, 0.0, 0.0);
     return derivative.normalized();
   }
 
-  @override
-  List<double> sampleParameters() => _subdividedParameters(_points.length - 1);
+  (Vector3, Vector3) _evaluateParameterized(
+    Vector3 p0,
+    Vector3 p1,
+    Vector3 p2,
+    Vector3 p3,
+    double s,
+  ) {
+    double knotStep(Vector3 a, Vector3 b) {
+      final dist = a.distanceTo(b);
+      if (dist <= 1e-9) return 1e-6;
+      return math.pow(dist, alpha).toDouble();
+    }
 
-  // The four control points for [segment], with the endpoints repeated
-  // so the first and last segments still interpolate cleanly.
+    const t0 = 0.0;
+    final t1 = t0 + knotStep(p0, p1);
+    final t2 = t1 + knotStep(p1, p2);
+    final t3 = t2 + knotStep(p2, p3);
+    final tau = t1 + s * (t2 - t1);
+
+    final inv10 = 1.0 / (t1 - t0);
+    final inv21 = 1.0 / (t2 - t1);
+    final inv32 = 1.0 / (t3 - t2);
+    final inv20 = 1.0 / (t2 - t0);
+    final inv31 = 1.0 / (t3 - t1);
+
+    final a1 = (p0 * (t1 - tau) + p1 * (tau - t0)) * inv10;
+    final a2 = (p1 * (t2 - tau) + p2 * (tau - t1)) * inv21;
+    final a3 = (p2 * (t3 - tau) + p3 * (tau - t2)) * inv32;
+
+    final da1 = (p1 - p0) * inv10;
+    final da2 = (p2 - p1) * inv21;
+    final da3 = (p3 - p2) * inv32;
+
+    final b1 = (a1 * (t2 - tau) + a2 * (tau - t0)) * inv20;
+    final b2 = (a2 * (t3 - tau) + a3 * (tau - t1)) * inv31;
+
+    final db1 = (a2 - a1 + da1 * (t2 - tau) + da2 * (tau - t0)) * inv20;
+    final db2 = (a3 - a2 + da2 * (t3 - tau) + da3 * (tau - t1)) * inv31;
+
+    final c = (b1 * (t2 - tau) + b2 * (tau - t1)) * inv21;
+    final dc = (b2 - b1 + db1 * (t2 - tau) + db2 * (tau - t1)) * inv21;
+    return (c, dc);
+  }
+
+  @override
+  List<double> sampleParameters() => _subdividedParameters(_segments);
+
+  // The four control points for [segment]: wraps around the loop when closed,
+  // or repeats endpoints so open end segments interpolate cleanly.
   (Vector3, Vector3, Vector3, Vector3) _controlPoints(int segment) {
-    final last = _points.length - 1;
+    final count = _points.length;
+    if (closed) {
+      Vector3 at(int i) => _points[((i % count) + count) % count];
+      return (at(segment - 1), at(segment), at(segment + 1), at(segment + 2));
+    }
+    final last = count - 1;
     Vector3 at(int i) => _points[i < 0 ? 0 : (i > last ? last : i)];
     return (at(segment - 1), at(segment), at(segment + 1), at(segment + 2));
   }

@@ -344,7 +344,7 @@ SweptArrays buildTubeArrays(
 
   stitchRings(accumulator, ringBases, radialSegments + 1);
 
-  if (caps) {
+  if (caps && !path.closed) {
     _addDiskCap(
       accumulator,
       frames.first,
@@ -534,7 +534,7 @@ SweptArrays buildExtrudeArrays(
 
   stitchRings(accumulator, ringBases, pointCount + 1);
 
-  if (caps) {
+  if (caps && !path.closed) {
     _addProfileCap(accumulator, frames.first, profile, atEnd: false);
     _addProfileCap(accumulator, frames.last, profile, atEnd: true);
   }
