@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:vector_math/vector_math.dart';
@@ -546,6 +547,11 @@ class PunctualLightBuffer {
     return froxels;
   }
 
+  static const int _froxelCount = froxelCountX * froxelCountY * froxelCountZ;
+  static final Uint32List _froxelMasks = Uint32List(_froxelCount);
+  static final Int32List _froxelOffsets = Int32List(_froxelCount);
+  static final Int32List _froxelCounts = Int32List(_froxelCount);
+
   /// The GPU-independent froxelization: assigns [lights] to froxels for a
   /// view at [cameraPosition] looking along [forward] (with [right]/[up]
   /// completing the basis) and packs the froxel table plus deduplicated
@@ -582,7 +588,7 @@ class PunctualLightBuffer {
     required int maxPerFroxel,
   }) {
     const nx = froxelCountX, ny = froxelCountY, nz = froxelCountZ;
-    const froxelCount = nx * ny * nz;
+    const froxelCount = _froxelCount;
     final zScale = nz / (math.log(_froxelFar / _froxelNear) / math.ln2);
     final zBias = -(math.log(_froxelNear) / math.ln2) * zScale;
     final orthographic = projection.orthographic;
@@ -595,6 +601,111 @@ class PunctualLightBuffer {
       final clamped = (depth + depthOffset).clamp(_froxelNear, _froxelFar);
       final slice = (math.log(clamped) / math.ln2) * zScale + zBias;
       return slice.floor().clamp(0, nz - 1);
+    }
+
+    // Fast path for <= 30 lights that all fit within [maxPerFroxel]: track
+    // membership in a flat reusable bitmask array and deduplicate by integer
+    // bitmask, avoiding 2304 List and String allocations per view.
+    if (lights.length <= 30 && lights.length <= maxPerFroxel) {
+      final masks = _froxelMasks..fillRange(0, froxelCount, 0);
+      final rel = Vector3.zero();
+      for (var li = 0; li < lights.length; li++) {
+        final light = lights[li];
+        final bit = 1 << li;
+        final bounds = light.bounds;
+        final position = light.worldPosition;
+        if (bounds == null || position == null) {
+          for (var i = 0; i < froxelCount; i++) {
+            masks[i] |= bit;
+          }
+          continue;
+        }
+        final radius = (bounds.max.x - bounds.min.x) * 0.5;
+        rel
+          ..setFrom(position)
+          ..sub(cameraPosition);
+        final vz = rel.dot(forward);
+        if (vz + radius + depthOffset <= 0) continue;
+        final z0 = sliceOf(vz - radius);
+        final z1 = sliceOf(vz + radius);
+        final zNearFace = math.max(vz - radius, _froxelNear);
+        final zFarFace = vz + radius;
+        double ndcMax(double v) => orthographic
+            ? v + radius
+            : v + radius >= 0
+            ? (v + radius) / zNearFace
+            : (v + radius) / zFarFace;
+        double ndcMin(double v) => orthographic
+            ? v - radius
+            : v - radius <= 0
+            ? (v - radius) / zNearFace
+            : (v - radius) / zFarFace;
+        final vx = rel.dot(right);
+        final vy = rel.dot(up);
+        int tileX(double ndc) =>
+            (((ndc * 0.5) + 0.5) * nx).floor().clamp(0, nx - 1);
+        int tileY(double ndc) =>
+            ((0.5 - ndc * 0.5) * ny).floor().clamp(0, ny - 1);
+        final x0 = tileX(ndcMin(vx) / scaleX + offsetX);
+        final x1 = tileX(ndcMax(vx) / scaleX + offsetX);
+        final y0 = tileY(ndcMax(vy) / scaleY + offsetY);
+        final y1 = tileY(ndcMin(vy) / scaleY + offsetY);
+        for (var z = z0; z <= z1; z++) {
+          for (var y = y0; y <= y1; y++) {
+            final rowBase = (z * ny + y) * nx;
+            for (var x = x0; x <= x1; x++) {
+              masks[rowBase + x] |= bit;
+            }
+          }
+        }
+      }
+
+      final records = <int>[];
+      final sharedOffsets = <int, int>{};
+      final sharedCounts = <int, int>{};
+      final offsets = _froxelOffsets..fillRange(0, froxelCount, 0);
+      final counts = _froxelCounts..fillRange(0, froxelCount, 0);
+      for (var i = 0; i < froxelCount; i++) {
+        final mask = masks[i];
+        if (mask == 0) continue;
+        var offset = sharedOffsets[mask];
+        int count;
+        if (offset == null) {
+          offset = froxelCount + records.length;
+          count = 0;
+          for (var li = 0; li < lights.length; li++) {
+            if ((mask & (1 << li)) != 0) {
+              records.add(lights[li].index);
+              count++;
+            }
+          }
+          sharedOffsets[mask] = offset;
+          sharedCounts[mask] = count;
+        } else {
+          count = sharedCounts[mask]!;
+        }
+        offsets[i] = offset;
+        counts[i] = count;
+      }
+
+      final total = froxelCount + records.length;
+      final height = (total + _froxelTexWidth - 1) ~/ _froxelTexWidth;
+      final data = Float32List(_froxelTexWidth * height * 4);
+      for (var i = 0; i < froxelCount; i++) {
+        data[i * 4] = offsets[i].toDouble();
+        data[i * 4 + 1] = counts[i].toDouble();
+      }
+      for (var i = 0; i < records.length; i++) {
+        data[(froxelCount + i) * 4] = records[i].toDouble();
+      }
+      return (
+        data: data,
+        height: height,
+        zScale: zScale,
+        zBias: zBias,
+        depthOffset: depthOffset,
+        overflowedFroxels: 0,
+      );
     }
 
     final lists = List<List<int>>.generate(froxelCount, (_) => <int>[]);

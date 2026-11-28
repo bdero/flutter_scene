@@ -118,6 +118,28 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   );
 
   final Map<String, GPURenderPipeline> _blitPipelines = {};
+  GPUTextureView? _cachedBlitSource;
+  GPUBindGroup? _cachedBlitGroup;
+  static final GPUColorDict _clearBlack = GPUColorDict(r: 0, g: 0, b: 0, a: 0);
+  final Map<String, GPUTextureViewDescriptor> _viewDescriptors = {};
+
+  GPUTextureViewDescriptor _viewDescriptor(String targetFormat) =>
+      _viewDescriptors[targetFormat] ??= GPUTextureViewDescriptor(
+        format: targetFormat,
+      );
+
+  GPUBindGroup _blitGroupFor(GPUTextureView source) {
+    if (identical(_cachedBlitSource, source)) return _cachedBlitGroup!;
+    final group = device.device.createBindGroup(
+      GPUBindGroupDescriptor(
+        layout: _blitLayout,
+        entries: [GPUBindGroupEntry(binding: 0, resource: source)].toJS,
+      ),
+    );
+    _cachedBlitSource = source;
+    _cachedBlitGroup = group;
+    return group;
+  }
 
   GPURenderPipeline _blitPipeline(String targetFormat) =>
       _blitPipelines[targetFormat] ??= device.device.createRenderPipeline(
@@ -164,28 +186,21 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     _resize(width, height);
     final targetFormat = srgb ? '$format-srgb' : format;
     final target = _context.getCurrentTexture().createView(
-      _o({'format': targetFormat}),
+      _viewDescriptor(targetFormat),
     );
-    final group = device.device.createBindGroup(
-      _o({
-        'layout': _blitLayout,
-        'entries': [
-          {'binding': 0, 'resource': source},
-        ],
-      }),
-    );
+    final group = _blitGroupFor(source);
     final encoder = device.device.createCommandEncoder();
     encoder.beginRenderPass(
-        _o({
-          'colorAttachments': [
-            {
-              'view': target,
-              'loadOp': 'clear',
-              'storeOp': 'store',
-              'clearValue': [0, 0, 0, 0],
-            },
-          ],
-        }),
+        GPURenderPassDescriptor(
+          colorAttachments: [
+            GPURenderPassColorAttachment(
+              view: target,
+              loadOp: 'clear',
+              storeOp: 'store',
+              clearValue: _clearBlack,
+            ),
+          ].toJS,
+        ),
       )
       ..setPipeline(_blitPipeline(targetFormat))
       ..setBindGroup(0, group)

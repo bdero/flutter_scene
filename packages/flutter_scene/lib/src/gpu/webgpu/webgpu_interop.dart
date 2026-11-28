@@ -274,16 +274,50 @@ extension type GPUComputePassEncoder._(JSObject _) implements JSObject {
 extension type GPURenderPassDescriptor._(JSObject _) implements JSObject {
   external factory GPURenderPassDescriptor({
     JSArray<GPURenderPassColorAttachment> colorAttachments,
+    GPURenderPassDepthStencilAttachment depthStencilAttachment,
   });
 }
 
 extension type GPURenderPassColorAttachment._(JSObject _) implements JSObject {
   external factory GPURenderPassColorAttachment({
     GPUTextureView view,
+    GPUTextureView resolveTarget,
     GPUColorDict clearValue,
     String loadOp,
     String storeOp,
   });
+}
+
+extension type GPURenderPassDepthStencilAttachment._(JSObject _)
+    implements JSObject {
+  external factory GPURenderPassDepthStencilAttachment({
+    GPUTextureView view,
+    String depthLoadOp,
+    String depthStoreOp,
+    double depthClearValue,
+    String stencilLoadOp,
+    String stencilStoreOp,
+    int stencilClearValue,
+  });
+}
+
+extension type GPUTextureViewDescriptor._(JSObject _) implements JSObject {
+  external factory GPUTextureViewDescriptor({String format});
+}
+
+extension type GPUBindGroupDescriptor._(JSObject _) implements JSObject {
+  external factory GPUBindGroupDescriptor({
+    GPUBindGroupLayout layout,
+    JSArray<GPUBindGroupEntry> entries,
+  });
+}
+
+extension type GPUBindGroupEntry._(JSObject _) implements JSObject {
+  external factory GPUBindGroupEntry({int binding, JSObject resource});
+}
+
+extension type GPUBufferBinding._(JSObject _) implements JSObject {
+  external factory GPUBufferBinding({GPUBuffer buffer, int offset, int size});
 }
 
 extension type GPUColorDict._(JSObject _) implements JSObject {

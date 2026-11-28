@@ -40,6 +40,9 @@ final class PassBindingTable<
   static const int _maxEpoch = 0x3fffffff;
 
   int _epoch = 1;
+  int _highUniform = -1;
+  int _highTexture = -1;
+  int _highVertex = -1;
 
   List<Object?> _uniformBuffers;
   Int32List _uniformOffsets;
@@ -66,6 +69,26 @@ final class PassBindingTable<
     _epoch++;
   }
 
+  /// Drops retained buffer, texture, and sampler references up to the
+  /// high-water slot indices and advances the epoch so the table can be
+  /// pooled across passes without pinning dead GPU resources.
+  void resetForPool() {
+    clear();
+    if (_highUniform >= 0) {
+      _uniformBuffers.fillRange(0, _highUniform + 1, null);
+      _highUniform = -1;
+    }
+    if (_highTexture >= 0) {
+      _textures.fillRange(0, _highTexture + 1, null);
+      _samplers.fillRange(0, _highTexture + 1, null);
+      _highTexture = -1;
+    }
+    if (_highVertex >= 0) {
+      _vertexBuffers.fillRange(0, _highVertex + 1, null);
+      _highVertex = -1;
+    }
+  }
+
   /// Binds a uniform range at [binding]. When [explicit] is false, an existing
   /// explicit bind in the current epoch is preserved.
   void bindUniform(
@@ -83,6 +106,7 @@ final class PassBindingTable<
     _uniformOffsets[binding] = offset;
     _uniformLengths[binding] = length;
     _uniformEpochs[binding] = explicit ? _epoch : -_epoch;
+    if (binding > _highUniform) _highUniform = binding;
   }
 
   bool hasUniform(int binding) {
@@ -112,6 +136,7 @@ final class PassBindingTable<
     _textures[binding] = texture;
     _samplers[binding] = sampler;
     _textureEpochs[binding] = explicit ? _epoch : -_epoch;
+    if (binding > _highTexture) _highTexture = binding;
   }
 
   bool hasTexture(int binding) {
@@ -132,6 +157,7 @@ final class PassBindingTable<
     _vertexBuffers[slot] = buffer;
     _vertexOffsets[slot] = offset;
     _vertexEpochs[slot] = _epoch;
+    if (slot > _highVertex) _highVertex = slot;
   }
 
   bool hasVertexBuffer(int slot) =>
