@@ -50,6 +50,20 @@ import 'package:vector_math/vector_math.dart';
 /// silence does not wait for the device to start again. Each bus takes one
 /// voice, added on top of [maxActiveVoices].
 ///
+/// ## Voice limit
+///
+/// At most [maxActiveVoices] voices are mixed at once. When a new sound
+/// needs a slot, SoLoud stops an older voice of the same sound. The engine
+/// sets each voice up for games:
+///
+/// * A positional voice that does not loop (a shot, a step, an impact) is
+///   stopped as soon as distance makes it inaudible, so far sounds free
+///   their slot.
+/// * A positional loop (a torch, an engine hum) is paused while inaudible
+///   and resumes when it is heard again, SoLoud's default.
+/// * A non-positional voice (music, ambience, interface sounds) is never
+///   stopped to make room.
+///
 /// ## 3D updates
 ///
 /// By default every SoLoud 3D setter recomputes all the 3D voices before it
@@ -578,7 +592,20 @@ class SoloudAudioVoice implements AudioVoice {
       );
     }
     _handle = handle;
+    _applyVoicePolicy();
     if (_paused) soloud.setPause(handle, true);
+  }
+
+  // See "Voice limit" on SoloudAudioEngine.
+  void _applyVoicePolicy() {
+    final handle = _handle;
+    if (handle == null || !isPlaying) return;
+    final soloud = _engine._soloud;
+    if (_positional) {
+      soloud.setInaudibleBehavior(handle, false, !_looping);
+    } else {
+      soloud.setProtectVoice(handle, true);
+    }
   }
 
   static final AudioAttenuation _defaultAttenuation = AudioAttenuation();
@@ -664,7 +691,9 @@ class SoloudAudioVoice implements AudioVoice {
   set looping(bool value) {
     _looping = value;
     final handle = _handle;
-    if (handle != null) _engine._soloud.setLooping(handle, value);
+    if (handle == null || !isPlaying) return;
+    _engine._soloud.setLooping(handle, value);
+    _applyVoicePolicy();
   }
 
   /// Routes this voice through [bus], or the master bus when null.
