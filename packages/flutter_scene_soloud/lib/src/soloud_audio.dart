@@ -125,6 +125,9 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   final Vector3 _lastListenerUp = Vector3.zero();
   final Vector3 _lastListenerVelocity = Vector3.zero();
 
+  static bool _isFinite(Vector3 v) =>
+      v.x.isFinite && v.y.isFinite && v.z.isFinite;
+
   static bool _closeEnough(Vector3 a, Vector3 b) =>
       (a.x - b.x).abs() < 1e-4 &&
       (a.y - b.y).abs() < 1e-4 &&
@@ -137,9 +140,15 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     Vector3 up,
     Vector3 velocity,
   ) {
-    // flutter_soloud drops listener updates while no sound is loaded, so
-    // wait (without caching the pose) or a static camera is never sent.
-    if (!_soloud.isInitialized || _soloud.activeSounds.isEmpty) return;
+    if (!_soloud.isInitialized) return;
+    // A non-finite pose would make SoLoud throw inside the frame tick: keep
+    // the last good one instead.
+    if (!_isFinite(position) ||
+        !_isFinite(forward) ||
+        !_isFinite(up) ||
+        !_isFinite(velocity)) {
+      return;
+    }
     if (_closeEnough(position, _lastListenerPosition) &&
         _closeEnough(forward, _lastListenerForward) &&
         _closeEnough(up, _lastListenerUp) &&
@@ -439,6 +448,12 @@ class SoloudAudioVoice implements AudioVoice {
     Vector3 velocity,
     AudioAttenuation attenuation,
   ) {
+    // A node transform can turn non-finite; keep the last good position
+    // instead of passing it to SoLoud, which would throw in the frame tick.
+    if (!SoloudAudioEngine._isFinite(position) ||
+        !SoloudAudioEngine._isFinite(velocity)) {
+      return;
+    }
     final moved =
         !SoloudAudioEngine._closeEnough(position, _position) ||
         !SoloudAudioEngine._closeEnough(velocity, _velocity);
