@@ -522,6 +522,15 @@ void main() {
            "path": "components.genericJoint.axes.linearX.lowerLimit",
            "value": {"d": -0.75}},
           {"target": "$target",
+           "path": "components.collider.shape",
+           "value": {"map": {
+             "kind": {"s": "compound"},
+             "children": {"list": [{"map": {
+               "localPose": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 5, 6, 1]},
+               "shape": {"map": {"kind": {"s": "convexHull"}}}
+             }}]}
+           }}},
+          {"target": "$target",
            "path": "components.splat.crop.box",
            "value": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}}
         ]
@@ -589,11 +598,53 @@ void main() {
         'components.genericJoint.axes.linearX.lowerLimit',
       );
       expect((overrides[3].value as DoubleValue).value, -0.75);
-      final boxOverride = (overrides[4].value as Matrix4Value).value;
+      // A whole-shape override migrates like an inline shape.
+      final shapeOverride = (overrides[4].value as MapValue).values;
+      final children = shapeOverride['children']! as ListValue;
+      final child = (children.values.single as MapValue).values;
+      final pose = (child['localPose']! as Matrix4Value).value;
+      expect(pose.getTranslation().storage, [4.0, 5.0, -6.0]);
+      final childShape = (child['shape']! as MapValue).values;
+      expect((childShape['legacyLeftHanded']! as BoolValue).value, isTrue);
+      final boxOverride = (overrides[5].value as Matrix4Value).value;
       expect(boxOverride.getTranslation().storage, [1.0, 2.0, -3.0]);
 
       // An absent azimuth reads as 0, which reflects to pi (wrapped to -pi).
       expect(doc.editor!.camera!.azimuth.abs(), closeTo(math.pi, 1e-9));
     },
   );
+
+  test('v4 non-indexed geometry carries both legacy flags', () {
+    final alloc = IdAllocator(session: 1);
+    final docId = DocumentId.generate().toToken();
+    final geomId = alloc.mint();
+    final chunkId = alloc.mint();
+    final v4Json =
+        '''
+{
+  "fscene": 4,
+  "documentId": "$docId",
+  "stage": {},
+  "resources": {
+    "geo:${geomId.toToken()}": {
+      "kind": "geometry",
+      "vertices": "chunk:${chunkId.toToken()}"
+    }
+  },
+  "nodes": {},
+  "roots": [],
+  "payloads": {
+    "chunk:${chunkId.toToken()}": {
+      "encoding": "vertexBuffer",
+      "layout": "unskinned",
+      "length": 8
+    }
+  }
+}
+''';
+    final geom = readFscene(v4Json).resources[geomId]! as GeometryResource;
+    // The two reversals cancel, so the realizer leaves the triangles alone.
+    expect(geom.legacyWinding, isTrue);
+    expect(geom.legacyLeftHanded, isTrue);
+  });
 }

@@ -41,8 +41,8 @@ final List<FsceneMigration> _builtInMigrations = [
   // a morph-bearing document instead of silently dropping the deltas.
   (json) => json,
   // 4 -> 5 standardized model-space front-face winding to Counter-Clockwise
-  // (CCW). Version 4 documents flag geometry index buffers with legacyWinding
-  // so index pairs are swapped during realization.
+  // (CCW). Version 4 documents flag geometry with legacyWinding so its
+  // triangles are reversed during realization.
   _migrateV4ToV5,
   // 5 -> 6 migrated the engine coordinate system from left-handed (+Z forward)
   // to right-handed (-Z forward). Version 5 documents reflect node transforms,
@@ -246,8 +246,9 @@ const Set<String> _emitterTypesV5 = {'particleEmitter', 'meshParticleEmitter'};
 /// The reflected form of a prefab override's tagged [value] at
 /// `components.<type>.<path...>`, or null when the property carries no Z
 /// component. Mirrors the property table in [_migrateComponentV5ToV6].
-// TODO(legacy-left-handed): an override replacing a whole collider `shape`
-// map is left as authored; its convexHull/triMesh payloads are not tagged.
+// TODO(legacy-left-handed): an override inside a collider `shape` (deeper
+// than the whole shape, such as one compound child's pose) is left as
+// authored; migrate it by path like the joint limit overrides.
 Map<String, dynamic>? _reflectOverrideValueV5ToV6(
   String type,
   List<String> path,
@@ -268,6 +269,14 @@ Map<String, dynamic>? _reflectOverrideValueV5ToV6(
   }
   if (type == 'spotLight' && prop == 'direction' && vec3()) return v3();
   if (type == 'collider' && prop == 'localPose' && mat4()) return m4();
+  if (type == 'collider' &&
+      prop == 'shape' &&
+      path.length == 1 &&
+      value['map'] is Map) {
+    final copy = _deepCopyJson(value) as Map;
+    _migratePhysicsShapeV5ToV6(copy);
+    return copy.cast<String, dynamic>();
+  }
   if (type == 'physicsWorld' && prop == 'gravity' && vec3()) return v3();
   if (type == 'characterController' && prop == 'up' && vec3()) return v3();
   if (_jointTypesV5.contains(type)) {
@@ -548,7 +557,9 @@ Map<String, dynamic> _migrateV4ToV5(Map<String, dynamic> json) {
   final resources = json['resources'];
   if (resources is Map) {
     for (final res in resources.values) {
-      if (res is Map && res['kind'] == 'geometry' && res['indices'] != null) {
+      // Non-indexed geometry is flagged too, so the format 6 reflection's own
+      // winding reversal cancels against it.
+      if (res is Map && res['kind'] == 'geometry' && res['vertices'] != null) {
         res['legacyWinding'] = true;
       }
     }
