@@ -18,7 +18,9 @@
 //   flutter run -d macos --profile --enable-flutter-gpu
 // The run ends by printing CANVAS_BENCH_JSON and exiting, unless started
 // with --dart-define=CANVAS_BENCH_STAY=true. CANVAS_BENCH_MODES picks modes
-// by name, comma separated.
+// by name, comma separated, CANVAS_BENCH_PARITY=false skips the parity
+// checks, and CANVAS_BENCH_WRAP_ATLAS=false uploads the atlas as a copy
+// rather than wrapping the image's own texture.
 
 import 'dart:async';
 import 'dart:convert';
@@ -49,6 +51,14 @@ const String _counts = String.fromEnvironment(
   defaultValue: '1000,10000,50000',
 );
 const String _modes = String.fromEnvironment('CANVAS_BENCH_MODES');
+const bool _wrapAtlas = bool.fromEnvironment(
+  'CANVAS_BENCH_WRAP_ATLAS',
+  defaultValue: true,
+);
+const bool _parity = bool.fromEnvironment(
+  'CANVAS_BENCH_PARITY',
+  defaultValue: true,
+);
 const int _warmupFrames = 60;
 const int _measuredFrames = 180;
 
@@ -90,7 +100,7 @@ Future<void> main() async {
   final image = await _buildAtlasImage();
   // Wrap the image's own texture when the backend allows it (no copy, and
   // premultiplied like every Flutter image); otherwise upload straight alpha.
-  final wrapped = gpu.gpuHost.imageToTexture(image);
+  final wrapped = _wrapAtlas ? gpu.gpuHost.imageToTexture(image) : null;
   final atlas = wrapped != null
       ? Atlas(image, wrapped, true)
       : Atlas(image, await gpuTextureFromImage(image), false);
@@ -98,7 +108,7 @@ Future<void> main() async {
     'CANVAS_BENCH atlas ${image.width}x${image.height} '
     '${wrapped != null ? 'wrapped (premultiplied)' : 'uploaded (straight)'}',
   );
-  await _parityChecks(atlas);
+  if (_parity) await _parityChecks(atlas);
   runApp(BenchApp(atlas: atlas));
 }
 
