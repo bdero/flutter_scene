@@ -340,6 +340,29 @@ void main() {
       expect(engine.voices, hasLength(2));
     });
 
+    test('a stopped source skips the transform sync', () async {
+      final (root, engine) = engineTree();
+      final soundNode = Node();
+      root.add(soundNode);
+      final source = ClipAudioSource(asset: 'a.ogg');
+      soundNode.addComponent(source);
+      source.mount();
+      await pump();
+
+      source.tick(1 / 60);
+      expect(engine.voices, isEmpty);
+
+      // Moved far while stopped: the first sync after play must not turn
+      // that jump into a velocity.
+      soundNode.localTransform = Matrix4.translation(Vector3(0, 0, 100));
+      source.tick(1 / 60);
+      source.play();
+      source.tick(1 / 60);
+      final voice = engine.voices.single;
+      expect(voice.positions.last, Vector3(0, 0, 100));
+      expect(voice.velocities.last, Vector3.zero());
+    });
+
     test('a naturally finished voice reads as stopped', () async {
       final (root, engine) = engineTree();
       final soundNode = Node();

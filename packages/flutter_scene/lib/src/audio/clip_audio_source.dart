@@ -187,6 +187,11 @@ class ClipAudioSource extends AudioSource {
     _liveVoice?.looping = value;
   }
 
+  /// Only while a voice exists: a stopped source has nothing to move.
+  @override
+  @protected
+  bool get needsTransformSync => _voice != null;
+
   @override
   @protected
   void onTransformSync(Vector3 position, Vector3 velocity) {
