@@ -303,12 +303,7 @@ class ImmediatePoolTransients implements FrameTransients {
     final available = _available[sizeClass];
     final block = available != null && available.isNotEmpty
         ? available.removeLast()
-        : _TransientBlock(
-            _createBuffer(sizeClass),
-            sizeClass,
-            false,
-            staged: false,
-          );
+        : _TransientBlock(_createBuffer(sizeClass), sizeClass, false);
     block.lastUsed = _frame;
     _used.add(block);
 
@@ -433,9 +428,20 @@ class TransientArena implements FrameTransients {
       (_resolvedAlignment =
           _alignmentOverride ?? gpu.gpuContext.minimumUniformByteAlignment);
 
-  /// Blocks open for writing this frame, in fill order; the last one is the
-  /// bump target. All of them seal on the next submission.
-  final List<_TransientBlock> _open = [];
+  /// Single CPU staging buffer shared by whichever block is open for writing.
+  /// Sealed in-flight blocks hold only their GPU [DeviceBuffer], never a CPU
+  /// staging mirror, so queued frames cannot accumulate megabytes of CPU heap.
+  late final TransientStagingBuffer _staging = TransientStagingBuffer(
+    blockLengthInBytes,
+  );
+
+  /// The single open block currently accumulating writes in [_staging], or
+  /// null until the next emplacement opens one.
+  _TransientBlock? _active;
+
+  /// Blocks already uploaded since the last submission (rolled-over or
+  /// oversize), waiting for [_onBeforeSubmit] to stamp them.
+  final List<_TransientBlock> _pendingStamp = [];
 
   /// Sealed blocks whose GPU work has not necessarily completed. Reused once
   /// the tracker's watermark passes their stamp.
@@ -443,9 +449,10 @@ class TransientArena implements FrameTransients {
 
   int _frame = 0;
 
-  /// Total pooled blocks (open + sealed). For tests.
+  /// Total pooled blocks (open + pending stamp + sealed). For tests.
   @visibleForTesting
-  int get blockCount => _open.length + _sealed.length;
+  int get blockCount =>
+      (_active != null ? 1 : 0) + _pendingStamp.length + _sealed.length;
 
   /// Device buffers every [TransientArena] has created. For tests that
   /// check steady-state rendering allocates nothing.
@@ -458,10 +465,7 @@ class TransientArena implements FrameTransients {
   /// they stay safe against any in-flight work.
   @override
   void beginFrame() {
-    for (final block in _open) {
-      _seal(block, _tracker.latestSubmission);
-    }
-    _open.clear();
+    _onBeforeSubmit(_tracker.latestSubmission);
     _frame++;
     final completed = _tracker.completedThrough;
     _sealed.removeWhere((block) => block.retireIfIdle(completed, _frame));
@@ -513,24 +517,27 @@ class TransientArena implements FrameTransients {
 
     // Same math as [planEmplacement], inlined so the per-draw path builds no
     // record.
-    var block = _open.isEmpty ? null : _open.last;
+    var block = _active;
     var offset = 0;
     if (block != null) {
       final alignment = _alignment;
-      final misalignment = block.cursor % alignment;
-      offset = misalignment == 0
-          ? block.cursor
-          : block.cursor + alignment - misalignment;
-      if (offset + length > block.length) block = null;
+      final cursor = _staging.cursor;
+      final misalignment = cursor % alignment;
+      offset = misalignment == 0 ? cursor : cursor + alignment - misalignment;
+      if (offset + length > block.length) {
+        _uploadActive();
+        block = null;
+      }
     }
     if (block == null) {
       block = _acquireBlock(blockLengthInBytes);
-      _open.add(block);
+      _active = block;
+      _staging.cursor = 0;
       offset = 0;
     }
 
-    block.stage(offset, bytes);
-    block.cursor = offset + length;
+    _staging.stage(offset, bytes);
+    _staging.cursor = offset + length;
     return gpu.BufferView(
       block.device,
       offsetInBytes: offset,
@@ -539,15 +546,26 @@ class TransientArena implements FrameTransients {
   }
 
   gpu.BufferView _emplaceOversize(ByteData bytes) {
-    final capacity = _oversizeSizeClass(bytes.lengthInBytes);
+    final length = bytes.lengthInBytes;
+    final capacity = _oversizeSizeClass(length);
     final block = _acquireBlock(capacity, oversize: true);
-    _open.add(block);
-    block.stage(0, bytes);
-    block.cursor = bytes.lengthInBytes;
+    final ok = gpu.writeGeometryData(
+      block.device,
+      bytes,
+      destinationOffsetInBytes: 0,
+    );
+    if (!ok) {
+      debugPrint(
+        'TransientArena: failed to upload $length bytes to a '
+        '$capacity-byte oversize transient block.',
+      );
+    }
+    block.device.flush(offsetInBytes: 0, lengthInBytes: length);
+    _pendingStamp.add(block);
     return gpu.BufferView(
       block.device,
       offsetInBytes: 0,
-      lengthInBytes: bytes.lengthInBytes,
+      lengthInBytes: length,
     );
   }
 
@@ -569,17 +587,46 @@ class TransientArena implements FrameTransients {
       if (block.oversize != oversize) continue;
       if (block.length != length) continue;
       _sealed.removeAt(i);
-      block
-        ..cursor = 0
-        ..lastUsed = _frame;
+      block.lastUsed = _frame;
       return block;
     }
     buffersCreated++;
-    final device = gpu.gpuContext.createDeviceBuffer(
-      gpu.StorageMode.hostVisible,
-      length,
-    );
+    // Unshadowed on WebGPU (staging already lives in [_staging]); plain
+    // host-visible DeviceBuffer on native backends.
+    final device = gpu.createGeometryBuffers(length, 0).vertex;
     return _TransientBlock(device, length, oversize)..lastUsed = _frame;
+  }
+
+  /// Uploads [_active] into its GPU buffer and queues it for stamping on the
+  /// next submission.
+  void _uploadActive() {
+    final block = _active;
+    if (block == null) return;
+    _active = null;
+    final used = _staging.cursor;
+    _staging.cursor = 0;
+    if (used > 0) {
+      final alignedBytes = (used + 3) & ~3;
+      final TypedData source = alignedBytes <= block.length
+          ? Uint32List.sublistView(_staging.words, 0, alignedBytes >> 2)
+          : ByteData.sublistView(_staging.staging, 0, used);
+      final ok = gpu.writeGeometryData(
+        block.device,
+        source,
+        destinationOffsetInBytes: 0,
+      );
+      if (!ok) {
+        // A failed upload must not throw mid-encode (an aborted frame is
+        // strictly worse than one pass reading zeroes); it also cannot
+        // happen by construction (the staged range always fits the buffer).
+        debugPrint(
+          'TransientArena: failed to upload $used bytes to a '
+          '${block.length}-byte transient block.',
+        );
+      }
+      block.device.flush(offsetInBytes: 0, lengthInBytes: used);
+    }
+    _pendingStamp.add(block);
   }
 
   /// Uploads and seals every open block. Runs just before each submission,
@@ -587,34 +634,12 @@ class TransientArena implements FrameTransients {
   /// submission being recorded, which is the last one that may reference
   /// these blocks.
   void _onBeforeSubmit(int id) {
-    for (final block in _open) {
-      _seal(block, id);
+    _uploadActive();
+    for (final block in _pendingStamp) {
+      block.stamp = id;
+      _sealed.add(block);
     }
-    _open.clear();
-  }
-
-  void _seal(_TransientBlock block, int stamp) {
-    if (block.cursor > 0) {
-      // TODO(webgpu-transients): upload `block.words` directly. A ByteData
-      // source misses the WebGPU buffer's whole-word copy for a Uint32List,
-      // which needs DeviceBuffer.overwrite to accept TypedData.
-      final ok = block.device.overwrite(
-        ByteData.sublistView(block.staging, 0, block.cursor),
-      );
-      if (!ok) {
-        // A failed upload must not throw mid-encode (an aborted frame is
-        // strictly worse than one pass reading zeroes); it also cannot
-        // happen by construction (the staged range always fits the buffer).
-        debugPrint(
-          'TransientArena: failed to upload ${block.cursor} bytes to a '
-          '${block.length}-byte transient block.',
-        );
-      }
-      block.device.flush(offsetInBytes: 0, lengthInBytes: block.cursor);
-    }
-    block.stamp = stamp;
-    block.cursor = 0;
-    _sealed.add(block);
+    _pendingStamp.clear();
   }
 }
 
@@ -693,9 +718,8 @@ class TransientStagingBuffer {
   }
 }
 
-class _TransientBlock extends TransientStagingBuffer {
-  _TransientBlock(this.device, this.length, this.oversize, {bool staged = true})
-    : super(staged ? length : 0);
+class _TransientBlock {
+  _TransientBlock(this.device, this.length, this.oversize);
 
   final gpu.DeviceBuffer device;
   final int length;

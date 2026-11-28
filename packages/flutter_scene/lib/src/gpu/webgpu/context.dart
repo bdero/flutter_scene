@@ -24,6 +24,25 @@ final class _WebGpuContext extends GpuContext {
   Uint32List groupKeyScratch = Uint32List(64);
   final GpuSampleLanes sampleLanesScratch = GpuSampleLanes();
 
+  /// Pooled per-pass binding tables (usually depth 1 since a command buffer
+  /// encodes one render pass at a time).
+  final List<
+    PassBindingTable<_WebGpuDeviceBuffer, _WebGpuTexture, SamplerOptions>
+  >
+  _bindingTablePool = [];
+
+  PassBindingTable<_WebGpuDeviceBuffer, _WebGpuTexture, SamplerOptions>
+  acquireBindingTable() => _bindingTablePool.isNotEmpty
+      ? _bindingTablePool.removeLast()
+      : PassBindingTable();
+
+  void releaseBindingTable(
+    PassBindingTable<_WebGpuDeviceBuffer, _WebGpuTexture, SamplerOptions> table,
+  ) {
+    table.resetForPool();
+    _bindingTablePool.add(table);
+  }
+
   Uint32List growGroupKeyScratch(int minLength) {
     var next = groupKeyScratch.length;
     while (next < minLength) {

@@ -608,12 +608,12 @@ class MeshGeometry extends UnskinnedGeometry {
   // Used at construction and on rebuild.
   void _uploadAllStreams() {
     _streamViews = [
-      _positionRing.write(_bytesOf(_cpuPositions), _liveVertexCount),
-      _normalRing.write(_bytesOf(_cpuNormals), _liveVertexCount),
-      _texCoordRing.write(_bytesOf(_cpuTexCoords), _liveVertexCount),
-      _texCoord1Ring.write(_bytesOf(_cpuTexCoords1), _liveVertexCount),
-      _colorRing.write(_bytesOf(_cpuColors), _liveVertexCount),
-      _tangentRing.write(_bytesOf(_cpuTangents), _liveVertexCount),
+      _positionRing.write(_cpuPositions, _liveVertexCount),
+      _normalRing.write(_cpuNormals, _liveVertexCount),
+      _texCoordRing.write(_cpuTexCoords, _liveVertexCount),
+      _texCoord1Ring.write(_cpuTexCoords1, _liveVertexCount),
+      _colorRing.write(_cpuColors, _liveVertexCount),
+      _tangentRing.write(_cpuTangents, _liveVertexCount),
     ];
     setVertexStreams(_streamViews, _liveVertexCount);
     _refreshRaycastData();
@@ -636,7 +636,7 @@ class MeshGeometry extends UnskinnedGeometry {
     attribute.setAll(0, source);
     _streamViews = List<gpu.BufferView>.of(_streamViews);
     _streamViews[slot] = ring.writeRange(
-      _bytesOf(attribute),
+      attribute,
       _liveVertexCount,
       start,
       end,
@@ -700,16 +700,17 @@ class MeshGeometry extends UnskinnedGeometry {
       // the collector meanwhile.
       _indexCapacity = nextBufferCapacity(indices.length);
       _indexType = indexType;
-      // Host-visible for the same reason as the attribute streams (see
-      // [_RingBufferStream]); a rebuild may rewrite the index buffer.
-      _indexBuffer = gpu.gpuContext.createDeviceBuffer(
-        gpu.StorageMode.hostVisible,
-        _indexCapacity * elementBytes,
-      );
+      _indexBuffer = gpu
+          .createGeometryBuffers(0, _indexCapacity * elementBytes)
+          .index;
     }
     final buffer = _indexBuffer!;
     if (packed.bytes.isNotEmpty) {
-      buffer.overwrite(ByteData.sublistView(packed.bytes));
+      final uploadView = InterleavedLayoutAdapter.indexUploadView(
+        packed.bytes,
+        is32Bit: packed.is32Bit,
+      );
+      gpu.writeGeometryData(buffer, uploadView, destinationOffsetInBytes: 0);
       buffer.flush(offsetInBytes: 0, lengthInBytes: packed.bytes.length);
     }
     setIndices(
@@ -924,16 +925,16 @@ class _RingBufferStream {
 
   /// Replaces every vertex (the full-stream write used at construction and
   /// on rebuild).
-  gpu.BufferView write(Uint8List bytes, int vertexCount) =>
-      writeRange(bytes, vertexCount, 0, vertexCount);
+  gpu.BufferView write(Float32List floats, int vertexCount) =>
+      writeRange(floats, vertexCount, 0, vertexCount);
 
-  /// Writes [bytes] (the full attribute array) into the ring's next buffer,
+  /// Writes [floats] (the full attribute array) into the ring's next buffer,
   /// uploading only the span that buffer is missing. [dirtyStart] and
   /// [dirtyEnd] mark the half-open vertex range the caller changed since the
   /// last write; the accumulated stale span of the chosen buffer is unioned
   /// in so a rotated, several-writes-old buffer is still brought current.
   gpu.BufferView writeRange(
-    Uint8List bytes,
+    Float32List floats,
     int vertexCount,
     int dirtyStart,
     int dirtyEnd,
@@ -947,10 +948,9 @@ class _RingBufferStream {
         ..addAll(
           List.generate(
             _ringDepth,
-            (_) => gpu.gpuContext.createDeviceBuffer(
-              gpu.StorageMode.hostVisible,
-              _capacityVertices * bytesPerVertex,
-            ),
+            (_) => gpu
+                .createGeometryBuffers(_capacityVertices * bytesPerVertex, 0)
+                .vertex,
           ),
         );
       // Freshly allocated buffers hold no data, so each is fully stale until
@@ -976,12 +976,23 @@ class _RingBufferStream {
     final buffer = _buffers[_cursor];
     final upload = _stale[_cursor];
     if (upload.end > upload.start) {
+      final floatsPerVertex = bytesPerVertex >> 2;
       final offset = upload.start * bytesPerVertex;
       final length = (upload.end - upload.start) * bytesPerVertex;
-      buffer.overwrite(
-        ByteData.sublistView(bytes, offset, offset + length),
-        destinationOffsetInBytes: offset,
-      );
+      final slice = upload.start == 0 && upload.end == vertexCount
+          ? (floats.length == vertexCount * floatsPerVertex
+                ? floats
+                : Float32List.sublistView(
+                    floats,
+                    0,
+                    vertexCount * floatsPerVertex,
+                  ))
+          : Float32List.sublistView(
+              floats,
+              upload.start * floatsPerVertex,
+              upload.end * floatsPerVertex,
+            );
+      gpu.writeGeometryData(buffer, slice, destinationOffsetInBytes: offset);
       buffer.flush(offsetInBytes: offset, lengthInBytes: length);
     }
     // This buffer now matches the CPU copy.

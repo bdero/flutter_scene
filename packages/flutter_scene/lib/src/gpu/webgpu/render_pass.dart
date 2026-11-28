@@ -127,9 +127,11 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
 }
 
 final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
-  _WebGpuRenderPass(this._context, GPUCommandEncoder encoder, this._target) {
+  _WebGpuRenderPass(this._context, GPUCommandEncoder encoder, this._target)
+    : _bindings = _context.acquireBindingTable() {
     final colors = _target.colorAttachments;
     if (colors.isEmpty) {
+      _context.releaseBindingTable(_bindings);
       throw Exception('RenderTarget must have at least one color attachment');
     }
     final first = colors.first;
@@ -143,13 +145,16 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
       depthTexture?._format,
       firstTexture.sampleCount,
     );
-    _encoder = encoder.beginRenderPass(
-      _obj({
-        'colorAttachments': [for (final c in colors) _colorAttachment(c)],
-        if (depth != null && depthTexture != null)
-          'depthStencilAttachment': _depthAttachment(depth, depthTexture),
-      }),
-    );
+    final colorAttachments = <GPURenderPassColorAttachment>[
+      for (final c in colors) _colorAttachment(c),
+    ].toJS;
+    final descriptor = depth != null && depthTexture != null
+        ? GPURenderPassDescriptor(
+            colorAttachments: colorAttachments,
+            depthStencilAttachment: _depthAttachment(depth, depthTexture),
+          )
+        : GPURenderPassDescriptor(colorAttachments: colorAttachments);
+    _encoder = encoder.beginRenderPass(descriptor);
   }
 
   final _WebGpuContext _context;
@@ -163,11 +168,9 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
 
   _WebGpuRenderPipeline? _pipeline;
 
-  /// Bound resources by binding number. A bind also fills the other stage's
-  /// same-named binding unless that was bound itself, since WebGL2 binds by
-  /// name across both stages and the renderer is written against that.
+  /// Bound resources by binding number, pooled on [_context] across passes.
   final PassBindingTable<_WebGpuDeviceBuffer, _WebGpuTexture, SamplerOptions>
-  _bindings = PassBindingTable();
+  _bindings;
   final Map<int, BufferView> _storageBuffers = {};
 
   _WebGpuDeviceBuffer? _indexBuffer;
@@ -195,7 +198,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     return size < 1 ? 1 : size;
   }
 
-  Map<String, Object?> _colorAttachment(ColorAttachment c) {
+  GPURenderPassColorAttachment _colorAttachment(ColorAttachment c) {
     final texture = c.texture as _WebGpuTexture;
     final resolve = c.resolveTexture as _WebGpuTexture?;
     final resolves =
@@ -203,40 +206,72 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
         resolve != null &&
         (c.storeAction == StoreAction.multisampleResolve ||
             c.storeAction == StoreAction.storeAndMultisampleResolve);
-    return {
-      'view': texture.attachmentView(c.mipLevel, c.slice),
-      if (resolves) 'resolveTarget': resolve.attachmentView(0, 0),
-      'loadOp': _loadOp(c.loadAction),
-      'storeOp':
-          c.storeAction == StoreAction.store ||
-              c.storeAction == StoreAction.storeAndMultisampleResolve
-          ? 'store'
-          : 'discard',
-      'clearValue': [
-        c.clearValue.x,
-        c.clearValue.y,
-        c.clearValue.z,
-        c.clearValue.w,
-      ],
-    };
+    final view = texture.attachmentView(c.mipLevel, c.slice);
+    final loadOp = _loadOp(c.loadAction);
+    final storeOp =
+        c.storeAction == StoreAction.store ||
+            c.storeAction == StoreAction.storeAndMultisampleResolve
+        ? 'store'
+        : 'discard';
+    final clearValue = GPUColorDict(
+      r: c.clearValue.x,
+      g: c.clearValue.y,
+      b: c.clearValue.z,
+      a: c.clearValue.w,
+    );
+    if (resolves) {
+      return GPURenderPassColorAttachment(
+        view: view,
+        resolveTarget: resolve.attachmentView(0, 0),
+        loadOp: loadOp,
+        storeOp: storeOp,
+        clearValue: clearValue,
+      );
+    }
+    return GPURenderPassColorAttachment(
+      view: view,
+      loadOp: loadOp,
+      storeOp: storeOp,
+      clearValue: clearValue,
+    );
   }
 
-  Map<String, Object?> _depthAttachment(
+  GPURenderPassDepthStencilAttachment _depthAttachment(
     DepthStencilAttachment d,
     _WebGpuTexture texture,
-  ) => {
-    'view': texture.attachmentView(d.mipLevel, d.slice),
-    if (texture._format.depth) ...{
-      'depthLoadOp': _loadOp(d.depthLoadAction),
-      'depthStoreOp': _storeOp(d.depthStoreAction),
-      'depthClearValue': d.depthClearValue.clamp(0.0, 1.0),
-    },
-    if (texture._format.stencil) ...{
-      'stencilLoadOp': _loadOp(d.stencilLoadAction),
-      'stencilStoreOp': _storeOp(d.stencilStoreAction),
-      'stencilClearValue': d.stencilClearValue,
-    },
-  };
+  ) {
+    final view = texture.attachmentView(d.mipLevel, d.slice);
+    final hasDepth = texture._format.depth;
+    final hasStencil = texture._format.stencil;
+    if (hasDepth && hasStencil) {
+      return GPURenderPassDepthStencilAttachment(
+        view: view,
+        depthLoadOp: _loadOp(d.depthLoadAction),
+        depthStoreOp: _storeOp(d.depthStoreAction),
+        depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
+        stencilLoadOp: _loadOp(d.stencilLoadAction),
+        stencilStoreOp: _storeOp(d.stencilStoreAction),
+        stencilClearValue: d.stencilClearValue,
+      );
+    }
+    if (hasDepth) {
+      return GPURenderPassDepthStencilAttachment(
+        view: view,
+        depthLoadOp: _loadOp(d.depthLoadAction),
+        depthStoreOp: _storeOp(d.depthStoreAction),
+        depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
+      );
+    }
+    if (hasStencil) {
+      return GPURenderPassDepthStencilAttachment(
+        view: view,
+        stencilLoadOp: _loadOp(d.stencilLoadAction),
+        stencilStoreOp: _storeOp(d.stencilStoreAction),
+        stencilClearValue: d.stencilClearValue,
+      );
+    }
+    return GPURenderPassDepthStencilAttachment(view: view);
+  }
 
   /// WebGPU has no "don't care" load; clearing is the cheapest defined one.
   static String _loadOp(LoadAction action) =>
@@ -253,6 +288,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     if (_ended) return;
     _ended = true;
     _encoder.end();
+    _context.releaseBindingTable(_bindings);
   }
 
   void _checkOpen() {
@@ -729,7 +765,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     _WebGpuRenderPipeline pipeline,
     _BindingLayout layout,
   ) {
-    final entries = <Map<String, Object?>>[];
+    final entries = <GPUBindGroupEntry>[];
     for (final entry in layout.entries) {
       switch (entry.kind) {
         case _EntryKind.uniform:
@@ -748,14 +784,16 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
             bindSize = size <= room ? size : room;
             offset = entry.dynamic ? 0 : boundOffset;
           }
-          entries.add({
-            'binding': entry.binding,
-            'resource': {
-              'buffer': buffer.buffer,
-              'offset': offset,
-              'size': bindSize,
-            },
-          });
+          entries.add(
+            GPUBindGroupEntry(
+              binding: entry.binding,
+              resource: GPUBufferBinding(
+                buffer: buffer.buffer,
+                offset: offset,
+                size: bindSize,
+              ),
+            ),
+          );
         case _EntryKind.storage:
           final bound = _storageBuffers[entry.binding];
           final _WebGpuDeviceBuffer buffer;
@@ -770,28 +808,34 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
             offset = bound.offsetInBytes;
             size = bound.lengthInBytes;
           }
-          entries.add({
-            'binding': entry.binding,
-            'resource': {
-              'buffer': buffer.buffer,
-              'offset': offset,
-              'size': size,
-            },
-          });
+          entries.add(
+            GPUBindGroupEntry(
+              binding: entry.binding,
+              resource: GPUBufferBinding(
+                buffer: buffer.buffer,
+                offset: offset,
+                size: size,
+              ),
+            ),
+          );
         case _EntryKind.texture:
-          entries.add({
-            'binding': entry.binding,
-            'resource': _textureOrBlank(entry).sampledView,
-          });
+          entries.add(
+            GPUBindGroupEntry(
+              binding: entry.binding,
+              resource: _textureOrBlank(entry).sampledView,
+            ),
+          );
         case _EntryKind.sampler:
-          entries.add({
-            'binding': entry.binding,
-            'resource': _context.samplers.byKey(_samplerKey(entry)),
-          });
+          entries.add(
+            GPUBindGroupEntry(
+              binding: entry.binding,
+              resource: _context.samplers.byKey(_samplerKey(entry)),
+            ),
+          );
       }
     }
     return _context.device.device.createBindGroup(
-      _obj({'layout': layout.layout, 'entries': entries}),
+      GPUBindGroupDescriptor(layout: layout.layout, entries: entries.toJS),
     );
   }
 
