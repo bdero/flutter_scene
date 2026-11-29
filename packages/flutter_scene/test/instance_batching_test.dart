@@ -110,6 +110,36 @@ void main() {
         ], 0),
         1,
       );
+
+      final uniformTransformGeometry = _StubGeometry(instanced: false)
+        ..setVertexLayout(
+          const VertexLayoutDescriptor(buffers: []),
+          bindsModelTransform: false,
+        );
+      expect(
+        depthBatchEnd([
+          _item(uniformTransformGeometry, material),
+          _item(uniformTransformGeometry, material),
+        ], 0),
+        1,
+      );
+      final uniformCandidates = [
+        _OpaqueCandidate(
+          geometry: uniformTransformGeometry,
+          material: material,
+          pipeline: Object(),
+        ),
+        _OpaqueCandidate(
+          geometry: uniformTransformGeometry,
+          material: material,
+          pipeline: Object(),
+        ),
+      ];
+      expect(opaqueBatchEnd(uniformCandidates, 0), 1);
+      expect(
+        opaqueBatchBreakReason(uniformCandidates[0], uniformCandidates[1]),
+        BatchBreakReason.unbatchableGeometry,
+      );
     });
 
     test('opaque run splits on lighting, fade, joints, and morphs', () {

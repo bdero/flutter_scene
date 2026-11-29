@@ -37,6 +37,7 @@ int opaqueBatchEnd(
   // TODO(instance-attributes-batching): give a node a per-node attribute
   // source so these can batch too.
   if (first.geometry.instancedVertexLayout == null ||
+      !first.geometry.bindsModelTransformInstance ||
       first.jointsTexture != null ||
       first.morphWeights != null ||
       first.material.instanceAttributes != null ||
@@ -77,7 +78,8 @@ BatchBreakReason opaqueBatchBreakReason(
   OpaqueBatchRecord? next, {
   bool froxelLighting = false,
 }) {
-  if (first.geometry.instancedVertexLayout == null) {
+  if (first.geometry.instancedVertexLayout == null ||
+      !first.geometry.bindsModelTransformInstance) {
     return BatchBreakReason.unbatchableGeometry;
   }
   if (first.jointsTexture != null) return BatchBreakReason.skinned;
@@ -115,6 +117,7 @@ BatchBreakReason opaqueBatchBreakReason(
 int depthBatchEnd(List<RenderItem> records, int start) {
   final first = records[start];
   if (first.geometry.instancedVertexLayout == null ||
+      !first.geometry.bindsModelTransformInstance ||
       first.jointsTexture != null ||
       first.morphWeights != null ||
       hasMeshDrawSelector(first)) {

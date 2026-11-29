@@ -271,8 +271,11 @@ class MeshComponent extends Component {
       item.layers = layers;
       item.renderOrder = node.renderOrder;
       item.lightChannelMask = lightChannelMask;
+      final skinDetached = skin == null && item.jointsTexture != null;
       final isMoving =
-          transformChanged || (skin != null && jointsTexture != null);
+          transformChanged ||
+          skinDetached ||
+          (skin != null && jointsTexture != null);
       item.isMoving = isMoving;
       if (transformChanged) {
         item.previousWorldTransform.setFrom(item.worldTransform);
@@ -288,6 +291,13 @@ class MeshComponent extends Component {
         item.jointsTexture = jointsTexture;
         item.jointsTextureWidth = jointsTextureWidth;
         item.skin = skin;
+      } else if (skinDetached) {
+        item.previousJointsTexture = null;
+        item.jointsTexture = null;
+        item.jointsTextureWidth = 0;
+        item.skin = null;
+        item.preSkinnedVertices = null;
+        item.preSkinnedSource = null;
       }
       final morphWeights = node.internalMorphWeights;
       item.morphWeights = morphWeights;
