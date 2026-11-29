@@ -321,6 +321,20 @@ fragment { void Surface(inout MaterialInputs material) {} }
       );
     });
 
+    test(
+      'a lit material without environment lighting drops the radiance block',
+      () {
+        final m = parseFmat('''
+material { name: "L", shading_model: lit, environment_lighting: false }
+fragment { void Surface(inout MaterialInputs material) {} }
+''');
+        expect(
+          emitFragmentGlsl(m),
+          contains('#define FLUTTER_SCENE_NO_ENGINE_RADIANCE'),
+        );
+      },
+    );
+
     test('materials without engine_inputs get no scene-input samplers', () {
       final m = parseFmat('''
 material { name: "Plain" }
