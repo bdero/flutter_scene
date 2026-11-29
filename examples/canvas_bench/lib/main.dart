@@ -954,6 +954,7 @@ Future<void> _parityChecks(Atlas atlas) async {
   for (final (name, paint) in [
     ('shapes', _paintShapes),
     ('superellipses', _paintSuperellipses),
+    ('clips', _paintClips),
     (
       'shapes_scaled',
       (Canvas c) {
@@ -1491,6 +1492,128 @@ void _paintSuperellipses(Canvas c) {
       ),
       translucent,
     );
+}
+
+// Clips the engine draws into its depth under multisampling: a turned rect,
+// rounded rects with even and uneven corners, a superellipse, a star path,
+// one inside another, a difference rect, and a fallback inside a clip that
+// ends one GPU segment so the next draws its clips again.
+void _paintClips(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  const warm = Color(0xFFE08030);
+  void content(Rect r) {
+    c
+      ..drawRect(r, Paint()..color = light)
+      ..drawCircle(r.center, r.shortestSide * 0.45, Paint()..color = glass)
+      ..drawLine(
+        r.topLeft,
+        r.bottomRight,
+        Paint()
+          ..color = warm
+          ..strokeWidth = 3,
+      );
+  }
+
+  // A turned rect.
+  c
+    ..save()
+    ..translate(62.3, 58.6)
+    ..rotate(0.5)
+    ..clipRect(const Rect.fromLTWH(-40.2, -28.4, 80.5, 56.3));
+  content(const Rect.fromLTWH(-60, -60, 120, 120));
+  // A rounded rect inside it.
+  c
+    ..clipRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(-10.5, -40, 70, 60),
+        const Radius.circular(14),
+      ),
+    )
+    ..drawRect(
+      const Rect.fromLTWH(-80, -80, 160, 160),
+      Paint()..color = const Color(0x80FF4060),
+    )
+    ..restore();
+
+  // Rounded rects, even then uneven, with a fallback in the second.
+  c
+    ..save()
+    ..clipRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(136.3, 8.6, 104.2, 70.3),
+        const Radius.circular(18.5),
+      ),
+    );
+  content(const Rect.fromLTWH(120, 0, 136, 90));
+  c
+    ..restore()
+    ..save()
+    ..clipRRect(
+      RRect.fromRectAndCorners(
+        const Rect.fromLTWH(8.4, 130.2, 104.6, 110.3),
+        topLeft: const Radius.circular(34),
+        bottomRight: const Radius.elliptical(20, 10),
+        topRight: const Radius.circular(6),
+      ),
+    );
+  // Away from the top left, which the next segment draws over: segments
+  // composite per pixel where the engine blends per sample, so an edge
+  // both draw along would conflate.
+  content(const Rect.fromLTWH(56, 176, 64, 70));
+  // Color filters fall back, ending the segment.
+  c.drawRect(
+    const Rect.fromLTWH(40, 160, 40, 40),
+    Paint()
+      ..color = light
+      ..colorFilter = const ColorFilter.mode(
+        Color(0xFF30C050),
+        BlendMode.srcIn,
+      ),
+  );
+  c
+    ..drawCircle(
+      const Offset(30, 150),
+      30,
+      Paint()..color = const Color(0xC0FF4060),
+    )
+    ..restore();
+
+  // A superellipse and a star, and a difference rect outside both.
+  c
+    ..save()
+    ..clipRSuperellipse(
+      RSuperellipse.fromRectAndRadius(
+        const Rect.fromLTWH(134.2, 92.4, 110.3, 64.2),
+        const Radius.circular(22),
+      ),
+    );
+  content(const Rect.fromLTWH(120, 85, 140, 80));
+  c.restore();
+  final star = Path();
+  for (var i = 0; i < 5; i++) {
+    final a = -math.pi / 2 + i * 4 * math.pi / 5;
+    final p = Offset(186 + 54 * math.cos(a), 214 + 54 * math.sin(a));
+    i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+  }
+  star.close();
+  c
+    ..save()
+    ..clipPath(star);
+  content(const Rect.fromLTWH(128, 160, 128, 96));
+  c
+    ..restore()
+    ..save()
+    ..clipRect(
+      const Rect.fromLTWH(150.3, 190.6, 30.2, 24.4),
+      clipOp: ui.ClipOp.difference,
+    )
+    ..drawRect(
+      const Rect.fromLTWH(140, 180, 60, 50),
+      Paint()..color = const Color(0x8030C050),
+    )
+    ..restore();
 }
 
 // Arcs filled and stroked the ways the engine draws them: sectors and

@@ -507,6 +507,11 @@ final class CanvasEncoder {
     gpu.ColorBlendEquation? boundEquation;
     var boundScissor = false;
     var boundDepth = false;
+    // Stencil clips, outside world layers: each run tests its clip level,
+    // and clip runs raise or lower it where they cover in place of drawing.
+    final clips = !inWorld && records.needsStencil;
+    int? boundClipWrite;
+    int? boundClipLevel;
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
@@ -539,7 +544,7 @@ final class CanvasEncoder {
       }
       final blending = run.blending;
       // Unsupported modes never reach a list; DrawList2D rejects them.
-      final equation = keepColor
+      final equation = keepColor || run.clipWrite != 0
           ? _keepDestination
           : blending != null
           ? blendEquationFor(blending)
@@ -547,6 +552,18 @@ final class CanvasEncoder {
       if (!identical(equation, boundEquation)) {
         pass.setColorBlendEquation(equation);
         boundEquation = equation;
+      }
+      if (clips && run.clipWrite != boundClipWrite) {
+        pass.setStencilConfig(switch (run.clipWrite) {
+          0 => _testClip,
+          > 0 => _raiseClip,
+          _ => _lowerClip,
+        });
+        boundClipWrite = run.clipWrite;
+      }
+      if (clips && run.clipLevel != boundClipLevel) {
+        pass.setStencilReference(run.clipLevel);
+        boundClipLevel = run.clipLevel;
       }
       if (!inWorld && run.preventOverdraw != boundDepth) {
         // Each overdraw-prevented draw has its own increasing depth, so its
@@ -614,8 +631,20 @@ final class CanvasEncoder {
       }
       drawCompat(pass, 6, instanceCount: run.count);
     }
+    if (clips) pass.setStencilConfig(_noStencil);
   }
 
+  static final gpu.StencilConfig _testClip = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+  );
+  static final gpu.StencilConfig _raiseClip = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    depthStencilPassOperation: gpu.StencilOperation.incrementClamp,
+  );
+  static final gpu.StencilConfig _lowerClip = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    depthStencilPassOperation: gpu.StencilOperation.decrementClamp,
+  );
   static final gpu.StencilConfig _markOnce = gpu.StencilConfig(
     compareFunction: gpu.CompareFunction.equal,
     depthStencilPassOperation: gpu.StencilOperation.incrementClamp,

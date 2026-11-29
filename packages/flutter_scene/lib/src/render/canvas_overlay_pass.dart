@@ -82,7 +82,8 @@ class CanvasOverlayPass extends RenderGraphPass {
     for (final view in views) {
       if (view.space != CanvasSpace.overlay) continue;
       view.collectRecords();
-      needsDepth = needsDepth || view.records.needsDepth;
+      needsDepth =
+          needsDepth || view.records.needsDepth || view.records.needsStencil;
     }
     CanvasEncoder.prepare();
 

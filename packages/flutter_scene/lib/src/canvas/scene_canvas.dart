@@ -43,7 +43,9 @@ enum SceneCanvasFallback {
   /// A transform with perspective.
   transform,
 
-  /// Inside a clip that is not an axis-aligned rectangle.
+  /// Inside a clip the stencil cannot match: any but an axis-aligned
+  /// rectangle on a target without multisampling, under perspective or in
+  /// a `saveLayer`, or a path whose geometry is not read back yet.
   clip,
 
   /// Inside a `saveLayer`.
@@ -312,8 +314,29 @@ final class _ClipOp {
   final Float64List matrix = Float64List(16);
 }
 
+// A clip drawn into the stencil of each GPU segment that draws under it:
+// the geometry the engine clips with, as a strip or triangle lists, in its
+// level's space under [matrix] (a, b, c, d, tx, ty).
+final class _GpuClip {
+  _GpuClip(
+    this.matrix,
+    this.difference, {
+    this.strip,
+    this.vertices,
+    this.triangles,
+  });
+
+  final Float64List matrix;
+  final bool difference;
+  final Float64List? strip;
+  final List<Float64List>? vertices;
+  final List<Int32List>? triangles;
+}
+
 final class _Level {
   int id = 0;
+  // How many GPU clips, its own and its parents', clip this level.
+  int gpuClips = 0;
   final Float64List matrix = Float64List(16);
   // The clip in base space, cumulative over enclosing levels.
   bool hasClip = false;
@@ -338,6 +361,7 @@ final class _Level {
     clipRight = parent.clipRight;
     clipBottom = parent.clipBottom;
     complexClip = parent.complexClip;
+    gpuClips = parent.gpuClips;
     emptyClip = parent.emptyClip;
     layerDepth = parent.layerDepth;
     clipCount = 0;
@@ -416,9 +440,15 @@ enum _EngineShapes {
 /// for pixel while it holds still, so labels among sprites do not split
 /// segments.
 ///
+/// Clips other than axis-aligned rectangles (turned rectangles, rounded
+/// rectangles, superellipses, paths, and difference rectangles) draw into
+/// the stencil of each multisampled segment under them, as the geometry
+/// Flutter's canvas clips with, so their edges match its per-sample clip.
+///
 /// GPU content is limited to the area given to [begin]. Blend modes other than
-/// `srcOver` fall back, since a segment cannot read what the wrapped canvas
-/// holds beneath it.
+/// `srcOver` draw only in the first segment of a frame whose backdrop
+/// [begin] declares, and fall back elsewhere, since a segment cannot read
+/// what the wrapped canvas holds beneath it.
 ///
 /// {@category 2D}
 // TODO(scene-canvas-blend): draw destination-reading blend modes past the
@@ -709,10 +739,13 @@ final class SceneCanvas implements ui.Canvas {
       ..id = _nextLevelId++
       ..hasClip = false
       ..complexClip = false
+      ..gpuClips = 0
       ..emptyClip = false
       ..layerDepth = 0
       ..clipCount = 0
       ..isLayer = false;
+    _gpuClips.clear();
+    _gpuClipsDrawn = 0;
     _segmentOpen = false;
     _segmentCount = 0;
     _costlySegments = 0;
@@ -783,11 +816,13 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void restore() {
     if (_depth > 0) _depth--;
+    _unwindGpuClips();
   }
 
   @override
   void restoreToCount(int count) {
     _depth = math.max(0, math.min(_depth, count - 1));
+    _unwindGpuClips();
   }
 
   @override
@@ -894,12 +929,25 @@ final class SceneCanvas implements ui.Canvas {
     final axisAligned =
         _affine && ((m[1] == 0 && m[4] == 0) || (m[0] == 0 && m[5] == 0));
     if (clipOp != ui.ClipOp.intersect || !axisAligned) {
+      // FillRectGeometry, its quad under the transform.
+      if (_clipsOnGpu) {
+        return _pushGpuClip(
+          rect,
+          strip: _rectStrip(rect),
+          difference: clipOp == ui.ClipOp.difference,
+        );
+      }
       level.complexClip = true;
       return;
     }
     _localBounds(rect.left, rect.top, rect.right, rect.bottom);
     _intersectClip(level);
   }
+
+  // A rect's corners as a strip.
+  static Float64List _rectStrip(ui.Rect r) => Float64List.fromList([
+    r.left, r.top, r.right, r.top, r.left, r.bottom, r.right, r.bottom, //
+  ]);
 
   void _intersectClip(_Level level) {
     if (!level.hasClip) {
@@ -935,7 +983,62 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void clipRRect(ui.RRect rrect, {bool doAntiAlias = true}) {
     _recordClip(_ClipKind.rrect, rrect, ui.ClipOp.intersect, doAntiAlias);
+    if (_clipsOnGpu) {
+      // DlDispatcherBase::clipRoundRect: a rect, an oval, the engine's
+      // strip for the same radii at every corner, else its path.
+      final r = rrect.scaleRadii();
+      final rect = r.outerRect;
+      final scale = _deviceScale;
+      bool near(double a, double b) => (a - b).abs() <= 1e-3;
+      final same =
+          r.tlRadiusX == r.trRadiusX &&
+          r.tlRadiusX == r.blRadiusX &&
+          r.tlRadiusX == r.brRadiusX &&
+          r.tlRadiusY == r.trRadiusY &&
+          r.tlRadiusY == r.blRadiusY &&
+          r.tlRadiusY == r.brRadiusY;
+      if (scale > 0 && same && (r.tlRadiusX <= 0 || r.tlRadiusY <= 0)) {
+        return _pushGpuClip(rect, strip: _rectStrip(rect));
+      }
+      if (scale > 0 &&
+          same &&
+          near(r.tlRadiusX, rect.width / 2) &&
+          near(r.tlRadiusY, rect.height / 2)) {
+        return _pushGpuClip(rect, strip: filledEllipseStrip(rect, scale));
+      }
+      if (scale > 0 && same) {
+        return _pushGpuClip(
+          rect,
+          strip: filledRoundRectStrip(rect, r.tlRadiusX, r.tlRadiusY, scale),
+        );
+      }
+      if (scale > 0) {
+        final fan = _convexFan(roundRectContour(r), scale);
+        if (fan != null) {
+          return _pushGpuClip(rect, vertices: [fan.$1], triangles: [fan.$2]);
+        }
+      }
+    }
     _complexClip(rrect.outerRect);
+  }
+
+  // [contour] flattened as the engine flattens a convex path source, and
+  // the fan of triangles filling it, or null when it has no area.
+  static (Float64List, Int32List)? _convexFan(
+    PathContour contour,
+    double scale,
+  ) {
+    final polygon = flattenContour(contour, scale);
+    final count = polygon.length ~/ 2;
+    if (count < 3) return null;
+    final triangles = Int32List((count - 2) * 3);
+    for (var i = 0; i < count - 2; i++) {
+      triangles
+        ..[i * 3] = 0
+        ..[i * 3 + 1] = i + 1
+        ..[i * 3 + 2] = i + 2;
+    }
+    return (polygon, triangles);
   }
 
   @override
@@ -949,6 +1052,31 @@ final class SceneCanvas implements ui.Canvas {
       ui.ClipOp.intersect,
       doAntiAlias,
     );
+    final rect = rsuperellipse.outerRect;
+    final scale = _deviceScale;
+    if (_clipsOnGpu && scale > 0 && !rect.isEmpty) {
+      // DlDispatcherBase::clipRoundSuperellipse: a rect, an oval, else the
+      // engine's strip.
+      bool empty(double x, double y) => x <= 0 || y <= 0;
+      final rse = rsuperellipse;
+      if (empty(rse.tlRadiusX, rse.tlRadiusY) &&
+          empty(rse.trRadiusX, rse.trRadiusY) &&
+          empty(rse.blRadiusX, rse.blRadiusY) &&
+          empty(rse.brRadiusX, rse.brRadiusY)) {
+        return _pushGpuClip(rect, strip: _rectStrip(rect));
+      }
+      final uniform = DrawList2D.supportsRSuperellipse(rse);
+      final radius = math.min(
+        rse.tlRadiusX,
+        math.min(rect.width, rect.height) / 2,
+      );
+      if (uniform &&
+          (radius - rect.width / 2).abs() <= 1e-3 &&
+          (radius - rect.height / 2).abs() <= 1e-3) {
+        return _pushGpuClip(rect, strip: filledEllipseStrip(rect, scale));
+      }
+      return _pushGpuClip(rect, strip: superellipseFillStripOf(rse));
+    }
     _complexClip(rsuperellipse.outerRect);
   }
 
@@ -961,7 +1089,186 @@ final class SceneCanvas implements ui.Canvas {
       ui.ClipOp.intersect,
       doAntiAlias,
     );
+    final scale = _deviceScale;
+    if (_clipsOnGpu && scale > 0) {
+      // DlDispatcherBase::clipPath: a rect, an oval, a rounded rect with the
+      // same radii at every corner as their own geometry, else the path's
+      // fill.
+      final cache = _contoursOf(path);
+      final hidden = cache?.hidesContours ?? false;
+      final bounds = path.getBounds();
+      if (cache != null && !hidden && cache.rect != null) {
+        return _pushGpuClip(cache.rect!, strip: _rectStrip(cache.rect!));
+      }
+      if (cache != null && !hidden && cache.oval != null) {
+        return _pushGpuClip(
+          cache.oval!,
+          strip: filledEllipseStrip(cache.oval!, scale),
+        );
+      }
+      final rrect = hidden ? null : cache?.roundRect?.scaleRadii();
+      if (rrect != null &&
+          rrect.tlRadiusX == rrect.trRadiusX &&
+          rrect.tlRadiusX == rrect.blRadiusX &&
+          rrect.tlRadiusX == rrect.brRadiusX &&
+          rrect.tlRadiusY == rrect.trRadiusY &&
+          rrect.tlRadiusY == rrect.blRadiusY &&
+          rrect.tlRadiusY == rrect.brRadiusY) {
+        return _pushGpuClip(
+          rrect.outerRect,
+          strip: filledRoundRectStrip(
+            rrect.outerRect,
+            rrect.tlRadiusX,
+            rrect.tlRadiusY,
+            scale,
+          ),
+        );
+      }
+      if (cache?.contours != null) {
+        final triangles = _fillTriangles(
+          cache!,
+          scale,
+          path.fillType == ui.PathFillType.evenOdd,
+        );
+        if (triangles != null) {
+          return _pushGpuClip(
+            bounds,
+            vertices: cache.fillVertices!,
+            triangles: triangles,
+          );
+        }
+      }
+    }
     _complexClip(path.getBounds());
+  }
+
+  // GPU clips, outermost first; those past the current level's count were
+  // restored away. The first [_gpuClipsDrawn] are in the open segment's
+  // stencil.
+  final List<_GpuClip> _gpuClips = [];
+  int _gpuClipsDrawn = 0;
+
+  // Whether a clip can draw into the stencil of the GPU segments under it,
+  // which matches the engine's clip where both multisample its geometry.
+  bool get _clipsOnGpu =>
+      _gpuEnabled &&
+      _affine &&
+      _pathsMatch &&
+      _renderer.multisampled &&
+      _top.layerDepth == 0 &&
+      !_top.complexClip;
+
+  // Clips the current level to [strip], or to [vertices] by [triangles], in
+  // its space (outside them for a [difference]) through the stencil of the
+  // GPU segments drawn under it, narrowing the clip bounds to [bounds].
+  void _pushGpuClip(
+    ui.Rect bounds, {
+    Float64List? strip,
+    List<Float64List>? vertices,
+    List<Int32List>? triangles,
+    bool difference = false,
+  }) {
+    final level = _top;
+    final m = level.matrix;
+    // Clips past the level's count were restored away and unwound.
+    _gpuClips.removeRange(level.gpuClips, _gpuClips.length);
+    _gpuClips.add(
+      _GpuClip(
+        Float64List.fromList([m[0], m[1], m[4], m[5], m[12], m[13]]),
+        difference,
+        strip: strip,
+        vertices: vertices,
+        triangles: triangles,
+      ),
+    );
+    level.gpuClips++;
+    if (!difference) {
+      _localBounds(bounds.left, bounds.top, bounds.right, bounds.bottom);
+      // Out to whole device pixels, so the scissor keeps the edge pixels
+      // the clip's samples partly cover.
+      final dpr = _pixelRatio;
+      _bLeft = (_bLeft * dpr).floorToDouble() / dpr;
+      _bTop = (_bTop * dpr).floorToDouble() / dpr;
+      _bRight = (_bRight * dpr).ceilToDouble() / dpr;
+      _bBottom = (_bBottom * dpr).ceilToDouble() / dpr;
+      _intersectClip(level);
+    }
+  }
+
+  // Draws the clips over the current level that the open segment's stencil
+  // lacks, then points the list's records at the level they clip to.
+  void _syncGpuClips() {
+    final active = _top.gpuClips;
+    final records = _list.records;
+    if (_gpuClipsDrawn < active) {
+      _list
+        ..blendMode = ui.BlendMode.srcOver
+        ..setLayerClip(1, 1, 0, 0);
+      for (var k = _gpuClipsDrawn; k < active; k++) {
+        final clip = _gpuClips[k];
+        if (clip.difference) {
+          // Everything the clips so far keep, less the shape.
+          _list.setTransform(1, 0, 0, 1, 0, 0);
+          records
+            ..clipLevel = k
+            ..clipWrite = 1;
+          _list.drawTriangleStripComponents(_rectStrip(_area), 1, 1, 1, 1);
+          records
+            ..clipLevel = k + 1
+            ..clipWrite = -1;
+        } else {
+          records
+            ..clipLevel = k
+            ..clipWrite = 1;
+        }
+        final m = clip.matrix;
+        _list.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+        final strip = clip.strip;
+        if (strip != null) {
+          _list.drawTriangleStripComponents(strip, 1, 1, 1, 1);
+        } else {
+          final vertices = clip.vertices!, triangles = clip.triangles!;
+          for (var i = 0; i < vertices.length; i++) {
+            _list.drawTrianglesComponents(
+              vertices[i],
+              triangles[i],
+              1,
+              1,
+              1,
+              1,
+            );
+          }
+        }
+      }
+      _gpuClipsDrawn = active;
+    }
+    records
+      ..clipLevel = active
+      ..clipWrite = 0;
+  }
+
+  // Takes the clips restored away out of the open segment's stencil, the
+  // innermost first, each lowering the samples it raised.
+  void _unwindGpuClips() {
+    final active = _top.gpuClips;
+    if (_gpuClipsDrawn <= active) return;
+    if (_segmentOpen && !_segmentDirect) {
+      final records = _list.records;
+      _list
+        ..blendMode = ui.BlendMode.srcOver
+        ..setLayerClip(1, 1, 0, 0)
+        ..setTransform(1, 0, 0, 1, 0, 0);
+      for (var k = _gpuClipsDrawn; k > active; k--) {
+        records
+          ..clipLevel = k
+          ..clipWrite = -1;
+        _list.drawTriangleStripComponents(_rectStrip(_area), 1, 1, 1, 1);
+      }
+      records
+        ..clipLevel = active
+        ..clipWrite = 0;
+    }
+    _gpuClipsDrawn = active;
   }
 
   @override
@@ -1282,6 +1589,7 @@ final class SceneCanvas implements ui.Canvas {
       _directDraw = true;
       return false;
     }
+    _syncGpuClips();
     _list.blendMode = _callBlend;
     if (_callBlend != ui.BlendMode.srcOver) _segmentReadsBackdrop = true;
     final level = _top;
@@ -1377,6 +1685,8 @@ final class SceneCanvas implements ui.Canvas {
   void _flushSegment() {
     if (!_segmentOpen) return;
     _segmentOpen = false;
+    // The next segment's stencil starts clear.
+    _gpuClipsDrawn = 0;
     final readsBackdrop = _segmentReadsBackdrop;
     _segmentReadsBackdrop = false;
     if (_segmentDirect) {

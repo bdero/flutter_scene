@@ -176,6 +176,14 @@ final class CanvasRun {
   /// once however its triangles overlap. Needs a depth attachment.
   bool preventOverdraw = false;
 
+  /// The stencil clip level the run draws at (see
+  /// [QuadRecordList.clipLevel]).
+  int clipLevel = 0;
+
+  /// How the run changes the stencil clip instead of drawing (see
+  /// [QuadRecordList.clipWrite]).
+  int clipWrite = 0;
+
   /// Whether [scissorLeft] through [scissorBottom] clip the run, in layer
   /// units.
   bool hasScissor = false;
@@ -192,6 +200,8 @@ final class CanvasRun {
   int count = 0;
 
   bool _sameState(
+    int clipLevel,
+    int clipWrite,
     CanvasRecordKind kind,
     gpu.Texture? texture,
     GlyphDataPage? dataPage,
@@ -206,6 +216,9 @@ final class CanvasRun {
     double bottom,
   ) {
     if (kind != this.kind) return false;
+    if (clipLevel != this.clipLevel || clipWrite != this.clipWrite) {
+      return false;
+    }
     if (blending != this.blending) return false;
     if (!identical(dataPage, this.dataPage)) return false;
     if (preventOverdraw != this.preventOverdraw) return false;
@@ -257,6 +270,22 @@ final class QuadRecordList {
 
   /// The number of runs.
   int get runCount => _runCount;
+
+  /// The stencil clip level records added next draw at: they cover only the
+  /// samples where it equals the stencil, which is where the first
+  /// [clipLevel] stencil clips all cover once those clips are drawn. Zero,
+  /// the cleared stencil, draws everywhere no clip is drawn.
+  int clipLevel = 0;
+
+  /// How records added next change the stencil clip instead of drawing
+  /// color: 0 draws, 1 raises the stencil by one where they cover samples
+  /// at [clipLevel], and -1 lowers it there.
+  int clipWrite = 0;
+
+  /// Whether any run tests or writes the stencil, which needs a stencil
+  /// attachment cleared to zero.
+  bool get needsStencil => _needsStencil;
+  bool _needsStencil = false;
 
   /// Whether any run prevents overdraw, which needs a depth attachment
   /// cleared to zero.
@@ -339,6 +368,8 @@ final class QuadRecordList {
         final run = _runs[r];
         if (run.start > at ||
             !run._sameState(
+              from.clipLevel,
+              from.clipWrite,
               from.kind,
               from.texture,
               from.dataPage,
@@ -408,6 +439,9 @@ final class QuadRecordList {
     }
     _runCount = 0;
     _needsDepth = false;
+    _needsStencil = false;
+    clipLevel = 0;
+    clipWrite = 0;
     _overdrawDepth = 0;
     _gradients.clear();
     _gradientSlots.clear();
@@ -460,6 +494,9 @@ final class QuadRecordList {
           if (py > bottom) bottom = py;
         }
       }
+      final (level, write) = (clipLevel, clipWrite);
+      clipLevel = from.clipLevel;
+      clipWrite = from.clipWrite;
       final run = _runFor(
         from.kind,
         from.texture,
@@ -474,6 +511,8 @@ final class QuadRecordList {
         dataPage: from.dataPage,
         blending: from.blending,
       );
+      clipLevel = level;
+      clipWrite = write;
       final slots = switch (from.kind) {
         CanvasRecordKind.quad || CanvasRecordKind.textAtlas => 1,
         _ => 2,
@@ -868,9 +907,12 @@ final class QuadRecordList {
     MaterialBlending? blending,
   }) {
     if (preventOverdraw) _needsDepth = true;
+    if (clipLevel != 0 || clipWrite != 0) _needsStencil = true;
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(
+        clipLevel,
+        clipWrite,
         kind,
         texture,
         dataPage,
@@ -901,6 +943,8 @@ final class QuadRecordList {
       ..blendMode = blendMode
       ..blending = blending
       ..preventOverdraw = preventOverdraw
+      ..clipLevel = clipLevel
+      ..clipWrite = clipWrite
       ..hasScissor = hasScissor
       ..scissorLeft = left
       ..scissorTop = top

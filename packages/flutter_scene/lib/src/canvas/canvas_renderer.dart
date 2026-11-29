@@ -268,7 +268,7 @@ final class CanvasRenderer {
         ..storeAction = gpu.StoreAction.multisampleResolve;
     }
     gpu.DepthStencilAttachment? depth;
-    if (records.needsDepth) {
+    if (records.needsDepth || records.needsStencil) {
       final pool = _surface.transientTexturePool(slot);
       if (_slotsThisFrame.add(slot)) pool.beginFrame();
       depth = gpu.DepthStencilAttachment(
