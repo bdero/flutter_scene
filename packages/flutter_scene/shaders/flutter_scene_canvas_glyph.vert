@@ -13,7 +13,8 @@ precision highp float;
 uniform GlyphInfo {
   // Layer space to clip space.
   mat4 view_transform;
-  // xy the target size in pixels.
+  // xy the target size in pixels, z 1 in a layer placed in the 3D world, w
+  // 1 when its colors are scene-referred.
   vec4 viewport;
 }
 glyph_info;
@@ -39,6 +40,9 @@ out vec4 v_glyph;
 out vec3 v_pixel_to_em0;
 out vec3 v_pixel_to_em1;
 out vec3 v_pixel_to_em2;
+// 1 to decode the color to linear light. Declared last so the other
+// varyings keep their locations.
+out float v_scene;
 
 void main() {
   vec2 em = mix(i_extents.xy, i_extents.zw, corner);
@@ -66,8 +70,11 @@ void main() {
   position += shift;
   gl_Position = m * vec4(position, 0.0, 1.0);
   // Depth is the record's, as for quads, so a view that moves the layer
-  // out of its plane (a perspective tilt) is not clipped by depth.
-  gl_Position.z = i_origin.w * gl_Position.w;
+  // out of its plane (a perspective tilt) is not clipped by depth, unless
+  // the layer stands in the 3D world and keeps its projected depth.
+  gl_Position.z = mix(i_origin.w * gl_Position.w, gl_Position.z,
+                      step(0.5, glyph_info.viewport.z));
+  v_scene = glyph_info.viewport.w;
   v_color = i_color;
   v_glyph = i_glyph;
 

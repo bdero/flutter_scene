@@ -16,7 +16,7 @@ precision highp float;
 #include <glyph_coverage.glsl>
 
 uniform TextInfo {
-  // x contrast, y gamma.
+  // x contrast, y gamma, z unused (the vertex stage passes v_scene).
   vec4 params;
 }
 text_info;
@@ -28,6 +28,9 @@ in vec4 v_glyph;  // x the glyph's first texel, y units per em
 in vec3 v_pixel_to_em0;
 in vec3 v_pixel_to_em1;
 in vec3 v_pixel_to_em2;
+in float v_scene;
+
+#include <canvas_linear.glsl>
 
 out vec4 frag_color;
 
@@ -53,5 +56,6 @@ void main() {
   float coverage = Coverage(em, box, glyph);
   // TODO(text-stem-darkening): darken stems of small scene-referred text
   // (in 3D and linear layers), which this display-referred gamma does not.
-  frag_color = v_color * TextPreblend(coverage, v_color, text_info.params.xy);
+  frag_color = CanvasLinearIf(
+      v_color * TextPreblend(coverage, v_color, text_info.params.xy), v_scene);
 }

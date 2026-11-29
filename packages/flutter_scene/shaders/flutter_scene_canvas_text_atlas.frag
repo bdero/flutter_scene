@@ -4,12 +4,13 @@
 
 precision highp float;
 
+#include <canvas_linear.glsl>
 #include <text_gamma.glsl>
 
 uniform sampler2D glyph_coverage;
 
 uniform TextInfo {
-  // x contrast, y gamma.
+  // x contrast, y gamma, z 1 when colors are scene-referred.
   vec4 params;
 }
 text_info;
@@ -22,5 +23,7 @@ out vec4 frag_color;
 
 void main() {
   float coverage = texture(glyph_coverage, v_uv).r;
-  frag_color = v_color * TextPreblend(coverage, v_color, text_info.params.xy);
+  frag_color = CanvasLinearIf(
+      v_color * TextPreblend(coverage, v_color, text_info.params.xy),
+      text_info.params.z);
 }

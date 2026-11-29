@@ -307,8 +307,8 @@ void canvasWorldDepthPlane(
   return (depth: best, node: nearest);
 }
 
-// The layer-space bounds (left, bottom, right, top) of [records]' quad runs,
-// or null when they hold none.
+// The layer-space bounds (left, bottom, right, top) of [records], or null
+// when they hold none.
 (double, double, double, double)? _recordBounds(QuadRecordList records) {
   var minX = double.infinity;
   var minY = double.infinity;
@@ -324,7 +324,34 @@ void canvasWorldDepthPlane(
   final data = records.data;
   for (var r = 0; r < records.runCount; r++) {
     final run = records.run(r);
-    if (run.kind != CanvasRecordKind.quad) continue;
+    final kind = run.kind;
+    if (kind != CanvasRecordKind.quad && kind != CanvasRecordKind.textAtlas) {
+      // Two-slot records: a local box mapped by axes and origin, a shape's
+      // center and half extents (padded by its stroke) or a glyph's extents
+      // in font units.
+      for (var i = 0; i < run.count; i++) {
+        final o = (run.start + i * 2) * kQuadRecordFloats;
+        final ax = data[o], ay = data[o + 1], bx = data[o + 2];
+        final by = data[o + 3], x = data[o + 4], y = data[o + 5];
+        double x0, y0, x1, y1;
+        if (kind == CanvasRecordKind.shape) {
+          final pad = data[o + 20] * 0.5;
+          x0 = data[o + 12] - data[o + 14] - pad;
+          x1 = data[o + 12] + data[o + 14] + pad;
+          y0 = data[o + 13] - data[o + 15] - pad;
+          y1 = data[o + 13] + data[o + 15] + pad;
+        } else {
+          x0 = data[o + 12];
+          y0 = data[o + 13];
+          x1 = data[o + 14];
+          y1 = data[o + 15];
+        }
+        for (final (lx, ly) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]) {
+          add(x + ax * lx + bx * ly, y + ay * lx + by * ly);
+        }
+      }
+      continue;
+    }
     for (var i = run.start; i < run.start + run.count; i++) {
       final o = i * kQuadRecordFloats;
       final ax = data[o], ay = data[o + 1], bx = data[o + 2], by = data[o + 3];

@@ -10,7 +10,8 @@ precision highp float;
 uniform ShapeInfo {
   // Layer space to clip space.
   mat4 view_transform;
-  // xy the target size in pixels.
+  // xy the target size in pixels, z 1 in a layer placed in the 3D world, w
+  // 1 when its colors are scene-referred.
   vec4 viewport;
 }
 shape_info;
@@ -32,11 +33,21 @@ out vec4 v_shape;      // x type, zw half extents
 out vec4 v_radii;
 out vec4 v_stroke;     // x width, y join, z stroked
 out vec2 v_pixel_size; // one device pixel in local units, per axis
+// 1 to decode the color to linear light. Declared last so the other
+// varyings keep their locations.
+out float v_scene;
 
 void main() {
   mat2 axes = mat2(i_axes.xy, i_axes.zw);
-  mat2 view = mat2(shape_info.view_transform[0].xy,
-                   shape_info.view_transform[1].xy);
+  // The view's derivative at the shape's center, which a perspective view
+  // divides by the center's w; a flat view's is just its linear part.
+  mat4 m = shape_info.view_transform;
+  vec4 center = m * vec4(axes * i_shape.xy + i_origin.xy, 0.0, 1.0);
+  mat2 linear = mat2(m[0].xy, m[1].xy);
+  vec2 w_slope = vec2(m[0].w, m[1].w);
+  mat2 view = (linear * center.w -
+               mat2(center.xy * w_slope.x, center.xy * w_slope.y)) /
+              (center.w * center.w);
   mat2 to_pixels =
       mat2(0.5 * shape_info.viewport.x, 0.0, 0.0, 0.5 * shape_info.viewport.y);
   // Local units to target pixels. The sign of y does not matter below.
@@ -88,4 +99,5 @@ void main() {
   v_radii = i_radii;
   v_stroke = i_stroke;
   v_pixel_size = pixel_size;
+  v_scene = shape_info.viewport.w;
 }

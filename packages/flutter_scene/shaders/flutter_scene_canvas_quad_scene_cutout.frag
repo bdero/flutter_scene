@@ -10,5 +10,5 @@ precision highp float;
 out vec4 frag_color;
 
 void main() {
-  frag_color = CanvasQuadLinear(CanvasQuadCutout(CanvasQuadColor()));
+  frag_color = CanvasLinear(CanvasQuadCutout(CanvasQuadColor()));
 }

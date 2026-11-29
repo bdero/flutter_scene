@@ -335,7 +335,8 @@ final class CanvasEncoder {
   /// [viewTransform].
   ///
   /// [world] draws a layer placed in the 3D world as it describes: each
-  /// sample takes its projected depth, and only quad records draw.
+  /// sample takes its projected depth. Only quads cut out, so a depth-only
+  /// or depth prepass draw skips shapes and text.
   /// [pixelSnap] snaps the corners of axis-aligned quads to the pixel grid of
   /// a target [pixelGrid] large (by default the target's own).
   ///
@@ -393,8 +394,9 @@ final class CanvasEncoder {
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
-      if (inWorld && run.kind != CanvasRecordKind.quad) {
-        assert(false, 'World layers draw only sprites so far.');
+      // Only quads cut out, so shapes and text in a cut out layer draw
+      // blended in its color draw and write no depth.
+      if ((keepColor || linearDepth) && run.kind != CanvasRecordKind.quad) {
         continue;
       }
       if (run.kind != boundKind) {
@@ -471,6 +473,9 @@ final class CanvasEncoder {
         pass.setColorBlendEquation(equation);
         boundEquation = equation;
       }
+      // TODO(canvas-world-overdraw): keep translucent strokes in world
+      // layers from blending twice where they overlap themselves; the depth
+      // there is the scene's, so the record-depth trick does not apply.
       if (!inWorld && run.preventOverdraw != boundDepth) {
         // Each overdraw-prevented draw has its own increasing depth, so its
         // samples pass once and later draws still pass over them.
@@ -564,7 +569,7 @@ final class CanvasEncoder {
       _textScratch
         ..[0] = records.textContrast
         ..[1] = records.textGamma
-        ..[2] = 0
+        ..[2] = (world?.sceneReferred ?? false) ? 1 : 0
         ..[3] = 0;
       pass.bindUniform(
         fragmentShader.cachedUniformSlot('TextInfo'),
@@ -594,8 +599,8 @@ final class CanvasEncoder {
         ..setAll(0, viewTransform.storage)
         ..[16] = targetWidth.toDouble()
         ..[17] = targetHeight.toDouble()
-        ..[18] = 0
-        ..[19] = 0;
+        ..[18] = world != null ? 1 : 0
+        ..[19] = (world?.sceneReferred ?? false) ? 1 : 0;
       pass.bindUniform(
         vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_shapeScratch)),

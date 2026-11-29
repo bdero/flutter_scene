@@ -2798,6 +2798,195 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // Shapes and text in world layers: depth tested against 3D content,
+  // scene-referred where asked, and antialiased about a pixel wide under
+  // perspective. Runs alone with SMOKE_ONLY=canvas_world_kinds.
+  testWidgets('shapes and text stand in world layers', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_world_kinds')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+    final fontData = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+    final fonts = FontCollection()
+      ..add(
+        fontData.buffer.asUint8List(
+          fontData.offsetInBytes,
+          fontData.lengthInBytes,
+        ),
+      );
+
+    const display = Color(0xFFC08040);
+    const scene = Color(0xFF4080C0);
+    const green = Color(0xFF28C83C);
+    Node layer(
+      double x,
+      double y,
+      Component drawable, {
+      bool sceneReferred = false,
+    }) => Node(localTransform: vm.Matrix4.translationValues(x, y, 0))
+      ..addComponent(
+        CanvasLayer(space: CanvasSpace.world, sceneReferred: sceneReferred),
+      )
+      ..add(Node2D()..addComponent(drawable));
+
+    final world = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    for (final node in [
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(1.0, 3, 0.2)),
+          UnlitMaterial()..setBaseColor(green),
+        ),
+      )..position = vm.Vector3(0, 0, 1),
+      // A circle in the open, and one half behind the box.
+      layer(
+        -1.4,
+        0.9,
+        DrawList2DComponent(
+          onDraw: (list) => list.drawCircle(ui.Offset.zero, 50, display),
+        ),
+      ),
+      layer(
+        -0.3,
+        -0.9,
+        DrawList2DComponent(
+          onDraw: (list) => list.drawCircle(ui.Offset.zero, 60, display),
+        ),
+      ),
+      // A scene-referred rect, and text.
+      layer(
+        1.4,
+        -0.9,
+        DrawList2DComponent(
+          onDraw: (list) => list.drawRect(
+            const ui.Rect.fromLTWH(-40, -40, 80, 80),
+            scene,
+            antiAlias: true,
+          ),
+        ),
+        sceneReferred: true,
+      ),
+      layer(
+        1.4,
+        0.9,
+        Text2D(
+          TextLayout(fonts, [
+            StyledText('A', const TextRunStyle(size: 96, color: 0xFFFFFFFF)),
+          ]),
+        ),
+      ),
+    ]) {
+      world.add(node);
+    }
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 0, 8),
+      target: vm.Vector3.zero(),
+    );
+
+    final mismatches = <String>[];
+    final report = <String>[];
+    for (final exposure in [1.0, 2.0]) {
+      world.exposure = exposure;
+      final (rgba, width, height) = await _captureView(
+        tester,
+        world,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      (int, int) pixel(double x, double y, double z) {
+        final clip = viewProjection.transform(vm.Vector4(x, y, z, 1));
+        return (
+          ((clip.x / clip.w + 1) / 2 * width).floor(),
+          ((1 - clip.y / clip.w) / 2 * height).floor(),
+        );
+      }
+
+      (int, int, int) color(int px, int py) {
+        final o = (py * width + px) * 4;
+        return (rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2));
+      }
+
+      (int, int, int) at(double x, double y, double z) {
+        final (px, py) = pixel(x, y, z);
+        return color(px, py);
+      }
+
+      (int, int, int) bytes(Color c) =>
+          ((c.r * 255).round(), (c.g * 255).round(), (c.b * 255).round());
+      bool close((int, int, int) a, (int, int, int) b) =>
+          (a.$1 - b.$1).abs() <= 4 &&
+          (a.$2 - b.$2).abs() <= 4 &&
+          (a.$3 - b.$3).abs() <= 4;
+      void check(String what, (int, int, int) got, (int, int, int) want) {
+        report.add('$what $got');
+        if (!close(got, want)) {
+          mismatches.add('$what at exposure $exposure: $got not $want');
+        }
+      }
+
+      check('circle', at(-1.4, 0.9, 0), bytes(display));
+      check('circle shown', at(-0.75, -0.9, 0), bytes(display));
+      if (exposure == 1) {
+        // The box takes the exposure, so it is checked at 1 only.
+        check('circle hidden', at(-0.1, -0.9, 0), bytes(green));
+        check('scene rect', at(1.4, -0.9, 0), bytes(scene));
+        // Antialiased about a pixel wide around the circle in the open.
+        final background = color(4, 4);
+        final (cx, cy) = pixel(-1.4, 0.9, 0);
+        final (ex, _) = pixel(-1.4 + 0.5, 0.9, 0);
+        final radius = (ex - cx).abs();
+        var partial = 0;
+        for (var py = cy - radius - 4; py <= cy + radius + 4; py++) {
+          for (var px = cx - radius - 4; px <= cx + radius + 4; px++) {
+            final got = color(px, py);
+            if (!close(got, bytes(display)) && !close(got, background)) {
+              partial++;
+            }
+          }
+        }
+        report.add('radius $radius edge $partial');
+        if (partial < 4 * radius) {
+          mismatches.add('circle edge has only $partial partial pixels');
+        }
+        // Text upright in its box.
+        final (tx, ty) = pixel(1.4, 0.9, 0);
+        var upper = 0, lower = 0;
+        for (var py = ty - 50; py < ty + 50; py++) {
+          for (var px = tx - 50; px < tx + 50; px++) {
+            final got = color(px, py);
+            if (got.$1 < 200 || got.$2 < 200) continue;
+            if (py < ty) {
+              upper++;
+            } else {
+              lower++;
+            }
+          }
+        }
+        report.add('text upper $upper lower $lower');
+        if (upper + lower < 100 || lower <= upper) {
+          mismatches.add('text $upper over $lower');
+        }
+      } else {
+        check('scene rect', at(1.4, -0.9, 0), (91, 176, 255));
+      }
+    }
+    debugPrint(
+      'SMOKE canvas_world_kinds: ${report.join(', ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   testWidgets('pixel snapping moves 2D and 3D content in whole pixels', (
     tester,
   ) async {

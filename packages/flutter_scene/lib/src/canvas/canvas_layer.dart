@@ -134,11 +134,7 @@ class CanvasLayer extends Component {
   /// A world layer is placed by its node's full 3D transform: its content
   /// lies on the node's XY plane, faces +z, and reads correctly seen along
   /// -z, as through a [Camera2D]. How it hides and is hidden by other content
-  /// depends on its [alphaMode]. Its drawables are limited to sprites for
-  /// now.
-  // TODO(canvas-world-kinds): text, shapes and paths in world layers. Their
-  // vertex shaders take depth from the record and their fragments are
-  // display-referred only.
+  /// depends on its [alphaMode].
   // TODO(canvas-world-translucency): order a blended world layer among the
   // 3D translucent draws as one unit by distance. It draws after all of
   // them, so 3D glass in front of a sprite is drawn over by it.
@@ -176,7 +172,10 @@ class CanvasLayer extends Component {
   /// layer's own records still draw in order, since they share its plane.
   /// [AlphaMode.opaque] draws every sample opaque.
   ///
-  /// Overlay layers always blend.
+  /// Shapes and text in a cut out layer draw blended among its sprites and
+  /// write no depth. Overlay layers always blend.
+  // TODO(canvas-world-cutout-kinds): cut out shapes and text too, with
+  // cutout variants of their fragments and a depth prepass draw.
   // TODO(canvas-world-cutout-shadows): cut out layers casting shadows, drawn
   // into the shadow passes through each light's view.
   // TODO(canvas-world-velocity): motion vectors for cut out layers, so TAA
