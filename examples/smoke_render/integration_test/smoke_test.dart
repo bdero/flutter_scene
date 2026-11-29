@@ -1953,9 +1953,10 @@ void main() {
         );
     final center = vm.Vector2(0.4, -0.2);
     const zoom = 1.25;
-    // x, y, z, width, height and color of each box.
+    // x, y, z, width, height and color of each box, every edge within 170
+    // pixels of the view's center so a phone-width view shows it.
     const boxes = [
-      (-0.9, 0.5, 0.0, 0.8, 0.6, Color(0xFFE04030)),
+      (-0.5, 0.5, 0.0, 0.8, 0.6, Color(0xFFE04030)),
       (0.8, 0.2, 3.0, 0.5, 1.1, Color(0xFF30C050)),
       (0.1, -0.9, -20.0, 1.3, 0.4, Color(0xFF3060E0)),
     ];
@@ -2088,11 +2089,12 @@ void main() {
     const ppu = 100 * zoom;
     final mismatches = <String>[];
     for (final (i, (x, y, _, w, h, _)) in boxes.indexed) {
+      // Clipped to the capture, which is narrower than kSmokeSize on a phone.
       final expected = [
-        width / 2 + (x - w / 2 - center.x) * ppu,
-        height / 2 - (y + h / 2 - center.y) * ppu,
-        width / 2 + (x + w / 2 - center.x) * ppu,
-        height / 2 - (y - h / 2 - center.y) * ppu,
+        (width / 2 + (x - w / 2 - center.x) * ppu).clamp(0, width),
+        (height / 2 - (y + h / 2 - center.y) * ppu).clamp(0, height),
+        (width / 2 + (x + w / 2 - center.x) * ppu).clamp(0, width),
+        (height / 2 - (y - h / 2 - center.y) * ppu).clamp(0, height),
       ];
       for (var k = 0; k < 4; k++) {
         if ((drawn3D[i][k] - drawn2D[i][k]).abs() > 1 ||
