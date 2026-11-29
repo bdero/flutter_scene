@@ -623,7 +623,7 @@ class ScenePass extends RenderGraphPass {
       if (readsFilteredSceneColor) {
         final bands = transmissionFilterBandCount(width, height);
         if (bands > 0) {
-          transmissionAtlas ??= context.texturePool.acquire(
+          transmissionAtlas ??= context.texturePool.acquireScoped(
             TransientTextureDescriptor.color(
               width: width,
               height: math.max(1, height >> 1),
@@ -633,7 +633,7 @@ class ScenePass extends RenderGraphPass {
           );
           transmissionMips ??= <gpu.Texture>[
             for (var level = 1; level <= bands; level++)
-              context.texturePool.acquire(
+              context.texturePool.acquireScoped(
                 TransientTextureDescriptor.color(
                   width: math.max(1, width >> level),
                   height: math.max(1, height >> level),
@@ -696,6 +696,15 @@ class ScenePass extends RenderGraphPass {
       nextColor = currentColor;
       currentColor = completedColor;
       captureBatch++;
+    }
+
+    if (transmissionMips != null) {
+      for (final mip in transmissionMips) {
+        context.texturePool.releaseScoped(mip);
+      }
+    }
+    if (transmissionAtlas != null) {
+      context.texturePool.releaseScoped(transmissionAtlas);
     }
 
     if (depth != null) {
@@ -1018,13 +1027,13 @@ class ScenePass extends RenderGraphPass {
     gpu.Texture atlas,
     List<gpu.Texture> mips,
   ) {
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
     var previous = source;
     for (final mip in mips) {
-      _encodeTransmissionDownsample(context, previous, mip);
+      _encodeTransmissionDownsample(context, commandBuffer, previous, mip);
       previous = mip;
     }
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: atlas)),
     );
@@ -1058,10 +1067,10 @@ class ScenePass extends RenderGraphPass {
 
   void _encodeTransmissionDownsample(
     RenderGraphContext context,
+    gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
   ) {
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -1086,6 +1095,5 @@ class ScenePass extends RenderGraphPass {
       context.transientsBuffer.emplace(ByteData.sublistView(filterInfo)),
     );
     drawCompat(pass, 6);
-    rendererSubmissions.submit(commandBuffer);
   }
 }

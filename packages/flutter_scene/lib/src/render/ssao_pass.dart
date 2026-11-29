@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
@@ -30,9 +31,10 @@ const String kSsaoTextureBlackboardKey = 'ssao_texture';
 // [SsaoBlurPass].
 const String _kSsaoRawBlackboardKey = 'ssao_raw';
 
-// Intermediate key: the 1:1 base depth [SsaoPass] uses for occlusion and
-// hands to [SsaoBlurPass].
-const String _kSsaoDepthBlackboardKey = 'ssao_depth';
+// Intermediate key for the 1:1 base depth [SsaoPass] uses for occlusion and
+// hands to [SsaoBlurPass] and reduced-resolution [SsrPass].
+@internal
+const String kSsaoDepthBlackboardKey = 'ssao_depth';
 
 // The pass stores one scalar visibility value per pixel.
 // Impeller's GLES backend only supports RGBA8 for this color attachment.
@@ -190,22 +192,24 @@ class SsaoPass extends RenderGraphPass {
   // source texel (2x, 2y) or, with [rotatedGrid], the rotated-grid subsample.
   gpu.Texture _downsampleDepth(
     RenderGraphContext context,
+    gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     int width,
     int height, {
     required int level,
     bool rotatedGrid = true,
+    bool scoped = false,
     gpu.PixelFormat format = _depthFormat,
   }) {
-    final target = context.texturePool.acquire(
-      TransientTextureDescriptor.color(
-        width: width,
-        height: height,
-        format: format,
-        debugName: 'depth_mip_$level',
-      ),
+    final descriptor = TransientTextureDescriptor.color(
+      width: width,
+      height: height,
+      format: format,
+      debugName: 'depth_mip_$level',
     );
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final target = scoped
+        ? context.texturePool.acquireScoped(descriptor)
+        : context.texturePool.acquire(descriptor);
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -223,7 +227,6 @@ class SsaoPass extends RenderGraphPass {
       context.transientsBuffer.emplace(ByteData.sublistView(info)),
     );
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
     return target;
   }
 
@@ -249,6 +252,8 @@ class SsaoPass extends RenderGraphPass {
         ? gpu.PixelFormat.r32g32b32a32Float
         : _depthFormat;
 
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+
     // The base depth for the occlusion pass must match the pass resolution
     // (aoWidth x aoHeight) 1:1. When the depth prepass runs at full resolution
     // (e.g. for TAA, SSR, or irradiance fields), downsample it to the pass size so
@@ -260,6 +265,7 @@ class SsaoPass extends RenderGraphPass {
     final baseDepth = subsampled
         ? _downsampleDepth(
             context,
+            commandBuffer,
             linearDepth,
             aoWidth,
             aoHeight,
@@ -287,26 +293,32 @@ class SsaoPass extends RenderGraphPass {
     if (_settings.depthMipChain) {
       mip1 = _downsampleDepth(
         context,
+        commandBuffer,
         baseDepth,
         halfResolutionDimension(aoWidth),
         halfResolutionDimension(aoHeight),
         level: 1,
+        scoped: true,
         format: mipDepthFormat,
       );
       mip2 = _downsampleDepth(
         context,
+        commandBuffer,
         mip1,
         math.max(1, aoWidth ~/ 4),
         math.max(1, aoHeight ~/ 4),
         level: 2,
+        scoped: true,
         format: mipDepthFormat,
       );
       mip3 = _downsampleDepth(
         context,
+        commandBuffer,
         mip2,
         math.max(1, aoWidth ~/ 8),
         math.max(1, aoHeight ~/ 8),
         level: 3,
+        scoped: true,
         format: mipDepthFormat,
       );
       mipLevels = 4;
@@ -322,7 +334,6 @@ class SsaoPass extends RenderGraphPass {
 
     final fragmentShader = groundTruth ? _groundTruthShader : _obscuranceShader;
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: occlusion)),
     );
@@ -434,8 +445,13 @@ class SsaoPass extends RenderGraphPass {
     }
     drawCompat(renderPass, 6);
     rendererSubmissions.submit(commandBuffer);
+    if (_settings.depthMipChain) {
+      context.texturePool.releaseScoped(mip1);
+      context.texturePool.releaseScoped(mip2);
+      context.texturePool.releaseScoped(mip3);
+    }
 
-    context.blackboard.set(_kSsaoDepthBlackboardKey, baseDepth);
+    context.blackboard.set(kSsaoDepthBlackboardKey, baseDepth);
     context.blackboard.set(_kSsaoRawBlackboardKey, occlusion);
   }
 }
@@ -487,7 +503,7 @@ class SsaoBlurPass extends RenderGraphPass {
   void execute(RenderGraphContext context) {
     final raw = context.blackboard.require<gpu.Texture>(_kSsaoRawBlackboardKey);
     final linearDepth =
-        context.blackboard.get<gpu.Texture>(_kSsaoDepthBlackboardKey) ??
+        context.blackboard.get<gpu.Texture>(kSsaoDepthBlackboardKey) ??
         context.blackboard.require<gpu.Texture>(kLinearDepthBlackboardKey);
 
     final aoSize = ambientOcclusionTargetSize(_dimensions, _settings);
@@ -622,13 +638,21 @@ class SsaoBlurPass extends RenderGraphPass {
 /// next frame's indirect-light gather. The target is owned by the caller
 /// (not the transient pool), so holding it across frames is safe.
 class SceneColorHistoryPass extends RenderGraphPass {
-  SceneColorHistoryPass({required this.current, required this.store});
+  SceneColorHistoryPass({
+    required this.current,
+    required this.store,
+    this.targetSize,
+  });
 
   /// The history texture from previous frames, reused when sizes match.
   final gpu.Texture? current;
 
   /// Receives the texture holding this frame's color.
   final void Function(gpu.Texture) store;
+
+  /// Optional reduced resolution for the history texture (e.g. matching
+  /// half-resolution SSGI). Defaults to the source scene color's size.
+  final ui.Size? targetSize;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -645,14 +669,19 @@ class SceneColorHistoryPass extends RenderGraphPass {
     if (source == null) {
       return;
     }
+    final targetWidth = math.max(1, targetSize?.width.toInt() ?? source.width);
+    final targetHeight = math.max(
+      1,
+      targetSize?.height.toInt() ?? source.height,
+    );
     var target = current;
     if (target == null ||
-        target.width != source.width ||
-        target.height != source.height) {
+        target.width != targetWidth ||
+        target.height != targetHeight) {
       target = gpu.gpuContext.createTexture(
         gpu.StorageMode.devicePrivate,
-        source.width,
-        source.height,
+        targetWidth,
+        targetHeight,
         format: gpu.PixelFormat.r16g16b16a16Float,
         enableRenderTargetUsage: true,
         enableShaderReadUsage: true,
@@ -668,7 +697,9 @@ class SceneColorHistoryPass extends RenderGraphPass {
     renderPass.bindTexture(
       _copyShader.cachedUniformSlot('source_texture'),
       source,
-      sampler: _nearestClamp,
+      sampler: (targetWidth != source.width || targetHeight != source.height)
+          ? _linearClamp
+          : _nearestClamp,
     );
     drawCompat(renderPass, 6);
     rendererSubmissions.submit(commandBuffer);

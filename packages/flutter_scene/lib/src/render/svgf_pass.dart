@@ -101,16 +101,22 @@ class SvgfHistoryState {
   gpu.Texture get previousDepth => _previousDepth!;
 
   void ensureSize(int width, int height, gpu.PixelFormat depthFormat) {
+    // Store previous depth+normal in fp16 when input is RGBA32F: SVGF's
+    // disocclusion check uses an 8% relative threshold (fp16 has ~0.05%
+    // relative precision) and never reads the bit-packed .a channel.
+    final historyDepthFormat = depthFormat == gpu.PixelFormat.r32g32b32a32Float
+        ? gpu.PixelFormat.r16g16b16a16Float
+        : depthFormat;
     if (_width == width &&
         _height == height &&
-        _depthFormat == depthFormat &&
+        _depthFormat == historyDepthFormat &&
         _signalA != null) {
       return;
     }
     dispose();
     _width = width;
     _height = height;
-    _depthFormat = depthFormat;
+    _depthFormat = historyDepthFormat;
     gpu.Texture alloc(gpu.PixelFormat format) => gpu.gpuContext.createTexture(
       gpu.StorageMode.devicePrivate,
       width,
@@ -123,7 +129,7 @@ class SvgfHistoryState {
     _signalB = alloc(gpu.PixelFormat.r16g16b16a16Float);
     _momentsA = alloc(gpu.PixelFormat.r16g16b16a16Float);
     _momentsB = alloc(gpu.PixelFormat.r16g16b16a16Float);
-    _previousDepth = alloc(depthFormat);
+    _previousDepth = alloc(historyDepthFormat);
     _flip = false;
     _hasHistory = false;
   }
@@ -201,6 +207,7 @@ gpu.Texture executeSvgfDenoise({
   Vector2? currentJitterNdc,
   Vector2? previousJitterNdc,
   required String debugPrefix,
+  gpu.CommandBuffer? commandBuffer,
 }) {
   final width = rawSignal.width;
   final height = rawSignal.height;
@@ -211,7 +218,10 @@ gpu.Texture executeSvgfDenoise({
   final atrousShader = baseShaderLibrary['SvgfAtrousFragment']!;
   final copyShader = baseShaderLibrary['CopyFragment']!;
 
-  final tempSignal = context.texturePool.acquire(
+  final ownsCommandBuffer = commandBuffer == null;
+  final cmd = commandBuffer ?? gpu.gpuContext.createCommandBuffer();
+
+  final tempSignal = context.texturePool.acquireScoped(
     TransientTextureDescriptor.color(
       width: width,
       height: height,
@@ -219,7 +229,7 @@ gpu.Texture executeSvgfDenoise({
       debugName: '${debugPrefix}_svgf_temporal_signal',
     ),
   );
-  final tempMoments = context.texturePool.acquire(
+  final tempMoments = context.texturePool.acquireScoped(
     TransientTextureDescriptor.color(
       width: width,
       height: height,
@@ -260,8 +270,7 @@ gpu.Texture executeSvgfDenoise({
   temporalInfo[38] = config.lumaMode == SvgfLumaMode.red ? 1.0 : 0.0;
   temporalInfo[39] = config.maxHistoryLength;
 
-  final tempCmd = gpu.gpuContext.createCommandBuffer();
-  final tempPass = tempCmd.createRenderPass(
+  final tempPass = cmd.createRenderPass(
     gpu.RenderTarget(
       colorAttachments: [
         gpu.ColorAttachment(texture: tempSignal),
@@ -310,7 +319,6 @@ gpu.Texture executeSvgfDenoise({
     sampler: _svgfNearestClamp,
   );
   drawCompat(tempPass, 6);
-  rendererSubmissions.submit(tempCmd);
 
   // 2. Iterative edge-stopping a-trous spatial wavelet filter.
   // Iteration 0 writes directly to the persistent history write targets when
@@ -331,11 +339,12 @@ gpu.Texture executeSvgfDenoise({
 
     final gpu.Texture dstSignal;
     final gpu.Texture dstMoments;
+    var discardMoments = false;
     if (isFirst && !needsFinalPack) {
       dstSignal = history.writeSignal;
       dstMoments = history.writeMoments;
     } else if (isLast) {
-      dstSignal = context.texturePool.acquire(
+      dstSignal = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: width,
           height: height,
@@ -343,18 +352,23 @@ gpu.Texture executeSvgfDenoise({
           debugName: '${debugPrefix}_svgf_final',
         ),
       );
-      dstMoments = isFirst
-          ? history.writeMoments
-          : context.texturePool.acquire(
-              TransientTextureDescriptor.color(
-                width: width,
-                height: height,
-                format: gpu.PixelFormat.r16g16b16a16Float,
-                debugName: '${debugPrefix}_svgf_moments_$iter',
-              ),
-            );
+      if (isFirst) {
+        dstMoments = history.writeMoments;
+      } else {
+        // Final iteration moments are never read downstream; reuse a scratch
+        // slot and discard its store on tiled GPUs.
+        dstMoments = context.texturePool.acquireScoped(
+          TransientTextureDescriptor.color(
+            width: width,
+            height: height,
+            format: gpu.PixelFormat.r16g16b16a16Float,
+            debugName: '${debugPrefix}_svgf_moments_discard',
+          ),
+        );
+        discardMoments = true;
+      }
     } else {
-      dstSignal = context.texturePool.acquire(
+      dstSignal = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: width,
           height: height,
@@ -362,7 +376,7 @@ gpu.Texture executeSvgfDenoise({
           debugName: '${debugPrefix}_svgf_signal_$iter',
         ),
       );
-      dstMoments = context.texturePool.acquire(
+      dstMoments = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: width,
           height: height,
@@ -384,12 +398,16 @@ gpu.Texture executeSvgfDenoise({
       ..[8] = isLast ? config.finalPackMode.index.toDouble() : 0.0
       ..[9] = projection.orthographicFlag;
 
-    final cmd = gpu.gpuContext.createCommandBuffer();
     final pass = cmd.createRenderPass(
       gpu.RenderTarget(
         colorAttachments: [
           gpu.ColorAttachment(texture: dstSignal),
-          gpu.ColorAttachment(texture: dstMoments),
+          gpu.ColorAttachment(
+            texture: dstMoments,
+            storeAction: discardMoments
+                ? gpu.StoreAction.dontCare
+                : gpu.StoreAction.store,
+          ),
         ],
       ),
     );
@@ -419,13 +437,11 @@ gpu.Texture executeSvgfDenoise({
       sampler: _svgfNearestClamp,
     );
     drawCompat(pass, 6);
-    rendererSubmissions.submit(cmd);
 
     // When iteration 0 had to pack into a final format, copy the unpacked
     // temporal result into history.writeSignal so next frame reads raw values.
     if (isFirst && needsFinalPack) {
-      final histCmd = gpu.gpuContext.createCommandBuffer();
-      final histPass = histCmd.createRenderPass(
+      final histPass = cmd.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(texture: history.writeSignal),
         ),
@@ -439,7 +455,14 @@ gpu.Texture executeSvgfDenoise({
         sampler: _svgfNearestClamp,
       );
       drawCompat(histPass, 6);
-      rendererSubmissions.submit(histCmd);
+    }
+
+    // Release scoped inputs once consumed; persistent history textures are
+    // ignored by releaseScoped.
+    context.texturePool.releaseScoped(srcSignal);
+    context.texturePool.releaseScoped(srcMoments);
+    if (discardMoments) {
+      context.texturePool.releaseScoped(dstMoments);
     }
 
     srcSignal = dstSignal;
@@ -449,8 +472,7 @@ gpu.Texture executeSvgfDenoise({
 
   // 3. Copy current linear depth into history.previousDepth for next frame's
   // disocclusion check.
-  final depthCmd = gpu.gpuContext.createCommandBuffer();
-  final depthPass = depthCmd.createRenderPass(
+  final depthPass = cmd.createRenderPass(
     gpu.RenderTarget.singleColor(
       gpu.ColorAttachment(texture: history.previousDepth),
     ),
@@ -466,7 +488,10 @@ gpu.Texture executeSvgfDenoise({
     sampler: _svgfNearestClamp,
   );
   drawCompat(depthPass, 6);
-  rendererSubmissions.submit(depthCmd);
+
+  if (ownsCommandBuffer) {
+    rendererSubmissions.submit(cmd);
+  }
 
   history.finishFrame();
   return finalOutput;

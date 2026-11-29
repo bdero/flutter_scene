@@ -5334,6 +5334,7 @@ base class Scene implements SceneGraph {
       graph.addPass(
         SceneColorHistoryPass(
           current: _inWarmUp ? _warmUpSsgiHistoryColor : _ssgiHistoryColor,
+          targetSize: ambientOcclusionTargetSize(pixelSize, ambientOcclusion),
           store: (texture) {
             if (_inWarmUp) {
               if (_warmUpSsgiHistoryColor != null &&
