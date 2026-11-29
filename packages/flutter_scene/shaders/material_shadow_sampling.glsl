@@ -209,30 +209,38 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   highp float max_radius =
       max(frag_info.shadow_softness / box, frag_info.shadow_texel_size);
   highp float radius = max_radius;
+  bool is_pcss = filter_index > 1.5 && filter_index < 2.5;
   // Screen-space receiver-plane depth gradient for PCSS blocker search.
   // Computed before branching so derivatives remain in uniform control flow.
   highp vec2 receiver_plane_bias = ComputeReceiverPlaneDepthBias(proj);
-  if (filter_index > 1.5 && filter_index < 2.5) {
+  if (is_pcss) {
     // Percentage-closer soft shadows: find the mean blocker depth inside the
     // light's angular cone, then widen the filter with the blocker distance
-    // so shadows sharpen at contact. The cascade's clip depth spans 7 * box
-    // world units, so the cone's projected UV radius is
-    // tan(angular radius) * 7 * depth and the box cancels out of both terms.
+    // so shadows sharpen at contact. Clamp the search radius to max_radius so
+    // distant ortho near planes cannot blow up the disk and miss thin casters,
+    // and anchor tap 0 at the center so narrow occluders are always caught.
     highp float cone = tan(frag_info.camera_right.w);
     highp float search_radius =
-        max(cone * 7.0 * receiver_depth, frag_info.shadow_texel_size);
+        clamp(cone * 7.0 * receiver_depth, frag_info.shadow_texel_size,
+              max_radius);
     highp float blocker_sum = 0.0;
     float blocker_count = 0.0;
-    for (int i = 0; i < 9; i++) {
-      vec2 tap = PoissonShadowTap(i);
+    for (int i = 0; i < 16; i++) {
+      vec2 tap = vec2(0.0);
+      if (i > 0) {
+        float r = sqrt((float(i) - 0.5) / 15.0);
+        float theta = float(i - 1) * 2.39996323;
+        tap = vec2(cos(theta), sin(theta)) * r;
+      }
       highp vec2 rot_offset =
           vec2(tap.x * ca - tap.y * sa, tap.x * sa + tap.y * ca) * search_radius;
-      highp float tap_receiver =
-          receiver_depth + dot(rot_offset, receiver_plane_bias);
+      highp float plane_offset =
+          clamp(dot(rot_offset, receiver_plane_bias), -0.02, 0.02);
+      highp float tap_receiver = receiver_depth + plane_offset;
       highp float caster = ShadowTapDepth(tap, ca, sa, search_radius,
                                     uv, origin, extent);
       float hit = step(caster, tap_receiver);
-      blocker_sum += caster * hit;
+      blocker_sum += (caster - plane_offset) * hit;
       blocker_count += hit;
     }
     highp float mean_blocker =
@@ -288,6 +296,16 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
                 ShadowTapBilinear(vec2(0.7071, 0.7071), radius, uv, origin,
                                   extent, receiver_depth);
     shadow = lit * 0.25;
+  } else if (is_pcss) {
+    // 32-tap rotated Vogel disk for smooth variable-width PCSS penumbras.
+    float lit = 0.0;
+    for (int i = 0; i < 32; i++) {
+      float r = sqrt((float(i) + 0.5) / 32.0);
+      float theta = float(i) * 2.39996323;
+      vec2 tap = vec2(cos(theta), sin(theta)) * r;
+      lit += ShadowTap(tap, ca, sa, radius, uv, origin, extent, receiver_depth);
+    }
+    shadow = lit * (1.0 / 32.0);
   } else {
     int sample_count = fixed_filter > 0.5 ? 17 : 16;
     float lit = 0.0;

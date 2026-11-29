@@ -402,11 +402,8 @@ fragment {
     return t;
   }
 
-  LightTerms Ambient(MaterialInputs material, AmbientContext ambient) {
-    LightTerms t;
-    t.diffuse = material.base_color.rgb * ambient.irradiance * ambient.screen_space_ao;
-    t.specular = vec3(0.0);
-    return t;
+  void Ambient(MaterialInputs material, inout AmbientContext ambient) {
+    ambient.irradiance *= ambient.screen_space_ao;
   }
 }
 ''';
