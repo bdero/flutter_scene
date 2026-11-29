@@ -3838,13 +3838,15 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
   }, preload: loadSceneText),
-  // Retained 2D over a lit cube, drawn after anti-aliasing. The default
-  // layer (follow 1) holds a y-sorted row (the higher box behind), a sort
-  // group whose parts never interleave with the rock between their z
-  // values, a turned and a mirrored sprite, and a half-transparent tinted
-  // pair. A parallax strip on layer -1 follows the camera at half speed, and
-  // a heads-up sprite on layer 2 stays in the top left corner, drawn from a
-  // 16 texel image at 6 pixels a texel with nearest filtering.
+  // Retained 2D over a lit cube, drawn after anti-aliasing. The cube renders
+  // through the scene's camera, which is the Camera2D's orthographic view
+  // since no 3D camera claims it. The default layer (follow 1) holds a
+  // y-sorted row (the higher box behind), a sort group whose parts never
+  // interleave with the rock between their z values, a turned and a mirrored
+  // sprite, and a half-transparent tinted pair. A parallax strip on layer -1
+  // follows the camera at half speed, and a heads-up sprite on layer 2 stays
+  // in the top left corner, drawn from a 16 texel image at 6 pixels a texel
+  // with nearest filtering.
   SmokeScene('canvas_layers', () {
     final scene = Scene();
     scene.add(_cuboid(vm.Vector4(0.85, 0.30, 0.20, 1.0), 0.1, 0.5));
@@ -3889,7 +3891,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           _sprite2D(x: -1.9, y: 1.9, size: 0.96, filter: CanvasFilter.nearest),
         ),
     );
-    return (scene: scene, camera: _camera());
+    return (scene: scene, camera: scene.camera!);
   }, preload: () => Scene.preload(canvas: true)),
 ];
 

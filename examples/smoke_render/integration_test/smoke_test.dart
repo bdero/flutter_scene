@@ -1924,6 +1924,194 @@ void main() {
     expect(mismatches, isEmpty);
   });
 
+  // Unlit 3D boxes drawn through a Camera2D's view, with no camera given to
+  // the SceneView, land on the pixels that 2D sprites of the same footprint
+  // cover under the same Camera2D, and where its pixels per unit and zoom
+  // put them: one box on the plane, one in front of it, one far behind.
+  // Runs alone with SMOKE_ONLY=camera2d.
+  testWidgets('Camera2D draws 3D content where 2D content at its place draws', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('camera2d')) return;
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    final white =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          1,
+          1,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(Uint8List.fromList([255, 255, 255, 255])),
+        );
+    final center = vm.Vector2(0.4, -0.2);
+    const zoom = 1.25;
+    // x, y, z, width, height and color of each box.
+    const boxes = [
+      (-0.9, 0.5, 0.0, 0.8, 0.6, Color(0xFFE04030)),
+      (0.8, 0.2, 3.0, 0.5, 1.1, Color(0xFF30C050)),
+      (0.1, -0.9, -20.0, 1.3, 0.4, Color(0xFF3060E0)),
+    ];
+    Scene build({required bool threeD}) {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear;
+      scene.add(Node2D(position: center)..addComponent(Camera2D(zoom: zoom)));
+      for (final (x, y, z, w, h, color) in boxes) {
+        if (threeD) {
+          scene.add(
+            Node(
+              mesh: Mesh(
+                CuboidGeometry(vm.Vector3(w, h, 0.1)),
+                UnlitMaterial()..setBaseColor(color),
+              ),
+            )..position = vm.Vector3(x, y, z),
+          );
+        } else {
+          scene.add(
+            Node2D(position: vm.Vector2(x, y))..addComponent(
+              Sprite2D(
+                white,
+                size: vm.Vector2(w, h),
+                color: vm.Vector4(color.r, color.g, color.b, 1),
+              ),
+            ),
+          );
+        }
+      }
+      return scene;
+    }
+
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    Future<(ByteData, int, int)> render(Scene scene) async {
+      final boundaryKey = GlobalKey();
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(
+            backgroundColor: kSmokeClear,
+            body: Center(
+              child: RepaintBoundary(
+                key: boundaryKey,
+                child: SizedBox(
+                  width: kSmokeSize.toDouble(),
+                  height: kSmokeSize.toDouble(),
+                  child: SceneView(scene),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await _settleGpu();
+      var paced = false;
+      for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+        paced = await _pumpSettled(
+          tester,
+          scene,
+          const Duration(milliseconds: 50),
+        );
+      }
+      await _capturableFrame(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+        paced,
+        null,
+      );
+      final boundary =
+          boundaryKey.currentContext!.findRenderObject()
+              as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1.0);
+      final rgba = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      final size = (rgba, image.width, image.height);
+      image.dispose();
+      return size;
+    }
+
+    // Each box's bounds (left, top, right, bottom) in pixels, counting the
+    // pixels nearer its color than any other box's or the background's (the
+    // top left pixel, which no box covers), which puts an antialiased edge
+    // at half coverage.
+    List<List<int>> bounds(ByteData rgba, int width, int height) {
+      final palette = [
+        [for (var k = 0; k < 3; k++) rgba.getUint8(k).toDouble()],
+        for (final box in boxes)
+          [box.$6.r * 255, box.$6.g * 255, box.$6.b * 255],
+      ];
+      final out = [
+        for (final _ in boxes) [width, height, -1, -1],
+      ];
+      for (var y = 0; y < height; y++) {
+        for (var x = 0; x < width; x++) {
+          final o = (y * width + x) * 4;
+          var best = 0;
+          var bestDistance = double.infinity;
+          for (var c = 0; c < palette.length; c++) {
+            var d = 0.0;
+            for (var k = 0; k < 3; k++) {
+              final e = rgba.getUint8(o + k) - palette[c][k];
+              d += e * e;
+            }
+            if (d < bestDistance) {
+              bestDistance = d;
+              best = c;
+            }
+          }
+          if (best == 0) continue;
+          final b = out[best - 1];
+          b[0] = math.min(b[0], x);
+          b[1] = math.min(b[1], y);
+          b[2] = math.max(b[2], x + 1);
+          b[3] = math.max(b[3], y + 1);
+        }
+      }
+      return out;
+    }
+
+    final (rgba3D, width, height) = await render(build(threeD: true));
+    final (rgba2D, width2D, height2D) = await render(build(threeD: false));
+    expect((width2D, height2D), (width, height));
+    final drawn3D = bounds(rgba3D, width, height);
+    final drawn2D = bounds(rgba2D, width, height);
+    // 100 logical pixels a unit at the camera's zoom, its center mid-view.
+    const ppu = 100 * zoom;
+    final mismatches = <String>[];
+    for (final (i, (x, y, _, w, h, _)) in boxes.indexed) {
+      final expected = [
+        width / 2 + (x - w / 2 - center.x) * ppu,
+        height / 2 - (y + h / 2 - center.y) * ppu,
+        width / 2 + (x + w / 2 - center.x) * ppu,
+        height / 2 - (y - h / 2 - center.y) * ppu,
+      ];
+      for (var k = 0; k < 4; k++) {
+        if ((drawn3D[i][k] - drawn2D[i][k]).abs() > 1 ||
+            (drawn3D[i][k] - expected[k]).abs() > 1) {
+          mismatches.add(
+            'box $i: 3D ${drawn3D[i]} 2D ${drawn2D[i]} expected '
+            '${expected.map((e) => e.round()).toList()}',
+          );
+          break;
+        }
+      }
+    }
+    debugPrint(
+      'SMOKE camera2d: 3D ${drawn3D.join(' ')} 2D ${drawn2D.join(' ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty);
+  });
+
   testWidgets('an unlit Color reaches the screen as its widget value', (
     tester,
   ) async {

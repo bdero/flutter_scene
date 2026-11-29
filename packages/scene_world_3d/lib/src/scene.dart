@@ -1056,7 +1056,8 @@ base class Scene implements SceneGraph {
   /// A `SceneView` with no `camera`, `cameraBuilder`, or `viewsBuilder`
   /// renders through this. It resolves to an explicit override (assign any
   /// [Camera] here) if set, otherwise to the first [CameraComponent] mounted
-  /// in the scene (auto-promotion), otherwise null. When it is null, a
+  /// in the scene (auto-promotion), otherwise to the current `Camera2D`'s 3D
+  /// camera, otherwise null. When it is null, a
   /// `SceneView` falls back to a default camera so a scene with no camera set
   /// up still renders.
   ///

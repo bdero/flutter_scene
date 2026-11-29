@@ -1011,7 +1011,8 @@ class RenderScene {
 
   /// An explicit primary-camera override, set through `Scene.camera`. When
   /// non-null it wins over auto-promotion; when null the primary resolves to
-  /// the first mounted [CameraComponent], or null when there are none.
+  /// the first mounted [CameraComponent], then the current `Camera2D`'s 3D
+  /// camera, or null when there are neither.
   Camera? cameraOverride;
 
   /// Registers [camera] as a mounted camera. Called by a [CameraComponent]
@@ -1026,9 +1027,13 @@ class RenderScene {
   }
 
   /// The scene's primary camera: the explicit [cameraOverride] if set, else
-  /// the first mounted [CameraComponent]'s camera, else null.
+  /// the first mounted [CameraComponent]'s camera, else the current
+  /// `Camera2D`'s 3D camera, else null.
   Camera? get primaryCamera =>
-      cameraOverride ?? (cameras.isEmpty ? null : cameras.first.toCamera());
+      cameraOverride ??
+      (cameras.isEmpty
+          ? canvas.currentCamera?.camera
+          : cameras.first.toCamera());
 
   Camera? _lastViewCamera;
 

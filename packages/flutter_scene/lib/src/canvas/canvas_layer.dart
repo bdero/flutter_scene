@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/components/camera_component.dart'
+    show CameraComponent;
 import 'package:flutter_scene/src/components/component.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -89,14 +92,21 @@ class CanvasLayer extends Component {
 /// [zoom] and [pixelsPerUnit].
 ///
 /// The first mounted camera whose [current] is true views every layer that
-/// names no camera of its own. Its node's rotation is ignored.
-// TODO(camera2d-3d): drive an orthographic 3D camera from this one, so 3D
-// content and world-space layers render from it, oriented through the
-// engine's basis getters.
+/// names no camera of its own, and is the scene's camera (`Scene.camera`)
+/// while no [CameraComponent] or explicit camera claims it, so 3D content
+/// renders through [camera] lined up with the 2D content. Its node's
+/// rotation is ignored.
 // TODO(camera2d-rotation): an option to follow the node's rotation.
 class Camera2D extends Component {
-  /// Creates a camera at [zoom], with [pixelsPerUnit] or the default.
-  Camera2D({this.zoom = 1.0, this.pixelsPerUnit, this.current = true});
+  /// Creates a camera at [zoom], with [pixelsPerUnit] or the default, whose
+  /// 3D view stands [eyeDistance] in front of its plane and reaches [far].
+  Camera2D({
+    this.zoom = 1.0,
+    this.pixelsPerUnit,
+    this.current = true,
+    this.eyeDistance = 10.0,
+    this.far = 1000.0,
+  });
 
   /// The pixels per unit every 2D drawable and camera uses unless it sets
   /// its own: 100 logical pixels to a meter.
@@ -115,11 +125,25 @@ class Camera2D extends Component {
   /// The pixels per unit in effect.
   double get effectivePixelsPerUnit => pixelsPerUnit ?? defaultPixelsPerUnit;
 
+  /// How far in front of its node's plane (toward +z) [camera]'s eye
+  /// stands, so 3D content up to this height above the plane draws.
+  double eyeDistance;
+
+  /// How far from its eye [camera] sees, so 3D content down to
+  /// `far - eyeDistance` behind the plane draws.
+  double far;
+
   /// The world position this camera centers.
   Vector2 get center {
     final m = node.globalTransform.storage;
     return Vector2(m[12], m[13]);
   }
+
+  /// The 3D camera this one drives: orthographic, looking down -z at
+  /// [center], at the same pixels per unit and [zoom] as the 2D layers, so a
+  /// 3D point at (x, y, 0) draws where 2D content at (x, y) does. It tracks
+  /// this camera live, so it is safe to hold in a `RenderView`.
+  late final Camera camera = _Camera2DView(this);
 
   @override
   void onMount() {
@@ -131,5 +155,47 @@ class Camera2D extends Component {
   void onUnmount() {
     node.internalRenderScene?.canvas.cameras.remove(this);
     super.onUnmount();
+  }
+}
+
+// Camera2D's 3D view, read from it whenever the renderer asks.
+final class _Camera2DView extends Camera {
+  _Camera2DView(this._camera);
+
+  final Camera2D _camera;
+  final OrthographicProjection _projection = OrthographicProjection();
+  OrthographicSize? _size;
+
+  @override
+  OrthographicProjection get projection {
+    final ppu = _camera.effectivePixelsPerUnit;
+    final size = _size;
+    if (size is! OrthographicPixelsPerUnit || size.pixelsPerUnit != ppu) {
+      _size = OrthographicSize.pixelsPerUnit(ppu);
+    }
+    return _projection
+      ..size = _size!
+      ..zoom = _camera.zoom
+      ..near = 0
+      ..far = _camera.far;
+  }
+
+  @override
+  Vector3 get position {
+    if (!_camera.isAttached) return Vector3(0, 0, _camera.eyeDistance);
+    final m = _camera.node.globalTransform.storage;
+    return Vector3(m[12], m[13], m[14] + _camera.eyeDistance);
+  }
+
+  @override
+  Vector3 get forward => Vector3(0, 0, -1);
+
+  @override
+  Vector3 get up => Vector3(0, 1, 0);
+
+  @override
+  Matrix4 getViewMatrix() {
+    final eye = position;
+    return lookAtViewMatrix(eye, eye + forward, up);
   }
 }
