@@ -112,6 +112,10 @@ final class SceneCanvasStats {
   int pathsRecovered = 0;
   int pathRecoveryMicros = 0;
 
+  /// Recoveries cut short in an earlier frame and dropped this frame, their
+  /// paths not drawn again with the same geometry.
+  int pathsAbandoned = 0;
+
   /// Calls drawn through the wrapped canvas, by [SceneCanvasFallback].
   final Int32List fallbacks = Int32List(SceneCanvasFallback.values.length);
 
@@ -140,6 +144,7 @@ final class SceneCanvasStats {
     textRasterMicros = 0;
     pathsRecovered = 0;
     pathRecoveryMicros = 0;
+    pathsAbandoned = 0;
     fallbacks.fillRange(0, fallbacks.length, 0);
     fallbacksByCall.clear();
     stateSyncs = 0;
@@ -162,6 +167,7 @@ final class SceneCanvasStats {
         'inlined_segments=$inlinedSegments inlined_calls=$inlinedCalls '
         'direct_segments=$directSegments '
         'paths_recovered=$pathsRecovered path_recovery_us=$pathRecoveryMicros '
+        'paths_abandoned=$pathsAbandoned '
         'segment_threshold=$segmentThreshold';
   }
 }
@@ -219,6 +225,8 @@ final class _PendingPath {
   final PathRecovery recovery;
   // Microseconds spent so far.
   int micros = 0;
+  // The last frame it was asked for.
+  int frame = 0;
 }
 
 // One rasterization of a paragraph. Its pixels are the paragraph's local
@@ -1923,11 +1931,16 @@ final class SceneCanvas implements ui.Canvas {
 
   // Recoveries cut short by a frame's budget, by content key, least
   // recently resumed first.
-  // TODO(scene-canvas-curves): a costly path whose geometry changes every
-  // frame starts a recovery each frame that never resumes; notice that and
-  // stop starting them.
   static final Map<int, _PendingPath> _pendingPaths = {};
   static const int _maxPendingPaths = 32;
+
+  // A costly path whose geometry changes every frame starts a recovery each
+  // frame that never resumes. Frames in a row that dropped such a recovery
+  // count up, and past a few, new recoveries get only a small budget, which
+  // cheap paths still finish in while the churning ones fall back.
+  static int _churnFrames = 0;
+  static const int _churnLimit = 3;
+  static const int _churnBudgetMicros = 200;
 
   // The path's contours, recovered or cached, or null while its recovery
   // waits for frame budget.
@@ -1950,18 +1963,30 @@ final class SceneCanvas implements ui.Canvas {
       _pathBudgetFrame = _frame;
       _pathMicros = 0;
       _resumedThisFrame = false;
+      // Recoveries nothing asked for last frame were abandoned.
+      final before = _pendingPaths.length;
+      _pendingPaths.removeWhere((_, p) => p.frame < _frame - 1);
+      final abandoned = before - _pendingPaths.length;
+      stats.pathsAbandoned += abandoned;
+      _churnFrames = abandoned > 0
+          ? _churnFrames + 1
+          : math.max(0, _churnFrames - 1);
     }
     var pending = _pendingPaths.remove(key);
     if (pending != null &&
         !_sameFingerprint(pending.fingerprint, fingerprint)) {
       pending = null;
     }
+    pending?.frame = _frame;
     // The first recovery resumed in a frame gets a slice whatever the frame
     // has spent, so paths drawn after per-frame ones still finish.
     final slice = pending != null && !_resumedThisFrame
         ? _pathBudgetMicros ~/ 2
         : 0;
-    final limit = math.max(_pathBudgetMicros - _pathMicros, slice);
+    var limit = math.max(_pathBudgetMicros - _pathMicros, slice);
+    if (pending == null && _churnFrames >= _churnLimit) {
+      limit = math.min(limit, _churnBudgetMicros);
+    }
     if (limit <= 0) {
       if (pending != null) _pendingPaths[key] = pending;
       return null;
@@ -1985,7 +2010,8 @@ final class SceneCanvas implements ui.Canvas {
     final spent = (pending?.micros ?? 0) + micros;
     if (!done) {
       _pendingPaths[key] = (pending ?? _PendingPath(fingerprint, recovery))
-        ..micros = spent;
+        ..micros = spent
+        ..frame = _frame;
       if (_pendingPaths.length > _maxPendingPaths) {
         _pendingPaths.remove(_pendingPaths.keys.first);
       }

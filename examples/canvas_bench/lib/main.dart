@@ -786,6 +786,39 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // A curved path whose geometry changes every frame: its recoveries never
+  // finish, and after a few frames the adapter stops spending its budget on
+  // them.
+  for (var frame = 0; frame < 10; frame++) {
+    // Sixty cubics around a wobbling circle, new every frame.
+    final wobble = Path()..moveTo(228, 128);
+    for (var i = 1; i <= 60; i++) {
+      final a = i * 2 * math.pi / 60, b = (i - 0.5) * 2 * math.pi / 60;
+      final r = 100 + 8 * math.sin(i * 0.7 + frame);
+      wobble.cubicTo(
+        128 + (r + 12) * math.cos(b - 0.02),
+        128 + (r + 12) * math.sin(b - 0.02),
+        128 + (r - 12) * math.cos(b + 0.02),
+        128 + (r - 12) * math.sin(b + 0.02),
+        128 + r * math.cos(a),
+        128 + r * math.sin(a),
+      );
+    }
+    wobble.close();
+    final recorder = ui.PictureRecorder();
+    _adapter.begin(Canvas(recorder), _paritySize, pixelRatio: 1);
+    _adapter.drawPath(wobble, Paint()..color = const Color(0xFFF0E68C));
+    _adapter.end();
+    recorder.endRecording().dispose();
+    final stats = _adapter.stats;
+    debugPrint(
+      'CANVAS_BENCH churn frame=$frame '
+      'path_recovery_us=${stats.pathRecoveryMicros} '
+      'paths_abandoned=${stats.pathsAbandoned} '
+      'fallbacks=${stats.fallbackCalls}',
+    );
+  }
+
   // A frame mixing GPU and fallback calls, through a SceneCanvas. One frame
   // first, so the label's cached rasterization is ready, as it is from a
   // game's second frame on.
