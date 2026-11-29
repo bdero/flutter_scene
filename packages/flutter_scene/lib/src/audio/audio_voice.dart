@@ -50,6 +50,25 @@ abstract class AudioVoice {
   /// Whether the clip repeats until stopped.
   set looping(bool value);
 
+  /// Limits the part of the clip a looping voice repeats: on reaching [end]
+  /// (the end of the clip when null) it continues from [start], so music
+  /// can have an intro that plays once.
+  ///
+  /// The default does nothing: a backend without loop regions repeats the
+  /// whole clip.
+  void setLoopRegion({Duration start = Duration.zero, Duration? end}) {}
+
+  /// How far into the clip the playback is.
+  ///
+  /// The default is [Duration.zero], for a backend that cannot tell.
+  Duration get position => Duration.zero;
+
+  /// Moves the playback to [position] in the clip.
+  ///
+  /// Seeking a streamed clip can be slow, as its data is decoded up to the
+  /// new position. The default does nothing.
+  void seek(Duration position) {}
+
   /// Routes this voice through [bus], or the master bus when null.
   /// Must be set before [start]; rerouting a started voice is
   /// backend-dependent.

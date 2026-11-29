@@ -69,6 +69,27 @@ abstract class AudioEngine extends Component {
   /// playable clip. Completes after the engine finishes initializing.
   Future<AudioClip> loadClip(String assetKey);
 
+  /// Loads an audio asset as a clip that is decoded while it plays, for
+  /// music, ambience and dialogue.
+  ///
+  /// A clip from [loadClip] is held decoded in memory: it starts at once and
+  /// costs the least to play, which suits short sounds played often. A long
+  /// track held that way takes tens of megabytes; streamed, it takes a small
+  /// buffer, at the cost of decoding while it plays.
+  ///
+  /// [AudioClip.isStreaming] tells which kind a clip is. The default loads
+  /// the clip in memory, for a backend that does not stream.
+  Future<AudioClip> loadStreamedClip(String assetKey) => loadClip(assetKey);
+
+  /// Loads the audio file at [url], for content that is not bundled with
+  /// the app. With [streaming] the clip is decoded while it plays (see
+  /// [loadStreamedClip]).
+  ///
+  /// The default throws [UnsupportedError], for a backend that does not
+  /// download.
+  Future<AudioClip> loadClipFromUrl(String url, {bool streaming = false}) =>
+      throw UnsupportedError('$backendName cannot load a clip from a URL.');
+
   /// Loads and decodes in-memory encoded audio [bytes] (any container
   /// the backend decodes, typically wav/ogg/mp3) into a playable clip,
   /// for downloaded or generated audio. [key] names the clip for
@@ -109,6 +130,32 @@ abstract class AudioEngine extends Component {
   }
 
   static final AudioAttenuation _oneShotAttenuation = AudioAttenuation();
+
+  /// Plays [clip] as background music: flat (not spatialized) and, by
+  /// default, [looping]. The returned voice controls the playback.
+  ///
+  /// With [loopStart] or [loopEnd] only that part of the clip repeats (see
+  /// [AudioVoice.setLoopRegion]), so a track can carry its intro. Music is
+  /// usually a streamed clip (see [loadStreamedClip]).
+  AudioVoice playMusic(
+    AudioClip clip, {
+    AudioBus? bus,
+    double volume = 1.0,
+    bool looping = true,
+    Duration loopStart = Duration.zero,
+    Duration? loopEnd,
+  }) {
+    final voice = createVoice(clip)
+      ..volume = volume
+      ..looping = looping
+      ..setBus(bus)
+      ..setPositional(false);
+    if (loopStart > Duration.zero || loopEnd != null) {
+      voice.setLoopRegion(start: loopStart, end: loopEnd);
+    }
+    voice.start();
+    return voice;
+  }
 
   // Mounted listeners in this engine's subtree, in mount order. The
   // first is active.

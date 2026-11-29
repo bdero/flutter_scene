@@ -72,6 +72,12 @@ AudioAttenuation attenuationFromProperties(Map<String, PropertyValue> p) {
   );
 }
 
+double _seconds(Duration duration) =>
+    duration.inMicroseconds / Duration.microsecondsPerSecond;
+
+Duration _duration(double seconds) =>
+    Duration(microseconds: (seconds * Duration.microsecondsPerSecond).round());
+
 MapValue _encodeAttenuation(AudioAttenuation attenuation) => MapValue({
   'minDistance': DoubleValue(attenuation.minDistance),
   'maxDistance': DoubleValue(attenuation.maxDistance),
@@ -134,6 +140,13 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
       },
     ),
     ComponentField.boolean(
+      'streaming',
+      defaultValue: false,
+      doc: 'Decode the asset while it plays (music, ambience, dialogue).',
+      get: (c) => c.streaming,
+      set: (c, v) => c.streaming = v,
+    ),
+    ComponentField.boolean(
       'autoplay',
       defaultValue: false,
       doc: 'Begin playing as soon as the source mounts.',
@@ -146,6 +159,22 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
       doc: 'Repeat until stopped.',
       get: (c) => c.looping,
       set: (c, v) => c.looping = v,
+    ),
+    ComponentField.number(
+      'loopStart',
+      defaultValue: 0.0,
+      doc: 'Seconds into the clip where a loop continues from.',
+      constraints: const [Range.nonNegative()],
+      get: (c) => _seconds(c.loopStart),
+      set: (c, v) => c.loopStart = _duration(v),
+    ),
+    ComponentField.number(
+      'loopEnd',
+      defaultValue: 0.0,
+      doc: 'Seconds into the clip where a loop restarts, 0 for its end.',
+      constraints: const [Range.nonNegative()],
+      get: (c) => _seconds(c.loopEnd ?? Duration.zero),
+      set: (c, v) => c.loopEnd = v > 0 ? _duration(v) : null,
     ),
     ComponentField.number(
       'volume',
