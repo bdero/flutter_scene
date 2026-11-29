@@ -3236,9 +3236,26 @@ void main() {
             ),
           ),
         )
+        // A square above x 0.2 to 1.0, z -1, clipped to its left half, so
+        // only that half's shadow falls, on x 0.8 to 1.2.
+        ..add(
+          Node2D(position: vm.Vector2(0.6, 1.0))..addComponent(
+            DrawList2DComponent(
+              pixelsPerUnit: 100,
+              onDraw: (list) => list
+                ..save()
+                ..clipRect(const ui.Rect.fromLTWH(-40, -40, 40, 80))
+                ..drawRect(
+                  const ui.Rect.fromLTWH(-40, -40, 80, 80),
+                  const Color(0xFFE6963C),
+                )
+                ..restore(),
+            ),
+          ),
+        )
         // Text casts too, off to the side of what is measured.
         ..add(
-          Node2D(position: vm.Vector2(1.2, 1.2))..addComponent(
+          Node2D(position: vm.Vector2(-1.2, 1.2))..addComponent(
             Text2D(
               TextLayout(fonts, [
                 StyledText(
@@ -3278,15 +3295,22 @@ void main() {
       // The sun leans 0.6 a unit toward +x, so the opaque half's shadow
       // falls on x from 0.1 to 0.6 and the clear half's would from 0.6 to
       // 1.1; open ground far from both for reference, then the disc's
-      // shadow.
-      return [luma(0.35, 0), luma(0.85, 0), luma(-1.3, 0.8), luma(-0.6, 1.0)];
+      // shadow and the clipped square's kept and clipped halves.
+      return [
+        luma(0.35, 0),
+        luma(0.85, 0),
+        luma(-1.3, 0.8),
+        luma(-0.6, 1.0),
+        luma(1.0, -1.0),
+        luma(1.4, -1.0),
+      ];
     }
 
     final casting = await lumas();
     layer.castsShadow = false;
     final notCasting = await lumas();
     final mismatches = <String>[];
-    final [shaded, clear, open, disc] = casting;
+    final [shaded, clear, open, disc, kept, clipped] = casting;
     // The environment's ambient light keeps a shadow fairly bright, so the
     // shaded ground is compared with the same spot when nothing casts.
     if (shaded > notCasting[0] - 12) {
@@ -3296,6 +3320,10 @@ void main() {
     if (disc > notCasting[3] - 12) {
       mismatches.add('no disc shadow ($disc, ${notCasting[3]} without)');
     }
+    if (kept > notCasting[4] - 12) {
+      mismatches.add('no shadow from the clip ($kept, ${notCasting[4]})');
+    }
+    if (clipped < 0.9 * open) mismatches.add('clipped half shades ($clipped)');
     if (notCasting[0] < 0.9 * notCasting[2]) {
       mismatches.add('shadow without casting (${notCasting[0]})');
     }

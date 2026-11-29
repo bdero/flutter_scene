@@ -158,11 +158,12 @@ class ShadowPass extends RenderGraphPass {
   // draws no canvas casters.
   final Camera? _canvasCamera;
 
-  // Draws the canvas casters into the current tile through [matrix].
+  // Draws the canvas casters into the current [tile] through [matrix].
   void _encodeCanvasCasters(
     gpu.RenderPass pass,
     RenderGraphContext context,
     Matrix4 matrix,
+    gpu.Viewport tile,
   ) {
     final camera = _canvasCamera;
     if (camera == null) return;
@@ -171,6 +172,9 @@ class ShadowPass extends RenderGraphPass {
       renderScene: _renderScene,
       camera: camera,
       lightMatrix: matrix,
+      tile: tile,
+      attachmentWidth: _layout.width,
+      attachmentHeight: _layout.height,
       uniforms: context.transientsBuffer,
     );
   }
@@ -344,7 +348,7 @@ class ShadowPass extends RenderGraphPass {
         additionalPlanes: receiverPlanes,
       );
       encoder.flush();
-      _encodeCanvasCasters(renderPass, context, matrix);
+      _encodeCanvasCasters(renderPass, context, matrix, _viewport(tile));
     }
 
     // Cascade tiles first, then the spot cones. With a cache plan, each
@@ -380,6 +384,7 @@ class ShadowPass extends RenderGraphPass {
           renderPass,
           context,
           _cascades[c].lightSpaceMatrix,
+          _viewport(tile),
         );
       } else {
         renderTile(
@@ -437,14 +442,13 @@ class ShadowPass extends RenderGraphPass {
               layout.pointTiles[s * kPointShadowTilesPerLight + f ~/ 4];
           final half = tile.size ~/ 2;
           final q = f % 4;
-          renderPass.setViewport(
-            gpu.Viewport(
-              x: tile.x + (q & 1) * half,
-              y: tile.y + (q >> 1) * half,
-              width: half,
-              height: half,
-            ),
+          final face = gpu.Viewport(
+            x: tile.x + (q & 1) * half,
+            y: tile.y + (q >> 1) * half,
+            width: half,
+            height: half,
           );
+          renderPass.setViewport(face);
           final encoder = ShadowEncoder(
             renderPass,
             context.transientsBuffer,
@@ -459,6 +463,7 @@ class ShadowPass extends RenderGraphPass {
             renderPass,
             context,
             pointFrame.faceMatrix(s, f),
+            face,
           );
         }
       }

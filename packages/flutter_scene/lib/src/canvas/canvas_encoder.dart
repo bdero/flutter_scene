@@ -437,7 +437,9 @@ final class CanvasEncoder {
   /// [world] draws a layer placed in the 3D world as it describes: each
   /// sample takes its projected depth.
   /// [pixelSnap] snaps the corners of axis-aligned quads to the pixel grid of
-  /// a target [pixelGrid] large (by default the target's own).
+  /// a target [pixelGrid] large (by default the target's own). A target that
+  /// is a viewport within the attachment has its corner at [viewportX] and
+  /// [viewportY], which offsets the runs' scissors.
   ///
   /// Clears the pass's bindings first. Leaves the scissor set to the last
   /// run's, so a caller drawing more afterwards sets its own state.
@@ -451,6 +453,8 @@ final class CanvasEncoder {
     CanvasWorldDraw? world,
     bool pixelSnap = false,
     ui.Size? pixelGrid,
+    int viewportX = 0,
+    int viewportY = 0,
   }) {
     if (records.isEmpty) return;
     final inWorld = world != null;
@@ -554,20 +558,28 @@ final class CanvasEncoder {
         );
         boundDepth = run.preventOverdraw;
       }
-      // A shadow tile does not share the view's pixels, so it draws its
-      // casters unclipped.
-      if (!shadow) {
-        if (run.hasScissor) {
-          pass.setScissor(
-            _scissorFor(run, viewTransform, targetWidth, targetHeight),
-          );
-          boundScissor = true;
-        } else if (boundScissor) {
-          pass.setScissor(
-            gpu.Scissor(width: targetWidth, height: targetHeight),
-          );
-          boundScissor = false;
-        }
+      if (run.hasScissor) {
+        pass.setScissor(
+          _scissorFor(
+            run,
+            viewTransform,
+            targetWidth,
+            targetHeight,
+            viewportX,
+            viewportY,
+          ),
+        );
+        boundScissor = true;
+      } else if (boundScissor) {
+        pass.setScissor(
+          gpu.Scissor(
+            x: viewportX,
+            y: viewportY,
+            width: targetWidth,
+            height: targetHeight,
+          ),
+        );
+        boundScissor = false;
       }
       final stride =
           run.kind == CanvasRecordKind.quad ||
@@ -978,6 +990,8 @@ final class CanvasEncoder {
     vm.Matrix4 view,
     int width,
     int height,
+    int x,
+    int y,
   ) {
     final m = view.storage;
     var minX = double.infinity;
@@ -1002,8 +1016,8 @@ final class CanvasEncoder {
     final right = maxX.round().clamp(left, width);
     final bottom = maxY.round().clamp(top, height);
     return gpu.Scissor(
-      x: left,
-      y: top,
+      x: x + left,
+      y: y + top,
       width: right - left,
       height: bottom - top,
     );

@@ -200,16 +200,18 @@ bool encodeCanvasWorld(
 
 /// Draws [renderScene]'s shadow-casting cut out world layers into a shadow
 /// [pass] through a light's [lightMatrix], writing light-space depth where
-/// they are opaque. Billboards face [camera], the view they are drawn for,
-/// so shadows match what it sees. Returns whether anything drew, leaving the
-/// canvas's bindings in the pass.
-// TODO(canvas-shadow-scissor): clip shadow casters to their runs' scissors,
-// which are in view pixels the shadow tiles do not share.
+/// they are opaque, into the [tile] of an attachment [attachmentWidth] by
+/// [attachmentHeight] pixels. Billboards face [camera], the view they are
+/// drawn for, so shadows match what it sees. Returns whether anything drew,
+/// leaving the canvas's bindings in the pass and the scissor open.
 bool encodeCanvasWorldShadow(
   gpu.RenderPass pass, {
   required RenderScene renderScene,
   required Camera camera,
   required Matrix4 lightMatrix,
+  required gpu.Viewport tile,
+  required int attachmentWidth,
+  required int attachmentHeight,
   required TransientWriter uniforms,
 }) {
   if (!renderScene.canvas.hasShadowCasters || !canvasShadersReady()) {
@@ -241,14 +243,22 @@ bool encodeCanvasWorldShadow(
       pass,
       view.records,
       viewTransform: _transform,
-      targetWidth: 1,
-      targetHeight: 1,
+      targetWidth: tile.width,
+      targetHeight: tile.height,
       uniforms: uniforms,
       world: draw,
+      viewportX: tile.x,
+      viewportY: tile.y,
     );
     drew = true;
   }
   draw.shadow = false;
+  // The tile's casters set scissors the rest of the atlas must not keep.
+  if (drew) {
+    pass.setScissor(
+      gpu.Scissor(width: attachmentWidth, height: attachmentHeight),
+    );
+  }
   return drew;
 }
 
