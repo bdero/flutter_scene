@@ -2622,14 +2622,14 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawDRRect(outer, inner, paint);
   }
 
-  // A superellipse with one circular radius draws as the engine draws it:
-  // filled through its superellipse distance field, stroked as the path the
-  // display list builds for it. One without radii is a rect, and one that is
-  // all corner an oval.
-  // TODO(scene-canvas-superellipse): draw superellipses with uneven or
-  // elliptical radii, which the engine fills with its uneven quadrants
-  // (UnevenQuadrantsRearranger, ComplexRoundSuperellipseContents) and strokes
-  // along their own path.
+  // A superellipse draws as the engine draws it: one circular radius filled
+  // through its superellipse distance field, any radii filled with the
+  // engine's sampled strip where it tessellates, and strokes as the path
+  // the display list builds for it. One without radii is a rect, and one
+  // that is all corner an oval.
+  // TODO(scene-canvas-superellipse): fill uneven or elliptical radii where
+  // the engine draws distance fields, in a shader evaluating each corner's
+  // own quadrant; until then they draw through the wrapped canvas.
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
     void source(ui.Canvas canvas) =>
@@ -2664,15 +2664,17 @@ final class SceneCanvas implements ui.Canvas {
     }
     final fill = paint.style == ui.PaintingStyle.fill;
     // Filled where the engine tessellates it, with its own sampled strip.
-    if (fill && uniform && _gpuBlocker(paint) == null && _tessellates(paint)) {
+    if (fill && _gpuBlocker(paint) == null && _tessellates(paint)) {
       if (_top.emptyClip) return;
-      final strip = superellipseFillStrip(
-        rect.center.dx,
-        rect.center.dy,
-        w / 2,
-        h / 2,
-        radius,
-      );
+      final strip = uniform
+          ? superellipseFillStrip(
+              rect.center.dx,
+              rect.center.dy,
+              w / 2,
+              h / 2,
+              radius,
+            )
+          : superellipseFillStripOf(rsuperellipse);
       if (_drawTessellated(strip, paint)) {
         if (_mirroring) _mirrorShape(paint, source);
         return;
@@ -2687,7 +2689,9 @@ final class SceneCanvas implements ui.Canvas {
         ? _shapeBlocker(paint)
         : _gpuBlocker(paint) ??
               (_pathsMatch ? null : SceneCanvasFallback.shape);
-    if (blocker == null && !uniform) blocker = SceneCanvasFallback.shape;
+    if (blocker == null && fill && !uniform) {
+      blocker = SceneCanvasFallback.shape;
+    }
     if (blocker == null) {
       if (_top.emptyClip) return;
       final bool drew;
@@ -2705,13 +2709,16 @@ final class SceneCanvas implements ui.Canvas {
         final alpha = paint.color.a * strokeAlphaCoverage(width, scale);
         final strip = strokeContours(
           [
-            superellipseContour(
-              rect.center.dx,
-              rect.center.dy,
-              w / 2,
-              h / 2,
-              radius,
-            ),
+            if (uniform)
+              superellipseContour(
+                rect.center.dx,
+                rect.center.dy,
+                w / 2,
+                h / 2,
+                radius,
+              )
+            else
+              superellipseContourOf(rsuperellipse),
           ],
           width: math.max(width, kMinStrokePixels / scale),
           join: paint.strokeJoin,

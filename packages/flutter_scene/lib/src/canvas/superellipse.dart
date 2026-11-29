@@ -1,10 +1,11 @@
-// The parameters Flutter's canvas computes for a rounded superellipse with
-// one circular radius at every corner, ported from Impeller's
+// The parameters Flutter's canvas computes for a rounded superellipse,
+// ported from Impeller's
 // RoundSuperellipseParam (impeller/geometry/round_superellipse_param.cc), so
 // the shape shader's distance field matches its edges.
 
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/curve_recovery.dart' show PathVerb;
@@ -94,25 +95,135 @@ final class _Octant {
   double centerX = 0, centerY = 0, span = 0, circleRadius = 0;
 }
 
-// The top right quadrant of a rounded superellipse with half size
-// [halfWidth] by [halfHeight] and a circular [radius] (ComputeQuadrant with
-// the corner at the top right, y down), its two octants and the scale that
-// maps their normalized frame onto it.
-(_Octant, _Octant, double, double) _quadrant(
-  double halfWidth,
-  double halfHeight,
-  double radius,
+// A quadrant of a rounded superellipse (RoundSuperellipseParam::Quadrant):
+// its two octants, and the signed scale and offset mapping their normalized
+// frame onto the shape.
+typedef _Quadrant = ({
+  _Octant top,
+  _Octant right,
+  double sx,
+  double sy,
+  double ox,
+  double oy,
+});
+
+// ComputeQuadrant: the quadrant around ([cx], [cy]) out to its corner at
+// ([cornerX], [cornerY]) with radii [rx] by [ry], whose signs stand in where
+// the corner meets the center.
+_Quadrant _computeQuadrant(
+  double cx,
+  double cy,
+  double cornerX,
+  double cornerY,
+  double rx,
+  double ry,
+  double signX,
+  double signY,
 ) {
-  final rx = math.min(radius.abs(), halfWidth);
-  final ry = math.min(radius.abs(), halfHeight);
-  final norm = math.min(rx, ry);
-  final fx = norm == 0 ? 1.0 : rx / norm, fy = norm == 0 ? 1.0 : ry / norm;
-  final nx = halfWidth / fx, ny = halfHeight / fy;
+  final vx = cornerX - cx, vy = cornerY - cy;
+  final radiusX = math.min(rx.abs(), vx.abs());
+  final radiusY = math.min(ry.abs(), vy.abs());
+  final norm = math.min(radiusX, radiusY);
+  final fx = norm == 0 ? 1.0 : radiusX / norm;
+  final fy = norm == 0 ? 1.0 : radiusY / norm;
+  final nx = vx.abs() / fx, ny = vy.abs() / fy;
   final c = nx - ny;
-  // corner - center over the normalized half size; NaN takes the sign's.
-  final sx = nx == 0 ? -1.0 : halfWidth / nx;
-  final sy = ny == 0 ? 1.0 : -halfHeight / ny;
-  return (_Octant(0, -c, nx, norm), _Octant(c, 0, ny, norm), sx, sy);
+  return (
+    top: _Octant(0, -c, nx, norm),
+    right: _Octant(c, 0, ny, norm),
+    sx: nx == 0 ? signX : vx / nx,
+    sy: ny == 0 ? signY : vy / ny,
+    ox: cx,
+    oy: cy,
+  );
+}
+
+// Split: the point dividing [left] to [right] in the ratio of the radii at
+// each end.
+double _split(double left, double right, double ratioLeft, double ratioRight) {
+  if (ratioLeft == 0 && ratioRight == 0) return (left + right) / 2;
+  // Exact at a sharp corner, whose quadrant then has no width to round
+  // into a stray segment.
+  if (ratioLeft == 0) return left;
+  if (ratioRight == 0) return right;
+  return (left * ratioRight + right * ratioLeft) / (ratioLeft + ratioRight);
+}
+
+// The radii of [rse] as Flutter's canvas holds them (RoundingRadii::Scaled):
+// empty corners zeroed, then all scaled down together until adjacent ones
+// fit the side between them. Top left, top right, bottom right, bottom left,
+// each (x, y).
+List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
+  (double, double) corner(double x, double y) =>
+      x <= 0 || y <= 0 ? (0.0, 0.0) : (x, y);
+  final r = [
+    corner(rse.tlRadiusX, rse.tlRadiusY),
+    corner(rse.trRadiusX, rse.trRadiusY),
+    corner(rse.brRadiusX, rse.brRadiusY),
+    corner(rse.blRadiusX, rse.blRadiusY),
+  ];
+  final w = rse.outerRect.width.abs(), h = rse.outerRect.height.abs();
+  var scale = 1.0;
+  void fit(double a, double b, double size) {
+    if (a + b > size && a + b > 0) scale = math.min(scale, size / (a + b));
+  }
+
+  fit(r[0].$1, r[1].$1, w);
+  fit(r[3].$1, r[2].$1, w);
+  fit(r[0].$2, r[3].$2, h);
+  fit(r[1].$2, r[2].$2, h);
+  return [for (final (x, y) in r) (x * scale, y * scale)];
+}
+
+// The quadrants of [rse] in path order, each with whether it runs reversed
+// and the mirror it is drawn under (RoundSuperellipseParam::MakeBoundsRadii
+// and Dispatch): one top right quadrant mirrored around when every corner
+// is the same, else four of their own.
+({bool mirrored, List<(_Quadrant, bool, double, double)> quadrants}) _quadrants(
+  ui.RSuperellipse rse,
+) {
+  final rect = rse.outerRect;
+  final l = math.min(rect.left, rect.right),
+      r = math.max(rect.left, rect.right);
+  final t = math.min(rect.top, rect.bottom),
+      b = math.max(rect.top, rect.bottom);
+  final radii = _scaledRadii(rse);
+  final [tl, tr, br, bl] = radii;
+  final same = radii.every((c) => c == tl) && tl.$1 > 0;
+  if (same) {
+    final q = _computeQuadrant(
+      (l + r) / 2,
+      (t + b) / 2,
+      r,
+      t,
+      tr.$1,
+      tr.$2,
+      -1,
+      1,
+    );
+    return (
+      mirrored: true,
+      quadrants: [
+        (q, false, 1, 1),
+        (q, true, 1, -1),
+        (q, false, -1, -1),
+        (q, true, -1, 1),
+      ],
+    );
+  }
+  final top = _split(l, r, tl.$1, tr.$1);
+  final right = _split(t, b, tr.$2, br.$2);
+  final bottom = _split(l, r, bl.$1, br.$1);
+  final left = _split(t, b, tl.$2, bl.$2);
+  return (
+    mirrored: false,
+    quadrants: [
+      (_computeQuadrant(top, right, r, t, tr.$1, tr.$2, 1, -1), false, 1, 1),
+      (_computeQuadrant(bottom, right, r, b, br.$1, br.$2, 1, 1), true, 1, 1),
+      (_computeQuadrant(bottom, left, l, b, bl.$1, bl.$2, -1, 1), false, 1, 1),
+      (_computeQuadrant(top, left, l, t, tl.$1, tl.$2, -1, -1), true, 1, 1),
+    ],
+  );
 }
 
 /// The shape shader's parameters for a rounded superellipse [halfWidth] by
@@ -126,7 +237,16 @@ final class _Octant {
   double halfHeight,
   double radius,
 ) {
-  final (top, right, _, _) = _quadrant(halfWidth, halfHeight, radius);
+  final (:top, :right, sx: _, sy: _, ox: _, oy: _) = _computeQuadrant(
+    0,
+    0,
+    halfWidth,
+    -halfHeight,
+    radius,
+    radius,
+    -1,
+    1,
+  );
   return (
     // Circle radii, then degrees, as the shader reads v_radii.
     radii: Float64List.fromList([
@@ -161,19 +281,36 @@ PathContour superellipseContour(
   double halfWidth,
   double halfHeight,
   double radius,
-) {
-  final (top, right, sx, sy) = _quadrant(halfWidth, halfHeight, radius);
+) => superellipseContourOf(
+  ui.RSuperellipse.fromRectAndRadius(
+    ui.Rect.fromCenter(
+      center: ui.Offset(cx, cy),
+      width: halfWidth * 2,
+      height: halfHeight * 2,
+    ),
+    ui.Radius.circular(radius),
+  ),
+);
+
+/// The closed contour of [rse] as Flutter's canvas builds its path
+/// (RoundSuperellipseParam::Dispatch), corners even or not.
+@internal
+PathContour superellipseContourOf(ui.RSuperellipse rse) {
+  final quadrants = _quadrants(rse).quadrants;
+  final first = quadrants.first.$1;
   final points = <double>[];
   final verbs = <PathVerb>[];
   final weights = <double>[];
-  final startX = cx + sx * (top.offsetX + 0);
-  final startY = cy + sy * (top.offsetY + top.a);
+  final startX = first.ox + first.sx * (first.top.offsetX + 0);
+  final startY = first.oy + first.sy * (first.top.offsetY + first.top.a);
   points.addAll([startX, startY]);
 
-  // AddQuadrant, its points mapped by [kx] and [ky] about the center.
-  void quadrant(bool reverse, double kx, double ky) {
-    double mapX(double x) => cx + sx * kx * x;
-    double mapY(double y) => cy + sy * ky * y;
+  // AddQuadrant, its points mapped by the quadrant's scale and offset under
+  // the mirror ([kx], [ky]).
+  void quadrant(_Quadrant q, bool reverse, double kx, double ky) {
+    final top = q.top, right = q.right;
+    double mapX(double x) => q.ox + q.sx * kx * x;
+    double mapY(double y) => q.oy + q.sy * ky * y;
     void line(double x, double y) {
       verbs.add(PathVerb.line);
       points.addAll([mapX(x), mapY(y)]);
@@ -188,7 +325,6 @@ PathContour superellipseContour(
       }
       return;
     }
-
     // AddOctant: an octant's own points, flipped across y = x when [flip],
     // moved by its offset, then mapped.
     void octant(_Octant o, bool reverse, bool flip) {
@@ -270,10 +406,9 @@ PathContour superellipseContour(
     }
   }
 
-  quadrant(false, 1, 1);
-  quadrant(true, 1, -1);
-  quadrant(false, -1, -1);
-  quadrant(true, -1, 1);
+  for (final (q, reverse, kx, ky) in quadrants) {
+    quadrant(q, reverse, kx, ky);
+  }
   // The closing line back to the start, when the curves end elsewhere.
   final lastX = points[points.length - 2], lastY = points[points.length - 1];
   if (lastX != startX || lastY != startY) {
@@ -353,28 +488,16 @@ double _step(double minDimension, double fullAngle) {
   return math.min(minAngleStep, _f(fullAngle / points));
 }
 
-/// The triangle strip filling a rounded superellipse centered at ([cx],
-/// [cy]) with half size [halfWidth] by [halfHeight] and a circular [radius],
-/// as Flutter's canvas tessellates one where it draws no distance fields
-/// (RoundSuperellipseGeometry): each octant sampled along the superellipse
-/// and its corner circle, the quadrant mirrored around, and the convex
-/// contour zig-zagged from its first point.
-@internal
-Float64List superellipseFillStrip(
-  double cx,
-  double cy,
-  double halfWidth,
-  double halfHeight,
-  double radius,
-) {
-  final (top, right, sx, sy) = _quadrant(halfWidth, halfHeight, radius);
-  final q = <double>[];
+// DrawQuadrant: [q]'s octants sampled along the superellipse and the corner
+// circle, from the top axis to the right one, moved to ([ox], [oy]).
+List<double> _sampleQuadrant(_Quadrant q, double ox, double oy) {
+  final out = <double>[];
   void octant(_Octant o, bool reverseAndFlip) {
     void add(double x, double y) {
       if (reverseAndFlip) (x, y) = (y, x);
-      q
-        ..add(sx * (o.offsetX + x))
-        ..add(sy * (o.offsetY + y));
+      out
+        ..add(ox + q.sx * (o.offsetX + x))
+        ..add(oy + q.sy * (o.offsetY + y));
     }
 
     if (o.n < 2) {
@@ -423,26 +546,86 @@ Float64List superellipseFillStrip(
     }
   }
 
-  octant(top, false);
-  octant(right, true);
-  // MirroredQuadrantRearranger: the quadrant from the top axis to the right
-  // one, then mirrored down, left and up, each sharing its axis point.
-  final l = q.length ~/ 2;
+  octant(q.top, false);
+  octant(q.right, true);
+  return out;
+}
+
+/// The triangle strip filling a rounded superellipse centered at ([cx],
+/// [cy]) with half size [halfWidth] by [halfHeight] and a circular [radius],
+/// as Flutter's canvas tessellates one where it draws no distance fields
+/// (RoundSuperellipseGeometry).
+@internal
+Float64List superellipseFillStrip(
+  double cx,
+  double cy,
+  double halfWidth,
+  double halfHeight,
+  double radius,
+) => superellipseFillStripOf(
+  ui.RSuperellipse.fromRectAndRadius(
+    ui.Rect.fromCenter(
+      center: ui.Offset(cx, cy),
+      width: halfWidth * 2,
+      height: halfHeight * 2,
+    ),
+    ui.Radius.circular(radius),
+  ),
+);
+
+/// The triangle strip filling [rse] as Flutter's canvas tessellates one
+/// where it draws no distance fields (RoundSuperellipseGeometry): each
+/// quadrant's octants sampled along the superellipse and the corner circle,
+/// the quadrants joined into one convex contour, and the contour zig-zagged
+/// from its first point.
+@internal
+Float64List superellipseFillStripOf(ui.RSuperellipse rse) {
+  final (:mirrored, :quadrants) = _quadrants(rse);
   final contour = <double>[];
-  void point(int i, double mx, double my) => contour
-    ..add(cx + q[i * 2] * mx)
-    ..add(cy + q[i * 2 + 1] * my);
-  for (var i = 0; i < l - 1; i++) {
-    point(i, 1, 1);
-  }
-  for (var i = l - 1; i >= 1; i--) {
-    point(i, 1, -1);
-  }
-  for (var i = 0; i < l - 1; i++) {
-    point(i, -1, -1);
-  }
-  for (var i = l - 1; i >= 1; i--) {
-    point(i, -1, 1);
+  if (mirrored) {
+    // MirroredQuadrantRearranger: the quadrant from the top axis to the
+    // right one, then mirrored down, left and up, each sharing its axis
+    // point.
+    final rect = rse.outerRect;
+    final cx = rect.center.dx, cy = rect.center.dy;
+    final q = _sampleQuadrant(quadrants.first.$1, 0, 0);
+    final l = q.length ~/ 2;
+    void point(int i, double mx, double my) => contour
+      ..add(cx + q[i * 2] * mx)
+      ..add(cy + q[i * 2 + 1] * my);
+    for (var i = 0; i < l - 1; i++) {
+      point(i, 1, 1);
+    }
+    for (var i = l - 1; i >= 1; i--) {
+      point(i, 1, -1);
+    }
+    for (var i = 0; i < l - 1; i++) {
+      point(i, -1, -1);
+    }
+    for (var i = l - 1; i >= 1; i--) {
+      point(i, -1, 1);
+    }
+  } else {
+    // UnevenQuadrantsRearranger: each quadrant sampled in place, every
+    // other one reversed, each dropping the point the next one shares.
+    for (var k = 0; k < 4; k++) {
+      final q = quadrants[k].$1;
+      final p = _sampleQuadrant(q, q.ox, q.oy);
+      final l = p.length ~/ 2;
+      if (k.isEven) {
+        for (var i = 0; i < l - 1; i++) {
+          contour
+            ..add(p[i * 2])
+            ..add(p[i * 2 + 1]);
+        }
+      } else {
+        for (var i = l - 1; i >= 1; i--) {
+          contour
+            ..add(p[i * 2])
+            ..add(p[i * 2 + 1]);
+        }
+      }
+    }
   }
   // RearrangeIntoTriangleStrip.
   final count = contour.length ~/ 2;

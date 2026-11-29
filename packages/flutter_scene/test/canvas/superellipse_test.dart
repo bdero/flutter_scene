@@ -83,4 +83,88 @@ void main() {
     // The strip starts at the top middle, then zig-zags across.
     expect(strip.sublist(0, 2), [100, 30]);
   });
+
+  group('uneven corners', () {
+    final rse = ui.RSuperellipse.fromRectAndCorners(
+      const ui.Rect.fromLTWH(10, 20, 100, 60),
+      topRight: const ui.Radius.circular(16),
+      bottomRight: const ui.Radius.elliptical(30, 12),
+      bottomLeft: const ui.Radius.circular(6),
+    );
+
+    (double, double, double, double) bounds(List<double> points) {
+      var left = double.infinity, right = double.negativeInfinity;
+      var top = double.infinity, bottom = double.negativeInfinity;
+      for (var i = 0; i < points.length; i += 2) {
+        left = math.min(left, points[i]);
+        right = math.max(right, points[i]);
+        top = math.min(top, points[i + 1]);
+        bottom = math.max(bottom, points[i + 1]);
+      }
+      return (left, top, right, bottom);
+    }
+
+    bool has(List<double> points, double x, double y) {
+      for (var i = 0; i < points.length; i += 2) {
+        if ((points[i] - x).abs() < 1e-9 && (points[i + 1] - y).abs() < 1e-9) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    test('the contour fills the bounds and keeps the sharp corner', () {
+      final contour = superellipseContourOf(rse);
+      expect(contour.closed, isTrue);
+      final points = contour.points;
+      final (l, t, r, b) = bounds(points);
+      expect(l, closeTo(10, 1e-6));
+      expect(t, closeTo(20, 1e-6));
+      expect(r, closeTo(110, 1e-6));
+      expect(b, closeTo(80, 1e-6));
+      expect(has(points, 10, 20), isTrue);
+      // Rounded corners stay off their corner points.
+      expect(has(points, 110, 20), isFalse);
+      expect(has(points, 110, 80), isFalse);
+    });
+
+    test('the fill strip fills the bounds and keeps the sharp corner', () {
+      final strip = superellipseFillStripOf(rse);
+      final (l, t, r, b) = bounds(strip);
+      expect(l, closeTo(10, 1e-6));
+      expect(t, closeTo(20, 1e-6));
+      expect(r, closeTo(110, 1e-6));
+      expect(b, closeTo(80, 1e-6));
+      expect(has(strip, 10, 20), isTrue);
+      expect(has(strip, 110, 80), isFalse);
+    });
+
+    test('radii too large for their sides scale down together', () {
+      final big = ui.RSuperellipse.fromRectAndCorners(
+        const ui.Rect.fromLTWH(0, 0, 40, 40),
+        topLeft: const ui.Radius.circular(30),
+        topRight: const ui.Radius.circular(30),
+        bottomRight: const ui.Radius.circular(10),
+      );
+      final (l, t, r, b) = bounds(superellipseFillStripOf(big));
+      expect((l, t, r, b), (0, 0, 40, 40));
+      // The square bottom left corner survives the scaling.
+      expect(has(superellipseContourOf(big).points, 0, 40), isTrue);
+    });
+
+    test('elliptical corners alike mirror one quadrant', () {
+      final ellipse = ui.RSuperellipse.fromRectXY(
+        const ui.Rect.fromLTWH(-50, -20, 100, 40),
+        24,
+        8,
+      );
+      final strip = superellipseFillStripOf(ellipse);
+      // Mirror images across both axes.
+      for (var i = 0; i < strip.length; i += 2) {
+        final x = strip[i], y = strip[i + 1];
+        expect(has(strip, -x, y) || x.abs() < 1e-9, isTrue);
+        expect(has(strip, x, -y) || y.abs() < 1e-9, isTrue);
+      }
+    });
+  });
 }

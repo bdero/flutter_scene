@@ -1433,7 +1433,34 @@ void _paintSuperellipses(Canvas c) {
     ..rotate(0.35)
     ..scale(1.3, 0.9)
     ..drawRSuperellipse(rse(-50, -22, 100, 44, 16), translucent)
-    ..restore();
+    ..restore()
+    // Uneven and elliptical corners, filled and stroked.
+    ..drawRSuperellipse(
+      RSuperellipse.fromRectAndCorners(
+        const Rect.fromLTWH(178.3, 160.2, 70.4, 38.6),
+        topRight: const Radius.circular(16),
+        bottomRight: const Radius.elliptical(24, 12),
+        bottomLeft: const Radius.circular(6),
+      ),
+      fill,
+    )
+    ..drawRSuperellipse(
+      RSuperellipse.fromRectAndCorners(
+        const Rect.fromLTWH(180.2, 204.4, 66.3, 26.1),
+        topLeft: const Radius.elliptical(20, 10),
+        topRight: const Radius.circular(4),
+        bottomRight: const Radius.circular(12),
+      ),
+      stroke(3),
+    )
+    ..drawRSuperellipse(
+      RSuperellipse.fromRectXY(
+        const Rect.fromLTWH(182.6, 236.3, 62.2, 16.4),
+        18,
+        6,
+      ),
+      stroke(2),
+    );
 }
 
 // Arcs filled and stroked the ways the engine draws them: sectors and
