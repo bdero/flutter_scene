@@ -9,6 +9,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/curve_recovery.dart' show PathVerb;
+import 'package:flutter_scene/src/canvas/quad_records.dart'
+    show CanvasShapeType;
 import 'package:flutter_scene/src/canvas/path_contours.dart' show PathContour;
 
 // Corners with smaller radii are sharp (kEhCloseEnough).
@@ -178,10 +180,14 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
 // The quadrants of [rse] in path order, each with whether it runs reversed
 // and the mirror it is drawn under (RoundSuperellipseParam::MakeBoundsRadii
 // and Dispatch): one top right quadrant mirrored around when every corner
-// is the same, else four of their own.
-({bool mirrored, List<(_Quadrant, bool, double, double)> quadrants}) _quadrants(
-  ui.RSuperellipse rse,
-) {
+// is the same, else four of their own. Also each side's split between
+// quadrants, as (top, bottom, left, right).
+({
+  bool mirrored,
+  List<(_Quadrant, bool, double, double)> quadrants,
+  (double, double, double, double) splits,
+})
+_quadrants(ui.RSuperellipse rse) {
   final rect = rse.outerRect;
   final l = math.min(rect.left, rect.right),
       r = math.max(rect.left, rect.right);
@@ -201,8 +207,10 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
       -1,
       1,
     );
+    final cx = (l + r) / 2, cy = (t + b) / 2;
     return (
       mirrored: true,
+      splits: (cx, cx, cy, cy),
       quadrants: [
         (q, false, 1, 1),
         (q, true, 1, -1),
@@ -217,6 +225,7 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
   final left = _split(t, b, tl.$2, bl.$2);
   return (
     mirrored: false,
+    splits: (top, bottom, left, right),
     quadrants: [
       (_computeQuadrant(top, right, r, t, tr.$1, tr.$2, 1, -1), false, 1, 1),
       (_computeQuadrant(bottom, right, r, b, br.$1, br.$2, 1, 1), true, 1, 1),
@@ -267,6 +276,57 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
       0,
     ]),
   );
+}
+
+/// The shape shader's parameters for each quadrant of [rse] drawn as a
+/// [CanvasShapeType.superellipseQuadrant] (Flutter's canvas fills one whose
+/// corners differ this way where it draws distance fields, in
+/// ComplexRoundedSuperellipseContents), in the shader's order: bottom
+/// right, top right, bottom left, top left. Each holds its corner circles'
+/// radii and degrees (radii), their spans and centers then its octants'
+/// axis lengths (rest), and every side's split between quadrants from the
+/// center, as (top, bottom, left, right) (splits).
+@internal
+List<({Float64List radii, Float64List rest, Float64List splits})>
+superellipseQuadrantParameters(ui.RSuperellipse rse) {
+  final (mirrored: _, :quadrants, :splits) = _quadrants(rse);
+  final center = rse.outerRect.center;
+  final (top, bottom, left, right) = splits;
+  final relative = Float64List.fromList([
+    top - center.dx,
+    bottom - center.dx,
+    left - center.dy,
+    right - center.dy,
+  ]);
+  // Path order is top right, bottom right, bottom left, top left.
+  final byIndex = [
+    quadrants[1].$1,
+    quadrants[0].$1,
+    quadrants[2].$1,
+    quadrants[3].$1,
+  ];
+  return [
+    for (final q in byIndex)
+      (
+        radii: Float64List.fromList([
+          q.top.circleRadius,
+          q.right.circleRadius,
+          q.top.n,
+          q.right.n,
+        ]),
+        rest: Float64List.fromList([
+          q.top.span,
+          q.right.span,
+          q.top.centerX,
+          q.top.centerY,
+          q.right.centerX,
+          q.right.centerY,
+          q.top.a,
+          q.right.a,
+        ]),
+        splits: relative,
+      ),
+  ];
 }
 
 /// The closed contour of a rounded superellipse centered at ([cx], [cy])
@@ -580,7 +640,7 @@ Float64List superellipseFillStrip(
 /// from its first point.
 @internal
 Float64List superellipseFillStripOf(ui.RSuperellipse rse) {
-  final (:mirrored, :quadrants) = _quadrants(rse);
+  final (:mirrored, :quadrants, splits: _) = _quadrants(rse);
   final contour = <double>[];
   if (mirrored) {
     // MirroredQuadrantRearranger: the quadrant from the top axis to the

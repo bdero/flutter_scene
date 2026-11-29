@@ -31,11 +31,13 @@ in vec2 corner;
 // The record (slot 1, per instance).
 in vec4 i_axes;   // the local x axis (xy) and y axis (zw) in layer units
 in vec4 i_origin; // xy the origin in layer units, z flags (bit 0: round caps
-                  // sized after the pixel minimum), w shape type
+                  // sized after the pixel minimum, bits 1 and 2: a
+                  // superellipse quadrant's index), w shape type
 in vec4 i_color;  // straight-alpha RGBA
 in vec4 i_shape;  // xy the center, zw the half extents, local units
 in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top left
-in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode
+in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode; a
+                  // superellipse quadrant's splits instead
 in vec4 i_gradient; // x kind (0 none, 1 linear, 2 radial), y ramp row, z
                     // tile mode
 in vec4 i_gradient_points; // a linear gradient's ends, or a radial one's
@@ -43,7 +45,7 @@ in vec4 i_gradient_points; // a linear gradient's ends, or a radial one's
 
 out vec2 v_position;   // relative to the shape center, local units
 out vec4 v_color;      // straight-alpha RGBA after the pixel minimum fade
-out vec4 v_shape;      // x type, zw half extents
+out vec4 v_shape;      // x type, y superellipse quadrant, zw half extents
 out vec4 v_radii;
 out vec4 v_stroke;     // x width, y join, z stroked
 out vec2 v_pixel_size; // one device pixel in local units, per axis
@@ -88,9 +90,12 @@ vec4 CanvasShapeVertex() {
 
   vec2 half_size = i_shape.zw;
   vec4 color = i_color;
+  // A superellipse quadrant has no stroke or pixel minimum, its splits
+  // riding there.
+  bool quadrant_shape = i_origin.w > 5.5;
   // Rect::ExpandToMinTransformedSize, with the alpha scaled by the area ratio
   // unless the record keeps it (hairline lines).
-  float pixel_minimum = i_stroke.w;
+  float pixel_minimum = quadrant_shape ? 0.0 : i_stroke.w;
   if (pixel_minimum > 0.5) {
     vec2 min_size = 1.0 / vec2(length(basis_x), length(basis_y));
     vec2 size = 2.0 * half_size;
@@ -104,10 +109,18 @@ vec4 CanvasShapeVertex() {
   // UberSDFGeometry::GetExpandedBounds, one antialiasing pixel plus half the
   // stroke, the stroke at least one pixel wide.
   vec2 pad = pixel_size;
-  if (i_stroke.z > 0.5) {
+  if (i_stroke.z > 0.5 && !quadrant_shape) {
     pad += 0.5 * max(vec2(i_stroke.x), pixel_size);
   }
   vec2 local = (corner * 2.0 - 1.0) * (half_size + pad);
+  float quadrant = mod(floor(i_origin.z / 2.0), 4.0);
+  if (quadrant_shape) {
+    // The bounds, which Flutter's canvas draws without padding
+    // (ComplexRoundedSuperellipseContents). Every quadrant covers all of
+    // them so each sees the same interpolated position, and they agree on
+    // which one a pixel on a border between them belongs to.
+    local = (corner * 2.0 - 1.0) * half_size;
+  }
   vec2 layer = axes * (i_shape.xy + local) + i_origin.xy;
   gl_Position = shape_info.view_transform * vec4(layer, 0.0, 1.0);
   // A shape that maps to a line or a point covers nothing.
@@ -117,13 +130,13 @@ vec4 CanvasShapeVertex() {
 
   v_position = local;
   v_color = color;
-  v_shape = vec4(i_origin.w, 0.0, half_size);
+  v_shape = vec4(i_origin.w, quadrant, half_size);
   // A thin round-capped line's ends round over its widened thickness.
   v_radii = mix(i_radii, vec4(half_size.y), mod(i_origin.z, 2.0));
   // An analytic circle takes the local size of a pixel along the most
   // stretched axis (one over the transform's largest basis length), which
   // sizes the geometry the engine tessellates around it.
-  if (i_origin.w > 4.5) {
+  if (i_origin.w > 4.5 && !quadrant_shape) {
     v_radii.x = 1.0 / max(length(basis_x), length(basis_y));
   }
   v_stroke = i_stroke;

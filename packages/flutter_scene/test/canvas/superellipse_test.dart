@@ -167,4 +167,33 @@ void main() {
       }
     });
   });
+  test('a draw list fills uneven corners a quadrant a shape', () {
+    final rse = ui.RSuperellipse.fromRectAndCorners(
+      const ui.Rect.fromLTWH(10, 20, 100, 60),
+      topRight: const ui.Radius.circular(16),
+      bottomRight: const ui.Radius.elliptical(30, 12),
+    );
+    final list = DrawList2D()
+      ..drawRSuperellipse(rse, const ui.Color(0xFFFFFFFF));
+    final d = list.records.data;
+    expect(list.records.runCount, 1);
+    for (var i = 0; i < 4; i++) {
+      final o = i * 2 * kQuadRecordFloats;
+      expect(d[o + 7], CanvasShapeType.superellipseQuadrant.index);
+      expect(d[o + 6], i << kShapeFlagQuadrantShift);
+      expect(d.sublist(o + 12, o + 16), [60, 50, 50, 30]);
+      // Top and bottom split where the corners' widths divide each side,
+      // left and right where their heights do, from the center; the left
+      // side's sharp corners split it in the middle.
+      expect(d[o + 20], closeTo(-50, 1e-6));
+      expect(d[o + 21], closeTo(-50, 1e-6));
+      expect(d[o + 22], 0);
+      expect(d[o + 23], closeTo(16 / 28 * 60 - 30, 1e-4));
+    }
+    // The top left corner is sharp; the top right one rounds.
+    final topLeft = 3 * 2 * kQuadRecordFloats;
+    final topRight = 1 * 2 * kQuadRecordFloats;
+    expect(d[topLeft + 18], 0);
+    expect(d[topRight + 18], greaterThan(2));
+  });
 }

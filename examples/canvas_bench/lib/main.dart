@@ -1460,6 +1460,14 @@ void _paintSuperellipses(Canvas c) {
         6,
       ),
       stroke(2),
+    )
+    ..drawRSuperellipse(
+      RSuperellipse.fromRectXY(
+        const Rect.fromLTWH(139.2, 158.4, 32.6, 15.3),
+        12,
+        5,
+      ),
+      translucent,
     );
 }
 

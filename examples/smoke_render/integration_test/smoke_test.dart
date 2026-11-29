@@ -3558,6 +3558,109 @@ void main() {
     expect(softHalf.abs(), lessThan(1.5));
   });
 
+  // A superellipse whose corners differ fills a quadrant a shape, each
+  // shading only its own pixels: no holes along the borders between them,
+  // a sharp corner stays square, and a round one cuts its corner away.
+  // Runs alone with SMOKE_ONLY=canvas_superellipse_quadrants.
+  testWidgets('uneven superellipses fill every quadrant', (tester) async {
+    if (_onlyScenes.isNotEmpty &&
+        !_onlyScenes.contains('canvas_superellipse_quadrants')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // Sharp at the top left, round elsewhere, centered on the origin.
+    final uneven = ui.RSuperellipse.fromRectAndCorners(
+      const ui.Rect.fromLTWH(-150, -90, 300, 180),
+      topRight: const ui.Radius.circular(40),
+      bottomRight: const ui.Radius.elliptical(90, 60),
+      bottomLeft: const ui.Radius.circular(20),
+    );
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    scene.add(
+      Node()
+        ..addComponent(CanvasLayer(space: CanvasSpace.world))
+        ..add(
+          Node2D()..addComponent(
+            DrawList2DComponent(
+              pixelsPerUnit: 100,
+              onDraw: (list) =>
+                  list.drawRSuperellipse(uneven, const Color(0xFFFFFFFF)),
+            ),
+          ),
+        ),
+    );
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 0, 6),
+      target: vm.Vector3.zero(),
+    );
+    final (rgba, width, height) = await _captureView(
+      tester,
+      scene,
+      camera: camera,
+    );
+    final viewProjection = camera.getViewTransform(
+      ui.Size(width.toDouble(), height.toDouble()),
+    );
+    // Local pixels (y down) to the capture's.
+    (int, int) pixel(double x, double y) {
+      final clip = viewProjection.transform(
+        vm.Vector4(x / 100, -y / 100, 0, 1),
+      );
+      return (
+        ((clip.x / clip.w + 1) / 2 * width).floor(),
+        ((1 - clip.y / clip.w) / 2 * height).floor(),
+      );
+    }
+
+    int luma(double x, double y) {
+      final (px, py) = pixel(x, y);
+      return rgba.getUint8((py * width + px) * 4);
+    }
+
+    final mismatches = <String>[];
+    // Every pixel along the center row and column, inside the edges.
+    var holes = 0;
+    final (left, row) = pixel(-140, 0);
+    final (right, _) = pixel(140, 0);
+    for (var x = left; x <= right; x++) {
+      if (rgba.getUint8((row * width + x) * 4) < 200) holes++;
+    }
+    final (column, top) = pixel(0, -80);
+    final (_, bottom) = pixel(0, 80);
+    for (var y = top; y <= bottom; y++) {
+      if (rgba.getUint8((y * width + column) * 4) < 200) holes++;
+    }
+    if (holes > 0) mismatches.add('$holes holes along the center lines');
+    final quadrants = [
+      luma(80, 50),
+      luma(80, -50),
+      luma(-80, 50),
+      luma(-80, -50),
+    ];
+    if (quadrants.any((v) => v < 200)) {
+      mismatches.add('a quadrant unfilled $quadrants');
+    }
+    final sharp = luma(-146, -86);
+    if (sharp < 200) mismatches.add('sharp corner cut ($sharp)');
+    final round = luma(146, 86);
+    if (round > 40) mismatches.add('round corner filled ($round)');
+    debugPrint(
+      'SMOKE canvas_superellipse_quadrants: holes $holes, quadrants '
+      '$quadrants, sharp $sharp, round $round mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   // Under TAA with object motion, a cut out sprite moving every frame draws
   // motion vectors, so its history follows it rather than trailing behind.
   // Runs alone with SMOKE_ONLY=canvas_motion.

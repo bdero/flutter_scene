@@ -452,7 +452,8 @@ final class DrawList2D {
   }
 
   /// Whether [rse] has one circular radius at every corner, which
-  /// [drawRSuperellipse] requires.
+  /// [drawRSuperellipse] draws as one shape; others take one per quadrant,
+  /// and their strokes follow their path.
   static bool supportsRSuperellipse(ui.RSuperellipse rse) {
     bool near(double a, double b) => (a - b).abs() <= 1e-3;
     final r = rse.tlRadiusX;
@@ -467,14 +468,16 @@ final class DrawList2D {
   }
 
   /// Fills [rse], or strokes it when [strokeWidth] is given, with
-  /// antialiased edges matching Flutter's canvas. It needs one circular
-  /// radius at every corner (see [supportsRSuperellipse]).
+  /// antialiased edges matching Flutter's canvas.
   void drawRSuperellipse(
     ui.RSuperellipse rse,
     ui.Color color, {
     double? strokeWidth,
   }) {
-    assert(supportsRSuperellipse(rse));
+    if (!supportsRSuperellipse(rse)) {
+      _unevenRSuperellipse(rse, color, strokeWidth);
+      return;
+    }
     final rect = rse.outerRect;
     final w = rect.width.abs(), h = rect.height.abs();
     // Radii scale down together until adjacent ones fit the side between
@@ -498,6 +501,64 @@ final class DrawList2D {
       color: color,
       extra: params.rest,
     );
+  }
+
+  // A superellipse whose corners differ: filled a quadrant a shape, each
+  // shading the pixels Flutter's canvas assigns it, and stroked along its
+  // path as Flutter's canvas strokes one.
+  void _unevenRSuperellipse(
+    ui.RSuperellipse rse,
+    ui.Color color,
+    double? strokeWidth,
+  ) {
+    final rect = rse.outerRect;
+    final w = rect.width.abs(), h = rect.height.abs();
+    if (strokeWidth != null) {
+      final s = _stack;
+      final o = _o;
+      final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+      final basis =
+          math.sqrt(math.max(ta * ta + tb * tb, tc * tc + td * td)) *
+          curveScale;
+      if (basis == 0) return;
+      final alpha = color.a * strokeAlphaCoverage(strokeWidth, basis);
+      drawTriangleStripComponents(
+        strokeContours(
+          [superellipseContourOf(rse)],
+          width: math.max(strokeWidth, kMinStrokePixels / basis),
+          join: ui.StrokeJoin.miter,
+          cap: ui.StrokeCap.butt,
+          miterLimit: 4,
+          scale: basis,
+        ),
+        color.r,
+        color.g,
+        color.b,
+        alpha,
+        preventOverdraw: alpha < 1 && canPreventOverdraw,
+      );
+      return;
+    }
+    if (w == 0 || h == 0) return;
+    final quadrants = superellipseQuadrantParameters(rse);
+    for (var i = 0; i < quadrants.length; i++) {
+      final (:radii, :rest, :splits) = quadrants[i];
+      _shape(
+        type: CanvasShapeType.superellipseQuadrant,
+        centerX: rect.center.dx,
+        centerY: rect.center.dy,
+        halfWidth: w / 2,
+        halfHeight: h / 2,
+        radiusBottomRight: radii[0],
+        radiusTopRight: radii[1],
+        radiusBottomLeft: radii[2],
+        radiusTopLeft: radii[3],
+        color: color,
+        flags: i << kShapeFlagQuadrantShift,
+        extra: rest,
+        splits: splits,
+      );
+    }
   }
 
   /// Whether [rrect] has circular corners, which [drawRRect] requires.
@@ -1660,6 +1721,7 @@ final class DrawList2D {
     int flags = 0,
     CanvasGradient? gradient,
     Float64List? extra,
+    Float64List? splits,
   }) {
     final s = _stack;
     final o = _o;
@@ -1674,6 +1736,7 @@ final class DrawList2D {
       flags: flags,
       gradient: gradient,
       extra: extra,
+      splits: splits,
       type: type,
       blendMode: _blendMode,
       hasScissor: s[o + 6] <= s[o + 8],

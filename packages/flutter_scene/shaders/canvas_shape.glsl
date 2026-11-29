@@ -118,6 +118,15 @@ float distanceFromSuperellipse(vec2 p, float n) {
   return length(pa - ba * h) * sign(pa.x * ba.y - pa.y * ba.x);
 }
 
+// Whether a point [p_rel] from an octant's corner circle center lies within
+// the circle's span of the 45 degree midline (rse_sdf.glsl).
+bool inCornerCircle(vec2 p_rel, float span) {
+  float theta = atan(p_rel.y, p_rel.x);
+  float d_theta = theta - 0.78539816340;
+  d_theta = mod(d_theta + 3.14159265359, 6.28318530718) - 3.14159265359;
+  return abs(d_theta) < abs(span);
+}
+
 // One octant of a rounded superellipse (rse_sdf.glsl): the corner circle's
 // distance within its span of the 45 degree midline, else the
 // superellipse's.
@@ -125,13 +134,113 @@ float distanceFromSuperellipseOctant(vec2 p_oct, vec2 circle_center,
                                      float radius, float span,
                                      float axis_length, float degree) {
   vec2 p_rel = p_oct - circle_center;
-  float theta = atan(p_rel.y, p_rel.x);
-  float d_theta = theta - 0.78539816340;
-  d_theta = mod(d_theta + 3.14159265359, 6.28318530718) - 3.14159265359;
-  if (abs(d_theta) < abs(span)) {
+  if (inCornerCircle(p_rel, span)) {
     return length(p_rel) - radius;
   }
   return distanceFromSuperellipse(p_oct / axis_length, degree) * axis_length;
+}
+
+// distanceFromRSEOctantWithGrad (rse_sdf.glsl): the octant's distance and
+// its approximate gradient.
+vec3 distanceFromSuperellipseOctantWithGradient(vec2 p_oct, vec2 circle_center,
+                                                float radius, float span,
+                                                float axis_length,
+                                                float degree) {
+  vec2 p_rel = p_oct - circle_center;
+  if (inCornerCircle(p_rel, span)) {
+    return vec3(length(p_rel) - radius, normalize(p_rel));
+  }
+  vec2 clamped = max(p_oct, vec2(0.001));
+  vec2 safe = clamped / max(clamped.x, clamped.y);
+  vec2 gradient = normalize(pow(safe, vec2(degree - 1.0)));
+  return vec3(
+      distanceFromSuperellipse(p_oct / axis_length, degree) * axis_length,
+      gradient);
+}
+
+// The quadrant Flutter's canvas assigns [p] in a rounded superellipse
+// whose corners differ (complex_rse.frag): bottom right 0, top right 1,
+// bottom left 2, top left 3, by the rays from the center to where each
+// side splits (top, bottom, left, right in v_stroke).
+float superellipseQuadrantOf(vec2 p, vec2 size) {
+  vec4 splits = v_stroke;
+  vec2 t = vec2(splits.x, -size.y);
+  vec2 r = vec2(size.x, splits.w);
+  vec2 b = vec2(splits.y, size.y);
+  vec2 l = vec2(-size.x, splits.z);
+  float ct = t.x * p.y - t.y * p.x;
+  float cr = r.x * p.y - r.y * p.x;
+  float cb = b.x * p.y - b.y * p.x;
+  float cl = l.x * p.y - l.y * p.x;
+  if ((cr < 0.0 || cr == 0.0 && p.x > 0.0) &&
+      (ct > 0.0 || ct == 0.0 && p.x > 0.0)) {
+    return 1.0;
+  }
+  if ((cb < 0.0 || cb == 0.0 && p.x > 0.0) &&
+      (cr > 0.0 || cr == 0.0 && p.x > 0.0)) {
+    return 0.0;
+  }
+  if (cb >= 0.0 && cl <= 0.0) {
+    return 2.0;
+  }
+  return 3.0;
+}
+
+// A quadrant's frame (complex_rse.frag): [p] in its mirrored local space
+// about its center where the sides split, and its extent from there.
+void superellipseQuadrantFrame(vec2 p, vec2 size, float quadrant,
+                               out vec2 p_local, out vec2 extents) {
+  vec4 splits = v_stroke;
+  vec2 q_sign = quadrant < 0.5   ? vec2(1.0, 1.0)
+                : quadrant < 1.5 ? vec2(1.0, -1.0)
+                : quadrant < 2.5 ? vec2(-1.0, 1.0)
+                                 : vec2(-1.0, -1.0);
+  vec2 q_center = vec2(q_sign.y > 0.0 ? splits.y : splits.x,
+                       q_sign.x > 0.0 ? splits.w : splits.z);
+  p_local = (p - q_center) * q_sign;
+  extents = abs(size * q_sign - q_center);
+}
+
+// The distance to a quadrant's own rect, which is all of its distance
+// along the flat sides where it meets the next quadrant.
+float distanceFromQuadrantRect(vec2 p_local, vec2 extents) {
+  vec2 d_rect = p_local - extents;
+  return length(max(d_rect, 0.0)) + min(max(d_rect.x, d_rect.y), 0.0);
+}
+
+// getQuadrantDistance (complex_rse.frag): the distance to [quadrant] of a
+// rounded superellipse whose corners differ, its two octants scaled from a
+// square-like one about the quadrant's center where the sides split.
+float distanceFromSuperellipseQuadrant(vec2 p, vec2 size, float quadrant) {
+  vec2 p_local;
+  vec2 extents;
+  superellipseQuadrantFrame(p, size, quadrant, p_local, extents);
+  float a_top = v_gradient_points.z;
+  float a_right = v_gradient_points.w;
+  // The scale from the normalized octants, one where an axis length is
+  // zero.
+  vec2 scale = vec2(a_top > 0.0 ? extents.x / a_top : 1.0,
+                    a_right > 0.0 ? extents.y / a_right : 1.0);
+  float dist_rect = distanceFromQuadrantRect(p_local, extents);
+  // A sharp corner is all rect.
+  if (p_local.x <= 0.0 || p_local.y <= 0.0 || v_radii.z < 0.5 ||
+      v_radii.w < 0.5) {
+    return dist_rect;
+  }
+  vec2 p_norm = max(p_local, 0.0) / scale;
+  float c = a_top - a_right;
+  bool top = p_norm.y + c > p_norm.x;
+  vec3 dist_with_gradient =
+      top ? distanceFromSuperellipseOctantWithGradient(
+                p_norm + vec2(0.0, c), v_gradient.zw, v_radii.x, v_gradient.x,
+                a_top, v_radii.z)
+          : distanceFromSuperellipseOctantWithGradient(
+                p_norm.yx - vec2(0.0, c), v_gradient_points.xy, v_radii.y,
+                v_gradient.y, a_right, v_radii.w);
+  vec2 gradient = top ? dist_with_gradient.yz : dist_with_gradient.zy;
+  // Divided by the gradient's length, so it mixes with the rect's.
+  float corner_dist = dist_with_gradient.x / length(gradient / scale);
+  return max(dist_rect, corner_dist);
 }
 
 // distanceFromRoundedSuperellipse from the engine's uber_sdf_common.glsl:
@@ -176,6 +285,8 @@ vec4 CanvasShapeColor() {
   // The filled distance, and which pixel size measure the shape uses: its
   // own (rects, round rects) or the distance's gradient (circles, ovals).
   float base_sdf;
+  // The quadrant a superellipse quadrant's pixel belongs to.
+  float owner = -1.0;
   float own_pixel_size = 0.0;
   float use_own_pixel_size = 0.0;
   if (type < 0.5) {
@@ -192,15 +303,31 @@ vec4 CanvasShapeColor() {
     use_own_pixel_size = 1.0;
   } else if (type < 4.5) {
     base_sdf = distanceFromRoundedSuperellipse(p, size);
-  } else {
+  } else if (type < 5.5) {
     base_sdf = distanceFromCircle(p, size.x);
+  } else {
+    // A record holds only its own quadrant, so at a neighbor's pixels,
+    // which still feed its derivatives, it takes the neighbor's rect.
+    // TODO(scene-canvas-superellipse): the rect stands in for the
+    // neighbor's full distance, which bends away from it toward its
+    // corner; matching that exactly takes every quadrant's parameters in
+    // each record.
+    owner = superellipseQuadrantOf(p, size);
+    if (abs(owner - v_shape.y) < 0.5) {
+      base_sdf = distanceFromSuperellipseQuadrant(p, size, v_shape.y);
+    } else {
+      vec2 p_local;
+      vec2 extents;
+      superellipseQuadrantFrame(p, size, owner, p_local, extents);
+      base_sdf = distanceFromQuadrantRect(p_local, extents);
+    }
   }
   float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
   float pixel_size =
       mix(gradient_pixel_size, own_pixel_size, use_own_pixel_size);
 
   float sdf = base_sdf;
-  if (v_stroke.z > 0.5) {
+  if (v_stroke.z > 0.5 && type < 5.5) {
     float half_stroke = max(v_stroke.x, pixel_size) * 0.5;
     if (type >= 0.5 && type < 1.5 && v_stroke.y < 0.5) {
       // Rect with a miter join.
@@ -242,6 +369,16 @@ vec4 CanvasShapeColor() {
   ramp.a *= mix(1.0, inside, step(2.5, tile));
   vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
 
+  if (type > 5.5) {
+    // A superellipse quadrant shades only the pixels assigned it, with no
+    // gamma correction (complex_rse.frag).
+    if (abs(owner - v_shape.y) > 0.5) {
+      discard;
+    }
+    float fade = pixel_size * 0.5;
+    float quadrant_alpha = color.a * (1.0 - smoothstep(-fade, fade, sdf));
+    return vec4(color.rgb * quadrant_alpha, quadrant_alpha);
+  }
   if (type > 4.5) {
     // The engine's analytic circle where it draws no distance fields
     // (impeller/entity/shaders/circle.frag): half a pixel of smoothstep

@@ -564,7 +564,10 @@ void canvasWorldDepthPlane(
         final by = data[o + 3], x = data[o + 4], y = data[o + 5];
         double x0, y0, x1, y1;
         if (kind == CanvasRecordKind.shape) {
-          final pad = data[o + 20] * 0.5;
+          // A superellipse quadrant holds splits where a stroke would be.
+          final pad = data[o + 7] > CanvasShapeType.analyticCircle.index
+              ? 0.0
+              : data[o + 20] * 0.5;
           x0 = data[o + 12] - data[o + 14] - pad;
           x1 = data[o + 12] + data[o + 14] + pad;
           y0 = data[o + 13] - data[o + 15] - pad;

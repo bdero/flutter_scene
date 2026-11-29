@@ -64,6 +64,11 @@ const int kQuadFlagStrict = 16;
 /// sizes a thin round-capped line.
 const int kShapeFlagCapRadius = 1;
 
+/// Where a [CanvasShapeType.superellipseQuadrant] keeps its quadrant in a
+/// shape record's flags, numbered as the shader reads them: bottom right,
+/// top right, bottom left, top left.
+const int kShapeFlagQuadrantShift = 1;
+
 /// Distinct depths for overdraw-prevented draws in one list, each
 /// [kOverdrawDepthStep] apart.
 const int kMaxOverdrawDepths = 65535;
@@ -108,6 +113,12 @@ enum CanvasShapeType {
   /// distance fields: half a pixel measured toward the center, no gamma
   /// correction.
   analyticCircle,
+
+  /// One quadrant of a rounded superellipse whose corners differ, which
+  /// shades only the pixels Flutter's canvas assigns that quadrant, so four
+  /// of them draw the shape (its ComplexRoundedSuperellipseContents). The
+  /// quadrant's index sits in the flags (see [kShapeFlagQuadrantShift]).
+  superellipseQuadrant,
 }
 
 /// How a stroked shape's corners join, numbered as the shape shader reads
@@ -645,7 +656,9 @@ final class QuadRecordList {
   ///
   /// A rounded superellipse takes no gradient; its corner circles' radii and
   /// degrees fill 16..19 and their spans and centers 24..29 ([extra], see
-  /// superellipseParameters).
+  /// superellipseParameters). A superellipse quadrant adds its octants'
+  /// axis lengths at 30 and 31, and where each side splits between
+  /// quadrants at 20..23 ([splits]) in place of a stroke.
   void addShape({
     required CanvasShapeType type,
     required ui.BlendMode blendMode,
@@ -678,8 +691,10 @@ final class QuadRecordList {
     int flags = 0,
     CanvasGradient? gradient,
     Float64List? extra,
+    Float64List? splits,
   }) {
     assert(gradient == null || extra == null);
+    assert(splits == null || strokeWidth == null);
     final run = _runFor(
       CanvasRecordKind.shape,
       null,
@@ -715,10 +730,14 @@ final class QuadRecordList {
     d[o + 17] = radiusTopRight;
     d[o + 18] = radiusBottomLeft;
     d[o + 19] = radiusTopLeft;
-    d[o + 20] = strokeWidth ?? 0;
-    d[o + 21] = join.index.toDouble();
-    d[o + 22] = strokeWidth == null ? 0 : 1;
-    d[o + 23] = pixelMinimum.index.toDouble();
+    if (splits != null) {
+      d.setRange(o + 20, o + 24, splits);
+    } else {
+      d[o + 20] = strokeWidth ?? 0;
+      d[o + 21] = join.index.toDouble();
+      d[o + 22] = strokeWidth == null ? 0 : 1;
+      d[o + 23] = pixelMinimum.index.toDouble();
+    }
     if (extra != null) {
       d.setRange(o + 24, o + 32, extra);
     } else if (gradient == null) {

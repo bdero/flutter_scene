@@ -2622,14 +2622,11 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawDRRect(outer, inner, paint);
   }
 
-  // A superellipse draws as the engine draws it: one circular radius filled
-  // through its superellipse distance field, any radii filled with the
-  // engine's sampled strip where it tessellates, and strokes as the path
-  // the display list builds for it. One without radii is a rect, and one
-  // that is all corner an oval.
-  // TODO(scene-canvas-superellipse): fill uneven or elliptical radii where
-  // the engine draws distance fields, in a shader evaluating each corner's
-  // own quadrant; until then they draw through the wrapped canvas.
+  // A superellipse draws as the engine draws it: filled through its
+  // distance field (a quadrant a shape when the corners differ), or with
+  // the engine's sampled strip where it tessellates, and stroked as the
+  // path the display list builds for it. One without radii is a rect, and
+  // one that is all corner an oval.
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
     void source(ui.Canvas canvas) =>
@@ -2689,9 +2686,6 @@ final class SceneCanvas implements ui.Canvas {
         ? _shapeBlocker(paint)
         : _gpuBlocker(paint) ??
               (_pathsMatch ? null : SceneCanvasFallback.shape);
-    if (blocker == null && fill && !uniform) {
-      blocker = SceneCanvasFallback.shape;
-    }
     if (blocker == null) {
       if (_top.emptyClip) return;
       final bool drew;
