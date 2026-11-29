@@ -152,56 +152,63 @@ Future<void> _build({
   final materialOff = options.compiledOutMaterialFeatures;
   // flutter_scene's own root, the parent of its shader include directory.
   final root = (await engineShaderIncludeDirectory(buildInput)).resolve('../');
-  await _buildEngineShaderBundle(
-    buildInput: buildInput,
-    buildOutput: buildOutput,
-    sourceRoot: root,
-    id: 'base',
-    manifestPath: _baseBundleManifest,
-    debugViews: debugViews,
-    lightingOff: lightingOff,
-    materialOff: materialOff,
-  );
   if (materialOff.contains(MaterialFeature.parallaxOcclusion)) {
     _dropEngineShaderBundle(buildInput, 'parallax');
-  } else {
-    await _buildEngineShaderBundle(
+  }
+  final identity = await engineIdentity();
+  // The compiler runs on one core, and these bundles compile side by side.
+  // They write separate intermediates and never await between publishing a
+  // file and saving the tree.
+  await Future.wait([
+    _buildEngineShaderBundle(
       buildInput: buildInput,
       buildOutput: buildOutput,
       sourceRoot: root,
-      id: 'parallax',
-      manifestPath: _parallaxBundleManifest,
+      id: 'base',
+      manifestPath: _baseBundleManifest,
       debugViews: debugViews,
       lightingOff: lightingOff,
       materialOff: materialOff,
-      keepEntry: materialOff.contains(MaterialFeature.parallaxSilhouette)
-          ? (name) => !isParallaxSilhouetteEntry(name)
-          : null,
-    );
-  }
-  // No lit or debug-view entries, so neither option reaches it.
-  await _buildEngineShaderBundle(
-    buildInput: buildInput,
-    buildOutput: buildOutput,
-    sourceRoot: root,
-    id: 'compute',
-    manifestPath: _computeBundleManifest,
-    debugViews: false,
-    lightingOff: const {},
-    materialOff: const {},
-  );
-  await buildBundledPhysicalMaterials(
-    buildInput: buildInput,
-    buildOutput: buildOutput,
-    sourceRoot: root,
-    owner: _engineOwner,
-    assetMode: MaterialAssetMode.generatedTree,
-    // Engine-compiled like the base bundle, so its name separates engines too.
-    fileVariant: await engineIdentity(),
-    debugViews: debugViews,
-    compiledOutLightingFeatures: lightingOff,
-    compiledOutMaterialFeatures: materialOff,
-  );
+    ),
+    if (!materialOff.contains(MaterialFeature.parallaxOcclusion))
+      _buildEngineShaderBundle(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        id: 'parallax',
+        manifestPath: _parallaxBundleManifest,
+        debugViews: debugViews,
+        lightingOff: lightingOff,
+        materialOff: materialOff,
+        keepEntry: materialOff.contains(MaterialFeature.parallaxSilhouette)
+            ? (name) => !isParallaxSilhouetteEntry(name)
+            : null,
+      ),
+    // No lit or debug-view entries, so neither option reaches it.
+    _buildEngineShaderBundle(
+      buildInput: buildInput,
+      buildOutput: buildOutput,
+      sourceRoot: root,
+      id: 'compute',
+      manifestPath: _computeBundleManifest,
+      debugViews: false,
+      lightingOff: const {},
+      materialOff: const {},
+    ),
+    buildBundledPhysicalMaterials(
+      buildInput: buildInput,
+      buildOutput: buildOutput,
+      sourceRoot: root,
+      owner: _engineOwner,
+      assetMode: MaterialAssetMode.generatedTree,
+      // Engine-compiled like the base bundle, so its name separates engines
+      // too.
+      fileVariant: identity,
+      debugViews: debugViews,
+      compiledOutLightingFeatures: lightingOff,
+      compiledOutMaterialFeatures: materialOff,
+    ),
+  ]);
 }
 
 // Drops a bundle a build stopped producing, so a stale copy cannot load.
