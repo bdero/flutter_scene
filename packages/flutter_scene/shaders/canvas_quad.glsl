@@ -8,7 +8,7 @@ in vec2 v_uv;
 in vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
 // texture that needs premultiplying, z is 1 to sample mipmapped.
-in vec3 v_mode;
+in vec4 v_mode;
 // Planar view depth, for the depth prepass.
 in float v_view_depth;
 // The uv rect a strict record samples within, before the half texel inset.
@@ -42,7 +42,7 @@ vec4 CanvasQuadColor() {
   vec4 texel = textureLod(sprite_texture, uv, lod * step(0.5, v_mode.z));
   texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y));
   texel = mix(texel, vec4(1.0), step(0.5, v_mode.x));
-  return texel * v_color;
+  return texel * v_color * v_mode.w;
 }
 
 #ifdef CANVAS_QUAD_CUTOUT

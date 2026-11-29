@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -60,5 +61,27 @@ void main() {
     // Records hold premultiplied color; a quarter-pixel stroke fades to half.
     final alpha = thin.records.data[15];
     expect(alpha, closeTo(0.5, 1e-6));
+  });
+
+  test('smooth edges ring each boundary with outward ramps', () {
+    final path = ui.Path()
+      ..addPolygon(const [
+        ui.Offset(0, 0),
+        ui.Offset(10, 0),
+        ui.Offset(10, 10),
+        ui.Offset(0, 10),
+      ], true);
+    final list = DrawList2D()..drawPath(path, color, smoothEdges: true);
+    // Two fill triangles, then a ramp per edge.
+    expect(list.length, 6);
+    final d = list.records.data;
+    for (var r = 2; r < 6; r++) {
+      final o = r * kQuadRecordFloats;
+      expect(d[o + 6].toInt() & kQuadFlagEdgeRamp, kQuadFlagEdgeRamp);
+      // Each edge's mitered normals point away from the square's middle.
+      final ox = d[o + 4], oy = d[o + 5];
+      final nx = d[o + 8], ny = d[o + 9];
+      expect((ox - 5) * nx + (oy - 5) * ny, greaterThan(0));
+    }
   });
 }

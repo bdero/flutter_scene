@@ -27,8 +27,9 @@ in vec4 i_color;  // premultiplied RGBA multiplied into the texel
 out vec2 v_uv;
 out vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
-// texture that needs premultiplying, z is 1 to sample mipmapped.
-out vec3 v_mode;
+// texture that needs premultiplying, z is 1 to sample mipmapped, w the
+// coverage an edge ramp fades to (1 elsewhere).
+out vec4 v_mode;
 // Planar view depth, read only by the depth prepass fragment. Declared after
 // the varyings every fragment reads so theirs keep their locations.
 out float v_view_depth;
@@ -51,6 +52,21 @@ vec2 CanvasQuadVertex() {
   float triangle = mod(floor(flags * 0.125), 2.0);
   p = mix(p, triangle_vertex, triangle);
   mat4 view = canvas_info.view_transform;
+  // An edge ramp pushes its outer side one device pixel out along the
+  // mitered normals (uv) at its two ends, measured through the view's
+  // derivative at the edge so it holds under perspective.
+  float ramp = mod(floor(flags * 0.03125), 2.0);
+  if (ramp > 0.5) {
+    vec2 base = i_origin.xy + i_axes.xy * corner.x;
+    vec2 normal = mix(i_uv.xy, i_uv.zw, corner.x);
+    vec2 direction = normal / max(length(normal), 1e-12);
+    vec4 at = view * vec4(base, 0.0, 1.0);
+    vec4 along = view * vec4(direction, 0.0, 0.0);
+    vec2 slope = (along.xy * at.w - at.xy * along.w) / (at.w * at.w);
+    float pixels =
+        length(slope * 0.5 * canvas_info.view_params.zw);
+    p = base + normal * (corner.y / max(pixels, 1e-6));
+  }
   gl_Position = view * vec4(p, 0.0, 1.0);
 
   // Pixel snapping moves each corner of an axis-aligned quad to the nearest
@@ -62,7 +78,8 @@ vec2 CanvasQuadVertex() {
   vec2 y_edge = (view * vec4(i_axes.zw, 0.0, 0.0)).xy * target;
   float skew = min(abs(x_edge.y) + abs(y_edge.x),
                    abs(x_edge.x) + abs(y_edge.y));
-  if (canvas_info.view_params.y > 0.5 && triangle < 0.5 && skew < 1e-3) {
+  if (canvas_info.view_params.y > 0.5 && triangle < 0.5 && ramp < 0.5 &&
+      skew < 1e-3) {
     vec2 pixel = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * target;
     pixel = floor(pixel + 0.5);
     gl_Position.xy = (pixel / target * 2.0 - 1.0) * gl_Position.w;
@@ -76,8 +93,8 @@ vec2 CanvasQuadVertex() {
   v_view_depth = dot(canvas_info.depth_row, vec4(p, 0.0, 1.0));
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
-  v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
-                mod(floor(flags * 0.25), 2.0));
+  v_mode = vec4(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
+                mod(floor(flags * 0.25), 2.0), 1.0 - ramp * corner.y);
   v_uv_rect = mod(floor(flags * 0.0625), 2.0) > 0.5
                   ? vec4(min(i_uv.xy, i_uv.zw), max(i_uv.xy, i_uv.zw))
                   : vec4(-1e9, -1e9, 1e9, 1e9);

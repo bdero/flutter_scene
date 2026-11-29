@@ -613,9 +613,12 @@ final class DrawList2D {
   /// The path's geometry is read back once and kept by identity: draw a new
   /// [ui.Path] after changing one. Returns false and draws nothing when its
   /// geometry cannot be read back.
-  // TODO(draw-list-path-aa): antialias tessellated paths without
-  // multisampling, with a vertex-shader ramp along their edges (design note,
-  // Vector rendering).
+  ///
+  /// [smoothEdges] adds a ramp one device pixel wide outside a fill's edges,
+  /// fading out, for a target without multisampling (a world layer in a
+  /// scene without MSAA); edges then sit about half a pixel out.
+  // TODO(draw-list-path-aa): ramp strokes' edges too, and inset fills by
+  // half a pixel so smoothed edges sit where the path's do.
   bool drawPath(
     ui.Path path,
     ui.Color color, {
@@ -624,6 +627,7 @@ final class DrawList2D {
     ui.StrokeCap cap = ui.StrokeCap.butt,
     double miterLimit = 4,
     bool raster = false,
+    bool smoothEdges = false,
   }) {
     final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path));
     final contours = drawn.contours;
@@ -673,6 +677,9 @@ final class DrawList2D {
           color.b,
           color.a,
         );
+        if (smoothEdges) {
+          _edgeRamps(fill.vertices[i], fill.rings[i], fill.resolved, color);
+        }
       }
       return true;
     }
@@ -701,6 +708,110 @@ final class DrawList2D {
       preventOverdraw: preventOverdraw,
     );
     return true;
+  }
+
+  // Adds ramps outside each ring of [xy] starting at [starts]. Resolved rings
+  // have the fill on their left (y up); other rings fill their inside.
+  void _edgeRamps(
+    Float64List xy,
+    List<int> starts,
+    bool resolved,
+    ui.Color color,
+  ) {
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final tx = s[o + 4], ty = s[o + 5];
+    final flips = ta * td - tb * tc < 0;
+    final count = xy.length ~/ 2;
+    for (var k = 0; k < starts.length; k++) {
+      final start = starts[k];
+      final end = k + 1 < starts.length ? starts[k + 1] : count;
+      // The ring in layer space, repeated points dropped.
+      final ring = <double>[];
+      for (var i = start; i < end; i++) {
+        final x = xy[i * 2], y = xy[i * 2 + 1];
+        final lx = ta * x + tc * y + tx, ly = tb * x + td * y + ty;
+        final n = ring.length;
+        if (n >= 2 && ring[n - 2] == lx && ring[n - 1] == ly) continue;
+        ring
+          ..add(lx)
+          ..add(ly);
+      }
+      while (ring.length >= 4 &&
+          ring[0] == ring[ring.length - 2] &&
+          ring[1] == ring[ring.length - 1]) {
+        ring.length -= 2;
+      }
+      final points = ring.length ~/ 2;
+      if (points < 3) continue;
+      var area = 0.0;
+      for (var i = 0; i < points; i++) {
+        final j = (i + 1) % points;
+        area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+      }
+      // Outward is right of travel (y up) when the fill is on the left.
+      final right = resolved ? !flips : area > 0;
+      final normals = Float64List(points * 2);
+      for (var i = 0; i < points; i++) {
+        final j = (i + 1) % points;
+        var dx = ring[j * 2] - ring[i * 2],
+            dy = ring[j * 2 + 1] - ring[i * 2 + 1];
+        final length = math.sqrt(dx * dx + dy * dy);
+        dx /= length;
+        dy /= length;
+        normals[i * 2] = right ? dy : -dy;
+        normals[i * 2 + 1] = right ? -dx : dx;
+      }
+      // Mitered normals at each point, at most four times as long.
+      final miters = Float64List(points * 2);
+      for (var i = 0; i < points; i++) {
+        final p = (i + points - 1) % points;
+        final ax = normals[p * 2], ay = normals[p * 2 + 1];
+        final bx = normals[i * 2], by = normals[i * 2 + 1];
+        var mx = ax + bx, my = ay + by;
+        final ml = math.sqrt(mx * mx + my * my);
+        if (ml < 1e-6) {
+          (mx, my) = (bx, by);
+        } else {
+          mx /= ml;
+          my /= ml;
+          final scale = 1 / math.max(mx * bx + my * by, 0.25);
+          mx *= scale;
+          my *= scale;
+        }
+        miters[i * 2] = mx;
+        miters[i * 2 + 1] = my;
+      }
+      for (var i = 0; i < points; i++) {
+        final j = (i + 1) % points;
+        records.add(
+          texture: null,
+          filter: CanvasFilter.linear,
+          blendMode: _blendMode,
+          hasScissor: s[o + 6] <= s[o + 8],
+          scissorLeft: s[o + 6],
+          scissorTop: s[o + 7],
+          scissorRight: s[o + 8],
+          scissorBottom: s[o + 9],
+          axX: ring[j * 2] - ring[i * 2],
+          axY: ring[j * 2 + 1] - ring[i * 2 + 1],
+          ayX: 0,
+          ayY: 0,
+          originX: ring[i * 2],
+          originY: ring[i * 2 + 1],
+          u0: miters[i * 2],
+          v0: miters[i * 2 + 1],
+          u1: miters[j * 2],
+          v1: miters[j * 2 + 1],
+          r: color.r * s[o + 10],
+          g: color.g * s[o + 11],
+          b: color.b * s[o + 12],
+          a: color.a * s[o + 13],
+          flags: kQuadFlagSolid | kQuadFlagEdgeRamp,
+        );
+      }
+    }
   }
 
   // Draws [drawn]'s path from the raster atlas at [bucket], filled or
@@ -1637,7 +1748,13 @@ final class _DrawnPath {
   final List<PathContour>? contours;
   double fillScale = double.nan;
   bool fillEvenOdd = false;
-  ({List<Float64List> vertices, List<Int32List> triangles})? fill;
+  ({
+    List<Float64List> vertices,
+    List<Int32List> triangles,
+    List<List<int>> rings,
+    bool resolved,
+  })?
+  fill;
   Object? strokeKey;
   Float64List? stroke;
 }

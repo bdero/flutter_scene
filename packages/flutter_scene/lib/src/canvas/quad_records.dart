@@ -42,6 +42,12 @@ const int kQuadFlagMipmapped = 4;
 /// as positions rather than an origin and edges. Triangles are solid.
 const int kQuadFlagTriangle = 8;
 
+/// Record flag for an edge ramp: a solid quad along an edge from its origin
+/// by its first edge, its far side pushed one device pixel out along the
+/// normals its uv holds at the two ends, its coverage fading from one at
+/// the edge to zero there.
+const int kQuadFlagEdgeRamp = 32;
+
 /// Record flag for sampling only inside the record's source rect, its uvs
 /// clamped half a texel in, as Flutter's strict source rect constraint does.
 const int kQuadFlagStrict = 16;
@@ -402,6 +408,19 @@ final class QuadRecordList {
         dst[w + 5] = b * ox + d * oy + ty;
         switch (from.kind) {
           case CanvasRecordKind.quad || CanvasRecordKind.textAtlas:
+            // An edge ramp's normals turn with the edge, keeping their
+            // length, which sets the miter.
+            if ((src[o + 6].toInt() & kQuadFlagEdgeRamp) != 0) {
+              for (var k = 8; k < 12; k += 2) {
+                final nx = src[o + k], ny = src[o + k + 1];
+                final mx = a * nx + c * ny, my = b * nx + d * ny;
+                final ml = math.sqrt(mx * mx + my * my);
+                final nl = math.sqrt(nx * nx + ny * ny);
+                final f = ml > 0 ? nl / ml : 0.0;
+                dst[w + k] = mx * f;
+                dst[w + k + 1] = my * f;
+              }
+            }
             if (from.preventOverdraw) {
               dst[w + 7] = src[o + 7] + depthBase;
               if (dst[w + 7] > _overdrawDepth) _overdrawDepth = dst[w + 7];

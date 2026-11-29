@@ -17,7 +17,7 @@ text_info;
 
 in vec2 v_uv;
 in vec4 v_color;
-in vec3 v_mode;
+in vec4 v_mode;
 // Planar view depth, read only by the depth prepass output.
 in float v_view_depth;
 // Unused here; declared so the motion varyings after it keep their

@@ -373,9 +373,17 @@ final class _Segment {
 /// The triangles filling [polygons] (flattened contours, as (x, y) pairs)
 /// under the even-odd rule when [evenOdd], else non-zero: as they are when
 /// their bounds do not overlap, else resolved into rings with holes first.
-/// Each triangle list indexes the vertex list beside it. Null when the fill
-/// cannot be triangulated, or would resolve more than [maxResolvedVertices].
-({List<Float64List> vertices, List<Int32List> triangles})? fillTriangles(
+/// Each triangle list indexes the vertex list beside it, and [rings] gives
+/// where each vertex list's rings start; resolved rings keep the filled side
+/// on their left (y up), as [resolved] says. Null when the fill cannot be
+/// triangulated, or would resolve more than [maxResolvedVertices].
+({
+  List<Float64List> vertices,
+  List<Int32List> triangles,
+  List<List<int>> rings,
+  bool resolved,
+})?
+fillTriangles(
   List<Float64List> polygons, {
   required bool evenOdd,
   int maxResolvedVertices = 1024,
@@ -388,7 +396,14 @@ final class _Segment {
       triangles.add(t);
     }
     if (triangles.length == polygons.length) {
-      return (vertices: polygons, triangles: triangles);
+      return (
+        vertices: polygons,
+        triangles: triangles,
+        rings: [
+          for (final _ in polygons) const [0],
+        ],
+        resolved: false,
+      );
     }
   }
   var count = 0;
@@ -398,21 +413,23 @@ final class _Segment {
   if (count > maxResolvedVertices) return null;
   final rings = <Float64List>[];
   final triangles = <Int32List>[];
+  final starts = <List<int>>[];
   for (final p in resolveFill(polygons, evenOdd: evenOdd)) {
     final xy = Float64List(
       p.outer.length + p.holes.fold(0, (n, h) => n + h.length),
     )..setAll(0, p.outer);
-    final starts = <int>[];
+    final holes = <int>[];
     var o = p.outer.length;
     for (final hole in p.holes) {
-      starts.add(o ~/ 2);
+      holes.add(o ~/ 2);
       xy.setAll(o, hole);
       o += hole.length;
     }
     rings.add(xy);
-    triangles.add(triangulatePolygonWithHoles(xy, starts));
+    starts.add([0, ...holes]);
+    triangles.add(triangulatePolygonWithHoles(xy, holes));
   }
-  return (vertices: rings, triangles: triangles);
+  return (vertices: rings, triangles: triangles, rings: starts, resolved: true);
 }
 
 // Whether the polygons' bounding boxes are pairwise disjoint, so their fills

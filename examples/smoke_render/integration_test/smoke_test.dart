@@ -3460,6 +3460,95 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // A path filled in a world layer of a scene without antialiasing has hard
+  // edges, and with smooth edges a ramp of partial coverage outside them.
+  // Runs alone with SMOKE_ONLY=canvas_smooth_edges.
+  testWidgets('drawPath smooths edges without multisampling', (tester) async {
+    if (_onlyScenes.isNotEmpty &&
+        !_onlyScenes.contains('canvas_smooth_edges')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    final disc = ui.Path()
+      ..addOval(const ui.Rect.fromLTWH(-100, -100, 200, 200));
+    Future<(int, double)> edge({required bool smooth}) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear
+        ..antiAliasingMode = AntiAliasingMode.none;
+      scene.add(
+        Node()
+          ..addComponent(CanvasLayer(space: CanvasSpace.world))
+          ..add(
+            Node2D()..addComponent(
+              DrawList2DComponent(
+                pixelsPerUnit: 100,
+                onDraw: (list) => list.drawPath(
+                  disc,
+                  const Color(0xFFFFFFFF),
+                  smoothEdges: smooth,
+                ),
+              ),
+            ),
+          ),
+      );
+      final camera = PerspectiveCamera(
+        position: vm.Vector3(0, 0, 6),
+        target: vm.Vector3.zero(),
+      );
+      final (rgba, width, height) = await _captureView(
+        tester,
+        scene,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      // Partial pixels anywhere, and where the 50% level falls against the
+      // true edge at the disc's right, in pixels.
+      final clip = viewProjection.transform(vm.Vector4(0, 0, 0, 1));
+      final cx = (clip.x / clip.w + 1) / 2 * width;
+      final cy = (1 - clip.y / clip.w) / 2 * height;
+      final rim = viewProjection.transform(vm.Vector4(1, 0, 0, 1));
+      final edgeX = (rim.x / rim.w + 1) / 2 * width;
+      var partial = 0;
+      for (var i = 0; i < width * height; i++) {
+        final v = rgba.getUint8(i * 4);
+        if (v > 8 && v < 247) partial++;
+      }
+      var half = double.nan;
+      final row = cy.floor();
+      var last = 255;
+      for (var x = (cx + (edgeX - cx) * 0.8).floor(); x < width; x++) {
+        final v = rgba.getUint8((row * width + x) * 4);
+        if (half.isNaN && v < 128 && last >= 128) {
+          half = x - (128 - v) / math.max(last - v, 1) - edgeX + 0.5;
+        }
+        last = v;
+      }
+      return (partial, half);
+    }
+
+    final (hard, hardHalf) = await edge(smooth: false);
+    final (soft, softHalf) = await edge(smooth: true);
+    debugPrint(
+      'SMOKE canvas_smooth_edges: partial pixels hard $hard soft $soft, '
+      'half level from the edge hard $hardHalf soft $softHalf',
+    );
+    // A capture finer than the render (a Retina Mac) averages even hard
+    // edges, so the ramp shows as many more partial pixels.
+    expect(soft, greaterThan(hard * 1.3));
+    expect(softHalf.abs(), lessThan(1.5));
+  });
+
   // Under TAA with object motion, a cut out sprite moving every frame draws
   // motion vectors, so its history follows it rather than trailing behind.
   // Runs alone with SMOKE_ONLY=canvas_motion.
