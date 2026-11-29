@@ -29,6 +29,11 @@ flutter create . --platforms=macos,ios,android,linux,windows
 flutter run -d macos --enable-flutter-gpu
 ```
 
+The background music demo downloads its track. On macOS the generated app
+is sandboxed without network access: add
+`<key>com.apple.security.network.client</key><true/>` to
+`macos/Runner/DebugProfile.entitlements` (and `Release.entitlements`).
+
 ### Web
 
 `web/` is committed: its `index.html` already loads SoLoud's web script
@@ -56,7 +61,9 @@ The engine runs with a 1024-frame mix buffer (about 23 ms at 44.1 kHz).
 | --- | --- | --- |
 | 3D position | Drag anywhere to move the siren. | Panning and distance attenuation of a looping sound, and the Doppler shift while it moves. The settings switch Doppler and looping, pick the rolloff model and set the minimum and maximum distance (the circles around the siren). |
 | Machine gun | Hold the mouse button. | Automatic fire at the pointer. The burst is one voice that SoLoud repeats by itself (`playRepeating`): each shot starts on its exact sample, whatever the frame rate and the mix buffer, and releasing the button lets the last shots ring out (`stopRepeating`). The low-latency switch restarts SoLoud with the render-ahead ring (1024 frames, 256-frame device period) and shows the latency SoLoud reports. |
-| Buses | Play the sounds, then move the sliders. | Ambience, effects and interface sounds on their own buses, each with its volume under the master's. |
+| Buses | Play the sounds, then move the sliders. | Ambience, effects and interface sounds on their own buses, each with its volume under the master's. Pause the game holds the ambience and effects buses while the interface keeps playing. Variation moves the pitch and lowers the volume of the shot and the click at random at each play. |
+| Background music | Press Play. | A track downloaded at run time (see the credits), streamed from a temporary file or held decoded in memory. It fades in and out, the bar shows the position and seeks, the loop region repeats from 0:10 to 0:20, and Duck dips the music bus for two seconds. |
+| Fades and oscillators | Press the buttons and the chips. | Volume fades and pitch glides on a looping sound, and the oscillators: tremolo (volume), auto-pan and vibrato (pitch). Each is one call, and SoLoud moves the value while it mixes. |
 
 ## Sounds
 
@@ -67,3 +74,7 @@ The sound files are in `assets/sounds/`. All of them are CC0.
 | `footstep.mp3` | [Footsteps single 13](https://sfxmint.com/sounds/footsteps-single-13), shortened; the interface click of the buses demo |
 | `gunshot.mp3` | [Impact gunshot 25](https://sfxmint.com/sounds/impact-gunshot-25), shortened |
 | `siren.mp3` | [Police siren (US)](https://sfxjar.com/police-siren/) |
+
+The background music demo downloads its track at run time; it is not in the
+repository: Bach, Goldberg Variations, Aria, Musopen recording, CC0 1.0, on
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Bach,_Goldberg_Variations,_Aria_(Musopen_version).ogg).

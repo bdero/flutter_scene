@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'audio_stack.dart';
 import 'demos/buses_demo.dart';
+import 'demos/fades_demo.dart';
 import 'demos/machine_gun_demo.dart';
+import 'demos/music_demo.dart';
 import 'demos/position_demo.dart';
 
 void main() => runApp(const AudioExampleApp());
@@ -31,7 +33,9 @@ class AudioExampleApp extends StatelessWidget {
 enum Demo {
   position('3D position'),
   machineGun('Machine gun'),
-  buses('Buses');
+  buses('Buses'),
+  music('Background music'),
+  fades('Fades and oscillators');
 
   const Demo(this.label);
 
@@ -42,6 +46,8 @@ enum Demo {
     position => PositionDemo(stack: stack),
     machineGun => MachineGunDemo(stack: stack),
     buses => BusesDemo(stack: stack),
+    music => MusicDemo(stack: stack),
+    fades => FadesDemo(stack: stack),
   };
 }
 
