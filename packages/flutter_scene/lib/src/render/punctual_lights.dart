@@ -26,7 +26,7 @@ import 'package:flutter_scene/src/render/spot_shadow.dart';
 /// lights; the fragment loop is dynamically bounded (every compiled dialect
 /// is GLSL ES 3.00 or newer), so this is purely the CPU-side list cap that
 /// bounds the per-object index buffer.
-const int kMaxPunctualLights = 16;
+const int kMaxPunctualLights = 64;
 
 /// The froxel path's per-froxel light budget, matching Filament's uint8
 /// ceiling. Wide enough that truncation is effectively out of the design

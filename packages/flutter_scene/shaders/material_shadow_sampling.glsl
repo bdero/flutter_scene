@@ -659,25 +659,76 @@ float EvaluateSpotCookie(int light_row, highp vec3 world_pos) {
 #endif  // punctual fetch helpers
 
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
+// Analytical receiver-plane depth gradient (dz/du, dz/dv) in spot-tile UV space
+// for a perspective shadow matrix `m`, NDC point `proj`, and smooth geometric
+// normal `n`. Keeps wide soft-shadow PCF kernels acne-free on tilted surfaces
+// without screen-derivative triangle seams.
+highp vec2 PerspectiveReceiverPlaneDepthSlope(highp mat4 m, highp vec3 proj,
+                                              vec3 n) {
+  highp vec3 r0 = vec3(m[0][0], m[1][0], m[2][0]);
+  highp vec3 r1 = vec3(m[0][1], m[1][1], m[2][1]);
+  highp vec3 r2 = vec3(m[0][2], m[1][2], m[2][2]);
+  highp vec3 r3 = vec3(m[0][3], m[1][3], m[2][3]);
+  highp vec3 gu = 0.5 * (r0 - proj.x * r3);
+  highp vec3 gv = 0.5 * (r1 - proj.y * r3);
+  highp vec3 gz = r2 - proj.z * r3;
+  highp float det = dot(cross(gu, gv), n);
+  if (abs(det) <= 1e-6) {
+    return vec2(0.0);
+  }
+  return clamp(
+      vec2(dot(cross(gz, gv), n), dot(cross(gu, gz), n)) / det,
+      vec2(-2.0), vec2(2.0));
+}
+
 // One shadow comparison tap for a spot: places the tile `uv` in the spot's
 // atlas tile `rect` (top-left xy, extent zw, in atlas UV) and returns 1 lit / 0
 // shadowed. `uv` is clamped to `bounds`, the tile's outermost texel centers,
-// so the kernel never reads a neighbouring tile (the atlas is
-// nearest-sampled, so there is no bilinear bleed once it stays inside).
-float SpotShadowTap(highp vec2 uv, highp vec4 rect, highp float receiver,
-                    highp vec2 bounds) {
-  highp vec2 atlas_uv = AtlasUv(clamp(uv, bounds.x, bounds.y), rect.xy, rect.zw);
-  return receiver <= textureLod(shadow_map, atlas_uv, 0.0).r ? 1.0 : 0.0;
+// so the kernel never reads a neighbouring tile.
+float SpotShadowTap(highp vec2 uv, highp vec2 offset, highp vec4 rect,
+                    highp float receiver, highp vec2 slope, highp vec2 bounds) {
+  highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
+  highp float tap_receiver =
+      receiver + clamp(dot(cuv - uv, slope), -0.02, 0.02);
+  highp vec2 atlas_uv = AtlasUv(cuv, rect.xy, rect.zw);
+  return tap_receiver <= textureLod(shadow_map, atlas_uv, 0.0).r ? 1.0 : 0.0;
+}
+
+// 2x2 bilinear PCF tap inside a spot shadow atlas tile. Clamps both texel
+// indices inside the tile so interpolation never bleeds across neighbours.
+float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
+                            highp float texel_size, highp float receiver,
+                            highp vec2 slope, highp vec2 bounds) {
+  highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
+  highp float tap_receiver =
+      receiver + clamp(dot(cuv - uv, slope), -0.02, 0.02);
+  highp vec2 tile_tex = vec2(cuv.x, 1.0 - cuv.y) / texel_size - vec2(0.5);
+  highp vec2 base = floor(tile_tex);
+  highp vec2 f = tile_tex - base;
+  highp vec2 max_idx = vec2(max(1.0 / texel_size - 1.0, 0.0));
+  highp vec2 idx0 = clamp(base, vec2(0.0), max_idx);
+  highp vec2 idx1 = clamp(base + vec2(1.0), vec2(0.0), max_idx);
+  highp vec2 u0 = rect.xy + (idx0 + vec2(0.5)) * texel_size * rect.zw;
+  highp vec2 u1 = rect.xy + (idx1 + vec2(0.5)) * texel_size * rect.zw;
+
+  highp float d00 = textureLod(shadow_map, vec2(u0.x, u0.y), 0.0).r;
+  highp float d10 = textureLod(shadow_map, vec2(u1.x, u0.y), 0.0).r;
+  highp float d01 = textureLod(shadow_map, vec2(u0.x, u1.y), 0.0).r;
+  highp float d11 = textureLod(shadow_map, vec2(u1.x, u1.y), 0.0).r;
+
+  float s00 = tap_receiver <= d00 ? 1.0 : 0.0;
+  float s10 = tap_receiver <= d10 ? 1.0 : 0.0;
+  float s01 = tap_receiver <= d01 ? 1.0 : 0.0;
+  float s11 = tap_receiver <= d11 ? 1.0 : 0.0;
+  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
 // Spot-shadow visibility (1 lit .. 0 shadowed) for the shadow-casting spot in
 // row `light_row`. Its world -> spot-clip matrix rides in the light's own
 // params row (texels 4-7), its atlas tile in texel 8, and its depth bias,
-// normal bias, softness, and inverse tile resolution in texel 9. A center tap
-// plus a per-fragment-rotated ring (radius from the softness) gives a soft
-// penumbra; a softness of 0 collapses the kernel to a hard edge. Fragments
-// outside the spot frustum read as lit (the cone attenuation already zeroed
-// them).
+// normal bias, softness, and inverse tile resolution in texel 9. A 5-tap probe
+// settles interior lit/shadowed pixels cheaply; penumbra pixels run an 8-tap
+// rotated bilinear Vogel disk with perspective receiver-plane depth slope bias.
 float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   highp mat4 m = mat4(FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
                 FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
@@ -693,35 +744,44 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
       proj.z > 1.0) {
     return 1.0;
   }
-  highp float half_texel = 0.5 * params.w;
+  highp float texel_size = params.w;
+  highp float half_texel = 0.5 * texel_size;
   highp vec2 bounds = vec2(half_texel, 1.0 - half_texel);
   highp float receiver = proj.z - params.x;
   // Penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
   highp float radius = params.z * 0.004;
+  if (radius <= 0.0) {
+    return SpotShadowTap(uv, vec2(0.0), rect, receiver, vec2(0.0), bounds);
+  }
+  highp vec2 slope = PerspectiveReceiverPlaneDepthSlope(m, proj, normal);
 
-  // A per-fragment rotation hides the ring pattern as a smooth edge. The ring
-  // is eight taps 45 degrees apart, so one cosine and sine place all of them.
+  // Per-fragment rotation breaks up kernel banding across wide penumbras.
   highp float noise = fract(
       52.9829189 *
       fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float base = noise * 6.28318530718;
   highp vec2 a = vec2(cos(base), sin(base)) * radius;
-  highp vec2 b = vec2(a.x - a.y, a.x + a.y) * 0.70710678;
-  // The center and the four axis taps first. Most fragments are fully lit or
-  // fully shadowed, so the diagonal taps only run where these disagree.
-  float lit = SpotShadowTap(uv, rect, receiver, bounds) +
-              SpotShadowTap(uv + a, rect, receiver, bounds) +
-              SpotShadowTap(uv - a, rect, receiver, bounds) +
-              SpotShadowTap(uv + vec2(-a.y, a.x), rect, receiver, bounds) +
-              SpotShadowTap(uv + vec2(a.y, -a.x), rect, receiver, bounds);
-  if (lit < 0.5 || lit > 4.5) {
-    return lit * 0.2;
+  // Probe center and four perimeter points first; skip the bilinear disk when
+  // all five agree.
+  float probe =
+      SpotShadowTap(uv, vec2(0.0), rect, receiver, slope, bounds) +
+      SpotShadowTap(uv, a, rect, receiver, slope, bounds) +
+      SpotShadowTap(uv, -a, rect, receiver, slope, bounds) +
+      SpotShadowTap(uv, vec2(-a.y, a.x), rect, receiver, slope, bounds) +
+      SpotShadowTap(uv, vec2(a.y, -a.x), rect, receiver, slope, bounds);
+  if (probe < 0.5 || probe > 4.5) {
+    return probe * 0.2;
   }
-  lit += SpotShadowTap(uv + b, rect, receiver, bounds) +
-         SpotShadowTap(uv - b, rect, receiver, bounds) +
-         SpotShadowTap(uv + vec2(-b.y, b.x), rect, receiver, bounds) +
-         SpotShadowTap(uv + vec2(b.y, -b.x), rect, receiver, bounds);
-  return lit / 9.0;
+  // 8-tap rotated bilinear Vogel disk for smooth, acne-free penumbras.
+  float lit = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float r = sqrt((float(i) + 0.5) / 8.0) * radius;
+    float theta = float(i) * 2.39996323 + base;
+    lit += SpotShadowTapBilinear(
+        uv, vec2(cos(theta), sin(theta)) * r, rect, texel_size, receiver,
+        slope, bounds);
+  }
+  return lit * 0.125;
 }
 
 // Number of ring taps around the center for the point-shadow PCF.

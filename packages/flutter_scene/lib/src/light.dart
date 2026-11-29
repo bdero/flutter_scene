@@ -1072,13 +1072,13 @@ class SphereAreaLight {
   int channelMask;
 }
 
-/// A linear capsule/tube area light extending along the owning node's local X
-/// axis with total segment length [length] and tube cross-section [radius].
+/// A linear cylindrical tube area light extending along the owning node's local
+/// X axis with total segment length [length] and tube cross-section [radius].
 ///
-/// Shaded analytically with Karis (2013) segment Most Representative Point
-/// specular and segment diffuse integration, riding the shared punctual-light
-/// table with zero extra texture samplers or LUT reads. Attach one through
-/// `TubeAreaLightComponent`.
+/// Shaded analytically with linearly transformed cosines (Heitz et al. 2016)
+/// cylindrical line integration for both diffuse and specular lobes, riding the
+/// shared punctual-light table and LTC LUT with no extra texture samplers.
+/// Attach one through `TubeAreaLightComponent`.
 /// {@category Lighting and environment}
 class TubeAreaLight {
   /// Creates a [TubeAreaLight].
