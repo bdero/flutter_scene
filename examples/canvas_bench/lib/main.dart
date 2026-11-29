@@ -786,6 +786,42 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // The raster lane accumulated on the GPU against the CPU accumulator: the
+  // same exact area coverage, so they should agree but for rounding.
+  {
+    final paths = _benchPaths();
+    void rasterPaths(Canvas canvas, {required bool gpu}) {
+      DrawList2D.rasterizeOnGpu = gpu;
+      _list.reset();
+      for (final (path, paint) in paths) {
+        _list.drawPath(
+          path,
+          paint.color,
+          strokeWidth: paint.style == PaintingStyle.stroke
+              ? paint.strokeWidth
+              : null,
+          join: paint.strokeJoin,
+          cap: paint.strokeCap,
+          raster: true,
+        );
+      }
+      _renderer.render(
+        _list,
+        canvas,
+        Offset.zero & _paritySize,
+        pixelRatio: 1,
+        clearColor: const Color(0xFF2A2F3A),
+      );
+      DrawList2D.rasterizeOnGpu = true;
+    }
+
+    await _compare(
+      'raster_gpu_vs_cpu',
+      (canvas) => rasterPaths(canvas, gpu: false),
+      (canvas) => rasterPaths(canvas, gpu: true),
+    );
+  }
+
   // A curved path whose geometry changes every frame: its recoveries never
   // finish, and after a few frames the adapter stops spending its budget on
   // them.

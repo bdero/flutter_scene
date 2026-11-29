@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart' show internal;
 
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
+import 'package:flutter_scene/src/canvas/coverage_atlas.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/polygon_fill.dart';
 import 'package:flutter_scene/src/canvas/path_atlas.dart';
@@ -586,6 +589,10 @@ final class DrawList2D {
     );
   }
 
+  /// Whether [drawPath]'s raster lane accumulates coverage on the GPU, into
+  /// half-float atlas pages, rather than on the CPU.
+  static bool rasterizeOnGpu = true;
+
   /// Device pixels one list unit covers before the list's transform, which
   /// sets how finely [drawPath] flattens curves: the target's pixel ratio
   /// for a list in logical pixels, or a world layer's pixels per unit.
@@ -833,35 +840,59 @@ final class DrawList2D {
     final width = strokeWidth == null
         ? 0.0
         : math.max(strokeWidth, kMinStrokePixels / basis);
-    final entry = PathAtlas.instance.lookup(
-      path,
-      strokeWidth == null ? 'fill' : (width, join, cap, miterLimit),
-      bucket,
-      () => strokeWidth == null
-          ? [for (final c in contours) flattenContour(c, bucket)]
-          : _stripTriangles(
-              strokeContours(
-                contours,
-                width: width,
-                join: join,
-                cap: cap,
-                miterLimit: miterLimit,
-                scale: bucket,
-              ),
+    final key = strokeWidth == null ? 'fill' : (width, join, cap, miterLimit);
+    List<Float64List> outline() => strokeWidth == null
+        ? [for (final c in contours) flattenContour(c, bucket)]
+        : _stripTriangles(
+            strokeContours(
+              contours,
+              width: width,
+              join: join,
+              cap: cap,
+              miterLimit: miterLimit,
+              scale: bucket,
             ),
-      evenOdd: evenOdd,
-    );
-    if (entry == null) return false;
+          );
     final alpha = strokeWidth == null
         ? color.a
         : color.a * strokeAlphaCoverage(strokeWidth, basis);
-    final b = entry.bounds;
+    final gpuEntry = rasterizeOnGpu && canvasShadersReady()
+        ? CoverageAtlas.instance.lookup(
+            path,
+            key,
+            bucket,
+            outline,
+            evenOdd: evenOdd,
+          )
+        : null;
+    final gpu.Texture texture;
+    final int x, y, w, h;
+    final ui.Rect b;
+    var flags = 0;
+    if (gpuEntry != null) {
+      texture = gpuEntry.page.texture;
+      (x, y, w, h) = (gpuEntry.x, gpuEntry.y, gpuEntry.width, gpuEntry.height);
+      b = gpuEntry.bounds;
+      flags = kQuadFlagCoverage | (evenOdd ? kQuadFlagEvenOdd : 0);
+    } else {
+      final entry = PathAtlas.instance.lookup(
+        path,
+        key,
+        bucket,
+        outline,
+        evenOdd: evenOdd,
+      );
+      if (entry == null) return false;
+      texture = entry.page.texture;
+      (x, y, w, h) = (entry.x, entry.y, entry.width, entry.height);
+      b = entry.bounds;
+    }
     drawTextureRectComponents(
-      entry.page.texture,
-      entry.x.toDouble(),
-      entry.y.toDouble(),
-      (entry.x + entry.width).toDouble(),
-      (entry.y + entry.height).toDouble(),
+      texture,
+      x.toDouble(),
+      y.toDouble(),
+      (x + w).toDouble(),
+      (y + h).toDouble(),
       b.left,
       b.top,
       b.right,
@@ -871,6 +902,7 @@ final class DrawList2D {
       b: color.b,
       a: alpha,
       premultiplied: true,
+      extraFlags: flags,
     );
     return true;
   }
@@ -1577,6 +1609,7 @@ final class DrawList2D {
     bool premultiplied = false,
     CanvasFilter filter = CanvasFilter.linear,
     bool strict = false,
+    int extraFlags = 0,
   }) {
     final iw = 1.0 / texture.width;
     final ih = 1.0 / texture.height;
@@ -1596,7 +1629,9 @@ final class DrawList2D {
       b: b,
       a: a,
       flags:
-          _textureFlags(premultiplied, filter) | (strict ? kQuadFlagStrict : 0),
+          _textureFlags(premultiplied, filter) |
+          (strict ? kQuadFlagStrict : 0) |
+          extraFlags,
     );
   }
 

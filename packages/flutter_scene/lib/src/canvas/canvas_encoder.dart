@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
+import 'package:flutter_scene/src/canvas/coverage_atlas.dart';
 import 'package:flutter_scene/src/canvas/path_atlas.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
@@ -422,6 +423,7 @@ final class CanvasEncoder {
   static void prepare() {
     GradientRamps.instance.flush();
     PathAtlas.instance.flush();
+    CoverageAtlas.instance.flush();
     GlyphAtlas.instance.flush();
     CurveGlyphCache.instance.flush();
     BitmapGlyphCache.instance.flush();

@@ -162,5 +162,13 @@
   "CanvasGlyphVelocityVertex": {
     "type": "vertex",
     "file": "shaders/flutter_scene_canvas_glyph_velocity.vert"
+  },
+  "CanvasCoverageVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_coverage.vert"
+  },
+  "CanvasCoverageFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_canvas_coverage.frag"
   }
 }

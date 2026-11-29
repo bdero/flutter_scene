@@ -28,7 +28,8 @@ out vec2 v_uv;
 out vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
 // texture that needs premultiplying, z is 1 to sample mipmapped, w the
-// coverage an edge ramp fades to (1 elsewhere).
+// coverage an edge ramp fades to (1 elsewhere), or -1 and -2 for a coverage
+// atlas texture filled non-zero and even-odd.
 out vec4 v_mode;
 // Planar view depth, read only by the depth prepass fragment. Declared after
 // the varyings every fragment reads so theirs keep their locations.
@@ -93,8 +94,11 @@ vec2 CanvasQuadVertex() {
   v_view_depth = dot(canvas_info.depth_row, vec4(p, 0.0, 1.0));
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
+  float coverage = mod(floor(flags * 0.015625), 2.0) *
+                   (1.0 + mod(floor(flags * 0.0078125), 2.0));
   v_mode = vec4(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
-                mod(floor(flags * 0.25), 2.0), 1.0 - ramp * corner.y);
+                mod(floor(flags * 0.25), 2.0),
+                coverage > 0.5 ? -coverage : 1.0 - ramp * corner.y);
   v_uv_rect = mod(floor(flags * 0.0625), 2.0) > 0.5
                   ? vec4(min(i_uv.xy, i_uv.zw), max(i_uv.xy, i_uv.zw))
                   : vec4(-1e9, -1e9, 1e9, 1e9);

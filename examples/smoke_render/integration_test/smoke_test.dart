@@ -3479,7 +3479,10 @@ void main() {
 
     final disc = ui.Path()
       ..addOval(const ui.Rect.fromLTWH(-100, -100, 200, 200));
-    Future<(int, double)> edge({required bool smooth}) async {
+    Future<(int, double)> edge({
+      required bool smooth,
+      bool raster = false,
+    }) async {
       final scene = Scene()
         ..environment = EnvironmentMap.empty()
         ..toneMapping = ToneMappingMode.linear
@@ -3495,6 +3498,7 @@ void main() {
                   disc,
                   const Color(0xFFFFFFFF),
                   smoothEdges: smooth,
+                  raster: raster,
                 ),
               ),
             ),
@@ -3539,10 +3543,15 @@ void main() {
 
     final (hard, hardHalf) = await edge(smooth: false);
     final (soft, softHalf) = await edge(smooth: true);
+    // The raster lane's exact area coverage, accumulated on the GPU.
+    final (exact, exactHalf) = await edge(smooth: false, raster: true);
     debugPrint(
-      'SMOKE canvas_smooth_edges: partial pixels hard $hard soft $soft, '
-      'half level from the edge hard $hardHalf soft $softHalf',
+      'SMOKE canvas_smooth_edges: partial pixels hard $hard soft $soft '
+      'raster $exact, half level from the edge hard $hardHalf soft '
+      '$softHalf raster $exactHalf',
     );
+    expect(exact, greaterThan(hard * 1.3));
+    expect(exactHalf.abs(), lessThan(1.0));
     // A capture finer than the render (a Retina Mac) averages even hard
     // edges, so the ramp shows as many more partial pixels.
     expect(soft, greaterThan(hard * 1.3));

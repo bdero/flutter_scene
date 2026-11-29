@@ -40,9 +40,18 @@ vec4 CanvasQuadColor() {
   vec2 uv = clamp(v_uv, v_uv_rect.xy + half_texel,
                   max(v_uv_rect.zw - half_texel, v_uv_rect.xy + half_texel));
   vec4 texel = textureLod(sprite_texture, uv, lod * step(0.5, v_mode.z));
+  // A coverage atlas texel holds winding-weighted area, which the fill
+  // rule turns into coverage of white.
+  float fade = v_mode.w;
+  if (fade < -0.5) {
+    float area = abs(texel.r);
+    texel = vec4(fade < -1.5 ? 1.0 - abs(mod(area, 2.0) - 1.0)
+                              : min(area, 1.0));
+    fade = 1.0;
+  }
   texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y));
   texel = mix(texel, vec4(1.0), step(0.5, v_mode.x));
-  return texel * v_color * v_mode.w;
+  return texel * v_color * fade;
 }
 
 #ifdef CANVAS_QUAD_CUTOUT

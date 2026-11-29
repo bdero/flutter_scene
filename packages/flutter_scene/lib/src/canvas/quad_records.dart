@@ -48,6 +48,13 @@ const int kQuadFlagTriangle = 8;
 /// the edge to zero there.
 const int kQuadFlagEdgeRamp = 32;
 
+/// Record flag for a coverage atlas texture: its red channel holds winding
+/// weighted area, filled non-zero, or even-odd with [kQuadFlagEvenOdd].
+const int kQuadFlagCoverage = 64;
+
+/// With [kQuadFlagCoverage], fills the coverage even-odd.
+const int kQuadFlagEvenOdd = 128;
+
 /// Record flag for sampling only inside the record's source rect, its uvs
 /// clamped half a texel in, as Flutter's strict source rect constraint does.
 const int kQuadFlagStrict = 16;
