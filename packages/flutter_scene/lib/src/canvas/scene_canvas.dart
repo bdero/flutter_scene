@@ -1732,7 +1732,10 @@ final class SceneCanvas implements ui.Canvas {
   // or null when it can.
   // TODO(scene-canvas-tessellated-shapes): draw circles in the blend modes
   // that change the destination under a zero source (modulate, srcIn and the
-  // like) on the ring the engine tessellates around them, not the quad.
+  // like) on the polygon the engine tessellates. A per-pixel clip to it
+  // matches inside but leaves its rim up to 63 levels off, since the engine
+  // multisamples that edge; mark the strip in the stencil, then draw the
+  // circle where marked.
   SceneCanvasFallback? _shapeBlocker(ui.Paint paint) {
     final blocker = _gpuBlocker(paint);
     if (blocker != null) return blocker;
