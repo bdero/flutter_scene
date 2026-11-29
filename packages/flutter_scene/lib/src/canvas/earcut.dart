@@ -17,7 +17,21 @@ final class _Node {
   late _Node prev;
   late _Node next;
   bool steiner = false;
+
+  /// The position along the z-order curve, and the neighbors along it, for
+  /// large rings (see _indexCurve).
+  int? z;
+  _Node? prevZ;
+  _Node? nextZ;
 }
+
+// Rings with more vertices than this test ears against the vertices near
+// them along a z-order curve instead of against every vertex.
+const int _hashThreshold = 80;
+
+// The ring's bounds, scaled so z-order coordinates span 15 bits; inverse
+// size zero means no hashing.
+double _minX = 0, _minY = 0, _invSize = 0;
 
 /// Triangulates the polygon whose rings are the (x, y) pairs in [xy]: the
 /// outer ring first, then each hole starting at the vertex index in
@@ -26,8 +40,6 @@ final class _Node {
 /// Returns the triangles as index triples into the vertices, each wound
 /// counterclockwise in a y-up frame (clockwise on a y-down screen). Rings
 /// should not cross each other; holes may touch the outer ring.
-// TODO(text-earcut-zorder): order ear tests by a z-order curve above about
-// 80 vertices, which keeps large polygons near linear.
 Int32List triangulatePolygonWithHoles(
   Float64List xy, [
   List<int> holeStarts = const [],
@@ -40,6 +52,21 @@ Int32List triangulatePolygonWithHoles(
     return Int32List(0);
   }
   if (holeStarts.isNotEmpty) outer = _eliminateHoles(xy, holeStarts, outer);
+  _invSize = 0;
+  if (vertexCount > _hashThreshold) {
+    var minX = xy[0], minY = xy[1], maxX = xy[0], maxY = xy[1];
+    for (var i = 2; i < outerEnd * 2; i += 2) {
+      final x = xy[i], y = xy[i + 1];
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    _minX = minX;
+    _minY = minY;
+    final size = maxX - minX > maxY - minY ? maxX - minX : maxY - minY;
+    _invSize = size != 0 ? 32767 / size : 0;
+  }
   // Ears are clipped only where _area is negative, which is counterclockwise
   // with y up.
   _earcut(outer, out, 0);
@@ -92,11 +119,13 @@ _Node _filterPoints(_Node start, [_Node? end]) {
 
 void _earcut(_Node? ear, List<int> out, int pass) {
   if (ear == null) return;
+  final hashed = _invSize != 0;
+  if (pass == 0 && hashed) _indexCurve(ear);
   var current = ear;
   var stop = ear;
   while (!identical(current.prev, current.next)) {
     final prev = current.prev, next = current.next;
-    if (_isEar(current)) {
+    if (hashed ? _isEarHashed(current) : _isEar(current)) {
       out
         ..add(prev.i)
         ..add(current.i)
@@ -133,6 +162,121 @@ bool _isEar(_Node ear) {
     p = p.next;
   }
   return true;
+}
+
+// Whether [ear] is an ear, testing only the vertices whose z-order falls in
+// the range its bounds span, walking both ways from it.
+bool _isEarHashed(_Node ear) {
+  final a = ear.prev, b = ear, c = ear.next;
+  if (_area(a, b, c) >= 0) return false;
+  final x0 = _min3(a.x, b.x, c.x), y0 = _min3(a.y, b.y, c.y);
+  final x1 = _max3(a.x, b.x, c.x), y1 = _max3(a.y, b.y, c.y);
+  final minZ = _zOrder(x0, y0), maxZ = _zOrder(x1, y1);
+  bool blocks(_Node p) =>
+      p.x >= x0 &&
+      p.x <= x1 &&
+      p.y >= y0 &&
+      p.y <= y1 &&
+      !identical(p, a) &&
+      !identical(p, c) &&
+      _pointInTriangle(a.x, a.y, b.x, b.y, c.x, c.y, p.x, p.y) &&
+      _area(p.prev, p, p.next) >= 0;
+  var p = ear.prevZ, n = ear.nextZ;
+  while (p != null && p.z! >= minZ && n != null && n.z! <= maxZ) {
+    if (blocks(p) || blocks(n)) return false;
+    p = p.prevZ;
+    n = n.nextZ;
+  }
+  while (p != null && p.z! >= minZ) {
+    if (blocks(p)) return false;
+    p = p.prevZ;
+  }
+  while (n != null && n.z! <= maxZ) {
+    if (blocks(n)) return false;
+    n = n.nextZ;
+  }
+  return true;
+}
+
+double _min3(double a, double b, double c) =>
+    a < b ? (a < c ? a : c) : (b < c ? b : c);
+double _max3(double a, double b, double c) =>
+    a > b ? (a > c ? a : c) : (b > c ? b : c);
+
+// Links the ring's vertices along the z-order curve.
+void _indexCurve(_Node start) {
+  var p = start;
+  do {
+    p
+      ..z ??= _zOrder(p.x, p.y)
+      ..prevZ = p.prev
+      ..nextZ = p.next;
+    p = p.next;
+  } while (!identical(p, start));
+  p.prevZ!.nextZ = null;
+  p.prevZ = null;
+  _sortLinked(p);
+}
+
+// Sorts the z-order list by z with a bottom-up merge sort over the links.
+void _sortLinked(_Node? list) {
+  var inSize = 1;
+  int merges;
+  do {
+    var p = list;
+    list = null;
+    _Node? tail;
+    merges = 0;
+    while (p != null) {
+      merges++;
+      _Node? q = p;
+      var pSize = 0;
+      for (var i = 0; i < inSize; i++) {
+        pSize++;
+        q = q!.nextZ;
+        if (q == null) break;
+      }
+      var qSize = inSize;
+      while (pSize > 0 || (qSize > 0 && q != null)) {
+        final _Node e;
+        if (pSize != 0 && (qSize == 0 || q == null || p!.z! <= q.z!)) {
+          e = p!;
+          p = p.nextZ;
+          pSize--;
+        } else {
+          e = q!;
+          q = q.nextZ;
+          qSize--;
+        }
+        if (tail != null) {
+          tail.nextZ = e;
+        } else {
+          list = e;
+        }
+        e.prevZ = tail;
+        tail = e;
+      }
+      p = q;
+    }
+    tail!.nextZ = null;
+    inSize *= 2;
+  } while (merges > 1);
+}
+
+// The z-order (Morton) code of a point within the ring's bounds, 15 bits a
+// coordinate interleaved, which stays within 32 bits for the web.
+int _zOrder(double x, double y) {
+  var ix = ((x - _minX) * _invSize).toInt();
+  var iy = ((y - _minY) * _invSize).toInt();
+  ix = (ix | (ix << 8)) & 0x00FF00FF;
+  ix = (ix | (ix << 4)) & 0x0F0F0F0F;
+  ix = (ix | (ix << 2)) & 0x33333333;
+  ix = (ix | (ix << 1)) & 0x55555555;
+  iy = (iy | (iy << 8)) & 0x00FF00FF;
+  iy = (iy | (iy << 4)) & 0x0F0F0F0F;
+  iy = (iy | (iy << 2)) & 0x33333333;
+  iy = (iy | (iy << 1)) & 0x55555555;
+  return ix | (iy << 1);
 }
 
 _Node _cureLocalIntersections(_Node start, List<int> out) {
@@ -392,6 +536,8 @@ _Node _insert(int i, double x, double y, _Node? last) {
 void _remove(_Node p) {
   p.next.prev = p.prev;
   p.prev.next = p.next;
+  p.prevZ?.nextZ = p.nextZ;
+  p.nextZ?.prevZ = p.prevZ;
 }
 
 double _signedArea(Float64List xy, int start, int end) {
