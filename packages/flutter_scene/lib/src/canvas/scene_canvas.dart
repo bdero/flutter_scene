@@ -18,6 +18,8 @@ import 'package:vector_math/vector_math_64.dart' as vm;
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
 /// GPU.
+///
+/// {@category 2D}
 enum SceneCanvasFallback {
   /// A call with no GPU path yet (paths, pictures, shadows, vertices, rounded
   /// shapes), text the first frame it appears at a scale, or any call while
@@ -59,6 +61,8 @@ enum SceneCanvasFallback {
 }
 
 /// Counters for the last [SceneCanvas] frame.
+///
+/// {@category 2D}
 final class SceneCanvasStats {
   /// Calls drawn as GPU records.
   int gpuCalls = 0;
@@ -389,6 +393,8 @@ enum _EngineShapes {
 /// GPU content is limited to the area given to [begin]. Blend modes other than
 /// `srcOver` fall back, since a segment cannot read what the wrapped canvas
 /// holds beneath it.
+///
+/// {@category 2D}
 // TODO(scene-canvas-blend): accept destination-reading blend modes in the
 // first segment when the caller declares the area's backdrop.
 // TODO(scene-canvas-text): pack text rasterizations into shared pages so

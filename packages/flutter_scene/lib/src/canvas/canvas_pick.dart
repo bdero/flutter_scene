@@ -10,7 +10,8 @@ import 'package:flutter_scene/src/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A 2D drawable under a picked point (see [ScenePick2D.pick2D]).
-// TODO(canvas-barrel): export with the rest of the retained canvas.
+///
+/// {@category 2D}
 final class CanvasHit {
   CanvasHit({
     required this.drawable,
@@ -36,6 +37,8 @@ final class CanvasHit {
 }
 
 /// 2D picks against a scene's canvas layers.
+///
+/// {@category 2D}
 extension ScenePick2D on Scene {
   /// The topmost 2D drawable under [position], or null.
   ///

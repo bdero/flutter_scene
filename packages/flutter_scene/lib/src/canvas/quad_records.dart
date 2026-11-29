@@ -96,6 +96,8 @@ enum CanvasPixelMinimum {
 /// How a run samples its texture. [nearest] and [linear] read only the base
 /// level, as Flutter does for `FilterQuality.none` and `low`; [mipmapped]
 /// filters across the mip chain, for `medium` and `high`.
+///
+/// {@category 2D}
 enum CanvasFilter { nearest, linear, mipmapped }
 
 /// The render state shared by consecutive records. A record whose state
@@ -240,6 +242,124 @@ final class QuadRecordList {
     }
     _runCount = 0;
     _needsDepth = false;
+    _overdrawDepth = 0;
+    _version++;
+  }
+
+  // The largest overdraw-prevention depth so far, which records appended
+  // from another list start above.
+  double _overdrawDepth = 0;
+
+  /// Appends [source]'s records mapped by the affine transform taking (x, y)
+  /// to (a x + c y + tx, b x + d y + ty), their colors multiplied by
+  /// [modulate] (straight-alpha RGBA), keeping their order and run state.
+  ///
+  /// A scissor becomes the bounds of its transformed rect, which clips more
+  /// loosely than the source under rotation. Overdraw-prevented records keep
+  /// their order above the ones already here.
+  void appendTransformed(
+    QuadRecordList source, {
+    required double a,
+    required double b,
+    required double c,
+    required double d,
+    required double tx,
+    required double ty,
+    double mr = 1,
+    double mg = 1,
+    double mb = 1,
+    double ma = 1,
+  }) {
+    if (source.isEmpty) return;
+    final depthBase = _overdrawDepth;
+    final src = source._data;
+    for (var i = 0; i < source._runCount; i++) {
+      final from = source._runs[i];
+      if (from.count == 0) continue;
+      var left = 0.0, top = 0.0, right = 0.0, bottom = 0.0;
+      if (from.hasScissor) {
+        left = top = double.infinity;
+        right = bottom = double.negativeInfinity;
+        for (var corner = 0; corner < 4; corner++) {
+          final x = corner.isEven ? from.scissorLeft : from.scissorRight;
+          final y = corner < 2 ? from.scissorTop : from.scissorBottom;
+          final px = a * x + c * y + tx, py = b * x + d * y + ty;
+          if (px < left) left = px;
+          if (px > right) right = px;
+          if (py < top) top = py;
+          if (py > bottom) bottom = py;
+        }
+      }
+      final run = _runFor(
+        from.kind,
+        from.texture,
+        from.filter,
+        from.blendMode,
+        from.preventOverdraw,
+        from.hasScissor,
+        left,
+        top,
+        right,
+        bottom,
+        dataPage: from.dataPage,
+        blending: from.blending,
+      );
+      final slots = switch (from.kind) {
+        CanvasRecordKind.quad || CanvasRecordKind.textAtlas => 1,
+        _ => 2,
+      };
+      _reserve(from.count * slots);
+      for (var r = 0; r < from.count; r++) {
+        final o = (from.start + r * slots) * kQuadRecordFloats;
+        final w = _slots * kQuadRecordFloats;
+        _data.setRange(w, w + slots * kQuadRecordFloats, src, o);
+        final dst = _data;
+        final ax = src[o], ay = src[o + 1], bx = src[o + 2], by = src[o + 3];
+        final ox = src[o + 4], oy = src[o + 5];
+        final triangle =
+            from.kind == CanvasRecordKind.quad &&
+            (src[o + 6].toInt() & kQuadFlagTriangle) != 0;
+        // A triangle's axes hold its other two vertices.
+        final shift = triangle ? 1.0 : 0.0;
+        dst[w] = a * ax + c * ay + tx * shift;
+        dst[w + 1] = b * ax + d * ay + ty * shift;
+        dst[w + 2] = a * bx + c * by + tx * shift;
+        dst[w + 3] = b * bx + d * by + ty * shift;
+        dst[w + 4] = a * ox + c * oy + tx;
+        dst[w + 5] = b * ox + d * oy + ty;
+        switch (from.kind) {
+          case CanvasRecordKind.quad || CanvasRecordKind.textAtlas:
+            if (from.preventOverdraw) {
+              dst[w + 7] = src[o + 7] + depthBase;
+              if (dst[w + 7] > _overdrawDepth) _overdrawDepth = dst[w + 7];
+            }
+            // Premultiplied.
+            dst[w + 12] *= mr * ma;
+            dst[w + 13] *= mg * ma;
+            dst[w + 14] *= mb * ma;
+            dst[w + 15] *= ma;
+          case CanvasRecordKind.shape:
+            // Straight alpha.
+            dst[w + 8] *= mr;
+            dst[w + 9] *= mg;
+            dst[w + 10] *= mb;
+            dst[w + 11] *= ma;
+          case CanvasRecordKind.glyph || CanvasRecordKind.colorGlyph:
+            dst[w + 8] *= mr * ma;
+            dst[w + 9] *= mg * ma;
+            dst[w + 10] *= mb * ma;
+            dst[w + 11] *= ma;
+        }
+        _slots += slots;
+        _length++;
+        run.count++;
+      }
+      if (from.kind == CanvasRecordKind.glyph ||
+          from.kind == CanvasRecordKind.textAtlas) {
+        textContrast = source.textContrast;
+        textGamma = source.textGamma;
+      }
+    }
     _version++;
   }
 
@@ -304,6 +424,7 @@ final class QuadRecordList {
     d[o + 5] = originY;
     d[o + 6] = flags.toDouble();
     d[o + 7] = depth;
+    if (depth > _overdrawDepth) _overdrawDepth = depth;
     d[o + 8] = u0;
     d[o + 9] = v0;
     d[o + 10] = u1;

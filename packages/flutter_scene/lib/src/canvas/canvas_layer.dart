@@ -17,6 +17,8 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// It writes its quad records each frame, relative to the layer and with the
 /// node's inherited modulate applied.
+///
+/// {@category 2D}
 // TODO(canvas-retained-upload): keep a drawable's records between frames
 // and rewrite only what changed, uploading a static layer once.
 abstract class CanvasDrawable extends Component {
@@ -44,6 +46,8 @@ abstract class CanvasDrawable extends Component {
 }
 
 /// Where a [CanvasLayer] draws.
+///
+/// {@category 2D}
 enum CanvasSpace {
   /// Over the finished image, through a [Camera2D], after anti-aliasing and
   /// post processing, with no depth test and colors blended as authored.
@@ -67,6 +71,8 @@ enum CanvasSpace {
 /// Overlay layers draw in order of [layer], lowest first. 2D content with no
 /// `CanvasLayer` above it belongs to an implicit overlay layer 0 at the
 /// world's origin. The node's transform moves the whole layer.
+///
+/// {@category 2D}
 class CanvasLayer extends Component {
   /// Creates a layer drawn at [layer] in the layer order, following the
   /// camera by [followFactor], in [space].
@@ -193,6 +199,8 @@ class CanvasLayer extends Component {
 /// while no [CameraComponent] or explicit camera claims it, so 3D content
 /// renders through [camera] lined up with the 2D content. Its node's
 /// rotation is ignored.
+///
+/// {@category 2D}
 // TODO(camera2d-rotation): an option to follow the node's rotation.
 class Camera2D extends Component {
   /// Creates a camera at [zoom], with [pixelsPerUnit] or the default, whose

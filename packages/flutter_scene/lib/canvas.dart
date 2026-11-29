@@ -1,0 +1,28 @@
+/// Retained and immediate 2D for Flutter Scene.
+///
+/// - [Node2D] places content on its parent's XY plane, ordered by z index,
+///   y-sort and tree order.
+/// - [CanvasLayer] groups a subtree into one layer, drawn over the 3D view
+///   or standing in the 3D world, viewed through a [Camera2D].
+/// - [Sprite2D] draws a texture region, [Text2D] a text layout, and
+///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
+///   polygons and text.
+/// - [ScenePick2D] finds the 2D content under a point.
+/// - [SceneCanvas] runs existing `dart:ui` [Canvas] code on the GPU, and
+///   [CanvasRenderer] draws a [DrawList2D] into one.
+library;
+
+import 'dart:ui' show Canvas;
+
+export 'src/canvas/canvas_layer.dart'
+    show Camera2D, CanvasDrawable, CanvasLayer, CanvasSpace;
+export 'src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;
+export 'src/canvas/canvas_renderer.dart' show CanvasRenderer;
+export 'src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;
+export 'src/canvas/draw_list_2d_component.dart'
+    show DrawList2DComponent, Text2D;
+export 'src/canvas/node_2d.dart' show Node2D;
+export 'src/canvas/quad_records.dart' show CanvasFilter;
+export 'src/canvas/scene_canvas.dart'
+    show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
+export 'src/canvas/sprite_2d.dart' show Sprite2D;

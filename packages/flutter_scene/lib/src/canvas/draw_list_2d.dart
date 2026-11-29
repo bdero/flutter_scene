@@ -39,6 +39,8 @@ const double kDefaultTextContrast = 1.5;
 const double kDefaultTextGamma = 2.6;
 
 /// How [DrawList2D.drawText] draws glyphs.
+///
+/// {@category 2D}
 enum TextLane {
   /// The atlas for small text under a stable, screen-aligned scale, curves
   /// otherwise.
@@ -67,6 +69,14 @@ final class _TextRoute {
   final List<bool> atlas;
 }
 
+/// An immediate list of 2D draws: quads, sprites, shapes, polygons and
+/// text under a transform stack, tint, blend mode and rect clips, each
+/// call writing GPU records in painter order.
+///
+/// A list is drawn by a `DrawList2DComponent` in a canvas layer, by
+/// [CanvasRenderer] into a `dart:ui` canvas, or by [SceneCanvas].
+///
+/// {@category 2D}
 final class DrawList2D {
   DrawList2D({int initialCapacity = 256})
     : records = QuadRecordList(initialCapacity: initialCapacity) {
@@ -74,6 +84,7 @@ final class DrawList2D {
   }
 
   /// The records this list writes, in painter order.
+  @internal
   final QuadRecordList records;
 
   // The current transform (a, b, c, d, tx, ty), mapping (x, y) to
@@ -640,6 +651,12 @@ final class DrawList2D {
   double textContrast = kDefaultTextContrast;
   double textGamma = kDefaultTextGamma;
 
+  /// Whether [TextLane.auto] may draw small screen-aligned text from the
+  /// glyph atlas. Lists whose records are mapped again after recording, so
+  /// their units are not device pixels, turn it off and draw text from
+  /// curves at any scale.
+  bool atlasText = true;
+
   /// On-screen pixels per em at or below which [TextLane.auto] uses the
   /// atlas. A layout already on the atlas stays until [atlasLeavePpem].
   static const double atlasEnterPpem = 28;
@@ -682,7 +699,7 @@ final class DrawList2D {
         tb == 0 && tc == 0 && ta > 0 && (ta - td).abs() <= 1e-9 * ta;
     // Per run, whether it draws from the atlas.
     var route = _routes[layout];
-    if (screenAligned && lane == TextLane.auto) {
+    if (screenAligned && lane == TextLane.auto && atlasText) {
       route ??= _routes[layout] = _TextRoute(layout.runs.length);
       final last = route.scale;
       if (last == null || (ta - last).abs() <= 1e-9 * ta) {
@@ -703,7 +720,7 @@ final class DrawList2D {
     bool atlasFor(int run) => switch (lane) {
       TextLane.atlas => screenAligned,
       TextLane.curves => false,
-      TextLane.auto => screenAligned && route!.atlas[run],
+      TextLane.auto => atlasText && screenAligned && route!.atlas[run],
     };
 
     final hasScissor = s[o + 6] <= s[o + 8];

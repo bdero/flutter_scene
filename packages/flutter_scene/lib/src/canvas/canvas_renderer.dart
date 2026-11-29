@@ -28,6 +28,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// `clearColor`, not against what the canvas already holds beneath it. So
 /// `srcOver` content composites as expected, while a mode that reads the
 /// destination (`plus`, `modulate`, `dstOut`) only sees what this list drew.
+///
+/// {@category 2D}
 // TODO(canvas-pacing): hold the previous image when the GPU is
 // Scene.maxGpuFramesInFlight frames behind, as Scene.renderViews does.
 final class CanvasRenderer {

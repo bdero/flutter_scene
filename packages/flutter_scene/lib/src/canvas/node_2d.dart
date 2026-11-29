@@ -18,8 +18,8 @@ import 'package:vector_math/vector_math.dart';
 /// Ordering among 2D content ([zIndex], [zAsRelative], [ySort],
 /// [ySortOrigin], [sortGroup]) and [modulate] belong to the node, so they
 /// apply to everything it draws and, where noted, to its children.
-// TODO(canvas-barrel): export through a 2D barrel with the rest of the
-// retained canvas, each symbol with its doc category.
+///
+/// {@category 2D}
 base class Node2D extends Node {
   /// Creates a node at [position] with [rotation] (radians, counterclockwise),
   /// [scale] and [skew] (radians).

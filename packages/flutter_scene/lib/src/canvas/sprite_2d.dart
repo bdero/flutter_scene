@@ -13,6 +13,8 @@ import 'package:vector_math/vector_math.dart';
 /// It stands [size] units large, by default the region's pixels over
 /// [pixelsPerUnit], with [pivot] (fractions of the size from the bottom
 /// left, y up) at the node's origin.
+///
+/// {@category 2D}
 // TODO(sprite2d-atlas): take an atlas frame carrying the region, pivot,
 // trim and nine-slice borders.
 class Sprite2D extends CanvasDrawable {
