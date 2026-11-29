@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
@@ -546,6 +546,26 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
 
   bool _backgrounded = false;
 
+  // Stops and starts of the output device run one after the other. Each
+  // runs off the UI thread in flutter_soloud, and a start asked while a stop
+  // is still under way can be overtaken by it, which leaves the device
+  // stopped: an app sent to the background and brought straight back would
+  // stay silent.
+  Future<void> _deviceChange = Future<void>.value();
+
+  void _queueDeviceChange(Future<void> Function() change) {
+    _deviceChange = _deviceChange.then((_) async {
+      if (!_soloud.isInitialized) return;
+      try {
+        await change();
+      } on Object catch (error) {
+        debugPrint(
+          'SoloudAudioEngine: the output device change failed: $error',
+        );
+      }
+    });
+  }
+
   // Pausing the master bus silences every voice of the engine, also one
   // started while in the background, and leaves the pause state of each
   // voice alone, so a voice the app paused stays paused afterwards. The bus
@@ -558,12 +578,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
         if (_backgrounded) return;
         _backgrounded = true;
         _master._setSystemPaused(true);
-        unawaited(_soloud.stopAudioDevice(force: true));
+        _queueDeviceChange(() => _soloud.stopAudioDevice(force: true));
       case AppLifecycleState.resumed:
         if (!_backgrounded) return;
         _backgrounded = false;
         _master._setSystemPaused(false);
-        unawaited(_soloud.startAudioDevice());
+        _queueDeviceChange(_soloud.startAudioDevice);
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
     }
