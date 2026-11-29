@@ -1,10 +1,33 @@
 # Migrating to the right-handed world (0.25)
 
-flutter_scene 0.25 makes world space right-handed, matching glTF and `vector_math`. `+X` is right, `+Y` is up, `+Z` points toward the viewer, and cameras, lights, and `Node.forward` look along local `-Z`. A scene written for 0.24 renders as its horizontal mirror until it is converted. This guide lists what converts itself and what needs a change.
+flutter_scene 0.25 makes world space right-handed, matching `vector_math` and glTF. `+X` is right, `+Y` is up, `+Z` points toward the viewer, and cameras, lights, and `Node.forward` look along local `-Z`. A scene written for 0.24 renders as its horizontal mirror until it is converted. This guide lists what converts itself and what needs a change.
 
 ## Why
 
-glTF, the format most assets arrive in, is right-handed with `-Z` forward. So are `vector_math`'s view and projection helpers, the WebXR and OpenXR runtimes, Rapier physics, and SoLoud audio. In 0.24 every one of those boundaries needed a conversion. Imported models got a mirrored root node, XR poses and audio vectors were reflected, and math taken from almost any graphics reference came out backwards. Each conversion was a place for bugs to hide. Matching the convention everything else uses removes them, so models import as authored, XR poses pass straight through, and standard formulas work unchanged. The cost is a one-time migration, taken while the API is still pre-1.0.
+### vector_math is right-handed, and it is everywhere
+
+Every vector, quaternion, and matrix in flutter_scene, and in Flutter itself, is a `vector_math` type, and its helpers assume a right-handed world that looks along `-Z`.
+
+- `makeViewMatrix` and `setViewMatrix` aim the camera down `-Z`, building the view's Z axis as `eye - target`.
+- `setModelMatrix` and `setRotationMatrix` map an object's forward onto `-Z` and take its right as `forward.cross(up)`.
+- `makePerspectiveMatrix`, `makeFrustumMatrix`, `makeOrthographicMatrix`, `pickRay`, and `unproject` expect view space to look down `-Z`.
+- `Vector3.cross`, `Quaternion.axisAngle`, and `Matrix4.rotationY` follow the right-hand rule. `forward.cross(up)` is the right vector, and a positive yaw turns left, only when `+Z` points toward the viewer.
+
+0.24 took its left-handed, `+Z` forward world from the clip space of Metal and Impeller underneath it. The math library and the world disagreed, so standard formulas compiled, ran, and produced a mirror image.
+
+![The 0.24 and 0.25 axes. 0.24 points +Z into the screen; 0.25 points +Z toward the viewer and looks along -Z.](doc/migrating_to_0_25/handedness.svg)
+
+### The contradiction defeated coding agents
+
+Code written the standard way, by people and especially by coding agents, came out horizontally flipped almost every time. Agents learn graphics from material that is overwhelmingly right-handed, so a generated camera rig or procedural mesh assumed `-Z` forward. Right vectors pointed left, so the `A` and `D` keys and mouse look turned the wrong way, and textures read mirrored, which is glaring when they hold text. Warnings in code comments, the README, and the bundled agent skills did not fix it, because every example the agents learned from points the other way.
+
+![forward.cross(up) gives the left vector in 0.24 and the right vector in 0.25.](doc/migrating_to_0_25/cross_product.svg)
+
+![A sign built by agent-written code reads mirrored in 0.24 and correctly in 0.25.](doc/migrating_to_0_25/mirrored_text.svg)
+
+### The same fix as 0.23
+
+0.23 changed front faces to counter-clockwise for the same reason. Clockwise front faces were a quirk inherited from the engine flutter_scene grew out of, and once agent-written code became common, many shared demos showed inside-out geometry, since agents assume the counter-clockwise winding nearly every renderer uses. Matching the right-handed convention removes the last trap of this kind, so code written the standard way works the first time. It also lines up with glTF, WebXR and OpenXR, Rapier, and SoLoud, so the conversions at those boundaries disappear. The cost is a one-time migration, taken while the API is still pre-1.0.
 
 ## What converts itself
 
