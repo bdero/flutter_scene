@@ -3,6 +3,7 @@ import 'package:flutter_scene/src/audio/audio_attenuation.dart';
 import 'package:flutter_scene/src/audio/audio_bus.dart';
 import 'package:flutter_scene/src/audio/audio_clip.dart';
 import 'package:flutter_scene/src/audio/audio_engine.dart';
+import 'package:flutter_scene/src/audio/audio_variation.dart';
 import 'package:flutter_scene/src/audio/audio_voice.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -21,17 +22,11 @@ class SoundManager {
     AudioAttenuation? attenuation,
     AudioBus? bus,
   }) {
-    var pitch = 1.0;
-    if (pitchJitter > 0.0) {
-      pitch = 1.0 + (_rng.nextDouble() * 2.0 - 1.0) * pitchJitter;
-      pitch = pitch.clamp(0.5, 2.0);
-    }
-
     return engine.playOneShot(
       clip,
       position: position,
       volume: volume,
-      pitch: pitch,
+      pitch: AudioVariation.pitch(_rng, pitchJitter),
       attenuation: attenuation,
       bus: bus,
     );

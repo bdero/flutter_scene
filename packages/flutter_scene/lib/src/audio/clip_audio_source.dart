@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/audio/audio_attenuation.dart';
 import 'package:flutter_scene/src/audio/audio_bus.dart';
 import 'package:flutter_scene/src/audio/audio_clip.dart';
 import 'package:flutter_scene/src/audio/audio_source.dart';
+import 'package:flutter_scene/src/audio/audio_variation.dart';
 import 'package:flutter_scene/src/audio/audio_voice.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -30,6 +33,11 @@ class ClipAudioSource extends AudioSource {
     this.fadeOut = Duration.zero,
     double volume = 1.0,
     double pitch = 1.0,
+    this.volumeVariation = 0.0,
+    this.pitchVariation = 0.0,
+    List<AudioClip>? clips,
+    this.priority,
+    math.Random? random,
     bool positional = true,
     AudioAttenuation? attenuation,
     this.bus,
@@ -39,7 +47,9 @@ class ClipAudioSource extends AudioSource {
        _loopStart = loopStart,
        _loopEnd = loopEnd,
        _volume = volume,
-       _pitch = pitch {
+       _pitch = pitch,
+       clips = clips ?? [],
+       _random = random ?? math.Random() {
     this.positional = positional;
     if (attenuation != null) this.attenuation = attenuation;
   }
@@ -72,6 +82,32 @@ class ClipAudioSource extends AudioSource {
   /// Useful from serialized scenes, where bus objects cannot be
   /// referenced directly.
   String? busName;
+
+  /// How much each [play] may lower the volume, at random: `0.2` plays
+  /// between 80% and 100% of [volume]. With [pitchVariation] it keeps a
+  /// sound that repeats, such as a footstep, from sounding mechanical.
+  double volumeVariation;
+
+  /// How far each [play] may move the pitch, at random: `0.05` plays between
+  /// 95% and 105% of [pitch].
+  double pitchVariation;
+
+  /// Clips that [play] takes in turn, one per playback, instead of [clip]:
+  /// several recordings of the same sound. Empty by default. The source
+  /// does not dispose them.
+  List<AudioClip> clips;
+
+  /// What the voices of this source give up under load, or null for the
+  /// backend's choice (see `AudioVoice.priority`). Read at [play].
+  AudioPriority? priority;
+
+  final math.Random _random;
+  int _nextClip = 0;
+
+  // The random factors of the current playback, kept so that setting
+  // [volume] or [pitch] while it plays does not lose them.
+  double _volumeFactor = 1.0;
+  double _pitchFactor = 1.0;
 
   AudioClip? _clip;
   bool _ownsClip = false;
@@ -146,7 +182,7 @@ class ClipAudioSource extends AudioSource {
       return;
     }
     final engine = this.engine;
-    final clip = _clip;
+    final clip = clips.isEmpty ? _clip : clips[_nextClip % clips.length];
     if (engine == null || clip == null) {
       // Not ready yet (asset still loading, or mounted without an
       // engine). Remember the intent; onLoad retries.
@@ -155,10 +191,14 @@ class ClipAudioSource extends AudioSource {
     }
     _pendingPlay = false;
     _voice?.stop();
+    if (clips.isNotEmpty) _nextClip = (_nextClip + 1) % clips.length;
+    _volumeFactor = AudioVariation.volume(_random, volumeVariation);
+    _pitchFactor = AudioVariation.pitch(_random, pitchVariation);
     final fadesIn = fadeIn > Duration.zero;
     final voice = engine.createVoice(clip)
-      ..volume = fadesIn ? 0.0 : _volume
-      ..pitch = _pitch
+      ..volume = fadesIn ? 0.0 : _volume * _volumeFactor
+      ..pitch = _pitch * _pitchFactor
+      ..priority = priority
       ..looping = _looping
       ..setBus(bus ?? (busName != null ? engine.findBus(busName!) : null))
       ..setPositional(positional);
@@ -171,7 +211,7 @@ class ClipAudioSource extends AudioSource {
       );
     }
     voice.start();
-    if (fadesIn) voice.fadeVolume(_volume, fadeIn);
+    if (fadesIn) voice.fadeVolume(_volume * _volumeFactor, fadeIn);
     _voice = voice;
   }
 
@@ -214,7 +254,7 @@ class ClipAudioSource extends AudioSource {
   @override
   set volume(double value) {
     _volume = value;
-    _liveVoice?.volume = value;
+    _liveVoice?.volume = value * _volumeFactor;
   }
 
   double _pitch;
@@ -225,7 +265,7 @@ class ClipAudioSource extends AudioSource {
   @override
   set pitch(double value) {
     _pitch = value;
-    _liveVoice?.pitch = value;
+    _liveVoice?.pitch = value * _pitchFactor;
   }
 
   bool _looping;

@@ -49,6 +49,28 @@ abstract class AudioEngine extends Component {
   void fadeMasterVolume(double to, Duration duration) =>
       masterBus.fadeVolume(to, duration);
 
+  double _soundSpeed = 343.0;
+
+  /// The speed of sound in world units per second, which sets the strength
+  /// of the Doppler shift. The default, 343, is for a world in meters; a
+  /// world in centimeters needs 34300.
+  ///
+  /// It is also the limit of a believable motion: a listener or a source
+  /// that covers more than this in a frame was teleported, and gets no
+  /// velocity for that frame instead of a burst of Doppler shift.
+  double get soundSpeed => _soundSpeed;
+  set soundSpeed(double value) {
+    if (!(value > 0) || !value.isFinite) {
+      throw ArgumentError.value(value, 'soundSpeed', 'Must be positive.');
+    }
+    _soundSpeed = value;
+    onSoundSpeedChanged(value);
+  }
+
+  /// Backend hook receiving a new [soundSpeed].
+  @protected
+  void onSoundSpeedChanged(double speed) {}
+
   final Map<String, AudioBus> _buses = {};
 
   /// Creates a named mix bus routed into [parent] (the master bus when
@@ -109,7 +131,8 @@ abstract class AudioEngine extends Component {
 
   /// Plays [clip] once, fire and forget. With a [position] the sound is
   /// spatialized there (stationary); without one it plays flat. The
-  /// returned voice can adjust or stop the playback.
+  /// returned voice can adjust or stop the playback. [priority] is what the
+  /// voice gives up under load, or null for the backend's choice.
   AudioVoice playOneShot(
     AudioClip clip, {
     Vector3? position,
@@ -117,10 +140,12 @@ abstract class AudioEngine extends Component {
     double pitch = 1.0,
     AudioBus? bus,
     AudioAttenuation? attenuation,
+    AudioPriority? priority,
   }) {
     final voice = createVoice(clip);
     voice.volume = volume;
     voice.pitch = pitch;
+    voice.priority = priority;
     voice.setBus(bus);
     voice.setPositional(position != null);
     if (position != null) {
@@ -136,8 +161,9 @@ abstract class AudioEngine extends Component {
 
   static final AudioAttenuation _oneShotAttenuation = AudioAttenuation();
 
-  /// Plays [clip] as background music: flat (not spatialized) and, by
-  /// default, [looping]. The returned voice controls the playback.
+  /// Plays [clip] as background music: flat (not spatialized), at
+  /// [AudioPriority.high] and, by default, [looping]. The returned voice
+  /// controls the playback.
   ///
   /// With [loopStart] or [loopEnd] only that part of the clip repeats (see
   /// [AudioVoice.setLoopRegion]), so a track can carry its intro. With
@@ -159,6 +185,7 @@ abstract class AudioEngine extends Component {
     final voice = createVoice(clip)
       ..volume = fades ? 0.0 : volume
       ..looping = looping
+      ..priority = AudioPriority.high
       ..setBus(bus)
       ..setPositional(false);
     if (loopStart > Duration.zero || loopEnd != null) {
@@ -210,6 +237,7 @@ abstract class AudioEngine extends Component {
         listenerNode,
         position,
         deltaSeconds,
+        maxSpeed: _soundSpeed,
       );
       onSyncListener(position, forward, up, velocity);
     } else if (fallbackCamera != null) {
@@ -218,7 +246,11 @@ abstract class AudioEngine extends Component {
         position,
         fallbackCamera.forward,
         fallbackCamera.up,
-        _cameraVelocity.deriveFromPosition(position, deltaSeconds),
+        _cameraVelocity.deriveFromPosition(
+          position,
+          deltaSeconds,
+          maxSpeed: _soundSpeed,
+        ),
       );
     }
     onFrameCommit(deltaSeconds);

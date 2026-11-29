@@ -431,6 +431,67 @@ void main() {
     });
   });
 
+  test('a paused bus holds its voices, and the others play on', () async {
+    final sfx = engine.createBus('sfxPause');
+    final ui = engine.createBus('uiPause');
+    // One second of tone, played once.
+    final clip = await loadTone('pause');
+    final held = engine.playMusic(clip, bus: sfx, looping: false);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    sfx.pause();
+    expect(sfx.isPaused, isTrue);
+    expect(ui.isPaused, isFalse);
+    expect((await _capture()).level, lessThan(1e-4));
+
+    // Another bus plays on.
+    final other = engine.playMusic(clip, bus: ui);
+    expect((await _capture()).level, greaterThan(1e-3));
+    other.stop();
+
+    // Held for longer than the clip lasts: the voice has not ended, and
+    // keeps its own pause state.
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(held.isPlaying, isTrue);
+    expect(held.isPaused, isFalse);
+
+    sfx.resume();
+    expect(sfx.isPaused, isFalse);
+    expect((await _capture()).level, greaterThan(1e-3));
+    held.stop();
+  });
+
+  test('a priority overrides the voice policy', () async {
+    final clip = await loadTone('priority');
+    // A positional one-shot is expendable by default; high keeps it.
+    final kept =
+        engine.playOneShot(
+              clip,
+              position: Vector3(0, 0, -1),
+              priority: AudioPriority.high,
+            )
+            as SoloudAudioVoice;
+    expect(soloud.getProtectVoice(kept.handle!), isTrue);
+    kept.stop();
+
+    // A flat voice is protected by default; low gives that up, and ends
+    // the voice once it cannot be heard.
+    final dropped =
+        engine.playOneShot(clip, priority: AudioPriority.low)
+            as SoloudAudioVoice;
+    expect(soloud.getProtectVoice(dropped.handle!), isFalse);
+    dropped.volume = 0;
+    await _until(() => !dropped.isPlaying);
+    expect(dropped.isPlaying, isFalse);
+  });
+
+  test('the sound speed reaches SoLoud', () {
+    expect(soloud.get3dSoundSpeed(), 343);
+    engine.soundSpeed = 34300;
+    expect(soloud.get3dSoundSpeed(), 34300);
+    engine.soundSpeed = 343;
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');

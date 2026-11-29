@@ -65,6 +65,9 @@ import 'package:vector_math/vector_math.dart';
 /// * A non-positional voice (music, ambience, interface sounds) is never
 ///   stopped to make room.
 ///
+/// A voice with an `AudioVoice.priority` (also from
+/// `ClipAudioSource.priority`) follows that instead.
+///
 /// ## 3D updates
 ///
 /// By default every SoLoud 3D setter recomputes all the 3D voices before it
@@ -221,8 +224,17 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   }
 
   void _activate() {
-    _soloud.set3dAutoUpdate(false);
+    _soloud
+      ..set3dAutoUpdate(false)
+      ..set3dSoundSpeed(soundSpeed);
     _startBuses();
+  }
+
+  @override
+  void onSoundSpeedChanged(double speed) {
+    if (_ready.isCompleted && _soloud.isInitialized) {
+      _soloud.set3dSoundSpeed(speed);
+    }
   }
 
   @override
@@ -508,12 +520,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       case AppLifecycleState.paused || AppLifecycleState.hidden:
         if (_backgrounded) return;
         _backgrounded = true;
-        _master._setPaused(true);
+        _master._setSystemPaused(true);
         unawaited(_soloud.stopAudioDevice(force: true));
       case AppLifecycleState.resumed:
         if (!_backgrounded) return;
         _backgrounded = false;
-        _master._setPaused(false);
+        _master._setSystemPaused(false);
         unawaited(_soloud.startAudioDevice());
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         break;
@@ -621,7 +633,10 @@ class SoloudAudioBus extends AudioBus {
       _bus = bus;
     }
     // SoLoud protects a bus voice itself: the voice limit never stops it.
-    final handle = bus.playOnEngine(volume: _volume, paused: _paused);
+    final handle = bus.playOnEngine(
+      volume: _volume,
+      paused: _userPaused || _systemPaused,
+    );
     parent?.annexSound(handle);
     _engine._updateVoiceLimit();
     return bus;
@@ -634,16 +649,38 @@ class SoloudAudioBus extends AudioBus {
     if (bus != null && bus.isActive) bus.dispose();
   }
 
-  bool _paused = false;
+  // Paused by the app with pause(), and by the engine while the app is in
+  // the background. Either one holds the bus.
+  bool _userPaused = false;
+  bool _systemPaused = false;
 
-  void _setPaused(bool paused) {
-    _paused = paused;
-    final handle = _bus?.soundHandle;
-    final soloud = _engine._soloud;
-    if (handle != null &&
-        soloud.isInitialized &&
-        soloud.getIsValidVoiceHandle(handle)) {
-      soloud.setPause(handle, paused);
+  /// Pauses the native bus voice, in one call: every voice routed through
+  /// the bus and the buses inside it stops being mixed, and goes on from
+  /// where it was at [resume].
+  @override
+  void pause() {
+    _userPaused = true;
+    _applyPause();
+  }
+
+  @override
+  void resume() {
+    _userPaused = false;
+    _applyPause();
+  }
+
+  @override
+  bool get isPaused => _userPaused;
+
+  void _setSystemPaused(bool paused) {
+    _systemPaused = paused;
+    _applyPause();
+  }
+
+  void _applyPause() {
+    final handle = _liveHandle;
+    if (handle != null) {
+      _engine._soloud.setPause(handle, _userPaused || _systemPaused);
     }
   }
 }
@@ -830,11 +867,35 @@ class SoloudAudioVoice extends AudioVoice {
     if (_paused) soloud.setPause(handle, true);
   }
 
+  AudioPriority? _priority;
+
+  /// Maps the priority to SoLoud's voice protection and inaudible
+  /// behavior: [AudioPriority.low] is ended when inaudible,
+  /// [AudioPriority.normal] waits while inaudible, [AudioPriority.high]
+  /// keeps playing and is protected at the voice limit. Null keeps the
+  /// engine's own policy (see "Voice limit" on [SoloudAudioEngine]).
+  @override
+  set priority(AudioPriority? value) {
+    _priority = value;
+    _applyVoicePolicy();
+  }
+
   // See "Voice limit" on SoloudAudioEngine.
   void _applyVoicePolicy() {
     final handle = _handle;
     if (handle == null || !isPlaying) return;
     final soloud = _engine._soloud;
+    final priority = _priority;
+    if (priority != null) {
+      soloud
+        ..setInaudibleBehavior(
+          handle,
+          priority == AudioPriority.high,
+          priority == AudioPriority.low,
+        )
+        ..setProtectVoice(handle, priority == AudioPriority.high);
+      return;
+    }
     if (_positional) {
       // A voice that goes on by itself (a loop, a repetition) waits while it
       // is out of earshot; a one-shot ends there.

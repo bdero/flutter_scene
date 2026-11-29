@@ -20,6 +20,20 @@ abstract class AudioBus {
   double get volume;
   set volume(double value);
 
+  /// Pauses everything routed through this bus and the buses inside it,
+  /// until [resume]: a pause menu pauses the effects bus and keeps the
+  /// interface bus playing. The voices keep their own pause state.
+  ///
+  /// The default does nothing, for a backend that cannot pause a bus.
+  void pause() {}
+
+  /// Ends a [pause].
+  void resume() {}
+
+  /// Whether the bus is paused by [pause]. A bus inside a paused bus is
+  /// silent too, without reading as paused.
+  bool get isPaused => false;
+
   /// Moves [volume] to [to] over [duration], inside the audio engine.
   /// Ducking the music under dialogue is a fade of its bus.
   ///
