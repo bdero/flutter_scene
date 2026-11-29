@@ -99,7 +99,8 @@ jobs:
         run: flutter build macos --debug
 
   # macOS runners are scarce (five at a time), so only the packages whose tests
-  # build Metal shaders or native code run there. The rest run on Linux.
+  # build native code run there. The rest run on Linux, and flutter_scene has
+  # its own sharded job below.
   test:
     name: Test ${{ matrix.package }}
     runs-on: ${{ matrix.os }}
@@ -108,7 +109,6 @@ jobs:
       matrix:
         include:
           - { package: packages/scene, os: ubuntu-latest }
-          - { package: packages/flutter_scene, os: macos-latest }
           - { package: packages/flutter_scene_net, os: ubuntu-latest }
           - { package: packages/flutter_scene_input, os: ubuntu-latest }
           - { package: packages/flutter_scene_rapier, os: macos-latest }
@@ -134,6 +134,48 @@ jobs:
       - name: Run tests
         working-directory: ${{ matrix.package }}
         run: flutter test --enable-impeller
+
+  # flutter_scene's VM tests, split across Linux runners. The shader corpus and
+  # the hook build tests compile the most and get a shard to themselves; the
+  # other files alternate between two shards. Every shader bundle compiles all
+  # backends whatever the host, so the Metal entries are still built and linted.
+  flutter_scene_test:
+    name: Test packages/flutter_scene (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [shader builds, rest 1 of 2, rest 2 of 2]
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Enable asset building
+        run: flutter config --enable-native-assets --enable-dart-data-assets
+      - name: Run tests
+        working-directory: packages/flutter_scene
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          heavy="test/fmat_corpus_test.dart test/hook_intermediates_test.dart"
+          if [ "$SHARD" = "shader builds" ]; then
+            files="$heavy"
+          else
+            index=$([ "$SHARD" = "rest 1 of 2" ] && echo 0 || echo 1)
+            files=$(find test -name '*_test.dart' | sort | grep -vxF -e test/fmat_corpus_test.dart -e test/hook_intermediates_test.dart | awk -v i="$index" 'NR % 2 == i')
+          fi
+          flutter test --enable-impeller $files
 
   # flutter_scene's Dart code ships to the web too, where an int is a double
   # (exact only to 53 bits) and bitwise results are unsigned. Test files that
