@@ -55,6 +55,19 @@ class DrawList2DComponent extends CanvasDrawable {
   @protected
   void draw(DrawList2D list) => onDraw?.call(list);
 
+  double get _ppu => pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
+
+  @internal
+  @override
+  bool get recordsChanged =>
+      _stale || !_retained || _ppu != _writtenPixelsPerUnit;
+
+  double _writtenPixelsPerUnit = double.nan;
+
+  @internal
+  @override
+  void recordsWritten() => _writtenPixelsPerUnit = _ppu;
+
   @internal
   @override
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
@@ -63,7 +76,7 @@ class DrawList2DComponent extends CanvasDrawable {
       draw(_list);
       _stale = false;
     }
-    final k = 1 / (pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit);
+    final k = 1 / _ppu;
     final m = toLayer.storage;
     records.appendTransformed(
       _list.records,

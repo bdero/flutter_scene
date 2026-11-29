@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -240,6 +241,66 @@ class Sprite2D extends CanvasDrawable {
     final u = (localPosition.x - quad.x) / quad.width;
     final v = (localPosition.y - quad.y) / quad.height;
     return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  }
+
+  // What the records were last written from, compared field by field since
+  // the vectors can change in place.
+  final List<Object?> _writtenRefs = List.filled(7, null);
+  final Float64List _writtenValues = Float64List(13);
+  final List<Object?> _currentRefs = List.filled(7, null);
+  final Float64List _currentValues = Float64List(13);
+  bool _written = false;
+
+  void _snapshot(List<Object?> refs, Float64List values) {
+    refs
+      ..[0] = texture
+      ..[1] = _frame
+      ..[2] = region
+      ..[3] = filter
+      ..[4] = blending
+      ..[5] = drawMode
+      ..[6] = border;
+    final size = this.size;
+    values
+      ..[0] = pivot.x
+      ..[1] = pivot.y
+      ..[2] = size?.x ?? -1
+      ..[3] = size?.y ?? -1
+      ..[4] = _ppu
+      ..[5] = color.x
+      ..[6] = color.y
+      ..[7] = color.z
+      ..[8] = color.w
+      ..[9] = straightAlpha ? 1 : 0
+      ..[10] = flipX ? 1 : 0
+      ..[11] = flipY ? 1 : 0
+      ..[12] = size == null ? 0 : 1;
+  }
+
+  @override
+  @internal
+  bool get recordsChanged {
+    if (!_written) return true;
+    _snapshot(_currentRefs, _currentValues);
+    // The texture and frame by identity, the rest by value.
+    if (!identical(_currentRefs[0], _writtenRefs[0]) ||
+        !identical(_currentRefs[1], _writtenRefs[1])) {
+      return true;
+    }
+    for (var i = 2; i < _currentRefs.length; i++) {
+      if (_currentRefs[i] != _writtenRefs[i]) return true;
+    }
+    for (var i = 0; i < _currentValues.length; i++) {
+      if (_currentValues[i] != _writtenValues[i]) return true;
+    }
+    return false;
+  }
+
+  @override
+  @internal
+  void recordsWritten() {
+    _snapshot(_writtenRefs, _writtenValues);
+    _written = true;
   }
 
   @override

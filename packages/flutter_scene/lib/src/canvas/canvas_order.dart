@@ -37,8 +37,8 @@ final class CanvasOrderEntry {
 /// A y-sorting node orders its child subtrees by world y, larger first. A
 /// sort group's subtree sorts on its own and takes its place as one block.
 /// Invisible subtrees and nested layers are skipped.
-// TODO(canvas-incremental-order): keep the order between frames and
-// insertion-sort what moved, since it barely changes frame to frame.
+/// The sort starts from last frame's order and insertion-sorts what moved,
+/// since the order barely changes frame to frame.
 @internal
 final class CanvasOrder {
   final List<CanvasOrderEntry> _pool = [];
@@ -51,17 +51,115 @@ final class CanvasOrder {
   // Child lists for y-sorting nodes, one per depth, reused across frames.
   final List<List<Node>> _childScratch = [];
 
+  // Entries placed by last frame's rank, and the ones that had none.
+  final List<CanvasOrderEntry?> _byRank = [];
+  final List<CanvasOrderEntry> _unranked = [];
+
   /// Walks [root]'s subtree into [sorted].
   void collect(Node root) {
     _count = 0;
     _counter = 0;
     _visit(root, 0, 1, 1, 1, 1, 0, isRoot: true);
-    sorted.clear();
+    // Start from last frame's order, newcomers last.
+    final previous = sorted.length;
+    _byRank
+      ..clear()
+      ..length = previous;
+    _unranked.clear();
     for (var i = 0; i < _count; i++) {
-      sorted.add(_pool[i]);
+      final entry = _pool[i];
+      final rank = entry.drawable.canvasRank;
+      if (rank >= 0 && rank < previous && _byRank[rank] == null) {
+        _byRank[rank] = entry;
+      } else {
+        _unranked.add(entry);
+      }
     }
-    sorted.sort(_compare);
+    sorted.clear();
+    for (final entry in _byRank) {
+      if (entry != null) sorted.add(entry);
+    }
+    sorted.addAll(_unranked);
+    _byRank.clear();
+    _unranked.clear();
+    _settle();
+    for (var i = 0; i < sorted.length; i++) {
+      sorted[i].drawable.canvasRank = i;
+    }
   }
+
+  // Insertion-sorts [sorted], falling back to a full sort when too much
+  // moved for that to pay.
+  void _settle() {
+    final limit = 16 * sorted.length + 64;
+    var shifts = 0;
+    for (var i = 1; i < sorted.length; i++) {
+      final entry = sorted[i];
+      var j = i - 1;
+      while (j >= 0 && _compare(sorted[j], entry) > 0) {
+        sorted[j + 1] = sorted[j];
+        j--;
+        if (++shifts > limit) {
+          sorted[j + 1] = entry;
+          sorted.sort(_compare);
+          return;
+        }
+      }
+      sorted[j + 1] = entry;
+    }
+  }
+
+  // What the layer's records were last built from: each drawable in order,
+  // its node's transform version and its modulate.
+  final List<CanvasDrawable> _builtDrawables = [];
+  final List<int> _builtVersions = [];
+  final List<double> _builtModulates = [];
+
+  /// Whether the layer's records, last built from [sorted] as it was, would
+  /// come out the same: the same drawables in the same order, none of them
+  /// changed, moved or tinted since.
+  bool get unchangedSinceBuild {
+    final count = sorted.length;
+    if (count != _builtDrawables.length) return false;
+    for (var i = 0; i < count; i++) {
+      final entry = sorted[i];
+      final drawable = entry.drawable;
+      if (!identical(drawable, _builtDrawables[i]) ||
+          drawable.node.worldTransformVersion != _builtVersions[i] ||
+          drawable.recordsChanged) {
+        return false;
+      }
+      final m = entry.modulate;
+      final o = i * 4;
+      if (m.x != _builtModulates[o] ||
+          m.y != _builtModulates[o + 1] ||
+          m.z != _builtModulates[o + 2] ||
+          m.w != _builtModulates[o + 3]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Records [sorted] as what the layer's records were just built from.
+  void markBuilt() {
+    _builtDrawables.clear();
+    _builtVersions.clear();
+    _builtModulates.clear();
+    for (final entry in sorted) {
+      _builtDrawables.add(entry.drawable);
+      _builtVersions.add(entry.drawable.node.worldTransformVersion);
+      final m = entry.modulate;
+      _builtModulates
+        ..add(m.x)
+        ..add(m.y)
+        ..add(m.z)
+        ..add(m.w);
+    }
+  }
+
+  /// Forgets the last build, so the next records rebuild.
+  void invalidateBuild() => _builtDrawables.clear();
 
   static int _compare(CanvasOrderEntry a, CanvasOrderEntry b) =>
       a.z != b.z ? a.z.compareTo(b.z) : a.order.compareTo(b.order);
@@ -459,13 +557,21 @@ final class CanvasLayerView {
   static final Matrix4 _layerInverse = Matrix4.zero();
 
   /// Walks the layer's order and rebuilds [records] from its drawables,
-  /// relative to the layer's node, unless they were built this frame.
+  /// relative to the layer's node, unless they were built this frame or
+  /// nothing in them changed since.
   void collectRecords() {
     if (frame != 0 && this.records.builtFrame == frame) return;
+    final sorted = (order..collect(root)).sorted;
+    if (order.unchangedSinceBuild && !this.records.isEmpty) {
+      this.records.builtFrame = frame;
+      return;
+    }
     final records = this.records..reset();
     records.builtFrame = frame;
-    final sorted = (order..collect(root)).sorted;
-    if (sorted.isEmpty) return;
+    if (sorted.isEmpty) {
+      order.markBuilt();
+      return;
+    }
     // Records are relative to the layer's node, so its transform applies
     // once in the view.
     final layerRoot = this.layerRoot;
@@ -478,8 +584,11 @@ final class CanvasLayerView {
       _toLayer
         ..setFrom(_layerInverse)
         ..multiply(entry.drawable.node.globalTransform);
-      entry.drawable.writeRecords(records, _toLayer, entry.modulate);
+      entry.drawable
+        ..writeRecords(records, _toLayer, entry.modulate)
+        ..recordsWritten();
     }
+    order.markBuilt();
   }
 }
 

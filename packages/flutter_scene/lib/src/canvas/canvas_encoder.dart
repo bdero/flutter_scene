@@ -248,11 +248,9 @@ final class CanvasWorldDraw {
 /// Encodes a [QuadRecordList] into a render pass, one instanced draw per
 /// run, in painter order.
 ///
-/// All of a list's records upload in one transient write per encode, and each
-/// run draws a slice of it.
-// TODO(canvas-retained-upload): keep a list's records in a device buffer
-// across frames while its version is unchanged, so static content uploads
-// once.
+/// A list's records upload once per frame however many passes encode it, and
+/// a list unchanged since the last frame draws from a device buffer of its
+/// own, so static content uploads once. Each run draws a slice.
 final class CanvasEncoder {
   // Callers draw only once canvasShadersReady() holds.
   static gpu.ShaderLibrary get _library => loadedCanvasShaderLibrary!;
@@ -384,13 +382,7 @@ final class CanvasEncoder {
     pass.setColorBlendEnable(!linearDepth);
     final keepColor = !(world?.colorWrite ?? true);
 
-    final all = instanceTransients.emplaceTyped(
-      Float32List.sublistView(
-        records.data,
-        0,
-        records.slotCount * kQuadRecordFloats,
-      ),
-    );
+    final all = _upload(records);
 
     CanvasRecordKind? boundKind;
     gpu.Texture? boundTexture;
@@ -611,6 +603,45 @@ final class CanvasEncoder {
     }
   }
 
+  static final Expando<_RecordUpload> _uploads = Expando('canvas upload');
+
+  // [records]' data on the GPU: this frame's upload when it already made
+  // one, a retained copy once it has held still across a frame, or a new
+  // transient upload.
+  static gpu.BufferView _upload(QuadRecordList records) {
+    final frame = records.builtFrame;
+    final upload = _uploads[records];
+    if (upload != null && upload.version == records.version) {
+      final retained = upload.retained;
+      if (retained != null) return retained;
+      if (frame != 0 && upload.frame == frame) return upload.view;
+      if (frame != 0) {
+        // Unchanged into a new frame: keep it on the GPU. A list that later
+        // changes uploads anew and lets this buffer go.
+        final bytes = ByteData.sublistView(
+          records.data,
+          0,
+          records.slotCount * kQuadRecordFloats,
+        );
+        final buffer = gpu.gpuContext.createDeviceBufferWithCopy(bytes);
+        return upload.retained = gpu.BufferView(
+          buffer,
+          offsetInBytes: 0,
+          lengthInBytes: bytes.lengthInBytes,
+        );
+      }
+    }
+    final view = instanceTransients.emplaceTyped(
+      Float32List.sublistView(
+        records.data,
+        0,
+        records.slotCount * kQuadRecordFloats,
+      ),
+    );
+    _uploads[records] = _RecordUpload(records.version, frame, view);
+    return view;
+  }
+
   static final vm.Vector4 _noDepthRow = vm.Vector4.zero();
 
   // Adds nothing to the destination, for a draw that writes depth alone.
@@ -657,4 +688,21 @@ final class CanvasEncoder {
       height: bottom - top,
     );
   }
+}
+
+// A record list's latest upload.
+final class _RecordUpload {
+  _RecordUpload(this.version, this.frame, this.view);
+
+  /// The list's version when uploaded.
+  final int version;
+
+  /// The canvas frame it was uploaded in, or 0 outside frames.
+  final int frame;
+
+  /// The transient upload, valid for [frame] only.
+  final gpu.BufferView view;
+
+  /// A device buffer holding the same records across frames.
+  gpu.BufferView? retained;
 }

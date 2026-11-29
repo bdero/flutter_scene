@@ -43,6 +43,22 @@ abstract class CanvasDrawable extends Component {
   /// Whether this drawable covers [localPosition], a point in its node's
   /// local space, for 2D picks. Draws nothing pickable by default.
   bool hitTest(Vector2 localPosition) => false;
+
+  /// Whether this drawable would write different records than it last did,
+  /// apart from its node's transform and modulate. A layer keeps its records
+  /// while every drawable in it says no. True unless a drawable can tell.
+  @internal
+  bool get recordsChanged => true;
+
+  /// Called after [writeRecords], so [recordsChanged] can compare against
+  /// what was written.
+  @internal
+  void recordsWritten() {}
+
+  /// This drawable's place in its layer's order last frame, where the next
+  /// sort starts from.
+  @internal
+  int canvasRank = -1;
 }
 
 /// Where a [CanvasLayer] draws.
