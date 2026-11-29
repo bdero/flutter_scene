@@ -26,6 +26,7 @@
 * BREAKING: `SpotShadowInfo` drops the deprecated `firstTile`, `totalTiles`, and `tileResolution`, and `rects` is required.
 * A GLB's images referenced by relative URI load through `resolveUri` on `Node.fromGlbBytes`, `Node.fromGlbAsset`, and `importGlb`, instead of falling back to the placeholder.
 * Depth of field samples depth with nearest filtering, so it no longer reads zero depth on devices that cannot filter 32-bit float textures.
+* On Impeller Vulkan, the depth that depth of field and custom passes read keeps the opaque scene when a translucent surface writes depth. The translucent depth patch loaded the prepass target, which Vulkan cleared instead ([flutter/flutter#193804](https://github.com/flutter/flutter/issues/193804)); it now draws into its own texture, seeded with a copy of the prepass depth.
 * `GltfTextureResolver` (`resolveTexture` on the runtime importers) supplies the texture for a glTF's external image, so an app can share one texture across models.
 * Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
 * A stopped `ClipAudioSource` skips its per-frame transform sync. Custom sources opt out through `AudioSource.needsTransformSync`.

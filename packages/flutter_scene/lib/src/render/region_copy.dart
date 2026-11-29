@@ -34,6 +34,35 @@ final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(
   heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
 );
 
+final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
+  minFilter: gpu.MinMagFilter.nearest,
+  magFilter: gpu.MinMagFilter.nearest,
+  widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+);
+
+/// Draws all of [source] over the whole color target of [pass], texel for
+/// texel when both are the same size, ignoring and leaving untouched the
+/// depth attachment.
+///
+/// Leaves the pass with blending off, depth writes off and an always-passing
+/// depth compare, so callers drawing afterwards set their own state.
+void drawTextureCopy(gpu.RenderPass pass, gpu.Texture source) {
+  pass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+  pass.setColorBlendEnable(false);
+  pass.setDepthWriteEnable(false);
+  pass.setDepthCompareOperation(gpu.CompareFunction.always);
+  pass.setCullMode(gpu.CullMode.none);
+  pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+  bindVertexBufferCompat(pass, _quadView, 6);
+  pass.bindTexture(
+    _fragmentShader.cachedUniformSlot('source_texture'),
+    source,
+    sampler: _nearestClamp,
+  );
+  drawCompat(pass, 6);
+}
+
 /// Copies all of [source] into the [region] of [destination] (pixels, origin
 /// top-left), leaving the rest of [destination] as it was.
 ///
