@@ -195,12 +195,13 @@ class SsaoPass extends RenderGraphPass {
     int height, {
     required int level,
     bool rotatedGrid = true,
+    gpu.PixelFormat format = _depthFormat,
   }) {
     final target = context.texturePool.acquire(
       TransientTextureDescriptor.color(
         width: width,
         height: height,
-        format: _depthFormat,
+        format: format,
         debugName: 'depth_mip_$level',
       ),
     );
@@ -235,6 +236,18 @@ class SsaoPass extends RenderGraphPass {
     final aoSize = ambientOcclusionTargetSize(_dimensions, _settings);
     final aoWidth = aoSize.width.toInt();
     final aoHeight = aoSize.height.toInt();
+    final aoActive = _settings.enabled;
+    final groundTruth =
+        aoActive && _settings.method == AmbientOcclusionMethod.groundTruth;
+    final indirect = ambientOcclusionCarriesIndirectLight(_settings);
+    final hasNormals =
+        groundTruth && linearDepth.format == gpu.PixelFormat.r32g32b32a32Float;
+    final baseDepthFormat = hasNormals
+        ? gpu.PixelFormat.r32g32b32a32Float
+        : _depthFormat;
+    final mipDepthFormat = (hasNormals && indirect)
+        ? gpu.PixelFormat.r32g32b32a32Float
+        : _depthFormat;
 
     // The base depth for the occlusion pass must match the pass resolution
     // (aoWidth x aoHeight) 1:1. When the depth prepass runs at full resolution
@@ -252,6 +265,7 @@ class SsaoPass extends RenderGraphPass {
             aoHeight,
             level: 0,
             rotatedGrid: false,
+            format: baseDepthFormat,
           )
         : linearDepth;
     final depthUv = subsampled
@@ -277,6 +291,7 @@ class SsaoPass extends RenderGraphPass {
         halfResolutionDimension(aoWidth),
         halfResolutionDimension(aoHeight),
         level: 1,
+        format: mipDepthFormat,
       );
       mip2 = _downsampleDepth(
         context,
@@ -284,6 +299,7 @@ class SsaoPass extends RenderGraphPass {
         math.max(1, aoWidth ~/ 4),
         math.max(1, aoHeight ~/ 4),
         level: 2,
+        format: mipDepthFormat,
       );
       mip3 = _downsampleDepth(
         context,
@@ -291,10 +307,10 @@ class SsaoPass extends RenderGraphPass {
         math.max(1, aoWidth ~/ 8),
         math.max(1, aoHeight ~/ 8),
         level: 3,
+        format: mipDepthFormat,
       );
       mipLevels = 4;
     }
-    final indirect = ambientOcclusionCarriesIndirectLight(_settings);
     final occlusion = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: aoWidth,
@@ -304,9 +320,6 @@ class SsaoPass extends RenderGraphPass {
       ),
     );
 
-    final aoActive = _settings.enabled;
-    final groundTruth =
-        aoActive && _settings.method == AmbientOcclusionMethod.groundTruth;
     final fragmentShader = groundTruth ? _groundTruthShader : _obscuranceShader;
 
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
@@ -324,9 +337,10 @@ class SsaoPass extends RenderGraphPass {
     final projScale = aoHeight / (2.0 * projection.scaleY);
 
     // The ground-truth path appends the mat4 reprojection for the
-    // indirect-light history sample; both end with the projection offset.
+    // indirect-light history sample and a trailing params4 vector for normal
+    // availability; both end with the projection offset and depth UV map.
     final offsetIndex = groundTruth ? 40 : 24;
-    final info = Float32List(offsetIndex + 8)
+    final info = Float32List(offsetIndex + (groundTruth ? 12 : 8))
       ..[0] = aoWidth.toDouble()
       ..[1] = aoHeight.toDouble()
       ..[2] = 1.0 / aoWidth
@@ -341,6 +355,9 @@ class SsaoPass extends RenderGraphPass {
       ..[offsetIndex + 3] = (_temporalNoiseFrame % _kTemporalNoiseCycle)
           .toDouble()
       ..setRange(offsetIndex + 4, offsetIndex + 8, depthUv);
+    if (groundTruth) {
+      info[offsetIndex + 8] = hasNormals ? 1.0 : 0.0;
+    }
     if (groundTruth) {
       // Must match the GtaoInfo layout in flutter_scene_gtao.frag.
       info

@@ -921,6 +921,12 @@ abstract class Material {
   @internal
   gpu.SamplerOptions? get reflectionRoughnessTextureSampler => null;
 
+  /// Whether screen-space reflections trace rays from this material.
+  ///
+  /// Setting this to false leaves the material's environment and area-light
+  /// specular intact without spending reflection rays on it.
+  bool receiveScreenSpaceReflections = true;
+
   /// The roughness multiplier applied to [reflectionRoughnessTexture] in the
   /// depth prepass (the material's roughness factor).
   @internal

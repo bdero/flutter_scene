@@ -5145,7 +5145,10 @@ base class Scene implements SceneGraph {
             farDepth: projection.far,
             layerMask: view.layerMask,
             writeNormals:
-                wantSsr || wantCustomNormals || wantScreenSpaceIrradiance,
+                wantSsr ||
+                wantIndirectLight ||
+                wantCustomNormals ||
+                wantScreenSpaceIrradiance,
             // The translucent depth patch depth-tests against this
             // attachment. Storing it (a non-transient attachment plus store
             // bandwidth) is paid whenever the patch is wanted, whether or

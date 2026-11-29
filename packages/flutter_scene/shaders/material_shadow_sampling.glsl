@@ -730,7 +730,8 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
 // settles interior pixels and estimates blocker distance for perspective
 // contact-hardening PCSS; penumbra pixels run an 8-tap rotated bilinear Vogel
 // disk with tightly clamped perspective receiver-plane depth slope bias.
-float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
+float SampleSpotShadowScaled(int light_row, highp vec3 world_pos, vec3 normal,
+                             float softness_scale) {
   highp mat4 m = mat4(FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
                 FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
   highp vec4 rect = FetchPunctualTexel(light_row, 8);
@@ -750,7 +751,7 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   highp vec2 bounds = vec2(half_texel, 1.0 - half_texel);
   highp float receiver = proj.z - params.x;
   // Max penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
-  highp float max_radius = params.z * 0.004;
+  highp float max_radius = params.z * 0.004 * max(softness_scale, 0.0);
   if (max_radius <= 0.0) {
     return SpotShadowTap(uv, vec2(0.0), rect, receiver, vec2(0.0), bounds);
   }
@@ -784,7 +785,7 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   if (blocker_count < 0.5) {
     return 1.0;
   }
-  if (blocker_count > 4.5) {
+  if (blocker_count > 4.5 && softness_scale <= 1.01) {
     return 0.0;
   }
   // Exact perspective relative blocker separation (d_recv - d_block) / d_block
@@ -805,6 +806,10 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
         slope, bounds);
   }
   return lit * 0.125;
+}
+
+float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
+  return SampleSpotShadowScaled(light_row, world_pos, normal, 1.0);
 }
 
 // Number of ring taps around the center for the point-shadow PCF.

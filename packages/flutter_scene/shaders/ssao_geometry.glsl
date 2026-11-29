@@ -20,12 +20,18 @@ highp vec2 DepthTextureUv(highp vec2 uv) {
   return (uv - AO_INFO.depth_uv.zw) / AO_INFO.depth_uv.xy;
 }
 
+// Fetches the full texel (depth in .r, optional octahedral normal in .gb) at
+// [uv] from level [level] of the depth chain.
+vec4 DepthTexelAtLevel(vec2 uv, int level) {
+  if (level <= 0) return texture(linear_depth, uv);
+  if (level == 1) return texture(depth_mip1, uv);
+  if (level == 2) return texture(depth_mip2, uv);
+  return texture(depth_mip3, uv);
+}
+
 // Fetches the view-space depth at [uv] from level [level] of the depth chain.
 float DepthAtLevel(vec2 uv, int level) {
-  if (level <= 0) return texture(linear_depth, uv).r;
-  if (level == 1) return texture(depth_mip1, uv).r;
-  if (level == 2) return texture(depth_mip2, uv).r;
-  return texture(depth_mip3, uv).r;
+  return DepthTexelAtLevel(uv, level).r;
 }
 
 // Reconstructs a view-space position from a depth-buffer UV. Camera space

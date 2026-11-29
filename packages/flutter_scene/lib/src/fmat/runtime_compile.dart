@@ -25,7 +25,7 @@ import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
         emitFragmentGlsl,
         kDebugViewsDefine,
         kRadianceCubeDefine,
-        materialHasDepthSurface,
+        materialDepthSurfaceKinds,
         materialSamplesEnvironment,
         radianceCubeEntryName;
 import 'package:flutter_scene/src/gpu/web/shader_bundle_generated.dart' as fb;
@@ -188,16 +188,15 @@ final class FmatRuntimeCompiler {
             ),
           ),
         },
-      if (materialHasDepthSurface(compiled.material))
-        for (final kind in DepthSurfaceKind.values)
-          depthSurfaceEntryName(compiled.material, kind): {
-            'type': 'fragment',
-            'file': _writeShader(
-              genDir,
-              '${depthSurfaceEntryName(compiled.material, kind)}.frag',
-              emitFragmentGlsl(compiled.material, depthSurface: kind),
-            ),
-          },
+      for (final kind in materialDepthSurfaceKinds(compiled.material))
+        depthSurfaceEntryName(compiled.material, kind): {
+          'type': 'fragment',
+          'file': _writeShader(
+            genDir,
+            '${depthSurfaceEntryName(compiled.material, kind)}.frag',
+            emitFragmentGlsl(compiled.material, depthSurface: kind),
+          ),
+        },
       for (final MapEntry(key: vertexEntry, value: vertexGlsl)
           in compiled.vertexGlsl.entries)
         vertexEntry: {
@@ -214,9 +213,8 @@ final class FmatRuntimeCompiler {
     // A material whose own depth passes are all that fails is rebuilt
     // without them and draws through the engine's depth shaders instead.
     final depthSurfaceOwners = {
-      if (materialHasDepthSurface(compiled.material))
-        for (final kind in DepthSurfaceKind.values)
-          depthSurfaceEntryName(compiled.material, kind): entryName,
+      for (final kind in materialDepthSurfaceKinds(compiled.material))
+        depthSurfaceEntryName(compiled.material, kind): entryName,
     };
     var withoutDepthPasses = false;
     while (true) {

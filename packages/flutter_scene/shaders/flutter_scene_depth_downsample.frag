@@ -29,6 +29,5 @@ void main() {
       ? ivec2(target.y & 1, target.x & 1)
       : ivec2(0);
   ivec2 sourceCoord = min(target * 2 + offset, maxCoord);
-  float depth = texelFetch(source, sourceCoord, 0).r;
-  frag_color = vec4(depth, 0.0, 0.0, 1.0);
+  frag_color = texelFetch(source, sourceCoord, 0);
 }

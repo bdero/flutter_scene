@@ -24,7 +24,7 @@ import 'fmat_emitter.dart'
         kParallaxOcclusionDefine,
         parallaxEntryName,
         kRadianceCubeDefine,
-        materialHasDepthSurface,
+        materialDepthSurfaceKinds,
         lightmapEntryName,
         materialSamplesEnvironment,
         radianceCubeEntryName;
@@ -526,11 +526,9 @@ Future<void> _buildMaterials({
         debugViews: debugViews,
         compiledOutLightingFeatures: compiledOutLightingFeatures,
       );
-      if (materialHasDepthSurface(compiled.material)) {
-        for (final kind in DepthSurfaceKind.values) {
-          depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
-              entryName;
-        }
+      for (final kind in materialDepthSurfaceKinds(compiled.material)) {
+        depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
+            entryName;
       }
       for (final variant in fragmentVariants.entries) {
         final variantEntryName = variant.key;
@@ -792,14 +790,14 @@ Map<String, String> emitFragmentShaderVariants(
       byShadow[name] = defines;
     }
   });
-  // Cutouts cut the depth passes by their own surface alpha.
+  // Cutouts emit all depth passes; opaque lit/physical materials emit
+  // linearDepthNormal so SSR/SSGI read per-pixel surface properties.
   final depthSurfaces = <String, String>{
-    if (materialHasDepthSurface(material))
-      for (final kind in DepthSurfaceKind.values)
-        depthSurfaceEntryName(material, kind): emitFragmentGlsl(
-          material,
-          depthSurface: kind,
-        ),
+    for (final kind in materialDepthSurfaceKinds(material))
+      depthSurfaceEntryName(material, kind): emitFragmentGlsl(
+        material,
+        depthSurface: kind,
+      ),
   };
   if (!materialSamplesEnvironment(material)) {
     return <String, String>{

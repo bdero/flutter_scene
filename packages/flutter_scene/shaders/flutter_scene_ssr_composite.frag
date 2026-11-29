@@ -62,24 +62,25 @@ vec3 OctDecode(vec2 e) {
 
 void UnpackSsrMaterial(highp float packed, out float roughness,
                        out float metallic, out vec3 f0) {
-  if (packed < 1.5) {
+  if (packed >= 0.0 && packed < 1.5) {
     roughness = clamp(packed, 0.0, 1.0);
     metallic = 0.0;
     f0 = vec3(0.04);
     return;
   }
-  highp float v = floor(packed - 1.5);
-  float mq = floor(v / 1048576.0);
-  v -= mq * 1048576.0;
-  float rq = floor(v / 32768.0);
-  v -= rq * 32768.0;
-  float bq = floor(v / 1024.0);
-  v -= bq * 1024.0;
-  float gq = floor(v / 32.0);
-  float rq_r = v - gq * 32.0;
-  roughness = clamp(rq / 31.0, 0.0, 1.0);
-  metallic = clamp(mq / 7.0, 0.0, 1.0);
-  vec3 sf0 = clamp(vec3(rq_r, gq, bq) / 31.0, vec3(0.0), vec3(1.0));
+  bool high_m = packed < 0.0;
+  highp float v = abs(packed) - 2.0;
+  float mb = floor(v / 5505024.0);
+  v -= mb * 5505024.0;
+  float rq = floor(v / 262144.0);
+  v -= rq * 262144.0;
+  float bq = floor(v / 4096.0);
+  v -= bq * 4096.0;
+  float gq = floor(v / 64.0);
+  float rq_r = v - gq * 64.0;
+  roughness = clamp(rq / 20.0, 0.0, 1.0);
+  metallic = clamp((mb + (high_m ? 4.0 : 1.0)) / 6.0, 0.0, 1.0);
+  vec3 sf0 = clamp(vec3(rq_r, gq, bq) / 63.0, vec3(0.0), vec3(1.0));
   f0 = sf0 * sf0;
 }
 
@@ -183,7 +184,7 @@ void main() {
         vec3 f0;
         UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
         float n_dot_v = clamp(dot(normal, view_dir), 1e-4, 1.0);
-        vec3 reflectance = mix(vec3(0.04), f0, metallic);
+        vec3 reflectance = f0;
 
         if (composite.params.z > 0.0) {
           vec2 f_ab = textureLod(
