@@ -8,10 +8,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'audio_stack.dart';
 import 'demos/buses_demo.dart';
+import 'demos/effects_demo.dart';
 import 'demos/fades_demo.dart';
 import 'demos/machine_gun_demo.dart';
 import 'demos/music_demo.dart';
 import 'demos/position_demo.dart';
+import 'demos/scheduling_demo.dart';
 
 void main() => runApp(const AudioExampleApp());
 
@@ -35,7 +37,9 @@ enum Demo {
   machineGun('Machine gun'),
   buses('Buses'),
   music('Background music'),
-  fades('Fades and oscillators');
+  fades('Fades and oscillators'),
+  effects('Bus effects'),
+  scheduling('Scheduling');
 
   const Demo(this.label);
 
@@ -48,6 +52,8 @@ enum Demo {
     buses => BusesDemo(stack: stack),
     music => MusicDemo(stack: stack),
     fades => FadesDemo(stack: stack),
+    effects => EffectsDemo(stack: stack),
+    scheduling => SchedulingDemo(stack: stack),
   };
 }
 
