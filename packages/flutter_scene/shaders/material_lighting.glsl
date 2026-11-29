@@ -1390,6 +1390,15 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   lighting_result.alpha = alpha;
 #ifdef FLUTTER_SCENE_HOOK_COMPOSITE
   highp vec4 composite = Composite(material, lighting_result);
+  // Keep every lighting lobe live when Composite() ignores one (e.g. an unlit
+  // shadow-receiving floor that drops indirect IBL), so dead-code elimination
+  // never strips engine samplers that bindEngineTextures binds unconditionally.
+  if (frag_info.radiance_blend.x > 1e30) {
+    composite.rgb += lighting_result.direct_diffuse +
+                     lighting_result.direct_specular +
+                     lighting_result.indirect_diffuse +
+                     lighting_result.indirect_specular;
+  }
 #else
   highp vec4 composite =
       vec4(lighting_result.direct_diffuse + lighting_result.direct_specular +
