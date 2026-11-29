@@ -12,7 +12,7 @@ import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
-class FakeClip implements AudioClip {
+class FakeClip extends AudioClip {
   FakeClip(this.assetKey);
   final String assetKey;
 
@@ -28,7 +28,7 @@ class FakeClip implements AudioClip {
   void dispose() => disposed = true;
 }
 
-class FakeBus implements AudioBus {
+class FakeBus extends AudioBus {
   FakeBus(this.name, this.parent);
 
   @override
@@ -41,7 +41,7 @@ class FakeBus implements AudioBus {
   double volume = 1.0;
 }
 
-class FakeVoice implements AudioVoice {
+class FakeVoice extends AudioVoice {
   FakeVoice(this.clip);
   final FakeClip clip;
 
@@ -302,6 +302,22 @@ void main() {
       soundNode.localTransform = Matrix4.translation(Vector3(0, 0, 10));
       source.tick(0.5);
       expect(voice.velocities.last.z, closeTo(2.0, 1e-6));
+    });
+
+    test('voice is the current playback, and null once it ended', () async {
+      final (root, engine) = engineTree();
+      final source = ClipAudioSource(asset: 'shot.ogg');
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      expect(source.voice, isNull);
+
+      source.play();
+      final voice = engine.voices.single;
+      expect(source.voice, same(voice));
+
+      voice.finished = true;
+      expect(source.voice, isNull);
     });
 
     test('play before load is deferred, not dropped', () async {

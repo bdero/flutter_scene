@@ -481,7 +481,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
 /// the master bus at the root. A volume change is one call on the bus
 /// voice, and applies to every voice routed through the bus and its
 /// children.
-class SoloudAudioBus implements AudioBus {
+class SoloudAudioBus extends AudioBus {
   SoloudAudioBus._(this._engine, this.name, this._parent);
 
   final SoloudAudioEngine _engine;
@@ -573,7 +573,7 @@ typedef _ClipKey = (String kind, String key);
 /// A clip decoded by SoLoud.
 ///
 /// Clips loaded for the same asset key share one decoded [source].
-class SoloudAudioClip implements AudioClip {
+class SoloudAudioClip extends AudioClip {
   SoloudAudioClip._(this._engine, this._key, this.source, this._duration);
 
   final SoloudAudioEngine _engine;
@@ -608,7 +608,7 @@ class SoloudAudioClip implements AudioClip {
 }
 
 /// One SoLoud playback (a voice handle).
-class SoloudAudioVoice implements AudioVoice {
+class SoloudAudioVoice extends AudioVoice {
   SoloudAudioVoice._(this._engine, this._clip);
 
   final SoloudAudioEngine _engine;

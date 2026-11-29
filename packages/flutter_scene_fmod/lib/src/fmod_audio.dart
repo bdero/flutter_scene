@@ -233,7 +233,7 @@ class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
 ///
 /// Clip voices and one-shots route through these. Buses authored in
 /// FMOD Studio are separate; see [FmodAudioEngine.studioBus].
-class FmodAudioBus implements AudioBus {
+class FmodAudioBus extends AudioBus {
   FmodAudioBus._(this._engine, this.name, this._parent);
 
   final FmodAudioEngine _engine;
@@ -273,7 +273,7 @@ class FmodAudioBus implements AudioBus {
 }
 
 /// A clip decoded by FMOD Core.
-class FmodAudioClip implements AudioClip {
+class FmodAudioClip extends AudioClip {
   FmodAudioClip._(this._sound);
 
   final fmod.FmodSound _sound;
@@ -289,7 +289,7 @@ class FmodAudioClip implements AudioClip {
 }
 
 /// One FMOD Core playback (a channel).
-class FmodAudioVoice implements AudioVoice {
+class FmodAudioVoice extends AudioVoice {
   FmodAudioVoice._(this._channel);
 
   final fmod.FmodChannel _channel;

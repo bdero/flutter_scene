@@ -4,6 +4,9 @@
 /// `AudioEngine.loadClip` and play them through an `AudioSource` or
 /// `AudioEngine.playOneShot`. A clip may be played by any number of
 /// sources at once.
+///
+/// Backends extend this class instead of implementing it, so a member added
+/// to the contract later, with a default here, does not break them.
 /// {@category Audio}
 abstract class AudioClip {
   /// The decoded length, or null when the backend cannot determine it

@@ -14,6 +14,9 @@ import 'package:vector_math/vector_math.dart';
 /// Most code never touches voices directly. `ClipAudioSource` manages
 /// one per playback, and `AudioEngine.playOneShot` returns one for
 /// fire-and-forget control.
+///
+/// Backends extend this class instead of implementing it, so a member added
+/// to the contract later, with a default here, does not break them.
 /// {@category Audio}
 abstract class AudioVoice {
   /// Whether the voice is still live (audible or paused). `false` once
