@@ -661,6 +661,76 @@ void main() {
     );
   });
 
+  group('clock and scheduling', () {
+    test(
+      'the clock follows the audio, and the playhead is not ahead',
+      () async {
+        final clip = await loadTone('clock');
+        // A voice keeps the output device, and so the clock, running.
+        final voice = engine.playMusic(clip);
+        final before = engine.clock;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final elapsed = engine.clock - before;
+        expect(elapsed.inMilliseconds, inInclusiveRange(350, 700));
+        expect(engine.playheadTime, lessThanOrEqualTo(engine.clock));
+        expect(engine.outputLatency, greaterThanOrEqualTo(Duration.zero));
+        voice.stop();
+      },
+    );
+
+    test('one-shots started at a time keep their exact spacing', () async {
+      final click = await engine.loadClipFromBytes('scheduled', _clickWav());
+      final output = _captureMono(seconds: 1.2);
+      // All asked for at once: started plainly, they would begin together.
+      final first = engine.clock + const Duration(milliseconds: 200);
+      for (var i = 0; i < 6; i++) {
+        engine.playOneShot(
+          click,
+          at: first + const Duration(milliseconds: 150) * i,
+        );
+      }
+      final onsets = _onsets(await output, soloud.sampleRate);
+
+      expect(onsets, hasLength(6));
+      for (var i = 1; i < onsets.length; i++) {
+        expect(onsets[i] - onsets[i - 1], closeTo(0.15, 0.0005));
+      }
+    });
+
+    test('a voice with a start time is live and silent until then', () async {
+      final clip = await loadTone('pending');
+      final voice = engine.playOneShot(
+        clip,
+        at: engine.clock + const Duration(seconds: 5),
+      );
+      expect(voice.isPlaying, isTrue);
+      expect((await _capture()).level, lessThan(1e-4));
+      voice.stop();
+      expect(voice.isPlaying, isFalse);
+    });
+
+    test('stopAt and fadeAt act at their time', () async {
+      final clip = await loadTone('stopAt');
+      final stopped = engine.playMusic(clip);
+      final faded = engine.playMusic(clip);
+      final at = engine.clock + const Duration(milliseconds: 400);
+      stopped.stopAt(at);
+      faded.fadeAt(at, 0, const Duration(milliseconds: 200), thenStop: true);
+      // Before the time both still play.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(stopped.isPlaying, isTrue);
+      expect(faded.isPlaying, isTrue);
+
+      await _until(() => !stopped.isPlaying);
+      expect(engine.clock, greaterThanOrEqualTo(at));
+      await _until(() => !faded.isPlaying);
+      expect(
+        engine.clock,
+        greaterThanOrEqualTo(at + const Duration(milliseconds: 200)),
+      );
+    });
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');

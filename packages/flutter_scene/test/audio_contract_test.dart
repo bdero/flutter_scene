@@ -97,6 +97,19 @@ class FakeVoice extends AudioVoice {
   @override
   void start() => started = true;
 
+  /// Whether this voice can be scheduled, as on a backend with a clock.
+  bool hasClock = true;
+
+  /// The time the voice was asked to start at, or null.
+  Duration? startTime;
+
+  @override
+  void startAt(Duration time) {
+    if (!hasClock) return super.startAt(time);
+    startTime = time;
+    started = true;
+  }
+
   @override
   void pause() => paused = true;
 
@@ -708,6 +721,41 @@ void main() {
       compressor.ratio.fade(8, second);
       expect(bus.effects, [compressor]);
       expect(compressor.ratio.value, 8);
+    });
+  });
+
+  group('clock and scheduling', () {
+    test('without an audio clock, the clock adds up the frame times', () async {
+      final (_, engine) = engineTree();
+      await pump();
+      expect(engine.clock, Duration.zero);
+      engine
+        ..frameSync(0.25)
+        ..frameSync(0.5);
+      expect(engine.clock, const Duration(milliseconds: 750));
+      expect(engine.playheadTime, engine.clock);
+      expect(engine.outputLatency, Duration.zero);
+    });
+
+    test('a one-shot with a time is started at it', () {
+      final (_, engine) = engineTree();
+      const at = Duration(milliseconds: 1500);
+      final voice =
+          engine.playOneShot(FakeClip('note.ogg'), at: at) as FakeVoice;
+      expect(voice.startTime, at);
+      expect(voice.started, isTrue);
+
+      final now = engine.playOneShot(FakeClip('note.ogg')) as FakeVoice;
+      expect(now.startTime, isNull);
+      expect(now.started, isTrue);
+    });
+
+    test('a backend without a clock refuses to schedule', () {
+      final voice = FakeVoice(FakeClip('note.ogg'))..hasClock = false;
+      const time = Duration(seconds: 1);
+      expect(() => voice.startAt(time), throwsUnsupportedError);
+      expect(() => voice.stopAt(time), throwsUnsupportedError);
+      expect(() => voice.fadeAt(time, 0, time), throwsUnsupportedError);
     });
   });
 

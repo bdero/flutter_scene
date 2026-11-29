@@ -49,6 +49,38 @@ abstract class AudioVoice {
   /// no-op.
   void start();
 
+  /// Begins playback at [time] on the engine's clock (`AudioEngine.clock`),
+  /// to the sample, instead of now. A time already past starts as soon as
+  /// possible. Until then the voice is live and silent, and [stop] cancels
+  /// it.
+  ///
+  /// Sounds that must keep an exact spacing, such as the notes of a
+  /// sequence or impacts found in the same physics step, are started this
+  /// way: started with [start], sounds that are close together begin on the
+  /// same mix buffer.
+  ///
+  /// The default throws [UnsupportedError], for a backend without a clock.
+  void startAt(Duration time) =>
+      throw UnsupportedError('This audio backend cannot schedule a start.');
+
+  /// Stops the voice at [time] on the engine's clock, to the sample. A time
+  /// already past stops it at once.
+  ///
+  /// The default throws [UnsupportedError], for a backend without a clock.
+  void stopAt(Duration time) =>
+      throw UnsupportedError('This audio backend cannot schedule a stop.');
+
+  /// Starts a fade of [volume] to [to] at [time] on the engine's clock,
+  /// lasting [duration], and with [thenStop] stops the voice when it ends.
+  ///
+  /// The default throws [UnsupportedError], for a backend without a clock.
+  void fadeAt(
+    Duration time,
+    double to,
+    Duration duration, {
+    bool thenStop = false,
+  }) => throw UnsupportedError('This audio backend cannot schedule a fade.');
+
   void pause();
 
   void resume();

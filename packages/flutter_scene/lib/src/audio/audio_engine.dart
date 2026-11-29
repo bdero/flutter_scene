@@ -49,6 +49,28 @@ abstract class AudioEngine extends Component {
   void fadeMasterVolume(double to, Duration duration) =>
       masterBus.fadeVolume(to, duration);
 
+  Duration _frameClock = Duration.zero;
+
+  /// The time on the engine's own clock, which the scheduled calls
+  /// ([AudioVoice.startAt], [AudioVoice.stopAt], [AudioVoice.fadeAt] and
+  /// the `at` of [playOneShot]) are measured on.
+  ///
+  /// A backend with an audio clock reports that: it advances with the audio
+  /// that is mixed, not with the frames, so a time on it is exact to the
+  /// sample. The default adds up the frame times, for a backend without
+  /// one.
+  Duration get clock => _frameClock;
+
+  /// The time, on [clock], of the sound that is reaching the output now:
+  /// what the listener hears. It is behind [clock] by what the backend has
+  /// mixed ahead. Compare it with the time a sound was scheduled at to draw
+  /// something exactly when the sound is heard.
+  Duration get playheadTime => clock;
+
+  /// How long a sound takes from being mixed to reaching the listener's
+  /// ears, as far as the backend knows, or [Duration.zero].
+  Duration get outputLatency => Duration.zero;
+
   double _soundSpeed = 343.0;
 
   /// The speed of sound in world units per second, which sets the strength
@@ -124,6 +146,17 @@ abstract class AudioEngine extends Component {
   /// spatialized there (stationary); without one it plays flat. The
   /// returned voice can adjust or stop the playback. [priority] is what the
   /// voice gives up under load, or null for the backend's choice.
+  ///
+  /// With [at] the sound starts at that time on [clock], to the sample,
+  /// instead of now (see [AudioVoice.startAt]):
+  ///
+  /// ```dart
+  /// // Four notes, a quarter of a second apart, whatever the frame rate.
+  /// final first = engine.clock + const Duration(milliseconds: 100);
+  /// for (var i = 0; i < 4; i++) {
+  ///   engine.playOneShot(note, at: first + beat * i);
+  /// }
+  /// ```
   AudioVoice playOneShot(
     AudioClip clip, {
     Vector3? position,
@@ -132,6 +165,7 @@ abstract class AudioEngine extends Component {
     AudioBus? bus,
     AudioAttenuation? attenuation,
     AudioPriority? priority,
+    Duration? at,
   }) {
     final voice = createVoice(clip);
     voice.volume = volume;
@@ -146,7 +180,11 @@ abstract class AudioEngine extends Component {
         attenuation ?? _oneShotAttenuation,
       );
     }
-    voice.start();
+    if (at == null) {
+      voice.start();
+    } else {
+      voice.startAt(at);
+    }
     return voice;
   }
 
@@ -215,6 +253,9 @@ abstract class AudioEngine extends Component {
   @internal
   void frameSync(double deltaSeconds, {Camera? fallbackCamera}) {
     if (!enabled || !isMounted || !isLoaded) return;
+    _frameClock += Duration(
+      microseconds: (deltaSeconds * Duration.microsecondsPerSecond).round(),
+    );
     final listenerNode = activeListener?.node;
     if (listenerNode != null) {
       final transform = listenerNode.globalTransform;
