@@ -65,14 +65,16 @@ class ClipAudioSource extends AudioSource {
   /// Begin playing as soon as the source is mounted and loaded.
   bool autoplay;
 
-  /// How long [play] takes to rise from silence to [volume], so a sound
-  /// that starts mid-wave, such as a loop, does not click. Zero starts at
-  /// full volume.
+  /// How long [play] takes to rise from silence to [volume], on a new
+  /// playback and on a resume, so a sound that starts mid-wave does not
+  /// click. Zero starts at full volume.
   Duration fadeIn;
 
   /// How long [stop] and [pause] take to fade to silence before they act
-  /// (see `AudioVoice.fadeOut`). Zero cuts at once. While it fades, the
-  /// source still reads as playing.
+  /// (see `AudioVoice.fadeOut`). Zero cuts at once. A pausing source reads
+  /// as playing until the fade ends, and [play] during it resumes. A
+  /// stopping source reads as stopped at once, and its fading voice no
+  /// longer follows the node.
   Duration fadeOut;
 
   /// Explicit bus to route through. Takes precedence over [busName].
@@ -124,6 +126,10 @@ class ClipAudioSource extends AudioSource {
   AudioVoice? _voice;
   bool _pendingPlay = false;
 
+  // Set by a [pause] that fades out, which the voice does not report as
+  // paused until the fade ends.
+  bool _pausing = false;
+
   /// The voice of the current playback, or null while the source is
   /// stopped or its clip has finished.
   ///
@@ -164,6 +170,7 @@ class ClipAudioSource extends AudioSource {
     _voice?.stop();
     _voice = null;
     _pendingPlay = false;
+    _pausing = false;
     super.onUnmount();
   }
 
@@ -177,8 +184,16 @@ class ClipAudioSource extends AudioSource {
   @override
   void play() {
     final paused = _liveVoice;
-    if (paused != null && paused.isPaused) {
-      paused.resume();
+    if (paused != null && (paused.isPaused || _pausing)) {
+      _pausing = false;
+      if (fadeIn > Duration.zero) {
+        paused
+          ..volume = 0.0
+          ..resume()
+          ..fadeVolume(_volume * _volumeFactor, fadeIn);
+      } else {
+        paused.resume();
+      }
       return;
     }
     final engine = this.engine;
@@ -190,6 +205,7 @@ class ClipAudioSource extends AudioSource {
       return;
     }
     _pendingPlay = false;
+    _pausing = false;
     _voice?.stop();
     if (clips.isNotEmpty) _nextClip = (_nextClip + 1) % clips.length;
     _volumeFactor = AudioVariation.volume(_random, volumeVariation);
@@ -220,6 +236,7 @@ class ClipAudioSource extends AudioSource {
     final voice = _liveVoice;
     if (voice == null) return;
     if (fadeOut > Duration.zero) {
+      _pausing = true;
       voice.fadeOut(fadeOut, thenPause: true);
     } else {
       voice.pause();
@@ -229,6 +246,7 @@ class ClipAudioSource extends AudioSource {
   @override
   void stop() {
     _pendingPlay = false;
+    _pausing = false;
     final voice = _voice;
     _voice = null;
     if (voice == null) return;

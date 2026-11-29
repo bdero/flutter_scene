@@ -139,7 +139,24 @@ class FakeVoice extends AudioVoice {
   }
 }
 
+/// Pauses only when its fade-out ends, as a backend that fades inside the
+/// audio engine does.
+class DeferredPauseVoice extends FakeVoice {
+  DeferredPauseVoice(super.clip);
+
+  @override
+  void fadeOut(Duration duration, {bool thenPause = false}) {
+    fadeOuts.add((duration, thenPause));
+  }
+
+  /// Ends a pending fade-out pause.
+  void finishFade() => paused = true;
+}
+
 class FakeAudioEngine extends AudioEngine {
+  /// Voices from [createVoice] defer a fade-out pause to its end.
+  bool deferPause = false;
+
   final FakeBus master = FakeBus('master', null);
   final List<FakeVoice> voices = [];
   final List<String> loadedAssets = [];
@@ -178,7 +195,8 @@ class FakeAudioEngine extends AudioEngine {
 
   @override
   AudioVoice createVoice(AudioClip clip) {
-    final voice = FakeVoice(clip as FakeClip);
+    final fake = clip as FakeClip;
+    final voice = deferPause ? DeferredPauseVoice(fake) : FakeVoice(fake);
     voices.add(voice);
     return voice;
   }
@@ -445,6 +463,37 @@ void main() {
       source.stop();
       expect(first.fadeOuts.last, (const Duration(milliseconds: 300), false));
       expect(source.voice, isNull);
+    });
+
+    test('play during a pausing fade resumes and fades back in', () async {
+      final (root, engine) = engineTree();
+      engine.deferPause = true;
+      final source = ClipAudioSource(
+        asset: 'music.ogg',
+        volume: 0.6,
+        fadeIn: second,
+        fadeOut: second,
+      );
+      root.addComponent(source);
+      source.mount();
+      await pump();
+
+      source.play();
+      final voice = engine.voices.single as DeferredPauseVoice;
+      source.pause();
+      expect(source.isPlaying, isTrue);
+
+      source.play();
+      expect(engine.voices, hasLength(1));
+      expect(voice.stopped, isFalse);
+      expect(voice.volumeFades.last, (0.6, second));
+
+      source.pause();
+      voice.finishFade();
+      expect(source.isPlaying, isFalse);
+      source.play();
+      expect(engine.voices, hasLength(1));
+      expect(voice.paused, isFalse);
     });
   });
 
