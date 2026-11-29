@@ -36,6 +36,20 @@ scene.root.addComponent(
 
 For steady automatic fire, `engine.playRepeating(clip, every: ...)` starts each pass on its exact sample.
 
+## Music, fades, and buses
+
+Load music as a streamed clip, so it is decoded while it plays instead of held in memory, and let SoLoud run the fades:
+
+```dart
+final theme = await engine.loadStreamedClip('assets/theme.ogg');
+final music = engine.playMusic(theme, fadeIn: const Duration(seconds: 2));
+
+music.fadeOut(const Duration(seconds: 2)); // then stops by itself
+engine.findBus('sfx')?.pause(); // a pause menu
+```
+
+A streamed clip plays from a temporary copy of the asset, which a mobile OS may purge between the load and a later play. On the web every clip is held in memory.
+
 ## Codec libraries
 
 The build hook downloads prebuilt Ogg, Vorbis, Opus, and FLAC libraries for the target on first build, so an app's first build needs network access. Offline builds and targets without prebuilts pick one of these under `hooks.user_defines.flutter_soloud` in the app's `pubspec.yaml` (the app's, not this package's).

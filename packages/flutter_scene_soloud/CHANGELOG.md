@@ -12,6 +12,11 @@
 * Inaudible positional one-shots are stopped to free their slot, and non-positional voices are never stolen.
 * `SoloudAudioEngine.system`, `SoloudAudioVoice.handle`, and `SoloudAudioBus.bus` expose the underlying flutter_soloud objects.
 * Backgrounding pauses the master bus and stops the output device, and the device otherwise stays on while the engine is mounted.
+* `loadStreamedClip` and `loadClipFromUrl(streaming: true)` play a clip decoded from disk while it plays, for music, ambience, and dialogue.
+* Voices support loop regions, `position`, `seek`, and `pan`.
+* Fades (`fadeVolume`, `fadePitch`, `fadePan`, `fadeOut`) and oscillators (`oscillateVolume`, `oscillatePan`, `oscillatePitch`) on voices, and volume fades and oscillators on buses, run inside SoLoud with no per-frame call.
+* `AudioBus.pause` holds every voice routed through a bus in one call.
+* `AudioVoice.priority` maps to SoLoud's voice protection and inaudible behavior, and `AudioEngine.soundSpeed` reaches SoLoud.
 
 ## 0.2.0
 
