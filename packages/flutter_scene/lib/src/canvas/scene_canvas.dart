@@ -404,7 +404,9 @@ enum _EngineShapes {
 // TODO(scene-canvas-text): pack text rasterizations into shared pages so
 // labels stop breaking runs.
 // TODO(scene-canvas-aa): draw antialiased rectangles with unaligned edges on
-// the GPU once the analytic shapes lane matches Impeller's edge coverage.
+// the GPU where neither lane matches the engine: an engine that multisamples
+// them over a target this renderer cannot multisample (GLES without
+// offscreen MSAA).
 final class SceneCanvas implements ui.Canvas {
   SceneCanvas({this.maxSegments = 8});
 
@@ -1689,10 +1691,9 @@ final class SceneCanvas implements ui.Canvas {
 
   // Why an antialiased shape drawn with [paint] cannot be drawn analytically,
   // or null when it can.
-  // TODO(scene-canvas-tessellated-shapes): draw shapes the engine
-  // tessellates under multisampling (where it draws no distance fields, and
-  // in the blend modes it keeps from them) as its tessellated geometry in
-  // the multisampled lane.
+  // TODO(scene-canvas-tessellated-shapes): draw circles in the blend modes
+  // that change the destination under a zero source (modulate, srcIn and the
+  // like) on the ring the engine tessellates around them, not the quad.
   SceneCanvasFallback? _shapeBlocker(ui.Paint paint) {
     final blocker = _gpuBlocker(paint);
     if (blocker != null) return blocker;
@@ -2629,9 +2630,9 @@ final class SceneCanvas implements ui.Canvas {
   // display list builds for it. One without radii is a rect, and one that is
   // all corner an oval.
   // TODO(scene-canvas-superellipse): draw superellipses with uneven or
-  // elliptical radii, which the engine fills with its own tessellation
-  // (ComplexRoundSuperellipseContents), and filled ones where the engine
-  // does not draw shapes analytically.
+  // elliptical radii, which the engine fills with its uneven quadrants
+  // (UnevenQuadrantsRearranger, ComplexRoundSuperellipseContents) and strokes
+  // along their own path.
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
     void source(ui.Canvas canvas) =>
