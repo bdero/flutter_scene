@@ -16,6 +16,8 @@ import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
+import 'package:flutter_scene/src/render/ssao_pass.dart'
+    show kSsaoDepthBlackboardKey;
 import 'package:flutter_scene/src/render/svgf_pass.dart';
 import 'package:flutter_scene/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
@@ -131,6 +133,7 @@ class SsrPass extends RenderGraphPass {
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
+  static final gpu.Shader _copyShader = baseShaderLibrary['CopyFragment']!;
   static final gpu.Shader _fragmentShader = baseShaderLibrary['SsrFragment']!;
   static final gpu.Shader _compositeShader =
       baseShaderLibrary['SsrCompositeFragment']!;
@@ -158,6 +161,52 @@ class SsrPass extends RenderGraphPass {
     final scale = _settings.resolutionScale.clamp(0.1, 1.0);
     final traceWidth = scaledResolutionDimension(width, scale);
     final traceHeight = scaledResolutionDimension(height, scale);
+
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+
+    // When tracing at reduced resolution, march and denoise against a
+    // trace-resolution depth-normal texture so ray-march taps stay cache-warm
+    // instead of thrashing the full-resolution RGBA32F prepass buffer. Reuse
+    // the occlusion pass's downsampled depth when its shape matches.
+    var traceDepth = linearDepth;
+    gpu.Texture? ownedTraceDepth;
+    if (traceWidth != linearDepth.width || traceHeight != linearDepth.height) {
+      final aoDepth = context.blackboard.get<gpu.Texture>(
+        kSsaoDepthBlackboardKey,
+      );
+      if (aoDepth != null &&
+          aoDepth.width == traceWidth &&
+          aoDepth.height == traceHeight &&
+          aoDepth.format == linearDepth.format) {
+        traceDepth = aoDepth;
+      } else {
+        ownedTraceDepth = context.texturePool.acquireScoped(
+          TransientTextureDescriptor.color(
+            width: traceWidth,
+            height: traceHeight,
+            format: linearDepth.format,
+            debugName: 'ssr_trace_depth',
+          ),
+        );
+        final downPass = commandBuffer.createRenderPass(
+          gpu.RenderTarget.singleColor(
+            gpu.ColorAttachment(texture: ownedTraceDepth),
+          ),
+        );
+        downPass.bindPipeline(resolvePipeline(_vertexShader, _copyShader));
+        downPass.setColorBlendEnable(false);
+        downPass.setCullMode(gpu.CullMode.none);
+        bindVertexBufferCompat(downPass, _fullscreenQuad(), 6);
+        downPass.bindTexture(
+          _copyShader.cachedUniformSlot('source_texture'),
+          linearDepth,
+          sampler: _nearestClamp,
+        );
+        drawCompat(downPass, 6);
+        traceDepth = ownedTraceDepth;
+      }
+    }
+
     final reflection = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: traceWidth,
@@ -207,8 +256,7 @@ class SsrPass extends RenderGraphPass {
       ..[23] = (_temporalNoiseFrame % 64).toDouble()
       ..[24] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0;
 
-    final traceCmd = gpu.gpuContext.createCommandBuffer();
-    final tracePass = traceCmd.createRenderPass(
+    final tracePass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: reflection)),
     );
     tracePass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
@@ -225,11 +273,10 @@ class SsrPass extends RenderGraphPass {
     );
     tracePass.bindTexture(
       _fragmentShader.cachedUniformSlot('linear_depth'),
-      linearDepth,
+      traceDepth,
       sampler: _nearestClamp,
     );
     drawCompat(tracePass, 6);
-    rendererSubmissions.submit(traceCmd);
 
     var resolvedReflection = reflection;
     final svgfState = _svgfState;
@@ -244,13 +291,13 @@ class SsrPass extends RenderGraphPass {
       resolvedReflection = executeSvgfDenoise(
         context: context,
         rawSignal: reflection,
-        linearDepth: linearDepth,
+        linearDepth: traceDepth,
         velocityTexture: velocity,
         history: svgfState,
         config: SvgfDenoiseConfig(
           temporalBlend: 0.1,
           iterations: _settings.denoiseIterations,
-          hasNormals: linearDepth.format == gpu.PixelFormat.r32g32b32a32Float,
+          hasNormals: traceDepth.format == gpu.PixelFormat.r32g32b32a32Float,
           lumaMode: SvgfLumaMode.rgb,
           finalPackMode: SvgfOutputPackMode.raw,
         ),
@@ -259,12 +306,17 @@ class SsrPass extends RenderGraphPass {
         currentJitterNdc: _currentJitterNdc,
         previousJitterNdc: _previousJitterNdc,
         debugPrefix: 'ssr',
+        commandBuffer: commandBuffer,
       );
+      context.texturePool.releaseScoped(reflection);
+    }
+    if (ownedTraceDepth != null) {
+      context.texturePool.releaseScoped(ownedTraceDepth);
     }
 
     // Composite: bilinear-upscale the reflection and blend it over the
     // full-resolution scene color.
-    final output = context.texturePool.acquire(
+    final output = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: width,
         height: height,
@@ -366,8 +418,7 @@ class SsrPass extends RenderGraphPass {
       }
     }
     compositeInfo[3] = areaCount.toDouble();
-    final compositeCmd = gpu.gpuContext.createCommandBuffer();
-    final compositePass = compositeCmd.createRenderPass(
+    final compositePass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: output)),
     );
     compositePass.bindPipeline(
@@ -406,9 +457,11 @@ class SsrPass extends RenderGraphPass {
       cubeShader: useCubeComposite,
     );
     drawCompat(compositePass, 6);
-    rendererSubmissions.submit(compositeCmd);
+    rendererSubmissions.submit(commandBuffer);
 
     context.texturePool.releaseScoped(reflection);
+    context.texturePool.releaseScoped(resolvedReflection);
+    context.texturePool.releaseScoped(sceneColor);
     context.blackboard.set(kSceneColorBlackboardKey, output);
   }
 }

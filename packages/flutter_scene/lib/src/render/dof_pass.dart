@@ -100,15 +100,14 @@ class DofPass extends RenderGraphPass {
     final halfHeight = halfResolutionDimension(fullHeight);
 
     gpu.Texture acquire(String debugName, {bool half = true}) {
-      final descriptor = TransientTextureDescriptor.color(
-        width: half ? halfWidth : fullWidth,
-        height: half ? halfHeight : fullHeight,
-        format: _hdrFormat,
-        debugName: debugName,
+      return context.texturePool.acquireScoped(
+        TransientTextureDescriptor.color(
+          width: half ? halfWidth : fullWidth,
+          height: half ? halfHeight : fullHeight,
+          format: _hdrFormat,
+          debugName: debugName,
+        ),
       );
-      return half
-          ? context.texturePool.acquireScoped(descriptor)
-          : context.texturePool.acquire(descriptor);
     }
 
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
@@ -234,6 +233,7 @@ class DofPass extends RenderGraphPass {
     );
     rendererSubmissions.submit(commandBuffer);
     context.texturePool.releaseScoped(dof);
+    context.texturePool.releaseScoped(scene);
     context.blackboard.set(kSceneColorBlackboardKey, output);
   }
 
