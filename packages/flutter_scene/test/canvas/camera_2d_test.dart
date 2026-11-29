@@ -7,6 +7,7 @@ import 'package:flutter_scene/src/canvas/canvas_order.dart';
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:flutter_scene/src/render/viewport_camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -143,5 +144,106 @@ void main() {
 
     root.remove(holder);
     expect(renderScene.primaryCamera, isNull);
+  });
+
+  group('pixel snapping', () {
+    // Views as (logical size, target size): device pixel ratios 2 and 3, and
+    // a quarter-resolution target for pixel art.
+    const views = [
+      (ui.Size(400, 300), ui.Size(800, 600)),
+      (ui.Size(390, 844), ui.Size(1170, 2532)),
+      (ui.Size(1280, 720), ui.Size(320, 180)),
+      (ui.Size(401, 299), ui.Size(401, 299)),
+    ];
+
+    test('puts the world origin on a pixel corner, in 2D and 3D alike', () {
+      for (final (zoom, ppu) in [(1.0, null), (3.0, 16.0), (0.7, 64.0)]) {
+        for (final (viewport, target) in views) {
+          renderScene = RenderScene();
+          root = Node()..debugMountInto(renderScene);
+          final camera2D = Camera2D(
+            zoom: zoom,
+            pixelsPerUnit: ppu,
+            pixelSnap: true,
+          );
+          final center = Vector2(3.4567, -1.2345);
+          root.add(Node2D(position: center)..addComponent(camera2D));
+          final snapped = camera2D.viewCenter(viewport, target);
+          final perUnit = camera2D.effectivePixelsPerUnit * zoom;
+          final pixelX = perUnit * target.width / viewport.width;
+          final pixelY = perUnit * target.height / viewport.height;
+          // Within half a pixel of where it was.
+          expect((snapped.x - center.x).abs() * pixelX, lessThanOrEqualTo(0.5));
+          expect((snapped.y - center.y).abs() * pixelY, lessThanOrEqualTo(0.5));
+
+          // The 2D view and the snapped 3D view put every point in the same
+          // place, with the origin on a pixel corner.
+          root.add(Node2D()..addComponent(_Dot()));
+          final view = renderScene.canvas.layersInDrawOrder().single;
+          final flat = Matrix4.zero();
+          canvasViewTransform(flat, view, viewport, targetSize: target);
+          final bound = ViewportBoundCamera(
+            camera2D.camera,
+            viewport,
+            targetSize: target,
+          );
+          expect(bound.snapsToPixels, isTrue);
+          final threeD = bound.getViewTransform(viewport);
+          for (final (x, y) in [(0.0, 0.0), (1.25, -2.0), (40.0, 7.5)]) {
+            final a = _clip(flat, x, y, 0);
+            final b = _clip(threeD, x, y, 0);
+            expect(b.x, closeTo(a.x, 1e-5));
+            expect(b.y, closeTo(a.y, 1e-5));
+          }
+          // Matrices store float32, so a pixel far from the center is good
+          // to about 1e-5 of a pixel.
+          final origin = _clip(flat, 0, 0, 0);
+          final column = (origin.x * 0.5 + 0.5) * target.width;
+          final row = (origin.y * 0.5 + 0.5) * target.height;
+          expect(column, closeTo(column.roundToDouble(), 1e-3));
+          expect(row, closeTo(row.roundToDouble(), 1e-3));
+        }
+      }
+    });
+
+    test('moves the view in whole pixels', () {
+      const viewport = ui.Size(400, 300);
+      const target = ui.Size(800, 600);
+      final camera2D = Camera2D(pixelsPerUnit: 16, zoom: 2, pixelSnap: true);
+      final node = Node2D()..addComponent(camera2D);
+      root.add(node);
+      // 64 target pixels a unit, stepped a fifth of a pixel at a time.
+      Vector2? previous;
+      for (var i = 0; i < 20; i++) {
+        node.position2D = Vector2(i / 320, -i / 320);
+        final snapped = camera2D.viewCenter(viewport, target);
+        if (previous != null) {
+          final step = (snapped - previous) * 64;
+          expect(step.x, anyOf(closeTo(0, 1e-9), closeTo(1, 1e-9)));
+          expect(step.y, anyOf(closeTo(0, 1e-9), closeTo(-1, 1e-9)));
+        }
+        previous = snapped;
+      }
+    });
+
+    test('leaves the view alone when off or without a target', () {
+      const viewport = ui.Size(400, 300);
+      const target = ui.Size(800, 600);
+      final camera2D = Camera2D();
+      root.add(Node2D(position: Vector2(0.123, 0.456))..addComponent(camera2D));
+      expect(camera2D.viewCenter(viewport, target), Vector2(0.123, 0.456));
+      camera2D.pixelSnap = true;
+      expect(camera2D.viewCenter(viewport, null), Vector2(0.123, 0.456));
+      final bound = ViewportBoundCamera(camera2D.camera, viewport);
+      expect(bound.snapsToPixels, isFalse);
+      expect(bound.position, camera2D.camera.position);
+      // Only a camera that snaps is snapped.
+      final perspective = ViewportBoundCamera(
+        PerspectiveCamera(),
+        viewport,
+        targetSize: target,
+      );
+      expect(perspective.snapsToPixels, isFalse);
+    });
   });
 }

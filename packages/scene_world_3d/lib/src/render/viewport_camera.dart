@@ -34,6 +34,9 @@ class ViewportBoundProjection extends CameraProjection {
 /// [camera] with its projection bound to [viewportSize] logical pixels (see
 /// [ViewportBoundProjection]), plus the [raster] its passes draw with.
 ///
+/// Given the view's [targetSize] in pixels, a [PixelSnappedCamera] that snaps
+/// has its eye snapped here, so every pass draws the same snapped view.
+///
 /// [getViewTransform] stays the standard mapping, which CPU culling, picking,
 /// and temporal reprojection read. Passes that rasterize into the view's depth
 /// buffers draw with [rasterViewTransform] instead.
@@ -42,6 +45,7 @@ class ViewportBoundCamera extends Camera {
     this.inner,
     Size2D viewportSize, {
     this.raster = DepthRaster.standard,
+    this.targetSize,
   }) : projection = ViewportBoundProjection(inner.projection, viewportSize);
 
   /// The camera being rendered.
@@ -50,11 +54,28 @@ class ViewportBoundCamera extends Camera {
   /// How this view's camera passes rasterize depth.
   final DepthRaster raster;
 
+  /// The size in pixels of the target the view renders into, or null when
+  /// unknown (then nothing snaps).
+  final ui.Size? targetSize;
+
   @override
   final ViewportBoundProjection projection;
 
+  /// Whether the eye is snapped to [targetSize]'s pixel grid.
+  bool get snapsToPixels {
+    final snapped = inner;
+    return targetSize != null &&
+        snapped is PixelSnappedCamera &&
+        (snapped as PixelSnappedCamera).snapsToPixels;
+  }
+
   @override
-  Vector3 get position => inner.position;
+  Vector3 get position => snapsToPixels
+      ? (inner as PixelSnappedCamera).snappedPosition(
+          projection.viewportSize,
+          targetSize!,
+        )
+      : inner.position;
 
   @override
   Vector3 get forward => inner.forward;
@@ -63,7 +84,11 @@ class ViewportBoundCamera extends Camera {
   Vector3 get up => inner.up;
 
   @override
-  Matrix4 getViewMatrix() => inner.getViewMatrix();
+  Matrix4 getViewMatrix() {
+    if (!snapsToPixels) return inner.getViewMatrix();
+    final eye = position;
+    return lookAtViewMatrix(eye, eye + inner.forward, inner.up);
+  }
 
   /// The view-projection the view's camera passes rasterize with, under
   /// [raster].

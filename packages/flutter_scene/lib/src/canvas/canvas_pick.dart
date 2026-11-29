@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
 import 'package:flutter_scene/src/node.dart';
@@ -44,12 +45,14 @@ extension ScenePick2D on Scene {
   CanvasHit? pick2D(
     ui.Offset position,
     ui.Size viewSize, {
+    Camera? camera,
     bool Function(Node node)? where,
   }) {
     final hits = pickCanvas(
       renderScene,
       position,
       viewSize,
+      camera: camera,
       where: where,
       limit: 1,
     );
@@ -60,18 +63,25 @@ extension ScenePick2D on Scene {
   ///
   /// Layers are tested in reverse draw order and each layer's content in
   /// reverse sort order, through the transforms they draw with, so the
-  /// first hit is what shows on top. Hidden subtrees, nodes with
-  /// [Node.raycastable] off, and nodes [where] rejects are skipped.
+  /// first hit is what shows on top. Overlay layers come first, then world
+  /// layers seen through [camera] (the scene's camera when null). Hidden
+  /// subtrees, nodes with [Node.raycastable] off, and nodes [where] rejects
+  /// are skipped. 3D content in front of a world layer does not stop a
+  /// pick.
+  // TODO(canvas-pick-occlusion): stop world-layer picks at nearer 3D hits.
   List<CanvasHit> pick2DAll(
     ui.Offset position,
     ui.Size viewSize, {
+    Camera? camera,
     bool Function(Node node)? where,
-  }) => pickCanvas(renderScene, position, viewSize, where: where);
+  }) =>
+      pickCanvas(renderScene, position, viewSize, camera: camera, where: where);
 }
 
 final Matrix4 _view = Matrix4.zero();
 final Matrix4 _layerInverse = Matrix4.zero();
 final Matrix4 _toLayer = Matrix4.zero();
+final List<CanvasLayerView> _worldViews = [];
 
 /// The 2D drawables of [renderScene] under [position], topmost first, at
 /// most [limit] of them (see [ScenePick2D.pick2DAll]).
@@ -80,6 +90,7 @@ List<CanvasHit> pickCanvas(
   RenderScene renderScene,
   ui.Offset position,
   ui.Size viewSize, {
+  Camera? camera,
   bool Function(Node node)? where,
   int? limit,
 }) {
@@ -88,40 +99,98 @@ List<CanvasHit> pickCanvas(
   // The point in clip space, y up.
   final clipX = 2 * position.dx / viewSize.width - 1;
   final clipY = 1 - 2 * position.dy / viewSize.height;
-  final views = renderScene.canvas.layersInDrawOrder();
+  final canvas = renderScene.canvas;
+  final views = canvas.layersInDrawOrder();
   for (var v = views.length - 1; v >= 0; v--) {
     final view = views[v];
+    if (view.space != CanvasSpace.overlay) continue;
     canvasViewTransform(_view, view, viewSize);
-    final layerPoint = _invertAffine(_view, clipX, clipY);
-    if (layerPoint == null) continue;
-    final layerRoot = view.layerRoot;
-    if (layerRoot == null) {
-      _layerInverse.setIdentity();
-    } else {
-      _layerInverse.copyInverse(layerRoot.globalTransform);
-    }
-    final sorted = (view.order..collect(view.root)).sorted;
-    for (var i = sorted.length - 1; i >= 0; i--) {
-      final drawable = sorted[i].drawable;
-      final node = drawable.node;
-      if (!node.raycastable || (where != null && !where(node))) continue;
-      _toLayer
-        ..setFrom(_layerInverse)
-        ..multiply(node.globalTransform);
-      final local = _invertAffine(_toLayer, layerPoint.x, layerPoint.y);
-      if (local == null || !drawable.hitTest(local)) continue;
-      hits.add(
-        CanvasHit(
-          drawable: drawable,
-          layer: view.layer,
-          localPosition: local,
-          layerPosition: layerPoint,
+    if (_pickLayer(view, clipX, clipY, where, limit, hits)) return hits;
+  }
+  // World layers draw before every overlay, display-referred ones after the
+  // scene-referred ones, each set in its own order.
+  final viewCamera = camera ?? renderScene.primaryCamera;
+  if (viewCamera == null) return hits;
+  final viewProjection = viewCamera.getViewTransform(viewSize);
+  final forward = viewCamera.forward.normalized();
+  for (final sceneReferred in [false, true]) {
+    final world = _worldViews
+      ..clear()
+      ..addAll(
+        canvas.worldLayersInDrawOrder(
+          sceneReferred: sceneReferred,
+          eye: viewCamera.position,
+          forward: forward,
         ),
       );
-      if (limit != null && hits.length >= limit) return hits;
+    for (var v = world.length - 1; v >= 0; v--) {
+      final view = world[v];
+      canvasWorldTransform(_view, view, viewProjection, viewportSize: viewSize);
+      if (_pickLayer(view, clipX, clipY, where, limit, hits)) {
+        world.clear();
+        return hits;
+      }
     }
+    world.clear();
   }
   return hits;
+}
+
+// Adds [view]'s drawables under clip point ([clipX], [clipY]) through
+// [_view] to [hits], topmost first. True once [limit] is reached.
+bool _pickLayer(
+  CanvasLayerView view,
+  double clipX,
+  double clipY,
+  bool Function(Node node)? where,
+  int? limit,
+  List<CanvasHit> hits,
+) {
+  final layerPoint = _invertPlane(_view, clipX, clipY);
+  if (layerPoint == null) return false;
+  final layerRoot = view.layerRoot;
+  if (layerRoot == null) {
+    _layerInverse.setIdentity();
+  } else {
+    _layerInverse.copyInverse(layerRoot.globalTransform);
+  }
+  final sorted = (view.order..collect(view.root)).sorted;
+  for (var i = sorted.length - 1; i >= 0; i--) {
+    final drawable = sorted[i].drawable;
+    final node = drawable.node;
+    if (!node.raycastable || (where != null && !where(node))) continue;
+    _toLayer
+      ..setFrom(_layerInverse)
+      ..multiply(node.globalTransform);
+    final local = _invertAffine(_toLayer, layerPoint.x, layerPoint.y);
+    if (local == null || !drawable.hitTest(local)) continue;
+    hits.add(
+      CanvasHit(
+        drawable: drawable,
+        layer: view.layer,
+        localPosition: local,
+        layerPosition: layerPoint,
+      ),
+    );
+    if (limit != null && hits.length >= limit) return true;
+  }
+  return false;
+}
+
+// The point on the z = 0 plane of the space [m] maps to clip space that
+// lands at clip (x, y), or null when that plane is seen edge on or the
+// point is behind the eye.
+Vector2? _invertPlane(Matrix4 m, double x, double y) {
+  final s = m.storage;
+  // Rows x, y and w of m restricted to the plane's (x, y, 1).
+  final a = s[0] - x * s[3], b = s[4] - x * s[7], c = x * s[15] - s[12];
+  final d = s[1] - y * s[3], e = s[5] - y * s[7], f = y * s[15] - s[13];
+  final det = a * e - b * d;
+  if (det == 0) return null;
+  final px = (c * e - b * f) / det;
+  final py = (a * f - c * d) / det;
+  final w = s[3] * px + s[7] * py + s[15];
+  return w > 0 ? Vector2(px, py) : null;
 }
 
 // The point [m]'s XY affine part maps to (x, y), or null when it is

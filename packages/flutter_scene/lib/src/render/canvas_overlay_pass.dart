@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/canvas_layer.dart' show CanvasSpace;
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
@@ -17,10 +18,11 @@ import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
 
-/// Draws the canvas layers over the display image, after anti-aliasing, in
-/// layer order with each layer's content in its own order.
+/// Draws the overlay canvas layers over the display image, after
+/// anti-aliasing, in layer order with each layer's content in its own order.
 ///
-/// Colors blend as authored (display-referred), with no depth test.
+/// Colors blend as authored (display-referred), with no depth test. World
+/// layers draw in the scene pass instead.
 // TODO(canvas-overlay-aa): antialias the edges of rotated quads, which this
 // single-sampled target leaves aliased.
 // TODO(canvas-overlay-shared): build each layer's records once per frame
@@ -41,8 +43,6 @@ class CanvasOverlayPass extends RenderGraphPass {
 
   static final CanvasEncoder _encoder = CanvasEncoder();
   static final Matrix4 _view = Matrix4.zero();
-  static final Matrix4 _toLayer = Matrix4.zero();
-  static final Matrix4 _layerInverse = Matrix4.zero();
 
   static gpu.Shader get _copyVertex => baseShaderLibrary['FullscreenVertex']!;
   static gpu.Shader get _copyFragment =>
@@ -101,6 +101,7 @@ class CanvasOverlayPass extends RenderGraphPass {
 
     CanvasEncoder.prepare();
     for (final view in canvas.layersInDrawOrder()) {
+      if (view.space != CanvasSpace.overlay) continue;
       _drawLayer(pass, context, view);
     }
     rendererSubmissions.submit(commandBuffer);
@@ -112,31 +113,22 @@ class CanvasOverlayPass extends RenderGraphPass {
     RenderGraphContext context,
     CanvasLayerView view,
   ) {
-    final order = view.order..collect(view.root);
-    if (order.sorted.isEmpty) return;
-    // Records are relative to the layer's node, so its transform applies once
-    // in the view.
-    final layerRoot = view.layerRoot;
-    if (layerRoot == null) {
-      _layerInverse.setIdentity();
-    } else {
-      _layerInverse.copyInverse(layerRoot.globalTransform);
-    }
-    final records = view.records..reset();
-    for (final entry in order.sorted) {
-      _toLayer
-        ..setFrom(_layerInverse)
-        ..multiply(entry.drawable.node.globalTransform);
-      entry.drawable.writeRecords(records, _toLayer, entry.modulate);
-    }
-    canvasViewTransform(_view, view, _viewportSize);
+    view.collectRecords();
+    if (view.records.isEmpty) return;
+    canvasViewTransform(
+      _view,
+      view,
+      _viewportSize,
+      targetSize: ui.Size(_output.width.toDouble(), _output.height.toDouble()),
+    );
     _encoder.encode(
       pass,
-      records,
+      view.records,
       viewTransform: _view,
       targetWidth: _output.width,
       targetHeight: _output.height,
       uniforms: context.transientsBuffer,
+      pixelSnap: view.camera?.pixelSnap ?? false,
     );
   }
 }

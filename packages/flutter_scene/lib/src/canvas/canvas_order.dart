@@ -204,6 +204,42 @@ final class CanvasRegistry {
   /// Whether there is any 2D content to draw.
   bool get isEmpty => drawables.isEmpty;
 
+  /// Whether some drawable draws in an overlay layer.
+  bool get hasOverlayContent => _hasContent(
+    (layer) => layer == null || layer.space == CanvasSpace.overlay,
+  );
+
+  /// Whether some drawable draws in a world layer of the given color
+  /// contract.
+  bool hasWorldContent({required bool sceneReferred}) => _hasContent(
+    (layer) =>
+        layer != null &&
+        layer.space == CanvasSpace.world &&
+        layer.sceneReferred == sceneReferred,
+  );
+
+  // Whether some drawable's nearest layer (null for the implicit one)
+  // passes [test], skipping layers that are unmounted or hidden.
+  bool _hasContent(bool Function(CanvasLayer? layer) test) {
+    for (final drawable in drawables) {
+      Node? node = drawable.node;
+      CanvasLayer? layer;
+      while (node != null) {
+        final found = node.canvasLayer;
+        if (found != null) {
+          layer = found;
+          break;
+        }
+        node = node.parent;
+      }
+      if (layer != null && (!layer.isMounted || !layer.node.visible)) {
+        continue;
+      }
+      if (test(layer)) return true;
+    }
+    return false;
+  }
+
   /// The camera layers without their own are viewed through.
   Camera2D? get currentCamera {
     for (final camera in cameras) {
@@ -253,7 +289,10 @@ final class CanvasRegistry {
           ..records = implicitRecords
           ..order = implicitOrder
           ..followFactor = 1
-          ..camera = current,
+          ..camera = current
+          ..space = CanvasSpace.overlay
+          ..sceneReferred = false
+          ..depthTest = false,
       );
     }
 
@@ -267,12 +306,53 @@ final class CanvasRegistry {
           ..records = layer.records
           ..order = layer.order
           ..followFactor = layer.followFactor
-          ..camera = layer.camera ?? current,
+          ..camera = layer.camera ?? current
+          ..space = layer.space
+          ..sceneReferred =
+              layer.space == CanvasSpace.world && layer.sceneReferred
+          ..depthTest = layer.space == CanvasSpace.world && layer.depthTest,
       );
     }
     if (!implicitAdded) addImplicit();
     layers.clear();
     return _views;
+  }
+
+  final List<CanvasLayerView> _world = [];
+  final List<double> _worldDepths = [];
+
+  /// The world layers of one color contract to draw for an eye at [eye]
+  /// looking along [forward], in draw order: by [CanvasLayer.layer], then
+  /// farthest first by their node's depth along [forward], then mount order.
+  /// The list is reused by the next call, and by [layersInDrawOrder].
+  List<CanvasLayerView> worldLayersInDrawOrder({
+    required bool sceneReferred,
+    required Vector3 eye,
+    required Vector3 forward,
+  }) {
+    final world = _world..clear();
+    final depths = _worldDepths..clear();
+    for (final view in layersInDrawOrder()) {
+      if (view.space != CanvasSpace.world ||
+          view.sceneReferred != sceneReferred) {
+        continue;
+      }
+      final m = view.root.globalTransform.storage;
+      final depth =
+          (m[12] - eye.x) * forward.x +
+          (m[13] - eye.y) * forward.y +
+          (m[14] - eye.z) * forward.z;
+      // Already in layer order; insert after every view drawn before it.
+      var i = world.length;
+      while (i > 0 &&
+          world[i - 1].layer!.layer == view.layer!.layer &&
+          depths[i - 1] < depth) {
+        i--;
+      }
+      world.insert(i, view);
+      depths.insert(i, depth);
+    }
+    return world;
   }
 
   Node? _sceneRoot() {
@@ -331,23 +411,61 @@ final class CanvasLayerView {
 
   /// The camera the layer is viewed through, or null for the default view.
   Camera2D? camera;
+
+  /// Where the layer draws.
+  CanvasSpace space = CanvasSpace.overlay;
+
+  /// Whether a world layer's colors are scene-referred.
+  bool sceneReferred = false;
+
+  /// Whether a world layer is depth tested against the 3D content.
+  bool depthTest = false;
+
+  static final Matrix4 _toLayer = Matrix4.zero();
+  static final Matrix4 _layerInverse = Matrix4.zero();
+
+  /// Walks the layer's order and rebuilds [records] from its drawables,
+  /// relative to the layer's node.
+  void collectRecords() {
+    final records = this.records..reset();
+    final sorted = (order..collect(root)).sorted;
+    if (sorted.isEmpty) return;
+    // Records are relative to the layer's node, so its transform applies
+    // once in the view.
+    final layerRoot = this.layerRoot;
+    if (layerRoot == null) {
+      _layerInverse.setIdentity();
+    } else {
+      _layerInverse.copyInverse(layerRoot.globalTransform);
+    }
+    for (final entry in sorted) {
+      _toLayer
+        ..setFrom(_layerInverse)
+        ..multiply(entry.drawable.node.globalTransform);
+      entry.drawable.writeRecords(records, _toLayer, entry.modulate);
+    }
+  }
 }
 
-/// Writes into [out] the map from [view]'s layer space to clip space in a
-/// view [viewportSize] logical pixels large: the layer's own transform, the
-/// camera's offset scaled by the follow factor, then pixels per unit and
-/// zoom, y up.
+/// Writes into [out] the map from overlay [view]'s layer space to clip space
+/// in a view [viewportSize] logical pixels large: the layer's own transform,
+/// the camera's offset scaled by the follow factor, then pixels per unit and
+/// zoom, y up. Given the [targetSize] in pixels the view draws into, a
+/// pixel-snapping camera's center snaps (see [Camera2D.viewCenter]).
 @internal
 void canvasViewTransform(
   Matrix4 out,
   CanvasLayerView view,
-  ui.Size viewportSize,
-) {
+  ui.Size viewportSize, {
+  ui.Size? targetSize,
+}) {
   final camera = view.camera;
   final ppu =
       (camera?.effectivePixelsPerUnit ?? Camera2D.defaultPixelsPerUnit) *
       (camera?.zoom ?? 1);
-  final center = camera?.center;
+  final center = camera == null || !camera.isAttached
+      ? null
+      : camera.viewCenter(viewportSize, targetSize);
   final cx = (center?.x ?? 0) * view.followFactor;
   final cy = (center?.y ?? 0) * view.followFactor;
   final sx = 2 * ppu / viewportSize.width;
@@ -360,4 +478,32 @@ void canvasViewTransform(
     ..setEntry(1, 3, -cy * sy);
   final layerRoot = view.layerRoot;
   if (layerRoot != null) out.multiply(layerRoot.globalTransform);
+}
+
+/// Writes into [out] the map from world [view]'s layer space to clip space
+/// through [viewProjection]: the layer's own transform, then the part of its
+/// 2D camera's offset it does not follow, then [viewProjection]. The camera's
+/// center is the one it shows in a view [viewportSize] logical pixels large
+/// drawn into a [targetSize] pixel target (see [Camera2D.viewCenter]).
+@internal
+void canvasWorldTransform(
+  Matrix4 out,
+  CanvasLayerView view,
+  Matrix4 viewProjection, {
+  required ui.Size viewportSize,
+  ui.Size? targetSize,
+}) {
+  out.setFrom(viewProjection);
+  final camera = view.camera;
+  final unfollowed = 1 - view.followFactor;
+  if (camera != null && camera.isAttached && unfollowed != 0) {
+    final center = camera.viewCenter(viewportSize, targetSize);
+    out.translateByDouble(
+      center.x * unfollowed,
+      center.y * unfollowed,
+      0.0,
+      1.0,
+    );
+  }
+  out.multiply(view.root.globalTransform);
 }

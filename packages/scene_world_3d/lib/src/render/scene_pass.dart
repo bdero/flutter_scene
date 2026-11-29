@@ -1,11 +1,15 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_core/src/base/foundation.dart';
-import 'package:scene_world_3d/src/depth_conflicts.dart' show DepthConflictIds;
-import 'package:scene_world_3d/src/render/viewport_camera.dart';
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/canvas_order.dart'
+    show canvasWorldTransform;
+import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+    show canvasShadersReady;
+import 'package:flutter_scene/src/depth_conflicts.dart' show DepthConflictIds;
+import 'package:flutter_scene/src/render/viewport_camera.dart';
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
@@ -606,6 +610,12 @@ class ScenePass extends RenderGraphPass {
     if (!capture || !encoder.hasPendingSceneColorReaders) {
       final flushWatch = profileRendering ? (Stopwatch()..start()) : null;
       encoder.flush();
+      _encodeCanvasWorld(
+        renderPass,
+        context,
+        encoder.cameraTransform,
+        sceneReferred: true,
+      );
       _encodeDebugOverlays(renderPass, context.transientsBuffer, encoder);
       flushWatch?.stop();
       if (profileRendering) {
@@ -639,6 +649,12 @@ class ScenePass extends RenderGraphPass {
       encoder.flushNextTranslucentBatch();
     }
     if (!encoder.hasPendingTranslucent) {
+      _encodeCanvasWorld(
+        renderPass,
+        context,
+        encoder.cameraTransform,
+        sceneReferred: true,
+      );
       _encodeDebugOverlays(renderPass, context.transientsBuffer, encoder);
     }
     context.finishCommandBuffer(commandBuffer);
@@ -733,6 +749,12 @@ class ScenePass extends RenderGraphPass {
         encoder.flushNextSceneColorBatch(translucentPass: translucentPass);
       }
       if (!encoder.hasPendingTranslucent) {
+        _encodeCanvasWorld(
+          translucentPass,
+          context,
+          encoder.cameraTransform,
+          sceneReferred: true,
+        );
         _encodeDebugOverlays(
           translucentPass,
           context.transientsBuffer,
@@ -790,6 +812,67 @@ class ScenePass extends RenderGraphPass {
     }
   }
 
+  static final CanvasEncoder _canvasEncoder = CanvasEncoder();
+  static final Matrix4 _canvasView = Matrix4.zero();
+
+  // Whether the scene has world canvas layers of one color contract to draw.
+  bool _hasCanvasWorld({required bool sceneReferred}) =>
+      _renderScene.canvas.hasWorldContent(sceneReferred: sceneReferred) &&
+      canvasShadersReady();
+
+  // Draws the world canvas layers of one color contract into [pass] through
+  // [viewProjection], after the 3D content they are tested against. They
+  // write no depth, so they order among themselves by draw order alone.
+  void _encodeCanvasWorld(
+    gpu.RenderPass pass,
+    RenderGraphContext context,
+    Matrix4 viewProjection, {
+    required bool sceneReferred,
+  }) {
+    if (!_hasCanvasWorld(sceneReferred: sceneReferred)) return;
+    final camera = _camera;
+    final bound = camera is ViewportBoundCamera ? camera : null;
+    final viewportSize = bound?.projection.viewportSize ?? _dimensions;
+    final pixelSnap = bound?.snapsToPixels ?? false;
+    final raster = depthRasterOf(camera);
+    final width = _dimensions.width.toInt();
+    final height = _dimensions.height.toInt();
+    final views = _renderScene.canvas.worldLayersInDrawOrder(
+      sceneReferred: sceneReferred,
+      eye: camera.position,
+      forward: camera.forward.normalized(),
+    );
+    var drew = false;
+    for (final view in views) {
+      view.collectRecords();
+      if (view.records.isEmpty) continue;
+      canvasWorldTransform(
+        _canvasView,
+        view,
+        viewProjection,
+        viewportSize: viewportSize,
+        targetSize: _dimensions,
+      );
+      _canvasEncoder.encode(
+        pass,
+        view.records,
+        viewTransform: _canvasView,
+        targetWidth: width,
+        targetHeight: height,
+        uniforms: context.transientsBuffer,
+        inWorld: true,
+        depthCompare: view.depthTest
+            ? raster.nearerOrEqual
+            : gpu.CompareFunction.always,
+        pixelSnap: pixelSnap,
+        sceneReferred: sceneReferred,
+      );
+      drew = true;
+    }
+    // Runs may leave a scissor behind for the draws that follow.
+    if (drew) pass.setScissor(gpu.Scissor(width: width, height: height));
+  }
+
   // Draws the display-referred surfaces into their own display-encoded layer,
   // sharing the scene's depth attachment so opaque geometry occludes them.
   // The layer is composited onto the resolved image by
@@ -801,7 +884,11 @@ class ScenePass extends RenderGraphPass {
     int width,
     int height,
   ) {
-    if (!_displayReferredLayer || !encoder.hasDisplayReferred) return;
+    if (!_displayReferredLayer ||
+        !(encoder.hasDisplayReferred ||
+            _hasCanvasWorld(sceneReferred: false))) {
+      return;
+    }
 
     final format = _displayReferredFormat;
     if (format == null) return;
@@ -852,7 +939,13 @@ class ScenePass extends RenderGraphPass {
       ),
     );
     encoder.flushDisplayReferred(pass);
-    context.finishCommandBuffer(commands);
+    _encodeCanvasWorld(
+      pass,
+      context,
+      _displayReferredCameraTransform ?? encoder.cameraTransform,
+      sceneReferred: false,
+    );
+    rendererSubmissions.submit(commands);
 
     context.blackboard.set(kDisplayReferredBlackboardKey, layer);
   }

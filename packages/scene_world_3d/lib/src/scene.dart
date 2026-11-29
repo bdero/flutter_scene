@@ -4588,6 +4588,7 @@ base class Scene implements SceneGraph {
         viewIndex,
         cullingFrustum,
       ),
+      targetSize: pixelSize,
     );
     setCurrentViewSizing(
       view.camera.getViewTransform(viewportSize ?? pixelSize),
@@ -4735,8 +4736,12 @@ base class Scene implements SceneGraph {
     final staticShadowSignature = _cachedStaticShadowSignature;
     final hasStaticShadowCasters = _cachedHasStaticShadowCasters;
     // A display-referred surface pays for an extra layer and forces the
-    // scene depth to be stored, so the frame checks for one up front.
-    final displayReferredActive = sceneHasDisplayReferred(renderScene);
+    // scene depth to be stored, so the frame checks for one up front. A world
+    // canvas layer keeping authored colors draws into the same layer.
+    final displayReferredActive =
+        sceneHasDisplayReferred(renderScene) ||
+        (renderScene.canvas.hasWorldContent(sceneReferred: false) &&
+            canvasShadersReady());
     final captureOpaqueColor =
         materialInputs.contains(RenderInput.opaqueSceneColor) ||
         materialInputs.contains(RenderInput.filteredSceneColor);
@@ -5873,9 +5878,9 @@ base class Scene implements SceneGraph {
       );
     }
 
-    // 2D canvas layers draw over everything 3D, after anti-aliasing, with
-    // colors blended as authored.
-    if (!renderScene.canvas.isEmpty && canvasShadersReady()) {
+    // Overlay canvas layers draw over everything 3D, after anti-aliasing,
+    // with colors blended as authored. World layers draw in the scene pass.
+    if (renderScene.canvas.hasOverlayContent && canvasShadersReady()) {
       final logicalSize = viewportSize ?? pixelSize;
       displaySteps.add(
         (output) => CanvasOverlayPass(

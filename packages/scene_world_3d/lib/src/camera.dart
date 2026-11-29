@@ -618,6 +618,19 @@ class OrthographicProjection extends CameraProjection {
   }
 }
 
+/// A camera that snaps its eye to the render target's pixel grid, which the
+/// renderer applies once it knows a view's target size (see
+/// `ViewportBoundCamera`).
+@internal
+abstract interface class PixelSnappedCamera {
+  /// Whether the eye snaps.
+  bool get snapsToPixels;
+
+  /// The snapped eye for a view [viewportSize] logical pixels large drawn
+  /// into a target [targetSize] pixels large.
+  Vector3 snappedPosition(ui.Size viewportSize, ui.Size targetSize);
+}
+
 /// The view matrix of an eye at [position] looking at [target] with [up],
 /// in the engine's convention (view depth positive in front of the eye), the
 /// one [PerspectiveCamera] and [OrthographicCamera] build from.

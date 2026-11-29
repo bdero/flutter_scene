@@ -225,6 +225,8 @@ final class CanvasEncoder {
   static gpu.ShaderLibrary get _library => loadedCanvasShaderLibrary!;
   static gpu.Shader get _vertexShader => _library['CanvasQuadVertex']!;
   static gpu.Shader get _fragmentShader => _library['CanvasQuadFragment']!;
+  static gpu.Shader get _sceneFragmentShader =>
+      _library['CanvasQuadSceneFragment']!;
   static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       _library['CanvasShapeFragment']!;
@@ -286,13 +288,20 @@ final class CanvasEncoder {
     BitmapGlyphCache.instance.flush();
   }
 
-  final Float32List _viewScratch = Float32List(16);
+  final Float32List _viewScratch = Float32List(20);
   final Float32List _textScratch = Float32List(4);
   final Float32List _shapeScratch = Float32List(20);
 
   /// Draws [records] into [pass], whose color target is [targetWidth] by
   /// [targetHeight] pixels, mapping layer space to clip space through
   /// [viewTransform].
+  ///
+  /// [inWorld] draws a layer placed in the 3D world: each sample takes its
+  /// projected depth and is tested against the pass's depth with
+  /// [depthCompare], and only quad records draw. [pixelSnap] snaps the
+  /// corners of axis-aligned quads to the target's pixel grid, and
+  /// [sceneReferred] decodes their colors to linear light for a pass drawn
+  /// before tone mapping.
   ///
   /// Clears the pass's bindings first. Leaves blending enabled and the
   /// scissor set to the last run's, so a caller drawing more afterwards sets
@@ -304,14 +313,20 @@ final class CanvasEncoder {
     required int targetWidth,
     required int targetHeight,
     required TransientWriter uniforms,
+    bool inWorld = false,
+    gpu.CompareFunction depthCompare = gpu.CompareFunction.always,
+    bool pixelSnap = false,
+    bool sceneReferred = false,
   }) {
     if (records.isEmpty) return;
+    assert(inWorld || !sceneReferred, 'Only a world layer is scene-referred.');
+    final quadFragment = sceneReferred ? _sceneFragmentShader : _fragmentShader;
     // The pass may hold another draw's bindings in the slots these shaders
     // use, and a stale one can win over the run's.
     pass.clearBindings();
     pass.setCullMode(gpu.CullMode.none);
     pass.setDepthWriteEnable(false);
-    pass.setDepthCompareOperation(gpu.CompareFunction.always);
+    pass.setDepthCompareOperation(depthCompare);
     pass.setColorBlendEnable(true);
 
     final all = instanceTransients.emplaceTyped(
@@ -331,6 +346,10 @@ final class CanvasEncoder {
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
+      if (inWorld && run.kind != CanvasRecordKind.quad) {
+        assert(false, 'World layers draw only sprites so far.');
+        continue;
+      }
       if (run.kind != boundKind) {
         // Bindings outlive draws, and one pipeline must not receive another's
         // (binding a slot a shader lacks crashes Metal).
@@ -343,6 +362,9 @@ final class CanvasEncoder {
           targetHeight,
           uniforms,
           records,
+          quadFragment: quadFragment,
+          inWorld: inWorld,
+          pixelSnap: pixelSnap,
         );
         boundKind = run.kind;
         boundTexture = null;
@@ -378,7 +400,7 @@ final class CanvasEncoder {
         final texture = run.texture ?? Material.getWhitePlaceholderTexture();
         if (!identical(texture, boundTexture) || run.filter != boundFilter) {
           pass.bindTexture(
-            _fragmentShader.cachedUniformSlot('sprite_texture'),
+            quadFragment.cachedUniformSlot('sprite_texture'),
             texture,
             sampler: switch (run.filter) {
               CanvasFilter.nearest => _nearest,
@@ -399,7 +421,7 @@ final class CanvasEncoder {
         pass.setColorBlendEquation(equation);
         boundEquation = equation;
       }
-      if (run.preventOverdraw != boundDepth) {
+      if (!inWorld && run.preventOverdraw != boundDepth) {
         // Each overdraw-prevented draw has its own increasing depth, so its
         // samples pass once and later draws still pass over them.
         pass.setDepthWriteEnable(run.preventOverdraw);
@@ -436,7 +458,8 @@ final class CanvasEncoder {
     }
   }
 
-  // Binds the pipeline, unit quad and view uniform for records of [kind].
+  // Binds the pipeline, unit quad and view uniform for records of [kind],
+  // quads through [quadFragment].
   void _bindKind(
     gpu.RenderPass pass,
     CanvasRecordKind kind,
@@ -444,12 +467,15 @@ final class CanvasEncoder {
     int targetWidth,
     int targetHeight,
     TransientWriter uniforms,
-    QuadRecordList records,
-  ) {
+    QuadRecordList records, {
+    required gpu.Shader quadFragment,
+    required bool inWorld,
+    required bool pixelSnap,
+  }) {
     final (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
         _vertexShader,
-        _fragmentShader,
+        quadFragment,
         kCanvasQuadLayout,
         'CanvasInfo',
       ),
@@ -495,7 +521,12 @@ final class CanvasEncoder {
       );
     }
     if (kind == CanvasRecordKind.quad || kind == CanvasRecordKind.textAtlas) {
-      _viewScratch.setAll(0, viewTransform.storage);
+      _viewScratch
+        ..setAll(0, viewTransform.storage)
+        ..[16] = inWorld ? 1 : 0
+        ..[17] = pixelSnap ? 1 : 0
+        ..[18] = targetWidth.toDouble()
+        ..[19] = targetHeight.toDouble();
       pass.bindUniform(
         vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_viewScratch)),

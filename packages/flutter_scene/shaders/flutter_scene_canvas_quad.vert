@@ -6,6 +6,10 @@ precision highp float;
 uniform CanvasInfo {
   // Layer space to clip space.
   mat4 view_transform;
+  // x 1 to take depth from view_transform (a layer placed in the 3D world)
+  // rather than from the record, y 1 to snap axis-aligned quads to the
+  // target's pixel grid, zw the target's size in pixels.
+  vec4 view_params;
 }
 canvas_info;
 
@@ -34,11 +38,31 @@ void main() {
   vec2 triangle_vertex =
       corner.y > 0.5 && corner.x < 0.5 ? i_axes.zw
       : corner.x > 0.5 ? i_axes.xy : i_origin.xy;
-  p = mix(p, triangle_vertex, mod(floor(flags * 0.125), 2.0));
-  gl_Position = canvas_info.view_transform * vec4(p, 0.0, 1.0);
-  // A depth-tested run keeps a translucent shape from blending a sample
-  // twice where it overlaps itself.
-  gl_Position.z = i_origin.w;
+  float triangle = mod(floor(flags * 0.125), 2.0);
+  p = mix(p, triangle_vertex, triangle);
+  mat4 view = canvas_info.view_transform;
+  gl_Position = view * vec4(p, 0.0, 1.0);
+
+  // Pixel snapping moves each corner of an axis-aligned quad to the nearest
+  // pixel corner, so neighbors keep sharing edges and nearest-sampled art
+  // stays crisp. A rotated or skewed quad is left alone, since snapping its
+  // corners apart would warp it as it turns.
+  vec2 target = canvas_info.view_params.zw;
+  vec2 x_edge = (view * vec4(i_axes.xy, 0.0, 0.0)).xy * target;
+  vec2 y_edge = (view * vec4(i_axes.zw, 0.0, 0.0)).xy * target;
+  float skew = min(abs(x_edge.y) + abs(y_edge.x),
+                   abs(x_edge.x) + abs(y_edge.y));
+  if (canvas_info.view_params.y > 0.5 && triangle < 0.5 && skew < 1e-3) {
+    vec2 pixel = (gl_Position.xy / gl_Position.w * 0.5 + 0.5) * target;
+    pixel = floor(pixel + 0.5);
+    gl_Position.xy = (pixel / target * 2.0 - 1.0) * gl_Position.w;
+  }
+
+  // A layer in the 3D world keeps its projected depth, tested against the
+  // scene's. Otherwise a depth-tested run keeps a translucent shape from
+  // blending a sample twice where it overlaps itself.
+  gl_Position.z = mix(i_origin.w, gl_Position.z,
+                      step(0.5, canvas_info.view_params.x));
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
   v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),

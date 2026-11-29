@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
@@ -39,33 +41,98 @@ abstract class CanvasDrawable extends Component {
   bool hitTest(Vector2 localPosition) => false;
 }
 
+/// Where a [CanvasLayer] draws.
+enum CanvasSpace {
+  /// Over the finished image, through a [Camera2D], after anti-aliasing and
+  /// post processing, with no depth test and colors blended as authored.
+  /// The default, for 2D games and heads-up displays.
+  overlay,
+
+  /// In the 3D world, on its node's XY plane, through each view's 3D camera
+  /// and tested against the 3D content's depth, so 3D geometry in front
+  /// hides it. For 2D in a 3D set, and 2D content that should take bloom
+  /// and tone mapping (see [CanvasLayer.sceneReferred]).
+  world,
+}
+
 /// A component whose node's subtree forms one canvas layer: its 2D content
-/// sorts among itself and draws together, over the scene's 3D view and
-/// after its anti-aliasing, with colors blended as authored.
+/// sorts among itself and draws together.
 ///
-/// Layers draw in order of [layer], lowest first. 2D content with no
-/// `CanvasLayer` above it belongs to an implicit layer 0 at the world's
-/// origin. The node's transform moves the whole layer.
-// TODO(canvas-world-layers): place a layer in the 3D world (drawn by the
-// scene's camera, depth tested against the 3D content), and a scene-referred
-// color contract drawn before tone mapping, once Camera2D drives the 3D
-// camera.
+/// An [CanvasSpace.overlay] layer (the default) draws over the scene's 3D
+/// view after its anti-aliasing, with colors blended as authored. A
+/// [CanvasSpace.world] layer stands in the 3D world instead (see [space]).
+///
+/// Overlay layers draw in order of [layer], lowest first. 2D content with no
+/// `CanvasLayer` above it belongs to an implicit overlay layer 0 at the
+/// world's origin. The node's transform moves the whole layer.
 class CanvasLayer extends Component {
   /// Creates a layer drawn at [layer] in the layer order, following the
-  /// camera by [followFactor].
-  CanvasLayer({this.layer = 0, this.followFactor = 1.0, this.camera});
+  /// camera by [followFactor], in [space].
+  CanvasLayer({
+    this.layer = 0,
+    this.followFactor = 1.0,
+    this.camera,
+    this.space = CanvasSpace.overlay,
+    this.sceneReferred = false,
+    this.depthTest = true,
+  });
 
   /// Where this layer draws among the others, lowest first.
+  ///
+  /// World layers order apart from overlay layers, which always draw over
+  /// them: among world layers of one color contract, lower [layer] draws
+  /// first and equal ones draw farthest first, by their node's distance
+  /// along the view direction.
   int layer;
 
-  /// How far this layer moves with the camera: 1 for the world, 0 for a
+  /// How far this layer moves with its [Camera2D]: 1 for the world, 0 for a
   /// heads-up display that stays on screen, and fractions for parallax.
+  ///
+  /// A world layer shifts by the part of the 2D camera's movement it does
+  /// not follow, so through the 2D camera's own 3D view it matches an
+  /// overlay layer with the same factor.
   double followFactor;
 
   /// The camera this layer is viewed through, or null for the scene's
   /// current [Camera2D] (or, with none, a view centered on the origin at the
   /// default pixels per unit).
+  ///
+  /// A world layer is drawn by each view's own 3D camera, and takes only its
+  /// [followFactor] offset from this one.
   Camera2D? camera;
+
+  /// Whether this layer draws over the finished image or stands in the 3D
+  /// world.
+  ///
+  /// A world layer is placed by its node's full 3D transform: its content
+  /// lies on the node's XY plane, faces +z, and reads correctly seen along
+  /// -z, as through a [Camera2D]. It writes no depth, so its content hides
+  /// other 2D content only by order, never 3D content. Its drawables are
+  /// limited to sprites for now.
+  // TODO(canvas-world-kinds): text, shapes and paths in world layers. Their
+  // vertex shaders take depth from the record and their fragments are
+  // display-referred only.
+  // TODO(canvas-world-translucency): order a world layer among the 3D
+  // translucent draws as one unit by distance. It draws after all of them,
+  // so 3D glass in front of a sprite is drawn over by it.
+  // TODO(canvas-world-billboard): an option to face the camera.
+  CanvasSpace space;
+
+  /// Whether a world layer's colors are scene-referred: decoded to linear
+  /// light and drawn before tone mapping, so the layer takes exposure,
+  /// bloom, depth of field and tone mapping with the 3D content, and colors
+  /// above 1 glow. Blending then happens in linear light, so translucent art
+  /// looks different than in a paint program.
+  ///
+  /// False (the default) keeps authored colors exactly, as overlay layers
+  /// do, compositing the layer after tone mapping. Overlay layers are always
+  /// display-referred.
+  bool sceneReferred;
+
+  /// Whether a world layer is hidden by 3D content in front of it. False
+  /// draws it over the 3D content wherever it lands, as for markers that
+  /// show through walls.
+  bool depthTest;
 
   /// This layer's records in draw order, rebuilt each frame.
   @internal
@@ -106,7 +173,27 @@ class Camera2D extends Component {
     this.current = true,
     this.eyeDistance = 10.0,
     this.far = 1000.0,
+    this.pixelSnap = false,
   });
+
+  /// Whether this camera keeps pixel art crisp by snapping to the render
+  /// target's pixel grid, for pixel art drawn with nearest filtering.
+  ///
+  /// The camera's center snaps so the world's origin lands on a pixel
+  /// corner, in its 2D layers and its 3D [camera] alike, so the view moves
+  /// in whole pixels. Each corner of every axis-aligned sprite seen through
+  /// it snaps to the nearest pixel corner too, so neighboring tiles keep
+  /// sharing an edge at any zoom. Rotated and skewed sprites are left
+  /// alone, since snapping their corners apart would warp them as they
+  /// turn. The grid is the render target's, so with `Scene.renderScale`
+  /// set to draw at the art's own resolution, everything moves in whole art
+  /// pixels.
+  ///
+  /// 2D picks are not snapped, so they can land up to a pixel from what
+  /// they measure.
+  // TODO(camera2d-subpixel): smooth camera motion in a low-resolution
+  // target, shifting the upscaled image by the snapped remainder.
+  bool pixelSnap;
 
   /// The pixels per unit every 2D drawable and camera uses unless it sets
   /// its own: 100 logical pixels to a meter.
@@ -139,6 +226,32 @@ class Camera2D extends Component {
     return Vector2(m[12], m[13]);
   }
 
+  /// The world position this camera centers in a view [viewportSize]
+  /// logical pixels large drawn into a target [targetSize] pixels large:
+  /// [center], moved under [pixelSnap] to the nearest place that puts the
+  /// world's origin on a pixel corner. [center] itself without a target.
+  @internal
+  Vector2 viewCenter(ui.Size viewportSize, ui.Size? targetSize) {
+    final c = center;
+    if (!pixelSnap ||
+        targetSize == null ||
+        viewportSize.isEmpty ||
+        targetSize.isEmpty) {
+      return c;
+    }
+    // Target pixels per world unit, and the world origin's pixel column and
+    // row counted from the target's center (rows counted up, as y is), each
+    // rounded the way the vertex shader rounds sprite corners.
+    final ppu = effectivePixelsPerUnit * zoom;
+    final sx = ppu * targetSize.width / viewportSize.width;
+    final sy = ppu * targetSize.height / viewportSize.height;
+    final halfWidth = targetSize.width / 2;
+    final halfHeight = targetSize.height / 2;
+    final column = (halfWidth - c.x * sx + 0.5).floorToDouble();
+    final row = (halfHeight - c.y * sy + 0.5).floorToDouble();
+    return Vector2((halfWidth - column) / sx, (halfHeight - row) / sy);
+  }
+
   /// The 3D camera this one drives: orthographic, looking down -z at
   /// [center], at the same pixels per unit and [zoom] as the 2D layers, so a
   /// 3D point at (x, y, 0) draws where 2D content at (x, y) does. It tracks
@@ -159,7 +272,7 @@ class Camera2D extends Component {
 }
 
 // Camera2D's 3D view, read from it whenever the renderer asks.
-final class _Camera2DView extends Camera {
+final class _Camera2DView extends Camera implements PixelSnappedCamera {
   _Camera2DView(this._camera);
 
   final Camera2D _camera;
@@ -197,5 +310,16 @@ final class _Camera2DView extends Camera {
   Matrix4 getViewMatrix() {
     final eye = position;
     return lookAtViewMatrix(eye, eye + forward, up);
+  }
+
+  @override
+  bool get snapsToPixels => _camera.pixelSnap;
+
+  @override
+  Vector3 snappedPosition(ui.Size viewportSize, ui.Size targetSize) {
+    if (!_camera.isAttached) return position;
+    final center = _camera.viewCenter(viewportSize, targetSize);
+    final z = _camera.node.globalTransform.storage[14];
+    return Vector3(center.x, center.y, z + _camera.eyeDistance);
   }
 }

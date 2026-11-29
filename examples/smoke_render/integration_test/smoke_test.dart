@@ -17,6 +17,8 @@ import 'package:flutter_scene/src/canvas/canvas_pick.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/canvas/quad_records.dart' show CanvasFilter;
+// ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/sprite_2d.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/components/text_component.dart';
@@ -1960,13 +1962,29 @@ void main() {
       (0.8, 0.2, 3.0, 0.5, 1.1, Color(0xFF30C050)),
       (0.1, -0.9, -20.0, 1.3, 0.4, Color(0xFF3060E0)),
     ];
-    Scene build({required bool threeD}) {
+    // The boxes as unlit 3D cuboids, as 2D sprites in the implicit overlay
+    // layer, or as sprites in world layers at the cuboids' depths.
+    Scene build({bool threeD = false, bool world = false}) {
       final scene = Scene()
         ..environment = EnvironmentMap.empty()
         ..toneMapping = ToneMappingMode.linear;
       scene.add(Node2D(position: center)..addComponent(Camera2D(zoom: zoom)));
       for (final (x, y, z, w, h, color) in boxes) {
-        if (threeD) {
+        if (world) {
+          scene.add(
+            Node(localTransform: vm.Matrix4.translationValues(0, 0, z))
+              ..addComponent(CanvasLayer(space: CanvasSpace.world))
+              ..add(
+                Node2D(position: vm.Vector2(x, y))..addComponent(
+                  Sprite2D(
+                    white,
+                    size: vm.Vector2(w, h),
+                    color: vm.Vector4(color.r, color.g, color.b, 1),
+                  ),
+                ),
+              ),
+          );
+        } else if (threeD) {
           scene.add(
             Node(
               mesh: Mesh(
@@ -2081,10 +2099,15 @@ void main() {
     }
 
     final (rgba3D, width, height) = await render(build(threeD: true));
-    final (rgba2D, width2D, height2D) = await render(build(threeD: false));
+    final (rgba2D, width2D, height2D) = await render(build());
+    final (rgbaWorld, widthWorld, heightWorld) = await render(
+      build(world: true),
+    );
     expect((width2D, height2D), (width, height));
+    expect((widthWorld, heightWorld), (width, height));
     final drawn3D = bounds(rgba3D, width, height);
     final drawn2D = bounds(rgba2D, width, height);
+    final drawnWorld = bounds(rgbaWorld, width, height);
     // 100 logical pixels a unit at the camera's zoom, its center mid-view.
     const ppu = 100 * zoom;
     final mismatches = <String>[];
@@ -2098,9 +2121,11 @@ void main() {
       ];
       for (var k = 0; k < 4; k++) {
         if ((drawn3D[i][k] - drawn2D[i][k]).abs() > 1 ||
+            (drawnWorld[i][k] - drawn2D[i][k]).abs() > 1 ||
             (drawn3D[i][k] - expected[k]).abs() > 1) {
           mismatches.add(
-            'box $i: 3D ${drawn3D[i]} 2D ${drawn2D[i]} expected '
+            'box $i: 3D ${drawn3D[i]} 2D ${drawn2D[i]} world '
+            '${drawnWorld[i]} expected '
             '${expected.map((e) => e.round()).toList()}',
           );
           break;
@@ -2109,9 +2134,319 @@ void main() {
     }
     debugPrint(
       'SMOKE camera2d: 3D ${drawn3D.join(' ')} 2D ${drawn2D.join(' ')} '
+      'world ${drawnWorld.join(' ')} mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty);
+  });
+
+  testWidgets('world canvas layers stand in the 3D world', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_world')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    final white = _solidTexture(255, 255, 255);
+    const green = Color(0xFF28C83C);
+    const yellow = Color(0xFFDCC828);
+    const display = Color(0xFFC08040);
+    const sceneReferred = Color(0xFF4080C0);
+    const through = Color(0xFF963CDC);
+    const near = Color(0xFFE6E6E6);
+    const far = Color(0xFF1E1E1E);
+
+    // Two unlit boxes standing one unit in front of the z = 0 plane.
+    Node box(double x, Color color) => Node(
+      mesh: Mesh(
+        CuboidGeometry(vm.Vector3(1.2, 3, 0.2)),
+        UnlitMaterial()..setBaseColor(color),
+      ),
+    )..position = vm.Vector3(x, 0, 1);
+    // A world layer at depth [z] holding one sprite.
+    Node layer(
+      double z,
+      double x,
+      double y,
+      double w,
+      double h,
+      Color color, {
+      bool sceneReferred = false,
+      bool depthTest = true,
+    }) => Node(localTransform: vm.Matrix4.translationValues(0, 0, z))
+      ..addComponent(
+        CanvasLayer(
+          space: CanvasSpace.world,
+          sceneReferred: sceneReferred,
+          depthTest: depthTest,
+        ),
+      )
+      ..add(
+        Node2D(position: vm.Vector2(x, y))..addComponent(
+          Sprite2D(
+            white,
+            size: vm.Vector2(w, h),
+            color: vm.Vector4(color.r, color.g, color.b, 1),
+          ),
+        ),
+      );
+
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    for (final node in [
+      box(-1, green),
+      box(1.2, yellow),
+      // Half behind the green box.
+      layer(0, -1.3, 0.8, 2.2, 0.8, display),
+      // Half behind the yellow box, drawn before tone mapping.
+      layer(0, 1.3, -0.8, 2.2, 0.8, sceneReferred, sceneReferred: true),
+      // Wholly behind the green box, but not depth tested.
+      layer(0, -1.0, -0.8, 0.8, 0.8, through, depthTest: false),
+      // Mounted nearest first, so mount order alone would put the far layer
+      // on top where they overlap.
+      layer(0.5, 0, 1.9, 1.0, 0.8, near),
+      layer(-1, 0, 1.9, 1.0, 1.4, far),
+    ]) {
+      scene.add(node);
+    }
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 0, 8),
+      target: vm.Vector3.zero(),
+    );
+
+    final mismatches = <String>[];
+    final report = <String>[];
+    for (final exposure in [1.0, 2.0]) {
+      scene.exposure = exposure;
+      final (rgba, width, height) = await _captureView(
+        tester,
+        scene,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      // The pixel a world point lands on.
+      (int, int, int) at(double x, double y, double z) {
+        final clip = viewProjection.transform(vm.Vector4(x, y, z, 1));
+        final px = ((clip.x / clip.w + 1) / 2 * width).floor();
+        final py = ((1 - clip.y / clip.w) / 2 * height).floor();
+        final o = (py * width + px) * 4;
+        return (rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2));
+      }
+
+      void check(String what, (int, int, int) got, (int, int, int) want) {
+        report.add('$what $got');
+        final close =
+            (got.$1 - want.$1).abs() <= 4 &&
+            (got.$2 - want.$2).abs() <= 4 &&
+            (got.$3 - want.$3).abs() <= 4;
+        if (!close)
+          mismatches.add('$what at exposure $exposure: $got not $want');
+      }
+
+      (int, int, int) bytes(Color c) =>
+          ((c.r * 255).round(), (c.g * 255).round(), (c.b * 255).round());
+
+      // Display-referred content keeps its authored color at any exposure.
+      check('display', at(-2.0, 0.8, 0), bytes(display));
+      check('through', at(-1.0, -0.8, 0), bytes(through));
+      check('near', at(0, 1.9, 0.5), bytes(near));
+      check('far', at(0, 1.3, -1), bytes(far));
+      if (exposure == 1) {
+        check('display hidden', at(-1.0, 0.8, 0), bytes(green));
+        check('scene hidden', at(1.2, -0.8, 0), bytes(yellow));
+        check('scene', at(2.2, -0.8, 0), bytes(sceneReferred));
+      } else {
+        // Scene-referred content takes the exposure: each channel's linear
+        // value doubles, then clamps.
+        check('scene', at(2.2, -0.8, 0), (91, 176, 255));
+      }
+    }
+    debugPrint(
+      'SMOKE canvas_world: ${report.join(', ')} '
       'mismatches=${mismatches.length}',
     );
     expect(mismatches, isEmpty);
+  });
+
+  testWidgets('pixel snapping moves 2D and 3D content in whole pixels', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('pixel_snap')) return;
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // An 8 by 8 checker of two colors, far from the magenta clear color.
+    final texels = Uint8List(8 * 8 * 4);
+    for (var i = 0; i < 64; i++) {
+      final odd = (i % 8 + i ~/ 8).isOdd;
+      texels.setAll(i * 4, odd ? [230, 60, 40, 255] : [40, 60, 230, 255]);
+    }
+    final checker = gpu_shim.gpuContext.createTexture(
+      gpu_shim.StorageMode.hostVisible,
+      8,
+      8,
+      format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+    )..overwrite(ByteData.sublistView(texels));
+
+    // One target pixel a logical pixel, so the capture is the target itself,
+    // and 38.4 of them a unit, so tile edges land between pixels.
+    final ratio = tester.view.devicePixelRatio;
+    const step = 0.3 / 38.4;
+    Future<List<(ByteData, int, int)>> frames({required bool snap}) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear
+        ..renderScale = 1 / ratio;
+      final cameraNode = Node2D(position: vm.Vector2(0.013, -0.021))
+        ..addComponent(Camera2D(pixelsPerUnit: 16, zoom: 2.4, pixelSnap: snap));
+      scene.add(cameraNode);
+      // Three solid tiles 19.2 pixels wide in a row, sharing edges.
+      for (var i = 0; i < 3; i++) {
+        scene.add(
+          Node2D(position: vm.Vector2(-0.9 + 0.5 * i, 0.6))..addComponent(
+            Sprite2D(
+              _solidTexture(i.isEven ? 230 : 40, 60, i.isEven ? 40 : 230),
+              size: vm.Vector2(0.5, 0.5),
+              filter: CanvasFilter.nearest,
+            ),
+          ),
+        );
+      }
+      // Pixel art at 3 pixels a texel, placed off the pixel grid. A whole
+      // number of pixels a texel keeps every pixel center off a texel edge,
+      // where rounding noise would pick the texel.
+      scene.add(
+        Node2D(position: vm.Vector2(-0.7, -0.4))..addComponent(
+          Sprite2D(
+            checker,
+            size: vm.Vector2(0.625, 0.625),
+            filter: CanvasFilter.nearest,
+          ),
+        ),
+      );
+      // And an unlit box.
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(0.9, 0.7, 0.1)),
+            UnlitMaterial()..setBaseColor(const Color(0xFF30C050)),
+          ),
+        )..position = vm.Vector3(0.6, -0.5, 0),
+      );
+      final out = <(ByteData, int, int)>[];
+      // The camera moves 0.3 of a pixel right and up each frame.
+      for (var k = 0; k < 7; k++) {
+        cameraNode.position2D = vm.Vector2(0.013 + k * step, -0.021 + k * step);
+        out.add(await _captureView(tester, scene));
+      }
+      return out;
+    }
+
+    // How many pixels of [frame] differ from [reference] moved by the best
+    // whole-pixel shift, in the interior, with that shift and the misfits'
+    // bounds.
+    (int, int, int, List<int>) bestShift(
+      ByteData reference,
+      ByteData frame,
+      int width,
+      int height,
+    ) {
+      var best = (width * height, 0, 0, <int>[]);
+      for (var dy = -3; dy <= 3; dy++) {
+        for (var dx = -3; dx <= 3; dx++) {
+          var count = 0;
+          var bounds = [width, height, -1, -1];
+          for (var y = 8; y < height - 8 && count < best.$1; y++) {
+            for (var x = 8; x < width - 8; x++) {
+              final a = (y * width + x) * 4;
+              final b = ((y + dy) * width + x + dx) * 4;
+              for (var c = 0; c < 3; c++) {
+                if ((frame.getUint8(a + c) - reference.getUint8(b + c)).abs() >
+                    24) {
+                  count++;
+                  bounds = [
+                    math.min(bounds[0], x),
+                    math.min(bounds[1], y),
+                    math.max(bounds[2], x),
+                    math.max(bounds[3], y),
+                  ];
+                  break;
+                }
+              }
+            }
+          }
+          if (count < best.$1) best = (count, dx, dy, bounds);
+        }
+      }
+      return best;
+    }
+
+    List<(int, int, int, List<int>)> shifts(
+      List<(ByteData, int, int)> captured,
+    ) => [
+      for (final (rgba, width, height) in captured.skip(1))
+        bestShift(captured.first.$1, rgba, width, height),
+    ];
+
+    final snapped = await frames(snap: true);
+    final snappedShifts = shifts(snapped);
+    final snappedMisfits = [for (final s in snappedShifts) s.$1];
+    final free = [for (final s in shifts(await frames(snap: false))) s.$1];
+
+    // Along the tiles' middle row, nothing of the clear color shows between
+    // the first tile's left edge and the last tile's right edge.
+    final (rgba, width, height) = snapped.first;
+    var tiles = 0;
+    var gaps = 0;
+    final row = height ~/ 2 - 24;
+    var inside = false;
+    var lastTile = -1;
+    var firstTile = -1;
+    for (var x = 0; x < width; x++) {
+      final o = (row * width + x) * 4;
+      final r = rgba.getUint8(o), g = rgba.getUint8(o + 1);
+      final b = rgba.getUint8(o + 2);
+      final tile = g < 90 && (r > 200 || b > 200) && !(r > 200 && b > 200);
+      if (tile) {
+        if (firstTile < 0) firstTile = x;
+        lastTile = x;
+        tiles++;
+      }
+      inside = firstTile >= 0;
+    }
+    if (inside) {
+      for (var x = firstTile; x <= lastTile; x++) {
+        final o = (row * width + x) * 4;
+        if (rgba.getUint8(o) > 200 &&
+            rgba.getUint8(o + 1) < 40 &&
+            rgba.getUint8(o + 2) > 200) {
+          gaps++;
+        }
+      }
+    }
+    debugPrint(
+      'SMOKE pixel_snap: snapped $snappedShifts, unsnapped $free, '
+      'tile row $tiles pixels from $firstTile to $lastTile, gaps $gaps',
+    );
+    expect(snappedMisfits.every((count) => count == 0), isTrue);
+    // The check can tell: without snapping some frame is no whole-pixel move.
+    expect(free.any((count) => count > 0), isTrue);
+    expect(tiles, greaterThan(50));
+    expect(gaps, 0);
   });
 
   testWidgets('an unlit Color reaches the screen as its widget value', (
@@ -2296,6 +2631,66 @@ int _hueOutliers(ByteData rgba) {
     if (bytes[i + 2] > bytes[i] + 24) count++;
   }
   return count;
+}
+
+/// A 1 by 1 texture of one opaque color.
+gpu_shim.Texture _solidTexture(int r, int g, int b) =>
+    gpu_shim.gpuContext.createTexture(
+      gpu_shim.StorageMode.hostVisible,
+      1,
+      1,
+      format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+    )..overwrite(ByteData.sublistView(Uint8List.fromList([r, g, b, 255])));
+
+/// Renders [scene] in a [kSmokeSize] view (narrower on a phone) through
+/// [camera], or the scene's own camera when null, and reads it back at the
+/// view's logical size.
+Future<(ByteData, int, int)> _captureView(
+  WidgetTester tester,
+  Scene scene, {
+  Camera? camera,
+}) async {
+  final boundaryKey = GlobalKey();
+  await tester.pumpWidget(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: kSmokeClear,
+        body: Center(
+          child: RepaintBoundary(
+            key: boundaryKey,
+            child: SizedBox(
+              width: kSmokeSize.toDouble(),
+              height: kSmokeSize.toDouble(),
+              child: SceneView(scene, camera: camera),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await _settleGpu();
+  final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  var paced = false;
+  for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+    paced = await _pumpSettled(tester, scene, const Duration(milliseconds: 50));
+  }
+  await _capturableFrame(
+    tester,
+    scene,
+    const Duration(milliseconds: 50),
+    paced,
+    null,
+  );
+  final boundary =
+      boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 1.0);
+  try {
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    return (rgba, image.width, image.height);
+  } finally {
+    image.dispose();
+  }
 }
 
 Future<Uint8List> _rgbaBytes(ui.Image image) async {
