@@ -22,9 +22,10 @@ import 'package:vector_math/vector_math.dart';
 /// anti-aliasing, in layer order with each layer's content in its own order.
 ///
 /// Colors blend as authored (display-referred), with no depth test. World
-/// layers draw in the scene pass instead.
-// TODO(canvas-overlay-aa): antialias the edges of rotated quads, which this
-// single-sampled target leaves aliased.
+/// layers draw in the scene pass instead. The pass draws with 4x
+/// multisampling where the backend offers it offscreen, which is how
+/// Flutter's canvas smooths rotated and scaled image edges; pixel-aligned
+/// edges come out exact either way.
 @internal
 class CanvasOverlayPass extends RenderGraphPass {
   CanvasOverlayPass({
@@ -76,9 +77,55 @@ class CanvasOverlayPass extends RenderGraphPass {
     );
     final canvas = _renderScene.canvas;
 
+    final views = canvas.layersInDrawOrder();
+    var needsDepth = false;
+    for (final view in views) {
+      if (view.space != CanvasSpace.overlay) continue;
+      view.collectRecords();
+      needsDepth = needsDepth || view.records.needsDepth;
+    }
+    CanvasEncoder.prepare();
+
+    final multisampled = gpu.gpuContext.doesSupportOffscreenMSAA;
+    final sampleCount = multisampled ? 4 : 1;
+    final attachment = gpu.ColorAttachment(texture: _output);
+    if (multisampled) {
+      attachment
+        ..texture = context.texturePool.acquire(
+          TransientTextureDescriptor(
+            width: _output.width,
+            height: _output.height,
+            format: _output.format,
+            sampleCount: sampleCount,
+            storageMode: gpu.StorageMode.deviceTransient,
+            enableShaderReadUsage: false,
+            debugName: 'canvas_overlay_msaa',
+          ),
+        )
+        ..resolveTexture = _output
+        ..storeAction = gpu.StoreAction.multisampleResolve;
+    }
+    // Overdraw-prevented runs (translucent strokes) test their own depths.
+    final depth = needsDepth
+        ? gpu.DepthStencilAttachment(
+            texture: context.texturePool.acquire(
+              TransientTextureDescriptor(
+                width: _output.width,
+                height: _output.height,
+                format: gpu.gpuContext.defaultDepthStencilFormat,
+                sampleCount: sampleCount,
+                storageMode: gpu.StorageMode.deviceTransient,
+                enableShaderReadUsage: false,
+                debugName: 'canvas_overlay_depth',
+              ),
+            ),
+            depthClearValue: 0,
+            depthStoreAction: gpu.StoreAction.dontCare,
+          )
+        : null;
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final pass = commandBuffer.createRenderPass(
-      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _output)),
+      gpu.RenderTarget.singleColor(attachment, depthStencilAttachment: depth),
     );
     // The display image first, through the display-referred composite with
     // an empty layer, which copies it.
@@ -97,8 +144,7 @@ class CanvasOverlayPass extends RenderGraphPass {
     );
     drawCompat(pass, 6);
 
-    CanvasEncoder.prepare();
-    for (final view in canvas.layersInDrawOrder()) {
+    for (final view in views) {
       if (view.space != CanvasSpace.overlay) continue;
       _drawLayer(pass, context, view);
     }

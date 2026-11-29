@@ -9,7 +9,6 @@ import 'package:flutter/rendering.dart' hide RenderView;
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/gpu.dart' as gpu show ExternalTargetHandleKind;
 import 'package:flutter_scene/noise.dart';
-import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
@@ -2669,6 +2668,10 @@ void main() {
             ),
         ),
       ),
+      // A turned square, whose edges show whether the overlay antialiases.
+      Node2D(position: vm.Vector2(-0.6, -1.6), rotation: 0.5)..addComponent(
+        Sprite2D(texture(1, [green]), size: vm.Vector2(0.6, 0.6)),
+      ),
       place(
         0.8,
         -1.2,
@@ -2765,6 +2768,27 @@ void main() {
       }
     }
     report.add('text lit $lit upper $upper lower $lower outside $outside');
+    // Pixels part green and part background, around the turned square.
+    final background = at(-0.6 + 0.6, -1.6 + 0.6);
+    var partial = 0;
+    for (var py = 0; py < 90; py++) {
+      for (var px = 0; px < 90; px++) {
+        final x = (width / 2 - 60 - 45 + px).floor();
+        final y = (height / 2 + 160 - 45 + py).floor();
+        final o = (y * width + x) * 4;
+        final got = [
+          rgba.getUint8(o),
+          rgba.getUint8(o + 1),
+          rgba.getUint8(o + 2),
+        ];
+        bool near(List<int> c) => [
+          for (var i = 0; i < 3; i++) (got[i] - c[i]).abs() <= 8,
+        ].every((ok) => ok);
+        if (!near(green) && !near(background)) partial++;
+      }
+    }
+    report.add('edge pixels $partial');
+    if (partial < 40) mismatches.add('turned edges aliased ($partial partial)');
     if (lit < 200) mismatches.add('text drew only $lit bright pixels');
     if (lower <= upper) mismatches.add('text upside down ($upper over $lower)');
     debugPrint(
