@@ -257,7 +257,7 @@ ShadowAtlasLayout? planShadowAtlas(
 /// macOS, and web, and 1 elsewhere.
 // TODO(gpu-pacing): Re-measure Android Vulkan once Flutter GPU submits off the
 // calling thread (flutter/flutter#194882), and measure Windows.
-@visibleForTesting
+@internal
 int get defaultMaxGpuFramesInFlight {
   if (kIsWeb) return 2;
   return switch (hostPlatform) {

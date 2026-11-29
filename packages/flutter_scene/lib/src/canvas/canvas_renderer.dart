@@ -11,7 +11,8 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_graph.dart'
     show TransientTextureDescriptor;
-import 'package:flutter_scene/src/scene.dart' show Scene;
+import 'package:flutter_scene/src/scene.dart'
+    show Scene, defaultMaxGpuFramesInFlight;
 import 'package:flutter_scene/src/surface.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -30,8 +31,6 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// destination (`plus`, `modulate`, `dstOut`) only sees what this list drew.
 ///
 /// {@category 2D}
-// TODO(canvas-pacing): hold the previous image when the GPU is
-// Scene.maxGpuFramesInFlight frames behind, as Scene.renderViews does.
 final class CanvasRenderer {
   /// Creates a renderer. With [msaa] (the default), targets render with 4x
   /// multisampling where the backend supports it offscreen, which is how
@@ -69,6 +68,27 @@ final class CanvasRenderer {
   static double _defaultPixelRatio() =>
       ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
 
+  /// How many earlier frames' GPU work may still be running when [render]
+  /// starts one. At the limit it draws its previous image again instead of
+  /// queuing more work, as `Scene.maxGpuFramesInFlight` paces a scene. 0
+  /// never holds.
+  int maxFramesInFlight = defaultMaxGpuFramesInFlight;
+
+  /// Frames [render] drew its previous image for, the GPU being
+  /// [maxFramesInFlight] frames behind. A diagnostic counter.
+  int get pacedFrames => _pacedFrames;
+  int _pacedFrames = 0;
+
+  // What [render] last drew, to draw again while the GPU catches up.
+  ({
+    ui.Image image,
+    ui.Rect source,
+    ui.Rect destination,
+    ui.Rect area,
+    double dpr,
+  })?
+  _lastRender;
+
   /// Draws [records] into [canvas] over [area].
   ///
   /// [pixelRatio] defaults to the implicit view's device pixel ratio. Nothing
@@ -92,15 +112,42 @@ final class CanvasRenderer {
       return;
     }
     beginFrame();
+    final dpr = pixelRatio ?? _defaultPixelRatio();
+    final last = _lastRender;
+    if (maxFramesInFlight > 0 &&
+        last != null &&
+        last.area == area &&
+        last.dpr == dpr &&
+        rendererSubmissions.priorFramesInFlight >= maxFramesInFlight) {
+      endFrame();
+      _pacedFrames++;
+      canvas.drawImageRect(
+        last.image,
+        last.source,
+        last.destination,
+        ui.Paint()..filterQuality = filterQuality,
+      );
+      return;
+    }
     final segment = renderSegment(
       records,
       area,
-      pixelRatio: pixelRatio,
+      pixelRatio: dpr,
       clearColor: clearColor,
       transform: transform,
     );
     endFrame();
-    if (segment == null) return;
+    if (segment == null) {
+      _lastRender = null;
+      return;
+    }
+    _lastRender = (
+      image: segment.image,
+      source: segment.source,
+      destination: segment.destination,
+      area: area,
+      dpr: dpr,
+    );
     canvas.drawImageRect(
       segment.image,
       segment.source,
@@ -138,7 +185,10 @@ final class CanvasRenderer {
     }
     rendererSubmissions.endFrame();
     if (_targetImages.isNotEmpty) {
+      final held = _lastRender?.image;
       _targetImages.removeWhere((_, entry) {
+        // The image held while pacing stays however long the hold lasts.
+        if (identical(entry.image, held)) return false;
         if (_frame - entry.frame <= _targetImageIdleFrames) return false;
         entry.image.dispose();
         return true;
