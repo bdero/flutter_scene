@@ -355,9 +355,40 @@ final class _Graph {
   }
 
   // The nonzero winding of every segment at (x, y).
+  // Segments by the horizontal bands their y ranges reach, so a winding
+  // query tests only those that can cross its y.
+  List<List<_Segment>>? _bands;
+  double _bandTop = 0, _bandScale = 0;
+
+  List<_Segment> _segmentsAt(double y) {
+    var bands = _bands;
+    if (bands == null) {
+      var top = double.infinity, bottom = double.negativeInfinity;
+      for (final s in _segments) {
+        top = math.min(top, math.min(_y[s.a], _y[s.b]));
+        bottom = math.max(bottom, math.max(_y[s.a], _y[s.b]));
+      }
+      final count = math.max(1, math.sqrt(_segments.length).ceil());
+      bands = _bands = List.generate(count, (_) => <_Segment>[]);
+      _bandTop = top;
+      _bandScale = bottom > top ? count / (bottom - top) : 0;
+      int band(double v) =>
+          ((v - _bandTop) * _bandScale).floor().clamp(0, count - 1);
+      for (final s in _segments) {
+        final a = band(math.min(_y[s.a], _y[s.b]));
+        final b = band(math.max(_y[s.a], _y[s.b]));
+        for (var i = a; i <= b; i++) {
+          bands[i].add(s);
+        }
+      }
+    }
+    final i = ((y - _bandTop) * _bandScale).floor();
+    return i < 0 || i >= bands.length ? const [] : bands[i];
+  }
+
   int _winding(double x, double y) {
     var winding = 0;
-    for (final s in _segments) {
+    for (final s in _segmentsAt(y)) {
       final x0 = _x[s.a], y0 = _y[s.a], x1 = _x[s.b], y1 = _y[s.b];
       if (y0 <= y) {
         if (y1 > y && (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0) > 0) {
@@ -392,7 +423,7 @@ final class _Segment {
 fillTriangles(
   List<Float64List> polygons, {
   required bool evenOdd,
-  int maxResolvedVertices = 1024,
+  int maxResolvedVertices = 8192,
 }) {
   if (_boundsDisjoint(polygons)) {
     final triangles = <Int32List>[];

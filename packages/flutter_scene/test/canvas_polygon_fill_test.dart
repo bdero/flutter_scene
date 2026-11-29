@@ -119,4 +119,32 @@ void main() {
     expect(result, hasLength(2));
     expect(_area(result), closeTo(900 - 400 + 100, 1e-9));
   });
+
+  test('large overlapping rings resolve to their union quickly', () {
+    Float64List circle(double cx, int n) {
+      final xy = Float64List(n * 2);
+      for (var i = 0; i < n; i++) {
+        final a = i * 2 * math.pi / n;
+        xy[i * 2] = cx + 100 * math.cos(a);
+        xy[i * 2 + 1] = 100 * math.sin(a);
+      }
+      return xy;
+    }
+
+    final watch = Stopwatch()..start();
+    final resolved = resolveFill([circle(0, 4000), circle(60, 4000)]);
+    watch.stop();
+    var area = 0.0;
+    for (final p in resolved) {
+      area += signedRingArea(p.outer);
+      for (final h in p.holes) {
+        area += signedRingArea(h);
+      }
+    }
+    // Two circles of radius 100 sixty apart: both less their lens.
+    final lens = 2 * 1e4 * math.acos(0.3) - 30 * math.sqrt(4e4 - 3600);
+    expect(area, closeTo(2 * math.pi * 1e4 - lens, 0.001 * area));
+    // Quadratic crossing and winding tests took seconds here.
+    expect(watch.elapsedMilliseconds, lessThan(500));
+  });
 }

@@ -2054,9 +2054,7 @@ final class SceneCanvas implements ui.Canvas {
 
   // The most vertices a fill resolves through resolveFill, whose cost grows
   // with their square; larger fills fall back.
-  // TODO(scene-canvas-paths): sweep instead of testing every edge pair, so
-  // large overlapping fills resolve too.
-  static const int _maxResolvedVertices = 1024;
+  static const int _maxResolvedVertices = 8192;
 
   // Matrix::GetMaxBasisLengthXY of the device transform: the scale the
   // engine flattens curves and divides joins at.
