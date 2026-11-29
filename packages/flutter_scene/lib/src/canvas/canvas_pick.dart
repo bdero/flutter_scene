@@ -139,11 +139,18 @@ List<CanvasHit> pickCanvas(
           view,
           viewProjection,
           viewportSize: viewSize,
+          camera: viewCamera,
         );
         final layerHits = <CanvasHit>[];
         _pickLayer(view, clipX, clipY, where, null, layerHits);
         if (layerHits.isEmpty) continue;
-        final depth = _rayDepth(view, viewSize, eye, forward, layerHits.first);
+        final depth = _rayDepth(
+          view,
+          viewSize,
+          viewCamera,
+          forward,
+          layerHits.first,
+        );
         if (view.depthTest && depth > nearest) {
           covered.add((layerHits, depth));
           continue;
@@ -178,16 +185,17 @@ List<CanvasHit> pickCanvas(
 
 final Matrix4 _toWorld = Matrix4.zero();
 
-// The depth along [forward] from [eye] of [hit], in world [view] seen in a
-// view [viewSize] large.
+// The depth along [forward] from [camera]'s eye of [hit], in world [view]
+// seen in a view [viewSize] large.
 double _rayDepth(
   CanvasLayerView view,
   ui.Size viewSize,
-  Vector3 eye,
+  Camera camera,
   Vector3 forward,
   CanvasHit hit,
 ) {
-  canvasLayerToWorld(_toWorld, view, viewportSize: viewSize);
+  final eye = camera.position;
+  canvasLayerToWorld(_toWorld, view, viewportSize: viewSize, camera: camera);
   final m = _toWorld.storage;
   final p = hit.layerPosition;
   final x = m[0] * p.x + m[4] * p.y + m[12];

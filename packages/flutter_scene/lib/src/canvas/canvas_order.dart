@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -405,6 +406,7 @@ final class CanvasRegistry {
           ..sceneReferred = false
           ..depthTest = false
           ..alphaCutoff = null
+          ..billboard = CanvasBillboard.none
           ..frame = _frame,
       );
     }
@@ -431,6 +433,9 @@ final class CanvasRegistry {
                   AlphaMode.mask => layer.alphaCutoff,
                   AlphaMode.opaque => 0.0,
                 }
+          ..billboard = layer.space == CanvasSpace.world
+              ? layer.billboard
+              : CanvasBillboard.none
           ..frame = _frame,
       );
     }
@@ -551,6 +556,9 @@ final class CanvasLayerView {
   /// for a layer that blends.
   double? alphaCutoff;
 
+  /// How a world layer turns toward the camera.
+  CanvasBillboard billboard = CanvasBillboard.none;
+
   /// The canvas frame the view was made in, or 0 outside frames.
   int frame = 0;
 
@@ -643,6 +651,7 @@ void canvasViewTransform(
 
 /// Writes into [out] the map from world [view]'s layer space to clip space
 /// through [viewProjection]: [canvasLayerToWorld], then [viewProjection].
+/// A billboard layer turns toward [camera].
 @internal
 void canvasWorldTransform(
   Matrix4 out,
@@ -650,25 +659,36 @@ void canvasWorldTransform(
   Matrix4 viewProjection, {
   required ui.Size viewportSize,
   ui.Size? targetSize,
+  Camera? camera,
 }) => _placeWorldLayer(
   out..setFrom(viewProjection),
   view,
   viewportSize,
   targetSize,
+  camera,
 );
 
 /// Writes into [out] the map from world [view]'s layer space to world space:
-/// the layer's own transform, then the part of its 2D camera's offset it does
-/// not follow. The camera's center is the one it shows in a view
-/// [viewportSize] logical pixels large drawn into a [targetSize] pixel target
-/// (see [Camera2D.viewCenter]).
+/// the layer's own transform (turned toward [camera] for a billboard), then
+/// the part of its 2D camera's offset it does not follow. The camera's
+/// center is the one it shows in a view [viewportSize] logical pixels large
+/// drawn into a [targetSize] pixel target (see [Camera2D.viewCenter]).
 @internal
 void canvasLayerToWorld(
   Matrix4 out,
   CanvasLayerView view, {
   required ui.Size viewportSize,
   ui.Size? targetSize,
-}) => _placeWorldLayer(out..setIdentity(), view, viewportSize, targetSize);
+  Camera? camera,
+}) => _placeWorldLayer(
+  out..setIdentity(),
+  view,
+  viewportSize,
+  targetSize,
+  camera,
+);
+
+final Matrix4 _billboarded = Matrix4.zero();
 
 // Multiplies [view]'s layer-to-world map into [out].
 void _placeWorldLayer(
@@ -676,11 +696,12 @@ void _placeWorldLayer(
   CanvasLayerView view,
   ui.Size viewportSize,
   ui.Size? targetSize,
+  Camera? camera,
 ) {
-  final camera = view.camera;
+  final camera2D = view.camera;
   final unfollowed = 1 - view.followFactor;
-  if (camera != null && camera.isAttached && unfollowed != 0) {
-    final center = camera.viewCenter(viewportSize, targetSize);
+  if (camera2D != null && camera2D.isAttached && unfollowed != 0) {
+    final center = camera2D.viewCenter(viewportSize, targetSize);
     out.translateByDouble(
       center.x * unfollowed,
       center.y * unfollowed,
@@ -688,5 +709,71 @@ void _placeWorldLayer(
       1.0,
     );
   }
-  out.multiply(view.root.globalTransform);
+  final global = view.root.globalTransform;
+  if (view.billboard == CanvasBillboard.none || camera == null) {
+    out.multiply(global);
+    return;
+  }
+  out.multiply(
+    canvasBillboardTransform(
+      _billboarded,
+      global,
+      view.billboard,
+      eye: camera.position,
+      forward: camera.forward,
+      up: camera.up,
+    ),
+  );
+}
+
+/// Writes into [out] [global] with its rotation replaced by one facing the
+/// camera at [eye] looking along [forward] with [up], as [billboard] asks,
+/// keeping its translation and the lengths of its axes.
+@internal
+Matrix4 canvasBillboardTransform(
+  Matrix4 out,
+  Matrix4 global,
+  CanvasBillboard billboard, {
+  required Vector3 eye,
+  required Vector3 forward,
+  required Vector3 up,
+}) {
+  final g = global.storage;
+  final sx = Vector3(g[0], g[1], g[2]).length;
+  final sy = Vector3(g[4], g[5], g[6]).length;
+  final sz = Vector3(g[8], g[9], g[10]).length;
+  final position = Vector3(g[12], g[13], g[14]);
+  Vector3 x, y, z;
+  final back = -forward.normalized();
+  if (billboard == CanvasBillboard.upright) {
+    y = Vector3(0, 1, 0);
+    z = eye - position
+      ..y = 0;
+    if (z.length2 < 1e-12) z = back..y = 0;
+    if (z.length2 < 1e-12) z = Vector3(0, 0, 1);
+    z.normalize();
+    x = y.cross(z)..normalize();
+  } else {
+    z = back;
+    x = up.cross(z)..normalize();
+    y = z.cross(x)..normalize();
+  }
+  return out..setValues(
+    x.x * sx,
+    x.y * sx,
+    x.z * sx,
+    0, //
+    y.x * sy,
+    y.y * sy,
+    y.z * sy,
+    0, //
+    z.x * sz,
+    z.y * sz,
+    z.z * sz,
+    0, //
+    position.x,
+    position.y,
+    position.z,
+    1,
+  );
 }

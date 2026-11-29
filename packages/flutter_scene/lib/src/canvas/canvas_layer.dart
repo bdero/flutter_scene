@@ -78,6 +78,22 @@ enum CanvasSpace {
   world,
 }
 
+/// How a world [CanvasLayer] turns toward the camera it is seen through.
+///
+/// {@category 2D}
+enum CanvasBillboard {
+  /// The layer keeps its node's orientation.
+  none,
+
+  /// The layer takes the camera's orientation, facing it square on with its
+  /// x along the view's right and y along its up, as labels and markers do.
+  view,
+
+  /// The layer stays upright, its y on world up, and turns about it to face
+  /// the camera, as characters and trees standing in a 3D set do.
+  upright,
+}
+
 /// A component whose node's subtree forms one canvas layer: its 2D content
 /// sorts among itself and draws together.
 ///
@@ -102,6 +118,7 @@ class CanvasLayer extends Component {
     this.depthTest = true,
     this.alphaMode = AlphaMode.blend,
     this.alphaCutoff = 0.5,
+    this.billboard = CanvasBillboard.none,
   });
 
   /// Where this layer draws among the others, lowest first.
@@ -138,7 +155,6 @@ class CanvasLayer extends Component {
   // TODO(canvas-world-translucency): order a blended world layer among the
   // 3D translucent draws as one unit by distance. It draws after all of
   // them, so 3D glass in front of a sprite is drawn over by it.
-  // TODO(canvas-world-billboard): an option to face the camera.
   CanvasSpace space;
 
   /// Whether a world layer's colors are scene-referred: decoded to linear
@@ -185,6 +201,11 @@ class CanvasLayer extends Component {
   /// The alpha below which a sample of an [AlphaMode.mask] layer is
   /// discarded.
   double alphaCutoff;
+
+  /// Whether a world layer turns to face each camera it is seen through,
+  /// about its node's origin and keeping its node's scale. Its node's own
+  /// rotation is then ignored.
+  CanvasBillboard billboard;
 
   /// This layer's records in draw order, rebuilt each frame.
   @internal

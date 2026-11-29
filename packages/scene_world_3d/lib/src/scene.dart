@@ -4537,6 +4537,7 @@ base class Scene implements SceneGraph {
       eye: camera.position,
       forward: camera.forward,
       viewportSize: viewportSize,
+      camera: camera,
     );
     final canvasNearer = canvas.depth < result.depth;
     final visibleDepth = canvasNearer ? canvas.depth : result.depth;

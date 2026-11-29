@@ -89,6 +89,7 @@ bool encodeCanvasWorld(
       viewProjection,
       viewportSize: viewportSize,
       targetSize: pixelGrid,
+      camera: camera,
     );
     draw
       ..depthCompare = view.depthTest
@@ -176,12 +177,14 @@ bool encodeCanvasWorldLinearDepth(
       viewProjection,
       viewportSize: viewportSize,
       targetSize: pixelGrid,
+      camera: camera,
     );
     canvasLayerToWorld(
       _layerToWorld,
       view,
       viewportSize: viewportSize,
       targetSize: pixelGrid,
+      camera: camera,
     );
     canvasWorldDepthPlane(
       draw,
@@ -279,6 +282,7 @@ void canvasWorldDepthPlane(
   required Vector3 eye,
   required Vector3 forward,
   required ui.Size viewportSize,
+  Camera? camera,
 }) {
   var best = double.infinity;
   Node? nearest;
@@ -289,7 +293,12 @@ void canvasWorldDepthPlane(
     view.collectRecords();
     final bounds = _recordBounds(view.records);
     if (bounds == null) continue;
-    canvasLayerToWorld(_layerToWorld, view, viewportSize: viewportSize);
+    canvasLayerToWorld(
+      _layerToWorld,
+      view,
+      viewportSize: viewportSize,
+      camera: camera,
+    );
     final m = _layerToWorld.storage;
     for (var corner = 0; corner < 4; corner++) {
       final x = corner.isEven ? bounds.$1 : bounds.$3;

@@ -429,4 +429,67 @@ void main() {
     // The bottom edge sits sin(30 degrees) nearer than the layer's origin.
     expect(found.depth, closeTo(12 - 0.5, 1e-4));
   });
+
+  test('a billboard layer turns to the camera, keeping its place and size', () {
+    const size = ui.Size(400, 300);
+    final camera = PerspectiveCamera(
+      position: Vector3(3, 2, 6),
+      target: Vector3(0, 0.5, 0),
+    );
+    final layerNode = Node(
+      localTransform: Matrix4.translation(Vector3(0.5, 0.5, -1))
+        ..rotateY(1.1)
+        ..scaleByDouble(2, 2, 2, 1),
+    );
+    final layer = CanvasLayer(
+      space: CanvasSpace.world,
+      billboard: CanvasBillboard.view,
+    );
+    root.add(
+      layerNode
+        ..addComponent(layer)
+        ..add(_box('b')),
+    );
+    CanvasLayerView view() => renderScene.canvas.layersInDrawOrder().firstWhere(
+      (v) => v.layer == layer,
+    );
+    final out = Matrix4.zero();
+    final viewProjection = camera.getViewTransform(size);
+    canvasWorldTransform(
+      out,
+      view(),
+      viewProjection,
+      viewportSize: size,
+      camera: camera,
+    );
+    // Facing the view square on: a step along the layer's x goes straight
+    // right on screen, a step along y straight up, both 2 units long.
+    final origin = _clip(out, 0, 0);
+    final right = _clip(out, 1, 0);
+    final upward = _clip(out, 0, 1);
+    expect(right.y, closeTo(origin.y, 1e-5));
+    expect(right.x, greaterThan(origin.x));
+    expect(upward.x, closeTo(origin.x, 1e-5));
+    expect(upward.y, greaterThan(origin.y));
+    final world = Matrix4.zero();
+    canvasLayerToWorld(world, view(), viewportSize: size, camera: camera);
+    expect(world.getTranslation(), Vector3(0.5, 0.5, -1));
+    expect(world.getColumn(0).xyz.length, closeTo(2, 1e-5));
+    expect(world.getColumn(1).xyz.dot(camera.forward), closeTo(0, 1e-5));
+
+    // Upright, y stays world up and the face turns toward the eye.
+    layer.billboard = CanvasBillboard.upright;
+    canvasLayerToWorld(world, view(), viewportSize: size, camera: camera);
+    final y = world.getColumn(1).xyz..normalize();
+    final z = world.getColumn(2).xyz..normalize();
+    expect(y, Vector3(0, 1, 0));
+    final toEye = camera.position - world.getTranslation()
+      ..y = 0
+      ..normalize();
+    expect(z.dot(toEye), closeTo(1, 1e-5));
+
+    // Without a camera, it keeps its node's own placement.
+    canvasLayerToWorld(world, view(), viewportSize: size);
+    expect(world, layerNode.globalTransform);
+  });
 }
