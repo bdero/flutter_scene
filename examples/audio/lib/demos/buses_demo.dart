@@ -3,10 +3,11 @@ import 'package:flutter_scene/scene.dart' show Node;
 import 'package:material_ui/material_ui.dart';
 
 import '../audio_stack.dart';
+import '../music_track.dart';
 import '../widgets.dart';
 
-/// Ambience, effects and interface sounds on their own buses, each with
-/// its own volume under the master's, a pause for the game's buses, and a
+/// Music, effects and interface sounds on their own buses, each with its
+/// own volume under the master's, a pause for the game's buses, and a
 /// random variation of the sounds played again and again.
 class BusesDemo extends StatefulWidget {
   /// Creates the demo on [stack].
@@ -31,13 +32,20 @@ class _BusesDemoState extends State<BusesDemo> {
   late final AudioBus _effects = _bus('effects');
   late final AudioBus _interface = _bus('interface');
 
-  late final ClipAudioSource _hum = ClipAudioSource(
-    clip: widget.stack.sounds.siren,
+  // The music of the ambience bus: a streamed track, downloaded the first
+  // time it is switched on. It fades in and out instead of cutting.
+  late final ClipAudioSource _music = ClipAudioSource(
     looping: true,
     positional: false,
-    volume: 0.4,
+    volume: 0.6,
+    fadeIn: const Duration(milliseconds: 500),
+    fadeOut: const Duration(milliseconds: 500),
     bus: _ambience,
   );
+  AudioClip? _track;
+  bool _musicOn = false;
+  bool _loading = false;
+  Object? _error;
   // The effect and the click vary a little at each play.
   late final ClipAudioSource _shot = ClipAudioSource(
     clip: widget.stack.sounds.gunshot,
@@ -51,7 +59,7 @@ class _BusesDemoState extends State<BusesDemo> {
     bus: _interface,
   );
   late final Node _node = Node()
-    ..addComponent(_hum)
+    ..addComponent(_music)
     ..addComponent(_shot)
     ..addComponent(_click);
 
@@ -82,12 +90,45 @@ class _BusesDemoState extends State<BusesDemo> {
 
   @override
   void dispose() {
+    // Removing the node stops the music; then the track can go.
     widget.stack.scene.root.remove(_node);
+    _track?.dispose();
     super.dispose();
   }
 
-  void _toggleAmbience(bool on) {
-    setState(() => on ? _hum.play() : _hum.stop());
+  Future<void> _toggleMusic(bool on) async {
+    setState(() => _musicOn = on);
+    if (!on) {
+      _music.stop();
+      return;
+    }
+    if (_track == null) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      try {
+        final track = await _engine.loadClipFromUrl(musicUrl, streaming: true);
+        if (!mounted) {
+          track.dispose();
+          return;
+        }
+        _track = track;
+        _music.clip = track;
+      } on Object catch (error) {
+        if (mounted) {
+          setState(() {
+            _error = error;
+            _musicOn = false;
+          });
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _loading = false);
+      }
+    }
+    // Switched off again while the track was loading.
+    if (_musicOn) _music.play();
   }
 
   @override
@@ -103,11 +144,14 @@ class _BusesDemoState extends State<BusesDemo> {
           runSpacing: 16,
           children: [
             FilterChip(
-              avatar: const Icon(Icons.waves),
-              label: const Text('Siren loop (ambience)'),
-              selected: _hum.isPlaying,
-              onSelected: _toggleAmbience,
+              avatar: const Icon(Icons.music_note),
+              label: const Text('Music (ambience)'),
+              selected: _musicOn,
+              onSelected: _loading ? null : _toggleMusic,
             ),
+            if (_loading) const Text('Downloading the track...'),
+            if (_error case final error?) Text('Could not load: $error'),
+            if (_musicOn && !_loading) const Text(musicCredit),
             FilledButton.icon(
               icon: const Icon(Icons.flare),
               label: const Text('Shot (effects)'),
