@@ -126,9 +126,28 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
       const ComponentPropertyDef(
         'asset',
         ComponentPropertyKind.assetRef,
-        doc: 'Asset key of the audio file this source plays.',
+        doc:
+            'Asset key of the audio file this source plays. Which formats '
+            'decode depends on the audio backend and the platform.',
         constraints: [
-          AssetExtensions(['.wav', '.mp3', '.ogg', '.flac']),
+          // What an asset picker offers. The first four decode on every
+          // backend and platform; the others where the backend has a
+          // decoder for them (flutter_soloud: Opus everywhere; M4A, MP4 and
+          // AAC through the platform's decoder; AC-3 and E-AC-3 the same
+          // way, except on the web).
+          // TODO(alnitak): verify that fmod's decoder supports all of these.
+          AssetExtensions([
+            '.wav',
+            '.mp3',
+            '.ogg',
+            '.flac',
+            '.opus',
+            '.m4a',
+            '.mp4',
+            '.aac',
+            '.ac3',
+            '.eac3',
+          ]),
         ],
       ),
       read: (c, _) {
