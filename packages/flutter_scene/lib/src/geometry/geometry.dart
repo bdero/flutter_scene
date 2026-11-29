@@ -1092,12 +1092,12 @@ abstract class Geometry {
   void coverWorldTransform(vm.Matrix4 worldTransform) {}
 
   /// Hook for skinned geometries to receive the joints texture computed
-  /// by [Skin.getJointsTexture].
+  /// by [Skin.getJointsTexture], or `null` when drawn without a [Skin].
   ///
   /// The default implementation does nothing; [SkinnedGeometry] overrides
-  /// it to bind the texture in [bind]. The render passes call this right
-  /// before each draw's bind, so a geometry shared between several skinned
-  /// nodes carries the correct skeleton for every draw.
+  /// it to bind the texture (or draw its bind pose when `null`) in [bind].
+  /// The render passes call this right before each draw's bind, so a geometry
+  /// shared between nodes carries the right skeleton or bind pose per draw.
   void setJointsTexture(gpu.Texture? texture, int width) {}
 
   /// Hands [SkinnedGeometry] this draw's vertices already skinned by a compute
@@ -1776,15 +1776,33 @@ class UnskinnedGeometry extends Geometry {
 /// Geometry whose vertices use the skinned 104-byte layout: the
 /// unskinned attributes followed by 4 joint indices and 4 joint weights.
 ///
-/// Used for meshes attached to a [Skin] for skeletal animation. The
-/// joints texture supplied by the skin must be assigned before each draw
-/// via [setJointsTexture].
+/// Used for meshes attached to a [Skin] for skeletal animation. Before each
+/// draw, [setJointsTexture] supplies the skin's joints texture, or `null` to
+/// draw the vertices in their bind pose at the node's model transform.
 /// {@category Geometry}
 class SkinnedGeometry extends Geometry {
+  static final Float32List _identityTransform = vm.Matrix4.identity().storage;
+
   // The skinned FrameInfo, shared by every draw since emplace copies it out.
-  // The leading model transform stays identity.
   static final Float32List _skinnedFrameInfoScratch = Float32List(44)
-    ..setAll(0, vm.Matrix4.identity().storage);
+    ..setAll(0, _identityTransform);
+
+  static gpu.Texture? _placeholderJointsTexture;
+
+  // Matches joints_texture's float32 format so WebGPU's format-specialized
+  // bind-group layout stays identical between skinned and unskinned draws.
+  static gpu.Texture _getPlaceholderJointsTexture() {
+    var texture = _placeholderJointsTexture;
+    if (texture != null) return texture;
+    texture = gpu.gpuContext.createTexture(
+      gpu.StorageMode.hostVisible,
+      1,
+      1,
+      format: gpu.PixelFormat.r32g32b32a32Float,
+    );
+    texture.overwrite(ByteData(16));
+    return _placeholderJointsTexture = texture;
+  }
 
   static final gpu.SamplerOptions _jointsSampler = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.nearest,
@@ -1835,6 +1853,11 @@ class SkinnedGeometry extends Geometry {
   bool get bindsModelTransformInstance => false;
 
   @override
+  VertexLayoutDescriptor? get velocityPositionLayout => _vertexLayout == null
+      ? (depthOnlyVertex?.layout ?? kSkinnedPositionOnlyLayout)
+      : super.velocityPositionLayout;
+
+  @override
   bool get _autoScanBoundsOnUpload => false;
 
   @override
@@ -1861,39 +1884,41 @@ class SkinnedGeometry extends Geometry {
     gpu.Shader? shaderOverride,
     double depthBias = 0.0,
   }) {
-    if (_jointsTexture == null) {
-      throw Exception('Joints texture must be set for skinned geometry.');
-    }
-
     // Bind against the shader the pipeline runs (a material's skinned vertex
     // variant when supplied), since its uniform slots can differ.
     final boundShader = shaderOverride ?? vertexShader;
+    final jointsTexture = _jointsTexture;
 
     pass.bindTexture(
       boundShader.cachedUniformSlot('joints_texture'),
-      _jointsTexture!,
+      jointsTexture ?? _getPlaceholderJointsTexture(),
       sampler: _jointsSampler,
     );
 
     // Vertices a compute pass already skinned draw with skinning off, which
-    // the shader's identity skin matrix then passes through unchanged.
-    final preSkinned = _preSkinnedVertices;
+    // the shader's identity skin matrix then passes through unchanged. An
+    // unskinned draw (no Skin on the node) ignores any stale pre-skinned view
+    // and places the bind-pose vertices with `modelTransform`.
+    final preSkinned = jointsTexture == null ? null : _preSkinnedVertices;
     _bindGeometryBuffers(pass, firstStream: preSkinned);
 
-    // Skinned vertex UBO. The model transform is identity on purpose:
-    // the joint matrices from Skin.getJointsTexture are already full
-    // global transforms, so the shader
-    // applies them directly. Passing the mesh node's own transform here
-    // would double-apply it (and glTF requires a skinned mesh node's
-    // transform to be ignored). `modelTransform` is unused for skinned
-    // geometry as a result.
+    // Skinned vertex UBO. When a Skin drives the draw, the joint matrices (or
+    // pre-skinned vertices) are already full world transforms, so the model
+    // transform stays identity to avoid applying the mesh node's transform
+    // twice (glTF requires a skinned mesh node's transform to be ignored).
+    // Without a Skin, the shader skips skinning and places the bind pose at
+    // `modelTransform`.
     final frameInfo = _skinnedFrameInfoScratch
+      ..setAll(
+        0,
+        jointsTexture == null ? modelTransform.storage : _identityTransform,
+      )
       ..setAll(16, cameraTransform.storage)
       ..[32] = cameraPosition.x
       ..[33] = cameraPosition.y
       ..[34] = cameraPosition.z
-      ..[35] = preSkinned == null ? 1 : 0
-      ..[36] = _jointsTexture != null ? _jointsTextureWidth.toDouble() : 1.0
+      ..[35] = jointsTexture != null && preSkinned == null ? 1 : 0
+      ..[36] = jointsTexture != null ? _jointsTextureWidth.toDouble() : 1.0
       ..[37] = depthBias
       // std140 places the depth offset vec4 at the next 16-byte boundary.
       ..[40] = currentDrawDepthOffset[0]
@@ -2152,6 +2177,27 @@ final VertexLayoutDescriptor kUnskinnedPositionOnlyLayout =
       buffers: const [
         VertexBufferDescriptor(
           strideInBytes: kUnskinnedPerVertexSize,
+          attributes: [
+            VertexAttributeDescriptor(
+              name: 'position',
+              format: gpu.VertexFormat.float32x3,
+            ),
+          ],
+        ),
+        _kInstanceModelTransformBuffer,
+      ],
+    );
+
+/// Position-only layout for a [SkinnedGeometry] drawn without skinning (such
+/// as a node with no [Skin], or a velocity pass with skinned motion off): slot
+/// 0 fetches `position` at the 104-byte skinned stride, slot 1 the
+/// instance-rate model matrix.
+@internal
+final VertexLayoutDescriptor kSkinnedPositionOnlyLayout =
+    VertexLayoutDescriptor(
+      buffers: const [
+        VertexBufferDescriptor(
+          strideInBytes: kSkinnedPerVertexSize,
           attributes: [
             VertexAttributeDescriptor(
               name: 'position',

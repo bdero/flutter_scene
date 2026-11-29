@@ -186,16 +186,19 @@ class RenderItem {
   Geometry? preSkinnedSource;
 
   /// Applies this item's joints texture to [drawnGeometry] (which differs
-  /// from [geometry] when a level of detail was selected). No-op for
-  /// unskinned items. Render passes call this immediately before the
-  /// geometry's bind, so a geometry shared between skinned items holds the
-  /// right skeleton for each draw.
+  /// from [geometry] when a level of detail was selected), clearing any prior
+  /// skeleton on a [SkinnedGeometry] when this item has no skin. No-op for
+  /// unskinned geometries. Render passes call this immediately before the
+  /// geometry's bind, so a geometry shared between items holds the right
+  /// skeleton (or bind pose) for each draw.
   void applyJointsTexture(Geometry drawnGeometry) {
     final texture = jointsTexture;
-    if (texture == null) return;
+    if (texture == null && drawnGeometry is! SkinnedGeometry) return;
     drawnGeometry.setJointsTexture(texture, jointsTextureWidth);
     drawnGeometry.setPreSkinnedVertices(
-      identical(drawnGeometry, preSkinnedSource) ? preSkinnedVertices : null,
+      texture != null && identical(drawnGeometry, preSkinnedSource)
+          ? preSkinnedVertices
+          : null,
     );
   }
 

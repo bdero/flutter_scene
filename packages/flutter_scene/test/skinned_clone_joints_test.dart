@@ -1,17 +1,20 @@
-// Regression test for cloned skinned meshes rendering as a single body.
-// Clones share one skinned geometry, so per-frame joint state must ride
-// the render items and be applied to the geometry per draw; writing it
-// into the shared geometry during the pre-pass made every clone draw the
-// last-updated skeleton (at that skeleton's position, since skinned draws
-// use an identity model transform). GPU-gated like the other render
-// suites, since joints textures are real GPU textures.
+// Regression tests for per-item skin state on shared SkinnedGeometry: cloned
+// skeletons, unskinned bind-pose draws, and detaching Node.skin. Real GPU
+// pixel readback of bind-pose and detached draws lives in
+// examples/smoke_render/integration_test/skinned_bind_pose_test.dart.
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: implementation_imports
+import 'package:flutter_scene/src/geometry/geometry.dart'
+    show kSkinnedPositionOnlyLayout;
+// ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+// ignore: implementation_imports
+import 'package:flutter_scene/src/importer/constants.dart'
+    show kSkinnedPerVertexSize;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/render/render_scene.dart';
 
@@ -37,6 +40,23 @@ class _RecordingGeometry extends Geometry {
     gpu.Shader? shaderOverride,
     double depthBias = 0.0,
   }) => throw UnsupportedError('Stub geometry is not renderable');
+}
+
+class _RecordingSkinnedGeometry extends SkinnedGeometry {
+  final List<(gpu.Texture?, int)> jointsCalls = [];
+  final List<gpu.BufferView?> preSkinnedCalls = [];
+
+  @override
+  void setJointsTexture(gpu.Texture? texture, int width) {
+    super.setJointsTexture(texture, width);
+    jointsCalls.add((texture, width));
+  }
+
+  @override
+  void setPreSkinnedVertices(gpu.BufferView? vertices) {
+    super.setPreSkinnedVertices(vertices);
+    preSkinnedCalls.add(vertices);
+  }
 }
 
 class _StubMaterial extends Material {
@@ -125,4 +145,49 @@ void main() {
     item.applyJointsTexture(geometry);
     expect(geometry.jointsCalls, isEmpty);
   });
+
+  test('unskinned item clears prior state on a shared SkinnedGeometry', () {
+    final geometry = _RecordingSkinnedGeometry();
+    final material = _StubMaterial();
+    final unskinned = RenderItem(geometry: geometry, material: material);
+
+    unskinned.applyJointsTexture(geometry);
+    expect(geometry.jointsCalls, [(null, 0)]);
+    expect(geometry.preSkinnedCalls, [null]);
+  });
+
+  test('SkinnedGeometry velocity layout uses the 104-byte skinned stride', () {
+    final layout = SkinnedGeometry().velocityPositionLayout;
+    expect(layout, same(kSkinnedPositionOnlyLayout));
+    expect(layout!.buffers.first.strideInBytes, kSkinnedPerVertexSize);
+  });
+
+  test('clearing Node.skin detaches the item skeleton and settles motion', () {
+    final renderScene = RenderScene();
+    final root = Node()..debugMountInto(renderScene);
+
+    final geometry = _RecordingSkinnedGeometry();
+    final node = _skinnedTemplate(geometry);
+    root.add(node);
+    root.scenePrePass(0.0);
+
+    final item = itemOf(renderScene, node);
+    expect(item.jointsTexture, isNotNull);
+    expect(item.skin, isNotNull);
+    expect(item.isMoving, isTrue);
+
+    node.skin = null;
+    root.scenePrePass(0.0);
+    expect(item.jointsTexture, isNull);
+    expect(item.previousJointsTexture, isNull);
+    expect(item.jointsTextureWidth, 0);
+    expect(item.skin, isNull);
+    expect(item.preSkinnedVertices, isNull);
+    expect(item.preSkinnedSource, isNull);
+    expect(item.isMoving, isTrue);
+
+    // Once detached and stationary, the static fast path clears isMoving.
+    root.scenePrePass(0.0);
+    expect(item.isMoving, isFalse);
+  }, skip: hasGpu ? false : 'no GPU context in this environment');
 }
