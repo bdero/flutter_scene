@@ -21,8 +21,6 @@ import 'package:vector_math/vector_math.dart';
 /// node's inherited modulate applied.
 ///
 /// {@category 2D}
-// TODO(canvas-retained-upload): rewrite only the drawables that changed,
-// rather than every drawable in a layer when any one of them does.
 abstract class CanvasDrawable extends Component {
   @override
   void onMount() {

@@ -105,6 +105,39 @@ void main() {
     expect((a.writes, c.writes), (5, 1));
   });
 
+  test('a few changed drawables rewrite only their own records', () {
+    final drawables = [for (var i = 0; i < 20; i++) _Counted('$i')];
+    final nodes = [
+      for (var i = 0; i < 20; i++)
+        Node2D(position: Vector2(i.toDouble(), 0))..addComponent(drawables[i]),
+    ];
+    root.addAll(nodes);
+    final first = frame();
+    final version = first.version;
+    expect(drawables.every((d) => d.writes == 1), isTrue);
+
+    // One of twenty moves: only it writes, in place.
+    nodes[7].position2D = Vector2(70, 5);
+    final moved = frame();
+    expect(identical(moved, first), isTrue);
+    expect(moved.version, isNot(version));
+    expect(moved.length, 20);
+    expect(
+      moved.data.sublist(7 * kQuadRecordFloats + 4, 7 * kQuadRecordFloats + 6),
+      [70, 5],
+    );
+    expect(moved.data[6 * kQuadRecordFloats + 4], 6);
+    expect(
+      [for (final d in drawables) d.writes],
+      [for (var i = 0; i < 20; i++) i == 7 ? 2 : 1],
+    );
+
+    // A newcomer changes the layout, so everything writes again.
+    root.add(Node2D()..addComponent(_Counted('new')));
+    expect(frame().length, 21);
+    expect(drawables.every((d) => d.writes >= 2), isTrue);
+  });
+
   test('the order starts from last frame and settles to the full sort', () {
     final random = math.Random(7);
     final nodes = [

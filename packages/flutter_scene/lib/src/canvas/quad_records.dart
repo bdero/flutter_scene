@@ -290,6 +290,79 @@ final class QuadRecordList {
   final List<CanvasGradient> _gradients = [];
   final List<int> _gradientSlots = [];
 
+  /// Whether [other]'s records could replace this list's from [slot] on in
+  /// place: the same slots in runs of the same state (none overdraw
+  /// prevented), and no gradient fills on either side.
+  bool canOverwrite(int slot, QuadRecordList other) {
+    if (other._gradients.isNotEmpty) return false;
+    final end = slot + other._slots;
+    if (end > _slots) return false;
+    for (final s in _gradientSlots) {
+      if (s >= slot && s < end) return false;
+    }
+    var at = slot;
+    var r = 0;
+    for (var i = 0; i < other._runCount; i++) {
+      final from = other._runs[i];
+      if (from.count == 0) continue;
+      if (from.preventOverdraw) return false;
+      final slots =
+          from.kind == CanvasRecordKind.quad ||
+              from.kind == CanvasRecordKind.textAtlas
+          ? 1
+          : 2;
+      var left = from.count * slots;
+      while (left > 0) {
+        // The run here holding slot `at`.
+        while (r < _runCount && _runs[r].start + _runSlots(_runs[r]) <= at) {
+          r++;
+        }
+        if (r >= _runCount) return false;
+        final run = _runs[r];
+        if (run.start > at ||
+            !run._sameState(
+              from.kind,
+              from.texture,
+              from.dataPage,
+              from.filter,
+              from.blendMode,
+              from.blending,
+              from.preventOverdraw,
+              from.hasScissor,
+              from.scissorLeft,
+              from.scissorTop,
+              from.scissorRight,
+              from.scissorBottom,
+            )) {
+          return false;
+        }
+        final take = math.min(left, run.start + _runSlots(run) - at);
+        at += take;
+        left -= take;
+      }
+    }
+    return at == end;
+  }
+
+  static int _runSlots(CanvasRun run) =>
+      run.count *
+      (run.kind == CanvasRecordKind.quad ||
+              run.kind == CanvasRecordKind.textAtlas
+          ? 1
+          : 2);
+
+  /// Replaces this list's records from [slot] on with [other]'s, which
+  /// [canOverwrite] must allow.
+  void overwrite(int slot, QuadRecordList other) {
+    assert(canOverwrite(slot, other));
+    _data.setRange(
+      slot * kQuadRecordFloats,
+      (slot + other._slots) * kQuadRecordFloats,
+      other._data,
+    );
+    _version++;
+  }
+
   /// Marks the gradient ramps this list draws as used this frame, re-baking
   /// any whose row went to another gradient while the list held still. Call
   /// each frame the list draws, before [GradientRamps.flush].

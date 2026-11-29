@@ -144,6 +144,31 @@ final class CanvasOrder {
     return true;
   }
 
+  /// The positions in [sorted] whose drawable changed, moved or was tinted
+  /// since the last build, when the drawables and their order are the same;
+  /// null when they are not, or nothing was built.
+  List<int>? changedSinceBuild() {
+    final count = sorted.length;
+    if (count == 0 || count != _builtDrawables.length) return null;
+    final changed = <int>[];
+    for (var i = 0; i < count; i++) {
+      final entry = sorted[i];
+      final drawable = entry.drawable;
+      if (!identical(drawable, _builtDrawables[i])) return null;
+      final m = entry.modulate;
+      final o = i * 4;
+      if (drawable.node.worldTransformVersion != _builtVersions[i] ||
+          drawable.recordsChanged ||
+          m.x != _builtModulates[o] ||
+          m.y != _builtModulates[o + 1] ||
+          m.z != _builtModulates[o + 2] ||
+          m.w != _builtModulates[o + 3]) {
+        changed.add(i);
+      }
+    }
+    return changed;
+  }
+
   /// Records [sorted] as what the layer's records were just built from.
   void markBuilt() {
     _builtDrawables.clear();
@@ -606,8 +631,13 @@ final class CanvasLayerView {
         ..refreshGradients();
       return;
     }
+    if (!this.records.isEmpty && _rewriteChanged(sorted)) {
+      order.markBuilt();
+      return;
+    }
     final records = this.records..reset();
     records.builtFrame = frame;
+    _entryStarts.clear();
     if (sorted.isEmpty) {
       order.markBuilt();
       return;
@@ -625,10 +655,11 @@ final class CanvasLayerView {
         ..setFrom(_layerInverse)
         ..multiply(entry.drawable.node.globalTransform);
       final start = records.slotCount;
+      _entryStarts.add(start);
       entry.drawable
         ..writeRecords(records, _toLayer, entry.modulate)
         ..recordsWritten();
-      if (trackMotion) _keepMotion(entry.drawable, start);
+      if (trackMotion) _keepMotion(entry.drawable, start, records.slotCount);
     }
     records
       ..motionStationary = !trackMotion
@@ -636,10 +667,79 @@ final class CanvasLayerView {
     order.markBuilt();
   }
 
+  // Where each drawable's records started at the last full build.
+  final List<int> _entryStarts = [];
+  // Lists the changed drawables write into before they replace theirs.
+  static final List<QuadRecordList> _scratch = [];
+
+  // Rewrites in place the records of the drawables that changed since the
+  // last build, when they are few and each writes the same slots in runs of
+  // the same state; otherwise leaves the records for a full rebuild.
+  bool _rewriteChanged(List<CanvasOrderEntry> sorted) {
+    final changed = order.changedSinceBuild();
+    if (changed == null ||
+        changed.isEmpty ||
+        changed.length * 4 > sorted.length ||
+        _entryStarts.length != sorted.length) {
+      return false;
+    }
+    final records = this.records;
+    final layerRoot = this.layerRoot;
+    if (layerRoot == null) {
+      _layerInverse.setIdentity();
+    } else {
+      _layerInverse.copyInverse(layerRoot.globalTransform);
+    }
+    final n = sorted.length;
+    while (_scratch.length < changed.length) {
+      _scratch.add(QuadRecordList());
+    }
+    // Each changed drawable writes once, into a list of its own.
+    for (var k = 0; k < changed.length; k++) {
+      final i = changed[k];
+      final entry = sorted[i];
+      final start = _entryStarts[i];
+      final end = i + 1 < n ? _entryStarts[i + 1] : records.slotCount;
+      _toLayer
+        ..setFrom(_layerInverse)
+        ..multiply(entry.drawable.node.globalTransform);
+      final scratch = _scratch[k]..reset();
+      entry.drawable
+        ..writeRecords(scratch, _toLayer, entry.modulate)
+        ..recordsWritten();
+      if (scratch.slotCount != end - start ||
+          !records.canOverwrite(start, scratch)) {
+        return false;
+      }
+    }
+    // Every change fits; write them.
+    for (var k = 0; k < changed.length; k++) {
+      records.overwrite(_entryStarts[changed[k]], _scratch[k]);
+    }
+    records.builtFrame = frame;
+    if (trackMotion) {
+      // Unchanged drawables stand still this frame; changed ones move.
+      for (var i = 0; i < n; i++) {
+        _toLayer
+          ..setFrom(_layerInverse)
+          ..multiply(sorted[i].drawable.node.globalTransform);
+        _keepMotion(
+          sorted[i].drawable,
+          _entryStarts[i],
+          i + 1 < n ? _entryStarts[i + 1] : records.slotCount,
+        );
+      }
+    }
+    records
+      ..motionStationary = !trackMotion
+      ..refreshGradients();
+    return true;
+  }
+
   // Fills [records]' motion for the slots [drawable] just wrote from
   // [start]: each record moved back by how its node moved within the layer
   // since last frame.
-  void _keepMotion(CanvasDrawable drawable, int start) {
+  void _keepMotion(CanvasDrawable drawable, int start, int end) {
     final records = this.records..reserveMotion();
     final m = _toLayer.storage;
     final a = m[0], b = m[1], c = m[4], d = m[5], tx = m[12], ty = m[13];
@@ -669,7 +769,7 @@ final class CanvasLayerView {
       ..[5] = ty;
     final data = records.data;
     final motion = records.motion;
-    for (var slot = start; slot < records.slotCount; slot++) {
+    for (var slot = start; slot < end; slot++) {
       final o = slot * kQuadRecordFloats;
       final w = slot * QuadRecordList.motionFloats;
       final triangle = (data[o + 6].toInt() & kQuadFlagTriangle) != 0;
