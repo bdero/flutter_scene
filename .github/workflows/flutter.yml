@@ -16,10 +16,11 @@ on:
         default: ""
 
 # A new commit on a pull request supersedes its still-running run, which would
-# otherwise hold the limited macOS runners. Master pushes always run to the end.
+# otherwise hold the limited macOS runners. Other events get a group of their
+# own, since a shared group would also drop a queued master run.
 concurrency:
-  group: flutter-ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: flutter-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   FLUTTER_DART_DATA_ASSETS: "true"
