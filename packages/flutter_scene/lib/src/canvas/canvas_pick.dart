@@ -40,10 +40,11 @@ final class CanvasHit {
 ///
 /// {@category 2D}
 extension ScenePick2D on Scene {
-  /// The topmost 2D drawable under [position], or null.
+  /// The topmost 2D drawable showing under [position], or null.
   ///
   /// [position] is in logical pixels from the top left of a view
-  /// [viewSize] large, as a pointer event's local position gives it. See
+  /// [viewSize] large, as a pointer event's local position gives it. A world
+  /// layer hidden there by other content, 3D included, does not count. See
   /// [pick2DAll].
   CanvasHit? pick2D(
     ui.Offset position,
@@ -58,8 +59,28 @@ extension ScenePick2D on Scene {
       camera: camera,
       where: where,
       limit: 1,
+      occlusionDepth: _occlusionDepth(position, viewSize, camera),
+      shownOnly: true,
     );
     return hits.isEmpty ? null : hits.first;
+  }
+
+  // The depth along the view of the nearest opaque 3D surface under
+  // [position], or infinity.
+  double _occlusionDepth(ui.Offset position, ui.Size viewSize, Camera? camera) {
+    final viewCamera = camera ?? renderScene.primaryCamera;
+    if (viewCamera == null || viewSize.isEmpty) return double.infinity;
+    final ray = viewCamera.screenPointToRay(position, viewSize);
+    for (final hit in raycastAll(ray)) {
+      final mesh = hit.node.mesh;
+      if (mesh == null || hit.primitiveIndex >= mesh.primitives.length) {
+        continue;
+      }
+      if (!mesh.primitives[hit.primitiveIndex].material.drawsOpaque) continue;
+      final forward = viewCamera.forward.normalized();
+      return (hit.worldPoint - viewCamera.position).dot(forward);
+    }
+    return double.infinity;
   }
 
   /// Every 2D drawable under [position], topmost first.
@@ -69,19 +90,25 @@ extension ScenePick2D on Scene {
   /// first hit is what shows on top. Overlay layers come first, then world
   /// layers seen through [camera] (the scene's camera when null), in the
   /// order they show at that pixel, depth tested against each other where
-  /// they are cut out (see [CanvasLayer.alphaMode]), and then the ones they
-  /// hide. A cut out drawable's transparent pixels still pick. Hidden
+  /// they are cut out (see [CanvasLayer.alphaMode]) and against the opaque
+  /// 3D content, and then the ones hidden there. A cut out drawable's
+  /// transparent pixels still pick. Hidden
   /// subtrees, nodes with [Node.raycastable] off, and nodes [where] rejects
   /// are skipped. 3D content in front of a world layer does not stop a
   /// pick.
-  // TODO(canvas-pick-occlusion): stop world-layer picks at nearer 3D hits.
   List<CanvasHit> pick2DAll(
     ui.Offset position,
     ui.Size viewSize, {
     Camera? camera,
     bool Function(Node node)? where,
-  }) =>
-      pickCanvas(renderScene, position, viewSize, camera: camera, where: where);
+  }) => pickCanvas(
+    renderScene,
+    position,
+    viewSize,
+    camera: camera,
+    where: where,
+    occlusionDepth: _occlusionDepth(position, viewSize, camera),
+  );
 }
 
 final Matrix4 _view = Matrix4.zero();
@@ -89,7 +116,9 @@ final Matrix4 _layerInverse = Matrix4.zero();
 final Matrix4 _toLayer = Matrix4.zero();
 
 /// The 2D drawables of [renderScene] under [position], topmost first, at
-/// most [limit] of them (see [ScenePick2D.pick2DAll]).
+/// most [limit] of them (see [ScenePick2D.pick2DAll]). Opaque 3D content
+/// [occlusionDepth] along the view hides depth-tested world layers behind
+/// it, and [shownOnly] leaves out what is hidden.
 @internal
 List<CanvasHit> pickCanvas(
   RenderScene renderScene,
@@ -98,6 +127,8 @@ List<CanvasHit> pickCanvas(
   Camera? camera,
   bool Function(Node node)? where,
   int? limit,
+  double occlusionDepth = double.infinity,
+  bool shownOnly = false,
 }) {
   final hits = <CanvasHit>[];
   if (renderScene.canvas.isEmpty || viewSize.isEmpty) return hits;
@@ -124,7 +155,8 @@ List<CanvasHit> pickCanvas(
   // cut out layer covers what is under it and writes its depth.
   final shown = <(List<CanvasHit>, double)>[];
   final covered = <(List<CanvasHit>, double)>[];
-  var nearest = double.infinity;
+  // Opaque 3D content in front hides depth-tested layers behind it.
+  var nearest = occlusionDepth;
   for (final sceneReferred in const [true, false]) {
     for (final cutout in const [true, false]) {
       for (final view in canvas.worldLayersInDrawOrder(
@@ -174,7 +206,10 @@ List<CanvasHit> pickCanvas(
     }
     covered[j + 1] = entry;
   }
-  for (final (layerHits, _) in [...shown.reversed, ...covered]) {
+  for (final (layerHits, _) in [
+    ...shown.reversed,
+    if (!shownOnly) ...covered,
+  ]) {
     for (final hit in layerHits) {
       hits.add(hit);
       if (limit != null && hits.length >= limit) return hits;

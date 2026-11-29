@@ -2893,6 +2893,13 @@ void main() {
             ..setBaseColor(glass),
         ),
       )..position = vm.Vector3(1.2, -0.9, 0.5),
+      // A sprite half behind the box, for picks.
+      layer(
+        0.4,
+        1.0,
+        Sprite2D(_solidTexture(230, 230, 230), size: vm.Vector2(0.6, 0.3))
+          ..color = vm.Vector4(1, 1, 1, 1),
+      ),
       // A billboard turned almost edge on still faces the camera, round.
       Node(
           localTransform: vm.Matrix4.translationValues(-1.6, -0.9, 0)
@@ -2997,6 +3004,36 @@ void main() {
           if (close(color(bx, by + d), bytes(display))) tall++;
         }
         report.add('billboard $wide by $tall');
+        // A pick behind the box finds nothing showing, though the sprite
+        // is still under it; beside the box it finds the sprite.
+        ui.Offset logical(double x, double y) {
+          final (px, py) = pixel(x, y, 0);
+          return ui.Offset(px + 0.5, py + 0.5);
+        }
+
+        final viewSize = ui.Size(width.toDouble(), height.toDouble());
+        final hidden = world.pick2D(
+          logical(0.2, 1.0),
+          viewSize,
+          camera: camera,
+        );
+        final under = world.pick2DAll(
+          logical(0.2, 1.0),
+          viewSize,
+          camera: camera,
+        );
+        final beside = world.pick2D(
+          logical(0.65, 1.0),
+          viewSize,
+          camera: camera,
+        );
+        report.add(
+          'picks hidden ${hidden != null} under ${under.length} '
+          'beside ${beside != null}',
+        );
+        if (hidden != null || under.length != 1 || beside == null) {
+          mismatches.add('picks through the box');
+        }
         if (wide < 30 || (wide - tall).abs() > 2) {
           mismatches.add('billboard $wide by $tall');
         }
