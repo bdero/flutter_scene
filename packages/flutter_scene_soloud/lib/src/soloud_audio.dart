@@ -244,6 +244,27 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _startBuses();
   }
 
+  /// SoLoud's engine time: the clock of the mixer, which advances with the
+  /// audio it mixes, and only while the output device runs.
+  @override
+  Duration get clock =>
+      _soloud.isInitialized ? _soloud.getEngineTime() : super.clock;
+
+  /// The engine time of the sample that is reaching the output device now.
+  /// It is behind [clock] by the depth of the render-ahead ring, and equal
+  /// to it without the ring and on the web.
+  @override
+  Duration get playheadTime =>
+      _soloud.isInitialized ? _soloud.getPlayheadTime() : super.playheadTime;
+
+  /// What SoLoud mixes ahead (the render-ahead ring, when it is on) plus
+  /// the delay the system reports for the output device and its route,
+  /// such as a Bluetooth headset.
+  @override
+  Duration get outputLatency => _soloud.isInitialized
+      ? _soloud.getOutputLatency() + _soloud.getHardwareOutputLatency()
+      : Duration.zero;
+
   @override
   void onSoundSpeedChanged(double speed) {
     if (_ready.isCompleted && _soloud.isInitialized) {
@@ -1020,6 +1041,9 @@ class SoloudAudioVoice extends AudioVoice {
     final soloud = _engine._soloud;
     final source = _clip.source;
     final bus = (_bus ?? _engine._master)._running();
+    final repeats = _repeatEvery;
+    // A repeating voice does not loop.
+    final loops = _looping && repeats == null;
     final sl.SoundHandle handle;
     if (_positional) {
       // The 3D settings go on the sound right before play3d, so the new
@@ -1028,61 +1052,109 @@ class SoloudAudioVoice extends AudioVoice {
       // with SoLoud's defaults (no distance attenuation), and a paused start
       // would lose the render-ahead low-latency start when unpaused.
       _applySoundDefaults(soloud, source, _attenuation ?? _defaultAttenuation);
-      handle = switch (_repeatEvery) {
-        null => bus.play3d(
-          source,
-          _position.x,
-          _position.y,
-          _position.z,
-          velX: _velocity.x,
-          velY: _velocity.y,
-          velZ: _velocity.z,
-          volume: _volume,
-          looping: _looping,
-          loopingStartAt: _loopStart,
-          loopingEndAt: _loopEnd,
-          scale: _pitch,
-        ),
-        // A time of zero is as soon as possible: the first pass starts as
-        // a plain play does.
-        final every => bus.play3dScheduled(
-          source,
-          Duration.zero,
-          _position.x,
-          _position.y,
-          _position.z,
-          velX: _velocity.x,
-          velY: _velocity.y,
-          velZ: _velocity.z,
-          volume: _volume,
-          scale: _pitch,
-          repeatEvery: every,
-        ),
-      };
+      // A plain play starts at the next mix buffer. A start time or a
+      // repetition goes through the scheduled play, which places the sound
+      // on the engine clock; a time of zero there is as soon as possible.
+      handle = _startAt == null && repeats == null
+          ? bus.play3d(
+              source,
+              _position.x,
+              _position.y,
+              _position.z,
+              velX: _velocity.x,
+              velY: _velocity.y,
+              velZ: _velocity.z,
+              volume: _volume,
+              looping: _looping,
+              loopingStartAt: _loopStart,
+              loopingEndAt: _loopEnd,
+              scale: _pitch,
+            )
+          : bus.play3dScheduled(
+              source,
+              _startAt ?? Duration.zero,
+              _position.x,
+              _position.y,
+              _position.z,
+              velX: _velocity.x,
+              velY: _velocity.y,
+              velZ: _velocity.z,
+              volume: _volume,
+              looping: loops,
+              loopingStartAt: _loopStart,
+              loopingEndAt: _loopEnd,
+              scale: _pitch,
+              repeatEvery: repeats,
+            );
     } else {
-      handle = switch (_repeatEvery) {
-        null => bus.play(
-          source,
-          volume: _volume,
-          pan: _pan,
-          looping: _looping,
-          loopingStartAt: _loopStart,
-          loopingEndAt: _loopEnd,
-          scale: _pitch,
-        ),
-        final every => bus.playScheduled(
-          source,
-          Duration.zero,
-          volume: _volume,
-          pan: _pan,
-          scale: _pitch,
-          repeatEvery: every,
-        ),
-      };
+      handle = _startAt == null && repeats == null
+          ? bus.play(
+              source,
+              volume: _volume,
+              pan: _pan,
+              looping: _looping,
+              loopingStartAt: _loopStart,
+              loopingEndAt: _loopEnd,
+              scale: _pitch,
+            )
+          : bus.playScheduled(
+              source,
+              _startAt ?? Duration.zero,
+              volume: _volume,
+              pan: _pan,
+              looping: loops,
+              loopingStartAt: _loopStart,
+              loopingEndAt: _loopEnd,
+              scale: _pitch,
+              repeatEvery: repeats,
+            );
     }
     _handle = handle;
     _applyVoicePolicy();
     if (_paused) soloud.setPause(handle, true);
+  }
+
+  // When set, the voice starts at this time on SoLoud's engine clock.
+  Duration? _startAt;
+
+  /// Starts the voice at [time] on SoLoud's engine clock
+  /// ([SoloudAudioEngine.clock]), to the sample, through flutter_soloud's
+  /// `playScheduled` and `play3dScheduled`.
+  @override
+  void startAt(Duration time) {
+    _startAt = time;
+    start();
+  }
+
+  /// Stops the voice at [time] on SoLoud's engine clock, to the sample.
+  /// Does nothing before [start] and after the voice ended.
+  @override
+  void stopAt(Duration time) {
+    final handle = _handle;
+    if (handle != null && isPlaying) {
+      _engine._soloud.stopScheduled(handle, time);
+    }
+  }
+
+  /// Starts a fade at [time] on SoLoud's engine clock. Does nothing before
+  /// [start] and after the voice ended.
+  @override
+  void fadeAt(
+    Duration time,
+    double to,
+    Duration duration, {
+    bool thenStop = false,
+  }) {
+    final handle = _handle;
+    if (handle == null || !isPlaying) return;
+    _volume = to;
+    _engine._soloud.fadeScheduled(
+      handle,
+      time,
+      to,
+      duration,
+      thenStop: thenStop,
+    );
   }
 
   AudioPriority? _priority;
