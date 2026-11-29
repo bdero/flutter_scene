@@ -26,7 +26,7 @@ flutter_scene stores its vectors, quaternions, and matrices as `vector_math` typ
 
 flutter_scene 0.24 took its left-handed world from the clip space of Metal and Impeller, which looks along `+Z`. When you wrote 0.24 code with `vector_math` the usual way, it compiled and ran, and then showed you a mirror image.
 
-![The 0.24 and 0.25 axes. 0.24 points +Z into the screen. 0.25 points +Z toward the viewer and looks along -Z.](doc/migrating_to_0_25/handedness.svg)
+![The 0.24 and 0.25 axes. 0.24 points +Z into the screen. 0.25 points +Z toward the viewer and looks along -Z.](migrating_to_0_25/handedness.svg)
 
 ### What this did to agent-written code
 
@@ -34,9 +34,9 @@ When people asked coding agents for flutter_scene camera rigs or procedural mesh
 
 I don't know for sure why the agents kept making this mistake. I've seen them write code for left-handed engines without nearly as much trouble, which tells me a training bias toward right-handed math isn't the whole explanation. My best guess is that they learned it from flutter_scene's own dependencies. flutter_scene does its transform math with `vector_math`, and the docstrings on several of the functions above call them OpenGL view, model, and projection matrices, which look along `-Z`. I think agents read those and concluded that flutter_scene's world was right-handed too. Training data probably pushed them the same way.
 
-![forward.cross(up) gives the left vector in 0.24 and the right vector in 0.25.](doc/migrating_to_0_25/cross_product.svg)
+![forward.cross(up) gives the left vector in 0.24 and the right vector in 0.25.](migrating_to_0_25/cross_product.svg)
 
-![A sign built by agent-written code reads mirrored in 0.24 and correctly in 0.25.](doc/migrating_to_0_25/mirrored_text.svg)
+![A sign built by agent-written code reads mirrored in 0.24 and correctly in 0.25.](migrating_to_0_25/mirrored_text.svg)
 
 ### We did the same thing in 0.23
 
