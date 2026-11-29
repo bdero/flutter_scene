@@ -379,5 +379,21 @@ void main() {
     }
   }
 
+  // Triangular-PDF 1-LSB dither before 8-bit UNorm output to break up Mach
+  // contour banding on smooth gradients. Gated off at 0 and 1 so clear pixels,
+  // pure black, and clipped white stay bit-exact.
+  if (resolve_info.grain_enabled <= 0.5) {
+    float n0 = fract(
+        52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float n1 = fract(
+        52.9829189 *
+        fract(dot(gl_FragCoord.xy + vec2(5.588238, 13.73215),
+                  vec2(0.06711056, 0.00583715))));
+    float tri = (n0 + n1 - 1.0) / 255.0;
+    vec3 interior =
+        step(vec3(1e-4), resolved) * step(resolved, vec3(1.0 - 1e-4));
+    resolved = clamp(resolved + tri * interior, 0.0, 1.0);
+  }
+
   frag_color = vec4(resolved, alpha);
 }

@@ -136,6 +136,7 @@ void main() {
     frag_color = vec4(center, 1.0);
     return;
   }
+  bool has_mip_chain = prefilter_cube_info.source_max_lod > 0.5;
   float max_luma = max(dot(center, kLuma), 1.0) * 8.0;
 
   vec3 color = vec3(0.0);
@@ -147,20 +148,25 @@ void main() {
     vec3 l = normalize(2.0 * dot(v, h) * h - v);
     float n_dot_l = dot(n, l);
     if (n_dot_l > 0.0) {
-      // Read the base level for the mirror band: at roughness 0 the GGX
-      // distribution is a delta (its denominator collapses to 0), so the PDF
-      // and the derived lod would be NaN and textureLod would sample garbage.
+      // Read the base level for the mirror band. At roughness 0 the GGX
+      // distribution is a delta, so the PDF and derived lod would be NaN.
+      // Add a +1 mip bias (K = 4 overlap factor) so bilinear mip fetches
+      // pre-average sharp bright emitters without aliasing across rough lobes.
       float lod = 0.0;
       if (roughness > 0.001) {
         float n_dot_h = max(dot(n, h), 1e-4);
         float pdf = DistributionGGX(n_dot_h, roughness) * 0.25 + 1e-4;
         float sa_sample = 1.0 / (float(kPrefilterSamples) * pdf);
-        lod = clamp(0.5 * log2(sa_sample / sa_texel), 0.0,
+        lod = clamp(0.5 * log2(sa_sample / sa_texel) + 1.0, 0.0,
                     prefilter_cube_info.source_max_lod);
       }
       vec3 s = SampleSourceRadianceLod(l, lod);
-      float s_luma = dot(s, kLuma);
-      if (s_luma > max_luma) s *= max_luma / s_luma;
+      if (!has_mip_chain) {
+        float s_luma = dot(s, kLuma);
+        if (s_luma > max_luma) s *= max_luma / s_luma;
+      } else {
+        s = min(max(s, vec3(0.0)), vec3(65504.0));
+      }
       color += s * n_dot_l;
       total_weight += n_dot_l;
     }
