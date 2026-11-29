@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/polygon_fill.dart';
+import 'package:flutter_scene/src/canvas/path_atlas.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
@@ -603,11 +604,18 @@ final class DrawList2D {
   /// thinner than a device pixel draws a pixel wide and fades, and a
   /// translucent one blends each sample once.
   ///
+  /// With [raster], the path is instead rasterized once per scale with
+  /// exact area coverage into a shared atlas and drawn as one textured quad,
+  /// antialiased exactly on any target, for complex art redrawn often. It
+  /// resamples between the scales it was rasterized at, and a path too large
+  /// for an atlas page tessellates instead.
+  ///
   /// The path's geometry is read back once and kept by identity: draw a new
   /// [ui.Path] after changing one. Returns false and draws nothing when its
   /// geometry cannot be read back.
-  // TODO(draw-list-path-aa): antialias paths without multisampling, with a
-  // vertex-shader ramp along their edges (design note, Vector rendering).
+  // TODO(draw-list-path-aa): antialias tessellated paths without
+  // multisampling, with a vertex-shader ramp along their edges (design note,
+  // Vector rendering).
   bool drawPath(
     ui.Path path,
     ui.Color color, {
@@ -615,6 +623,7 @@ final class DrawList2D {
     ui.StrokeJoin join = ui.StrokeJoin.miter,
     ui.StrokeCap cap = ui.StrokeCap.butt,
     double miterLimit = 4,
+    bool raster = false,
   }) {
     final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path));
     final contours = drawn.contours;
@@ -629,6 +638,20 @@ final class DrawList2D {
     final bucket = math
         .pow(2, (math.log(basis) / math.ln2).ceilToDouble())
         .toDouble();
+    if (raster &&
+        _drawRasterPath(
+          path,
+          drawn,
+          color,
+          bucket,
+          basis,
+          strokeWidth,
+          join,
+          cap,
+          miterLimit,
+        )) {
+      return true;
+    }
     if (strokeWidth == null) {
       final evenOdd = path.fillType == ui.PathFillType.evenOdd;
       if (drawn.fillScale != bucket || drawn.fillEvenOdd != evenOdd) {
@@ -676,6 +699,67 @@ final class DrawList2D {
       color.b,
       alpha,
       preventOverdraw: preventOverdraw,
+    );
+    return true;
+  }
+
+  // Draws [drawn]'s path from the raster atlas at [bucket], filled or
+  // stroked. Returns false when it does not fit a page.
+  bool _drawRasterPath(
+    ui.Path path,
+    _DrawnPath drawn,
+    ui.Color color,
+    double bucket,
+    double basis,
+    double? strokeWidth,
+    ui.StrokeJoin join,
+    ui.StrokeCap cap,
+    double miterLimit,
+  ) {
+    final contours = drawn.contours!;
+    final evenOdd =
+        strokeWidth == null && path.fillType == ui.PathFillType.evenOdd;
+    final width = strokeWidth == null
+        ? 0.0
+        : math.max(strokeWidth, kMinStrokePixels / basis);
+    final entry = PathAtlas.instance.lookup(
+      path,
+      strokeWidth == null ? 'fill' : (width, join, cap, miterLimit),
+      bucket,
+      () => strokeWidth == null
+          ? [for (final c in contours) flattenContour(c, bucket)]
+          : _stripTriangles(
+              strokeContours(
+                contours,
+                width: width,
+                join: join,
+                cap: cap,
+                miterLimit: miterLimit,
+                scale: bucket,
+              ),
+            ),
+      evenOdd: evenOdd,
+    );
+    if (entry == null) return false;
+    final alpha = strokeWidth == null
+        ? color.a
+        : color.a * strokeAlphaCoverage(strokeWidth, basis);
+    final b = entry.bounds;
+    drawTextureRectComponents(
+      entry.page.texture,
+      entry.x.toDouble(),
+      entry.y.toDouble(),
+      (entry.x + entry.width).toDouble(),
+      (entry.y + entry.height).toDouble(),
+      b.left,
+      b.top,
+      b.right,
+      b.bottom,
+      r: color.r,
+      g: color.g,
+      b: color.b,
+      a: alpha,
+      premultiplied: true,
     );
     return true;
   }
@@ -1525,6 +1609,25 @@ final class DrawList2D {
       flags: flags,
     );
   }
+}
+
+// Positively wound triangles of [strip], a triangle strip, as polygons whose
+// windings add up to the strip's union.
+List<Float64List> _stripTriangles(Float64List strip) {
+  final out = <Float64List>[];
+  for (var i = 4; i + 1 < strip.length; i += 2) {
+    final ax = strip[i - 4], ay = strip[i - 3];
+    final bx = strip[i - 2], by = strip[i - 1];
+    final cx = strip[i], cy = strip[i + 1];
+    final area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (area == 0) continue;
+    out.add(
+      area > 0
+          ? Float64List.fromList([ax, ay, bx, by, cx, cy])
+          : Float64List.fromList([ax, ay, cx, cy, bx, by]),
+    );
+  }
+  return out;
 }
 
 // A path's recovered geometry and its last tessellations, kept by identity.

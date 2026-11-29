@@ -180,8 +180,10 @@ final class CoverageRaster implements PathSink {
     }
   }
 
-  /// The coverage of each pixel, rows top to bottom, in [0, 1].
-  Float32List coverage() {
+  /// The coverage of each pixel, rows top to bottom, in [0, 1]: the
+  /// accumulated winding clamped to one, or under [evenOdd] folded so odd
+  /// windings cover and even ones do not.
+  Float32List coverage({bool evenOdd = false}) {
     // One running sum over the whole buffer: area a line leaves at a row's
     // right edge lands in the next row's first cell, where it cancels that
     // row's leftover sum.
@@ -189,7 +191,12 @@ final class CoverageRaster implements PathSink {
     var sum = 0.0;
     for (var i = 0; i < out.length; i++) {
       sum += _acc[i];
-      out[i] = math.min(sum.abs(), 1.0);
+      if (evenOdd) {
+        final t = sum.abs() % 2;
+        out[i] = t <= 1 ? t : 2 - t;
+      } else {
+        out[i] = math.min(sum.abs(), 1.0);
+      }
     }
     return out;
   }

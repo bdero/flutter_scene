@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
+import 'package:flutter_scene/src/canvas/path_atlas.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -420,6 +421,7 @@ final class CanvasEncoder {
   /// since an upload can submit work of its own.
   static void prepare() {
     GradientRamps.instance.flush();
+    PathAtlas.instance.flush();
     GlyphAtlas.instance.flush();
     CurveGlyphCache.instance.flush();
     BitmapGlyphCache.instance.flush();

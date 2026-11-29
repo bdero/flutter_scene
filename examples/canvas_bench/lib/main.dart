@@ -750,6 +750,40 @@ Future<void> _parityChecks(Atlas atlas) async {
         );
       },
     );
+    // The same paths from the raster atlas: exact area coverage, which
+    // differs from the engine's four samples along edges.
+    await _compare(
+      'draw_list_paths_raster',
+      (canvas) {
+        canvas.drawColor(const Color(0xFF2A2F3A), BlendMode.src);
+        for (final (path, paint) in paths) {
+          canvas.drawPath(path, paint);
+        }
+      },
+      (canvas) {
+        _list.reset();
+        for (final (path, paint) in paths) {
+          _list.drawPath(
+            path,
+            paint.color,
+            strokeWidth: paint.style == PaintingStyle.stroke
+                ? paint.strokeWidth
+                : null,
+            join: paint.strokeJoin,
+            cap: paint.strokeCap,
+            miterLimit: 4,
+            raster: true,
+          );
+        }
+        _renderer.render(
+          _list,
+          canvas,
+          Offset.zero & _paritySize,
+          pixelRatio: 1,
+          clearColor: const Color(0xFF2A2F3A),
+        );
+      },
+    );
   }
 
   // A frame mixing GPU and fallback calls, through a SceneCanvas. One frame
@@ -1227,9 +1261,8 @@ List<(Path, Paint)> _benchPaths() {
     i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
   }
   star.close();
-  final evenOddStar = Path.from(star)
-    ..fillType = PathFillType.evenOdd
-    ..shift(const Offset(120, 0));
+  final evenOddStar = star.shift(const Offset(120, 0))
+    ..fillType = PathFillType.evenOdd;
   final blob = Path()
     ..moveTo(20.5, 150.2)
     ..cubicTo(40.1, 120.3, 90.7, 125.6, 100.4, 150.8)
@@ -1257,7 +1290,7 @@ List<(Path, Paint)> _benchPaths() {
         ..strokeCap = StrokeCap.round,
     ),
     (
-      Path.from(star)..shift(const Offset(100, 110)),
+      star.shift(const Offset(100, 110)),
       Paint()
         ..color = glass
         ..style = PaintingStyle.stroke
