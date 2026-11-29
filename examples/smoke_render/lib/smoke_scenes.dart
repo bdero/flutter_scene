@@ -1274,6 +1274,20 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           ),
       );
     }
+    // Out-of-focus glass in front of the cuboids writes depth through the
+    // translucent depth patch, which must keep the opaque depth around it. It
+    // sits inside the middle cuboid's silhouette, since glass over the clear
+    // color refracts black.
+    final glass = PhysicallyBasedMaterial()
+      ..baseColorFactor = vm.Vector4(0.9, 0.95, 1.0, 1.0)
+      ..metallicFactor = 0.0
+      ..roughnessFactor = 0.1
+      ..transmission = 1.0
+      ..vertexColorWeight = 0.0;
+    scene.add(
+      Node(mesh: Mesh(CuboidGeometry(vm.Vector3(0.35, 0.35, 0.35)), glass))
+        ..localTransform = vm.Matrix4.translation(vm.Vector3(1.05, 0.7, 1.4)),
+    );
     return (scene: scene, camera: _camera());
   }),
   // AO over broad surfaces with contact continuing through both horizontal

@@ -37,6 +37,8 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 /// Render-graph blackboard key under which [DepthPrepass] publishes the
 /// camera linear-depth texture: planar view-space depth (world units) in
 /// the red channel, with the far value where no geometry was drawn.
+/// [TranslucentDepthPatchPass] republishes it with translucent depth
+/// patched in.
 const String kLinearDepthBlackboardKey = 'linear_depth';
 
 /// Render-graph blackboard key under which [DepthPrepass] publishes its
@@ -207,10 +209,10 @@ class DepthPrepass extends RenderGraphPass {
   }
 }
 
-/// Patches translucent depth-carrying surfaces into the prepass linear
-/// depth, after the passes that need opaque-only depth (ambient occlusion,
-/// reflections) and before the ones that want the visible surface (depth of
-/// field).
+/// Publishes a copy of the prepass linear depth with translucent
+/// depth-carrying surfaces patched in, after the passes that need
+/// opaque-only depth (ambient occlusion, reflections) and before the ones
+/// that want the visible surface (depth of field).
 ///
 /// Draws items whose material is translucent but declares
 /// [Material.translucentEffectsDepth] (fmat `depth_write: true` or
@@ -225,14 +227,13 @@ class DepthPrepass extends RenderGraphPass {
 ///
 /// Requires [DepthPrepass] to have run with `keepDepthStencil`; does
 /// nothing when either blackboard texture is absent or no visible item
-/// qualifies. The patch overwrites the target's green/blue/alpha channels
-/// (view-space normals when reflections requested them), so it runs after
-/// the built-in consumers of those channels (ambient occlusion,
-/// reflections). Custom render passes from [RenderStage.afterScene] on read
-/// the same blackboard texture and therefore see patched depth and normals
-/// at depth-writing translucent pixels; that is the visible-surface
-/// semantics depth of field and depth-fogging passes want, and the accepted
-/// tradeoff for any pass wanting opaque-only geometry.
+/// qualifies. The prepass texture is left as it was, so passes that read the
+/// blackboard key before this one see opaque-only depth and normals. Custom
+/// render passes from [RenderStage.afterScene] on read the patched copy and
+/// therefore see patched depth and normals at depth-writing translucent
+/// pixels; that is the visible-surface semantics depth of field and
+/// depth-fogging passes want, and the accepted tradeoff for any pass wanting
+/// opaque-only geometry.
 class TranslucentDepthPatchPass extends RenderGraphPass {
   TranslucentDepthPatchPass({
     required Camera camera,
@@ -298,6 +299,9 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
     // the prepass target here would clear it. The patch draws into its own
     // texture instead, seeded with a copy of the prepass depth, and publishes
     // that one.
+    // TODO(vulkan-render-pass-cache): load into the prepass target again and
+    // drop the copy and its extra ring once the pubspec Flutter floor carries
+    // an engine fix for flutter/flutter#193804.
     final patched = context.texturePool.acquire(
       TransientTextureDescriptor.color(
         width: linearDepth.width,
