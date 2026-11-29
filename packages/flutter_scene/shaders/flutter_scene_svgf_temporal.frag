@@ -12,7 +12,16 @@
 precision highp float;
 
 #include <motion_vectors.glsl>
-#include <octahedral.glsl>
+
+// Decodes a view-space normal octahedral-packed into [-1, 1] by
+// LinearDepthNormalFragment.
+vec3 DecodeDepthNormal(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  float t = max(-n.z, 0.0);
+  n.x += n.x >= 0.0 ? -t : t;
+  n.y += n.y >= 0.0 ? -t : t;
+  return normalize(n);
+}
 
 uniform SvgfTemporalInfo {
   mat4 current_to_previous_view_projection;
@@ -64,7 +73,7 @@ bool ConsistentTap(
     return false;
   }
   if (has_normals) {
-    vec3 prev_n = OctDecode(prev_depth_sample.gb);
+    vec3 prev_n = DecodeDepthNormal(prev_depth_sample.gb);
     if (dot(curr_normal, prev_n) < normal_thresh) {
       return false;
     }
@@ -78,7 +87,7 @@ void main() {
   vec4 curr_depth_sample = textureLod(current_depth, v_uv, 0.0);
   float curr_d = curr_depth_sample.r;
   bool has_normals = info.flags.y > 0.5;
-  vec3 curr_n = has_normals ? OctDecode(curr_depth_sample.gb) : vec3(0.0, 0.0, 1.0);
+  vec3 curr_n = has_normals ? DecodeDepthNormal(curr_depth_sample.gb) : vec3(0.0, 0.0, -1.0);
 
   if (info.flags.x < 0.5 || !IsSurface(curr_d)) {
     out_color = curr;

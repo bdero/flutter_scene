@@ -367,14 +367,15 @@ void main() {
     bool last_in_front = prev_in_front;
     prev_t = t;
     prev_ray_pos = ray_pos;
-    prev_in_front = ray_z < scene_z;
 
     // Skip background (sky) texels: no geometry to reflect there.
     if (scene_z >= far) {
+      prev_in_front = true;
       continue;
     }
     float delta = ray_z - scene_z;
     bool hit_candidate = false;
+    float coarse_tk = thickness;
     if (use_clipped_exp) {
       if (delta >= 0.0) {
         vec3 scene_pos =
@@ -383,14 +384,29 @@ void main() {
         float px_world =
             (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
             ssr.viewport.z;
-        float coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
+        coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
         hit_candidate = away <= coarse_tk;
+        // A ray passing far behind a foreground occluder (away > coarse_tk) is
+        // still in front of the background surface behind it, so keep
+        // prev_in_front true for binary refinement once the ray reaches the
+        // background.
+        prev_in_front = !hit_candidate;
+      } else {
+        prev_in_front = true;
       }
     } else {
+      prev_in_front = ray_z < scene_z;
       hit_candidate = delta > 0.0 && delta < thickness;
     }
 
     if (hit_candidate) {
+      // Backface check on the coarse hit so rays grazing the back of thin
+      // foreground geometry continue marching toward the real surface behind it.
+      if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
+        prev_in_front = true;
+        continue;
+      }
+
       // Binary-search the exact crossing between the last sample and this
       // one, so the hit is pinned far more precisely than the coarse step.
       float lo = last_t;
@@ -402,7 +418,14 @@ void main() {
           float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
           vec4 ms = texture(linear_depth, muv);
           bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
-          if (ms.r < far && mz - ms.r > 0.0 && (!use_clipped_exp || mfront)) {
+          bool mhit = ms.r < far && mz - ms.r >= 0.0;
+          if (use_clipped_exp && mhit) {
+            vec3 mpos = ViewPositionFromUv(
+                muv, ms.r, ssr.proj.xy, ssr.proj_offset.xyz);
+            mhit = mfront &&
+                   PointToRayDistance(mpos, ray_start, reflection) <= coarse_tk;
+          }
+          if (mhit) {
             hi = mid;
           } else {
             lo = mid;
@@ -413,18 +436,6 @@ void main() {
       vec4 cand_sample = texture(linear_depth, candidate_uv);
       if (cand_sample.r >= far) {
         continue;
-      }
-      if (use_clipped_exp) {
-        vec3 cand_pos = ViewPositionFromUv(
-            candidate_uv, cand_sample.r, ssr.proj.xy, ssr.proj_offset.xyz);
-        float px_world =
-            (2.0 * ssr.proj.x *
-             ViewProjectionDepthFactor(cand_sample.r, ssr.proj_offset.xyz)) *
-            ssr.viewport.z;
-        float refined_tk = max(thickness, px_world * 3.0);
-        if (PointToRayDistance(cand_pos, ray_start, reflection) > refined_tk) {
-          continue;
-        }
       }
 
       // Backface rejection. A real reflection lands on a surface that faces
@@ -438,7 +449,8 @@ void main() {
         float edge_fade = smoothstep(0.0, 1.0, edge.x) *
                           smoothstep(0.0, 1.0, edge.y);
         if (use_clipped_exp) {
-          confidence = edge_fade;
+          float dist_fade = 1.0 - smoothstep(0.85, 1.0, hit_t);
+          confidence = edge_fade * dist_fade;
         } else {
           float range_fraction = max(hit_t, float(i) / float(max_steps));
           float distance_fade = 1.0 - smoothstep(fade_start, 1.0, range_fraction);
