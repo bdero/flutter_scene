@@ -1395,11 +1395,12 @@ List<(Path, Paint)> _benchPaths() {
 // Rects and circles in the blend modes a GPU segment can draw, overlapping
 // what came before them.
 void _paintBlends(Canvas c) {
-  // Modes the engine draws circles in with distance fields first; a circle
-  // in one of the others falls back, and from there the backdrop is gone.
+  // Every fixed-function mode over a rect: the ones the engine draws
+  // circles in with distance fields, then the ones that change what a zero
+  // source covers, which it draws on its tessellated polygon, filled and
+  // (last row) stroked.
   const modes = [
     BlendMode.screen,
-    BlendMode.dstOver,
     BlendMode.srcATop,
     BlendMode.dstOut,
     BlendMode.xor,
@@ -1407,20 +1408,30 @@ void _paintBlends(Canvas c) {
     BlendMode.modulate,
     BlendMode.srcIn,
     BlendMode.clear,
+    BlendMode.src,
+    BlendMode.dstIn,
+    BlendMode.srcOut,
+    BlendMode.dstATop,
+    BlendMode.modulate,
+    BlendMode.srcIn,
+    BlendMode.src,
+    BlendMode.dstATop,
   ];
   for (var i = 0; i < modes.length; i++) {
-    final x = 8.0 + (i % 3) * 82, y = 8.0 + (i ~/ 3) * 80;
+    final x = 6.0 + (i % 4) * 62, y = 6.0 + (i ~/ 4) * 62;
     c
       ..drawRect(
-        Rect.fromLTWH(x, y, 50, 50),
+        Rect.fromLTWH(x, y, 36, 36),
         Paint()..color = const Color(0xC0E08030),
       )
       ..drawCircle(
-        Offset(x + 42, y + 42),
-        24,
+        Offset(x + 31.3, y + 31.6),
+        17.4,
         Paint()
           ..color = const Color(0xA040A0F0)
-          ..blendMode = modes[i],
+          ..blendMode = modes[i]
+          ..style = i >= 12 ? PaintingStyle.stroke : PaintingStyle.fill
+          ..strokeWidth = 5,
       );
   }
 }

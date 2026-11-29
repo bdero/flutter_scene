@@ -2040,12 +2040,6 @@ final class SceneCanvas implements ui.Canvas {
 
   // Why an antialiased shape drawn with [paint] cannot be drawn analytically,
   // or null when it can.
-  // TODO(scene-canvas-tessellated-shapes): draw circles in the blend modes
-  // that change the destination under a zero source (modulate, srcIn and the
-  // like) on the polygon the engine tessellates. A per-pixel clip to it
-  // matches inside but leaves its rim up to 63 levels off, since the engine
-  // multisamples that edge; mark the strip in the stencil, then draw the
-  // circle where marked.
   SceneCanvasFallback? _shapeBlocker(ui.Paint paint) {
     final blocker = _gpuBlocker(paint);
     if (blocker != null) return blocker;
@@ -3096,22 +3090,53 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawCircle(ui.Offset c, double radius, ui.Paint paint) {
     var blocker = _shapeBlocker(paint);
-    if (_gpuBlocker(paint) == null &&
-        _tessellates(paint) &&
-        _zeroKeepsDestination(paint.blendMode)) {
-      // The engine antialiases circles analytically over tessellated
-      // bounds; past the edge it draws nothing, as the shape's quad does.
+    if (_gpuBlocker(paint) == null && _tessellates(paint)) {
+      // The engine antialiases circles analytically over the polygon it
+      // tessellates a pixel past the edge (CircleGeometry). Past the edge
+      // the shape's quad draws nothing, which leaves the destination as it
+      // was in most modes; in a mode that changes it under a zero source,
+      // the circle draws only where that polygon, marked in the stencil,
+      // covers each sample, as the engine's does.
       if (_top.emptyClip) return;
+      final stroke = _strokeOf(paint);
+      final masked = !_zeroKeepsDestination(paint.blendMode);
+      final scale = _deviceScale;
+      final pixel = scale > 0 ? 1 / scale : 0.0;
+      final polygon = !masked || scale == 0
+          ? null
+          : stroke == null
+          ? filledCircleStrip(c.dx, c.dy, radius + pixel, scale)
+          // LineGeometry::ComputePixelHalfWidth, then the padding.
+          : strokedCircleStrip(
+              c.dx,
+              c.dy,
+              radius,
+              math.max(stroke, pixel) / 2 + pixel,
+              scale,
+            );
       if (_drawShape(
         ui.Rect.fromCircle(center: c, radius: radius),
         paint,
-        stroke: _strokeOf(paint),
-        (color) => _list.drawAnalyticCircle(
-          c,
-          radius,
-          color,
-          strokeWidth: _strokeOf(paint),
-        ),
+        stroke: stroke,
+        (color) {
+          if (polygon == null) {
+            _list.drawAnalyticCircle(c, radius, color, strokeWidth: stroke);
+            return;
+          }
+          final records = _list.records;
+          final level = records.clipLevel;
+          records.clipWrite = 1;
+          _list.drawTriangleStripComponents(polygon, 1, 1, 1, 1);
+          records
+            ..clipLevel = level + 1
+            ..clipWrite = 0;
+          _list.drawAnalyticCircle(c, radius, color, strokeWidth: stroke);
+          records.clipWrite = -1;
+          _list.drawTriangleStripComponents(polygon, 1, 1, 1, 1);
+          records
+            ..clipLevel = level
+            ..clipWrite = 0;
+        },
       )) {
         if (_mirroring) {
           _mirror((canvas) => canvas.drawCircle(c, radius, paint));
