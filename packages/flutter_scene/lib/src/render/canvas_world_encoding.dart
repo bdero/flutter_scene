@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
+
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart' show CanvasSpace;
@@ -35,70 +37,113 @@ bool hasCanvasWorld(
     ) &&
     canvasShadersReady();
 
-/// Draws [renderScene]'s world canvas layers of one color contract into
-/// [pass], cut out ones when [cutout] is set and blended ones otherwise,
-/// through [camera] and its [viewProjection], into a target [targetSize]
-/// pixels large. Returns whether anything drew, in which case the pass's
-/// bindings are the canvas's and its scissor is reset to the target.
+/// The world canvas layers of one color contract to draw through a camera,
+/// cut out ones or blended ones, in draw order, each with its depth along
+/// the view, drawn one at a time with [encode] so a caller can place them
+/// among other draws by [depthAt].
 ///
 /// Blended layers write no depth, so they order among themselves by draw
 /// order alone. A cut out layer draws its records in order without writing
 /// depth, then writes its depth in a second draw: its records share its
 /// plane, so depth written as they draw would let interpolation noise decide
 /// between overlapping ones.
-bool encodeCanvasWorld(
-  gpu.RenderPass pass, {
-  required RenderScene renderScene,
-  required Camera camera,
-  required Matrix4 viewProjection,
-  required ui.Size targetSize,
-  required TransientWriter uniforms,
-  required bool sceneReferred,
-  required bool cutout,
-}) {
-  if (!hasCanvasWorld(
-    renderScene,
-    sceneReferred: sceneReferred,
-    cutout: cutout,
-  )) {
-    return false;
+@internal
+final class CanvasWorldLayers {
+  /// Collects [renderScene]'s world layers of one contract, seen through
+  /// [camera] and its [viewProjection] into a target [targetSize] pixels
+  /// large.
+  CanvasWorldLayers({
+    required RenderScene renderScene,
+    required Camera camera,
+    required Matrix4 viewProjection,
+    required ui.Size targetSize,
+    required TransientWriter uniforms,
+    required bool sceneReferred,
+    required bool cutout,
+  }) : _camera = camera,
+       _viewProjection = viewProjection,
+       _targetSize = targetSize,
+       _uniforms = uniforms,
+       _sceneReferred = sceneReferred,
+       _cutout = cutout {
+    if (!hasCanvasWorld(
+      renderScene,
+      sceneReferred: sceneReferred,
+      cutout: cutout,
+    )) {
+      return;
+    }
+    final eye = camera.position;
+    final forward = camera.forward.normalized();
+    var limit = double.infinity;
+    for (final view in renderScene.canvas.worldLayersInDrawOrder(
+      sceneReferred: sceneReferred,
+      cutout: cutout,
+      eye: eye,
+      forward: forward,
+    )) {
+      _views.add(view);
+      final m = view.root.globalTransform.storage;
+      final depth =
+          (m[12] - eye.x) * forward.x +
+          (m[13] - eye.y) * forward.y +
+          (m[14] - eye.z) * forward.z;
+      // Never nearer than a layer drawn after it, so placing layers among
+      // other draws by depth keeps their own order.
+      limit = math.min(limit, depth);
+      _depths.add(limit);
+    }
   }
-  final bound = camera is ViewportBoundCamera ? camera : null;
-  final viewportSize = bound?.projection.viewportSize ?? targetSize;
-  final pixelGrid = bound?.targetSize ?? targetSize;
-  final pixelSnap = bound?.snapsToPixels ?? false;
-  final raster = depthRasterOf(camera);
-  final width = targetSize.width.toInt();
-  final height = targetSize.height.toInt();
-  final views = renderScene.canvas.worldLayersInDrawOrder(
-    sceneReferred: sceneReferred,
-    cutout: cutout,
-    eye: camera.position,
-    forward: camera.forward.normalized(),
-  );
-  final draw = _draw
-    ..sceneReferred = sceneReferred
-    ..linearDepth = false;
-  var drew = false;
-  for (final view in views) {
+
+  final Camera _camera;
+  final Matrix4 _viewProjection;
+  final ui.Size _targetSize;
+  final TransientWriter _uniforms;
+  final bool _sceneReferred;
+  final bool _cutout;
+  final List<CanvasLayerView> _views = [];
+  final List<double> _depths = [];
+
+  /// How many layers there are.
+  int get length => _views.length;
+
+  /// Layer [index]'s depth along the view, never nearer than any layer after
+  /// it.
+  double depthAt(int index) => _depths[index];
+
+  /// The depths of every layer, farthest first.
+  List<double> get depths => _depths;
+
+  /// Draws layer [index] into [pass], leaving the canvas's bindings there and
+  /// the scissor reset to the target. Returns whether anything drew.
+  bool encode(gpu.RenderPass pass, int index) {
+    final view = _views[index];
     view.collectRecords();
-    if (view.records.isEmpty) continue;
+    if (view.records.isEmpty) return false;
+    final camera = _camera;
+    final bound = camera is ViewportBoundCamera ? camera : null;
+    final viewportSize = bound?.projection.viewportSize ?? _targetSize;
+    final pixelGrid = bound?.targetSize ?? _targetSize;
+    final width = _targetSize.width.toInt();
+    final height = _targetSize.height.toInt();
     canvasWorldTransform(
       _transform,
       view,
-      viewProjection,
+      _viewProjection,
       viewportSize: viewportSize,
       targetSize: pixelGrid,
       camera: camera,
     );
-    draw
+    final draw = _draw
+      ..sceneReferred = _sceneReferred
+      ..linearDepth = false
       ..depthCompare = view.depthTest
-          ? raster.nearerOrEqual
+          ? depthRasterOf(camera).nearerOrEqual
           : gpu.CompareFunction.always
       ..alphaCutoff = view.alphaCutoff
       ..depthWrite = false
       ..colorWrite = true;
-    for (var i = 0; i < (cutout && view.depthTest ? 2 : 1); i++) {
+    for (var i = 0; i < (_cutout && view.depthTest ? 2 : 1); i++) {
       if (i == 1) {
         draw
           ..depthWrite = true
@@ -110,15 +155,45 @@ bool encodeCanvasWorld(
         viewTransform: _transform,
         targetWidth: width,
         targetHeight: height,
-        uniforms: uniforms,
+        uniforms: _uniforms,
         world: draw,
-        pixelSnap: pixelSnap,
+        pixelSnap: bound?.snapsToPixels ?? false,
         pixelGrid: pixelGrid,
       );
     }
-    drew = true;
+    // Runs may leave a scissor behind for the draws that follow.
+    pass.setScissor(gpu.Scissor(width: width, height: height));
+    return true;
   }
-  if (drew) pass.setScissor(gpu.Scissor(width: width, height: height));
+}
+
+/// Draws [renderScene]'s world canvas layers of one color contract into
+/// [pass], cut out ones when [cutout] is set and blended ones otherwise (see
+/// [CanvasWorldLayers]). Returns whether anything drew, in which case the
+/// pass's bindings are the canvas's and its scissor is reset to the target.
+bool encodeCanvasWorld(
+  gpu.RenderPass pass, {
+  required RenderScene renderScene,
+  required Camera camera,
+  required Matrix4 viewProjection,
+  required ui.Size targetSize,
+  required TransientWriter uniforms,
+  required bool sceneReferred,
+  required bool cutout,
+}) {
+  final layers = CanvasWorldLayers(
+    renderScene: renderScene,
+    camera: camera,
+    viewProjection: viewProjection,
+    targetSize: targetSize,
+    uniforms: uniforms,
+    sceneReferred: sceneReferred,
+    cutout: cutout,
+  );
+  var drew = false;
+  for (var i = 0; i < layers.length; i++) {
+    drew = layers.encode(pass, i) || drew;
+  }
   return drew;
 }
 

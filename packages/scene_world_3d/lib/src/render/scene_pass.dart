@@ -607,13 +607,14 @@ class ScenePass extends RenderGraphPass {
       final flushWatch = profileRendering ? (Stopwatch()..start()) : null;
       encoder.flushOpaque();
       _encodeCanvasCutout(renderPass, context, encoder);
-      encoder.flushTranslucent();
-      _encodeCanvasWorld(
-        renderPass,
+      _interleaveCanvasWorld(
+        encoder,
         context,
         encoder.cameraTransform,
         sceneReferred: true,
       );
+      encoder.flushTranslucent();
+      encoder.flushInterleaved(renderPass);
       _encodeDebugOverlays(renderPass, context.transientsBuffer, encoder);
       flushWatch?.stop();
       if (profileRendering) {
@@ -643,17 +644,18 @@ class ScenePass extends RenderGraphPass {
     // readers get the accumulated color produced by the preceding batch.
     encoder.flushOpaque();
     _encodeCanvasCutout(renderPass, context, encoder);
+    _interleaveCanvasWorld(
+      encoder,
+      context,
+      encoder.cameraTransform,
+      sceneReferred: true,
+    );
     if (encoder.hasPendingTranslucent &&
         !encoder.nextTranslucentBatchReadsSceneColor) {
       encoder.flushNextTranslucentBatch();
     }
     if (!encoder.hasPendingTranslucent) {
-      _encodeCanvasWorld(
-        renderPass,
-        context,
-        encoder.cameraTransform,
-        sceneReferred: true,
-      );
+      encoder.flushInterleaved(renderPass);
       _encodeDebugOverlays(renderPass, context.transientsBuffer, encoder);
     }
     context.finishCommandBuffer(commandBuffer);
@@ -748,12 +750,7 @@ class ScenePass extends RenderGraphPass {
         encoder.flushNextSceneColorBatch(translucentPass: translucentPass);
       }
       if (!encoder.hasPendingTranslucent) {
-        _encodeCanvasWorld(
-          translucentPass,
-          context,
-          encoder.cameraTransform,
-          sceneReferred: true,
-        );
+        encoder.flushInterleaved(translucentPass);
         _encodeDebugOverlays(
           translucentPass,
           context.transientsBuffer,
@@ -828,6 +825,28 @@ class ScenePass extends RenderGraphPass {
     )) {
       encoder.invalidateBoundState();
     }
+  }
+
+  // Places the blended world canvas layers of one color contract among
+  // [encoder]'s next translucent or display-referred draws by depth, drawn
+  // through [viewProjection]. Its flushInterleaved draws the rest.
+  void _interleaveCanvasWorld(
+    SceneEncoder encoder,
+    RenderGraphContext context,
+    Matrix4 viewProjection, {
+    required bool sceneReferred,
+  }) {
+    final layers = CanvasWorldLayers(
+      renderScene: _renderScene,
+      camera: _camera,
+      viewProjection: viewProjection,
+      targetSize: _dimensions,
+      uniforms: context.transientsBuffer,
+      sceneReferred: sceneReferred,
+      cutout: false,
+    );
+    if (layers.length == 0) return;
+    encoder.interleave(layers.depths, layers.encode);
   }
 
   // Draws the world canvas layers of one color contract into [pass] through
@@ -926,8 +945,14 @@ class ScenePass extends RenderGraphPass {
       sceneReferred: false,
       cutout: true,
     );
+    _interleaveCanvasWorld(
+      encoder,
+      context,
+      viewProjection,
+      sceneReferred: false,
+    );
     encoder.flushDisplayReferred(pass);
-    _encodeCanvasWorld(pass, context, viewProjection, sceneReferred: false);
+    encoder.flushInterleaved(pass);
     rendererSubmissions.submit(commands);
 
     context.blackboard.set(kDisplayReferredBlackboardKey, layer);

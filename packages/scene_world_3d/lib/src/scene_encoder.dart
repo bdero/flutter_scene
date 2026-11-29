@@ -2781,6 +2781,7 @@ base class SceneEncoder {
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
+      if (_drawInterleavedBehind(record.depth)) boundBlending = null;
       final blending = record.material.blending;
       if (blending != boundBlending) {
         _renderPass.setColorBlendEquation(blendEquationFor(blending));
@@ -2823,6 +2824,60 @@ base class SceneEncoder {
       _translucentSortMicros = 0;
       _translucentEncodeMicros = 0;
     }
+  }
+
+  // Draws placed among the translucent (or display-referred) records by
+  // depth, farthest first, and the next one to draw.
+  List<double> _interleavedDepths = const [];
+  bool Function(gpu.RenderPass pass, int index)? _interleavedDraw;
+  int _interleavedCursor = 0;
+
+  /// Places extra draws among the next translucent or display-referred
+  /// records by depth: [depths] (along the view, as records sort by),
+  /// farthest first, and [draw] encoding one into the pass, returning
+  /// whether it drew. Each draws right before the first record nearer than
+  /// it, and [flushInterleaved] draws the rest.
+  void interleave(
+    List<double> depths,
+    bool Function(gpu.RenderPass pass, int index) draw,
+  ) {
+    _interleavedDepths = depths;
+    _interleavedDraw = draw;
+    _interleavedCursor = 0;
+  }
+
+  /// Draws the interleaved draws not drawn yet into [pass] and ends the
+  /// interleaving.
+  void flushInterleaved(gpu.RenderPass pass) {
+    final draw = _interleavedDraw;
+    if (draw != null) {
+      var drew = false;
+      while (_interleavedCursor < _interleavedDepths.length) {
+        drew = draw(pass, _interleavedCursor++) || drew;
+      }
+      if (drew) invalidateBoundState();
+    }
+    _interleavedDepths = const [];
+    _interleavedDraw = null;
+    _interleavedCursor = 0;
+  }
+
+  // Draws the interleaved draws at or behind [depth] into the current pass,
+  // restoring the blended state the records expect. Returns whether any
+  // drew.
+  bool _drawInterleavedBehind(double depth) {
+    final draw = _interleavedDraw;
+    if (draw == null) return false;
+    var drew = false;
+    while (_interleavedCursor < _interleavedDepths.length &&
+        _interleavedDepths[_interleavedCursor] >= depth) {
+      drew = draw(_renderPass, _interleavedCursor++) || drew;
+    }
+    if (!drew) return false;
+    invalidateBoundState();
+    _renderPass.setDepthWriteEnable(false);
+    _renderPass.setColorBlendEnable(true);
+    return true;
   }
 
   /// Forgets what this encoder last bound, so its next draw rebinds
@@ -2885,6 +2940,7 @@ base class SceneEncoder {
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     for (final record in _displayReferredRecords) {
+      if (_drawInterleavedBehind(record.depth)) boundBlending = null;
       final blending = record.material.blending;
       if (blending != boundBlending) {
         _renderPass.setColorBlendEquation(blendEquationFor(blending));

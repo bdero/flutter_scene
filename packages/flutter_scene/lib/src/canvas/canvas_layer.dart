@@ -152,9 +152,6 @@ class CanvasLayer extends Component {
   /// lies on the node's XY plane, faces +z, and reads correctly seen along
   /// -z, as through a [Camera2D]. How it hides and is hidden by other content
   /// depends on its [alphaMode].
-  // TODO(canvas-world-translucency): order a blended world layer among the
-  // 3D translucent draws as one unit by distance. It draws after all of
-  // them, so 3D glass in front of a sprite is drawn over by it.
   CanvasSpace space;
 
   /// Whether a world layer's colors are scene-referred: decoded to linear
@@ -176,8 +173,10 @@ class CanvasLayer extends Component {
   /// How a world layer treats alpha.
   ///
   /// [AlphaMode.blend] (the default) blends the layer over what is behind it,
-  /// after the 3D content's translucent draws. It writes no depth, so it
-  /// hides other 2D content only by draw order, and never hides 3D content.
+  /// placed among the 3D content's translucent draws as one unit by its
+  /// node's depth along the view, so glass in front of it covers it and
+  /// glass behind it does not. It writes no depth, so it hides other 2D
+  /// content only by draw order, and never hides 3D content.
   ///
   /// [AlphaMode.mask] cuts the layer out instead: samples whose alpha is
   /// below [alphaCutoff] are discarded and the rest drawn opaque, with the 3D

@@ -16,7 +16,7 @@ library;
 import 'dart:ui' show Canvas;
 
 export 'src/canvas/canvas_layer.dart'
-    show Camera2D, CanvasDrawable, CanvasLayer, CanvasSpace;
+    show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
 export 'src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;
 export 'src/canvas/canvas_renderer.dart' show CanvasRenderer;
 export 'src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;

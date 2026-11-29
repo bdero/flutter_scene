@@ -2825,6 +2825,7 @@ void main() {
     const display = Color(0xFFC08040);
     const scene = Color(0xFF4080C0);
     const green = Color(0xFF28C83C);
+    const glass = Color(0x80F0F0F0);
     Node layer(
       double x,
       double y,
@@ -2883,6 +2884,33 @@ void main() {
           ]),
         ),
       ),
+      // Glass in front of the scene-referred rect's left half covers it.
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(0.4, 0.4, 0.05)),
+          UnlitMaterial()
+            ..alphaMode = AlphaMode.blend
+            ..setBaseColor(glass),
+        ),
+      )..position = vm.Vector3(1.2, -0.9, 0.5),
+      // A billboard turned almost edge on still faces the camera, round.
+      Node(
+          localTransform: vm.Matrix4.translationValues(-1.6, -0.9, 0)
+            ..rotateY(1.4),
+        )
+        ..addComponent(
+          CanvasLayer(
+            space: CanvasSpace.world,
+            billboard: CanvasBillboard.view,
+          ),
+        )
+        ..add(
+          Node2D()..addComponent(
+            DrawList2DComponent(
+              onDraw: (list) => list.drawCircle(ui.Offset.zero, 30, display),
+            ),
+          ),
+        ),
     ]) {
       world.add(node);
     }
@@ -2939,7 +2967,39 @@ void main() {
       if (exposure == 1) {
         // The box takes the exposure, so it is checked at 1 only.
         check('circle hidden', at(-0.1, -0.9, 0), bytes(green));
-        check('scene rect', at(1.4, -0.9, 0), bytes(scene));
+        check('scene rect', at(1.6, -0.9, 0), bytes(scene));
+        double toLinear(double c) => c <= 0.04045
+            ? c / 12.92
+            : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+        int over(double front, double back) =>
+            ((toLinear(back) * (1 - glass.a) + toLinear(front) * glass.a) <=
+                        0.0031308
+                    ? 0
+                    : (1.055 *
+                                  math.pow(
+                                    toLinear(back) * (1 - glass.a) +
+                                        toLinear(front) * glass.a,
+                                    1 / 2.4,
+                                  ) -
+                              0.055) *
+                          255)
+                .round();
+        check('glass over rect', at(1.2, -0.9, 0.5), (
+          over(glass.r, scene.r),
+          over(glass.g, scene.g),
+          over(glass.b, scene.b),
+        ));
+        // Round on screen: as wide as it is tall.
+        final (bx, by) = pixel(-1.6, -0.9, 0);
+        var wide = 0, tall = 0;
+        for (var d = -40; d <= 40; d++) {
+          if (close(color(bx + d, by), bytes(display))) wide++;
+          if (close(color(bx, by + d), bytes(display))) tall++;
+        }
+        report.add('billboard $wide by $tall');
+        if (wide < 30 || (wide - tall).abs() > 2) {
+          mismatches.add('billboard $wide by $tall');
+        }
         // Antialiased about a pixel wide around the circle in the open.
         final background = color(4, 4);
         final (cx, cy) = pixel(-1.4, 0.9, 0);
@@ -2977,7 +3037,7 @@ void main() {
           mismatches.add('text $upper over $lower');
         }
       } else {
-        check('scene rect', at(1.4, -0.9, 0), (91, 176, 255));
+        check('scene rect', at(1.6, -0.9, 0), (91, 176, 255));
       }
     }
     debugPrint(
