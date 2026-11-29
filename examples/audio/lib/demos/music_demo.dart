@@ -2,14 +2,8 @@ import 'package:flutter_scene/audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio_stack.dart';
+import '../music_track.dart';
 import '../widgets.dart';
-
-// Bach, Goldberg Variations, Aria. Musopen recording, CC0 1.0, hosted on
-// Wikimedia Commons. Downloaded when the demo first plays; not bundled.
-const _musicUrl =
-    'https://upload.wikimedia.org/wikipedia/commons/a/af/'
-    'Bach%2C_Goldberg_Variations%2C_Aria_%28Musopen_version%29.ogg';
-const _musicCredit = 'Bach, Goldberg Aria. Musopen recording (CC0)';
 
 /// Background music: a downloaded track, streamed or held in memory, with
 /// a fade in and out, a seek bar and a loop region.
@@ -64,7 +58,7 @@ class _MusicDemoState extends State<MusicDemo> {
     });
     try {
       final clip = await _engine.loadClipFromUrl(
-        _musicUrl,
+        musicUrl,
         streaming: _streaming,
       );
       if (!mounted) {
@@ -157,7 +151,7 @@ class _MusicDemoState extends State<MusicDemo> {
                   ),
                 ),
               const SizedBox(height: 16),
-              const Text(_musicCredit),
+              const Text(musicCredit),
             ],
           ),
         ),
