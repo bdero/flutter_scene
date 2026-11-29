@@ -120,6 +120,12 @@ vec4 CanvasShapeVertex() {
   v_shape = vec4(i_origin.w, 0.0, half_size);
   // A thin round-capped line's ends round over its widened thickness.
   v_radii = mix(i_radii, vec4(half_size.y), mod(i_origin.z, 2.0));
+  // An analytic circle takes the local size of a pixel along the most
+  // stretched axis (one over the transform's largest basis length), which
+  // sizes the geometry the engine tessellates around it.
+  if (i_origin.w > 4.5) {
+    v_radii.x = 1.0 / max(length(basis_x), length(basis_y));
+  }
   v_stroke = i_stroke;
   v_pixel_size = pixel_size;
   v_scene = shape_info.viewport.w;

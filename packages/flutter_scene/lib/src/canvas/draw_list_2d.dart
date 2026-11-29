@@ -391,6 +391,27 @@ final class DrawList2D {
     );
   }
 
+  /// Fills a circle, or strokes it when [strokeWidth] is given, antialiased
+  /// the way Flutter's canvas does where it draws no distance fields (see
+  /// [CanvasShapeType.analyticCircle]).
+  @internal
+  void drawAnalyticCircle(
+    ui.Offset center,
+    double radius,
+    ui.Color color, {
+    double? strokeWidth,
+  }) {
+    _shape(
+      type: CanvasShapeType.analyticCircle,
+      centerX: center.dx,
+      centerY: center.dy,
+      halfWidth: radius,
+      halfHeight: radius,
+      strokeWidth: strokeWidth,
+      color: color,
+    );
+  }
+
   /// Fills the oval inscribed in [rect], or strokes it when [strokeWidth] is
   /// given, with antialiased edges matching Flutter's canvas, in [gradient]
   /// when given (see [drawRect]).

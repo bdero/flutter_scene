@@ -190,8 +190,10 @@ vec4 CanvasShapeColor() {
     base_sdf = distanceFromRoundedRect(p, size, v_radii);
     own_pixel_size = roundRectPixelSize(p, size, device_pixel_size);
     use_own_pixel_size = 1.0;
-  } else {
+  } else if (type < 4.5) {
     base_sdf = distanceFromRoundedSuperellipse(p, size);
+  } else {
+    base_sdf = distanceFromCircle(p, size.x);
   }
   float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
   float pixel_size =
@@ -239,6 +241,33 @@ vec4 CanvasShapeColor() {
       0.0);
   ramp.a *= mix(1.0, inside, step(2.5, tile));
   vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
+
+  if (type > 4.5) {
+    // The engine's analytic circle where it draws no distance fields
+    // (impeller/entity/shaders/circle.frag): half a pixel of smoothstep
+    // measured toward the center, a stroke at least that wide, and no
+    // gamma correction.
+    float dist = length(p);
+    vec2 toward = dist > 0.0 ? p / dist : vec2(1.0, 0.0);
+    float local_toward =
+        dot(vec2(length(device_dx), length(device_dy)), abs(toward));
+    float half_width = max(v_stroke.x, local_toward) * 0.5;
+    float filled = dist - size.x;
+    float stroked =
+        max(-(dist - (size.x - half_width)), dist - (size.x + half_width));
+    float circle_sdf = mix(filled, stroked, step(0.5, v_stroke.z));
+    float fade = local_toward * 0.5;
+    float coverage = 1.0 - smoothstep(-fade, fade, circle_sdf);
+    // Nothing past the tessellated ring or disc the engine shades it on: a
+    // pixel of padding past the stroke (at least a pixel wide) or the edge.
+    float pixel = v_radii.x;
+    float reach = mix(dist - size.x,
+                      abs(dist - size.x) - 0.5 * max(v_stroke.x, pixel),
+                      step(0.5, v_stroke.z));
+    coverage *= step(reach, pixel);
+    float circle_alpha = color.a * coverage;
+    return vec4(color.rgb * circle_alpha, circle_alpha);
+  }
 
   // SDFAlpha with one pixel of antialiasing.
   float fade_size = pixel_size * 0.5;

@@ -84,7 +84,18 @@ enum CanvasRecordKind {
 }
 
 /// The analytic shapes, numbered as the shape shader reads them.
-enum CanvasShapeType { circle, rect, oval, roundRect, roundSuperellipse }
+enum CanvasShapeType {
+  circle,
+  rect,
+  oval,
+  roundRect,
+  roundSuperellipse,
+
+  /// A circle antialiased the way Flutter's canvas does where it draws no
+  /// distance fields: half a pixel measured toward the center, no gamma
+  /// correction.
+  analyticCircle,
+}
 
 /// How a stroked shape's corners join, numbered as the shape shader reads
 /// them.

@@ -15,6 +15,7 @@ import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_scene/src/canvas/superellipse.dart';
+import 'package:flutter_scene/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
 import 'package:vector_math/vector_math_64.dart' as vm;
@@ -1592,7 +1593,26 @@ final class SceneCanvas implements ui.Canvas {
   void drawRect(ui.Rect rect, ui.Paint paint) {
     var blocker = _gpuBlocker(paint);
     if (blocker == null && _top.emptyClip) return;
-    if (blocker == null && paint.style != ui.PaintingStyle.fill) {
+    if (blocker == null &&
+        paint.style != ui.PaintingStyle.fill &&
+        _tessellates(paint)) {
+      final scale = _deviceScale;
+      if (scale == 0) return;
+      // StrokeRectGeometry, its miter a bevel below the square root of two.
+      final join =
+          paint.strokeJoin == ui.StrokeJoin.miter &&
+              paint.strokeMiterLimit + _miterLimitBias < math.sqrt2
+          ? ui.StrokeJoin.bevel
+          : paint.strokeJoin;
+      final half = math.max(paint.strokeWidth, kMinStrokePixels / scale) / 2;
+      if (_drawTessellated(strokedRectStrip(rect, half, join, scale), paint)) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
+        }
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    } else if (blocker == null && paint.style != ui.PaintingStyle.fill) {
       blocker = _shapeBlocker(paint);
       if (blocker == null) {
         if (_drawShape(rect, paint, stroke: paint.strokeWidth, (color) {
@@ -1682,6 +1702,103 @@ final class SceneCanvas implements ui.Canvas {
       return SceneCanvasFallback.shape;
     }
     return null;
+  }
+
+  // Whether the engine draws a shape with [paint] as tessellated geometry
+  // under multisampling, which the multisampled lane reproduces: where it
+  // draws no distance fields at all, and for paints it keeps from them.
+  bool _tessellates(ui.Paint paint) =>
+      _pathsMatch &&
+      _renderer.multisampled &&
+      (_engineShapes == _EngineShapes.multisampled ||
+          (_engineShapes == _EngineShapes.sdf &&
+              (!paint.isAntiAlias || !_distanceFieldBlend(paint.blendMode))));
+
+  // Whether a source of zero leaves the destination as it was in [mode], so
+  // drawing nothing past a shape's edge across its bounds changes nothing.
+  static bool _zeroKeepsDestination(ui.BlendMode mode) => switch (mode) {
+    ui.BlendMode.srcOver ||
+    ui.BlendMode.dstOver ||
+    ui.BlendMode.srcATop ||
+    ui.BlendMode.dstOut ||
+    ui.BlendMode.xor ||
+    ui.BlendMode.plus ||
+    ui.BlendMode.screen ||
+    ui.BlendMode.dst => true,
+    _ => false,
+  };
+
+  // Draws [strip], tessellated as the engine tessellates a shape, or the
+  // circle the engine antialiases analytically. Returns false when it has
+  // to fall back because the frame used every segment.
+  bool _drawTessellated(
+    Float64List strip,
+    ui.Paint paint, {
+    bool stroke = false,
+    bool preventOverdraw = false,
+  }) {
+    var alpha = paint.color.a;
+    if (stroke) alpha *= strokeAlphaCoverage(paint.strokeWidth, _deviceScale);
+    return _drawStrip(strip, paint.color, alpha, preventOverdraw && alpha < 1);
+  }
+
+  // Strokes [contour] as the engine strokes a path source (a stroked oval or
+  // rounded rect where it draws no distance fields), blending each sample
+  // once. Returns false when it has to fall back.
+  bool _strokeTessellated(PathContour contour, ui.Paint paint) {
+    final scale = _deviceScale;
+    if (scale == 0) return true;
+    final strip = strokeContours(
+      [contour],
+      width: math.max(paint.strokeWidth, kMinStrokePixels / scale),
+      join: paint.strokeJoin,
+      cap: paint.strokeCap,
+      miterLimit: paint.strokeMiterLimit + _miterLimitBias,
+      scale: scale,
+    );
+    return _drawTessellated(strip, paint, stroke: true, preventOverdraw: true);
+  }
+
+  // Fills [contour], flattened as the engine flattens a convex path source,
+  // as a fan. Returns false when it has to fall back.
+  bool _fillConvexTessellated(PathContour contour, ui.Paint paint) {
+    final scale = _deviceScale;
+    if (scale == 0) return true;
+    final polygon = flattenContour(contour, scale);
+    final count = polygon.length ~/ 2;
+    if (count < 3) return true;
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (var i = 0; i < polygon.length; i += 2) {
+      left = math.min(left, polygon[i]);
+      right = math.max(right, polygon[i]);
+      top = math.min(top, polygon[i + 1]);
+      bottom = math.max(bottom, polygon[i + 1]);
+    }
+    final pad = 1 / scale;
+    _localBounds(left - pad, top - pad, right + pad, bottom + pad);
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu(count - 2)) return false;
+    final triangles = Int32List((count - 2) * 3);
+    for (var i = 0; i < count - 2; i++) {
+      triangles
+        ..[i * 3] = 0
+        ..[i * 3 + 1] = i + 1
+        ..[i * 3 + 2] = i + 2;
+    }
+    final color = paint.color;
+    _list.drawTrianglesComponents(
+      polygon,
+      triangles,
+      color.r,
+      color.g,
+      color.b,
+      color.a,
+    );
+    stats.gpuCalls++;
+    stats.gpuRecords += count - 2;
+    return true;
   }
 
   // Whether the engine draws shapes in [mode] with distance fields, which
@@ -2297,10 +2414,74 @@ final class SceneCanvas implements ui.Canvas {
     );
   }
 
+  // The engine's line where it draws no distance field (LineGeometry), in
+  // local coordinates, or null when its hairline snapping cannot be mapped
+  // back here.
+  Float64List? _lineStrip(ui.Offset p1, ui.Offset p2, ui.Paint paint) {
+    final scale = _deviceScale;
+    if (scale == 0) return Float64List(0);
+    final width = paint.strokeWidth;
+    final half = math.max(width, kMinStrokePixels / scale) * 0.5;
+    final m = _top.matrix;
+    if (width != 0 || m[1] != 0 || m[4] != 0) {
+      return lineStrip(
+        p1.dx,
+        p1.dy,
+        p2.dx,
+        p2.dy,
+        half,
+        paint.strokeCap,
+        scale,
+      );
+    }
+    // A hairline under a translate and scale snaps to half pixels in device
+    // space, where it draws a half pixel to each side (or, round capped,
+    // the half width in local units, as the engine sizes it).
+    final pr = _pixelRatio;
+    if (m[0] == 0 || m[5] == 0) return null;
+    var x0 = (m[0] * p1.dx + m[12]) * pr, y0 = (m[5] * p1.dy + m[13]) * pr;
+    var x1 = (m[0] * p2.dx + m[12]) * pr, y1 = (m[5] * p2.dy + m[13]) * pr;
+    double toHalf(double v) => v.truncateToDouble() + 0.5;
+    if ((x0 - x1).abs() < 1e-3) {
+      x0 = toHalf(x0);
+      x1 = x0;
+    } else if ((y0 - y1).abs() < 1e-3) {
+      y0 = toHalf(y0);
+      y1 = y0;
+    }
+    final device = lineStrip(
+      x0,
+      y0,
+      x1,
+      y1,
+      paint.strokeCap == ui.StrokeCap.round ? half : 0.5,
+      paint.strokeCap,
+      1,
+    );
+    for (var i = 0; i < device.length; i += 2) {
+      device[i] = (device[i] / pr - m[12]) / m[0];
+      device[i + 1] = (device[i + 1] / pr - m[13]) / m[5];
+    }
+    return device;
+  }
+
   @override
   void drawLine(ui.Offset p1, ui.Offset p2, ui.Paint paint) {
     var blocker = _shapeBlocker(paint);
-    if (blocker == null) {
+    if (_gpuBlocker(paint) == null && _tessellates(paint)) {
+      if (_top.emptyClip) return;
+      final strip = _lineStrip(p1, p2, paint);
+      if (strip == null) {
+        blocker = SceneCanvasFallback.shape;
+      } else if (_drawTessellated(strip, paint, stroke: true)) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawLine(p1, p2, paint));
+        }
+        return;
+      } else {
+        blocker = SceneCanvasFallback.segments;
+      }
+    } else if (blocker == null) {
       if (_top.emptyClip) return;
       final extent = paint.strokeCap == ui.StrokeCap.butt
           ? 0.0
@@ -2365,7 +2546,40 @@ final class SceneCanvas implements ui.Canvas {
     if (blocker == null && !DrawList2D.supportsRRect(rrect)) {
       blocker = SceneCanvasFallback.shape;
     }
-    if (blocker == null) {
+    if (_gpuBlocker(paint) == null && _tessellates(paint)) {
+      if (_top.emptyClip) return;
+      // The engine fills one with the same radii at every corner as its
+      // own strip, any other as its path, and strokes its path.
+      final r = rrect.scaleRadii();
+      final bool drew;
+      if (paint.style != ui.PaintingStyle.fill) {
+        drew = _strokeTessellated(roundRectContour(r), paint);
+      } else if (r.tlRadiusX == r.trRadiusX &&
+          r.tlRadiusX == r.blRadiusX &&
+          r.tlRadiusX == r.brRadiusX &&
+          r.tlRadiusY == r.trRadiusY &&
+          r.tlRadiusY == r.blRadiusY &&
+          r.tlRadiusY == r.brRadiusY) {
+        drew = _drawTessellated(
+          filledRoundRectStrip(
+            r.outerRect,
+            r.tlRadiusX,
+            r.tlRadiusY,
+            _deviceScale,
+          ),
+          paint,
+        );
+      } else {
+        drew = _fillConvexTessellated(roundRectContour(r), paint);
+      }
+      if (drew) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawRRect(rrect, paint));
+        }
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    } else if (blocker == null) {
       if (_top.emptyClip) return;
       if (_drawShape(
         rrect.outerRect,
@@ -2502,7 +2716,29 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawOval(ui.Rect rect, ui.Paint paint) {
     var blocker = _shapeBlocker(paint);
-    if (blocker == null) {
+    if (_gpuBlocker(paint) == null && _tessellates(paint)) {
+      if (_top.emptyClip) return;
+      final stroke = paint.style != ui.PaintingStyle.fill;
+      // A circle when it can be, as the engine's DrawOval decides.
+      if (isSquareAsFloats(rect) &&
+          (!stroke || paint.strokeWidth < rect.width)) {
+        return _asSourceCall(
+          'drawOval',
+          (canvas) => canvas.drawOval(rect, paint),
+          () => drawCircle(rect.center, rect.width / 2, paint),
+        );
+      }
+      final drew = stroke
+          ? _strokeTessellated(ellipseContour(rect), paint)
+          : _drawTessellated(filledEllipseStrip(rect, _deviceScale), paint);
+      if (drew) {
+        if (_mirroring) {
+          _mirrorShape(paint, (canvas) => canvas.drawOval(rect, paint));
+        }
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    } else if (blocker == null) {
       if (_top.emptyClip) return;
       if (_drawShape(
         rect,
@@ -2527,7 +2763,30 @@ final class SceneCanvas implements ui.Canvas {
   @override
   void drawCircle(ui.Offset c, double radius, ui.Paint paint) {
     var blocker = _shapeBlocker(paint);
-    if (blocker == null) {
+    if (_gpuBlocker(paint) == null &&
+        _tessellates(paint) &&
+        _zeroKeepsDestination(paint.blendMode)) {
+      // The engine antialiases circles analytically over tessellated
+      // bounds; past the edge it draws nothing, as the shape's quad does.
+      if (_top.emptyClip) return;
+      if (_drawShape(
+        ui.Rect.fromCircle(center: c, radius: radius),
+        paint,
+        stroke: _strokeOf(paint),
+        (color) => _list.drawAnalyticCircle(
+          c,
+          radius,
+          color,
+          strokeWidth: _strokeOf(paint),
+        ),
+      )) {
+        if (_mirroring) {
+          _mirror((canvas) => canvas.drawCircle(c, radius, paint));
+        }
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    } else if (blocker == null) {
       if (_top.emptyClip) return;
       if (_drawShape(
         ui.Rect.fromCircle(center: c, radius: radius),
