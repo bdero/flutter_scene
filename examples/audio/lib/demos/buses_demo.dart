@@ -6,7 +6,8 @@ import '../audio_stack.dart';
 import '../widgets.dart';
 
 /// Ambience, effects and interface sounds on their own buses, each with
-/// its own volume under the master's.
+/// its own volume under the master's, a pause for the game's buses, and a
+/// random variation of the sounds played again and again.
 class BusesDemo extends StatefulWidget {
   /// Creates the demo on [stack].
   const BusesDemo({required this.stack, super.key});
@@ -37,7 +38,41 @@ class _BusesDemoState extends State<BusesDemo> {
     volume: 0.4,
     bus: _ambience,
   );
-  late final Node _node = Node()..addComponent(_hum);
+  // The effect and the click vary a little at each play.
+  late final ClipAudioSource _shot = ClipAudioSource(
+    clip: widget.stack.sounds.gunshot,
+    positional: false,
+    bus: _effects,
+  );
+  late final ClipAudioSource _click = ClipAudioSource(
+    clip: widget.stack.sounds.footstep,
+    positional: false,
+    volume: 0.6,
+    bus: _interface,
+  );
+  late final Node _node = Node()
+    ..addComponent(_hum)
+    ..addComponent(_shot)
+    ..addComponent(_click);
+
+  double _variation = 0.1;
+
+  void _play(ClipAudioSource source) {
+    source
+      ..pitchVariation = _variation
+      ..volumeVariation = _variation * 2
+      ..play();
+  }
+
+  // What a pause menu does: the game's buses hold their sounds, and the
+  // interface keeps playing.
+  void _pauseGame(bool paused) {
+    setState(() {
+      for (final bus in [_ambience, _effects]) {
+        paused ? bus.pause() : bus.resume();
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -57,7 +92,6 @@ class _BusesDemoState extends State<BusesDemo> {
 
   @override
   Widget build(BuildContext context) {
-    final sounds = widget.stack.sounds;
     return DemoLayout(
       hint: 'Play the sounds, then change the bus volumes.',
       body: Center(
@@ -77,17 +111,12 @@ class _BusesDemoState extends State<BusesDemo> {
             FilledButton.icon(
               icon: const Icon(Icons.flare),
               label: const Text('Shot (effects)'),
-              onPressed: () =>
-                  _engine.playOneShot(sounds.gunshot, bus: _effects),
+              onPressed: () => _play(_shot),
             ),
             OutlinedButton.icon(
               icon: const Icon(Icons.touch_app),
               label: const Text('Click (interface)'),
-              onPressed: () => _engine.playOneShot(
-                sounds.footstep,
-                volume: 0.6,
-                bus: _interface,
-              ),
+              onPressed: () => _play(_click),
             ),
           ],
         ),
@@ -97,6 +126,21 @@ class _BusesDemoState extends State<BusesDemo> {
         _volumeSlider('Ambience', _ambience),
         _volumeSlider('Effects', _effects),
         _volumeSlider('Interface', _interface),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Pause the game'),
+          subtitle: const Text('Holds ambience and effects, not the interface'),
+          value: _ambience.isPaused,
+          onChanged: _pauseGame,
+        ),
+        LabeledSlider(
+          label: 'Variation',
+          fractionDigits: 2,
+          value: _variation,
+          min: 0,
+          max: 0.3,
+          onChanged: (amount) => setState(() => _variation = amount),
+        ),
         const SizedBox(height: 8),
         const Text(
           'Each bus is one SoLoud mixing bus inside the master, so a volume '
