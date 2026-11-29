@@ -324,6 +324,113 @@ void main() {
     });
   });
 
+  group('fades and oscillators', () {
+    const short = Duration(milliseconds: 300);
+
+    test('a volume fade is heard, and ends at its target', () async {
+      final clip = await loadTone('fade');
+      final voice = engine.playMusic(clip);
+      final full = (await _capture()).level;
+
+      voice.fadeVolume(0.1, short);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final faded = (await _capture()).level;
+      expect(voice.volume, 0.1);
+      expect(faded / full, closeTo(0.1, 0.03));
+      voice.stop();
+    });
+
+    test('music fades in from silence', () async {
+      final clip = await loadTone('fadeIn');
+      final voice = engine.playMusic(clip, fadeIn: const Duration(seconds: 2));
+      final early = (await _capture(frames: 4096, skipFrames: 0)).level;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      final late = (await _capture()).level;
+      expect(early, lessThan(late * 0.5));
+      voice.stop();
+    });
+
+    test('fadeOut stops the voice at the end of the fade', () async {
+      final clip = await loadTone('fadeOut');
+      final voice = engine.playMusic(clip)..fadeOut(short);
+      // Still playing while it fades.
+      expect(voice.isPlaying, isTrue);
+      await _until(() => !voice.isPlaying);
+      expect(voice.isPlaying, isFalse);
+    });
+
+    test('fadeOut can pause, and resume brings the volume back', () async {
+      final clip = await loadTone('fadePause');
+      final voice = engine.playMusic(clip);
+      final full = (await _capture()).level;
+
+      voice.fadeOut(short, thenPause: true);
+      expect(voice.isPaused, isFalse);
+      await _until(() => voice.isPaused);
+      expect(voice.isPlaying, isTrue);
+      expect((await _capture()).level, lessThan(full * 0.01));
+
+      voice.resume();
+      expect(voice.isPaused, isFalse);
+      expect((await _capture()).level, closeTo(full, full * 0.1));
+      voice.stop();
+    });
+
+    test('a flat voice pans, a positional one does not', () async {
+      final clip = await loadTone('pan');
+      final voice = engine.playMusic(clip)..pan = -1;
+      final left = await _capture();
+      expect(left.right, lessThan(left.left * 0.05));
+
+      voice.fadePan(1, const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final right = await _capture();
+      expect(right.left, lessThan(right.right * 0.05));
+      expect(voice.pan, 1);
+      voice.stop();
+
+      // Straight ahead: the position decides, not the pan.
+      final spatial = engine.playOneShot(clip, position: Vector3(0, 0, -1))
+        ..pan = -1;
+      final ahead = await _capture();
+      expect(ahead.right, closeTo(ahead.left, ahead.left * 0.1));
+      spatial.stop();
+    });
+
+    test('an oscillator swings the volume until it is set', () async {
+      final clip = await loadTone('tremolo');
+      final voice = engine.playMusic(clip);
+      final full = (await _capture()).level;
+
+      // Between silence and full, eight times a second: on average quieter.
+      voice.oscillateVolume(0, 1, const Duration(milliseconds: 125));
+      final swinging = (await _capture(frames: 16384)).level;
+      expect(swinging, lessThan(full * 0.9));
+      expect(swinging, greaterThan(full * 0.2));
+
+      voice.volume = 1;
+      expect((await _capture()).level, closeTo(full, full * 0.1));
+      voice.stop();
+    });
+
+    test('a bus fades everything routed through it', () async {
+      final sfx = engine.createBus('faded');
+      final clip = await loadTone('busFade');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final full = (await _capture()).level;
+
+      sfx.fadeVolume(0.2, short);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(sfx.volume, 0.2);
+      expect((await _capture()).level / full, closeTo(0.2, 0.05));
+
+      engine.fadeMasterVolume(0.5, short);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect((await _capture()).level / full, closeTo(0.1, 0.03));
+      voice.stop();
+    });
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');

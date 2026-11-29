@@ -568,6 +568,41 @@ class SoloudAudioBus extends AudioBus {
     }
   }
 
+  // The voice of the native bus, when it can take a command.
+  sl.SoundHandle? get _liveHandle {
+    final handle = _bus?.soundHandle;
+    final soloud = _engine._soloud;
+    return handle != null &&
+            soloud.isInitialized &&
+            soloud.getIsValidVoiceHandle(handle)
+        ? handle
+        : null;
+  }
+
+  /// Fades the bus volume inside SoLoud, with no per-frame call. While the
+  /// bus is not running the volume is set at once.
+  @override
+  void fadeVolume(double to, Duration duration) {
+    _volume = to;
+    final handle = _liveHandle;
+    if (handle == null) return;
+    if (duration > Duration.zero) {
+      _engine._soloud.fadeVolume(handle, to, duration);
+    } else {
+      _engine._soloud.setVolume(handle, to);
+    }
+  }
+
+  /// Swings the bus volume inside SoLoud until [volume] is set or faded.
+  /// Does nothing while the bus is not running.
+  @override
+  void oscillateVolume(double from, double to, Duration period) {
+    final handle = _liveHandle;
+    if (handle != null) {
+      _engine._soloud.oscillateVolume(handle, from, to, period);
+    }
+  }
+
   // Returns the native bus, playing inside its parent's, and starts it (or
   // starts it again) when needed: on the first use, after the app
   // re-initialized SoLoud (which invalidates every bus), or after its voice
@@ -774,6 +809,7 @@ class SoloudAudioVoice extends AudioVoice {
         null => bus.play(
           source,
           volume: _volume,
+          pan: _pan,
           looping: _looping,
           loopingStartAt: _loopStart,
           loopingEndAt: _loopEnd,
@@ -783,6 +819,7 @@ class SoloudAudioVoice extends AudioVoice {
           source,
           Duration.zero,
           volume: _volume,
+          pan: _pan,
           scale: _pitch,
           repeatEvery: every,
         ),
@@ -849,6 +886,7 @@ class SoloudAudioVoice extends AudioVoice {
 
   @override
   void pause() {
+    _fadePause?.cancel();
     _paused = true;
     final handle = _handle;
     // SoLoud throws when pausing a voice that has ended.
@@ -857,17 +895,135 @@ class SoloudAudioVoice extends AudioVoice {
 
   @override
   void resume() {
+    _fadePause?.cancel();
     _paused = false;
     final handle = _handle;
-    if (handle != null && isPlaying) _engine._soloud.setPause(handle, false);
+    if (handle == null || !isPlaying) return;
+    final soloud = _engine._soloud;
+    // Unpausing also cancels a pause that a fade-out still has pending.
+    soloud.setPause(handle, false);
+    if (_fadedOut) {
+      _fadedOut = false;
+      soloud.setVolume(handle, _volume);
+    }
   }
 
   @override
   void stop() {
     if (_stopped) return;
+    _fadePause?.cancel();
     _stopped = true;
     final handle = _handle;
     if (handle != null) unawaited(_engine._soloud.stop(handle));
+  }
+
+  // After a fade-out that pauses: the native volume is at zero until the
+  // voice is resumed, and [_fadePause] marks the voice paused when the fade
+  // ends.
+  bool _fadedOut = false;
+  Timer? _fadePause;
+
+  /// Fades to silence inside SoLoud, then stops or pauses the voice there,
+  /// at the end of the fade and without a per-frame call.
+  ///
+  /// A voice that has not started, or a [duration] of zero, stops or pauses
+  /// at once.
+  @override
+  void fadeOut(Duration duration, {bool thenPause = false}) {
+    final handle = _handle;
+    if (handle == null || !isPlaying || duration <= Duration.zero) {
+      thenPause ? pause() : stop();
+      return;
+    }
+    final soloud = _engine._soloud..fadeVolume(handle, 0, duration);
+    if (thenPause) {
+      soloud.schedulePause(handle, duration);
+      _fadedOut = true;
+      _fadePause?.cancel();
+      _fadePause = Timer(duration, () => _paused = true);
+    } else {
+      soloud.scheduleStop(handle, duration);
+    }
+  }
+
+  @override
+  void fadeVolume(double to, Duration duration) {
+    _volume = to;
+    final handle = _handle;
+    if (handle == null || !isPlaying) return;
+    if (duration > Duration.zero) {
+      _engine._soloud.fadeVolume(handle, to, duration);
+    } else {
+      _engine._soloud.setVolume(handle, to);
+    }
+  }
+
+  @override
+  void fadePitch(double to, Duration duration) {
+    _pitch = to;
+    final handle = _handle;
+    if (handle == null || !isPlaying) return;
+    if (duration > Duration.zero) {
+      _engine._soloud.fadeRelativePlaySpeed(handle, to, duration);
+    } else {
+      _engine._soloud.setRelativePlaySpeed(handle, to);
+    }
+  }
+
+  @override
+  void fadePan(double to, Duration duration) {
+    _pan = to.clamp(-1.0, 1.0);
+    final handle = _handle;
+    if (handle == null || !isPlaying || _positional) return;
+    if (duration > Duration.zero) {
+      _engine._soloud.fadePan(handle, _pan, duration);
+    } else {
+      _engine._soloud.setPan(handle, _pan);
+    }
+  }
+
+  /// Swings the volume inside SoLoud. Does nothing before [start].
+  @override
+  void oscillateVolume(double from, double to, Duration period) {
+    final handle = _handle;
+    if (handle != null && isPlaying) {
+      _engine._soloud.oscillateVolume(handle, from, to, period);
+    }
+  }
+
+  /// Swings the pan of a flat voice inside SoLoud. Does nothing before
+  /// [start], or on a positional voice.
+  @override
+  void oscillatePan(double from, double to, Duration period) {
+    final handle = _handle;
+    if (handle != null && isPlaying && !_positional) {
+      _engine._soloud.oscillatePan(handle, from, to, period);
+    }
+  }
+
+  /// Swings the play speed inside SoLoud. Does nothing before [start].
+  @override
+  void oscillatePitch(double from, double to, Duration period) {
+    final handle = _handle;
+    if (handle != null && isPlaying) {
+      _engine._soloud.oscillateRelativePlaySpeed(handle, from, to, period);
+    }
+  }
+
+  double _pan = 0.0;
+
+  @override
+  double get pan => _pan;
+
+  /// The pan of a flat voice, clamped to -1..1. Kept, but not heard, on a
+  /// positional voice.
+  @override
+  set pan(double value) {
+    _pan = value.clamp(-1.0, 1.0);
+    final handle = _handle;
+    if (handle != null && isPlaying && !_positional) {
+      _engine._soloud.setPan(handle, _pan);
+    }
   }
 
   /// Ends the repetition of a voice from [SoloudAudioEngine.playRepeating]:

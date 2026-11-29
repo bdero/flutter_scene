@@ -84,6 +84,24 @@ class FakeVoice extends AudioVoice {
 
   bool looping = false;
 
+  /// The volume fades asked for, as (target, duration).
+  final List<(double, Duration)> volumeFades = [];
+
+  @override
+  void fadeVolume(double to, Duration duration) {
+    volumeFades.add((to, duration));
+    super.fadeVolume(to, duration);
+  }
+
+  /// The fade-outs asked for, as (duration, thenPause).
+  final List<(Duration, bool)> fadeOuts = [];
+
+  @override
+  void fadeOut(Duration duration, {bool thenPause = false}) {
+    fadeOuts.add((duration, thenPause));
+    super.fadeOut(duration, thenPause: thenPause);
+  }
+
   Duration loopStart = Duration.zero;
   Duration? loopEnd;
 
@@ -373,6 +391,59 @@ void main() {
     });
   });
 
+  group('fades', () {
+    const second = Duration(seconds: 1);
+
+    test('a backend without fades changes the value at once', () {
+      final (_, engine) = engineTree();
+      final voice = engine.playOneShot(FakeClip('a.ogg')) as FakeVoice
+        ..fadeVolume(0.25, second)
+        ..fadePitch(2, second)
+        ..oscillateVolume(0, 1, second);
+      expect(voice.volume, 0.25);
+      expect(voice.pitch, 2);
+      expect(voice.pan, 0);
+
+      voice.fadeOut(second, thenPause: true);
+      expect(voice.paused, isTrue);
+      voice.fadeOut(second);
+      expect(voice.stopped, isTrue);
+
+      engine.fadeMasterVolume(0.5, second);
+      expect(engine.masterVolume, 0.5);
+    });
+
+    test('playMusic fades in from silence', () {
+      final (_, engine) = engineTree();
+      engine.playMusic(FakeClip('theme.ogg'), volume: 0.8, fadeIn: second);
+      expect(engine.voices.single.volumeFades, [(0.8, second)]);
+    });
+
+    test('a source fades in on play and out on stop and pause', () async {
+      final (root, engine) = engineTree();
+      final source = ClipAudioSource(
+        asset: 'loop.ogg',
+        volume: 0.6,
+        fadeIn: second,
+        fadeOut: const Duration(milliseconds: 300),
+      );
+      root.addComponent(source);
+      source.mount();
+      await pump();
+
+      source.play();
+      final first = engine.voices.single;
+      expect(first.volumeFades, [(0.6, second)]);
+
+      source.pause();
+      expect(first.fadeOuts, [(const Duration(milliseconds: 300), true)]);
+
+      source.stop();
+      expect(first.fadeOuts.last, (const Duration(milliseconds: 300), false));
+      expect(source.voice, isNull);
+    });
+  });
+
   group('ClipAudioSource', () {
     test('loads its asset, honors autoplay, and syncs transforms', () async {
       final (root, engine) = engineTree();
@@ -550,6 +621,8 @@ void main() {
           'streaming': const BoolValue(true),
           'loopStart': const DoubleValue(1.5),
           'loopEnd': const DoubleValue(12.0),
+          'fadeIn': const DoubleValue(0.5),
+          'fadeOut': const DoubleValue(0.25),
           'volume': const DoubleValue(0.8),
           'rolloff': const StringValue('linear'),
           'maxDistance': const DoubleValue(42.0),
@@ -564,6 +637,8 @@ void main() {
       expect(component.streaming, isTrue);
       expect(component.loopStart, const Duration(milliseconds: 1500));
       expect(component.loopEnd, const Duration(seconds: 12));
+      expect(component.fadeIn, const Duration(milliseconds: 500));
+      expect(component.fadeOut, const Duration(milliseconds: 250));
       expect(component.volume, 0.8);
       expect(component.pitch, 1.0);
       expect(component.attenuation.rolloff, AudioRolloff.linear);
@@ -588,6 +663,8 @@ void main() {
       expect((serialized.properties['streaming']! as BoolValue).value, isTrue);
       expect((serialized.properties['loopStart']! as DoubleValue).value, 1.5);
       expect((serialized.properties['loopEnd']! as DoubleValue).value, 12.0);
+      expect((serialized.properties['fadeIn']! as DoubleValue).value, 0.5);
+      expect((serialized.properties['fadeOut']! as DoubleValue).value, 0.25);
     });
 
     test('audioListener realizes with no properties', () {

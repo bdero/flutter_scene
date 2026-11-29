@@ -19,4 +19,16 @@ abstract class AudioBus {
   /// ancestor bus volumes. `1.0` is unity gain.
   double get volume;
   set volume(double value);
+
+  /// Moves [volume] to [to] over [duration], inside the audio engine.
+  /// Ducking the music under dialogue is a fade of its bus.
+  ///
+  /// The default sets the volume at once, for a backend without fades.
+  void fadeVolume(double to, Duration duration) => volume = to;
+
+  /// Swings [volume] between [from] and [to] and back once every [period],
+  /// until [volume] is set or faded.
+  ///
+  /// The default does nothing, for a backend without oscillators.
+  void oscillateVolume(double from, double to, Duration period) {}
 }

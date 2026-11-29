@@ -26,6 +26,8 @@ class ClipAudioSource extends AudioSource {
     bool looping = false,
     Duration loopStart = Duration.zero,
     Duration? loopEnd,
+    this.fadeIn = Duration.zero,
+    this.fadeOut = Duration.zero,
     double volume = 1.0,
     double pitch = 1.0,
     bool positional = true,
@@ -52,6 +54,16 @@ class ClipAudioSource extends AudioSource {
 
   /// Begin playing as soon as the source is mounted and loaded.
   bool autoplay;
+
+  /// How long [play] takes to rise from silence to [volume], so a sound
+  /// that starts mid-wave, such as a loop, does not click. Zero starts at
+  /// full volume.
+  Duration fadeIn;
+
+  /// How long [stop] and [pause] take to fade to silence before they act
+  /// (see `AudioVoice.fadeOut`). Zero cuts at once. While it fades, the
+  /// source still reads as playing.
+  Duration fadeOut;
 
   /// Explicit bus to route through. Takes precedence over [busName].
   AudioBus? bus;
@@ -143,8 +155,9 @@ class ClipAudioSource extends AudioSource {
     }
     _pendingPlay = false;
     _voice?.stop();
+    final fadesIn = fadeIn > Duration.zero;
     final voice = engine.createVoice(clip)
-      ..volume = _volume
+      ..volume = fadesIn ? 0.0 : _volume
       ..pitch = _pitch
       ..looping = _looping
       ..setBus(bus ?? (busName != null ? engine.findBus(busName!) : null))
@@ -158,17 +171,33 @@ class ClipAudioSource extends AudioSource {
       );
     }
     voice.start();
+    if (fadesIn) voice.fadeVolume(_volume, fadeIn);
     _voice = voice;
   }
 
   @override
-  void pause() => _liveVoice?.pause();
+  void pause() {
+    final voice = _liveVoice;
+    if (voice == null) return;
+    if (fadeOut > Duration.zero) {
+      voice.fadeOut(fadeOut, thenPause: true);
+    } else {
+      voice.pause();
+    }
+  }
 
   @override
   void stop() {
     _pendingPlay = false;
-    _voice?.stop();
+    final voice = _voice;
     _voice = null;
+    if (voice == null) return;
+    if (fadeOut > Duration.zero && isMounted) {
+      // The voice ends by itself after the fade.
+      voice.fadeOut(fadeOut);
+    } else {
+      voice.stop();
+    }
   }
 
   @override
