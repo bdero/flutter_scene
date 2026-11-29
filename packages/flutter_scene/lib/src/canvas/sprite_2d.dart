@@ -232,15 +232,39 @@ class Sprite2D extends CanvasDrawable {
     );
   }
 
-  /// Covers its whole untrimmed quad, transparent texels included.
-  // TODO(canvas-pick-alpha): an option to skip texels below an alpha
-  // threshold, from a CPU copy of the region's alpha.
+  /// The alpha of [texture]'s texels, which picks test against so they
+  /// pass through transparent pixels, or null to pick the whole quad.
+  AlphaMask? hitMask;
+
+  /// The alpha at or above which a texel picks, with a [hitMask].
+  double hitAlphaThreshold = 0.5;
+
+  /// Covers its untrimmed quad, or with a [hitMask], only the texels at
+  /// least [hitAlphaThreshold] opaque.
   @override
   bool hitTest(Vector2 localPosition) {
     final quad = _localQuad();
     final u = (localPosition.x - quad.x) / quad.width;
     final v = (localPosition.y - quad.y) / quad.height;
-    return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+    final mask = hitMask;
+    if (mask == null) return true;
+    final texel = spriteTexelAt(
+      localPosition,
+      region: region,
+      sourceSize: _sourceSize,
+      offset: _frame?.offset ?? ui.Offset.zero,
+      rotated: _frame?.rotated ?? false,
+      border: border,
+      drawMode: drawMode,
+      pivot: pivot,
+      size: effectiveSize,
+      pixelsPerUnit: _ppu,
+      flipX: flipX,
+      flipY: flipY,
+    );
+    return texel != null &&
+        mask.alphaAt(texel.dx.floor(), texel.dy.floor()) >= hitAlphaThreshold;
   }
 
   // What the records were last written from, compared field by field since
@@ -533,4 +557,79 @@ void layoutSpriteQuads({
       }
     }
   }
+}
+
+/// The texel (in pixels of the texture, top-left origin) a sprite laid out
+/// as [layoutSpriteQuads] lays it out shows at [localPosition], or null
+/// where it draws nothing, as in a trimmed margin.
+@internal
+ui.Offset? spriteTexelAt(
+  Vector2 localPosition, {
+  required ui.Rect region,
+  required ui.Size sourceSize,
+  required ui.Offset offset,
+  required bool rotated,
+  required EdgeInsets border,
+  required SpriteDrawMode drawMode,
+  required Vector2 pivot,
+  required Vector2 size,
+  required double pixelsPerUnit,
+  required bool flipX,
+  required bool flipY,
+}) {
+  ui.Offset? found;
+  layoutSpriteQuads(
+    region: region,
+    sourceSize: sourceSize,
+    offset: offset,
+    rotated: rotated,
+    border: border,
+    drawMode: drawMode,
+    pivot: pivot,
+    size: size,
+    pixelsPerUnit: pixelsPerUnit,
+    flipX: flipX,
+    flipY: flipY,
+    emit: (x, y, width, height, ua, va, ub, vb) {
+      if (found != null) return;
+      final fx = (localPosition.x - x) / width;
+      final fy = (localPosition.y - y) / height;
+      if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+      // A rotated frame's texel x runs up the quad, its texel y along it.
+      found = rotated
+          ? ui.Offset(ua + (ub - ua) * fy, va + (vb - va) * fx)
+          : ui.Offset(ua + (ub - ua) * fx, va + (vb - va) * fy);
+    },
+  );
+  return found;
+}
+
+/// The alpha of a texture's texels, kept on the CPU for picks.
+///
+/// {@category 2D}
+final class AlphaMask {
+  /// Creates a mask [width] by [height] texels holding one alpha byte each,
+  /// row by row from the top.
+  AlphaMask(this.width, this.height, this.alpha)
+    : assert(alpha.length == width * height);
+
+  /// Reads [image]'s alpha.
+  static Future<AlphaMask> fromImage(ui.Image image) async {
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final alpha = Uint8List(image.width * image.height);
+    for (var i = 0; i < alpha.length; i++) {
+      alpha[i] = rgba.getUint8(i * 4 + 3);
+    }
+    return AlphaMask(image.width, image.height, alpha);
+  }
+
+  /// The mask's size in texels.
+  final int width, height;
+
+  /// One alpha byte a texel, row by row from the top.
+  final Uint8List alpha;
+
+  /// The alpha at texel ([x], [y]), from 0 to 1, clamped to the edges.
+  double alphaAt(int x, int y) =>
+      alpha[y.clamp(0, height - 1) * width + x.clamp(0, width - 1)] / 255;
 }

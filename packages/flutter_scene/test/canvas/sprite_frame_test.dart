@@ -1,4 +1,5 @@
 // ignore_for_file: implementation_imports
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show EdgeInsets;
@@ -174,5 +175,99 @@ void main() {
     });
     expect(sliced.border, const EdgeInsets.fromLTRB(10, 8, 8, 6));
     expect(sliced.pivot, isNull);
+  });
+
+  group('texel under a point', () {
+    ui.Offset? texel(
+      Vector2 point, {
+      required ui.Rect region,
+      ui.Size? sourceSize,
+      ui.Offset offset = ui.Offset.zero,
+      bool rotated = false,
+      EdgeInsets border = EdgeInsets.zero,
+      SpriteDrawMode drawMode = SpriteDrawMode.simple,
+      required Vector2 size,
+      bool flipX = false,
+    }) => spriteTexelAt(
+      point,
+      region: region,
+      sourceSize:
+          sourceSize ??
+          (rotated
+              ? ui.Size(region.height, region.width)
+              : ui.Size(region.width, region.height)),
+      offset: offset,
+      rotated: rotated,
+      border: border,
+      drawMode: drawMode,
+      pivot: Vector2(0.5, 0.5),
+      size: size,
+      pixelsPerUnit: 100,
+      flipX: flipX,
+      flipY: false,
+    );
+
+    test('maps through the region, flips and trims', () {
+      // The top-left quarter of a 30 by 40 region at (10, 20).
+      expect(
+        texel(Vector2(-0.075, 0.1), region: region, size: Vector2(0.3, 0.4)),
+        const ui.Offset(17.5, 30),
+      );
+      expect(
+        texel(
+          Vector2(-0.075, 0.1),
+          region: region,
+          size: Vector2(0.3, 0.4),
+          flipX: true,
+        ),
+        const ui.Offset(32.5, 30),
+      );
+      // A trimmed margin shows nothing.
+      expect(
+        texel(
+          Vector2(-0.24, 0.29),
+          region: region,
+          sourceSize: const ui.Size(50, 60),
+          offset: const ui.Offset(5, 8),
+          size: Vector2(0.5, 0.6),
+        ),
+        isNull,
+      );
+    });
+
+    test('follows a rotated frame', () {
+      // The sprite's top-left texel of a 30 by 40 sprite stored turned as 40
+      // by 30: source (0, 0) is stored at (39, 0).
+      final t = texel(
+        Vector2(-0.149, 0.199),
+        region: const ui.Rect.fromLTWH(0, 0, 40, 30),
+        rotated: true,
+        size: Vector2(0.3, 0.4),
+      )!;
+      expect(t.dx.floor(), 39);
+      expect(t.dy.floor(), 0);
+    });
+
+    test('keeps a sliced border at its texels', () {
+      // A point 0.05 units in from a 1 by 0.5 sprite's left edge lies in a
+      // 10 pixel border, halfway across it.
+      final t = texel(
+        Vector2(-0.45, 0),
+        region: const ui.Rect.fromLTWH(0, 0, 30, 30),
+        border: const EdgeInsets.all(10),
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1, 0.5),
+      )!;
+      expect(t.dx, closeTo(5, 1e-4));
+      expect(t.dy, closeTo(15, 1e-4));
+    });
+  });
+
+  test('an alpha mask reads its texels and clamps to its edges', () {
+    final mask = AlphaMask(2, 2, Uint8List.fromList([0, 255, 128, 64]));
+    expect(mask.alphaAt(1, 0), 1);
+    expect(mask.alphaAt(0, 1), closeTo(0.502, 1e-3));
+    expect(mask.alphaAt(5, 5), closeTo(0.251, 1e-3));
+    expect(mask.alphaAt(-1, -1), 0);
   });
 }

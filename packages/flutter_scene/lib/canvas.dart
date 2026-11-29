@@ -26,5 +26,6 @@ export 'src/canvas/node_2d.dart' show Node2D;
 export 'src/canvas/quad_records.dart' show CanvasFilter;
 export 'src/canvas/scene_canvas.dart'
     show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
-export 'src/canvas/sprite_2d.dart' show Sprite2D, SpriteDrawMode, SpriteFrame;
+export 'src/canvas/sprite_2d.dart'
+    show AlphaMask, Sprite2D, SpriteDrawMode, SpriteFrame;
 export 'src/canvas/sprite_atlas.dart' show SpriteAtlas;
