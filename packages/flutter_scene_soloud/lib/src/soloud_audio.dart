@@ -605,9 +605,9 @@ class SoloudAudioBus extends AudioBus {
     }
   }
 
-  /// Swings the bus volume inside SoLoud until [volume] is set or faded.
-  /// Does nothing while the bus is not running.
-  @override
+  /// Swings [volume] between [from] and [to] and back once every [period],
+  /// inside SoLoud, until [volume] is set or faded. Does nothing while the
+  /// bus is not running.
   void oscillateVolume(double from, double to, Duration period) {
     final handle = _liveHandle;
     if (handle != null) {
@@ -1043,8 +1043,9 @@ class SoloudAudioVoice extends AudioVoice {
     }
   }
 
-  /// Swings the volume inside SoLoud. Does nothing before [start].
-  @override
+  /// Swings [volume] between [from] and [to] and back once every [period],
+  /// inside SoLoud, until [volume] is set or faded: a tremolo. Does nothing
+  /// before [start].
   void oscillateVolume(double from, double to, Duration period) {
     final handle = _handle;
     if (handle != null && isPlaying) {
@@ -1052,9 +1053,9 @@ class SoloudAudioVoice extends AudioVoice {
     }
   }
 
-  /// Swings the pan of a flat voice inside SoLoud. Does nothing before
-  /// [start], or on a positional voice.
-  @override
+  /// Swings [pan] between [from] and [to] as [oscillateVolume] does for the
+  /// volume: an auto-pan. Does nothing before [start], or on a positional
+  /// voice.
   void oscillatePan(double from, double to, Duration period) {
     final handle = _handle;
     if (handle != null && isPlaying && !_positional) {
@@ -1062,8 +1063,8 @@ class SoloudAudioVoice extends AudioVoice {
     }
   }
 
-  /// Swings the play speed inside SoLoud. Does nothing before [start].
-  @override
+  /// Swings [pitch] between [from] and [to] as [oscillateVolume] does for
+  /// the volume: a vibrato or a siren. Does nothing before [start].
   void oscillatePitch(double from, double to, Duration period) {
     final handle = _handle;
     if (handle != null && isPlaying) {

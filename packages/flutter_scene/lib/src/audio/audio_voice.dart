@@ -96,19 +96,9 @@ abstract class AudioVoice {
   void fadeOut(Duration duration, {bool thenPause = false}) =>
       thenPause ? pause() : stop();
 
-  /// Swings [volume] between [from] and [to] and back once every [period],
-  /// until [volume] is set or faded: a tremolo.
-  ///
-  /// The default does nothing, for a backend without oscillators.
-  void oscillateVolume(double from, double to, Duration period) {}
-
-  /// Swings [pan] between [from] and [to], as [oscillateVolume] does for
-  /// the volume: an auto-pan.
-  void oscillatePan(double from, double to, Duration period) {}
-
-  /// Swings [pitch] between [from] and [to], as [oscillateVolume] does for
-  /// the volume: a vibrato or a siren.
-  void oscillatePitch(double from, double to, Duration period) {}
+  // TODO(audio): add property modulation (a shaped LFO driving volume,
+  // pitch or pan) once a backend-neutral design exists. Until then
+  // oscillators are backend API, such as `SoloudAudioVoice.oscillateVolume`.
 
   /// What this voice gives up under load (see [AudioPriority]), or null to
   /// let the backend choose from what the voice is: positional or flat,

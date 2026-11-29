@@ -1,4 +1,4 @@
-import 'package:flutter_scene/audio.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio_stack.dart';
@@ -31,7 +31,8 @@ enum _Swing {
 
 class _FadesDemoState extends State<FadesDemo> {
   // A flat (not positional) loop, so that it can be panned.
-  late final AudioVoice _voice;
+  // Oscillators are SoLoud API, so the voice is SoLoud's.
+  late final SoloudAudioVoice _voice;
 
   double _volume = 0.6;
   double _seconds = 1.5;
@@ -49,7 +50,7 @@ class _FadesDemoState extends State<FadesDemo> {
     _voice = widget.stack.engine.playMusic(
       widget.stack.sounds.siren,
       volume: _volume,
-    );
+    ) as SoloudAudioVoice;
   }
 
   @override
