@@ -66,6 +66,7 @@
 * Update `flutter_scene-idioms` skill (v24) with render order, stacked translucent overlays, and the irradiance field.
 * flutter_scene's build hook compiles its engine shader bundles side by side, about halving a first build's shader compile time.
 * A `Node` with a `SkinnedGeometry` and no `Skin` draws in its bind pose at the node's transform instead of throwing, and clearing `Node.skin` detaches the previous skeleton.
+* A lit `.fmat` with `environment_lighting: false` draws on Vulkan. Its fragment shader no longer declares the radiance layout block, which nothing binds and which collided with the vertex stage's frame block.
 
 ## 0.24.6
 

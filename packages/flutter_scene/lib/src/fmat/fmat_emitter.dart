@@ -450,6 +450,11 @@ String emitFragmentGlsl(
       material.shadingModel != FmatShadingModel.shadowCatcher) {
     // The lit model reads the environment only through the lighting it skips.
     sb.writeln('#define FLUTTER_SCENE_NO_ENGINE_RADIANCE');
+  } else if (!material.environmentLighting) {
+    // `environment_lighting: false` compiles the environment out of the lit
+    // model (FLUTTER_SCENE_CUSTOM_AMBIENT), so nothing reads or binds the
+    // block and it collides with FrameInfo the same way.
+    sb.writeln('#define FLUTTER_SCENE_NO_ENGINE_RADIANCE');
   }
   sb.writeln('#include <material_varyings.glsl>');
   sb.writeln('#include <pbr.glsl>');
