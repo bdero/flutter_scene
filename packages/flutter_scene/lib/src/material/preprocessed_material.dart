@@ -132,6 +132,17 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   bool _environmentLighting;
   bool _usesPlanarReflection;
   double? _sceneColorReach;
+  double _reflectionRoughnessFactor = 1.0;
+
+  /// Roughness factor written to the depth-normal prepass for screen-space
+  /// reflections (`0.0` mirror to `1.0` matte, which disables SSR).
+  /// {@category Materials}
+  @override
+  double get reflectionRoughnessFactor => _reflectionRoughnessFactor;
+  set reflectionRoughnessFactor(double value) {
+    _reflectionRoughnessFactor = value.clamp(0.0, 1.0);
+  }
+
   gpu.Shader? _shadowFragmentShader;
   gpu.Shader? _cubeFragmentShader;
   gpu.Shader? _cubeShadowFragmentShader;

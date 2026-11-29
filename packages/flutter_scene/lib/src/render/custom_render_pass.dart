@@ -133,8 +133,9 @@ ByteData packPostCameraPrevInfo({
 }
 
 /// Populates mip levels `1..texture.mipLevelCount - 1` of [texture] by
-/// bilinear downsampling through pooled transient staging targets so no pass
-/// ever reads and writes the same texture simultaneously.
+/// bilinear downsampling through pooled single-mip staging targets so no pass
+/// ever reads and writes the same texture simultaneously or triggers implicit
+/// LOD > 0 sampling against uninitialized mip levels.
 @internal
 void generateTextureMipmaps(
   gpu.Texture texture,
@@ -149,9 +150,40 @@ void generateTextureMipmaps(
   final copyPipeline = resolvePipeline(vertexShader, copyShader);
   final linearClamp = RenderPassContext._linearClamp;
 
-  var srcTexture = texture;
+  final cmd = gpu.gpuContext.createCommandBuffer();
+  void encodeCopy(gpu.Texture src, gpu.Texture dst, {int mipLevel = 0}) {
+    final pass = cmd.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: dst, mipLevel: mipLevel),
+      ),
+    );
+    pass.bindPipeline(copyPipeline);
+    pass.setColorBlendEnable(false);
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    bindVertexBufferCompat(pass, RenderPassContext._quadView, 6);
+    pass.bindTexture(
+      copyShader.cachedUniformSlot('source_texture'),
+      src,
+      sampler: linearClamp,
+    );
+    drawCompat(pass, 6);
+  }
+
   var srcWidth = math.max(1, texture.width);
   var srcHeight = math.max(1, texture.height);
+  // Copy base mip 0 at 1:1 into a single-mip staging target so level 1's
+  // half-res downsample never computes implicit LOD 1 against uninitialized
+  // mip levels of [texture].
+  var srcTexture = pool.acquire(
+    TransientTextureDescriptor.color(
+      width: srcWidth,
+      height: srcHeight,
+      format: texture.format,
+      debugName: '${debugPrefix}_stage_0',
+    ),
+  );
+  encodeCopy(texture, srcTexture);
 
   for (var level = 1; level < mipCount; level++) {
     final dstWidth = math.max(1, srcWidth >> 1);
@@ -164,47 +196,14 @@ void generateTextureMipmaps(
         debugName: '${debugPrefix}_stage_$level',
       ),
     );
-
-    final downCmd = gpu.gpuContext.createCommandBuffer();
-    final downPass = downCmd.createRenderPass(
-      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: staged)),
-    );
-    downPass.bindPipeline(copyPipeline);
-    downPass.setColorBlendEnable(false);
-    downPass.setCullMode(gpu.CullMode.none);
-    downPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-    bindVertexBufferCompat(downPass, RenderPassContext._quadView, 6);
-    downPass.bindTexture(
-      copyShader.cachedUniformSlot('source_texture'),
-      srcTexture,
-      sampler: linearClamp,
-    );
-    drawCompat(downPass, 6);
-    rendererSubmissions.submit(downCmd);
-
-    final copyCmd = gpu.gpuContext.createCommandBuffer();
-    final copyPass = copyCmd.createRenderPass(
-      gpu.RenderTarget.singleColor(
-        gpu.ColorAttachment(texture: texture, mipLevel: level),
-      ),
-    );
-    copyPass.bindPipeline(copyPipeline);
-    copyPass.setColorBlendEnable(false);
-    copyPass.setCullMode(gpu.CullMode.none);
-    copyPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-    bindVertexBufferCompat(copyPass, RenderPassContext._quadView, 6);
-    copyPass.bindTexture(
-      copyShader.cachedUniformSlot('source_texture'),
-      staged,
-      sampler: linearClamp,
-    );
-    drawCompat(copyPass, 6);
-    rendererSubmissions.submit(copyCmd);
+    encodeCopy(srcTexture, staged);
+    encodeCopy(staged, texture, mipLevel: level);
 
     srcTexture = staged;
     srcWidth = dstWidth;
     srcHeight = dstHeight;
   }
+  rendererSubmissions.submit(cmd);
 }
 
 /// Depth attachment policy for [RenderPassContext.drawLitScene].
