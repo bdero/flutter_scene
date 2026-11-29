@@ -9,17 +9,9 @@ import 'package:flutter/rendering.dart' hide RenderView;
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/gpu.dart' as gpu show ExternalTargetHandleKind;
 import 'package:flutter_scene/noise.dart';
+import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/scene.dart';
-// ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
-// ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_pick.dart';
-// ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/node_2d.dart';
-// ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/quad_records.dart' show CanvasFilter;
-// ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/sprite_2d.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/components/text_component.dart';
 // ignore: implementation_imports
@@ -42,6 +34,7 @@ import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
+import 'package:scene_text/scene_text.dart';
 import 'package:smoke_render/smoke_scenes.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -2530,6 +2523,252 @@ void main() {
     }
     debugPrint(
       'SMOKE canvas_cutout: ${report.join(', ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
+  // Atlas frames (turned and trimmed), sliced and tiled sprites, an
+  // immediate draw list and text, each in a retained overlay layer where
+  // its pixels can be predicted. Runs alone with SMOKE_ONLY=canvas_retained.
+  testWidgets('retained 2D drawables land where they are placed', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_retained')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+    final fontData = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+    final fonts = FontCollection()
+      ..add(
+        fontData.buffer.asUint8List(
+          fontData.offsetInBytes,
+          fontData.lengthInBytes,
+        ),
+      );
+
+    gpu_shim.Texture texture(int width, List<List<int>> texels) =>
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          width,
+          texels.length ~/ width,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(
+            Uint8List.fromList([for (final t in texels) ...t]),
+          ),
+        );
+    const red = [220, 40, 40, 255];
+    const green = [40, 200, 60, 255];
+    const blue = [40, 60, 220, 255];
+    const yellow = [230, 210, 40, 255];
+    const cyan = [40, 200, 220, 255];
+    const white = [240, 240, 240, 255];
+    const orange = [230, 140, 40, 255];
+
+    // A 2 by 3 sprite, rows red green, blue yellow, cyan white, stored
+    // turned a quarter clockwise as 3 by 2 texels: source (x, y) lands on
+    // stored (2 - y, x).
+    final source = [
+      [red, green],
+      [blue, yellow],
+      [cyan, white],
+    ];
+    final turned = texture(3, [
+      for (var y = 0; y < 2; y++)
+        for (var x = 0; x < 3; x++) source[2 - x][y],
+    ]);
+    final turnedFrame = SpriteFrame(
+      turned,
+      region: const ui.Rect.fromLTWH(0, 0, 3, 2),
+      rotated: true,
+    );
+    // A 4 by 4 sprite whose only opaque texels, a 2 by 2 block (orange over
+    // green), were trimmed from its top right.
+    final trimmedFrame = SpriteFrame(
+      texture(2, [orange, orange, green, green]),
+      region: const ui.Rect.fromLTWH(0, 0, 2, 2),
+      sourceSize: const ui.Size(4, 4),
+      offset: const ui.Offset(2, 0),
+    );
+    // Red corners, green edges and a blue middle, one texel each.
+    final panel = texture(3, [
+      red, green, red, //
+      green, blue, green, //
+      red, green, red,
+    ]);
+    // A two-texel middle (blue then orange) between one-texel borders.
+    final strip = texture(4, [
+      red, green, green, red, //
+      green, blue, orange, green, //
+      red, green, green, red,
+    ]);
+
+    Node2D place(double x, double y, Component drawable) =>
+        Node2D(position: vm.Vector2(x, y))..addComponent(drawable);
+    final scene = Scene();
+    for (final node in [
+      place(
+        -1.8,
+        1.2,
+        Sprite2D.frame(
+          turnedFrame,
+          pixelsPerUnit: 5,
+          filter: CanvasFilter.nearest,
+        ),
+      ),
+      place(
+        -0.8,
+        1.2,
+        Sprite2D.frame(
+          trimmedFrame,
+          pixelsPerUnit: 5,
+          filter: CanvasFilter.nearest,
+        ),
+      ),
+      place(
+        0.8,
+        1.4,
+        Sprite2D(
+          panel,
+          size: vm.Vector2(1.6, 0.8),
+          pixelsPerUnit: 10,
+          filter: CanvasFilter.nearest,
+          drawMode: SpriteDrawMode.sliced,
+          border: const EdgeInsets.all(1),
+        ),
+      ),
+      place(
+        0.8,
+        0.2,
+        Sprite2D(
+          strip,
+          size: vm.Vector2(1.0, 0.3),
+          pixelsPerUnit: 10,
+          filter: CanvasFilter.nearest,
+          drawMode: SpriteDrawMode.tiled,
+          border: const EdgeInsets.all(1),
+        ),
+      ),
+      place(
+        -1.8,
+        -0.6,
+        DrawList2DComponent(
+          onDraw: (list) => list
+            ..drawCircle(const ui.Offset(20, 20), 16, const Color(0xFF28C8DC))
+            ..drawRect(
+              const ui.Rect.fromLTWH(50, 0, 40, 20),
+              const Color(0xFFE6D228),
+            ),
+        ),
+      ),
+      place(
+        0.8,
+        -1.2,
+        Text2D(
+          TextLayout(fonts, [
+            StyledText('A', const TextRunStyle(size: 96, color: 0xFFFFFFFF)),
+          ]),
+        ),
+      ),
+    ]) {
+      scene.add(node);
+    }
+
+    final (rgba, width, height) = await _captureView(tester, scene);
+    // The pixel a layer point lands on: the view centers the origin at 100
+    // pixels a unit, y up.
+    List<int> at(double x, double y) {
+      final px = (width / 2 + x * 100).floor();
+      final py = (height / 2 - y * 100).floor();
+      final o = (py * width + px) * 4;
+      return [rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)];
+    }
+
+    final mismatches = <String>[];
+    final report = <String>[];
+    void check(String what, List<int> got, List<int> want) {
+      report.add('$what $got');
+      for (var c = 0; c < 3; c++) {
+        if ((got[c] - want[c]).abs() > 4) {
+          mismatches.add('$what: $got not ${want.sublist(0, 3)}');
+          return;
+        }
+      }
+    }
+
+    // The turned sprite, 0.4 by 0.6 units around (-1.8, 1.2): each source
+    // texel is a 0.2 unit cell, rows from the top.
+    for (var y = 0; y < 3; y++) {
+      for (var x = 0; x < 2; x++) {
+        check(
+          'turned ($x, $y)',
+          at(-1.8 - 0.1 + x * 0.2, 1.2 + 0.2 - y * 0.2),
+          source[y][x],
+        );
+      }
+    }
+    // The trimmed block keeps its top-right place in the 0.8 unit square.
+    check('trimmed top', at(-0.8 + 0.3, 1.2 + 0.3), orange);
+    check('trimmed bottom', at(-0.8 + 0.3, 1.2 + 0.1), green);
+    // Borders 0.1 units wide around a stretched middle.
+    check('sliced corner', at(0.8 - 0.75, 1.4 + 0.35), red);
+    check('sliced edge', at(0.8 - 0.3, 1.4 + 0.35), green);
+    check('sliced side', at(0.8 - 0.75, 1.4), green);
+    check('sliced middle', at(0.8 + 0.5, 1.4 - 0.2), blue);
+    // The middle repeats blue, orange every 0.1 units from 0.1 in.
+    for (var i = 0; i < 8; i++) {
+      check(
+        'tile $i',
+        at(0.8 - 0.5 + 0.1 + 0.05 + i * 0.1, 0.2),
+        i.isEven ? blue : orange,
+      );
+    }
+    // The list draws in pixels with y down from (-1.8, -0.6).
+    check('circle', at(-1.8 + 0.2, -0.6 - 0.2), cyan);
+    check('rect', at(-1.8 + 0.7, -0.6 - 0.1), yellow);
+    // Text upright: an A's bright pixels gather toward its base.
+    final box = (
+      left: (width / 2 + 0.3 * 100).floor(),
+      right: (width / 2 + 1.3 * 100).floor(),
+      top: (height / 2 + 0.7 * 100).floor(),
+      bottom: (height / 2 + 1.7 * 100).floor(),
+    );
+    var lit = 0, upper = 0, lower = 0, outside = 0;
+    final mid = (box.top + box.bottom) ~/ 2;
+    for (var py = box.top - 20; py < box.bottom + 20; py++) {
+      for (var px = box.left - 20; px < box.right + 20; px++) {
+        final o = (py * width + px) * 4;
+        if (rgba.getUint8(o) < 200 || rgba.getUint8(o + 1) < 200) continue;
+        final inside =
+            px >= box.left &&
+            px < box.right &&
+            py >= box.top &&
+            py < box.bottom;
+        if (!inside) {
+          outside++;
+          continue;
+        }
+        lit++;
+        if (py < mid) {
+          upper++;
+        } else {
+          lower++;
+        }
+      }
+    }
+    report.add('text lit $lit upper $upper lower $lower outside $outside');
+    if (lit < 200) mismatches.add('text drew only $lit bright pixels');
+    if (lower <= upper) mismatches.add('text upside down ($upper over $lower)');
+    debugPrint(
+      'SMOKE canvas_retained: ${report.join(', ')} '
       'mismatches=${mismatches.length}',
     );
     expect(mismatches, isEmpty, reason: mismatches.join('; '));

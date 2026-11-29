@@ -25,8 +25,6 @@ import 'package:vector_math/vector_math.dart';
 /// layers draw in the scene pass instead.
 // TODO(canvas-overlay-aa): antialias the edges of rotated quads, which this
 // single-sampled target leaves aliased.
-// TODO(canvas-overlay-shared): build each layer's records once per frame
-// rather than once per view.
 @internal
 class CanvasOverlayPass extends RenderGraphPass {
   CanvasOverlayPass({

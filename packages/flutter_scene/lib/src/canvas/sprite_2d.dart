@@ -1,22 +1,106 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
 
+/// One sprite's place in a texture atlas: the texels it occupies, the size it
+/// had before its transparent margins were trimmed away, and how it is
+/// stored, pivoted and sliced.
+///
+/// {@category 2D}
+final class SpriteFrame {
+  /// Creates a frame of [region] in [texture] (texels, top-left origin, as
+  /// stored).
+  ///
+  /// [sourceSize] is the untrimmed size in pixels, by default the region's
+  /// own (swapped when [rotated]). [offset] is where the trimmed region's top
+  /// left sits inside it, y down. [rotated] means the region holds the sprite
+  /// turned a quarter clockwise, as atlas packers store it to fit. [pivot] is
+  /// the point at the node's origin, as fractions of [sourceSize] from the
+  /// bottom left. [border] marks the edges [SpriteDrawMode.sliced] and
+  /// [SpriteDrawMode.tiled] keep from stretching, in pixels.
+  SpriteFrame(
+    this.texture, {
+    required this.region,
+    ui.Size? sourceSize,
+    this.offset = ui.Offset.zero,
+    this.rotated = false,
+    Vector2? pivot,
+    this.border = EdgeInsets.zero,
+    this.name,
+  }) : sourceSize =
+           sourceSize ??
+           (rotated
+               ? ui.Size(region.height, region.width)
+               : ui.Size(region.width, region.height)),
+       pivot = pivot ?? Vector2(0.5, 0.5);
+
+  /// The atlas texture.
+  final gpu.Texture texture;
+
+  /// The texels the sprite occupies as stored, top-left origin.
+  final ui.Rect region;
+
+  /// The sprite's untrimmed size in pixels.
+  final ui.Size sourceSize;
+
+  /// The trimmed region's top left inside [sourceSize], y down.
+  final ui.Offset offset;
+
+  /// Whether [region] holds the sprite turned a quarter clockwise.
+  final bool rotated;
+
+  /// The point at the node's origin, as fractions of [sourceSize] from the
+  /// bottom left.
+  final Vector2 pivot;
+
+  /// The edges kept from stretching by [SpriteDrawMode.sliced] and
+  /// [SpriteDrawMode.tiled], in pixels.
+  final EdgeInsets border;
+
+  /// The frame's name in its atlas, if any.
+  final String? name;
+
+  /// The trimmed region's size, unrotated.
+  ui.Size get trimmedSize => rotated
+      ? ui.Size(region.height, region.width)
+      : ui.Size(region.width, region.height);
+
+  /// Whether trimming removed any margin.
+  bool get trimmed => offset != ui.Offset.zero || trimmedSize != sourceSize;
+}
+
+/// How [Sprite2D] fills its [Sprite2D.size].
+///
+/// {@category 2D}
+enum SpriteDrawMode {
+  /// Stretches the whole frame.
+  simple,
+
+  /// Keeps the frame's border at its pixel size and stretches the middle,
+  /// for panels and buttons (nine-slice).
+  sliced,
+
+  /// Keeps the border and repeats the middle and edges at their pixel size,
+  /// cutting the last repetition short.
+  tiled,
+}
+
 /// Draws a region of a texture as a quad on its node's XY plane, in its
 /// canvas layer's order.
 ///
-/// It stands [size] units large, by default the region's pixels over
+/// It stands [size] units large, by default the frame's pixels over
 /// [pixelsPerUnit], with [pivot] (fractions of the size from the bottom
-/// left, y up) at the node's origin.
+/// left, y up) at the node's origin. A [frame] from an atlas brings its
+/// trim, rotation, pivot and border, and [drawMode] slices or tiles it.
 ///
 /// {@category 2D}
-// TODO(sprite2d-atlas): take an atlas frame carrying the region, pivot,
-// trim and nine-slice borders.
 class Sprite2D extends CanvasDrawable {
   /// Creates a sprite showing [region] of [texture] (in texels, top-left
   /// origin), or all of it.
@@ -32,6 +116,8 @@ class Sprite2D extends CanvasDrawable {
     this.filter = CanvasFilter.linear,
     this.straightAlpha = false,
     this.blending = MaterialBlending.normal,
+    this.drawMode = SpriteDrawMode.simple,
+    EdgeInsets border = EdgeInsets.zero,
   }) : region =
            region ??
            ui.Rect.fromLTWH(
@@ -41,7 +127,28 @@ class Sprite2D extends CanvasDrawable {
              texture.height.toDouble(),
            ),
        pivot = pivot ?? Vector2(0.5, 0.5),
-       color = color ?? Vector4(1, 1, 1, 1);
+       color = color ?? Vector4(1, 1, 1, 1),
+       _border = border;
+
+  /// Creates a sprite showing [frame], with its pivot unless [pivot] is
+  /// given.
+  Sprite2D.frame(
+    SpriteFrame frame, {
+    Vector2? pivot,
+    this.size,
+    this.pixelsPerUnit,
+    Vector4? color,
+    this.flipX = false,
+    this.flipY = false,
+    this.filter = CanvasFilter.linear,
+    this.straightAlpha = false,
+    this.blending = MaterialBlending.normal,
+    this.drawMode = SpriteDrawMode.simple,
+  }) : texture = frame.texture,
+       region = frame.region,
+       pivot = pivot ?? frame.pivot.clone(),
+       color = color ?? Vector4(1, 1, 1, 1),
+       _frame = frame;
 
   /// The texture drawn from.
   gpu.Texture texture;
@@ -49,11 +156,24 @@ class Sprite2D extends CanvasDrawable {
   /// The texels shown, top-left origin.
   ui.Rect region;
 
+  /// The atlas frame shown, or null for [region] of [texture] as is.
+  ///
+  /// Setting one takes its texture, region and pivot.
+  SpriteFrame? get frame => _frame;
+  SpriteFrame? _frame;
+  set frame(SpriteFrame? value) {
+    _frame = value;
+    if (value == null) return;
+    texture = value.texture;
+    region = value.region;
+    pivot = value.pivot.clone();
+  }
+
   /// The point at the node's origin, as fractions of [size] from the bottom
   /// left.
   Vector2 pivot;
 
-  /// The size in units, or null for the region's pixels over
+  /// The size in units, or null for the frame's pixels over
   /// [pixelsPerUnit].
   Vector2? size;
 
@@ -78,29 +198,40 @@ class Sprite2D extends CanvasDrawable {
   /// How the sprite combines with what its layer has drawn behind it.
   MaterialBlending blending;
 
+  /// How the sprite fills [size].
+  SpriteDrawMode drawMode;
+
+  /// The edges [drawMode] keeps from stretching, in pixels: the frame's
+  /// border when there is a frame.
+  EdgeInsets get border => _frame?.border ?? _border;
+  EdgeInsets _border = EdgeInsets.zero;
+  set border(EdgeInsets value) => _border = value;
+
+  ui.Size get _sourceSize =>
+      _frame?.sourceSize ?? ui.Size(region.width, region.height);
+
+  double get _ppu => pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
+
   /// The size in effect, in units.
   Vector2 get effectiveSize {
     final explicit = size;
     if (explicit != null) return explicit;
-    final ppu = pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
-    return Vector2(region.width / ppu, region.height / ppu);
+    final source = _sourceSize;
+    return Vector2(source.width / _ppu, source.height / _ppu);
   }
 
-  // The quad's bottom-left corner and size in local units.
+  // The untrimmed quad's bottom-left corner and size in local units.
   ({double x, double y, double width, double height}) _localQuad() {
-    final explicit = size;
-    final ppu = pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
-    final width = explicit?.x ?? region.width / ppu;
-    final height = explicit?.y ?? region.height / ppu;
+    final size = effectiveSize;
     return (
-      x: -pivot.x * width,
-      y: -pivot.y * height,
-      width: width,
-      height: height,
+      x: -pivot.x * size.x,
+      y: -pivot.y * size.y,
+      width: size.x,
+      height: size.y,
     );
   }
 
-  /// Covers its whole quad, transparent texels included.
+  /// Covers its whole untrimmed quad, transparent texels included.
   // TODO(canvas-pick-alpha): an option to skip texels below an alpha
   // threshold, from a CPU copy of the region's alpha.
   @override
@@ -114,38 +245,231 @@ class Sprite2D extends CanvasDrawable {
   @override
   @internal
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
-    final (x: x0, y: y0, :width, :height) = _localQuad();
+    final frame = _frame;
     final m = toLayer.storage;
     final tw = texture.width.toDouble();
     final th = texture.height.toDouble();
-    final left = region.left / tw;
-    final right = region.right / tw;
-    // The bottom-left corner samples the region's bottom row.
-    final bottom = region.bottom / th;
-    final top = region.top / th;
-    // The quad's edges and bottom-left corner in layer space.
-    records.add(
-      texture: texture,
-      filter: filter,
-      blendMode: ui.BlendMode.srcOver,
-      hasScissor: false,
-      axX: m[0] * width,
-      axY: m[1] * width,
-      ayX: m[4] * height,
-      ayY: m[5] * height,
-      originX: m[0] * x0 + m[4] * y0 + m[12],
-      originY: m[1] * x0 + m[5] * y0 + m[13],
-      u0: flipX ? right : left,
-      v0: flipY ? top : bottom,
-      u1: flipX ? left : right,
-      v1: flipY ? bottom : top,
-      r: color.x * modulate.x,
-      g: color.y * modulate.y,
-      b: color.z * modulate.z,
-      a: color.w * modulate.w,
-      flags: straightAlpha ? kQuadFlagStraightAlpha : 0,
-      // Normal blending is source over, so it shares runs with other content.
-      blending: blending == MaterialBlending.normal ? null : blending,
+    final rotated = frame?.rotated ?? false;
+    final r = color.x * modulate.x;
+    final g = color.y * modulate.y;
+    final b = color.z * modulate.z;
+    final a = color.w * modulate.w;
+    final flags = straightAlpha ? kQuadFlagStraightAlpha : 0;
+    // Normal blending is source over, so it shares runs with other content.
+    final runBlending = blending == MaterialBlending.normal ? null : blending;
+    layoutSpriteQuads(
+      region: region,
+      sourceSize: _sourceSize,
+      offset: frame?.offset ?? ui.Offset.zero,
+      rotated: rotated,
+      border: border,
+      drawMode: drawMode,
+      pivot: pivot,
+      size: effectiveSize,
+      pixelsPerUnit: _ppu,
+      flipX: flipX,
+      flipY: flipY,
+      emit: (x, y, width, height, ua, va, ub, vb) {
+        // The local edges and bottom-left corner in layer space.
+        var axX = m[0] * width, axY = m[1] * width;
+        var ayX = m[4] * height, ayY = m[5] * height;
+        // A rotated frame's first texel axis walks the sprite's height.
+        if (rotated) (axX, axY, ayX, ayY) = (ayX, ayY, axX, axY);
+        records.add(
+          texture: texture,
+          filter: filter,
+          blendMode: ui.BlendMode.srcOver,
+          hasScissor: false,
+          axX: axX,
+          axY: axY,
+          ayX: ayX,
+          ayY: ayY,
+          originX: m[0] * x + m[4] * y + m[12],
+          originY: m[1] * x + m[5] * y + m[13],
+          u0: ua / tw,
+          v0: va / th,
+          u1: ub / tw,
+          v1: vb / th,
+          r: r,
+          g: g,
+          b: b,
+          a: a,
+          flags: flags,
+          blending: runBlending,
+        );
+      },
     );
+  }
+}
+
+/// Lays out the quads a sprite draws, calling [emit] for each with its
+/// bottom-left corner and size in local units and the texels (in pixels of
+/// the texture, top-left origin) at its record's origin corner (ua, va) and
+/// opposite corner (ub, vb).
+///
+/// For a [rotated] frame the record's first edge runs up the quad and its
+/// second along it, since the texture holds the sprite turned a quarter
+/// clockwise; the texels follow that order.
+@internal
+void layoutSpriteQuads({
+  required ui.Rect region,
+  required ui.Size sourceSize,
+  required ui.Offset offset,
+  required bool rotated,
+  required EdgeInsets border,
+  required SpriteDrawMode drawMode,
+  required Vector2 pivot,
+  required Vector2 size,
+  required double pixelsPerUnit,
+  required bool flipX,
+  required bool flipY,
+  required void Function(
+    double x,
+    double y,
+    double width,
+    double height,
+    double ua,
+    double va,
+    double ub,
+    double vb,
+  )
+  emit,
+}) {
+  final quadX = -pivot.x * size.x;
+  final quadY = -pivot.y * size.y;
+  // Writes the local quad from (x, y), showing the part of the trimmed
+  // region from (u0, v0) to (u1, v1) as fractions from its bottom left, y
+  // up, before the flips.
+  void quad(
+    double x,
+    double y,
+    double width,
+    double height,
+    double u0,
+    double v0,
+    double u1,
+    double v1,
+  ) {
+    if (flipX) (u0, u1) = (1 - u0, 1 - u1);
+    if (flipY) (v0, v1) = (1 - v0, 1 - v1);
+    if (rotated) {
+      // Texel x grows up the sprite and texel y along it.
+      emit(
+        x,
+        y,
+        width,
+        height,
+        region.left + v0 * region.width,
+        region.top + u0 * region.height,
+        region.left + v1 * region.width,
+        region.top + u1 * region.height,
+      );
+    } else {
+      // Texel y grows down from the region's bottom row.
+      emit(
+        x,
+        y,
+        width,
+        height,
+        region.left + u0 * region.width,
+        region.bottom - v0 * region.height,
+        region.left + u1 * region.width,
+        region.bottom - v1 * region.height,
+      );
+    }
+  }
+
+  final slicing =
+      drawMode != SpriteDrawMode.simple && border != EdgeInsets.zero;
+  if (!slicing) {
+    // The trimmed region inside the untrimmed quad, in source pixels with y
+    // down, mirrored by the flips.
+    final trimmed = rotated
+        ? ui.Size(region.height, region.width)
+        : ui.Size(region.width, region.height);
+    var left = offset.dx, top = offset.dy;
+    if (flipX) left = sourceSize.width - left - trimmed.width;
+    if (flipY) top = sourceSize.height - top - trimmed.height;
+    final sx = size.x / sourceSize.width;
+    final sy = size.y / sourceSize.height;
+    quad(
+      quadX + left * sx,
+      quadY + (sourceSize.height - top - trimmed.height) * sy,
+      trimmed.width * sx,
+      trimmed.height * sy,
+      0,
+      0,
+      1,
+      1,
+    );
+    return;
+  }
+  // TODO(sprite2d-slice-packed): slice trimmed and rotated frames, mapping
+  // the border through the trim and the quarter turn.
+  assert(
+    !rotated &&
+        offset == ui.Offset.zero &&
+        sourceSize == ui.Size(region.width, region.height),
+    'Sliced and tiled sprites need an untrimmed, unrotated frame.',
+  );
+  final b = border;
+  final ppu = pixelsPerUnit;
+  // Borders keep their pixel size, shrinking together when the sprite is
+  // smaller than they are.
+  final fit = math.min(
+    1.0,
+    math.min(
+      size.x / math.max((b.left + b.right) / ppu, 1e-9),
+      size.y / math.max((b.top + b.bottom) / ppu, 1e-9),
+    ),
+  );
+  // Column edges left to right and row edges bottom to top, in local units
+  // and as source fractions.
+  final xs = [0.0, b.left / ppu * fit, size.x - b.right / ppu * fit, size.x];
+  final ys = [0.0, b.bottom / ppu * fit, size.y - b.top / ppu * fit, size.y];
+  final us = [
+    0.0,
+    b.left / sourceSize.width,
+    1 - b.right / sourceSize.width,
+    1.0,
+  ];
+  final vs = [
+    0.0,
+    b.bottom / sourceSize.height,
+    1 - b.top / sourceSize.height,
+    1.0,
+  ];
+  for (var row = 0; row < 3; row++) {
+    for (var column = 0; column < 3; column++) {
+      final width = xs[column + 1] - xs[column];
+      final height = ys[row + 1] - ys[row];
+      if (width <= 1e-9 || height <= 1e-9) continue;
+      // The source cell's size in units, which a tiled middle repeats.
+      final cellWidth = (us[column + 1] - us[column]) * sourceSize.width / ppu;
+      final cellHeight = (vs[row + 1] - vs[row]) * sourceSize.height / ppu;
+      final repeatX =
+          drawMode == SpriteDrawMode.tiled && column == 1 && cellWidth > 0;
+      final repeatY =
+          drawMode == SpriteDrawMode.tiled && row == 1 && cellHeight > 0;
+      final stepX = repeatX ? cellWidth : width;
+      final stepY = repeatY ? cellHeight : height;
+      for (var y = 0.0; y < height - 1e-9; y += stepY) {
+        final h = math.min(stepY, height - y);
+        for (var x = 0.0; x < width - 1e-9; x += stepX) {
+          final w = math.min(stepX, width - x);
+          final u0 = us[column], v0 = vs[row];
+          quad(
+            quadX + xs[column] + x,
+            quadY + ys[row] + y,
+            w,
+            h,
+            u0,
+            v0,
+            repeatX ? u0 + (us[column + 1] - u0) * w / stepX : us[column + 1],
+            repeatY ? v0 + (vs[row + 1] - v0) * h / stepY : vs[row + 1],
+          );
+        }
+      }
+    }
   }
 }

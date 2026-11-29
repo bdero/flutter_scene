@@ -206,6 +206,13 @@ final class CanvasRegistry {
   /// Whether there is any 2D content to draw.
   bool get isEmpty => drawables.isEmpty;
 
+  int _frame = 0;
+
+  /// Starts a frame: each layer builds its records the first time a pass
+  /// asks for them and reuses them for every other pass and view. Outside
+  /// frames records rebuild on every ask.
+  void beginFrame() => _frame++;
+
   /// Whether some drawable draws in an overlay layer.
   bool get hasOverlayContent => _hasContent(
     (layer) => layer == null || layer.space == CanvasSpace.overlay,
@@ -298,7 +305,8 @@ final class CanvasRegistry {
           ..space = CanvasSpace.overlay
           ..sceneReferred = false
           ..depthTest = false
-          ..alphaCutoff = null,
+          ..alphaCutoff = null
+          ..frame = _frame,
       );
     }
 
@@ -323,7 +331,8 @@ final class CanvasRegistry {
                   AlphaMode.blend => null,
                   AlphaMode.mask => layer.alphaCutoff,
                   AlphaMode.opaque => 0.0,
-                },
+                }
+          ..frame = _frame,
       );
     }
     if (!implicitAdded) addImplicit();
@@ -443,13 +452,18 @@ final class CanvasLayerView {
   /// for a layer that blends.
   double? alphaCutoff;
 
+  /// The canvas frame the view was made in, or 0 outside frames.
+  int frame = 0;
+
   static final Matrix4 _toLayer = Matrix4.zero();
   static final Matrix4 _layerInverse = Matrix4.zero();
 
   /// Walks the layer's order and rebuilds [records] from its drawables,
-  /// relative to the layer's node.
+  /// relative to the layer's node, unless they were built this frame.
   void collectRecords() {
+    if (frame != 0 && this.records.builtFrame == frame) return;
     final records = this.records..reset();
+    records.builtFrame = frame;
     final sorted = (order..collect(root)).sorted;
     if (sorted.isEmpty) return;
     // Records are relative to the layer's node, so its transform applies

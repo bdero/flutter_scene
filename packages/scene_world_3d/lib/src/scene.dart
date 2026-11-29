@@ -54,6 +54,7 @@ import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
 import 'light.dart';
+import 'canvas/canvas_encoder.dart' show CanvasEncoder;
 import 'canvas/canvas_shaders.dart'
     show
         canvasShaderLibraryLoad,
@@ -2982,6 +2983,7 @@ base class Scene implements SceneGraph {
     final holdFrame = pacingFrame && _canPresentHeldFrame(views, drawArea, dpr);
 
     _tickFrame();
+    _beginCanvasFrame();
 
     // A material waiting on the physical shaders would draw with the wrong
     // one, and one waiting on its interface check would draw a pairing that
@@ -3150,6 +3152,18 @@ base class Scene implements SceneGraph {
       isSceneHostInstalled ? sceneHost.paintingFrameTimeStamp : null,
     );
     return uniformTransients;
+  }
+
+  // Builds every 2D layer's records once for all of this frame's passes and
+  // views, then uploads the glyphs they added, before any pass opens.
+  void _beginCanvasFrame() {
+    final canvas = renderScene.canvas;
+    if (canvas.isEmpty || !canvasShadersReady()) return;
+    canvas.beginFrame();
+    for (final view in canvas.layersInDrawOrder()) {
+      view.collectRecords();
+    }
+    CanvasEncoder.prepare();
   }
 
   // Ticks the scene once for this frame unless update() already did.
@@ -3609,6 +3623,7 @@ base class Scene implements SceneGraph {
     final environmentMap = _resolveFrameEnvironment();
     final transientsBuffer = _beginFrameTransients();
     _tickFrame();
+    _beginCanvasFrame();
 
     if (_awaitingPhysicalResources || _awaitingStageInterfaces) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);

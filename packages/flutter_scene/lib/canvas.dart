@@ -4,7 +4,8 @@
 ///   y-sort and tree order.
 /// - [CanvasLayer] groups a subtree into one layer, drawn over the 3D view
 ///   or standing in the 3D world, viewed through a [Camera2D].
-/// - [Sprite2D] draws a texture region, [Text2D] a text layout, and
+/// - [Sprite2D] draws a texture region or a [SpriteFrame] from a
+///   [SpriteAtlas], whole, sliced or tiled, [Text2D] a text layout, and
 ///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
 ///   polygons and text.
 /// - [ScenePick2D] finds the 2D content under a point.
@@ -25,4 +26,5 @@ export 'src/canvas/node_2d.dart' show Node2D;
 export 'src/canvas/quad_records.dart' show CanvasFilter;
 export 'src/canvas/scene_canvas.dart'
     show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
-export 'src/canvas/sprite_2d.dart' show Sprite2D;
+export 'src/canvas/sprite_2d.dart' show Sprite2D, SpriteDrawMode, SpriteFrame;
+export 'src/canvas/sprite_atlas.dart' show SpriteAtlas;

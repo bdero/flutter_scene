@@ -228,6 +228,10 @@ final class QuadRecordList {
   double textContrast = 0;
   double textGamma = 1;
 
+  /// The canvas frame these records were built for, or 0 when they are not
+  /// tied to one (see `CanvasRegistry.beginFrame`).
+  int builtFrame = 0;
+
   /// Bumped on every change, so a consumer holding an upload can tell
   /// whether it is stale.
   int get version => _version;

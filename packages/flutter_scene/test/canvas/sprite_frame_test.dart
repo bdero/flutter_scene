@@ -1,0 +1,178 @@
+// ignore_for_file: implementation_imports
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:flutter_scene/src/canvas/sprite_2d.dart';
+import 'package:flutter_scene/src/canvas/sprite_atlas.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart';
+
+typedef _Quad = (
+  double,
+  double,
+  double,
+  double,
+  double,
+  double,
+  double,
+  double,
+);
+
+// The quads a sprite lays out, rounded to 1e-6.
+List<_Quad> _layout({
+  required ui.Rect region,
+  ui.Size? sourceSize,
+  ui.Offset offset = ui.Offset.zero,
+  bool rotated = false,
+  EdgeInsets border = EdgeInsets.zero,
+  SpriteDrawMode drawMode = SpriteDrawMode.simple,
+  required Vector2 size,
+  bool flipX = false,
+  bool flipY = false,
+}) {
+  double r(double v) => (v * 1e6).roundToDouble() / 1e6;
+  final quads = <_Quad>[];
+  layoutSpriteQuads(
+    region: region,
+    sourceSize:
+        sourceSize ??
+        (rotated
+            ? ui.Size(region.height, region.width)
+            : ui.Size(region.width, region.height)),
+    offset: offset,
+    rotated: rotated,
+    border: border,
+    drawMode: drawMode,
+    pivot: Vector2(0.5, 0.5),
+    size: size,
+    pixelsPerUnit: 100,
+    flipX: flipX,
+    flipY: flipY,
+    emit: (x, y, w, h, ua, va, ub, vb) =>
+        quads.add((r(x), r(y), r(w), r(h), r(ua), r(va), r(ub), r(vb))),
+  );
+  return quads;
+}
+
+void main() {
+  const region = ui.Rect.fromLTWH(10, 20, 30, 40);
+
+  test('a whole region spans the quad, texel rows bottom up', () {
+    expect(_layout(region: region, size: Vector2(0.3, 0.4)), [
+      (-0.15, -0.2, 0.3, 0.4, 10, 60, 40, 20),
+    ]);
+  });
+
+  test('a trimmed region sits where it was cut from, mirrored by flips', () {
+    const source = ui.Size(50, 60);
+    const offset = ui.Offset(5, 8);
+    // 5 pixels from the left and 60 - 8 - 40 = 12 from the bottom.
+    expect(
+      _layout(
+        region: region,
+        sourceSize: source,
+        offset: offset,
+        size: Vector2(0.5, 0.6),
+      ),
+      [(-0.2, -0.18, 0.3, 0.4, 10, 60, 40, 20)],
+    );
+    // Mirrored, the margin on the right (15 pixels) moves to the left and
+    // the texels run right to left.
+    expect(
+      _layout(
+        region: region,
+        sourceSize: source,
+        offset: offset,
+        size: Vector2(0.5, 0.6),
+        flipX: true,
+      ),
+      [(-0.1, -0.18, 0.3, 0.4, 40, 60, 10, 20)],
+    );
+  });
+
+  test('a rotated region walks texel x up the sprite', () {
+    // A 30 by 40 sprite stored turned as 40 by 30 texels.
+    expect(
+      _layout(
+        region: const ui.Rect.fromLTWH(0, 0, 40, 30),
+        rotated: true,
+        size: Vector2(0.3, 0.4),
+      ),
+      [(-0.15, -0.2, 0.3, 0.4, 0, 0, 40, 30)],
+    );
+  });
+
+  group('slicing', () {
+    const square = ui.Rect.fromLTWH(0, 0, 30, 30);
+    const border = EdgeInsets.all(10);
+
+    test('keeps the border at its pixel size', () {
+      final quads = _layout(
+        region: square,
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.5),
+      );
+      expect(quads, hasLength(9));
+      // The middle stretches between borders 0.1 units wide.
+      expect(quads[4], (-0.4, -0.15, 0.8, 0.3, 10, 20, 20, 10));
+      expect(quads[0], (-0.5, -0.25, 0.1, 0.1, 0, 30, 10, 20));
+    });
+
+    test('shrinks the border when the sprite is smaller than it', () {
+      final quads = _layout(
+        region: square,
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(0.1, 0.1),
+      );
+      // Only the corners remain, each half their pixel size.
+      expect(quads, hasLength(4));
+      expect(quads.every((q) => q.$3 == 0.05 && q.$4 == 0.05), isTrue);
+    });
+
+    test('tiles the middle, cutting the last tile short', () {
+      final quads = _layout(
+        region: square,
+        border: border,
+        drawMode: SpriteDrawMode.tiled,
+        size: Vector2(0.75, 0.3),
+      );
+      final middle = quads.where((q) => q.$2 == -0.05 && q.$4 == 0.1).toList();
+      // The left border, 0.55 of middle in tiles of 0.1, then the right
+      // border.
+      expect(middle.map((q) => q.$3), [
+        for (var i = 0; i < 6; i++) 0.1,
+        0.05,
+        0.1,
+      ]);
+      expect(middle[6].$5, 10);
+      expect(middle[6].$7, 15);
+    });
+  });
+
+  test('reads frames as TexturePacker and Aseprite write them', () {
+    final trimmed = readSpriteFrameJson({
+      'frame': {'x': 2, 'y': 4, 'w': 30, 'h': 40},
+      'rotated': true,
+      'trimmed': true,
+      'spriteSourceSize': {'x': 5, 'y': 8, 'w': 30, 'h': 40},
+      'sourceSize': {'w': 50, 'h': 60},
+      'pivot': {'x': 0.25, 'y': 0.75},
+    });
+    // Stored turned, so the region swaps the frame's size.
+    expect(trimmed.region, const ui.Rect.fromLTWH(2, 4, 40, 30));
+    expect(trimmed.rotated, isTrue);
+    expect(trimmed.sourceSize, const ui.Size(50, 60));
+    expect(trimmed.offset, const ui.Offset(5, 8));
+    // The pivot's y is flipped up.
+    expect(trimmed.pivot, Vector2(0.25, 0.25));
+
+    final sliced = readSpriteFrameJson({
+      'frame': {'x': 0, 'y': 0, 'w': 30, 'h': 30},
+      'scale9Borders': {'x': 10, 'y': 8, 'w': 12, 'h': 16},
+    });
+    expect(sliced.border, const EdgeInsets.fromLTRB(10, 8, 8, 6));
+    expect(sliced.pivot, isNull);
+  });
+}
