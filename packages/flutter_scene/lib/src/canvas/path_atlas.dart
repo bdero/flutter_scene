@@ -8,8 +8,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/render/frame_transients.dart'
-    show rendererSubmissions;
+import 'package:flutter_scene/src/texture/page_upload.dart';
 import 'package:flutter_scene/src/text/glyph_raster.dart';
 
 /// Pixels along each side of a path atlas page.
@@ -42,10 +41,14 @@ final class PathAtlasPage {
   final List<(int, int, int)> _shelves = []; // (y, height, next x)
   int _shelfTop = 0;
   int _lastUsed = 0;
-  // Rects rasterized since the last upload, as (x, y, width, height), and
-  // whether the page has been uploaded whole once.
-  final List<(int, int, int, int)> _dirty = [];
-  bool _uploaded = false;
+  // The whole page uploads once, so the texels around each path (which
+  // linear filtering reads at its edges) start clear, then only the rects
+  // rasterized since.
+  final PageUpload _upload = PageUpload(
+    kPathAtlasPageSize,
+    kPathAtlasPageSize,
+    4,
+  );
   gpu.Texture? _texture;
 
   /// The coverage at pixel ([x], [y]) of the page, from 0 to 255.
@@ -83,54 +86,7 @@ final class PathAtlasPage {
   /// The bytes the next upload sends: the whole page the first time, then
   /// only the rects rasterized since.
   @visibleForTesting
-  int get pendingUploadBytes {
-    if (!_uploaded) return _pixels.lengthInBytes;
-    var bytes = 0;
-    for (final (_, _, w, h) in _dirty) {
-      bytes += w * h * 4;
-    }
-    return bytes;
-  }
-
-  /// Copies the page's new pixels into [staging] from [offset], each
-  /// region's rows packed tight, and calls [copy] with where each region's
-  /// bytes start in [staging] and where they land on the page; returns the
-  /// offset past them. The whole page goes once, so the texels around each
-  /// path (which linear filtering reads at its edges) start clear, then
-  /// only the rects rasterized since.
-  @visibleForTesting
-  int stage(
-    Uint8List staging,
-    int offset,
-    void Function(int offset, int length, int x, int y, int width, int height)
-    copy,
-  ) {
-    if (!_uploaded) {
-      staging.setRange(offset, offset + _pixels.lengthInBytes, _pixels);
-      copy(
-        offset,
-        _pixels.lengthInBytes,
-        0,
-        0,
-        kPathAtlasPageSize,
-        kPathAtlasPageSize,
-      );
-      _uploaded = true;
-      _dirty.clear();
-      return offset + _pixels.lengthInBytes;
-    }
-    for (final (x, y, w, h) in _dirty) {
-      final start = offset;
-      for (var row = y; row < y + h; row++) {
-        final from = (row * kPathAtlasPageSize + x) * 4;
-        staging.setRange(offset, offset + w * 4, _pixels, from);
-        offset += w * 4;
-      }
-      copy(start, offset - start, x, y, w, h);
-    }
-    _dirty.clear();
-    return offset;
-  }
+  PageUpload get upload => _upload;
 }
 
 /// Paths rasterized at a scale with exact area coverage, cached by path,
@@ -236,7 +192,7 @@ final class PathAtlas {
       }
     }
     page
-      .._dirty.add((px, py, width, height))
+      .._upload.mark(px, py, width, height)
       .._lastUsed = _frame;
     return AtlasPath(
       page,
@@ -276,37 +232,8 @@ final class PathAtlas {
   /// them.
   void flush() {
     _frame++;
-    var total = 0;
-    for (final page in _pages) {
-      total += page.pendingUploadBytes;
-    }
-    if (total == 0) return;
-    final staging = Uint8List(total);
-    final buffer = gpu.gpuContext.createDeviceBuffer(
-      gpu.StorageMode.hostVisible,
-      total,
-    );
-    final commands = gpu.gpuContext.createCommandBuffer();
-    var offset = 0;
-    for (final page in _pages) {
-      offset = page.stage(
-        staging,
-        offset,
-        (start, length, x, y, width, height) => commands.copyBufferToTexture(
-          gpu.BufferView(buffer, offsetInBytes: start, lengthInBytes: length),
-          gpu.TextureRegion(
-            page.texture,
-            x: x,
-            y: y,
-            width: width,
-            height: height,
-          ),
-        ),
-      );
-    }
-    buffer
-      ..overwrite(ByteData.sublistView(staging))
-      ..flush();
-    rendererSubmissions.submit(commands);
+    uploadPages([
+      for (final page in _pages) (page._upload, page._pixels, page.texture),
+    ]);
   }
 }

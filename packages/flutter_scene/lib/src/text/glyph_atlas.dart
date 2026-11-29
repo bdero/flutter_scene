@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/texture/page_upload.dart';
 import 'package:flutter_scene/src/text/glyph_raster.dart';
 import 'package:scene_text/scene_text.dart';
 
@@ -52,10 +53,10 @@ final class AtlasPage {
     _shelves.clear();
     _shelfTop = 0;
     _pixels.fillRange(0, _pixels.length, 0);
-    _dirty = true;
+    _upload.resend();
   }
 
-  bool _dirty = true;
+  final PageUpload _upload = PageUpload(kAtlasPageSize, kAtlasPageSize, 1);
   gpu.Texture? _texture;
 
   /// Where a [width] by [height] rect fits, or null when the page is full.
@@ -78,19 +79,12 @@ final class AtlasPage {
 
   /// The page's texture, uploaded by [GlyphAtlas.flush].
   gpu.Texture get texture => _texture ??= gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
+    gpu.StorageMode.devicePrivate,
     kAtlasPageSize,
     kAtlasPageSize,
     format: gpu.PixelFormat.r8UNormInt,
+    enableRenderTargetUsage: false,
   );
-
-  // TODO(text-region-upload): upload only the rects added since the last
-  // upload once the web shims support region copies.
-  void _upload() {
-    if (!_dirty) return;
-    texture.overwrite(ByteData.sublistView(_pixels));
-    _dirty = false;
-  }
 }
 
 /// Glyphs rasterized with exact area coverage at fixed pixel sizes and
@@ -132,9 +126,9 @@ final class GlyphAtlas {
   /// records that draw from the atlas.
   void flush() {
     _frame++;
-    for (final page in _pages) {
-      page._upload();
-    }
+    uploadPages([
+      for (final page in _pages) (page._upload, page._pixels, page.texture),
+    ]);
   }
 
   /// The number of entries, empty glyphs included.
@@ -237,7 +231,7 @@ final class GlyphAtlas {
         );
       }
     }
-    page._dirty = true;
+    page._upload.mark(x, y, width, height);
     return AtlasGlyph(page, x, y, width, height, left, top);
   }
 }

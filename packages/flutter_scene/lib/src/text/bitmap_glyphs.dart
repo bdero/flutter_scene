@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/texture/page_upload.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// The size of a bitmap glyph page in pixels.
@@ -39,14 +40,14 @@ final class BitmapPage {
   final List<(int, int, int)> _shelves = []; // (y, height, next x)
   int _shelfTop = 0;
   int _lastUsed = 0;
-  bool _dirty = true;
+  final PageUpload _upload = PageUpload(kBitmapPageSize, kBitmapPageSize, 4);
   gpu.Texture? _texture;
 
   void _clear() {
     _shelves.clear();
     _shelfTop = 0;
     _pixels.fillRange(0, _pixels.length, 0);
-    _dirty = true;
+    _upload.resend();
   }
 
   (int, int)? _place(int width, int height) {
@@ -68,19 +69,12 @@ final class BitmapPage {
 
   /// The page's texture, uploaded by [BitmapGlyphCache.flush].
   gpu.Texture get texture => _texture ??= gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
+    gpu.StorageMode.devicePrivate,
     kBitmapPageSize,
     kBitmapPageSize,
     format: gpu.PixelFormat.r8g8b8a8UNormInt,
+    enableRenderTargetUsage: false,
   );
-
-  // TODO(text-region-upload): upload only the rects added since the last
-  // upload once the web shims support region copies.
-  void _upload() {
-    if (!_dirty) return;
-    texture.overwrite(ByteData.sublistView(_pixels));
-    _dirty = false;
-  }
 }
 
 /// Bitmap color glyphs, decoded from the strike a draw's size selects and
@@ -115,9 +109,9 @@ final class BitmapGlyphCache {
   /// records that draw bitmap glyphs.
   void flush() {
     _frame++;
-    for (final page in _pages) {
-      page._upload();
-    }
+    uploadPages([
+      for (final page in _pages) (page._upload, page._pixels, page.texture),
+    ]);
   }
 
   /// [glyph] of [face] for a draw at [ppem] device pixels per em, or null
@@ -174,7 +168,7 @@ final class BitmapGlyphCache {
         row * w * 4,
       );
     }
-    page!._dirty = true;
+    page!._upload.mark(x, y, w, h);
     return BitmapGlyph(page, x, y, w, h, image.extents);
   }
 

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/texture/page_upload.dart';
 import 'package:flutter_scene/src/text/glyph_curves.dart';
 import 'package:scene_text/scene_text.dart';
 
@@ -38,9 +39,11 @@ final class GlyphDataPage {
   Float32List _data = Float32List(kGlyphDataWidth * 16 * 4);
   int _used = 0;
   int _lastUsed = 0;
-  bool _dirty = false;
+  // The texels marked for upload, and what the texture of the current
+  // height has yet to receive.
+  int _marked = 0;
+  PageUpload? _upload;
   gpu.Texture? _texture;
-  int _textureRows = 0;
 
   /// The number of texels in use.
   int get texelCount => _used;
@@ -60,37 +63,40 @@ final class GlyphDataPage {
     }
     _data.setRange(location * 4, needed, texels);
     _used += texels.length ~/ 4;
-    _dirty = true;
     return location;
   }
 
   void _clear() {
     _data = Float32List(kGlyphDataWidth * 16 * 4);
     _used = 0;
-    _dirty = true;
+    _marked = 0;
   }
 
   /// The page's texture as of the last [CurveGlyphCache.flush].
   gpu.Texture get texture => _texture!;
 
-  // TODO(text-region-upload): copy only new rows with
-  // CommandBuffer.copyBufferToTexture once the web shims support regions,
-  // rather than rewriting the whole page.
-  void _upload() {
+  // What the next upload sends: the whole page into a new texture when its
+  // height changed, else the rows holding texels appended since. Rows
+  // already sent go again unchanged, so a frame in flight reads the same.
+  (PageUpload, Uint8List, gpu.Texture) _pending() {
     final rows = _data.length ~/ (kGlyphDataWidth * 4);
-    if (_texture == null || rows != _textureRows) {
+    var upload = _upload;
+    if (_texture == null || upload == null || upload.height != rows) {
       _texture = gpu.gpuContext.createTexture(
-        gpu.StorageMode.hostVisible,
+        gpu.StorageMode.devicePrivate,
         kGlyphDataWidth,
         rows,
         format: gpu.PixelFormat.r32g32b32a32Float,
+        enableRenderTargetUsage: false,
       );
-      _textureRows = rows;
-      _dirty = true;
+      upload = _upload = PageUpload(kGlyphDataWidth, rows, 16);
+    } else if (_used > _marked) {
+      final first = _marked ~/ kGlyphDataWidth;
+      final end = (_used + kGlyphDataWidth - 1) ~/ kGlyphDataWidth;
+      upload.mark(0, first, kGlyphDataWidth, end - first);
     }
-    if (!_dirty) return;
-    _texture!.overwrite(ByteData.sublistView(_data));
-    _dirty = false;
+    _marked = _used;
+    return (upload, Uint8List.sublistView(_data), _texture!);
   }
 }
 
@@ -149,18 +155,14 @@ final class CurveGlyphCache {
   /// the render pass that encodes records drawing glyph data.
   void flush() {
     _frame++;
-    for (final page in _pages) {
-      page._upload();
-    }
+    upload();
   }
 
   /// Uploads every page changed since its last upload, without starting a
   /// new frame. For drawers outside the canvas (text in the scene), which
   /// prepare before a render pass opens but do not pace eviction.
   void upload() {
-    for (final page in _pages) {
-      page._upload();
-    }
+    uploadPages([for (final page in _pages) page._pending()]);
   }
 
   /// Marks [page] drawn this frame.
