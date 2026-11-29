@@ -287,6 +287,7 @@ final class CanvasRenderer {
         depthStoreAction: gpu.StoreAction.dontCare,
       );
     }
+    records.refreshGradients();
     CanvasEncoder.prepare();
     final commandBuffer = _liveImages
         ? _frameCommands ??= gpu.gpuContext.createCommandBuffer()

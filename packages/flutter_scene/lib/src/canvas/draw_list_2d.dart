@@ -1269,19 +1269,7 @@ final class DrawList2D {
     );
     records.addShape(
       flags: flags,
-      gradientKind: gradient == null ? 0 : (gradient.radial ? 2 : 1),
-      gradientRow: gradient == null
-          ? 0
-          : GradientRamps.instance.rowOf(gradient),
-      gradientTileMode: gradient?.tileMode.index ?? 0,
-      gradientA: gradient?.a.dx ?? 0,
-      gradientB: gradient?.a.dy ?? 0,
-      gradientC: gradient == null
-          ? 0
-          : gradient.radial
-          ? gradient.radius
-          : gradient.b.dx,
-      gradientD: gradient == null || gradient.radial ? 0 : gradient.b.dy,
+      gradient: gradient,
       type: type,
       blendMode: _blendMode,
       hasScissor: s[o + 6] <= s[o + 8],

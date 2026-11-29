@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/material_blending.dart';
 import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
@@ -264,6 +265,28 @@ final class QuadRecordList {
   int get version => _version;
   int _version = 0;
 
+  // The gradient each gradient-filled shape record draws, by its first slot.
+  final List<CanvasGradient> _gradients = [];
+  final List<int> _gradientSlots = [];
+
+  /// Marks the gradient ramps this list draws as used this frame, re-baking
+  /// any whose row went to another gradient while the list held still. Call
+  /// each frame the list draws, before [GradientRamps.flush].
+  void refreshGradients() {
+    if (_gradients.isEmpty) return;
+    final ramps = GradientRamps.instance;
+    var changed = false;
+    for (var i = 0; i < _gradients.length; i++) {
+      final o = _gradientSlots[i] * kQuadRecordFloats + 25;
+      final row = ramps.rowOf(_gradients[i]).toDouble();
+      if (_data[o] != row) {
+        _data[o] = row;
+        changed = true;
+      }
+    }
+    if (changed) _version++;
+  }
+
   /// Empties the list, keeping its storage.
   void reset() {
     _length = 0;
@@ -274,6 +297,8 @@ final class QuadRecordList {
     _runCount = 0;
     _needsDepth = false;
     _overdrawDepth = 0;
+    _gradients.clear();
+    _gradientSlots.clear();
     _version++;
   }
 
@@ -304,6 +329,8 @@ final class QuadRecordList {
     if (source.isEmpty) return;
     final depthBase = _overdrawDepth;
     final src = source._data;
+    // The next of source's gradient records, which come in slot order.
+    var gradient = 0;
     for (var i = 0; i < source._runCount; i++) {
       final from = source._runs[i];
       if (from.count == 0) continue;
@@ -370,6 +397,16 @@ final class QuadRecordList {
             dst[w + 14] *= mb * ma;
             dst[w + 15] *= ma;
           case CanvasRecordKind.shape:
+            final slot = from.start + r * slots;
+            while (gradient < source._gradientSlots.length &&
+                source._gradientSlots[gradient] < slot) {
+              gradient++;
+            }
+            if (gradient < source._gradientSlots.length &&
+                source._gradientSlots[gradient] == slot) {
+              _gradients.add(source._gradients[gradient]);
+              _gradientSlots.add(_slots);
+            }
             // Straight alpha.
             dst[w + 8] *= mr;
             dst[w + 9] *= mg;
@@ -521,13 +558,7 @@ final class QuadRecordList {
     required double b,
     required double a,
     int flags = 0,
-    int gradientKind = 0,
-    int gradientRow = 0,
-    int gradientTileMode = 0,
-    double gradientA = 0,
-    double gradientB = 0,
-    double gradientC = 0,
-    double gradientD = 0,
+    CanvasGradient? gradient,
   }) {
     final run = _runFor(
       CanvasRecordKind.shape,
@@ -568,14 +599,20 @@ final class QuadRecordList {
     d[o + 21] = join.index.toDouble();
     d[o + 22] = strokeWidth == null ? 0 : 1;
     d[o + 23] = pixelMinimum.index.toDouble();
-    d[o + 24] = gradientKind.toDouble();
-    d[o + 25] = gradientRow.toDouble();
-    d[o + 26] = gradientTileMode.toDouble();
-    d[o + 27] = 0;
-    d[o + 28] = gradientA;
-    d[o + 29] = gradientB;
-    d[o + 30] = gradientC;
-    d[o + 31] = gradientD;
+    if (gradient == null) {
+      d.fillRange(o + 24, o + 32, 0);
+    } else {
+      _gradients.add(gradient);
+      _gradientSlots.add(_slots);
+      d[o + 24] = gradient.radial ? 2 : 1;
+      d[o + 25] = GradientRamps.instance.rowOf(gradient).toDouble();
+      d[o + 26] = gradient.tileMode.index.toDouble();
+      d[o + 27] = 0;
+      d[o + 28] = gradient.a.dx;
+      d[o + 29] = gradient.a.dy;
+      d[o + 30] = gradient.radial ? gradient.radius : gradient.b.dx;
+      d[o + 31] = gradient.radial ? 0 : gradient.b.dy;
+    }
     _length++;
     _slots += 2;
     run.count++;

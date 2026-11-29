@@ -137,6 +137,63 @@ void main() {
     ]);
   });
 
+  CanvasGradient numbered(int i) => CanvasGradient.linear(
+    ui.Offset.zero,
+    const ui.Offset(1, 0),
+    [ui.Color(0xFF000000 | i), _red],
+  );
+
+  test('a full texture gives away the least recently used row', () {
+    final ramps = GradientRamps.forTest();
+    final first = [
+      for (var i = 0; i < GradientRamps.initialRows; i++)
+        ramps.rowOf(numbered(i)),
+    ];
+    expect(first, List.generate(GradientRamps.initialRows, (i) => i));
+    for (var frame = 0; frame < 20; frame++) {
+      ramps.tick();
+      // Every row but the third stays in use.
+      for (var i = 0; i < GradientRamps.initialRows; i++) {
+        if (i != 2) ramps.rowOf(numbered(i));
+      }
+    }
+    final fresh = numbered(1000);
+    expect(ramps.rowOf(fresh), 2);
+    expect(identical(ramps.ownerOf(2), fresh), isTrue);
+    expect(ramps.rows, GradientRamps.initialRows);
+  });
+
+  test('a full texture in use grows rather than recolor a row', () {
+    final ramps = GradientRamps.forTest();
+    for (var i = 0; i < GradientRamps.initialRows; i++) {
+      ramps.rowOf(numbered(i));
+    }
+    ramps.tick();
+    expect(ramps.rowOf(numbered(5000)), GradientRamps.initialRows);
+    expect(ramps.rows, GradientRamps.initialRows * 2);
+    // The earlier rows keep their ramps.
+    expect(ramps.rowOf(numbered(7)), 7);
+  });
+
+  test('a list re-bakes a row given away while it held still', () {
+    final g = numbered(42);
+    final list = DrawList2D()
+      ..drawCircle(const ui.Offset(5, 5), 3, _red, gradient: g);
+    final row = list.records.data[25];
+    // As if the row went to another ramp and back to a new one.
+    list.records.data[25] = row + 1;
+    final version = list.records.version;
+    list.records.refreshGradients();
+    expect(list.records.data[25], row);
+    expect(list.records.version, isNot(version));
+    // Records copied into another list carry their gradient along.
+    final copy = QuadRecordList()
+      ..appendTransformed(list.records, a: 2, b: 0, c: 0, d: 2, tx: 0, ty: 0);
+    copy.data[25] = row + 1;
+    copy.refreshGradients();
+    expect(copy.data[25], row);
+  });
+
   test('a shape without a gradient writes none', () {
     final list = DrawList2D()
       ..drawCircle(const ui.Offset(5, 5), 3, const ui.Color(0xFFFFFFFF));

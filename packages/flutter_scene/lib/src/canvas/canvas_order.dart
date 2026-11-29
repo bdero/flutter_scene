@@ -602,7 +602,8 @@ final class CanvasLayerView {
     if (order.unchangedSinceBuild && !this.records.isEmpty) {
       this.records
         ..builtFrame = frame
-        ..motionStationary = true;
+        ..motionStationary = true
+        ..refreshGradients();
       return;
     }
     final records = this.records..reset();
@@ -629,7 +630,9 @@ final class CanvasLayerView {
         ..recordsWritten();
       if (trackMotion) _keepMotion(entry.drawable, start);
     }
-    records.motionStationary = !trackMotion;
+    records
+      ..motionStationary = !trackMotion
+      ..refreshGradients();
     order.markBuilt();
   }
 

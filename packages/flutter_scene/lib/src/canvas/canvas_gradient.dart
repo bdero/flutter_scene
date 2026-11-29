@@ -1,7 +1,9 @@
+import 'dart:collection';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal, listEquals;
+import 'package:flutter/foundation.dart'
+    show internal, listEquals, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 /// A linear or radial color gradient that fills [DrawList2D] shapes in
@@ -93,17 +95,37 @@ final class CanvasGradient {
     return colors.last;
   }
 
-  /// A key two gradients with the same ramp share.
+  /// Whether [other] bakes to the same ramp.
   @internal
   bool sameRamp(CanvasGradient other) =>
       listEquals(colors, other.colors) && listEquals(stops, other.stops);
+
+  /// A hash gradients with the same ramp share.
+  @internal
+  late final int rampHash = Object.hash(
+    Object.hashAll(colors),
+    stops == null ? null : Object.hashAll(stops!),
+  );
+
+  // The row this gradient was last found in, and that row's bake stamp then,
+  // so a gradient drawn every frame skips the lookup.
+  int _row = -1;
+  int _stamp = 0;
 }
 
 /// The texture every gradient's colors are baked into, one row of
 /// [width] texels a ramp, shared by all shape draws so they batch.
+///
+/// Rows unused for a few frames are given to new ramps once the texture is
+/// full, and it grows when every row is in use. A list holding a row that was
+/// given away re-bakes it (see [QuadRecordList.refreshGradients]).
 @internal
 final class GradientRamps {
   GradientRamps._();
+
+  /// Ramps independent of [instance], for tests.
+  @visibleForTesting
+  GradientRamps.forTest();
 
   /// The ramps every list uses.
   static final GradientRamps instance = GradientRamps._();
@@ -111,29 +133,98 @@ final class GradientRamps {
   /// Texels across a ramp.
   static const int width = 256;
 
-  /// Ramps the texture holds; past this it starts over.
-  static const int rows = 256;
+  /// Rows the texture starts with.
+  static const int initialRows = 256;
 
-  final List<CanvasGradient> _ramps = [];
-  final Uint8List _pixels = Uint8List(width * rows * 4);
+  /// Rows the texture grows to at most, past which a row in use is given
+  /// away.
+  static const int maxRows = 4096;
+
+  // Frames a row stays reserved after its last use, well past the frames a
+  // GPU holds in flight.
+  static const int _keepFrames = 16;
+
+  // Bake stamps, unique across instances.
+  static int _stamps = 0;
+
+  int _rows = initialRows;
+  int _used = 0;
+  int _clock = _keepFrames + 1;
+  List<CanvasGradient?> _owners = List.filled(initialRows, null);
+  Int32List _lastUse = Int32List(initialRows);
+  Int32List _rowStamps = Int32List(initialRows);
+  Uint8List _pixels = Uint8List(width * initialRows * 4);
+  final HashMap<CanvasGradient, int> _byRamp = HashMap(
+    equals: (a, b) => a.sameRamp(b),
+    hashCode: (g) => g.rampHash,
+  );
   gpu.Texture? _texture;
   bool _dirty = false;
 
   /// The texture, once something baked a ramp into it.
   gpu.Texture? get texture => _texture;
 
-  /// The row [gradient]'s ramp is in, baking it when new.
+  /// Rows the texture holds now.
+  int get rows => _rows;
+
+  /// The row [gradient]'s ramp is in, baking it when new, and marks it used
+  /// this frame.
   int rowOf(CanvasGradient gradient) {
-    for (var i = 0; i < _ramps.length; i++) {
-      if (identical(_ramps[i], gradient) || _ramps[i].sameRamp(gradient)) {
-        return i;
-      }
+    final cached = gradient._row;
+    if (cached >= 0 &&
+        cached < _used &&
+        _rowStamps[cached] == gradient._stamp) {
+      _lastUse[cached] = _clock;
+      return cached;
     }
-    // TODO(canvas-gradient-eviction): evict ramps not drawn lately instead
-    // of starting over, which recolors the rows lists already hold.
-    if (_ramps.length == rows) _ramps.clear();
-    final row = _ramps.length;
-    _ramps.add(gradient);
+    var row = _byRamp[gradient];
+    if (row == null) {
+      row = _claimRow();
+      _bake(row, gradient);
+    }
+    _lastUse[row] = _clock;
+    gradient
+      .._row = row
+      .._stamp = _rowStamps[row];
+    return row;
+  }
+
+  /// The gradient whose ramp [row] holds, if any.
+  CanvasGradient? ownerOf(int row) => row < _used ? _owners[row] : null;
+
+  /// Starts a new frame of row use. [flush] does this.
+  @visibleForTesting
+  void tick() => _clock++;
+
+  int _claimRow() {
+    if (_used < _rows) return _used++;
+    // The least recently used row past the frames in flight.
+    var oldest = -1;
+    for (var row = 0; row < _rows; row++) {
+      if (oldest < 0 || _lastUse[row] < _lastUse[oldest]) oldest = row;
+    }
+    if (_lastUse[oldest] >= _clock - _keepFrames && _rows < maxRows) {
+      _grow();
+      return _used++;
+    }
+    _byRamp.remove(_owners[oldest]);
+    return oldest;
+  }
+
+  void _grow() {
+    final rows = _rows * 2;
+    _owners = [..._owners, ...List<CanvasGradient?>.filled(_rows, null)];
+    _lastUse = Int32List(rows)..setAll(0, _lastUse);
+    _rowStamps = Int32List(rows)..setAll(0, _rowStamps);
+    _pixels = Uint8List(width * rows * 4)..setAll(0, _pixels);
+    _rows = rows;
+    _dirty = true;
+  }
+
+  void _bake(int row, CanvasGradient gradient) {
+    _owners[row] = gradient;
+    _byRamp[gradient] = row;
+    _rowStamps[row] = ++_stamps;
     for (var x = 0; x < width; x++) {
       // Texel centers span the ends exactly, as the shader samples them.
       final color = gradient.colorAt(x / (width - 1));
@@ -144,20 +235,23 @@ final class GradientRamps {
       _pixels[o + 3] = (color.a * 255).round();
     }
     _dirty = true;
-    return row;
   }
 
-  /// Uploads ramps baked since the last call. Call before opening a render
-  /// pass that draws them.
+  /// Starts a new frame and uploads ramps baked since the last call. Call
+  /// before opening a render pass that draws them.
   void flush() {
+    tick();
     if (!_dirty) return;
     _dirty = false;
-    final texture = _texture ??= gpu.gpuContext.createTexture(
-      gpu.StorageMode.hostVisible,
-      width,
-      rows,
-      format: gpu.PixelFormat.r8g8b8a8UNormInt,
-    );
+    var texture = _texture;
+    if (texture == null || texture.height != _rows) {
+      texture = _texture = gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        width,
+        _rows,
+        format: gpu.PixelFormat.r8g8b8a8UNormInt,
+      );
+    }
     texture.overwrite(ByteData.sublistView(_pixels));
   }
 }
