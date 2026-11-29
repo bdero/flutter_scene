@@ -24,6 +24,18 @@ scene.add(ambience);
 
 With no `AudioListener` mounted, the ears follow the scene's primary camera. Serialized `.fscene`/`.fsceneb` scenes containing `audioSource` components play through whichever engine the app mounts.
 
+## Low latency
+
+A new sound starts at the next mix buffer, up to about 46 ms late with the default 2048 frames. Turn on the render-ahead ring instead of shrinking the buffer, and it is heard about one device period later (about 12 ms with 512 frames). Native only.
+
+```dart
+scene.root.addComponent(
+  SoloudAudioEngine(renderAheadFrames: 2048, devicePeriodFrames: 512),
+);
+```
+
+For steady automatic fire, `engine.playRepeating(clip, every: ...)` starts each pass on its exact sample.
+
 ## Codec libraries
 
 The build hook downloads prebuilt Ogg, Vorbis, Opus, and FLAC libraries for the target on first build, so an app's first build needs network access. Offline builds and targets without prebuilts pick one of these under `hooks.user_defines.flutter_soloud` in the app's `pubspec.yaml` (the app's, not this package's).
