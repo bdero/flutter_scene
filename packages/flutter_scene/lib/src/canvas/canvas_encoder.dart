@@ -237,6 +237,10 @@ final class CanvasWorldDraw {
   /// Needs [alphaCutoff].
   bool linearDepth = false;
 
+  /// Whether to write the shadow map's light-space depth instead of color,
+  /// unblended. Needs [alphaCutoff].
+  bool shadow = false;
+
   /// Maps a layer-space point (x, y, 0, 1) to its planar view depth.
   final vm.Vector4 depthRow = vm.Vector4.zero();
 
@@ -264,6 +268,8 @@ final class CanvasEncoder {
       _library['CanvasQuadSceneCutoutFragment']!;
   static gpu.Shader get _depthFragmentShader =>
       _library['CanvasQuadDepthFragment']!;
+  static gpu.Shader get _shadowFragmentShader =>
+      _library['CanvasQuadShadowFragment']!;
   static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       _library['CanvasShapeFragment']!;
@@ -356,9 +362,12 @@ final class CanvasEncoder {
     if (records.isEmpty) return;
     final inWorld = world != null;
     final cutout = world?.alphaCutoff;
-    final linearDepth = world?.linearDepth ?? false;
+    final shadow = world?.shadow ?? false;
+    final linearDepth = (world?.linearDepth ?? false) || shadow;
     assert(!linearDepth || cutout != null, 'Only a cutout layer has depth.');
-    final quadFragment = linearDepth
+    final quadFragment = shadow
+        ? _shadowFragmentShader
+        : linearDepth
         ? _depthFragmentShader
         : switch ((world?.sceneReferred ?? false, cutout != null)) {
             (false, false) => _fragmentShader,
@@ -487,14 +496,20 @@ final class CanvasEncoder {
         );
         boundDepth = run.preventOverdraw;
       }
-      if (run.hasScissor) {
-        pass.setScissor(
-          _scissorFor(run, viewTransform, targetWidth, targetHeight),
-        );
-        boundScissor = true;
-      } else if (boundScissor) {
-        pass.setScissor(gpu.Scissor(width: targetWidth, height: targetHeight));
-        boundScissor = false;
+      // A shadow tile does not share the view's pixels, so it draws its
+      // casters unclipped.
+      if (!shadow) {
+        if (run.hasScissor) {
+          pass.setScissor(
+            _scissorFor(run, viewTransform, targetWidth, targetHeight),
+          );
+          boundScissor = true;
+        } else if (boundScissor) {
+          pass.setScissor(
+            gpu.Scissor(width: targetWidth, height: targetHeight),
+          );
+          boundScissor = false;
+        }
       }
       final stride =
           run.kind == CanvasRecordKind.quad ||

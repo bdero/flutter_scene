@@ -119,6 +119,7 @@ class CanvasLayer extends Component {
     this.alphaMode = AlphaMode.blend,
     this.alphaCutoff = 0.5,
     this.billboard = CanvasBillboard.none,
+    this.castsShadow = true,
   });
 
   /// Where this layer draws among the others, lowest first.
@@ -191,8 +192,6 @@ class CanvasLayer extends Component {
   /// write no depth. Overlay layers always blend.
   // TODO(canvas-world-cutout-kinds): cut out shapes and text too, with
   // cutout variants of their fragments and a depth prepass draw.
-  // TODO(canvas-world-cutout-shadows): cut out layers casting shadows, drawn
-  // into the shadow passes through each light's view.
   // TODO(canvas-world-velocity): motion vectors for cut out layers, so TAA
   // with object motion reprojects a moving sprite rather than smearing it.
   AlphaMode alphaMode;
@@ -200,6 +199,10 @@ class CanvasLayer extends Component {
   /// The alpha below which a sample of an [AlphaMode.mask] layer is
   /// discarded.
   double alphaCutoff;
+
+  /// Whether a cut out world layer casts shadows from lights that cast
+  /// them, shaped by its cutout. Blended layers never do.
+  bool castsShadow;
 
   /// Whether a world layer turns to face each camera it is seen through,
   /// about its node's origin and keeping its node's scale. Its node's own

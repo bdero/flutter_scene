@@ -137,6 +137,7 @@ final class CanvasWorldLayers {
     final draw = _draw
       ..sceneReferred = _sceneReferred
       ..linearDepth = false
+      ..shadow = false
       ..depthCompare = view.depthTest
           ? depthRasterOf(camera).nearerOrEqual
           : gpu.CompareFunction.always
@@ -197,6 +198,60 @@ bool encodeCanvasWorld(
   return drew;
 }
 
+/// Draws [renderScene]'s shadow-casting cut out world layers into a shadow
+/// [pass] through a light's [lightMatrix], writing light-space depth where
+/// they are opaque. Billboards face [camera], the view they are drawn for,
+/// so shadows match what it sees. Returns whether anything drew, leaving the
+/// canvas's bindings in the pass.
+// TODO(canvas-shadow-scissor): clip shadow casters to their runs' scissors,
+// which are in view pixels the shadow tiles do not share.
+bool encodeCanvasWorldShadow(
+  gpu.RenderPass pass, {
+  required RenderScene renderScene,
+  required Camera camera,
+  required Matrix4 lightMatrix,
+  required TransientWriter uniforms,
+}) {
+  if (!renderScene.canvas.hasShadowCasters || !canvasShadersReady()) {
+    return false;
+  }
+  final bound = camera is ViewportBoundCamera ? camera : null;
+  final viewportSize = bound?.projection.viewportSize ?? ui.Size.zero;
+  final draw = _draw
+    ..depthCompare = gpu.CompareFunction.lessEqual
+    ..depthWrite = true
+    ..colorWrite = true
+    ..sceneReferred = false
+    ..linearDepth = false
+    ..shadow = true;
+  var drew = false;
+  for (final view in renderScene.canvas.layersInDrawOrder()) {
+    if (!view.castsShadow || view.alphaCutoff == null) continue;
+    view.collectRecords();
+    if (view.records.isEmpty) continue;
+    canvasWorldTransform(
+      _transform,
+      view,
+      lightMatrix,
+      viewportSize: viewportSize,
+      camera: camera,
+    );
+    draw.alphaCutoff = view.alphaCutoff;
+    _encoder.encode(
+      pass,
+      view.records,
+      viewTransform: _transform,
+      targetWidth: 1,
+      targetHeight: 1,
+      uniforms: uniforms,
+      world: draw,
+    );
+    drew = true;
+  }
+  draw.shadow = false;
+  return drew;
+}
+
 /// Draws [renderScene]'s scene-referred cut out world layers into the depth
 /// prepass's [pass], whose target is [targetSize] pixels large, writing the
 /// planar view depth, normal and roughness the prepass shaders write, so
@@ -235,7 +290,8 @@ bool encodeCanvasWorldLinearDepth(
     ..depthWrite = true
     ..colorWrite = true
     ..sceneReferred = true
-    ..linearDepth = true;
+    ..linearDepth = true
+    ..shadow = false;
   var drew = false;
   for (final view in renderScene.canvas.worldLayersInDrawOrder(
     sceneReferred: true,

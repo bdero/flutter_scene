@@ -3084,6 +3084,129 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // A cut out layer lying flat above the ground casts a shadow shaped by its
+  // cutout: its opaque half shades the ground and its transparent half does
+  // not, and none falls when it casts none. Runs alone with
+  // SMOKE_ONLY=canvas_shadow.
+  testWidgets('cut out world layers cast cutout shadows', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_shadow')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // Opaque on the left, transparent on the right.
+    final half =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          2,
+          1,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(
+            Uint8List.fromList([40, 170, 160, 255, 0, 0, 0, 0]),
+          ),
+        );
+    final scene = Scene();
+    scene.add(
+      Node()..addComponent(
+        DirectionalLightComponent.aimed(
+          DirectionalLight(castsShadow: true, shadowMaxDistance: 20),
+          vm.Vector3(0.6, -1, 0),
+        ),
+      ),
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 4, depth: 4),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.78, 0.78, 0.80, 1.0)
+            ..metallicFactor = 0.0
+            ..roughnessFactor = 0.9
+            ..vertexColorWeight = 0.0,
+        ),
+      ),
+    );
+    // Lying flat a unit up, facing the sky.
+    final layer = CanvasLayer(
+      space: CanvasSpace.world,
+      sceneReferred: true,
+      alphaMode: AlphaMode.mask,
+    );
+    scene.add(
+      Node(
+          localTransform: vm.Matrix4.translationValues(0, 1, 0)
+            ..rotateX(-math.pi / 2),
+        )
+        ..addComponent(layer)
+        ..add(
+          Node2D()..addComponent(
+            Sprite2D(
+              half,
+              size: vm.Vector2(1.0, 0.6),
+              filter: CanvasFilter.nearest,
+            ),
+          ),
+        ),
+    );
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 4, 3),
+      target: vm.Vector3.zero(),
+    );
+
+    Future<List<double>> lumas() async {
+      final (rgba, width, height) = await _captureView(
+        tester,
+        scene,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      double luma(double x, double z) {
+        final clip = viewProjection.transform(vm.Vector4(x, 0, z, 1));
+        final px = ((clip.x / clip.w + 1) / 2 * width).floor();
+        final py = ((1 - clip.y / clip.w) / 2 * height).floor();
+        final o = (py * width + px) * 4;
+        return 0.2126 * rgba.getUint8(o) +
+            0.7152 * rgba.getUint8(o + 1) +
+            0.0722 * rgba.getUint8(o + 2);
+      }
+
+      // The sun leans 0.6 a unit toward +x, so the opaque half's shadow
+      // falls on x from 0.1 to 0.6 and the clear half's would from 0.6 to
+      // 1.1; open ground far from both for reference.
+      return [luma(0.35, 0), luma(0.85, 0), luma(-1.3, 0.8)];
+    }
+
+    final casting = await lumas();
+    layer.castsShadow = false;
+    final notCasting = await lumas();
+    final mismatches = <String>[];
+    final [shaded, clear, open] = casting;
+    // The environment's ambient light keeps a shadow fairly bright, so the
+    // shaded ground is compared with the same spot when nothing casts.
+    if (shaded > notCasting[0] - 12) {
+      mismatches.add('no shadow ($shaded, ${notCasting[0]} without)');
+    }
+    if (clear < 0.9 * open) mismatches.add('clear half shades ($clear)');
+    if (notCasting[0] < 0.9 * notCasting[2]) {
+      mismatches.add('shadow without casting (${notCasting[0]})');
+    }
+    debugPrint(
+      'SMOKE canvas_shadow: casting $casting not casting $notCasting '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   testWidgets('pixel snapping moves 2D and 3D content in whole pixels', (
     tester,
   ) async {

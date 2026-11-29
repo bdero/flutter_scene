@@ -318,6 +318,16 @@ final class CanvasRegistry {
     (layer) => layer == null || layer.space == CanvasSpace.overlay,
   );
 
+  /// Whether some drawable draws in a cut out world layer that casts
+  /// shadows.
+  bool get hasShadowCasters => _hasContent(
+    (layer) =>
+        layer != null &&
+        layer.space == CanvasSpace.world &&
+        layer.alphaMode != AlphaMode.blend &&
+        layer.castsShadow,
+  );
+
   /// Whether some drawable draws in a world layer of the given color
   /// contract, and when [cutout] is given, one that is cut out (see
   /// [CanvasLayer.alphaMode]) or one that blends.
@@ -407,6 +417,7 @@ final class CanvasRegistry {
           ..depthTest = false
           ..alphaCutoff = null
           ..billboard = CanvasBillboard.none
+          ..castsShadow = false
           ..frame = _frame,
       );
     }
@@ -436,6 +447,10 @@ final class CanvasRegistry {
           ..billboard = layer.space == CanvasSpace.world
               ? layer.billboard
               : CanvasBillboard.none
+          ..castsShadow =
+              layer.space == CanvasSpace.world &&
+              layer.alphaMode != AlphaMode.blend &&
+              layer.castsShadow
           ..frame = _frame,
       );
     }
@@ -558,6 +573,9 @@ final class CanvasLayerView {
 
   /// How a world layer turns toward the camera.
   CanvasBillboard billboard = CanvasBillboard.none;
+
+  /// Whether a cut out world layer casts shadows.
+  bool castsShadow = false;
 
   /// The canvas frame the view was made in, or 0 outside frames.
   int frame = 0;

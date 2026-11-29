@@ -5112,11 +5112,7 @@ base class Scene implements SceneGraph {
           spotShadows: spotShadowFrame,
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,
-          directionalFilter:
-              light?.shadowFilter ?? DirectionalShadowFilter.rotatedPoisson,
-          directionalSoftness: light?.shadowSoftness ?? 0.0,
-          hasColoredShadowCasters: useColoredShadowTransmission,
-          onDemandStaticOnly: onDemandShadows,
+          canvasCamera: camera,
           shared:
               groupShadows?.atlas ??
               (cascades.isEmpty &&
