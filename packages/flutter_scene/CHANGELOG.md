@@ -27,6 +27,7 @@
 * A GLB's images referenced by relative URI load through `resolveUri` on `Node.fromGlbBytes`, `Node.fromGlbAsset`, and `importGlb`, instead of falling back to the placeholder.
 * Depth of field samples depth with nearest filtering, so it no longer reads zero depth on devices that cannot filter 32-bit float textures.
 * `GltfTextureResolver` (`resolveTexture` on the runtime importers) supplies the texture for a glTF's external image, so an app can share one texture across models.
+* Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
 * God rays no longer misread the sun's shadow past a cascade's depth range or bleed across shadow atlas tiles.
 * God rays move the cascade transforms out of the raymarch loop, about 9% faster at the default step count.
 * Ambient occlusion on a very small view no longer reads and writes the same depth mip in one pass.
