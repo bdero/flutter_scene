@@ -2,9 +2,18 @@
 
 Starting with 0.25, flutter_scene uses a right-handed world, the same convention as `vector_math` and glTF. `+X` is right, `+Y` is up, and `+Z` points toward you. Cameras, lights, and `Node.forward` now point along local `-Z`.
 
-If your code places objects, rotates them, or sets up cameras with hand-written coordinates, you'll see your scene flipped left to right after you upgrade. If you load your scenes from `.fscene` files, flutter_scene converts them for you.
+> [!WARNING]
+> Your app will still compile after you upgrade, and nothing will tell you that something changed. If your code places objects, rotates them, or sets up cameras with hand-written coordinates, your scene will come out flipped left to right. After upgrading, look for
+>
+> - text and other textures that read backward,
+> - the `A` and `D` keys or mouse look turning the wrong way,
+> - lights and shadows coming from the opposite side,
+> - glTF models you turned to face the camera now facing away from it,
+> - saved camera angles pointing somewhere else.
+>
+> If you load your scenes from `.fscene` files, flutter_scene converts them for you.
 
-## Why I changed it
+## Why we changed it
 
 ### vector_math assumes a right-handed world
 
@@ -29,7 +38,7 @@ I don't know for sure why the agents kept making this mistake. I've seen them wr
 
 ![A sign built by agent-written code reads mirrored in 0.24 and correctly in 0.25.](doc/migrating_to_0_25/mirrored_text.svg)
 
-### I did the same thing in 0.23
+### We did the same thing in 0.23
 
 In 0.23 I switched front faces from clockwise to counter-clockwise. Clockwise winding came from the engine flutter_scene grew out of, and almost no other renderer uses it. Once people started generating flutter_scene code with agents, many of the demos they shared had inside-out geometry. I'm much more confident about the cause in that case. Nearly every renderer the agents learned from used counter-clockwise winding, and they'd seen almost no clockwise code.
 
