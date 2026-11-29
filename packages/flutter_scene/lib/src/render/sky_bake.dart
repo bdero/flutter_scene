@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -52,15 +53,51 @@ const List<String> _faceSamplerNames = [
   'face_nz',
 ];
 
-gpu.Texture _hdrRenderTarget(int width, int height) {
+gpu.Texture _hdrRenderTarget(int width, int height, {int mipLevelCount = 1}) {
   return gpu.gpuContext.createTexture(
     gpu.StorageMode.devicePrivate,
     width,
     height,
     format: gpu.PixelFormat.r16g16b16a16Float,
+    mipLevelCount: mipLevelCount,
     enableRenderTargetUsage: true,
     enableShaderReadUsage: true,
   );
+}
+
+// Matches Texture.fullMipCount (floor(log2(min(w, h)))), the upper bound
+// createTexture accepts for mipLevelCount.
+int _maxEquirectMipLevels(int size) {
+  var levels = 1;
+  while ((1 << (levels + 1)) <= size) {
+    levels++;
+  }
+  return levels;
+}
+
+// Allocates the assembled equirect with a full mip chain where the backend can
+// render and sample mips, so the radiance cube prefilter can run filtered
+// importance sampling over sharp HDR light sources.
+gpu.Texture _createEquirectTarget(int equirectWidth) {
+  final height = equirectWidth ~/ 2;
+  final mipCount = EnvironmentMap.mipRadianceLayoutSupported
+      ? _maxEquirectMipLevels(math.min(equirectWidth, height))
+      : 1;
+  return _hdrRenderTarget(equirectWidth, height, mipLevelCount: mipCount);
+}
+
+List<gpu.Texture>? _createEquirectMipStages(gpu.Texture equirect) {
+  final mipCount = equirect.mipLevelCount;
+  if (mipCount <= 1) return null;
+  final stages = <gpu.Texture>[];
+  var w = equirect.width;
+  var h = equirect.height;
+  for (var level = 0; level < mipCount; level++) {
+    stages.add(_hdrRenderTarget(w, h));
+    w = math.max(1, w >> 1);
+    h = math.max(1, h >> 1);
+  }
+  return stages;
 }
 
 // The cube-seam overscan factor for an [n] x [n] face: the face is rendered
@@ -156,15 +193,56 @@ void _renderFace(
   rendererSubmissions.submit(commandBuffer);
 }
 
+final gpu.SamplerOptions _equirectLinearWrap = gpu.SamplerOptions(
+  minFilter: gpu.MinMagFilter.linear,
+  magFilter: gpu.MinMagFilter.linear,
+  widthAddressMode: gpu.SamplerAddressMode.repeat,
+  heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+);
+
+void _blitEquirectLevel(
+  gpu.CommandBuffer commandBuffer,
+  gpu.Texture source,
+  gpu.Texture target, {
+  int mipLevel = 0,
+}) {
+  final pass = commandBuffer.createRenderPass(
+    gpu.RenderTarget.singleColor(
+      gpu.ColorAttachment(texture: target, mipLevel: mipLevel),
+    ),
+  );
+  final vertexShader = baseShaderLibrary['FullscreenVertex']!;
+  final copyShader = baseShaderLibrary['CopyFragment']!;
+  pass.bindPipeline(resolvePipeline(vertexShader, copyShader));
+  pass.setColorBlendEnable(false);
+  pass.setCullMode(gpu.CullMode.none);
+  pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+  bindVertexBufferCompat(pass, _quadView, 6);
+  pass.bindTexture(
+    copyShader.cachedUniformSlot('source_texture'),
+    source,
+    sampler: _equirectLinearWrap,
+  );
+  drawCompat(pass, 6);
+}
+
 void _assembleEquirect(
   List<gpu.Texture> faces,
   gpu.Texture equirect,
-  int faceResolution,
-) {
+  int faceResolution, {
+  List<gpu.Texture>? mipStages,
+}) {
+  final mipCount = equirect.mipLevelCount;
+  final stages = mipCount > 1
+      ? (mipStages ?? _createEquirectMipStages(equirect)!)
+      : null;
   final commandBuffer = gpu.gpuContext.createCommandBuffer();
   final pass = commandBuffer.createRenderPass(
     gpu.RenderTarget.singleColor(
-      gpu.ColorAttachment(texture: equirect, clearValue: Vector4.zero()),
+      gpu.ColorAttachment(
+        texture: stages != null ? stages[0] : equirect,
+        clearValue: Vector4.zero(),
+      ),
     ),
   );
   final vertexShader = baseShaderLibrary['FullscreenVertex']!;
@@ -194,6 +272,22 @@ void _assembleEquirect(
     uniformTransients.emplace(ByteData.sublistView(faceInfo)),
   );
   drawCompat(pass, 6);
+
+  // Populate every mip level through single-mip staging textures so no pass
+  // reads and writes equirect simultaneously or triggers implicit LOD > 0
+  // against uninitialized levels.
+  if (stages != null) {
+    _blitEquirectLevel(commandBuffer, stages[0], equirect, mipLevel: 0);
+    for (var level = 1; level < mipCount; level++) {
+      _blitEquirectLevel(commandBuffer, stages[level - 1], stages[level]);
+      _blitEquirectLevel(
+        commandBuffer,
+        stages[level],
+        equirect,
+        mipLevel: level,
+      );
+    }
+  }
   rendererSubmissions.submit(commandBuffer);
 }
 
@@ -258,7 +352,7 @@ void _projectSh(gpu.Texture equirect, gpu.Texture sh) {
     _renderFace(source, noEnvironment, forward, up, face, faceResolution);
     faces.add(face);
   }
-  final equirect = _hdrRenderTarget(equirectWidth, equirectWidth ~/ 2);
+  final equirect = _createEquirectTarget(equirectWidth);
   _assembleEquirect(faces, equirect, faceResolution);
   final sh = _createShTarget();
   _projectSh(equirect, sh);
@@ -301,7 +395,7 @@ EnvironmentMap buildEnvironmentFromFaces(
   bool specularOnly = false,
   gpu.Texture? fallbackDiffuseSh,
 }) {
-  final equirect = _hdrRenderTarget(equirectWidth, equirectWidth ~/ 2);
+  final equirect = _createEquirectTarget(equirectWidth);
   _assembleEquirect(faces, equirect, faceResolution);
   final gpu.Texture sh;
   if (specularOnly) {
@@ -385,6 +479,7 @@ final List<List<({int face, int band})>> skyBakeCubePrefilterSteps = () {
 class SkyBakeJob {
   List<gpu.Texture>? _faces;
   gpu.Texture? _equirect;
+  List<gpu.Texture>? _equirectMipStages;
   final List<gpu.Texture?> _atlases = [null, null];
   final List<gpu.Texture?> _shs = [null, null];
   int _writeIndex = 0;
@@ -417,7 +512,8 @@ class SkyBakeJob {
         for (var i = 0; i < 6; i++)
           _hdrRenderTarget(faceResolution, faceResolution),
       ];
-      _equirect = _hdrRenderTarget(equirectWidth, equirectWidth ~/ 2);
+      _equirect = _createEquirectTarget(equirectWidth);
+      _equirectMipStages = _createEquirectMipStages(_equirect!);
     }
     _useCube = EnvironmentMap.effectiveMipRadianceLayout;
     _writeIndex = 1 - _writeIndex;
@@ -447,7 +543,12 @@ class SkyBakeJob {
         _faceResolution,
       );
     } else if (step == _equirectStep) {
-      _assembleEquirect(_faces!, _equirect!, _faceResolution);
+      _assembleEquirect(
+        _faces!,
+        _equirect!,
+        _faceResolution,
+        mipStages: _equirectMipStages,
+      );
     } else if (step < _shStep) {
       final index = step - _firstBandStep;
       if (_useCube) {

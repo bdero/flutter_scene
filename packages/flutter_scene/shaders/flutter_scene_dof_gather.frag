@@ -27,8 +27,7 @@ out vec4 frag_color;
 void main() {
   vec4 center = texture(coc_color, v_uv);
   bool bgOnly = gather_info.params0.w > 0.5;
-  vec2 near = bgOnly ? vec2(0.0) : texture(near_coc, v_uv).rg;
-  float nearC = near.r;
+  float nearC = bgOnly ? 0.0 : texture(near_coc, v_uv).r;
   float ownNear = bgOnly ? 0.0 : max(-center.a, 0.0);
   float farC = max(center.a, 0.0);
   float radius = max(nearC, farC);
@@ -42,6 +41,18 @@ void main() {
     float totalTaps = max(float(pairs * 2), 1.0);
     float farLimit = max(farC, 1.0) * 2.0;
 
+    // Static screen-space interleaved gradient noise breaks up coherent spiral
+    // rings across neighboring pixels without flickering or distorting
+    // polygonal aperture shapes.
+    float ign = fract(
+        52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float invRootTaps = inversesqrt(totalTaps);
+    float jitterAngle = (ign - 0.5) * 0.45 * invRootTaps;
+    float ca = cos(jitterAngle);
+    float sa = sin(jitterAngle);
+    mat2 jitterRot = mat2(ca, -sa, sa, ca);
+    float radialScale = clamp(1.0 - ign * 0.85 * invRootTaps, 0.75, 1.0);
+
     // Separate far and near fields so blurred foreground silhouettes feather
     // smoothly over the background instead of saturating to opaque coverage.
     float farSeed = (center.a >= 0.0 && (!bgOnly || center.a >= 0.5)) ? 1.0 : 0.0;
@@ -52,12 +63,15 @@ void main() {
     vec3 nearAccum = center.rgb * ownNearPresence;
     float nearWeight = ownNearPresence;
     float nearCoverageSum = 0.0;
+    vec3 behindAccum = vec3(0.0);
+    float behindWeight = 0.0;
 
     for (int i = 0; i < 24; i++) {
       if (i >= pairs) break;
       vec4 pair = gather_info.taps[i];
       for (int j = 0; j < 2; j++) {
-        vec2 k = (j == 0) ? pair.xy : pair.zw;
+        vec2 rawK = (j == 0) ? pair.xy : pair.zw;
+        vec2 k = (jitterRot * rawK) * radialScale;
         float dist = length(k) * radius;
         vec2 uv = v_uv + k * radius * texel;
         vec4 s = texture(coc_color, uv);
@@ -67,10 +81,19 @@ void main() {
           float presence = smoothstep(0.25, 1.5, sNear);
           float nw = smoothstep(dist - 1.0, dist + 1.0, sNear) * presence;
           float ratio = radius / max(sNear, 1.0);
-          float areaWeight = clamp(ratio * ratio, 1.0, 8.0);
+          float areaWeight = clamp(ratio * ratio, 1.0, 4.0);
           nearAccum += s.rgb * nw;
           nearWeight += nw;
           nearCoverageSum += nw * areaWeight;
+
+          // Collect non-foreground taps for pixels inside a defocused
+          // foreground rim so the uncovered fraction of the aperture disc
+          // blends smoothly with the background instead of clamping opaque.
+          float bgPresence = 1.0 - presence;
+          if (ownNear > 0.25 && bgPresence > 0.0) {
+            behindAccum += s.rgb * bgPresence;
+            behindWeight += bgPresence;
+          }
         }
 
         if (farC > 0.25 && s.a >= 0.0 && (!bgOnly || s.a >= 0.5)) {
@@ -86,15 +109,28 @@ void main() {
     float farAlpha = smoothstep(0.25, 1.5, farC);
 
     vec3 nearColor = nearWeight > 1e-4 ? nearAccum / nearWeight : center.rgb;
-    float reachGate = smoothstep(0.0, 1.5, near.g);
-    float nearAlpha = bgOnly
+    // Physical aperture coverage across foreground silhouettes. Deep inside a
+    // foreground object nearTapAlpha is 1; at the geometric silhouette ~half
+    // the aperture disc overlaps the background, so both sides of the edge
+    // meet smoothly at ~50% foreground + ~50% background without leaking the
+    // sharp unblurred foreground cutout.
+    float nearTapAlpha = bgOnly
         ? 0.0
-        : clamp(nearCoverageSum / totalTaps, 0.0, 1.0) * reachGate;
+        : clamp(nearCoverageSum / totalTaps, 0.0, 1.0);
+    float behindAlpha = bgOnly
+        ? 0.0
+        : max(ownNearPresence - nearTapAlpha, 0.0);
+    vec3 behindColor = behindWeight > 1e-4
+        ? behindAccum / behindWeight
+        : nearColor;
+    vec3 nearLayerRgb = nearColor * nearTapAlpha + behindColor * behindAlpha;
+    float nearLayerAlpha = clamp(nearTapAlpha + behindAlpha, 0.0, 1.0);
 
     // Premultiplied near-over-far composite; full-res composite blends the
     // remainder with the sharp scene color.
-    vec3 outRgb = nearColor * nearAlpha + (1.0 - nearAlpha) * (farColor * farAlpha);
-    float outAlpha = nearAlpha + (1.0 - nearAlpha) * farAlpha;
+    vec3 outRgb =
+        nearLayerRgb + (1.0 - nearLayerAlpha) * (farColor * farAlpha);
+    float outAlpha = nearLayerAlpha + (1.0 - nearLayerAlpha) * farAlpha;
     frag_color = vec4(outRgb, outAlpha);
   }
 }
