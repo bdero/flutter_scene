@@ -96,6 +96,8 @@ final MapValue _defaultAttenuation = _encodeAttenuation(AudioAttenuation());
 // (an audio ResourceSpec mirroring textures) so a .fsceneb is
 // self-contained without a matching asset bundle.
 class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
+  // TODO(audio): serialize ClipAudioSource.clips as a list of asset keys,
+  // which needs the source to load and own them like `asset`.
   @override
   String get type => 'audioSource';
 
@@ -135,7 +137,7 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
           // decoder for them (flutter_soloud: Opus everywhere; M4A, MP4 and
           // AAC through the platform's decoder; AC-3 and E-AC-3 the same
           // way, except on the web).
-          // TODO(alnitak): verify that fmod's decoder supports all of these.
+          // TODO(audio): verify that fmod's decoder supports all of these.
           AssetExtensions([
             '.wav',
             '.mp3',

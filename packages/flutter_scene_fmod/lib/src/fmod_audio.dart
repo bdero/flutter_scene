@@ -26,6 +26,9 @@ Vector3 _toFmod(Vector3 v) => Vector3(v.x, v.y, -v.z);
 /// logs the setup instructions once and stays inert, so the rest of the
 /// scene keeps running.
 class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
+  // TODO(fmod): override loadStreamedClip with FMOD_CREATESTREAM, and
+  // onSoundSpeedChanged by scaling set3DSettings' distance factor
+  // (soundSpeed / 340).
   FmodAudioEngine({
     this.maxChannels = 256,
     this.liveUpdate = false,
@@ -234,6 +237,8 @@ class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
 /// Clip voices and one-shots route through these. Buses authored in
 /// FMOD Studio are separate; see [FmodAudioEngine.studioBus].
 class FmodAudioBus extends AudioBus {
+  // TODO(fmod): override pause/resume/isPaused with
+  // ChannelGroup::setPaused, and fadeVolume with fade points.
   FmodAudioBus._(this._engine, this.name, this._parent);
 
   final FmodAudioEngine _engine;
@@ -290,6 +295,12 @@ class FmodAudioClip extends AudioClip {
 
 /// One FMOD Core playback (a channel).
 class FmodAudioVoice extends AudioVoice {
+  // TODO(fmod): override the contract's defaulted members. fadeVolume and
+  // fadeOut with fade points (a thenPause end is setDelay with
+  // stopchannels false), fadePitch and fadePan with a ramp stepped in
+  // onFrameCommit, pan with setPan, priority with setPriority (high 0,
+  // normal 128, low 192), setLoopRegion with setLoopPoints, and
+  // position/seek with getPosition/setPosition.
   FmodAudioVoice._(this._channel);
 
   final fmod.FmodChannel _channel;
