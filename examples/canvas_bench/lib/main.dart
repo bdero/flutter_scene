@@ -817,6 +817,26 @@ Future<void> _parityChecks(Atlas atlas) async {
     );
   }
 
+  // Blend modes that read the destination, drawn on the GPU in the first
+  // segment because the frame declares its backdrop.
+  {
+    const backdrop = Color(0xFF334455);
+    await _compare(
+      'blends',
+      (canvas) {
+        canvas.drawColor(backdrop, BlendMode.src);
+        _paintBlends(canvas);
+      },
+      (canvas) {
+        canvas.drawColor(backdrop, BlendMode.src);
+        _adapter.begin(canvas, _paritySize, pixelRatio: 1, backdrop: backdrop);
+        _paintBlends(_adapter);
+        _adapter.end();
+      },
+      note: () => '(${_adapter.stats})',
+    );
+  }
+
   // Path fills through a SceneCanvas, triangulated into multisampled
   // segments when the engine fills paths under MSAA, then the calls drawn
   // through other lanes.
@@ -1156,6 +1176,39 @@ void _paintShapes(Canvas c) {
         stroke(light, 0.4, cap: cap),
       );
     y += 22;
+  }
+}
+
+// Rects and circles in the blend modes a GPU segment can draw, overlapping
+// what came before them.
+void _paintBlends(Canvas c) {
+  // Modes the engine draws circles in with distance fields first; a circle
+  // in one of the others falls back, and from there the backdrop is gone.
+  const modes = [
+    BlendMode.screen,
+    BlendMode.dstOver,
+    BlendMode.srcATop,
+    BlendMode.dstOut,
+    BlendMode.xor,
+    BlendMode.plus,
+    BlendMode.modulate,
+    BlendMode.srcIn,
+    BlendMode.clear,
+  ];
+  for (var i = 0; i < modes.length; i++) {
+    final x = 8.0 + (i % 3) * 82, y = 8.0 + (i ~/ 3) * 80;
+    c
+      ..drawRect(
+        Rect.fromLTWH(x, y, 50, 50),
+        Paint()..color = const Color(0xC0E08030),
+      )
+      ..drawCircle(
+        Offset(x + 42, y + 42),
+        24,
+        Paint()
+          ..color = const Color(0xA040A0F0)
+          ..blendMode = modes[i],
+      );
   }
 }
 

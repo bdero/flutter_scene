@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/canvas/canvas_encoder.dart'
+    show canvasBlendEquation;
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
@@ -396,8 +398,8 @@ enum _EngineShapes {
 /// holds beneath it.
 ///
 /// {@category 2D}
-// TODO(scene-canvas-blend): accept destination-reading blend modes in the
-// first segment when the caller declares the area's backdrop.
+// TODO(scene-canvas-blend): draw destination-reading blend modes past the
+// first segment, by reading back what the wrapped canvas holds beneath.
 // TODO(scene-canvas-text): pack text rasterizations into shared pages so
 // labels stop breaking runs.
 // TODO(scene-canvas-aa): draw antialiased rectangles with unaligned edges on
@@ -583,6 +585,19 @@ final class SceneCanvas implements ui.Canvas {
   final Stopwatch _watch = Stopwatch();
   final ui.Paint _compositePaint = ui.Paint()
     ..filterQuality = ui.FilterQuality.none;
+  // Replaces what is beneath, for a segment that started as the backdrop.
+  final ui.Paint _replacePaint = ui.Paint()
+    ..filterQuality = ui.FilterQuality.none
+    ..blendMode = ui.BlendMode.src;
+
+  // What begin said lies beneath the area, while nothing has drawn over it.
+  ui.Color? _backdrop;
+  bool _backdropIntact = false;
+  // Whether the open segment holds a call that reads the backdrop, so it
+  // starts as the backdrop and replaces it.
+  bool _segmentReadsBackdrop = false;
+  // The blend mode of the call being drawn, set by _gpuBlocker.
+  ui.BlendMode _callBlend = ui.BlendMode.srcOver;
 
   _Level get _top => _levels[_depth];
 
@@ -607,9 +622,22 @@ final class SceneCanvas implements ui.Canvas {
   ///
   /// [pixelRatio] defaults to the device pixel ratio times the scale of
   /// [target]'s current transform, so GPU segments stay sharp under a zoom.
-  void begin(ui.Canvas target, ui.Size size, {double? pixelRatio}) {
+  ///
+  /// [backdrop] declares that the area holds that color when the frame
+  /// starts, as after a clear. Until something draws through Flutter's
+  /// canvas, calls whose blend mode reads the destination then draw on the
+  /// GPU too, in a segment that starts as the backdrop and replaces it.
+  void begin(
+    ui.Canvas target,
+    ui.Size size, {
+    double? pixelRatio,
+    ui.Color? backdrop,
+  }) {
     assert(_target == null, 'begin called twice without end');
     _target = target;
+    _backdrop = backdrop;
+    _backdropIntact = backdrop != null;
+    _segmentReadsBackdrop = false;
     _frame++;
     stats._reset();
     _targetSync
@@ -1090,6 +1118,8 @@ final class SceneCanvas implements ui.Canvas {
   // Returns false when the current transform is singular, in which case the
   // draw would cover nothing and is skipped.
   bool _sync() {
+    // Whatever draws through Flutter's canvas now covers the backdrop.
+    _backdropIntact = false;
     final m = _top.matrix;
     if (_affine && m[0] * m[5] - m[1] * m[4] == 0) return false;
     if (!_affine) {
@@ -1214,6 +1244,8 @@ final class SceneCanvas implements ui.Canvas {
       _directDraw = true;
       return false;
     }
+    _list.blendMode = _callBlend;
+    if (_callBlend != ui.BlendMode.srcOver) _segmentReadsBackdrop = true;
     final level = _top;
     final m = level.matrix;
     _list.setTransform(m[0], m[1], m[4], m[5], m[12], m[13]);
@@ -1307,6 +1339,8 @@ final class SceneCanvas implements ui.Canvas {
   void _flushSegment() {
     if (!_segmentOpen) return;
     _segmentOpen = false;
+    final readsBackdrop = _segmentReadsBackdrop;
+    _segmentReadsBackdrop = false;
     if (_segmentDirect) {
       // Its calls already drew; keep its size for next frame's plan.
       _segmentRecords.add(_segmentUnits);
@@ -1328,6 +1362,7 @@ final class SceneCanvas implements ui.Canvas {
         ..inlinedCalls += calls
         ..inlinedSegments += 1;
       _resetTarget();
+      _backdropIntact = false;
       _wrappedCanvas.drawPicture(side);
       side.dispose();
       return;
@@ -1336,12 +1371,14 @@ final class SceneCanvas implements ui.Canvas {
     _watch
       ..reset()
       ..start();
+    _backdropIntact = false;
     final segment = _renderer.renderSegment(
       _list.records,
       _area,
       pixelRatio: _pixelRatio,
       slot: _segmentCount++,
       bounds: ui.Rect.fromLTRB(_segLeft, _segTop, _segRight, _segBottom),
+      clearColor: readsBackdrop ? _backdrop! : const ui.Color(0x00000000),
     );
     stats.segments++;
     if (segment == null) return;
@@ -1350,21 +1387,31 @@ final class SceneCanvas implements ui.Canvas {
       segment.image,
       segment.source,
       segment.destination,
-      _compositePaint,
+      readsBackdrop ? _replacePaint : _compositePaint,
     );
     stats.segmentMicros += _watch.elapsedMicroseconds;
   }
 
   // Why a GPU call with [paint] must fall back, or null when it need not.
+  // Also notes the call's blend mode for the records it admits.
   SceneCanvasFallback? _gpuBlocker(ui.Paint? paint) {
+    _callBlend = paint?.blendMode ?? ui.BlendMode.srcOver;
     if (!_gpuEnabled) return SceneCanvasFallback.call;
     final level = _top;
     if (level.layerDepth > 0) return SceneCanvasFallback.layer;
     if (level.complexClip) return SceneCanvasFallback.clip;
     if (!_affine) return SceneCanvasFallback.transform;
+    if (paint != null && paint.blendMode != ui.BlendMode.srcOver) {
+      // A mode reading the destination sees the true one only in the
+      // frame's first segment, started as a declared, untouched backdrop.
+      if (!_backdropIntact ||
+          _segmentCount > 0 ||
+          canvasBlendEquation(paint.blendMode) == null) {
+        return SceneCanvasFallback.paint;
+      }
+    }
     if (paint != null &&
-        (paint.blendMode != ui.BlendMode.srcOver ||
-            paint.shader != null ||
+        (paint.shader != null ||
             paint.colorFilter != null ||
             paint.maskFilter != null ||
             paint.imageFilter != null ||
@@ -1568,7 +1615,9 @@ final class SceneCanvas implements ui.Canvas {
     if (blocker == null) {
       _localBounds(rect.left, rect.top, rect.right, rect.bottom);
       final antialias = _needsEdgeAntialiasing(paint);
-      if (antialias && _engineShapes == _EngineShapes.sdf) {
+      if (antialias &&
+          _engineShapes == _EngineShapes.sdf &&
+          _distanceFieldBlend(paint.blendMode)) {
         if (_drawShape(rect, paint, (color) {
           _list.drawRect(rect, color, antiAlias: true);
         })) {
@@ -1581,7 +1630,9 @@ final class SceneCanvas implements ui.Canvas {
       } else if (antialias &&
           !(_engineShapes == _EngineShapes.aliased ||
               (_engineShapes == _EngineShapes.multisampled &&
-                  _renderer.multisampled))) {
+                  _renderer.multisampled) ||
+              // Kept from distance fields, the engine multisamples the rect.
+              (!_distanceFieldBlend(paint.blendMode) && _pathsMatch))) {
         blocker = SceneCanvasFallback.edges;
       } else if (blocker == null) {
         _clipBounds();
@@ -1618,14 +1669,36 @@ final class SceneCanvas implements ui.Canvas {
 
   // Why an antialiased shape drawn with [paint] cannot be drawn analytically,
   // or null when it can.
+  // TODO(scene-canvas-tessellated-shapes): draw shapes the engine
+  // tessellates under multisampling (where it draws no distance fields, and
+  // in the blend modes it keeps from them) as its tessellated geometry in
+  // the multisampled lane.
   SceneCanvasFallback? _shapeBlocker(ui.Paint paint) {
     final blocker = _gpuBlocker(paint);
     if (blocker != null) return blocker;
-    if (!paint.isAntiAlias || _engineShapes != _EngineShapes.sdf) {
+    if (!paint.isAntiAlias ||
+        _engineShapes != _EngineShapes.sdf ||
+        !_distanceFieldBlend(paint.blendMode)) {
       return SceneCanvasFallback.shape;
     }
     return null;
   }
+
+  // Whether the engine draws shapes in [mode] with distance fields, which
+  // spread coverage over the shape's bounds; the modes that would change
+  // pixels outside the shape there are tessellated instead
+  // (Canvas::IsCompatibleWithSDFRendering).
+  static bool _distanceFieldBlend(ui.BlendMode mode) => switch (mode) {
+    ui.BlendMode.clear ||
+    ui.BlendMode.src ||
+    ui.BlendMode.srcIn ||
+    ui.BlendMode.dstIn ||
+    ui.BlendMode.srcOut ||
+    ui.BlendMode.dstATop ||
+    ui.BlendMode.plus ||
+    ui.BlendMode.modulate => false,
+    _ => true,
+  };
 
   // dart:ui stores the miter limit less its 4.0 default, and its getter
   // returns the stored value without adding the default back, so a default
