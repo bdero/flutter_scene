@@ -5075,8 +5075,8 @@ base class Scene implements SceneGraph {
     Matrix4? svgfCurrentToPrev;
     if (wantAoSvgf || wantSsrSvgf) {
       final cf = camera.forward.normalized();
-      final cr = camera.up.cross(cf)..normalize();
-      final cu = cf.cross(cr)..normalize();
+      final cr = cf.cross(camera.up)..normalize();
+      final cu = cr.cross(cf)..normalize();
       final viewToWorld = Matrix4(
         cr.x,
         cr.y,
