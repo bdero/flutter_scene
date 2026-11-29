@@ -123,6 +123,7 @@ const _frameworkShaderFiles = <String>[
   'depth_mask.glsl',
   'diffuse_sh.glsl',
   'filtered_scene_color.glsl',
+  'flutter_scene_joint_palette.glsl',
   'flutter_scene_morph.glsl',
   'flutter_scene_skinned_body.glsl',
   'flutter_scene_unskinned_body.glsl',

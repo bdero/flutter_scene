@@ -75,6 +75,9 @@
 * flutter_scene's build hook compiles its engine shader bundles side by side, about halving a first build's shader compile time.
 * A `Node` with a `SkinnedGeometry` and no `Skin` draws in its bind pose at the node's transform instead of throwing, and clearing `Node.skin` detaches the previous skeleton.
 * A lit `.fmat` with `environment_lighting: false` draws on Vulkan.
+* Skinned meshes no longer flicker to an earlier frame's pose on Vulkan. Skinning there reads joint matrices from uniform blocks, splitting a skin with more joints than one block holds into several draws, and skips the per-frame joints texture upload.
+* A morphed mesh shows its base pose and a splat cloud waits until their textures finish uploading, instead of possibly reading them early on Vulkan.
+* Compute skinning reuses a buffer only after the GPU finishes reading it, instead of a fixed three-frame ring.
 
 ## 0.24.6
 

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/geometry/interleaved_layout.dart';
+import 'package:flutter_scene/src/geometry/joint_palette.dart';
 import 'package:flutter_scene/src/geometry/mesh_data.dart';
 import 'package:flutter_scene/src/geometry/morph_targets.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
@@ -15,6 +16,7 @@ import 'package:flutter_scene/src/material/vertex_attributes.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/shaders.dart';
+import 'package:flutter_scene/src/skin.dart';
 import 'package:flutter_scene/src/render/depth_raster.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -1123,6 +1125,12 @@ abstract class Geometry {
   /// shared between nodes carries the right skeleton or bind pose per draw.
   void setJointsTexture(gpu.Texture? texture, int width) {}
 
+  /// Hands [SkinnedGeometry] the skin this draw poses it with, or null for
+  /// its bind pose. Set right before each draw's bind, like
+  /// [setJointsTexture]. The default does nothing.
+  @internal
+  void setDrawSkin(Skin? skin) {}
+
   /// Hands [SkinnedGeometry] this draw's vertices already skinned by a compute
   /// pass, or null to skin in the vertex shader. Set right before each draw's
   /// bind, like [setJointsTexture]. The default does nothing.
@@ -1838,6 +1846,23 @@ class SkinnedGeometry extends Geometry {
   gpu.Texture? _jointsTexture;
   int _jointsTextureWidth = 0;
   gpu.BufferView? _preSkinnedVertices;
+  Skin? _drawSkin;
+
+  // The partitioned draw the last bind set up for [draw], or null for one
+  // ordinary draw.
+  _PartitionedDraw? _partitionedDraw;
+
+  // Joint partitions per draw window and palette capacity, null where a skin
+  // cannot be partitioned, built from these CPU vertices and indices.
+  final Map<(int, int?, int), _GpuJointPartitions?> _jointPartitions = {};
+  Object? _partitionedVertices;
+  Object? _partitionedIndices;
+  bool _warnedUnpartitionable = false;
+
+  // Per palette capacity, a remap of every joint to its own slot.
+  static final Map<int, gpu.BufferView> _identityRemaps = {};
+  // Per palette capacity, an identity palette for draws that do not skin.
+  static final Map<int, gpu.BufferView> _identityPalettes = {};
 
   /// Creates a [SkinnedGeometry] preconfigured with the `SkinnedVertex`
   /// shader from [baseShaderLibrary].
@@ -1928,6 +1953,238 @@ class SkinnedGeometry extends Geometry {
     _preSkinnedVertices = vertices;
   }
 
+  @internal
+  @override
+  void setDrawSkin(Skin? skin) {
+    _drawSkin = skin;
+  }
+
+  @internal
+  @override
+  void bindGeometryBuffers(gpu.RenderPass pass) {
+    _partitionedDraw = null;
+    super.bindGeometryBuffers(pass);
+  }
+
+  @internal
+  @override
+  void bindPositionStream(gpu.RenderPass pass) {
+    _partitionedDraw = null;
+    super.bindPositionStream(pass);
+  }
+
+  @override
+  void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
+    final partitioned = _partitionedDraw;
+    if (partitioned == null) {
+      super.draw(pass, instanceCount: instanceCount);
+      return;
+    }
+    final partitions = partitioned.partitions!;
+    final size = _indexType == gpu.IndexType.int32 ? 4 : 2;
+    final indices = partitions.indices!;
+    for (var i = 0; i < partitions.plan.partitions.length; i++) {
+      final partition = partitions.plan.partitions[i];
+      if (i > 0) partitioned.bindPartition(pass, i);
+      if (partition.indexCount == 0) continue;
+      bindIndexBufferCompat(
+        pass,
+        gpu.BufferView(
+          indices.buffer,
+          offsetInBytes: indices.offsetInBytes + partition.firstIndex * size,
+          lengthInBytes: partition.indexCount * size,
+        ),
+        _indexType,
+        partition.indexCount,
+      );
+      drawIndexedCompat(
+        pass,
+        partition.indexCount,
+        instanceCount: instanceCount,
+      );
+    }
+  }
+
+  /// Binds the current and previous joint palettes the velocity pass's
+  /// [shader] reads, for [skin], when that shader reads palettes rather than
+  /// joints textures. Call after binding the vertex buffers, then [draw].
+  @internal
+  void bindVelocityPalettes(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    gpu.Shader shader,
+    Skin skin,
+  ) {
+    final capacity = jointPaletteCapacity(shader);
+    if (capacity == 0) return;
+    _bindJointPalettes(
+      pass,
+      transientsBuffer,
+      shader,
+      capacity,
+      skin,
+      velocity: true,
+    );
+  }
+
+  // Binds the joint palette blocks of [shader] for [skin] (identity for a
+  // draw that does not skin), setting up a partitioned [draw] when the skin's
+  // joints outgrow [capacity].
+  void _bindJointPalettes(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    gpu.Shader shader,
+    int capacity,
+    Skin? skin, {
+    required bool velocity,
+  }) {
+    _partitionedDraw = null;
+    if (skin == null) {
+      final palette = _identityPalette(capacity);
+      pass
+        ..bindUniform(
+          shader.cachedUniformSlot('JointRemap'),
+          _identityRemap(capacity),
+        )
+        ..bindUniform(shader.cachedUniformSlot('JointPalette'), palette);
+      if (velocity) {
+        pass.bindUniform(
+          shader.cachedUniformSlot('PreviousJointPalette'),
+          palette,
+        );
+      }
+      return;
+    }
+    final partitions = skin.joints.length <= capacity
+        ? null
+        : _jointPartitionsFor(capacity);
+    final draw = _PartitionedDraw(
+      partitions,
+      shader,
+      transientsBuffer,
+      skin,
+      capacity,
+      velocity: velocity,
+    );
+    draw.bindPartition(pass, 0);
+    if (partitions != null && partitions.indices != null) {
+      _partitionedDraw = draw;
+    }
+  }
+
+  static gpu.BufferView _identityRemap(int capacity) =>
+      _identityRemaps[capacity] ??= _staticUniform(
+        ByteData.sublistView(
+          Uint8List.fromList([
+            for (var j = 0; j < kJointRemapCapacity; j++)
+              j < capacity ? j : capacity - 1,
+          ]),
+        ),
+      );
+
+  static gpu.BufferView _identityPalette(int capacity) =>
+      _identityPalettes[capacity] ??= () {
+        final floats = Float32List(capacity * 12);
+        packJointPalette(Float32List(0), null, 0, floats);
+        return _staticUniform(ByteData.sublistView(floats));
+      }();
+
+  // A uniform block written once at creation. Buffer writes are host memory
+  // writes, which every later submission sees, unlike texture uploads.
+  static gpu.BufferView _staticUniform(ByteData bytes) => gpu.BufferView(
+    gpu.gpuContext.createDeviceBufferWithCopy(bytes),
+    offsetInBytes: 0,
+    lengthInBytes: bytes.lengthInBytes,
+  );
+
+  // The partitions this geometry's current draw window splits into for
+  // [capacity] joints per palette, or null when it cannot be split (the draw
+  // then skins every joint past the palette with its last slot).
+  _GpuJointPartitions? _jointPartitionsFor(int capacity) {
+    final vertices = _cpuVertices;
+    final indices = _cpuIndices;
+    if (!identical(vertices, _partitionedVertices) ||
+        !identical(indices, _partitionedIndices)) {
+      _jointPartitions.clear();
+      _partitionedVertices = vertices;
+      _partitionedIndices = indices;
+    }
+    final key = (_windowFirst, _windowCount, capacity);
+    if (_jointPartitions.containsKey(key)) return _jointPartitions[key];
+    final built = _buildJointPartitions(capacity);
+    if (built == null && !_warnedUnpartitionable) {
+      _warnedUnpartitionable = true;
+      // TODO(vulkan-vertex-barrier): skins past what a palette and remap can
+      // address draw wrong on Vulkan until the joints texture is safe there.
+      debugPrint(
+        'flutter_scene: a skinned mesh uses more joints than one joint '
+        'palette holds ($capacity) and cannot be split into palettes (no '
+        'retained CPU vertices, a non-triangle-list mesh, or a joint index '
+        'past ${kJointRemapCapacity - 1}), so some vertices skin to the wrong '
+        'joint on this device.',
+      );
+    }
+    return _jointPartitions[key] = built;
+  }
+
+  _GpuJointPartitions? _buildJointPartitions(int capacity) {
+    final vertices = _cpuVertices;
+    if (vertices == null || primitiveType != gpu.PrimitiveType.triangle) {
+      return null;
+    }
+    final indexed = _indices != null;
+    if (indexed && _cpuIndices == null) return null;
+    final total = indexed ? _indexCount : _vertexCount;
+    final first = math.min(_windowFirst, total);
+    final count = math.min(_windowCount ?? total - first, total - first);
+    final plan = planJointPartitions(
+      vertices: vertices,
+      vertexCount: _vertexCount,
+      indices: indexed ? _cpuIndices : null,
+      indices32: _indexType == gpu.IndexType.int32,
+      first: first,
+      count: count,
+      capacity: capacity,
+    );
+    if (plan == null) return null;
+    final reordered = plan.indices;
+    if (reordered != null) {
+      // TODO(draw-window-vertices): a non-indexed mesh draws its partitions
+      // through the reordered indices in the mesh's own index width.
+      if (!indexed) return null;
+    }
+    final alignment = gpu.gpuContext.minimumUniformByteAlignment;
+    final stride =
+        (kJointRemapCapacity + alignment - 1) ~/ alignment * alignment;
+    final remaps = Uint8List(stride * plan.partitions.length);
+    for (var i = 0; i < plan.partitions.length; i++) {
+      remaps.setAll(i * stride, plan.partitions[i].remap);
+    }
+    final remapBuffer = gpu.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(remaps),
+    );
+    return _GpuJointPartitions(
+      plan,
+      [
+        for (var i = 0; i < plan.partitions.length; i++)
+          gpu.BufferView(
+            remapBuffer,
+            offsetInBytes: i * stride,
+            lengthInBytes: kJointRemapCapacity,
+          ),
+      ],
+      reordered == null
+          ? null
+          : gpu.BufferView(
+              gpu.gpuContext.createDeviceBufferWithCopy(
+                ByteData.sublistView(reordered),
+              ),
+              offsetInBytes: 0,
+              lengthInBytes: reordered.lengthInBytes,
+            ),
+    );
+  }
+
   @override
   void bind(
     gpu.RenderPass pass,
@@ -1943,18 +2200,33 @@ class SkinnedGeometry extends Geometry {
     final boundShader = shaderOverride ?? vertexShader;
     final jointsTexture = _jointsTexture;
 
-    pass.bindTexture(
-      boundShader.cachedUniformSlot('joints_texture'),
-      jointsTexture ?? _getPlaceholderJointsTexture(),
-      sampler: _jointsSampler,
-    );
-
     // Vertices a compute pass already skinned draw with skinning off, which
     // the shader's identity skin matrix then passes through unchanged. An
     // unskinned draw (no Skin on the node) ignores any stale pre-skinned view
     // and places the bind-pose vertices with `modelTransform`.
     final preSkinned = jointsTexture == null ? null : _preSkinnedVertices;
     _bindGeometryBuffers(pass, firstStream: preSkinned);
+
+    final paletteCapacity = jointPaletteCapacity(boundShader);
+    if (paletteCapacity > 0) {
+      _bindJointPalettes(
+        pass,
+        transientsBuffer,
+        boundShader,
+        paletteCapacity,
+        jointsTexture == null || preSkinned != null ? null : _drawSkin,
+        velocity: false,
+      );
+    } else {
+      _partitionedDraw = null;
+      // Where palettes are the norm, the texture uploads only when bound.
+      if (jointsTexture != null) _drawSkin?.flushJointsUpload();
+      pass.bindTexture(
+        boundShader.cachedUniformSlot('joints_texture'),
+        jointsTexture ?? _getPlaceholderJointsTexture(),
+        sampler: _jointsSampler,
+      );
+    }
 
     // Skinned vertex UBO. When a Skin drives the draw, the joint matrices (or
     // pre-skinned vertices) are already full world transforms, so the model
@@ -1983,6 +2255,59 @@ class SkinnedGeometry extends Geometry {
       boundShader.cachedUniformSlot('FrameInfo'),
       transientsBuffer.emplace(scratchBytesOf(frameInfo)),
     );
+  }
+}
+
+// A skinned geometry's joint partitions for one draw window and capacity,
+// uploaded: a remap block per partition and, when there are several, the
+// reordered indices.
+final class _GpuJointPartitions {
+  _GpuJointPartitions(this.plan, this.remaps, this.indices);
+
+  final JointPartitionPlan plan;
+  final List<gpu.BufferView> remaps;
+  final gpu.BufferView? indices;
+}
+
+// One draw's palette bindings, per partition.
+final class _PartitionedDraw {
+  _PartitionedDraw(
+    this.partitions,
+    this.shader,
+    this.transients,
+    this.skin,
+    this.capacity, {
+    required this.velocity,
+  });
+
+  // Null when the whole skin fits one palette in joint order.
+  final _GpuJointPartitions? partitions;
+  final gpu.Shader shader;
+  final TransientWriter transients;
+  final Skin skin;
+  final int capacity;
+  final bool velocity;
+
+  void bindPartition(gpu.RenderPass pass, int index) {
+    final partitions = this.partitions;
+    final joints = partitions?.plan.partitions[index].joints;
+    pass
+      ..bindUniform(
+        shader.cachedUniformSlot('JointRemap'),
+        partitions?.remaps[index] ?? SkinnedGeometry._identityRemap(capacity),
+      )
+      ..bindUniform(
+        shader.cachedUniformSlot('JointPalette'),
+        transients.emplace(scratchBytesOf(skin.jointPalette(joints, capacity))),
+      );
+    if (velocity) {
+      pass.bindUniform(
+        shader.cachedUniformSlot('PreviousJointPalette'),
+        transients.emplace(
+          scratchBytesOf(skin.jointPalette(joints, capacity, previous: true)),
+        ),
+      );
+    }
   }
 }
 

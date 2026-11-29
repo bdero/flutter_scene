@@ -23,7 +23,16 @@ frame_info;
 #include <depth_bias.glsl>
 #include <normal_transform.glsl>
 
+#include <flutter_scene_joint_palette.glsl>
+
+#ifdef FLUTTER_SCENE_JOINT_PALETTE
+uniform JointPalette {
+  vec4 rows[3 * FLUTTER_SCENE_JOINT_PALETTE_CAPACITY];
+}
+joint_palette;
+#else
 uniform sampler2D joints_texture;
+#endif
 
 #ifdef FLUTTER_SCENE_MORPH_TARGETS
 #include <flutter_scene_morph.glsl>
@@ -43,33 +52,6 @@ in vec4 weights;
 // The v_* outputs are declared in material_vertex.glsl (included first), so a
 // material's custom varyings can follow them with matching interpolant slots.
 
-const int kMatrixTexelStride = 4;
-
-mat4 GetJoint(float joint_index) {
-  // The size of one texel in UV space. The joint texture should always be
-  // square, so the answer is the same in both dimensions.
-  float texel_size_uv = 1 / frame_info.joint_texture_size;
-
-  // Each joint matrix takes up 4 pixels (16 floats), so we jump 4 pixels per
-  // joint matrix.
-  float matrix_start = joint_index * kMatrixTexelStride;
-
-  // The texture space coordinates at the start of the matrix.
-  float x = mod(matrix_start, frame_info.joint_texture_size);
-  float y = floor(matrix_start / frame_info.joint_texture_size);
-
-  // Nearest sample the middle of each the texel by adding `0.5 * texel_size_uv`
-  // to both dimensions.
-  y = (y + 0.5) * texel_size_uv;
-  mat4 joint =
-      mat4(texture(joints_texture, vec2((x + 0.5) * texel_size_uv, y)),
-           texture(joints_texture, vec2((x + 1.5) * texel_size_uv, y)),
-           texture(joints_texture, vec2((x + 2.5) * texel_size_uv, y)),
-           texture(joints_texture, vec2((x + 3.5) * texel_size_uv, y)));
-
-  return joint;
-}
-
 void main() {
   // Morph before skinning: targets blend the object-space position and
   // normal, then the blended skin matrix deforms the morphed result. The
@@ -85,13 +67,18 @@ void main() {
 
   mat4 skin_matrix;
   if (frame_info.enable_skinning == 1) {
-    // Exports often sum to slightly under 1, and since a joint matrix carries
-    // the model's world position the deficit scales that position too (a 0.98
-    // vertex lands 60 m short at 3 km). Normalize, first joint when all zero.
-    float weight_sum = weights.x + weights.y + weights.z + weights.w;
-    vec4 w = weight_sum > 0.0 ? weights / weight_sum : vec4(1.0, 0.0, 0.0, 0.0);
-    skin_matrix = GetJoint(joints.x) * w.x + GetJoint(joints.y) * w.y +
-                  GetJoint(joints.z) * w.z + GetJoint(joints.w) * w.w;
+    vec4 w = NormalizedSkinWeights(weights);
+#ifdef FLUTTER_SCENE_JOINT_PALETTE
+    uvec4 joint_rows = JointRowIndices(joints);
+    skin_matrix =
+        FLUTTER_SCENE_PALETTE_SKIN_MATRIX(joint_palette, joint_rows, w);
+#else
+    float size = frame_info.joint_texture_size;
+    skin_matrix = JointFromTexture(joints_texture, size, joints.x) * w.x +
+                  JointFromTexture(joints_texture, size, joints.y) * w.y +
+                  JointFromTexture(joints_texture, size, joints.z) * w.z +
+                  JointFromTexture(joints_texture, size, joints.w) * w.w;
+#endif
   } else {
     skin_matrix = mat4(1); // Identity matrix.
   }

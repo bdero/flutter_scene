@@ -844,6 +844,9 @@ Map<String, String> emitVertexGlsl(FmatMaterial material) {
       material,
       bodyInclude,
       isDepth: variant == 'depth',
+      jointPaletteCapacity: variant == 'skinned'
+          ? skinnedVariantJointPaletteCapacity(material)
+          : null,
       // Only the unskinned color variant fetches the instance-rate slot the
       // custom attributes ride in; the skinned variant takes its transform
       // from FrameInfo and the depth variant binds a transform-only buffer.
@@ -927,16 +930,76 @@ void _writeInstanceAttributes(
   sb.writeln();
 }
 
+/// The joints per palette of the engine's skinned vertex body, where a
+/// target reads joints from uniform blocks (flutter_scene_joint_palette.glsl).
+const int kDefaultJointPaletteCapacity = 96;
+
+// The most bytes impellerc lets one stage's uniform blocks declare in total
+// (kMaxUniformBufferSize).
+const int _kMaxStageUniformBytes = 6208;
+
+// The declared sizes of the skinned body's own blocks besides the palette:
+// FrameInfo, JointRemap, and the vertex keep-alive.
+const int _kSkinnedBodyUniformBytes = 176 + 512 + 16;
+
+/// The std140 declared size of [material]'s `MaterialParams` block, as
+/// impellerc counts it against the stage's uniform budget.
+int materialParamsDeclaredSize(FmatMaterial material) {
+  var offset = 0;
+  for (final p in material.uniformParameters) {
+    final (align, size) = switch (p.type) {
+      FmatType.float_ || FmatType.int_ => (4, 4),
+      FmatType.vec2 => (8, 8),
+      FmatType.vec3 => (16, 12),
+      FmatType.vec4 => (16, 16),
+      FmatType.mat4 => (16, 64),
+      _ => (4, 0),
+    };
+    offset = (offset + align - 1) ~/ align * align + size;
+  }
+  return offset;
+}
+
+/// The joints per palette [material]'s skinned vertex variant holds where a
+/// target reads joints from uniform blocks: the engine default, lowered so
+/// the material's own vertex-stage blocks still fit the stage's budget.
+///
+/// Never lower than 12, so one triangle's joints fit a palette; a material
+/// whose parameters leave less than that fails its skinned variant's build.
+// TODO(vulkan-vertex-barrier): remove with the palette path once the minimum
+// Flutter makes texture uploads visible to the vertex stage on Vulkan
+// (flutter/flutter#193371, fixed by flutter/flutter#197569).
+int skinnedVariantJointPaletteCapacity(FmatMaterial material) {
+  final free =
+      _kMaxStageUniformBytes -
+      _kSkinnedBodyUniformBytes -
+      materialParamsDeclaredSize(material);
+  final capacity = free ~/ 48;
+  if (capacity > kDefaultJointPaletteCapacity) {
+    return kDefaultJointPaletteCapacity;
+  }
+  return capacity < 12 ? 12 : capacity;
+}
+
 String _emitVertexVariant(
   FmatMaterial material,
   String bodyInclude, {
   required bool isDepth,
   required bool fetchesInstanceAttributes,
+  int? jointPaletteCapacity,
 }) {
   final sb = StringBuffer();
   sb.writeln(
     '// Generated from a .fmat material by flutter_scene. Do not edit.',
   );
+  if (jointPaletteCapacity != null &&
+      jointPaletteCapacity != kDefaultJointPaletteCapacity) {
+    // The material's own blocks share the stage's uniform budget with the
+    // joint palette, so it holds fewer joints.
+    sb.writeln(
+      '#define FLUTTER_SCENE_JOINT_PALETTE_CAPACITY $jointPaletteCapacity',
+    );
+  }
 
   final uniforms = material.uniformParameters.toList();
   if (uniforms.isNotEmpty) {

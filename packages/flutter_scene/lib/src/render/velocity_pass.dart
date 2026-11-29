@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart' show SkinnedGeometry;
+import 'package:flutter_scene/src/geometry/joint_palette.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/importer/constants.dart'
@@ -243,20 +244,33 @@ class VelocityPass extends RenderGraphPass {
             ByteData.sublistView(skinnedModelInfo),
           ),
         );
-        renderPass.bindTexture(
-          vertexShader.cachedUniformSlot('current_joints_texture'),
-          item.jointsTexture!,
-          sampler: _nearestClamp,
-        );
-        renderPass.bindTexture(
-          vertexShader.cachedUniformSlot('previous_joints_texture'),
-          item.previousJointsTexture ?? item.jointsTexture!,
-          sampler: _nearestClamp,
-        );
+        final geometry = item.geometry as SkinnedGeometry;
         // The velocity shaders read no custom attributes.
-        item.geometry
+        geometry
           ..useVertexAttributes(VertexAttributeSchema.none)
           ..bindGeometryBuffers(renderPass);
+        final skin = item.skin;
+        if (jointPaletteCapacity(vertexShader) > 0 && skin != null) {
+          geometry.bindVelocityPalettes(
+            renderPass,
+            context.transientsBuffer,
+            vertexShader,
+            skin,
+          );
+        } else {
+          // Where palettes are the norm, the texture uploads only when bound.
+          skin?.flushJointsUpload();
+          renderPass.bindTexture(
+            vertexShader.cachedUniformSlot('current_joints_texture'),
+            item.jointsTexture!,
+            sampler: _nearestClamp,
+          );
+          renderPass.bindTexture(
+            vertexShader.cachedUniformSlot('previous_joints_texture'),
+            item.previousJointsTexture ?? item.jointsTexture!,
+            sampler: _nearestClamp,
+          );
+        }
       } else {
         unskinnedModelInfo.setRange(0, 16, item.worldTransform.storage);
         unskinnedModelInfo.setRange(

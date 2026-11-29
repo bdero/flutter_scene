@@ -1,7 +1,7 @@
 // Vertex shader for skinned moving objects rendering deformation velocity.
 //
-// Reads current joints texture and previous frame joints texture to compute
-// current and previous deformed clip positions.
+// Reads the current and previous frame's joint matrices to compute current
+// and previous deformed clip positions.
 
 uniform VelocityFrameInfo {
   mat4 current_view_projection;
@@ -24,8 +24,24 @@ uniform VelocitySkinnedModelInfo {
 
 #include <depth_bias.glsl>
 
+// Two palettes share this stage's uniform budget, so each holds fewer joints
+// than the color pass's.
+#define FLUTTER_SCENE_JOINT_PALETTE_CAPACITY 56
+#include <flutter_scene_joint_palette.glsl>
+
+#ifdef FLUTTER_SCENE_JOINT_PALETTE
+uniform JointPalette {
+  vec4 rows[3 * FLUTTER_SCENE_JOINT_PALETTE_CAPACITY];
+}
+joint_palette;
+uniform PreviousJointPalette {
+  vec4 rows[3 * FLUTTER_SCENE_JOINT_PALETTE_CAPACITY];
+}
+previous_joint_palette;
+#else
 uniform sampler2D current_joints_texture;
 uniform sampler2D previous_joints_texture;
+#endif
 
 in vec3 position;
 in vec4 joints;
@@ -35,22 +51,6 @@ out vec4 v_current_clip;
 out vec4 v_previous_clip;
 out vec4 v_static_clip;
 
-const int kMatrixTexelStride = 4;
-
-mat4 GetJoint(sampler2D tex, float tex_size, float joint_index) {
-  float texel_size_uv = 1.0 / tex_size;
-  float matrix_start = joint_index * float(kMatrixTexelStride);
-  float x = mod(matrix_start, tex_size);
-  float y = floor(matrix_start / tex_size);
-  y = (y + 0.5) * texel_size_uv;
-  return mat4(
-    texture(tex, vec2((x + 0.5) * texel_size_uv, y)),
-    texture(tex, vec2((x + 1.5) * texel_size_uv, y)),
-    texture(tex, vec2((x + 2.5) * texel_size_uv, y)),
-    texture(tex, vec2((x + 3.5) * texel_size_uv, y))
-  );
-}
-
 void main() {
   vec4 pos = vec4(position, 1.0);
   vec4 cur_deformed = pos;
@@ -59,20 +59,27 @@ void main() {
   if (model_info.enable_skinning > 0.5) {
     // Normalized as in flutter_scene_skinned_body.glsl so both passes deform
     // to the same positions.
-    float weight_sum = weights.x + weights.y + weights.z + weights.w;
-    vec4 w = weight_sum > 0.0 ? weights / weight_sum : vec4(1.0, 0.0, 0.0, 0.0);
-
+    vec4 w = NormalizedSkinWeights(weights);
+#ifdef FLUTTER_SCENE_JOINT_PALETTE
+    uvec4 joint_rows = JointRowIndices(joints);
     mat4 cur_skin =
-      GetJoint(current_joints_texture, model_info.current_joint_texture_size, joints.x) * w.x +
-      GetJoint(current_joints_texture, model_info.current_joint_texture_size, joints.y) * w.y +
-      GetJoint(current_joints_texture, model_info.current_joint_texture_size, joints.z) * w.z +
-      GetJoint(current_joints_texture, model_info.current_joint_texture_size, joints.w) * w.w;
-
+        FLUTTER_SCENE_PALETTE_SKIN_MATRIX(joint_palette, joint_rows, w);
+    mat4 prev_skin = FLUTTER_SCENE_PALETTE_SKIN_MATRIX(previous_joint_palette,
+                                                       joint_rows, w);
+#else
+    float cur_size = model_info.current_joint_texture_size;
+    float prev_size = model_info.previous_joint_texture_size;
+    mat4 cur_skin =
+        JointFromTexture(current_joints_texture, cur_size, joints.x) * w.x +
+        JointFromTexture(current_joints_texture, cur_size, joints.y) * w.y +
+        JointFromTexture(current_joints_texture, cur_size, joints.z) * w.z +
+        JointFromTexture(current_joints_texture, cur_size, joints.w) * w.w;
     mat4 prev_skin =
-      GetJoint(previous_joints_texture, model_info.previous_joint_texture_size, joints.x) * w.x +
-      GetJoint(previous_joints_texture, model_info.previous_joint_texture_size, joints.y) * w.y +
-      GetJoint(previous_joints_texture, model_info.previous_joint_texture_size, joints.z) * w.z +
-      GetJoint(previous_joints_texture, model_info.previous_joint_texture_size, joints.w) * w.w;
+        JointFromTexture(previous_joints_texture, prev_size, joints.x) * w.x +
+        JointFromTexture(previous_joints_texture, prev_size, joints.y) * w.y +
+        JointFromTexture(previous_joints_texture, prev_size, joints.z) * w.z +
+        JointFromTexture(previous_joints_texture, prev_size, joints.w) * w.w;
+#endif
 
     cur_deformed = cur_skin * pos;
     prev_deformed = prev_skin * pos;
