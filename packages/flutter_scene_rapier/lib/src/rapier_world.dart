@@ -484,9 +484,11 @@ class RapierWorld extends PhysicsSimulation {
             shape.depth, // nrows = Z dimension
             shape.width, // ncols = X dimension
             shape.heights,
-            shape.scale.x,
-            shape.scale.y,
-            shape.scale.z,
+            // Rapier's scale is the footprint on X and Z and the height
+            // multiplier on Y.
+            shape.size.x,
+            shape.heightScale,
+            shape.size.y,
             material,
             isTrigger,
             t.x,

@@ -368,23 +368,18 @@ Aabb3 _shapeLocalAabb(Shape shape) {
       return _aabbOfPoints(points);
     case TriMeshShape(:final vertices):
       return _aabbOfPoints(vertices);
-    case HeightFieldShape(
-      :final width,
-      :final depth,
-      :final heights,
-      :final scale,
-    ):
+    case HeightFieldShape(:final heights, :final size, :final heightScale):
       var minH = double.infinity;
       var maxH = -double.infinity;
       for (final h in heights) {
         if (h < minH) minH = h;
         if (h > maxH) maxH = h;
       }
-      final hx = (width - 1) * scale.x * 0.5;
-      final hz = (depth - 1) * scale.z * 0.5;
+      // A negative scale swaps which height is lowest.
+      final a = minH * heightScale, b = maxH * heightScale;
       return Aabb3.minMax(
-        Vector3(-hx, minH * scale.y, -hz),
-        Vector3(hx, maxH * scale.y, hz),
+        Vector3(-size.x / 2, math.min(a, b), -size.y / 2),
+        Vector3(size.x / 2, math.max(a, b), size.y / 2),
       );
     case CompoundShape(:final children):
       if (children.isEmpty) {

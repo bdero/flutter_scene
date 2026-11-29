@@ -336,14 +336,16 @@ void main() {
                   width: 3,
                   depth: 2,
                   heights: heights,
-                  scale: Vector3(2, 1, 2),
+                  size: Vector2(4, 2),
+                  heightScale: 0.5,
                 ),
               ).shape
               as sim.HeightFieldShape;
       expect(shape.width, 3);
       expect(shape.depth, 2);
       expect(shape.heights, orderedEquals(heights));
-      expect(shape.scale, Vector3(2, 1, 2));
+      expect(shape.size, Vector2(4, 2));
+      expect(shape.heightScale, 0.5);
     });
 
     test('a legacy left-handed heightfield becomes its reflected mesh', () {
@@ -355,7 +357,7 @@ void main() {
           width: 2,
           depth: 2,
           heights: Float32List.fromList([0, 0, 0, 2]),
-          scale: Vector3(2, 1, 2),
+          size: Vector2(2, 2),
         ),
         doc,
       );

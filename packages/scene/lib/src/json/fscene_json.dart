@@ -233,6 +233,18 @@ void _migratePhysicsShapeV5ToV6(Object? shapeTagged) {
     final kind = kindEntry['s'];
     if (kind == 'convexHull' || kind == 'triMesh' || kind == 'heightField') {
       shapeMap['legacyLeftHanded'] = {'b': true};
+      // Format 6 names a heightfield's footprint and height multiplier,
+      // which format 5 packed into one `scale` with the same values.
+      final scale = kind == 'heightField' ? shapeMap.remove('scale') : null;
+      if (scale is Map &&
+          scale['v3'] is List &&
+          (scale['v3'] as List).length == 3) {
+        final v = scale['v3'] as List;
+        shapeMap['size'] = {
+          'v2': [v[0], v[2]],
+        };
+        shapeMap['heightScale'] = {'d': v[1]};
+      }
     } else if (kind == 'compound') {
       final childrenEntry = shapeMap['children'];
       if (childrenEntry is Map && childrenEntry['list'] is List) {

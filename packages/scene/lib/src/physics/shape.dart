@@ -72,21 +72,38 @@ class TriMeshShape extends Shape {
   const TriMeshShape({required this.vertices, required this.indices});
 }
 
-/// A row-major heightfield of [width] x [depth] samples, scaled by
-/// [scale]. Heights are sampled in the local XZ plane and offset along Y.
+/// A heightfield of [width] x [depth] samples spanning [size] on the local
+/// X and Z axes, centered on the origin. [heights] is row-major
+/// (`heights[z * width + x]`), and each height times [heightScale] is the
+/// surface's local Y. Raising the sample counts refines the surface without
+/// changing its footprint.
 /// {@category Physics}
 class HeightFieldShape extends Shape {
+  /// Samples along X, at least 2.
   final int width;
+
+  /// Samples along Z, at least 2.
   final int depth;
+
   final Float32List heights;
-  final Vector3 scale;
+
+  /// The footprint on X (`size.x`) and Z (`size.y`).
+  final Vector2 size;
+
+  /// Multiplies every height.
+  final double heightScale;
 
   HeightFieldShape({
     required this.width,
     required this.depth,
     required this.heights,
-    required this.scale,
-  });
+    required this.size,
+    this.heightScale = 1.0,
+  }) : assert(width >= 2 && depth >= 2, 'A heightfield needs 2x2 samples.'),
+       assert(
+         heights.length == width * depth,
+         'A heightfield needs width * depth heights.',
+       );
 }
 
 /// One child of a [CompoundShape]: a [shape] positioned by [localPose]

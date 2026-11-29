@@ -1,6 +1,7 @@
 ## 0.2.3
 
-* Widen the `scene` constraint to `>=0.4.0 <0.6.0`.
+* Require `scene` 0.5.0.
+* A `HeightFieldShape` cooks as a triangle mesh centered on its `size` footprint and split like the other backends, with any local pose. It was anchored at a corner with `scale` read as sample spacing.
 
 ## 0.2.2
 

@@ -1,6 +1,6 @@
 ## 0.5.3
 
-* Widen the `scene` constraint to `>=0.4.0 <0.6.0`.
+* Require `scene` 0.5.0 and build heightfields from `HeightFieldShape.size` and `heightScale`.
 
 ## 0.5.2
 

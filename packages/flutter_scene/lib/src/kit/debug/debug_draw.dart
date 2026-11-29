@@ -131,9 +131,9 @@ class DebugDraw {
 
   /// Draws the wireframe of a physics [shape] posed by [transform].
   ///
-  /// [sim.TriMeshShape] draws every triangle edge and [sim.ConvexHullShape]
-  /// marks its points, either of which can exhaust [maxVertexLimit] on dense
-  /// collision geometry. [sim.HeightFieldShape] draws nothing.
+  /// [sim.TriMeshShape] and [sim.HeightFieldShape] draw every triangle edge
+  /// and [sim.ConvexHullShape] marks its points, any of which can exhaust
+  /// [maxVertexLimit] on dense collision geometry.
   static void shape(
     sim.Shape shape,
     vm.Matrix4 transform, {
@@ -198,9 +198,30 @@ class DebugDraw {
             segments: segments,
           );
         }
-      case sim.HeightFieldShape():
-        // TODO(debug-draw): stride the heightfield grid into a wire mesh.
-        break;
+      case sim.HeightFieldShape(
+        :final width,
+        :final depth,
+        :final heights,
+        :final size,
+        :final heightScale,
+      ):
+        vm.Vector3 sample(int c, int r) => at(
+          (-0.5 + c / (width - 1)) * size.x,
+          heights[r * width + c] * heightScale,
+          (-0.5 + r / (depth - 1)) * size.y,
+        );
+        for (var r = 0; r < depth; r++) {
+          for (var c = 0; c < width; c++) {
+            final p = sample(c, r);
+            if (c + 1 < width) line(p, sample(c + 1, r), color: color);
+            if (r + 1 < depth) line(p, sample(c, r + 1), color: color);
+            // Each cell splits from (c + 1, r) to (c, r + 1), as the
+            // physics backend triangulates it.
+            if (c + 1 < width && r + 1 < depth) {
+              line(sample(c + 1, r), sample(c, r + 1), color: color);
+            }
+          }
+        }
     }
   }
 

@@ -68,8 +68,8 @@ void main() {
           width: 2,
           depth: 2,
           heights: Float32List(4),
-          scale: vm.Vector3.all(1),
-        ): 0,
+          size: vm.Vector2.all(1),
+        ): 10, // Four edges and the cell's diagonal.
       };
 
       for (final MapEntry(key: shape, value: expected) in counts.entries) {

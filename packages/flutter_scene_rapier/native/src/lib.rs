@@ -1729,8 +1729,8 @@ pub unsafe extern "C" fn fsr_collider_trimesh(
 /// Attaches a heightfield collider. `nrows` is the number of samples
 /// along Z, `ncols` is the number of samples along X. `heights` is
 /// row-major: `heights[z * ncols + x]` is the Y value at column `x`
-/// row `z`. The XZ extent is `(ncols-1) * scale_x` by
-/// `(nrows-1) * scale_z`, centered on the origin.
+/// row `z`. The grid spans `scale_x` on X and `scale_z` on Z, centered on
+/// the origin, and heights multiply by `scale_y`.
 ///
 /// # Safety
 /// `heights` must point to at least `nrows * ncols` readable `Real`s;

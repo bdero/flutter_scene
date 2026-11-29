@@ -366,17 +366,13 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
         );
         return mesh == null ? const [] : [mesh];
       case HeightFieldShape():
-        if (!pose.isIdentity()) {
-          throw UnsupportedError(
-            'Box3dPhysicsWorld does not support a non-identity localPose on '
-            'a HeightFieldShape yet.',
-          );
-        }
-        final field = body.addHeightField(
-          countX: shape.width,
-          countZ: shape.depth,
-          heights: shape.heights,
-          scale: shape.scale,
+        // box3d's height field anchors at a corner and takes no local
+        // offset, so the grid cooks as triangles, centered and split the
+        // way the other backends split it.
+        final mesh = _heightFieldMesh(shape);
+        final field = body.addTriMesh(
+          _transformPoints(mesh.vertices, pose),
+          mesh.indices,
           material: material,
           isSensor: isTrigger,
         );
@@ -414,6 +410,35 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   }
 
   // Copies [src] (packed xyz) transformed by [pose].
+  // [shape]'s surface as counter-clockwise (upward facing) triangles over
+  // its centered footprint, each cell split from (column 1, row 0) to
+  // (column 0, row 1).
+  static TriMeshShape _heightFieldMesh(HeightFieldShape shape) {
+    final width = shape.width, depth = shape.depth;
+    final vertices = Float32List(width * depth * 3);
+    for (var r = 0; r < depth; r++) {
+      for (var c = 0; c < width; c++) {
+        final v = (r * width + c) * 3;
+        vertices[v] = (-0.5 + c / (width - 1)) * shape.size.x;
+        vertices[v + 1] = shape.heights[r * width + c] * shape.heightScale;
+        vertices[v + 2] = (-0.5 + r / (depth - 1)) * shape.size.y;
+      }
+    }
+    final indices = Uint32List((width - 1) * (depth - 1) * 6);
+    var i = 0;
+    for (var r = 0; r + 1 < depth; r++) {
+      for (var c = 0; c + 1 < width; c++) {
+        final p00 = r * width + c;
+        final p01 = p00 + 1;
+        final p10 = p00 + width;
+        final p11 = p10 + 1;
+        indices.setAll(i, [p00, p10, p01, p10, p11, p01]);
+        i += 6;
+      }
+    }
+    return TriMeshShape(vertices: vertices, indices: indices);
+  }
+
   static Float32List _transformPoints(Float32List src, Matrix4 pose) {
     if (pose.isIdentity()) return src;
     final out = Float32List(src.length);

@@ -151,6 +151,37 @@ void main() {
     expect(hit.worldPoint.x, closeTo(4.5, 0.05));
   });
 
+  test('a heightfield is centered and split like the other backends', () {
+    final root = _bootWorld(gravity: Vector3(0, 0, 0));
+    final world = root.getComponent<PhysicsWorld>()!;
+    _addBody(
+      root,
+      type: BodyType.fixed,
+      shape: HeightFieldShape(
+        width: 2,
+        depth: 2,
+        heights: Float32List.fromList([0, 0, 0, 2]),
+        size: Vector2(2, 2),
+      ),
+      position: Vector3.zero(),
+    );
+    world.step(1 / 60);
+
+    double heightAt(double x, double z) {
+      final hit = world.raycast(
+        Ray.originDirection(Vector3(x, 10, z), Vector3(0, -1, 0)),
+      );
+      expect(hit, isNotNull, reason: 'no hit at ($x, $z)');
+      return hit!.worldPoint.y;
+    }
+
+    // The cell splits along its two low corners, so the surface is x + z
+    // on the raised side and flat on the other.
+    expect(heightAt(0, 0), closeTo(0, 0.01));
+    expect(heightAt(0.5, 0.5), closeTo(1, 0.01));
+    expect(heightAt(-0.5, -0.5), closeTo(0, 0.01));
+  });
+
   test('unmounting a body and collider does not crash (double-free guard)', () {
     // box3d cascades body destruction to its shapes, and a node's components
     // unmount in an order that can destroy the body before the collider.
