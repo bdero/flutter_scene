@@ -4,7 +4,7 @@ Starting with 0.25, flutter_scene uses a right-handed world, the same convention
 
 If your code places objects, rotates them, or sets up cameras with hand-written coordinates, you'll see your scene flipped left to right after you upgrade. If you load your scenes from `.fscene` files, flutter_scene converts them for you.
 
-## Why we changed it
+## Why I changed it
 
 ### vector_math assumes a right-handed world
 
@@ -21,19 +21,19 @@ flutter_scene 0.24 took its left-handed world from the clip space of Metal and I
 
 ### What this did to agent-written code
 
-When people asked coding agents for flutter_scene camera rigs or procedural meshes, the agents usually wrote code that assumed `-Z` forward, and the results came out mirrored. Right vectors pointed left, the `A` and `D` keys moved the camera the wrong way, mouse look turned backward, and textures came out flipped. Flipped text was the easiest to spot. We added warnings to code comments, the README, and the bundled agent skills, but they didn't help much.
+When people asked coding agents for flutter_scene camera rigs or procedural meshes, the agents usually wrote code that assumed `-Z` forward, and the results came out mirrored. Right vectors pointed left, the `A` and `D` keys moved the camera the wrong way, mouse look turned backward, and textures came out flipped. Flipped text was the easiest to spot. I added warnings to code comments, the README, and the bundled agent skills, but they didn't help much.
 
-We don't know for sure why the agents kept making this mistake. We've seen them write code for left-handed engines without nearly as much trouble, which tells us a training bias toward right-handed math isn't the whole explanation. Our best guess is that they learned it from flutter_scene's own dependencies. flutter_scene does its transform math with `vector_math`, and the docstrings on several of the functions above call them OpenGL view, model, and projection matrices, which look along `-Z`. We think agents read those and concluded that flutter_scene's world was right-handed too. Training data probably pushed them the same way.
+I don't know for sure why the agents kept making this mistake. I've seen them write code for left-handed engines without nearly as much trouble, which tells me a training bias toward right-handed math isn't the whole explanation. My best guess is that they learned it from flutter_scene's own dependencies. flutter_scene does its transform math with `vector_math`, and the docstrings on several of the functions above call them OpenGL view, model, and projection matrices, which look along `-Z`. I think agents read those and concluded that flutter_scene's world was right-handed too. Training data probably pushed them the same way.
 
 ![forward.cross(up) gives the left vector in 0.24 and the right vector in 0.25.](doc/migrating_to_0_25/cross_product.svg)
 
 ![A sign built by agent-written code reads mirrored in 0.24 and correctly in 0.25.](doc/migrating_to_0_25/mirrored_text.svg)
 
-### We did the same thing in 0.23
+### I did the same thing in 0.23
 
-In 0.23 we switched front faces from clockwise to counter-clockwise. Clockwise winding came from the engine flutter_scene grew out of, and almost no other renderer uses it. Once people started generating flutter_scene code with agents, many of the demos they shared had inside-out geometry. We're much more confident about the cause in that case. Nearly every renderer the agents learned from used counter-clockwise winding, and they'd seen almost no clockwise code.
+In 0.23 I switched front faces from clockwise to counter-clockwise. Clockwise winding came from the engine flutter_scene grew out of, and almost no other renderer uses it. Once people started generating flutter_scene code with agents, many of the demos they shared had inside-out geometry. I'm much more confident about the cause in that case. Nearly every renderer the agents learned from used counter-clockwise winding, and they'd seen almost no clockwise code.
 
-With 0.25 we've removed the last mismatch of that kind. flutter_scene's world now agrees with `vector_math`, and code that you or an agent write against `vector_math` will behave the way it would anywhere else. glTF, WebXR, OpenXR, Rapier, and SoLoud use the same convention, and we deleted the conversions flutter_scene used to do at each of those boundaries. You'll pay for this with a one-time migration, and we'd rather ask for it now, while the API is still pre-1.0.
+With 0.25 I've removed the last mismatch of that kind. flutter_scene's world now agrees with `vector_math`, and code that you or an agent write against `vector_math` will behave the way it would anywhere else. glTF, WebXR, OpenXR, Rapier, and SoLoud use the same convention, and I deleted the conversions flutter_scene used to do at each of those boundaries. You'll pay for this with a one-time migration, and I'd rather ask for it now, while the API is still pre-1.0.
 
 ## What flutter_scene converts for you
 
@@ -64,13 +64,13 @@ final converted = mirror * authored * mirror;
 
 For geometry you built yourself, negate Z on positions, normals, and tangents, negate each tangent's `w`, and reverse the index order of each triangle. Reflecting the vertices turns your front faces away from the camera, and reversing the order turns them back. If your shape is symmetric, you can skip this.
 
-We fixed the texture mapping on the built-in primitives and `WidgetComponent` so textures read correctly from the front. If you used `PlaneGeometry` or `DiscGeometry` with a texture, you'll see it flipped compared with 0.24. The other primitives will look the same as before.
+I fixed the texture mapping on the built-in primitives and `WidgetComponent` so textures read correctly from the front. If you used `PlaneGeometry` or `DiscGeometry` with a texture, you'll see it flipped compared with 0.24. The other primitives will look the same as before.
 
 If you built a camera node by inverting a view matrix (`Matrix4.inverted(viewMatrix)`), it'll look backward now, because flutter_scene points camera nodes along local `-Z`. Use `Node.lookAtTransform(eye, target)` to build it instead.
 
 ## Heightfields
 
-We replaced `HeightFieldShape.scale` with two fields. `size` sets the footprint on X and Z, and `heightScale` multiplies the heights. You can reuse your old values, because the physics backend always read `scale` as the footprint.
+I replaced `HeightFieldShape.scale` with two fields. `size` sets the footprint on X and Z, and `heightScale` multiplies the heights. You can reuse your old values, because the physics backend always read `scale` as the footprint.
 
 ```dart
 HeightFieldShape(
@@ -84,7 +84,7 @@ HeightFieldShape(
 
 ## Camera controllers
 
-We moved the camera controllers to standard spherical coordinates, with angle 0 on the `+Z` side. If you saved a view, convert its yaw with this table to get the same view back. You don't need to change pitch.
+I moved the camera controllers to standard spherical coordinates, with angle 0 on the `+Z` side. If you saved a view, convert its yaw with this table to get the same view back. You don't need to change pitch.
 
 | Controller | Old value | New value |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ If your sky drives a sun light, that light follows the same transform.
 
 ## Custom shaders and components
 
-If you hard-coded a world-space direction in a shader or component, such as a light direction, wind, gravity, or an offset, reflect it across Z too. You can leave view-space shader math alone. We didn't change view space, and the view matrix still looks down `+Z` with positive view depth.
+If you hard-coded a world-space direction in a shader or component, such as a light direction, wind, gravity, or an offset, reflect it across Z too. You can leave view-space shader math alone. I didn't change view space, and the view matrix still looks down `+Z` with positive view depth.
 
 ## Companion packages
 
