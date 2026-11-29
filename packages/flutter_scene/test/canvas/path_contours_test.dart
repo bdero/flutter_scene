@@ -512,4 +512,18 @@ void main() {
       }
     });
   });
+
+  test('a lone point past the rest of a path is noticed', () {
+    final rect = ui.Path()..addRect(const ui.Rect.fromLTWH(0, 0, 10, 10));
+    expect(hidesContours(rect, contoursOfPath(rect)), isFalse);
+    final dotted = ui.Path()
+      ..addRect(const ui.Rect.fromLTWH(0, 0, 10, 10))
+      ..moveTo(40, 5)
+      ..lineTo(40, 5);
+    expect(hidesContours(dotted, contoursOfPath(dotted)), isTrue);
+    final dot = ui.Path()
+      ..moveTo(3, 4)
+      ..lineTo(3, 4);
+    expect(hidesContours(dot, contoursOfPath(dot)), isTrue);
+  });
 }

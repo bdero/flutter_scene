@@ -177,6 +177,7 @@ final class _PathCache {
     this.line,
     this.oval,
     this.roundRect,
+    this.hidesContours = false,
   });
 
   final Float64List fingerprint;
@@ -189,6 +190,8 @@ final class _PathCache {
   final (ui.Offset, ui.Offset)? line;
   final ui.Rect? oval;
   final ui.RRect? roundRect;
+  // Whether the path has contours its metrics skip (see hidesContours).
+  final bool hidesContours;
 
   late final bool isPolygon = contours?.every((c) => c.isPolygon) ?? false;
 
@@ -2004,6 +2007,7 @@ final class SceneCanvas implements ui.Canvas {
           : lineOfPolygons(polygons),
       oval: contours == null ? null : ovalOfContours(contours),
       roundRect: contours == null ? null : roundRectOfContours(contours),
+      hidesContours: hidesContours(path, contours),
     );
     _pathCaches[path] = cache;
     // Paths cheaper to recover than to look up, such as polylines rebuilt
@@ -2962,20 +2966,25 @@ final class SceneCanvas implements ui.Canvas {
       // whatever the paint.
       // A fallback replays [path] itself, since recovered geometry carries
       // float noise that flips samples under MSAA.
-      if (cache?.rect != null && (fill || cache!.fingerprint[6] == 1)) {
+      // A path holding contours its metrics skip is none of those shapes,
+      // and its stroke would draw them as dots.
+      final hidden = cache?.hidesContours ?? false;
+      if (!hidden &&
+          cache?.rect != null &&
+          (fill || cache!.fingerprint[6] == 1)) {
         return _asSourcePath(path, () => drawRect(cache!.rect!, paint));
       }
-      if (cache?.roundRect != null) {
+      if (!hidden && cache?.roundRect != null) {
         return _asSourcePath(path, () => drawRRect(cache!.roundRect!, paint));
       }
-      if (cache?.oval != null) {
+      if (!hidden && cache?.oval != null) {
         return _asSourcePath(path, () => drawOval(cache!.oval!, paint));
       }
-      if (cache?.line != null) {
+      if (!hidden && cache?.line != null) {
         final (p1, p2) = cache!.line!;
         return _asSourcePath(path, () => drawLine(p1, p2, paint));
       }
-      if (!_pathsMatch || cache?.contours == null) {
+      if (!_pathsMatch || cache?.contours == null || (hidden && !fill)) {
         blocker = SceneCanvasFallback.shape;
       } else if (!fill) {
         if (_strokeContours(path, cache!, paint)) {

@@ -50,9 +50,10 @@ final class PathContour {
 /// the curve is recovered by fitting (see [recoverCurve]).
 ///
 /// A contour of zero length has no metrics, so it is missing here even
-/// where a stroke would draw it as a dot.
-// TODO(scene-canvas-dots): detect zero-length contours (path bounds past
-// the recovered points catch some) so stroked dots fall back.
+/// where a stroke would draw it as a dot; [hidesContours] notices the ones
+/// that reach past the rest.
+// TODO(scene-canvas-dots): notice zero-length contours inside the others'
+// bounds too, which a path's bounds cannot reveal.
 List<PathContour>? contoursOfPath(
   ui.Path path, {
   Iterable<ui.PathMetric>? metrics,
@@ -63,6 +64,31 @@ List<PathContour>? contoursOfPath(
   final recovery = PathRecovery(path, metrics: metrics, bounds: bounds);
   if (watch != null && watch.elapsedMicroseconds > maxMicros) return null;
   return recovery.resume(watch, maxMicros) ? recovery.contours : null;
+}
+
+/// Whether [path]'s bounds reach past every point of its recovered
+/// [contours], so it holds a contour its metrics skip, such as a lone point
+/// a stroke draws as a dot.
+bool hidesContours(ui.Path path, List<PathContour>? contours) {
+  if (contours == null) return false;
+  var left = double.infinity, top = double.infinity;
+  var right = double.negativeInfinity, bottom = double.negativeInfinity;
+  for (final c in contours) {
+    final p = c.points;
+    for (var i = 0; i + 1 < p.length; i += 2) {
+      left = math.min(left, p[i]);
+      right = math.max(right, p[i]);
+      top = math.min(top, p[i + 1]);
+      bottom = math.max(bottom, p[i + 1]);
+    }
+  }
+  final b = path.getBounds();
+  if (left > right) return !b.isEmpty || b.left != 0 || b.top != 0;
+  const slack = 1e-4;
+  return b.left < left - slack ||
+      b.top < top - slack ||
+      b.right > right + slack ||
+      b.bottom > bottom + slack;
 }
 
 /// [contoursOfPath] a slice at a time, so a path too costly to recover in
