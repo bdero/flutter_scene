@@ -20,6 +20,8 @@ import 'package:flutter/foundation.dart'
 import 'package:web/web.dart' as web;
 
 import '../../generated_assets/generated_asset_fetch_web.dart';
+import '../../generated_assets/generated_asset_lookup.dart'
+    show engineComputeSidecarLeftOut, loadGeneratedAssetIndex;
 import '../shared/encoded_image_types.dart';
 import '../shared/external_target.dart';
 import '../shared/gpu_capabilities.dart';
@@ -93,6 +95,8 @@ final class _WebGpuBackend extends WebBackend {
       });
 
   Future<void> _acquire() async {
+    // Started first, so the index loads while the device is requested.
+    final computeLeftOut = _engineComputeLeftOut();
     // Forced, so a software adapter is accepted rather than silently
     // rendering nothing; the auto mode that prefers WebGL2 there is
     // TODO(webgpu-runtime-selection).
@@ -104,11 +108,30 @@ final class _WebGpuBackend extends WebBackend {
             'to use WebGL2.',
           )),
     );
+    _supportsCompute = !await computeLeftOut;
     if (kDebugMode) {
       debugPrint('flutter_scene: WebGPU backend, $probe');
+      if (!_supportsCompute) {
+        debugPrint(
+          'flutter_scene (WebGPU): compute is off, since this build\'s shader '
+          'bundles reflect no storage buffers. Flutter 3.51 and newer do.',
+        );
+      }
       _reportUncapturedErrors(probe.device!.device);
     }
   }
+
+  /// Whether the build shipped the engine's compute shaders without the WGSL
+  /// sidecar this backend runs them from.
+  static Future<bool> _engineComputeLeftOut() async {
+    try {
+      return engineComputeSidecarLeftOut(await loadGeneratedAssetIndex());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool _supportsCompute = false;
 
   /// The context once the device is acquired, for entry points that are
   /// asynchronous anyway and so may run before startup finishes.
@@ -224,8 +247,10 @@ final class _WebGpuBackend extends WebBackend {
   Surface createSurface({required int width, required int height}) =>
       _WebGpuSurface(WebGpuPresenter(context.device), width, height);
 
+  /// False until the device is acquired, and when the build's shader bundles
+  /// cannot describe compute (see [engineComputeSidecarLeftOut]).
   @override
-  bool get supportsCompute => true;
+  bool get supportsCompute => _supportsCompute;
 
   @override
   GpuComputeLimits get computeLimits => context.computeLimits;

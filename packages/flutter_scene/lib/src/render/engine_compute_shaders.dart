@@ -53,6 +53,8 @@ abstract final class EngineComputeShaders {
   /// Waits for the load [request] starts. Completes at once on a device
   /// without compute.
   static Future<void> whenLoaded() async {
+    // WebGPU knows whether it runs compute only once its device is up.
+    await gpu.initializeGpuBackend();
     request();
     await _loading;
   }

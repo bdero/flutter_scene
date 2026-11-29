@@ -258,6 +258,80 @@ fn main() {}
     );
   });
 
+  group('a bundle older than storage reflection', () {
+    // A compute shader using a storage buffer, as impellerc reflects it before
+    // and after format 3. [trimmed] keeps only the GLES entry, as a web build
+    // ships it.
+    Uint8List computeBundle(int format, {bool trimmed = false}) {
+      fb.BackendShaderObjectBuilder compute() => fb.BackendShaderObjectBuilder(
+        stage: fb.ShaderStage.kCompute,
+        entrypoint: 'main',
+        storageBuffers: format < 3
+            ? null
+            : [
+                fb.ShaderStorageBufferObjectBuilder(
+                  name: 'Output',
+                  binding: 0,
+                  access: fb.ShaderResourceAccess.kWriteOnly,
+                  sizeInBytes: 0,
+                  runtimeArrayStride: 4,
+                ),
+              ],
+        shader: const [3, 2, 35, 7],
+      );
+      return fb.ShaderBundleObjectBuilder(
+        shaders: [
+          fb.ShaderObjectBuilder(
+            name: 'Fill',
+            openglEs: compute(),
+            vulkan: trimmed ? null : compute(),
+          ),
+        ],
+        formatVersion: format,
+      ).toBytes();
+    }
+
+    test('has compute shaders it cannot describe', () {
+      expect(bundleComputeUnreflected(computeBundle(2)), isTrue);
+      expect(bundleComputeUnreflected(computeBundle(2, trimmed: true)), isTrue);
+      expect(bundleComputeUnreflected(computeBundle(3)), isFalse);
+      expect(
+        bundleComputeUnreflected(_bundle()),
+        isFalse,
+        reason: 'a bundle without compute shaders needs no storage reflection',
+      );
+    });
+
+    test('still fails a sidecar built from it', () async {
+      const wgsl = '''
+@group(0u) @binding(0u) var<storage, read_write> v : Output;
+
+@compute @workgroup_size(4u, 1u, 1u)
+fn main() {}
+''';
+      expect(
+        buildWgslSidecar(
+          computeBundle(2),
+          _FakeTranslator(wgsl),
+          shippedBundleHash: 'abc',
+        ),
+        throwsA(
+          isA<WgslSidecarException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('Fill'), contains('not reflected')),
+          ),
+        ),
+      );
+      final json = await buildWgslSidecar(
+        computeBundle(3),
+        _FakeTranslator(wgsl),
+        shippedBundleHash: 'abc',
+      );
+      expect(((jsonDecode(json) as Map)['shaders'] as Map).keys, ['Fill']);
+    });
+  });
+
   test('the sidecar sits next to its bundle', () {
     expect(
       wgslSidecarPathFor('/out/base.shaderbundle'),

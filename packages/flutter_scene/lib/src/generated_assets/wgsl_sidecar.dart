@@ -37,6 +37,27 @@ const int kWgslSidecarFormat = 2;
 const String kSpirvPreprocessing =
     'hoist-constant-arrays-1, drop-non-readable-1';
 
+/// The shader bundle format that first reflects storage buffers and compute
+/// workgroup sizes, which a compute shader's sidecar entry is built from.
+const int kStorageReflectionBundleFormat = 3;
+
+/// Whether [bundle] has compute shaders its format cannot describe, as every
+/// compute shader in a bundle before [kStorageReflectionBundleFormat] is.
+/// Reads a trimmed bundle too, since every backend's entry names its stage.
+bool bundleComputeUnreflected(Uint8List bundle) {
+  final parsed = fb.ShaderBundle(bundle);
+  if (parsed.formatVersion >= kStorageReflectionBundleFormat) return false;
+  return (parsed.shaders ?? const <fb.Shader>[]).any(
+    (shader) => [
+      shader.metalIos,
+      shader.metalDesktop,
+      shader.openglEs,
+      shader.openglDesktop,
+      shader.vulkan,
+    ].any((backend) => backend?.stage == fb.ShaderStage.kCompute),
+  );
+}
+
 /// Whether [input]'s package asked for WGSL sidecars.
 bool webGpuShadersRequested(BuildInput input) =>
     input.userDefines[kWebGpuUserDefine] == true ||

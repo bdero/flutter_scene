@@ -431,8 +431,9 @@ bool writeGeometryData(
 bool isPipelineReady(RenderPipeline pipeline) =>
     _backend.isPipelineReady(pipeline);
 
-/// Whether the active backend runs compute shaders: WebGPU does, WebGL2
-/// never will.
+/// Whether the active backend runs compute shaders. WebGL2 never does. WebGPU
+/// does once [initializeGpuBackend] completes, unless the build's shader
+/// bundles cannot describe compute.
 bool get supportsCompute => _backend.supportsCompute;
 
 /// The active backend's compute limits.
