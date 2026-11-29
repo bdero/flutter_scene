@@ -2664,7 +2664,28 @@ final class SceneCanvas implements ui.Canvas {
         );
       }
     }
-    var blocker = paint.style == ui.PaintingStyle.fill
+    final fill = paint.style == ui.PaintingStyle.fill;
+    // Filled where the engine tessellates it, with its own sampled strip.
+    if (fill && uniform && _gpuBlocker(paint) == null && _tessellates(paint)) {
+      if (_top.emptyClip) return;
+      final strip = superellipseFillStrip(
+        rect.center.dx,
+        rect.center.dy,
+        w / 2,
+        h / 2,
+        radius,
+      );
+      if (_drawTessellated(strip, paint)) {
+        if (_mirroring) _mirrorShape(paint, source);
+        return;
+      }
+      _fallbackDraw(rect, paint);
+      if (!_fallback(SceneCanvasFallback.segments, 'drawRSuperellipse')) {
+        return;
+      }
+      return source(_wrappedCanvas);
+    }
+    var blocker = fill
         ? _shapeBlocker(paint)
         : _gpuBlocker(paint) ??
               (_pathsMatch ? null : SceneCanvasFallback.shape);

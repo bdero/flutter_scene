@@ -65,4 +65,22 @@ void main() {
     expect(d[7], CanvasShapeType.roundSuperellipse.index);
     expect(d.sublist(12, 16), [60, 50, 50, 30]);
   });
+
+  test('the fill strip stays in the bounds and touches each side', () {
+    final strip = superellipseFillStrip(100, 60, 50, 30, 12);
+    var left = double.infinity, right = double.negativeInfinity;
+    var top = double.infinity, bottom = double.negativeInfinity;
+    for (var i = 0; i < strip.length; i += 2) {
+      left = math.min(left, strip[i]);
+      right = math.max(right, strip[i]);
+      top = math.min(top, strip[i + 1]);
+      bottom = math.max(bottom, strip[i + 1]);
+    }
+    expect(left, closeTo(50, 1e-6));
+    expect(right, closeTo(150, 1e-6));
+    expect(top, closeTo(30, 1e-6));
+    expect(bottom, closeTo(90, 1e-6));
+    // The strip starts at the top middle, then zig-zags across.
+    expect(strip.sublist(0, 2), [100, 30]);
+  });
 }

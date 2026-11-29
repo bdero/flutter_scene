@@ -68,6 +68,7 @@ final class _Octant {
     final g = _gapFactor * radius;
     final (n, xjOverA) = _nAndXj(ratio);
     this.n = n;
+    maxTheta = math.asin(math.pow(xjOverA, n / 2).toDouble());
     jx = xjOverA * a;
     jy = math.pow(1 - math.pow(xjOverA, n), 1 / n) * a;
     final tanPhiJ = math.pow(jx / jy, n - 1);
@@ -88,6 +89,7 @@ final class _Octant {
 
   final double offsetX, offsetY, a;
   double n = 0;
+  double maxTheta = 0;
   late double jx, jy;
   double centerX = 0, centerY = 0, span = 0, circleRadius = 0;
 }
@@ -334,4 +336,130 @@ PathContour superellipseContour(
   if ((k1 - k2).abs() < _closeEnough) return ((x1 + x2) / 2, (y1 + y2) / 2);
   final x = (k1 * x1 - k2 * x2 + y2 - y1) / (k1 - k2);
   return (x, k1 * (x - x1) + y1);
+}
+
+// The engine's float arithmetic where its sampling loops step.
+final Float32List _float = Float32List(1);
+double _f(double v) {
+  _float[0] = v;
+  return _float[0];
+}
+
+// CalculateStep: the angle between samples, a sample a pixel along the
+// shorter side at most, and at least 40 a quadrant.
+double _step(double minDimension, double fullAngle) {
+  const minAngleStep = math.pi / 2 / 40;
+  final points = minDimension.ceil();
+  return math.min(minAngleStep, _f(fullAngle / points));
+}
+
+/// The triangle strip filling a rounded superellipse centered at ([cx],
+/// [cy]) with half size [halfWidth] by [halfHeight] and a circular [radius],
+/// as Flutter's canvas tessellates one where it draws no distance fields
+/// (RoundSuperellipseGeometry): each octant sampled along the superellipse
+/// and its corner circle, the quadrant mirrored around, and the convex
+/// contour zig-zagged from its first point.
+@internal
+Float64List superellipseFillStrip(
+  double cx,
+  double cy,
+  double halfWidth,
+  double halfHeight,
+  double radius,
+) {
+  final (top, right, sx, sy) = _quadrant(halfWidth, halfHeight, radius);
+  final q = <double>[];
+  void octant(_Octant o, bool reverseAndFlip) {
+    void add(double x, double y) {
+      if (reverseAndFlip) (x, y) = (y, x);
+      q
+        ..add(sx * (o.offsetX + x))
+        ..add(sy * (o.offsetY + y));
+    }
+
+    if (o.n < 2) {
+      add(o.a, o.a);
+      return;
+    }
+    // DrawSuperellipsoidArc.
+    void superellipse(bool reverse) {
+      final n = o.n, a = o.a, maxTheta = o.maxTheta;
+      var angle = reverse ? maxTheta : 0.0;
+      final step =
+          (reverse ? -1 : 1) *
+          _step(a - a * math.pow(math.cos(maxTheta).abs(), 2 / n), maxTheta);
+      final end = reverse ? 0.0 : maxTheta;
+      while ((angle < end) != reverse) {
+        add(
+          a * math.pow(math.sin(angle).abs(), 2 / n),
+          a * math.pow(math.cos(angle).abs(), 2 / n),
+        );
+        angle = _f(angle + step);
+      }
+    }
+
+    // DrawCircularArc around the corner circle's center.
+    void circle(bool reverse) {
+      final sx0 = o.jx - o.centerX, sy0 = o.jy - o.centerY;
+      final ec = math.cos(-o.span), es = math.sin(-o.span);
+      final endY = sx0 * es + sy0 * ec;
+      var angle = reverse ? o.span : 0.0;
+      final step = (reverse ? -1 : 1) * _step((sy0 - endY).abs(), o.span);
+      final endAngle = reverse ? 0.0 : o.span;
+      while ((angle < endAngle) != reverse) {
+        final c = math.cos(-angle), sn = math.sin(-angle);
+        add(o.centerX + sx0 * c - sy0 * sn, o.centerY + sx0 * sn + sy0 * c);
+        angle = _f(angle + step);
+      }
+    }
+
+    if (!reverseAndFlip) {
+      superellipse(false);
+      circle(false);
+    } else {
+      circle(true);
+      superellipse(true);
+      add(0, o.a);
+    }
+  }
+
+  octant(top, false);
+  octant(right, true);
+  // MirroredQuadrantRearranger: the quadrant from the top axis to the right
+  // one, then mirrored down, left and up, each sharing its axis point.
+  final l = q.length ~/ 2;
+  final contour = <double>[];
+  void point(int i, double mx, double my) => contour
+    ..add(cx + q[i * 2] * mx)
+    ..add(cy + q[i * 2 + 1] * my);
+  for (var i = 0; i < l - 1; i++) {
+    point(i, 1, 1);
+  }
+  for (var i = l - 1; i >= 1; i--) {
+    point(i, 1, -1);
+  }
+  for (var i = 0; i < l - 1; i++) {
+    point(i, -1, -1);
+  }
+  for (var i = l - 1; i >= 1; i--) {
+    point(i, -1, 1);
+  }
+  // RearrangeIntoTriangleStrip.
+  final count = contour.length ~/ 2;
+  final out = Float64List(count * 2);
+  var o = 0;
+  void emit(int i) {
+    out[o++] = contour[i * 2];
+    out[o++] = contour[i * 2 + 1];
+  }
+
+  if (count == 0) return out;
+  emit(0);
+  var a = 1, b = count - 1;
+  while (a < b) {
+    emit(a++);
+    emit(b--);
+  }
+  if (a == b) emit(b);
+  return out;
 }
