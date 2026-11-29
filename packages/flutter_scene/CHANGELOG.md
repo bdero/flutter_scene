@@ -63,6 +63,7 @@
 * The screen-space irradiance feed gathers a fixed 64 screen samples per probe instead of scattering every injection texel into eight probes, so its cost follows the probe count rather than the screen and no pass blends. `injectionResolution` no longer changes its cost.
 * Update `flutter_scene-idioms` skill (v24) with render order, stacked translucent overlays, and the irradiance field.
 
+* flutter_scene's build hook compiles its engine shader bundles side by side, about halving a first build's shader compile time.
 ## 0.24.6
 
 * A cutout `.fmat` whose lighting hook is declared `highp` (`highp vec4 Composite`), or calls helpers of its own, builds again. 0.24.5 broke both; its depth passes now keep only what `Surface()` reaches.
