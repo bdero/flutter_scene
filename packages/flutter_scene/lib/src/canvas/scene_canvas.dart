@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_scene/src/canvas/frame_balance.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/polygon_fill.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -113,6 +114,10 @@ final class SceneCanvasStats {
   /// Times the wrapped canvas's state was brought up to date for a fallback.
   int stateSyncs = 0;
 
+  /// The records a segment needed to go to the GPU this frame, after the
+  /// frame-timing bias (see [SceneCanvas.minimumSegmentRecords]).
+  int segmentThreshold = 0;
+
   int get fallbackCalls => fallbacks.fold(0, (a, b) => a + b);
 
   void _reset() {
@@ -149,7 +154,8 @@ final class SceneCanvasStats {
         'segment_us=$segmentMicros text_raster_us=$textRasterMicros '
         'inlined_segments=$inlinedSegments inlined_calls=$inlinedCalls '
         'direct_segments=$directSegments '
-        'paths_recovered=$pathsRecovered path_recovery_us=$pathRecoveryMicros';
+        'paths_recovered=$pathsRecovered path_recovery_us=$pathRecoveryMicros '
+        'segment_threshold=$segmentThreshold';
   }
 }
 
@@ -554,12 +560,23 @@ final class SceneCanvas implements ui.Canvas {
   /// also record into a picture until the segment reaches this many records,
   /// and a segment closing smaller draws as that picture. Text weighs by its
   /// area. Zero turns this off.
-  // TODO(scene-canvas-cost-bias): a GPU segment trades UI time for raster
-  // time, a win only when raster is the frame's slower thread (text on a
-  // Mali phone saved 1.7 ms of raster for 1 ms of UI, a loss where UI was
-  // already slower). Scale this by recent FrameTimings, lower when raster
-  // bound and higher when UI bound.
+  ///
+  /// A GPU segment trades UI time for raster time, a win only where raster
+  /// is the slower thread (text on a Mali phone saved 1.7 ms of raster for
+  /// 1 ms of UI), so with [biasByFrameTimings] the threshold scales by recent
+  /// frames' build time over their raster time, from a quarter to four
+  /// times this.
   static int minimumSegmentRecords = 32;
+
+  /// Whether [minimumSegmentRecords] scales by recent frame timings.
+  static bool biasByFrameTimings = true;
+
+  static final FrameBalance _balance = FrameBalance();
+
+  // The segment threshold this frame, biased by the frame balance.
+  int get _segmentThreshold => biasByFrameTimings
+      ? (minimumSegmentRecords * _balance.bias).round()
+      : minimumSegmentRecords;
 
   bool _segmentOpen = false;
   int _segmentCount = 0;
@@ -663,7 +680,9 @@ final class SceneCanvas implements ui.Canvas {
     if (_gpuEnabled) {
       _renderer.beginFrame();
       probeEngineShapes();
+      if (biasByFrameTimings) _balance.listen();
     }
+    stats.segmentThreshold = _segmentThreshold;
 
     _depth = 0;
     final base = _levels[0];
@@ -1267,7 +1286,7 @@ final class SceneCanvas implements ui.Canvas {
   // same point last frame: directly when that was small, on the GPU when it
   // was large, and otherwise both until its size decides at the flush.
   _SegmentPlan _planSegment() {
-    final threshold = minimumSegmentRecords;
+    final threshold = _segmentThreshold;
     if (threshold <= 0) return _SegmentPlan.gpu;
     final ordinal = _segmentRecords.length;
     final last = _lastSegmentRecords;
@@ -1319,7 +1338,7 @@ final class SceneCanvas implements ui.Canvas {
   // while the segment is small enough to be drawn directly. Call sites check
   // [_mirroring] first, so nothing is allocated otherwise.
   void _mirror(void Function(ui.Canvas canvas) draw) {
-    if (_segmentUnits >= minimumSegmentRecords) {
+    if (_segmentUnits >= _segmentThreshold) {
       _closeSide()?.dispose();
       return;
     }
