@@ -387,13 +387,20 @@ highp vec3 EvaluateAnalyticLightTerms(MaterialInputs material, vec3 light_vector
   specular_out = specular * radiance * n_dot_l;
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   if (dot(material.sheen_color, material.sheen_color) > 0.0) {
+    float sheen_r = max(material.sheen_roughness, kMinRoughness);
+    float sheen_max = max(material.sheen_color.r,
+                          max(material.sheen_color.g, material.sheen_color.b));
+    float sheen_albedo_v = SheenDirectionalAlbedo(n_dot_v_safe, sheen_r);
+    float sheen_albedo_l = SheenDirectionalAlbedo(n_dot_l, sheen_r);
+    float sheen_scaling = clamp(
+        1.0 - sheen_max * max(sheen_albedo_v, sheen_albedo_l), 0.0, 1.0);
+    result *= sheen_scaling;
+    specular_out *= sheen_scaling;
+
     vec3 sheen_half = normalize(light_vector + camera_normal);
     float n_dot_h = max(dot(normal, sheen_half), 0.0);
-    float sheen_distribution = DistributionCharlie(
-        max(material.sheen_roughness, kMinRoughness), n_dot_h);
-    float sheen_visibility = VisibilitySheen(
-        n_dot_l, max(n_dot_v, 1e-4),
-        max(material.sheen_roughness, kMinRoughness));
+    float sheen_distribution = DistributionCharlie(sheen_r, n_dot_h);
+    float sheen_visibility = VisibilitySheen(n_dot_l, n_dot_v_safe, sheen_r);
     specular_out += material.sheen_color * sheen_distribution *
                     sheen_visibility * radiance * n_dot_l;
   }
@@ -1200,6 +1207,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif  // FLUTTER_SCENE_CUSTOM_AMBIENT
 
 #ifdef FLUTTER_SCENE_HOOK_AMBIENT
+  highp vec3 engine_irradiance = irradiance;
+  highp vec3 engine_prefiltered = prefiltered_color;
   AmbientContext ambient_context;
   ambient_context.irradiance = irradiance;
   ambient_context.radiance = prefiltered_color;
@@ -1214,6 +1223,13 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   irradiance = ambient_context.irradiance;
   prefiltered_color = ambient_context.radiance;
   diffuse_occlusion = ambient_context.diffuse_occlusion;
+  // Keep engine IBL samplers live even when Ambient() overwrites irradiance or
+  // radiance outright, so dead-code elimination never strips reflection slots
+  // that bindEngineTextures binds unconditionally.
+  if (frag_info.radiance_blend.x > 1e30) {
+    irradiance += engine_irradiance;
+    prefiltered_color += engine_prefiltered;
+  }
 #endif
 
   // Split-sum DFG terms (Karis '13) from the RGBA16F environment-BRDF LUT
@@ -1247,6 +1263,21 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 
   highp vec3 indirect_specular = FssEss * prefiltered_color * material.specular;
   highp vec3 indirect_diffuse = (FmsEms + k_D) * irradiance;
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+  highp vec3 indirect_sheen = vec3(0.0);
+  if (dot(material.sheen_color, material.sheen_color) > 0.0) {
+    float sheen_r = max(material.sheen_roughness, kMinRoughness);
+    float sheen_max = max(material.sheen_color.r,
+                          max(material.sheen_color.g, material.sheen_color.b));
+    float sheen_albedo_v = SheenDirectionalAlbedo(n_dot_v_energy, sheen_r);
+    float sheen_scaling = clamp(1.0 - sheen_max * sheen_albedo_v, 0.0, 1.0);
+    indirect_diffuse *= sheen_scaling;
+    indirect_specular *= sheen_scaling;
+    // Indirect sheen scatters diffuse environment/hemisphere irradiance with
+    // the Charlie directional albedo (irradiance is already post-1/pi).
+    indirect_sheen = material.sheen_color * sheen_albedo_v * irradiance;
+  }
+#endif
   // Occluding indirect specular with the diffuse factor over-darkens glossy
   // reflections, so derive a dedicated specular occlusion when it is
   // enabled; otherwise the specular lobe uses the same occlusion (the
@@ -1284,6 +1315,9 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       (indirect_diffuse * diffuse_occlusion +
        indirect_specular * specular_occlusion) *
       ambient_shadow;
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+  ambient += indirect_sheen * diffuse_occlusion * ambient_shadow;
+#endif
 #if !defined(FLUTTER_SCENE_SKIP_SSAO) && !defined(FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION)
   // Screen-space bounce: the occlusion pass's gathered radiance lights the
   // diffuse lobe. Its own bitfield already resolved visibility, so only the
