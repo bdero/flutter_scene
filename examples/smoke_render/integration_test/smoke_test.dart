@@ -3334,6 +3334,132 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // A translucent strip covering its square twice blends each sample once
+  // in a blended world layer, scene- or display-referred, matching a rect
+  // drawn once, while the same strip unguarded blends twice. Runs alone
+  // with SMOKE_ONLY=canvas_overdraw.
+  testWidgets('blended world layers blend self-overlapping runs once', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_overdraw')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // The square from (-50, -50) to (50, 50), covered twice.
+    final strip = Float64List.fromList([
+      -50, -50, 50, -50, -50, 50, 50, 50, -50, -50, 50, -50, //
+    ]);
+    const tint = Color(0x80F0F0F0);
+    Node2D drawn(double x, void Function(DrawList2D list) draw) =>
+        Node2D(position: vm.Vector2(x, 0))
+          ..addComponent(DrawList2DComponent(pixelsPerUnit: 100, onDraw: draw));
+    final mismatches = <String>[];
+    final report = <String>[];
+    for (final sceneReferred in [true, false]) {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear;
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(8, 4, 0.1)),
+            UnlitMaterial()..setBaseColor(const Color(0xFF305070)),
+          ),
+        )..position = vm.Vector3(0, 0, -1),
+      );
+      scene.add(
+        Node()
+          ..addComponent(
+            CanvasLayer(space: CanvasSpace.world, sceneReferred: sceneReferred),
+          )
+          ..add(
+            drawn(
+              -1.5,
+              (list) => list.drawRect(
+                const ui.Rect.fromLTWH(-50, -50, 100, 100),
+                tint,
+              ),
+            ),
+          )
+          ..add(
+            drawn(
+              0,
+              // ignore: invalid_use_of_internal_member
+              (list) => list.drawTriangleStripComponents(
+                strip,
+                tint.r,
+                tint.g,
+                tint.b,
+                tint.a,
+                preventOverdraw: true,
+              ),
+            ),
+          )
+          ..add(
+            drawn(
+              1.5,
+              // ignore: invalid_use_of_internal_member
+              (list) => list.drawTriangleStripComponents(
+                strip,
+                tint.r,
+                tint.g,
+                tint.b,
+                tint.a,
+              ),
+            ),
+          ),
+      );
+      final camera = PerspectiveCamera(
+        position: vm.Vector3(0, 0, 6),
+        target: vm.Vector3.zero(),
+      );
+      final (rgba, width, height) = await _captureView(
+        tester,
+        scene,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      (int, int, int) at(double x, double y) {
+        final clip = viewProjection.transform(vm.Vector4(x, y, 0, 1));
+        final px = ((clip.x / clip.w + 1) / 2 * width).floor();
+        final py = ((1 - clip.y / clip.w) / 2 * height).floor();
+        final o = (py * width + px) * 4;
+        return (rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2));
+      }
+
+      int differ((int, int, int) a, (int, int, int) b) => math.max(
+        (a.$1 - b.$1).abs(),
+        math.max((a.$2 - b.$2).abs(), (a.$3 - b.$3).abs()),
+      );
+      final once = at(-1.5, 0);
+      final guarded = at(0, 0);
+      final unguarded = at(1.5, 0);
+      final mode = sceneReferred ? 'scene' : 'display';
+      report.add('$mode once $once guarded $guarded unguarded $unguarded');
+      if (differ(once, guarded) > 3) {
+        mismatches.add('$mode guarded $guarded not $once');
+      }
+      if (differ(once, unguarded) < 10) {
+        mismatches.add('$mode unguarded control $unguarded matches $once');
+      }
+    }
+    debugPrint(
+      'SMOKE canvas_overdraw: ${report.join(', ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   // Under TAA with object motion, a cut out sprite moving every frame draws
   // motion vectors, so its history follows it rather than trailing behind.
   // Runs alone with SMOKE_ONLY=canvas_motion.

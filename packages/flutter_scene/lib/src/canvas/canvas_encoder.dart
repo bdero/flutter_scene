@@ -544,9 +544,6 @@ final class CanvasEncoder {
         pass.setColorBlendEquation(equation);
         boundEquation = equation;
       }
-      // TODO(canvas-world-overdraw): keep translucent strokes in world
-      // layers from blending twice where they overlap themselves; the depth
-      // there is the scene's, so the record-depth trick does not apply.
       if (!inWorld && run.preventOverdraw != boundDepth) {
         // Each overdraw-prevented draw has its own increasing depth, so its
         // samples pass once and later draws still pass over them.
@@ -594,9 +591,36 @@ final class CanvasEncoder {
         ),
         slot: 1,
       );
+      // In a world layer the depth is the scene's, so a blended run that
+      // overlaps itself instead marks the stencil where it draws, failing a
+      // second pass at a sample, then clears its marks in a draw that keeps
+      // the color, leaving the stencil zero as the scene expects.
+      if (inWorld && run.preventOverdraw && cutout == null && !keepColor) {
+        pass
+          ..setStencilReference(0)
+          ..setStencilConfig(_markOnce);
+        drawCompat(pass, 6, instanceCount: run.count);
+        pass
+          ..setStencilConfig(_clearMarks)
+          ..setColorBlendEquation(_keepDestination);
+        drawCompat(pass, 6, instanceCount: run.count);
+        pass.setStencilConfig(_noStencil);
+        boundEquation = null;
+        continue;
+      }
       drawCompat(pass, 6, instanceCount: run.count);
     }
   }
+
+  static final gpu.StencilConfig _markOnce = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.equal,
+    depthStencilPassOperation: gpu.StencilOperation.incrementClamp,
+  );
+  static final gpu.StencilConfig _clearMarks = gpu.StencilConfig(
+    compareFunction: gpu.CompareFunction.notEqual,
+    depthStencilPassOperation: gpu.StencilOperation.zero,
+  );
+  static final gpu.StencilConfig _noStencil = gpu.StencilConfig();
 
   // The texture [run] samples.
   static gpu.Texture _runTexture(CanvasRun run) => switch (run.kind) {
