@@ -25,7 +25,7 @@ import 'package:scene/scene.dart';
 import 'package:scene/schema.dart' show propertyValuesEqual;
 import 'package:vector_math/vector_math.dart';
 
-class _FakeBus implements AudioBus {
+class _FakeBus extends AudioBus {
   _FakeBus(this.name);
 
   @override

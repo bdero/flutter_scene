@@ -4,6 +4,9 @@
 /// bus volumes multiply down the chain, so a `music` bus can be faded
 /// without touching individual sources. Create buses with
 /// `AudioEngine.createBus`.
+///
+/// Backends extend this class instead of implementing it, so a member added
+/// to the contract later, with a default here, does not break them.
 /// {@category Audio}
 abstract class AudioBus {
   /// The name the bus was created with.

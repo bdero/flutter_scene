@@ -66,6 +66,14 @@ class ClipAudioSource extends AudioSource {
   AudioVoice? _voice;
   bool _pendingPlay = false;
 
+  /// The voice of the current playback, or null while the source is
+  /// stopped or its clip has finished.
+  ///
+  /// Each [play] that does not resume a pause starts a new voice. Use it
+  /// for what the source does not expose, such as a fade, or cast it to
+  /// the backend's voice type for backend features.
+  AudioVoice? get voice => _liveVoice;
+
   // Drops the voice reference once the backend reports the playback
   // finished, so a completed non-looping clip reads as stopped.
   AudioVoice? get _liveVoice {
