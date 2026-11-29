@@ -689,7 +689,7 @@ float SpotShadowTap(highp vec2 uv, highp vec2 offset, highp vec4 rect,
                     highp float receiver, highp vec2 slope, highp vec2 bounds) {
   highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
   highp float tap_receiver =
-      receiver + clamp(dot(cuv - uv, slope), -0.02, 0.02);
+      receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002);
   highp vec2 atlas_uv = AtlasUv(cuv, rect.xy, rect.zw);
   return tap_receiver <= textureLod(shadow_map, atlas_uv, 0.0).r ? 1.0 : 0.0;
 }
@@ -701,7 +701,7 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
                             highp vec2 slope, highp vec2 bounds) {
   highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
   highp float tap_receiver =
-      receiver + clamp(dot(cuv - uv, slope), -0.02, 0.02);
+      receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002);
   highp vec2 tile_tex = vec2(cuv.x, 1.0 - cuv.y) / texel_size - vec2(0.5);
   highp vec2 base = floor(tile_tex);
   highp vec2 f = tile_tex - base;
@@ -727,8 +727,9 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
 // row `light_row`. Its world -> spot-clip matrix rides in the light's own
 // params row (texels 4-7), its atlas tile in texel 8, and its depth bias,
 // normal bias, softness, and inverse tile resolution in texel 9. A 5-tap probe
-// settles interior lit/shadowed pixels cheaply; penumbra pixels run an 8-tap
-// rotated bilinear Vogel disk with perspective receiver-plane depth slope bias.
+// settles interior pixels and estimates blocker distance for perspective
+// contact-hardening PCSS; penumbra pixels run an 8-tap rotated bilinear Vogel
+// disk with tightly clamped perspective receiver-plane depth slope bias.
 float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   highp mat4 m = mat4(FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
                 FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
@@ -748,9 +749,9 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   highp float half_texel = 0.5 * texel_size;
   highp vec2 bounds = vec2(half_texel, 1.0 - half_texel);
   highp float receiver = proj.z - params.x;
-  // Penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
-  highp float radius = params.z * 0.004;
-  if (radius <= 0.0) {
+  // Max penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
+  highp float max_radius = params.z * 0.004;
+  if (max_radius <= 0.0) {
     return SpotShadowTap(uv, vec2(0.0), rect, receiver, vec2(0.0), bounds);
   }
   highp vec2 slope = PerspectiveReceiverPlaneDepthSlope(m, proj, normal);
@@ -760,19 +761,41 @@ float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
       52.9829189 *
       fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float base = noise * 6.28318530718;
-  highp vec2 a = vec2(cos(base), sin(base)) * radius;
-  // Probe center and four perimeter points first; skip the bilinear disk when
-  // all five agree.
-  float probe =
-      SpotShadowTap(uv, vec2(0.0), rect, receiver, slope, bounds) +
-      SpotShadowTap(uv, a, rect, receiver, slope, bounds) +
-      SpotShadowTap(uv, -a, rect, receiver, slope, bounds) +
-      SpotShadowTap(uv, vec2(-a.y, a.x), rect, receiver, slope, bounds) +
-      SpotShadowTap(uv, vec2(a.y, -a.x), rect, receiver, slope, bounds);
-  if (probe < 0.5 || probe > 4.5) {
-    return probe * 0.2;
+  highp vec2 a = vec2(cos(base), sin(base)) * max_radius;
+  // 5-tap blocker search + early-out probe at center and four perimeter points.
+  highp float blocker_sum = 0.0;
+  float blocker_count = 0.0;
+  for (int i = 0; i < 5; i++) {
+    highp vec2 ofs = vec2(0.0);
+    if (i == 1) ofs = a;
+    else if (i == 2) ofs = -a;
+    else if (i == 3) ofs = vec2(-a.y, a.x);
+    else if (i == 4) ofs = vec2(a.y, -a.x);
+    highp vec2 cuv = clamp(uv + ofs, bounds.x, bounds.y);
+    highp float plane_ofs = clamp(dot(cuv - uv, slope), -0.002, 0.002);
+    highp float tap_receiver = receiver + plane_ofs;
+    highp float caster =
+        textureLod(shadow_map, AtlasUv(cuv, rect.xy, rect.zw), 0.0).r;
+    if (caster < tap_receiver) {
+      blocker_sum += caster - plane_ofs;
+      blocker_count += 1.0;
+    }
   }
-  // 8-tap rotated bilinear Vogel disk for smooth, acne-free penumbras.
+  if (blocker_count < 0.5) {
+    return 1.0;
+  }
+  if (blocker_count > 4.5) {
+    return 0.0;
+  }
+  // Exact perspective relative blocker separation (d_recv - d_block) / d_block
+  // derived from the projection's z scale A = far / (far - near) = |m_row2|.
+  highp float proj_a = length(vec3(m[0][2], m[1][2], m[2][2]));
+  highp float mean_blocker = blocker_sum / blocker_count;
+  highp float rel_sep =
+      max(receiver - mean_blocker, 0.0) / max(proj_a - receiver, 1e-4);
+  highp float radius =
+      clamp(max_radius * rel_sep * 2.5, 0.75 * texel_size, max_radius);
+  // 8-tap rotated bilinear Vogel disk for smooth, contact-hardened penumbras.
   float lit = 0.0;
   for (int i = 0; i < 8; i++) {
     float r = sqrt((float(i) + 0.5) / 8.0) * radius;

@@ -1,9 +1,17 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/components/rect_area_light_component.dart';
+import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
+import 'package:flutter_scene/src/material/engine_lighting.dart'
+    show EngineLightingUniforms;
+import 'package:flutter_scene/src/material/environment.dart'
+    show EnvironmentMap;
+import 'package:flutter_scene/src/material/material.dart' show Material;
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
@@ -66,6 +74,15 @@ class SsrPass extends RenderGraphPass {
     required ui.Size dimensions,
     required ScreenSpaceReflectionsSettings settings,
     required ProjectionParams projection,
+    EnvironmentMap? environmentMap,
+    double environmentIntensity = 1.0,
+    Matrix3? environmentTransform,
+    Vector3? cameraPosition,
+    Vector3? cameraRight,
+    Vector3? cameraUp,
+    Vector3? cameraForward,
+    List<RectAreaLightComponent> rectAreaLights = const [],
+    List<SphereAreaLightComponent> sphereAreaLights = const [],
     int temporalNoiseFrame = 0,
     SvgfHistoryState? svgfState,
     Matrix4? currentToPreviousViewProjection,
@@ -74,6 +91,15 @@ class SsrPass extends RenderGraphPass {
   }) : _dimensions = dimensions,
        _settings = settings,
        _projection = projection,
+       _environmentMap = environmentMap,
+       _environmentIntensity = environmentIntensity,
+       _environmentTransform = environmentTransform,
+       _cameraPosition = cameraPosition ?? Vector3.zero(),
+       _cameraRight = cameraRight ?? Vector3(1.0, 0.0, 0.0),
+       _cameraUp = cameraUp ?? Vector3(0.0, 1.0, 0.0),
+       _cameraForward = cameraForward ?? Vector3(0.0, 0.0, -1.0),
+       _rectAreaLights = rectAreaLights,
+       _sphereAreaLights = sphereAreaLights,
        _temporalNoiseFrame = temporalNoiseFrame,
        _svgfState = svgfState,
        _currentToPreviousViewProjection = currentToPreviousViewProjection,
@@ -83,11 +109,22 @@ class SsrPass extends RenderGraphPass {
   final ui.Size _dimensions;
   final ScreenSpaceReflectionsSettings _settings;
   final ProjectionParams _projection;
+  final EnvironmentMap? _environmentMap;
+  final double _environmentIntensity;
+  final Matrix3? _environmentTransform;
+  final Vector3 _cameraPosition;
+  final Vector3 _cameraRight;
+  final Vector3 _cameraUp;
+  final Vector3 _cameraForward;
+  final List<RectAreaLightComponent> _rectAreaLights;
+  final List<SphereAreaLightComponent> _sphereAreaLights;
   final int _temporalNoiseFrame;
   final SvgfHistoryState? _svgfState;
   final Matrix4? _currentToPreviousViewProjection;
   final Vector2? _currentJitterNdc;
   final Vector2? _previousJitterNdc;
+
+  static const int _maxAreaLights = 4;
 
   // The shader's constant march-loop bound; user step counts clamp to this.
   static const int _maxStepCeiling = 256;
@@ -97,6 +134,8 @@ class SsrPass extends RenderGraphPass {
   static final gpu.Shader _fragmentShader = baseShaderLibrary['SsrFragment']!;
   static final gpu.Shader _compositeShader =
       baseShaderLibrary['SsrCompositeFragment']!;
+  static final gpu.Shader _compositeCubeShader =
+      baseShaderLibrary['SsrCompositeCubeFragment']!;
 
   @override
   String get name => 'SsrPass';
@@ -141,7 +180,7 @@ class SsrPass extends RenderGraphPass {
     // Trace: the viewport is the reduced trace resolution, so the pixel-space
     // march (stride, step budget) is measured in trace pixels.
     final projection = _projection;
-    final info = Float32List(24)
+    final info = Float32List(28)
       ..[0] = traceWidth.toDouble()
       ..[1] = traceHeight.toDouble()
       ..[2] = 1.0 / traceWidth
@@ -165,7 +204,8 @@ class SsrPass extends RenderGraphPass {
       ..[20] = projection.offsetX
       ..[21] = projection.offsetY
       ..[22] = projection.orthographicFlag
-      ..[23] = (_temporalNoiseFrame % 64).toDouble();
+      ..[23] = (_temporalNoiseFrame % 64).toDouble()
+      ..[24] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0;
 
     final traceCmd = gpu.gpuContext.createCommandBuffer();
     final tracePass = traceCmd.createRenderPass(
@@ -232,31 +272,138 @@ class SsrPass extends RenderGraphPass {
         debugName: 'ssr_scene_color',
       ),
     );
-    final compositeInfo = Float32List(4)
+    final envMap = _environmentMap ?? Material.getDefaultEnvironmentMap();
+    final useCubeComposite = envMap.usesCubeRadianceLayout;
+    final activeCompositeShader = useCubeComposite
+        ? _compositeCubeShader
+        : _compositeShader;
+    final envXform = _environmentTransform;
+    final envRight = envXform != null
+        ? envXform.transformed(_cameraRight)
+        : _cameraRight;
+    final envUp = envXform != null
+        ? envXform.transformed(_cameraUp)
+        : _cameraUp;
+    final envForward = envXform != null
+        ? envXform.transformed(_cameraForward)
+        : _cameraForward;
+    final compositeInfo = Float32List(40 + _maxAreaLights * 16)
       ..[0] = debugView
-      ..[1] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0;
+      ..[1] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0
+      ..[2] = _environmentMap != null ? _environmentIntensity : 0.0
+      ..[4] = projection.scaleX
+      ..[5] = projection.scaleY
+      ..[6] = projection.near
+      ..[7] = projection.far
+      ..[8] = projection.offsetX
+      ..[9] = projection.offsetY
+      ..[10] = projection.orthographicFlag
+      ..[12] = envRight.x
+      ..[13] = envRight.y
+      ..[14] = envRight.z
+      ..[16] = envUp.x
+      ..[17] = envUp.y
+      ..[18] = envUp.z
+      ..[20] = envForward.x
+      ..[21] = envForward.y
+      ..[22] = envForward.z
+      ..[24] = _cameraPosition.x
+      ..[25] = _cameraPosition.y
+      ..[26] = _cameraPosition.z
+      ..[28] = _cameraRight.x
+      ..[29] = _cameraRight.y
+      ..[30] = _cameraRight.z
+      ..[32] = _cameraUp.x
+      ..[33] = _cameraUp.y
+      ..[34] = _cameraUp.z
+      ..[36] = _cameraForward.x
+      ..[37] = _cameraForward.y
+      ..[38] = _cameraForward.z;
+    var areaCount = 0;
+    if (_settings.replaceEnvironmentSpecular) {
+      for (final component in _rectAreaLights) {
+        if (areaCount >= _maxAreaLights) break;
+        final light = component.light;
+        if (light.intensity <= 0.0) continue;
+        final base = 40 + areaCount * 16;
+        final pos = component.worldPosition;
+        final right = component.worldRight;
+        final up = component.worldUp;
+        compositeInfo[base + 0] = pos.x;
+        compositeInfo[base + 1] = pos.y;
+        compositeInfo[base + 2] = pos.z;
+        compositeInfo[base + 3] = 1.0;
+        compositeInfo[base + 4] = light.color.x * light.intensity;
+        compositeInfo[base + 5] = light.color.y * light.intensity;
+        compositeInfo[base + 6] = light.color.z * light.intensity;
+        compositeInfo[base + 7] = light.range > 0.0 ? 1.0 / light.range : 0.0;
+        compositeInfo[base + 8] = right.x;
+        compositeInfo[base + 9] = right.y;
+        compositeInfo[base + 10] = right.z;
+        compositeInfo[base + 11] = light.width;
+        compositeInfo[base + 12] = up.x;
+        compositeInfo[base + 13] = up.y;
+        compositeInfo[base + 14] = up.z;
+        compositeInfo[base + 15] = light.height;
+        areaCount++;
+      }
+      for (final component in _sphereAreaLights) {
+        if (areaCount >= _maxAreaLights) break;
+        final light = component.light;
+        if (light.intensity <= 0.0) continue;
+        final base = 40 + areaCount * 16;
+        final pos = component.worldPosition;
+        compositeInfo[base + 0] = pos.x;
+        compositeInfo[base + 1] = pos.y;
+        compositeInfo[base + 2] = pos.z;
+        compositeInfo[base + 3] = 2.0;
+        compositeInfo[base + 4] = light.color.x * light.intensity;
+        compositeInfo[base + 5] = light.color.y * light.intensity;
+        compositeInfo[base + 6] = light.color.z * light.intensity;
+        compositeInfo[base + 7] = light.range > 0.0 ? 1.0 / light.range : 0.0;
+        compositeInfo[base + 8] = math.max(light.radius, 1e-4);
+        areaCount++;
+      }
+    }
+    compositeInfo[3] = areaCount.toDouble();
     final compositeCmd = gpu.gpuContext.createCommandBuffer();
     final compositePass = compositeCmd.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: output)),
     );
     compositePass.bindPipeline(
-      resolvePipeline(_vertexShader, _compositeShader),
+      resolvePipeline(_vertexShader, activeCompositeShader),
     );
     compositePass.setColorBlendEnable(false);
     bindVertexBufferCompat(compositePass, _fullscreenQuad(), 6);
     compositePass.bindUniform(
-      _compositeShader.cachedUniformSlot('CompositeInfo'),
+      activeCompositeShader.cachedUniformSlot('CompositeInfo'),
       context.transientsBuffer.emplace(ByteData.sublistView(compositeInfo)),
     );
     compositePass.bindTexture(
-      _compositeShader.cachedUniformSlot('input_color'),
+      activeCompositeShader.cachedUniformSlot('input_color'),
       sceneColor,
       sampler: _linearClamp,
     );
     compositePass.bindTexture(
-      _compositeShader.cachedUniformSlot('ssr_reflection'),
+      activeCompositeShader.cachedUniformSlot('ssr_reflection'),
       resolvedReflection,
       sampler: _linearClamp,
+    );
+    compositePass.bindTexture(
+      activeCompositeShader.cachedUniformSlot('linear_depth'),
+      linearDepth,
+      sampler: _nearestClamp,
+    );
+    compositePass.bindTexture(
+      activeCompositeShader.cachedUniformSlot('brdf_lut'),
+      Material.getBrdfLutTexture(),
+      sampler: _linearClamp,
+    );
+    EngineLightingUniforms.bindPrefilteredRadiance(
+      compositePass,
+      activeCompositeShader,
+      envMap,
+      cubeShader: useCubeComposite,
     );
     drawCompat(compositePass, 6);
     rendererSubmissions.submit(compositeCmd);

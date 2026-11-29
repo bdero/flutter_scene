@@ -203,6 +203,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_ssr_composite.frag"
   },
+  "SsrCompositeCubeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_ssr_composite_cube.frag"
+  },
   "LinearDepthNormalFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_linear_depth_normal.frag"

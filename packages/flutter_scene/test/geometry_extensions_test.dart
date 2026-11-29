@@ -202,6 +202,42 @@ void main() {
       final cols = 9;
       expect(data.texCoords![cols * 2 + 1], closeTo(0.1, 1e-5));
     });
+
+    test(
+      'area-weights smooth normals so wide flat washers stay flat next to tiny chamfers',
+      () {
+        // Wide horizontal washer from r=1.8 to r=0.2 adjacent to a tiny 0.015
+        // 45-degree groove chamfer (the corner angle is 45 deg, below the
+        // 60 deg default crease threshold).
+        final profile = <Vector2>[
+          Vector2(2.35, 1.06),
+          Vector2(1.785, 1.06),
+          Vector2(1.77, 1.045),
+          Vector2(1.77, 1.015),
+          Vector2(1.71, 1.015),
+          Vector2(1.71, 1.045),
+          Vector2(1.695, 1.06),
+          Vector2(0.185, 1.06),
+        ];
+        final data = MeshData.lathe(profile, segments: 16);
+        final n = data.normals!;
+        final p = data.positions;
+        var washerVertices = 0;
+        for (var i = 0; i < data.vertexCount; i++) {
+          final r = math.sqrt(
+            p[i * 3] * p[i * 3] + p[i * 3 + 2] * p[i * 3 + 2],
+          );
+          final y = p[i * 3 + 1];
+          if ((y - 1.06).abs() < 1e-4 && r > 0.25 && r < 2.3) {
+            // Area weighting keeps the flat washer nearly vertical (+Y), not
+            // tilted ~22.5 degrees (ny ~ 0.924) by the tiny chamfer.
+            expect(n[i * 3 + 1], greaterThan(0.995));
+            washerVertices++;
+          }
+        }
+        expect(washerVertices, greaterThan(0));
+      },
+    );
   });
 
   group('MeshData.weld', () {
