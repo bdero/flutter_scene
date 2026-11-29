@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_scene/src/components/mesh_component.dart';
+import 'package:flutter_scene/src/geometry/geometry.dart' show SkinnedGeometry;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/importer/constants.dart';
 import 'package:flutter_scene/src/mesh.dart';
@@ -206,8 +207,11 @@ void _testNodeMesh(
       }
     }
 
-    // Node-local bounds early-out.
-    final bounds = geometry.localBounds;
+    // Node-local bounds early-out. Imported SkinnedGeometry stores posed
+    // skeleton bounds in localBounds; unskinned draws sit at bindPoseBounds.
+    final bounds = geometry is SkinnedGeometry && node.skin == null
+        ? geometry.bindPoseBounds
+        : geometry.localBounds;
     if (bounds != null && !_rayIntersectsAabb(localRay, bounds, maxDistance)) {
       continue;
     }

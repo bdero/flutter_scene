@@ -3,6 +3,8 @@
 // pixel readback of bind-pose and detached draws lives in
 // examples/smoke_render/integration_test/skinned_bind_pose_test.dart.
 
+import 'dart:typed_data';
+
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
@@ -167,7 +169,9 @@ void main() {
     final root = Node()..debugMountInto(renderScene);
 
     final geometry = _RecordingSkinnedGeometry();
-    final node = _skinnedTemplate(geometry);
+    final node = _skinnedTemplate(geometry)
+      ..localTransform = Matrix4.translationValues(10.0, 0.0, 0.0)
+      ..shadowStatic = true;
     root.add(node);
     root.scenePrePass(0.0);
 
@@ -175,6 +179,12 @@ void main() {
     expect(item.jointsTexture, isNotNull);
     expect(item.skin, isNotNull);
     expect(item.isMoving, isTrue);
+
+    // A second skinned frame without moving the node advances
+    // previousWorldTransform to match worldTransform.
+    root.scenePrePass(0.0);
+    expect(item.previousWorldTransform, item.worldTransform);
+    final shadowRevisionBeforeDetach = renderScene.staticShadowRevision;
 
     node.skin = null;
     root.scenePrePass(0.0);
@@ -185,9 +195,63 @@ void main() {
     expect(item.preSkinnedVertices, isNull);
     expect(item.preSkinnedSource, isNull);
     expect(item.isMoving, isTrue);
+    expect(item.previousWorldTransform, item.worldTransform);
+    expect(
+      renderScene.staticShadowRevision,
+      greaterThan(shadowRevisionBeforeDetach),
+    );
 
     // Once detached and stationary, the static fast path clears isMoving.
     root.scenePrePass(0.0);
     expect(item.isMoving, isFalse);
   }, skip: hasGpu ? false : 'no GPU context in this environment');
+
+  test(
+    'unskinned and detached SkinnedGeometry cull and raycast against bind-pose '
+    'bounds instead of posed skeleton bounds',
+    () {
+      final renderScene = RenderScene();
+      final root = Node()..debugMountInto(renderScene);
+
+      // Triangle at [0..1, 0..1, 0] in bind pose, but carrying posed skeleton
+      // bounds [-10..-9, 0..6, 0] in node space for a mesh node at +10 X.
+      final floats = Float32List(3 * 26);
+      floats[26] = 1.0; // v1.x
+      floats[52 + 1] = 1.0; // v2.y
+      for (var v = 0; v < 3; v++) {
+        floats[v * 26 + 5] = 1.0; // normal.z
+        floats[v * 26 + 22] = 1.0; // weights.x
+      }
+      final geometry = SkinnedGeometry()
+        ..setLocalBounds(
+          Aabb3.minMax(Vector3(-10, 0, 0), Vector3(-9, 6, 0)),
+          Sphere.centerRadius(Vector3(-9.5, 3, 0), 4),
+        )
+        ..uploadVertexData(floats, 3, Uint16List.fromList([0, 1, 2]));
+
+      final node = _skinnedTemplate(geometry)
+        ..localTransform = Matrix4.translationValues(10.0, 0.0, 0.0);
+      root.add(node);
+      root.scenePrePass(0.0);
+
+      final item = itemOf(renderScene, node);
+      // While skinned, worldBounds follow posed localBounds (+10 + [-10..-9]).
+      expect(item.worldBounds!.min.x, closeTo(0.0, 1e-5));
+      expect(item.worldBounds!.max.x, closeTo(1.0, 1e-5));
+
+      // Detaching switches worldBounds and raycasting to bind-pose [10..11].
+      node.skin = null;
+      root.scenePrePass(0.0);
+      expect(item.worldBounds!.min.x, closeTo(10.0, 1e-5));
+      expect(item.worldBounds!.max.x, closeTo(11.0, 1e-5));
+
+      final hit = raycastNode(
+        root,
+        Ray.originDirection(Vector3(10.2, 0.2, 2.0), Vector3(0.0, 0.0, -1.0)),
+      );
+      expect(hit, isNotNull);
+      expect(hit!.node, same(node));
+    },
+    skip: hasGpu ? false : 'no GPU context in this environment',
+  );
 }
