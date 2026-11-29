@@ -521,7 +521,49 @@ final class WebGlTexture extends Texture {
     );
   }
 
-  /// Synchronously snapshot this texture into a `HostImage` for display via
+  /// Uploads a region from the buffer bound to `PIXEL_UNPACK_BUFFER`, its
+  /// texels tightly packed from [offsetInBytes].
+  void _subImageFromUnpackBuffer({
+    required int x,
+    required int y,
+    required int width,
+    required int height,
+    required int mipLevel,
+    required int slice,
+    required int offsetInBytes,
+  }) {
+    final gl = _gpuContext._gl;
+    _gpuContext._bindTextureForSetup(glTarget, _texture);
+    if (_isArray) {
+      gl.texSubImage3D(
+        glTarget,
+        mipLevel,
+        x,
+        y,
+        slice,
+        width,
+        height,
+        1,
+        _glFormat.format,
+        _glFormat.type,
+        offsetInBytes.toJS,
+      );
+      return;
+    }
+    gl.texSubImage2D(
+      glSliceTarget(slice),
+      mipLevel,
+      x,
+      y,
+      width.toJS,
+      height.toJS,
+      _glFormat.format.toJS,
+      _glFormat.type,
+      offsetInBytes.toJS,
+    );
+  }
+
+  /// Synchronously snapshot this texture into a `ui.Image` for display via
   /// `Canvas.drawImageRect`. Matches flutter_gpu's synchronous `asImage`,
   /// which is what flutter_scene's `Scene.render(camera, canvas)` paint
   /// path relies on.

@@ -2974,6 +2974,94 @@ void main() {
   // A snapped camera over a target four times coarser than the screen moves
   // in four-pixel steps unless it scrolls by the sub-pixel remainder. Runs
   // alone with SMOKE_ONLY=subpixel_scroll.
+  // A region uploaded into an atlas texture from a GPU buffer lands where
+  // it was aimed, as atlases updated at runtime need. Runs alone with
+  // SMOKE_ONLY=region_upload.
+  testWidgets('a buffer copied into a texture region lands in place', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('region_upload')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    const red = [220, 40, 40, 255];
+    const green = [40, 200, 60, 255];
+    final atlas =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          4,
+          4,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(
+            Uint8List.fromList([for (var i = 0; i < 16; i++) ...red]),
+          ),
+        );
+    // Two texels of padding, then a 2 by 2 green block.
+    final bytes = Uint8List.fromList([
+      0, 0, 0, 0, 0, 0, 0, 0, //
+      for (var i = 0; i < 4; i++) ...green,
+    ]);
+    final buffer = gpu_shim.gpuContext.createDeviceBufferWithCopy(
+      ByteData.sublistView(bytes),
+    );
+    final commands = gpu_shim.gpuContext.createCommandBuffer();
+    commands.copyBufferToTexture(
+      gpu_shim.BufferView(buffer, offsetInBytes: 8, lengthInBytes: 16),
+      gpu_shim.TextureRegion(atlas, x: 1, y: 2, width: 2, height: 2),
+    );
+    commands.submit();
+
+    final scene = Scene();
+    scene.add(
+      Node2D()..addComponent(
+        Sprite2D(
+          atlas,
+          size: vm.Vector2(1.6, 1.6),
+          filter: CanvasFilter.nearest,
+        ),
+      ),
+    );
+    final (rgba, width, height) = await _captureView(tester, scene);
+    // Texel (x, y), top-left origin, at 0.4 units a texel.
+    List<int> texel(int x, int y) {
+      final px = (width / 2 + (-0.6 + 0.4 * x) * 100).floor();
+      final py = (height / 2 - (0.6 - 0.4 * y) * 100).floor();
+      final o = (py * width + px) * 4;
+      return [rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)];
+    }
+
+    final mismatches = <String>[];
+    final report = <String>[];
+    for (var y = 0; y < 4; y++) {
+      for (var x = 0; x < 4; x++) {
+        final inBlock = x >= 1 && x <= 2 && y >= 2;
+        final want = inBlock ? green : red;
+        final got = texel(x, y);
+        report.add('$got');
+        for (var c = 0; c < 3; c++) {
+          if ((got[c] - want[c]).abs() > 4) {
+            mismatches.add('texel ($x, $y) $got');
+            break;
+          }
+        }
+      }
+    }
+    debugPrint(
+      'SMOKE region_upload: ${report.join(' ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   testWidgets('a subpixel-scrolling camera moves smoothly on screen', (
     tester,
   ) async {
