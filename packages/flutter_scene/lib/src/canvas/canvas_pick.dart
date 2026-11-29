@@ -139,7 +139,7 @@ List<CanvasHit> pickCanvas(
   final views = canvas.layersInDrawOrder();
   for (var v = views.length - 1; v >= 0; v--) {
     final view = views[v];
-    if (view.space != CanvasSpace.overlay) continue;
+    if (view.space != CanvasSpace.overlay || view.debug) continue;
     canvasViewTransform(_view, view, viewSize);
     if (_pickLayer(view, clipX, clipY, where, limit, hits)) return hits;
   }

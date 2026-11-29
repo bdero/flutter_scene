@@ -3558,6 +3558,185 @@ void main() {
     expect(softHalf.abs(), lessThan(1.5));
   });
 
+  // Debug drawing in the 2D world shows over the scene through the current
+  // Camera2D while drawn each frame, then clears. Runs alone with
+  // SMOKE_ONLY=debug_draw_2d.
+  testWidgets('2D debug drawing shows while drawn, then clears', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('debug_draw_2d')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    const red = Color(0xFFE04030);
+    const green = Color(0xFF30C050);
+    const blue = Color(0xFF3060E0);
+    final drawer = _DebugDrawer(() {
+      DebugDraw2D.circle(vm.Vector2(-1, 0), 0.4, color: red, filled: true);
+      DebugDraw2D.box(
+        vm.Vector2(0.4, -0.6),
+        vm.Vector2(1.6, 0.6),
+        color: green,
+      );
+      DebugDraw2D.line(
+        vm.Vector2(-1.5, 1.2),
+        vm.Vector2(1.5, 1.2),
+        color: blue,
+      );
+    });
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    scene.add(
+      Node2D()
+        ..addComponent(Camera2D())
+        ..addComponent(drawer),
+    );
+
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: kSmokeSize.toDouble(),
+                height: kSmokeSize.toDouble(),
+                child: SceneView(scene),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    Future<(ByteData, int, int)> capture() async {
+      await _settleGpu();
+      var paced = false;
+      for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+        paced = await _pumpSettled(
+          tester,
+          scene,
+          const Duration(milliseconds: 50),
+        );
+      }
+      await _capturableFrame(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+        paced,
+        null,
+      );
+      final boundary =
+          boundaryKey.currentContext!.findRenderObject()
+              as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1.0);
+      final rgba = (await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      ))!;
+      final result = (rgba, image.width, image.height);
+      image.dispose();
+      return result;
+    }
+
+    // The nearest of the palette to the pixel at world (x, y), a hundred
+    // pixels a unit about the center, y up.
+    String at(ByteData rgba, int width, int height, double x, double y) {
+      final px = (width / 2 + x * 100).floor();
+      final py = (height / 2 - y * 100).floor();
+      final o = (py * width + px) * 4;
+      // The top left pixel, which nothing covers, for the background.
+      final palette = {
+        'clear': [for (var k = 0; k < 3; k++) rgba.getUint8(k).toDouble()],
+        'red': [red.r * 255, red.g * 255, red.b * 255],
+        'green': [green.r * 255, green.g * 255, green.b * 255],
+        'blue': [blue.r * 255, blue.g * 255, blue.b * 255],
+      };
+      var best = '';
+      var bestDistance = double.infinity;
+      for (final MapEntry(:key, :value) in palette.entries) {
+        var d = 0.0;
+        for (var k = 0; k < 3; k++) {
+          final e = rgba.getUint8(o + k) - value[k];
+          d += e * e;
+        }
+        if (d < bestDistance) {
+          best = key;
+          bestDistance = d;
+        }
+      }
+      return best;
+    }
+
+    // How far toward [color] from the background the pixels within two of
+    // world (x, y) along an axis reach at most, from 0 to 1: a hairline one
+    // device pixel wide covers only part of a capture pixel.
+    double toward(
+      ByteData rgba,
+      int width,
+      int height,
+      double x,
+      double y,
+      Color color, {
+      required bool alongX,
+    }) {
+      final background = [for (var k = 0; k < 3; k++) rgba.getUint8(k)];
+      final target = [color.r * 255, color.g * 255, color.b * 255];
+      var length = 0.0;
+      for (var k = 0; k < 3; k++) {
+        length += (target[k] - background[k]) * (target[k] - background[k]);
+      }
+      var best = 0.0;
+      for (var d = -2; d <= 2; d++) {
+        final px = (width / 2 + x * 100).floor() + (alongX ? d : 0);
+        final py = (height / 2 - y * 100).floor() + (alongX ? 0 : d);
+        final o = (py * width + px) * 4;
+        var along = 0.0;
+        for (var k = 0; k < 3; k++) {
+          along +=
+              (rgba.getUint8(o + k) - background[k]) *
+              (target[k] - background[k]);
+        }
+        best = math.max(best, along / length);
+      }
+      return best;
+    }
+
+    final (rgba, width, height) = await capture();
+    final mismatches = <String>[];
+    final disc = at(rgba, width, height, -1, 0);
+    final inside = at(rgba, width, height, 1, 0);
+    final edge = toward(rgba, width, height, 0.4, 0, green, alongX: true);
+    final line = toward(rgba, width, height, 0, 1.2, blue, alongX: false);
+    if (disc != 'red') mismatches.add('disc reads $disc');
+    if (inside != 'clear') mismatches.add('box inside reads $inside');
+    if (edge < 0.15) mismatches.add('no box edge ($edge)');
+    if (line < 0.15) mismatches.add('no line ($line)');
+
+    drawer.enabled = false;
+    final (after, w2, h2) = await capture();
+    final cleared = at(after, w2, h2, -1, 0);
+    if (cleared != 'clear') mismatches.add('disc stays after ($cleared)');
+    debugPrint(
+      'SMOKE debug_draw_2d: disc $disc, box inside $inside, edge '
+      '${edge.toStringAsFixed(2)}, line ${line.toStringAsFixed(2)}, after '
+      '$cleared mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   // A superellipse whose corners differ fills a quadrant a shape, each
   // shading only its own pixels: no holes along the borders between them,
   // a sharp corner stays square, and a round one cuts its corner away.
@@ -4688,6 +4867,19 @@ int _settleTimeouts = 0;
 int _repumps = 0;
 
 // Moves its node by [step] every frame.
+// Draws [draw] into the 2D debug drawing every frame while [enabled].
+class _DebugDrawer extends Component {
+  _DebugDrawer(this.draw);
+
+  final void Function() draw;
+  bool enabled = true;
+
+  @override
+  void update(double deltaSeconds) {
+    if (enabled) draw();
+  }
+}
+
 class _Mover extends Component {
   _Mover(this.step);
 

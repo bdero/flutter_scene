@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
+import 'package:flutter_scene/src/canvas/debug_draw_2d.dart';
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/material/physically_based_material.dart'
@@ -344,8 +345,8 @@ final class CanvasRegistry {
   /// The implicit layer's order.
   final CanvasOrder implicitOrder = CanvasOrder();
 
-  /// Whether there is any 2D content to draw.
-  bool get isEmpty => drawables.isEmpty;
+  /// Whether there is any 2D content to draw, debug drawing included.
+  bool get isEmpty => drawables.isEmpty && DebugDraw2D.isEmpty;
 
   int _frame = 0;
 
@@ -358,10 +359,13 @@ final class CanvasRegistry {
   /// frames records rebuild on every ask.
   void beginFrame() => _frame++;
 
-  /// Whether some drawable draws in an overlay layer.
-  bool get hasOverlayContent => _hasContent(
-    (layer) => layer == null || layer.space == CanvasSpace.overlay,
-  );
+  /// Whether some drawable draws in an overlay layer, or there is debug
+  /// drawing.
+  bool get hasOverlayContent =>
+      !DebugDraw2D.isEmpty ||
+      _hasContent(
+        (layer) => layer == null || layer.space == CanvasSpace.overlay,
+      );
 
   /// Whether some drawable draws in a cut out world layer that casts
   /// shadows.
@@ -428,7 +432,7 @@ final class CanvasRegistry {
     var used = 0;
     CanvasLayerView next() {
       if (used == _viewPool.length) _viewPool.add(CanvasLayerView._());
-      return _viewPool[used++];
+      return _viewPool[used++]..debug = false;
     }
 
     final current = currentCamera;
@@ -502,6 +506,25 @@ final class CanvasRegistry {
       );
     }
     if (!implicitAdded) addImplicit();
+    // Debug drawing over everything, in the implicit layer's space.
+    if (!DebugDraw2D.isEmpty) {
+      _views.add(
+        next()
+          ..layer = null
+          ..debug = true
+          ..records = DebugDraw2D.records
+          ..followFactor = 1
+          ..camera = current
+          ..space = CanvasSpace.overlay
+          ..sceneReferred = false
+          ..depthTest = false
+          ..alphaCutoff = null
+          ..billboard = CanvasBillboard.none
+          ..castsShadow = false
+          ..trackMotion = false
+          ..frame = _frame,
+      );
+    }
     layers.clear();
     return _views;
   }
@@ -596,6 +619,10 @@ final class CanvasLayerView {
   /// The layer's records, rebuilt as it draws.
   late QuadRecordList records;
 
+  /// Whether this is the debug drawing over every layer ([DebugDraw2D]),
+  /// whose records are drawn directly rather than collected.
+  bool debug = false;
+
   /// The layer's draw order.
   late CanvasOrder order;
 
@@ -637,6 +664,7 @@ final class CanvasLayerView {
   /// relative to the layer's node, unless they were built this frame or
   /// nothing in them changed since.
   void collectRecords() {
+    if (debug) return;
     if (frame != 0 && this.records.builtFrame == frame) return;
     final sorted = (order..collect(root)).sorted;
     if (order.unchangedSinceBuild && !this.records.isEmpty) {
