@@ -246,6 +246,11 @@ class _PropertyBlendState {
   }
 
   // Writes the captured rest value back to the property (ending a preview).
+  /// Re-reads the property's current value as the rest value.
+  void recaptureRest() {
+    if (components > 0) handle._readRest!(rest);
+  }
+
   void writeRest() {
     switch (kind) {
       case TrackValueKind.discrete:

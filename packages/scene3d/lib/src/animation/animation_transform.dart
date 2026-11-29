@@ -183,4 +183,17 @@ class AnimatedPathState {
     _written.setAll(0, animated);
     target.write(animated);
   }
+
+  /// Writes the rest value back to the property.
+  void restore() {
+    animated.setAll(0, bind);
+    flush();
+  }
+
+  /// Re-reads the property's current value as the rest value.
+  void recapture() {
+    target.read(bind);
+    animated.setAll(0, bind);
+    _written.setAll(0, bind);
+  }
 }

@@ -264,12 +264,16 @@ final setAnimationClipMetadata = CommandEntry(
   execute: (ctx, params) {
     final clip = _requireClip(ctx, requireResourceId(params, 'clipId'));
     final loopName = optionalString(params, 'loop');
-    return _replaceClip(
+    final name = optionalString(params, 'name');
+    if (name != null && name.isEmpty) {
+      throw const CommandException('A clip name cannot be empty.');
+    }
+    final edit = _replaceClip(
       'Edit animation clip',
       clip,
       _copyClip(
         clip,
-        name: optionalString(params, 'name'),
+        name: name,
         duration: optionalDouble(params, 'duration'),
         clearDuration: optionalBool(params, 'clearDuration') ?? false,
         loop: loopName == null
@@ -278,8 +282,56 @@ final setAnimationClipMetadata = CommandEntry(
                   (throw CommandException('Unknown loop mode: $loopName')),
       ),
     );
+    if (name == null || name == clip.name) return edit;
+    // A player autoplays by clip name, so a rename carries along every
+    // player that lists this clip and autoplays it.
+    return Transaction(
+      name: 'Rename animation clip',
+      records: [
+        ...edit.records,
+        for (final node in ctx.document.nodes.values)
+          if (_renamedAutoplay(node, clip, name) case final components?)
+            ChangeRecord(
+              targetId: node.id,
+              slot: ChangeSlot.components,
+              oldValue: ComponentListChange(List.of(node.components)),
+              newValue: ComponentListChange(components),
+            ),
+      ],
+    );
   },
 );
+
+// [node]'s components with each player that lists [clip] and autoplays it
+// switched to [name], or null when none does.
+List<ComponentSpec>? _renamedAutoplay(
+  NodeSpec node,
+  AnimationClipResource clip,
+  String name,
+) {
+  bool autoplaysClip(ComponentSpec component) {
+    if (component.type != 'animationPlayer') return false;
+    final autoplay = component.properties['autoplay'];
+    final clips = component.properties['clips'];
+    return autoplay is StringValue &&
+        autoplay.value == clip.name &&
+        clips is ListValue &&
+        clips.values.any((v) => v is ResourceRefValue && v.id == clip.id);
+  }
+
+  if (!node.components.any(autoplaysClip)) return null;
+  return [
+    for (final component in node.components)
+      if (autoplaysClip(component))
+        ComponentSpec(
+          component.type,
+          properties: {...component.properties, 'autoplay': StringValue(name)},
+          unknown: component.unknown,
+        )
+      else
+        component,
+  ];
+}
 
 final addAnimationTrack = CommandEntry(
   name: 'addAnimationTrack',

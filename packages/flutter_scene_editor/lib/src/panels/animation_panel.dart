@@ -544,6 +544,36 @@ class _AnimationPanelState extends State<AnimationPanel>
     setState(() {});
   }
 
+  // Leaves clip editing but keeps the player, so the panel's auto-adopt
+  // (which only fills an empty player slot) does not reopen the clip.
+  void _closeClip() {
+    final playerNode = editing.playerNode;
+    if (playerNode == null) return;
+    _ticker?.stop();
+    _playing = false;
+    controller.endAnimationPreview(playerNode);
+    editing.activate(playerNode, null);
+    setState(() {});
+  }
+
+  Future<void> _renameClip() async {
+    final clip = _activeClip;
+    if (clip == null || !_clipEditable) return;
+    final name = await promptForName(
+      context,
+      'Rename clip',
+      confirmLabel: 'Rename',
+      initialValue: clip.name,
+    );
+    if (name == null || name.isEmpty || name == clip.name) return;
+    await controller.run('setAnimationClipMetadata', {
+      'clipId': clip.id.toToken(),
+      'name': name,
+    });
+    // The preview addresses the clip by name.
+    if (mounted) _applyPreview();
+  }
+
   void _deactivate() {
     _ticker?.stop();
     _playing = false;
@@ -954,20 +984,27 @@ class _AnimationPanelState extends State<AnimationPanel>
               onChanged: (id) {
                 _stop();
                 if (id == null) {
-                  _deactivate();
+                  _closeClip();
                   return;
                 }
                 editing.activate(playerNode, id);
               },
             ),
           if (playerNode != null) ...[
-            IconButton(
-              tooltip:
-                  'Close the clip and leave animation mode (the scene '
-                  'returns to its rest pose)',
-              icon: const Icon(Icons.close, size: 16),
-              onPressed: _deactivate,
-            ),
+            if (editing.clipId != null)
+              IconButton(
+                tooltip:
+                    'Close the clip and leave animation mode (the scene '
+                    'returns to its rest pose)',
+                icon: const Icon(Icons.close, size: 16),
+                onPressed: _closeClip,
+              ),
+            if (_activeClip != null && _clipEditable)
+              IconButton(
+                tooltip: 'Rename clip',
+                icon: const Icon(Icons.edit, size: 16),
+                onPressed: _renameClip,
+              ),
             IconButton(
               tooltip: 'New clip',
               icon: const Icon(Icons.add, size: 18),

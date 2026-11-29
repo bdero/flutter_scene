@@ -200,10 +200,13 @@ class AnimationPlayerComponent extends Component {
   void _bindClips() {
     bindingDiagnostics.clear();
     _fadeTargets.clear();
+    // Start from a clean player, so clips dropped from the set stop playing
+    // and nodes no longer animated stop being driven from a stale rest pose.
+    player
+      ..restoreRestPose()
+      ..clear();
     final bindRoot = node;
     for (final animation in _animations) {
-      final existing = player.getClipByName(animation.name);
-      if (existing != null) player.removeClip(existing);
       final clip = player.createAnimationClip(animation, bindRoot);
       clip.loopBehavior =
           _loopBehaviors[animation] ?? AnimationLoopBehavior.loop;

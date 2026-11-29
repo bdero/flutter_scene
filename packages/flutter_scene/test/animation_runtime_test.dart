@@ -286,4 +286,66 @@ void main() {
       expect(value, closeTo(10 + (17.5 - 10) * 0.5, 1e-6));
     });
   });
+
+  group('rest pose', () {
+    Animation slide() => Animation(
+      name: 'slide',
+      channels: [
+        engine.AnimationChannel(
+          bindTarget: engine.BindKey(
+            nodeName: 'bone',
+            property: engine.AnimationProperty.translation,
+          ),
+          resolver: engine.PropertyResolver.makeTranslationTimeline(
+            [0, 1],
+            [Vector3.zero(), Vector3(1, 0, 0)],
+          ),
+        ),
+      ],
+    );
+
+    (Node, Node, AnimationPlayerComponent) mounted() {
+      final root = Node(name: 'rig');
+      final bone = Node(name: 'bone');
+      root.add(bone);
+      final component = AnimationPlayerComponent(animations: [slide()]);
+      root.addComponent(component);
+      // ignore: invalid_use_of_internal_member
+      component.mount();
+      return (root, bone, component);
+    }
+
+    test('replacing the animation set releases nodes it no longer drives', () {
+      final (_, bone, component) = mounted();
+      component.clip('slide')!.seek(1);
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(1, 1e-6));
+
+      component.setAnimations([]);
+      // Back at rest, and no longer driven.
+      expect(bone.localTransform.getTranslation().x, closeTo(0, 1e-6));
+      bone.localTransform = Matrix4.translationValues(7, 0, 0);
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(7, 1e-6));
+    });
+
+    test('a recaptured rest keeps an edit to an undriven component', () {
+      final (_, bone, component) = mounted();
+      final player = component.player;
+      component.clip('slide')!.seek(1);
+      component.update(0);
+
+      // Edit the rest pose the way an editor does mid-preview.
+      player.restoreRestPose();
+      bone.localTransform = Matrix4.compose(
+        Vector3.zero(),
+        Quaternion.identity(),
+        Vector3.all(2),
+      );
+      player.recaptureRestPose();
+      component.update(0);
+      expect(bone.localTransform.getTranslation().x, closeTo(1, 1e-6));
+      expect(bone.localTransform.getMaxScaleOnAxis(), closeTo(2, 1e-6));
+    });
+  });
 }
