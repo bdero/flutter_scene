@@ -116,6 +116,28 @@ void main() {
       expect(texels[t0 + 11], closeTo(2.0, 1e-5)); // halfLength = 4 / 2
       expect(texels[t0 + 12], closeTo(0.2, 1e-5)); // radius
     });
+
+    test('kMaxPunctualLights fits 32 tube area lights without dropping', () {
+      expect(kMaxPunctualLights, greaterThanOrEqualTo(32));
+      final tubes = <TubeAreaLightComponent>[];
+      for (var i = 0; i < 32; i++) {
+        final node = Node(
+          localTransform: Matrix4.translationValues(i.toDouble(), 1.0, 0.0),
+        );
+        final comp = TubeAreaLightComponent(
+          TubeAreaLight(intensity: 10.0, length: 2.0, radius: 0.04),
+        );
+        node.addComponent(comp);
+        tubes.add(comp);
+      }
+      final (_, count) = PunctualLightBuffer.packLights(
+        directionals: const [],
+        points: const [],
+        spots: const [],
+        tubeAreas: tubes,
+      );
+      expect(count, 32);
+    });
   });
 
   group('SpotLight / ProjectorLight cookies & LightCookieAtlasLayout', () {
@@ -396,6 +418,11 @@ fragment {
 
   LightTerms Light(MaterialInputs material, LightContext light) {
     LightTerms t;
+    if (light.type > 2.5) {
+      t.diffuse = light.area_diffuse;
+      t.specular = light.area_specular;
+      return t;
+    }
     float ndl = max(dot(light.normal, light.light_vector), 0.0);
     t.diffuse = material.base_color.rgb * light.radiance * ndl * light.contact_shadow;
     t.specular = vec3(0.0);

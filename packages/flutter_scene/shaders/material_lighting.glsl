@@ -113,6 +113,10 @@ struct LightContext {
   float shadow_slot;
   vec3 normal;              // Shading normal.
   vec3 view;                // Surface to camera, unit length.
+  // Pre-integrated physical diffuse and specular lobes for area lights
+  // (type 3 rect, 4 sphere, 5 tube); zero for directional, point, and spot.
+  highp vec3 area_diffuse;
+  highp vec3 area_specular;
 };
 
 // A light's contribution split into lobes, so Composite() can weigh them.
@@ -199,12 +203,37 @@ float LtcClippedSphere(vec3 f) {
   return max((l * l + f.z) / (l + 1.0), 0.0);
 }
 
+// Orthonormal tangent frame aligned to view vector [v] around surface normal
+// [n], mapping world-space directions into the LTC frame (n -> +Z, projected
+// view -> +X). Uses a safe fallback axis when v is collinear with n.
+mat3 LtcTangentBasis(vec3 n, vec3 v) {
+  vec3 tangent = v - n * dot(v, n);
+  float len_sq = dot(tangent, tangent);
+  vec3 t1;
+  if (len_sq > 1e-10) {
+    t1 = tangent * inversesqrt(len_sq);
+  } else {
+    vec3 fallback = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    t1 = normalize(cross(fallback, n));
+  }
+  vec3 t2 = cross(n, t1);
+  return transpose(mat3(t1, t2, n));
+}
+
 // Integrates the transformed clamped-cosine over the rect [c0..c3] (counter
 // clockwise seen from the lit side) as seen from point [p] with normal [n]
 // and view direction [v].
 float LtcIntegrate(vec3 n, vec3 v, highp vec3 p, mat3 inv_m, highp vec3 c0,
                    highp vec3 c1, highp vec3 c2, highp vec3 c3) {
-  vec3 t1 = normalize(v - n * dot(v, n));
+  vec3 tangent = v - n * dot(v, n);
+  float len_sq = dot(tangent, tangent);
+  vec3 t1;
+  if (len_sq > 1e-10) {
+    t1 = tangent * inversesqrt(len_sq);
+  } else {
+    vec3 fallback = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    t1 = normalize(cross(fallback, n));
+  }
   vec3 t2 = -cross(n, t1);
   mat3 to_cosine = inv_m * transpose(mat3(t1, t2, n));
   vec3 l0 = normalize(to_cosine * (c0 - p));
@@ -214,6 +243,68 @@ float LtcIntegrate(vec3 n, vec3 v, highp vec3 p, mat3 inv_m, highp vec3 c0,
   vec3 form = LtcEdgeVector(l0, l1) + LtcEdgeVector(l1, l2) +
               LtcEdgeVector(l2, l3) + LtcEdgeVector(l3, l0);
   return LtcClippedSphere(form);
+}
+
+// Analytical primitives for cosine-weighted cylindrical line integration
+// (Heitz, Dupuy, Hill, Neubelt 2016).
+highp float LtcLinePO(highp float d, highp float l) {
+  highp float d2 = d * d;
+  return l / (d * (d2 + l * l)) + atan(l, d) / d2;
+}
+
+highp float LtcLineWT(highp float d, highp float l) {
+  highp float l2 = l * l;
+  return l2 / (d * (d * d + l2));
+}
+
+// Exact horizon-clipped cosine-weighted line integral divided by pi, for a
+// unit-radius cylinder segment [a, b] in the surface's tangent frame (+Z = N).
+highp float LtcCosineLine(highp vec3 a, highp vec3 b) {
+  if (a.z <= 0.0 && b.z <= 0.0) return 0.0;
+  highp vec3 p = a;
+  highp vec3 q = b;
+  if (p.z < 0.0) {
+    p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+  }
+  if (q.z < 0.0) {
+    q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
+  }
+  highp vec3 delta = q - p;
+  highp float seg_len = length(delta);
+  if (seg_len <= 1e-6) return 0.0;
+  highp vec3 axis = delta / seg_len;
+  highp float l1 = dot(p, axis);
+  highp float l2 = dot(q, axis);
+  highp vec3 closest = p - axis * l1;
+  highp float d = length(closest);
+  if (d <= 1e-4) return 0.0;
+  highp float integral =
+      (LtcLinePO(d, l2) - LtcLinePO(d, l1)) * closest.z +
+      (LtcLineWT(d, l2) - LtcLineWT(d, l1)) * axis.z;
+  return max(integral / kPi, 0.0);
+}
+
+// Transformed-cosine cylindrical tube integral for specular shading. Clips the
+// segment against the surface hemisphere before applying inv_m so skewed lobes
+// cannot pull below-horizon emitters into view.
+float LtcTubeSpecular(highp vec3 a, highp vec3 b, highp float radius,
+                      mat3 inv_m, mat3 inv_t) {
+  if (a.z <= 0.0 && b.z <= 0.0) return 0.0;
+  highp vec3 p = a;
+  highp vec3 q = b;
+  if (p.z < 0.0) {
+    p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+  }
+  if (q.z < 0.0) {
+    q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
+  }
+  highp vec3 perp = cross(p, q);
+  highp float perp_len = length(perp);
+  if (perp_len <= 1e-6) return 0.0;
+  highp vec3 width = perp / perp_len;
+  highp float correction = 1.0 / max(length(inv_t * width), 1e-4);
+  return clamp(LtcCosineLine(inv_m * p, inv_m * q) * radius * correction,
+               0.0, 1.0);
 }
 
 // Empirical specular occlusion derived from the diffuse occlusion factor,
@@ -753,6 +844,15 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   // GLSL ES 3.00 or newer, where runtime loop bounds are legal, so no driver
   // can unroll it and the budget is a CPU-side data choice
   // (kMaxPunctualLights per object, kMaxFroxelLights per froxel).
+#if !defined(FLUTTER_SCENE_NO_RECT_AREA_LIGHTS) && !defined(FLUTTER_SCENE_CUSTOM_AMBIENT)
+  // Lazily populated once on the first rect or tube area light so scenes with
+  // many area emitters pay only two LTC table lookups per fragment.
+  bool ltc_ready = false;
+  mat3 ltc_basis = mat3(1.0);
+  mat3 ltc_inv_m = mat3(1.0);
+  mat3 ltc_inv_t = mat3(1.0);
+  vec3 ltc_spec_color = vec3(0.0);
+#endif
   for (int i = 0; i < punctual_count; i++) {
     // Resolve this slot to a light row through the per-object index buffer.
     int light_row = int(FetchPunctualIndex(punctual_offset + i) + 0.5);
@@ -815,13 +915,43 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
           anisotropic_bitangent, sphere_spec);
       highp vec3 sphere_diff =
           albedo * (1.0 - metallic) * radiance * (window * window) * illuminance;
+#ifdef FLUTTER_SCENE_LIGHTING_HOOKS
+#ifdef FLUTTER_SCENE_HOOK_LIGHT
+      light_context.color = radiance;
+      light_context.radiance = radiance * (window * window);
+      light_context.position = l0.xyz;
+      light_context.direction = vec3(0.0);
+      light_context.light_vector = l_center;
+      light_context.distance_attenuation = window * window;
+      light_context.cone_attenuation = 1.0;
+      light_context.shadow = 1.0;
+      light_context.contact_shadow = 1.0;
+      light_context.type = type;
+      light_context.light_row = float(light_row);
+      light_context.shadow_slot = -1.0;
+      light_context.area_diffuse = sphere_diff;
+      light_context.area_specular = sphere_spec;
+      LightTerms sphere_terms = Light(material, light_context);
+      direct_diffuse += sphere_terms.diffuse;
+      direct_specular += sphere_terms.specular;
+#else
+      direct_diffuse += sphere_diff;
+      direct_specular += sphere_spec;
+#endif
+#else
       direct += sphere_diff + sphere_spec;
+#endif
     } else if (type >= 4.5) {
-      // Tube area light: Karis (2013) closest point on segment [p0, p1] to
-      // reflection ray + sphere radius offset for MRP specular, paired with
-      // analytical segment diffuse integration.
-      highp vec4 t2 = FetchPunctualTexel(light_row, 2); // axis.xyz, half_length
-      highp vec4 t3 = FetchPunctualTexel(light_row, 3); // radius
+#ifdef FLUTTER_SCENE_CUSTOM_AMBIENT
+      // TODO(custom-ambient-area-lights): the LTC tables ride brdf_lut, which
+      // a custom-ambient material does not declare, so tube area lights are
+      // skipped. Give the LTC tables their own binding to light these too.
+      continue;
+#else
+      // Tube area light: Heitz et al. (2016) LTC cylindrical line integration.
+      // Texel 2 carries axis.xyz and half_length; texel 3 carries radius.
+      highp vec4 t2 = FetchPunctualTexel(light_row, 2);
+      highp vec4 t3 = FetchPunctualTexel(light_row, 3);
       highp vec3 axis = t2.xyz;
       highp float half_len = max(t2.w, 1e-4);
       highp float tube_radius = max(t3.x, 1e-4);
@@ -830,49 +960,79 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       highp float factor = mid_dist_sq * l1.w * l1.w;
       float window = clamp(1.0 - factor * factor, 0.0, 1.0);
       if (window <= 0.0) continue;
-      highp vec3 l0_vec = to_mid - axis * half_len;
-      highp vec3 l1_vec = to_mid + axis * half_len;
-      highp float d0 = max(length(l0_vec), 1e-4);
-      highp float d1 = max(length(l1_vec), 1e-4);
-      // Analytical segment diffuse integral (Picott / Lagarde 2014).
-      float nl0 = max(dot(normal, l0_vec / d0), 0.0);
-      float nl1 = max(dot(normal, l1_vec / d1), 0.0);
-      float diff_irradiance =
-          (2.0 * clamp(nl0 / max(d0 * d1 + dot(l0_vec, l1_vec), 1e-4) *
-                           half_len, 0.0, 4.0) +
-           (nl0 / (d0 * d0) + nl1 / (d1 * d1)) * 0.25) *
-          (1.0 / kPi);
-      // Closest point on segment [l0_vec, l1_vec] to reflection ray r_dir.
-      vec3 r_dir = reflect(-camera_normal, normal);
-      highp vec3 ld = l1_vec - l0_vec;
-      float r_dot_ld = dot(r_dir, ld);
-      float r_dot_l0 = dot(r_dir, l0_vec);
-      float l0_dot_ld = dot(l0_vec, ld);
-      float denom = max(dot(ld, ld) - r_dot_ld * r_dot_ld, 1e-5);
-      float t_seg = clamp((r_dot_l0 * r_dot_ld - l0_dot_ld) / denom, 0.0, 1.0);
-      highp vec3 seg_pt = l0_vec + ld * t_seg;
-      // Offset toward reflection ray by tube_radius (sphere MRP on capsule).
-      vec3 seg_to_ray = dot(seg_pt, r_dir) * r_dir - seg_pt;
-      highp vec3 closest_pt = seg_pt + seg_to_ray *
-          clamp(tube_radius / max(length(seg_to_ray), 1e-5), 0.0, 1.0);
-      highp float spec_dist = max(length(closest_pt), 1e-4);
-      vec3 l_spec = closest_pt / spec_dist;
-      float alpha_r = max(roughness * roughness, kMinRoughness * kMinRoughness);
-      float alpha_prime = clamp(alpha_r + tube_radius / (2.0 * spec_dist),
-                                kMinRoughness * kMinRoughness, 1.0);
-      float alpha_line = clamp(alpha_r + half_len / (2.0 * spec_dist),
-                               kMinRoughness * kMinRoughness, 1.0);
-      float spec_norm = (alpha_r / alpha_prime) * (alpha_r / alpha_line);
-      highp vec3 tube_spec;
-      EvaluateAnalyticLightTerms(
-          material, l_spec,
-          radiance * (window * window) * spec_norm / max(spec_dist * spec_dist, 1e-4),
-          normal, camera_normal, albedo, metallic, roughness, reflectance,
-          n_dot_v, material.specular, anisotropic_tangent,
-          anisotropic_bitangent, tube_spec);
-      highp vec3 tube_diff =
-          albedo * (1.0 - metallic) * radiance * (window * window) * diff_irradiance;
+      if (!ltc_ready) {
+        ltc_basis = LtcTangentBasis(normal, camera_normal);
+        vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
+        vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
+        vec4 t2_lut = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+        float det = max(t1.x * t1.w - t1.y * t1.z, 1e-8);
+        ltc_inv_m = mat3(
+            vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0), vec3(t1.z, 0.0, t1.w));
+        ltc_inv_t = mat3(
+            vec3(t1.w, 0.0, -t1.z) / det, vec3(0.0, 1.0, 0.0),
+            vec3(-t1.y, 0.0, t1.x) / det);
+        ltc_spec_color =
+            reflectance * t2_lut.x + (vec3(1.0) - reflectance) * t2_lut.y;
+        ltc_ready = true;
+      }
+      highp vec3 a_local = ltc_basis * (to_mid - axis * half_len);
+      highp vec3 b_local = ltc_basis * (to_mid + axis * half_len);
+      float diff_shape =
+          clamp(LtcCosineLine(a_local, b_local) * tube_radius, 0.0, 1.0);
+      float spec_shape = LtcTubeSpecular(
+          a_local, b_local, tube_radius, ltc_inv_m, ltc_inv_t);
+      highp vec3 tube_rad = radiance * (window * window);
+      highp vec3 tube_diff = tube_rad * albedo * (1.0 - metallic) * diff_shape;
+      highp vec3 tube_spec =
+          tube_rad * ltc_spec_color * spec_shape * material.specular;
+#ifdef FLUTTER_SCENE_LIGHTING_HOOKS
+#ifdef FLUTTER_SCENE_HOOK_LIGHT
+      light_context.color = radiance;
+      light_context.radiance = tube_rad;
+      light_context.position = l0.xyz;
+      light_context.direction = axis;
+      light_context.light_vector = to_mid * inversesqrt(max(mid_dist_sq, 1e-8));
+      light_context.distance_attenuation = window * window;
+      light_context.cone_attenuation = 1.0;
+      light_context.shadow = 1.0;
+      light_context.contact_shadow = 1.0;
+      light_context.type = type;
+      light_context.light_row = float(light_row);
+      light_context.shadow_slot = -1.0;
+      light_context.area_diffuse = tube_diff;
+      light_context.area_specular = tube_spec;
+      LightTerms tube_terms = Light(material, light_context);
+      direct_diffuse += tube_terms.diffuse;
+      direct_specular += tube_terms.specular;
+#else
+      direct_diffuse += tube_diff;
+      direct_specular += tube_spec;
+#endif
+#else
       direct += tube_diff + tube_spec;
+#endif
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+      if (material.clearcoat > 0.0) {
+        mat3 coat_basis = LtcTangentBasis(coat_normal, camera_normal);
+        vec2 coat_ltc_uv = clamp(
+            vec2(coat_roughness, sqrt(1.0 - coat_n_dot_v)), 0.0, 1.0);
+        vec4 ct1 = textureLod(brdf_lut, LtcLutUv(coat_ltc_uv, 1.0), 0.0);
+        vec4 ct2 = textureLod(brdf_lut, LtcLutUv(coat_ltc_uv, 2.0), 0.0);
+        float cdet = max(ct1.x * ct1.w - ct1.y * ct1.z, 1e-8);
+        mat3 coat_inv_m = mat3(
+            vec3(ct1.x, 0.0, ct1.y), vec3(0.0, 1.0, 0.0),
+            vec3(ct1.z, 0.0, ct1.w));
+        mat3 coat_inv_t = mat3(
+            vec3(ct1.w, 0.0, -ct1.z) / cdet, vec3(0.0, 1.0, 0.0),
+            vec3(-ct1.y, 0.0, ct1.x) / cdet);
+        highp vec3 coat_a = coat_basis * (to_mid - axis * half_len);
+        highp vec3 coat_b = coat_basis * (to_mid + axis * half_len);
+        float coat_shape = LtcTubeSpecular(
+            coat_a, coat_b, tube_radius, coat_inv_m, coat_inv_t);
+        coat_direct += tube_rad * coat_shape * (0.04 * ct2.x + 0.96 * ct2.y);
+      }
+#endif
+#endif
     } else if (type > 2.5) {
 #ifdef FLUTTER_SCENE_CUSTOM_AMBIENT
       // TODO(custom-ambient-area-lights): the LTC tables ride brdf_lut, which
@@ -898,19 +1058,56 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       float window = clamp(1.0 - factor * factor, 0.0, 1.0);
       float facing =
           step(0.0, dot(cross(c1 - c0, c3 - c0), v_position - c0));
-      vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
-      vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
-      vec4 t2 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
-      mat3 inv_m = mat3(
-          vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0), vec3(t1.z, 0.0, t1.w));
+      if (!ltc_ready) {
+        ltc_basis = LtcTangentBasis(normal, camera_normal);
+        vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
+        vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
+        vec4 t2_lut = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+        float det = max(t1.x * t1.w - t1.y * t1.z, 1e-8);
+        ltc_inv_m = mat3(
+            vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0), vec3(t1.z, 0.0, t1.w));
+        ltc_inv_t = mat3(
+            vec3(t1.w, 0.0, -t1.z) / det, vec3(0.0, 1.0, 0.0),
+            vec3(-t1.y, 0.0, t1.x) / det);
+        ltc_spec_color =
+            reflectance * t2_lut.x + (vec3(1.0) - reflectance) * t2_lut.y;
+        ltc_ready = true;
+      }
       float spec_shape = LtcIntegrate(
-          normal, camera_normal, v_position, inv_m, c0, c1, c2, c3);
+          normal, camera_normal, v_position, ltc_inv_m, c0, c1, c2, c3);
       float diff_shape = LtcIntegrate(
           normal, camera_normal, v_position, mat3(1.0), c0, c1, c2, c3);
-      vec3 spec_color = reflectance * t2.x + (vec3(1.0) - reflectance) * t2.y;
-      direct += radiance * (window * window) * facing *
-                (spec_color * spec_shape * material.specular +
-                 albedo * (1.0 - metallic) * diff_shape);
+      highp vec3 rect_rad = radiance * (window * window) * facing;
+      highp vec3 rect_diff = rect_rad * albedo * (1.0 - metallic) * diff_shape;
+      highp vec3 rect_spec =
+          rect_rad * ltc_spec_color * spec_shape * material.specular;
+#ifdef FLUTTER_SCENE_LIGHTING_HOOKS
+#ifdef FLUTTER_SCENE_HOOK_LIGHT
+      light_context.color = radiance;
+      light_context.radiance = rect_rad;
+      light_context.position = l0.xyz;
+      light_context.direction = normalize(-cross(a2.xyz, a3.xyz));
+      light_context.light_vector =
+          to_center * inversesqrt(max(dist_sq, 1e-8));
+      light_context.distance_attenuation = window * window;
+      light_context.cone_attenuation = facing;
+      light_context.shadow = 1.0;
+      light_context.contact_shadow = 1.0;
+      light_context.type = type;
+      light_context.light_row = float(light_row);
+      light_context.shadow_slot = -1.0;
+      light_context.area_diffuse = rect_diff;
+      light_context.area_specular = rect_spec;
+      LightTerms rect_terms = Light(material, light_context);
+      direct_diffuse += rect_terms.diffuse;
+      direct_specular += rect_terms.specular;
+#else
+      direct_diffuse += rect_diff;
+      direct_specular += rect_spec;
+#endif
+#else
+      direct += rect_diff + rect_spec;
+#endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
       // The clearcoat's own LTC lobe over the same rect, with the coat's
       // normal and roughness and the dielectric F0 of 0.04. The base layer's
@@ -926,8 +1123,7 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
         float coat_shape = LtcIntegrate(
             coat_normal, camera_normal, v_position, coat_inv_m,
             c0, c1, c2, c3);
-        coat_direct += radiance * (window * window) * facing * coat_shape *
-                       (0.04 * ct2.x + 0.96 * ct2.y);
+        coat_direct += rect_rad * coat_shape * (0.04 * ct2.x + 0.96 * ct2.y);
       }
 #endif
 #endif
@@ -946,6 +1142,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     light_context.shadow = 1.0;
     light_context.contact_shadow = 1.0;
     light_context.direction = vec3(0.0);
+    light_context.area_diffuse = vec3(0.0);
+    light_context.area_specular = vec3(0.0);
 #endif
     if (type < 0.5) {
       // Directional: the travel direction is in texel 2; no attenuation.
@@ -1368,6 +1566,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     light_context.type = 0.0;
     light_context.light_row = -1.0;
     light_context.shadow_slot = -1.0;
+    light_context.area_diffuse = vec3(0.0);
+    light_context.area_specular = vec3(0.0);
 #ifdef FLUTTER_SCENE_HOOK_LIGHT
     LightTerms sun_terms = Light(material, light_context);
     direct_diffuse += sun_terms.diffuse;
@@ -1404,8 +1604,6 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   highp vec3 emissive = material.emissive;
 
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
-  // Area lights still accumulate into `direct`; they count as diffuse here.
-  direct_diffuse += direct;
   float hooked_direct_occlusion = mix(
       1.0, occlusion, clamp(frag_info.ssao_lighting.x, 0.0, 1.0));
   LightingResult lighting_result;
