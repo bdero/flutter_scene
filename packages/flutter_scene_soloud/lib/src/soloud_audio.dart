@@ -328,7 +328,9 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   ///
   /// With [streaming] the download is saved to a temporary file and decoded
   /// from it while it plays, with the limits of [loadStreamedClip].
-  @override
+  ///
+  /// This is SoLoud API. Code that targets any backend downloads the bytes
+  /// itself and calls [loadClipFromBytes].
   Future<AudioClip> loadClipFromUrl(String url, {bool streaming = false}) =>
       _loadShared(
         (streaming ? 'urlStream' : 'url', url),
