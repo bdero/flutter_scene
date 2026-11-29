@@ -13,8 +13,7 @@ uniform MotionJitter {
 }
 motion_jitter;
 
-// Declared so the clips below keep their locations.
-in float v_view_depth;
+// After the shared varyings, as the vertex stage writes them.
 in vec4 v_previous_clip;
 in vec4 v_still_clip;
 

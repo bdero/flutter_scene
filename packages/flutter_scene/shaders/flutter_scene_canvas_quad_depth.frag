@@ -8,8 +8,6 @@ precision highp float;
 #define CANVAS_QUAD_CUTOUT
 #include <canvas_quad.glsl>
 
-in float v_view_depth;
-
 out vec4 frag_color;
 
 void main() {

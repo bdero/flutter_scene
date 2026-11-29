@@ -41,6 +41,11 @@ const int kQuadFlagMipmapped = 4;
 /// as positions rather than an origin and edges. Triangles are solid.
 const int kQuadFlagTriangle = 8;
 
+/// Shape record flag for a line's round caps: its corner radii follow its
+/// half thickness after the one-pixel minimum widens it, as Flutter's canvas
+/// sizes a thin round-capped line.
+const int kShapeFlagCapRadius = 1;
+
 /// Distinct depths for overdraw-prevented draws in one list, each
 /// [kOverdrawDepthStep] apart.
 const int kMaxOverdrawDepths = 65535;
@@ -479,7 +484,7 @@ final class QuadRecordList {
   /// | floats | meaning |
   /// | --- | --- |
   /// | 0..3 | the local x axis (0, 1) and y axis (2, 3) in layer units |
-  /// | 4..7 | the origin (4, 5), flags (6), the shape type (7) |
+  /// | 4..7 | the origin (4, 5), flags (6, see [kShapeFlagCapRadius]), the shape type (7) |
   /// | 8..11 | straight-alpha RGBA |
   /// | 12..15 | the center (12, 13) and half extents (14, 15), local |
   /// | 16..19 | corner radii |
@@ -514,6 +519,7 @@ final class QuadRecordList {
     required double g,
     required double b,
     required double a,
+    int flags = 0,
   }) {
     final run = _runFor(
       CanvasRecordKind.shape,
@@ -536,7 +542,7 @@ final class QuadRecordList {
     d[o + 3] = ayY;
     d[o + 4] = originX;
     d[o + 5] = originY;
-    d[o + 6] = 0;
+    d[o + 6] = flags.toDouble();
     d[o + 7] = type.index.toDouble();
     d[o + 8] = r;
     d[o + 9] = g;

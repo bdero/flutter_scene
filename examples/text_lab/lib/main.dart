@@ -415,6 +415,7 @@ Future<Uint8List> _renderTarget(int width, int height) async {
   _renderer.beginFrame();
   // ignore: invalid_use_of_internal_member
   final segment = _renderer.renderSegment(
+    // ignore: invalid_use_of_internal_member
     _list.records,
     ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
     pixelRatio: 1,
@@ -781,7 +782,7 @@ Future<void> _gammaTuning() async {
                   ..textGamma = gamma
                   ..drawText(layout, x: 4, y: 4, lane: TextLane.atlas);
                 _renderer.render(
-                  _list.records,
+                  _list,
                   c,
                   const ui.Rect.fromLTWH(0, 0, w + 0.0, h + 0.0),
                   pixelRatio: 1,
@@ -850,7 +851,7 @@ Future<void> _evictionCheck() async {
       ..drawText(layout, lane: TextLane.atlas);
     final recorder = ui.PictureRecorder();
     _renderer.render(
-      _list.records,
+      _list,
       ui.Canvas(recorder),
       const ui.Rect.fromLTWH(0, 0, 400, 60),
       pixelRatio: 1,

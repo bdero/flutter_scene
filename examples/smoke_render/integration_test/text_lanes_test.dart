@@ -283,7 +283,7 @@ Future<(Uint8List, int, int)> _render(
     ..drawText(layout, lane: lane);
   final recorder = ui.PictureRecorder();
   (msaa ? _renderer : _singleSample).render(
-    _list.records,
+    _list,
     ui.Canvas(recorder),
     ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
     pixelRatio: 1,
@@ -776,6 +776,7 @@ Future<Uint8List> _renderTarget(
     // ignore: invalid_use_of_internal_member
     renderer.beginFrame();
     // ignore: invalid_use_of_internal_member
+    // ignore: invalid_use_of_internal_member
     final segment = renderer.renderSegment(_list.records, area, pixelRatio: 1);
     // ignore: invalid_use_of_internal_member
     renderer.endFrame();
@@ -785,7 +786,7 @@ Future<Uint8List> _renderTarget(
     return data!.buffer.asUint8List();
   }
   final recorder = ui.PictureRecorder();
-  renderer.render(_list.records, ui.Canvas(recorder), area, pixelRatio: 1);
+  renderer.render(_list, ui.Canvas(recorder), area, pixelRatio: 1);
   final image = await recorder.endRecording().toImage(width, height);
   final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
   image.dispose();

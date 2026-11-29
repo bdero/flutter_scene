@@ -9,6 +9,8 @@ in vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
 // texture that needs premultiplying, z is 1 to sample mipmapped.
 in vec3 v_mode;
+// Planar view depth, for the depth prepass.
+in float v_view_depth;
 
 #ifdef CANVAS_QUAD_CUTOUT
 uniform CutoutInfo {

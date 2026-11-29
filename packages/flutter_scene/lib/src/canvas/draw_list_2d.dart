@@ -480,6 +480,7 @@ final class DrawList2D {
       shapeD: ux,
       shapeX: center.dx,
       shapeY: center.dy,
+      flags: round ? kShapeFlagCapRadius : 0,
     );
   }
 
@@ -1227,11 +1228,13 @@ final class DrawList2D {
     double shapeD = 1,
     double shapeX = 0,
     double shapeY = 0,
+    int flags = 0,
   }) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
     records.addShape(
+      flags: flags,
       type: type,
       blendMode: _blendMode,
       hasScissor: s[o + 6] <= s[o + 8],

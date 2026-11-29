@@ -2314,12 +2314,32 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawDRRect(ui.RRect outer, ui.RRect inner, ui.Paint paint) {
+    // The ring between them, through the path lane. An inner shape the
+    // outer does not hold is left for the canvas to decide.
+    if (outer.outerRect.contains(inner.outerRect.topLeft) &&
+        outer.outerRect.contains(inner.outerRect.bottomRight)) {
+      return _asSourceCall(
+        'drawDRRect',
+        (canvas) => canvas.drawDRRect(outer, inner, paint),
+        () => drawPath(
+          ui.Path()
+            ..fillType = ui.PathFillType.evenOdd
+            ..addRRect(outer)
+            ..addRRect(inner),
+          paint,
+        ),
+      );
+    }
     _fallbackDraw(outer.outerRect, paint);
     if (!_fallback(SceneCanvasFallback.call, 'drawDRRect')) return;
     _wrappedCanvas.drawDRRect(outer, inner, paint);
   }
 
   @override
+  // The engine draws superellipses with geometry of its own, which a path
+  // matches only to within 44 levels at its edges.
+  // TODO(scene-canvas-superellipse): port the engine's superellipse
+  // geometry into the path lane.
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
     _fallbackDraw(rsuperellipse.outerRect, paint);
     if (!_fallback(SceneCanvasFallback.call, 'drawRSuperellipse')) return;
@@ -2383,14 +2403,56 @@ final class SceneCanvas implements ui.Canvas {
     bool useCenter,
     ui.Paint paint,
   ) {
-    _fallbackDraw(rect, paint);
-    if (!_fallback(SceneCanvasFallback.call, 'drawArc')) return;
-    _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
+    // A stroked arc's ends and segments follow the engine's own arc
+    // geometry, which a path misses by up to 96 levels.
+    // TODO(scene-canvas-arcs): port the engine's arc stroking.
+    if (paint.style == ui.PaintingStyle.stroke) {
+      _fallbackDraw(rect, paint);
+      if (!_fallback(SceneCanvasFallback.call, 'drawArc')) return;
+      _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
+      return;
+    }
+    final path = ui.Path();
+    if (useCenter) {
+      path
+        ..moveTo(rect.center.dx, rect.center.dy)
+        ..arcTo(rect, startAngle, sweepAngle, false)
+        ..close();
+    } else {
+      path.addArc(rect, startAngle, sweepAngle);
+    }
+    _asSourceCall(
+      'drawArc',
+      (canvas) =>
+          canvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint),
+      () => drawPath(path, paint),
+    );
   }
 
   // The path a shape call stands in for, drawn instead if the shape falls
   // back.
   ui.Path? _sourcePath;
+
+  // The canvas call a drawPath stands in for, with its name: drawn instead
+  // when the path falls back or is mirrored, so the call stays itself off the
+  // GPU and in the stats.
+  void Function(ui.Canvas canvas)? _sourceCall;
+  String? _sourceCallName;
+
+  void _asSourceCall(
+    String name,
+    void Function(ui.Canvas canvas) call,
+    void Function() draw,
+  ) {
+    _sourceCall = call;
+    _sourceCallName = name;
+    try {
+      draw();
+    } finally {
+      _sourceCall = null;
+      _sourceCallName = null;
+    }
+  }
 
   void _asSourcePath(ui.Path path, void Function() draw) {
     _sourcePath = path;
@@ -2403,6 +2465,9 @@ final class SceneCanvas implements ui.Canvas {
 
   @override
   void drawPath(ui.Path path, ui.Paint paint) {
+    final source =
+        _sourceCall ?? (ui.Canvas canvas) => canvas.drawPath(path, paint);
+    final name = _sourceCallName ?? 'drawPath';
     var blocker = _gpuBlocker(paint);
     if (blocker == null) {
       if (_top.emptyClip) return;
@@ -2430,7 +2495,7 @@ final class SceneCanvas implements ui.Canvas {
         blocker = SceneCanvasFallback.shape;
       } else if (!fill) {
         if (_strokeContours(path, cache!, paint)) {
-          if (_mirroring) _mirror((canvas) => canvas.drawPath(path, paint));
+          if (_mirroring) _mirror(source);
           return;
         }
         blocker = SceneCanvasFallback.segments;
@@ -2473,7 +2538,7 @@ final class SceneCanvas implements ui.Canvas {
             }
             stats.gpuCalls++;
             stats.gpuRecords += records;
-            if (_mirroring) _mirror((canvas) => canvas.drawPath(path, paint));
+            if (_mirroring) _mirror(source);
             return;
           }
           blocker = SceneCanvasFallback.segments;
@@ -2481,10 +2546,17 @@ final class SceneCanvas implements ui.Canvas {
       }
     }
     _fallbackDraw(path.getBounds(), paint);
-    if (!_fallback(blocker, 'drawPath')) return;
-    _wrappedCanvas.drawPath(path, paint);
+    if (!_fallback(blocker, name)) return;
+    source(_wrappedCanvas);
   }
 
+  // TODO(scene-canvas-nine): draw nine-patch images on the GPU. The engine
+  // slices them as nine strict drawImageRect calls (corners scaled together
+  // when they outgrow the destination), but slicing the same way and
+  // clamping each patch's uvs half a texel in still differed by up to 32
+  // levels along every edge of nearest-sampled art, and 215 in one seam
+  // column, so the texel-center rule under strict nearest sampling needs
+  // matching first.
   @override
   void drawImageNine(
     ui.Image image,
@@ -2802,29 +2874,44 @@ final class SceneCanvas implements ui.Canvas {
     return true;
   }
 
-  ui.Rect? _pointBounds(Iterable<ui.Offset> points) {
-    var left = double.infinity, top = double.infinity;
-    var right = double.negativeInfinity, bottom = double.negativeInfinity;
-    for (final p in points) {
-      left = math.min(left, p.dx);
-      top = math.min(top, p.dy);
-      right = math.max(right, p.dx);
-      bottom = math.max(bottom, p.dy);
-    }
-    return left > right ? null : ui.Rect.fromLTRB(left, top, right, bottom);
-  }
-
   @override
   void drawPoints(
     ui.PointMode pointMode,
     List<ui.Offset> points,
     ui.Paint paint,
   ) {
-    final bounds = _pointBounds(points);
-    if (bounds == null) return;
-    _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
-    if (!_fallback(SceneCanvasFallback.call, 'drawPoints')) return;
-    _wrappedCanvas.drawPoints(pointMode, points, paint);
+    // As the canvas draws them: separate lines between pairs, or a run of
+    // separate lines. Dots fall back, since the engine tessellates them
+    // under multisampling rather than drawing analytic shapes, which
+    // differ by up to 80 levels at their edges.
+    // TODO(scene-canvas-dots): draw dots as the engine's tessellated
+    // circles and squares in the multisampled lane.
+    switch (pointMode) {
+      case ui.PointMode.points:
+        var left = double.infinity, top = double.infinity;
+        var right = double.negativeInfinity, bottom = double.negativeInfinity;
+        for (final p in points) {
+          left = math.min(left, p.dx);
+          top = math.min(top, p.dy);
+          right = math.max(right, p.dx);
+          bottom = math.max(bottom, p.dy);
+        }
+        if (left > right) return;
+        _fallbackBounds(
+          ui.Rect.fromLTRB(left, top, right, bottom),
+          math.max(paint.strokeWidth, 1.0),
+        );
+        if (!_fallback(SceneCanvasFallback.call, 'drawPoints')) return;
+        _wrappedCanvas.drawPoints(pointMode, points, paint);
+      case ui.PointMode.lines:
+        for (var i = 0; i + 1 < points.length; i += 2) {
+          drawLine(points[i], points[i + 1], paint);
+        }
+      case ui.PointMode.polygon:
+        for (var i = 0; i + 1 < points.length; i++) {
+          drawLine(points[i], points[i + 1], paint);
+        }
+    }
   }
 
   @override
@@ -2833,14 +2920,10 @@ final class SceneCanvas implements ui.Canvas {
     Float32List points,
     ui.Paint paint,
   ) {
-    final bounds = _pointBounds([
+    drawPoints(pointMode, [
       for (var i = 0; i + 1 < points.length; i += 2)
         ui.Offset(points[i], points[i + 1]),
-    ]);
-    if (bounds == null) return;
-    _fallbackBounds(bounds, math.max(paint.strokeWidth, 1.0));
-    if (!_fallback(SceneCanvasFallback.call, 'drawRawPoints')) return;
-    _wrappedCanvas.drawRawPoints(pointMode, points, paint);
+    ], paint);
   }
 
   @override

@@ -24,7 +24,8 @@ in vec2 corner;
 
 // The record (slot 1, per instance).
 in vec4 i_axes;   // the local x axis (xy) and y axis (zw) in layer units
-in vec4 i_origin; // xy the origin in layer units, z flags, w shape type
+in vec4 i_origin; // xy the origin in layer units, z flags (bit 0: round caps
+                  // sized after the pixel minimum), w shape type
 in vec4 i_color;  // straight-alpha RGBA
 in vec4 i_shape;  // xy the center, zw the half extents, local units
 in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top left
@@ -100,7 +101,8 @@ void main() {
   v_position = local;
   v_color = color;
   v_shape = vec4(i_origin.w, 0.0, half_size);
-  v_radii = i_radii;
+  // A thin round-capped line's ends round over its widened thickness.
+  v_radii = mix(i_radii, vec4(half_size.y), mod(i_origin.z, 2.0));
   v_stroke = i_stroke;
   v_pixel_size = pixel_size;
   v_scene = shape_info.viewport.w;

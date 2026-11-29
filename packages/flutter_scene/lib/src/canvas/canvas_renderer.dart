@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -89,7 +90,7 @@ final class CanvasRenderer {
   })?
   _lastRender;
 
-  /// Draws [records] into [canvas] over [area].
+  /// Draws [list] into [canvas] over [area].
   ///
   /// [pixelRatio] defaults to the implicit view's device pixel ratio. Nothing
   /// draws until [Scene.initializeStaticResources] has completed and the 2D
@@ -100,7 +101,7 @@ final class CanvasRenderer {
   /// mapping, so records can be drawn in perspective. Only its x, y and w
   /// outputs matter; records keep their own depth.
   void render(
-    QuadRecordList records,
+    DrawList2D list,
     ui.Canvas canvas,
     ui.Rect area, {
     double? pixelRatio,
@@ -130,7 +131,7 @@ final class CanvasRenderer {
       return;
     }
     final segment = renderSegment(
-      records,
+      list.records,
       area,
       pixelRatio: dpr,
       clearColor: clearColor,

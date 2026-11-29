@@ -452,7 +452,7 @@ class _ParagraphPainter extends CustomPainter {
         lane: perspective != null ? TextLane.curves : TextLane.auto,
       );
     _laneRenderer.render(
-      _list.records,
+      _list,
       canvas,
       Offset.zero & size,
       pixelRatio: dpr,
@@ -516,12 +516,7 @@ class _OutlinePainter extends CustomPainter {
       // ignore: invalid_use_of_internal_member
       _list.drawTriangleStripComponents(strip, 0.55, 0.8, 1, 1);
     }
-    _outlineRenderer.render(
-      _list.records,
-      canvas,
-      Offset.zero & size,
-      pixelRatio: dpr,
-    );
+    _outlineRenderer.render(_list, canvas, Offset.zero & size, pixelRatio: dpr);
   }
 
   @override

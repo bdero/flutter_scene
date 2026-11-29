@@ -332,7 +332,8 @@ void paintSprites(
           )
           ..restore();
       }
-      _renderer.render(_list.records, canvas, area, pixelRatio: pixelRatio);
+      // ignore: invalid_use_of_internal_member
+      _renderer.render(_list, canvas, area, pixelRatio: pixelRatio);
     case Mode.sceneAtlas:
       _list
         ..reset()
@@ -342,7 +343,8 @@ void paintSprites(
           sprites.rects,
           premultiplied: atlas.premultiplied,
         );
-      _renderer.render(_list.records, canvas, area, pixelRatio: pixelRatio);
+      // ignore: invalid_use_of_internal_member
+      _renderer.render(_list, canvas, area, pixelRatio: pixelRatio);
     case Mode.adapterRect:
       _adapter.begin(canvas, area.size, pixelRatio: pixelRatio);
       paintSprites(Mode.canvasRect, sprites, atlas, _adapter, area);
@@ -554,7 +556,7 @@ Future<void> _parityChecks(Atlas atlas) async {
       // Destination-reading blends see only the renderer's own target, so
       // the background has to be in it.
       _renderer.render(
-        _list.records,
+        _list,
         canvas,
         Offset.zero & _paritySize,
         pixelRatio: 1,
@@ -664,8 +666,10 @@ Future<void> _parityChecks(Atlas atlas) async {
   }
 
   // Path fills through a SceneCanvas, triangulated into multisampled
-  // segments when the engine fills paths under MSAA.
+  // segments when the engine fills paths under MSAA, then the calls drawn
+  // through other lanes.
   for (final (name, paint) in [
+    ('calls', _paintCalls(atlas.image)),
     ('paths', _paintPaths),
     (
       'paths_scaled',
@@ -991,10 +995,106 @@ void _paintShapes(Canvas c) {
         Offset(222.6, y + 5),
         Offset(222.6, y + 5),
         stroke(light, 7, cap: cap),
+      )
+      // Thinner than a pixel, so it widens to one before its caps round.
+      ..drawLine(
+        Offset(232.4, y + 1.3),
+        Offset(250.7, y + 14.2),
+        stroke(light, 0.4, cap: cap),
       );
     y += 22;
   }
 }
+
+// Calls the adapter draws through other lanes: nine-patch images, points in
+// each mode, double rounded rects, arcs and superellipses.
+void Function(Canvas c) _paintCalls(ui.Image image) => (Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  final w = image.width.toDouble(), h = image.height.toDouble();
+  c
+    ..drawImageNine(
+      image,
+      Rect.fromLTRB(w * 0.3, h * 0.3, w * 0.7, h * 0.7),
+      const Rect.fromLTWH(8.3, 6.6, 120.4, 58.2),
+      Paint(),
+    )
+    ..drawImageNine(
+      image,
+      Rect.fromLTRB(w * 0.3, h * 0.3, w * 0.7, h * 0.7),
+      const Rect.fromLTWH(136.1, 10.2, 18.6, 14.3),
+      Paint(),
+    );
+  var y = 78.4;
+  for (final cap in [StrokeCap.round, StrokeCap.square]) {
+    c.drawPoints(
+      ui.PointMode.points,
+      [for (var i = 0; i < 6; i++) Offset(12.3 + i * 14.6, y + i * 1.7)],
+      Paint()
+        ..color = light
+        ..strokeWidth = 5.5
+        ..strokeCap = cap,
+    );
+    y += 14;
+  }
+  c
+    ..drawPoints(
+      ui.PointMode.lines,
+      const [
+        Offset(110, 78),
+        Offset(160, 96),
+        Offset(120, 100),
+        Offset(170, 82),
+      ],
+      Paint()
+        ..color = glass
+        ..strokeWidth = 3,
+    )
+    ..drawRawPoints(
+      ui.PointMode.polygon,
+      Float32List.fromList([180, 80, 200, 100, 220, 78, 240, 101]),
+      Paint()
+        ..color = light
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round,
+    )
+    ..drawDRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(10.4, 118.2, 90.3, 54.6),
+        const Radius.circular(14),
+      ),
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(22.1, 129.7, 52.8, 30.2),
+        const Radius.circular(8),
+      ),
+      Paint()..color = light,
+    )
+    ..drawArc(
+      const Rect.fromLTWH(112.5, 118.3, 60.2, 60.4),
+      0.3,
+      2.4,
+      true,
+      Paint()..color = glass,
+    )
+    ..drawArc(
+      const Rect.fromLTWH(182.2, 118.1, 60.6, 50.3),
+      -1.2,
+      3.9,
+      false,
+      Paint()
+        ..color = light
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4,
+    )
+    ..drawRSuperellipse(
+      RSuperellipse.fromRectAndRadius(
+        const Rect.fromLTWH(20.7, 186.3, 110.2, 52.4),
+        const Radius.circular(20),
+      ),
+      Paint()..color = glass,
+    );
+};
 
 // Polygon path fills that triangulate, and paths that must fall back.
 void _paintPaths(Canvas c) {

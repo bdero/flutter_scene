@@ -29,8 +29,8 @@ out vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
 // texture that needs premultiplying, z is 1 to sample mipmapped.
 out vec3 v_mode;
-// Planar view depth, read only by the depth prepass fragment. Declared last
-// so the other varyings keep their locations.
+// Planar view depth, read only by the depth prepass fragment. Declared after
+// the varyings every fragment reads so theirs keep their locations.
 out float v_view_depth;
 
 // Places the quad's corner, sets its varyings, and returns the layer-space

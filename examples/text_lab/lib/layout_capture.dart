@@ -212,7 +212,7 @@ Future<void> captureLayout(String dir) async {
         );
       }
     }
-    _renderer.render(_list.records, canvas, Offset.zero & size, pixelRatio: 1);
+    _renderer.render(_list, canvas, Offset.zero & size, pixelRatio: 1);
     for (var i = 0; i < _samples.length; i++) {
       final s = _samples[i], p = paragraphs[i];
       const x = 40.0 + _width;
