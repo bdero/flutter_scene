@@ -37,8 +37,8 @@ double shadowReceiverMargin(
 ) {
   final texel = boxSize / light.shadowMapResolution;
   final softness = maxSoftness.abs();
-  // BiasDirectionalShadowPosition caps its slope term at 8.
-  final normalOffset = light.shadowNormalBias.abs() + softness * 8.0;
+  // BiasDirectionalShadowPosition scales normal offset by up to 1.0.
+  final normalOffset = light.shadowNormalBias.abs();
   // The kernel radius floors at a texel; bilinear taps and texel rounding
   // add up to two more.
   final kernel = math.max(softness, texel) + 2.0 * texel;

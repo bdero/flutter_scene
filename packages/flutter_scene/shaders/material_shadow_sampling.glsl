@@ -31,7 +31,8 @@ highp float ShadowTapDepth(vec2 p, float ca, float sa, highp float radius,
 
 float ShadowTap(vec2 p, float ca, float sa, highp float radius, highp vec2 uv,
                 highp vec2 origin, highp vec2 extent,
-                highp float receiver_depth) {
+                highp float receiver_depth,
+                highp vec2 receiver_plane_slope) {
   highp vec2 offset = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) * radius;
   // Keep samples a texel inside this cascade's tile. This also protects the
   // boundary if a custom backend applies filtering to the atlas.
@@ -39,7 +40,10 @@ float ShadowTap(vec2 p, float ca, float sa, highp float radius, highp vec2 uv,
                    vec2(1.0 - frag_info.shadow_texel_size));
   highp float caster_depth =
       textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).r;
-  return receiver_depth <= caster_depth ? 1.0 : 0.0;
+  highp float tap_receiver =
+      receiver_depth +
+      clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
+  return tap_receiver <= caster_depth ? 1.0 : 0.0;
 }
 
 // 2x2 bilinear percentage-closer filtering for one tap. Evaluates four adjacent
@@ -47,10 +51,14 @@ float ShadowTap(vec2 p, float ca, float sa, highp float radius, highp vec2 uv,
 // texels, producing smooth analog penumbras without noise rotation or stepping.
 float ShadowTapBilinear(vec2 p, highp float radius, highp vec2 uv,
                         highp vec2 origin, highp vec2 extent,
-                        highp float receiver_depth) {
+                        highp float receiver_depth,
+                        highp vec2 receiver_plane_slope) {
   highp vec2 offset = p * radius;
   highp vec2 cuv = clamp(uv + offset, vec2(frag_info.shadow_texel_size),
                    vec2(1.0 - frag_info.shadow_texel_size));
+  highp float tap_receiver =
+      receiver_depth +
+      clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
   // Texel coordinates within the tile, top-down like the atlas.
   highp vec2 tile_tex =
       vec2(cuv.x, 1.0 - cuv.y) / frag_info.shadow_texel_size - vec2(0.5);
@@ -65,44 +73,40 @@ float ShadowTapBilinear(vec2 p, highp float radius, highp vec2 uv,
   highp float d01 = textureLod(shadow_map, atlas_uv00 + vec2(0.0, step_uv.y), 0.0).r;
   highp float d11 = textureLod(shadow_map, atlas_uv00 + step_uv, 0.0).r;
 
-  float s00 = receiver_depth <= d00 ? 1.0 : 0.0;
-  float s10 = receiver_depth <= d10 ? 1.0 : 0.0;
-  float s01 = receiver_depth <= d01 ? 1.0 : 0.0;
-  float s11 = receiver_depth <= d11 ? 1.0 : 0.0;
+  float s00 = tap_receiver <= d00 ? 1.0 : 0.0;
+  float s10 = tap_receiver <= d10 ? 1.0 : 0.0;
+  float s01 = tap_receiver <= d01 ? 1.0 : 0.0;
+  float s11 = tap_receiver <= d11 ? 1.0 : 0.0;
 
   return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
-// Applies the directional shadow receiver's smooth-normal slope offset bias.
-// Uses bounded sin(theta) scaling along the geometric normal so curved and
-// grazing surfaces clear PCF/PCSS kernels without excessive peter-panning.
+// Applies the directional shadow receiver's normal-offset bias along the
+// geometric normal. Kept strictly proportional to shadow_normal_bias so soft
+// penumbra radii never lift receivers off contact surfaces; wide PCF/PCSS
+// kernels clear tilted surfaces via per-tap receiver-plane depth slopes.
 highp vec3 BiasDirectionalShadowPosition(highp vec3 world_pos, vec3 n) {
   vec3 light_toward = -normalize(frag_info.directional_light_direction.xyz);
   float ndotl = clamp(dot(n, light_toward), 0.0, 1.0);
   float sin_theta = sqrt(max(1.0 - ndotl * ndotl, 0.0));
-  float slope = min(sin_theta / max(ndotl, 0.2), 6.0);
   highp float normal_offset =
-      frag_info.shadow_normal_bias * (0.5 + 0.5 * sin_theta) +
-      frag_info.shadow_softness * slope;
+      frag_info.shadow_normal_bias * (0.5 + 0.5 * sin_theta);
   return world_pos + n * normal_offset;
 }
 
-// Receiver-plane depth bias (dz/du, dz/dv) in cascade UV space, computed from
-// screen-space derivatives of the light-space projection. Clamped to prevent
-// silhouette derivative spikes from detaching shadows.
-highp vec2 ComputeReceiverPlaneDepthBias(highp vec3 proj) {
-  highp vec2 uv = proj.xy * 0.5 + 0.5;
-  highp vec3 dpdx = dFdx(vec3(uv, proj.z));
-  highp vec3 dpdy = dFdy(vec3(uv, proj.z));
-  highp float det = dpdx.x * dpdy.y - dpdx.y * dpdy.x;
-  if (abs(det) < 1e-8) {
-    return vec2(0.0);
-  }
-  highp float inv_det = 1.0 / det;
-  highp vec2 dz_duv = vec2(
-      dpdy.y * dpdx.z - dpdx.y * dpdy.z,
-      dpdx.x * dpdy.z - dpdy.x * dpdx.z) * inv_det;
-  return clamp(dz_duv, vec2(-0.02), vec2(0.02));
+// Analytical receiver-plane depth gradient (dz/du, dz/dv) in cascade UV space
+// derived from the smooth geometric normal and the orthographic cascade matrix.
+// Avoids screen-derivative triangle seams on curved geometry and keeps wide
+// PCF/PCSS kernels acne-free on tilted receivers without lifting contact points.
+highp vec2 ReceiverPlaneDepthSlope(highp mat4 light_matrix, vec3 n) {
+  highp vec3 rx = vec3(light_matrix[0][0], light_matrix[1][0], light_matrix[2][0]);
+  highp vec3 ry = vec3(light_matrix[0][1], light_matrix[1][1], light_matrix[2][1]);
+  highp vec3 rz = vec3(light_matrix[0][2], light_matrix[1][2], light_matrix[2][2]);
+  highp float nx = dot(n, rx) / max(dot(rx, rx), 1e-12);
+  highp float ny = dot(n, ry) / max(dot(ry, ry), 1e-12);
+  highp float nz = dot(n, rz) / max(dot(rz, rz), 1e-12);
+  highp float inv_nz = (nz < 0.0 ? -1.0 : 1.0) / max(abs(nz), 1e-3);
+  return clamp(vec2(-2.0 * nx, -2.0 * ny) * inv_nz, vec2(-2.0), vec2(2.0));
 }
 
 // Variance Shadow Map Chebyshev upper bound with linear light-bleed reduction.
@@ -171,8 +175,11 @@ vec2 FixedShadowTap(int i) {
 }
 
 // Samples one cascade's tile of the shadow atlas. `proj` is the normal-biased
-// receiver projected into the cascade (NDC xy, depth z).
-float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
+// receiver projected into the cascade (NDC xy, depth z), and
+// `receiver_plane_slope` is the analytical depth gradient (dz/du, dz/dv) in
+// cascade UV space.
+float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
+                    highp vec2 receiver_plane_slope) {
   highp vec2 uv = proj.xy * 0.5 + 0.5;
   // The depth bias is world-space; convert it to this cascade's clip-z (its
   // orthographic depth range is 7 * box: the toward-sun reach + forward margin
@@ -210,9 +217,7 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
       max(frag_info.shadow_softness / box, frag_info.shadow_texel_size);
   highp float radius = max_radius;
   bool is_pcss = filter_index > 1.5 && filter_index < 2.5;
-  // Screen-space receiver-plane depth gradient for PCSS blocker search.
-  // Computed before branching so derivatives remain in uniform control flow.
-  highp vec2 receiver_plane_bias = ComputeReceiverPlaneDepthBias(proj);
+  bool pcss_lit = false;
   if (is_pcss) {
     // Percentage-closer soft shadows: find the mean blocker depth inside the
     // light's angular cone, then widen the filter with the blocker distance
@@ -229,24 +234,30 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
       vec2 tap = vec2(0.0);
       if (i > 0) {
         float r = sqrt((float(i) - 0.5) / 15.0);
-        float theta = float(i - 1) * 2.39996323;
+        float theta = float(i - 1) * 2.39996323 + 0.37;
         tap = vec2(cos(theta), sin(theta)) * r;
       }
       highp vec2 rot_offset =
           vec2(tap.x * ca - tap.y * sa, tap.x * sa + tap.y * ca) * search_radius;
+      highp vec2 cuv = clamp(uv + rot_offset, vec2(frag_info.shadow_texel_size),
+                             vec2(1.0 - frag_info.shadow_texel_size));
       highp float plane_offset =
-          clamp(dot(rot_offset, receiver_plane_bias), -0.02, 0.02);
-      highp float tap_receiver = receiver_depth + plane_offset;
-      highp float caster = ShadowTapDepth(tap, ca, sa, search_radius,
-                                    uv, origin, extent);
+          clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
+      highp float tap_receiver = receiver_depth + plane_offset - 3e-5;
+      highp float caster =
+          textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).r;
       float hit = step(caster, tap_receiver);
       blocker_sum += (caster - plane_offset) * hit;
       blocker_count += hit;
     }
-    highp float mean_blocker =
-        blocker_count > 0.0 ? blocker_sum / blocker_count : receiver_depth;
-    highp float penumbra = cone * 7.0 * max(receiver_depth - mean_blocker, 0.0);
-    radius = clamp(penumbra, frag_info.shadow_texel_size, max_radius);
+    if (blocker_count < 0.5) {
+      pcss_lit = true;
+    } else {
+      highp float mean_blocker = blocker_sum / blocker_count;
+      highp float penumbra =
+          cone * 7.0 * max(receiver_depth - mean_blocker, 0.0);
+      radius = clamp(penumbra, 0.75 * frag_info.shadow_texel_size, max_radius);
+    }
   }
 
   // The Poisson positions are selected when fixed_filter is 0, the stable grid
@@ -260,7 +271,10 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   // penumbra), which cuts the shadow-map reads on texture-rate-bound GPUs.
   // PCSS and VSM take their own paths.
   bool settled = false;
-  if (filter_index > 3.5) {
+  if (pcss_lit) {
+    shadow = 1.0;
+    settled = true;
+  } else if (filter_index > 3.5) {
     // Variance Shadow Map: bilinear FP32 moment lookup + Chebyshev bound.
     highp vec2 moments = SampleVsmMomentsBilinear(uv, origin, extent);
     shadow = EvaluateVsmVisibility(
@@ -269,43 +283,47 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
   } else if (filter_index < 1.5 || (filter_index > 2.5 && filter_index < 3.5)) {
     float probe =
         ShadowTap(vec2(0.0), ca, sa, radius, uv, origin, extent,
-                  receiver_depth) +
+                  receiver_depth, receiver_plane_slope) +
         ShadowTap(vec2(-1.0, -1.0), ca, sa, radius, uv, origin, extent,
-                  receiver_depth) +
+                  receiver_depth, receiver_plane_slope) +
         ShadowTap(vec2(1.0, -1.0), ca, sa, radius, uv, origin, extent,
-                  receiver_depth) +
+                  receiver_depth, receiver_plane_slope) +
         ShadowTap(vec2(-1.0, 1.0), ca, sa, radius, uv, origin, extent,
-                  receiver_depth) +
+                  receiver_depth, receiver_plane_slope) +
         ShadowTap(vec2(1.0, 1.0), ca, sa, radius, uv, origin, extent,
-                  receiver_depth);
+                  receiver_depth, receiver_plane_slope);
     settled = probe < 0.5 || probe > 4.5;
     shadow = probe * 0.2;
   }
   if (settled) {
-    // The probes agree or VSM resolved directly.
+    // The probes agree, PCSS found no blockers, or VSM resolved directly.
   } else if (filter_index > 2.5) {
     // 4-tap bilinear PCF: 4 taps x 4 texels = 16 samples total (matching the
     // 16-sample budget), producing continuous analog filtering with zero
     // noise rotation or stepped banding.
     float lit = ShadowTapBilinear(vec2(-0.7071, -0.7071), radius, uv, origin,
-                                  extent, receiver_depth) +
+                                  extent, receiver_depth, receiver_plane_slope) +
                 ShadowTapBilinear(vec2(0.7071, -0.7071), radius, uv, origin,
-                                  extent, receiver_depth) +
+                                  extent, receiver_depth, receiver_plane_slope) +
                 ShadowTapBilinear(vec2(-0.7071, 0.7071), radius, uv, origin,
-                                  extent, receiver_depth) +
+                                  extent, receiver_depth, receiver_plane_slope) +
                 ShadowTapBilinear(vec2(0.7071, 0.7071), radius, uv, origin,
-                                  extent, receiver_depth);
+                                  extent, receiver_depth, receiver_plane_slope);
     shadow = lit * 0.25;
   } else if (is_pcss) {
-    // 32-tap rotated Vogel disk for smooth variable-width PCSS penumbras.
+    // 24-tap rotated bilinear Vogel disk for smooth contact edges and wide
+    // variable-width PCSS penumbras.
     float lit = 0.0;
-    for (int i = 0; i < 32; i++) {
-      float r = sqrt((float(i) + 0.5) / 32.0);
-      float theta = float(i) * 2.39996323;
-      vec2 tap = vec2(cos(theta), sin(theta)) * r;
-      lit += ShadowTap(tap, ca, sa, radius, uv, origin, extent, receiver_depth);
+    for (int i = 0; i < 24; i++) {
+      float r = sqrt((float(i) + 0.5) / 24.0);
+      float theta = float(i) * 2.39996323 + 1.17;
+      vec2 base_tap = vec2(cos(theta), sin(theta)) * r;
+      vec2 tap = vec2(base_tap.x * ca - base_tap.y * sa,
+                      base_tap.x * sa + base_tap.y * ca);
+      lit += ShadowTapBilinear(tap, radius, uv, origin, extent, receiver_depth,
+                               receiver_plane_slope);
     }
-    shadow = lit * (1.0 / 32.0);
+    shadow = lit * (1.0 / 24.0);
   } else {
     int sample_count = fixed_filter > 0.5 ? 17 : 16;
     float lit = 0.0;
@@ -313,7 +331,7 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box) {
       if (i >= sample_count) break;
       vec2 tap = mix(PoissonShadowTap(i), FixedShadowTap(i), fixed_filter);
       lit += ShadowTap(tap, ca, sa, radius, uv, origin, extent,
-                       receiver_depth);
+                       receiver_depth, receiver_plane_slope);
     }
     shadow = lit / float(sample_count);
   }
@@ -390,25 +408,31 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
       if (weight < 1.0) {
         highp vec4 pos = vec4(biased_world_pos, 1.0);
 #if defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)
-        highp vec4 light_clip = frag_info.light_space_matrix[i] * pos;
+        highp mat4 light_matrix = frag_info.light_space_matrix[i];
+        highp vec4 light_clip = light_matrix * pos;
         highp float box = frag_info.cascade_box_sizes[i];
 #else
         // Literal indices, since some GLES drivers misread a dynamically
         // indexed uniform array. Each branch transforms by its own matrix,
         // so a GPU that flattens the branches still reads only one.
+        highp mat4 light_matrix;
         highp vec4 light_clip;
         highp float box;
         if (i == 0) {
-          light_clip = frag_info.light_space_matrix[0] * pos;
+          light_matrix = frag_info.light_space_matrix[0];
+          light_clip = light_matrix * pos;
           box = frag_info.cascade_box_sizes[0];
         } else if (i == 1) {
-          light_clip = frag_info.light_space_matrix[1] * pos;
+          light_matrix = frag_info.light_space_matrix[1];
+          light_clip = light_matrix * pos;
           box = frag_info.cascade_box_sizes[1];
         } else if (i == 2) {
-          light_clip = frag_info.light_space_matrix[2] * pos;
+          light_matrix = frag_info.light_space_matrix[2];
+          light_clip = light_matrix * pos;
           box = frag_info.cascade_box_sizes[2];
         } else {
-          light_clip = frag_info.light_space_matrix[3] * pos;
+          light_matrix = frag_info.light_space_matrix[3];
+          light_clip = light_matrix * pos;
           box = frag_info.cascade_box_sizes[3];
         }
 #endif
@@ -420,7 +444,8 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
               uv.y > 1.0 - margin || proj.z < 0.0 || proj.z > 1.0)) {
           float take = min(CascadeBlendWeight(uv, margin, band), 1.0 - weight);
           if (take > 0.0) {
-            shadow_sum += take * SampleCascade(i, count, proj, box);
+            highp vec2 slope = ReceiverPlaneDepthSlope(light_matrix, n);
+            shadow_sum += take * SampleCascade(i, count, proj, box, slope);
             weight += take;
           }
         }
