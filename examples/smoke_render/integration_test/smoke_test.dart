@@ -2512,10 +2512,47 @@ void main() {
     }
     final sharp = place(-1.2, 0, 0);
     final soft = place(1.2, 0, 0);
+    // A cut out shape and text join the prepass as sprites do.
+    final sharpShape = place(-1.2, 2.0, 0);
+    final fontData = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+    final fonts = FontCollection()
+      ..add(
+        fontData.buffer.asUint8List(
+          fontData.offsetInBytes,
+          fontData.lengthInBytes,
+        ),
+      );
     dof
       ..add(layer(sharp, [sprite(orange, 1.6, 1.6)]))
+      ..add(layer(soft, [sprite(orange, 1.6, 1.6)], alphaMode: AlphaMode.blend))
       ..add(
-        layer(soft, [sprite(orange, 1.6, 1.6)], alphaMode: AlphaMode.blend),
+        layer(sharpShape, [
+          Node2D()..addComponent(
+            DrawList2DComponent(
+              pixelsPerUnit: 100,
+              onDraw: (list) => list.drawRect(
+                const ui.Rect.fromLTWH(-80, -30, 160, 60),
+                orange,
+                antiAlias: true,
+              ),
+            ),
+          ),
+        ]),
+      )
+      ..add(
+        layer(place(1.2, 2.0, 0), [
+          Node2D()..addComponent(
+            Text2D(
+              TextLayout(fonts, [
+                StyledText(
+                  'A',
+                  const TextRunStyle(size: 120, color: 0xFFE6963C),
+                ),
+              ]),
+              pixelsPerUnit: 100,
+            ),
+          ),
+        ]),
       );
     (rgba, width, height) = await _captureView(tester, dof, camera: camera);
     viewProjection = camera.getViewTransform(
@@ -2539,8 +2576,10 @@ void main() {
 
     final sharpBlur = blur(sharp);
     final softBlur = blur(soft);
-    report.add('dof cut out $sharpBlur blended $softBlur');
+    final shapeBlur = blur(sharpShape);
+    report.add('dof cut out $sharpBlur shape $shapeBlur blended $softBlur');
     if (sharpBlur > 6) mismatches.add('cut out sprite blurred by $sharpBlur');
+    if (shapeBlur > 6) mismatches.add('cut out shape blurred by $shapeBlur');
     if (softBlur < 30) {
       mismatches.add('blended control blurred only $softBlur');
     }
@@ -3124,6 +3163,14 @@ void main() {
     );
     await tester.pump();
     await Scene.preload(canvas: true);
+    final fontData = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+    final fonts = FontCollection()
+      ..add(
+        fontData.buffer.asUint8List(
+          fontData.offsetInBytes,
+          fontData.lengthInBytes,
+        ),
+      );
 
     // Opaque on the left, transparent on the right.
     final half =
@@ -3178,6 +3225,30 @@ void main() {
               filter: CanvasFilter.nearest,
             ),
           ),
+        )
+        // A disc above x -1.2, z 1, whose shadow falls on x -0.6.
+        ..add(
+          Node2D(position: vm.Vector2(-1.2, -1.0))..addComponent(
+            DrawList2DComponent(
+              pixelsPerUnit: 100,
+              onDraw: (list) =>
+                  list.drawCircle(ui.Offset.zero, 30, const Color(0xFFE6963C)),
+            ),
+          ),
+        )
+        // Text casts too, off to the side of what is measured.
+        ..add(
+          Node2D(position: vm.Vector2(1.2, 1.2))..addComponent(
+            Text2D(
+              TextLayout(fonts, [
+                StyledText(
+                  'A',
+                  const TextRunStyle(size: 60, color: 0xFFFFFFFF),
+                ),
+              ]),
+              pixelsPerUnit: 100,
+            ),
+          ),
         ),
     );
     final camera = PerspectiveCamera(
@@ -3206,21 +3277,25 @@ void main() {
 
       // The sun leans 0.6 a unit toward +x, so the opaque half's shadow
       // falls on x from 0.1 to 0.6 and the clear half's would from 0.6 to
-      // 1.1; open ground far from both for reference.
-      return [luma(0.35, 0), luma(0.85, 0), luma(-1.3, 0.8)];
+      // 1.1; open ground far from both for reference, then the disc's
+      // shadow.
+      return [luma(0.35, 0), luma(0.85, 0), luma(-1.3, 0.8), luma(-0.6, 1.0)];
     }
 
     final casting = await lumas();
     layer.castsShadow = false;
     final notCasting = await lumas();
     final mismatches = <String>[];
-    final [shaded, clear, open] = casting;
+    final [shaded, clear, open, disc] = casting;
     // The environment's ambient light keeps a shadow fairly bright, so the
     // shaded ground is compared with the same spot when nothing casts.
     if (shaded > notCasting[0] - 12) {
       mismatches.add('no shadow ($shaded, ${notCasting[0]} without)');
     }
     if (clear < 0.9 * open) mismatches.add('clear half shades ($clear)');
+    if (disc > notCasting[3] - 12) {
+      mismatches.add('no disc shadow ($disc, ${notCasting[3]} without)');
+    }
     if (notCasting[0] < 0.9 * notCasting[2]) {
       mismatches.add('shadow without casting (${notCasting[0]})');
     }
@@ -3254,6 +3329,15 @@ void main() {
     // Also reads back the motion vectors under the sprite: the mask in
     // blue and the horizontal motion in red, from a render graph capture.
     (int, int)? velocity;
+    (int, int)? shapeVelocity;
+    final fontData = await rootBundle.load('assets/fonts/scene_text_test.ttf');
+    final fonts = FontCollection()
+      ..add(
+        fontData.buffer.asUint8List(
+          fontData.offsetInBytes,
+          fontData.lengthInBytes,
+        ),
+      );
     Future<(int, (int, int, int))> ghost({required bool objectMotion}) async {
       final scene = Scene()
         ..environment = EnvironmentMap.empty()
@@ -3275,6 +3359,26 @@ void main() {
           Sprite2D(_solidTexture(240, 200, 40), size: vm.Vector2(0.6, 0.6)),
         )
         ..addComponent(_Mover(vm.Vector2(0.05, 0)));
+      // A disc and text moving the same way above and below it.
+      final shapeMover = Node2D(position: vm.Vector2(-1.5, 1.2))
+        ..addComponent(
+          DrawList2DComponent(
+            pixelsPerUnit: 100,
+            onDraw: (list) =>
+                list.drawCircle(ui.Offset.zero, 30, const Color(0xFFF0C828)),
+          ),
+        )
+        ..addComponent(_Mover(vm.Vector2(0.05, 0)));
+      final textMover = Node2D(position: vm.Vector2(-1.5, -1.2))
+        ..addComponent(
+          Text2D(
+            TextLayout(fonts, [
+              StyledText('A', const TextRunStyle(size: 60, color: 0xFFF0C828)),
+            ]),
+            pixelsPerUnit: 100,
+          ),
+        )
+        ..addComponent(_Mover(vm.Vector2(0.05, 0)));
       scene.add(
         Node()
           ..addComponent(
@@ -3284,7 +3388,9 @@ void main() {
               alphaMode: AlphaMode.mask,
             ),
           )
-          ..add(mover),
+          ..add(mover)
+          ..add(shapeMover)
+          ..add(textMover),
       );
       final camera = PerspectiveCamera(
         position: vm.Vector3(0, 0, 6),
@@ -3325,11 +3431,16 @@ void main() {
         ))!;
         // The sprite's middle in the velocity texture's pixels, which may
         // be finer than logical ones.
-        final (lx, ly) = pixel(mover.position2D.x, 0);
-        final vx = lx * image.width ~/ width;
-        final vy = ly * image.height ~/ height;
-        final o = (vy * image.width + vx) * 4;
-        velocity = (bytes.getUint8(o), bytes.getUint8(o + 2));
+        (int, int) read(double x, double y) {
+          final (lx, ly) = pixel(x, y);
+          final vx = lx * image.width ~/ width;
+          final vy = ly * image.height ~/ height;
+          final o = (vy * image.width + vx) * 4;
+          return (bytes.getUint8(o), bytes.getUint8(o + 2));
+        }
+
+        velocity = read(mover.position2D.x, 0);
+        shapeVelocity = read(shapeMover.position2D.x, 1.2);
         image.dispose();
       }
       final x = mover.position2D.x;
@@ -3353,12 +3464,15 @@ void main() {
     final (withoutMotion, _) = await ghost(objectMotion: false);
     debugPrint(
       'SMOKE canvas_motion: trail with motion vectors $withMotion, without '
-      '$withoutMotion, center $center, velocity red and mask $velocity',
+      '$withoutMotion, center $center, velocity red and mask $velocity, '
+      'shape $shapeVelocity',
     );
     expect(center.$1, greaterThan(200));
     // Masked, and moving right.
     expect(velocity?.$2, greaterThan(200));
     expect(velocity?.$1, greaterThan(0));
+    expect(shapeVelocity?.$2, greaterThan(200));
+    expect(shapeVelocity?.$1, greaterThan(0));
     expect(withMotion, lessThanOrEqualTo(withoutMotion));
   });
 

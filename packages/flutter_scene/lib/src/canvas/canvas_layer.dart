@@ -21,8 +21,8 @@ import 'package:vector_math/vector_math.dart';
 /// node's inherited modulate applied.
 ///
 /// {@category 2D}
-// TODO(canvas-retained-upload): keep a drawable's records between frames
-// and rewrite only what changed, uploading a static layer once.
+// TODO(canvas-retained-upload): rewrite only the drawables that changed,
+// rather than every drawable in a layer when any one of them does.
 abstract class CanvasDrawable extends Component {
   @override
   void onMount() {
@@ -194,14 +194,8 @@ class CanvasLayer extends Component {
   /// layer's own records still draw in order, since they share its plane.
   /// [AlphaMode.opaque] draws every sample opaque.
   ///
-  /// Shapes and text in a cut out layer cut out too, but join only its color
-  /// and depth draws, not the depth prepass, shadows or motion vectors.
-  /// Overlay layers always blend.
-  // TODO(canvas-world-cutout-kinds): draw cut out shapes and text into the
-  // depth prepass, shadow maps and motion vectors, which needs a depth row
-  // and their own outputs in the shape and glyph shaders.
-  // TODO(canvas-world-velocity): motion vectors for cut out layers, so TAA
-  // with object motion reprojects a moving sprite rather than smearing it.
+  /// Shapes and text in a cut out layer cut out too, into every pass the
+  /// layer draws in. Overlay layers always blend.
   AlphaMode alphaMode;
 
   /// The alpha below which a sample of an [AlphaMode.mask] layer is
