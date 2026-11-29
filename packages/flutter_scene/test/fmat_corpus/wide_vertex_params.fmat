@@ -1,0 +1,70 @@
+// A vertex stage with a large parameter block. Its skinned variant shares
+// the stage's uniform budget with the Vulkan joint palette, which must shrink
+// to fit (flutter/flutter#193371 workaround).
+material {
+  name: "WideVertexParams",
+  shading_model: unlit,
+  parameters: [
+    { type: mat4, name: bones_0 },
+    { type: mat4, name: bones_1 },
+    { type: mat4, name: bones_2 },
+    { type: mat4, name: bones_3 },
+    { type: mat4, name: bones_4 },
+    { type: mat4, name: bones_5 },
+    { type: mat4, name: bones_6 },
+    { type: mat4, name: bones_7 },
+    { type: mat4, name: bones_8 },
+    { type: mat4, name: bones_9 },
+    { type: mat4, name: bones_10 },
+    { type: mat4, name: bones_11 },
+    { type: mat4, name: bones_12 },
+    { type: mat4, name: bones_13 },
+    { type: mat4, name: bones_14 },
+    { type: mat4, name: bones_15 },
+    { type: mat4, name: bones_16 },
+    { type: mat4, name: bones_17 },
+    { type: mat4, name: bones_18 },
+    { type: mat4, name: bones_19 },
+    { type: mat4, name: bones_20 },
+    { type: mat4, name: bones_21 },
+    { type: mat4, name: bones_22 },
+    { type: mat4, name: bones_23 },
+    { type: mat4, name: bones_24 },
+    { type: mat4, name: bones_25 },
+    { type: mat4, name: bones_26 },
+    { type: mat4, name: bones_27 },
+    { type: mat4, name: bones_28 },
+    { type: mat4, name: bones_29 },
+    { type: mat4, name: bones_30 },
+    { type: mat4, name: bones_31 },
+    { type: mat4, name: bones_32 },
+    { type: mat4, name: bones_33 },
+    { type: mat4, name: bones_34 },
+    { type: mat4, name: bones_35 },
+    { type: mat4, name: bones_36 },
+    { type: mat4, name: bones_37 },
+    { type: mat4, name: bones_38 },
+    { type: mat4, name: bones_39 },
+    { type: mat4, name: bones_40 },
+    { type: mat4, name: bones_41 },
+    { type: mat4, name: bones_42 },
+    { type: mat4, name: bones_43 },
+    { type: mat4, name: bones_44 },
+    { type: mat4, name: bones_45 },
+    { type: mat4, name: bones_46 },
+    { type: mat4, name: bones_47 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position += (material_params.bones_0 * vec4(vertex.position, 1.0)).xyz * 0.0;
+    vertex.world_position += material_params.bones_47[3].xyz;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0);
+  }
+}

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/geometry/joint_palette.dart';
 import 'package:flutter_scene/src/node.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -78,6 +79,18 @@ base class Skin {
   bool _uploadPending = false;
   Float32List? _jointMatrixFloats;
 
+  // The matrices of the last drawn frame and of the one before it, for the
+  // velocity pass's palettes; see [commitJointMatrices].
+  Float32List? _drawnFloats;
+  Float32List? _previousFloats;
+  bool _committed = false;
+
+  // Bumped whenever the current or previous matrices change, so a packed
+  // palette is reused across a frame's passes and repacked after.
+  int _matricesVersion = 0;
+  final Map<Object, _PackedPalette> _palettes = {};
+  final Map<Object, _PackedPalette> _previousPalettes = {};
+
   /// Computes the joint matrices for the current frame into the next ring
   /// slot and returns that slot's square `RGBA32F` GPU texture. The upload
   /// waits for [flushJointsUpload], so a frame that draws nothing (one that
@@ -98,6 +111,10 @@ base class Skin {
       _jointsTextureRing.fillRange(0, _jointsTextureRing.length, null);
       _jointsTextureDimension = dimensionSize;
       _jointMatrixFloats = null;
+      _drawnFloats = null;
+      _previousFloats = null;
+      _palettes.clear();
+      _previousPalettes.clear();
       _uploadPending = false;
     }
 
@@ -153,7 +170,56 @@ base class Skin {
       jointMatrixFloats.setRange(floatOffset, floatOffset + 16, matrix.storage);
     }
     _uploadPending = true;
+    _committed = false;
+    _matricesVersion++;
     return texture;
+  }
+
+  /// Records that the frame whose matrices [getJointsTexture] last computed
+  /// draws, so the next frame's velocity reads them as its previous pose, and
+  /// uploads the joints texture when [uploadTexture]. Without it the texture
+  /// uploads only when a draw binds it ([flushJointsUpload]). Called once per
+  /// drawn frame.
+  @internal
+  void commitJointMatrices({required bool uploadTexture}) {
+    final current = _jointMatrixFloats;
+    if (current == null) return;
+    if (!_committed) {
+      _committed = true;
+      final drawn = _drawnFloats;
+      if (drawn == null) {
+        _drawnFloats = Float32List.fromList(current);
+        _previousFloats = Float32List.fromList(current);
+      } else {
+        _previousFloats!.setAll(0, drawn);
+        drawn.setAll(0, current);
+      }
+      _matricesVersion++;
+    }
+    if (uploadTexture) flushJointsUpload();
+  }
+
+  /// This frame's matrices (or, with [previous], the last drawn frame's)
+  /// packed as a palette of [capacity] joints for a shader that reads joints
+  /// from uniform blocks: palette slot `s` holds joint `joints[s]`, or joint
+  /// `s` when [joints] is null. Packed once per frame and reused by every
+  /// pass, so the list must not be kept past the frame.
+  @internal
+  Float32List jointPalette(
+    Int32List? joints,
+    int capacity, {
+    bool previous = false,
+  }) {
+    final current = currentJointMatrices;
+    final source = previous ? (_previousFloats ?? current) : current;
+    final cache = previous ? _previousPalettes : _palettes;
+    final Object key = joints ?? capacity;
+    final packed = cache[key] ??= _PackedPalette(Float32List(capacity * 12));
+    if (packed.version != _matricesVersion) {
+      packed.version = _matricesVersion;
+      packJointPalette(source, joints, this.joints.length, packed.floats);
+    }
+    return packed.floats;
   }
 
   /// Uploads the matrices the last [getJointsTexture] computed, if they are
@@ -187,4 +253,11 @@ base class Skin {
     return _jointsTextureRing[prevSlot] ??
         _jointsTextureRing[_jointsTextureRingCursor]!;
   }
+}
+
+final class _PackedPalette {
+  _PackedPalette(this.floats);
+
+  final Float32List floats;
+  int version = -1;
 }

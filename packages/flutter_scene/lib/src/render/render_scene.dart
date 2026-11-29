@@ -18,6 +18,7 @@ import 'package:flutter_scene/src/components/reflection_probe_component.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/spot_light_component.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart';
+import 'package:flutter_scene/src/geometry/joint_palette.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/light.dart' show ShadowCastingMode;
 import 'package:flutter_scene/src/material/material.dart';
@@ -195,6 +196,7 @@ class RenderItem {
     final texture = jointsTexture;
     if (texture == null && drawnGeometry is! SkinnedGeometry) return;
     drawnGeometry.setJointsTexture(texture, jointsTextureWidth);
+    drawnGeometry.setDrawSkin(texture == null ? null : skin);
     drawnGeometry.setPreSkinnedVertices(
       texture != null && identical(drawnGeometry, preSkinnedSource)
           ? preSkinnedVertices
@@ -670,12 +672,16 @@ class RenderScene {
   /// uploaded yet (see [flushJointUploads]).
   final Set<Skin> pendingJointUploads = {};
 
-  /// Uploads the pending joint matrices. The scene calls this only once it
-  /// knows the frame draws, so a frame that re-presents its previous image
-  /// never waits on the uploads (each is a synchronous submit on Vulkan).
+  /// Commits the pending joint matrices as this frame's pose. The scene calls
+  /// this only once it knows the frame draws, so a frame that re-presents its
+  /// previous image never waits on the uploads (each is a synchronous submit
+  /// on Vulkan). Where the engine's skinned shaders read joint palettes, the
+  /// joints texture uploads only for a draw that binds it.
   void flushJointUploads() {
+    if (pendingJointUploads.isEmpty) return;
+    final uploadTexture = !engineSkinsFromJointPalettes;
     for (final skin in pendingJointUploads) {
-      skin.flushJointsUpload();
+      skin.commitJointMatrices(uploadTexture: uploadTexture);
     }
     pendingJointUploads.clear();
   }

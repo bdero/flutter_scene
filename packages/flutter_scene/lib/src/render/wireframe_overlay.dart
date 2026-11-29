@@ -202,6 +202,9 @@ class _WireframeEncoder {
         material.bindVertexStage(_pass, materialVertex, _transients);
       }
       // The edge list replaces the triangle indices the bind above set.
+      // TODO(vulkan-vertex-barrier): a skin split into joint partitions
+      // (SkinnedGeometry.draw) poses its edges with the first partition's
+      // palette only; draw the edges per partition to fix it.
       bindIndexBufferCompat(_pass, edges.view, edges.type, edges.count);
     }
 
