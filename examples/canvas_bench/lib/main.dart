@@ -37,6 +37,7 @@ import 'package:flutter_scene/scene.dart'
 import 'package:flutter_scene/src/asset_helpers.dart' show gpuTextureFromImage;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+import 'package:flutter_scene/canvas.dart' show CanvasGradient;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
@@ -386,6 +387,113 @@ void _paintMixedSprites(Sprites sprites, Atlas atlas, Canvas canvas) {
 
 const Size _paritySize = Size(256, 256);
 
+// A gradient both canvases can draw.
+class _Gradient {
+  const _Gradient.linear(this.a, this.b, this.colors, [this.stops, this.tile])
+    : radius = null;
+  const _Gradient.radial(
+    this.a,
+    double this.radius,
+    this.colors, [
+    this.stops,
+    this.tile,
+  ]) : b = a;
+
+  final Offset a;
+  final Offset b;
+  final double? radius;
+  final List<Color> colors;
+  final List<double>? stops;
+  final TileMode? tile;
+
+  ui.Shader toShader() => radius == null
+      ? ui.Gradient.linear(a, b, colors, stops, tile ?? TileMode.clamp)
+      : ui.Gradient.radial(a, radius!, colors, stops, tile ?? TileMode.clamp);
+
+  CanvasGradient toCanvasGradient() => radius == null
+      ? CanvasGradient.linear(
+          a,
+          b,
+          colors,
+          stops: stops,
+          tileMode: tile ?? TileMode.clamp,
+        )
+      : CanvasGradient.radial(
+          a,
+          radius!,
+          colors,
+          stops: stops,
+          tileMode: tile ?? TileMode.clamp,
+        );
+}
+
+// Shape (a Rect, an RRect, or a circle's center and radius), gradient, and
+// opacity.
+const List<(Object, _Gradient, double)> _gradientCases = [
+  (
+    Rect.fromLTWH(8, 8, 112, 56),
+    _Gradient.linear(Offset(8, 8), Offset(120, 8), [
+      Color(0xFFFF0000),
+      Color(0xFF0000FF),
+    ]),
+    1,
+  ),
+  (
+    Rect.fromLTWH(136, 8, 112, 56),
+    _Gradient.linear(
+      Offset(160, 20),
+      Offset(200, 50),
+      [Color(0xFFFFCC00), Color(0x0000FF88), Color(0xFF8800FF)],
+      [0, 0.3, 1],
+      TileMode.mirror,
+    ),
+    1,
+  ),
+  (
+    Rect.fromLTWH(8, 80, 112, 56),
+    _Gradient.linear(
+      Offset(30, 80),
+      Offset(60, 80),
+      [Color(0xFF00FF00), Color(0xFFFF00FF)],
+      null,
+      TileMode.repeated,
+    ),
+    0.6,
+  ),
+  (
+    (Offset(192, 108), 36.0),
+    _Gradient.radial(
+      Offset(184, 100),
+      40,
+      [Color(0xFFFFFFFF), Color(0xFFFF6600), Color(0xFF330000)],
+      [0, 0.5, 1],
+    ),
+    1,
+  ),
+  (
+    RRect.fromLTRBXY(8, 152, 120, 248, 16, 16),
+    _Gradient.radial(
+      Offset(64, 200),
+      30,
+      [Color(0xFF00CCFF), Color(0xFF002244)],
+      null,
+      TileMode.decal,
+    ),
+    1,
+  ),
+  (
+    Rect.fromLTWH(136, 152, 112, 96),
+    _Gradient.radial(
+      Offset(192, 200),
+      12,
+      [Color(0xFFFFFF00), Color(0xFF0044FF)],
+      [0.2, 0.8],
+      TileMode.mirror,
+    ),
+    0.8,
+  ),
+];
+
 // Some drivers (Mali on Vulkan, at least) now and then read a picture back
 // blank or stale, so a capture counts once two in a row agree.
 Future<ByteData> _capture(void Function(Canvas canvas) draw) async {
@@ -555,6 +663,49 @@ Future<void> _parityChecks(Atlas atlas) async {
         ..restore();
       // Destination-reading blends see only the renderer's own target, so
       // the background has to be in it.
+      _renderer.render(
+        _list,
+        canvas,
+        Offset.zero & _paritySize,
+        pixelRatio: 1,
+        clearColor: const Color(0xFF334455),
+      );
+    },
+  );
+
+  // Gradient fills, DrawList2D against dart:ui gradient shaders.
+  await _compare(
+    'gradients',
+    (canvas) {
+      canvas.drawColor(const Color(0xFF334455), BlendMode.src);
+      for (final (shape, gradient, opacity) in _gradientCases) {
+        final paint = Paint()
+          ..color = Color.fromARGB((opacity * 255).round(), 0, 0, 0)
+          ..shader = gradient.toShader();
+        switch (shape) {
+          case final Rect r:
+            canvas.drawRect(r, paint);
+          case final RRect r:
+            canvas.drawRRect(r, paint);
+          case (final Offset c, final double radius):
+            canvas.drawCircle(c, radius, paint);
+        }
+      }
+    },
+    (canvas) {
+      _list.reset();
+      for (final (shape, gradient, opacity) in _gradientCases) {
+        final color = Color.fromARGB((opacity * 255).round(), 255, 255, 255);
+        final g = gradient.toCanvasGradient();
+        switch (shape) {
+          case final Rect r:
+            _list.drawRect(r, color, gradient: g);
+          case final RRect r:
+            _list.drawRRect(r, color, gradient: g);
+          case (final Offset c, final double radius):
+            _list.drawCircle(c, radius, color, gradient: g);
+        }
+      }
       _renderer.render(
         _list,
         canvas,

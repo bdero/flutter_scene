@@ -30,6 +30,10 @@ in vec4 i_color;  // straight-alpha RGBA
 in vec4 i_shape;  // xy the center, zw the half extents, local units
 in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top left
 in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode
+in vec4 i_gradient; // x kind (0 none, 1 linear, 2 radial), y ramp row, z
+                    // tile mode
+in vec4 i_gradient_points; // a linear gradient's ends, or a radial one's
+                           // center and radius, local units
 
 out vec2 v_position;   // relative to the shape center, local units
 out vec4 v_color;      // straight-alpha RGBA after the pixel minimum fade
@@ -41,6 +45,8 @@ out vec2 v_pixel_size; // one device pixel in local units, per axis
 // varyings keep their locations.
 out float v_scene;
 out float v_cutout;
+out vec4 v_gradient;        // as i_gradient
+out vec4 v_gradient_points; // as i_gradient_points, relative to the center
 
 void main() {
   mat2 axes = mat2(i_axes.xy, i_axes.zw);
@@ -106,5 +112,9 @@ void main() {
   v_stroke = i_stroke;
   v_pixel_size = pixel_size;
   v_scene = shape_info.viewport.w;
+  v_gradient = i_gradient;
+  v_gradient_points =
+      i_gradient_points -
+      vec4(i_shape.xy, mix(i_shape.xy, vec2(0.0), step(1.5, i_gradient.x)));
   v_cutout = shape_info.cutout.x;
 }

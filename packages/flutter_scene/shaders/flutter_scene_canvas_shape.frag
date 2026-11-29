@@ -17,6 +17,11 @@ in vec4 v_stroke;
 in vec2 v_pixel_size;
 in float v_scene;
 in float v_cutout;
+in vec4 v_gradient;
+in vec4 v_gradient_points;
+
+// One ramp of straight-alpha colors a row (GradientRamps).
+uniform sampler2D gradient_ramp;
 
 #include <canvas_linear.glsl>
 
@@ -140,14 +145,39 @@ void main() {
     }
   }
 
+  // A gradient replaces the color, keeping its alpha as opacity. The ramp is
+  // sampled outside any branch, derivatives being implicit.
+  float kind = v_gradient.x;
+  vec2 to_end = v_gradient_points.zw - v_gradient_points.xy;
+  float along = dot(p - v_gradient_points.xy, to_end) /
+                max(dot(to_end, to_end), 1e-12);
+  float out_from = length(p - v_gradient_points.xy) /
+                   max(v_gradient_points.z, 1e-12);
+  float t = kind < 1.5 ? along : out_from;
+  // Clamp, repeat, mirror and decal, as dart:ui's TileMode numbers them.
+  float tile = v_gradient.z;
+  float inside = step(0.0, t) * step(t, 1.0);
+  t = tile < 0.5   ? clamp(t, 0.0, 1.0)
+      : tile < 1.5 ? fract(t)
+      : tile < 2.5 ? 1.0 - abs(mod(t, 2.0) - 1.0)
+                   : clamp(t, 0.0, 1.0);
+  vec2 ramp_size = vec2(textureSize(gradient_ramp, 0));
+  vec4 ramp = textureLod(
+      gradient_ramp,
+      vec2((t * (ramp_size.x - 1.0) + 0.5) / ramp_size.x,
+           (v_gradient.y + 0.5) / ramp_size.y),
+      0.0);
+  ramp.a *= mix(1.0, inside, step(2.5, tile));
+  vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
+
   // SDFAlpha with one pixel of antialiasing.
   float fade_size = pixel_size * 0.5;
   float alpha = 1.0 - smoothstep(-fade_size, fade_size, sdf);
   alpha = clamp(alpha, 0.0, 1.0);
   if (alpha < 1.0) {
-    alpha = gammaCorrectedAlpha(alpha, v_color.rgb);
+    alpha = gammaCorrectedAlpha(alpha, color.rgb);
   }
-  float a = v_color.a * alpha;
+  float a = color.a * alpha;
   frag_color = CanvasLinearIf(
-      CanvasCutoutIf(vec4(v_color.rgb * a, a), v_cutout), v_scene);
+      CanvasCutoutIf(vec4(color.rgb * a, a), v_cutout), v_scene);
 }

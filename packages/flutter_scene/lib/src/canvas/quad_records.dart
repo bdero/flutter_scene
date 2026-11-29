@@ -489,7 +489,8 @@ final class QuadRecordList {
   /// | 12..15 | the center (12, 13) and half extents (14, 15), local |
   /// | 16..19 | corner radii |
   /// | 20..23 | stroke width, join, stroked (0 or 1), pixel minimum mode |
-  /// | 24..31 | unused |
+  /// | 24..27 | gradient kind (0 none, 1 linear, 2 radial), ramp row, tile mode index |
+  /// | 28..31 | gradient start and end, or center and radius, local |
   void addShape({
     required CanvasShapeType type,
     required ui.BlendMode blendMode,
@@ -520,6 +521,13 @@ final class QuadRecordList {
     required double b,
     required double a,
     int flags = 0,
+    int gradientKind = 0,
+    int gradientRow = 0,
+    int gradientTileMode = 0,
+    double gradientA = 0,
+    double gradientB = 0,
+    double gradientC = 0,
+    double gradientD = 0,
   }) {
     final run = _runFor(
       CanvasRecordKind.shape,
@@ -560,7 +568,14 @@ final class QuadRecordList {
     d[o + 21] = join.index.toDouble();
     d[o + 22] = strokeWidth == null ? 0 : 1;
     d[o + 23] = pixelMinimum.index.toDouble();
-    d.fillRange(o + 24, o + 32, 0);
+    d[o + 24] = gradientKind.toDouble();
+    d[o + 25] = gradientRow.toDouble();
+    d[o + 26] = gradientTileMode.toDouble();
+    d[o + 27] = 0;
+    d[o + 28] = gradientA;
+    d[o + 29] = gradientB;
+    d[o + 30] = gradientC;
+    d[o + 31] = gradientD;
     _length++;
     _slots += 2;
     run.count++;

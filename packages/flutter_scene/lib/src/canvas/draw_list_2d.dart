@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show internal;
 
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
+import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -316,7 +317,9 @@ final class DrawList2D {
   /// [antiAlias], or when stroking, it is an analytic shape with
   /// antialiased edges and the same coverage Flutter's canvas gives it,
   /// [join] shaping the stroke's corners ([miterLimit] below the square root
-  /// of two turns a miter into a bevel, as on the canvas).
+  /// of two turns a miter into a bevel, as on the canvas). A [gradient]
+  /// fills it in place of [color], whose alpha it keeps as its opacity, and
+  /// makes it an analytic shape.
   void drawRect(
     ui.Rect rect,
     ui.Color color, {
@@ -324,8 +327,9 @@ final class DrawList2D {
     double? strokeWidth,
     CanvasStrokeJoin join = CanvasStrokeJoin.miter,
     double miterLimit = 4,
+    CanvasGradient? gradient,
   }) {
-    if (antiAlias || strokeWidth != null) {
+    if (antiAlias || strokeWidth != null || gradient != null) {
       _shape(
         type: CanvasShapeType.rect,
         centerX: rect.center.dx,
@@ -340,6 +344,7 @@ final class DrawList2D {
             ? CanvasPixelMinimum.scaleAlpha
             : CanvasPixelMinimum.none,
         color: color,
+        gradient: gradient,
       );
       return;
     }
@@ -363,12 +368,14 @@ final class DrawList2D {
   }
 
   /// Fills a circle, or strokes it when [strokeWidth] is given, with
-  /// antialiased edges matching Flutter's canvas.
+  /// antialiased edges matching Flutter's canvas, in [gradient] when given
+  /// (see [drawRect]).
   void drawCircle(
     ui.Offset center,
     double radius,
     ui.Color color, {
     double? strokeWidth,
+    CanvasGradient? gradient,
   }) {
     _shape(
       type: CanvasShapeType.circle,
@@ -378,16 +385,29 @@ final class DrawList2D {
       halfHeight: radius,
       strokeWidth: strokeWidth,
       color: color,
+      gradient: gradient,
     );
   }
 
   /// Fills the oval inscribed in [rect], or strokes it when [strokeWidth] is
-  /// given, with antialiased edges matching Flutter's canvas.
-  void drawOval(ui.Rect rect, ui.Color color, {double? strokeWidth}) {
+  /// given, with antialiased edges matching Flutter's canvas, in [gradient]
+  /// when given (see [drawRect]).
+  void drawOval(
+    ui.Rect rect,
+    ui.Color color, {
+    double? strokeWidth,
+    CanvasGradient? gradient,
+  }) {
     // A circle when it can be, as on the canvas.
     if (rect.width == rect.height &&
         (strokeWidth == null || strokeWidth < rect.width)) {
-      drawCircle(rect.center, rect.width / 2, color, strokeWidth: strokeWidth);
+      drawCircle(
+        rect.center,
+        rect.width / 2,
+        color,
+        strokeWidth: strokeWidth,
+        gradient: gradient,
+      );
       return;
     }
     _shape(
@@ -398,6 +418,7 @@ final class DrawList2D {
       halfHeight: rect.height / 2,
       strokeWidth: strokeWidth,
       color: color,
+      gradient: gradient,
     );
   }
 
@@ -412,9 +433,14 @@ final class DrawList2D {
   }
 
   /// Fills [rrect], or strokes it when [strokeWidth] is given, with
-  /// antialiased edges matching Flutter's canvas. Its corners must be
-  /// circular (see [supportsRRect]).
-  void drawRRect(ui.RRect rrect, ui.Color color, {double? strokeWidth}) {
+  /// antialiased edges matching Flutter's canvas, in [gradient] when given
+  /// (see [drawRect]). Its corners must be circular (see [supportsRRect]).
+  void drawRRect(
+    ui.RRect rrect,
+    ui.Color color, {
+    double? strokeWidth,
+    CanvasGradient? gradient,
+  }) {
     assert(supportsRRect(rrect), 'elliptical corners are not supported');
     // Flutter scales radii that overlap down to fit.
     final r = rrect.scaleRadii();
@@ -433,6 +459,7 @@ final class DrawList2D {
           ? CanvasPixelMinimum.scaleAlpha
           : CanvasPixelMinimum.none,
       color: color,
+      gradient: gradient,
     );
   }
 
@@ -1229,12 +1256,32 @@ final class DrawList2D {
     double shapeX = 0,
     double shapeY = 0,
     int flags = 0,
+    CanvasGradient? gradient,
   }) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    // Gradients come in the list's coordinates, which are the shape's local
+    // ones for the shapes that take them.
+    assert(
+      gradient == null ||
+          (shapeA == 1 && shapeB == 0 && shapeC == 0 && shapeD == 1),
+    );
     records.addShape(
       flags: flags,
+      gradientKind: gradient == null ? 0 : (gradient.radial ? 2 : 1),
+      gradientRow: gradient == null
+          ? 0
+          : GradientRamps.instance.rowOf(gradient),
+      gradientTileMode: gradient?.tileMode.index ?? 0,
+      gradientA: gradient?.a.dx ?? 0,
+      gradientB: gradient?.a.dy ?? 0,
+      gradientC: gradient == null
+          ? 0
+          : gradient.radial
+          ? gradient.radius
+          : gradient.b.dx,
+      gradientD: gradient == null || gradient.radial ? 0 : gradient.b.dy,
       type: type,
       blendMode: _blendMode,
       hasScissor: s[o + 6] <= s[o + 8],

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
 import 'package:flutter_scene/src/canvas/quad_records.dart';
@@ -190,6 +191,8 @@ final VertexLayoutDescriptor kCanvasShapeLayout = VertexLayoutDescriptor(
           'i_shape',
           'i_radii',
           'i_stroke',
+          'i_gradient',
+          'i_gradient_points',
         ].indexed)
           VertexAttributeDescriptor(
             name: name,
@@ -353,6 +356,7 @@ final class CanvasEncoder {
   /// before opening the render pass that encodes records drawing text,
   /// since an upload can submit work of its own.
   static void prepare() {
+    GradientRamps.instance.flush();
     GlyphAtlas.instance.flush();
     CurveGlyphCache.instance.flush();
     BitmapGlyphCache.instance.flush();
@@ -476,6 +480,19 @@ final class CanvasEncoder {
             shader.cachedUniformSlot('glyph_data'),
             texture,
             sampler: _nearest,
+          );
+          boundTexture = texture;
+        }
+      } else if (run.kind == CanvasRecordKind.shape) {
+        // Shapes share one gradient ramp texture, bound once per kind bind.
+        final texture =
+            GradientRamps.instance.texture ??
+            Material.getWhitePlaceholderTexture();
+        if (!identical(texture, boundTexture)) {
+          pass.bindTexture(
+            _shapeFragmentShader.cachedUniformSlot('gradient_ramp'),
+            texture,
+            sampler: _linear,
           );
           boundTexture = texture;
         }

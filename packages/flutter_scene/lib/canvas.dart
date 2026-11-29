@@ -15,6 +15,7 @@ library;
 
 import 'dart:ui' show Canvas;
 
+export 'src/canvas/canvas_gradient.dart' show CanvasGradient;
 export 'src/canvas/canvas_layer.dart'
     show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
 export 'src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;
