@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -214,10 +215,9 @@ class CanvasLayer extends Component {
 /// names no camera of its own, and is the scene's camera (`Scene.camera`)
 /// while no [CameraComponent] or explicit camera claims it, so 3D content
 /// renders through [camera] lined up with the 2D content. Its node's
-/// rotation is ignored.
+/// rotation turns the view only with [followsRotation].
 ///
 /// {@category 2D}
-// TODO(camera2d-rotation): an option to follow the node's rotation.
 class Camera2D extends Component {
   /// Creates a camera at [zoom], with [pixelsPerUnit] or the default, whose
   /// 3D view stands [eyeDistance] in front of its plane and reaches [far].
@@ -228,6 +228,8 @@ class Camera2D extends Component {
     this.eyeDistance = 10.0,
     this.far = 1000.0,
     this.pixelSnap = false,
+    this.subpixelScroll = false,
+    this.followsRotation = false,
   });
 
   /// Whether this camera keeps pixel art crisp by snapping to the render
@@ -244,10 +246,31 @@ class Camera2D extends Component {
   /// pixels.
   ///
   /// 2D picks are not snapped, so they can land up to a pixel from what
-  /// they measure.
-  // TODO(camera2d-subpixel): smooth camera motion in a low-resolution
-  // target, shifting the upscaled image by the snapped remainder.
+  /// they measure. A camera turned by [followsRotation] does not snap.
   bool pixelSnap;
+
+  /// Whether a [pixelSnap] camera scrolls smoothly on screen while its
+  /// target stays on the pixel grid: the view renders a pixel of margin on
+  /// every side and is shown shifted by the part of a pixel the snap took
+  /// off. Mostly for low-resolution targets (`Scene.renderScale` below 1),
+  /// where a whole target pixel is several on screen and snapped motion
+  /// steps visibly. Applies to screen views.
+  bool subpixelScroll;
+
+  /// Whether the view turns with its node's rotation. Layers that stay on
+  /// screen ([CanvasLayer.followFactor] 0) never turn.
+  bool followsRotation;
+
+  /// The angle the view is turned by, counterclockwise in radians: its
+  /// node's world rotation with [followsRotation], else 0.
+  double get viewRotation {
+    if (!followsRotation || !isAttached) return 0;
+    final m = node.globalTransform.storage;
+    return math.atan2(m[1], m[0]);
+  }
+
+  /// Whether snapping is in effect.
+  bool get _snaps => pixelSnap && viewRotation == 0;
 
   /// The pixels per unit every 2D drawable and camera uses unless it sets
   /// its own: 100 logical pixels to a meter.
@@ -287,7 +310,7 @@ class Camera2D extends Component {
   @internal
   Vector2 viewCenter(ui.Size viewportSize, ui.Size? targetSize) {
     final c = center;
-    if (!pixelSnap ||
+    if (!_snaps ||
         targetSize == null ||
         viewportSize.isEmpty ||
         targetSize.isEmpty) {
@@ -358,7 +381,10 @@ final class _Camera2DView extends Camera implements PixelSnappedCamera {
   Vector3 get forward => Vector3(0, 0, -1);
 
   @override
-  Vector3 get up => Vector3(0, 1, 0);
+  Vector3 get up {
+    final angle = _camera.viewRotation;
+    return Vector3(-math.sin(angle), math.cos(angle), 0);
+  }
 
   @override
   Matrix4 getViewMatrix() {
@@ -367,7 +393,7 @@ final class _Camera2DView extends Camera implements PixelSnappedCamera {
   }
 
   @override
-  bool get snapsToPixels => _camera.pixelSnap;
+  bool get snapsToPixels => _camera._snaps;
 
   @override
   Vector3 snappedPosition(ui.Size viewportSize, ui.Size targetSize) {
@@ -376,4 +402,36 @@ final class _Camera2DView extends Camera implements PixelSnappedCamera {
     final z = _camera.node.globalTransform.storage[14];
     return Vector3(center.x, center.y, z + _camera.eyeDistance);
   }
+}
+
+/// The [Camera2D] whose 3D view [camera] is, or null.
+@internal
+Camera2D? camera2DOf(Camera camera) =>
+    camera is _Camera2DView ? camera._camera : null;
+
+/// For a [Camera2D.subpixelScroll] view of [viewportSize] logical pixels
+/// drawn into [targetSize] pixels with one pixel of margin on every side
+/// (both sizes including it), how far in target pixels the snapped view
+/// sits from the unsnapped one, x right and y up, or null when [camera]
+/// does not scroll that way.
+@internal
+ui.Offset? subpixelScrollOf(
+  Camera camera,
+  ui.Size viewportSize,
+  ui.Size targetSize,
+) {
+  final camera2D = camera2DOf(camera);
+  if (camera2D == null ||
+      !camera2D.subpixelScroll ||
+      !camera2D._snaps ||
+      !camera2D.isAttached) {
+    return null;
+  }
+  final snapped = camera2D.viewCenter(viewportSize, targetSize);
+  final center = camera2D.center;
+  final ppu = camera2D.effectivePixelsPerUnit * camera2D.zoom;
+  return ui.Offset(
+    (center.x - snapped.x) * ppu * targetSize.width / viewportSize.width,
+    (center.y - snapped.y) * ppu * targetSize.height / viewportSize.height,
+  );
 }

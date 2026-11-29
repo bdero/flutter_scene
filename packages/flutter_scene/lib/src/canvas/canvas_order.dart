@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -615,12 +616,27 @@ void canvasViewTransform(
   final cy = (center?.y ?? 0) * view.followFactor;
   final sx = 2 * ppu / viewportSize.width;
   final sy = 2 * ppu / viewportSize.height;
-  out
-    ..setIdentity()
-    ..setEntry(0, 0, sx)
-    ..setEntry(1, 1, sy)
-    ..setEntry(0, 3, -cx * sx)
-    ..setEntry(1, 3, -cy * sy);
+  // A turned camera turns every layer that follows it at all.
+  final angle = view.followFactor == 0 ? 0.0 : camera?.viewRotation ?? 0.0;
+  if (angle == 0) {
+    out
+      ..setIdentity()
+      ..setEntry(0, 0, sx)
+      ..setEntry(1, 1, sy)
+      ..setEntry(0, 3, -cx * sx)
+      ..setEntry(1, 3, -cy * sy);
+  } else {
+    // Scale after turning the other way about the center.
+    final cos = math.cos(angle), sin = math.sin(angle);
+    out
+      ..setIdentity()
+      ..setEntry(0, 0, sx * cos)
+      ..setEntry(0, 1, sx * sin)
+      ..setEntry(1, 0, -sy * sin)
+      ..setEntry(1, 1, sy * cos)
+      ..setEntry(0, 3, -sx * (cos * cx + sin * cy))
+      ..setEntry(1, 3, -sy * (-sin * cx + cos * cy));
+  }
   final layerRoot = view.layerRoot;
   if (layerRoot != null) out.multiply(layerRoot.globalTransform);
 }

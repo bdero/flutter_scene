@@ -2971,6 +2971,140 @@ void main() {
     expect(gaps, 0);
   });
 
+  // A snapped camera over a target four times coarser than the screen moves
+  // in four-pixel steps unless it scrolls by the sub-pixel remainder. Runs
+  // alone with SMOKE_ONLY=subpixel_scroll.
+  testWidgets('a subpixel-scrolling camera moves smoothly on screen', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('subpixel_scroll')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // A 16 by 16 checker of 2 by 2 texel squares, so edges are everywhere.
+    final texels = Uint8List(16 * 16 * 4);
+    for (var i = 0; i < 256; i++) {
+      final odd = (i % 16 ~/ 2 + i ~/ 32).isOdd;
+      texels.setAll(i * 4, odd ? [230, 200, 40, 255] : [40, 60, 230, 255]);
+    }
+    final checker = gpu_shim.gpuContext.createTexture(
+      gpu_shim.StorageMode.hostVisible,
+      16,
+      16,
+      format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+    )..overwrite(ByteData.sublistView(texels));
+
+    // Four logical pixels a target pixel and 16 a unit, with the checker at
+    // one texel a unit, so a texel is four target pixels. The camera moves
+    // 0.3 of a target pixel a frame.
+    final ratio = tester.view.devicePixelRatio;
+    const step = 0.3 / 4;
+    Future<List<(ByteData, int, int)>> frames({required bool smooth}) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear
+        ..renderScale = 1 / (4 * ratio)
+        ..filterQuality = FilterQuality.none;
+      final cameraNode = Node2D(position: vm.Vector2(0.02, -0.03))
+        ..addComponent(
+          Camera2D(pixelsPerUnit: 16, pixelSnap: true, subpixelScroll: smooth),
+        );
+      scene.add(cameraNode);
+      scene.add(
+        Node2D()..addComponent(
+          Sprite2D(
+            checker,
+            size: vm.Vector2(16, 16),
+            filter: CanvasFilter.nearest,
+          ),
+        ),
+      );
+      final out = <(ByteData, int, int)>[];
+      for (var k = 0; k < 7; k++) {
+        cameraNode.position2D = vm.Vector2(0.02 + k * step, -0.03 + k * step);
+        out.add(await _captureView(tester, scene));
+      }
+      return out;
+    }
+
+    // The whole-pixel shift that best matches [frame] to [reference] in the
+    // interior, searched outward from [expected], and how many pixels still
+    // differ under it.
+    (int, int, int) bestShift(
+      ByteData reference,
+      ByteData frame,
+      int w,
+      int h,
+      double expected,
+    ) {
+      double distance((int, int) c) =>
+          (c.$1 - expected).abs() + (c.$2 + expected).abs();
+      final candidates = [
+        for (var dy = -12; dy <= 12; dy++)
+          for (var dx = -12; dx <= 12; dx++) (dx, dy),
+      ]..sort((p, q) => distance(p).compareTo(distance(q)));
+      var best = (w * h, 0, 0);
+      for (final (dx, dy) in candidates) {
+        var count = 0;
+        for (var y = 24; y < h - 24 && count < best.$1; y++) {
+          for (var x = 24; x < w - 24; x++) {
+            final a = (y * w + x) * 4;
+            final b = ((y + dy) * w + x + dx) * 4;
+            if ((frame.getUint8(a) - reference.getUint8(b)).abs() > 24 ||
+                (frame.getUint8(a + 2) - reference.getUint8(b + 2)).abs() >
+                    24) {
+              count++;
+            }
+          }
+        }
+        if (count < best.$1) best = (count, dx, dy);
+        if (best.$1 == 0) break;
+      }
+      return best;
+    }
+
+    List<(int, int, int)> shifts(List<(ByteData, int, int)> captured) => [
+      for (var k = 1; k < captured.length; k++)
+        bestShift(
+          captured.first.$1,
+          captured[k].$1,
+          captured[k].$2,
+          captured[k].$3,
+          1.2 * k,
+        ),
+    ];
+
+    final smooth = shifts(await frames(smooth: true));
+    final stepped = shifts(await frames(smooth: false));
+    final mismatches = <String>[];
+    for (var k = 1; k < 7; k++) {
+      // Content moves left and down by the camera's motion: 1.2 logical
+      // pixels a frame smoothly, whole target pixels (4) when stepped.
+      final want = 1.2 * k;
+      final (misfits, dx, dy) = smooth[k - 1];
+      if ((dx - want).abs() > 1 || (-dy - want).abs() > 1 || misfits > 40) {
+        mismatches.add('smooth frame $k moved ($dx, $dy), $misfits misfits');
+      }
+      final (_, sx, sy) = stepped[k - 1];
+      if (sx % 4 != 0 || sy % 4 != 0) {
+        mismatches.add('stepped frame $k moved ($sx, $sy), not whole pixels');
+      }
+    }
+    debugPrint(
+      'SMOKE subpixel_scroll: smooth $smooth, stepped $stepped '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   testWidgets('an unlit Color reaches the screen as its widget value', (
     tester,
   ) async {

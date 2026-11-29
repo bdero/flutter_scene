@@ -1,4 +1,5 @@
 // ignore_for_file: implementation_imports
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
@@ -245,5 +246,77 @@ void main() {
       );
       expect(perspective.snapsToPixels, isFalse);
     });
+  });
+
+  group('rotation', () {
+    test('turns the 2D and 3D views alike, not a layer that stays put', () {
+      const size = ui.Size(400, 300);
+      final camera2D = Camera2D(zoom: 1.5, followsRotation: true);
+      root.add(
+        Node2D(position: Vector2(2, -1), rotation: 0.6)..addComponent(camera2D),
+      );
+      final flat = view2D(camera2D, size);
+      final threeD = camera2D.camera.getViewTransform(size);
+      for (final (x, y) in [(2.0, -1.0), (3.0, -1.0), (0.5, 4.0)]) {
+        final a = _clip(flat, x, y, 0);
+        final b = _clip(threeD, x, y, 0);
+        expect(b.x, closeTo(a.x, 1e-5), reason: '($x, $y)');
+        expect(b.y, closeTo(a.y, 1e-5), reason: '($x, $y)');
+      }
+      // A step along the camera's own x axis goes straight right on screen.
+      final right = _clip(flat, 2 + math.cos(0.6), -1 + math.sin(0.6), 0);
+      expect(right.y, closeTo(0, 1e-5));
+      expect(right.x, greaterThan(0));
+      expect(camera2D.viewRotation, closeTo(0.6, 1e-6));
+
+      // A heads-up layer does not turn.
+      final hud = CanvasLayer(followFactor: 0);
+      root.add(
+        Node2D()
+          ..addComponent(hud)
+          ..add(Node2D()..addComponent(_Dot())),
+      );
+      final view = renderScene.canvas.layersInDrawOrder().firstWhere(
+        (v) => v.layer == hud,
+      );
+      final out = Matrix4.zero();
+      canvasViewTransform(out, view, size);
+      expect(_clip(out, 1, 0, 0).y, closeTo(0, 1e-9));
+    });
+
+    test('is ignored unless asked for, and stops snapping', () {
+      final camera2D = Camera2D(pixelSnap: true);
+      final node = Node2D(position: Vector2(0.123, 0.456), rotation: 0.3)
+        ..addComponent(camera2D);
+      root.add(node);
+      expect(camera2D.viewRotation, 0);
+      expect(camera2D.camera.up, Vector3(0, 1, 0));
+      const size = ui.Size(400, 300);
+      expect(camera2D.viewCenter(size, size), isNot(camera2D.center));
+      camera2D.followsRotation = true;
+      expect(camera2D.viewCenter(size, size), camera2D.center);
+    });
+  });
+
+  test('a subpixel-scrolling camera reports what its snap took off', () {
+    const viewport = ui.Size(402, 302);
+    const target = ui.Size(102, 77);
+    final camera2D = Camera2D(pixelSnap: true, pixelsPerUnit: 16, zoom: 1.3);
+    final node = Node2D(position: Vector2(0.37, -1.91))..addComponent(camera2D);
+    root.add(node);
+    expect(subpixelScrollOf(camera2D.camera, viewport, target), isNull);
+    camera2D.subpixelScroll = true;
+    for (final x in [0.37, 0.41, 0.52, 3.333]) {
+      node.position2D = Vector2(x, -1.91);
+      final offset = subpixelScrollOf(camera2D.camera, viewport, target)!;
+      expect(offset.dx.abs(), lessThanOrEqualTo(0.5 + 1e-9));
+      expect(offset.dy.abs(), lessThanOrEqualTo(0.5 + 1e-9));
+      // The snapped center plus the offset is the camera's own.
+      final snapped = camera2D.viewCenter(viewport, target);
+      final scale = 16 * 1.3 * target.width / viewport.width;
+      expect(snapped.x + offset.dx / scale, closeTo(x, 1e-5));
+    }
+    // Not for a camera that is no Camera2D.
+    expect(subpixelScrollOf(PerspectiveCamera(), viewport, target), isNull);
   });
 }

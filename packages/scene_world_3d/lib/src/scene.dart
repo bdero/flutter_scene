@@ -55,6 +55,7 @@ import 'fog.dart';
 import 'god_rays.dart';
 import 'light.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
+import 'canvas/canvas_layer.dart' show subpixelScrollOf;
 import 'canvas/canvas_shaders.dart'
     show
         canvasShaderLibraryLoad,
@@ -982,6 +983,33 @@ base class Scene implements SceneGraph {
   /// {@category Rendering}
   int get pacedFrameCount => _pacedFrameCount;
   int _pacedFrameCount = 0;
+
+  /// Images each screen view handed to a canvas, oldest first.
+  final List<List<ui.Image>> _presentedImages = [];
+
+  /// Images kept per view before the oldest is disposed. Rasterization trails
+  /// painting (a web frame may still be queued when the next one paints), so
+  /// the newest few may still be drawn; anything older belongs to a picture
+  /// that has been replaced. Disposing frees a web image's bitmap without
+  /// waiting for the collector.
+  static const int _keptPresentedImages = 3;
+
+  /// [texture] as a `ui.Image` for view [viewIndex]'s canvas, disposing that
+  /// view's images older than [_keptPresentedImages].
+  // The part of each screen view's image last presented, by view index.
+  final Map<int, ui.Rect> _presentedSource = {};
+
+  ui.Image _presentImage(gpu.Texture texture, int viewIndex) {
+    final image = gpu.gpuHost.textureToImage(texture);
+    while (_presentedImages.length <= viewIndex) {
+      _presentedImages.add([]);
+    }
+    final images = _presentedImages[viewIndex]..add(image);
+    while (images.length > _keptPresentedImages) {
+      images.removeAt(0).dispose();
+    }
+    return image;
+  }
 
   /// Notifies when the scene wants painting again outside any repaint the
   /// app drives: a screen view held its previous image because the GPU was
@@ -4119,9 +4147,12 @@ base class Scene implements SceneGraph {
       final scale =
           dpr * (view.renderScale ?? _renderScale) * adaptiveRenderScale;
       final previous = surface.lastSwapchainColorTexture(i);
+      // A view rendered with a margin shows less than its whole image.
+      final shown = _presentedSource[i];
       if (previous == null ||
-          previous.width != (viewArea.width * scale).ceil() ||
-          previous.height != (viewArea.height * scale).ceil()) {
+          (shown?.width ?? previous.width) != (viewArea.width * scale).ceil() ||
+          (shown?.height ?? previous.height) !=
+              (viewArea.height * scale).ceil()) {
         return false;
       }
     }
@@ -4144,15 +4175,15 @@ base class Scene implements SceneGraph {
       final previous = surface.lastSwapchainColorTexture(i);
       final viewArea = _viewDrawArea(drawArea, view.viewport);
       if (previous == null || viewArea.isEmpty) continue;
-      presenter.present(
-        previous,
-        i,
-        Rect2D.fromLTWH(
-          0,
-          0,
-          previous.width.toDouble(),
-          previous.height.toDouble(),
-        ),
+      canvas.drawImageRect(
+        _presentImage(previous, i),
+        _presentedSource[i] ??
+            ui.Rect.fromLTWH(
+              0,
+              0,
+              previous.width.toDouble(),
+              previous.height.toDouble(),
+            ),
         viewArea,
         view.filterQuality ?? filterQuality,
       );
@@ -4200,6 +4231,30 @@ base class Scene implements SceneGraph {
     if (pixelSize.width < 1 || pixelSize.height < 1) {
       return;
     }
+    // A subpixel-scrolling 2D camera renders a pixel of margin all around
+    // and is shown shifted by the part of a pixel its snap took off.
+    var renderSize = pixelSize;
+    var renderViewport = drawArea.size;
+    var srcRect = ui.Rect.fromLTWH(0, 0, pixelSize.width, pixelSize.height);
+    if (present == null) {
+      final marginSize = ui.Size(pixelSize.width + 2, pixelSize.height + 2);
+      final marginViewport = ui.Size(
+        drawArea.width * marginSize.width / pixelSize.width,
+        drawArea.height * marginSize.height / pixelSize.height,
+      );
+      final scroll = subpixelScrollOf(view.camera, marginViewport, marginSize);
+      if (scroll != null) {
+        renderSize = marginSize;
+        renderViewport = marginViewport;
+        srcRect = ui.Rect.fromLTWH(
+          1 + scroll.dx,
+          1 - scroll.dy,
+          pixelSize.width,
+          pixelSize.height,
+        );
+      }
+    }
+    _presentedSource[viewIndex] = srcRect;
 
     final pendingCapture = _pendingGraphCapture;
     final captureThisView =
@@ -4212,21 +4267,16 @@ base class Scene implements SceneGraph {
     if (!captureThisView &&
         maxGpuFramesInFlight > 0 &&
         previous != null &&
-        previous.width == pixelSize.width.toInt() &&
-        previous.height == pixelSize.height.toInt() &&
+        previous.width == renderSize.width.toInt() &&
+        previous.height == renderSize.height.toInt() &&
         rendererSubmissions.priorFramesInFlight >= maxGpuFramesInFlight) {
       _pacedFrameCount++;
       _holdPace();
-      if (presenter != null) {
-        final srcRect = Rect2D.fromLTWH(
-          0,
-          0,
-          pixelSize.width,
-          pixelSize.height,
-        );
-        presenter.present(
-          previous,
-          viewIndex,
+      if (canvas != null) {
+        final paint = ui.Paint()
+          ..filterQuality = view.filterQuality ?? filterQuality;
+        canvas.drawImageRect(
+          _presentImage(previous, viewIndex),
           srcRect,
           drawArea,
           view.filterQuality ?? filterQuality,
@@ -4242,12 +4292,12 @@ base class Scene implements SceneGraph {
       capturer = RenderGraphCapturer(request: pendingCapture.request);
     }
     final gpu.Texture swapchainColor = activeSurface
-        .getNextSwapchainColorTexture(pixelSize, viewIndex);
+        .getNextSwapchainColorTexture(renderSize, viewIndex);
     _renderViewToTexture(
       view: view,
       outputColor: swapchainColor,
-      pixelSize: pixelSize,
-      viewportSize: drawArea.size,
+      pixelSize: renderSize,
+      viewportSize: renderViewport,
       pool: activeSurface.transientTexturePool(viewIndex),
       environmentMap: environmentMap,
       transientsBuffer: transientsBuffer,
@@ -4264,8 +4314,8 @@ base class Scene implements SceneGraph {
     if (capturer != null) {
       pendingCapture!.completer.complete(
         capturer.finish(
-          pixelWidth: pixelSize.width.toInt(),
-          pixelHeight: pixelSize.height.toInt(),
+          pixelWidth: renderSize.width.toInt(),
+          pixelHeight: renderSize.height.toInt(),
         ),
       );
     }
@@ -4278,13 +4328,10 @@ base class Scene implements SceneGraph {
       return;
     }
 
-    presenter.present(
-      swapchainColor,
-      viewIndex,
-      Rect2D.fromLTWH(0, 0, pixelSize.width, pixelSize.height),
-      drawArea,
-      view.filterQuality ?? filterQuality,
-    );
+    final image = _presentImage(swapchainColor, viewIndex);
+    final paint = ui.Paint()
+      ..filterQuality = view.filterQuality ?? filterQuality;
+    canvas.drawImageRect(image, srcRect, drawArea, paint);
   }
 
   // How [view]'s passes rasterize depth for a view of [viewportSize] logical
