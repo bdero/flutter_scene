@@ -349,6 +349,8 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
     _parallaxSilhouette = descriptor.parallaxSilhouette;
     _reflectionRoughnessTexture = descriptor.metallicRoughnessTexture;
     _reflectionRoughnessFactor = descriptor.roughness;
+    _reflectionMetallicFactor = descriptor.metallic;
+    _reflectionBaseColor.setFrom(descriptor.baseColor.xyz);
     final isHashed = descriptor.alphaMode == AlphaMode.hash;
     final isCutout = descriptor.alphaMode == AlphaMode.mask || isHashed;
     _isOpaque =
@@ -374,6 +376,8 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
   ParallaxSilhouette? _parallaxSilhouette;
   PhysicalTexture _reflectionRoughnessTexture = PhysicalTexture();
   double _reflectionRoughnessFactor = 1.0;
+  double _reflectionMetallicFactor = 0.0;
+  final Vector3 _reflectionBaseColor = Vector3(1.0, 1.0, 1.0);
 
   PhysicalTexture _lightmapTexture = PhysicalTexture(texCoord: 1);
   double _lightmapIntensity = 1.0;
@@ -448,6 +452,12 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
 
   @override
   double get reflectionRoughnessFactor => _reflectionRoughnessFactor;
+
+  @override
+  double get reflectionMetallicFactor => _reflectionMetallicFactor;
+
+  @override
+  Vector3 get reflectionBaseColor => _reflectionBaseColor;
 
   @override
   bool isOpaque() => _isOpaque;

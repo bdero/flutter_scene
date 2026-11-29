@@ -613,11 +613,28 @@ class _DepthPrepassEncoder {
       ),
     );
     if (_writeNormals) {
-      // Carry this material's roughness so the reflection trace can fade out
-      // on rough surfaces. camera_forward.w holds the roughness factor; the
-      // map (a white placeholder when the material has none) supplies the
-      // per-pixel roughness in its green channel.
+      // Carry this material's roughness, metallic, and base color so the
+      // reflection trace can fade out on rough surfaces and apply metallic F0
+      // Fresnel. camera_forward.w holds roughness, camera_right.w metallic,
+      // and camera_up.w packed sqrt-encoded RGB base color.
       _depthInfo[3] = item.material.reflectionRoughnessFactor;
+      final metallic = item.material.reflectionMetallicFactor.clamp(0.0, 1.0);
+      _depthInfo[7] = metallic;
+      if (metallic > 0.001) {
+        final baseColor = item.material.reflectionBaseColor;
+        final cr = (math.sqrt(baseColor.x.clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0, 255);
+        final cg = (math.sqrt(baseColor.y.clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0, 255);
+        final cb = (math.sqrt(baseColor.z.clamp(0.0, 1.0)) * 255.0)
+            .round()
+            .clamp(0, 255);
+        _depthInfo[11] = (cr + cg * 256 + cb * 65536).toDouble();
+      } else {
+        _depthInfo[11] = 0.0;
+      }
       final roughnessTransform =
           item.material.reflectionRoughnessTextureTransform;
       _depthInfo

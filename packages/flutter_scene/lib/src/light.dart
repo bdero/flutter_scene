@@ -1036,10 +1036,10 @@ class RectAreaLight {
 
 /// A spherical area light emitting uniformly from a sphere of radius [radius].
 ///
-/// Shaded analytically with Karis (2013) Most Representative Point specular
-/// and Lagarde (2014) horizon-clipped solid-angle diffuse, riding the shared
-/// punctual-light table with zero extra texture samplers or LUT reads. Attach
-/// one through `SphereAreaLightComponent`.
+/// Shaded analytically with Lagarde (2014) horizon-clipped solid-angle diffuse
+/// and 12-segment spherical-cap linearly transformed cosine specular
+/// integration, riding the shared punctual-light table and LTC LUT with no
+/// extra texture samplers. Attach one through `SphereAreaLightComponent`.
 /// {@category Lighting and environment}
 class SphereAreaLight {
   /// Creates a [SphereAreaLight].

@@ -926,6 +926,16 @@ abstract class Material {
   @internal
   double get reflectionRoughnessFactor => 1.0;
 
+  /// The metallic multiplier applied to [reflectionRoughnessTexture] (blue
+  /// channel) in the depth prepass for screen-space reflections.
+  @internal
+  double get reflectionMetallicFactor => 0.0;
+
+  /// Linear RGB base color tinting metallic screen-space reflections.
+  @internal
+  Vector3 get reflectionBaseColor => _defaultReflectionBaseColor;
+  static final Vector3 _defaultReflectionBaseColor = Vector3(1.0, 1.0, 1.0);
+
   /// Whether the depth-writing passes (the shadow map and the camera depth
   /// prepass) must alpha-test this material's coverage instead of writing its
   /// full geometry, so cutout surfaces (foliage, fences) occlude, shadow, and

@@ -133,6 +133,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   bool _usesPlanarReflection;
   double? _sceneColorReach;
   double _reflectionRoughnessFactor = 1.0;
+  double _reflectionMetallicFactor = 0.0;
+  final Vector3 _reflectionBaseColor = Vector3(1.0, 1.0, 1.0);
 
   /// Roughness factor written to the depth-normal prepass for screen-space
   /// reflections (`0.0` mirror to `1.0` matte, which disables SSR).
@@ -141,6 +143,23 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   double get reflectionRoughnessFactor => _reflectionRoughnessFactor;
   set reflectionRoughnessFactor(double value) {
     _reflectionRoughnessFactor = value.clamp(0.0, 1.0);
+  }
+
+  /// Metallic factor written to the depth-normal prepass for screen-space
+  /// reflections (`0.0` dielectric to `1.0` conductor).
+  /// {@category Materials}
+  @override
+  double get reflectionMetallicFactor => _reflectionMetallicFactor;
+  set reflectionMetallicFactor(double value) {
+    _reflectionMetallicFactor = value.clamp(0.0, 1.0);
+  }
+
+  /// Linear RGB base color tinting metallic screen-space reflections.
+  /// {@category Materials}
+  @override
+  Vector3 get reflectionBaseColor => _reflectionBaseColor;
+  set reflectionBaseColor(Vector3 value) {
+    _reflectionBaseColor.setFrom(value);
   }
 
   gpu.Shader? _shadowFragmentShader;
