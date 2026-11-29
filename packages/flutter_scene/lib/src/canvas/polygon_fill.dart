@@ -21,7 +21,8 @@ typedef RingPolygon = ({Float64List outer, List<Float64List> holes});
 ///
 /// Rings may cross themselves and each other, overlap, touch and wind
 /// either way. Points closer than [epsilon] (by default a millionth of the
-/// rings' extent) merge. Costs grow with the square of the edge count.
+/// rings' extent) merge. Crossings are found by a sweep along x, so costs
+/// grow with the edges whose x ranges overlap.
 List<RingPolygon> resolveFill(
   List<Float64List> rings, {
   bool evenOdd = false,
@@ -166,23 +167,28 @@ final class _Graph {
   // Splits every segment at the points where others cross or touch it,
   // including the ends of collinear overlaps.
   void split() {
-    final cuts = List.generate(_segments.length, (_) => <(double, int)>[]);
-    for (var i = 0; i < _segments.length; i++) {
+    final n = _segments.length;
+    final cuts = List.generate(n, (_) => <(double, int)>[]);
+    // Sweep along x: a segment meets only those still active, whose x
+    // range reaches its start.
+    double minX(int i) => math.min(_x[_segments[i].a], _x[_segments[i].b]);
+    double maxX(int i) => math.max(_x[_segments[i].a], _x[_segments[i].b]);
+    final order = List.generate(n, (i) => i)
+      ..sort((p, q) => minX(p).compareTo(minX(q)));
+    final active = <int>[];
+    for (final i in order) {
       final s = _segments[i];
       final ax = _x[s.a], ay = _y[s.a], bx = _x[s.b], by = _y[s.b];
-      final sMinX = math.min(ax, bx) - eps, sMaxX = math.max(ax, bx) + eps;
+      final sMinX = math.min(ax, bx) - eps;
       final sMinY = math.min(ay, by) - eps, sMaxY = math.max(ay, by) + eps;
-      for (var j = i + 1; j < _segments.length; j++) {
+      active.removeWhere((j) => maxX(j) < sMinX);
+      for (final j in active) {
         final t = _segments[j];
         final cx = _x[t.a], cy = _y[t.a], dx = _x[t.b], dy = _y[t.b];
-        if (math.max(cx, dx) < sMinX ||
-            math.min(cx, dx) > sMaxX ||
-            math.max(cy, dy) < sMinY ||
-            math.min(cy, dy) > sMaxY) {
-          continue;
-        }
+        if (math.max(cy, dy) < sMinY || math.min(cy, dy) > sMaxY) continue;
         _intersect(i, j, ax, ay, bx, by, cx, cy, dx, dy, cuts);
       }
+      active.add(i);
     }
     final pieces = <_Segment>[];
     for (var i = 0; i < _segments.length; i++) {
@@ -435,7 +441,7 @@ fillTriangles(
 // Whether the polygons' bounding boxes are pairwise disjoint, so their fills
 // cannot overlap whatever the fill type.
 // TODO(scene-canvas-paths): test the polygons themselves, since contours
-// whose boxes overlap need not overlap.
+// whose boxes overlap need not overlap and resolving them costs more.
 bool _boundsDisjoint(List<Float64List> polygons) {
   if (polygons.length < 2) return true;
   final boxes = [
