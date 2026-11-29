@@ -88,8 +88,8 @@ ByteData packPostCameraPrevInfo({
 }) {
   final f = Float32List(28); // 1 mat4 (16) + 3 vec4 (12)
   final forward = camera.forward.normalized();
-  final right = camera.up.cross(forward)..normalize();
-  final up = forward.cross(right)..normalize();
+  final right = forward.cross(camera.up)..normalize();
+  final up = right.cross(forward)..normalize();
   final viewToWorld = Matrix4(
     right.x,
     right.y,
