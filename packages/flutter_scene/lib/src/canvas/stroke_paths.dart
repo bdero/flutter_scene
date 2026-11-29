@@ -31,6 +31,62 @@ int quadrantDivisions(double pixelRadius) {
   return (math.pi / 4 / math.acos(1 - k)).ceil();
 }
 
+/// The triangle strip covering dots of radius [r] at [points], vertex for
+/// vertex as Flutter's canvas draws a point field (Impeller's
+/// PointFieldGeometry): a [round] dot is a filled circle divided for its
+/// size in device pixels at [scale] (Tessellator::GenerateFilledCircle), a
+/// square one a quad, and consecutive dots are bridged by degenerate
+/// triangles.
+Float64List dotStrip(
+  List<ui.Offset> points,
+  double r, {
+  required bool round,
+  required double scale,
+}) {
+  final circle = <double>[];
+  if (round) {
+    final divisions = quadrantDivisions(scale * r);
+    final step = math.pi / 2 / divisions;
+    final cos = Float64List(divisions + 1);
+    final sin = Float64List(divisions + 1);
+    cos[0] = 1;
+    for (var i = 1; i < divisions; i++) {
+      cos[i] = math.cos(i * step);
+      sin[i] = math.sin(i * step);
+    }
+    sin[divisions] = 1;
+    for (var i = 0; i <= divisions; i++) {
+      final ox = cos[i] * r, oy = sin[i] * r;
+      circle.addAll([-ox, oy, -ox, -oy]);
+    }
+    for (var i = 0; i <= divisions; i++) {
+      final ox = cos[i] * r, oy = sin[i] * r;
+      circle.addAll([oy, ox, oy, -ox]);
+    }
+  } else {
+    circle.addAll([-r, -r, r, -r, -r, r, r, r]);
+  }
+  final perDot = circle.length;
+  final out = Float64List(points.length * (perDot + 4) - 4);
+  var o = 0;
+  for (var p = 0; p < points.length; p++) {
+    final x = points[p].dx, y = points[p].dy;
+    if (p > 0) {
+      // The last vertex again, then this dot's first, joining the strips.
+      out[o] = out[o - 2];
+      out[o + 1] = out[o - 1];
+      out[o + 2] = x + circle[0];
+      out[o + 3] = y + circle[1];
+      o += 4;
+    }
+    for (var i = 0; i < perDot; i += 2) {
+      out[o++] = x + circle[i];
+      out[o++] = y + circle[i + 1];
+    }
+  }
+  return out;
+}
+
 /// The triangle strip covering the stroked outline of [contours],
 /// generated the way Flutter's canvas strokes a path (Impeller's
 /// StrokePathSegmentReceiver in entity/geometry/stroke_path_geometry.cc),

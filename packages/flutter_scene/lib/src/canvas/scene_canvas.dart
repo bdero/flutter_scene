@@ -2967,14 +2967,19 @@ final class SceneCanvas implements ui.Canvas {
     List<ui.Offset> points,
     ui.Paint paint,
   ) {
-    // As the canvas draws them: separate lines between pairs, or a run of
-    // separate lines. Dots fall back, since the engine tessellates them
-    // under multisampling rather than drawing analytic shapes, which
-    // differ by up to 80 levels at their edges.
-    // TODO(scene-canvas-dots): draw dots as the engine's tessellated
-    // circles and squares in the multisampled lane.
+    // As the canvas draws them: dots, separate lines between pairs, or a
+    // run of separate lines.
     switch (pointMode) {
       case ui.PointMode.points:
+        if (_gpuBlocker(paint) == null && _pathsMatch) {
+          if (_top.emptyClip) return;
+          if (_drawDots(points, paint)) {
+            if (_mirroring) {
+              _mirror((canvas) => canvas.drawPoints(pointMode, points, paint));
+            }
+            return;
+          }
+        }
         var left = double.infinity, top = double.infinity;
         var right = double.negativeInfinity, bottom = double.negativeInfinity;
         for (final p in points) {
@@ -2999,6 +3004,54 @@ final class SceneCanvas implements ui.Canvas {
           drawLine(points[i], points[i + 1], paint);
         }
     }
+  }
+
+  // Draws dots as the engine's point field does (PointFieldGeometry): a
+  // circle tessellated like its filled circles for round caps, else a
+  // square, at least half a device pixel in radius, as one multisampled
+  // strip. Returns false when it has to fall back.
+  bool _drawDots(List<ui.Offset> points, ui.Paint paint) {
+    final scale = _deviceScale;
+    // A dot without width draws nothing on the engine.
+    if (points.isEmpty || scale == 0 || paint.strokeWidth <= 0) return true;
+    final r = math.max(paint.strokeWidth / 2, 0.5 / scale);
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (final p in points) {
+      left = math.min(left, p.dx);
+      top = math.min(top, p.dy);
+      right = math.max(right, p.dx);
+      bottom = math.max(bottom, p.dy);
+    }
+    final pad = r + 1 / scale;
+    _localBounds(left - pad, top - pad, right + pad, bottom + pad);
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    // Dots overlapping each other blend once, as one draw does there.
+    final alpha = paint.color.a;
+    final preventOverdraw = alpha < 1;
+    if (preventOverdraw && !_list.canPreventOverdraw) {
+      _flushSegment();
+      if (!_admitGpu()) return false;
+    }
+    final strip = dotStrip(
+      points,
+      r,
+      round: paint.strokeCap == ui.StrokeCap.round,
+      scale: scale,
+    );
+    final color = paint.color;
+    stats.gpuCalls++;
+    stats.gpuRecords += _list.drawTriangleStripComponents(
+      strip,
+      color.r,
+      color.g,
+      color.b,
+      alpha,
+      preventOverdraw: preventOverdraw,
+    );
+    return true;
   }
 
   @override

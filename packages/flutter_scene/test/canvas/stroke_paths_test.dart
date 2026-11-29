@@ -352,4 +352,33 @@ void main() {
       );
     }
   });
+
+  group('dotStrip', () {
+    test('a square dot is one quad, joined to the next by a bridge', () {
+      final strip = dotStrip(
+        const [ui.Offset(10, 20), ui.Offset(30, 40)],
+        2,
+        round: false,
+        scale: 1,
+      );
+      expect(strip, [
+        8, 18, 12, 18, 8, 22, 12, 22, //
+        12, 22, 28, 38, //
+        28, 38, 32, 38, 28, 42, 32, 42, //
+      ]);
+    });
+
+    test('a round dot walks both halves of the circle', () {
+      final strip = dotStrip(const [ui.Offset(0, 0)], 3, round: true, scale: 2);
+      final divisions = quadrantDivisions(6);
+      expect(strip.length, (divisions + 1) * 8);
+      // The left end first, then the right end last.
+      expect(strip.sublist(0, 4), [-3, 0, -3, 0]);
+      expect(strip.sublist(strip.length - 4), [3, 0, 3, 0]);
+      for (var i = 0; i < strip.length; i += 2) {
+        final d = math.sqrt(strip[i] * strip[i] + strip[i + 1] * strip[i + 1]);
+        expect(d, closeTo(3, 1e-9));
+      }
+    });
+  });
 }
