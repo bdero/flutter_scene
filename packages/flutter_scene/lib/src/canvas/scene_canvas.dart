@@ -17,6 +17,13 @@ import 'package:flutter_scene/src/canvas/superellipse.dart';
 import 'package:flutter_scene/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
+import 'package:flutter_scene/src/render/mip_sampling_probe.dart'
+    show mipChainsAreSampled;
+import 'package:flutter_scene/src/texture/mipmap.dart'
+    show MipLevel, TextureContent;
+import 'package:flutter_scene/src/texture/mipmap_async.dart'
+    show generateMipChainAsync;
+import 'package:flutter_scene/src/texture/texture2d.dart' show uploadMipLevels;
 import 'package:vector_math/vector_math_64.dart' as vm;
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
@@ -1447,8 +1454,6 @@ final class SceneCanvas implements ui.Canvas {
   // cannot wrap images (see GpuCapabilities.imageToTexture), a copy read
   // back once. Null until the copy lands, and for good when the image
   // cannot be read, so callers fall back meanwhile.
-  // TODO(scene-canvas-copy-mips): give copies a mip chain, which wrapped
-  // images may carry, so minified mipmapped draws match.
   // TODO(scene-canvas-copy-lifetime): copies live until the collector takes
   // their image, and Flutter GPU textures report no size to it, so images
   // replaced often (a text box's per-character image) pile up GPU memory
@@ -1476,29 +1481,35 @@ final class SceneCanvas implements ui.Canvas {
       return null;
     }
     _copying[image] = true;
-    // Premultiplied, like a wrapped image's own texture.
-    image
-        .toByteData(format: ui.ImageByteFormat.rawRgba)
-        .then<void>(
-          (bytes) {
-            _copying[image] = false;
-            if (bytes == null) {
-              _unwrappable[image] = true;
-              return;
-            }
-            _wrapped[image] = gpu.gpuContext.createTexture(
-              gpu.StorageMode.hostVisible,
-              image.width,
-              image.height,
-              format: gpu.PixelFormat.r8g8b8a8UNormInt,
-            )..overwrite(bytes);
-          },
-          onError: (Object _) {
-            _copying[image] = false;
-            _unwrappable[image] = true;
-          },
-        );
+    _copyImage(image);
     return null;
+  }
+
+  // Reads [image] back into a texture of its own, with a mip chain where
+  // mipmaps are sampled, as a wrapped image may carry: premultiplied like a
+  // wrapped image's texture, its levels averaged directly as the engine's
+  // blit averages an RGBA8 image.
+  static Future<void> _copyImage(ui.Image image) async {
+    try {
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      if (bytes == null) {
+        _unwrappable[image] = true;
+        return;
+      }
+      final pixels = bytes.buffer.asUint8List(
+        bytes.offsetInBytes,
+        bytes.lengthInBytes,
+      );
+      final w = image.width, h = image.height;
+      final levels = mipChainsAreSampled
+          ? await generateMipChainAsync(pixels, w, h, TextureContent.data)
+          : [MipLevel(w, h, pixels)];
+      _wrapped[image] = uploadMipLevels(levels, w, h);
+    } on Object {
+      _unwrappable[image] = true;
+    } finally {
+      _copying[image] = false;
+    }
   }
 
   // How Flutter samples an image drawn with [paint].
