@@ -191,6 +191,7 @@ mixin _MorphBlending on Geometry {
   // the reused MorphInfo uniform floats.
   Float32List? _gpuWeights;
   gpu.Texture? _morphTexture;
+  int _morphTextureUpload = 0;
   final Float32List _morphInfoScratch = Float32List(
     4 + kMaxGpuMorphTargets * 4,
   );
@@ -256,7 +257,13 @@ mixin _MorphBlending on Geometry {
       indices,
       indexType: indexType,
     );
-    if (!_uploadingBlend) _updateMorphBounds();
+    if (!_uploadingBlend) {
+      _updateMorphBounds();
+      // Uploaded with the vertices rather than at the first draw, so it has
+      // usually landed by the time a draw reads it.
+      final packing = _packing;
+      if (packing != null) _morphTexture ??= _buildMorphTexture(packing);
+    }
   }
 
   @override
@@ -352,7 +359,11 @@ mixin _MorphBlending on Geometry {
     final active = MorphTargetData.selectActiveTargets(weights);
     final scratch = _morphInfoScratch;
     scratch.fillRange(0, scratch.length, 0);
-    scratch[0] = active.length.toDouble();
+    // Until the deltas land the draw reads none of them, showing the base
+    // pose for the frames the upload is in flight.
+    scratch[0] = uploadHasLanded(_morphTextureUpload)
+        ? active.length.toDouble()
+        : 0;
     scratch[1] = packing.width.toDouble();
     scratch[2] = packing.rowsPerAttribute.toDouble();
     scratch[3] = packing.includesNormals ? 1 : 0;
@@ -377,6 +388,7 @@ mixin _MorphBlending on Geometry {
       format: gpu.PixelFormat.r32g32b32a32Float,
     );
     texture.overwrite(ByteData.sublistView(texels));
+    _morphTextureUpload = markUpload();
     return texture;
   }
 

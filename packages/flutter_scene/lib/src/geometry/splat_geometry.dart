@@ -406,7 +406,7 @@ class SplatGeometry extends Geometry {
 
   @override
   void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
-    if (splats.count == 0) return;
+    if (splats.count == 0 || !splats.texturesLanded) return;
     drawIndexedCompat(pass, _kQuadIndexCount, instanceCount: splats.count);
   }
 }
