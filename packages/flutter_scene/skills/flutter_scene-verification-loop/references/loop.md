@@ -98,7 +98,7 @@ routes a symptom to the right one.
 2. If it persists, suspect a shader-output contract break. A custom `ShaderMaterial`/`PostEffect`/sky
    shader must output linear HDR premultiplied by alpha. Tone-mapping or gamma-encoding in the shader
    gets applied a second time by the resolve pass, giving exactly this washed-out look. See traps #38
-   and the root `MATERIALS.md`.
+   and the repo's `doc/materials.md`.
 3. Also check for a non-color texture bound as color (a normal or metallic-roughness map without the
    right `TextureContent`), which reads wrong and distance-dependent. Trap #3.
 4. Hand-packed vertex data at the wrong stride also washes out color (the color attribute lands at the

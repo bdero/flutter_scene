@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-idioms
-version: 25
+version: 26
 description: Write correct flutter_scene code. Use this whenever building 3D with the flutter_scene Dart/Flutter engine (rendering a scene, geometry, materials, lighting, loading a .glb model, animation, custom shaders). It corrects the wrong assumptions models carry from three.js, Godot, and Unity, and names the APIs and traps that are specific to this engine.
 ---
 
@@ -106,7 +106,7 @@ Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, 
 
 ## Traps that fail silently (wrong pixels, no error)
 
-- **Custom `ShaderMaterial` output is linear HDR premultiplied by alpha.** No tone mapping or gamma in your shader; the `ResolvePass` applies exposure, tone mapping, and the display transform. Linearize sRGB texture samples yourself. See `MATERIALS.md`.
+- **Custom `ShaderMaterial` output is linear HDR premultiplied by alpha.** No tone mapping or gamma in your shader; the `ResolvePass` applies exposure, tone mapping, and the display transform. Linearize sRGB texture samples yourself. See `doc/materials.md`.
 - **Flutter colors are sRGB, engine color fields are linear.** Assigning a `Color`'s channels (or `vector_math`'s `Colors.*`) to `baseColorFactor`, `emissiveFactor`, a light's or fog's `color` washes out midtones. Use `material.setBaseColor(color)`, `setEmissiveColor`, `light.setColor`, `fog.setColor`, or `color.toLinearRgba()`/`toLinearRgb()`. Even then the default `pbrNeutral` tone curve moves unlit colors (white lands at 240). For flat content that must match widgets, set `scene.toneMapping = ToneMappingMode.linear`; to keep the curve for the rest of the scene, set `displayReferred = true` on those `UnlitMaterial`s instead (costs an extra layer and pass).
 - **Never hand-roll a per-triangle winding flip to fix glTF orientation.** The importers handle the coordinate conversion; a manual flip leaves normals and IBL wrong.
 - **Do not emit a vertex buffer at the wrong stride.** Unskinned is 72 bytes/vertex, skinned is 104; the attribute order is fixed. Use `GeometryBuilder`, do not guess the layout.
@@ -123,7 +123,7 @@ Low-end and GLES-class GPUs (Raspberry Pi, web, integrated Linux) get a budget, 
 - `references/what-exists.md` for the full API surface (the false-absence fix).
 - `references/traps.md` for the complete silent-failure list.
 - `references/depth-and-layering.md` for why surfaces fight, a catalog of the overlaps generated content makes, and how to find and fix them.
-- The repo-root `MATERIALS.md` for the custom-shader contract.
+- The repo's `doc/materials.md` for the custom-shader contract.
 
 ## Keeping this skill current
 

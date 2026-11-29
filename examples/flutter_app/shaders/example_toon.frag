@@ -1,6 +1,6 @@
 // Toon fragment shader for the flutter_scene example app.
 //
-// Consumes the engine's standard vertex outputs (see MATERIALS.md)
+// Consumes the engine's standard vertex outputs (see doc/materials.md)
 // and produces banded N.L diffuse plus a Fresnel-style rim term.
 // Drives every parameter from a single uniform block bound by name
 // from the Dart side as `ToonInfo`.

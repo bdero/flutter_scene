@@ -626,7 +626,7 @@ abstract class Geometry {
   /// The bytes reach the GPU as given. Describe them with [setVertexLayout]
   /// and read them with a vertex shader from [setVertexShader] (or a
   /// `ShaderMaterial` vertex shader); see "A packed vertex format" in
-  /// MATERIALS.md for what that shader must declare and write. Give the
+  /// doc/materials.md for what that shader must declare and write. Give the
   /// depth-style passes a position-only path with [setDepthOnlyVertex].
   ///
   /// The engine cannot read a packed position, so it scans no bounds and

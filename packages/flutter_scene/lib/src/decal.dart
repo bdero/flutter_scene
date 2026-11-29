@@ -24,7 +24,7 @@ const String kDecalFadeParameter = 'decal_fade';
 ///
 /// Drive it with a `.fmat` declaring `engine_inputs: [scene_depth]`,
 /// `depth_test: always`, and `culling: front` (see the decals section of
-/// `MATERIALS.md`). The node keeps the material's `decal_inverse` and
+/// `doc/materials.md`). The node keeps the material's `decal_inverse` and
 /// `decal_fade` parameters in sync with its own world transform each frame, so
 /// moving or reparenting a placed decal is enough; names the material does not
 /// declare are skipped. The projection lives in those parameters, so each decal

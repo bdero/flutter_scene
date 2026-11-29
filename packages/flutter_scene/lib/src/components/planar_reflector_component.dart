@@ -18,7 +18,7 @@ import 'package:flutter_scene/src/render/render_layers.dart';
 /// direction, both taken through the node's world transform.
 ///
 /// The capture reaches materials in this node's subtree that declare the
-/// `planar_reflection` engine input in their `.fmat` (see `MATERIALS.md`),
+/// `planar_reflection` engine input in their `.fmat` (see `doc/materials.md`),
 /// which sample it projectively through `GetPlanarReflection()`. Give each
 /// reflector group its own material instance; a material shared across
 /// groups receives one group's capture arbitrarily.

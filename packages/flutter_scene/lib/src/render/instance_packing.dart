@@ -860,7 +860,7 @@ void bindSingleInstanceTransform(
 ///
 /// [attributeFloats] widens the record to match a material declaring
 /// `instance_attributes`; a non-instanced draw has nowhere to take those
-/// values from, so they read zero (documented in MATERIALS.md).
+/// values from, so they read zero (documented in doc/materials.md).
 void bindSingleInstanceData(
   gpu.RenderPass pass,
   Matrix4 worldTransform, {
