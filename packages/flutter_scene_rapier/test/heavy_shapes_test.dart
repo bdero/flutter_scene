@@ -124,7 +124,7 @@ void main() {
           width: 4,
           depth: 4,
           heights: heights,
-          scale: Vector3(5, 1, 5),
+          size: Vector2(5, 5),
         ),
       ),
     );
@@ -146,6 +146,40 @@ void main() {
       world.step(1.0 / 60.0);
     }
     expect(ballBody.readSimulationPose().$1.y, greaterThan(-1.0));
+  });
+
+  test('heightfield spans its size centered and splits each cell', () {
+    final root = _boot();
+    final world = root.getComponent<PhysicsWorld>()!;
+    final floorNode = Node();
+    floorNode.addComponent(RigidBody(type: BodyType.fixed));
+    floorNode.addComponent(
+      Collider(
+        shape: HeightFieldShape(
+          width: 2,
+          depth: 2,
+          heights: Float32List.fromList([0, 0, 0, 2]),
+          size: Vector2(2, 2),
+        ),
+      ),
+    );
+    root.add(floorNode);
+    floorNode.getComponents<RigidBody>().first.mount();
+    floorNode.getComponents<Collider>().first.mount();
+    world.step(1 / 60);
+
+    double heightAt(double x, double z) {
+      final hit = world.raycast(
+        Ray.originDirection(Vector3(x, 10, z), Vector3(0, -1, 0)),
+      );
+      expect(hit, isNotNull, reason: 'no hit at ($x, $z)');
+      return hit!.worldPoint.y;
+    }
+
+    // Matches the box3d backend and the legacy mesh conversion.
+    expect(heightAt(0, 0), closeTo(0, 0.01));
+    expect(heightAt(0.5, 0.5), closeTo(1, 0.01));
+    expect(heightAt(-0.5, -0.5), closeTo(0, 0.01));
   });
 
   test('compound shape produces one native handle per child primitive', () {

@@ -502,7 +502,8 @@ void main() {
           }}
         }}}},
         {"type": "collider", "properties": {"shape": {"map": {
-          "kind": {"s": "heightField"}
+          "kind": {"s": "heightField"},
+          "scale": {"v3": [8, 0.5, 4]}
         }}}},
         {"type": "splat", "properties": {"crop": {"map": {
           "box": {"m4": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}
@@ -589,6 +590,10 @@ void main() {
 
       final shape = (props(3)['shape']! as MapValue).values;
       expect((shape['legacyLeftHanded']! as BoolValue).value, isTrue);
+      // A format 5 scale splits into the footprint and height multiplier.
+      expect((shape['size']! as Vec2Value).value.storage, [8.0, 4.0]);
+      expect((shape['heightScale']! as DoubleValue).value, 0.5);
+      expect(shape.containsKey('scale'), isFalse);
 
       expect((props(4)['legacyLeftHanded']! as BoolValue).value, isTrue);
       final crop = (props(4)['crop']! as MapValue).values;

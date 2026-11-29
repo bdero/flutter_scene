@@ -177,7 +177,9 @@ MapValue encodePhysicsShape(sim.Shape shape, SceneDocument document) {
         'width': IntValue(shape.width),
         'depth': IntValue(shape.depth),
         'heights': _addFloatsPayload(document, shape.heights),
-        'scale': Vec3Value(shape.scale.clone()),
+        'size': Vec2Value(shape.size.clone()),
+        if (shape.heightScale != 1.0)
+          'heightScale': DoubleValue(shape.heightScale),
       });
     case sim.CompoundShape():
       return MapValue({
@@ -195,27 +197,24 @@ MapValue encodePhysicsShape(sim.Shape shape, SceneDocument document) {
 
 /// A format 5 heightfield reflected across Z, as a triangle mesh. A reflected
 /// grid would need each cell split along its other diagonal, which a
-/// heightfield cannot express, so the cells are emitted as triangles. Cell
-/// layout follows the physics backend: the grid spans `scale` on X and Z
-/// centered on the origin, and each cell splits along the diagonal from
+/// heightfield cannot express, so the cells are emitted as triangles that
+/// keep the physics backend's original surface, each cell split from
 /// (column 0, row 1) to (column 1, row 0).
-// TODO(heightfield-extent): shape_queries and the native backend's comment
-// read `scale` as the cell spacing, while the backend uses it as the full
-// extent; settle one meaning and update this conversion with it.
 @visibleForTesting
 sim.TriMeshShape legacyHeightFieldMesh(
   int width,
   int depth,
   Float32List heights,
-  Vector3 scale,
+  Vector2 size,
+  double heightScale,
 ) {
   final vertices = Float32List(width * depth * 3);
   for (var r = 0; r < depth; r++) {
     for (var c = 0; c < width; c++) {
       final v = (r * width + c) * 3;
-      vertices[v] = (-0.5 + c / (width - 1)) * scale.x;
-      vertices[v + 1] = heights[r * width + c] * scale.y;
-      vertices[v + 2] = -(-0.5 + r / (depth - 1)) * scale.z;
+      vertices[v] = (-0.5 + c / (width - 1)) * size.x;
+      vertices[v + 1] = heights[r * width + c] * heightScale;
+      vertices[v + 2] = -(-0.5 + r / (depth - 1)) * size.y;
     }
   }
   final indices = Uint32List((width - 1) * (depth - 1) * 6);
@@ -286,18 +285,20 @@ sim.Shape? decodePhysicsShape(PropertyValue? value, SceneDocument document) {
       if (heights == null) return null;
       final width = readInt(m, 'width', 2);
       final depth = readInt(m, 'depth', 2);
-      final scale = readVec3(m, 'scale', Vector3.all(1));
-      if (readBool(m, 'legacyLeftHanded', document.formatVersion < 6) &&
-          width >= 2 &&
-          depth >= 2 &&
-          heights.length >= width * depth) {
-        return legacyHeightFieldMesh(width, depth, heights, scale);
+      if (width < 2 || depth < 2 || heights.length != width * depth) {
+        return null;
+      }
+      final size = readVec2(m, 'size', Vector2.all(1));
+      final heightScale = readDouble(m, 'heightScale', 1);
+      if (readBool(m, 'legacyLeftHanded', document.formatVersion < 6)) {
+        return legacyHeightFieldMesh(width, depth, heights, size, heightScale);
       }
       return sim.HeightFieldShape(
         width: width,
         depth: depth,
         heights: heights,
-        scale: scale,
+        size: size,
+        heightScale: heightScale,
       );
     case 'compound':
       final children = m['children'];
@@ -433,10 +434,16 @@ Map<String, List<ComponentPropertyDef>> _shapeVariants({
       doc: 'Payload id token of row-major height samples (float32).',
     ),
     ComponentPropertyDef(
-      'scale',
-      ComponentPropertyKind.vec3,
-      defaultValue: Vec3Value(Vector3.all(1)),
-      doc: 'World size per sample on X/Z, height multiplier on Y.',
+      'size',
+      ComponentPropertyKind.vec2,
+      defaultValue: Vec2Value(Vector2.all(1)),
+      doc: 'Footprint on X and Z, centered on the origin.',
+    ),
+    const ComponentPropertyDef(
+      'heightScale',
+      ComponentPropertyKind.number,
+      defaultValue: DoubleValue(1),
+      doc: 'Multiplies every height.',
     ),
   ],
   if (withCompound)

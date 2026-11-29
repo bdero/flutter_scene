@@ -25,6 +25,20 @@ Reflect every value you authored across Z.
 - **Hand-built geometry** negates Z on positions, normals, and tangents, negates the tangent's `w`, and reverses each triangle's index order, since a reflection turns front faces away. Symmetric shapes can skip this.
 - **Camera nodes built from a view matrix** (`Matrix4.inverted(viewMatrix)`) now look backward, since a camera node's forward is local `-Z`. Build them with `Node.lookAtTransform(eye, target)` instead.
 
+## Heightfields
+
+`HeightFieldShape` takes `size`, its footprint on X and Z, and `heightScale` in place of `scale`. The physics backend always read `scale` as the footprint, so pass the same numbers.
+
+```dart
+HeightFieldShape(
+  width: 129,
+  depth: 129,
+  heights: heights,
+  size: Vector2(scale.x, scale.z),
+  heightScale: scale.y,
+)
+```
+
 ## Camera controllers
 
 The controllers use standard spherical coordinates, with angle 0 on the `+Z` side. To keep a saved view, convert its yaw. Pitch is unchanged.
