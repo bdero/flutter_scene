@@ -1601,7 +1601,27 @@ class EditorController extends ChangeNotifier {
   /// text carries only descriptors). Cleared by the save path.
   bool payloadsDirty = false;
 
+  // While a preview poses the scene, an edit applies to the rest pose: the
+  // player puts the rest pose back, the edit lands, the player recaptures it
+  // as rest, and the preview re-poses on top (showing a new key, too).
   Future<void> _reflect(Transaction transaction) async {
+    final preview = _preview;
+    if (preview != null) {
+      livePlayerComponent(preview.playerNode)?.player.restoreRestPose();
+    }
+    await _reflectTransaction(transaction);
+    _quietPlayers();
+    if (preview == null || !identical(_preview, preview)) return;
+    final component = livePlayerComponent(preview.playerNode);
+    if (component == null) {
+      _preview = null;
+      return;
+    }
+    component.player.recaptureRestPose();
+    previewAnimationTime(preview.playerNode, preview.clipName, preview.time);
+  }
+
+  Future<void> _reflectTransaction(Transaction transaction) async {
     if (transaction.isEmpty) return;
     if (transaction.records.any((r) => r.slot == ChangeSlot.poolPayload)) {
       payloadsDirty = true;
@@ -2169,6 +2189,9 @@ class EditorController extends ChangeNotifier {
     return null;
   }
 
+  // The preview posing the scene, re-applied after each edit.
+  ({LocalId playerNode, String clipName, double time})? _preview;
+
   /// Poses the live scene at time [t] of [clipName] on the player at
   /// [playerNode] (pausing playback and muting the player's other clips).
   /// Transient: the document never changes; end with [endAnimationPreview].
@@ -2176,6 +2199,11 @@ class EditorController extends ChangeNotifier {
     final component = livePlayerComponent(playerNode);
     final clip = component?.clip(clipName);
     if (component == null || clip == null) return false;
+    // Rest-pose edits made since the player bound are its new rest.
+    if (_preview?.playerNode != playerNode) {
+      component.player.recaptureRestPose();
+    }
+    _preview = (playerNode: playerNode, clipName: clipName, time: t);
     for (final animation in component.animations) {
       final other = component.player.getClipByName(animation.name);
       if (other == null) continue;
@@ -2191,6 +2219,7 @@ class EditorController extends ChangeNotifier {
   /// the captured rest pose and property values, and re-applies subtree
   /// visibility from the document (discrete rests are not captured).
   void endAnimationPreview(LocalId playerNode) {
+    if (_preview?.playerNode == playerNode) _preview = null;
     final component = livePlayerComponent(playerNode);
     if (component == null) return;
     component.stop();
@@ -2755,8 +2784,26 @@ class EditorController extends ChangeNotifier {
     _liveById.clear();
     _sourceIdByLive.clear();
     _index(root, null);
+    _quietPlayers();
     // Re-apply selection highlights to the freshly realized live nodes.
     _syncHighlights();
+  }
+
+  // The editor shows the document's rest pose: players never tick, and pose
+  // the scene only through an explicit preview.
+  // TODO(animation-machine-rest): state machines still tick here (agents
+  // watch them react through set_animation_parameter), so a node a machine
+  // animates snaps back on a rest-pose edit. Give machines the same preview
+  // gate, a restore and recapture around edits, before editing their nodes.
+  void _quietPlayers() {
+    void walk(Node node) {
+      for (final player in node.getComponents<AnimationPlayerComponent>()) {
+        player.enabled = false;
+      }
+      node.children.forEach(walk);
+    }
+
+    walk(scene.root);
   }
 
   // Caches built disk environments by path + reflection-cube size, so a

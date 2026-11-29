@@ -192,12 +192,51 @@ class AnimationPlayer {
       if (bindWeights != null && node.internalMorphWeights != null) {
         node.setMorphWeights(bindWeights);
       }
+      for (final state in transforms.paths.values) {
+        state.restore();
+      }
     }
     for (final states in _propertyStates.values) {
       for (final state in states.values) {
         state.writeRest();
       }
     }
+  }
+
+  /// Re-snapshots every bound target's current state as its rest state:
+  /// transforms, morph weights, path values, and property values.
+  ///
+  /// For a host that edits the rest pose while clips are bound (an editor
+  /// changing a node's transform mid-preview): restore the rest pose, apply
+  /// the edit, then recapture, so the next [update] blends from the edited
+  /// rest instead of snapping back to the old one.
+  void recaptureRestPose() {
+    for (final entry in _targetTransforms.entries) {
+      final node = entry.key;
+      final transforms = entry.value;
+      transforms.bindPose = _bindPoseOf(node);
+      final live = node.internalMorphWeights;
+      if (transforms.bindMorphWeights != null && live != null) {
+        transforms.bindMorphWeights = Float32List.fromList(live);
+        transforms.animatedMorphWeights = Float32List.fromList(live);
+      }
+      for (final state in transforms.paths.values) {
+        state.recapture();
+      }
+    }
+    for (final states in _propertyStates.values) {
+      for (final state in states.values) {
+        state.recaptureRest();
+      }
+    }
+  }
+
+  /// Unregisters every clip and forgets every bound target, leaving nodes
+  /// as they are. Call [restoreRestPose] first to put them back at rest.
+  void clear() {
+    _clips.clear();
+    _targetTransforms.clear();
+    _propertyStates.clear();
   }
 
   /// Advances all registered clips by [deltaSeconds] and applies their

@@ -20,6 +20,45 @@ void main() {
       .single
       .targetId;
 
+  test('renaming a clip carries the autoplay of players listing it', () {
+    final session = EditorSession.empty();
+    final id = createClip(session);
+    final other = createClip(session, name: 'idle');
+    ComponentSpec player(String autoplay, LocalId listed) => ComponentSpec(
+      'animationPlayer',
+      properties: {
+        'clips': ListValue([ResourceRefValue(listed)]),
+        'autoplay': StringValue(autoplay),
+      },
+    );
+    final lists = session.document.createNode(name: 'a', root: true)
+      ..components.add(player('walk', id));
+    // Autoplays a different clip that happens to share the old name.
+    final unrelated = session.document.createNode(name: 'b', root: true)
+      ..components.add(player('walk', other));
+    String autoplayOf(NodeSpec node) =>
+        (node.components.single.properties['autoplay']! as StringValue).value;
+
+    session.run('setAnimationClipMetadata', {
+      'clipId': id.toToken(),
+      'name': 'stroll',
+    });
+    expect(clip(session, id).name, 'stroll');
+    expect(autoplayOf(session.document.nodes[lists.id]!), 'stroll');
+    expect(autoplayOf(session.document.nodes[unrelated.id]!), 'walk');
+
+    session.undo();
+    expect(clip(session, id).name, 'walk');
+    expect(autoplayOf(session.document.nodes[lists.id]!), 'walk');
+    expect(
+      () => session.run('setAnimationClipMetadata', {
+        'clipId': id.toToken(),
+        'name': '',
+      }),
+      throwsA(isA<CommandException>()),
+    );
+  });
+
   test('createAnimationClip and metadata edits round-trip with undo', () {
     final session = EditorSession.empty();
     final id = createClip(session);
