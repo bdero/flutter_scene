@@ -387,14 +387,14 @@ class TextGlyphGeometry extends Geometry {
     drawIndexedCompat(pass, 6, instanceCount: count);
   }
 
-  // The unit quad every glyph expands, its front facing -z with the text.
+  // The unit quad every glyph expands, its front facing +z with the text.
   static ({gpu.BufferView vertices, gpu.BufferView indices})? _quad;
 
   static ({gpu.BufferView vertices, gpu.BufferView indices}) _sharedQuad() {
     final cached = _quad;
     if (cached != null) return cached;
     final corners = Float32List.fromList([0, 0, 1, 0, 0, 1, 1, 1]);
-    final indices = Uint16List.fromList([0, 2, 1, 2, 3, 1]);
+    final indices = Uint16List.fromList([0, 1, 2, 2, 1, 3]);
     final vertices = gpu.gpuContext.createDeviceBufferWithCopy(
       ByteData.sublistView(corners),
     );

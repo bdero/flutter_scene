@@ -92,32 +92,29 @@ Future<(Scene, Node)> _demoScene(
     bevel: const TextBevel.round(0.035, segments: 4),
   );
   final w = word.width * 0.02, h = word.height * 0.02;
-  // The mesh faces +z with +x to its right. This build's camera shows +x on
-  // the left when looking down -z, so the word is mirrored in z and seen
-  // from -z, as imported glTF content is.
+  // The mesh faces +z with +x to its right, toward the camera.
   final turn = Node()
     ..add(
       Node(
         mesh: mesh,
-        localTransform: vm.Matrix4.diagonal3Values(1, 1, -1)
-          ..translateByDouble(-w / 2, h / 2, 0.11, 1),
+        localTransform: vm.Matrix4.translationValues(-w / 2, h / 2, 0.11),
       ),
     );
   final scene = Scene()
     ..add(turn)
     ..directionalLight = DirectionalLight(
-      direction: vm.Vector3(-0.4, -0.6, -1),
+      direction: vm.Vector3(-0.4, -0.6, 1),
       intensity: 4,
     );
   return (scene, turn);
 }
 
 vm.Matrix4 _turn(double t) =>
-    vm.Matrix4.rotationY(math.sin(t * 0.7) * 0.7)
-      ..rotateX(math.sin(t * 0.43) * 0.25);
+    vm.Matrix4.rotationY(-math.sin(t * 0.7) * 0.7)
+      ..rotateX(-math.sin(t * 0.43) * 0.25);
 
 final PerspectiveCamera _camera = PerspectiveCamera(
-  position: vm.Vector3(0, 0.3, -4.2),
+  position: vm.Vector3(0, 0.3, 4.2),
   target: vm.Vector3(0, 0, 0),
 );
 

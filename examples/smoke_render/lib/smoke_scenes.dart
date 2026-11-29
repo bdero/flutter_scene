@@ -3724,13 +3724,13 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // lying on the floor with a selection outline around its glyphs, a line
   // under a custom .fmat with a text variant and an outline, COLRv1 color
   // glyphs with gradients, and small glowing text turned away from the eye.
-  // The unlit line casts a soft drop shadow. Text faces -z, so the camera
-  // looks along +z.
+  // The unlit line casts a soft drop shadow. Text faces +z, toward the
+  // camera.
   SmokeScene('scene_text', () {
     final scene = Scene();
     scene.add(
       _directionalLightNode(
-        vm.Vector3(0.6, -0.6, 0.5),
+        vm.Vector3(0.6, -0.6, -0.5),
         // Sharp enough that strokes a few centimeters wide keep their shape.
         DirectionalLight(
           intensity: 3.0,
@@ -3787,7 +3787,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         anchorY: 1,
         shadow: const TextShadow(dx: 3, dy: 4, blur: 2, color: 0xa0000000),
       ),
-      vm.Matrix4.translationValues(0, 0.9, 0.1),
+      vm.Matrix4.translationValues(0, 0.9, -0.1),
     );
     // Facing up, its top away from the camera.
     final label = add(
@@ -3797,7 +3797,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           ..baseColorFactor = vm.Vector4(0.25, 0.55, 1.0, 1.0)
           ..roughnessFactor = 0.5,
       ),
-      vm.Matrix4.translationValues(0, 0.005, -0.85)..rotateX(math.pi / 2),
+      vm.Matrix4.translationValues(0, 0.005, 0.85)..rotateX(-math.pi / 2),
     );
     label.highlightColor = vm.Vector4(1.0, 0.85, 0.1, 1.0);
     add(
@@ -3810,7 +3810,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ]),
         anchorY: 1,
       ),
-      vm.Matrix4.translationValues(1.0, 0.01, -1.3),
+      vm.Matrix4.translationValues(1.0, 0.01, 1.3),
     );
     add(
       TextComponent(
@@ -3819,7 +3819,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         anchorY: 1,
         outline: const TextOutline(width: 2.5, color: 0xff101830),
       ),
-      vm.Matrix4.translationValues(-0.95, 1.3, 0.3)..rotateY(-0.5),
+      vm.Matrix4.translationValues(-0.95, 1.3, -0.3)..rotateY(0.5),
     );
     add(
       TextComponent(
@@ -3828,12 +3828,12 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ]),
         shadow: const TextShadow(blur: 2.5, spread: 0.5, color: 0xd0ffc030),
       ),
-      vm.Matrix4.translationValues(0.95, 1.3, 0.3)..rotateY(0.6),
+      vm.Matrix4.translationValues(0.95, 1.3, -0.3)..rotateY(-0.6),
     );
     return (
       scene: scene,
       camera: PerspectiveCamera(
-        position: vm.Vector3(1.3, 2.0, -3.6),
+        position: vm.Vector3(1.3, 2.0, 3.6),
         target: vm.Vector3(0, 0.4, 0),
       ),
     );

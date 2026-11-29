@@ -54,12 +54,12 @@ Future<void> captureSceneText(String dir) async {
     ..add(
       Node(
         mesh: Mesh(PlaneGeometry(width: 12, depth: 5), floor),
-        localTransform: vm.Matrix4.translationValues(0, 2.5, 0.7)
-          ..rotateX(-math.pi / 2),
+        localTransform: vm.Matrix4.translationValues(0, 2.5, -0.7)
+          ..rotateX(math.pi / 2),
       ),
     )
     ..directionalLight = DirectionalLight(
-      direction: vm.Vector3(0.5, -0.7, 1),
+      direction: vm.Vector3(0.5, -0.7, -1),
       intensity: 4,
       castsShadow: true,
       shadowSoftness: 0.015,
@@ -97,7 +97,7 @@ Future<void> captureSceneText(String dir) async {
       material: gold,
     ),
     // Facing up, its top away from the camera.
-    vm.Matrix4.translationValues(0, 0.005, -1.6)..rotateX(math.pi / 2),
+    vm.Matrix4.translationValues(0, 0.005, 1.6)..rotateX(-math.pi / 2),
   );
   text(
     TextComponent(
@@ -109,12 +109,12 @@ Future<void> captureSceneText(String dir) async {
       ]),
       material: unlit,
     ),
-    vm.Matrix4.translationValues(0, 3.1, -0.6)..rotateY(0.6),
+    vm.Matrix4.translationValues(0, 3.1, 0.6)..rotateY(-0.6),
   );
 
-  // Looking along +z, the way text faces.
+  // Looking along -z, at the faces of the text.
   final camera = PerspectiveCamera(
-    position: vm.Vector3(0, 2.2, -6.5),
+    position: vm.Vector3(0, 2.2, 6.5),
     target: vm.Vector3(0, 0.9, 0),
   );
   await Scene.preload(canvas: true);
@@ -151,7 +151,7 @@ Future<void> captureSceneText(String dir) async {
   await write(
     'scene_text_close',
     PerspectiveCamera(
-      position: vm.Vector3(1.4, 1.35, -1.3),
+      position: vm.Vector3(1.4, 1.35, 1.3),
       target: vm.Vector3(1.2, 1.25, 0),
     ),
   );

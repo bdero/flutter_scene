@@ -1,5 +1,5 @@
 // Expands curve-lane glyph records into quads on the node's local XY plane,
-// facing -z, for text drawn in the scene under a material's text variant. Writes the
+// facing +z, for text drawn in the scene under a material's text variant. Writes the
 // engine's standard varyings, so the material's Surface() runs unchanged,
 // plus the glyph varyings text.glsl turns into coverage.
 //
@@ -92,12 +92,12 @@ void main() {
       clip, vec4(frame_info.depth_offset.xy, 0.0, 0.0), vec3(0.0),
       frame_info.camera_transform, world.xyz, frame_info.camera_position.xyz);
 
-  // Text faces -z and reads along +x when viewed along +z, the node's
-  // forward, with +y up (the engine's basis is left-handed). The bitangent,
-  // cross(normal, tangent) times the sign, points up the text, against V.
-  vec3 world_normal = WorldNormalMatrix(mat3(model)) * vec3(0.0, 0.0, -1.0);
+  // Text faces +z and reads along +x when viewed along -z, the node's
+  // forward, with +y up. The bitangent, cross(normal, tangent) times the
+  // sign, points up the text, against V.
+  vec3 world_normal = WorldNormalMatrix(mat3(model)) * vec3(0.0, 0.0, 1.0);
   vec3 world_tangent = mat3(model) * vec3(1.0, 0.0, 0.0);
-  float tangent_sign = determinant(mat3(model)) < 0.0 ? 1.0 : -1.0;
+  float tangent_sign = determinant(mat3(model)) < 0.0 ? -1.0 : 1.0;
   v_position = world.xyz;
   v_viewvector = frame_info.camera_position.xyz - world.xyz;
   v_normal = UnitOrZero(world_normal);

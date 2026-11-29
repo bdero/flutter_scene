@@ -14,8 +14,8 @@ import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
 import 'package:flutter_scene/src/text/text_glyphs.dart';
 
 /// Draws a [TextLayout] in the scene, on the owning node's local XY plane
-/// with y up, facing -z: it reads left to right when viewed along the
-/// node's [Node.forward] (+z), so a label turned to match the camera's
+/// with y up, facing +z: it reads left to right when viewed along the
+/// node's [Node.forward] (-z), so a label turned to match the camera's
 /// orientation faces it.
 ///
 /// Glyphs draw from their outlines at any size, angle and distance, shaded
