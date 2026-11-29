@@ -4,13 +4,13 @@
 /// `AudioListener`, and the rest of the flutter_scene audio contract
 /// then play through SoLoud.
 ///
-/// This library also exports the whole flutter_soloud API, for use with
-/// [SoloudAudioEngine.system]. flutter_soloud's `AudioSource` is left out,
-/// since the contract has its own `AudioSource`; import
-/// `package:flutter_soloud/flutter_soloud.dart` with a prefix to name it.
+/// [SoloudAudioEngine.system] reaches the SoLoud engine directly. For more of
+/// flutter_soloud than the types re-exported here, depend on it and import it
+/// with a prefix, since its `AudioSource` clashes with the contract's.
 library;
 
-export 'package:flutter_soloud/flutter_soloud.dart' hide AudioSource;
+export 'package:flutter_soloud/flutter_soloud.dart'
+    show Bus, SoLoud, SoundHandle;
 
 export 'src/soloud_audio.dart'
     show SoloudAudioBus, SoloudAudioClip, SoloudAudioEngine, SoloudAudioVoice;
