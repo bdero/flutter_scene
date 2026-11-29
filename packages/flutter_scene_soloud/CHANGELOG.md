@@ -2,6 +2,16 @@
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
 * Requires flutter_scene 0.25.0, whose right-handed world this conversion assumes.
+* Requires flutter_soloud 5.4.1, which fixes doubled distance attenuation and the inverted Doppler shift, so existing scenes sound different.
+* Positional one-shots get their distance attenuation from the first sample instead of none.
+* Clips loaded for the same asset share one decoded sound.
+* `renderAheadFrames`, `devicePeriodFrames`, and `lowLatency` (also `.fscene` config keys) start a new sound about one device period after it plays, without shrinking the mix buffer.
+* `SoloudAudioEngine.playRepeating` repeats a clip at an exact period as one voice, and `SoloudAudioVoice.stopRepeating` lets its last passes ring out.
+* Every bus, the master included, is a native SoLoud bus, so a volume change is one call and a playing voice can move between buses.
+* 3D state is applied once per frame instead of once per setter call.
+* Inaudible positional one-shots are stopped to free their slot, and non-positional voices are never stolen.
+* `SoloudAudioEngine.system`, `SoloudAudioVoice.handle`, and `SoloudAudioBus.bus` expose the underlying flutter_soloud objects.
+* Backgrounding pauses the master bus and stops the output device, and the device otherwise stays on while the engine is mounted.
 
 ## 0.2.0
 
