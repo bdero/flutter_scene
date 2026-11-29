@@ -7,6 +7,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'earcut.dart' show triangulatePolygonWithHoles;
+import 'polygons.dart' show triangulateSimplePolygon;
+
 /// A polygon with holes: an outer ring and the rings cut out of it, as
 /// (x, y) pairs. In a y-up frame the outer ring runs counterclockwise and
 /// holes clockwise.
@@ -365,4 +368,79 @@ final class _Graph {
 final class _Segment {
   _Segment(this.a, this.b);
   final int a, b;
+}
+
+/// The triangles filling [polygons] (flattened contours, as (x, y) pairs)
+/// under the even-odd rule when [evenOdd], else non-zero: as they are when
+/// their bounds do not overlap, else resolved into rings with holes first.
+/// Each triangle list indexes the vertex list beside it. Null when the fill
+/// cannot be triangulated, or would resolve more than [maxResolvedVertices].
+({List<Float64List> vertices, List<Int32List> triangles})? fillTriangles(
+  List<Float64List> polygons, {
+  required bool evenOdd,
+  int maxResolvedVertices = 1024,
+}) {
+  if (_boundsDisjoint(polygons)) {
+    final triangles = <Int32List>[];
+    for (final polygon in polygons) {
+      final t = triangulateSimplePolygon(polygon);
+      if (t == null) break;
+      triangles.add(t);
+    }
+    if (triangles.length == polygons.length) {
+      return (vertices: polygons, triangles: triangles);
+    }
+  }
+  var count = 0;
+  for (final polygon in polygons) {
+    count += polygon.length ~/ 2;
+  }
+  if (count > maxResolvedVertices) return null;
+  final rings = <Float64List>[];
+  final triangles = <Int32List>[];
+  for (final p in resolveFill(polygons, evenOdd: evenOdd)) {
+    final xy = Float64List(
+      p.outer.length + p.holes.fold(0, (n, h) => n + h.length),
+    )..setAll(0, p.outer);
+    final starts = <int>[];
+    var o = p.outer.length;
+    for (final hole in p.holes) {
+      starts.add(o ~/ 2);
+      xy.setAll(o, hole);
+      o += hole.length;
+    }
+    rings.add(xy);
+    triangles.add(triangulatePolygonWithHoles(xy, starts));
+  }
+  return (vertices: rings, triangles: triangles);
+}
+
+// Whether the polygons' bounding boxes are pairwise disjoint, so their fills
+// cannot overlap whatever the fill type.
+// TODO(scene-canvas-paths): test the polygons themselves, since contours
+// whose boxes overlap need not overlap.
+bool _boundsDisjoint(List<Float64List> polygons) {
+  if (polygons.length < 2) return true;
+  final boxes = [
+    for (final c in polygons)
+      () {
+        var l = double.infinity, t = double.infinity;
+        var r = double.negativeInfinity, b = double.negativeInfinity;
+        for (var i = 0; i + 1 < c.length; i += 2) {
+          l = math.min(l, c[i]);
+          r = math.max(r, c[i]);
+          t = math.min(t, c[i + 1]);
+          b = math.max(b, c[i + 1]);
+        }
+        return (l, t, r, b);
+      }(),
+  ];
+  for (var i = 0; i < boxes.length; i++) {
+    for (var j = i + 1; j < boxes.length; j++) {
+      final (l1, t1, r1, b1) = boxes[i];
+      final (l2, t2, r2, b2) = boxes[j];
+      if (l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1) return false;
+    }
+  }
+  return true;
 }

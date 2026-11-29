@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
+import 'package:flutter_scene/src/canvas/polygon_fill.dart';
+import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_scene/src/canvas/superellipse.dart';
@@ -581,6 +583,101 @@ final class DrawList2D {
       shapeY: center.dy,
       flags: round ? kShapeFlagCapRadius : 0,
     );
+  }
+
+  /// Device pixels one list unit covers before the list's transform, which
+  /// sets how finely [drawPath] flattens curves: the target's pixel ratio
+  /// for a list in logical pixels, or a world layer's pixels per unit.
+  double curveScale = 1;
+
+  static final Expando<_DrawnPath> _drawnPaths = Expando('DrawList2D paths');
+
+  /// Fills [path] with straight-alpha [color] under its fill type, or strokes
+  /// it when [strokeWidth] is given with [join], [cap] and [miterLimit],
+  /// tessellated as Flutter's canvas tessellates a path, so multisampled
+  /// targets (the overlay, [CanvasRenderer]) antialias it as Flutter does.
+  ///
+  /// Curves flatten for the current transform's scale times [curveScale],
+  /// rounded up to a power of two, so a path redrawn under a slowly changing
+  /// zoom tessellates again only when that doubles or halves. A stroke
+  /// thinner than a device pixel draws a pixel wide and fades, and a
+  /// translucent one blends each sample once.
+  ///
+  /// The path's geometry is read back once and kept by identity: draw a new
+  /// [ui.Path] after changing one. Returns false and draws nothing when its
+  /// geometry cannot be read back.
+  // TODO(draw-list-path-aa): antialias paths without multisampling, with a
+  // vertex-shader ramp along their edges (design note, Vector rendering).
+  bool drawPath(
+    ui.Path path,
+    ui.Color color, {
+    double? strokeWidth,
+    ui.StrokeJoin join = ui.StrokeJoin.miter,
+    ui.StrokeCap cap = ui.StrokeCap.butt,
+    double miterLimit = 4,
+  }) {
+    final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path));
+    final contours = drawn.contours;
+    if (contours == null) return false;
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final basis =
+        math.sqrt(math.max(ta * ta + tb * tb, tc * tc + td * td)) * curveScale;
+    if (basis == 0) return true;
+    // The scale rounded up to a power of two.
+    final bucket = math
+        .pow(2, (math.log(basis) / math.ln2).ceilToDouble())
+        .toDouble();
+    if (strokeWidth == null) {
+      final evenOdd = path.fillType == ui.PathFillType.evenOdd;
+      if (drawn.fillScale != bucket || drawn.fillEvenOdd != evenOdd) {
+        drawn
+          ..fillScale = bucket
+          ..fillEvenOdd = evenOdd
+          ..fill = fillTriangles([
+            for (final c in contours) flattenContour(c, bucket),
+          ], evenOdd: evenOdd);
+      }
+      final fill = drawn.fill;
+      if (fill == null) return false;
+      for (var i = 0; i < fill.vertices.length; i++) {
+        drawTrianglesComponents(
+          fill.vertices[i],
+          fill.triangles[i],
+          color.r,
+          color.g,
+          color.b,
+          color.a,
+        );
+      }
+      return true;
+    }
+    final width = math.max(strokeWidth, kMinStrokePixels / basis);
+    final key = (width, join, cap, miterLimit, bucket);
+    if (drawn.strokeKey != key) {
+      drawn
+        ..strokeKey = key
+        ..stroke = strokeContours(
+          contours,
+          width: width,
+          join: join,
+          cap: cap,
+          miterLimit: miterLimit,
+          scale: bucket,
+        );
+    }
+    final alpha = color.a * strokeAlphaCoverage(strokeWidth, basis);
+    final preventOverdraw = alpha < 1 && canPreventOverdraw;
+    drawTriangleStripComponents(
+      drawn.stroke!,
+      color.r,
+      color.g,
+      color.b,
+      alpha,
+      preventOverdraw: preventOverdraw,
+    );
+    return true;
   }
 
   /// Fills the simple polygon through [points] (closed implicitly) with
@@ -1428,4 +1525,16 @@ final class DrawList2D {
       flags: flags,
     );
   }
+}
+
+// A path's recovered geometry and its last tessellations, kept by identity.
+final class _DrawnPath {
+  _DrawnPath(this.contours);
+
+  final List<PathContour>? contours;
+  double fillScale = double.nan;
+  bool fillEvenOdd = false;
+  ({List<Float64List> vertices, List<Int32List> triangles})? fill;
+  Object? strokeKey;
+  Float64List? stroke;
 }

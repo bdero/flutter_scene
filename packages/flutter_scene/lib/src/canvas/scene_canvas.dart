@@ -8,10 +8,8 @@ import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/earcut.dart';
 import 'package:flutter_scene/src/canvas/path_contours.dart';
 import 'package:flutter_scene/src/canvas/polygon_fill.dart';
-import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_scene/src/canvas/superellipse.dart';
@@ -2010,43 +2008,14 @@ final class SceneCanvas implements ui.Canvas {
     cache
       ..fillScale = scale
       ..fillEvenOdd = evenOdd
-      ..fillPolygons = polygons
-      ..fillVertices = polygons;
-    if (_disjoint(polygons)) {
-      final triangles = <Int32List>[];
-      for (final polygon in polygons) {
-        final t = triangulateSimplePolygon(polygon);
-        if (t == null) break;
-        triangles.add(t);
-      }
-      if (triangles.length == polygons.length) {
-        return cache.fillTriangles = triangles;
-      }
-    }
-    var vertices = 0;
-    for (final polygon in polygons) {
-      vertices += polygon.length ~/ 2;
-    }
-    if (vertices > _maxResolvedVertices) return cache.fillTriangles = null;
-    final resolved = resolveFill(polygons, evenOdd: evenOdd);
-    final rings = <Float64List>[];
-    final triangles = <Int32List>[];
-    for (final p in resolved) {
-      final xy = Float64List(
-        p.outer.length + p.holes.fold(0, (n, h) => n + h.length),
-      )..setAll(0, p.outer);
-      final starts = <int>[];
-      var o = p.outer.length;
-      for (final hole in p.holes) {
-        starts.add(o ~/ 2);
-        xy.setAll(o, hole);
-        o += hole.length;
-      }
-      rings.add(xy);
-      triangles.add(triangulatePolygonWithHoles(xy, starts));
-    }
-    cache.fillVertices = rings;
-    return cache.fillTriangles = triangles;
+      ..fillPolygons = polygons;
+    final fill = fillTriangles(
+      polygons,
+      evenOdd: evenOdd,
+      maxResolvedVertices: _maxResolvedVertices,
+    );
+    cache.fillVertices = fill?.vertices ?? polygons;
+    return cache.fillTriangles = fill?.triangles;
   }
 
   // The most vertices a fill resolves through resolveFill, whose cost grows
@@ -2105,36 +2074,6 @@ final class SceneCanvas implements ui.Canvas {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
-
-  // Whether the polygons' bounding boxes are pairwise disjoint, so their
-  // fills cannot overlap whatever the fill type.
-  // TODO(scene-canvas-paths): test the polygons themselves, since contours
-  // whose boxes overlap need not overlap.
-  static bool _disjoint(List<Float64List> polygons) {
-    if (polygons.length < 2) return true;
-    final boxes = [
-      for (final c in polygons)
-        () {
-          var l = double.infinity, t = double.infinity;
-          var r = double.negativeInfinity, b = double.negativeInfinity;
-          for (var i = 0; i + 1 < c.length; i += 2) {
-            l = math.min(l, c[i]);
-            r = math.max(r, c[i]);
-            t = math.min(t, c[i + 1]);
-            b = math.max(b, c[i + 1]);
-          }
-          return (l, t, r, b);
-        }(),
-    ];
-    for (var i = 0; i < boxes.length; i++) {
-      for (var j = i + 1; j < boxes.length; j++) {
-        final (l1, t1, r1, b1) = boxes[i];
-        final (l2, t2, r2, b2) = boxes[j];
-        if (l1 < r2 && l2 < r1 && t1 < b2 && t2 < b1) return false;
-      }
     }
     return true;
   }

@@ -1,0 +1,64 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  const color = ui.Color(0xFF3080F0);
+
+  test('a square path fills as two triangles', () {
+    final path = ui.Path()
+      ..addPolygon(const [
+        ui.Offset(0, 0),
+        ui.Offset(10, 0),
+        ui.Offset(10, 10),
+        ui.Offset(0, 10),
+      ], true);
+    final list = DrawList2D();
+    expect(list.drawPath(path, color), isTrue);
+    expect(list.length, 2);
+  });
+
+  test('an even-odd ring fills around its hole', () {
+    final path = ui.Path()
+      ..fillType = ui.PathFillType.evenOdd
+      ..addRect(const ui.Rect.fromLTWH(0, 0, 30, 30))
+      ..addRect(const ui.Rect.fromLTWH(10, 10, 10, 10));
+    final list = DrawList2D();
+    expect(list.drawPath(path, color), isTrue);
+    // A square with a square hole needs eight triangles.
+    expect(list.length, 8);
+  });
+
+  test('curves flatten by the scale bucket and reuse it below', () {
+    final path = ui.Path()..addOval(const ui.Rect.fromLTWH(0, 0, 100, 100));
+    final small = DrawList2D()..drawPath(path, color);
+    final same = DrawList2D()
+      ..scale(1.6, 1.6)
+      ..drawPath(path, color);
+    final big = DrawList2D()
+      ..scale(8, 8)
+      ..drawPath(path, color);
+    // 1.6 rounds up to the same bucket as 2 does, past 1's.
+    final two = DrawList2D()
+      ..scale(2, 2)
+      ..drawPath(path, color);
+    expect(same.length, two.length);
+    expect(small.length, lessThan(two.length));
+    expect(big.length, greaterThan(two.length));
+  });
+
+  test('a stroke draws a strip, and a thin translucent one fades', () {
+    final path = ui.Path()
+      ..moveTo(0, 0)
+      ..lineTo(40, 0)
+      ..lineTo(40, 30);
+    final list = DrawList2D()
+      ..drawPath(path, color, strokeWidth: 4, join: ui.StrokeJoin.round);
+    expect(list.length, greaterThan(4));
+    final thin = DrawList2D()..drawPath(path, color, strokeWidth: 0.25);
+    // Records hold premultiplied color; a quarter-pixel stroke fades to half.
+    final alpha = thin.records.data[15];
+    expect(alpha, closeTo(0.5, 1e-6));
+  });
+}

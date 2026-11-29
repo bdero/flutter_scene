@@ -716,6 +716,42 @@ Future<void> _parityChecks(Atlas atlas) async {
     },
   );
 
+  // DrawList2D paths, filled and stroked, against Flutter's own drawPath.
+  {
+    final paths = _benchPaths();
+    await _compare(
+      'draw_list_paths',
+      (canvas) {
+        canvas.drawColor(const Color(0xFF2A2F3A), BlendMode.src);
+        for (final (path, paint) in paths) {
+          canvas.drawPath(path, paint);
+        }
+      },
+      (canvas) {
+        _list.reset();
+        for (final (path, paint) in paths) {
+          _list.drawPath(
+            path,
+            paint.color,
+            strokeWidth: paint.style == PaintingStyle.stroke
+                ? paint.strokeWidth
+                : null,
+            join: paint.strokeJoin,
+            cap: paint.strokeCap,
+            miterLimit: 4,
+          );
+        }
+        _renderer.render(
+          _list,
+          canvas,
+          Offset.zero & _paritySize,
+          pixelRatio: 1,
+          clearColor: const Color(0xFF2A2F3A),
+        );
+      },
+    );
+  }
+
   // A frame mixing GPU and fallback calls, through a SceneCanvas. One frame
   // first, so the label's cached rasterization is ready, as it is from a
   // game's second frame on.
@@ -1177,6 +1213,58 @@ void _paintShapes(Canvas c) {
       );
     y += 22;
   }
+}
+
+// Paths with curves, holes and crossings, filled and stroked, for the draw
+// list's own drawPath.
+List<(Path, Paint)> _benchPaths() {
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  final star = Path();
+  for (var i = 0; i < 5; i++) {
+    final a = -math.pi / 2 + i * 4 * math.pi / 5;
+    final p = Offset(60 + 44 * math.cos(a), 60 + 44 * math.sin(a));
+    i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+  }
+  star.close();
+  final evenOddStar = Path.from(star)
+    ..fillType = PathFillType.evenOdd
+    ..shift(const Offset(120, 0));
+  final blob = Path()
+    ..moveTo(20.5, 150.2)
+    ..cubicTo(40.1, 120.3, 90.7, 125.6, 100.4, 150.8)
+    ..quadraticBezierTo(110.2, 190.4, 60.3, 200.1)
+    ..conicTo(20.6, 205.2, 20.5, 150.2, 0.7)
+    ..close();
+  final ring = Path()
+    ..fillType = PathFillType.evenOdd
+    ..addOval(const Rect.fromLTWH(130.2, 130.4, 80.3, 80.6))
+    ..addOval(const Rect.fromLTWH(150.6, 150.1, 40.2, 40.3));
+  final wave = Path()
+    ..moveTo(12.3, 236.4)
+    ..cubicTo(60.2, 200.6, 120.4, 260.1, 240.7, 220.3);
+  return [
+    (star, Paint()..color = light),
+    (evenOddStar, Paint()..color = glass),
+    (blob, Paint()..color = light),
+    (ring, Paint()..color = glass),
+    (
+      wave,
+      Paint()
+        ..color = light
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round,
+    ),
+    (
+      Path.from(star)..shift(const Offset(100, 110)),
+      Paint()
+        ..color = glass
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeJoin = StrokeJoin.bevel,
+    ),
+  ];
 }
 
 // Rects and circles in the blend modes a GPU segment can draw, overlapping
