@@ -2,6 +2,7 @@
 // listener resolution and pose math, velocity derivation, clip-source
 // playback lifecycle, buses, and the fscene codec round-trip.
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
@@ -83,6 +84,9 @@ class FakeVoice extends AudioVoice {
   double pitch = 1.0;
 
   bool looping = false;
+
+  @override
+  AudioPriority? priority;
 
   /// The volume fades asked for, as (target, duration).
   final List<(double, Duration)> volumeFades = [];
@@ -444,6 +448,134 @@ void main() {
     });
   });
 
+  group('variation', () {
+    test('each play moves the pitch and lowers the volume at random', () async {
+      final (root, engine) = engineTree();
+      final source = ClipAudioSource(
+        asset: 'step.ogg',
+        volume: 0.8,
+        pitchVariation: 0.1,
+        volumeVariation: 0.25,
+        positional: false,
+        random: math.Random(7),
+      );
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      for (var i = 0; i < 20; i++) {
+        source.play();
+      }
+
+      final pitches = {for (final voice in engine.voices) voice.pitch};
+      final volumes = {for (final voice in engine.voices) voice.volume};
+      expect(pitches.length, greaterThan(10));
+      expect(volumes.length, greaterThan(10));
+      expect(pitches, everyElement(inInclusiveRange(0.9, 1.1)));
+      expect(volumes, everyElement(inInclusiveRange(0.6, 0.8)));
+
+      // Setting the volume keeps the playback's own factor.
+      final last = engine.voices.last;
+      final factor = last.volume / 0.8;
+      source.volume = 0.4;
+      expect(last.volume, closeTo(0.4 * factor, 1e-9));
+    });
+
+    test('no variation plays the exact volume and pitch', () async {
+      final (root, engine) = engineTree();
+      final source = ClipAudioSource(
+        asset: 'step.ogg',
+        volume: 0.7,
+        pitch: 1.2,
+      );
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      source.play();
+      expect(engine.voices.single.volume, 0.7);
+      expect(engine.voices.single.pitch, 1.2);
+    });
+
+    test('clips are played in turn', () async {
+      final (root, engine) = engineTree();
+      final clips = [FakeClip('a'), FakeClip('b'), FakeClip('c')];
+      final source = ClipAudioSource(clips: clips);
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      for (var i = 0; i < 5; i++) {
+        source.play();
+      }
+      expect(
+        [for (final voice in engine.voices) voice.clip.assetKey],
+        ['a', 'b', 'c', 'a', 'b'],
+      );
+    });
+  });
+
+  group('priority', () {
+    test(
+      'a source and a one-shot pass their priority, music is high',
+      () async {
+        final (root, engine) = engineTree();
+        final source = ClipAudioSource(
+          asset: 'torch.ogg',
+          priority: AudioPriority.normal,
+        );
+        root.addComponent(source);
+        source.mount();
+        await pump();
+        source.play();
+        engine
+          ..playOneShot(FakeClip('hit.ogg'), priority: AudioPriority.low)
+          ..playOneShot(FakeClip('hit.ogg'))
+          ..playMusic(FakeClip('theme.ogg'));
+        expect(
+          [for (final voice in engine.voices) voice.priority],
+          [AudioPriority.normal, AudioPriority.low, null, AudioPriority.high],
+        );
+      },
+    );
+  });
+
+  group('sound speed', () {
+    test('defaults to meters per second and rejects a bad value', () {
+      final (_, engine) = engineTree();
+      expect(engine.soundSpeed, 343);
+      engine.soundSpeed = 34300;
+      expect(engine.soundSpeed, 34300);
+      expect(() => engine.soundSpeed = 0, throwsArgumentError);
+      expect(() => engine.soundSpeed = double.nan, throwsArgumentError);
+    });
+
+    test('a teleport gives no velocity', () async {
+      final (root, engine) = engineTree();
+      final node = Node();
+      root.add(node);
+      final source = ClipAudioSource(asset: 'loop.ogg', autoplay: true);
+      node.addComponent(source);
+      source.mount();
+      await pump();
+      final voice = engine.voices.single;
+
+      source.tick(1 / 60);
+      // One meter in a frame is 60 m/s: a motion.
+      node.localTransform = Matrix4.translation(Vector3(1, 0, 0));
+      source.tick(1 / 60);
+      expect(voice.velocities.last.x, closeTo(60, 1e-3));
+
+      // A hundred meters in a frame is 6000 m/s: a teleport.
+      node.localTransform = Matrix4.translation(Vector3(101, 0, 0));
+      source.tick(1 / 60);
+      expect(voice.velocities.last, Vector3.zero());
+      expect(voice.positions.last, Vector3(101, 0, 0));
+
+      // The motion after it is measured from the new place.
+      node.localTransform = Matrix4.translation(Vector3(102, 0, 0));
+      source.tick(1 / 60);
+      expect(voice.velocities.last.x, closeTo(60, 1e-3));
+    });
+  });
+
   group('ClipAudioSource', () {
     test('loads its asset, honors autoplay, and syncs transforms', () async {
       final (root, engine) = engineTree();
@@ -623,6 +755,9 @@ void main() {
           'loopEnd': const DoubleValue(12.0),
           'fadeIn': const DoubleValue(0.5),
           'fadeOut': const DoubleValue(0.25),
+          'volumeVariation': const DoubleValue(0.2),
+          'pitchVariation': const DoubleValue(0.05),
+          'priority': const StringValue('high'),
           'volume': const DoubleValue(0.8),
           'rolloff': const StringValue('linear'),
           'maxDistance': const DoubleValue(42.0),
@@ -639,6 +774,9 @@ void main() {
       expect(component.loopEnd, const Duration(seconds: 12));
       expect(component.fadeIn, const Duration(milliseconds: 500));
       expect(component.fadeOut, const Duration(milliseconds: 250));
+      expect(component.volumeVariation, 0.2);
+      expect(component.pitchVariation, 0.05);
+      expect(component.priority, AudioPriority.high);
       expect(component.volume, 0.8);
       expect(component.pitch, 1.0);
       expect(component.attenuation.rolloff, AudioRolloff.linear);
@@ -665,6 +803,7 @@ void main() {
       expect((serialized.properties['loopEnd']! as DoubleValue).value, 12.0);
       expect((serialized.properties['fadeIn']! as DoubleValue).value, 0.5);
       expect((serialized.properties['fadeOut']! as DoubleValue).value, 0.25);
+      expect((serialized.properties['priority']! as StringValue).value, 'high');
     });
 
     test('audioListener realizes with no properties', () {

@@ -77,7 +77,15 @@ abstract class AudioSource extends Component {
       return;
     }
     final position = node.globalTransform.getTranslation();
-    onTransformSync(position, _velocity.derive(node, position, deltaSeconds));
+    onTransformSync(
+      position,
+      _velocity.derive(
+        node,
+        position,
+        deltaSeconds,
+        maxSpeed: _engine!.soundSpeed,
+      ),
+    );
   }
 
   /// Whether this frame's world position and velocity are needed.

@@ -4,6 +4,7 @@ import 'package:scene/scene.dart';
 import 'package:flutter_scene/src/audio/audio_attenuation.dart';
 import 'package:flutter_scene/src/audio/audio_engine.dart';
 import 'package:flutter_scene/src/audio/audio_listener.dart';
+import 'package:flutter_scene/src/audio/audio_voice.dart';
 import 'package:flutter_scene/src/audio/clip_audio_source.dart';
 import 'package:flutter_scene/src/components/component.dart';
 import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
@@ -207,6 +208,41 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
       constraints: const [Range.nonNegative(), SoftRange(0, 2)],
       get: (c) => c.pitch,
       set: (c, v) => c.pitch = v,
+    ),
+    ComponentField.number(
+      'volumeVariation',
+      defaultValue: 0.0,
+      doc: 'How much each play may lower the volume at random, 0 to 1.',
+      constraints: const [Range(0, 1)],
+      get: (c) => c.volumeVariation,
+      set: (c, v) => c.volumeVariation = v,
+    ),
+    ComponentField.number(
+      'pitchVariation',
+      defaultValue: 0.0,
+      doc: 'How far each play may move the pitch at random, 0 to 1.',
+      constraints: const [Range(0, 1)],
+      get: (c) => c.pitchVariation,
+      set: (c, v) => c.pitchVariation = v,
+    ),
+    ComponentField(
+      const ComponentPropertyDef(
+        'priority',
+        ComponentPropertyKind.string,
+        doc:
+            'What the voice gives up under load; unset lets the backend '
+            'choose.',
+        options: ['low', 'normal', 'high'],
+      ),
+      read: (c, _) {
+        final priority = c.priority;
+        return priority == null ? null : StringValue(priority.name);
+      },
+      write: (c, v, _) {
+        if (v is StringValue) {
+          c.priority = AudioPriority.values.asNameMap()[v.value];
+        }
+      },
     ),
     ComponentField.boolean(
       'positional',

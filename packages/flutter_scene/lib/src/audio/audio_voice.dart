@@ -2,6 +2,24 @@ import 'package:flutter_scene/src/audio/audio_attenuation.dart';
 import 'package:flutter_scene/src/audio/audio_bus.dart';
 import 'package:vector_math/vector_math.dart';
 
+/// What a voice gives up when the engine has more voices than it can play,
+/// or when the voice cannot be heard.
+/// {@category Audio}
+enum AudioPriority {
+  /// Expendable: ended when it cannot be heard, and may give way at the
+  /// voice limit. For short sounds that are not missed, such as a distant
+  /// impact.
+  low,
+
+  /// Waits while it cannot be heard and goes on when it can, and may give
+  /// way at the voice limit. For looping emitters, such as a torch.
+  normal,
+
+  /// Always plays, and never gives way. For music, dialogue and interface
+  /// sounds.
+  high,
+}
+
 /// One playback of an `AudioClip`, created by `AudioEngine.createVoice`.
 ///
 /// A voice is single-use. It is created paused so the caller can
@@ -91,6 +109,13 @@ abstract class AudioVoice {
   /// Swings [pitch] between [from] and [to], as [oscillateVolume] does for
   /// the volume: a vibrato or a siren.
   void oscillatePitch(double from, double to, Duration period) {}
+
+  /// What this voice gives up under load (see [AudioPriority]), or null to
+  /// let the backend choose from what the voice is: positional or flat,
+  /// looping or not.
+  ///
+  /// The default ignores it, for a backend without voice priorities.
+  set priority(AudioPriority? value) {}
 
   /// Whether the clip repeats until stopped.
   set looping(bool value);
