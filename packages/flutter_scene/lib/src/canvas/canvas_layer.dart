@@ -8,6 +8,8 @@ import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/components/camera_component.dart'
     show CameraComponent;
 import 'package:flutter_scene/src/components/component.dart';
+import 'package:flutter_scene/src/material/physically_based_material.dart'
+    show AlphaMode;
 import 'package:vector_math/vector_math.dart';
 
 /// A component that draws 2D content into its canvas layer, in the order its
@@ -75,6 +77,8 @@ class CanvasLayer extends Component {
     this.space = CanvasSpace.overlay,
     this.sceneReferred = false,
     this.depthTest = true,
+    this.alphaMode = AlphaMode.blend,
+    this.alphaCutoff = 0.5,
   });
 
   /// Where this layer draws among the others, lowest first.
@@ -106,15 +110,15 @@ class CanvasLayer extends Component {
   ///
   /// A world layer is placed by its node's full 3D transform: its content
   /// lies on the node's XY plane, faces +z, and reads correctly seen along
-  /// -z, as through a [Camera2D]. It writes no depth, so its content hides
-  /// other 2D content only by order, never 3D content. Its drawables are
-  /// limited to sprites for now.
+  /// -z, as through a [Camera2D]. How it hides and is hidden by other content
+  /// depends on its [alphaMode]. Its drawables are limited to sprites for
+  /// now.
   // TODO(canvas-world-kinds): text, shapes and paths in world layers. Their
   // vertex shaders take depth from the record and their fragments are
   // display-referred only.
-  // TODO(canvas-world-translucency): order a world layer among the 3D
-  // translucent draws as one unit by distance. It draws after all of them,
-  // so 3D glass in front of a sprite is drawn over by it.
+  // TODO(canvas-world-translucency): order a blended world layer among the
+  // 3D translucent draws as one unit by distance. It draws after all of
+  // them, so 3D glass in front of a sprite is drawn over by it.
   // TODO(canvas-world-billboard): an option to face the camera.
   CanvasSpace space;
 
@@ -131,8 +135,34 @@ class CanvasLayer extends Component {
 
   /// Whether a world layer is hidden by 3D content in front of it. False
   /// draws it over the 3D content wherever it lands, as for markers that
-  /// show through walls.
+  /// show through walls, and a cut out layer then writes no depth either.
   bool depthTest;
+
+  /// How a world layer treats alpha.
+  ///
+  /// [AlphaMode.blend] (the default) blends the layer over what is behind it,
+  /// after the 3D content's translucent draws. It writes no depth, so it
+  /// hides other 2D content only by draw order, and never hides 3D content.
+  ///
+  /// [AlphaMode.mask] cuts the layer out instead: samples whose alpha is
+  /// below [alphaCutoff] are discarded and the rest drawn opaque, with the 3D
+  /// content's opaque surfaces, writing depth. Cut out layers hide and are
+  /// hidden by 3D content and each other per pixel whatever their order, may
+  /// intersect them, show through 3D glass in front, and take depth-reading
+  /// effects such as depth of field, ambient occlusion and fog by depth. The
+  /// layer's own records still draw in order, since they share its plane.
+  /// [AlphaMode.opaque] draws every sample opaque.
+  ///
+  /// Overlay layers always blend.
+  // TODO(canvas-world-cutout-shadows): cut out layers casting shadows, drawn
+  // into the shadow passes through each light's view.
+  // TODO(canvas-world-velocity): motion vectors for cut out layers, so TAA
+  // with object motion reprojects a moving sprite rather than smearing it.
+  AlphaMode alphaMode;
+
+  /// The alpha below which a sample of an [AlphaMode.mask] layer is
+  /// discarded.
+  double alphaCutoff;
 
   /// This layer's records in draw order, rebuilt each frame.
   @internal

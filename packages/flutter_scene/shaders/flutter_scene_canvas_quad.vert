@@ -10,6 +10,9 @@ uniform CanvasInfo {
   // rather than from the record, y 1 to snap axis-aligned quads to the
   // target's pixel grid, zw the target's size in pixels.
   vec4 view_params;
+  // Maps a layer-space point (x, y, 0, 1) to its planar view depth, for a
+  // world layer drawn into the depth prepass.
+  vec4 depth_row;
 }
 canvas_info;
 
@@ -27,6 +30,9 @@ out vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
 // texture that needs premultiplying, z is 1 to sample mipmapped.
 out vec3 v_mode;
+// Planar view depth, read only by the depth prepass fragment. Declared last
+// so the other varyings keep their locations.
+out float v_view_depth;
 
 void main() {
   // Flag bits decoded arithmetically; the value is a small exact integer.
@@ -63,6 +69,7 @@ void main() {
   // blending a sample twice where it overlaps itself.
   gl_Position.z = mix(i_origin.w, gl_Position.z,
                       step(0.5, canvas_info.view_params.x));
+  v_view_depth = dot(canvas_info.depth_row, vec4(p, 0.0, 1.0));
   v_uv = mix(i_uv.xy, i_uv.zw, corner);
   v_color = i_color;
   v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),

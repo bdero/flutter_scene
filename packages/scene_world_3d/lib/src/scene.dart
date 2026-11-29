@@ -17,21 +17,22 @@ import 'package:scene_world_3d/src/geometry/winding_audit.dart'
 import 'package:scene_world_3d/src/depth_conflicts.dart'
     as depth_conflicts
     show DepthConflictReport, probeDepthConflicts;
-import 'package:scene_world_3d/src/render/compute_skinning.dart';
-import 'package:scene_world_3d/src/render/engine_compute_shaders.dart';
-import 'package:scene_world_3d/src/render/depth_raster.dart';
-import 'package:scene_world_3d/src/render/render_layers.dart';
-import 'package:scene_world_3d/src/render/near_fit.dart';
-import 'package:scene_world_3d/src/render/view_sizing.dart';
-import 'package:scene_world_3d/src/render/viewport_camera.dart';
-import 'package:scene_world_3d/src/render/projection_params.dart';
-import 'package:scene_world_3d/src/render/region_copy.dart';
-import 'package:scene_world_3d/src/render/view_group.dart';
-import 'package:scene_core/src/base/view_presenter.dart';
-import 'package:scene_world_3d/src/external_render_target.dart';
-import 'package:scene_world_3d/src/render/debug_view.dart';
-import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/render/instance_packing.dart'
+import 'package:flutter_scene/src/render/canvas_world_encoding.dart'
+    show nearestCanvasWorldDepth;
+import 'package:flutter_scene/src/render/compute_skinning.dart';
+import 'package:flutter_scene/src/render/engine_compute_shaders.dart';
+import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/render/render_layers.dart';
+import 'package:flutter_scene/src/render/near_fit.dart';
+import 'package:flutter_scene/src/render/view_sizing.dart';
+import 'package:flutter_scene/src/render/viewport_camera.dart';
+import 'package:flutter_scene/src/render/projection_params.dart';
+import 'package:flutter_scene/src/render/region_copy.dart';
+import 'package:flutter_scene/src/render/view_group.dart';
+import 'package:flutter_scene/src/external_render_target.dart';
+import 'package:flutter_scene/src/render/debug_view.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/instance_packing.dart'
     show beginRetainedInstanceFrame;
 import 'package:scene_world_3d/src/render/mip_sampling_probe.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -4467,19 +4468,29 @@ base class Scene implements SceneGraph {
       // Nearer than this the fit keeps the authored plane anyway.
       floor: projection.near / kNearFitSafety,
     );
+    // World canvas layers are no render items, but clip at the near plane
+    // all the same.
+    final canvas = nearestCanvasWorldDepth(
+      renderScene,
+      eye: camera.position,
+      forward: camera.forward,
+      viewportSize: viewportSize,
+    );
+    final canvasNearer = canvas.depth < result.depth;
+    final visibleDepth = canvasNearer ? canvas.depth : result.depth;
     final fitted = fittedNearPlane(
-      visibleDepth: result.depth,
+      visibleDepth: visibleDepth,
       authoredNear: projection.near,
       far: projection.far,
       previous: state.fitted,
     );
     state.fitted = fitted;
-    final nearestBounds = result.nearest?.worldBounds;
+    final nearestBounds = canvasNearer ? null : result.nearest?.worldBounds;
     final fit = NearPlaneFit(
       authoredNear: projection.near,
       fittedNear: fitted,
-      visibleDepth: result.depth,
-      nearestNode: result.nearest?.sourceNode,
+      visibleDepth: visibleDepth,
+      nearestNode: canvasNearer ? canvas.node : result.nearest?.sourceNode,
       nearestContainsEye:
           nearestBounds != null &&
           nearestBounds.containsVector3(camera.position),

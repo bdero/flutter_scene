@@ -64,7 +64,10 @@ extension ScenePick2D on Scene {
   /// Layers are tested in reverse draw order and each layer's content in
   /// reverse sort order, through the transforms they draw with, so the
   /// first hit is what shows on top. Overlay layers come first, then world
-  /// layers seen through [camera] (the scene's camera when null). Hidden
+  /// layers seen through [camera] (the scene's camera when null), in the
+  /// order they show at that pixel, depth tested against each other where
+  /// they are cut out (see [CanvasLayer.alphaMode]), and then the ones they
+  /// hide. A cut out drawable's transparent pixels still pick. Hidden
   /// subtrees, nodes with [Node.raycastable] off, and nodes [where] rejects
   /// are skipped. 3D content in front of a world layer does not stop a
   /// pick.
@@ -81,7 +84,6 @@ extension ScenePick2D on Scene {
 final Matrix4 _view = Matrix4.zero();
 final Matrix4 _layerInverse = Matrix4.zero();
 final Matrix4 _toLayer = Matrix4.zero();
-final List<CanvasLayerView> _worldViews = [];
 
 /// The 2D drawables of [renderScene] under [position], topmost first, at
 /// most [limit] of them (see [ScenePick2D.pick2DAll]).
@@ -107,33 +109,90 @@ List<CanvasHit> pickCanvas(
     canvasViewTransform(_view, view, viewSize);
     if (_pickLayer(view, clipX, clipY, where, limit, hits)) return hits;
   }
-  // World layers draw before every overlay, display-referred ones after the
-  // scene-referred ones, each set in its own order.
   final viewCamera = camera ?? renderScene.primaryCamera;
   if (viewCamera == null) return hits;
   final viewProjection = viewCamera.getViewTransform(viewSize);
+  final eye = viewCamera.position;
   final forward = viewCamera.forward.normalized();
-  for (final sceneReferred in [false, true]) {
-    final world = _worldViews
-      ..clear()
-      ..addAll(
-        canvas.worldLayersInDrawOrder(
-          sceneReferred: sceneReferred,
-          eye: viewCamera.position,
-          forward: forward,
-        ),
-      );
-    for (var v = world.length - 1; v >= 0; v--) {
-      final view = world[v];
-      canvasWorldTransform(_view, view, viewProjection, viewportSize: viewSize);
-      if (_pickLayer(view, clipX, clipY, where, limit, hits)) {
-        world.clear();
-        return hits;
+  // World layers draw before every overlay. To find which shows on top, the
+  // layers hit replay their draws at the picked pixel in the order the
+  // passes run them (scene-referred before display-referred, cut out before
+  // blended), each landing over what it passes the depth test against. A
+  // cut out layer covers what is under it and writes its depth.
+  final shown = <(List<CanvasHit>, double)>[];
+  final covered = <(List<CanvasHit>, double)>[];
+  var nearest = double.infinity;
+  for (final sceneReferred in const [true, false]) {
+    for (final cutout in const [true, false]) {
+      for (final view in canvas.worldLayersInDrawOrder(
+        sceneReferred: sceneReferred,
+        cutout: cutout,
+        eye: eye,
+        forward: forward,
+        from: views,
+      )) {
+        canvasWorldTransform(
+          _view,
+          view,
+          viewProjection,
+          viewportSize: viewSize,
+        );
+        final layerHits = <CanvasHit>[];
+        _pickLayer(view, clipX, clipY, where, null, layerHits);
+        if (layerHits.isEmpty) continue;
+        final depth = _rayDepth(view, viewSize, eye, forward, layerHits.first);
+        if (view.depthTest && depth > nearest) {
+          covered.add((layerHits, depth));
+          continue;
+        }
+        if (cutout) {
+          covered.addAll(shown);
+          shown.clear();
+          if (view.depthTest) nearest = depth;
+        }
+        shown.add((layerHits, depth));
       }
     }
-    world.clear();
+  }
+  // Nearest first, keeping draw order among equal depths.
+  for (var i = 1; i < covered.length; i++) {
+    final entry = covered[i];
+    var j = i - 1;
+    while (j >= 0 && covered[j].$2 > entry.$2) {
+      covered[j + 1] = covered[j];
+      j--;
+    }
+    covered[j + 1] = entry;
+  }
+  for (final (layerHits, _) in [...shown.reversed, ...covered]) {
+    for (final hit in layerHits) {
+      hits.add(hit);
+      if (limit != null && hits.length >= limit) return hits;
+    }
   }
   return hits;
+}
+
+final Matrix4 _toWorld = Matrix4.zero();
+
+// The depth along [forward] from [eye] of [hit], in world [view] seen in a
+// view [viewSize] large.
+double _rayDepth(
+  CanvasLayerView view,
+  ui.Size viewSize,
+  Vector3 eye,
+  Vector3 forward,
+  CanvasHit hit,
+) {
+  canvasLayerToWorld(_toWorld, view, viewportSize: viewSize);
+  final m = _toWorld.storage;
+  final p = hit.layerPosition;
+  final x = m[0] * p.x + m[4] * p.y + m[12];
+  final y = m[1] * p.x + m[5] * p.y + m[13];
+  final z = m[2] * p.x + m[6] * p.y + m[14];
+  return (x - eye.x) * forward.x +
+      (y - eye.y) * forward.y +
+      (z - eye.z) * forward.z;
 }
 
 // Adds [view]'s drawables under clip point ([clipX], [clipY]) through

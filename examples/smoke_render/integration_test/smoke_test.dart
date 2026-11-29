@@ -2276,6 +2276,265 @@ void main() {
     expect(mismatches, isEmpty);
   });
 
+  // Cut out world layers write depth, so they hide and are hidden per pixel
+  // whatever their order, show through 3D glass in front of them, and join
+  // the depth prepass, where a blended layer takes the backdrop's depth.
+  // Runs alone with SMOKE_ONLY=canvas_cutout.
+  testWidgets('cut out world layers write depth', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_cutout')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    final white = _solidTexture(255, 255, 255);
+    // Opaque teal on the left, transparent on the right.
+    final half =
+        gpu_shim.gpuContext.createTexture(
+          gpu_shim.StorageMode.hostVisible,
+          2,
+          1,
+          format: gpu_shim.PixelFormat.r8g8b8a8UNormInt,
+        )..overwrite(
+          ByteData.sublistView(
+            Uint8List.fromList([40, 170, 160, 255, 0, 0, 0, 0]),
+          ),
+        );
+    const red = Color(0xFFD23C32);
+    const blue = Color(0xFF3250D2);
+    const orange = Color(0xFFE6963C);
+    const cyan = Color(0xFF3CC8DC);
+    const green = Color(0xFF50B43C);
+    const gray = Color(0xFF808080);
+    const yellow = Color(0xFFDCC828);
+    const purple = Color(0xFF7832B4);
+    const teal = Color(0xFF28AAA0);
+    const glass = Color(0x80F0F0F0);
+    const black = Color(0xFF000000);
+
+    Node2D sprite(Color color, double w, double h, {gpu_shim.Texture? image}) =>
+        Node2D()..addComponent(
+          Sprite2D(
+            image ?? white,
+            size: vm.Vector2(w, h),
+            color: image == null
+                ? vm.Vector4(color.r, color.g, color.b, 1)
+                : vm.Vector4.all(1),
+            filter: CanvasFilter.nearest,
+          ),
+        );
+    // A world layer placed by [transform].
+    Node layer(
+      vm.Matrix4 transform,
+      List<Node2D> sprites, {
+      bool sceneReferred = true,
+      AlphaMode alphaMode = AlphaMode.mask,
+    }) => Node(localTransform: transform)
+      ..addComponent(
+        CanvasLayer(
+          space: CanvasSpace.world,
+          sceneReferred: sceneReferred,
+          alphaMode: alphaMode,
+        ),
+      )
+      ..addAll(sprites);
+    vm.Matrix4 place(double x, double y, double z) =>
+        vm.Matrix4.translationValues(x, y, z);
+    const turn = 35 * vm.degrees2Radians;
+    const tilt = -0.8;
+    final turned = [
+      for (final angle in [turn, -turn])
+        for (final x in [-1.3, 1.3]) place(x, 1.5, 0)..rotateY(angle),
+    ];
+    final tilted = place(-1.3, -1.6, 0)..rotateX(tilt);
+
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    for (final node in [
+      // Two scene-referred layers crossing, each nearer on one side. Mounted
+      // so draw order alone would put red on top on both.
+      layer(turned[2], [sprite(blue, 1.6, 0.6)]),
+      layer(turned[0], [sprite(red, 1.6, 0.6)]),
+      // A display-referred layer crossing a scene-referred one. It is
+      // composited after it, yet hidden where it is behind.
+      layer(turned[1], [sprite(orange, 1.6, 0.6)], sceneReferred: false),
+      layer(turned[3], [sprite(cyan, 1.6, 0.6)]),
+      // 3D glass in front of a cut out sprite.
+      layer(place(-1.3, 0, 0), [sprite(green, 1.4, 0.8)]),
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(0.5, 0.5, 0.1)),
+          UnlitMaterial()
+            ..alphaMode = AlphaMode.blend
+            ..setBaseColor(glass),
+        ),
+      )..position = vm.Vector3(-1.3, 0, 1),
+      // A blended layer seen through a cut out sprite's transparent half.
+      layer(
+        place(1.3, 0, -1),
+        [sprite(gray, 1.8, 0.8)],
+        sceneReferred: false,
+        alphaMode: AlphaMode.blend,
+      ),
+      layer(place(1.3, 0, 0), [sprite(teal, 1.4, 0.5, image: half)]),
+      // Overlapping records in one tilted layer keep their order.
+      layer(tilted, [sprite(yellow, 1.8, 0.9), sprite(purple, 0.9, 0.45)]),
+      // An opaque layer draws its transparent half black.
+      layer(place(1.3, -1.6, 0), [
+        sprite(teal, 1.4, 0.5, image: half),
+      ], alphaMode: AlphaMode.opaque),
+    ]) {
+      scene.add(node);
+    }
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 0, 8),
+      target: vm.Vector3.zero(),
+    );
+
+    double toLinear(double c) => c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+    double toSrgb(double c) =>
+        c <= 0.0031308 ? c * 12.92 : 1.055 * math.pow(c, 1 / 2.4) - 0.055;
+    (int, int, int) bytes(Color c) =>
+        ((c.r * 255).round(), (c.g * 255).round(), (c.b * 255).round());
+    int over(double front, double back) =>
+        (toSrgb(glass.a * toLinear(front) + (1 - glass.a) * toLinear(back)) *
+                255)
+            .round();
+
+    final mismatches = <String>[];
+    final report = <String>[];
+    ByteData rgba;
+    int width;
+    int height;
+    (rgba, width, height) = await _captureView(tester, scene, camera: camera);
+    var viewProjection = camera.getViewTransform(
+      ui.Size(width.toDouble(), height.toDouble()),
+    );
+    // The color at the pixel layer point ([x], [y]) of a layer placed by
+    // [transform] lands on.
+    (int, int, int) at(vm.Matrix4 transform, double x, double y) {
+      final clip = viewProjection
+          .multiplied(transform)
+          .transform(vm.Vector4(x, y, 0, 1));
+      final px = ((clip.x / clip.w + 1) / 2 * width).floor();
+      final py = ((1 - clip.y / clip.w) / 2 * height).floor();
+      final o = (py * width + px) * 4;
+      return (rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2));
+    }
+
+    bool close((int, int, int) a, (int, int, int) b, [int within = 4]) =>
+        (a.$1 - b.$1).abs() <= within &&
+        (a.$2 - b.$2).abs() <= within &&
+        (a.$3 - b.$3).abs() <= within;
+    void check(String what, (int, int, int) got, (int, int, int) want) {
+      report.add('$what $got');
+      if (!close(got, want)) mismatches.add('$what: $got not $want');
+    }
+
+    check('red near', at(turned[0], -0.55, 0), bytes(red));
+    check('blue near', at(turned[2], 0.55, 0), bytes(blue));
+    check('orange near', at(turned[1], -0.55, 0), bytes(orange));
+    check('cyan near', at(turned[3], 0.55, 0), bytes(cyan));
+    check('green', at(place(-1.3, 0, 0), 0.55, 0), bytes(green));
+    check('glass', at(place(-1.3, 0, 1), 0, 0), (
+      over(glass.r, green.r),
+      over(glass.g, green.g),
+      over(glass.b, green.b),
+    ));
+    check('teal', at(place(1.3, 0, 0), -0.35, 0), bytes(teal));
+    check('cut away', at(place(1.3, 0, 0), 0.35, 0), bytes(gray));
+    check('opaque teal', at(place(1.3, -1.6, 0), -0.35, 0), bytes(teal));
+    check('opaque black', at(place(1.3, -1.6, 0), 0.35, 0), bytes(black));
+    check('yellow', at(tilted, 0.75, 0), bytes(yellow));
+    // Every pixel inside the purple record, which shares its plane with the
+    // yellow one under it.
+    var purpleSamples = 0;
+    var notPurple = 0;
+    for (var i = 0; i <= 40; i++) {
+      for (var j = 0; j <= 20; j++) {
+        purpleSamples++;
+        final got = at(tilted, (i / 40 - 0.5) * 0.8, (j / 20 - 0.5) * 0.36);
+        if (!close(got, bytes(purple))) notPurple++;
+      }
+    }
+    report.add('not purple $notPurple of $purpleSamples');
+    if (notPurple > 0) mismatches.add('$notPurple samples not purple');
+
+    // Depth of field reads the depth prepass: a cut out layer in focus stays
+    // sharp before a blurred backdrop, while a blended one beside it takes
+    // the backdrop's depth and blurs with it. The backdrop is the only 3D
+    // content, far behind the sprites, so they also show that world layers
+    // bound the fitted near plane.
+    final dof = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    dof.depthOfField
+      ..enabled = true
+      ..focusDistance = 8
+      ..fStop = 1.0
+      ..blurScale = 40;
+    for (var i = -8; i < 8; i++) {
+      dof.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(2, 60, 0.2)),
+            UnlitMaterial()..setBaseColor(
+              i.isEven ? const Color(0xFFF0F0F0) : const Color(0xFF1E1E1E),
+            ),
+          ),
+        )..position = vm.Vector3(i * 2 + 1, 0, -25),
+      );
+    }
+    final sharp = place(-1.2, 0, 0);
+    final soft = place(1.2, 0, 0);
+    dof
+      ..add(layer(sharp, [sprite(orange, 1.6, 1.6)]))
+      ..add(
+        layer(soft, [sprite(orange, 1.6, 1.6)], alphaMode: AlphaMode.blend),
+      );
+    (rgba, width, height) = await _captureView(tester, dof, camera: camera);
+    viewProjection = camera.getViewTransform(
+      ui.Size(width.toDouble(), height.toDouble()),
+    );
+    // The largest channel difference from orange six pixels inside the
+    // sprite's left and right edges and at its center.
+    int blur(vm.Matrix4 transform) {
+      final inset =
+          6 / (height / (2 * 8 * math.tan(22.5 * vm.degrees2Radians)));
+      var worst = 0;
+      for (final x in [-0.8 + inset, 0.0, 0.8 - inset]) {
+        final got = at(transform, x, 0);
+        final want = bytes(orange);
+        worst = math.max(worst, (got.$1 - want.$1).abs());
+        worst = math.max(worst, (got.$2 - want.$2).abs());
+        worst = math.max(worst, (got.$3 - want.$3).abs());
+      }
+      return worst;
+    }
+
+    final sharpBlur = blur(sharp);
+    final softBlur = blur(soft);
+    report.add('dof cut out $sharpBlur blended $softBlur');
+    if (sharpBlur > 6) mismatches.add('cut out sprite blurred by $sharpBlur');
+    if (softBlur < 30) {
+      mismatches.add('blended control blurred only $softBlur');
+    }
+    debugPrint(
+      'SMOKE canvas_cutout: ${report.join(', ')} '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   testWidgets('pixel snapping moves 2D and 3D content in whole pixels', (
     tester,
   ) async {

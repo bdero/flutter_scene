@@ -9,13 +9,6 @@ precision highp float;
 
 out vec4 frag_color;
 
-vec3 SrgbToLinear(vec3 c) {
-  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)),
-             greaterThan(c, vec3(0.04045)));
-}
-
 void main() {
-  vec4 color = CanvasQuadColor();
-  vec3 straight = color.a > 0.0 ? color.rgb / color.a : vec3(0.0);
-  frag_color = vec4(SrgbToLinear(straight) * color.a, color.a);
+  frag_color = CanvasQuadLinear(CanvasQuadColor());
 }

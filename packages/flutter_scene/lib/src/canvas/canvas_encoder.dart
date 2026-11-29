@@ -212,6 +212,39 @@ final VertexLayoutDescriptor kCanvasGlyphLayout = VertexLayoutDescriptor(
   ],
 );
 
+/// How [CanvasEncoder.encode] draws a layer placed in the 3D world. Reused
+/// across draws; callers set every field they rely on.
+final class CanvasWorldDraw {
+  /// The test against the pass's depth.
+  gpu.CompareFunction depthCompare = gpu.CompareFunction.always;
+
+  /// Whether samples write depth.
+  bool depthWrite = false;
+
+  /// Whether samples write color. False draws depth alone.
+  bool colorWrite = true;
+
+  /// Whether colors decode to linear light, for a pass drawn before tone
+  /// mapping.
+  bool sceneReferred = false;
+
+  /// The alpha below which a sample is discarded, the rest drawn opaque, or
+  /// null to blend.
+  double? alphaCutoff;
+
+  /// Whether to write the depth prepass's planar view depth, normal and
+  /// roughness (see [depthRow] and [depthNormal]) instead of color, unblended.
+  /// Needs [alphaCutoff].
+  bool linearDepth = false;
+
+  /// Maps a layer-space point (x, y, 0, 1) to its planar view depth.
+  final vm.Vector4 depthRow = vm.Vector4.zero();
+
+  /// The layer's eye-facing view-space normal, octahedral encoded, in xy, and
+  /// its roughness in z.
+  final vm.Vector3 depthNormal = vm.Vector3.zero();
+}
+
 /// Encodes a [QuadRecordList] into a render pass, one instanced draw per
 /// run, in painter order.
 ///
@@ -227,6 +260,12 @@ final class CanvasEncoder {
   static gpu.Shader get _fragmentShader => _library['CanvasQuadFragment']!;
   static gpu.Shader get _sceneFragmentShader =>
       _library['CanvasQuadSceneFragment']!;
+  static gpu.Shader get _cutoutFragmentShader =>
+      _library['CanvasQuadCutoutFragment']!;
+  static gpu.Shader get _sceneCutoutFragmentShader =>
+      _library['CanvasQuadSceneCutoutFragment']!;
+  static gpu.Shader get _depthFragmentShader =>
+      _library['CanvasQuadDepthFragment']!;
   static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       _library['CanvasShapeFragment']!;
@@ -288,7 +327,8 @@ final class CanvasEncoder {
     BitmapGlyphCache.instance.flush();
   }
 
-  final Float32List _viewScratch = Float32List(20);
+  final Float32List _viewScratch = Float32List(24);
+  final Float32List _cutoutScratch = Float32List(4);
   final Float32List _textScratch = Float32List(4);
   final Float32List _shapeScratch = Float32List(20);
 
@@ -296,16 +336,13 @@ final class CanvasEncoder {
   /// [targetHeight] pixels, mapping layer space to clip space through
   /// [viewTransform].
   ///
-  /// [inWorld] draws a layer placed in the 3D world: each sample takes its
-  /// projected depth and is tested against the pass's depth with
-  /// [depthCompare], and only quad records draw. [pixelSnap] snaps the
-  /// corners of axis-aligned quads to the target's pixel grid, and
-  /// [sceneReferred] decodes their colors to linear light for a pass drawn
-  /// before tone mapping.
+  /// [world] draws a layer placed in the 3D world as it describes: each
+  /// sample takes its projected depth, and only quad records draw.
+  /// [pixelSnap] snaps the corners of axis-aligned quads to the pixel grid of
+  /// a target [pixelGrid] large (by default the target's own).
   ///
-  /// Clears the pass's bindings first. Leaves blending enabled and the
-  /// scissor set to the last run's, so a caller drawing more afterwards sets
-  /// its own state.
+  /// Clears the pass's bindings first. Leaves the scissor set to the last
+  /// run's, so a caller drawing more afterwards sets its own state.
   void encode(
     gpu.RenderPass pass,
     QuadRecordList records, {
@@ -313,21 +350,39 @@ final class CanvasEncoder {
     required int targetWidth,
     required int targetHeight,
     required TransientWriter uniforms,
-    bool inWorld = false,
-    gpu.CompareFunction depthCompare = gpu.CompareFunction.always,
+    CanvasWorldDraw? world,
     bool pixelSnap = false,
-    bool sceneReferred = false,
+    ui.Size? pixelGrid,
   }) {
     if (records.isEmpty) return;
-    assert(inWorld || !sceneReferred, 'Only a world layer is scene-referred.');
-    final quadFragment = sceneReferred ? _sceneFragmentShader : _fragmentShader;
+    final inWorld = world != null;
+    final cutout = world?.alphaCutoff;
+    final linearDepth = world?.linearDepth ?? false;
+    assert(!linearDepth || cutout != null, 'Only a cutout layer has depth.');
+    final quadFragment = linearDepth
+        ? _depthFragmentShader
+        : switch ((world?.sceneReferred ?? false, cutout != null)) {
+            (false, false) => _fragmentShader,
+            (true, false) => _sceneFragmentShader,
+            (false, true) => _cutoutFragmentShader,
+            (true, true) => _sceneCutoutFragmentShader,
+          };
+    if (cutout != null) {
+      _cutoutScratch[0] = cutout;
+      _cutoutScratch.setAll(1, world!.depthNormal.storage);
+    }
     // The pass may hold another draw's bindings in the slots these shaders
     // use, and a stale one can win over the run's.
     pass.clearBindings();
     pass.setCullMode(gpu.CullMode.none);
-    pass.setDepthWriteEnable(false);
-    pass.setDepthCompareOperation(depthCompare);
-    pass.setColorBlendEnable(true);
+    pass.setDepthWriteEnable(world?.depthWrite ?? false);
+    pass.setDepthCompareOperation(
+      world?.depthCompare ?? gpu.CompareFunction.always,
+    );
+    // Some backends cannot blend the prepass's float target. A depth-only
+    // draw keeps the color by blending in nothing.
+    pass.setColorBlendEnable(!linearDepth);
+    final keepColor = !(world?.colorWrite ?? true);
 
     final all = instanceTransients.emplaceTyped(
       Float32List.sublistView(
@@ -363,8 +418,9 @@ final class CanvasEncoder {
           uniforms,
           records,
           quadFragment: quadFragment,
-          inWorld: inWorld,
+          world: world,
           pixelSnap: pixelSnap,
+          pixelGrid: pixelGrid,
         );
         boundKind = run.kind;
         boundTexture = null;
@@ -414,7 +470,9 @@ final class CanvasEncoder {
       }
       final blending = run.blending;
       // Unsupported modes never reach a list; DrawList2D rejects them.
-      final equation = blending != null
+      final equation = keepColor
+          ? _keepDestination
+          : blending != null
           ? blendEquationFor(blending)
           : canvasBlendEquation(run.blendMode)!;
       if (!identical(equation, boundEquation)) {
@@ -469,8 +527,9 @@ final class CanvasEncoder {
     TransientWriter uniforms,
     QuadRecordList records, {
     required gpu.Shader quadFragment,
-    required bool inWorld,
+    required CanvasWorldDraw? world,
     required bool pixelSnap,
+    required ui.Size? pixelGrid,
   }) {
     final (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
@@ -523,14 +582,21 @@ final class CanvasEncoder {
     if (kind == CanvasRecordKind.quad || kind == CanvasRecordKind.textAtlas) {
       _viewScratch
         ..setAll(0, viewTransform.storage)
-        ..[16] = inWorld ? 1 : 0
+        ..[16] = world != null ? 1 : 0
         ..[17] = pixelSnap ? 1 : 0
-        ..[18] = targetWidth.toDouble()
-        ..[19] = targetHeight.toDouble();
+        ..[18] = pixelGrid?.width ?? targetWidth.toDouble()
+        ..[19] = pixelGrid?.height ?? targetHeight.toDouble()
+        ..setAll(20, (world?.depthRow ?? _noDepthRow).storage);
       pass.bindUniform(
         vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_viewScratch)),
       );
+      if (kind == CanvasRecordKind.quad && world?.alphaCutoff != null) {
+        pass.bindUniform(
+          fragmentShader.cachedUniformSlot('CutoutInfo'),
+          uniforms.emplace(scratchBytesOf(_cutoutScratch)),
+        );
+      }
     } else {
       _shapeScratch
         ..setAll(0, viewTransform.storage)
@@ -544,6 +610,15 @@ final class CanvasEncoder {
       );
     }
   }
+
+  static final vm.Vector4 _noDepthRow = vm.Vector4.zero();
+
+  // Adds nothing to the destination, for a draw that writes depth alone.
+  static final gpu.ColorBlendEquation _keepDestination = _equation(
+    gpu.BlendFactor.zero,
+    gpu.BlendFactor.one,
+    ui.BlendMode.dst,
+  );
 
   // The run's layer-space scissor mapped to target pixels. Clip space is
   // y-up and targets are stored top-down, so clip y = 1 is row 0.

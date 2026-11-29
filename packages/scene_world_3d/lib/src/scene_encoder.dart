@@ -2766,22 +2766,7 @@ base class SceneEncoder {
 
     if (translucentPass != null) {
       _renderPass = translucentPass;
-      _boundPipeline = null;
-      _boundMaterial = null;
-      _boundMaterialVertex = null;
-      _boundFrameInfoShader = null;
-      _boundFrameInfoDepthBias = double.nan;
-      _boundFrameInfoDepthKey = -1;
-      _boundMaterialFade = double.nan;
-      _boundMaterialLightOffset = -1;
-      _boundMaterialLightCount = -1;
-      _boundMaterialLightChannelMask = -1;
-      _boundMaterialModelScaleX = double.nan;
-      _boundMaterialModelScaleY = double.nan;
-      _boundMaterialModelScaleZ = double.nan;
-      _boundWindingOrder = null;
-      _boundPrimitiveType = null;
-      EngineLightingUniforms.invalidateBindMemo();
+      invalidateBoundState();
     }
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
@@ -2840,6 +2825,28 @@ base class SceneEncoder {
     }
   }
 
+  /// Forgets what this encoder last bound, so its next draw rebinds
+  /// everything. Call after drawing into its pass with anything else, which
+  /// replaces those bindings.
+  void invalidateBoundState() {
+    _boundPipeline = null;
+    _boundMaterial = null;
+    _boundMaterialVertex = null;
+    _boundFrameInfoShader = null;
+    _boundFrameInfoDepthBias = double.nan;
+    _boundFrameInfoDepthKey = -1;
+    _boundMaterialFade = double.nan;
+    _boundMaterialLightOffset = -1;
+    _boundMaterialLightCount = -1;
+    _boundMaterialLightChannelMask = -1;
+    _boundMaterialModelScaleX = double.nan;
+    _boundMaterialModelScaleY = double.nan;
+    _boundMaterialModelScaleZ = double.nan;
+    _boundWindingOrder = null;
+    _boundPrimitiveType = null;
+    EngineLightingUniforms.invalidateBindMemo();
+  }
+
   /// Emits only the translucent phase (see [flush]).
   void flushTranslucent({gpu.RenderPass? translucentPass}) {
     var pass = translucentPass;
@@ -2866,22 +2873,7 @@ base class SceneEncoder {
     _displayReferredRecords.sort(_backToFront);
 
     _renderPass = pass;
-    _boundPipeline = null;
-    _boundMaterial = null;
-    _boundMaterialVertex = null;
-    _boundFrameInfoShader = null;
-    _boundFrameInfoDepthBias = double.nan;
-    _boundFrameInfoDepthKey = -1;
-    _boundMaterialFade = double.nan;
-    _boundMaterialLightOffset = -1;
-    _boundMaterialLightCount = -1;
-    _boundMaterialLightChannelMask = -1;
-    _boundMaterialModelScaleX = double.nan;
-    _boundMaterialModelScaleY = double.nan;
-    _boundMaterialModelScaleZ = double.nan;
-    _boundWindingOrder = null;
-    _boundPrimitiveType = null;
-    EngineLightingUniforms.invalidateBindMemo();
+    invalidateBoundState();
 
     _renderPass.setDepthWriteEnable(false);
     _renderPass.setColorBlendEnable(true);

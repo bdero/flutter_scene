@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/canvas/canvas_layer.dart';
 import 'package:flutter_scene/src/canvas/node_2d.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/material/physically_based_material.dart'
+    show AlphaMode;
 import 'package:flutter_scene/src/node.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -210,13 +212,16 @@ final class CanvasRegistry {
   );
 
   /// Whether some drawable draws in a world layer of the given color
-  /// contract.
-  bool hasWorldContent({required bool sceneReferred}) => _hasContent(
-    (layer) =>
-        layer != null &&
-        layer.space == CanvasSpace.world &&
-        layer.sceneReferred == sceneReferred,
-  );
+  /// contract, and when [cutout] is given, one that is cut out (see
+  /// [CanvasLayer.alphaMode]) or one that blends.
+  bool hasWorldContent({required bool sceneReferred, bool? cutout}) =>
+      _hasContent(
+        (layer) =>
+            layer != null &&
+            layer.space == CanvasSpace.world &&
+            layer.sceneReferred == sceneReferred &&
+            (cutout == null || (layer.alphaMode != AlphaMode.blend) == cutout),
+      );
 
   // Whether some drawable's nearest layer (null for the implicit one)
   // passes [test], skipping layers that are unmounted or hidden.
@@ -292,7 +297,8 @@ final class CanvasRegistry {
           ..camera = current
           ..space = CanvasSpace.overlay
           ..sceneReferred = false
-          ..depthTest = false,
+          ..depthTest = false
+          ..alphaCutoff = null,
       );
     }
 
@@ -310,7 +316,14 @@ final class CanvasRegistry {
           ..space = layer.space
           ..sceneReferred =
               layer.space == CanvasSpace.world && layer.sceneReferred
-          ..depthTest = layer.space == CanvasSpace.world && layer.depthTest,
+          ..depthTest = layer.space == CanvasSpace.world && layer.depthTest
+          ..alphaCutoff = layer.space != CanvasSpace.world
+              ? null
+              : switch (layer.alphaMode) {
+                  AlphaMode.blend => null,
+                  AlphaMode.mask => layer.alphaCutoff,
+                  AlphaMode.opaque => 0.0,
+                },
       );
     }
     if (!implicitAdded) addImplicit();
@@ -322,19 +335,24 @@ final class CanvasRegistry {
   final List<double> _worldDepths = [];
 
   /// The world layers of one color contract to draw for an eye at [eye]
-  /// looking along [forward], in draw order: by [CanvasLayer.layer], then
-  /// farthest first by their node's depth along [forward], then mount order.
-  /// The list is reused by the next call, and by [layersInDrawOrder].
+  /// looking along [forward], cut out ones when [cutout] is set and blended
+  /// ones otherwise, in draw order: by [CanvasLayer.layer], then farthest
+  /// first by their node's depth along [forward], then mount order. The list
+  /// is reused by the next call. Its views come [from] a list
+  /// [layersInDrawOrder] returned, by default a new one, which reuses them.
   List<CanvasLayerView> worldLayersInDrawOrder({
     required bool sceneReferred,
+    bool cutout = false,
     required Vector3 eye,
     required Vector3 forward,
+    List<CanvasLayerView>? from,
   }) {
     final world = _world..clear();
     final depths = _worldDepths..clear();
-    for (final view in layersInDrawOrder()) {
+    for (final view in from ?? layersInDrawOrder()) {
       if (view.space != CanvasSpace.world ||
-          view.sceneReferred != sceneReferred) {
+          view.sceneReferred != sceneReferred ||
+          (view.alphaCutoff != null) != cutout) {
         continue;
       }
       final m = view.root.globalTransform.storage;
@@ -421,6 +439,10 @@ final class CanvasLayerView {
   /// Whether a world layer is depth tested against the 3D content.
   bool depthTest = false;
 
+  /// The alpha below which a cut out world layer discards a sample, or null
+  /// for a layer that blends.
+  double? alphaCutoff;
+
   static final Matrix4 _toLayer = Matrix4.zero();
   static final Matrix4 _layerInverse = Matrix4.zero();
 
@@ -481,10 +503,7 @@ void canvasViewTransform(
 }
 
 /// Writes into [out] the map from world [view]'s layer space to clip space
-/// through [viewProjection]: the layer's own transform, then the part of its
-/// 2D camera's offset it does not follow, then [viewProjection]. The camera's
-/// center is the one it shows in a view [viewportSize] logical pixels large
-/// drawn into a [targetSize] pixel target (see [Camera2D.viewCenter]).
+/// through [viewProjection]: [canvasLayerToWorld], then [viewProjection].
 @internal
 void canvasWorldTransform(
   Matrix4 out,
@@ -492,8 +511,33 @@ void canvasWorldTransform(
   Matrix4 viewProjection, {
   required ui.Size viewportSize,
   ui.Size? targetSize,
-}) {
-  out.setFrom(viewProjection);
+}) => _placeWorldLayer(
+  out..setFrom(viewProjection),
+  view,
+  viewportSize,
+  targetSize,
+);
+
+/// Writes into [out] the map from world [view]'s layer space to world space:
+/// the layer's own transform, then the part of its 2D camera's offset it does
+/// not follow. The camera's center is the one it shows in a view
+/// [viewportSize] logical pixels large drawn into a [targetSize] pixel target
+/// (see [Camera2D.viewCenter]).
+@internal
+void canvasLayerToWorld(
+  Matrix4 out,
+  CanvasLayerView view, {
+  required ui.Size viewportSize,
+  ui.Size? targetSize,
+}) => _placeWorldLayer(out..setIdentity(), view, viewportSize, targetSize);
+
+// Multiplies [view]'s layer-to-world map into [out].
+void _placeWorldLayer(
+  Matrix4 out,
+  CanvasLayerView view,
+  ui.Size viewportSize,
+  ui.Size? targetSize,
+) {
   final camera = view.camera;
   final unfollowed = 1 - view.followFactor;
   if (camera != null && camera.isAttached && unfollowed != 0) {

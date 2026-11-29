@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 import 'dart:math' as math;
 
-import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_world_3d/src/render/viewport_camera.dart';
-import 'package:scene_world_3d/src/render/depth_raster.dart';
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
-import 'package:scene_world_3d/src/mesh_draw.dart';
-import 'package:scene_world_3d/src/render/instance_packing.dart';
-import 'package:scene_world_3d/src/render/mesh_draw_selection.dart';
+import 'package:flutter_scene/src/render/canvas_world_encoding.dart';
+import 'package:flutter_scene/src/render/viewport_camera.dart';
+import 'package:flutter_scene/src/render/depth_raster.dart';
+import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
+import 'package:flutter_scene/src/mesh_draw.dart';
+import 'package:flutter_scene/src/render/instance_packing.dart';
+import 'package:flutter_scene/src/render/mesh_draw_selection.dart';
 
 import 'package:scene_world_3d/src/geometry/vertex_layout.dart'
     show VertexLayoutDescriptor;
@@ -312,7 +312,16 @@ class DepthPrepass extends RenderGraphPass {
     );
     encoder.addPreculled(regularItems);
     encoder.flush();
-    context.finishCommandBuffer(commandBuffer);
+    encodeCanvasWorldLinearDepth(
+      renderPass,
+      renderScene: _renderScene,
+      camera: _camera,
+      viewProjection:
+          _cameraTransform ?? rasterViewTransformOf(_camera, _dimensions),
+      targetSize: _dimensions,
+      uniforms: context.transientsBuffer,
+    );
+    rendererSubmissions.submit(commandBuffer);
 
     context.blackboard.set(kLinearDepthBlackboardKey, linearDepth);
     if (storeDepthStencil) {
