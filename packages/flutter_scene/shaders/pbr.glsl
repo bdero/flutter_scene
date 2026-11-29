@@ -93,16 +93,28 @@ float GeometrySmith(vec3 normal, vec3 camera_normal, vec3 light_normal,
 }
 
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
-// Estevez/Kulla Charlie sheen distribution and fitted visibility.
+// Estevez/Kulla Charlie sheen distribution, directional albedo, and visibility.
 float DistributionCharlie(float roughness, float n_dot_h) {
   // Keep the reciprocal exponent inside mediump range on mobile fragment
   // stages.
   float alpha = max(roughness * roughness,
                     kMinRoughness * kMinRoughness);
   float inv_alpha = 1.0 / alpha;
-  float sin2 = max(1.0 - n_dot_h * n_dot_h, 0.0);
+  float sin2 = max(1.0 - n_dot_h * n_dot_h, 0.0078125);
   return (2.0 + inv_alpha) * pow(sin2, inv_alpha * 0.5) /
          (2.0 * kPi);
+}
+
+// Analytical directional albedo E(cosTheta, roughness) of the Charlie sheen
+// BRDF (Estevez and Kulla 2017). Attenuates the underlying base layer so the
+// sheen coat conserves energy on both direct and indirect lighting.
+float SheenDirectionalAlbedo(float n_dot_v, float roughness) {
+  float r = clamp(roughness, kMinRoughness, 1.0);
+  float r2 = r * r;
+  float r_inv = 1.0 / (r + 0.1);
+  float a = -1.9362 + 1.0678 * r + 0.4573 * r2 - 0.8469 * r_inv;
+  float b = -0.6014 + 0.5538 * r - 0.4670 * r2 - 0.1255 * r_inv;
+  return clamp(exp(a * clamp(n_dot_v, 0.0, 1.0) + b), 0.0, 1.0);
 }
 
 highp float _SheenLambdaHelper(float x, float alpha) {
