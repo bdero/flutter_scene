@@ -45,16 +45,11 @@ class ComputeSkinning {
   /// The renderer's instance.
   static final ComputeSkinning instance = ComputeSkinning._();
 
-  // Each output is rewritten every frame, so one per frame in flight keeps the
-  // GPU from reading a buffer this frame's dispatch is writing. Matches the
-  // joints texture ring.
-  static const int _ringSize = 3;
-
   static const int _workgroupSize = 64;
 
   _Shaders? _shaders;
   bool _failed = false;
-  int _frame = 0;
+  int _dispatch = 0;
 
   final Expando<_SkinBuffers> _skinBuffers = Expando('computeSkinJoints');
   final Expando<_ItemOutputs> _itemOutputs = Expando('computeSkinOutputs');
@@ -77,8 +72,7 @@ class ComputeSkinning {
       return;
     }
     _skinnedLastFrame[scene] = true;
-    _frame++;
-    final slot = _frame % _ringSize;
+    _dispatch++;
     gpu.CommandBuffer? commandBuffer;
     gpu.GpuComputePass? pass;
     try {
@@ -92,7 +86,7 @@ class ComputeSkinning {
         commandBuffer ??= gpu.gpuContext.createCommandBuffer();
         pass ??= gpu.createComputePass(commandBuffer)
           ..bindPipeline(shaders.pipeline);
-        item.preSkinnedVertices = _encode(pass, shaders, item, source, slot);
+        item.preSkinnedVertices = _encode(pass, shaders, item, source);
         item.preSkinnedSource = source;
       }
       if (pass == null) return;
@@ -140,20 +134,15 @@ class ComputeSkinning {
     _Shaders shaders,
     RenderItem item,
     SkinnedGeometry geometry,
-    int slot,
   ) {
     final skin = item.skin!;
     final joints = (_skinBuffers[skin] ??= _SkinBuffers()).upload(
       skin,
-      _frame,
-      slot,
+      _dispatch,
     );
 
     final vertexCount = geometry.uploadedVertexCount;
-    final output = (_itemOutputs[item] ??= _ItemOutputs()).output(
-      vertexCount,
-      slot,
-    );
+    final output = (_itemOutputs[item] ??= _ItemOutputs()).output(vertexCount);
 
     // A storage binding's offset must be aligned, and the geometry arena's
     // offsets are not, so the view starts at the aligned offset below the
@@ -263,55 +252,101 @@ final class _Shaders {
   final gpu.UniformSlot skinInfo;
 }
 
-// A skin's joint matrices as a storage buffer, one per frame in flight. Shared
-// by every item the skin deforms.
+/// Buffers rewritten every dispatch, each reused only once the GPU is done
+/// with it. The frame's later passes read what a dispatch hands out, so a
+/// buffer stays reserved through every submission up to the next [acquire],
+/// rather than through a fixed ring that a deep GPU queue, or several scenes
+/// sharing one dispatch count, could wrap while it is still read.
+@visibleForTesting
+final class CompletionGatedPool<T extends Object> {
+  CompletionGatedPool([GpuSubmissionTracker? tracker])
+    : _tracker = tracker ?? rendererSubmissions;
+
+  final GpuSubmissionTracker _tracker;
+  final List<T> _items = [];
+  // The last submission that may read each item.
+  final List<int> _stamps = [];
+  int _handedOut = -1;
+
+  /// An item no submitted work still reads, made by [create] when none is.
+  T acquire(T Function() create) {
+    final previous = _handedOut;
+    if (previous >= 0) _stamps[previous] = _tracker.latestSubmission;
+    final completed = _tracker.completedThrough;
+    for (var i = 0; i < _items.length; i++) {
+      if (i != previous && _stamps[i] <= completed) {
+        _handedOut = i;
+        return _items[i];
+      }
+    }
+    _items.add(create());
+    _stamps.add(0);
+    _handedOut = _items.length - 1;
+    return _items.last;
+  }
+
+  /// How many items the pool holds.
+  int get length => _items.length;
+
+  void clear() {
+    _items.clear();
+    _stamps.clear();
+    _handedOut = -1;
+  }
+}
+
+// A skin's joint matrices as a storage buffer, shared by every item the skin
+// deforms.
 final class _SkinBuffers {
-  final List<gpu.DeviceBuffer?> _ring = List.filled(
-    ComputeSkinning._ringSize,
-    null,
-  );
-  int _uploadedFrame = -1;
+  final _buffers = CompletionGatedPool<gpu.DeviceBuffer>();
+  gpu.BufferView? _uploaded;
+  int _uploadedDispatch = -1;
   int _jointCount = -1;
 
-  gpu.BufferView upload(Skin skin, int frame, int slot) {
+  gpu.BufferView upload(Skin skin, int dispatch) {
     final jointCount = skin.joints.length;
     // At least one matrix, since a storage binding cannot be empty.
     final bytes = (jointCount > 0 ? jointCount : 1) * 64;
     if (jointCount != _jointCount) {
-      _ring.fillRange(0, _ring.length, null);
+      _buffers.clear();
       _jointCount = jointCount;
-      _uploadedFrame = -1;
+      _uploadedDispatch = -1;
     }
-    final buffer = _ring[slot] ??= gpu.gpuContext.createDeviceBuffer(
-      gpu.StorageMode.hostVisible,
-      bytes,
+    final uploaded = _uploaded;
+    if (uploaded != null && _uploadedDispatch == dispatch) return uploaded;
+    _uploadedDispatch = dispatch;
+    final buffer = _buffers.acquire(
+      () =>
+          gpu.gpuContext.createDeviceBuffer(gpu.StorageMode.hostVisible, bytes),
     );
-    if (_uploadedFrame != frame && jointCount > 0) {
-      _uploadedFrame = frame;
+    if (jointCount > 0) {
       final floats = skin.currentJointMatrices;
       buffer.overwrite(ByteData.sublistView(floats, 0, jointCount * 16));
     }
-    return gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: bytes);
+    return _uploaded = gpu.BufferView(
+      buffer,
+      offsetInBytes: 0,
+      lengthInBytes: bytes,
+    );
   }
 }
 
-// An item's skinned vertices, one buffer per frame in flight.
+// An item's skinned vertices.
 final class _ItemOutputs {
-  final List<gpu.DeviceBuffer?> _ring = List.filled(
-    ComputeSkinning._ringSize,
-    null,
-  );
+  final _buffers = CompletionGatedPool<gpu.DeviceBuffer>();
   int _vertexCount = -1;
 
-  gpu.BufferView output(int vertexCount, int slot) {
+  gpu.BufferView output(int vertexCount) {
     if (vertexCount != _vertexCount) {
-      _ring.fillRange(0, _ring.length, null);
+      _buffers.clear();
       _vertexCount = vertexCount;
     }
     final bytes = vertexCount * kSkinnedPerVertexSize;
-    final buffer = _ring[slot] ??= gpu.gpuContext.createDeviceBuffer(
-      gpu.StorageMode.devicePrivate,
-      bytes,
+    final buffer = _buffers.acquire(
+      () => gpu.gpuContext.createDeviceBuffer(
+        gpu.StorageMode.devicePrivate,
+        bytes,
+      ),
     );
     return gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: bytes);
   }
