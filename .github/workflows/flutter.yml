@@ -224,7 +224,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [dart2js, dart2wasm]
+        compiler: [ddc, dart2wasm]
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -255,7 +255,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        compiler: [dart2js, dart2wasm]
+        compiler: [ddc, dart2wasm]
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
