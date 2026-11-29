@@ -31,6 +31,8 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    # A PR that only touches docs renders nothing new.
+    paths-ignore: ["**.md", "doc/**"]
 
 # A new push or PR commit supersedes its still-running render. The event name is
 # part of the key so a merge (push to master) does not cancel a running nightly

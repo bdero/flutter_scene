@@ -5,6 +5,8 @@ on:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
+    # A PR that only touches docs runs nothing here.
+    paths-ignore: [ "**.md", "doc/**" ]
   # Manual runs can pick a Flutter channel. Dispatching on the stable branch
   # defaults to the stable channel, so it runs the whole suite against the
   # latest Flutter stable without needing any input.
@@ -29,13 +31,20 @@ env:
 jobs:
   lint:
     name: Lint
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - run: dart --version
       - run: flutter --version
       - name: Resolve workspace dependencies
@@ -67,10 +76,17 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Enable asset building
@@ -82,26 +98,35 @@ jobs:
         working-directory: apps/flutter_scene_editor_app
         run: flutter build macos --debug
 
+  # macOS runners are scarce (five at a time), so only the packages whose tests
+  # build Metal shaders or native code run there. The rest run on Linux.
   test:
     name: Test ${{ matrix.package }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        package:
-          - packages/scene
-          - packages/flutter_scene
-          - packages/flutter_scene_net
-          - packages/flutter_scene_input
-          - packages/flutter_scene_rapier
-          - packages/flutter_scene_box3d
-          - packages/flutter_scene_xr
+        include:
+          - { package: packages/scene, os: ubuntu-latest }
+          - { package: packages/flutter_scene, os: macos-latest }
+          - { package: packages/flutter_scene_net, os: ubuntu-latest }
+          - { package: packages/flutter_scene_input, os: ubuntu-latest }
+          - { package: packages/flutter_scene_rapier, os: macos-latest }
+          - { package: packages/flutter_scene_box3d, os: macos-latest }
+          - { package: packages/flutter_scene_xr, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Enable asset building
@@ -124,10 +149,17 @@ jobs:
         compiler: [dart2js, dart2wasm]
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Run tests in Chrome
@@ -146,10 +178,17 @@ jobs:
         compiler: [dart2js, dart2wasm]
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Run tests in Chrome
@@ -170,10 +209,17 @@ jobs:
         compiler: [dart2js, dart2wasm]
     steps:
       - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
       - name: Resolve workspace dependencies
         run: flutter pub get
       - name: Run WebGPU tests in Chrome
