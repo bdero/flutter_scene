@@ -14,7 +14,8 @@
 //   flutter drive --driver=test_driver/integration_test.dart \
 //     --target=integration_test/stale_joints_test.dart \
 //     -d <device> --enable-impeller --enable-flutter-gpu \
-//     [--dart-define=STALE_FRAMES=2000] [--dart-define=STALE_LOAD=48]
+//     [--dart-define=STALE_FRAMES=2000] [--dart-define=STALE_LOAD=48] \
+//     [--dart-define=STALE_PACE_MS=16]
 
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -28,6 +29,9 @@ import 'package:vector_math/vector_math.dart' as vm;
 const _frames = int.fromEnvironment('STALE_FRAMES', defaultValue: 2000);
 // Full-target overdraw layers that keep the GPU behind the CPU.
 const _loadLayers = int.fromEnvironment('STALE_LOAD', defaultValue: 48);
+// Milliseconds to wait between frames, like an app rendering once per vsync.
+// Zero renders back to back, which keeps the GPU furthest behind.
+const _paceMs = int.fromEnvironment('STALE_PACE_MS');
 
 const _columns = 16;
 const _rows = 4;
@@ -253,8 +257,12 @@ void main() {
               final lag = (cell - drawn + _positions) % _positions;
               lags[lag] = (lags[lag] ?? 0) + 1;
             });
-        // Yield now and then so readbacks and completions are delivered.
-        if (frame % 8 == 7) await Future<void>.delayed(Duration.zero);
+        if (_paceMs > 0) {
+          await Future<void>.delayed(const Duration(milliseconds: _paceMs));
+        } else if (frame % 8 == 7) {
+          // Yield now and then so readbacks and completions are delivered.
+          await Future<void>.delayed(Duration.zero);
+        }
       }
       await Future.wait(pending.whereType<Future<void>>());
     });
@@ -263,7 +271,7 @@ void main() {
     final summary =
         'STALE_JOINTS frames=$_frames stale=$stale '
         '(${perThousand.toStringAsFixed(2)} per 1000) missing=$missing '
-        'markerMisses=$markerMisses lags=$lags load=$_loadLayers '
+        'markerMisses=$markerMisses lags=$lags load=$_loadLayers pace=$_paceMs '
         'ms=${stopwatch.elapsedMilliseconds}';
     // ignore: avoid_print
     print(summary);
