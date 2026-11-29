@@ -44,6 +44,11 @@ abstract class AudioEngine extends Component {
   double get masterVolume => masterBus.volume;
   set masterVolume(double value) => masterBus.volume = value;
 
+  /// Moves [masterVolume] to [to] over [duration] (see
+  /// [AudioBus.fadeVolume]).
+  void fadeMasterVolume(double to, Duration duration) =>
+      masterBus.fadeVolume(to, duration);
+
   final Map<String, AudioBus> _buses = {};
 
   /// Creates a named mix bus routed into [parent] (the master bus when
@@ -135,8 +140,12 @@ abstract class AudioEngine extends Component {
   /// default, [looping]. The returned voice controls the playback.
   ///
   /// With [loopStart] or [loopEnd] only that part of the clip repeats (see
-  /// [AudioVoice.setLoopRegion]), so a track can carry its intro. Music is
-  /// usually a streamed clip (see [loadStreamedClip]).
+  /// [AudioVoice.setLoopRegion]), so a track can carry its intro. With
+  /// [fadeIn] the track rises from silence to [volume] over that time. Music
+  /// is usually a streamed clip (see [loadStreamedClip]).
+  ///
+  /// To cross-fade to another track, fade the old voice out
+  /// ([AudioVoice.fadeOut]) and play the new one with the same [fadeIn].
   AudioVoice playMusic(
     AudioClip clip, {
     AudioBus? bus,
@@ -144,9 +153,11 @@ abstract class AudioEngine extends Component {
     bool looping = true,
     Duration loopStart = Duration.zero,
     Duration? loopEnd,
+    Duration fadeIn = Duration.zero,
   }) {
+    final fades = fadeIn > Duration.zero;
     final voice = createVoice(clip)
-      ..volume = volume
+      ..volume = fades ? 0.0 : volume
       ..looping = looping
       ..setBus(bus)
       ..setPositional(false);
@@ -154,6 +165,7 @@ abstract class AudioEngine extends Component {
       voice.setLoopRegion(start: loopStart, end: loopEnd);
     }
     voice.start();
+    if (fades) voice.fadeVolume(volume, fadeIn);
     return voice;
   }
 

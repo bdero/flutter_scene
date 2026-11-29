@@ -47,6 +47,51 @@ abstract class AudioVoice {
   double get pitch;
   set pitch(double value);
 
+  /// Left-right position of a flat (not positional) voice, from `-1.0`
+  /// (left) to `1.0` (right). A positional voice is panned by its position.
+  ///
+  /// The default reads `0.0` and ignores a new value, for a backend without
+  /// panning.
+  double get pan => 0.0;
+  set pan(double value) {}
+
+  /// Moves [volume] to [to] over [duration], inside the audio engine: no
+  /// per-frame call is needed, and the change is smooth whatever the frame
+  /// rate. Setting [volume] ends the fade.
+  ///
+  /// The default sets the volume at once, for a backend without fades.
+  void fadeVolume(double to, Duration duration) => volume = to;
+
+  /// Moves [pitch] to [to] over [duration], as [fadeVolume] does for the
+  /// volume.
+  void fadePitch(double to, Duration duration) => pitch = to;
+
+  /// Moves [pan] to [to] over [duration], as [fadeVolume] does for the
+  /// volume.
+  void fadePan(double to, Duration duration) => pan = to;
+
+  /// Fades the voice to silence over [duration], then stops it, or pauses
+  /// it with [thenPause]. Until then the voice is still playing.
+  ///
+  /// A voice paused this way gets its [volume] back when it is resumed.
+  /// The default stops or pauses at once.
+  void fadeOut(Duration duration, {bool thenPause = false}) =>
+      thenPause ? pause() : stop();
+
+  /// Swings [volume] between [from] and [to] and back once every [period],
+  /// until [volume] is set or faded: a tremolo.
+  ///
+  /// The default does nothing, for a backend without oscillators.
+  void oscillateVolume(double from, double to, Duration period) {}
+
+  /// Swings [pan] between [from] and [to], as [oscillateVolume] does for
+  /// the volume: an auto-pan.
+  void oscillatePan(double from, double to, Duration period) {}
+
+  /// Swings [pitch] between [from] and [to], as [oscillateVolume] does for
+  /// the volume: a vibrato or a siren.
+  void oscillatePitch(double from, double to, Duration period) {}
+
   /// Whether the clip repeats until stopped.
   set looping(bool value);
 

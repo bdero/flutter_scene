@@ -177,6 +177,22 @@ class AudioSourceCodec extends DeclarativeComponentCodec<ClipAudioSource> {
       set: (c, v) => c.loopEnd = v > 0 ? _duration(v) : null,
     ),
     ComponentField.number(
+      'fadeIn',
+      defaultValue: 0.0,
+      doc: 'Seconds play takes to rise from silence.',
+      constraints: const [Range.nonNegative()],
+      get: (c) => _seconds(c.fadeIn),
+      set: (c, v) => c.fadeIn = _duration(v),
+    ),
+    ComponentField.number(
+      'fadeOut',
+      defaultValue: 0.0,
+      doc: 'Seconds stop and pause take to fade to silence.',
+      constraints: const [Range.nonNegative()],
+      get: (c) => _seconds(c.fadeOut),
+      set: (c, v) => c.fadeOut = _duration(v),
+    ),
+    ComponentField.number(
       'volume',
       defaultValue: 1.0,
       doc: 'Gain, 1.0 is unity.',
