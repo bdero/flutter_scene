@@ -1439,8 +1439,9 @@ final class SceneCanvas implements ui.Canvas {
       switch (paint.filterQuality) {
         ui.FilterQuality.none => CanvasFilter.nearest,
         ui.FilterQuality.low => CanvasFilter.linear,
-        // TODO(scene-canvas-cubic): Flutter draws high as bicubic; mipmapped
-        // linear is the closest this shader samples.
+        // The engine samples high as mipmapped linear too.
+        // TODO(scene-canvas-cubic): on web, where the canvas draws high as
+        // bicubic (Mitchell), sample bicubically to match it.
         ui.FilterQuality.medium ||
         ui.FilterQuality.high => CanvasFilter.mipmapped,
       };
