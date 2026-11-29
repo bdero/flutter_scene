@@ -8,6 +8,7 @@ import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:flutter_scene/src/canvas/stroke_paths.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
 import 'package:flutter_scene/src/text/color_glyph_cache.dart';
@@ -399,7 +400,7 @@ final class DrawList2D {
     CanvasGradient? gradient,
   }) {
     // A circle when it can be, as on the canvas.
-    if (rect.width == rect.height &&
+    if (isSquareAsFloats(rect) &&
         (strokeWidth == null || strokeWidth < rect.width)) {
       drawCircle(
         rect.center,

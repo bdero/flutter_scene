@@ -2403,30 +2403,111 @@ final class SceneCanvas implements ui.Canvas {
     bool useCenter,
     ui.Paint paint,
   ) {
-    // A stroked arc's ends and segments follow the engine's own arc
-    // geometry, which a path misses by up to 96 levels.
-    // TODO(scene-canvas-arcs): port the engine's arc stroking.
-    if (paint.style == ui.PaintingStyle.stroke) {
-      _fallbackDraw(rect, paint);
-      if (!_fallback(SceneCanvasFallback.call, 'drawArc')) return;
-      _wrappedCanvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
-      return;
+    void source(ui.Canvas canvas) =>
+        canvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
+    final arc = CanvasArc.fromRadians(rect, startAngle, sweepAngle, useCenter);
+    final stroke = paint.style == ui.PaintingStyle.stroke;
+    final wide =
+        stroke && paint.strokeWidth > math.max(rect.width, rect.height);
+    // The engine strokes a whole uncentered arc as its oval.
+    if (stroke && !wide && !useCenter && arc.isFullCircle) {
+      return _asSourceCall('drawArc', source, () => drawOval(rect, paint));
     }
-    final path = ui.Path();
-    if (useCenter) {
-      path
-        ..moveTo(rect.center.dx, rect.center.dy)
-        ..arcTo(rect, startAngle, sweepAngle, false)
-        ..close();
-    } else {
-      path.addArc(rect, startAngle, sweepAngle);
+    var blocker = _gpuBlocker(paint);
+    if (blocker == null && !_pathsMatch) blocker = SceneCanvasFallback.shape;
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      final scale = _deviceScale;
+      if (scale == 0) return;
+      // The engine's own arc geometry (Canvas::DrawArc): filled, a stroke
+      // wider than the oval filled as a sector of the widened oval, a
+      // circular uncentered stroke tessellated with its caps, or else the
+      // path stroker run along the arc.
+      final Float64List strip;
+      var alpha = paint.color.a;
+      var preventOverdraw = false;
+      if (!stroke) {
+        strip = filledArcStrip(arc, scale: scale);
+      } else if (wide) {
+        final grown = rect.inflate(paint.strokeWidth * 0.5);
+        strip = filledArcStrip(
+          CanvasArc(grown, arc.start, arc.sweep, true),
+          scale: scale,
+        );
+      } else if (!useCenter && arc.isCircle) {
+        final width = paint.strokeWidth;
+        alpha *= strokeAlphaCoverage(width, scale);
+        strip = strokedArcStrip(
+          arc,
+          halfWidth: math.max(width, kMinStrokePixels / scale) * 0.5,
+          cap: paint.strokeCap,
+          scale: scale,
+        );
+        preventOverdraw =
+            alpha < 1 && arcCapsOverlap(arc, width, paint.strokeCap);
+      } else {
+        final width = paint.strokeWidth;
+        alpha *= strokeAlphaCoverage(width, scale);
+        strip = strokeArc(
+          arc,
+          width: math.max(width, kMinStrokePixels / scale),
+          join: paint.strokeJoin,
+          cap: paint.strokeCap,
+          miterLimit: paint.strokeMiterLimit + _miterLimitBias,
+          scale: scale,
+        );
+        // A stroked path blends each sample once.
+        preventOverdraw = alpha < 1;
+      }
+      if (_drawStrip(strip, paint.color, alpha, preventOverdraw)) {
+        if (_mirroring) _mirror(source);
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
     }
-    _asSourceCall(
-      'drawArc',
-      (canvas) =>
-          canvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint),
-      () => drawPath(path, paint),
+    _fallbackDraw(rect, paint);
+    if (!_fallback(blocker, 'drawArc')) return;
+    source(_wrappedCanvas);
+  }
+
+  // Draws [strip], a triangle strip in local coordinates, multisampled in
+  // [color] at [alpha], blending each sample once when [preventOverdraw].
+  // Returns false when it has to fall back because the frame used every
+  // segment.
+  bool _drawStrip(
+    Float64List strip,
+    ui.Color color,
+    double alpha,
+    bool preventOverdraw,
+  ) {
+    if (strip.length < 6) return true;
+    var left = double.infinity, top = double.infinity;
+    var right = double.negativeInfinity, bottom = double.negativeInfinity;
+    for (var i = 0; i < strip.length; i += 2) {
+      left = math.min(left, strip[i]);
+      right = math.max(right, strip[i]);
+      top = math.min(top, strip[i + 1]);
+      bottom = math.max(bottom, strip[i + 1]);
+    }
+    final pad = 1 / _deviceScale;
+    _localBounds(left - pad, top - pad, right + pad, bottom + pad);
+    _clipBounds();
+    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
+    if (!_admitGpu()) return false;
+    if (preventOverdraw && !_list.canPreventOverdraw) {
+      _flushSegment();
+      if (!_admitGpu()) return false;
+    }
+    stats.gpuCalls++;
+    stats.gpuRecords += _list.drawTriangleStripComponents(
+      strip,
+      color.r,
+      color.g,
+      color.b,
+      alpha,
+      preventOverdraw: preventOverdraw,
     );
+    return true;
   }
 
   // The path a shape call stands in for, drawn instead if the shape falls
@@ -3009,49 +3090,19 @@ final class SceneCanvas implements ui.Canvas {
   // Draws dots as the engine's point field does (PointFieldGeometry): a
   // circle tessellated like its filled circles for round caps, else a
   // square, at least half a device pixel in radius, as one multisampled
-  // strip. Returns false when it has to fall back.
+  // strip that blends overlapping dots twice, as the engine does. Returns
+  // false when it has to fall back.
   bool _drawDots(List<ui.Offset> points, ui.Paint paint) {
     final scale = _deviceScale;
     // A dot without width draws nothing on the engine.
     if (points.isEmpty || scale == 0 || paint.strokeWidth <= 0) return true;
-    final r = math.max(paint.strokeWidth / 2, 0.5 / scale);
-    var left = double.infinity, top = double.infinity;
-    var right = double.negativeInfinity, bottom = double.negativeInfinity;
-    for (final p in points) {
-      left = math.min(left, p.dx);
-      top = math.min(top, p.dy);
-      right = math.max(right, p.dx);
-      bottom = math.max(bottom, p.dy);
-    }
-    final pad = r + 1 / scale;
-    _localBounds(left - pad, top - pad, right + pad, bottom + pad);
-    _clipBounds();
-    if (_bRight <= _bLeft || _bBottom <= _bTop) return true;
-    if (!_admitGpu()) return false;
-    // Dots overlapping each other blend once, as one draw does there.
-    final alpha = paint.color.a;
-    final preventOverdraw = alpha < 1;
-    if (preventOverdraw && !_list.canPreventOverdraw) {
-      _flushSegment();
-      if (!_admitGpu()) return false;
-    }
     final strip = dotStrip(
       points,
-      r,
+      math.max(paint.strokeWidth / 2, 0.5 / scale),
       round: paint.strokeCap == ui.StrokeCap.round,
       scale: scale,
     );
-    final color = paint.color;
-    stats.gpuCalls++;
-    stats.gpuRecords += _list.drawTriangleStripComponents(
-      strip,
-      color.r,
-      color.g,
-      color.b,
-      alpha,
-      preventOverdraw: preventOverdraw,
-    );
-    return true;
+    return _drawStrip(strip, paint.color, paint.color.a, false);
   }
 
   @override

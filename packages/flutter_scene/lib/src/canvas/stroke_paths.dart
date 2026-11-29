@@ -31,6 +31,331 @@ int quadrantDivisions(double pixelRadius) {
   return (math.pi / 4 / math.acos(1 - k)).ceil();
 }
 
+// The float the engine computes where its arithmetic picks steps: each
+// operation on floats is the double result rounded once.
+final Float32List _float = Float32List(1);
+double _f(double v) {
+  _float[0] = v;
+  return _float[0];
+}
+
+/// Whether [rect] is square once its edges narrow to the floats Flutter's
+/// canvas holds them as, which decides whether it draws a circle or an
+/// oval. A rect square in doubles may not be.
+bool isSquareAsFloats(ui.Rect rect) =>
+    _f(_f(rect.right) - _f(rect.left)) == _f(_f(rect.bottom) - _f(rect.top));
+
+const double _piF = 3.1415927410125732; // kPi as a float
+const double _halfPiF = 1.5707963705062866; // kPiOver2 as a float
+
+// Matrix::CosSin of [degrees], exact at quadrant rotations.
+(double, double) _cosSin(double degrees) {
+  final radians = _f(_f(degrees * _piF) / 180);
+  final sin = _f(math.sin(radians));
+  if (sin.abs() == 1) return (0, sin);
+  final cos = _f(math.cos(radians));
+  if (cos.abs() == 1) return (cos, 0);
+  return (cos, sin);
+}
+
+// Tessellator::Trigs for [divisions] steps a quadrant.
+(Float64List, Float64List) _trigs(int divisions) {
+  final cos = Float64List(divisions + 1);
+  final sin = Float64List(divisions + 1);
+  final scale = _halfPiF / divisions;
+  cos[0] = 1;
+  for (var i = 1; i < divisions; i++) {
+    final radians = _f(i * scale);
+    cos[i] = _f(math.cos(radians));
+    sin[i] = _f(math.sin(radians));
+  }
+  sin[divisions] = 1;
+  return (cos, sin);
+}
+
+/// An arc as Flutter's canvas holds one (Impeller's Arc): angles in degrees,
+/// the sweep made positive and kept below two turns.
+final class CanvasArc {
+  /// The arc of the oval in [oval] from [startDegrees] through
+  /// [sweepDegrees], closed through the center when [useCenter].
+  CanvasArc(this.oval, double startDegrees, double sweepDegrees, this.useCenter)
+    : start = _start(oval, startDegrees, sweepDegrees),
+      sweep = _sweep(oval, startDegrees, sweepDegrees);
+
+  /// The arc drawn by `Canvas.drawArc` with these radian angles, converted
+  /// as the engine converts them.
+  factory CanvasArc.fromRadians(
+    ui.Rect oval,
+    double startAngle,
+    double sweepAngle,
+    bool useCenter,
+  ) => CanvasArc(
+    oval,
+    _f(_f(_f(startAngle) * 180) / _piF),
+    _f(_f(_f(sweepAngle) * 180) / _piF),
+    useCenter,
+  );
+
+  /// The oval's bounds.
+  final ui.Rect oval;
+
+  /// Whether the arc closes through the oval's center.
+  final bool useCenter;
+
+  /// The start angle in degrees.
+  final double start;
+
+  /// The sweep in degrees, from 0 to below 720.
+  final double sweep;
+
+  static bool _finite(ui.Rect r) =>
+      r.left.isFinite &&
+      r.top.isFinite &&
+      r.right.isFinite &&
+      r.bottom.isFinite;
+
+  static double _start(ui.Rect oval, double start, double sweep) {
+    if (!_finite(oval) || !start.isFinite) return 0;
+    if (!sweep.isFinite) return start;
+    return sweep < 0 ? _f(start + sweep) : start;
+  }
+
+  static double _sweep(ui.Rect oval, double start, double sweep) {
+    if (!_finite(oval) || !start.isFinite || !sweep.isFinite) return 0;
+    sweep = sweep.abs();
+    if (sweep > 360) sweep = _f(360 + sweep % 360);
+    return sweep;
+  }
+
+  /// Whether the arc goes all the way round.
+  bool get isFullCircle => sweep >= 360;
+
+  /// Whether the oval is a circle.
+  bool get isCircle => isSquareAsFloats(oval);
+}
+
+// Arc::Iteration: the start and end directions and the trig index ranges,
+// each with its quadrant's axis, between them.
+typedef _ArcIteration = ({
+  double startX,
+  double startY,
+  double endX,
+  double endY,
+  List<(double, double, int, int)> quadrants,
+});
+
+const List<(double, double)> _quadrantAxes = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+// Arc::ComputeIterations, with a sweep of a turn or more simplified to the
+// full circle when [simplify360].
+_ArcIteration? _arcIterations(
+  CanvasArc arc,
+  int steps, {
+  bool simplify360 = true,
+}) {
+  if (arc.sweep == 0) return null;
+  if (simplify360 && arc.sweep >= 360) {
+    return (
+      startX: 1,
+      startY: 0,
+      endX: 1,
+      endY: 0,
+      quadrants: [
+        (1, 0, 1, steps),
+        (0, 1, 0, steps),
+        (-1, 0, 0, steps),
+        (0, -1, 0, steps),
+      ],
+    );
+  }
+  var start = arc.start.remainder(360);
+  if (start < 0) start = _f(start + 360);
+  final end = _f(start + arc.sweep);
+  final (sx, sy) = _cosSin(start);
+  final (ex, ey) = _cosSin(end);
+  final nudge = _f(_f(90 / steps) * _f(0.1));
+  final from = _f(start + nudge), to = _f(end - nudge);
+  if (from >= to) {
+    return (startX: sx, startY: sy, endX: ex, endY: ey, quadrants: []);
+  }
+  var quadrant = (_f(from / 90)).floor();
+  final endQuadrant = (_f(to / 90)).floor();
+  int nextStep(double angle, int quadrant) =>
+      (_f(_f(_f(angle / 90) - quadrant) * steps)).ceil();
+  final quadrants = <(double, double, int, int)>[];
+  final (ax, ay) = _quadrantAxes[quadrant & 3];
+  final first = nextStep(from, quadrant);
+  if (steps > first) quadrants.add((ax, ay, first, steps));
+  while (quadrant < endQuadrant) {
+    final (qx, qy) = _quadrantAxes[(++quadrant) % 4];
+    quadrants.add((qx, qy, 0, steps));
+  }
+  if (quadrants.isNotEmpty) {
+    final (lx, ly, lStart, _) = quadrants.last;
+    final lEnd = nextStep(to, quadrant);
+    if (lEnd <= lStart) {
+      quadrants.removeLast();
+    } else {
+      quadrants[quadrants.length - 1] = (lx, ly, lStart, lEnd);
+    }
+  }
+  return (startX: sx, startY: sy, endX: ex, endY: ey, quadrants: quadrants);
+}
+
+/// The triangle strip filling [arc] as Flutter's canvas fills one
+/// (Tessellator::FilledArc and GenerateFilledArcStrip), divided for the
+/// oval's size in device pixels at [scale]: a fan from the center, or from
+/// the chord's middle when the arc does not close through the center.
+Float64List filledArcStrip(CanvasArc arc, {required double scale}) {
+  final o = arc.oval;
+  final steps = quadrantDivisions(_f(scale * math.max(o.width, o.height)));
+  final iteration = _arcIterations(arc, steps);
+  if (iteration == null) return Float64List(0);
+  final (cos, sin) = _trigs(steps);
+  final cx = (o.left + o.right) / 2, cy = (o.top + o.bottom) / 2;
+  final rx = o.width * 0.5, ry = o.height * 0.5;
+  final out = <double>[];
+  final double ox, oy;
+  if (arc.useCenter) {
+    (ox, oy) = (cx, cy);
+  } else {
+    ox = cx + (iteration.startX + iteration.endX) * 0.5 * rx;
+    oy = cy + (iteration.startY + iteration.endY) * 0.5 * ry;
+  }
+  out.addAll([cx + iteration.startX * rx, cy + iteration.startY * ry]);
+  for (final (ax, ay, from, to) in iteration.quadrants) {
+    for (var j = from; j < to; j++) {
+      out
+        ..add(ox)
+        ..add(oy)
+        ..add(cx + (ax * cos[j] - ay * sin[j]) * rx)
+        ..add(cy + (ax * sin[j] + ay * cos[j]) * ry);
+    }
+  }
+  out.addAll([ox, oy, cx + iteration.endX * rx, cy + iteration.endY * ry]);
+  return Float64List.fromList(out);
+}
+
+/// The triangle strip stroking a circular [arc] that does not close through
+/// its center, as Flutter's canvas strokes one (Tessellator::StrokedArc and
+/// GenerateStrokedArc), [halfWidth] to each side, with its caps.
+Float64List strokedArcStrip(
+  CanvasArc arc, {
+  required double halfWidth,
+  required ui.StrokeCap cap,
+  required double scale,
+}) {
+  final o = arc.oval;
+  final steps = quadrantDivisions(
+    _f(scale * _f(math.max(o.width, o.height) + halfWidth)),
+  );
+  final iteration = _arcIterations(arc, steps);
+  if (iteration == null) return Float64List(0);
+  final (cos, sin) = _trigs(steps);
+  final cx = (o.left + o.right) / 2, cy = (o.top + o.bottom) / 2;
+  final bx = o.width * 0.5, by = o.height * 0.5;
+  final ix = math.max(bx - halfWidth, 0.0), iy = math.max(by - halfWidth, 0.0);
+  final ux = bx + halfWidth, uy = by + halfWidth;
+  final out = <double>[];
+  void add(double x, double y) => out
+    ..add(x)
+    ..add(y);
+  final (capCos, capSin) = cap == ui.StrokeCap.round
+      ? _trigs(quadrantDivisions(scale * halfWidth))
+      : (Float64List(0), Float64List(0));
+
+  final sx = iteration.startX, sy = iteration.startY;
+  switch (cap) {
+    case ui.StrokeCap.butt:
+      add(cx + sx * ix, cy + sy * iy);
+      add(cx + sx * ux, cy + sy * uy);
+    case ui.StrokeCap.round:
+      // GenerateStartRoundCap.
+      final px = cx + sx * bx, py = cy + sy * by;
+      final perpX = -sx * halfWidth, perpY = -sy * halfWidth;
+      final alongX = perpY, alongY = -perpX;
+      for (var i = 0; i < capCos.length; i++) {
+        final ax = alongX * capCos[i], ay = alongY * capCos[i];
+        final qx = perpX * capSin[i], qy = perpY * capSin[i];
+        add(px - ax + qx, py - ay + qy);
+        add(px - ax - qx, py - ay - qy);
+      }
+    case ui.StrokeCap.square:
+      final offX = sy * halfWidth, offY = -sx * halfWidth;
+      add(cx + sx * ix + offX, cy + sy * iy + offY);
+      add(cx + sx * ux + offX, cy + sy * uy + offY);
+      add(cx + sx * ix, cy + sy * iy);
+      add(cx + sx * ux, cy + sy * uy);
+  }
+  for (final (ax, ay, from, to) in iteration.quadrants) {
+    for (var j = from; j < to; j++) {
+      final tx = ax * cos[j] - ay * sin[j], ty = ax * sin[j] + ay * cos[j];
+      add(cx + tx * ix, cy + ty * iy);
+      add(cx + tx * ux, cy + ty * uy);
+    }
+  }
+  final ex = iteration.endX, ey = iteration.endY;
+  switch (cap) {
+    case ui.StrokeCap.butt:
+      add(cx + ex * ix, cy + ey * iy);
+      add(cx + ex * ux, cy + ey * uy);
+    case ui.StrokeCap.round:
+      // GenerateEndRoundCap.
+      final px = cx + ex * bx, py = cy + ey * by;
+      final perpX = -ex * halfWidth, perpY = -ey * halfWidth;
+      final alongX = perpY, alongY = -perpX;
+      for (var i = 0; i < capCos.length; i++) {
+        final ax = alongX * capSin[i], ay = alongY * capSin[i];
+        final qx = perpX * capCos[i], qy = perpY * capCos[i];
+        add(px + ax + qx, py + ay + qy);
+        add(px + ax - qx, py + ay - qy);
+      }
+    case ui.StrokeCap.square:
+      final offX = -ey * halfWidth, offY = ex * halfWidth;
+      add(cx + ex * ix, cy + ey * iy);
+      add(cx + ex * ux, cy + ey * uy);
+      add(cx + ex * ix + offX, cy + ey * iy + offY);
+      add(cx + ex * ux + offX, cy + ey * uy + offY);
+  }
+  return Float64List.fromList(out);
+}
+
+/// The triangle strip stroking [arc] as Flutter's canvas strokes an
+/// elliptical arc or one closed through its center (ArcStrokeGeometry): the
+/// path stroker fed the arc's points, offset along the circle's normals, then
+/// the lines to and from the center. [width] must already be widened to at
+/// least one device pixel.
+Float64List strokeArc(
+  CanvasArc arc, {
+  required double width,
+  required ui.StrokeJoin join,
+  required ui.StrokeCap cap,
+  required double miterLimit,
+  required double scale,
+}) {
+  final stroker = _Stroker(width / 2, join, cap, miterLimit, scale)..arc(arc);
+  return Float64List.sublistView(stroker._out, 0, stroker._length);
+}
+
+/// Whether a circular [arc] stroked [width] wide with [cap] overlaps its
+/// own caps, so a translucent stroke must blend each sample once
+/// (ArcGeometry::CapsOverlap).
+bool arcCapsOverlap(CanvasArc arc, double width, ui.StrokeCap cap) {
+  if (cap == ui.StrokeCap.butt || arc.sweep <= 180) return false;
+  final radius = arc.oval.width * 0.5;
+  final sweep = _f(_f(arc.sweep * _piF) / 180);
+  if (cap == ui.StrokeCap.square) {
+    final half = width * 0.5;
+    final inner = radius - half;
+    final endX = math.cos(sweep) * inner;
+    final capX =
+        endX + math.cos(_f(_f(_f(arc.sweep + 90) * _piF) / 180)) * half;
+    return capX > inner;
+  }
+  final dx = math.cos(sweep) * radius - radius, dy = math.sin(sweep) * radius;
+  return dx * dx + dy * dy < width * width;
+}
+
 /// The triangle strip covering dots of radius [r] at [points], vertex for
 /// vertex as Flutter's canvas draws a point field (Impeller's
 /// PointFieldGeometry): a [round] dot is a filled circle divided for its
@@ -253,6 +578,42 @@ final class _Stroker {
     // A closed contour returns to its start.
     if (contour.closed && (cx != x0 || cy != y0)) _line(cx, cy, x0, y0);
     _end(x0, y0, contour.closed);
+  }
+
+  // ArcStrokeGeometry::Dispatch with StrokePathSegmentReceiver::RecordArc.
+  void arc(CanvasArc arc) {
+    final o = arc.oval;
+    final cx = (o.left + o.right) / 2, cy = (o.top + o.bottom) / 2;
+    final rx = o.width * 0.5, ry = o.height * 0.5;
+    final steps = quadrantDivisions(_scale * math.max(rx, ry));
+    final it = _arcIterations(arc, steps, simplify360: false);
+    if (it == null) return;
+    final sx = cx + it.startX * rx, sy = cy + it.startY * ry;
+    _begin(sx, sy, arc.useCenter);
+    // Perpendiculars point at the center, along the circle's normal even
+    // for an oval.
+    var ppx = -it.startX, ppy = -it.startY;
+    _handlePreviousJoin(ppx, ppy);
+    final (cos, sin) = _trigs(steps);
+    for (final (ax, ay, from, to) in it.quadrants) {
+      for (var j = from; j < to; j++) {
+        final dx = ax * cos[j] - ay * sin[j], dy = ax * sin[j] + ay * cos[j];
+        _curveSegment(ppx, ppy, cx + dx * rx, cy + dy * ry, -dx, -dy);
+        ppx = -dx;
+        ppy = -dy;
+      }
+    }
+    final ex = cx + it.endX * rx, ey = cy + it.endY * ry;
+    _curveSegment(ppx, ppy, ex, ey, -it.endX, -it.endY);
+    _lastPx = -it.endX;
+    _lastPy = -it.endY;
+    _lastX = ex;
+    _lastY = ey;
+    if (arc.useCenter) {
+      _line(ex, ey, cx, cy);
+      _line(cx, cy, sx, sy);
+    }
+    _end(sx, sy, arc.useCenter);
   }
 
   void _begin(double x, double y, bool willBeClosed) {

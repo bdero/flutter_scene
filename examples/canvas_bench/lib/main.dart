@@ -821,6 +821,7 @@ Future<void> _parityChecks(Atlas atlas) async {
   // through other lanes.
   for (final (name, paint) in [
     ('calls', _paintCalls(atlas.image)),
+    ('arcs', _paintArcs),
     ('paths', _paintPaths),
     (
       'paths_scaled',
@@ -1155,6 +1156,118 @@ void _paintShapes(Canvas c) {
       );
     y += 22;
   }
+}
+
+// Arcs filled and stroked the ways the engine draws them: sectors and
+// segments of circles and ovals, circular strokes with each cap, a stroke
+// wider than its oval, translucent caps that overlap, and angles past a turn.
+void _paintArcs(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  Paint stroke(Color color, double width, StrokeCap cap) => Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..strokeCap = cap;
+  c
+    ..drawArc(
+      const Rect.fromLTWH(8.3, 6.2, 50.4, 50.4),
+      0.4,
+      2.2,
+      true,
+      Paint()..color = light,
+    )
+    ..drawArc(
+      const Rect.fromLTWH(66.1, 6.7, 50.6, 50.6),
+      -1.1,
+      3.6,
+      false,
+      Paint()..color = glass,
+    )
+    ..drawArc(
+      const Rect.fromLTWH(124.4, 8.1, 70.2, 40.6),
+      0.9,
+      4.1,
+      true,
+      Paint()..color = light,
+    )
+    ..drawArc(
+      const Rect.fromLTWH(200.2, 6.6, 50.1, 50.1),
+      7.3,
+      -2.8,
+      false,
+      Paint()..color = light,
+    );
+  var x = 10.3;
+  for (final cap in StrokeCap.values) {
+    c.drawArc(
+      Rect.fromLTWH(x, 70.4, 44.6, 44.6),
+      -1.3,
+      4.4,
+      false,
+      stroke(light, 6.5, cap),
+    );
+    x += 58.1;
+  }
+  c
+    // Translucent caps meeting past half a turn blend once.
+    ..drawArc(
+      const Rect.fromLTWH(186.4, 72.2, 46.2, 46.2),
+      0.2,
+      5.9,
+      false,
+      stroke(glass, 12, StrokeCap.round),
+    )
+    ..drawArc(
+      const Rect.fromLTWH(12.6, 132.3, 46.2, 46.2),
+      0.2,
+      5.7,
+      false,
+      stroke(glass, 10, StrokeCap.square),
+    )
+    // Wider than its oval: a sector of the widened oval.
+    ..drawArc(
+      const Rect.fromLTWH(84.2, 146.1, 18.4, 18.4),
+      0.6,
+      2.3,
+      false,
+      stroke(light, 26, StrokeCap.butt),
+    )
+    // A whole turn strokes as the oval, and a hairline.
+    ..drawArc(
+      const Rect.fromLTWH(130.6, 132.4, 46.3, 46.3),
+      0.3,
+      6.4,
+      false,
+      stroke(light, 3, StrokeCap.round),
+    )
+    ..drawArc(
+      const Rect.fromLTWH(192.1, 134.2, 50.5, 50.5),
+      1.0,
+      3.3,
+      false,
+      stroke(light, 0, StrokeCap.butt),
+    )
+    // A progress indicator's thin arc and a rotated one.
+    ..drawArc(
+      const Rect.fromLTWH(14.2, 196.6, 40.4, 40.4),
+      -1.5708,
+      4.1,
+      false,
+      stroke(light, 4, StrokeCap.butt),
+    )
+    ..save()
+    ..translate(120, 220)
+    ..rotate(0.4)
+    ..drawArc(
+      const Rect.fromLTWH(-24, -24, 48, 48),
+      0.5,
+      3.9,
+      false,
+      stroke(glass, 7, StrokeCap.round),
+    )
+    ..restore();
 }
 
 // Calls the adapter draws through other lanes: nine-patch images, points in

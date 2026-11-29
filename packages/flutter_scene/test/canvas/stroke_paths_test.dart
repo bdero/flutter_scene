@@ -381,4 +381,118 @@ void main() {
       }
     });
   });
+
+  group('arcs', () {
+    test('a negative sweep starts at its far end, a long one wraps', () {
+      final back = CanvasArc(
+        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        30,
+        -50,
+        false,
+      );
+      expect(back.start, -20);
+      expect(back.sweep, 50);
+      final long = CanvasArc(
+        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        0,
+        800,
+        false,
+      );
+      expect(long.sweep, 440);
+      expect(long.isFullCircle, isTrue);
+    });
+
+    test('circles are decided in floats', () {
+      expect(isSquareAsFloats(const ui.Rect.fromLTWH(0, 0, 36, 36)), isTrue);
+      // Square in doubles, not once narrowed to floats.
+      final r = ui.Rect.fromLTWH(130.6, 132.4, 46.3, 46.3);
+      expect(r.width == r.height, isTrue);
+      expect(isSquareAsFloats(r), isFalse);
+    });
+
+    test('a filled sector fans from the center', () {
+      final arc = CanvasArc(
+        const ui.Rect.fromLTWH(-10, -10, 20, 20),
+        0,
+        90,
+        true,
+      );
+      final strip = filledArcStrip(arc, scale: 1);
+      // Starts at the start angle, alternates the center with points along
+      // the arc, and ends at the end angle.
+      expect(strip.sublist(0, 2), [10, 0]);
+      expect(strip.sublist(strip.length - 2), [0, 10]);
+      for (var i = 2; i < strip.length - 2; i += 4) {
+        expect(strip.sublist(i, i + 2), [0, 0]);
+        final d = math.sqrt(
+          strip[i + 2] * strip[i + 2] + strip[i + 3] * strip[i + 3],
+        );
+        expect(d, closeTo(10, 1e-4));
+      }
+    });
+
+    test('a butt-capped stroke runs between its inner and outer radii', () {
+      final arc = CanvasArc(
+        const ui.Rect.fromLTWH(-10, -10, 20, 20),
+        0,
+        180,
+        false,
+      );
+      final strip = strokedArcStrip(
+        arc,
+        halfWidth: 2,
+        cap: ui.StrokeCap.butt,
+        scale: 1,
+      );
+      expect(strip.sublist(0, 4), [8, 0, 12, 0]);
+      for (var i = 0; i < strip.length; i += 4) {
+        final inner = math.sqrt(
+          strip[i] * strip[i] + strip[i + 1] * strip[i + 1],
+        );
+        final outer = math.sqrt(
+          strip[i + 2] * strip[i + 2] + strip[i + 3] * strip[i + 3],
+        );
+        expect(inner, closeTo(8, 1e-4));
+        expect(outer, closeTo(12, 1e-4));
+      }
+    });
+
+    test('caps overlap only past half a turn when they meet', () {
+      final rect = const ui.Rect.fromLTWH(0, 0, 40, 40);
+      expect(
+        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, ui.StrokeCap.round),
+        isTrue,
+      );
+      expect(
+        arcCapsOverlap(CanvasArc(rect, 0, 200, false), 12, ui.StrokeCap.round),
+        isFalse,
+      );
+      expect(
+        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, ui.StrokeCap.butt),
+        isFalse,
+      );
+    });
+
+    test('an oval stroke closed through its center has the center in it', () {
+      final arc = CanvasArc(
+        const ui.Rect.fromLTWH(-20, -10, 40, 20),
+        0,
+        120,
+        true,
+      );
+      final strip = strokeArc(
+        arc,
+        width: 2,
+        join: ui.StrokeJoin.miter,
+        cap: ui.StrokeCap.butt,
+        miterLimit: 4,
+        scale: 1,
+      );
+      var nearCenter = false;
+      for (var i = 0; i < strip.length; i += 2) {
+        if (strip[i].abs() < 2 && strip[i + 1].abs() < 2) nearCenter = true;
+      }
+      expect(nearCenter, isTrue);
+    });
+  });
 }
