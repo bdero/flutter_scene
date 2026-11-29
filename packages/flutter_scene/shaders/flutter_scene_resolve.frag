@@ -64,7 +64,7 @@ uniform ResolveInfo {
 
   // xyz: CPU-computed Bradford/LMS white balance gain, w: vibrance.
   vec4 white_balance_vibrance;
-  // x: contrast pivot, y: working space (0 linear, 1 log),
+  // x: contrast pivot, y: working space (0 linear, 1 log, 2 display sRGB),
   // z: split toning balance, w: split toning strength.
   vec4 grading_space_pivot;
   // xyz: shadows tint, w: shadowsStart.
@@ -175,9 +175,10 @@ vec3 ApplyColorGrading(vec3 color) {
            resolve_info.smh_midtones.rgb * m_weight +
            resolve_info.smh_highlights.rgb * h_weight;
 
-  // Contrast around contrast_pivot in linear or log working space.
+  // Contrast around contrast_pivot in linear/sRGB or log working space.
   float pivot = resolve_info.grading_space_pivot.x;
-  if (resolve_info.grading_space_pivot.y > 0.5) {
+  if (resolve_info.grading_space_pivot.y > 0.5 &&
+      resolve_info.grading_space_pivot.y < 1.5) {
     color = pow(max(color, vec3(0.0)) / pivot, vec3(resolve_info.contrast)) *
             pivot;
   } else {
@@ -247,7 +248,8 @@ const float kOpaque = 0.999;
 // vignette, optional film grain, sRGB encoding, then the grading LUT.
 vec3 Display(vec3 color, float exposure, bool grain) {
   color *= exposure;
-  if (resolve_info.grading_enabled > 0.5) {
+  if (resolve_info.grading_enabled > 0.5 &&
+      resolve_info.grading_space_pivot.y < 1.5) {
     color = ApplyColorGrading(color);
   }
 
@@ -296,6 +298,12 @@ vec3 Display(vec3 color, float exposure, bool grain) {
   // The swapchain texture is a plain UNorm render target, so encode the
   // resolved linear color before handing it to Texture.asImage().
   mapped = LinearToSRGB(mapped);
+
+  // Display-referred sRGB grading after tone mapping and sRGB encoding.
+  if (resolve_info.grading_enabled > 0.5 &&
+      resolve_info.grading_space_pivot.y > 1.5) {
+    mapped = clamp(ApplyColorGrading(mapped), vec3(0.0), vec3(1.0));
+  }
 
   // Film-look LUT on the display-encoded color, matching how grading tools
   // author display-referred .cube looks.

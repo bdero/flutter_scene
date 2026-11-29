@@ -70,9 +70,26 @@
 // FLUTTER_SCENE_HOOK_* define, and EvaluateLighting calls the material's
 // function through the prototype below (the definition follows later in the
 // generated source). Materials without hooks compile exactly as before.
-#if defined(FLUTTER_SCENE_HOOK_LIGHT) || defined(FLUTTER_SCENE_HOOK_AMBIENT) || \
-    defined(FLUTTER_SCENE_HOOK_COMPOSITE)
+#if defined(FLUTTER_SCENE_HOOK_LIGHT) || defined(FLUTTER_SCENE_HOOK_COMPOSITE)
 #define FLUTTER_SCENE_LIGHTING_HOOKS
+#endif
+
+#ifdef FLUTTER_SCENE_HOOK_AMBIENT
+// The image-based lighting inputs before the split-sum BRDF is applied.
+// Ambient() may rescale or add to the incoming light and replace occlusion.
+struct AmbientContext {
+  highp vec3 irradiance;  // Diffuse irradiance (environment SH, intensity).
+  highp vec3 radiance;    // Prefiltered specular radiance along reflection.
+  vec3 diffuse_occlusion;
+  float specular_occlusion;
+  float screen_space_ao;  // Raw screen-space AO visibility (1 when off).
+  vec3 normal;
+  vec3 reflection;
+  float n_dot_v;
+  float roughness;
+};
+
+void Ambient(MaterialInputs material, inout AmbientContext ambient);
 #endif
 
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
@@ -104,20 +121,6 @@ struct LightTerms {
   highp vec3 specular;
 };
 
-// The image-based lighting inputs before the split-sum BRDF is applied.
-// Ambient() may rescale or add to the incoming light and replace occlusion.
-struct AmbientContext {
-  highp vec3 irradiance;  // Diffuse irradiance (environment SH, intensity).
-  highp vec3 radiance;    // Prefiltered specular radiance along reflection.
-  vec3 diffuse_occlusion;
-  float specular_occlusion;
-  float screen_space_ao;  // Raw screen-space AO visibility (1 when off).
-  vec3 normal;
-  vec3 reflection;
-  float n_dot_v;
-  float roughness;
-};
-
 // Every lobe of the lit result, before alpha premultiplication and fog.
 struct LightingResult {
   highp vec3 direct_diffuse;
@@ -130,9 +133,6 @@ struct LightingResult {
 
 #ifdef FLUTTER_SCENE_HOOK_LIGHT
 LightTerms Light(MaterialInputs material, LightContext light);
-#endif
-#ifdef FLUTTER_SCENE_HOOK_AMBIENT
-void Ambient(MaterialInputs material, inout AmbientContext ambient);
 #endif
 #ifdef FLUTTER_SCENE_HOOK_COMPOSITE
 // Returns linear HDR premultiplied by alpha; engine fog is applied after.
@@ -1064,9 +1064,6 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   }
 
 
-  // Roughness-dependent Fresnel reflectance for the indirect specular lobe.
-  vec3 k_S = FresnelSchlickRoughness(n_dot_v_energy, reflectance, roughness);
-
   // The IBL environment can be rotated; transform the lookup directions.
   // Irradiance samples along the bent normal when the occlusion chain
   // carries one: the SH lookup then ignores directions the screen-space
@@ -1231,10 +1228,10 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
                   .rg;
 #endif
 
-  // Single- and multiple-scattering energy compensation (Fdez-Aguera 2019;
-  // see https://bruop.github.io/ibl/). Without the multiscatter term, rough
-  // metals lose noticeable energy.
-  vec3 FssEss = k_S * f_ab.x + f_ab.y;
+  // Single- and multiple-scattering energy compensation (Fdez-Aguera 2019).
+  // The DFG LUT already integrates Schlick Fresnel, so multiply f_ab.x by F0
+  // (`reflectance`) directly rather than a view-dependent Fresnel term.
+  vec3 FssEss = reflectance * f_ab.x + f_ab.y;
   float Ems = 1.0 - (f_ab.x + f_ab.y);
   vec3 F_avg = reflectance + (1.0 - reflectance) / 21.0;
   vec3 FmsEms = Ems * FssEss * F_avg / (1.0 - F_avg * Ems);
@@ -1412,7 +1409,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   highp vec3 out_color = ambient + direct * direct_occlusion + emissive;
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   highp vec3 transmitted_light = material.transmission_color * albedo *
-                           (vec3(1.0) - clamp(FssEss, 0.0, 1.0));
+                           (vec3(1.0) - clamp(FssEss, 0.0, 1.0)) *
+                           direct_occlusion;
   out_color += transmitted_light * specular_transmission;
   float coat_fresnel = FresnelSchlick(
       coat_n_dot_v, vec3(0.04)).r;

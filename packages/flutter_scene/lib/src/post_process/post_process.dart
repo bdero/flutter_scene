@@ -39,16 +39,24 @@ class PostProcessSettings {
 /// Working space used for contrast and tonal curves in [ColorGradingSettings].
 /// {@category Rendering}
 enum ColorGradingSpace {
-  /// Linear scene-referred HDR space. The default.
+  /// Linear scene-referred HDR space, applied before tone mapping. The default.
   linear,
 
-  /// Log-encoded HDR space around [ColorGradingSettings.contrastPivot], giving
-  /// filmic highlight roll-off without clipping bright speculars.
+  /// Log-encoded HDR space around [ColorGradingSettings.contrastPivot], applied
+  /// before tone mapping for filmic highlight roll-off without clipping bright
+  /// speculars.
   log,
+
+  /// Display-referred sRGB space, applied after tone mapping and sRGB encoding
+  /// (and before any 3D grading LUT). Contrast pivots around perceptual
+  /// mid-gray (`0.5` when set on [ColorGradingSettings.contrastPivot]), and
+  /// saturation acts directly on tone-mapped display colors.
+  srgb,
 }
 
-/// Color grading applied to the linear HDR scene color, before exposure
-/// and tone mapping (with optional post-tonemap split toning).
+/// Color grading applied either to linear/log HDR color before tone mapping or
+/// to display-referred sRGB color after tone mapping (see [workingSpace]), with
+/// optional post-tonemap split toning.
 ///
 /// The defaults are neutral: with [enabled] off, or every field left at
 /// its default, the image is unchanged.

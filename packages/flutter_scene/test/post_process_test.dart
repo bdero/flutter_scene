@@ -277,6 +277,16 @@ void main() {
         expect(info[80], closeTo(0.1, 1e-6));
         expect(info[81], closeTo(0.05, 1e-6));
         expect(info[82], closeTo(0.2, 1e-6));
+
+        settings.colorGrading.workingSpace = ColorGradingSpace.srgb;
+        final srgbInfo = packResolveInfo(
+          exposure: 1.0,
+          toneMappingMode: ToneMappingMode.aces,
+          flipY: false,
+          time: 0.0,
+          settings: settings,
+        );
+        expect(srgbInfo[53], ColorGradingSpace.srgb.index.toDouble());
       },
     );
   });
