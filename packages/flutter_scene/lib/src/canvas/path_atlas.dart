@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/render/frame_transients.dart'
+    show rendererSubmissions;
 import 'package:flutter_scene/src/text/glyph_raster.dart';
 
 /// Pixels along each side of a path atlas page.
@@ -40,7 +42,10 @@ final class PathAtlasPage {
   final List<(int, int, int)> _shelves = []; // (y, height, next x)
   int _shelfTop = 0;
   int _lastUsed = 0;
-  bool _dirty = true;
+  // Rects rasterized since the last upload, as (x, y, width, height), and
+  // whether the page has been uploaded whole once.
+  final List<(int, int, int, int)> _dirty = [];
+  bool _uploaded = false;
   gpu.Texture? _texture;
 
   /// The coverage at pixel ([x], [y]) of the page, from 0 to 255.
@@ -49,10 +54,11 @@ final class PathAtlasPage {
 
   /// The page's texture, created on first use.
   gpu.Texture get texture => _texture ??= gpu.gpuContext.createTexture(
-    gpu.StorageMode.hostVisible,
+    gpu.StorageMode.devicePrivate,
     kPathAtlasPageSize,
     kPathAtlasPageSize,
     format: gpu.PixelFormat.r8g8b8a8UNormInt,
+    enableRenderTargetUsage: false,
   );
 
   (int, int)? _place(int width, int height) {
@@ -74,12 +80,56 @@ final class PathAtlasPage {
     return (0, y);
   }
 
-  // TODO(path-atlas-region-upload): upload only the rects rasterized since
-  // the last upload, as the text atlas will.
-  void _upload() {
-    if (!_dirty) return;
-    texture.overwrite(ByteData.sublistView(_pixels));
-    _dirty = false;
+  /// The bytes the next upload sends: the whole page the first time, then
+  /// only the rects rasterized since.
+  @visibleForTesting
+  int get pendingUploadBytes {
+    if (!_uploaded) return _pixels.lengthInBytes;
+    var bytes = 0;
+    for (final (_, _, w, h) in _dirty) {
+      bytes += w * h * 4;
+    }
+    return bytes;
+  }
+
+  /// Copies the page's new pixels into [staging] from [offset], each
+  /// region's rows packed tight, and calls [copy] with where each region's
+  /// bytes start in [staging] and where they land on the page; returns the
+  /// offset past them. The whole page goes once, so the texels around each
+  /// path (which linear filtering reads at its edges) start clear, then
+  /// only the rects rasterized since.
+  @visibleForTesting
+  int stage(
+    Uint8List staging,
+    int offset,
+    void Function(int offset, int length, int x, int y, int width, int height)
+    copy,
+  ) {
+    if (!_uploaded) {
+      staging.setRange(offset, offset + _pixels.lengthInBytes, _pixels);
+      copy(
+        offset,
+        _pixels.lengthInBytes,
+        0,
+        0,
+        kPathAtlasPageSize,
+        kPathAtlasPageSize,
+      );
+      _uploaded = true;
+      _dirty.clear();
+      return offset + _pixels.lengthInBytes;
+    }
+    for (final (x, y, w, h) in _dirty) {
+      final start = offset;
+      for (var row = y; row < y + h; row++) {
+        final from = (row * kPathAtlasPageSize + x) * 4;
+        staging.setRange(offset, offset + w * 4, _pixels, from);
+        offset += w * 4;
+      }
+      copy(start, offset - start, x, y, w, h);
+    }
+    _dirty.clear();
+    return offset;
   }
 }
 
@@ -186,7 +236,7 @@ final class PathAtlas {
       }
     }
     page
-      .._dirty = true
+      .._dirty.add((px, py, width, height))
       .._lastUsed = _frame;
     return AtlasPath(
       page,
@@ -221,12 +271,42 @@ final class PathAtlas {
     return (page, at.$1, at.$2);
   }
 
-  /// Starts a new frame and uploads pages rasterized into since the last
-  /// call. Call before opening a render pass that draws them.
+  /// Starts a new frame and uploads what was rasterized since the last
+  /// call, in one submission. Call before opening a render pass that draws
+  /// them.
   void flush() {
     _frame++;
+    var total = 0;
     for (final page in _pages) {
-      page._upload();
+      total += page.pendingUploadBytes;
     }
+    if (total == 0) return;
+    final staging = Uint8List(total);
+    final buffer = gpu.gpuContext.createDeviceBuffer(
+      gpu.StorageMode.hostVisible,
+      total,
+    );
+    final commands = gpu.gpuContext.createCommandBuffer();
+    var offset = 0;
+    for (final page in _pages) {
+      offset = page.stage(
+        staging,
+        offset,
+        (start, length, x, y, width, height) => commands.copyBufferToTexture(
+          gpu.BufferView(buffer, offsetInBytes: start, lengthInBytes: length),
+          gpu.TextureRegion(
+            page.texture,
+            x: x,
+            y: y,
+            width: width,
+            height: height,
+          ),
+        ),
+      );
+    }
+    buffer
+      ..overwrite(ByteData.sublistView(staging))
+      ..flush();
+    rendererSubmissions.submit(commands);
   }
 }

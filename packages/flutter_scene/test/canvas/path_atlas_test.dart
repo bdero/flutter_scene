@@ -59,4 +59,63 @@ void main() {
     atlas.lookup(path, 'fill', 4, outline, evenOdd: false);
     expect(calls, 2);
   });
+
+  test('uploads send the page once, then only new rects', () {
+    final atlas = PathAtlas.forTest();
+    final first = atlas.lookup(
+      ui.Path(),
+      'fill',
+      1,
+      () => [rect(0, 0, 10, 4)],
+      evenOdd: false,
+    )!;
+    final page = first.page;
+    expect(
+      page.pendingUploadBytes,
+      kPathAtlasPageSize * kPathAtlasPageSize * 4,
+    );
+    final copies = <List<int>>[];
+    void copy(int offset, int length, int x, int y, int w, int h) =>
+        copies.add([offset, length, x, y, w, h]);
+    var staging = Uint8List(page.pendingUploadBytes);
+    page.stage(staging, 0, copy);
+    expect(copies.single.sublist(2), [
+      0,
+      0,
+      kPathAtlasPageSize,
+      kPathAtlasPageSize,
+    ]);
+    expect(page.pendingUploadBytes, 0);
+
+    final second = atlas.lookup(
+      ui.Path(),
+      'fill',
+      1,
+      () => [rect(0, 0, 6, 2)],
+      evenOdd: false,
+    )!;
+    expect(second.page, page);
+    final bytes = second.width * second.height * 4;
+    expect(page.pendingUploadBytes, bytes);
+    copies.clear();
+    staging = Uint8List(bytes + 8);
+    expect(page.stage(staging, 8, copy), 8 + bytes);
+    expect(copies.single, [
+      8,
+      bytes,
+      second.x,
+      second.y,
+      second.width,
+      second.height,
+    ]);
+    // Rows land packed tight, each from its place on the page.
+    for (var row = 0; row < second.height; row++) {
+      for (var col = 0; col < second.width; col++) {
+        expect(
+          staging[8 + (row * second.width + col) * 4 + 3],
+          page.coverageAt(second.x + col, second.y + row),
+        );
+      }
+    }
+  });
 }
