@@ -13,6 +13,10 @@ abstract class AudioClip {
   /// (some streamed formats).
   Duration? get duration;
 
+  /// Whether the clip is decoded while it plays instead of held decoded in
+  /// memory (see `AudioEngine.loadStreamedClip`).
+  bool get isStreaming => false;
+
   /// Whether [dispose] has been called.
   bool get isDisposed;
 

@@ -21,8 +21,11 @@ class ClipAudioSource extends AudioSource {
   ClipAudioSource({
     AudioClip? clip,
     this.asset,
+    this.streaming = false,
     this.autoplay = false,
     bool looping = false,
+    Duration loopStart = Duration.zero,
+    Duration? loopEnd,
     double volume = 1.0,
     double pitch = 1.0,
     bool positional = true,
@@ -31,6 +34,8 @@ class ClipAudioSource extends AudioSource {
     this.busName,
   }) : _clip = clip,
        _looping = looping,
+       _loopStart = loopStart,
+       _loopEnd = loopEnd,
        _volume = volume,
        _pitch = pitch {
     this.positional = positional;
@@ -39,6 +44,11 @@ class ClipAudioSource extends AudioSource {
 
   /// Asset key loaded on first mount when [clip] is not set directly.
   String? asset;
+
+  /// Whether [asset] is loaded as a streamed clip, decoded while it plays
+  /// (see `AudioEngine.loadStreamedClip`): for music, ambience and dialogue.
+  /// Read when the asset is loaded, on first mount.
+  bool streaming;
 
   /// Begin playing as soon as the source is mounted and loaded.
   bool autoplay;
@@ -86,7 +96,9 @@ class ClipAudioSource extends AudioSource {
   Future<void> onLoad() async {
     final engine = this.engine;
     if (_clip == null && asset != null && engine != null) {
-      _clip = await engine.loadClip(asset!);
+      _clip = streaming
+          ? await engine.loadStreamedClip(asset!)
+          : await engine.loadClip(asset!);
       _ownsClip = true;
     }
     if ((autoplay || _pendingPlay) && isMounted) play();
@@ -137,6 +149,7 @@ class ClipAudioSource extends AudioSource {
       ..looping = _looping
       ..setBus(bus ?? (busName != null ? engine.findBus(busName!) : null))
       ..setPositional(positional);
+    if (_hasLoopRegion) voice.setLoopRegion(start: _loopStart, end: _loopEnd);
     if (positional && isMounted) {
       voice.update3d(
         node.globalTransform.getTranslation(),
@@ -194,6 +207,35 @@ class ClipAudioSource extends AudioSource {
     _looping = value;
     _liveVoice?.looping = value;
   }
+
+  Duration _loopStart;
+  Duration? _loopEnd;
+
+  bool get _hasLoopRegion => _loopStart > Duration.zero || _loopEnd != null;
+
+  /// Where a looping playback continues from when it reaches [loopEnd]
+  /// (see `AudioVoice.setLoopRegion`). What comes before plays once.
+  Duration get loopStart => _loopStart;
+  set loopStart(Duration value) {
+    _loopStart = value;
+    _liveVoice?.setLoopRegion(start: _loopStart, end: _loopEnd);
+  }
+
+  /// Where a looping playback goes back to [loopStart], or null for the end
+  /// of the clip.
+  Duration? get loopEnd => _loopEnd;
+  set loopEnd(Duration? value) {
+    _loopEnd = value;
+    _liveVoice?.setLoopRegion(start: _loopStart, end: _loopEnd);
+  }
+
+  /// How far into the clip the current playback is, or [Duration.zero]
+  /// while stopped.
+  Duration get position => _liveVoice?.position ?? Duration.zero;
+
+  /// Moves the current playback to [position] in the clip. Does nothing
+  /// while stopped.
+  void seek(Duration position) => _liveVoice?.seek(position);
 
   /// Only while a voice exists: a stopped source has nothing to move.
   @override

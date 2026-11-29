@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
@@ -289,13 +290,58 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   Future<AudioClip> loadClipFromBytes(String key, Uint8List bytes) =>
       _loadShared(('bytes', key), () => _soloud.loadMem(key, bytes));
 
+  /// Loads [assetKey] as a sound that SoLoud decodes from disk while it
+  /// plays (`LoadMode.disk`), or shares the one already loaded that way.
+  ///
+  /// What flutter_soloud says about such sounds applies:
+  ///
+  /// * The asset is copied to a temporary file and played from there. A
+  ///   mobile OS may purge that file between the load and a later play,
+  ///   which then throws.
+  /// * Seeking a streamed MP3 is slow.
+  /// * On the web every sound is held in memory, so the clip is not
+  ///   streamed there ([AudioClip.isStreaming] is false).
+  /// * M4A and MP4 stream from disk only on Android, iOS and macOS.
+  ///
+  /// The same asset loaded with [loadClip] is a separate, decoded sound.
+  @override
+  Future<AudioClip> loadStreamedClip(String assetKey) => _loadShared(
+    ('stream', assetKey),
+    () => _soloud.loadAsset(assetKey, mode: sl.LoadMode.disk),
+    streaming: true,
+  );
+
+  /// Downloads [url] with flutter_soloud's `loadUrl`, or shares the sound
+  /// already loaded for it in the same mode.
+  ///
+  /// With [streaming] the download is saved to a temporary file and decoded
+  /// from it while it plays, with the limits of [loadStreamedClip].
+  @override
+  Future<AudioClip> loadClipFromUrl(String url, {bool streaming = false}) =>
+      _loadShared(
+        (streaming ? 'urlStream' : 'url', url),
+        () => _soloud.loadUrl(
+          url,
+          mode: streaming ? sl.LoadMode.disk : sl.LoadMode.memory,
+        ),
+        streaming: streaming,
+      );
+
   Future<AudioClip> _loadShared(
     _ClipKey key,
-    Future<sl.AudioSource> Function() load,
-  ) async {
+    Future<sl.AudioSource> Function() load, {
+    bool streaming = false,
+  }) async {
     await _ready.future;
     final source = await _sources.acquire(key, load);
-    return SoloudAudioClip._(this, key, source, _soloud.getLength(source));
+    return SoloudAudioClip._(
+      this,
+      key,
+      source,
+      _soloud.getLength(source),
+      // The web holds every sound in memory.
+      isStreaming: streaming && !kIsWeb,
+    );
   }
 
   /// Plays [clip] again and again, a new pass starting [every] after the one
@@ -574,7 +620,16 @@ typedef _ClipKey = (String kind, String key);
 ///
 /// Clips loaded for the same asset key share one decoded [source].
 class SoloudAudioClip extends AudioClip {
-  SoloudAudioClip._(this._engine, this._key, this.source, this._duration);
+  SoloudAudioClip._(
+    this._engine,
+    this._key,
+    this.source,
+    this._duration, {
+    this.isStreaming = false,
+  });
+
+  @override
+  final bool isStreaming;
 
   final SoloudAudioEngine _engine;
   final _ClipKey _key;
@@ -694,6 +749,8 @@ class SoloudAudioVoice extends AudioVoice {
           velZ: _velocity.z,
           volume: _volume,
           looping: _looping,
+          loopingStartAt: _loopStart,
+          loopingEndAt: _loopEnd,
           scale: _pitch,
         ),
         // A time of zero is as soon as possible: the first pass starts as
@@ -718,6 +775,8 @@ class SoloudAudioVoice extends AudioVoice {
           source,
           volume: _volume,
           looping: _looping,
+          loopingStartAt: _loopStart,
+          loopingEndAt: _loopEnd,
           scale: _pitch,
         ),
         final every => bus.playScheduled(
@@ -859,6 +918,46 @@ class SoloudAudioVoice extends AudioVoice {
     if (handle == null || !isPlaying) return;
     _engine._soloud.setLooping(handle, value);
     _applyVoicePolicy();
+  }
+
+  Duration _loopStart = Duration.zero;
+  Duration? _loopEnd;
+
+  /// Sets the part of the clip a looping voice repeats, before or after
+  /// [start] (flutter_soloud's loop points).
+  ///
+  /// Throws [ArgumentError] if [end] is not after [start].
+  @override
+  void setLoopRegion({Duration start = Duration.zero, Duration? end}) {
+    if (end != null && end <= start) {
+      throw ArgumentError.value(end, 'end', 'Must be after start ($start).');
+    }
+    _loopStart = start;
+    _loopEnd = end;
+    final handle = _handle;
+    if (handle == null || !isPlaying) return;
+    // The end first when the region moves later, so that the start never
+    // passes it on the way.
+    _engine._soloud
+      ..setLoopEndPoint(handle, null)
+      ..setLoopPoint(handle, start)
+      ..setLoopEndPoint(handle, end);
+  }
+
+  /// How far into the clip the playback is, or [Duration.zero] before
+  /// [start] and after the voice ended.
+  @override
+  Duration get position {
+    final handle = _handle;
+    return handle != null && isPlaying
+        ? _engine._soloud.getPosition(handle)
+        : Duration.zero;
+  }
+
+  @override
+  void seek(Duration position) {
+    final handle = _handle;
+    if (handle != null && isPlaying) _engine._soloud.seek(handle, position);
   }
 
   /// Routes this voice through [bus], or the master bus when null.

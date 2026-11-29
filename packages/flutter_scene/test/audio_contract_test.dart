@@ -13,8 +13,11 @@ import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
 class FakeClip extends AudioClip {
-  FakeClip(this.assetKey);
+  FakeClip(this.assetKey, {this.isStreaming = false});
   final String assetKey;
+
+  @override
+  final bool isStreaming;
 
   @override
   Duration? get duration => const Duration(seconds: 1);
@@ -81,6 +84,21 @@ class FakeVoice extends AudioVoice {
 
   bool looping = false;
 
+  Duration loopStart = Duration.zero;
+  Duration? loopEnd;
+
+  @override
+  void setLoopRegion({Duration start = Duration.zero, Duration? end}) {
+    loopStart = start;
+    loopEnd = end;
+  }
+
+  @override
+  Duration position = Duration.zero;
+
+  @override
+  void seek(Duration position) => this.position = position;
+
   @override
   void setBus(AudioBus? bus) => routedBus = bus;
 
@@ -122,6 +140,12 @@ class FakeAudioEngine extends AudioEngine {
   Future<AudioClip> loadClip(String assetKey) async {
     loadedAssets.add(assetKey);
     return FakeClip(assetKey);
+  }
+
+  @override
+  Future<AudioClip> loadStreamedClip(String assetKey) async {
+    loadedAssets.add(assetKey);
+    return FakeClip(assetKey, isStreaming: true);
   }
 
   @override
@@ -277,6 +301,75 @@ void main() {
       final voice = engine.playOneShot(FakeClip('a')) as FakeVoice;
       expect(voice.positionalMode, isFalse);
       expect(voice.positions, isEmpty);
+    });
+  });
+
+  group('background audio', () {
+    test('playMusic is flat, loops and takes a loop region', () {
+      final (_, engine) = engineTree();
+      final music = engine.createBus('music');
+      engine.playMusic(
+        FakeClip('theme.ogg'),
+        bus: music,
+        volume: 0.5,
+        loopStart: const Duration(seconds: 4),
+        loopEnd: const Duration(seconds: 30),
+      );
+      final voice = engine.voices.single;
+      expect(voice.started, isTrue);
+      expect(voice.positionalMode, isFalse);
+      expect(voice.looping, isTrue);
+      expect(voice.volume, 0.5);
+      expect(voice.routedBus, same(music));
+      expect(voice.loopStart, const Duration(seconds: 4));
+      expect(voice.loopEnd, const Duration(seconds: 30));
+    });
+
+    test('a streaming source loads its asset as a streamed clip', () async {
+      final (root, _) = engineTree();
+      final source = ClipAudioSource(asset: 'theme.ogg', streaming: true);
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      expect(source.clip!.isStreaming, isTrue);
+
+      final plain = ClipAudioSource(asset: 'shot.ogg');
+      root.addComponent(plain);
+      plain.mount();
+      await pump();
+      expect(plain.clip!.isStreaming, isFalse);
+    });
+
+    test('a source passes its loop region, position and seek on', () async {
+      final (root, engine) = engineTree();
+      final source = ClipAudioSource(
+        asset: 'theme.ogg',
+        looping: true,
+        loopStart: const Duration(seconds: 2),
+      );
+      root.addComponent(source);
+      source.mount();
+      await pump();
+      expect(source.position, Duration.zero);
+
+      source.play();
+      final voice = engine.voices.single;
+      expect(voice.loopStart, const Duration(seconds: 2));
+      expect(voice.loopEnd, isNull);
+
+      source.loopEnd = const Duration(seconds: 9);
+      expect(voice.loopEnd, const Duration(seconds: 9));
+
+      source.seek(const Duration(seconds: 5));
+      expect(source.position, const Duration(seconds: 5));
+    });
+
+    test('a backend that cannot download says so', () {
+      final (_, engine) = engineTree();
+      expect(
+        () => engine.loadClipFromUrl('https://example.com/a.ogg'),
+        throwsUnsupportedError,
+      );
     });
   });
 
@@ -454,6 +547,9 @@ void main() {
           'asset': const StringValue('sounds/fire.ogg'),
           'autoplay': const BoolValue(true),
           'looping': const BoolValue(true),
+          'streaming': const BoolValue(true),
+          'loopStart': const DoubleValue(1.5),
+          'loopEnd': const DoubleValue(12.0),
           'volume': const DoubleValue(0.8),
           'rolloff': const StringValue('linear'),
           'maxDistance': const DoubleValue(42.0),
@@ -465,6 +561,9 @@ void main() {
       expect(component.asset, 'sounds/fire.ogg');
       expect(component.autoplay, isTrue);
       expect(component.looping, isTrue);
+      expect(component.streaming, isTrue);
+      expect(component.loopStart, const Duration(milliseconds: 1500));
+      expect(component.loopEnd, const Duration(seconds: 12));
       expect(component.volume, 0.8);
       expect(component.pitch, 1.0);
       expect(component.attenuation.rolloff, AudioRolloff.linear);
@@ -486,6 +585,9 @@ void main() {
       expect((attenuation.values['rolloff']! as StringValue).value, 'linear');
       expect((attenuation.values['maxDistance']! as DoubleValue).value, 42.0);
       expect((serialized.properties['bus']! as StringValue).value, 'sfx');
+      expect((serialized.properties['streaming']! as BoolValue).value, isTrue);
+      expect((serialized.properties['loopStart']! as DoubleValue).value, 1.5);
+      expect((serialized.properties['loopEnd']! as DoubleValue).value, 12.0);
     });
 
     test('audioListener realizes with no properties', () {

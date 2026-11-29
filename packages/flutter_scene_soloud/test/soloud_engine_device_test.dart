@@ -249,6 +249,81 @@ void main() {
     plain.stop();
   });
 
+  group('background audio', () {
+    // Serves the tone as any asset key, as the app's bundle would.
+    void serveAssets() {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMessageHandler(
+        'flutter/assets',
+        (message) async => ByteData.sublistView(tone),
+      );
+      addTearDown(
+        () => messenger.setMockMessageHandler('flutter/assets', null),
+      );
+    }
+
+    test(
+      'a streamed clip is decoded from disk, apart from the decoded one',
+      () async {
+        serveAssets();
+        final streamed = await engine.loadStreamedClip('theme.wav');
+        final again = await engine.loadStreamedClip('theme.wav');
+        final decoded = await engine.loadClip('theme.wav');
+
+        expect(streamed.isStreaming, isTrue);
+        expect(decoded.isStreaming, isFalse);
+        SoloudAudioClip sl(AudioClip clip) => clip as SoloudAudioClip;
+        expect(sl(again).source, same(sl(streamed).source));
+        expect(sl(decoded).source, isNot(same(sl(streamed).source)));
+
+        // Music is flat, so the voice limit never stops it.
+        final voice = engine.playMusic(streamed) as SoloudAudioVoice;
+        await _settle();
+        expect(voice.isPlaying, isTrue);
+        expect(soloud.getProtectVoice(voice.handle!), isTrue);
+        expect(soloud.getLooping(voice.handle!), isTrue);
+        voice.stop();
+      },
+    );
+
+    test('a loop region repeats only its part of the clip', () async {
+      // One second of tone, looping between 200 and 400 ms.
+      final clip = await loadTone('region');
+      final voice = engine.playMusic(
+        clip,
+        loopStart: const Duration(milliseconds: 200),
+        loopEnd: const Duration(milliseconds: 400),
+      );
+      // Long enough to have reached the end of the region several times.
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(voice.isPlaying, isTrue);
+      expect(voice.position.inMilliseconds, inInclusiveRange(190, 420));
+
+      expect(
+        () => voice.setLoopRegion(
+          start: const Duration(milliseconds: 500),
+          end: const Duration(milliseconds: 300),
+        ),
+        throwsArgumentError,
+      );
+      voice.stop();
+    });
+
+    test('position follows the playback, and seek moves it', () async {
+      final clip = await loadTone('seek');
+      final voice = engine.playMusic(clip, looping: false);
+      expect(voice.position, lessThan(const Duration(milliseconds: 200)));
+
+      voice.seek(const Duration(milliseconds: 600));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(voice.position.inMilliseconds, inInclusiveRange(600, 950));
+
+      voice.stop();
+      expect(voice.position, Duration.zero);
+    });
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');
