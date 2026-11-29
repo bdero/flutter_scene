@@ -29,10 +29,16 @@ flutter create . --platforms=macos,ios,android,linux,windows
 flutter run -d macos --enable-flutter-gpu
 ```
 
-The background music demo downloads its track. On macOS the generated app
-is sandboxed without network access: add
-`<key>com.apple.security.network.client</key><true/>` to
-`macos/Runner/DebugProfile.entitlements` (and `Release.entitlements`).
+The background music demo downloads its track, so the app needs network
+access:
+
+- macOS: the generated app is sandboxed without it. Add
+  `<key>com.apple.security.network.client</key><true/>` to
+  `macos/Runner/DebugProfile.entitlements` (and `Release.entitlements`).
+- Android: debug and profile builds have it. For a release build add
+  `<uses-permission android:name="android.permission.INTERNET"/>` to
+  `android/app/src/main/AndroidManifest.xml`.
+- iOS, Linux and Windows need nothing: the track is served over HTTPS.
 
 ### Web
 
