@@ -363,15 +363,43 @@ List<_FunctionDefinition> _functionDefinitions(String code) {
   return definitions;
 }
 
-/// Whether [material] ships its own depth-pass fragments: an opaque cutout
-/// (`alpha_to_coverage` or `alpha_hash`) or `effects_depth` material whose
-/// shader reads no engine scene inputs.
+/// Whether [material] ships its own depth-pass fragments for every depth pass:
+/// an opaque cutout (`alpha_to_coverage` or `alpha_hash`) or `effects_depth`
+/// material whose shader reads no engine scene inputs.
 bool materialHasDepthSurface(FmatMaterial material) =>
     (material.alphaToCoverage ||
         material.alphaHash ||
         material.effectsDepth ||
         material.writesDepthOverride) &&
     material.engineInputs.isEmpty;
+
+/// Which depth-pass fragments [material] emits. Cutouts, `effects_depth`, and
+/// depth-overriding materials emit all three depth passes. Opaque lit/physical
+/// surface materials with no engine scene inputs emit `linearDepthNormal` so
+/// the depth+normal prepass carries their exact per-pixel bump normals,
+/// roughness, metallic, and base color for SSR and SSGI.
+List<DepthSurfaceKind> materialDepthSurfaceKinds(FmatMaterial material) {
+  if (materialHasDepthSurface(material)) {
+    return DepthSurfaceKind.values;
+  }
+  if (material.domain == FmatDomain.surface &&
+      material.blending == FmatBlending.opaque &&
+      (material.shadingModel == FmatShadingModel.lit ||
+          material.shadingModel == FmatShadingModel.physical) &&
+      material.engineInputs.isEmpty &&
+      !material.useEnvironment &&
+      !_fragmentReadsEngineEnvironment(material.fragmentSource)) {
+    return const [DepthSurfaceKind.linearDepthNormal];
+  }
+  return const [];
+}
+
+final RegExp _engineEnvAccessPattern = RegExp(
+  r'\b(prefiltered_radiance|SampleRadianceEnv|SampleEnvironment|irradiance_field)\b',
+);
+
+bool _fragmentReadsEngineEnvironment(String fragmentSource) =>
+    _engineEnvAccessPattern.hasMatch(fragmentSource);
 
 /// The bundle entry name of [material]'s depth-pass fragment for [kind].
 String depthSurfaceEntryName(FmatMaterial material, DepthSurfaceKind kind) =>
@@ -737,13 +765,16 @@ void _writeDepthSurfaceMain(
       sb.writeln(
         '  vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);',
       );
-      sb.writeln('  vec3 q = floor(sqrt(f0) * 31.0 + 0.5);');
-      sb.writeln('  float rq = floor(r * 31.0 + 0.5);');
-      sb.writeln('  float mq = clamp(floor(m * 7.0 + 0.5), 1.0, 7.0);');
+      sb.writeln('  vec3 q = floor(sqrt(f0) * 63.0 + 0.5);');
+      sb.writeln('  float rq = floor(r * 20.0 + 0.5);');
+      sb.writeln('  float mq = clamp(floor(m * 6.0 + 0.5), 1.0, 6.0);');
+      sb.writeln('  bool high_m = mq >= 4.0;');
+      sb.writeln('  float mb = mq - (high_m ? 4.0 : 1.0);');
       sb.writeln(
-        '  return 2.0 + q.r + q.g * 32.0 + q.b * 1024.0 + rq * 32768.0 + '
-        'mq * 1048576.0;',
+        '  highp float payload = 2.0 + q.r + q.g * 64.0 + q.b * 4096.0 + '
+        'rq * 262144.0 + mb * 5505024.0;',
       );
+      sb.writeln('  return high_m ? -payload : payload;');
       sb.writeln('}');
     case DepthSurfaceKind.shadow:
       break;
@@ -784,10 +815,11 @@ void _writeDepthSurfaceMain(
       sb.writeln('      dot(n, info.camera_up.xyz),');
       sb.writeln('      dot(n, info.camera_forward.xyz)));');
       sb.writeln('  vec2 oct = DepthSurfaceOctEncode(view_normal);');
+      sb.writeln('  bool skip_ssr = info.camera_forward.w > 1.5;');
       sb.writeln(
         '  frag_color = vec4(view_depth, oct.x, oct.y, '
-        'DepthSurfacePackSsr(material.roughness, material.metallic, '
-        'material.base_color.rgb));',
+        'DepthSurfacePackSsr(skip_ssr ? 1.0 : material.roughness, '
+        'skip_ssr ? 0.0 : material.metallic, material.base_color.rgb));',
       );
     case DepthSurfaceKind.shadow:
       if (material.writesDepthOverride) {
@@ -910,6 +942,19 @@ String _samplerKeepAliveFetch(FmatParameter p) => switch (p.type) {
   FmatType.sampler3d => 'texture(${p.name}, vec3(0.0)).x',
   _ => 'texture(${p.name}, vec2(0.0)).x',
 };
+
+/// Whether [material]'s `vertex { }` stage reads vertex attributes that the
+/// position-only depth body zeroes out (`color`, `normal`, `tangent`, `uv`,
+/// `uv1`), requiring depth and shadow passes to bind the full vertex stream.
+bool materialVertexUsesFullAttributes(FmatMaterial material) {
+  final src = material.vertexSource;
+  if (src == null) return false;
+  return _fullVertexAttrPattern.hasMatch(src);
+}
+
+final RegExp _fullVertexAttrPattern = RegExp(
+  r'\bvertex\s*\.\s*(color|normal|world_normal|tangent|world_tangent|uv|uv1)\b',
+);
 
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
 /// shader-bundle entry name. Empty when the material has no `vertex { }` block
@@ -1329,9 +1374,10 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
       ],
     if (material.instanceAttributes.isNotEmpty)
       'instance_record_bytes': material.instanceRecordBytes,
-    if (materialHasDepthSurface(material))
+    if (materialDepthSurfaceKinds(material) case final depthKinds
+        when depthKinds.isNotEmpty)
       'depth_surface': <String, Object?>{
-        for (final kind in DepthSurfaceKind.values)
+        for (final kind in depthKinds)
           kind.sidecarKey: depthSurfaceEntryName(material, kind),
       },
     if (material.hasVertexStage)
@@ -1339,6 +1385,8 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
         for (final variant in kVertexVariants.keys)
           variant: vertexVariantEntryName(material, variant),
       },
+    if (materialVertexUsesFullAttributes(material))
+      'vertex_needs_full_attributes': true,
     'parameters': [
       for (final p in material.uniformParameters)
         <String, Object?>{

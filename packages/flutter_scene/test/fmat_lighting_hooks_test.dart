@@ -129,10 +129,14 @@ void main() {
       compiled,
       generateShadowVariant: true,
     );
-    for (final source in variants.values) {
-      expect(source, contains('#define FLUTTER_SCENE_HOOK_LIGHT'));
-      expect(source, contains('#define FLUTTER_SCENE_HOOK_AMBIENT'));
-      expect(source, contains('#define FLUTTER_SCENE_HOOK_COMPOSITE'));
+    final litVariants = variants.entries.where(
+      (e) => !e.key.endsWith('DepthNormalSurface'),
+    );
+    expect(litVariants, isNotEmpty);
+    for (final entry in litVariants) {
+      expect(entry.value, contains('#define FLUTTER_SCENE_HOOK_LIGHT'));
+      expect(entry.value, contains('#define FLUTTER_SCENE_HOOK_AMBIENT'));
+      expect(entry.value, contains('#define FLUTTER_SCENE_HOOK_COMPOSITE'));
     }
   });
 
@@ -211,6 +215,7 @@ void main() {
         generateShadowVariant: true,
       );
       for (final variant in variants.entries) {
+        if (variant.key.endsWith('DepthNormalSurface')) continue;
         expect(
           variant.value,
           contains('#define FLUTTER_SCENE_NO_DIRECTIONAL_LIGHT'),

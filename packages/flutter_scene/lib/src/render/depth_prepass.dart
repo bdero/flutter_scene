@@ -615,10 +615,15 @@ class _DepthPrepassEncoder {
     if (_writeNormals) {
       // Carry this material's roughness, metallic, and base color so the
       // reflection trace can fade out on rough surfaces and apply metallic F0
-      // Fresnel. camera_forward.w holds roughness, camera_right.w metallic,
-      // and camera_up.w packed sqrt-encoded RGB base color.
-      _depthInfo[3] = item.material.reflectionRoughnessFactor;
-      final metallic = item.material.reflectionMetallicFactor.clamp(0.0, 1.0);
+      // Fresnel. camera_forward.w holds roughness (or 2.0 to opt out of SSR),
+      // camera_right.w metallic, and camera_up.w packed sqrt-encoded RGB.
+      final receiveSsr = item.material.receiveScreenSpaceReflections;
+      _depthInfo[3] = receiveSsr
+          ? item.material.reflectionRoughnessFactor
+          : 2.0;
+      final metallic = receiveSsr
+          ? item.material.reflectionMetallicFactor.clamp(0.0, 1.0)
+          : 0.0;
       _depthInfo[7] = metallic;
       if (metallic > 0.001) {
         final baseColor = item.material.reflectionBaseColor;

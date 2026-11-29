@@ -7,6 +7,8 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/fmat/fmat_emitter.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/render/svgf_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -105,7 +107,86 @@ fragment {
     });
 
     test(
-      'LinearDepthNormal, SvgfTemporal, SvgfAtrous, Ssr, and SsrComposite compile across Metal, Vulkan, and GLES3',
+      'vertex color access flags vertex_needs_full_attributes in sidecar',
+      () {
+        const foliageFmat = '''
+material {
+  name: "WindFoliage",
+  shading_model: lit,
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += vertex.color.r;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.2, 0.5, 0.2, 1.0);
+  }
+}
+''';
+        const posOnlyFmat = '''
+material {
+  name: "PosOnly",
+  shading_model: lit,
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.y += vertex.position.x * 0.1;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.5, 0.5, 0.5, 1.0);
+  }
+}
+''';
+        final foliage = parseFmat(foliageFmat, fileName: 'foliage.fmat');
+        final posOnly = parseFmat(posOnlyFmat, fileName: 'pos_only.fmat');
+        expect(materialVertexUsesFullAttributes(foliage), isTrue);
+        expect(materialVertexUsesFullAttributes(posOnly), isFalse);
+        expect(buildSidecar(foliage)['vertex_needs_full_attributes'], isTrue);
+        expect(
+          buildSidecar(posOnly).containsKey('vertex_needs_full_attributes'),
+          isFalse,
+        );
+      },
+    );
+
+    test('opaque lit fmat emits linearDepthNormal unless sampling env', () {
+      const opaqueLit = '''
+material {
+  name: "ProceduralMetal",
+  shading_model: lit,
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.6, 0.3, 1.0);
+    material.metallic = 1.0;
+    material.roughness = 0.2;
+  }
+}
+''';
+      const envSamplingLit = '''
+material {
+  name: "EnvSurface",
+  shading_model: lit,
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec3 env = SampleRadianceEnv(prefiltered_radiance, GetWorldNormal(), 0.2);
+    material.base_color = vec4(env, 1.0);
+  }
+}
+''';
+      expect(materialDepthSurfaceKinds(parseFmat(opaqueLit)), const [
+        DepthSurfaceKind.linearDepthNormal,
+      ]);
+      expect(materialDepthSurfaceKinds(parseFmat(envSamplingLit)), isEmpty);
+    });
+
+    test(
+      'LinearDepthNormal, DepthDownsample, Gtao, SvgfTemporal, SvgfAtrous, Ssr, and SsrComposite compile across Metal, Vulkan, and GLES3',
       () {
         final impellerc = _findImpellerc();
         if (impellerc == null) {
@@ -119,6 +200,8 @@ fragment {
         final shaders = [
           'shaders/flutter_scene_linear_depth_normal.frag',
           'shaders/flutter_scene_linear_depth_normal_masked.frag',
+          'shaders/flutter_scene_depth_downsample.frag',
+          'shaders/flutter_scene_gtao.frag',
           'shaders/flutter_scene_svgf_temporal.frag',
           'shaders/flutter_scene_svgf_atrous.frag',
           'shaders/flutter_scene_ssr.frag',

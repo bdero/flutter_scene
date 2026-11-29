@@ -1271,8 +1271,14 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
         if (cone > 0.0 && l3.y > -0.5 &&
             frag_info.shadow_atlas_params.x > 0.5) {
-          float spot_shadow =
-              SampleSpotShadow(light_row, v_position, GetWorldNormal());
+          float spot_softness_scale = 1.0;
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+          // Backlit diffuse-transmissive sheets scatter projected shadows
+          // across a wider penumbra than opaque surfaces.
+          spot_softness_scale += clamp(material.diffuse_transmission, 0.0, 1.0) * 5.0;
+#endif
+          float spot_shadow = SampleSpotShadowScaled(
+              light_row, v_position, GetWorldNormal(), spot_softness_scale);
           radiance *= spot_shadow;
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
           light_context.shadow = spot_shadow;

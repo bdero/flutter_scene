@@ -63,7 +63,7 @@ out vec4 frag_color;
 // Binary-search iterations used to refine a hit once the coarse march
 // brackets the surface crossing. Constant-bounded for the same reason as the
 // march loop.
-#define MAX_SSR_REFINE_STEPS 5
+#define MAX_SSR_REFINE_STEPS 8
 
 const float kEpsilon = 0.0001;
 // Screen-edge fade width, as a fraction of the viewport: reflections ramp
@@ -116,27 +116,29 @@ vec3 OctDecode(vec2 e) {
 }
 
 // Decodes the prepass alpha channel: plain roughness in [0, 1] for dielectrics
-// (F0 = 0.04) or bit-packed (roughness, metallic, F0) in [2, 8388609] for metals.
+// (F0 = 0.04) or signed packed (roughness, metallic, 6-bit F0) in +/-[2, 16515073]
+// for metals.
 void UnpackSsrMaterial(highp float packed, out float roughness,
                        out float metallic, out vec3 f0) {
-  if (packed < 1.5) {
+  if (packed >= 0.0 && packed < 1.5) {
     roughness = clamp(packed, 0.0, 1.0);
     metallic = 0.0;
     f0 = vec3(0.04);
     return;
   }
-  highp float v = floor(packed - 1.5);
-  float mq = floor(v / 1048576.0);
-  v -= mq * 1048576.0;
-  float rq = floor(v / 32768.0);
-  v -= rq * 32768.0;
-  float bq = floor(v / 1024.0);
-  v -= bq * 1024.0;
-  float gq = floor(v / 32.0);
-  float rq_r = v - gq * 32.0;
-  roughness = clamp(rq / 31.0, 0.0, 1.0);
-  metallic = clamp(mq / 7.0, 0.0, 1.0);
-  vec3 sf0 = clamp(vec3(rq_r, gq, bq) / 31.0, vec3(0.0), vec3(1.0));
+  bool high_m = packed < 0.0;
+  highp float v = abs(packed) - 2.0;
+  float mb = floor(v / 5505024.0);
+  v -= mb * 5505024.0;
+  float rq = floor(v / 262144.0);
+  v -= rq * 262144.0;
+  float bq = floor(v / 4096.0);
+  v -= bq * 4096.0;
+  float gq = floor(v / 64.0);
+  float rq_r = v - gq * 64.0;
+  roughness = clamp(rq / 20.0, 0.0, 1.0);
+  metallic = clamp((mb + (high_m ? 4.0 : 1.0)) / 6.0, 0.0, 1.0);
+  vec3 sf0 = clamp(vec3(rq_r, gq, bq) / 63.0, vec3(0.0), vec3(1.0));
   f0 = sf0 * sf0;
 }
 
@@ -161,6 +163,19 @@ vec3 SampleGgxVndf(vec3 ve, float alpha, vec2 u) {
   ty = (1.0 - s) * sqrt(max(0.0, 1.0 - tx * tx)) + s * ty;
   vec3 nh = tx * t1 + ty * t2 + sqrt(max(0.0, 1.0 - tx * tx - ty * ty)) * vh;
   return normalize(vec3(alpha * nh.x, alpha * nh.y, max(0.0, nh.z)));
+}
+
+// Smith G1 masking-shadowing term for GGX (alpha = roughness^2).
+float SmithG1(float n_dot_x, float alpha) {
+  float a2 = alpha * alpha;
+  float nd2 = n_dot_x * n_dot_x;
+  return (2.0 * n_dot_x) / max(n_dot_x + sqrt(a2 + (1.0 - a2) * nd2), 1e-4);
+}
+
+// Perpendicular distance from point [p] to the ray starting at [o] along unit
+// direction [dir].
+float PointToRayDistance(vec3 p, vec3 o, vec3 dir) {
+  return length(cross(p - o, dir));
 }
 
 void main() {
@@ -215,9 +230,13 @@ void main() {
   UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
 
   // Screen-space reflections fade out as roughness approaches max_roughness,
-  // handing rough lobes back to the environment map.
+  // handing rough lobes back to the environment map. Stochastic mode widens
+  // the GGX lobe physically across roughness, so it fades only near the cutoff.
+  bool replace_env = ssr.extra.x > 0.5;
+  float rough_fade_start =
+      (stochastic || replace_env) ? max_roughness * 0.85 : min_roughness_fade;
   float roughness_fade =
-      1.0 - smoothstep(min_roughness_fade, max_roughness, roughness);
+      1.0 - smoothstep(rough_fade_start, max_roughness, roughness);
   if (roughness_fade <= 0.0) {
     frag_color = vec4(0.0);
     return;
@@ -228,14 +247,15 @@ void main() {
   vec3 incident = -ViewDirectionAt(origin, ssr.proj_offset.xyz);
   vec3 view_dir = -incident;
   vec3 reflection;
+  vec3 half_vec = normal;
   float ray_jitter = 0.0;
+  float ggx_alpha = max(roughness * roughness, 0.002);
   if (stochastic) {
     // Spatiotemporal interleaved gradient noise decorrelated per frame.
     vec2 seed_px = gl_FragCoord.xy + vec2(frame_idx * 5.588238, frame_idx * 3.171573);
     float u1 = InterleavedGradientNoise(seed_px);
     float u2 = InterleavedGradientNoise(seed_px + vec2(17.0, 31.0));
     ray_jitter = InterleavedGradientNoise(seed_px + vec2(43.0, 11.0));
-    float alpha = max(roughness * roughness, 0.002);
     if (roughness > 0.04) {
       vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
       vec3 tangent = normalize(cross(up, normal));
@@ -243,13 +263,15 @@ void main() {
       vec3 ve = vec3(dot(view_dir, tangent), dot(view_dir, bitangent),
                      max(dot(view_dir, normal), 1e-4));
       vec2 biased_u = vec2(u1 * (1.0 - ggx_bias), u2);
-      vec3 h_local = SampleGgxVndf(ve, alpha, biased_u);
+      vec3 h_local = SampleGgxVndf(ve, ggx_alpha, biased_u);
       vec3 h_view = normalize(tangent * h_local.x + bitangent * h_local.y +
                               normal * h_local.z);
       reflection = reflect(incident, h_view);
       if (dot(reflection, normal) <= 0.0) {
+        h_view = normal;
         reflection = reflect(incident, normal);
       }
+      half_vec = h_view;
     } else {
       reflection = reflect(incident, normal);
     }
@@ -257,12 +279,17 @@ void main() {
     reflection = reflect(incident, normal);
   }
 
-  // March the reflected ray in screen space: project the ray's start and end
-  // to UVs and walk the screen-space segment in equal steps. View-space
-  // depth is recovered per step from ScreenLinearDepth, which is linear
-  // across the screen.
+  // March the reflected ray in screen space. Stochastic/replacement mode
+  // extends grazing ray reach by 1/(N.V), clips the screen segment to the
+  // viewport before marching, and uses exponential step spacing with
+  // step-length-adaptive thickness so near contacts stay sharp while longer
+  // grazing rays reach across the room without tunneling or cutting off.
+  float ndotv_clamped = clamp(dot(normal, view_dir), 0.0, 1.0);
+  float ray_reach = (stochastic || replace_env)
+                        ? max_distance / max(ndotv_clamped, 0.15)
+                        : max_distance;
   vec3 ray_start = origin + normal * start_bias;
-  vec3 ray_end = ray_start + reflection * max_distance;
+  vec3 ray_end = ray_start + reflection * ray_reach;
   // Clip the segment to the near plane so the projection stays in front of
   // the eye (z > near).
   if (ray_end.z < near) {
@@ -275,13 +302,22 @@ void main() {
   float inv_z_start = ScreenLinearDepth(ray_start.z);
   float inv_z_end = ScreenLinearDepth(ray_end.z);
 
-  // The ray's screen-space length in pixels. Steps advance a fixed pixel
-  // [stride] along it, so sampling density is set by the stride (not by the
-  // ray's length, which would spread a fixed step count thin on long rays
-  // and skip surfaces). The march stops at the ray's end, the screen border,
-  // or the [max_steps] ceiling, whichever comes first; a ray longer than
-  // stride * max_steps is truncated and fades out by distance.
   vec2 res = ssr.viewport.xy;
+  bool use_clipped_exp = stochastic || replace_env;
+  if (use_clipped_exp) {
+    // Clip the projected ray to [0, 1]^2 so every step lands on screen.
+    vec2 extent = uv_end - uv_start;
+    vec2 exit_t = vec2(
+        extent.x >= 0.0 ? (1.0 - uv_start.x) : uv_start.x,
+        extent.y >= 0.0 ? (1.0 - uv_start.y) : uv_start.y) /
+        max(abs(extent), vec2(1e-6));
+    float clip_t = min(min(exit_t.x, exit_t.y), 1.0);
+    if (clip_t < 1.0) {
+      uv_end = uv_start + extent * clip_t;
+      inv_z_end = mix(inv_z_start, inv_z_end, clip_t);
+    }
+  }
+
   float total_px = length((uv_end - uv_start) * res);
   if (total_px < 1.0) {
     frag_color = vec4(0.0);
@@ -295,17 +331,27 @@ void main() {
   float hit_t = 0.0;
   // Parameter of the previous sample, the near end of the refine bracket.
   float prev_t = 0.0;
+  vec3 prev_ray_pos = ray_start;
+  bool prev_in_front = true;
 
   for (int i = 1; i <= MAX_SSR_STEPS; i++) {
     if (i > max_steps) {
       break;
     }
-    float traveled = (float(i) - ray_jitter * 0.75) * stride;
-    // Stop at the ray's end (the max-distance point).
-    if (traveled >= total_px) {
-      break;
+    float t;
+    if (use_clipped_exp) {
+      float f = clamp((float(i) - ray_jitter * 0.5) / float(max_steps), 0.0, 1.0);
+      t = max(pow(f, 1.5), float(i) / max(total_px, 1.0));
+      if (t > 1.0) {
+        break;
+      }
+    } else {
+      float traveled = (float(i) - ray_jitter * 0.75) * stride;
+      if (traveled >= total_px) {
+        break;
+      }
+      t = traveled / total_px;
     }
-    float t = traveled / total_px;
     vec2 uv = mix(uv_start, uv_end, t);
     // Stop when the ray leaves the screen.
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
@@ -313,68 +359,95 @@ void main() {
     }
     // Perspective-correct view-space depth of the ray at this screen point.
     float ray_z = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, t));
-    float scene_z = texture(linear_depth, uv).r;
+    vec3 ray_pos = ViewPositionFromUv(uv, ray_z, ssr.proj.xy, ssr.proj_offset.xyz);
+    vec4 scene_sample = texture(linear_depth, uv);
+    float scene_z = scene_sample.r;
+    float step_len = length(ray_pos - prev_ray_pos);
+    float last_t = prev_t;
+    bool last_in_front = prev_in_front;
+    prev_t = t;
+    prev_ray_pos = ray_pos;
+    prev_in_front = ray_z < scene_z;
+
     // Skip background (sky) texels: no geometry to reflect there.
     if (scene_z >= far) {
-      prev_t = t;
       continue;
     }
     float delta = ray_z - scene_z;
-    // Accept only a crossing within the surface's assumed thickness. A
-    // crossing beyond it means the ray passed behind a nearer occluder into
-    // open space, so keep marching: that is what lets a reflection reach an
-    // object standing behind a closer one (rather than stopping at the
-    // first surface the ray goes behind).
-    if (delta > 0.0 && delta < thickness) {
+    bool hit_candidate = false;
+    if (use_clipped_exp) {
+      if (delta >= 0.0) {
+        vec3 scene_pos =
+            ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
+        float away = PointToRayDistance(scene_pos, ray_start, reflection);
+        float px_world =
+            (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
+            ssr.viewport.z;
+        float coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
+        hit_candidate = away <= coarse_tk;
+      }
+    } else {
+      hit_candidate = delta > 0.0 && delta < thickness;
+    }
+
+    if (hit_candidate) {
       // Binary-search the exact crossing between the last sample and this
-      // one, so the hit is pinned far more precisely than the coarse step,
-      // removing most of the per-step banding.
-      float lo = prev_t;
+      // one, so the hit is pinned far more precisely than the coarse step.
+      float lo = last_t;
       float hi = t;
-      for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
-        float mid = 0.5 * (lo + hi);
-        vec2 muv = mix(uv_start, uv_end, mid);
-        float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
-        if (mz - texture(linear_depth, muv).r > 0.0) {
-          hi = mid;
-        } else {
-          lo = mid;
+      if (!use_clipped_exp || last_in_front) {
+        for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
+          float mid = 0.5 * (lo + hi);
+          vec2 muv = mix(uv_start, uv_end, mid);
+          float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
+          vec4 ms = texture(linear_depth, muv);
+          bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
+          if (ms.r < far && mz - ms.r > 0.0 && (!use_clipped_exp || mfront)) {
+            hi = mid;
+          } else {
+            lo = mid;
+          }
         }
       }
       vec2 candidate_uv = mix(uv_start, uv_end, hi);
+      vec4 cand_sample = texture(linear_depth, candidate_uv);
+      if (cand_sample.r >= far) {
+        continue;
+      }
+      if (use_clipped_exp) {
+        vec3 cand_pos = ViewPositionFromUv(
+            candidate_uv, cand_sample.r, ssr.proj.xy, ssr.proj_offset.xyz);
+        float px_world =
+            (2.0 * ssr.proj.x *
+             ViewProjectionDepthFactor(cand_sample.r, ssr.proj_offset.xyz)) *
+            ssr.viewport.z;
+        float refined_tk = max(thickness, px_world * 3.0);
+        if (PointToRayDistance(cand_pos, ray_start, reflection) > refined_tk) {
+          continue;
+        }
+      }
 
       // Backface rejection. A real reflection lands on a surface that faces
-      // the incoming ray. When the surface at the hit faces away, the ray
-      // passed behind a nearer object in screen space, so the color here is
-      // that occluder's, not the reflected surface's. Reject it and keep
-      // marching (so a valid surface further along can still be found, and
-      // if none is, the pixel falls back to its image-based reflection).
-      vec3 hit_normal = OctDecode(texture(linear_depth, candidate_uv).gb);
+      // the incoming ray.
+      vec3 hit_normal = OctDecode(cand_sample.gb);
       float facing_hit = -dot(reflection, hit_normal);
       if (facing_hit > 0.0) {
         hit_t = hi;
         hit_uv = candidate_uv;
-        // Confidence fades the reflection where it is least reliable: a thin
-        // band at the screen border (a hit there has no off-screen data
-        // behind it), toward the end of the reachable range so reflections
-        // taper off instead of ending in a hard line, and at grazing hits
-        // where the ray skims the surface.
         vec2 edge = clamp(min(hit_uv, 1.0 - hit_uv) / kEdgeFade, 0.0, 1.0);
         float edge_fade = smoothstep(0.0, 1.0, edge.x) *
                           smoothstep(0.0, 1.0, edge.y);
-        // The reflection is limited by whichever binds first: the world max
-        // distance (hit_t, the fraction of the ray traveled) or the step
-        // budget (i / max_steps). Fade toward whichever is nearer its limit,
-        // so lowering max steps just fades reflections sooner rather than
-        // hard-cutting them.
-        float range_fraction = max(hit_t, float(i) / float(max_steps));
-        float distance_fade = 1.0 - smoothstep(fade_start, 1.0, range_fraction);
-        float face_fade = smoothstep(0.0, 0.25, facing_hit);
-        confidence = edge_fade * distance_fade * face_fade;
+        if (use_clipped_exp) {
+          confidence = edge_fade;
+        } else {
+          float range_fraction = max(hit_t, float(i) / float(max_steps));
+          float distance_fade = 1.0 - smoothstep(fade_start, 1.0, range_fraction);
+          float face_fade = smoothstep(0.0, 0.25, facing_hit);
+          confidence = edge_fade * distance_fade * face_fade;
+        }
         break;
       }
     }
-    prev_t = t;
   }
 
   if (debug_view == 1) {
@@ -395,13 +468,18 @@ void main() {
     return;
   }
 
-  // Fresnel weight (Schlick): dielectrics blend by scalar F0 = 0.04, while
-  // conductors have zero diffuse so a hit replaces environment specular across
-  // full hit coverage, tinted by metallic F0 Fresnel.
-  float facing = clamp(dot(normal, -incident), 0.0, 1.0);
+  // Fresnel weight (Schlick) and GGX VNDF shadowing factor G1(N.L) in
+  // stochastic mode (since VNDF importance sampling cancels G1(N.V) and D).
+  float facing = stochastic
+                     ? clamp(dot(view_dir, half_vec), 0.0, 1.0)
+                     : clamp(dot(normal, view_dir), 0.0, 1.0);
   float fresnel_pow = pow(1.0 - facing, 5.0);
   float dielectric_fresnel = 0.04 + 0.96 * fresnel_pow;
   vec3 metallic_fresnel = f0 + (vec3(1.0) - f0) * fresnel_pow;
+  float vndf_g1 = stochastic
+                      ? SmithG1(clamp(dot(normal, reflection), 1e-4, 1.0),
+                                ggx_alpha)
+                      : 1.0;
   float coverage = clamp(confidence * intensity * roughness_fade, 0.0, 1.0);
   float strength = mix(coverage * dielectric_fresnel, coverage, metallic);
   vec3 tint = mix(vec3(1.0), metallic_fresnel, metallic);
@@ -429,9 +507,8 @@ void main() {
   // uncovered texels. In replacement mode alpha carries raw hit coverage so the
   // composite subtracts the blocked environment specular across the full hit
   // while adding the Fresnel-weighted screen-space radiance.
-  if (ssr.extra.x > 0.5) {
-    vec3 fresnel_rgb =
-        mix(vec3(dielectric_fresnel), metallic_fresnel, metallic);
+  if (replace_env) {
+    vec3 fresnel_rgb = metallic_fresnel * vndf_g1;
     frag_color = vec4(reflected_rgb * fresnel_rgb * coverage, coverage);
   } else {
     frag_color = vec4(reflected_rgb * tint * strength, strength);

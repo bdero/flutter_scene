@@ -71,6 +71,9 @@ uniform GtaoInfo {
   // scale, zw offset). Identity unless the base level subsamples a
   // full-resolution prepass.
   vec4 depth_uv;
+  // x: 1 when linear_depth and its mips carry octahedral view-space normals
+  // in gb (encoded in [-1, 1] by LinearDepthNormalFragment). yzw: unused.
+  vec4 params4;
 }
 gtao;
 
@@ -112,6 +115,17 @@ float UpdateHorizon(vec3 delta, vec3 view_dir, float horizon_cos,
   return sample_cos > horizon_cos
       ? mix(sample_cos, horizon_cos, falloff)
       : mix(horizon_cos, sample_cos, thickness_heuristic);
+}
+
+// Decodes a view-space normal octahedral-packed into [-1, 1] by
+// LinearDepthNormalFragment (distinct from octahedral.glsl's [0, 1] bent
+// normal packing).
+vec3 DecodeDepthNormal(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  float t = max(-n.z, 0.0);
+  n.x += n.x >= 0.0 ? -t : t;
+  n.y += n.y >= 0.0 ? -t : t;
+  return normalize(n);
 }
 
 // Population count for the ES 3.00 output, which has no bitCount().
@@ -189,7 +203,10 @@ void main() {
   bool compute_bent = gtao.params3.z > 0.5;
   float far = gtao.proj.w;
 
-  vec3 origin = ViewPositionAt(v_uv, 0);
+  bool has_normals = gtao.params4.x > 0.5;
+  vec4 origin_texel = texture(linear_depth, v_uv);
+  vec3 origin = ViewPositionFromUv(DepthSampleUv(v_uv), origin_texel.r,
+                                   gtao.proj.xy, gtao.proj_offset.xyz);
 
   // Background texels (no geometry) are unoccluded; the bent normal encodes
   // straight at the camera.
@@ -204,13 +221,23 @@ void main() {
     return;
   }
 
-  vec3 normal = ReconstructNormal(v_uv, origin);
   vec3 view_dir = ViewDirectionAt(origin, gtao.proj_offset.xyz);
+  vec3 normal = has_normals
+      ? DecodeDepthNormal(origin_texel.gb)
+      : ReconstructNormal(v_uv, origin);
+  if (dot(normal, view_dir) < 0.0) {
+    normal = -normal;
+  }
 
-  // Screen-space march radius: the world radius projected to this depth.
+  // Screen-space march radius, projected to this depth.
+  float gi_intensity = gtao.params3.w;
   float screen_radius =
       proj_scale * radius /
       ViewProjectionDepthFactor(origin.z, gtao.proj_offset.xyz);
+  if (gi_intensity > 0.0) {
+    screen_radius = min(screen_radius,
+                        max(gtao.viewport.x, gtao.viewport.y) * 0.6);
+  }
   float step_radius = screen_radius / (float(step_count) + 1.0);
 
   // The slice fan rotates per pixel and the march start jitters per pixel
@@ -230,7 +257,6 @@ void main() {
   }
 
   float inv_radius2 = 1.0 / max(radius * radius, kNumericEpsilon);
-  float gi_intensity = gtao.params3.w;
   float visibility_sum = 0.0;
   vec3 bent_sum = vec3(0.0);
   vec3 gi_sum = vec3(0.0);
@@ -266,9 +292,16 @@ void main() {
         break;
       }
       // March at least one pixel per step so short radii still walk distinct
-      // depth texels.
-      float pixel_offset = max((float(j) + offset_noise) * step_radius,
-                               float(j) + 1.0);
+      // depth texels. Indirect-light gathers distribute steps quadratically so
+      // both tight contact bounce and room-scale bleed are sampled.
+      float pixel_offset;
+      if (gi_intensity > 0.0) {
+        float t = (float(j) + offset_noise) / float(step_count);
+        pixel_offset = max(t * t * screen_radius, float(j) + 1.0);
+      } else {
+        pixel_offset = max((float(j) + offset_noise) * step_radius,
+                           float(j) + 1.0);
+      }
       // Read the depth from a coarser level as the march gets further out,
       // matching the obscurance shader's chain selection.
       int level = 0;
@@ -279,51 +312,69 @@ void main() {
       vec2 uv_offset = omega * pixel_offset * gtao.viewport.zw;
       vec2 uv0 = v_uv + uv_offset;
       vec2 uv1 = v_uv - uv_offset;
-      vec3 sample0 = ViewPositionAt(uv0, level);
-      vec3 sample1 = ViewPositionAt(uv1, level);
+      bool in_bounds0 = uv0.x > 0.0 && uv0.x < 1.0 && uv0.y > 0.0 && uv0.y < 1.0;
+      bool in_bounds1 = uv1.x > 0.0 && uv1.x < 1.0 && uv1.y > 0.0 && uv1.y < 1.0;
+      if (!in_bounds0 && !in_bounds1) {
+        break;
+      }
+      vec4 texel0 = in_bounds0 ? DepthTexelAtLevel(uv0, level) : vec4(far, 0.0, 0.0, 0.0);
+      vec4 texel1 = in_bounds1 ? DepthTexelAtLevel(uv1, level) : vec4(far, 0.0, 0.0, 0.0);
+      vec2 screen_uv0 = DepthSampleUv(uv0);
+      vec2 screen_uv1 = DepthSampleUv(uv1);
+      vec3 sample0 = ViewPositionFromUv(screen_uv0, texel0.r,
+                                        gtao.proj.xy, gtao.proj_offset.xyz);
+      vec3 sample1 = ViewPositionFromUv(screen_uv1, texel1.r,
+                                        gtao.proj.xy, gtao.proj_offset.xyz);
       vec3 delta0 = sample0 - origin;
       vec3 delta1 = sample1 - origin;
       if (use_bitmask) {
-        uint mask0 = SectorMask(delta0, view_dir, 1.0, gamma, thickness);
-        uint mask1 = SectorMask(delta1, view_dir, -1.0, gamma, thickness);
-        uint fresh0 = mask0 & ~occluded_sectors;
-        occluded_sectors |= mask0;
-        uint fresh1 = mask1 & ~occluded_sectors;
-        occluded_sectors |= mask1;
-        if (gi_intensity > 0.0) {
-          // One bounce of indirect light: each newly occluded sector credits
-          // the blocking surface's radiance, weighted by the receiver cosine
-          // and the emitter's facing (its normal approximated from the depth
-          // gradient along the march). Sector counting bakes in solid angle
-          // and distance falloff, as in ray tracing.
-          if (fresh0 != 0u) {
+        if (in_bounds0 && texel0.r < far) {
+          uint mask0 = SectorMask(delta0, view_dir, 1.0, gamma, thickness);
+          uint fresh0 = mask0 & ~occluded_sectors;
+          occluded_sectors |= mask0;
+          if (gi_intensity > 0.0 && fresh0 != 0u) {
             vec3 dir0 = normalize(delta0);
             float receiver0 = max(dot(normal, dir0), 0.0);
-            vec3 emitter_n0 = -cross(normalize(sample0 - last_sample0), axis);
+            vec3 emitter_n0 = has_normals
+                ? DecodeDepthNormal(texel0.gb)
+                : -cross(normalize(sample0 - last_sample0), axis);
             float emitter0 = max(dot(emitter_n0, -dir0), 0.0);
-            vec3 rad0 = texture(scene_radiance, HistoryUv(sample0, uv0)).rgb;
+            vec3 rad0 =
+                texture(scene_radiance, HistoryUv(sample0, screen_uv0)).rgb;
             rad0 *= 8.0 / max(8.0, dot(rad0, vec3(0.299, 0.587, 0.114)));
             gi_sum += rad0 * (float(CountBits(fresh0)) / float(kSectorCount)) *
                       receiver0 * emitter0;
           }
-          if (fresh1 != 0u) {
+          last_sample0 = sample0;
+        }
+        if (in_bounds1 && texel1.r < far) {
+          uint mask1 = SectorMask(delta1, view_dir, -1.0, gamma, thickness);
+          uint fresh1 = mask1 & ~occluded_sectors;
+          occluded_sectors |= mask1;
+          if (gi_intensity > 0.0 && fresh1 != 0u) {
             vec3 dir1 = normalize(delta1);
             float receiver1 = max(dot(normal, dir1), 0.0);
-            vec3 emitter_n1 = cross(normalize(sample1 - last_sample1), axis);
+            vec3 emitter_n1 = has_normals
+                ? DecodeDepthNormal(texel1.gb)
+                : cross(normalize(sample1 - last_sample1), axis);
             float emitter1 = max(dot(emitter_n1, -dir1), 0.0);
-            vec3 rad1 = texture(scene_radiance, HistoryUv(sample1, uv1)).rgb;
+            vec3 rad1 =
+                texture(scene_radiance, HistoryUv(sample1, screen_uv1)).rgb;
             rad1 *= 8.0 / max(8.0, dot(rad1, vec3(0.299, 0.587, 0.114)));
             gi_sum += rad1 * (float(CountBits(fresh1)) / float(kSectorCount)) *
                       receiver1 * emitter1;
           }
+          last_sample1 = sample1;
         }
-        last_sample0 = sample0;
-        last_sample1 = sample1;
       } else {
-        horizon_cos0 = UpdateHorizon(
-            delta0, view_dir, horizon_cos0, inv_radius2, thickness_heuristic);
-        horizon_cos1 = UpdateHorizon(
-            delta1, view_dir, horizon_cos1, inv_radius2, thickness_heuristic);
+        if (in_bounds0) {
+          horizon_cos0 = UpdateHorizon(
+              delta0, view_dir, horizon_cos0, inv_radius2, thickness_heuristic);
+        }
+        if (in_bounds1) {
+          horizon_cos1 = UpdateHorizon(
+              delta1, view_dir, horizon_cos1, inv_radius2, thickness_heuristic);
+        }
       }
     }
 

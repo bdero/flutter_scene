@@ -65,9 +65,10 @@ vec3 UnpackBaseColor(highp float packed) {
   return s * s;
 }
 
-// Dielectrics store plain roughness in [0, 1]. Conductors pack roughness (5b),
-// metallic (3b), and sqrt-encoded F0 RGB (5b each) into [2, 8388609] (exact
-// in fp32) so SsrFragment applies tinted metallic Fresnel without another G-buffer.
+// Dielectrics store plain roughness in [0, 1]. Conductors pack roughness
+// (21 levels), metallic (6 levels, split across sign), and sqrt-encoded F0 RGB
+// (6 bits each) into +/-[2, 16515073] (exact integers in fp32) so SSR applies
+// accurate metallic Fresnel without another G-buffer attachment.
 float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
   float r = clamp(roughness, 0.0, 1.0);
   float m = clamp(metallic, 0.0, 1.0);
@@ -75,11 +76,14 @@ float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
     return r;
   }
   vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);
-  vec3 q = floor(sqrt(f0) * 31.0 + 0.5);
-  float rq = floor(r * 31.0 + 0.5);
-  float mq = clamp(floor(m * 7.0 + 0.5), 1.0, 7.0);
-  return 2.0 + q.r + q.g * 32.0 + q.b * 1024.0 + rq * 32768.0 +
-         mq * 1048576.0;
+  vec3 q = floor(sqrt(f0) * 63.0 + 0.5);
+  float rq = floor(r * 20.0 + 0.5);
+  float mq = clamp(floor(m * 6.0 + 0.5), 1.0, 6.0);
+  bool high_m = mq >= 4.0;
+  float mb = mq - (high_m ? 4.0 : 1.0);
+  highp float payload = 2.0 + q.r + q.g * 64.0 + q.b * 4096.0 +
+                        rq * 262144.0 + mb * 5505024.0;
+  return high_m ? -payload : payload;
 }
 
 void main() {
@@ -97,8 +101,11 @@ void main() {
   vec2 roughness_uv = MaterialTextureUv(info.roughness_uv_transform,
                                         info.roughness_uv_rotation);
   vec4 mr = texture(metallic_roughness_texture, roughness_uv);
-  float roughness = clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
-  float metallic = clamp(mr.b * info.camera_right.w, 0.0, 1.0);
+  bool skip_ssr = info.camera_forward.w > 1.5;
+  float roughness =
+      skip_ssr ? 1.0 : clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
+  float metallic =
+      skip_ssr ? 0.0 : clamp(mr.b * info.camera_right.w, 0.0, 1.0);
   float packed = PackSsrMaterial(
       roughness, metallic,
       metallic > 0.001 ? UnpackBaseColor(info.camera_up.w) : vec3(1.0));

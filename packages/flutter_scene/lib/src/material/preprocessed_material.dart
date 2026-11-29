@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
+import 'package:flutter_scene/src/geometry/geometry.dart' show Geometry;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:flutter_scene/src/light.dart';
@@ -55,6 +56,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
        _environmentLighting = metadata['environment_lighting'] != false,
        _instanceAttributes = InstanceAttributeSchema.fromMetadata(metadata),
        _vertexAttributes = VertexAttributeSchema.fromMetadata(metadata),
+       _vertexNeedsFullAttributes =
+           metadata['vertex_needs_full_attributes'] == true,
        _usesPlanarReflection = parsePlanarReflectionInput(
          metadata['engine_inputs'],
        ),
@@ -130,6 +133,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   // False when the material supplies its own indirect light
   // (`environment_lighting: false`), so the engine IBL samplers are absent.
   bool _environmentLighting;
+  bool _vertexNeedsFullAttributes;
   bool _usesPlanarReflection;
   double? _sceneColorReach;
   double _reflectionRoughnessFactor = 1.0;
@@ -362,6 +366,13 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
 
   @override
   @internal
+  bool needsFullVertexForDepth(Geometry geometry) =>
+      (_vertexNeedsFullAttributes &&
+          vertexShaderForGeometry(geometry) != null) ||
+      super.needsFullVertexForDepth(geometry);
+
+  @override
+  @internal
   bool get usesPlanarReflection => _usesPlanarReflection;
 
   @override
@@ -492,6 +503,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     // widened vertex layouts and instance buffers keyed on the old one.
     _instanceAttributes = InstanceAttributeSchema.fromMetadata(metadata);
     _vertexAttributes = VertexAttributeSchema.fromMetadata(metadata);
+    _vertexNeedsFullAttributes =
+        metadata['vertex_needs_full_attributes'] == true;
     _usesPlanarReflection = parsePlanarReflectionInput(
       metadata['engine_inputs'],
     );
