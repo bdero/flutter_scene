@@ -123,6 +123,7 @@ fragment {
           'shaders/flutter_scene_svgf_atrous.frag',
           'shaders/flutter_scene_ssr.frag',
           'shaders/flutter_scene_ssr_composite.frag',
+          'shaders/flutter_scene_ssr_composite_cube.frag',
         ];
         final targets = [
           ['--metal-desktop'],

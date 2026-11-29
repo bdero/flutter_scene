@@ -5363,6 +5363,9 @@ base class Scene implements SceneGraph {
     // bloom and tone mapping, so reflected highlights bloom and tone-map
     // with the rest of the image.
     if (wantSsr) {
+      final ssrForward = camera.forward;
+      final ssrRight = ssrForward.cross(camera.up)..normalize();
+      final ssrUp = ssrRight.cross(ssrForward)..normalize();
       final ssrNoiseFrame =
           taaState?.frameIndex ??
           ssrSvgfState?.frameIndex ??
@@ -5372,6 +5375,15 @@ base class Scene implements SceneGraph {
           dimensions: pixelSize,
           settings: screenSpaceReflections,
           projection: projection,
+          environmentMap: environmentMap,
+          environmentIntensity: environmentIntensity,
+          environmentTransform: environmentTransform,
+          cameraPosition: camera.position,
+          cameraRight: ssrRight,
+          cameraUp: ssrUp,
+          cameraForward: ssrForward,
+          rectAreaLights: renderScene.rectAreaLights,
+          sphereAreaLights: renderScene.sphereAreaLights,
           temporalNoiseFrame: ssrNoiseFrame,
           svgfState: ssrSvgfState,
           currentToPreviousViewProjection: svgfCurrentToPrev,

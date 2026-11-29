@@ -42,6 +42,9 @@ uniform SsrInfo {
   // xy: the NDC position of the view axis. z: 1 for an orthographic camera.
   // w: temporal frame index for spatiotemporal noise jitter.
   vec4 proj_offset;
+  // x: 1 when replaceEnvironmentSpecular is active (output Fresnel-weighted
+  // radiance premultiplied by hit coverage in rgb, raw hit coverage in a).
+  vec4 extra;
 }
 ssr;
 
@@ -422,7 +425,15 @@ void main() {
     reflected_rgb = sum / float(SSR_BLUR_TAPS);
   }
 
-  // Output premultiplied by strength so the composite pass can bilinear-
-  // upscale and blend it over the full-resolution scene color.
-  frag_color = vec4(reflected_rgb * tint * strength, strength);
+  // Output premultiplied so SVGF denoising and bilinear upsampling never bleed
+  // uncovered texels. In replacement mode alpha carries raw hit coverage so the
+  // composite subtracts the blocked environment specular across the full hit
+  // while adding the Fresnel-weighted screen-space radiance.
+  if (ssr.extra.x > 0.5) {
+    vec3 fresnel_rgb =
+        mix(vec3(dielectric_fresnel), metallic_fresnel, metallic);
+    frag_color = vec4(reflected_rgb * fresnel_rgb * coverage, coverage);
+  } else {
+    frag_color = vec4(reflected_rgb * tint * strength, strength);
+  }
 }

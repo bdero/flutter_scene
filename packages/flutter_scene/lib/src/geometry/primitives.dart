@@ -1617,17 +1617,23 @@ MeshData buildLatheMeshData(
   }
   final totalLen = cumLen.last > 1e-12 ? cumLen.last : 1.0;
 
-  // Outward 2D segment normals in the (r, y) plane. For a bottom-to-top
-  // segment (dr, dy) with dy > 0, (dy, -dr) points radially outward (+r).
+  // Outward 2D segment normals in the (r, y) plane and frustum-strip area
+  // weights so wide flat faces dominate tiny adjacent bevels. For a
+  // bottom-to-top segment (dr, dy) with dy > 0, (dy, -dr) points radially
+  // outward (+r).
   final segNormals = List<Vector2>.filled(n - 1, Vector2(1, 0));
+  final segWeights = List<double>.filled(n - 1, 1.0);
   for (var j = 0; j < n - 1; j++) {
     final dr = clamped[j + 1].x - clamped[j].x;
     final dy = clamped[j + 1].y - clamped[j].y;
     final len = math.sqrt(dr * dr + dy * dy);
     if (len > 1e-12) {
       segNormals[j] = Vector2(dy / len, -dr / len);
+      final midR = 0.5 * (clamped[j].x + clamped[j + 1].x);
+      segWeights[j] = len * math.max(midR, 1e-4);
     } else if (j > 0) {
       segNormals[j] = segNormals[j - 1];
+      segWeights[j] = 0.0;
     }
   }
 
@@ -1697,7 +1703,9 @@ MeshData buildLatheMeshData(
       } else if (k == spanCount - 1) {
         profileNormals[k] = segNormals[j - 1];
       } else {
-        final avg = segNormals[j - 1] + segNormals[j];
+        final avg =
+            segNormals[j - 1] * segWeights[j - 1] +
+            segNormals[j] * segWeights[j];
         profileNormals[k] = avg.length2 > 1e-12
             ? avg.normalized()
             : segNormals[j];
