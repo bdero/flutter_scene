@@ -18,6 +18,17 @@ precision highp float;
 #include <octahedral.glsl>
 #include <ssao_depth_pack.glsl>
 
+// Decodes a view-space normal octahedral-packed into [-1, 1] by
+// LinearDepthNormalFragment (distinct from octahedral.glsl's [0, 1] bent
+// normal packing used by pack_mode == 2).
+vec3 DecodeDepthNormal(vec2 e) {
+  vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+  float t = max(-n.z, 0.0);
+  n.x += n.x >= 0.0 ? -t : t;
+  n.y += n.y >= 0.0 ? -t : t;
+  return normalize(n);
+}
+
 uniform SvgfAtrousInfo {
   vec4 texel_step;  // xy: 1/width, 1/height, z: step_size (1, 2, 4...), w: has_normals
   vec4 weights;     // x: phi_color, y: phi_normal, z: phi_depth, w: luma_mode (0=rgb, 1=red)
@@ -57,7 +68,7 @@ void main() {
   vec4 center_moments = textureLod(moments_tex, v_uv, 0.0);
   vec4 center_depth_sample = textureLod(linear_depth, v_uv, 0.0);
   float center_d = center_depth_sample.r;
-  vec3 center_n = has_normals ? OctDecode(center_depth_sample.gb) : vec3(0.0, 0.0, 1.0);
+  vec3 center_n = has_normals ? DecodeDepthNormal(center_depth_sample.gb) : vec3(0.0, 0.0, -1.0);
   float center_luma = SignalLuminance(center_color);
 
   // Depth gradient across immediate neighbors for slope-aware edge stopping.
@@ -115,7 +126,7 @@ void main() {
 
       float w_n = 1.0;
       if (has_normals) {
-        vec3 tap_n = OctDecode(tap_depth_sample.gb);
+        vec3 tap_n = DecodeDepthNormal(tap_depth_sample.gb);
         w_n = pow(max(dot(center_n, tap_n), 0.0), phi_normal);
       }
 

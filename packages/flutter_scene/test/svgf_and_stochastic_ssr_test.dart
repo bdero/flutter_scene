@@ -186,7 +186,7 @@ fragment {
     });
 
     test(
-      'LinearDepthNormal, DepthDownsample, Gtao, SvgfTemporal, SvgfAtrous, Ssr, and SsrComposite compile across Metal, Vulkan, and GLES3',
+      'LinearDepthNormal, DepthDownsample, Gtao, SvgfTemporal, SvgfAtrous, Ssr, SsrComposite, and Taa compile across Metal, Vulkan, and GLES3',
       () {
         final impellerc = _findImpellerc();
         if (impellerc == null) {
@@ -207,6 +207,7 @@ fragment {
           'shaders/flutter_scene_ssr.frag',
           'shaders/flutter_scene_ssr_composite.frag',
           'shaders/flutter_scene_ssr_composite_cube.frag',
+          'shaders/flutter_scene_taa.frag',
         ];
         final targets = [
           ['--metal-desktop'],

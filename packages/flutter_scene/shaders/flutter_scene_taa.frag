@@ -149,13 +149,14 @@ void main() {
   }
 
   bool history_valid = true;
+  bool disoccluded = false;
   vec2 total_velocity_uv;
   vec2 history_uv;
   vec2 unjittered_uv = vec2(unjittered_ndc.x * 0.5 + 0.5, 0.5 - unjittered_ndc.y * 0.5);
 
   if (prev_clip.w <= 1e-6) {
     history_valid = false;
-    history_uv = unjittered_uv;
+    history_uv = uv;
     total_velocity_uv = vec2(0.0);
   } else {
     vec2 prev_screen_ndc = prev_clip.xy / prev_clip.w;
@@ -163,21 +164,25 @@ void main() {
     vec2 camera_velocity_uv = unjittered_uv - prev_uv_camera;
 
     total_velocity_uv = camera_velocity_uv + object_delta;
-    history_uv = unjittered_uv - total_velocity_uv;
+    // History is already resolved on unjittered pixel centers, so reproject
+    // from [uv] rather than [unjittered_uv] (which would shift history by
+    // -jitter every frame).
+    history_uv = uv - total_velocity_uv;
 
-    // 4. History rejection.
     if (history_uv.x < 0.0 || history_uv.x > 1.0 || history_uv.y < 0.0 || history_uv.y > 1.0) {
       history_valid = false;
     } else if (IsSurfaceDepth(depth)) {
       float prev_depth = textureLod(previous_depth, history_uv, 0.0).r;
-      // Planar depth in the previous frame: clip w under perspective, the
-      // depth range mapping under an orthographic camera.
       float expected_depth = info.projection_offset.z > 0.5
           ? prev_clip.z * (info.projection_params.z - info.projection_params.w) +
                 info.projection_params.w
           : prev_clip.w;
-      if (IsSurfaceDepth(prev_depth) && abs(prev_depth - expected_depth) / max(abs(depth), 1.0) > 0.2) {
-        history_valid = false;
+      // Only flag disocclusion when a foreground occluder uncovered a farther
+      // background surface. Never reject when a thin foreground surface (wire,
+      // foliage) reprojects onto background depth, or TAA turns off on thin geometry.
+      if (IsSurfaceDepth(prev_depth) &&
+          (expected_depth - prev_depth) / max(abs(depth), 1.0) > 0.25) {
+        disoccluded = true;
       }
     }
   }
@@ -234,6 +239,9 @@ void main() {
   // 7. Tone-mapped mix.
   float vel_len = length(total_velocity_uv * info.screen_size.xy);
   float weight = max(info.taa_settings.x, min(0.2, vel_len * 0.02));
+  if (disoccluded) {
+    weight = max(weight, 0.35);
+  }
   if (!history_valid) {
     weight = 1.0;
   }
