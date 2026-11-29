@@ -29,6 +29,7 @@ import 'package:flutter_scene/src/scene_encoder.dart'
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/pass_camera.dart';
+import 'package:flutter_scene/src/render/region_copy.dart' show drawTextureCopy;
 import 'package:flutter_scene/src/render/instance_batching.dart';
 import 'package:flutter_scene/src/material/vertex_attributes.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -292,11 +293,21 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
     }, additionalPlanes: _cullingPlanes);
     if (records.isEmpty) return;
 
-    final target = gpu.RenderTarget.singleColor(
-      gpu.ColorAttachment(
-        texture: linearDepth,
-        loadAction: gpu.LoadAction.load,
+    // Impeller's Vulkan backend reuses the first render pass built for a
+    // color texture whatever load action a later pass asks for, so loading
+    // the prepass target here would clear it. The patch draws into its own
+    // texture instead, seeded with a copy of the prepass depth, and publishes
+    // that one.
+    final patched = context.texturePool.acquire(
+      TransientTextureDescriptor.color(
+        width: linearDepth.width,
+        height: linearDepth.height,
+        format: linearDepth.format,
+        debugName: 'linear_depth_patched',
       ),
+    );
+    final target = gpu.RenderTarget.singleColor(
+      gpu.ColorAttachment(texture: patched),
       depthStencilAttachment: gpu.DepthStencilAttachment(
         texture: depthStencil,
         depthLoadAction: gpu.LoadAction.load,
@@ -304,6 +315,7 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
     );
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(target);
+    drawTextureCopy(renderPass, linearDepth);
     final encoder = _DepthPrepassEncoder(
       renderPass,
       context.transientsBuffer,
@@ -325,6 +337,7 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
     }
     encoder.flush();
     rendererSubmissions.submit(commandBuffer);
+    context.blackboard.set(kLinearDepthBlackboardKey, patched);
   }
 }
 
