@@ -403,14 +403,6 @@ void main() {
       source.seek(const Duration(seconds: 5));
       expect(source.position, const Duration(seconds: 5));
     });
-
-    test('a backend that cannot download says so', () {
-      final (_, engine) = engineTree();
-      expect(
-        () => engine.loadClipFromUrl('https://example.com/a.ogg'),
-        throwsUnsupportedError,
-      );
-    });
   });
 
   group('fades', () {

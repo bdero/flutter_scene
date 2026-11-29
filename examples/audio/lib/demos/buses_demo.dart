@@ -1,4 +1,5 @@
 import 'package:flutter_scene/audio.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:flutter_scene/scene.dart' show Node;
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +22,7 @@ class BusesDemo extends StatefulWidget {
 }
 
 class _BusesDemoState extends State<BusesDemo> {
-  AudioEngine get _engine => widget.stack.engine;
+  SoloudAudioEngine get _engine => widget.stack.engine;
 
   // The buses outlive the demo: they belong to the engine, so the volumes
   // set here are still there when the demo is shown again.

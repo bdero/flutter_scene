@@ -108,15 +108,6 @@ abstract class AudioEngine extends Component {
   /// the clip in memory, for a backend that does not stream.
   Future<AudioClip> loadStreamedClip(String assetKey) => loadClip(assetKey);
 
-  /// Loads the audio file at [url], for content that is not bundled with
-  /// the app. With [streaming] the clip is decoded while it plays (see
-  /// [loadStreamedClip]).
-  ///
-  /// The default throws [UnsupportedError], for a backend that does not
-  /// download.
-  Future<AudioClip> loadClipFromUrl(String url, {bool streaming = false}) =>
-      throw UnsupportedError('$backendName cannot load a clip from a URL.');
-
   /// Loads and decodes in-memory encoded audio [bytes] (any container
   /// the backend decodes, typically wav/ogg/mp3) into a playable clip,
   /// for downloaded or generated audio. [key] names the clip for

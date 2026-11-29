@@ -1,4 +1,5 @@
 import 'package:flutter_scene/audio.dart';
+import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../audio_stack.dart';
@@ -19,7 +20,7 @@ class MusicDemo extends StatefulWidget {
 }
 
 class _MusicDemoState extends State<MusicDemo> {
-  AudioEngine get _engine => widget.stack.engine;
+  SoloudAudioEngine get _engine => widget.stack.engine;
 
   late final AudioBus _bus =
       _engine.findBus('music') ?? _engine.createBus('music');
