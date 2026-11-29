@@ -91,6 +91,18 @@ jobs:
         run: flutter pub get
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
+      # flutter_scene's own hook compiles the engine shaders before any test
+      # loads. The hook runner and the generated tree both check their inputs
+      # by content, and a stale restore only rebuilds.
+      - name: Cache flutter_scene's hook outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            .dart_tool/hooks_runner/flutter_scene
+            .dart_tool/hooks_runner/shared/flutter_scene
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/flutter_scene/lib/**', 'packages/flutter_scene/shaders/**', 'packages/flutter_scene/assets/**') }}
+          restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Rename windowing API for master
         if: env.FLUTTER_CHANNEL == 'master'
         run: git apply apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
@@ -131,21 +143,36 @@ jobs:
         run: flutter pub get
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
+      # flutter_scene's own hook compiles the engine shaders before any test
+      # loads. The hook runner and the generated tree both check their inputs
+      # by content, and a stale restore only rebuilds.
+      - name: Cache flutter_scene's hook outputs
+        # packages/scene does not depend on flutter_scene, and would save an
+        # unbuilt entry before the others.
+        if: matrix.package != 'packages/scene'
+        uses: actions/cache@v6
+        with:
+          path: |
+            .dart_tool/hooks_runner/flutter_scene
+            .dart_tool/hooks_runner/shared/flutter_scene
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/flutter_scene/lib/**', 'packages/flutter_scene/shaders/**', 'packages/flutter_scene/assets/**') }}
+          restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: ${{ matrix.package }}
         run: flutter test --enable-impeller
 
   # flutter_scene's VM tests, split across Linux runners. The shader corpus and
-  # the hook build tests compile the most and get a shard to themselves; the
-  # other files alternate between two shards. Every shader bundle compiles all
-  # backends whatever the host, so the Metal entries are still built and linted.
+  # the hook build tests compile the most and get a shard each; the other files
+  # alternate between two shards. Every shader bundle compiles all backends
+  # whatever the host, so the Metal entries are still built and linted.
   flutter_scene_test:
     name: Test packages/flutter_scene (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [shader builds, rest 1 of 2, rest 2 of 2]
+        shard: [fmat corpus, hook builds, rest 1 of 2, rest 2 of 2]
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -163,18 +190,31 @@ jobs:
         run: flutter pub get
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
+      # flutter_scene's own hook compiles the engine shaders before any test
+      # loads. The hook runner and the generated tree both check their inputs
+      # by content, and a stale restore only rebuilds.
+      - name: Cache flutter_scene's hook outputs
+        uses: actions/cache@v6
+        with:
+          path: |
+            .dart_tool/hooks_runner/flutter_scene
+            .dart_tool/hooks_runner/shared/flutter_scene
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/flutter_scene/lib/**', 'packages/flutter_scene/shaders/**', 'packages/flutter_scene/assets/**') }}
+          restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: packages/flutter_scene
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          heavy="test/fmat_corpus_test.dart test/hook_intermediates_test.dart"
-          if [ "$SHARD" = "shader builds" ]; then
-            files="$heavy"
-          else
-            index=$([ "$SHARD" = "rest 1 of 2" ] && echo 0 || echo 1)
-            files=$(find test -name '*_test.dart' | sort | grep -vxF -e test/fmat_corpus_test.dart -e test/hook_intermediates_test.dart | awk -v i="$index" 'NR % 2 == i')
-          fi
+          case "$SHARD" in
+            "fmat corpus") files=test/fmat_corpus_test.dart ;;
+            "hook builds") files=test/hook_intermediates_test.dart ;;
+            *)
+              index=$([ "$SHARD" = "rest 1 of 2" ] && echo 0 || echo 1)
+              files=$(find test -name '*_test.dart' | sort | grep -vxF -e test/fmat_corpus_test.dart -e test/hook_intermediates_test.dart | awk -v i="$index" 'NR % 2 == i')
+              ;;
+          esac
           flutter test --enable-impeller $files
 
   # flutter_scene's Dart code ships to the web too, where an int is a double
