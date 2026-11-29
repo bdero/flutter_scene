@@ -2378,6 +2378,20 @@ void main() {
       layer(place(1.3, 0, 0), [sprite(teal, 1.4, 0.5, image: half)]),
       // Overlapping records in one tilted layer keep their order.
       layer(tilted, [sprite(yellow, 1.8, 0.9), sprite(purple, 0.9, 0.45)]),
+      // A cut out shape crossing a sprite, mounted first, so the sprite
+      // shows over it on its near side unless the shape wrote depth.
+      layer(place(0, 0, 0)..rotateY(turn), [
+        Node2D()..addComponent(
+          DrawList2DComponent(
+            onDraw: (list) => list.drawRect(
+              const ui.Rect.fromLTWH(-50, -20, 100, 40),
+              orange,
+              antiAlias: true,
+            ),
+          ),
+        ),
+      ]),
+      layer(place(0, 0, 0)..rotateY(-turn), [sprite(cyan, 1.0, 0.4)]),
       // An opaque layer draws its transparent half black.
       layer(place(1.3, -1.6, 0), [
         sprite(teal, 1.4, 0.5, image: half),
@@ -2444,6 +2458,16 @@ void main() {
     ));
     check('teal', at(place(1.3, 0, 0), -0.35, 0), bytes(teal));
     check('cut away', at(place(1.3, 0, 0), 0.35, 0), bytes(gray));
+    check(
+      'shape near',
+      at(place(0, 0, 0)..rotateY(turn), -0.35, 0),
+      bytes(orange),
+    );
+    check(
+      'sprite near',
+      at(place(0, 0, 0)..rotateY(-turn), 0.35, 0),
+      bytes(cyan),
+    );
     check('opaque teal', at(place(1.3, -1.6, 0), -0.35, 0), bytes(teal));
     check('opaque black', at(place(1.3, -1.6, 0), 0.35, 0), bytes(black));
     check('yellow', at(tilted, 0.75, 0), bytes(yellow));

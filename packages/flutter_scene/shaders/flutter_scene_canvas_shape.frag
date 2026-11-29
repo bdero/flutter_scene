@@ -16,6 +16,7 @@ in vec4 v_radii;
 in vec4 v_stroke;
 in vec2 v_pixel_size;
 in float v_scene;
+in float v_cutout;
 
 #include <canvas_linear.glsl>
 
@@ -147,5 +148,6 @@ void main() {
     alpha = gammaCorrectedAlpha(alpha, v_color.rgb);
   }
   float a = v_color.a * alpha;
-  frag_color = CanvasLinearIf(vec4(v_color.rgb * a, a), v_scene);
+  frag_color = CanvasLinearIf(
+      CanvasCutoutIf(vec4(v_color.rgb * a, a), v_cutout), v_scene);
 }

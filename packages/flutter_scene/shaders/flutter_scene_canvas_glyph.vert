@@ -16,6 +16,9 @@ uniform GlyphInfo {
   // xy the target size in pixels, z 1 in a layer placed in the 3D world, w
   // 1 when its colors are scene-referred.
   vec4 viewport;
+  // x the alpha below which a sample of a cut out layer is discarded, or -1
+  // to blend.
+  vec4 cutout;
 }
 glyph_info;
 
@@ -43,6 +46,7 @@ out vec3 v_pixel_to_em2;
 // 1 to decode the color to linear light. Declared last so the other
 // varyings keep their locations.
 out float v_scene;
+out float v_cutout;
 
 void main() {
   vec2 em = mix(i_extents.xy, i_extents.zw, corner);
@@ -75,6 +79,7 @@ void main() {
   gl_Position.z = mix(i_origin.w * gl_Position.w, gl_Position.z,
                       step(0.5, glyph_info.viewport.z));
   v_scene = glyph_info.viewport.w;
+  v_cutout = glyph_info.cutout.x;
   v_color = i_color;
   v_glyph = i_glyph;
 

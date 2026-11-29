@@ -13,6 +13,7 @@ in vec3 v_pixel_to_em0;
 in vec3 v_pixel_to_em1;
 in vec3 v_pixel_to_em2;
 in float v_scene;
+in float v_cutout;
 
 #include <canvas_linear.glsl>
 
@@ -27,8 +28,10 @@ void main() {
   vec2 dx = dFdx(em);
   vec2 dy = dFdy(em);
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
-  frag_color = CanvasLinearIf(PaintColorGlyph(int(v_glyph.x + 0.5), em, box,
-                                              ColorGlyphForeground(v_glyph)) *
-                                  v_color,
-                              v_scene);
+  frag_color = CanvasLinearIf(
+      CanvasCutoutIf(PaintColorGlyph(int(v_glyph.x + 0.5), em, box,
+                                     ColorGlyphForeground(v_glyph)) *
+                         v_color,
+                     v_cutout),
+      v_scene);
 }

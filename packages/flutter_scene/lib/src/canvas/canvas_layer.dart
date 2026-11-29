@@ -194,10 +194,12 @@ class CanvasLayer extends Component {
   /// layer's own records still draw in order, since they share its plane.
   /// [AlphaMode.opaque] draws every sample opaque.
   ///
-  /// Shapes and text in a cut out layer draw blended among its sprites and
-  /// write no depth. Overlay layers always blend.
-  // TODO(canvas-world-cutout-kinds): cut out shapes and text too, with
-  // cutout variants of their fragments and a depth prepass draw.
+  /// Shapes and text in a cut out layer cut out too, but join only its color
+  /// and depth draws, not the depth prepass, shadows or motion vectors.
+  /// Overlay layers always blend.
+  // TODO(canvas-world-cutout-kinds): draw cut out shapes and text into the
+  // depth prepass, shadow maps and motion vectors, which needs a depth row
+  // and their own outputs in the shape and glyph shaders.
   // TODO(canvas-world-velocity): motion vectors for cut out layers, so TAA
   // with object motion reprojects a moving sprite rather than smearing it.
   AlphaMode alphaMode;

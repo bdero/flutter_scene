@@ -361,15 +361,15 @@ final class CanvasEncoder {
   final Float32List _viewScratch = Float32List(24);
   final Float32List _cutoutScratch = Float32List(4);
   final Float32List _textScratch = Float32List(4);
-  final Float32List _shapeScratch = Float32List(20);
+  final Float32List _shapeScratch = Float32List(24);
 
   /// Draws [records] into [pass], whose color target is [targetWidth] by
   /// [targetHeight] pixels, mapping layer space to clip space through
   /// [viewTransform].
   ///
   /// [world] draws a layer placed in the 3D world as it describes: each
-  /// sample takes its projected depth. Only quads cut out, so a depth-only
-  /// or depth prepass draw skips shapes and text.
+  /// sample takes its projected depth. Shapes and text have no depth
+  /// prepass, shadow or motion draws, so those skip them.
   /// [pixelSnap] snaps the corners of axis-aligned quads to the pixel grid of
   /// a target [pixelGrid] large (by default the target's own).
   ///
@@ -430,11 +430,8 @@ final class CanvasEncoder {
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
-      // Only quads cut out, so shapes and text in a cut out layer draw
-      // blended in its color draw and write no depth.
-      if ((keepColor || linearDepth) && run.kind != CanvasRecordKind.quad) {
-        continue;
-      }
+      // Shapes and text have no depth prepass, shadow or motion draws.
+      if (linearDepth && run.kind != CanvasRecordKind.quad) continue;
       if (run.kind != boundKind) {
         // Bindings outlive draws, and one pipeline must not receive another's
         // (binding a slot a shader lacks crashes Metal).
@@ -612,7 +609,7 @@ final class CanvasEncoder {
         ..[0] = records.textContrast
         ..[1] = records.textGamma
         ..[2] = (world?.sceneReferred ?? false) ? 1 : 0
-        ..[3] = 0;
+        ..[3] = world?.alphaCutoff ?? -1;
       pass.bindUniform(
         fragmentShader.cachedUniformSlot('TextInfo'),
         uniforms.emplace(scratchBytesOf(_textScratch)),
@@ -642,7 +639,11 @@ final class CanvasEncoder {
         ..[16] = targetWidth.toDouble()
         ..[17] = targetHeight.toDouble()
         ..[18] = world != null ? 1 : 0
-        ..[19] = (world?.sceneReferred ?? false) ? 1 : 0;
+        ..[19] = (world?.sceneReferred ?? false) ? 1 : 0
+        ..[20] = world?.alphaCutoff ?? -1
+        ..[21] = 0
+        ..[22] = 0
+        ..[23] = 0;
       pass.bindUniform(
         vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_shapeScratch)),

@@ -13,6 +13,9 @@ uniform ShapeInfo {
   // xy the target size in pixels, z 1 in a layer placed in the 3D world, w
   // 1 when its colors are scene-referred.
   vec4 viewport;
+  // x the alpha below which a sample of a cut out layer is discarded, or -1
+  // to blend.
+  vec4 cutout;
 }
 shape_info;
 
@@ -36,6 +39,7 @@ out vec2 v_pixel_size; // one device pixel in local units, per axis
 // 1 to decode the color to linear light. Declared last so the other
 // varyings keep their locations.
 out float v_scene;
+out float v_cutout;
 
 void main() {
   mat2 axes = mat2(i_axes.xy, i_axes.zw);
@@ -100,4 +104,5 @@ void main() {
   v_stroke = i_stroke;
   v_pixel_size = pixel_size;
   v_scene = shape_info.viewport.w;
+  v_cutout = shape_info.cutout.x;
 }

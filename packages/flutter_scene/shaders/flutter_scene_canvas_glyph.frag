@@ -29,6 +29,7 @@ in vec3 v_pixel_to_em0;
 in vec3 v_pixel_to_em1;
 in vec3 v_pixel_to_em2;
 in float v_scene;
+in float v_cutout;
 
 #include <canvas_linear.glsl>
 
@@ -57,5 +58,8 @@ void main() {
   // TODO(text-stem-darkening): darken stems of small scene-referred text
   // (in 3D and linear layers), which this display-referred gamma does not.
   frag_color = CanvasLinearIf(
-      v_color * TextPreblend(coverage, v_color, text_info.params.xy), v_scene);
+      CanvasCutoutIf(
+          v_color * TextPreblend(coverage, v_color, text_info.params.xy),
+          v_cutout),
+      v_scene);
 }

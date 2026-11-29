@@ -10,7 +10,8 @@ precision highp float;
 uniform sampler2D glyph_coverage;
 
 uniform TextInfo {
-  // x contrast, y gamma, z 1 when colors are scene-referred.
+  // x contrast, y gamma, z 1 when colors are scene-referred, w the alpha
+  // below which a sample of a cut out layer is discarded, or -1 to blend.
   vec4 params;
 }
 text_info;
@@ -24,6 +25,8 @@ out vec4 frag_color;
 void main() {
   float coverage = texture(glyph_coverage, v_uv).r;
   frag_color = CanvasLinearIf(
-      v_color * TextPreblend(coverage, v_color, text_info.params.xy),
+      CanvasCutoutIf(
+          v_color * TextPreblend(coverage, v_color, text_info.params.xy),
+          text_info.params.w),
       text_info.params.z);
 }
