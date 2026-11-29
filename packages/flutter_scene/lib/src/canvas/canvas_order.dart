@@ -186,6 +186,21 @@ final class CanvasOrder {
     }
   }
 
+  /// Records the entries at [positions] in [sorted] as rebuilt, the rest
+  /// unchanged since the last build.
+  void markRebuilt(List<int> positions) {
+    for (final i in positions) {
+      final entry = sorted[i];
+      _builtVersions[i] = entry.drawable.node.worldTransformVersion;
+      final m = entry.modulate;
+      final o = i * 4;
+      _builtModulates[o] = m.x;
+      _builtModulates[o + 1] = m.y;
+      _builtModulates[o + 2] = m.z;
+      _builtModulates[o + 3] = m.w;
+    }
+  }
+
   /// Forgets the last build, so the next records rebuild.
   void invalidateBuild() => _builtDrawables.clear();
 
@@ -631,10 +646,7 @@ final class CanvasLayerView {
         ..refreshGradients();
       return;
     }
-    if (!this.records.isEmpty && _rewriteChanged(sorted)) {
-      order.markBuilt();
-      return;
-    }
+    if (!this.records.isEmpty && _rewriteChanged(sorted)) return;
     final records = this.records..reset();
     records.builtFrame = frame;
     _entryStarts.clear();
@@ -716,6 +728,7 @@ final class CanvasLayerView {
     for (var k = 0; k < changed.length; k++) {
       records.overwrite(_entryStarts[changed[k]], _scratch[k]);
     }
+    order.markRebuilt(changed);
     records.builtFrame = frame;
     if (trackMotion) {
       // Unchanged drawables stand still this frame; changed ones move.
