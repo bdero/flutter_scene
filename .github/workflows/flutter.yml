@@ -15,6 +15,12 @@ on:
         required: false
         default: ""
 
+# A new commit on a pull request supersedes its still-running run, which would
+# otherwise hold the limited macOS runners. Master pushes always run to the end.
+concurrency:
+  group: flutter-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   FLUTTER_DART_DATA_ASSETS: "true"
   FLUTTER_CHANNEL: ${{ inputs.channel || (github.ref_name == 'stable' && 'stable' || 'master') }}
