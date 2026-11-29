@@ -124,9 +124,14 @@ vec4 CanvasShapeVertex() {
   v_pixel_size = pixel_size;
   v_scene = shape_info.viewport.w;
   v_gradient = i_gradient;
+  // Gradient points move to the center; a superellipse's corner circle
+  // centers ride here as they are.
   v_gradient_points =
-      i_gradient_points -
-      vec4(i_shape.xy, mix(i_shape.xy, vec2(0.0), step(1.5, i_gradient.x)));
+      i_origin.w > 3.5
+          ? i_gradient_points
+          : i_gradient_points - vec4(i_shape.xy,
+                                     mix(i_shape.xy, vec2(0.0),
+                                         step(1.5, i_gradient.x)));
   v_cutout = shape_info.cutout.x;
   v_view_depth = dot(shape_info.depth_row, vec4(layer, 0.0, 1.0));
   return vec4(layer, i_shape.xy + local);

@@ -87,6 +87,71 @@ float roundRectPixelSize(vec2 p, vec2 size, vec2 device_pixel_size) {
   return pixel_size;
 }
 
+// sdSuperellipse from the engine's sdf_functions.glsl: the distance to the
+// superellipse |x|^n + |y|^n = 1, bisecting for the nearest point.
+float distanceFromSuperellipse(vec2 p, float n) {
+  p = abs(p);
+  if (p.y > p.x) {
+    p = p.yx;
+  }
+  n = 2.0 / n;
+  float xa = 0.0;
+  float xb = 6.28318530718 / 8.0;
+  for (int i = 0; i < 6; i++) {
+    float x = 0.5 * (xa + xb);
+    float c = cos(x);
+    float s = sin(x);
+    float cn = pow(c, n);
+    float sn = pow(s, n);
+    float y = (p.x - cn) * cn * s * s - (p.y - sn) * sn * c * c;
+    if (y < 0.0) {
+      xa = x;
+    } else {
+      xb = x;
+    }
+  }
+  vec2 qa = pow(vec2(cos(xa), sin(xa)), vec2(n));
+  vec2 qb = pow(vec2(cos(xb), sin(xb)), vec2(n));
+  vec2 pa = p - qa;
+  vec2 ba = qb - qa;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) * sign(pa.x * ba.y - pa.y * ba.x);
+}
+
+// One octant of a rounded superellipse (rse_sdf.glsl): the corner circle's
+// distance within its span of the 45 degree midline, else the
+// superellipse's.
+float distanceFromSuperellipseOctant(vec2 p_oct, vec2 circle_center,
+                                     float radius, float span,
+                                     float axis_length, float degree) {
+  vec2 p_rel = p_oct - circle_center;
+  float theta = atan(p_rel.y, p_rel.x);
+  float d_theta = theta - 0.78539816340;
+  d_theta = mod(d_theta + 3.14159265359, 6.28318530718) - 3.14159265359;
+  if (abs(d_theta) < abs(span)) {
+    return length(p_rel) - radius;
+  }
+  return distanceFromSuperellipse(p_oct / axis_length, degree) * axis_length;
+}
+
+// distanceFromRoundedSuperellipse from the engine's uber_sdf_common.glsl:
+// the first quadrant split along the line between its top and right
+// octants, each a square-like rounded superellipse.
+float distanceFromRoundedSuperellipse(vec2 p, vec2 size) {
+  p = abs(p);
+  float c = size.x - size.y;
+  vec2 degree = v_radii.zw;
+  vec2 radii = v_radii.xy;
+  vec2 span = v_gradient.xy;
+  if (p.y + c > p.x) {
+    return distanceFromSuperellipseOctant(p + vec2(0.0, c), v_gradient.zw,
+                                          radii.x, span.x, size.x, degree.x);
+  }
+  return distanceFromSuperellipseOctant(p.yx - vec2(0.0, c),
+                                        v_gradient_points.xy, radii.y, span.y,
+                                        size.y, degree.y);
+}
+
 // Converts linear coverage alpha to perceptual alpha.
 float gammaCorrectedAlpha(float alpha, vec3 foreground_rgb) {
   float alpha_dark = 1.0 - sqrt(1.0 - alpha);
@@ -121,10 +186,12 @@ vec4 CanvasShapeColor() {
     use_own_pixel_size = 1.0;
   } else if (type < 2.5) {
     base_sdf = distanceFromOval(p, size);
-  } else {
+  } else if (type < 3.5) {
     base_sdf = distanceFromRoundedRect(p, size, v_radii);
     own_pixel_size = roundRectPixelSize(p, size, device_pixel_size);
     use_own_pixel_size = 1.0;
+  } else {
+    base_sdf = distanceFromRoundedSuperellipse(p, size);
   }
   float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
   float pixel_size =
@@ -149,7 +216,8 @@ vec4 CanvasShapeColor() {
 
   // A gradient replaces the color, keeping its alpha as opacity. The ramp is
   // sampled outside any branch, derivatives being implicit.
-  float kind = v_gradient.x;
+  // A superellipse carries its corner circles where gradients go.
+  float kind = type > 3.5 ? 0.0 : v_gradient.x;
   vec2 to_end = v_gradient_points.zw - v_gradient_points.xy;
   float along = dot(p - v_gradient_points.xy, to_end) /
                 max(dot(to_end, to_end), 1e-12);

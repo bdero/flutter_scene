@@ -792,6 +792,7 @@ Future<void> _parityChecks(Atlas atlas) async {
   await SceneCanvas.probeEngineShapes();
   for (final (name, paint) in [
     ('shapes', _paintShapes),
+    ('superellipses', _paintSuperellipses),
     (
       'shapes_scaled',
       (Canvas c) {
@@ -1156,6 +1157,40 @@ void _paintShapes(Canvas c) {
       );
     y += 22;
   }
+}
+
+// Rounded superellipses with one circular radius, filled and stroked, wide
+// and tall, with radii past half their size, thin, and turned.
+void _paintSuperellipses(Canvas c) {
+  c.drawColor(const Color(0xFF2A2F3A), BlendMode.srcOver);
+  const light = Color(0xFFF0E68C);
+  const glass = Color(0x8040C0FF);
+  RSuperellipse rse(double l, double t, double w, double h, double r) =>
+      RSuperellipse.fromRectAndRadius(
+        Rect.fromLTWH(l, t, w, h),
+        Radius.circular(r),
+      );
+  final fill = Paint()..color = light;
+  final translucent = Paint()..color = glass;
+  Paint stroke(double width) => Paint()
+    ..color = light
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width;
+  c
+    ..drawRSuperellipse(rse(8.3, 8.6, 110.2, 52.4, 20), fill)
+    ..drawRSuperellipse(rse(126.4, 6.2, 60.3, 60.3, 18.7), translucent)
+    ..drawRSuperellipse(rse(194.6, 8.1, 52.2, 90.4, 14.3), fill)
+    ..drawRSuperellipse(rse(10.2, 72.4, 80.6, 40.2, 40), fill)
+    ..drawRSuperellipse(rse(102.3, 76.6, 76.1, 50.3, 9.2), stroke(3))
+    ..drawRSuperellipse(rse(12.7, 124.3, 120.4, 60.6, 26.1), stroke(7.5))
+    ..drawRSuperellipse(rse(146.2, 112.1, 96.3, 30.5, 6), stroke(0))
+    ..drawRSuperellipse(rse(150.4, 150.2, 20.1, 4.3, 2), fill)
+    ..save()
+    ..translate(90, 220)
+    ..rotate(0.35)
+    ..scale(1.3, 0.9)
+    ..drawRSuperellipse(rse(-50, -22, 100, 44, 16), translucent)
+    ..restore();
 }
 
 // Arcs filled and stroked the ways the engine draws them: sectors and

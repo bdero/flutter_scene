@@ -84,7 +84,7 @@ enum CanvasRecordKind {
 }
 
 /// The analytic shapes, numbered as the shape shader reads them.
-enum CanvasShapeType { circle, rect, oval, roundRect }
+enum CanvasShapeType { circle, rect, oval, roundRect, roundSuperellipse }
 
 /// How a stroked shape's corners join, numbered as the shape shader reads
 /// them.
@@ -532,6 +532,10 @@ final class QuadRecordList {
   /// | 20..23 | stroke width, join, stroked (0 or 1), pixel minimum mode |
   /// | 24..27 | gradient kind (0 none, 1 linear, 2 radial), ramp row, tile mode index |
   /// | 28..31 | gradient start and end, or center and radius, local |
+  ///
+  /// A rounded superellipse takes no gradient; its corner circles' radii and
+  /// degrees fill 16..19 and their spans and centers 24..29 ([extra], see
+  /// superellipseParameters).
   void addShape({
     required CanvasShapeType type,
     required ui.BlendMode blendMode,
@@ -563,7 +567,9 @@ final class QuadRecordList {
     required double a,
     int flags = 0,
     CanvasGradient? gradient,
+    Float64List? extra,
   }) {
+    assert(gradient == null || extra == null);
     final run = _runFor(
       CanvasRecordKind.shape,
       null,
@@ -603,7 +609,9 @@ final class QuadRecordList {
     d[o + 21] = join.index.toDouble();
     d[o + 22] = strokeWidth == null ? 0 : 1;
     d[o + 23] = pixelMinimum.index.toDouble();
-    if (gradient == null) {
+    if (extra != null) {
+      d.setRange(o + 24, o + 32, extra);
+    } else if (gradient == null) {
       d.fillRange(o + 24, o + 32, 0);
     } else {
       _gradients.add(gradient);

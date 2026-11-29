@@ -12,6 +12,7 @@ import 'package:flutter_scene/src/canvas/polygon_fill.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
+import 'package:flutter_scene/src/canvas/superellipse.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/scene.dart' show Scene;
 import 'package:vector_math/vector_math_64.dart' as vm;
@@ -2335,15 +2336,93 @@ final class SceneCanvas implements ui.Canvas {
     _wrappedCanvas.drawDRRect(outer, inner, paint);
   }
 
+  // A superellipse with one circular radius draws as the engine draws it:
+  // filled through its superellipse distance field, stroked as the path the
+  // display list builds for it. One without radii is a rect, and one that is
+  // all corner an oval.
+  // TODO(scene-canvas-superellipse): draw superellipses with uneven or
+  // elliptical radii, which the engine fills with its own tessellation
+  // (ComplexRoundSuperellipseContents), and filled ones where the engine
+  // does not draw shapes analytically.
   @override
-  // The engine draws superellipses with geometry of its own, which a path
-  // matches only to within 44 levels at its edges.
-  // TODO(scene-canvas-superellipse): port the engine's superellipse
-  // geometry into the path lane.
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, ui.Paint paint) {
-    _fallbackDraw(rsuperellipse.outerRect, paint);
-    if (!_fallback(SceneCanvasFallback.call, 'drawRSuperellipse')) return;
-    _wrappedCanvas.drawRSuperellipse(rsuperellipse, paint);
+    void source(ui.Canvas canvas) =>
+        canvas.drawRSuperellipse(rsuperellipse, paint);
+    final rect = rsuperellipse.outerRect;
+    final uniform = DrawList2D.supportsRSuperellipse(rsuperellipse);
+    final w = rect.width.abs(), h = rect.height.abs();
+    final radius = uniform
+        ? math.min(rsuperellipse.tlRadiusX, math.min(w, h) / 2)
+        : 0.0;
+    if (!rect.isEmpty) {
+      bool empty(double x, double y) => x <= 0 || y <= 0;
+      if (empty(rsuperellipse.tlRadiusX, rsuperellipse.tlRadiusY) &&
+          empty(rsuperellipse.trRadiusX, rsuperellipse.trRadiusY) &&
+          empty(rsuperellipse.blRadiusX, rsuperellipse.blRadiusY) &&
+          empty(rsuperellipse.brRadiusX, rsuperellipse.brRadiusY)) {
+        return _asSourceCall(
+          'drawRSuperellipse',
+          source,
+          () => drawRect(rect, paint),
+        );
+      }
+      if (uniform &&
+          (radius - w / 2).abs() <= 1e-3 &&
+          (radius - h / 2).abs() <= 1e-3) {
+        return _asSourceCall(
+          'drawRSuperellipse',
+          source,
+          () => drawOval(rect, paint),
+        );
+      }
+    }
+    var blocker = paint.style == ui.PaintingStyle.fill
+        ? _shapeBlocker(paint)
+        : _gpuBlocker(paint) ??
+              (_pathsMatch ? null : SceneCanvasFallback.shape);
+    if (blocker == null && !uniform) blocker = SceneCanvasFallback.shape;
+    if (blocker == null) {
+      if (_top.emptyClip) return;
+      final bool drew;
+      if (paint.style == ui.PaintingStyle.fill) {
+        drew = _drawShape(
+          rect,
+          paint,
+          stroke: null,
+          (color) => _list.drawRSuperellipse(rsuperellipse, color),
+        );
+      } else {
+        final scale = _deviceScale;
+        if (scale == 0) return;
+        final width = paint.strokeWidth;
+        final alpha = paint.color.a * strokeAlphaCoverage(width, scale);
+        final strip = strokeContours(
+          [
+            superellipseContour(
+              rect.center.dx,
+              rect.center.dy,
+              w / 2,
+              h / 2,
+              radius,
+            ),
+          ],
+          width: math.max(width, kMinStrokePixels / scale),
+          join: paint.strokeJoin,
+          cap: paint.strokeCap,
+          miterLimit: paint.strokeMiterLimit + _miterLimitBias,
+          scale: scale,
+        );
+        drew = _drawStrip(strip, paint.color, alpha, alpha < 1);
+      }
+      if (drew) {
+        if (_mirroring) _mirrorShape(paint, source);
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
+    _fallbackDraw(rect, paint);
+    if (!_fallback(blocker, 'drawRSuperellipse')) return;
+    source(_wrappedCanvas);
   }
 
   @override

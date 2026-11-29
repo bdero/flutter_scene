@@ -9,6 +9,7 @@ import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
 import 'package:flutter_scene/src/canvas/polygons.dart';
 import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/stroke_paths.dart';
+import 'package:flutter_scene/src/canvas/superellipse.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
 import 'package:flutter_scene/src/text/color_glyph_cache.dart';
@@ -420,6 +421,55 @@ final class DrawList2D {
       strokeWidth: strokeWidth,
       color: color,
       gradient: gradient,
+    );
+  }
+
+  /// Whether [rse] has one circular radius at every corner, which
+  /// [drawRSuperellipse] requires.
+  static bool supportsRSuperellipse(ui.RSuperellipse rse) {
+    bool near(double a, double b) => (a - b).abs() <= 1e-3;
+    final r = rse.tlRadiusX;
+    return r > 1e-3 &&
+        near(rse.tlRadiusY, r) &&
+        near(rse.trRadiusX, r) &&
+        near(rse.trRadiusY, r) &&
+        near(rse.blRadiusX, r) &&
+        near(rse.blRadiusY, r) &&
+        near(rse.brRadiusX, r) &&
+        near(rse.brRadiusY, r);
+  }
+
+  /// Fills [rse], or strokes it when [strokeWidth] is given, with
+  /// antialiased edges matching Flutter's canvas. It needs one circular
+  /// radius at every corner (see [supportsRSuperellipse]).
+  void drawRSuperellipse(
+    ui.RSuperellipse rse,
+    ui.Color color, {
+    double? strokeWidth,
+  }) {
+    assert(supportsRSuperellipse(rse));
+    final rect = rse.outerRect;
+    final w = rect.width.abs(), h = rect.height.abs();
+    // Radii scale down together until adjacent ones fit the side between
+    // them (RoundingRadii::Scaled).
+    var radius = rse.tlRadiusX;
+    if (2 * radius > w) radius = math.min(radius, w / 2);
+    if (2 * radius > h) radius = math.min(radius, h / 2);
+    final params = superellipseParameters(w / 2, h / 2, radius);
+    final radii = params.radii;
+    _shape(
+      type: CanvasShapeType.roundSuperellipse,
+      centerX: rect.center.dx,
+      centerY: rect.center.dy,
+      halfWidth: w / 2,
+      halfHeight: h / 2,
+      radiusBottomRight: radii[0],
+      radiusTopRight: radii[1],
+      radiusBottomLeft: radii[2],
+      radiusTopLeft: radii[3],
+      strokeWidth: strokeWidth,
+      color: color,
+      extra: params.rest,
     );
   }
 
@@ -1261,6 +1311,7 @@ final class DrawList2D {
     double shapeY = 0,
     int flags = 0,
     CanvasGradient? gradient,
+    Float64List? extra,
   }) {
     final s = _stack;
     final o = _o;
@@ -1274,6 +1325,7 @@ final class DrawList2D {
     records.addShape(
       flags: flags,
       gradient: gradient,
+      extra: extra,
       type: type,
       blendMode: _blendMode,
       hasScissor: s[o + 6] <= s[o + 8],
