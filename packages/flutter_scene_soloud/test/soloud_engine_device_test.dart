@@ -399,7 +399,7 @@ void main() {
 
     test('an oscillator swings the volume until it is set', () async {
       final clip = await loadTone('tremolo');
-      final voice = engine.playMusic(clip);
+      final voice = engine.playMusic(clip) as SoloudAudioVoice;
       final full = (await _capture()).level;
 
       // Between silence and full, eight times a second: on average quieter.

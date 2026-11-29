@@ -420,8 +420,7 @@ void main() {
       final (_, engine) = engineTree();
       final voice = engine.playOneShot(FakeClip('a.ogg')) as FakeVoice
         ..fadeVolume(0.25, second)
-        ..fadePitch(2, second)
-        ..oscillateVolume(0, 1, second);
+        ..fadePitch(2, second);
       expect(voice.volume, 0.25);
       expect(voice.pitch, 2);
       expect(voice.pan, 0);
