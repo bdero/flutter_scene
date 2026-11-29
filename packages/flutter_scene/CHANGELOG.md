@@ -29,6 +29,13 @@
 * `GltfTextureResolver` (`resolveTexture` on the runtime importers) supplies the texture for a glTF's external image, so an app can share one texture across models.
 * Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
 * A stopped `ClipAudioSource` skips its per-frame transform sync. Custom sources opt out through `AudioSource.needsTransformSync`.
+* BREAKING: Audio backends extend `AudioVoice`, `AudioBus`, and `AudioClip` instead of implementing them, so new contract members can arrive with defaults.
+* `AudioEngine.loadStreamedClip` loads a clip decoded while it plays (`AudioClip.isStreaming`), and `playMusic` plays one flat, looping, and at high priority, with an optional fade-in and loop region.
+* `AudioVoice` fades volume, pitch, and pan (`fadeVolume`, `fadePitch`, `fadePan`, `fadeOut`) inside the backend, and gains `pan`, `setLoopRegion`, `position`, and `seek`.
+* `AudioBus.pause`/`resume` hold everything routed through a bus, and `AudioBus.fadeVolume` and `AudioEngine.fadeMasterVolume` fade a mix.
+* `ClipAudioSource` gains `streaming`, `loopStart`/`loopEnd`, `fadeIn`/`fadeOut`, `volumeVariation`/`pitchVariation`, `clips` (played in turn), `position`, `seek`, and `voice`, and the `.fscene` `audioSource` component carries the serializable ones.
+* `AudioPriority` on voices, sources, and `playOneShot` says what a voice gives up under load.
+* `AudioEngine.soundSpeed` sets the Doppler strength in world units, and a listener or source moving faster than it in one frame reads as a teleport with no Doppler burst.
 * God rays no longer misread the sun's shadow past a cascade's depth range or bleed across shadow atlas tiles.
 * God rays move the cascade transforms out of the raymarch loop, about 9% faster at the default step count.
 * Ambient occlusion on a very small view no longer reads and writes the same depth mip in one pass.
