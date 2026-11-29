@@ -1,6 +1,8 @@
 # Migrating to the right-handed world (0.25)
 
-In flutter_scene 0.25, world space is right-handed, the same as `vector_math` and glTF. `+X` points right, `+Y` points up, and `+Z` points toward the viewer. Cameras, lights, and `Node.forward` look along local `-Z`. Until you convert it, a scene written for 0.24 renders as a horizontal mirror of itself.
+In flutter_scene 0.25, world space is right-handed, the same as `vector_math` and glTF. `+X` points right, `+Y` points up, and `+Z` points toward the viewer. Cameras, lights, and `Node.forward` look along local `-Z`.
+
+If your code places objects, rotates them, or sets up cameras with hand-written coordinates, the scene will appear flipped left to right after upgrading. Scenes loaded from `.fscene` files are converted for you.
 
 ## Why we changed it
 
