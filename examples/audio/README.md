@@ -70,6 +70,8 @@ The engine runs with a 1024-frame mix buffer (about 23 ms at 44.1 kHz).
 | Buses | Play the sounds, then move the sliders. | Music, effects and interface sounds on their own buses, each with its volume under the master's. The music is the track of the background music demo, streamed on the ambience bus. Pause the game holds the ambience and effects buses while the interface keeps playing. Variation moves the pitch and lowers the volume of the shot and the click at random at each play. |
 | Background music | Press Play. | A track downloaded at run time (see the credits), streamed from a temporary file or held decoded in memory. It fades in and out, the bar shows the position and seeks, the loop region repeats from 0:10 to 0:20, and Duck dips the music bus for two seconds. |
 | Fades and oscillators | Press the buttons and the chips. | Volume fades and pitch glides on a looping sound, and the oscillators: tremolo (volume), auto-pan and vibrato (pitch). Each is one call, and SoLoud moves the value while it mixes. |
+| Bus effects | Play the sounds, then switch the effects on. | A low-pass, a reverb and an echo on a bus, which process everything that plays through it. The sliders set their parameters, and Sweep fades the low-pass cutoff inside the engine. |
+| Scheduling | Press Start. | A step sequencer. With On the audio clock, each step is started at its exact time on the engine clock (`playOneShot(at:)`); off, it is played by the frame that reaches it, at the next mix buffer, and the rhythm is uneven. The bar that lights up is the step being heard (`playheadTime`). |
 
 ## Sounds
 
