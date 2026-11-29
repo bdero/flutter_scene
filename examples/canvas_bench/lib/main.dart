@@ -820,6 +820,28 @@ Future<void> _parityChecks(Atlas atlas) async {
       (canvas) => rasterPaths(canvas, gpu: false),
       (canvas) => rasterPaths(canvas, gpu: true),
     );
+
+    // New paths rasterized on the CPU into pages already uploaded, half a
+    // frame before the rest, so each lands through its own region copy.
+    paths
+      ..clear()
+      ..addAll(_benchPaths());
+    final all = [...paths];
+    await _compare(
+      'raster_cpu_regions',
+      (canvas) => rasterPaths(canvas, gpu: true),
+      (canvas) {
+        paths
+          ..clear()
+          ..addAll(all.take(all.length ~/ 2));
+        // Each render uploads what it rasterized before drawing.
+        rasterPaths(canvas, gpu: false);
+        paths
+          ..clear()
+          ..addAll(all);
+        rasterPaths(canvas, gpu: false);
+      },
+    );
   }
 
   // A curved path whose geometry changes every frame: its recoveries never
