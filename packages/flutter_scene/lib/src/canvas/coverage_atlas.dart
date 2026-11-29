@@ -96,6 +96,11 @@ final class CoverageAtlasPage {
 /// Paths accumulated on the GPU at a scale, cached by path, scale and what
 /// else decides their coverage. Pages not drawn from for a few frames give
 /// way to new ones once [maxPages] are full.
+// TODO(coverage-atlas-tiling): bin edges into tiles with each tile's
+// backdrop winding (on the CPU, then in compute on Metal, Vulkan and
+// WebGPU), so a wide path stops drawing every edge's span out to its
+// region's right side, and strokes accumulate their outline rather than
+// overlapping strip triangles that add half-float rounding.
 @internal
 final class CoverageAtlas {
   CoverageAtlas._();
