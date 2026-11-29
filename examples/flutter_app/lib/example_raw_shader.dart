@@ -6,7 +6,7 @@
 // as well as a fragment shader, so the material owns the whole pipeline and
 // the engine's standard vertex shader never runs:
 //   1. Author both shaders (shaders/example_ripple.vert / .frag) against the
-//      engine contract documented in MATERIALS.md.
+//      engine contract documented in doc/materials.md.
 //   2. Compile them through the `flutter_gpu_shaders` build hook.
 //   3. Hand both to ShaderMaterial and set each stage's uniforms by name.
 //

@@ -49,7 +49,7 @@ class ShaderInstanceAttribute {
 ///
 /// 1. Write a fragment shader. It should consume the engine's
 ///    standard vertex outputs and declare its own uniform blocks /
-///    samplers for any parameters. See `MATERIALS.md` for the full
+///    samplers for any parameters. See `doc/materials.md` for the full
 ///    contract.
 /// 2. Compile the shader through the `flutter_gpu_shaders` build hook with
 ///    `ShaderBundleAssetMode.dataAssetsRequired`. The generated
@@ -86,9 +86,9 @@ class ShaderInstanceAttribute {
 /// `SampleRadianceEnv(prefiltered_radiance, direction, roughness)`, and build a
 /// second bundle entry defining `FLUTTER_SCENE_RADIANCE_CUBE` to pass as
 /// `radianceCubeFragmentShader`, or a cubemap environment binds to a sampler
-/// type the shader cannot read. See `MATERIALS.md` for the full contract. The
-/// diffuse irradiance SH coefficients are not bound generically; declare them
-/// in your own uniform block if you need them.
+/// type the shader cannot read. See `doc/materials.md` for the full contract.
+/// The diffuse irradiance SH coefficients are not bound generically; declare
+/// them in your own uniform block if you need them.
 ///
 /// ## Per-instance attributes
 ///
@@ -357,9 +357,9 @@ class ShaderMaterial extends Material {
   /// With no vertex shader the engine's standard one runs, which is the
   /// fragment-only workflow. Supplying one takes over the vertex stage for
   /// that mesh kind, and the shader must then satisfy the engine contract
-  /// (see `MATERIALS.md`): it declares the `FrameInfo` block, the attributes
-  /// its geometry's layout provides, and the `v_*` outputs the fragment stage
-  /// reads.
+  /// (see `doc/materials.md`): it declares the `FrameInfo` block, the
+  /// attributes its geometry's layout provides, and the `v_*` outputs the
+  /// fragment stage reads.
   ///
   /// A mesh kind with no shader falls back to the engine's, so a material can
   /// customize static meshes and leave skinned ones alone. Supply
@@ -427,7 +427,8 @@ class ShaderMaterial extends Material {
         'ShaderMaterial: uniform block "$name" on the ${stage.name} shader '
         'needs $size bytes but was given ${bytes.lengthInBytes}. std140 pads '
         'a vec3 to 16 bytes and strides array elements to 16, so a packed '
-        'Float32List is usually short; see the std140 table in MATERIALS.md.',
+        'Float32List is usually short; see the std140 table in '
+        'doc/materials.md.',
       );
     }
     return true;

@@ -50,7 +50,7 @@ enum PostInsertion {
 ///
 /// Declare your own uniform blocks and textures and set them by name with
 /// [setUniformBlock] / [setTexture], exactly like `ShaderMaterial`; the
-/// std140 packing rules are the same (see `MATERIALS.md`).
+/// std140 packing rules are the same (see `doc/materials.md`).
 ///
 /// A [PostInsertion.beforeTonemap] effect should output linear HDR
 /// premultiplied by alpha; a [PostInsertion.afterTonemap] effect works on

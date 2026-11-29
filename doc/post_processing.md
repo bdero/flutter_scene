@@ -155,7 +155,7 @@ shader, compile it through the `flutter_gpu_shaders` build hook into a
 
 1. Write a fragment shader (see the contract below).
 2. Add it to your shader bundle manifest and build it with the
-   `flutter_gpu_shaders` hook, exactly as in `MATERIALS.md`.
+   `flutter_gpu_shaders` hook, exactly as in [`materials.md`](materials.md).
 3. Load the bundle, pull out the shader, and wrap it in a `PostEffect`.
 4. Add the effect to `scene.postProcess.customEffects`.
 
@@ -203,7 +203,7 @@ it.
 **Your own parameters.** Declare uniform blocks and textures and set them
 by name from Dart with `setUniformBlock` / `setTexture`, exactly like
 `ShaderMaterial`. The std140 packing rules are identical; see the uniform
-block packing section of `MATERIALS.md`.
+block packing section of [`materials.md`](materials.md).
 
 ### Insertion points and the output contract
 
@@ -320,7 +320,7 @@ scene.addRenderPass(TintPass(shader));
 
 ## See also
 
-- `MATERIALS.md`: the custom-material (`ShaderMaterial`) workflow and the
+- [`materials.md`](materials.md): the custom-material (`ShaderMaterial`) workflow and the
   shared shader-bundle build steps and std140 packing rules.
 - `examples/flutter_app/shaders/example_wave.frag` and the settings
   sidebar in `examples/flutter_app/lib/main.dart`: a custom effect and the

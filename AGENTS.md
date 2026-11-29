@@ -86,5 +86,5 @@ Either path installs the same skills.
 
 - The skill above for correct-usage depth.
 - The package README under `packages/flutter_scene/` for the getting-started walkthrough.
-- `MATERIALS.md` for the custom-shader output contract.
+- `doc/materials.md` for the custom-shader output contract.
 - https://fscene.dev for guides and live demos.

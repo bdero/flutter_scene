@@ -283,5 +283,5 @@ String? stageInterfaceProblem(
       'the fragment shader reads $mismatch. Metal matches varyings by '
       'location, so a fragment shader declares every varying its vertex '
       'stage writes, in order, including the ones it does not read (v_position '
-      'through v_tangent for the engine vertex shaders, see MATERIALS.md).';
+      'through v_tangent for the engine vertex shaders, see doc/materials.md).';
 }
