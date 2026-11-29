@@ -128,6 +128,17 @@ final class GeneratedAssetIndex {
   }
 }
 
+/// Whether [index] gives flutter_scene's base shaders a WGSL sidecar but not
+/// its compute shaders, which WebGPU then cannot run. The build hook leaves out
+/// only that sidecar, and only when the SDK's shader bundles cannot describe
+/// compute. A build with no engine sidecars at all says nothing either way.
+bool engineComputeSidecarLeftOut(GeneratedAssetIndex index) {
+  bool listed(String id) => index
+      .lookup(GeneratedAssetFamily.wgsl, id, package: 'flutter_scene')
+      .isNotEmpty;
+  return listed('base') && !listed('compute');
+}
+
 const String _manifestSuffix =
     '$generatedAssetsDirectory/$generatedManifestFileName';
 

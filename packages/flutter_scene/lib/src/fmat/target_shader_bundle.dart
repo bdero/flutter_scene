@@ -111,6 +111,11 @@ Future<void> buildTargetShaderBundleJson({
 /// `file` paths resolve against [entryRoot]. The compiler runs there and only
 /// reads it. [manifestDirectory] heads the include path and defaults to
 /// [entryRoot].
+///
+/// With [skipUnreflectedWgslSidecar], a bundle whose compute shaders its
+/// format cannot describe ([bundleComputeUnreflected]) ships without a WGSL
+/// sidecar, with a warning, instead of failing the build. For a bundle a
+/// WebGPU app can run without.
 Future<void> buildTargetShaderBundle({
   required BuildInput buildInput,
   required BuildOutputBuilder buildOutput,
@@ -128,6 +133,7 @@ Future<void> buildTargetShaderBundle({
   String? owner,
   String? stamp,
   String? fileVariant,
+  bool skipUnreflectedWgslSidecar = false,
 }) async {
   // ignore: deprecated_member_use_from_same_package
   if (assetMode == TargetShaderBundleAssetMode.legacyOnly) {
@@ -183,7 +189,18 @@ Future<void> buildTargetShaderBundle({
   output.writeAsBytesSync(bytes);
   // Translated before trimming, since a web build keeps no Vulkan SPIR-V.
   final wgsl = File(wgslSidecarPathFor(output.path));
-  if (wgslSidecarsForBuild(buildInput)) {
+  var writeWgsl = wgslSidecarsForBuild(buildInput);
+  if (writeWgsl &&
+      skipUnreflectedWgslSidecar &&
+      bundleComputeUnreflected(untrimmed)) {
+    writeWgsl = false;
+    stderr.writeln(
+      'flutter_scene: compute is off on WebGPU, since this Flutter\'s shader '
+      'bundles reflect no storage buffers (Flutter 3.51 and newer do), so the '
+      '"$bundleName" bundle ships without a WGSL sidecar.',
+    );
+  }
+  if (writeWgsl) {
     final translator = await TintProcessTranslator.resolve(buildInput);
     wgsl.writeAsStringSync(
       await buildWgslSidecar(

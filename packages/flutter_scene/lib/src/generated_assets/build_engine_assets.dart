@@ -58,6 +58,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:hooks/hooks.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../fmat/build_materials.dart'
     show MaterialAssetMode, buildBundledPhysicalMaterials;
@@ -69,7 +70,7 @@ import 'generated_assets.dart';
 import 'generated_tree.dart';
 import 'lighting_features.dart';
 import 'material_features.dart';
-import 'wgsl_sidecar.dart' show wgslSidecarPathFor;
+import 'wgsl_sidecar.dart' show bundleComputeUnreflected, wgslSidecarPathFor;
 
 /// The package flutter_scene's engine assets are recorded as belonging to.
 const String _engineOwner = 'flutter_scene';
@@ -184,16 +185,9 @@ Future<void> _build({
             ? (name) => !isParallaxSilhouetteEntry(name)
             : null,
       ),
-    // No lit or debug-view entries, so neither option reaches it.
-    _buildEngineShaderBundle(
+    buildEngineComputeShaderBundle(
       buildInput: buildInput,
       buildOutput: buildOutput,
-      sourceRoot: root,
-      id: 'compute',
-      manifestPath: _computeBundleManifest,
-      debugViews: false,
-      lightingOff: const {},
-      materialOff: const {},
     ),
     buildBundledPhysicalMaterials(
       buildInput: buildInput,
@@ -210,6 +204,26 @@ Future<void> _build({
     ),
   ]);
 }
+
+/// Builds the engine's compute shader bundle, as [buildOwnEngineAssets] does.
+/// It has no lit or debug-view entries, so no hook option reaches it.
+@visibleForTesting
+Future<void> buildEngineComputeShaderBundle({
+  required BuildInput buildInput,
+  required BuildOutputBuilder buildOutput,
+}) async => _buildEngineShaderBundle(
+  buildInput: buildInput,
+  buildOutput: buildOutput,
+  sourceRoot: (await engineShaderIncludeDirectory(buildInput)).resolve('../'),
+  id: 'compute',
+  manifestPath: _computeBundleManifest,
+  debugViews: false,
+  lightingOff: const {},
+  materialOff: const {},
+  // WebGPU runs without compute, so an SDK too old to describe it still
+  // builds.
+  skipUnreflectedWgslSidecar: true,
+);
 
 // Drops a bundle a build stopped producing, so a stale copy cannot load.
 void _dropEngineShaderBundle(BuildInput buildInput, String id) {
@@ -229,6 +243,7 @@ void _dropEngineShaderBundle(BuildInput buildInput, String id) {
 ///
 /// The base bundle carries a marker entry per left-out material feature;
 /// [keepEntry], when given, drops the manifest entries it rejects.
+/// [skipUnreflectedWgslSidecar] is [buildTargetShaderBundle]'s.
 Future<void> _buildEngineShaderBundle({
   required BuildInput buildInput,
   required BuildOutputBuilder buildOutput,
@@ -239,6 +254,7 @@ Future<void> _buildEngineShaderBundle({
   required Set<LightingFeature> lightingOff,
   required Set<MaterialFeature> materialOff,
   bool Function(String entry)? keepEntry,
+  bool skipUnreflectedWgslSidecar = false,
 }) async {
   final isBase = id == 'base';
   final markers = isBase ? materialOff : const <MaterialFeature>{};
@@ -305,7 +321,10 @@ Future<void> _buildEngineShaderBundle({
     variant: variant,
     target: target,
   );
-  final wgslUri = wgslSidecarsForBuild(buildInput)
+  // A bundle built without its sidecar is fresh without one.
+  final wgslUri =
+      wgslSidecarsForBuild(buildInput) &&
+          !(skipUnreflectedWgslSidecar && _computeUnreflected(outputUri))
       ? Uri.file(wgslSidecarPathFor(outputUri.toFilePath()))
       : null;
   if (tree.isFresh(GeneratedAssetFamily.shaderBundle, id, stamp, [
@@ -382,7 +401,15 @@ Future<void> _buildEngineShaderBundle({
     owner: _engineOwner,
     stamp: stamp,
     fileVariant: variant,
+    skipUnreflectedWgslSidecar: skipUnreflectedWgslSidecar,
   );
+}
+
+// Whether the bundle already built at [bundle] has compute shaders its format
+// cannot describe. False when there is none yet.
+bool _computeUnreflected(Uri bundle) {
+  final file = File.fromUri(bundle);
+  return file.existsSync() && bundleComputeUnreflected(file.readAsBytesSync());
 }
 
 /// Points every entry of [manifest] at a wrapper written into [directory],

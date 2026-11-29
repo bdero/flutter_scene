@@ -11,11 +11,11 @@ final class _WebGpuHost extends GpuHost {
   final _WebGpuBackend _backend;
 
   @override
-  GpuCapabilities get capabilities => const GpuCapabilities(
+  GpuCapabilities get capabilities => GpuCapabilities(
     textureToImage: true,
     imageToTexture: false,
     presentAsImage: true,
-    compute: true,
+    compute: _backend.supportsCompute,
   );
 
   // TODO(webgpu-xr): hand out the GPUDevice and wrap the GPUTextures a
