@@ -27,8 +27,10 @@ uniform DepthNormalInfo {
   // w: perceptual roughness multiplier (the material's roughnessFactor).
   vec4 camera_forward;
   // xyz: world-space camera right axis.
+  // w: metallic multiplier (the material's metallicFactor).
   vec4 camera_right;
   // xyz: world-space camera up axis.
+  // w: packed sqrt-encoded linear RGB base color (r + g*256 + b*65536).
   vec4 camera_up;
   // Offset in xy and scale in zw.
   vec4 roughness_uv_transform;
@@ -37,9 +39,9 @@ uniform DepthNormalInfo {
 }
 info;
 
-// The material's metallic-roughness map (roughness in G), so the trace has a
-// per-pixel roughness. A white placeholder is bound for materials without one,
-// leaving roughness at the factor.
+// The material's metallic-roughness map (roughness in G, metallic in B).
+// A white placeholder is bound for materials without one, leaving both at
+// their factors.
 uniform sampler2D metallic_roughness_texture;
 
 // Octahedral-encode a unit vector into two components in [-1, 1]. The prepass
@@ -51,6 +53,33 @@ vec2 OctEncode(vec3 n) {
       : (1.0 - abs(n.yx)) *
             vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return e;
+}
+
+vec3 UnpackBaseColor(highp float packed) {
+  highp float v = floor(max(packed, 0.0) + 0.5);
+  float b = floor(v / 65536.0);
+  v -= b * 65536.0;
+  float g = floor(v / 256.0);
+  float r = v - g * 256.0;
+  vec3 s = clamp(vec3(r, g, b) / 255.0, vec3(0.0), vec3(1.0));
+  return s * s;
+}
+
+// Dielectrics store plain roughness in [0, 1]. Conductors pack roughness (5b),
+// metallic (3b), and sqrt-encoded F0 RGB (5b each) into [2, 8388609] (exact
+// in fp32) so SsrFragment applies tinted metallic Fresnel without another G-buffer.
+float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
+  float r = clamp(roughness, 0.0, 1.0);
+  float m = clamp(metallic, 0.0, 1.0);
+  if (m <= 0.001) {
+    return r;
+  }
+  vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);
+  vec3 q = floor(sqrt(f0) * 31.0 + 0.5);
+  float rq = floor(r * 31.0 + 0.5);
+  float mq = clamp(floor(m * 7.0 + 0.5), 1.0, 7.0);
+  return 2.0 + q.r + q.g * 32.0 + q.b * 1024.0 + rq * 32768.0 +
+         mq * 1048576.0;
 }
 
 void main() {
@@ -67,11 +96,13 @@ void main() {
 
   vec2 roughness_uv = MaterialTextureUv(info.roughness_uv_transform,
                                         info.roughness_uv_rotation);
-  float roughness = clamp(
-      texture(metallic_roughness_texture, roughness_uv).g *
-          info.camera_forward.w,
-      0.0, 1.0);
+  vec4 mr = texture(metallic_roughness_texture, roughness_uv);
+  float roughness = clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
+  float metallic = clamp(mr.b * info.camera_right.w, 0.0, 1.0);
+  float packed = PackSsrMaterial(
+      roughness, metallic,
+      metallic > 0.001 ? UnpackBaseColor(info.camera_up.w) : vec3(1.0));
 
   vec2 oct = OctEncode(view_normal);
-  frag_color = vec4(view_depth, oct.x, oct.y, roughness);
+  frag_color = vec4(view_depth, oct.x, oct.y, packed);
 }

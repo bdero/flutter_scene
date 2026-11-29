@@ -307,6 +307,54 @@ float LtcTubeSpecular(highp vec3 a, highp vec3 b, highp float radius,
                0.0, 1.0);
 }
 
+// Horizon-clipped spherical cosine integral divided by pi (Lagarde 2014).
+// Sign-safe across the full hemisphere, including centers below the horizon
+// whose upper cap still illuminates the surface.
+float LtcSphereDiffuse(float cosine, float sin2) {
+  float c = clamp(cosine, -1.0, 1.0);
+  if (c * c > sin2) {
+    return sin2 * max(c, 0.0);
+  }
+  float s = sqrt(max(1.0 - c * c, 1e-8));
+  float x = sqrt(max(1.0 / max(sin2, 1e-8) - 1.0, 1e-8));
+  float y = clamp(-x * c / s, -1.0, 1.0);
+  float h = s * sqrt(max(1.0 - y * y, 0.0));
+  return max((sin2 * (c * acos(y) - x * h) + atan(h / x)) / kPi, 0.0);
+}
+
+// 12-segment spherical-cap LTC specular integral. Uses the same clipped-sphere
+// horizon approximation as LtcIntegrate for finite highlights on polished metal.
+float LtcSphereSpecular(vec3 n, vec3 v, vec3 axis, float sin_alpha,
+                        mat3 inv_m) {
+  vec3 tangent = v - n * dot(v, n);
+  float len_sq = dot(tangent, tangent);
+  vec3 t1;
+  if (len_sq > 1e-10) {
+    t1 = tangent * inversesqrt(len_sq);
+  } else {
+    vec3 fallback = abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    t1 = normalize(cross(fallback, n));
+  }
+  mat3 to_cosine = inv_m * transpose(mat3(t1, -cross(n, t1), n));
+  vec3 up_axis =
+      abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  vec3 cap_u = normalize(cross(up_axis, axis)) * sin_alpha;
+  vec3 cap_w = cross(cap_u, axis);
+  vec3 cap_center = axis * sqrt(max(1.0 - sin_alpha * sin_alpha, 0.0));
+  vec3 first = normalize(to_cosine * (cap_center + cap_u));
+  vec3 prev = first;
+  vec3 form = vec3(0.0);
+  for (int k = 1; k < 12; k++) {
+    float angle = float(k) * (kPi / 6.0);
+    vec3 curr = normalize(
+        to_cosine * (cap_center + cap_u * cos(angle) + cap_w * sin(angle)));
+    form += LtcEdgeVector(prev, curr);
+    prev = curr;
+  }
+  form += LtcEdgeVector(prev, first);
+  return LtcClippedSphere(form);
+}
+
 // Empirical specular occlusion derived from the diffuse occlusion factor,
 // the view angle, and roughness (Lagarde and de Rousiers 2014, "Physically
 // Based Rendering" course notes). Rough surfaces are returned unchanged;
@@ -866,8 +914,14 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     float light_roughness = roughness;
 #ifndef FLUTTER_SCENE_NO_RECT_AREA_LIGHTS
     if (type > 3.5 && type < 4.5) {
-      // Sphere area light: Karis (2013) Most Representative Point specular +
-      // Lagarde (2014) analytical horizon-clipped solid-angle diffuse.
+#ifdef FLUTTER_SCENE_CUSTOM_AMBIENT
+      // TODO(custom-ambient-area-lights): the LTC tables ride brdf_lut, which
+      // a custom-ambient material does not declare, so sphere area lights are
+      // skipped. Give the LTC tables their own binding to light these too.
+      continue;
+#else
+      // Sphere area light: Lagarde (2014) horizon-clipped solid-angle diffuse +
+      // 12-segment spherical-cap LTC specular integration.
       highp vec4 s2 = FetchPunctualTexel(light_row, 2);
       highp float sphere_radius = max(s2.x, 1e-4);
       highp vec3 to_center = l0.xyz - v_position;
@@ -876,49 +930,35 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       float window = clamp(1.0 - factor * factor, 0.0, 1.0);
       if (window <= 0.0) continue;
       highp float dist = sqrt(max(dist_sq, 1e-8));
+      // Skip fragments inside or on the luminous emitter shell itself.
+      if (dist <= sphere_radius * 1.001) continue;
       vec3 l_center = to_center / dist;
-      float n_dot_l_center = dot(normal, l_center);
-      // Horizon-clipped sphere diffuse (Lagarde 2014).
-      float beta = acos(clamp(n_dot_l_center, -1.0, 1.0));
-      float h_ratio = max(dist / sphere_radius, 1.0001);
-      float x = sqrt(max(h_ratio * h_ratio - 1.0, 0.0));
-      float y = -x * (1.0 / max(tan(beta), 1e-4));
-      float illuminance;
-      if (h_ratio * cos(beta) > 1.0) {
-        illuminance = cos(beta) / (h_ratio * h_ratio);
-      } else {
-        float term1 = (cos(beta) * acos(clamp(y, -1.0, 1.0)) -
-                       x * sin(beta) * sqrt(max(1.0 - y * y, 0.0))) /
-                      (h_ratio * h_ratio);
-        float term2 = atan(sin(beta) * sqrt(max(1.0 - y * y, 0.0)) /
-                           max(x, 1e-4));
-        illuminance = max((term1 + term2) / kPi, 0.0);
+      float sin_alpha = clamp(sphere_radius / dist, 1e-5, 0.9999);
+      if (!ltc_ready) {
+        ltc_basis = LtcTangentBasis(normal, camera_normal);
+        vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
+        vec4 lt1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
+        vec4 lt2 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+        ltc_inv_m = mat3(
+            vec3(lt1.x, 0.0, lt1.y), vec3(0.0, 1.0, 0.0),
+            vec3(lt1.z, 0.0, lt1.w));
+        ltc_inv_t = transpose(ltc_inv_m);
+        ltc_spec_color = reflectance * lt2.x + (1.0 - reflectance) * lt2.y;
+        ltc_ready = true;
       }
-      // Karis MRP specular direction: closest point on sphere to reflection ray.
-      vec3 r_dir = reflect(-camera_normal, normal);
-      vec3 center_to_ray = dot(to_center, r_dir) * r_dir - to_center;
-      vec3 closest_pt = to_center + center_to_ray *
-          clamp(sphere_radius / max(length(center_to_ray), 1e-5), 0.0, 1.0);
-      highp float spec_dist = max(length(closest_pt), 1e-4);
-      vec3 l_spec = closest_pt / spec_dist;
-      float alpha_r = max(roughness * roughness, kMinRoughness * kMinRoughness);
-      float alpha_prime = clamp(alpha_r + sphere_radius / (2.0 * dist),
-                                kMinRoughness * kMinRoughness, 1.0);
-      float spec_norm = (alpha_r / alpha_prime);
-      spec_norm *= spec_norm;
-      highp vec3 sphere_spec;
-      EvaluateAnalyticLightTerms(
-          material, l_spec,
-          radiance * (window * window) * spec_norm / max(spec_dist * spec_dist, 1e-4),
-          normal, camera_normal, albedo, metallic, roughness, reflectance,
-          n_dot_v, material.specular, anisotropic_tangent,
-          anisotropic_bitangent, sphere_spec);
+      float diff_shape =
+          LtcSphereDiffuse(dot(normal, l_center), sin_alpha * sin_alpha);
+      float spec_shape = LtcSphereSpecular(
+          normal, camera_normal, l_center, sin_alpha, ltc_inv_m);
+      highp vec3 sphere_rad = radiance * (window * window);
       highp vec3 sphere_diff =
-          albedo * (1.0 - metallic) * radiance * (window * window) * illuminance;
+          sphere_rad * albedo * (1.0 - metallic) * diff_shape;
+      highp vec3 sphere_spec =
+          sphere_rad * ltc_spec_color * spec_shape * material.specular;
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS
 #ifdef FLUTTER_SCENE_HOOK_LIGHT
       light_context.color = radiance;
-      light_context.radiance = radiance * (window * window);
+      light_context.radiance = sphere_rad;
       light_context.position = l0.xyz;
       light_context.direction = vec3(0.0);
       light_context.light_vector = l_center;
@@ -940,6 +980,22 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif
 #else
       direct += sphere_diff + sphere_spec;
+#endif
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+      if (material.clearcoat > 0.0) {
+        vec2 coat_ltc_uv = clamp(
+            vec2(coat_roughness, sqrt(1.0 - coat_n_dot_v)), 0.0, 1.0);
+        vec4 ct1 = textureLod(brdf_lut, LtcLutUv(coat_ltc_uv, 1.0), 0.0);
+        vec4 ct2 = textureLod(brdf_lut, LtcLutUv(coat_ltc_uv, 2.0), 0.0);
+        mat3 coat_inv_m = mat3(
+            vec3(ct1.x, 0.0, ct1.y), vec3(0.0, 1.0, 0.0),
+            vec3(ct1.z, 0.0, ct1.w));
+        float coat_shape = LtcSphereSpecular(
+            coat_normal, camera_normal, l_center, sin_alpha, coat_inv_m);
+        coat_direct +=
+            sphere_rad * coat_shape * (0.04 * ct2.x + 0.96 * ct2.y);
+      }
+#endif
 #endif
     } else if (type >= 4.5) {
 #ifdef FLUTTER_SCENE_CUSTOM_AMBIENT

@@ -2136,6 +2136,12 @@ class PhysicallyBasedMaterial extends Material {
   double get reflectionRoughnessFactor => roughnessFactor;
 
   @override
+  double get reflectionMetallicFactor => metallicFactor;
+
+  @override
+  Vector3 get reflectionBaseColor => baseColorFactor.xyz;
+
+  @override
   // A silhouette's own depth and coverage shaders apply the mask too.
   bool get depthAlphaMasked =>
       (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) &&

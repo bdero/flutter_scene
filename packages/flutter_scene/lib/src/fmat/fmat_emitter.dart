@@ -728,6 +728,23 @@ void _writeDepthSurfaceMain(
         '      vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);',
       );
       sb.writeln('}');
+      sb.writeln(
+        'float DepthSurfacePackSsr(float r, float m, vec3 base_color) {',
+      );
+      sb.writeln('  r = clamp(r, 0.0, 1.0);');
+      sb.writeln('  m = clamp(m, 0.0, 1.0);');
+      sb.writeln('  if (m <= 0.001) return r;');
+      sb.writeln(
+        '  vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);',
+      );
+      sb.writeln('  vec3 q = floor(sqrt(f0) * 31.0 + 0.5);');
+      sb.writeln('  float rq = floor(r * 31.0 + 0.5);');
+      sb.writeln('  float mq = clamp(floor(m * 7.0 + 0.5), 1.0, 7.0);');
+      sb.writeln(
+        '  return 2.0 + q.r + q.g * 32.0 + q.b * 1024.0 + rq * 32768.0 + '
+        'mq * 1048576.0;',
+      );
+      sb.writeln('}');
     case DepthSurfaceKind.shadow:
       break;
   }
@@ -769,7 +786,8 @@ void _writeDepthSurfaceMain(
       sb.writeln('  vec2 oct = DepthSurfaceOctEncode(view_normal);');
       sb.writeln(
         '  frag_color = vec4(view_depth, oct.x, oct.y, '
-        'clamp(material.roughness, 0.0, 1.0));',
+        'DepthSurfacePackSsr(material.roughness, material.metallic, '
+        'material.base_color.rgb));',
       );
     case DepthSurfaceKind.shadow:
       if (material.writesDepthOverride) {

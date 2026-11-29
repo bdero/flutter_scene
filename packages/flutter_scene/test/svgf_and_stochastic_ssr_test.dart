@@ -4,6 +4,9 @@ library;
 import 'dart:io';
 
 import 'package:flutter_scene/scene.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/fmat/fmat.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/render/svgf_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,8 +77,35 @@ void main() {
   });
 
   group('SVGF and stochastic SSR shader compilation', () {
+    test('depth-normal .fmat emission packs metallic F0 for SSR', () {
+      const cutoutMetalFmat = '''
+material {
+  name: "CutoutMetalTest",
+  shading_model: lit,
+  alpha_to_coverage: true,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.5, 0.2, 1.0);
+    material.metallic = 1.0;
+    material.roughness = 0.25;
+  }
+}
+''';
+      final material = parseFmat(
+        cutoutMetalFmat,
+        fileName: 'cutout_metal.fmat',
+      );
+      final depthNormalGlsl = emitFragmentGlsl(
+        material,
+        depthSurface: DepthSurfaceKind.linearDepthNormal,
+      );
+      expect(depthNormalGlsl, contains('DepthSurfacePackSsr'));
+    });
+
     test(
-      'SvgfTemporal, SvgfAtrous, Ssr, and SsrComposite compile across Metal, Vulkan, and GLES3',
+      'LinearDepthNormal, SvgfTemporal, SvgfAtrous, Ssr, and SsrComposite compile across Metal, Vulkan, and GLES3',
       () {
         final impellerc = _findImpellerc();
         if (impellerc == null) {
@@ -87,6 +117,8 @@ void main() {
 
         final shaderIncludeDir = Directory('shaders').absolute.path;
         final shaders = [
+          'shaders/flutter_scene_linear_depth_normal.frag',
+          'shaders/flutter_scene_linear_depth_normal_masked.frag',
           'shaders/flutter_scene_svgf_temporal.frag',
           'shaders/flutter_scene_svgf_atrous.frag',
           'shaders/flutter_scene_ssr.frag',

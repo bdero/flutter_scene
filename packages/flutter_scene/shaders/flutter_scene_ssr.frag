@@ -112,6 +112,31 @@ vec3 OctDecode(vec2 e) {
   return normalize(n);
 }
 
+// Decodes the prepass alpha channel: plain roughness in [0, 1] for dielectrics
+// (F0 = 0.04) or bit-packed (roughness, metallic, F0) in [2, 8388609] for metals.
+void UnpackSsrMaterial(highp float packed, out float roughness,
+                       out float metallic, out vec3 f0) {
+  if (packed < 1.5) {
+    roughness = clamp(packed, 0.0, 1.0);
+    metallic = 0.0;
+    f0 = vec3(0.04);
+    return;
+  }
+  highp float v = floor(packed - 1.5);
+  float mq = floor(v / 1048576.0);
+  v -= mq * 1048576.0;
+  float rq = floor(v / 32768.0);
+  v -= rq * 32768.0;
+  float bq = floor(v / 1024.0);
+  v -= bq * 1024.0;
+  float gq = floor(v / 32.0);
+  float rq_r = v - gq * 32.0;
+  roughness = clamp(rq / 31.0, 0.0, 1.0);
+  metallic = clamp(mq / 7.0, 0.0, 1.0);
+  vec3 sf0 = clamp(vec3(rq_r, gq, bq) / 31.0, vec3(0.0), vec3(1.0));
+  f0 = sf0 * sf0;
+}
+
 // Perceptual-roughness default upper cutoff when ssr.fade.y is unset.
 const float kSsrDefaultMaxRoughness = 0.55;
 const float kTwoPi = 6.28318530718;
@@ -181,7 +206,10 @@ void main() {
   // shaded vertex normal rather than one reconstructed from depth keeps
   // reflections smooth across curved surfaces instead of faceted per triangle.
   vec3 normal = OctDecode(depth_sample.gb);
-  float roughness = depth_sample.a;
+  float roughness;
+  float metallic;
+  vec3 f0;
+  UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
 
   // Screen-space reflections fade out as roughness approaches max_roughness,
   // handing rough lobes back to the environment map.
@@ -364,13 +392,16 @@ void main() {
     return;
   }
 
-  // Fresnel weight (Schlick): reflections strengthen at grazing angles.
-  // TODO(ssr): drive the reflection strength from per-pixel reflectivity and
-  // roughness (a thin reflectivity prepass) instead of a global intensity.
+  // Fresnel weight (Schlick): dielectrics blend by scalar F0 = 0.04, while
+  // conductors have zero diffuse so a hit replaces environment specular across
+  // full hit coverage, tinted by metallic F0 Fresnel.
   float facing = clamp(dot(normal, -incident), 0.0, 1.0);
-  float fresnel = 0.04 + 0.96 * pow(1.0 - facing, 5.0);
-  float strength =
-      clamp(confidence * intensity * fresnel * roughness_fade, 0.0, 1.0);
+  float fresnel_pow = pow(1.0 - facing, 5.0);
+  float dielectric_fresnel = 0.04 + 0.96 * fresnel_pow;
+  vec3 metallic_fresnel = f0 + (vec3(1.0) - f0) * fresnel_pow;
+  float coverage = clamp(confidence * intensity * roughness_fade, 0.0, 1.0);
+  float strength = mix(coverage * dielectric_fresnel, coverage, metallic);
+  vec3 tint = mix(vec3(1.0), metallic_fresnel, metallic);
 
   // Glossy blur of the reflected color. Stochastic mode already spreads rays
   // across the GGX microfacet lobe and relies on SVGF denoising, so it keeps a
@@ -393,5 +424,5 @@ void main() {
 
   // Output premultiplied by strength so the composite pass can bilinear-
   // upscale and blend it over the full-resolution scene color.
-  frag_color = vec4(reflected_rgb * strength, strength);
+  frag_color = vec4(reflected_rgb * tint * strength, strength);
 }

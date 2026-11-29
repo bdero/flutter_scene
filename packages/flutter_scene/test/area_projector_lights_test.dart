@@ -437,24 +437,54 @@ fragment {
       final compiled = compileFmat(hookFmat, fileName: 'contact_ao_hook.fmat');
       final hookFragPath = '${tempDir.path}/contact_ao_hook.frag';
       File(hookFragPath).writeAsStringSync(compiled.glsl);
+
+      // Physical shading model covering SphereAreaLight and TubeAreaLight
+      // clearcoat LTC branches across all three backends.
+      const physicalFmat = '''
+material {
+  name: "PhysicalAreaLightTest",
+  shading_model: physical,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.7, 0.6, 1.0);
+    material.roughness = 0.25;
+    material.clearcoat = 0.5;
+    material.clearcoat_roughness = 0.1;
+  }
+}
+''';
+      final physicalCompiled = compileFmat(
+        physicalFmat,
+        fileName: 'physical_area_light.fmat',
+      );
+      final physicalFragPath = '${tempDir.path}/physical_area_light.frag';
+      File(physicalFragPath).writeAsStringSync(physicalCompiled.glsl);
+
       for (final target in targets) {
-        final outSl = '${tempDir.path}/hook_${target.first}.sl';
-        final outSpirv = '${tempDir.path}/hook_${target.first}.spv';
-        final result = Process.runSync(impellerc, [
-          ...target,
-          '--define=FLUTTER_SCENE_SHADOWS',
-          '--input=$hookFragPath',
-          '--input-type=frag',
-          '--sl=$outSl',
-          '--spirv=$outSpirv',
-          ...includeArgs,
-        ]);
-        expect(
-          result.exitCode,
-          0,
-          reason:
-              'impellerc failed for hook .fmat (${target.join(' ')}): ${result.stderr}',
-        );
+        for (final entry in [
+          ('hook', hookFragPath),
+          ('physical', physicalFragPath),
+        ]) {
+          final outSl = '${tempDir.path}/${entry.$1}_${target.first}.sl';
+          final outSpirv = '${tempDir.path}/${entry.$1}_${target.first}.spv';
+          final result = Process.runSync(impellerc, [
+            ...target,
+            '--define=FLUTTER_SCENE_SHADOWS',
+            '--input=${entry.$2}',
+            '--input-type=frag',
+            '--sl=$outSl',
+            '--spirv=$outSpirv',
+            ...includeArgs,
+          ]);
+          expect(
+            result.exitCode,
+            0,
+            reason:
+                'impellerc failed for ${entry.$1} .fmat (${target.join(' ')}): ${result.stderr}',
+          );
+        }
       }
     });
   });
