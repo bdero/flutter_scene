@@ -182,13 +182,20 @@ jobs:
   # need the VM (dart:io, FFI, build hooks) say so with @TestOn('vm'), and are
   # left out of the run, since the web runner compiles every file it is given
   # into one program.
+  #
+  # Without --wasm, flutter test compiles with DDC, which reloads every module
+  # for each test file, so that run is split across three runners.
   web_test:
-    name: Test flutter_scene on web (${{ matrix.compiler }})
+    name: Test flutter_scene on web (${{ matrix.compiler }}, ${{ matrix.shard }} of ${{ matrix.shards }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        compiler: [dart2js, dart2wasm]
+        include:
+          - { compiler: ddc, shard: 1, shards: 3 }
+          - { compiler: ddc, shard: 2, shards: 3 }
+          - { compiler: ddc, shard: 3, shards: 3 }
+          - { compiler: dart2wasm, shard: 1, shards: 1 }
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -207,7 +214,7 @@ jobs:
       - name: Run tests in Chrome
         working-directory: packages/flutter_scene
         run: |
-          files=$(grep -rL --include='*_test.dart' "@TestOn('vm')" test | sort)
+          files=$(grep -rL --include='*_test.dart' "@TestOn('vm')" test | sort | awk -v n=${{ matrix.shards }} -v i=${{ matrix.shard }} 'NR % n == i % n')
           flutter test --platform chrome ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }} $files
 
   # The WebXR runtime's browser tests, against an emulated headset.
