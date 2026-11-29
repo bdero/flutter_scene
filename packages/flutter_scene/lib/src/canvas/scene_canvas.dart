@@ -1238,23 +1238,6 @@ final class SceneCanvas implements ui.Canvas {
     return _SegmentPlan.measure;
   }
 
-  // Whether a GPU-ready draw with bounds in the scratch belongs to a direct
-  // segment, joining or opening it if so, which spares the draw its GPU
-  // preparation. Its fallback then counts as that segment's own.
-  bool _takesDirect(int units) {
-    if (_segmentOpen &&
-        !_passEmpty &&
-        _overlaps(_passLeft, _passTop, _passRight, _passBottom)) {
-      _flushSegment();
-    }
-    final direct = _segmentOpen
-        ? _segmentDirect
-        : _planSegment() == _SegmentPlan.direct;
-    if (!direct) return false;
-    _admitGpu(units);
-    return true;
-  }
-
   // What a draw covering w by h local units weighs against
   // minimumSegmentRecords: one per 64 by 64 device pixels. Text weighs by
   // area because the engine draws it glyph by glyph, where a cached
@@ -2417,12 +2400,6 @@ final class SceneCanvas implements ui.Canvas {
     var blocker = _gpuBlocker(paint);
     if (blocker == null) {
       if (_top.emptyClip) return;
-      _fallbackDraw(path.getBounds(), paint);
-      if (_takesDirect(1)) {
-        if (!_fallback(SceneCanvasFallback.cost, 'drawPath')) return;
-        _wrappedCanvas.drawPath(path, paint);
-        return;
-      }
       final cache = _contoursOf(path);
       final fill = paint.style == ui.PaintingStyle.fill;
       // DisplayListBuilder::DrawPath draws a rect (filled, or stroked and
@@ -2530,7 +2507,6 @@ final class SceneCanvas implements ui.Canvas {
         : paragraph.longestLine;
     if (_gpuBlocker(null) == null &&
         !_top.emptyClip &&
-        !_takesDirectText(paragraph, offset, width, pad) &&
         _drawCachedText(
           paragraph,
           offset,
@@ -2549,20 +2525,6 @@ final class SceneCanvas implements ui.Canvas {
     );
     if (!_fallback(SceneCanvasFallback.call, 'drawParagraph')) return;
     _wrappedCanvas.drawParagraph(paragraph, offset);
-  }
-
-  // _takesDirect for a paragraph, before its text cache does any work.
-  bool _takesDirectText(
-    ui.Paragraph paragraph,
-    ui.Offset offset,
-    double width,
-    double pad,
-  ) {
-    _fallbackBounds(
-      ui.Rect.fromLTWH(offset.dx, offset.dy, width, paragraph.height),
-      pad,
-    );
-    return _takesDirect(_areaUnits(width, paragraph.height));
   }
 
   static final Expando<_ParagraphCache> _paragraphCaches = Expando(
