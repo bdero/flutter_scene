@@ -2,11 +2,16 @@
 
 flutter_scene 0.25 makes world space right-handed, matching glTF and `vector_math`. `+X` is right, `+Y` is up, `+Z` points toward the viewer, and cameras, lights, and `Node.forward` look along local `-Z`. A scene written for 0.24 renders as its horizontal mirror until it is converted. This guide lists what converts itself and what needs a change.
 
+## Why
+
+glTF, the format most assets arrive in, is right-handed with `-Z` forward. So are `vector_math`'s view and projection helpers, the WebXR and OpenXR runtimes, Rapier physics, and SoLoud audio. In 0.24 every one of those boundaries needed a conversion. Imported models got a mirrored root node, XR poses and audio vectors were reflected, and math taken from almost any graphics reference came out backwards. Each conversion was a place for bugs to hide. Matching the convention everything else uses removes them, so models import as authored, XR poses pass straight through, and standard formulas work unchanged. The cost is a one-time migration, taken while the API is still pre-1.0.
+
 ## What converts itself
 
 - **`.fscene` documents** from formats 2 through 5 migrate on load. Transforms, bounds, light, joint, particle, and physics vectors, prefab overrides of them, and the editor camera reflect across Z. Environments gain `environmentMirrorZ`, so a sky keeps its place around the content.
 - **Binary payloads** in those documents (vertices, skins, animations, collider meshes, splats) are not rewritten. They are tagged `legacyLeftHanded` and reflected each time they load, and saving keeps the tag, so a re-saved document still carries the old bytes. To store converted payloads, re-import the scene from its source assets.
-- **glTF** imports with no conversion at all. Models face `+Z`, the side glTF assets face.
+- **Format 6 is one-way.** Engines before 0.25 refuse format 6 documents, so a team that shares documents upgrades together.
+- **glTF** imports with no conversion at all. Models face `+Z`, the side glTF assets face, so a model a 0.24 scene turned 180 degrees to face a camera on `+Z` now shows its back. Remove that turn.
 - **Nodes aimed with `lookAt`**, `lookAtFrom`, or `lookAtTransform` need no change. Pass `modelFront: true` to turn an imported model's `+Z` front toward a target.
 
 ## Code-built scenes
@@ -23,6 +28,7 @@ Reflect every value you authored across Z.
   ```
 
 - **Hand-built geometry** negates Z on positions, normals, and tangents, negates the tangent's `w`, and reverses each triangle's index order, since a reflection turns front faces away. Symmetric shapes can skip this.
+- **Primitive textures** read unmirrored from the front of every built-in primitive and `WidgetComponent`. A textured `PlaneGeometry` or `DiscGeometry` reads flipped relative to 0.24, while the other primitives keep their reading.
 - **Camera nodes built from a view matrix** (`Matrix4.inverted(viewMatrix)`) now look backward, since a camera node's forward is local `-Z`. Build them with `Node.lookAtTransform(eye, target)` instead.
 
 ## Heightfields
