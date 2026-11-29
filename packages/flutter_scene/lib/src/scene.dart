@@ -3120,6 +3120,7 @@ base class Scene implements SceneGraph {
     _sharedShadowAnchor = null;
     renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
     rendererSubmissions.endFrame();
+    _repaintWhenLoaded(takeUploadLanding());
     // A frame has now been submitted; the next one runs on a warm context (see
     // the rebuild in _resolveFrameEnvironment).
     _hasPresentedFrame = true;

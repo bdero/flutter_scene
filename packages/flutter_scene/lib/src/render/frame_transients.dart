@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:typed_data';
 
@@ -139,6 +140,47 @@ class GpuSubmissionTracker {
 
 /// The tracker for every command buffer the renderer submits.
 final GpuSubmissionTracker rendererSubmissions = GpuSubmissionTracker();
+
+/// A marker for an upload that submits on its own (a texture overwrite),
+/// for [uploadHasLanded]. The renderer's next submission completes only
+/// after everything queued before it, so its completion shows the upload
+/// landed.
+///
+/// TODO(vulkan-vertex-barrier): vertex shaders read a static texture only
+/// once its upload lands, since Impeller's Vulkan backend never makes an
+/// upload visible to the vertex stage (flutter/flutter#193371, fixed by
+/// flutter/flutter#197569). Drop the gate once the minimum Flutter has it.
+int markUpload() => rendererSubmissions.latestSubmission + 1;
+
+/// Whether the upload [marker] names has landed. When not, a scene repaints
+/// once it does (see [takeUploadLanding]).
+bool uploadHasLanded(int marker) {
+  if (rendererSubmissions.completedThrough >= marker) return true;
+  if (marker > _awaitedUpload) _awaitedUpload = marker;
+  return false;
+}
+
+int _awaitedUpload = 0;
+Completer<void>? _uploadLanding;
+
+/// Completes once every upload a draw waited on this frame has landed, or
+/// null when none waited. A scene repaints on it, so a draw that skipped its
+/// upload does not stay hidden in a scene that otherwise holds still.
+Future<void>? takeUploadLanding() {
+  if (rendererSubmissions.completedThrough >= _awaitedUpload) return null;
+  final pending = _uploadLanding;
+  if (pending != null) return pending.future;
+  final landing = _uploadLanding = Completer<void>();
+  void check() {
+    if (rendererSubmissions.completedThrough < _awaitedUpload) return;
+    rendererSubmissions.removeCompletionListener(check);
+    _uploadLanding = null;
+    landing.complete();
+  }
+
+  rendererSubmissions.addCompletionListener(check);
+  return landing.future;
+}
 
 /// How many `beginFrame` calls a pooled transient buffer may sit unused
 /// before it is released. Pools reuse their most recently used buffer first,

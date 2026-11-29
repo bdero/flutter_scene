@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/render/frame_transients.dart'
+    show markUpload, uploadHasLanded;
 import 'package:flutter_scene/src/splats/splat_codec.dart';
 import 'package:flutter_scene/src/splats/splat_data.dart';
 
@@ -211,7 +213,19 @@ class GaussianSplats {
     return texture;
   }
 
-  static gpu.Texture _upload(Float32List texels, int width, int height) {
+  /// Whether both textures have landed on the GPU, creating them on first
+  /// access. A draw before then is skipped, since its vertex shader could
+  /// read them before the upload completes.
+  @internal
+  bool get texturesLanded {
+    paramsTexture;
+    shTexture;
+    return uploadHasLanded(_uploadMarker);
+  }
+
+  int _uploadMarker = 0;
+
+  gpu.Texture _upload(Float32List texels, int width, int height) {
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
       width,
@@ -219,6 +233,7 @@ class GaussianSplats {
       format: gpu.PixelFormat.r32g32b32a32Float,
     );
     texture.overwrite(ByteData.sublistView(texels));
+    _uploadMarker = markUpload();
     return texture;
   }
 }
