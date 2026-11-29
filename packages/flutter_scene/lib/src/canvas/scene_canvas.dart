@@ -2550,13 +2550,6 @@ final class SceneCanvas implements ui.Canvas {
     source(_wrappedCanvas);
   }
 
-  // TODO(scene-canvas-nine): draw nine-patch images on the GPU. The engine
-  // slices them as nine strict drawImageRect calls (corners scaled together
-  // when they outgrow the destination), but slicing the same way and
-  // clamping each patch's uvs half a texel in still differed by up to 32
-  // levels along every edge of nearest-sampled art, and 215 in one seam
-  // column, so the texel-center rule under strict nearest sampling needs
-  // matching first.
   @override
   void drawImageNine(
     ui.Image image,
@@ -2564,9 +2557,103 @@ final class SceneCanvas implements ui.Canvas {
     ui.Rect dst,
     ui.Paint paint,
   ) {
+    var blocker = _gpuBlocker(paint);
+    final texture = blocker == null ? _textureFor(image) : null;
+    if (blocker == null && texture == null) {
+      blocker = SceneCanvasFallback.image;
+    }
+    if (blocker == null) {
+      if (_top.emptyClip || dst.isEmpty) return;
+      _localBounds(dst.left, dst.top, dst.right, dst.bottom);
+      _clipBounds();
+      if (_bRight <= _bLeft || _bBottom <= _bTop) return;
+      if (_admitGpu()) {
+        // As the engine does: the center rounds to whole texels, and each
+        // patch draws as a strict image rect, sampling no neighbor's texels.
+        final xs = _nineSlices(
+          center.left.roundToDouble(),
+          center.right.roundToDouble(),
+          image.width.toDouble(),
+          dst.left,
+          dst.right,
+        );
+        final ys = _nineSlices(
+          center.top.roundToDouble(),
+          center.bottom.roundToDouble(),
+          image.height.toDouble(),
+          dst.top,
+          dst.bottom,
+        );
+        // The engine samples nine-patches at most linearly, never mipmapped.
+        final filter = paint.filterQuality == ui.FilterQuality.none
+            ? CanvasFilter.nearest
+            : CanvasFilter.linear;
+        for (var yi = 0; yi < ys.length; yi += 4) {
+          for (var xi = 0; xi < xs.length; xi += 4) {
+            // An empty patch draws nothing, as an empty image rect does.
+            if (xs[xi + 2] <= xs[xi] ||
+                ys[yi + 2] <= ys[yi] ||
+                xs[xi + 3] <= xs[xi + 1] ||
+                ys[yi + 3] <= ys[yi + 1]) {
+              continue;
+            }
+            _list.drawTextureRectComponents(
+              texture!,
+              xs[xi],
+              ys[yi],
+              xs[xi + 2],
+              ys[yi + 2],
+              xs[xi + 1],
+              ys[yi + 1],
+              xs[xi + 3],
+              ys[yi + 3],
+              a: paint.color.a,
+              premultiplied: true,
+              filter: filter,
+              strict: true,
+            );
+            stats.gpuRecords++;
+          }
+        }
+        stats.gpuCalls++;
+        if (_mirroring) {
+          _mirror((canvas) => canvas.drawImageNine(image, center, dst, paint));
+        }
+        return;
+      }
+      blocker = SceneCanvasFallback.segments;
+    }
     _fallbackDraw(dst, paint);
-    if (!_fallback(SceneCanvasFallback.call, 'drawImageNine')) return;
+    if (!_fallback(blocker, 'drawImageNine')) return;
     _wrappedCanvas.drawImageNine(image, center, dst, paint);
+  }
+
+  // One axis of a nine-patch as the engine slices it: (source start,
+  // destination start, source end, destination end) per slice, the image
+  // edges [center0] and [center1] from its 0 to [size] mapped onto [dst0]
+  // to [dst1]. One slice when the sizes match, two when the edges fill the
+  // destination (scaled to meet), else three with the middle stretched.
+  static List<double> _nineSlices(
+    double center0,
+    double center1,
+    double size,
+    double dst0,
+    double dst1,
+  ) {
+    final destination = dst1 - dst0;
+    if (size == destination) return [0, dst0, size, dst1];
+    final edge0 = center0, edge1 = size - center1;
+    final edges = edge0 + edge1;
+    if (edges >= destination) {
+      final middle = dst0 + destination * edge0 / edges;
+      return [0, dst0, center0, middle, center1, middle, size, dst1];
+    }
+    final middle0 = dst0 + edge0, middle1 = dst1 - edge1;
+    return [
+      0, dst0, center0, middle0, //
+      center0, middle0, center1, middle1, //
+      center1, middle1, size, dst1, //
+    ];
   }
 
   @override

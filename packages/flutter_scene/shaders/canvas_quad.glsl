@@ -11,6 +11,8 @@ in vec4 v_color;
 in vec3 v_mode;
 // Planar view depth, for the depth prepass.
 in float v_view_depth;
+// The uv rect a strict record samples within, before the half texel inset.
+in vec4 v_uv_rect;
 
 #ifdef CANVAS_QUAD_CUTOUT
 uniform CutoutInfo {
@@ -27,11 +29,17 @@ vec4 CanvasQuadColor() {
   // The base level unless the record asks for mipmapping, which is how
   // Flutter samples images at FilterQuality none and low. Derivatives stay
   // outside any branch.
-  vec2 texels = v_uv * vec2(textureSize(sprite_texture, 0));
+  vec2 size = vec2(textureSize(sprite_texture, 0));
+  vec2 texels = v_uv * size;
   vec2 dx = dFdx(texels);
   vec2 dy = dFdy(texels);
   float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);
-  vec4 texel = textureLod(sprite_texture, v_uv, lod * step(0.5, v_mode.z));
+  // A strict record clamps half a texel inside its rect, so no sample
+  // reaches a neighbor's texels.
+  vec2 half_texel = 0.5 / size;
+  vec2 uv = clamp(v_uv, v_uv_rect.xy + half_texel,
+                  max(v_uv_rect.zw - half_texel, v_uv_rect.xy + half_texel));
+  vec4 texel = textureLod(sprite_texture, uv, lod * step(0.5, v_mode.z));
   texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y));
   texel = mix(texel, vec4(1.0), step(0.5, v_mode.x));
   return texel * v_color;

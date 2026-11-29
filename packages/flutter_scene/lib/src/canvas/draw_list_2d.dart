@@ -1193,7 +1193,8 @@ final class DrawList2D {
   }
 
   /// [drawTextureRect] with the rectangles and color as components, which
-  /// allocates nothing.
+  /// allocates nothing. [strict] samples only inside the source rect (see
+  /// [kQuadFlagStrict]).
   @internal
   void drawTextureRectComponents(
     gpu.Texture texture,
@@ -1211,6 +1212,7 @@ final class DrawList2D {
     double a = 1,
     bool premultiplied = false,
     CanvasFilter filter = CanvasFilter.linear,
+    bool strict = false,
   }) {
     final iw = 1.0 / texture.width;
     final ih = 1.0 / texture.height;
@@ -1229,7 +1231,8 @@ final class DrawList2D {
       g: g,
       b: b,
       a: a,
-      flags: _textureFlags(premultiplied, filter),
+      flags:
+          _textureFlags(premultiplied, filter) | (strict ? kQuadFlagStrict : 0),
     );
   }
 

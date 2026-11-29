@@ -32,6 +32,9 @@ out vec3 v_mode;
 // Planar view depth, read only by the depth prepass fragment. Declared after
 // the varyings every fragment reads so theirs keep their locations.
 out float v_view_depth;
+// The uv rect a strict record samples within (min xy, max zw), or an
+// unbounded one.
+out vec4 v_uv_rect;
 
 // Places the quad's corner, sets its varyings, and returns the layer-space
 // point it placed.
@@ -75,5 +78,8 @@ vec2 CanvasQuadVertex() {
   v_color = i_color;
   v_mode = vec3(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
                 mod(floor(flags * 0.25), 2.0));
+  v_uv_rect = mod(floor(flags * 0.0625), 2.0) > 0.5
+                  ? vec4(min(i_uv.xy, i_uv.zw), max(i_uv.xy, i_uv.zw))
+                  : vec4(-1e9, -1e9, 1e9, 1e9);
   return p;
 }

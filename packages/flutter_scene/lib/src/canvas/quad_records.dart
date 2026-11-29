@@ -42,6 +42,10 @@ const int kQuadFlagMipmapped = 4;
 /// as positions rather than an origin and edges. Triangles are solid.
 const int kQuadFlagTriangle = 8;
 
+/// Record flag for sampling only inside the record's source rect, its uvs
+/// clamped half a texel in, as Flutter's strict source rect constraint does.
+const int kQuadFlagStrict = 16;
+
 /// Shape record flag for a line's round caps: its corner radii follow its
 /// half thickness after the one-pixel minimum widens it, as Flutter's canvas
 /// sizes a thin round-capped line.
