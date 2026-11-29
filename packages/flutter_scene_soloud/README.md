@@ -50,6 +50,28 @@ engine.findBus('sfx')?.pause(); // a pause menu
 
 A streamed clip plays from a temporary copy of the asset, which a mobile OS may purge between the load and a later play. On the web every clip is held in memory.
 
+## Effects and timing
+
+Effects go on a bus and process everything routed through it. Their parameters fade inside SoLoud.
+
+```dart
+final sfx = engine.createBus('sfx');
+final lowPass = LowPassEffect(cutoff: 600);
+sfx.addEffect(lowPass); // under water
+lowPass.cutoff.fade(8000, const Duration(seconds: 1)); // surfacing
+```
+
+A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. Create the engine with `masterLimiter: true` for a limiter on the master bus, which turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
+
+`engine.clock` is SoLoud's audio clock. A one-shot with `at:` starts at that time on it, to the sample, so sounds asked for in the same frame keep their spacing:
+
+```dart
+final first = engine.clock + const Duration(milliseconds: 100);
+for (var i = 0; i < notes.length; i++) {
+  engine.playOneShot(notes[i], at: first + beat * i);
+}
+```
+
 ## Codec libraries
 
 The build hook downloads prebuilt Ogg, Vorbis, Opus, and FLAC libraries for the target on first build, so an app's first build needs network access. Offline builds and targets without prebuilts pick one of these under `hooks.user_defines.flutter_soloud` in the app's `pubspec.yaml` (the app's, not this package's).
