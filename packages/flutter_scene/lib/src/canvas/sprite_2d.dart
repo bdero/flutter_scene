@@ -62,7 +62,7 @@ final class SpriteFrame {
   final Vector2 pivot;
 
   /// The edges kept from stretching by [SpriteDrawMode.sliced] and
-  /// [SpriteDrawMode.tiled], in pixels.
+  /// [SpriteDrawMode.tiled], in pixels of the untrimmed source.
   final EdgeInsets border;
 
   /// The frame's name in its atlas, if any.
@@ -424,7 +424,7 @@ void layoutSpriteQuads({
   final quadY = -pivot.y * size.y;
   // Writes the local quad from (x, y), showing the part of the trimmed
   // region from (u0, v0) to (u1, v1) as fractions from its bottom left, y
-  // up, before the flips.
+  // up.
   void quad(
     double x,
     double y,
@@ -435,8 +435,6 @@ void layoutSpriteQuads({
     double u1,
     double v1,
   ) {
-    if (flipX) (u0, u1) = (1 - u0, 1 - u1);
-    if (flipY) (v0, v1) = (1 - v0, 1 - v1);
     if (rotated) {
       // Texel x grows up the sprite and texel y along it.
       emit(
@@ -464,39 +462,54 @@ void layoutSpriteQuads({
     }
   }
 
+  // The trimmed region inside the untrimmed source, as fractions from its
+  // bottom left, y up.
+  final sw = sourceSize.width, sh = sourceSize.height;
+  final trimmed = rotated
+      ? ui.Size(region.height, region.width)
+      : ui.Size(region.width, region.height);
+  final tu0 = offset.dx / sw, tu1 = (offset.dx + trimmed.width) / sw;
+  final tv0 = (sh - offset.dy - trimmed.height) / sh;
+  final tv1 = (sh - offset.dy) / sh;
+  // Shows the part of the untrimmed source from (u0, v0) to (u1, v1), as
+  // fractions from its bottom left, y up, on the local rect from (x, y)
+  // relative to the quad's corner: clipped to the trimmed region, then
+  // mirrored by the flips.
+  void piece(
+    double x,
+    double y,
+    double width,
+    double height,
+    double u0,
+    double v0,
+    double u1,
+    double v1,
+  ) {
+    final cu0 = math.max(u0, tu0), cu1 = math.min(u1, tu1);
+    final cv0 = math.max(v0, tv0), cv1 = math.min(v1, tv1);
+    if (cu1 - cu0 <= 1e-9 || cv1 - cv0 <= 1e-9) return;
+    final sx = width / (u1 - u0), sy = height / (v1 - v0);
+    var px = x + (cu0 - u0) * sx, py = y + (cv0 - v0) * sy;
+    final pw = (cu1 - cu0) * sx, ph = (cv1 - cv0) * sy;
+    var a0 = (cu0 - tu0) / (tu1 - tu0), a1 = (cu1 - tu0) / (tu1 - tu0);
+    var b0 = (cv0 - tv0) / (tv1 - tv0), b1 = (cv1 - tv0) / (tv1 - tv0);
+    if (flipX) {
+      px = size.x - px - pw;
+      (a0, a1) = (a1, a0);
+    }
+    if (flipY) {
+      py = size.y - py - ph;
+      (b0, b1) = (b1, b0);
+    }
+    quad(quadX + px, quadY + py, pw, ph, a0, b0, a1, b1);
+  }
+
   final slicing =
       drawMode != SpriteDrawMode.simple && border != EdgeInsets.zero;
   if (!slicing) {
-    // The trimmed region inside the untrimmed quad, in source pixels with y
-    // down, mirrored by the flips.
-    final trimmed = rotated
-        ? ui.Size(region.height, region.width)
-        : ui.Size(region.width, region.height);
-    var left = offset.dx, top = offset.dy;
-    if (flipX) left = sourceSize.width - left - trimmed.width;
-    if (flipY) top = sourceSize.height - top - trimmed.height;
-    final sx = size.x / sourceSize.width;
-    final sy = size.y / sourceSize.height;
-    quad(
-      quadX + left * sx,
-      quadY + (sourceSize.height - top - trimmed.height) * sy,
-      trimmed.width * sx,
-      trimmed.height * sy,
-      0,
-      0,
-      1,
-      1,
-    );
+    piece(0, 0, size.x, size.y, 0, 0, 1, 1);
     return;
   }
-  // TODO(sprite2d-slice-packed): slice trimmed and rotated frames, mapping
-  // the border through the trim and the quarter turn.
-  assert(
-    !rotated &&
-        offset == ui.Offset.zero &&
-        sourceSize == ui.Size(region.width, region.height),
-    'Sliced and tiled sprites need an untrimmed, unrotated frame.',
-  );
   final b = border;
   final ppu = pixelsPerUnit;
   // Borders keep their pixel size, shrinking together when the sprite is
@@ -543,9 +556,9 @@ void layoutSpriteQuads({
         for (var x = 0.0; x < width - 1e-9; x += stepX) {
           final w = math.min(stepX, width - x);
           final u0 = us[column], v0 = vs[row];
-          quad(
-            quadX + xs[column] + x,
-            quadY + ys[row] + y,
+          piece(
+            xs[column] + x,
+            ys[row] + y,
             w,
             h,
             u0,

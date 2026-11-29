@@ -150,6 +150,87 @@ void main() {
       expect(middle[6].$5, 10);
       expect(middle[6].$7, 15);
     });
+
+    test('slices a trimmed frame as the untrimmed one, cut to the trim', () {
+      // The left 5 pixels were trimmed away, the rest left in place.
+      final whole = _layout(
+        region: square,
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.5),
+      );
+      final trimmed = _layout(
+        region: const ui.Rect.fromLTWH(5, 0, 25, 30),
+        sourceSize: const ui.Size(30, 30),
+        offset: const ui.Offset(5, 0),
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.5),
+      );
+      expect(trimmed, hasLength(9));
+      for (var i = 0; i < 9; i++) {
+        if (i % 3 == 0) {
+          // The left column loses its outer half, 5 of its 10 pixels.
+          final q = whole[i];
+          expect(trimmed[i], (-0.45, q.$2, 0.05, q.$4, 5, q.$6, q.$7, q.$8));
+        } else {
+          expect(trimmed[i], whole[i]);
+        }
+      }
+    });
+
+    test('slices a rotated frame where the unrotated one goes', () {
+      final upright = _layout(
+        region: square,
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.5),
+      );
+      final turned = _layout(
+        region: square,
+        rotated: true,
+        border: border,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.5),
+      );
+      expect(
+        turned.map((q) => (q.$1, q.$2, q.$3, q.$4)),
+        upright.map((q) => (q.$1, q.$2, q.$3, q.$4)),
+      );
+      // The bottom-left corner's texels, walking x up the sprite: the
+      // turned texture holds the sprite's bottom row in its left column.
+      expect(turned[0], (-0.5, -0.25, 0.1, 0.1, 0, 0, 10, 10));
+    });
+
+    test('mirrors an uneven border with the sprite', () {
+      const uneven = EdgeInsets.fromLTRB(10, 0, 5, 0);
+      final plain = _layout(
+        region: square,
+        border: uneven,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.3),
+      );
+      final flipped = _layout(
+        region: square,
+        border: uneven,
+        drawMode: SpriteDrawMode.sliced,
+        size: Vector2(1.0, 0.3),
+        flipX: true,
+      );
+      expect(flipped, [
+        for (final q in plain)
+          (
+            ((-q.$1 - q.$3) * 1e6).roundToDouble() / 1e6,
+            q.$2,
+            q.$3,
+            q.$4,
+            q.$7,
+            q.$6,
+            q.$5,
+            q.$8,
+          ),
+      ]);
+    });
   });
 
   test('reads frames as TexturePacker and Aseprite write them', () {
