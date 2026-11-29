@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -231,6 +232,27 @@ final class QuadRecordList {
   /// The canvas frame these records were built for, or 0 when they are not
   /// tied to one (see `CanvasRegistry.beginFrame`).
   int builtFrame = 0;
+
+  /// Floats of [motion] per record slot.
+  static const int motionFloats = 8;
+
+  /// Where each slot's record stood last frame, in layer space, laid out as
+  /// its axes (4) and origin (2) then two unused floats, while motion is
+  /// tracked (see `CanvasRegistry.trackMotion`).
+  Float32List motion = Float32List(0);
+
+  /// Whether no record moved within the layer since last frame, so
+  /// [motion] is not filled and each record stands where it did.
+  bool motionStationary = true;
+
+  /// Grows [motion] to hold every slot.
+  void reserveMotion() {
+    final needed = _slots * motionFloats;
+    if (motion.length >= needed) return;
+    final next = Float32List(math.max(needed, motion.length * 2));
+    next.setRange(0, motion.length, motion);
+    motion = next;
+  }
 
   /// Bumped on every change, so a consumer holding an upload can tell
   /// whether it is stale.

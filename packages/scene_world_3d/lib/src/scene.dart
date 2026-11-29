@@ -3187,7 +3187,9 @@ base class Scene implements SceneGraph {
   void _beginCanvasFrame() {
     final canvas = renderScene.canvas;
     if (canvas.isEmpty || !canvasShadersReady()) return;
-    canvas.beginFrame();
+    canvas
+      ..trackMotion = temporalAntiAliasing.objectMotion
+      ..beginFrame();
     for (final view in canvas.layersInDrawOrder()) {
       view.collectRecords();
     }

@@ -143,6 +143,29 @@ final VertexLayoutDescriptor kCanvasQuadLayout = VertexLayoutDescriptor(
   ],
 );
 
+/// The canvas quad motion vector pipeline layout: [kCanvasQuadLayout], then
+/// slot 2 with each record's corners last frame.
+final VertexLayoutDescriptor kCanvasQuadVelocityLayout = VertexLayoutDescriptor(
+  buffers: [
+    ...kCanvasQuadLayout.buffers,
+    const VertexBufferDescriptor(
+      strideInBytes: QuadRecordList.motionFloats * 4,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'i_previous_axes',
+          format: gpu.VertexFormat.float32x4,
+        ),
+        VertexAttributeDescriptor(
+          name: 'i_previous_origin',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 16,
+        ),
+      ],
+    ),
+  ],
+);
+
 /// The canvas shape pipeline layout, slot 0 the unit quad and slot 1 the
 /// shape records.
 final VertexLayoutDescriptor kCanvasShapeLayout = VertexLayoutDescriptor(
@@ -270,6 +293,10 @@ final class CanvasEncoder {
       _library['CanvasQuadDepthFragment']!;
   static gpu.Shader get _shadowFragmentShader =>
       _library['CanvasQuadShadowFragment']!;
+  static gpu.Shader get _velocityVertexShader =>
+      _library['CanvasQuadVelocityVertex']!;
+  static gpu.Shader get _velocityFragmentShader =>
+      _library['CanvasQuadVelocityFragment']!;
   static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       _library['CanvasShapeFragment']!;
@@ -620,6 +647,133 @@ final class CanvasEncoder {
         vertexShader.cachedUniformSlot(block),
         uniforms.emplace(scratchBytesOf(_shapeScratch)),
       );
+    }
+  }
+
+  final Float32List _motionScratch = Float32List(36);
+  final Float32List _jitterScratch = Float32List(4);
+
+  /// Draws motion vectors for the quads of a cut out world layer into a
+  /// VelocityPass [pass], placing each corner as the depth prepass did through
+  /// [viewTransform] and carrying its place last frame through
+  /// [previousTransform] (layer space last frame to last frame's clip space)
+  /// and now through [stillTransform] (layer space now to last frame's clip
+  /// space). [previousJitter] is last frame's jitter in normalized device
+  /// coordinates. Samples below [alphaCutoff] draw nothing. Uses the pass's
+  /// depth state.
+  void encodeVelocity(
+    gpu.RenderPass pass,
+    QuadRecordList records, {
+    required vm.Matrix4 viewTransform,
+    required vm.Matrix4 previousTransform,
+    required vm.Matrix4 stillTransform,
+    required vm.Vector2 previousJitter,
+    required double alphaCutoff,
+    required int targetWidth,
+    required int targetHeight,
+    required TransientWriter uniforms,
+    bool pixelSnap = false,
+    ui.Size? pixelGrid,
+  }) {
+    if (records.isEmpty) return;
+    final vertex = _velocityVertexShader;
+    final fragment = _velocityFragmentShader;
+    pass.clearBindings();
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setColorBlendEnable(false);
+    pass.bindPipeline(
+      resolvePipeline(
+        vertex,
+        fragment,
+        vertexLayout: kCanvasQuadVelocityLayout,
+      ),
+    );
+    bindVertexBufferCompat(pass, _unitQuad(), 6);
+    _viewScratch
+      ..setAll(0, viewTransform.storage)
+      ..[16] = 1
+      ..[17] = pixelSnap ? 1 : 0
+      ..[18] = pixelGrid?.width ?? targetWidth.toDouble()
+      ..[19] = pixelGrid?.height ?? targetHeight.toDouble()
+      ..setAll(20, _noDepthRow.storage);
+    pass.bindUniform(
+      vertex.cachedUniformSlot('CanvasInfo'),
+      uniforms.emplace(scratchBytesOf(_viewScratch)),
+    );
+    _motionScratch
+      ..setAll(0, previousTransform.storage)
+      ..setAll(16, stillTransform.storage)
+      ..[32] = records.motionStationary ? 1 : 0;
+    pass.bindUniform(
+      vertex.cachedUniformSlot('CanvasMotionInfo'),
+      uniforms.emplace(scratchBytesOf(_motionScratch)),
+    );
+    _cutoutScratch
+      ..[0] = alphaCutoff
+      ..[1] = 0
+      ..[2] = 0
+      ..[3] = 0;
+    pass.bindUniform(
+      fragment.cachedUniformSlot('CutoutInfo'),
+      uniforms.emplace(scratchBytesOf(_cutoutScratch)),
+    );
+    _jitterScratch
+      ..[2] = previousJitter.x
+      ..[3] = previousJitter.y;
+    pass.bindUniform(
+      fragment.cachedUniformSlot('MotionJitter'),
+      uniforms.emplace(scratchBytesOf(_jitterScratch)),
+    );
+    final all = _upload(records);
+    // A stationary layer's shader reads no motion, so the records stand in.
+    final motion = records.motionStationary
+        ? all
+        : instanceTransients.emplaceTyped(
+            Float32List.sublistView(
+              records.motion,
+              0,
+              records.slotCount * QuadRecordList.motionFloats,
+            ),
+          );
+    gpu.Texture? boundTexture;
+    CanvasFilter? boundFilter;
+    for (var i = 0; i < records.runCount; i++) {
+      final run = records.run(i);
+      if (run.count == 0 || run.kind != CanvasRecordKind.quad) continue;
+      final texture = run.texture ?? Material.getWhitePlaceholderTexture();
+      if (!identical(texture, boundTexture) || run.filter != boundFilter) {
+        pass.bindTexture(
+          fragment.cachedUniformSlot('sprite_texture'),
+          texture,
+          sampler: switch (run.filter) {
+            CanvasFilter.nearest => _nearest,
+            CanvasFilter.linear => _linear,
+            CanvasFilter.mipmapped => _mipmapped,
+          },
+        );
+        boundTexture = texture;
+        boundFilter = run.filter;
+      }
+      pass.bindVertexBuffer(
+        gpu.BufferView(
+          all.buffer,
+          offsetInBytes: all.offsetInBytes + run.start * kQuadRecordBytes,
+          lengthInBytes: run.count * kQuadRecordBytes,
+        ),
+        slot: 1,
+      );
+      final motionStride = records.motionStationary
+          ? kQuadRecordBytes
+          : QuadRecordList.motionFloats * 4;
+      pass.bindVertexBuffer(
+        gpu.BufferView(
+          motion.buffer,
+          offsetInBytes: motion.offsetInBytes + run.start * motionStride,
+          lengthInBytes: run.count * motionStride,
+        ),
+        slot: 2,
+      );
+      drawCompat(pass, 6, instanceCount: run.count);
     }
   }
 

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -308,6 +309,10 @@ final class CanvasRegistry {
 
   int _frame = 0;
 
+  /// Whether layers keep where their records stood last frame, for motion
+  /// vectors.
+  bool trackMotion = false;
+
   /// Starts a frame: each layer builds its records the first time a pass
   /// asks for them and reuses them for every other pass and view. Outside
   /// frames records rebuild on every ask.
@@ -418,6 +423,7 @@ final class CanvasRegistry {
           ..alphaCutoff = null
           ..billboard = CanvasBillboard.none
           ..castsShadow = false
+          ..trackMotion = trackMotion
           ..frame = _frame,
       );
     }
@@ -451,6 +457,7 @@ final class CanvasRegistry {
               layer.space == CanvasSpace.world &&
               layer.alphaMode != AlphaMode.blend &&
               layer.castsShadow
+          ..trackMotion = trackMotion
           ..frame = _frame,
       );
     }
@@ -580,6 +587,9 @@ final class CanvasLayerView {
   /// The canvas frame the view was made in, or 0 outside frames.
   int frame = 0;
 
+  /// Whether collecting records also keeps where they stood last frame.
+  bool trackMotion = false;
+
   static final Matrix4 _toLayer = Matrix4.zero();
   static final Matrix4 _layerInverse = Matrix4.zero();
 
@@ -590,7 +600,9 @@ final class CanvasLayerView {
     if (frame != 0 && this.records.builtFrame == frame) return;
     final sorted = (order..collect(root)).sorted;
     if (order.unchangedSinceBuild && !this.records.isEmpty) {
-      this.records.builtFrame = frame;
+      this.records
+        ..builtFrame = frame
+        ..motionStationary = true;
       return;
     }
     final records = this.records..reset();
@@ -611,11 +623,63 @@ final class CanvasLayerView {
       _toLayer
         ..setFrom(_layerInverse)
         ..multiply(entry.drawable.node.globalTransform);
+      final start = records.slotCount;
       entry.drawable
         ..writeRecords(records, _toLayer, entry.modulate)
         ..recordsWritten();
+      if (trackMotion) _keepMotion(entry.drawable, start);
     }
+    records.motionStationary = !trackMotion;
     order.markBuilt();
+  }
+
+  // Fills [records]' motion for the slots [drawable] just wrote from
+  // [start]: each record moved back by how its node moved within the layer
+  // since last frame.
+  void _keepMotion(CanvasDrawable drawable, int start) {
+    final records = this.records..reserveMotion();
+    final m = _toLayer.storage;
+    final a = m[0], b = m[1], c = m[4], d = m[5], tx = m[12], ty = m[13];
+    var previous = drawable.previousToLayer;
+    // The map from where things are now to where they were: last frame's
+    // placement after the inverse of this one's.
+    var da = 1.0, db = 0.0, dc = 0.0, dd = 1.0, dtx = 0.0, dty = 0.0;
+    final det = a * d - b * c;
+    if (previous != null && det != 0) {
+      final ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+      final itx = -(ia * tx + ic * ty), ity = -(ib * tx + id * ty);
+      final pa = previous[0], pb = previous[1], pc = previous[2];
+      final pd = previous[3], ptx = previous[4], pty = previous[5];
+      da = pa * ia + pc * ib;
+      db = pb * ia + pd * ib;
+      dc = pa * ic + pc * id;
+      dd = pb * ic + pd * id;
+      dtx = pa * itx + pc * ity + ptx;
+      dty = pb * itx + pd * ity + pty;
+    }
+    (drawable.previousToLayer ??= Float64List(6))
+      ..[0] = a
+      ..[1] = b
+      ..[2] = c
+      ..[3] = d
+      ..[4] = tx
+      ..[5] = ty;
+    final data = records.data;
+    final motion = records.motion;
+    for (var slot = start; slot < records.slotCount; slot++) {
+      final o = slot * kQuadRecordFloats;
+      final w = slot * QuadRecordList.motionFloats;
+      final triangle = (data[o + 6].toInt() & kQuadFlagTriangle) != 0;
+      final shift = triangle ? 1.0 : 0.0;
+      for (var i = 0; i < 4; i += 2) {
+        final x = data[o + i], y = data[o + i + 1];
+        motion[w + i] = da * x + dc * y + dtx * shift;
+        motion[w + i + 1] = db * x + dd * y + dty * shift;
+      }
+      final ox = data[o + 4], oy = data[o + 5];
+      motion[w + 4] = da * ox + dc * oy + dtx;
+      motion[w + 5] = db * ox + dd * oy + dty;
+    }
   }
 }
 

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
@@ -60,6 +61,11 @@ abstract class CanvasDrawable extends Component {
   /// sort starts from.
   @internal
   int canvasRank = -1;
+
+  /// The 2D affine map (a, b, c, d, tx, ty) from this drawable's node to its
+  /// layer when its records were last written while motion was tracked.
+  @internal
+  Float64List? previousToLayer;
 }
 
 /// Where a [CanvasLayer] draws.
@@ -212,6 +218,11 @@ class CanvasLayer extends Component {
   /// This layer's records in draw order, rebuilt each frame.
   @internal
   final QuadRecordList records = QuadRecordList();
+
+  /// Where the layer stood in the world when its motion vectors were last
+  /// drawn, or null before.
+  @internal
+  Matrix4? previousLayerToWorld;
 
   /// The order entries this layer's walk fills, reused across frames.
   @internal

@@ -3207,6 +3207,137 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // Under TAA with object motion, a cut out sprite moving every frame draws
+  // motion vectors, so its history follows it rather than trailing behind.
+  // Runs alone with SMOKE_ONLY=canvas_motion.
+  testWidgets('moving cut out world layers draw motion vectors', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_motion')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    // The trailing edge's ghost: pixels behind the sprite, along its path,
+    // still part sprite. Fewer with motion vectors.
+    // Also reads back the motion vectors under the sprite: the mask in
+    // blue and the horizontal motion in red, from a render graph capture.
+    (int, int)? velocity;
+    Future<(int, (int, int, int))> ghost({required bool objectMotion}) async {
+      final scene = Scene()
+        ..environment = EnvironmentMap.empty()
+        ..toneMapping = ToneMappingMode.linear
+        ..antiAliasingMode = AntiAliasingMode.taa;
+      Scene.debugAllowRenderGraphCapture = objectMotion;
+      scene.temporalAntiAliasing.objectMotion = objectMotion;
+      // A dark backdrop the sprite moves across.
+      scene.add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3(8, 8, 0.1)),
+            UnlitMaterial()..setBaseColor(const Color(0xFF202020)),
+          ),
+        )..position = vm.Vector3(0, 0, -1),
+      );
+      final mover = Node2D(position: vm.Vector2(-1.5, 0))
+        ..addComponent(
+          Sprite2D(_solidTexture(240, 200, 40), size: vm.Vector2(0.6, 0.6)),
+        )
+        ..addComponent(_Mover(vm.Vector2(0.05, 0)));
+      scene.add(
+        Node()
+          ..addComponent(
+            CanvasLayer(
+              space: CanvasSpace.world,
+              sceneReferred: true,
+              alphaMode: AlphaMode.mask,
+            ),
+          )
+          ..add(mover),
+      );
+      final camera = PerspectiveCamera(
+        position: vm.Vector3(0, 0, 6),
+        target: vm.Vector3.zero(),
+      );
+      final graph = objectMotion
+          ? scene.captureRenderGraph(
+              request: const RenderGraphCaptureRequest(
+                fullResolution: true,
+                onlyKeys: {'velocity'},
+              ),
+            )
+          : null;
+      final (rgba, width, height) = await _captureView(
+        tester,
+        scene,
+        camera: camera,
+      );
+      final viewProjection = camera.getViewTransform(
+        ui.Size(width.toDouble(), height.toDouble()),
+      );
+      (int, int) pixel(double x, double y) {
+        final clip = viewProjection.transform(vm.Vector4(x, y, 0, 1));
+        return (
+          ((clip.x / clip.w + 1) / 2 * width).floor(),
+          ((1 - clip.y / clip.w) / 2 * height).floor(),
+        );
+      }
+
+      if (graph != null) {
+        final result = await graph;
+        final texture = result.resources
+            .firstWhere((r) => r.key == 'velocity' && r.snapshot != null)
+            .snapshot!;
+        final image = texture.asImage();
+        final bytes = (await image.toByteData(
+          format: ui.ImageByteFormat.rawRgba,
+        ))!;
+        // The sprite's middle in the velocity texture's pixels, which may
+        // be finer than logical ones.
+        final (lx, ly) = pixel(mover.position2D.x, 0);
+        final vx = lx * image.width ~/ width;
+        final vy = ly * image.height ~/ height;
+        final o = (vy * image.width + vx) * 4;
+        velocity = (bytes.getUint8(o), bytes.getUint8(o + 2));
+        image.dispose();
+      }
+      final x = mover.position2D.x;
+      // From the trailing edge back half a unit, along the middle row.
+      final (left, row) = pixel(x - 0.8, 0);
+      final (right, _) = pixel(x - 0.32, 0);
+      var trail = 0;
+      for (var px = left; px < right; px++) {
+        final o = (row * width + px) * 4;
+        if (rgba.getUint8(o) > 48) trail++;
+      }
+      final (cx, cy) = pixel(x, 0);
+      final o = (cy * width + cx) * 4;
+      return (
+        trail,
+        (rgba.getUint8(o), rgba.getUint8(o + 1), rgba.getUint8(o + 2)),
+      );
+    }
+
+    final (withMotion, center) = await ghost(objectMotion: true);
+    final (withoutMotion, _) = await ghost(objectMotion: false);
+    debugPrint(
+      'SMOKE canvas_motion: trail with motion vectors $withMotion, without '
+      '$withoutMotion, center $center, velocity red and mask $velocity',
+    );
+    expect(center.$1, greaterThan(200));
+    // Masked, and moving right.
+    expect(velocity?.$2, greaterThan(200));
+    expect(velocity?.$1, greaterThan(0));
+    expect(withMotion, lessThanOrEqualTo(withoutMotion));
+  });
+
   testWidgets('pixel snapping moves 2D and 3D content in whole pixels', (
     tester,
   ) async {
@@ -4062,3 +4193,16 @@ Future<void> _capturableFrame(
 int _settleMaxMs = 0;
 int _settleTimeouts = 0;
 int _repumps = 0;
+
+// Moves its node by [step] every frame.
+class _Mover extends Component {
+  _Mover(this.step);
+
+  final vm.Vector2 step;
+
+  @override
+  void update(double deltaSeconds) {
+    final node = this.node as Node2D;
+    node.position2D = node.position2D + step;
+  }
+}

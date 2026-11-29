@@ -252,6 +252,85 @@ bool encodeCanvasWorldShadow(
   return drew;
 }
 
+final Matrix4 _previousTransform = Matrix4.zero();
+final Matrix4 _stillTransform = Matrix4.zero();
+
+/// Draws motion vectors for [renderScene]'s scene-referred cut out world
+/// layers, the ones the depth prepass draws, into a VelocityPass [pass]:
+/// the motion of each sample beyond the camera's, from its layer moving
+/// and its drawable moving within the layer since last frame.
+/// [currentViewProjection] must be the prepass's, so samples land on its
+/// depth; [previousViewProjection] and [previousJitter] are last frame's.
+/// Each layer then remembers where it stood. Returns whether anything drew.
+bool encodeCanvasWorldVelocity(
+  gpu.RenderPass pass, {
+  required RenderScene renderScene,
+  required Camera camera,
+  required Matrix4 currentViewProjection,
+  required Matrix4 previousViewProjection,
+  required Vector2 previousJitter,
+  required ui.Size targetSize,
+  required TransientWriter uniforms,
+}) {
+  if (!hasCanvasWorld(renderScene, sceneReferred: true, cutout: true)) {
+    return false;
+  }
+  final bound = camera is ViewportBoundCamera ? camera : null;
+  final viewportSize = bound?.projection.viewportSize ?? targetSize;
+  final pixelGrid = bound?.targetSize ?? targetSize;
+  var drew = false;
+  for (final view in renderScene.canvas.worldLayersInDrawOrder(
+    sceneReferred: true,
+    cutout: true,
+    eye: camera.position,
+    forward: camera.forward.normalized(),
+  )) {
+    final layer = view.layer;
+    if (!view.depthTest || layer == null) continue;
+    view.collectRecords();
+    if (view.records.isEmpty) continue;
+    canvasWorldTransform(
+      _transform,
+      view,
+      currentViewProjection,
+      viewportSize: viewportSize,
+      targetSize: pixelGrid,
+      camera: camera,
+    );
+    canvasLayerToWorld(
+      _layerToWorld,
+      view,
+      viewportSize: viewportSize,
+      targetSize: pixelGrid,
+      camera: camera,
+    );
+    final previous = layer.previousLayerToWorld ??= _layerToWorld.clone();
+    _previousTransform
+      ..setFrom(previousViewProjection)
+      ..multiply(previous);
+    _stillTransform
+      ..setFrom(previousViewProjection)
+      ..multiply(_layerToWorld);
+    _encoder.encodeVelocity(
+      pass,
+      view.records,
+      viewTransform: _transform,
+      previousTransform: _previousTransform,
+      stillTransform: _stillTransform,
+      previousJitter: previousJitter,
+      alphaCutoff: view.alphaCutoff!,
+      targetWidth: targetSize.width.toInt(),
+      targetHeight: targetSize.height.toInt(),
+      uniforms: uniforms,
+      pixelSnap: bound?.snapsToPixels ?? false,
+      pixelGrid: pixelGrid,
+    );
+    previous.setFrom(_layerToWorld);
+    drew = true;
+  }
+  return drew;
+}
+
 /// Draws [renderScene]'s scene-referred cut out world layers into the depth
 /// prepass's [pass], whose target is [targetSize] pixels large, writing the
 /// planar view depth, normal and roughness the prepass shaders write, so

@@ -133,4 +133,29 @@ void main() {
       expect(got, want, reason: 'round $round');
     }
   });
+
+  test('with motion tracked, records keep where they stood last frame', () {
+    renderScene.canvas.trackMotion = true;
+    final a = _Counted('a');
+    final node = Node2D(position: Vector2(1, 2))..addComponent(a);
+    root.add(node);
+    var records = frame();
+    // First sight: no earlier place, so it stood where it stands.
+    expect(records.motionStationary, isFalse);
+    expect(records.motion.sublist(4, 6), [1, 2]);
+
+    // Moved: last frame's place comes back.
+    node.position2D = Vector2(4, 6);
+    records = frame();
+    expect(records.data.sublist(4, 6), [4, 6]);
+    expect(records.motion[4], closeTo(1, 1e-5));
+    expect(records.motion[5], closeTo(2, 1e-5));
+    // Its edges did not turn.
+    expect(records.motion[0], closeTo(1, 1e-5));
+    expect(records.motion[1], closeTo(0, 1e-5));
+
+    // Nothing moved: the records stand where they did.
+    records = frame();
+    expect(records.motionStationary, isTrue);
+  });
 }
