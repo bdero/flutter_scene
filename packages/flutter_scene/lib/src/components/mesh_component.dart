@@ -255,13 +255,17 @@ class MeshComponent extends Component {
       // A material can declare itself draw-less for the frame (the shadow
       // catcher at zero intensity); its item then joins no pass at all.
       final visible = !item.material.drawsNothing;
+      final skinAttached = skin != null && item.jointsTexture == null;
+      final skinDetached = skin == null && item.jointsTexture != null;
+      final skinChanged = skinAttached || skinDetached;
       final staticShadowChanged =
           (item.visible != visible ||
               item.shadowStatic != node.shadowStatic ||
               item.shadowCastingMode != effectiveShadowMode ||
               item.primitiveCastsShadow != primitive.castsShadow ||
               item.lightChannelMask != lightChannelMask ||
-              transformChanged) &&
+              transformChanged ||
+              skinChanged) &&
           (item.shadowStatic || node.shadowStatic) &&
           (item.castsShadows || effectiveCastsShadows);
       item.visible = visible;
@@ -271,14 +275,13 @@ class MeshComponent extends Component {
       item.layers = layers;
       item.renderOrder = node.renderOrder;
       item.lightChannelMask = lightChannelMask;
-      final skinDetached = skin == null && item.jointsTexture != null;
       final isMoving =
           transformChanged ||
           skinDetached ||
           (skin != null && jointsTexture != null);
       item.isMoving = isMoving;
+      item.previousWorldTransform.setFrom(item.worldTransform);
       if (transformChanged) {
-        item.previousWorldTransform.setFrom(item.worldTransform);
         item.worldTransform.setFrom(worldTransform);
       }
       item.refreshWinding(windingFlipped);
@@ -310,7 +313,8 @@ class MeshComponent extends Component {
       final geometryBoundsChanged = _boundsVersions[index] != boundsVersion;
       _boundsVersions[index] = boundsVersion;
       final wasBounded = item.worldBounds != null;
-      final boundsChanged = transformChanged || geometryBoundsChanged
+      final boundsChanged =
+          transformChanged || geometryBoundsChanged || skinChanged
           ? item.refreshWorldBounds()
           : false;
       final isBounded = item.worldBounds != null;

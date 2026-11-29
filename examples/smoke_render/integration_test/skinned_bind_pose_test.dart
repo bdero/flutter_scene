@@ -79,7 +79,18 @@ void main() {
         fovFar: 20,
       );
 
-      final sharedGeometry = _skinnedTriangle();
+      // Match an imported glTF skinned mesh whose node sits at +50 X while its
+      // skeleton sits at +1.2 X: localBounds is baked in that node's space
+      // ([-49.4..-48.2]), which would cull any unskinned or detached draw if
+      // cullBounds did not switch to bind-pose vertex bounds.
+      final sharedGeometry = _skinnedTriangle()
+        ..setLocalBounds(
+          vm.Aabb3.minMax(
+            vm.Vector3(-49.4, -0.6, -0.1),
+            vm.Vector3(-48.2, 0.8, 0.1),
+          ),
+          vm.Sphere.centerRadius(vm.Vector3(-48.8, 0.1, 0.0), 2.0),
+        );
 
       // Unskinned node placed on the left (-X) by its own localTransform.
       final unskinnedNode = Node(

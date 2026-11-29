@@ -18,7 +18,7 @@ library;
 import 'dart:math' show max, min, sqrt;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, internal;
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/geometry/morph_targets.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
@@ -102,6 +102,45 @@ class MorphedSkinnedGeometry extends SkinnedGeometry with _MorphBlending {
 
   @override
   bool get _skinsAfterMorph => true;
+
+  vm.Aabb3? _baseBindPoseBounds;
+  bool _baseBindPoseScanned = false;
+  vm.Aabb3? _morphedBindPoseBounds;
+
+  @override
+  void onVerticesChanged() {
+    super.onVerticesChanged();
+    if (!_uploadingBlend) {
+      _baseBindPoseBounds = null;
+      _baseBindPoseScanned = false;
+      _morphedBindPoseBounds = null;
+    }
+  }
+
+  @override
+  void _onMorphCoverageChanged() {
+    _morphedBindPoseBounds = null;
+  }
+
+  @internal
+  @override
+  vm.Aabb3? get bindPoseBounds {
+    final cached = _morphedBindPoseBounds;
+    if (cached != null) return cached;
+    if (!_baseBindPoseScanned) {
+      _baseBindPoseScanned = true;
+      final baseFloats = _baseVertexFloats;
+      if (baseFloats != null && _baseVertexCount > 0) {
+        _baseBindPoseBounds = Geometry.scanInterleavedPositionBounds(
+          ByteData.sublistView(baseFloats),
+          _baseVertexCount,
+        );
+      }
+    }
+    final base = _baseBindPoseBounds ?? super.bindPoseBounds;
+    if (base == null) return null;
+    return _morphedBindPoseBounds = _expandAxisAlignedMorphBounds(base);
+  }
 
   @override
   void bind(
@@ -441,30 +480,14 @@ mixin _MorphBlending on Geometry {
     coverMorphWeights(data.defaultWeights);
   }
 
-  // Grows the base bounds to cover every weight in the covered ranges.
-  // Unskinned deltas add per axis. A skin rotates the blended delta, so
-  // skinned bounds grow on every axis by the longest blend, which holds for
-  // rigid joints.
-  // TODO(morph-bounds-scale): scale the skinned margin by the largest joint
-  // scale, which the baked pose union does not report.
-  void _updateMorphBounds() {
-    // Adopt bounds set or scanned since the last expansion as the new base.
-    if (localBoundsVersion != _expandedBoundsVersion) {
-      _baseBounds = localBounds == null ? null : vm.Aabb3.copy(localBounds!);
-    }
-    final base = _baseBounds;
-    if (base == null) return;
+  void _onMorphCoverageChanged() {}
+
+  vm.Aabb3 _expandAxisAlignedMorphBounds(vm.Aabb3 base) {
     final lo = vm.Vector3.zero();
     final hi = vm.Vector3.zero();
-    var margin = 0.0;
     for (var t = 0; t < _morphData.targetCount; t++) {
       final low = _coveredLow[t];
       final high = _coveredHigh[t];
-      if (_skinsAfterMorph) {
-        final w = low.abs() > high.abs() ? low.abs() : high.abs();
-        margin += w * _deltaMaxLength[t];
-        continue;
-      }
       for (var axis = 0; axis < 3; axis++) {
         final dMin = _deltaMin[t * 3 + axis];
         final dMax = _deltaMax[t * 3 + axis];
@@ -474,11 +497,41 @@ mixin _MorphBlending on Geometry {
         hi[axis] += max(max(a, b), max(c, d));
       }
     }
-    if (_skinsAfterMorph) {
-      lo.setValues(-margin, -margin, -margin);
-      hi.setValues(margin, margin, margin);
+    return vm.Aabb3.minMax(base.min + lo, base.max + hi);
+  }
+
+  // Grows the base bounds to cover every weight in the covered ranges.
+  // Unskinned deltas add per axis. A skin rotates the blended delta, so
+  // skinned bounds grow on every axis by the longest blend, which holds for
+  // rigid joints.
+  // TODO(morph-bounds-scale): scale the skinned margin by the largest joint
+  // scale, which the baked pose union does not report.
+  void _updateMorphBounds() {
+    _onMorphCoverageChanged();
+    // Adopt bounds set or scanned since the last expansion as the new base.
+    if (localBoundsVersion != _expandedBoundsVersion) {
+      _baseBounds = localBounds == null ? null : vm.Aabb3.copy(localBounds!);
     }
-    final expanded = vm.Aabb3.minMax(base.min + lo, base.max + hi);
+    final base = _baseBounds;
+    if (base == null) {
+      bumpLocalBoundsVersion();
+      _expandedBoundsVersion = localBoundsVersion;
+      return;
+    }
+    final vm.Aabb3 expanded;
+    if (_skinsAfterMorph) {
+      var margin = 0.0;
+      for (var t = 0; t < _morphData.targetCount; t++) {
+        final low = _coveredLow[t];
+        final high = _coveredHigh[t];
+        final w = low.abs() > high.abs() ? low.abs() : high.abs();
+        margin += w * _deltaMaxLength[t];
+      }
+      final grow = vm.Vector3.all(margin);
+      expanded = vm.Aabb3.minMax(base.min - grow, base.max + grow);
+    } else {
+      expanded = _expandAxisAlignedMorphBounds(base);
+    }
     final center = (expanded.min + expanded.max) * 0.5;
     setLocalBounds(
       expanded,

@@ -603,10 +603,17 @@ class RenderItem {
   /// The local-space AABB this item is frustum-culled against, or `null`
   /// when it should be treated as always visible.
   ///
-  /// An instanced item uses its [instanceBounds]; a regular item uses its
-  /// geometry's local bounds.
-  Aabb3? get cullBounds =>
-      instanceTransforms != null ? instanceBounds : geometry.localBounds;
+  /// An instanced item uses its [instanceBounds]; an unskinned
+  /// [SkinnedGeometry] uses its bind-pose vertex bounds instead of any posed
+  /// skeleton union stored in [Geometry.localBounds].
+  Aabb3? get cullBounds {
+    if (instanceTransforms != null) return instanceBounds;
+    final geom = geometry;
+    if (geom is SkinnedGeometry && jointsTexture == null) {
+      return geom.bindPoseBounds;
+    }
+    return geom.localBounds;
+  }
 
   /// World-space AABB ([cullBounds] transformed by [worldTransform]), or
   /// `null` when the item is unbounded.

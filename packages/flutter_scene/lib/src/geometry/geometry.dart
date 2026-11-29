@@ -220,6 +220,17 @@ abstract class Geometry {
     _localBoundsVersion++;
   }
 
+  /// Increments [localBoundsVersion] when a subclass updates an alternate
+  /// bound (such as morphed bind-pose bounds when [localBounds] is null).
+  @internal
+  void bumpLocalBoundsVersion() {
+    _localBoundsVersion++;
+  }
+
+  /// Hook notified when the bound vertex streams or count change.
+  @protected
+  void onVerticesChanged() {}
+
   /// The vertex shader used when rendering this geometry.
   ///
   /// Set by subclasses, either directly with [setVertexShader] or, for a
@@ -247,8 +258,10 @@ abstract class Geometry {
   /// [uploadVertexData].
   void setVertices(gpu.BufferView vertices, int vertexCount) {
     _clearResolvedOnLayoutChange(1);
+    _cpuVertices = null;
     _vertexStreams = [vertices];
     _vertexCount = vertexCount;
+    onVerticesChanged();
   }
 
   /// Binds several already-uploaded vertex streams, in slot order (the first
@@ -262,6 +275,7 @@ abstract class Geometry {
     _clearResolvedOnLayoutChange(streams.length);
     _vertexStreams = streams;
     _vertexCount = vertexCount;
+    onVerticesChanged();
   }
 
   // Extra per-vertex attribute streams a material's custom `attributes` read,
@@ -999,10 +1013,21 @@ abstract class Geometry {
   /// shared across the unskinned and skinned layouts)
   /// to populate [_localBounds] and [_localBoundingSphere].
   void _scanLocalBoundsFromVertices(ByteData vertices, int vertexCount) {
+    final aabb = scanInterleavedPositionBounds(vertices, vertexCount);
+    if (aabb == null) return;
+    _localBounds = aabb;
+    _localBoundingSphere ??= _circumscribedSphere(aabb);
+  }
+
+  /// Scans the float32x3 position at offset 0 of each interleaved vertex.
+  @internal
+  static vm.Aabb3? scanInterleavedPositionBounds(
+    ByteData vertices,
+    int vertexCount,
+  ) {
+    if (vertexCount <= 0) return null;
     final stride = vertices.lengthInBytes ~/ vertexCount;
-    if (stride < 12) {
-      return;
-    }
+    if (stride < 12) return null;
     double minX = double.infinity,
         minY = double.infinity,
         minZ = double.infinity;
@@ -1021,12 +1046,10 @@ abstract class Geometry {
       if (y > maxY) maxY = y;
       if (z > maxZ) maxZ = z;
     }
-    final aabb = vm.Aabb3.minMax(
+    return vm.Aabb3.minMax(
       vm.Vector3(minX, minY, minZ),
       vm.Vector3(maxX, maxY, maxZ),
     );
-    _localBounds = aabb;
-    _localBoundingSphere ??= _circumscribedSphere(aabb);
   }
 
   static vm.Sphere _circumscribedSphere(vm.Aabb3 aabb) {
@@ -1862,6 +1885,37 @@ class SkinnedGeometry extends Geometry {
 
   @override
   int get _expectedVertexStrideInBytes => kSkinnedPerVertexSize;
+
+  vm.Aabb3? _bindPoseBounds;
+  bool _bindPoseBoundsScanned = false;
+
+  @override
+  void onVerticesChanged() {
+    _bindPoseBounds = null;
+    _bindPoseBoundsScanned = false;
+  }
+
+  /// Bind-pose vertex AABB for culling and raycasting when drawn without a
+  /// [Skin].
+  ///
+  /// [localBounds] holds the importer's posed-skeleton union in the glTF
+  /// node's space, which does not cover bind-pose vertices drawn at
+  /// `worldTransform` when unskinned or after `Node.skin` is cleared. Scanned
+  /// lazily from [_cpuVertices]; `null` when no CPU vertices are retained.
+  @internal
+  vm.Aabb3? get bindPoseBounds {
+    if (!_bindPoseBoundsScanned) {
+      _bindPoseBoundsScanned = true;
+      final vertices = _cpuVertices;
+      if (vertices != null && _vertexCount > 0) {
+        _bindPoseBounds = Geometry.scanInterleavedPositionBounds(
+          vertices,
+          _vertexCount,
+        );
+      }
+    }
+    return _bindPoseBounds;
+  }
 
   @override
   void setJointsTexture(gpu.Texture? texture, int width) {
