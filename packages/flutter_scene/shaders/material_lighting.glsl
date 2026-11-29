@@ -1305,11 +1305,12 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   // 0 (at or past the terminator) to 1 (sun-facing) over a small band, so the
   // sun's influence falls off smoothly rather than at a hard line.
 
-  // When shadow_ambient_strength (radiance_blend.y) is non-zero, the sun's
-  // occlusion also darkens the IBL ambient: a sky-baked environment already
-  // contains the sun's energy, so the ambient alone otherwise reads as fully
-  // lit inside shadows.
-  float ambient_shadow = mix(1.0, sun_visibility, frag_info.radiance_blend.y);
+  // When shadow_ambient_strength (radiance_blend.y) is non-zero, cast shadow
+  // occlusion also darkens the IBL ambient so surfaces inside a cast shadow do
+  // not read as fully lit by an environment that carries the sun's energy.
+  // Uses cast `shadow` rather than `facing * shadow` so unoccluded back faces
+  // keep their open-hemisphere ambient light.
+  float ambient_shadow = mix(1.0, shadow, frag_info.radiance_blend.y);
 
   highp vec3 ambient =
       (indirect_diffuse * diffuse_occlusion +
@@ -1348,12 +1349,6 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
                frag_info.environment_intensity;
   }
 #endif
-  // TODO(sheen-ibl): replace this diffuse-scaled ambient term with a
-  // preintegrated Charlie environment lobe and directional-albedo compensation.
-  ambient += material.sheen_color * irradiance *
-             (0.25 + 0.75 * (1.0 - n_dot_v_energy)) *
-             (1.0 - 0.5 * material.sheen_roughness) * occlusion *
-             ambient_shadow;
 #endif
 
   // Analytic directional light (Cook-Torrance, layered on top of the IBL
