@@ -13,6 +13,7 @@ import '../components/image_based_light_component.dart';
 import '../components/materials_variants_component.dart';
 import '../components/point_light_component.dart';
 import '../components/spot_light_component.dart';
+import '../geometry/geometry.dart';
 import '../light.dart';
 import '../material/material.dart';
 import '../material/unlit_material.dart';
@@ -241,6 +242,7 @@ Future<Node> _buildScene(
   // so the component attached to the root can swap them later.
   final List<MaterialsVariantBinding> variantBindings = [];
 
+  final geometries = _SharedGeometries(doc, packed);
   for (int i = 0; i < doc.nodes.length; i++) {
     _populateNode(
       index: i,
@@ -248,6 +250,7 @@ Future<Node> _buildScene(
       gltfNode: doc.nodes[i],
       doc: doc,
       packed: packed,
+      geometries: geometries,
       engineNodes: engineNodes,
       materials: materials,
       variantBindings: variantBindings,
@@ -333,6 +336,7 @@ void _populateNode({
   required GltfNode gltfNode,
   required GltfDocument doc,
   required _PackedDocument packed,
+  required _SharedGeometries geometries,
   required List<Node> engineNodes,
   required List<Material> materials,
   required List<MaterialsVariantBinding> variantBindings,
@@ -358,9 +362,6 @@ void _populateNode({
   if (gltfNode.mesh != null) {
     final gltfMesh = doc.meshes[gltfNode.mesh!];
     final packedMesh = packed.primitives[gltfNode.mesh!];
-    final skinnedBounds = gltfNode.skin == null
-        ? null
-        : packed.skinnedBounds[index];
     var triangles = 0;
     final primitives = <MeshPrimitive>[];
     for (int pi = 0; pi < gltfMesh.primitives.length; pi++) {
@@ -378,14 +379,11 @@ void _populateNode({
       final packedPrimitive = gltfNode.skin == null
           ? packedVariants.unskinned
           : packedVariants.skinned;
-      final triangle = triangles++;
-      final geometry = geometryFromPacked(
-        packedPrimitive,
-        morphTargetNames: gltfMesh.targetNames,
-        defaultMorphWeights: gltfMesh.weights,
-        skinnedBounds: skinnedBounds != null && triangle < skinnedBounds.length
-            ? skinnedBounds[triangle]
-            : null,
+      final geometry = geometries.forNode(
+        nodeIndex: index,
+        meshIndex: gltfNode.mesh!,
+        triangle: triangles++,
+        packed: packedPrimitive,
       );
       final material = p.material != null
           ? materials[p.material!]
@@ -435,6 +433,81 @@ void _populateNode({
       throw Exception('glTF node child index $childIndex out of range');
     }
     engineNode.add(engineNodes[childIndex]);
+  }
+}
+
+/// Uploads each packed primitive once and hands the same [Geometry] to every
+/// node that references its mesh, so repeated parts share GPU buffers and
+/// batch into instanced draws.
+///
+/// A skinned geometry carries the union of its skinned users' pose bounds.
+/// Morphed primitives are not shared, since the CPU morph path rewrites the
+/// vertex buffer with each node's weights; they never batch anyway.
+class _SharedGeometries {
+  _SharedGeometries(this._doc, this._packed);
+
+  final GltfDocument _doc;
+  final _PackedDocument _packed;
+  final Map<PackedPrimitive, Geometry> _geometries = Map.identity();
+  Map<int, List<int>>? _skinnedUsers;
+
+  Geometry forNode({
+    required int nodeIndex,
+    required int meshIndex,
+    required int triangle,
+    required PackedPrimitive packed,
+  }) {
+    final mesh = _doc.meshes[meshIndex];
+    if (packed.morphTargets != null) {
+      return geometryFromPacked(
+        packed,
+        morphTargetNames: mesh.targetNames,
+        defaultMorphWeights: mesh.weights,
+        skinnedBounds: packed.isSkinned
+            ? _poseBounds(nodeIndex, triangle)
+            : null,
+      );
+    }
+    return _geometries[packed] ??= geometryFromPacked(
+      packed,
+      skinnedBounds: packed.isSkinned
+          ? _sharedPoseBounds(meshIndex, triangle)
+          : null,
+    );
+  }
+
+  Aabb3? _poseBounds(int nodeIndex, int triangle) {
+    final bounds = _packed.skinnedBounds[nodeIndex];
+    return bounds != null && triangle < bounds.length ? bounds[triangle] : null;
+  }
+
+  // The union of every skinned user's pose bounds, or null when any user has
+  // none, so the shared geometry renders unculled rather than clipped.
+  Aabb3? _sharedPoseBounds(int meshIndex, int triangle) {
+    final users = (_skinnedUsers ??= _collectSkinnedUsers())[meshIndex];
+    if (users == null || users.isEmpty) return null;
+    Aabb3? union;
+    for (final user in users) {
+      final bounds = _poseBounds(user, triangle);
+      if (bounds == null) return null;
+      if (union == null) {
+        union = Aabb3.copy(bounds);
+      } else {
+        union.hull(bounds);
+      }
+    }
+    return union;
+  }
+
+  Map<int, List<int>> _collectSkinnedUsers() {
+    final users = <int, List<int>>{};
+    for (var i = 0; i < _doc.nodes.length; i++) {
+      final node = _doc.nodes[i];
+      final mesh = node.mesh;
+      if (mesh == null || node.skin == null) continue;
+      users.putIfAbsent(mesh, () => []).add(i);
+    }
+    return users;
   }
 }
 
