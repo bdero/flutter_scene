@@ -21,8 +21,8 @@ import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
 import 'package:flutter_scene_codegen/flutter_scene_codegen.dart';
 import 'package:scene/schema.dart';
 import 'package:scene/scene.dart'
-    show EditorCameraSpec, EditorStateSpec, LocalId;
-import 'package:vector_math/vector_math.dart' show Aabb3;
+    show EditorCameraSpec, EditorStateSpec, LocalId, NodeSpec, TrsTransform;
+import 'package:vector_math/vector_math.dart' show Aabb3, Quaternion, Vector3;
 import 'package:flutter_scene_driver/flutter_scene_driver.dart';
 import 'package:flutter_scene_mcp/flutter_scene_mcp.dart'
     show HostTool, ToolDefinition, ToolError;
@@ -160,7 +160,13 @@ class _EditorHomeState extends State<_EditorHome> {
   void initState() {
     super.initState();
     _session.addListener(_onSessionChangedForSchemas);
-    final directory = _settingsDirectory();
+    // A second instance (a driven test rig) keeps its own layout, recents,
+    // and preferences, so it never rewrites the user's. Managed SDKs stay
+    // shared.
+    final override = Platform.environment['FLUTTER_SCENE_EDITOR_SETTINGS_DIR'];
+    final directory = override == null || override.isEmpty
+        ? _settingsDirectory()
+        : Directory(override);
     _settingsStore = EditorSettingsStore(
       file: File('${directory.path}/settings.json'),
       legacyDockLayoutFile: File('${directory.path}/dock_layout.json'),
@@ -1329,6 +1335,26 @@ class _EditorHomeState extends State<_EditorHome> {
     final driver = _uiDriver;
     if (driver == null) return const [];
     return [
+      HostTool(
+        definition: const ToolDefinition(
+          name: 'probe_live_node',
+          description:
+              'Compare a node\'s document transform with the live node the '
+              'viewport renders, plus its animation player state. A mismatch '
+              'means the screen disagrees with the document.',
+          inputSchema: {
+            'type': 'object',
+            'properties': {
+              'node': {
+                'type': 'string',
+                'description': 'Slash path (Root/Cube) or id token.',
+              },
+            },
+            'required': ['node'],
+          },
+        ),
+        handler: _probeLiveNode,
+      ),
       for (final tool in driver.tools)
         HostTool(
           definition: ToolDefinition(
@@ -1346,6 +1372,62 @@ class _EditorHomeState extends State<_EditorHome> {
           },
         ),
     ];
+  }
+
+  Future<Map<String, Object?>> _probeLiveNode(Map<String, Object?> args) async {
+    final controller = _requireController;
+    final ref = args['node'];
+    if (ref is! String || ref.isEmpty) {
+      throw const ToolError('probe_live_node needs a node path or id');
+    }
+    NodeSpec? spec = controller.session.query.nodeByNamePath(ref.split('/'));
+    if (spec == null) {
+      try {
+        spec = controller.session.document.node(LocalId.parse(ref));
+      } on FormatException {
+        spec = null;
+      }
+    }
+    if (spec == null) throw ToolError('No node matches: $ref');
+
+    List<double> v3(Vector3 v) => [v.x, v.y, v.z];
+    Map<String, Object?> trs(Vector3 t, Quaternion r, Vector3 s) => {
+      'translation': v3(t),
+      'rotation': [r.x, r.y, r.z, r.w],
+      'scale': v3(s),
+    };
+    final transform = spec.transform;
+    final document = transform is TrsTransform
+        ? trs(transform.translation, transform.rotation, transform.scale)
+        : null;
+
+    final live = controller.liveNode(spec.id);
+    Map<String, Object?>? liveTrs;
+    var agrees = false;
+    if (live != null) {
+      final t = Vector3.zero();
+      final r = Quaternion.identity();
+      final s = Vector3.zero();
+      live.localTransform.clone().decompose(t, r, s);
+      liveTrs = trs(t, r, s);
+      if (transform is TrsTransform) {
+        final q = transform.rotation;
+        final dot = r.x * q.x + r.y * q.y + r.z * q.z + r.w * q.w;
+        agrees =
+            (t - transform.translation).length < 1e-4 &&
+            (s - transform.scale).length < 1e-4 &&
+            dot.abs() > 1 - 1e-6;
+      }
+    }
+    final player = controller.livePlayerComponent(spec.id);
+    return {
+      'id': spec.id.toToken(),
+      'name': spec.name,
+      'document': document,
+      'live': liveTrs,
+      'liveMatchesDocument': agrees,
+      if (player != null) 'playerTicking': player.enabled,
+    };
   }
 
   // Serves the editor to an agent over a localhost port for the app's whole
