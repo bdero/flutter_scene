@@ -90,8 +90,23 @@ class SvgfHistoryState {
   /// when TAA is disabled.
   int frameIndex = 0;
 
+  // Render-frame counter from the most recent completed pass; when a view
+  // skips a frame (feature toggled off, view hidden), the gap invalidates
+  // stale history before temporal reprojection runs.
+  int _lastRenderFrame = -2;
+  int? _pendingRenderFrame;
+
   bool get hasHistory => _hasHistory;
   bool get isAllocated => _signalA != null;
+
+  /// Marks that this history state is about to execute on [renderFrame],
+  /// invalidating stale history when it did not execute on `renderFrame - 1`.
+  void prepareForFrame(int renderFrame) {
+    if (_hasHistory && _lastRenderFrame != renderFrame - 1) {
+      invalidate();
+    }
+    _pendingRenderFrame = renderFrame;
+  }
 
   gpu.Texture get readSignal => _flip ? _signalB! : _signalA!;
   gpu.Texture get writeSignal => _flip ? _signalA! : _signalB!;
@@ -137,10 +152,13 @@ class SvgfHistoryState {
     _flip = !_flip;
     _hasHistory = true;
     frameIndex++;
+    _lastRenderFrame = _pendingRenderFrame ?? (_lastRenderFrame + 1);
+    _pendingRenderFrame = null;
   }
 
   void invalidate() {
     _hasHistory = false;
+    _lastRenderFrame = -2;
   }
 
   void dispose() {

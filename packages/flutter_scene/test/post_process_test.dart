@@ -218,10 +218,19 @@ void main() {
         expect(computeWhiteBalanceGains(0.0, 0.0), Vector3.all(1.0));
         final warm = computeWhiteBalanceGains(0.6, 0.0);
         final cool = computeWhiteBalanceGains(-0.6, 0.0);
-        // Warm boosts red relative to blue; cool does the reverse; both preserve
+        final greenTint = computeWhiteBalanceGains(0.0, 0.6);
+        final magentaTint = computeWhiteBalanceGains(0.0, -0.6);
+        // Warm boosts red relative to blue; cool does the reverse; positive
+        // tint shifts toward green; negative toward magenta; all preserve
         // Rec.709 white luminance.
         expect(warm.x, greaterThan(warm.z));
         expect(cool.z, greaterThan(cool.x));
+        expect(greenTint.y, greaterThan(1.0));
+        expect(magentaTint.y, lessThan(1.0));
+        expect(
+          0.2126 * greenTint.x + 0.7152 * greenTint.y + 0.0722 * greenTint.z,
+          closeTo(1.0, 1e-5),
+        );
         expect(
           0.2126 * warm.x + 0.7152 * warm.y + 0.0722 * warm.z,
           closeTo(1.0, 1e-5),
@@ -279,6 +288,7 @@ void main() {
         expect(info[82], closeTo(0.2, 1e-6));
 
         settings.colorGrading.workingSpace = ColorGradingSpace.srgb;
+        settings.colorGrading.contrastPivot = null;
         final srgbInfo = packResolveInfo(
           exposure: 1.0,
           toneMappingMode: ToneMappingMode.aces,
@@ -286,7 +296,19 @@ void main() {
           time: 0.0,
           settings: settings,
         );
+        expect(srgbInfo[52], closeTo(0.5, 1e-6));
         expect(srgbInfo[53], ColorGradingSpace.srgb.index.toDouble());
+        expect(srgbInfo[34], 0.0);
+
+        settings.dither = true;
+        final ditherInfo = packResolveInfo(
+          exposure: 1.0,
+          toneMappingMode: ToneMappingMode.pbrNeutral,
+          flipY: false,
+          time: 0.0,
+          settings: settings,
+        );
+        expect(ditherInfo[34], 1.0);
       },
     );
   });

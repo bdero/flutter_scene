@@ -114,7 +114,10 @@ void main() {
       object_delta = vel.rg;
     }
   }
-  vec2 prev_uv = ReprojectUv(v_uv, camera_motion + object_delta);
+  vec2 jitter_uv_delta =
+      (info.jitter_params.zw - info.jitter_params.xy) * vec2(0.5, -0.5);
+  vec2 prev_uv =
+      ReprojectUv(v_uv, camera_motion + object_delta) + jitter_uv_delta;
 
   if (!reproj_ok || !IsValidReprojectionUv(prev_uv)) {
     out_color = curr;

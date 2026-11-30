@@ -109,9 +109,10 @@ void main() {
   float phi_depth = max(info.weights.z, 0.01);
   float luma_denom = phi_color * sqrt(max(filtered_var, 0.0)) + 1e-4;
 
-  vec4 sum_color = center_color;
-  float sum_var = center_moments.z;
-  float sum_w = 1.0;
+  const float kCenterWeight = 0.25;
+  vec4 sum_color = center_color * kCenterWeight;
+  float sum_var = center_moments.z * (kCenterWeight * kCenterWeight);
+  float sum_w = kCenterWeight;
 
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
