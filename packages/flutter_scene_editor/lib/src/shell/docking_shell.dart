@@ -59,9 +59,13 @@ class DockingShell extends StatefulWidget {
     required this.panels,
     required this.layout,
     this.onLayoutChanged,
+    this.panelHomes = const {},
   });
 
   final List<DockPanel> panels;
+
+  /// Where panels re-dock when their floating window closes.
+  final Map<String, DockHome> panelHomes;
 
   /// The arrangement to render. A new instance replaces the active layout.
   final DockLayout layout;
@@ -103,7 +107,7 @@ class _DockingShellState extends State<DockingShell> {
     // windowing flag; re-dock those panels instead of losing them.
     if (!isWindowingEnabled && _layout.floating.isNotEmpty) {
       for (final id in List.of(_layout.floating)) {
-        _layout.showPanel(id);
+        _layout.showPanel(id, homes: widget.panelHomes);
       }
     }
   }
@@ -129,7 +133,8 @@ class _DockingShellState extends State<DockingShell> {
     if (persist) widget.onLayoutChanged?.call(_layout);
   }
 
-  void _redock(String id) => _mutate(() => _layout.showPanel(id));
+  void _redock(String id) =>
+      _mutate(() => _layout.showPanel(id, homes: widget.panelHomes));
 
   /// Creates windows for newly floating panels and tears down windows whose
   /// panels re-docked. Stale windows are destroyed a frame later so their

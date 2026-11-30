@@ -5,10 +5,17 @@ import 'package:flutter/widgets.dart';
 /// Where a dragged panel lands relative to a target tab group.
 enum DockZone { center, left, right, top, bottom }
 
+/// Where a panel docks when shown with no place in the layout.
+///
+/// It joins the tab group of a docked panel sharing the same home, else
+/// splits [zone] off the group holding [anchor], taking [share] of it.
+typedef DockHome = ({String anchor, DockZone zone, double share});
+
 /// The initial editor arrangement used when no saved layout is available.
 ///
 /// The left column stacks Outliner above Assets and History, the Viewport owns
-/// the center, and Inspector occupies the right column.
+/// the center, and Inspector occupies the right column. The rest start hidden
+/// until the View menu shows them.
 DockLayout defaultEditorDockLayout() {
   return DockLayout(
     DockSplit(
@@ -27,6 +34,7 @@ DockLayout defaultEditorDockLayout() {
       ],
       [0.20993533355494798, 0.5575395295519655, 0.23252513689308651],
     ),
+    hidden: ['animation', 'console', 'render_graph'],
   );
 }
 
@@ -129,11 +137,13 @@ class DockLayout {
   /// is null, unparsable, or contains none of the known panels.
   ///
   /// [isDynamic] admits ids created at runtime (extra viewports); they are
-  /// kept where the layout has them but never appended when absent.
+  /// kept where the layout has them but never appended when absent. Appended
+  /// panels dock at their entry in [homes] when they have one.
   static DockLayout? tryParse(
     String? source, {
     required List<String> knownPanels,
     bool Function(String id)? isDynamic,
+    Map<String, DockHome> homes = const {},
   }) {
     if (source == null) return null;
     final DockLayout layout;
@@ -171,7 +181,7 @@ class DockLayout {
     final present = {...docked, ...layout.floating, ...layout.hidden};
     if (present.isEmpty) return null;
     for (final id in knownPanels.where((id) => !present.contains(id))) {
-      layout._lastGroup().panels.add(id);
+      layout.showPanel(id, homes: homes);
     }
     return layout;
   }
@@ -203,9 +213,25 @@ class DockLayout {
     hidden.add(id);
   }
 
-  /// Docks [id] (wherever it currently lives) into the last group.
-  void showPanel(String id) {
+  /// Docks [id] (wherever it currently lives) at its entry in [homes], or
+  /// into the last group when it has none or its anchor is not docked.
+  void showPanel(String id, {Map<String, DockHome> homes = const {}}) {
     removePanel(id);
+    final home = homes[id];
+    if (home != null) {
+      for (final MapEntry(key: other, value: otherHome) in homes.entries) {
+        if (other == id || otherHome != home) continue;
+        final sibling = groupOf(other);
+        if (sibling == null) continue;
+        dock(id, sibling, DockZone.center);
+        return;
+      }
+      final anchor = groupOf(home.anchor);
+      if (anchor != null) {
+        dock(id, anchor, home.zone, share: home.share);
+        return;
+      }
+    }
     final group = _lastGroup();
     group.panels.add(id);
     group.active = group.panels.length - 1;
@@ -214,10 +240,10 @@ class DockLayout {
 
   /// Brings [id] forward in its tab group, docking it first when it is not
   /// in the layout.
-  void focusPanel(String id) {
+  void focusPanel(String id, {Map<String, DockHome> homes = const {}}) {
     final group = groupOf(id);
     if (group == null) {
-      showPanel(id);
+      showPanel(id, homes: homes);
       return;
     }
     group.active = group.panels.indexOf(id);
@@ -259,8 +285,9 @@ class DockLayout {
   }
 
   /// Moves panel [id] to [zone] of [target]. Center adds it as the group's
-  /// last (and active) tab; an edge splits the group along that edge.
-  void dock(String id, DockTabs target, DockZone zone) {
+  /// last (and active) tab; an edge splits the group along that edge, the new
+  /// group taking [share] of the target's space.
+  void dock(String id, DockTabs target, DockZone zone, {double share = 0.5}) {
     // Dropping a group's sole tab back onto itself is a no-op.
     if (target.panels.length == 1 && target.panels.single == id) return;
     removePanel(id);
@@ -285,15 +312,15 @@ class DockLayout {
     final parent = _parentOf(target, root);
     if (parent != null && parent.axis == axis) {
       final index = parent.children.indexOf(target);
-      final share = parent.weights[index] / 2;
-      parent.weights[index] = share;
+      final weight = parent.weights[index];
+      parent.weights[index] = weight * (1 - share);
       parent.children.insert(before ? index : index + 1, group);
-      parent.weights.insert(before ? index : index + 1, share);
+      parent.weights.insert(before ? index : index + 1, weight * share);
     } else {
       final split = DockSplit(
         axis,
         before ? [group, target] : [target, group],
-        [0.5, 0.5],
+        before ? [share, 1 - share] : [1 - share, share],
       );
       if (parent == null) {
         root = split;

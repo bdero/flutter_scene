@@ -44,6 +44,18 @@ const Map<String, String> _panelTitles = {
 
 List<String> get _panelIds => _panelTitles.keys.toList();
 
+/// Timeline-shaped panels open in a strip under the viewport, where they get
+/// the width a dopesheet needs.
+const DockHome _bottomStrip = (
+  anchor: 'viewport',
+  zone: DockZone.bottom,
+  share: 0.3,
+);
+const Map<String, DockHome> _panelHomes = {
+  'animation': _bottomStrip,
+  'console': _bottomStrip,
+};
+
 /// Extra viewports are created at runtime with ids like `viewport2` and are
 /// admitted through layout persistence as dynamic panels.
 final RegExp _extraViewportPattern = RegExp(r'^viewport\d+$');
@@ -274,6 +286,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
         widget.dockLayoutJson,
         knownPanels: _panelIds,
         isDynamic: _extraViewportPattern.hasMatch,
+        homes: _panelHomes,
       ) ??
       defaultEditorDockLayout();
 
@@ -349,9 +362,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
   void _showPanelForHost(String id, {required bool focus}) {
     setState(() {
       if (focus) {
-        _dockLayout.focusPanel(id);
+        _dockLayout.focusPanel(id, homes: _panelHomes);
       } else if (!_dockLayout.isVisible(id)) {
-        _dockLayout.showPanel(id);
+        _dockLayout.showPanel(id, homes: _panelHomes);
       }
     });
     widget.onDockLayoutChanged?.call(_dockLayout.toJsonString());
@@ -362,7 +375,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
       if (_dockLayout.isVisible(id)) {
         _dockLayout.hidePanel(id);
       } else {
-        _dockLayout.showPanel(id);
+        _dockLayout.showPanel(id, homes: _panelHomes);
       }
     });
     widget.onDockLayoutChanged?.call(_dockLayout.toJsonString());
@@ -375,6 +388,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                 source,
                 knownPanels: _panelIds,
                 isDynamic: _extraViewportPattern.hasMatch,
+                homes: _panelHomes,
               ) ??
               defaultEditorDockLayout();
     setState(() => _dockLayout = replacement);
@@ -894,6 +908,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
                     children: [
                       DockingShell(
                         layout: _dockLayout,
+                        panelHomes: _panelHomes,
                         onLayoutChanged: (layout) => widget.onDockLayoutChanged
                             ?.call(layout.toJsonString()),
                         panels: [
