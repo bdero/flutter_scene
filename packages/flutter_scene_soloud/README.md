@@ -26,13 +26,9 @@ With no `AudioListener` mounted, the ears follow the scene's primary camera. Ser
 
 ## Low latency
 
-A new sound starts at the next mix buffer, up to about 46 ms late with the default 2048 frames. Turn on the render-ahead ring instead of shrinking the buffer, and it is heard about one device period later (about 12 ms with 512 frames). Native only.
+A new sound would start at the next mix buffer, up to about 46 ms late with the default 2048 frames. The engine therefore runs SoLoud with its render-ahead ring, sized from the buffer: a new sound is mixed into audio that is not played yet and is heard about one device period later (about 12 ms). Native only.
 
-```dart
-scene.root.addComponent(
-  SoloudAudioEngine(renderAheadFrames: 2048, devicePeriodFrames: 512),
-);
-```
+`renderAheadFrames` and `devicePeriodFrames` set other sizes, and `renderAheadFrames: 0` turns the ring off. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later.
 
 For steady automatic fire, `engine.playRepeating(clip, every: ...)` starts each pass on its exact sample.
 

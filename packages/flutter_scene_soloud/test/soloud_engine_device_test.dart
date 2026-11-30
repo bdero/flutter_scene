@@ -39,12 +39,9 @@ void main() {
     addTearDown(() => temp.deleteSync(recursive: true));
   });
 
-  // Initialized here, at a low global volume, so the tests are quiet; the
-  // engine keeps an instance that is already running.
-  Future<void> initSoloud() async {
-    if (!soloud.isInitialized) await soloud.init();
-    soloud.setGlobalVolume(0.05);
-  }
+  // The first engine initializes SoLoud, with the settings an app gets by
+  // default (the render-ahead ring among them); the engines that follow
+  // keep that instance.
 
   late Node root;
   late Node holder;
@@ -56,20 +53,21 @@ void main() {
     }
   }
 
-  Future<void> mountEngine() async {
-    await initSoloud();
+  Future<void> mountEngine([SoloudAudioEngine? configured]) async {
     root = Node()..debugMountInto(RenderScene());
     holder = Node();
-    engine = SoloudAudioEngine();
+    engine = configured ?? SoloudAudioEngine();
     holder.addComponent(engine);
     // An unrotated listener at the origin.
     holder.add(Node()..addComponent(AudioListener()));
     root.add(holder);
     await waitForLoad();
+    // A low global volume, so the tests are quiet.
+    soloud.setGlobalVolume(0.05);
     engine.frameSync(1 / 60);
   }
 
-  setUp(mountEngine);
+  setUp(() => mountEngine());
   tearDown(() => root.remove(holder));
   tearDownAll(() => soloud.deinit());
 
@@ -213,7 +211,11 @@ void main() {
 
     expect(onsets.length, greaterThanOrEqualTo(10));
     for (var i = 1; i < onsets.length; i++) {
-      expect(onsets[i] - onsets[i - 1], closeTo(0.1, 0.0005));
+      expect(
+        onsets[i] - onsets[i - 1],
+        closeTo(0.1, 0.0005),
+        reason: 'pass $i of $onsets',
+      );
     }
     // One voice for the whole repetition, which goes on until it is ended.
     expect(burst.isPlaying, isTrue);
@@ -891,7 +893,10 @@ void main() {
   test('the buses come back after the app re-initialized SoLoud', () async {
     final sfx = engine.createBus('sfx');
     soloud.deinit();
-    await initSoloud();
+    await soloud.init();
+    // The next test's engine initializes SoLoud with its defaults again.
+    addTearDown(soloud.deinit);
+    soloud.setGlobalVolume(0.05);
     final clip = await loadTone();
 
     final voice = engine.playOneShot(clip, bus: sfx);
@@ -899,6 +904,52 @@ void main() {
     voice.stop();
 
     expect(level, greaterThan(0.001));
+  });
+
+  group('render-ahead ring', () {
+    // Mounts an engine that initializes SoLoud with its own options, in
+    // place of the one setUp mounted. SoLoud is left deinitialized, so the
+    // next test's engine initializes it with the defaults again.
+    Future<void> remount(SoloudAudioEngine configured) async {
+      root.remove(holder);
+      soloud.deinit();
+      await mountEngine(configured);
+      addTearDown(soloud.deinit);
+    }
+
+    test('it is on by default', () async {
+      await remount(SoloudAudioEngine());
+      expect(soloud.isRenderAheadEnabled, isTrue);
+
+      // The playhead trails the mixer by what is in the ring.
+      final clip = await loadTone();
+      final voice = engine.playOneShot(clip);
+      await _capture();
+      expect(engine.playheadTime, lessThan(engine.clock));
+      expect(engine.outputLatency, greaterThan(Duration.zero));
+      voice.stop();
+    });
+
+    // Starting a bus changes what the ring holds: a sound that started the
+    // master bus could not be mixed into the ring and was heard a ring late.
+    test('the master bus runs before the first sound', () async {
+      await remount(SoloudAudioEngine());
+      final master = engine.masterBus as SoloudAudioBus;
+      final handle = master.bus?.soundHandle;
+      expect(handle, isNotNull);
+
+      final voice = engine.playOneShot(await loadTone());
+      // The first sound did not start the bus again.
+      expect(master.bus!.soundHandle, handle);
+      expect(soloud.getIsValidVoiceHandle(handle!), isTrue);
+      voice.stop();
+    });
+
+    test('renderAheadFrames: 0 leaves it off', () async {
+      await remount(SoloudAudioEngine(renderAheadFrames: 0));
+      expect(soloud.isRenderAheadEnabled, isFalse);
+      expect(soloud.getOutputLatency(), Duration.zero);
+    });
   });
 
   test('unmounting stops the voices and the buses', () async {
@@ -1032,7 +1083,10 @@ extension on _Output {
   double get level => math.max(left, right);
 }
 
-Future<_Output> _capture({int frames = 8192, int skipFrames = 2048}) async {
+// The first [skipFrames] frames are left out, so that what was mixed before
+// the call does not count: with the render-ahead ring a change the ring
+// cannot mix back is heard up to two mix buffers and a device period later.
+Future<_Output> _capture({int frames = 8192, int skipFrames = 6144}) async {
   const channels = 2;
   final wanted = (frames + skipFrames) * channels * 4;
   final builder = BytesBuilder(copy: false);
