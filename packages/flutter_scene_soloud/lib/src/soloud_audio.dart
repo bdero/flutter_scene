@@ -93,7 +93,18 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     this.renderAheadFrames,
     this.devicePeriodFrames,
     this.lowLatency,
+    this.masterLimiter = false,
   });
+
+  /// Whether the master bus gets a [LimiterEffect], so that many sounds at
+  /// once are turned down instead of clipping. It is the first effect of
+  /// `masterBus.effects`, where its threshold and ceiling can be changed.
+  ///
+  /// Off by default: a limiter changes the sound of a mix that goes over
+  /// its threshold.
+  final bool masterLimiter;
+
+  LimiterEffect? _limiter;
 
   /// Maximum simultaneous voices. SoLoud's default of 16 is low for
   /// scenes with many emitters.
@@ -227,6 +238,9 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _soloud
       ..set3dAutoUpdate(false)
       ..set3dSoundSpeed(soundSpeed);
+    if (masterLimiter && _limiter == null) {
+      _master.addEffect(_limiter = LimiterEffect());
+    }
     _startBuses();
   }
 
@@ -641,7 +655,75 @@ class SoloudAudioBus extends AudioBus {
     );
     parent?.annexSound(handle);
     _engine._updateVoiceLimit();
+    // A bus that was started, or started again, has no filter yet.
+    for (final binding in _effectBindings.values) {
+      binding.apply(bus);
+    }
     return bus;
+  }
+
+  final Map<AudioEffect, _SoloudEffectBinding> _effectBindings = {};
+
+  /// Starts [effect] as a flutter_soloud filter of the native bus. Its
+  /// parameters are set and faded inside SoLoud, and
+  /// [oscillateEffectParameter] swings one.
+  ///
+  /// SoLoud's limits apply. A bus takes one effect of each kind, and
+  /// [LowPassEffect] and [HighPassEffect] count as one kind, since both are
+  /// the same filter. A bus takes at most 8 effects. A [ReverbEffect] needs
+  /// a stereo output.
+  ///
+  /// Throws [StateError] for a second effect of a kind. The other SoLoud
+  /// filters (lo-fi, flanger, pitch shift and so on) are in `bus.filters`
+  /// of [bus].
+  @override
+  AudioEffectBinding onAttachEffect(AudioEffect effect) {
+    final binding = _SoloudEffectBinding(this, effect);
+    if (_effectBindings.values.any((other) => other.kind == binding.kind)) {
+      throw StateError(
+        'The bus "$name" already has ${binding.kind.description}: a SoLoud '
+        'bus takes one of each.',
+      );
+    }
+    _effectBindings[effect] = binding;
+    final bus = _bus;
+    if (bus != null && _liveHandle != null) binding.apply(bus);
+    return binding;
+  }
+
+  /// Swings [parameter], of an effect on this bus, between [from] and [to]
+  /// and back once every [period], inside SoLoud, until it is set or
+  /// faded: a filter sweep that repeats. Does nothing while the bus is not
+  /// running.
+  ///
+  /// Throws [ArgumentError] if the effect of [parameter] is not on this bus.
+  void oscillateEffectParameter(
+    AudioEffectParameter parameter,
+    double from,
+    double to,
+    Duration period,
+  ) {
+    final binding = _effectBindings[parameter.effect];
+    if (binding == null) {
+      throw ArgumentError.value(
+        parameter.name,
+        'parameter',
+        'Its effect is not on the bus "$name".',
+      );
+    }
+    binding.oscillateParameter(
+      parameter,
+      from.clamp(parameter.min, parameter.max),
+      to.clamp(parameter.min, parameter.max),
+      period,
+    );
+  }
+
+  @override
+  void onDetachEffect(AudioEffect effect) {
+    final binding = _effectBindings.remove(effect);
+    final bus = _bus;
+    if (binding != null && bus != null && bus.isActive) binding.remove(bus);
   }
 
   void _dispose() {
@@ -684,6 +766,140 @@ class SoloudAudioBus extends AudioBus {
     if (handle != null) {
       _engine._soloud.setPause(handle, _userPaused || _systemPaused);
     }
+  }
+}
+
+/// The flutter_soloud filter an effect is played with.
+enum _NativeFilter {
+  biquad('a low-pass or a high-pass'),
+  freeverb('a reverb'),
+  echo('an echo'),
+  limiter('a limiter'),
+  compressor('a compressor'),
+  equalizer('an equalizer');
+
+  const _NativeFilter(this.description);
+
+  /// For messages, with its article.
+  final String description;
+}
+
+// Plays one effect as a flutter_soloud filter of a bus.
+final class _SoloudEffectBinding implements AudioEffectBinding {
+  _SoloudEffectBinding(this._owner, this._effect);
+
+  final SoloudAudioBus _owner;
+  final AudioEffect _effect;
+
+  _NativeFilter get kind => switch (_effect) {
+    LowPassEffect() || HighPassEffect() => _NativeFilter.biquad,
+    ReverbEffect() => _NativeFilter.freeverb,
+    EchoEffect() => _NativeFilter.echo,
+    LimiterEffect() => _NativeFilter.limiter,
+    CompressorEffect() => _NativeFilter.compressor,
+    EqEffect() => _NativeFilter.equalizer,
+  };
+
+  // The flutter_soloud filter of this effect on [bus].
+  sl.FilterBase _filter(sl.Bus bus) => switch (kind) {
+    _NativeFilter.biquad => bus.filters.biquadResonantFilter,
+    _NativeFilter.freeverb => bus.filters.freeverbFilter,
+    _NativeFilter.echo => bus.filters.echoFilter,
+    _NativeFilter.limiter => bus.filters.limiterFilter,
+    _NativeFilter.compressor => bus.filters.compressorFilter,
+    _NativeFilter.equalizer => bus.filters.parametricEqFilter,
+  };
+
+  // The flutter_soloud parameter behind [parameter] on [bus].
+  sl.FilterParam _native(sl.Bus bus, AudioEffectParameter parameter) {
+    final filters = bus.filters;
+    return switch ((_effect, parameter.name)) {
+      (LowPassEffect() || HighPassEffect(), 'wet') =>
+        filters.biquadResonantFilter.wet(),
+      (LowPassEffect() || HighPassEffect(), 'cutoff') =>
+        filters.biquadResonantFilter.frequency(),
+      (LowPassEffect() || HighPassEffect(), _) =>
+        filters.biquadResonantFilter.resonance(),
+      (ReverbEffect(), 'wet') => filters.freeverbFilter.wet(),
+      (ReverbEffect(), 'roomSize') => filters.freeverbFilter.roomSize(),
+      (ReverbEffect(), _) => filters.freeverbFilter.damp(),
+      (EchoEffect(), 'wet') => filters.echoFilter.wet(),
+      (EchoEffect(), 'delay') => filters.echoFilter.delay(),
+      (EchoEffect(), _) => filters.echoFilter.decay(),
+      (LimiterEffect(), 'wet') => filters.limiterFilter.wet(),
+      (LimiterEffect(), 'threshold') => filters.limiterFilter.threshold(),
+      (LimiterEffect(), _) => filters.limiterFilter.outputCeiling(),
+      (CompressorEffect(), 'wet') => filters.compressorFilter.wet(),
+      (CompressorEffect(), 'threshold') => filters.compressorFilter.threshold(),
+      (CompressorEffect(), 'ratio') => filters.compressorFilter.ratio(),
+      (CompressorEffect(), _) => filters.compressorFilter.makeupGain(),
+      (EqEffect(), 'wet') => filters.parametricEqFilter.wet(),
+      (EqEffect(), 'low') => filters.parametricEqFilter.bandGain(0),
+      (EqEffect(), 'mid') => filters.parametricEqFilter.bandGain(1),
+      (EqEffect(), _) => filters.parametricEqFilter.bandGain(2),
+    };
+  }
+
+  // The native bus while its parameters can be reached: they need the bus
+  // to be playing.
+  sl.Bus? get _bus => _owner._liveHandle == null ? null : _owner._bus;
+
+  /// Activates the filter on [bus], which is playing, with the values the
+  /// effect's parameters have.
+  void apply(sl.Bus bus) {
+    final filter = _filter(bus);
+    if (!filter.isActive) filter.activate();
+    if (kind == _NativeFilter.biquad) {
+      // 0 is a low-pass, 1 a high-pass.
+      bus.filters.biquadResonantFilter.type().value = _effect is HighPassEffect
+          ? 1
+          : 0;
+    }
+    for (final parameter in _effect.parameters) {
+      _native(bus, parameter).value = parameter.value;
+    }
+  }
+
+  void remove(sl.Bus bus) {
+    final filter = _filter(bus);
+    if (filter.isActive) filter.deactivate();
+  }
+
+  @override
+  void setParameter(AudioEffectParameter parameter, double value) {
+    final bus = _bus;
+    if (bus != null) _native(bus, parameter).value = value;
+  }
+
+  @override
+  void fadeParameter(
+    AudioEffectParameter parameter,
+    double to,
+    Duration duration,
+  ) {
+    final bus = _bus;
+    if (bus == null) return;
+    final native = _native(bus, parameter);
+    if (duration > Duration.zero) {
+      native.fadeFilterParameter(to: to, time: duration);
+    } else {
+      native.value = to;
+    }
+  }
+
+  // Swings [parameter] between [from] and [to] once every [period].
+  void oscillateParameter(
+    AudioEffectParameter parameter,
+    double from,
+    double to,
+    Duration period,
+  ) {
+    final bus = _bus;
+    if (bus == null) return;
+    _native(
+      bus,
+      parameter,
+    ).oscillateFilterParameter(from: from, to: to, time: period);
   }
 }
 

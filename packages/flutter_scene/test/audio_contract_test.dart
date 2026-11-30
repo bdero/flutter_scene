@@ -32,8 +32,37 @@ class FakeClip extends AudioClip {
   void dispose() => disposed = true;
 }
 
+/// Records what a bus asks of its effects, as a backend would apply it.
+class FakeEffectBinding implements AudioEffectBinding {
+  final List<String> calls = [];
+
+  @override
+  void setParameter(AudioEffectParameter parameter, double value) =>
+      calls.add('set ${parameter.name} $value');
+
+  @override
+  void fadeParameter(
+    AudioEffectParameter parameter,
+    double to,
+    Duration duration,
+  ) => calls.add('fade ${parameter.name} $to ${duration.inMilliseconds}');
+}
+
 class FakeBus extends AudioBus {
-  FakeBus(this.name, this.parent);
+  FakeBus(this.name, this.parent, {this.hasEffects = false});
+
+  /// Whether this bus plays effects, as a backend with them does.
+  final bool hasEffects;
+
+  /// What the effects on this bus were asked, by effect.
+  final Map<AudioEffect, FakeEffectBinding> bindings = {};
+
+  @override
+  AudioEffectBinding? onAttachEffect(AudioEffect effect) =>
+      hasEffects ? bindings[effect] = FakeEffectBinding() : null;
+
+  @override
+  void onDetachEffect(AudioEffect effect) => bindings.remove(effect);
 
   @override
   final String name;
@@ -613,6 +642,72 @@ void main() {
       node.localTransform = Matrix4.translation(Vector3(102, 0, 0));
       source.tick(1 / 60);
       expect(voice.velocities.last.x, closeTo(60, 1e-3));
+    });
+  });
+
+  group('bus effects', () {
+    const second = Duration(seconds: 1);
+
+    test('a bus keeps its effects in order, and gives them back', () {
+      final bus = FakeBus('sfx', null, hasEffects: true);
+      final lowPass = LowPassEffect(cutoff: 500);
+      final reverb = ReverbEffect();
+      bus
+        ..addEffect(lowPass)
+        ..addEffect(reverb);
+      expect(bus.effects, [lowPass, reverb]);
+      expect(lowPass.bus, same(bus));
+
+      bus.removeEffect(lowPass);
+      expect(bus.effects, [reverb]);
+      expect(lowPass.bus, isNull);
+      expect(bus.bindings.keys, [reverb]);
+      // Removing it again does nothing.
+      bus.removeEffect(lowPass);
+    });
+
+    test('an effect is on one bus at a time', () {
+      final echo = EchoEffect();
+      final first = FakeBus('a', null)..addEffect(echo);
+      expect(() => FakeBus('b', null).addEffect(echo), throwsStateError);
+      first.removeEffect(echo);
+      FakeBus('b', null).addEffect(echo);
+    });
+
+    test('a parameter is set and faded through the backend', () {
+      final bus = FakeBus('sfx', null, hasEffects: true);
+      final lowPass = LowPassEffect();
+      bus.addEffect(lowPass);
+      lowPass.cutoff.value = 400;
+      lowPass.cutoff.fade(2000, second);
+      expect(bus.bindings[lowPass]!.calls, [
+        'set cutoff 400.0',
+        'fade cutoff 2000.0 1000',
+      ]);
+      expect(lowPass.cutoff.value, 2000);
+      expect(lowPass.cutoff.effect, same(lowPass));
+    });
+
+    test('a value outside the range of its parameter is brought into it', () {
+      final lowPass = LowPassEffect(cutoff: 50000, wet: -1);
+      expect(lowPass.cutoff.value, 8000);
+      expect(lowPass.wet.value, 0);
+      lowPass.cutoff.value = 1;
+      expect(lowPass.cutoff.value, 10);
+      expect(lowPass.parameters.map((p) => p.name), [
+        'wet',
+        'cutoff',
+        'resonance',
+      ]);
+    });
+
+    test('a backend without effects keeps the effect and its values', () {
+      final bus = FakeBus('sfx', null);
+      final compressor = CompressorEffect();
+      bus.addEffect(compressor);
+      compressor.ratio.fade(8, second);
+      expect(bus.effects, [compressor]);
+      expect(compressor.ratio.value, 8);
     });
   });
 

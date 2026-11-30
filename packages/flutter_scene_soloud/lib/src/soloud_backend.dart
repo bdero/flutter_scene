@@ -7,8 +7,8 @@ import 'package:flutter_scene_soloud/src/soloud_audio.dart';
 ///
 /// Recognized `config` keys are `maxActiveVoices` (int),
 /// `pauseWhenBackgrounded` (bool), `bufferSize`, `renderAheadFrames` and
-/// `devicePeriodFrames` (int frames), and `lowLatency` (bool). See
-/// [SoloudAudioEngine] for what each one does.
+/// `devicePeriodFrames` (int frames), `lowLatency` and `masterLimiter`
+/// (bool). See [SoloudAudioEngine] for what each one does.
 void registerSoloudAudioBackend() {
   registerAudioEngineBackend(
     'soloud',
@@ -19,6 +19,7 @@ void registerSoloudAudioBackend() {
       renderAheadFrames: _int(config['renderAheadFrames']),
       devicePeriodFrames: _int(config['devicePeriodFrames']),
       lowLatency: _bool(config['lowLatency']),
+      masterLimiter: _bool(config['masterLimiter']) ?? false,
     ),
   );
 }
