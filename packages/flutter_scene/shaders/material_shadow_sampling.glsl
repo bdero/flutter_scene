@@ -458,8 +458,10 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
 }
 
 // Samples accumulated RGB shadow transmittance from colored translucent
-// casters stored in shadow_map.gba when frag_info.cloud_shadow_offset.w > 0.5.
-// Returns vec3(1.0) immediately when no colored shadow casters are active.
+// casters stored in companion cascade tiles (indices count..2*count-1) when
+// frag_info.cloud_shadow_offset.w > 0.5. Each companion tile stores accumulated
+// RGB tint in .rgb and nearest translucent caster depth in .a, so receivers in
+// front of or on the caster stay untinted.
 vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
   if (frag_info.cloud_shadow_offset.w < 0.5 ||
       frag_info.directional_light_direction.w > 3.5) {
@@ -485,12 +487,17 @@ vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
     highp vec2 uv = proj.xy * 0.5 + 0.5;
     if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
         proj.z >= 0.0 && proj.z <= 1.0) {
-      highp float fc = float(i);
+      highp float fc = float(i + count);
       highp vec2 origin =
           vec2(mod(fc, columns), floor((fc + 0.5) / columns)) * extent;
       highp vec2 cuv = clamp(uv, vec2(frag_info.shadow_texel_size),
                        vec2(1.0 - frag_info.shadow_texel_size));
-      return textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).gba;
+      highp vec4 trans =
+          textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0);
+      if (proj.z > trans.a + 1e-4) {
+        return trans.rgb;
+      }
+      return vec3(1.0);
     }
   }
   return vec3(1.0);
@@ -499,19 +506,26 @@ vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
 
 // Fast procedural world-space cloud shadow mask (0 extra texture samplers).
 // Projects world_pos along the directional light onto the XZ plane and blends
-// a 3-octave value-noise cloud transmittance field.
-float _CloudHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+// a 3-octave value-noise cloud transmittance field using a highp integer hash.
+highp float _CloudHash(highp vec2 p) {
+  highp ivec2 ip = ivec2(floor(p));
+  highp uvec2 u = uvec2(ip) * uvec2(1664525u, 1013904223u);
+  u.x += u.y * 1664525u;
+  u.y += u.x * 1664525u;
+  u = u ^ (u >> 16u);
+  u.x += u.y * 1664525u;
+  highp uint h = u.x ^ (u.x >> 16u);
+  return float(h & 0x00ffffffu) * (1.0 / 16777216.0);
 }
 
-float _CloudNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = _CloudHash(i);
-  float b = _CloudHash(i + vec2(1.0, 0.0));
-  float c = _CloudHash(i + vec2(0.0, 1.0));
-  float d = _CloudHash(i + vec2(1.0, 1.0));
+highp float _CloudNoise(highp vec2 p) {
+  highp vec2 i = floor(p);
+  highp vec2 f = fract(p);
+  highp vec2 u = f * f * (3.0 - 2.0 * f);
+  highp float a = _CloudHash(i);
+  highp float b = _CloudHash(i + vec2(1.0, 0.0));
+  highp float c = _CloudHash(i + vec2(0.0, 1.0));
+  highp float d = _CloudHash(i + vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 

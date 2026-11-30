@@ -170,11 +170,15 @@ class DirectionalShadowCache {
       final ideal = idealCascades[i];
       final entry = _entries[i];
       final center = ideal.center ?? Vector3.zero();
-      // When refresh mode is onDemand, keep rendered tiles indefinitely until
-      // invalidateShadow() bumps shadowRevision or parameters change.
+      // When refresh mode is onDemand, keep rendered tiles and cascade coverage
+      // frozen until invalidateShadow() bumps shadowRevision, light direction
+      // changes, or shadow parameters change.
       final directionCos = entry.direction.dot(dir);
+      final directionUnchanged =
+          directionCos >= _minDirectionLagCos &&
+          entry.direction.distanceToSquared(dir) <= 1e-10;
       final fits = onDemand
-          ? entry.hasContent
+          ? (entry.hasContent && directionUnchanged)
           : (entry.hasContent &&
                 directionCos >= _minDirectionLagCos &&
                 (ideal.radius - entry.radius).abs() <= entry.radius * 1e-3 &&

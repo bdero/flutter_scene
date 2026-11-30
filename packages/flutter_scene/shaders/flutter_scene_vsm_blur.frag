@@ -7,8 +7,8 @@
 precision highp float;
 
 uniform VsmBlurInfo {
-  vec4 texel_axis;  // xy: 1/atlas_w, 1/atlas_h, zw: blur axis * radius_texels
-  vec4 tile_bounds; // xy: tile min UV, zw: tile max UV (inscribed by half texel)
+  vec4 texel_axis;  // xy: 1/src_w, 1/src_h, zw: blur axis * radius_texels
+  vec4 tile_bounds; // xy: tile min UV, zw: tile max UV in source texture
 } info;
 
 uniform sampler2D source_moments;
@@ -17,12 +17,16 @@ in vec2 v_uv;
 out vec4 frag_color;
 
 void main() {
-  vec2 lo = info.tile_bounds.xy;
-  vec2 hi = info.tile_bounds.zw;
+  vec2 tile_min = info.tile_bounds.xy;
+  vec2 tile_max = info.tile_bounds.zw;
+  vec2 half_texel = info.texel_axis.xy * 0.5;
+  vec2 lo = tile_min + half_texel;
+  vec2 hi = tile_max - half_texel;
+  vec2 base_uv = mix(tile_min, tile_max, v_uv);
   highp float radius_f = length(info.texel_axis.zw);
   int radius = clamp(int(radius_f + 0.5), 0, 16);
   if (radius == 0) {
-    frag_color = textureLod(source_moments, clamp(v_uv, lo, hi), 0.0);
+    frag_color = textureLod(source_moments, clamp(base_uv, lo, hi), 0.0);
     return;
   }
 
@@ -36,7 +40,7 @@ void main() {
   for (int i = -radius; i <= radius; i++) {
     highp float fi = float(i);
     highp float w = exp(-fi * fi * inv_two_sigma_sq);
-    sum += textureLod(source_moments, clamp(v_uv + step_uv * fi, lo, hi), 0.0) * w;
+    sum += textureLod(source_moments, clamp(base_uv + step_uv * fi, lo, hi), 0.0) * w;
     weight_sum += w;
   }
   frag_color = sum / max(weight_sum, 1e-6);

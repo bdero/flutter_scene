@@ -292,8 +292,12 @@ class EngineLightingUniforms {
     fragInfo[209] = light?.cloudShadowScale ?? 0.05;
     fragInfo[210] = light?.cloudShadowCoverage.clamp(0.0, 1.0) ?? 0.5;
     fragInfo[211] = light?.cloudShadowSharpness.clamp(0.05, 0.95) ?? 0.35;
-    fragInfo[212] = light?.cloudShadowOffset.x ?? 0.0;
-    fragInfo[213] = light?.cloudShadowOffset.y ?? 0.0;
+    // Wrap world-space cloud offset to prevent large floating-point drift over
+    // long sessions on mediump GPUs.
+    final rawCloudX = light?.cloudShadowOffset.x ?? 0.0;
+    final rawCloudY = light?.cloudShadowOffset.y ?? 0.0;
+    fragInfo[212] = rawCloudX.remainder(1024.0);
+    fragInfo[213] = rawCloudY.remainder(1024.0);
     fragInfo[214] = light?.shadowLightBleedReduction.clamp(0.0, 0.95) ?? 0.2;
     fragInfo[215] = lighting.hasColoredShadowTransmission ? 1.0 : 0.0;
     // shadow_atlas_params [12..15] (more of the unused SH region). x is the

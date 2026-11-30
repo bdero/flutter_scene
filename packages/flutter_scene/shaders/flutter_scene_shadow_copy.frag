@@ -13,6 +13,6 @@ out vec4 frag_color;
 
 void main() {
   float depth = texture(source_texture, v_uv).r;
-  frag_color = vec4(depth, 0.0, 0.0, 1.0);
+  frag_color = vec4(depth, 1.0, 1.0, 1.0);
   gl_FragDepth = depth;
 }
