@@ -22,7 +22,9 @@ import 'package:scene/schema.dart';
 import 'package:scene/scene.dart'
     show EditorCameraSpec, EditorStateSpec, LocalId;
 import 'package:vector_math/vector_math.dart' show Aabb3;
-import 'package:flutter_scene_mcp/flutter_scene_mcp.dart' show ToolError;
+import 'package:flutter_scene_driver/flutter_scene_driver.dart';
+import 'package:flutter_scene_mcp/flutter_scene_mcp.dart'
+    show HostTool, ToolDefinition, ToolError;
 import 'package:flutter_scene_mcp/socket_host.dart';
 
 void main() {
@@ -1313,6 +1315,38 @@ class _EditorHomeState extends State<_EditorHome> {
     }
   }
 
+  // The in-process UI driver, served only when FLUTTER_SCENE_EDITOR_UI_DRIVER
+  // is set. Its input enters the framework inside this process and never
+  // touches the OS cursor or keyboard, so an agent can operate a background
+  // instance without interrupting anyone.
+  late final UiDriver? _uiDriver =
+      Platform.environment['FLUTTER_SCENE_EDITOR_UI_DRIVER'] == '1'
+      ? UiDriver()
+      : null;
+
+  List<HostTool> _uiDriverTools() {
+    final driver = _uiDriver;
+    if (driver == null) return const [];
+    return [
+      for (final tool in driver.tools)
+        HostTool(
+          definition: ToolDefinition(
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+            returnsImage: tool.returnsImage,
+          ),
+          handler: (args) async {
+            try {
+              return await driver.call(tool.name, args);
+            } on DriverError catch (e) {
+              throw ToolError(e.message);
+            }
+          },
+        ),
+    ];
+  }
+
   // Serves the editor to an agent over a localhost port for the app's whole
   // life. The surface resolves the session per call, so one connection stays
   // valid across New/Open, and the document tools mean an agent can drive a
@@ -1485,6 +1519,7 @@ class _EditorHomeState extends State<_EditorHome> {
           saveRenderCapture: _renderGraphMcp.saveCapture,
           listDebugModes: _renderGraphMcp.listModes,
           setDebugMode: _renderGraphMcp.setMode,
+          hostTools: _uiDriverTools(),
         ),
       );
       debugPrint('Editor MCP server listening on 127.0.0.1:$port');

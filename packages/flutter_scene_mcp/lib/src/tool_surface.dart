@@ -67,6 +67,21 @@ class ToolDefinition {
   final bool returnsImage;
 }
 
+/// A tool the host app serves beside the editor's own, such as the
+/// in-process UI driver. [handler] reports bad calls by throwing a
+/// [ToolError]; an image tool returns `{mimeType, width, height, base64}`.
+class HostTool {
+  /// Creates a host tool.
+  const HostTool({required this.definition, required this.handler});
+
+  /// The tool as offered to the agent.
+  final ToolDefinition definition;
+
+  /// Runs one call.
+  final Future<Map<String, Object?>> Function(Map<String, Object?> args)
+  handler;
+}
+
 /// Thrown when a tool call has bad arguments or targets something missing.
 class ToolError implements Exception {
   /// Creates a tool error with [message].
@@ -332,6 +347,7 @@ class EditorToolSurface {
     this.saveRenderCapture,
     this.listDebugModes,
     this.setDebugMode,
+    this.hostTools = const [],
   }) : _sessionProvider = sessionProvider;
 
   /// Convenience over a fixed [session] (headless use, tests).
@@ -490,6 +506,16 @@ class EditorToolSurface {
   /// Selects a viewport debug output.
   final DebugModeSet? setDebugMode;
 
+  /// Tools the host serves beside the editor's own.
+  final List<HostTool> hostTools;
+
+  HostTool? _hostTool(String name) {
+    for (final tool in hostTools) {
+      if (tool.definition.name == name) return tool;
+    }
+    return null;
+  }
+
   SceneQuery get _query => session.query;
 
   /// The curated tools an agent is offered up front. The full command set is
@@ -518,6 +544,7 @@ class EditorToolSurface {
         inputSchema: {'type': 'object', 'properties': {}},
       ),
     if (readCamera != null) ..._cameraTools,
+    for (final tool in hostTools) tool.definition,
     if (newDocument != null)
       const ToolDefinition(
         name: 'new_document',
@@ -1810,6 +1837,10 @@ class EditorToolSurface {
           'dispatch()',
         );
       default:
+        final host = _hostTool(tool);
+        if (host != null && !host.definition.returnsImage) {
+          return host.handler(args);
+        }
         throw ToolError('Unknown tool: $tool');
     }
   }
@@ -1854,6 +1885,10 @@ class EditorToolSurface {
           'base64': base64Encode(shot.pngBytes),
         };
       default:
+        final host = _hostTool(tool);
+        if (host != null && host.definition.returnsImage) {
+          return host.handler(args);
+        }
         throw ToolError('$tool does not return image content');
     }
   }
