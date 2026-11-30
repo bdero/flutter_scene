@@ -115,11 +115,12 @@ into one bundle; each becomes an entry keyed by its `name`.
 | --- | --- | --- | --- |
 | `name` | string (required) | | The bundle entry name and sidecar key. |
 | `shading_model` | `lit`, `unlit` | `lit` | `lit` runs the engine's PBR lighting; `unlit` outputs your color directly. |
-| `blending` | `opaque`, `alpha`, `additive` | `opaque` | `alpha` and `additive` both route the material through the depth-sorted translucent pass. `additive` forces the output alpha to zero, so the destination is never darkened, only brightened; allowed on `lit` and `unlit` alike. |
+| `blending` | `opaque`, `alpha`, `additive`, `multiply`, `subtract`, `min`, `max` | `opaque` | Every non-opaque mode routes through the depth-sorted translucent pass. `alpha` is premultiplied source-over; `additive` zeroes output alpha so the destination only brightens; `multiply`, `subtract`, `min`, and `max` select the matching blend presets. Use `blend_equation` for custom factor/operation tuples. |
+| `blend_equation` | object | none | Custom color/alpha blend operation and factors on non-opaque materials (`color_op`, `alpha_op`, `src_color`, `dst_color`, `src_alpha`, `dst_alpha`). |
 | `culling` | `back`, `front`, `none` | `back` | Which faces are culled; `none` is double-sided. |
 | `depth_write` | boolean | `false` | For `blending: alpha` surfaces, write depth in the color pass (self-sorting) and join the post-effect depth, so depth of field focuses on the surface instead of the backdrop seen through it. |
 | `effects_depth` | boolean | `false` | For `blending: alpha` surfaces, join the post-effect depth (depth of field, custom passes that read depth) where `Surface()` alpha is at least one half, without writing depth in the color pass. For soft cutouts such as fins that must blur with what they are attached to. |
-| `depth_test` | `less_equal`, `always` | `less_equal` | The depth test used in the translucent pass, so it needs `blending: alpha` or `additive`. `always` draws regardless of the opaque depth, for a projection volume whose own faces are not the surface being shaded (see Decals). |
+| `depth_test` | `less_equal`, `always` | `less_equal` | The depth test used in the translucent pass, so it needs a non-opaque `blending` mode. `always` draws regardless of the opaque depth, for a projection volume whose own faces are not the surface being shaded (see Decals). |
 | `depth_layer` | whole number, `-8` to `8` | `0` | Which surface wins where this material's geometry and another's share a plane: a higher layer draws over a lower one at any distance, so an overlay that lies on a surface (a sign, road paint, a decal quad) gets `1`. `Material.depthLayer` overrides it per instance. |
 | `render_order` | number | `0` | Where this material's draws go within their pass, lowest first, ahead of `Node.renderOrder` and the depth sort. Pins which translucent layer blends over which (lane paint, then shadow decals, then markers). The order spans the whole pass, so give surfaces that sit behind everything else negative orders. `Material.renderOrder` overrides it per instance. |
 | `parameters` | list of objects | `[]` | The material's parameters (see below). |
@@ -1455,16 +1456,14 @@ sampler budget has room for the two inputs.
 # Render state
 
 A `.fmat` material declares render state in its `material` block: `culling`
-(`back`/`front`/`none`) and `blending` (`opaque`/`alpha`/`additive`). A
-`ShaderMaterial` exposes `cullingMode`, `windingOrder`, and `isOpaqueOverride`
-constructor fields.
+(`back`/`front`/`none`), `blending` (`opaque`/`alpha`/`additive`/`multiply`/`subtract`/`min`/`max`), and optional `blend_equation`. A
+`ShaderMaterial` exposes `cullingMode`, `windingOrder`, `blendState`, and `isOpaqueOverride`.
 
-Today `blending` is `opaque` (depth-write on, drawn in order), `alpha`
-(depth-write off, depth-sorted, premultiplied source-over), or `additive`
-(depth-write off, depth-sorted, output alpha forced to zero so the destination
-is only ever brightened). A translucent material also picks its depth write
-(`depth_write`) and its depth test (`depth_test`). Multiply blending is not
-configurable; it is encoder-controlled.
+`blending` selects `opaque` (depth-write on, drawn in order) or a depth-sorted
+translucent preset (`alpha`, `additive`, `multiply`, `subtract`, `min`, `max`),
+and `blend_equation` overrides the individual color/alpha blend factors and
+operations. A translucent material also picks its depth write (`depth_write`)
+and depth test (`depth_test`).
 
 ---
 
@@ -1508,9 +1507,6 @@ attributes), and hot reload are implemented. Remaining and in-flight work:
 - **Typed codegen.** A future step will generate a typed Dart class per `.fmat`
   (compile-time-checked setters); today you use the name-based
   `MaterialParameters` API.
-- **Multiply blending** is not yet configurable (`blending: additive` is,
-  alongside `opaque`/`alpha`, and `depth_write`/`depth_test` cover the
-  translucent depth state).
 - **Per-instance custom attributes** work on unskinned instanced meshes, but a
   declaring material opts out of automatic cross-node batching and reads zero in
   the skinned variant.

@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart' show Geometry;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
+    show supportsNativeMinMaxBlend;
 import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/blend_state.dart';
@@ -17,7 +19,7 @@ import 'package:flutter_scene/src/material/physically_based_material.dart';
 import 'package:flutter_scene/src/render/custom_render_pass.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/texture/texture2d.dart';
-import 'package:vector_math/vector_math.dart' show Vector3;
+import 'package:vector_math/vector_math.dart' show Matrix4, Vector3, Vector4;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
@@ -51,6 +53,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
        _culling = _parseCulling(metadata['culling']),
        _depthWrite = metadata['depth_write'] == true,
        _effectsDepth = metadata['effects_depth'] == true,
+       _writesDepthOverride = metadata['writes_depth_override'] == true,
        _depthCompare = _parseDepthCompare(metadata['depth_test']),
        _sceneInputs = _parseSceneInputs(metadata['engine_inputs']),
        _environmentLighting = metadata['environment_lighting'] != false,
@@ -137,6 +140,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   bool _environmentLighting;
   bool _vertexNeedsFullAttributes;
   bool _vertexDisplacesPosition;
+  bool _writesDepthOverride;
   bool _usesPlanarReflection;
   double? _sceneColorReach;
   double _reflectionRoughnessFactor = 1.0;
@@ -145,26 +149,29 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
 
   /// Roughness factor written to the depth-normal prepass for screen-space
   /// reflections (`0.0` mirror to `1.0` matte, which disables SSR).
-  /// {@category Materials}
   @override
+  @internal
   double get reflectionRoughnessFactor => _reflectionRoughnessFactor;
+  @internal
   set reflectionRoughnessFactor(double value) {
     _reflectionRoughnessFactor = value.clamp(0.0, 1.0);
   }
 
   /// Metallic factor written to the depth-normal prepass for screen-space
   /// reflections (`0.0` dielectric to `1.0` conductor).
-  /// {@category Materials}
   @override
+  @internal
   double get reflectionMetallicFactor => _reflectionMetallicFactor;
+  @internal
   set reflectionMetallicFactor(double value) {
     _reflectionMetallicFactor = value.clamp(0.0, 1.0);
   }
 
   /// Linear RGB base color tinting metallic screen-space reflections.
-  /// {@category Materials}
   @override
+  @internal
   Vector3 get reflectionBaseColor => _reflectionBaseColor;
+  @internal
   set reflectionBaseColor(Vector3 value) {
     _reflectionBaseColor.setFrom(value);
   }
@@ -232,6 +239,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     required Vector3 cameraPosition,
     required Vector3 cameraForward,
     bool orthographic = false,
+    Matrix4? viewProjection,
   }) {
     // Surface() may read the camera through either engine block, which the
     // variant always keeps (FragInfo exists only in lit shaders). Both are
@@ -255,10 +263,72 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       cameraForward,
       orthographic: orthographic,
     );
+    if (_writesDepthOverride) {
+      bindPassDepth(
+        pass,
+        shader,
+        transientsBuffer,
+        viewProjection: viewProjection ?? Matrix4.identity(),
+        cameraPosition: cameraPosition,
+        cameraForward: cameraForward,
+        orthographic: orthographic,
+      );
+    }
     parameters.bind(pass, shader, transientsBuffer);
     pass.bindUniform(
       shader.cachedUniformSlot('FragmentKeepAlive'),
       transientsBuffer.emplace(_zeroKeepAlive),
+    );
+  }
+
+  static final Float32List _passDepthScratch = Float32List(20);
+
+  @override
+  @internal
+  void bindPassDepth(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    required Matrix4 viewProjection,
+    required Vector3 cameraPosition,
+    required Vector3 cameraForward,
+    bool orthographic = false,
+  }) {
+    if (!_writesDepthOverride) return;
+    final slot = shader.cachedUniformSlot('PassDepthInfo');
+    if (slot.sizeInBytes == null || slot.sizeInBytes == 0) return;
+    _passDepthScratch.setRange(0, 16, viewProjection.storage);
+    final fwd = cameraForward.length2 > 1e-12
+        ? cameraForward.normalized()
+        : Vector3(0.0, 0.0, -1.0);
+    // Project eye + 0*fwd and eye + 1*fwd to derive exact clip-z <-> linear
+    // view_depth parameters for any standard, reversed-Z, or ortho projection.
+    final cEye = viewProjection.transform(
+      Vector4(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.0),
+    );
+    final cFwd = viewProjection.transform(Vector4(fwd.x, fwd.y, fwd.z, 0.0));
+    if (orthographic || cFwd.w.abs() < 1e-6) {
+      final w0 = cEye.w.abs() > 1e-6 ? cEye.w : 1.0;
+      final a = cFwd.z / w0;
+      final b = cEye.z / w0;
+      if (a.abs() > 1e-6) {
+        _passDepthScratch[16] = -b / a;
+        _passDepthScratch[17] = 1.0 / a;
+      } else {
+        _passDepthScratch[16] = 0.0;
+        _passDepthScratch[17] = 0.0;
+      }
+      _passDepthScratch[18] = 1.0;
+    } else {
+      // z_ndc(d) = (cFwd.z / cFwd.w) + (cEye.z / cFwd.w) / d = A + B / d.
+      _passDepthScratch[16] = cFwd.z / cFwd.w;
+      _passDepthScratch[17] = cEye.z / cFwd.w;
+      _passDepthScratch[18] = 0.0;
+    }
+    _passDepthScratch[19] = 0.0;
+    pass.bindUniform(
+      slot,
+      transientsBuffer.emplace(ByteData.sublistView(_passDepthScratch)),
     );
   }
 
@@ -364,8 +434,18 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   @protected
   void adjustEngineLighting(Float32List fragInfo) {}
 
+  bool get _needsMinMaxSceneColor =>
+      _blending == FmatBlending.min || _blending == FmatBlending.max;
+
   @override
-  Set<RenderInput> get sceneInputs => _sceneInputs;
+  Set<RenderInput> get sceneInputs {
+    if (_needsMinMaxSceneColor &&
+        !supportsNativeMinMaxBlend &&
+        !_sceneInputs.contains(RenderInput.opaqueSceneColor)) {
+      return {..._sceneInputs, RenderInput.opaqueSceneColor};
+    }
+    return _sceneInputs;
+  }
 
   @override
   @internal
@@ -507,6 +587,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     _culling = _parseCulling(metadata['culling']);
     _depthWrite = metadata['depth_write'] == true;
     _effectsDepth = metadata['effects_depth'] == true;
+    _writesDepthOverride = metadata['writes_depth_override'] == true;
     _depthCompare = _parseDepthCompare(metadata['depth_test']);
     _sceneInputs = _parseSceneInputs(metadata['engine_inputs']);
     _environmentLighting = metadata['environment_lighting'] != false;
@@ -578,18 +659,23 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       // samplers, so it costs no texture unit. The generated shader declares
       // the block only in that case, so this condition must match the
       // emitter's.
-      if (lit || _sceneInputs.isNotEmpty) {
+      final bindSceneInputs =
+          _needsMinMaxSceneColor &&
+              !_sceneInputs.contains(RenderInput.opaqueSceneColor)
+          ? {..._sceneInputs, RenderInput.opaqueSceneColor}
+          : _sceneInputs;
+      if (lit || bindSceneInputs.isNotEmpty) {
         _packEngineFragInfo(lighting, env);
         pass.bindUniform(
           shader.cachedUniformSlot('FragInfo'),
           transientsBuffer.emplace(_fragInfoBytes),
         );
-        if (_sceneInputs.isNotEmpty) {
+        if (bindSceneInputs.isNotEmpty) {
           EngineLightingUniforms.bindSceneInputTextures(
             pass,
             shader,
             lighting,
-            _sceneInputs,
+            bindSceneInputs,
           );
         }
       }
@@ -647,7 +733,9 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     // separately.
     if (parameters.hasAnyParameters ||
         _sceneInputs.isNotEmpty ||
-        _usesPlanarReflection) {
+        _usesPlanarReflection ||
+        _writesDepthOverride ||
+        _needsMinMaxSceneColor) {
       pass.bindUniform(
         shader.cachedUniformSlot('FragmentKeepAlive'),
         transientsBuffer.emplace(_zeroKeepAlive),

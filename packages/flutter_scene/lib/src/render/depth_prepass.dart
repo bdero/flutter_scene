@@ -1086,6 +1086,7 @@ class _DepthPrepassEncoder {
         cameraPosition: _cameraPosition,
         cameraForward: _cameraForward,
         orthographic: _orthographic,
+        viewProjection: _cameraTransform,
       );
     } else if (masked) {
       item.material.bindDepthAlphaMask(

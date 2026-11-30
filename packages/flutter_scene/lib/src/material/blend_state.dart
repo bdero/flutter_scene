@@ -86,7 +86,7 @@ enum MaterialBlendFactor {
 ///
 /// Assign to [Material.blendState] to override the default premultiplied
 /// source-over blending on any translucent material, or choose one of the
-/// named presets ([premultiplied], [alpha], [additive], [multiply],
+/// named presets ([premultiplied], [straightAlpha], [additive], [multiply],
 /// [subtract], [min], [max]).
 /// {@category Materials}
 class MaterialBlendState {
@@ -104,7 +104,10 @@ class MaterialBlendState {
   static const MaterialBlendState premultiplied = MaterialBlendState();
 
   /// Straight-alpha source-over blending (`src * srcA + dst * (1 - srcA)`).
-  static const MaterialBlendState alpha = MaterialBlendState(
+  ///
+  /// Engine materials output premultiplied color, so prefer [premultiplied]
+  /// unless a custom shader explicitly outputs un-premultiplied RGB.
+  static const MaterialBlendState straightAlpha = MaterialBlendState(
     sourceColorFactor: MaterialBlendFactor.sourceAlpha,
     destinationColorFactor: MaterialBlendFactor.oneMinusSourceAlpha,
     sourceAlphaFactor: MaterialBlendFactor.one,

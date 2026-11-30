@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart'
     show debugPrint, internal, kDebugMode, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
-    show applyMaterialBlendState;
+    show applyMaterialBlendState, supportsNativeMinMaxBlend;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -1569,6 +1569,15 @@ base class SceneEncoder {
     } else {
       material.lodFade = fade;
       material.bind(_renderPass, _transientsBuffer, _lighting);
+      material.bindPassDepth(
+        _renderPass,
+        material.fragmentShaderForLighting(_lighting),
+        _transientsBuffer,
+        viewProjection: _drawCameraTransform,
+        cameraPosition: _lighting.cameraPosition ?? _camera.position,
+        cameraForward: _lighting.cameraForward ?? Vector3(0.0, 0.0, -1.0),
+        orthographic: _lighting.orthographic,
+      );
     }
     final faceCull = _faceCull;
     if (faceCull != null) _renderPass.setCullMode(faceCull);
@@ -2782,6 +2791,8 @@ base class SceneEncoder {
         applyMaterialBlendState(
           _renderPass,
           desiredBlend ?? MaterialBlendState.premultiplied,
+          emulateMinMaxInShader:
+              !supportsNativeMinMaxBlend && _lighting.opaqueSceneColor != null,
         );
         activeBlend = desiredBlend;
       }
@@ -2887,6 +2898,8 @@ base class SceneEncoder {
         applyMaterialBlendState(
           _renderPass,
           desiredBlend ?? MaterialBlendState.premultiplied,
+          emulateMinMaxInShader:
+              !supportsNativeMinMaxBlend && _lighting.opaqueSceneColor != null,
         );
         activeBlend = desiredBlend;
       }

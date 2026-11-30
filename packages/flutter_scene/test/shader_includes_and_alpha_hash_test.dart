@@ -9,6 +9,9 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/fmat/build_materials.dart'
+    show frameworkShaderFilesForTesting;
+// ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
@@ -157,4 +160,54 @@ fragment { void Surface(inout MaterialInputs material) { PrepareMaterial(materia
     expect(unlit.isOpaque(), isTrue);
     expect(unlit.depthAlphaMasked, isTrue);
   });
+
+  test(
+    'every included framework .glsl shader is listed in _frameworkShaderFiles',
+    () {
+      final listed = frameworkShaderFilesForTesting.toSet();
+      final includePattern = RegExp(r'#include\s*<([a-zA-Z0-9_]+\.glsl)>');
+      final shaderFiles = Directory('shaders')
+          .listSync()
+          .whereType<File>()
+          .where(
+            (f) =>
+                f.path.endsWith('.glsl') ||
+                f.path.endsWith('.frag') ||
+                f.path.endsWith('.vert'),
+          );
+      final existingGlsl = Directory('shaders')
+          .listSync()
+          .whereType<File>()
+          .map((f) => f.uri.pathSegments.last)
+          .where((name) => name.endsWith('.glsl'))
+          .toSet();
+      final included = <String>{};
+      for (final file in shaderFiles) {
+        for (final match in includePattern.allMatches(
+          file.readAsStringSync(),
+        )) {
+          final name = match.group(1)!;
+          if (existingGlsl.contains(name)) {
+            included.add(name);
+          }
+        }
+      }
+      final emitterSrc = File(
+        'lib/src/fmat/fmat_emitter.dart',
+      ).readAsStringSync();
+      for (final match in includePattern.allMatches(emitterSrc)) {
+        final name = match.group(1)!;
+        if (existingGlsl.contains(name)) {
+          included.add(name);
+        }
+      }
+      final missing = included.difference(listed).toList()..sort();
+      expect(
+        missing,
+        isEmpty,
+        reason:
+            'Missing from _frameworkShaderFiles in build_materials.dart: $missing',
+      );
+    },
+  );
 }

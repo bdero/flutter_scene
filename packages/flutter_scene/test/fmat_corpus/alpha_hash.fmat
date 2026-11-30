@@ -1,0 +1,17 @@
+// Minimized corpus entry for `alpha_hash: true` (hashed alpha coverage +
+// depth surfaces across Metal, Vulkan, GLES3, and WGSL).
+material {
+  name: "CorpusAlphaHash",
+  shading_model: lit,
+  alpha_hash: true,
+  parameters: [
+    { name: "opacity", type: float, default: 0.6 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.7, 0.6, material_params.opacity);
+    material.roughness = 0.5;
+  }
+}

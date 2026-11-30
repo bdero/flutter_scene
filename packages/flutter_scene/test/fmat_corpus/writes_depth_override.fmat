@@ -1,0 +1,35 @@
+// Minimized corpus entry for `writes_depth_override: true` using
+// GetPassViewProjection() and impostor_depth.glsl across color and depth passes.
+material {
+  name: "CorpusDepthOverride",
+  shading_model: lit,
+  writes_depth_override: true,
+  parameters: [
+    { name: "sphere_center", type: vec3, default: [0.0, 0.0, 0.0] },
+    { name: "sphere_radius", type: float, default: 0.5 },
+  ],
+}
+
+fragment {
+  #include <impostor_depth.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    vec3 rayDir = -GetViewDirection();
+    vec3 rayOrigin = GetWorldPosition() - rayDir * 2.0;
+    vec3 hitPos;
+    vec3 hitNormal;
+    if (!IntersectSphereImpostor(
+          rayOrigin,
+          rayDir,
+          material_params.sphere_center,
+          material_params.sphere_radius,
+          hitPos,
+          hitNormal)) {
+      discard;
+    }
+    material.normal = hitNormal;
+    material.base_color = vec4(0.7, 0.5, 0.3, 1.0);
+    material.depth_override =
+        WorldPosToClipDepth(hitPos, GetPassViewProjection());
+  }
+}

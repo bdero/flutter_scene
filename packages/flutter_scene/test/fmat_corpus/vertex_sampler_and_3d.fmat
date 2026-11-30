@@ -1,0 +1,27 @@
+// Minimized corpus entry for vertex-stage samplers (`stage: vertex`) and
+// `sampler3D` parameters across SPIR-V lint and WGSL sidecar translation.
+material {
+  name: "CorpusVertexSamplerAnd3D",
+  shading_model: lit,
+  parameters: [
+    { name: "height_map", type: sampler2D, stage: vertex, hint: default_black },
+    { name: "volume_tex", type: sampler3D, hint: default_white },
+    { name: "height_scale", type: float, default: 0.25 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    float h = texture(height_map, vertex.uv).r;
+    vertex.world_position.y += h * material_params.height_scale;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec3 p = fract(GetWorldPosition() * 0.25);
+    vec4 v = texture(volume_tex, p);
+    material.base_color = vec4(v.rgb, 1.0);
+    material.roughness = 0.6;
+  }
+}

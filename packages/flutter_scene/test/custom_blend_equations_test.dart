@@ -46,7 +46,7 @@ void main() {
       );
 
       expect(
-        MaterialBlendState.alpha.sourceColorFactor,
+        MaterialBlendState.straightAlpha.sourceColorFactor,
         MaterialBlendFactor.sourceAlpha,
       );
       expect(

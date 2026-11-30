@@ -142,7 +142,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
 material { name: "X", depth_test: always }
 fragment { void Surface(inout MaterialInputs material) {} }
 '''),
-        _throwsFmat('needs `blending: alpha`'),
+        _throwsFmat('needs a non-opaque `blending` mode'),
       );
     });
 
