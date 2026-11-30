@@ -80,6 +80,8 @@ sealed class JointDesc {
 /// [linearHertz] or [angularHertz] makes the weld a soft spring on backends
 /// that support compliant welds (0 is rigid).
 /// {@category Physics}
+// TODO(joint-component-compliance): wire FixedJointDesc compliance fields and
+// DistanceJointDesc through flutter_scene joint components and .fscene specs.
 class FixedJointDesc extends JointDesc {
   FixedJointDesc({
     required super.bodyA,

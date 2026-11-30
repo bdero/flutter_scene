@@ -538,6 +538,9 @@ class RapierWorld extends PhysicsSimulation {
   int createJoint(JointDesc desc) {
     switch (desc) {
       case FixedJointDesc():
+        // TODO(rapier-compliance): wire FixedJointDesc linearHertz,
+        // angularHertz, linearDampingRatio, and angularDampingRatio once the
+        // rapier native crate exposes compliant weld springs.
         return _bindings.jointFixed(
           desc.bodyA,
           desc.bodyB,
