@@ -153,9 +153,13 @@ class UiDriver {
 
   // --- targeting ------------------------------------------------------------
 
-  ({int viewId, Offset point, UiMatch? match}) _resolve(
+  /// How long a target that is not on screen yet (a menu still opening) is
+  /// waited for, forcing frames, before the call fails.
+  static const Duration findTimeout = Duration(milliseconds: 1500);
+
+  Future<({int viewId, Offset point, UiMatch? match})> _resolve(
     Map<String, Object?> args,
-  ) {
+  ) async {
     final x = args['x'];
     final y = args['y'];
     if (x != null || y != null) {
@@ -180,7 +184,19 @@ class UiDriver {
         'identifier, key, or type',
       );
     }
-    final match = _pick(query, findAll(query), _int(args, 'index'));
+    final waitMs = _int(args, 'waitMs');
+    final timeout = waitMs == null
+        ? findTimeout
+        : Duration(milliseconds: waitMs);
+    final clock = Stopwatch()..start();
+    var matches = findAll(query);
+    while (matches.where((m) => m.hittable).isEmpty &&
+        clock.elapsed < timeout) {
+      await _timing.frame();
+      await _timing.delay(const Duration(milliseconds: 16));
+      matches = findAll(query);
+    }
+    final match = _pick(query, matches, _int(args, 'index'));
     final fx = _num(args, 'fx') ?? 0.5;
     final fy = _num(args, 'fy') ?? 0.5;
     return (viewId: match.viewId, point: match.pointAt(fx, fy), match: match);
@@ -360,6 +376,10 @@ class UiDriver {
     'index': {'type': 'integer', 'description': 'Pick among matches.'},
     'fx': {'type': 'number', 'description': 'Fraction across (0.5).'},
     'fy': {'type': 'number', 'description': 'Fraction down (0.5).'},
+    'waitMs': {
+      'type': 'integer',
+      'description': 'How long to wait for the target to appear (1500).',
+    },
   };
 
   static const Map<String, Object?> _modifierProp = {
@@ -578,7 +598,7 @@ class UiDriver {
           'matches': [for (final m in findAll(query)) m.toJson()],
         };
       case 'ui_tap':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         final count = _int(args, 'count') ?? 1;
@@ -593,14 +613,14 @@ class UiDriver {
         );
         return report;
       case 'ui_long_press':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         final hold = Duration(milliseconds: _int(args, 'holdMs') ?? 800);
         await pointer.click(target.viewId, target.point, hold: hold);
         return report;
       case 'ui_hover':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         await pointer.moveTo(
@@ -612,7 +632,7 @@ class UiDriver {
         await _timing.frame();
         return report;
       case 'ui_drag':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         final toX = _num(args, 'toX');
@@ -640,7 +660,7 @@ class UiDriver {
         );
         return {...report, 'toX': to.dx, 'toY': to.dy};
       case 'ui_scroll':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         final delta = Offset(_num(args, 'dx') ?? 0, _num(args, 'dy') ?? 0);
@@ -650,7 +670,7 @@ class UiDriver {
         );
         return report;
       case 'ui_pinch':
-        final target = _resolve(args);
+        final target = await _resolve(args);
         // Described before acting, since the action may unmount it.
         final report = _report(target);
         await pointer.panZoom(
