@@ -915,6 +915,9 @@ final class WebGlRenderPass extends RenderPass {
 
   @override
   void setColorBlendEnable(bool enable, {int colorAttachmentIndex = 0}) {
+    // TODO(webgl2-mrt-blend): use OES_draw_buffers_indexed when
+    // colorAttachmentIndex > 0 instead of ignoring per-attachment blend state.
+    if (colorAttachmentIndex != 0) return;
     if (_blendEnabled == enable) return;
     _blendEnabled = enable;
     final gl = _gpuContext._gl;
@@ -930,6 +933,7 @@ final class WebGlRenderPass extends RenderPass {
     ColorBlendEquation equation, {
     int colorAttachmentIndex = 0,
   }) {
+    if (colorAttachmentIndex != 0) return;
     _applyBlendState(
       _glBlendOp(equation.colorBlendOperation),
       _glBlendOp(equation.alphaBlendOperation),
@@ -952,6 +956,7 @@ final class WebGlRenderPass extends RenderPass {
     required BlendFactor dstAlpha,
     int colorAttachmentIndex = 0,
   }) {
+    if (colorAttachmentIndex != 0) return;
     _applyBlendState(
       _glExtendedBlendOp(colorOp),
       _glExtendedBlendOp(alphaOp),

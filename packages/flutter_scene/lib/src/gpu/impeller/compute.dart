@@ -115,15 +115,21 @@ bool get supportsIndirectDraw => false;
 // exposes ComputePass.dispatchIndirect.
 bool get supportsIndirectDispatch => false;
 
-/// Whether GPU buffers can be read back asynchronously into CPU memory.
+/// Whether GPU buffers support direct async host readback.
 // TODO(flutter-gpu-buffer-readback): query directly once package:flutter_gpu
-// exposes DeviceBuffer host readback.
+// exposes DeviceBuffer host readback (or add a vertex-stream RGBA8 blit pass).
 bool get supportsBufferReadback => false;
 
 /// Whether GPU textures can be read back asynchronously into CPU memory.
+///
+/// On native Impeller, 8-bit UNorm 2D textures read back through
+/// `Texture.asImage()` + `toByteData(rawRgba)` (note GLES staleness before
+/// flutter/flutter#195927); direct copyTextureToBuffer fast-path awaits
+/// upstream Flutter GPU support.
 // TODO(flutter-gpu-buffer-readback): wire CommandBuffer.copyTextureToBuffer +
-// DeviceBuffer readback once package:flutter_gpu exposes host buffer reads.
-bool get supportsTextureReadback => false;
+// DeviceBuffer readback once package:flutter_gpu exposes host buffer reads so
+// float formats and arbitrary mip/slice levels read back directly too.
+bool get supportsTextureReadback => true;
 
 /// Encodes a non-indexed indirect draw reading a 16-byte `DrawIndirectArgs`
 /// struct from [indirectBuffer] at [offsetInBytes].
@@ -166,39 +172,89 @@ void drawIndexedIndirectPass(
 
 /// Asynchronously reads [lengthInBytes] bytes from [buffer] starting at
 /// [offsetInBytes].
+// TODO(flutter-gpu-buffer-readback): implement vertex-stream RGBA8 blit
+// fallback or use DeviceBuffer host readback once flutter_gpu exposes it.
 Future<Uint8List> readBufferAsync(
   DeviceBuffer buffer, {
   int offsetInBytes = 0,
   required int lengthInBytes,
 }) async {
-  try {
-    final data =
-        (buffer as dynamic).asByteData(
-              offsetInBytes: offsetInBytes,
-              lengthInBytes: lengthInBytes,
-            )
-            as ByteData;
-    return Uint8List.fromList(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    );
-  } on NoSuchMethodError {
-    throw UnsupportedError(
-      'Async GPU buffer readback requires a backend where '
-      'supportsBufferReadback is true.',
-    );
-  }
+  throw UnsupportedError(
+    'Async GPU buffer readback is not yet available on native Impeller '
+    '(supportsBufferReadback is false).',
+  );
 }
 
-/// Asynchronously reads one [mipLevel] and [slice] of [texture].
+/// Asynchronously reads [texture] via `Texture.asImage()` and packs tightly
+/// into the texture's native [PixelFormat] byte layout matching WebGPU.
+///
+/// Only `mipLevel == 0` and `slice == 0` on 8-bit UNorm formats are supported
+/// through `asImage()`.
 Future<Uint8List> readTextureAsync(
   Texture texture, {
   int mipLevel = 0,
   int slice = 0,
 }) async {
-  throw UnsupportedError(
-    'Async GPU texture readback requires a backend where '
-    'supportsTextureReadback is true.',
-  );
+  if (mipLevel != 0 || slice != 0) {
+    throw UnsupportedError(
+      'Native readTextureAsync currently supports only mipLevel 0 and slice 0.',
+    );
+  }
+  final format = texture.format;
+  if (format != PixelFormat.r8g8b8a8UNormInt &&
+      format != PixelFormat.r8g8b8a8UNormIntSRGB &&
+      format != PixelFormat.b8g8r8a8UNormInt &&
+      format != PixelFormat.b8g8r8a8UNormIntSRGB &&
+      format != PixelFormat.r8UNormInt &&
+      format != PixelFormat.r8g8UNormInt &&
+      format != PixelFormat.a8UNormInt) {
+    throw UnsupportedError(
+      'Native readTextureAsync via Texture.asImage() supports only 8-bit UNorm '
+      'formats (got $format).',
+    );
+  }
+  final image = texture.asImage();
+  try {
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (data == null) {
+      throw StateError('Texture.asImage().toByteData() returned null.');
+    }
+    final rgba = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    final pixelCount = texture.width * texture.height;
+    if (format == PixelFormat.r8UNormInt || format == PixelFormat.a8UNormInt) {
+      final out = Uint8List(pixelCount);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i] = rgba[i * 4];
+      }
+      return out;
+    }
+    if (format == PixelFormat.r8g8UNormInt) {
+      final out = Uint8List(pixelCount * 2);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i * 2] = rgba[i * 4];
+        out[i * 2 + 1] = rgba[i * 4 + 1];
+      }
+      return out;
+    }
+    if (format == PixelFormat.b8g8r8a8UNormInt ||
+        format == PixelFormat.b8g8r8a8UNormIntSRGB) {
+      final out = Uint8List(pixelCount * 4);
+      for (var i = 0; i < pixelCount; i++) {
+        final p = i * 4;
+        out[p] = rgba[p + 2];
+        out[p + 1] = rgba[p + 1];
+        out[p + 2] = rgba[p];
+        out[p + 3] = rgba[p + 3];
+      }
+      return out;
+    }
+    return Uint8List.fromList(rgba);
+  } finally {
+    image.dispose();
+  }
 }
 
 /// A Flutter GPU `ComputePipeline`.

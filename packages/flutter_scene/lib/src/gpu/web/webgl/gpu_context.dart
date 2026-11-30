@@ -573,17 +573,104 @@ Future<ui.Image> _presentTextureAsImage(
   transferOwnership: transferOwnership,
 );
 
+/// Reads [lengthInBytes] bytes of [buffer] from [offsetInBytes] using WebGL2
+/// `getBufferSubData` behind a fence sync so GPU writes settle first.
+Future<Uint8List> _readBufferAsync(
+  DeviceBuffer buffer, {
+  int offsetInBytes = 0,
+  required int lengthInBytes,
+}) async {
+  if (offsetInBytes < 0) {
+    throw ArgumentError.value(
+      offsetInBytes,
+      'offsetInBytes',
+      'must be non-negative',
+    );
+  }
+  if (lengthInBytes <= 0) {
+    throw ArgumentError.value(
+      lengthInBytes,
+      'lengthInBytes',
+      'must be positive',
+    );
+  }
+  final glBuf = buffer.webGl;
+  if (offsetInBytes + lengthInBytes > glBuf.sizeInBytes) {
+    throw RangeError(
+      'Read [$offsetInBytes, ${offsetInBytes + lengthInBytes}) exceeds buffer '
+      'size ${glBuf.sizeInBytes}.',
+    );
+  }
+  final gl = webGlContext._gl;
+  final handle = glBuf._glOtherBuffer ?? glBuf._glElementBuffer;
+  if (handle == null) {
+    // Buffer has not been uploaded to GL yet; return staged bytes directly.
+    return Uint8List.fromList(
+      Uint8List.sublistView(
+        glBuf._staging,
+        offsetInBytes,
+        offsetInBytes + lengthInBytes,
+      ),
+    );
+  }
+  final sync = gl.fenceSync(
+    web.WebGL2RenderingContext.SYNC_GPU_COMMANDS_COMPLETE,
+    0,
+  );
+  if (sync != null) {
+    gl.flush();
+    try {
+      while (gl.clientWaitSync(sync, 0, 0) ==
+          web.WebGL2RenderingContext.TIMEOUT_EXPIRED) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    } finally {
+      gl.deleteSync(sync);
+    }
+  }
+  final target = glBuf._glOtherBuffer != null
+      ? web.WebGL2RenderingContext.COPY_READ_BUFFER
+      : web.WebGL2RenderingContext.ELEMENT_ARRAY_BUFFER;
+  final prev = gl.getParameter(
+    target == web.WebGL2RenderingContext.COPY_READ_BUFFER
+        ? web.WebGL2RenderingContext.COPY_READ_BUFFER_BINDING
+        : web.WebGL2RenderingContext.ELEMENT_ARRAY_BUFFER_BINDING,
+  );
+  gl.bindBuffer(target, handle);
+  try {
+    final dst = JSUint8Array.withLength(lengthInBytes);
+    gl.getBufferSubData(target, offsetInBytes, dst, 0, lengthInBytes);
+    return Uint8List.fromList(dst.toDart);
+  } finally {
+    gl.bindBuffer(target, prev as web.WebGLBuffer?);
+  }
+}
+
 /// Reads back one [mipLevel] and [slice] of [texture] via a temporary
-/// framebuffer and `gl.readPixels`.
+/// framebuffer and `gl.readPixels`, tightly packed in the texture's native
+/// [PixelFormat] layout matching WebGPU.
 Future<Uint8List> _readTextureAsync(
   Texture texture, {
   int mipLevel = 0,
   int slice = 0,
 }) async {
   final glTex = texture.webGl;
+  final format = glTex.format;
+  if (format.isCompressed ||
+      format == PixelFormat.s8UInt ||
+      format == PixelFormat.d24UnormS8Uint ||
+      format == PixelFormat.d32FloatS8UInt) {
+    throw UnsupportedError(
+      'WebGL2 readTextureAsync does not support format $format.',
+    );
+  }
   final gl = webGlContext._gl;
   final w = (glTex.width >> mipLevel).clamp(1, glTex.width).toInt();
   final h = (glTex.height >> mipLevel).clamp(1, glTex.height).toInt();
+  final pixelCount = w * h;
+  final prevFbo =
+      gl.getParameter(web.WebGL2RenderingContext.FRAMEBUFFER_BINDING)
+          as web.WebGLFramebuffer?;
   final fbo = gl.createFramebuffer();
   if (fbo == null) {
     throw StateError('Failed to allocate temporary framebuffer for readback');
@@ -609,11 +696,11 @@ Future<Uint8List> _readTextureAsync(
       );
     }
     final isFloat =
-        glTex.format == PixelFormat.r16g16b16a16Float ||
-        glTex.format == PixelFormat.r32g32b32a32Float ||
-        glTex.format == PixelFormat.r32Float;
+        format == PixelFormat.r16g16b16a16Float ||
+        format == PixelFormat.r32Float ||
+        format == PixelFormat.r32g32b32a32Float;
     if (isFloat) {
-      final floats = Float32List(w * h * 4);
+      final jsFloats = JSFloat32Array.withLength(pixelCount * 4);
       gl.readPixels(
         0,
         0,
@@ -621,15 +708,47 @@ Future<Uint8List> _readTextureAsync(
         h,
         web.WebGL2RenderingContext.RGBA,
         web.WebGL2RenderingContext.FLOAT,
-        floats.toJS,
+        jsFloats,
       );
-      return Uint8List.view(
-        floats.buffer,
-        floats.offsetInBytes,
-        floats.lengthInBytes,
-      );
+      final rgba = jsFloats.toDart;
+      switch (format) {
+        case PixelFormat.r32g32b32a32Float:
+          final out = Float32List.fromList(rgba);
+          return Uint8List.view(
+            out.buffer,
+            out.offsetInBytes,
+            out.lengthInBytes,
+          );
+        case PixelFormat.r32Float:
+          final out = Float32List(pixelCount);
+          for (var i = 0; i < pixelCount; i++) {
+            out[i] = rgba[i * 4];
+          }
+          return Uint8List.view(
+            out.buffer,
+            out.offsetInBytes,
+            out.lengthInBytes,
+          );
+        case PixelFormat.r16g16b16a16Float:
+          final out = Uint16List(pixelCount * 4);
+          for (var i = 0; i < pixelCount * 4; i++) {
+            out[i] = floatToHalfBits(rgba[i]);
+          }
+          return Uint8List.view(
+            out.buffer,
+            out.offsetInBytes,
+            out.lengthInBytes,
+          );
+        default:
+          final out = Float32List.fromList(rgba);
+          return Uint8List.view(
+            out.buffer,
+            out.offsetInBytes,
+            out.lengthInBytes,
+          );
+      }
     }
-    final pixels = Uint8List(w * h * 4);
+    final jsPixels = JSUint8Array.withLength(pixelCount * 4);
     gl.readPixels(
       0,
       0,
@@ -637,11 +756,27 @@ Future<Uint8List> _readTextureAsync(
       h,
       web.WebGL2RenderingContext.RGBA,
       web.WebGL2RenderingContext.UNSIGNED_BYTE,
-      pixels.toJS,
+      jsPixels,
     );
-    return pixels;
+    final rgba = jsPixels.toDart;
+    if (format == PixelFormat.r8UNormInt || format == PixelFormat.a8UNormInt) {
+      final out = Uint8List(pixelCount);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i] = rgba[i * 4];
+      }
+      return out;
+    }
+    if (format == PixelFormat.r8g8UNormInt) {
+      final out = Uint8List(pixelCount * 2);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i * 2] = rgba[i * 4];
+        out[i * 2 + 1] = rgba[i * 4 + 1];
+      }
+      return out;
+    }
+    return Uint8List.fromList(rgba);
   } finally {
-    gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, null);
+    gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, prevFbo);
     gl.deleteFramebuffer(fbo);
   }
 }

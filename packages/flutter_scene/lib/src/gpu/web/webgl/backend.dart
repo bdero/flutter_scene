@@ -89,7 +89,21 @@ final class _WebGlBackend extends WebBackend {
       pipeline.webGl.isLinkComplete;
 
   @override
+  bool get supportsBufferReadback => true;
+
+  @override
   bool get supportsTextureReadback => true;
+
+  @override
+  Future<Uint8List> readBufferAsync(
+    DeviceBuffer buffer, {
+    int offsetInBytes = 0,
+    required int lengthInBytes,
+  }) => _readBufferAsync(
+    buffer,
+    offsetInBytes: offsetInBytes,
+    lengthInBytes: lengthInBytes,
+  );
 
   @override
   Future<Uint8List> readTextureAsync(

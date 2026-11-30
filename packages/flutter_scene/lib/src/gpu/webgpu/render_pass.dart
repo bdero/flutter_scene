@@ -121,6 +121,18 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     }
   }
 
+  void _discard() {
+    if (_submitted) return;
+    _submitted = true;
+    _active?._end();
+    _active = null;
+    if (_hasWork) {
+      _hasWork = false;
+      _context._onCommandBufferClosed();
+      _context._flushDeferredDestroys();
+    }
+  }
+
   @override
   void submit({CompletionCallback? completionCallback}) {
     if (_submitted) {
@@ -130,6 +142,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     _active?._end();
     _active = null;
     if (_hasWork) {
+      _hasWork = false;
       _context._onCommandBufferClosed();
     }
     _context.enqueueCommandBuffer(_encoder.finish());
@@ -444,6 +457,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
 
   @override
   void bindVertexBuffer(BufferView bufferView, {int slot = 0}) {
+    _checkOpen();
     final pipeline = _bound('bindVertexBuffer');
     final slots = pipeline.vertexSlotCount;
     if (slot < 0 || slot >= slots) {
@@ -464,6 +478,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
 
   @override
   void bindIndexBuffer(BufferView bufferView, IndexType indexType) {
+    _checkOpen();
     _indexBuffer = bufferView.buffer as _WebGpuDeviceBuffer;
     _indexOffset = bufferView.offsetInBytes;
     _hasIndexBuffer = true;
@@ -473,6 +488,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
 
   @override
   void bindUniform(UniformSlot slot, BufferView bufferView) {
+    _checkOpen();
     final pipeline = _bound('bindUniform');
     final s = slot as _WebGpuUniformSlot;
     final isVertex = s.shader.stage == ShaderStage.vertex;
@@ -519,6 +535,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     Texture texture, {
     SamplerOptions? sampler,
   }) {
+    _checkOpen();
     final pipeline = _bound('bindTexture');
     final s = slot as _WebGpuUniformSlot;
     final isVertex = s.shader.stage == ShaderStage.vertex;
@@ -544,6 +561,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
   }
 
   void bindStorageBuffer(GpuStorageBufferSlot slot, BufferView bufferView) {
+    _checkOpen();
     final pipeline = _bound('bindStorageBuffer');
     final s = slot as _WebGpuStorageBufferSlot;
     final alignment = _context.computeLimits.minStorageBufferOffsetAlignment;
@@ -563,6 +581,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
 
   @override
   void clearBindings() {
+    _checkOpen();
     _bindings.clear();
     _storageBuffers.clear();
     _hasIndexBuffer = false;
@@ -838,10 +857,10 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
         case _EntryKind.storage:
           final bound = _storageBuffers[entry.binding];
           if (bound == null) {
-            final zero = _context.zeroUniformBuffer(16);
+            final zero = _context.zeroUniformBuffer(4096);
             keyScratch[keyIndex++] = zero._id;
             keyScratch[keyIndex++] = 0;
-            keyScratch[keyIndex++] = 16;
+            keyScratch[keyIndex++] = 4096;
           } else {
             final buffer = bound.buffer as _WebGpuDeviceBuffer;
             keyScratch[keyIndex++] = buffer._id;
@@ -931,9 +950,9 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
           final int offset;
           final int size;
           if (bound == null) {
-            buffer = _context.zeroUniformBuffer(16);
+            buffer = _context.zeroUniformBuffer(4096);
             offset = 0;
-            size = 16;
+            size = 4096;
           } else {
             buffer = bound.buffer as _WebGpuDeviceBuffer;
             offset = bound.offsetInBytes;

@@ -255,7 +255,7 @@ final class _WebGpuContext extends GpuContext {
       this,
       StorageMode.hostVisible,
       data.lengthInBytes,
-      shadowed: false,
+      shadowed: true,
     );
     buffer.overwrite(data);
     return buffer;
@@ -331,9 +331,10 @@ final class _WebGpuContext extends GpuContext {
         (
           binding: e['binding']! as int,
           kind: e.containsKey('buffer')
-              ? ((e['buffer'] as Map?)?['type'] == 'read-only-storage'
-                    ? _EntryKind.storage
-                    : _EntryKind.uniform)
+              ? (switch ((e['buffer'] as Map?)?['type']) {
+                  'read-only-storage' || 'storage' => _EntryKind.storage,
+                  _ => _EntryKind.uniform,
+                })
               : e.containsKey('texture')
               ? _EntryKind.texture
               : _EntryKind.sampler,

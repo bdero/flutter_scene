@@ -45,4 +45,6 @@ bool writeStorageData(
   destinationOffsetInBytes: destinationOffsetInBytes,
 );
 
+void discardCommandBuffer(CommandBuffer commandBuffer) {}
+
 bool isPipelineReady(RenderPipeline pipeline) => _stub();

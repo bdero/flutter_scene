@@ -6,7 +6,23 @@ Future<Uint8List> webGpuReadBuffer(
   int offset = 0,
   required int length,
 }) async {
+  if (offset < 0 || (offset & 3) != 0) {
+    throw ArgumentError.value(
+      offset,
+      'offset',
+      'must be non-negative and 4-byte aligned',
+    );
+  }
+  if (length <= 0) {
+    throw ArgumentError.value(length, 'length', 'must be positive');
+  }
   final source = buffer as _WebGpuDeviceBuffer;
+  if (offset + length > source.sizeInBytes) {
+    throw RangeError(
+      'Read [$offset, ${offset + length}) exceeds buffer size '
+      '${source.sizeInBytes}.',
+    );
+  }
   final device = source._context.device.device;
   final staging = device.createBuffer(
     GPUBufferDescriptor(
