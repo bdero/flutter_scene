@@ -533,11 +533,16 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
     final valid = parsed != null && parsed.isFinite;
     final next = commit && valid ? parsed : _editStartValue;
     final changed = next != _editStartValue;
+    // The text field leaves the tree, and focus leaving with it would drop to
+    // the route's scope, above the editor's shortcuts. Keep it on the field.
+    // Focus that already moved elsewhere (a click away) stays there.
+    final hadFocus = _textFocus.hasFocus;
     setState(() {
       _editing = false;
       _displayValue = next;
       _text.text = _format(next);
     });
+    if (hadFocus) _interactionFocus.requestFocus();
     if (commit && valid && changed) widget.onCommit(next);
   }
 
@@ -632,7 +637,6 @@ class _ScrubbableNumberFieldState extends State<ScrubbableNumberField> {
     }
     if (_editing) {
       _finishTextEditing(commit: false);
-      _interactionFocus.requestFocus();
       return KeyEventResult.handled;
     }
     if (_pending || _dragging) {

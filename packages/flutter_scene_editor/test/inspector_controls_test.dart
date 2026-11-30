@@ -294,6 +294,50 @@ void main() {
     expect(commits, [2.5]);
   });
 
+  testWidgets('committing typed text keeps focus under the shortcuts', (
+    tester,
+  ) async {
+    var undos = 0;
+    await tester.pumpWidget(
+      themed(
+        // Shortcuts below the route, as the editor shell installs them.
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () =>
+                undos++,
+          },
+          child: Center(
+            child: SizedBox(
+              width: 140,
+              child: ScrubbableNumberField(
+                label: 'X',
+                color: editorAxisColors[0],
+                value: 1,
+                scrubStep: 0.01,
+                snapStep: 1,
+                onCommit: (_) {},
+                enableInfiniteDrag: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(ScrubbableNumberField));
+    await tester.pump();
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    editable.controller.text = '3';
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(find.byType(EditableText), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    expect(undos, 1);
+  });
+
   testWidgets('escape restores a scrub without committing', (tester) async {
     final previews = <double>[];
     final commits = <double>[];
