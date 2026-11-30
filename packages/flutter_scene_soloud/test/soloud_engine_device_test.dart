@@ -492,6 +492,175 @@ void main() {
     engine.soundSpeed = 343;
   });
 
+  group('bus effects', () {
+    test('a low-pass muffles the bus, and its wet opens it again', () async {
+      final sfx = engine.createBus('lowPass');
+      final clip = await loadTone('lowPass');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final dry = (await _capture()).level;
+
+      // The tone is at 440 Hz: a cutoff far below removes most of it.
+      final lowPass = LowPassEffect(cutoff: 40, resonance: 0.5);
+      sfx.addEffect(lowPass);
+      expect((await _capture()).level, lessThan(dry * 0.2));
+
+      lowPass.wet.fade(0, const Duration(milliseconds: 200));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect((await _capture()).level, closeTo(dry, dry * 0.1));
+
+      // Another bus is not touched.
+      lowPass.wet.value = 1;
+      voice.setBus(engine.createBus('untouched'));
+      expect((await _capture()).level, closeTo(dry, dry * 0.1));
+      voice.stop();
+    });
+
+    test('a high-pass thins the bus, and removing it restores it', () async {
+      final sfx = engine.createBus('highPass');
+      final clip = await loadTone('highPass');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final dry = (await _capture()).level;
+
+      final highPass = HighPassEffect(cutoff: 6000, resonance: 0.5);
+      sfx.addEffect(highPass);
+      expect((await _capture()).level, lessThan(dry * 0.2));
+
+      sfx.removeEffect(highPass);
+      expect(sfx.effects, isEmpty);
+      expect((await _capture()).level, closeTo(dry, dry * 0.1));
+      voice.stop();
+    });
+
+    test('an effect parameter swings inside SoLoud', () async {
+      final sfx = engine.createBus('swing') as SoloudAudioBus;
+      final clip = await loadTone('swing');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final dry = (await _capture()).level;
+
+      // Between fully muffled and untouched, eight times a second: on
+      // average in between.
+      final lowPass = LowPassEffect(cutoff: 40, resonance: 0.5);
+      sfx
+        ..addEffect(lowPass)
+        ..oscillateEffectParameter(
+          lowPass.wet,
+          0,
+          1,
+          const Duration(milliseconds: 125),
+        );
+      final swinging = (await _capture(frames: 16384)).level;
+      expect(swinging, lessThan(dry * 0.95));
+      expect(swinging, greaterThan(dry * 0.25));
+      voice.stop();
+
+      // A parameter of an effect that is not on the bus is refused.
+      expect(
+        () => sfx.oscillateEffectParameter(
+          EchoEffect().delay,
+          0.1,
+          0.3,
+          const Duration(seconds: 1),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('a bus takes one effect of each kind', () {
+      final sfx = engine.createBus('kinds')
+        ..addEffect(LowPassEffect())
+        ..addEffect(ReverbEffect())
+        ..addEffect(EchoEffect())
+        ..addEffect(CompressorEffect())
+        ..addEffect(EqEffect())
+        ..addEffect(LimiterEffect());
+      // A low-pass and a high-pass are the same SoLoud filter.
+      expect(() => sfx.addEffect(HighPassEffect()), throwsStateError);
+      expect(() => sfx.addEffect(ReverbEffect()), throwsStateError);
+      expect(sfx.effects, hasLength(6));
+
+      // Once the low-pass is gone there is room for a high-pass.
+      sfx
+        ..removeEffect(sfx.effects.first)
+        ..addEffect(HighPassEffect());
+      expect(sfx.effects.last, isA<HighPassEffect>());
+    });
+
+    test('an echo and a reverb go on after the sound', () async {
+      for (final effect in [
+        EchoEffect(delay: 0.2, decay: 0.8),
+        ReverbEffect(roomSize: 0.9, damping: 0.1),
+      ]) {
+        final sfx = engine.createBus('tail${effect.runtimeType}')
+          ..addEffect(effect);
+        final clip = await loadTone('tail${effect.runtimeType}');
+        final voice = engine.playMusic(clip, bus: sfx);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        voice.stop();
+        // The voice is gone, and the bus still sounds.
+        final tail = (await _capture(frames: 4096, skipFrames: 4096)).level;
+        expect(tail, greaterThan(1e-4), reason: '${effect.runtimeType}');
+        sfx.removeEffect(effect);
+      }
+    });
+
+    test('a limiter keeps the bus under its ceiling', () async {
+      final sfx = engine.createBus('limited');
+      final clip = await loadTone('limited');
+      // Eight voices of a half-scale tone, in phase: four times full scale.
+      final voices = [
+        for (var i = 0; i < 8; i++) engine.playMusic(clip, bus: sfx),
+      ];
+      final loud = (await _capture()).level;
+
+      sfx.addEffect(LimiterEffect(threshold: -20, ceiling: -18));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final limited = (await _capture()).level;
+      expect(limited, lessThan(loud * 0.25));
+      for (final voice in voices) {
+        voice.stop();
+      }
+    });
+
+    test(
+      'an effect added before the engine runs is applied when it does',
+      () async {
+        root.remove(holder);
+        final engine = SoloudAudioEngine();
+        final lowPass = LowPassEffect(cutoff: 40, resonance: 0.5);
+        final sfx = engine.createBus('early')..addEffect(lowPass);
+        holder = Node()..addComponent(engine);
+        root.add(holder);
+        while (!engine.isLoaded) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        final clip = await engine.loadClipFromBytes('early', tone);
+        final muffled = engine.playMusic(clip, bus: sfx);
+        final wet = (await _capture()).level;
+        muffled.stop();
+        final plain = engine.playMusic(clip);
+        final dry = (await _capture()).level;
+        plain.stop();
+        expect(wet, lessThan(dry * 0.2));
+      },
+    );
+
+    test(
+      'the master bus gets a limiter when the engine is asked for one',
+      () async {
+        expect(engine.masterBus.effects, isEmpty);
+
+        root.remove(holder);
+        final limited = SoloudAudioEngine(masterLimiter: true);
+        holder = Node()..addComponent(limited);
+        root.add(holder);
+        while (!limited.isLoaded) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(limited.masterBus.effects.single, isA<LimiterEffect>());
+      },
+    );
+  });
+
   test('clips of one asset share one decoded sound', () async {
     final before = soloud.activeSounds.length;
     final a = await loadTone('shared');

@@ -12,6 +12,18 @@ library;
 export 'src/audio/audio_attenuation.dart' show AudioAttenuation, AudioRolloff;
 export 'src/audio/audio_bus.dart' show AudioBus;
 export 'src/audio/audio_clip.dart' show AudioClip;
+export 'src/audio/audio_effect.dart'
+    show
+        AudioEffect,
+        AudioEffectBinding,
+        AudioEffectParameter,
+        CompressorEffect,
+        EchoEffect,
+        EqEffect,
+        HighPassEffect,
+        LimiterEffect,
+        LowPassEffect,
+        ReverbEffect;
 export 'src/audio/audio_engine.dart' show AudioEngine;
 export 'src/audio/audio_listener.dart' show AudioListener;
 export 'src/audio/audio_source.dart' show AudioSource;
