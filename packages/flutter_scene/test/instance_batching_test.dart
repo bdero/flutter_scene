@@ -9,9 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 class _StubGeometry extends Geometry {
-  _StubGeometry({bool instanced = true}) {
+  _StubGeometry({bool instanced = true, bool bindsModelTransform = true}) {
     if (instanced) {
-      setVertexLayout(const VertexLayoutDescriptor(buffers: []));
+      setVertexLayout(
+        const VertexLayoutDescriptor(buffers: []),
+        bindsModelTransform: bindsModelTransform,
+      );
     }
   }
 
@@ -141,6 +144,38 @@ void main() {
         BatchBreakReason.unbatchableGeometry,
       );
     });
+
+    test(
+      'skips cross-node batching when bindsModelTransformInstance is false',
+      () {
+        final geometry = _StubGeometry(bindsModelTransform: false);
+        final material = _StubMaterial();
+        final pipeline = Object();
+
+        expect(
+          opaqueBatchEnd([
+            _OpaqueCandidate(
+              geometry: geometry,
+              material: material,
+              pipeline: pipeline,
+            ),
+            _OpaqueCandidate(
+              geometry: geometry,
+              material: material,
+              pipeline: pipeline,
+            ),
+          ], 0),
+          1,
+        );
+        expect(
+          depthBatchEnd([
+            _item(geometry, material),
+            _item(geometry, material),
+          ], 0),
+          1,
+        );
+      },
+    );
 
     test('opaque run splits on lighting, fade, joints, and morphs', () {
       final geometry = _StubGeometry();
