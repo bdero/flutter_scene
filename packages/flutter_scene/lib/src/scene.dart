@@ -5110,6 +5110,12 @@ base class Scene implements SceneGraph {
       final cameraForward = camera.forward;
       final cameraRight = cameraForward.cross(camera.up)..normalize();
       final cameraUp = cameraRight.cross(cameraForward)..normalize();
+      final prevViewProj = wantVelocity
+          ? (taaState?.previousViewTransform ??
+                viewPreviousVp ??
+                (currentJitteredViewProjection ??
+                    camera.getViewTransform(pixelSize)))
+          : null;
       if (wantDepthPrepass) {
         // Ambient occlusion evaluates its chain (depth prepass, occlusion,
         // blur) at one resolution so depth is sampled 1:1 (a half-resolution
@@ -5149,26 +5155,25 @@ base class Scene implements SceneGraph {
                 wantIndirectLight ||
                 wantCustomNormals ||
                 wantScreenSpaceIrradiance,
+            writeVelocity: wantVelocity,
             // The translucent depth patch depth-tests against this
             // attachment. Storing it (a non-transient attachment plus store
-            // bandwidth) is paid whenever the patch is wanted, whether or
-            // not a translucent surface qualifies.
-            keepDepthStencil: patchTranslucentDepth || wantVelocity,
+            // bandwidth) is paid whenever the patch is wanted, or when
+            // DepthPrepass falls back to a separate VelocityPass.
+            keepDepthStencil: patchTranslucentDepth,
             cameraRight: cameraRight,
             cameraUp: cameraUp,
             cullingPlanes: view.cullingPlanes,
             cullingFrustum: cullingFrustum,
             cameraTransform: currentJitteredViewProjection,
+            previousViewProjection: prevViewProj,
+            currentJitterNdc: currentJitterNdc,
+            previousJitterNdc: prevJitterNdc,
             primaryView: viewIndex >= 0,
           ),
         );
       }
       if (wantVelocity) {
-        final prevViewProj =
-            taaState?.previousViewTransform ??
-            viewPreviousVp ??
-            (currentJitteredViewProjection ??
-                camera.getViewTransform(pixelSize));
         graph.addPass(
           VelocityPass(
             camera: camera,
@@ -5176,7 +5181,7 @@ base class Scene implements SceneGraph {
             dimensions: pixelSize,
             currentViewProjection:
                 currentJitteredViewProjection ?? camera.rasterViewTransform(),
-            previousViewProjection: prevViewProj,
+            previousViewProjection: prevViewProj!,
             currentJitterNdc: currentJitterNdc,
             previousJitterNdc: prevJitterNdc,
             layerMask: view.layerMask,

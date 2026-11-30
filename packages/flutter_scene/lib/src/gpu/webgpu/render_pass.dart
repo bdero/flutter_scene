@@ -119,8 +119,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     _submitted = true;
     _active?._end();
     _active = null;
-    final queue = _context.device.device.queue;
-    queue.submit([_encoder.finish()].toJS);
+    _context.enqueueCommandBuffer(_encoder.finish());
     if (completionCallback == null) return;
     _context.enqueueSubmissionCallback(completionCallback);
   }
@@ -145,15 +144,58 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
       depthTexture?._format,
       firstTexture.sampleCount,
     );
-    final colorAttachments = <GPURenderPassColorAttachment>[
-      for (final c in colors) _colorAttachment(c),
-    ].toJS;
-    final descriptor = depth != null && depthTexture != null
-        ? GPURenderPassDescriptor(
-            colorAttachments: colorAttachments,
-            depthStencilAttachment: _depthAttachment(depth, depthTexture),
-          )
-        : GPURenderPassDescriptor(colorAttachments: colorAttachments);
+    final JSArray<GPURenderPassColorAttachment> colorAttachments;
+    if (colors.length == 1) {
+      final a0 = _colorAttachment(colors[0], 0);
+      final cached = _context._oneColorArray;
+      if (cached == null) {
+        colorAttachments = _context._oneColorArray = [a0].toJS;
+      } else {
+        cached[0] = a0;
+        colorAttachments = cached;
+      }
+    } else if (colors.length == 2) {
+      final a0 = _colorAttachment(colors[0], 0);
+      final a1 = _colorAttachment(colors[1], 1);
+      final cached = _context._twoColorArray;
+      if (cached == null) {
+        colorAttachments = _context._twoColorArray = [a0, a1].toJS;
+      } else {
+        cached[0] = a0;
+        cached[1] = a1;
+        colorAttachments = cached;
+      }
+    } else {
+      colorAttachments = <GPURenderPassColorAttachment>[
+        for (var i = 0; i < colors.length; i++) _colorAttachment(colors[i], i),
+      ].toJS;
+    }
+    final GPURenderPassDescriptor descriptor;
+    if (depth != null && depthTexture != null) {
+      final depthAttachment = _depthAttachment(depth, depthTexture);
+      final cached = _context._passDescriptorWithDepth;
+      if (cached == null) {
+        descriptor = _context._passDescriptorWithDepth =
+            GPURenderPassDescriptor(
+              colorAttachments: colorAttachments,
+              depthStencilAttachment: depthAttachment,
+            );
+      } else {
+        cached.colorAttachments = colorAttachments;
+        cached.depthStencilAttachment = depthAttachment;
+        descriptor = cached;
+      }
+    } else {
+      final cached = _context._passDescriptorNoDepth;
+      if (cached == null) {
+        descriptor = _context._passDescriptorNoDepth = GPURenderPassDescriptor(
+          colorAttachments: colorAttachments,
+        );
+      } else {
+        cached.colorAttachments = colorAttachments;
+        descriptor = cached;
+      }
+    }
     _encoder = encoder.beginRenderPass(descriptor);
   }
 
@@ -198,7 +240,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     return size < 1 ? 1 : size;
   }
 
-  GPURenderPassColorAttachment _colorAttachment(ColorAttachment c) {
+  GPURenderPassColorAttachment _colorAttachment(ColorAttachment c, int slot) {
     final texture = c.texture as _WebGpuTexture;
     final resolve = c.resolveTexture as _WebGpuTexture?;
     final resolves =
@@ -213,20 +255,66 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
             c.storeAction == StoreAction.storeAndMultisampleResolve
         ? 'store'
         : 'discard';
-    final clearValue = GPUColorDict(
-      r: c.clearValue.x,
-      g: c.clearValue.y,
-      b: c.clearValue.z,
-      a: c.clearValue.w,
-    );
+    final GPUColorDict clearValue;
+    if (slot < _context._clearColors.length) {
+      clearValue = _context._clearColors[slot]
+        ..r = c.clearValue.x
+        ..g = c.clearValue.y
+        ..b = c.clearValue.z
+        ..a = c.clearValue.w;
+    } else {
+      clearValue = GPUColorDict(
+        r: c.clearValue.x,
+        g: c.clearValue.y,
+        b: c.clearValue.z,
+        a: c.clearValue.w,
+      );
+    }
     if (resolves) {
+      final resolveView = resolve.attachmentView(0, 0);
+      if (slot < _context._resolveColorAttachments.length) {
+        final cached = _context._resolveColorAttachments[slot];
+        if (cached != null) {
+          return cached
+            ..view = view
+            ..resolveTarget = resolveView
+            ..loadOp = loadOp
+            ..storeOp = storeOp
+            ..clearValue = clearValue;
+        }
+        return _context._resolveColorAttachments[slot] =
+            GPURenderPassColorAttachment(
+              view: view,
+              resolveTarget: resolveView,
+              loadOp: loadOp,
+              storeOp: storeOp,
+              clearValue: clearValue,
+            );
+      }
       return GPURenderPassColorAttachment(
         view: view,
-        resolveTarget: resolve.attachmentView(0, 0),
+        resolveTarget: resolveView,
         loadOp: loadOp,
         storeOp: storeOp,
         clearValue: clearValue,
       );
+    }
+    if (slot < _context._plainColorAttachments.length) {
+      final cached = _context._plainColorAttachments[slot];
+      if (cached != null) {
+        return cached
+          ..view = view
+          ..loadOp = loadOp
+          ..storeOp = storeOp
+          ..clearValue = clearValue;
+      }
+      return _context._plainColorAttachments[slot] =
+          GPURenderPassColorAttachment(
+            view: view,
+            loadOp: loadOp,
+            storeOp: storeOp,
+            clearValue: clearValue,
+          );
     }
     return GPURenderPassColorAttachment(
       view: view,
@@ -244,31 +332,61 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
     final hasDepth = texture._format.depth;
     final hasStencil = texture._format.stencil;
     if (hasDepth && hasStencil) {
-      return GPURenderPassDepthStencilAttachment(
-        view: view,
-        depthLoadOp: _loadOp(d.depthLoadAction),
-        depthStoreOp: _storeOp(d.depthStoreAction),
-        depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
-        stencilLoadOp: _loadOp(d.stencilLoadAction),
-        stencilStoreOp: _storeOp(d.stencilStoreAction),
-        stencilClearValue: d.stencilClearValue,
-      );
+      final cached = _context._depthStencilAttachment;
+      if (cached != null) {
+        return cached
+          ..view = view
+          ..depthLoadOp = _loadOp(d.depthLoadAction)
+          ..depthStoreOp = _storeOp(d.depthStoreAction)
+          ..depthClearValue = d.depthClearValue.clamp(0.0, 1.0)
+          ..stencilLoadOp = _loadOp(d.stencilLoadAction)
+          ..stencilStoreOp = _storeOp(d.stencilStoreAction)
+          ..stencilClearValue = d.stencilClearValue;
+      }
+      return _context._depthStencilAttachment =
+          GPURenderPassDepthStencilAttachment(
+            view: view,
+            depthLoadOp: _loadOp(d.depthLoadAction),
+            depthStoreOp: _storeOp(d.depthStoreAction),
+            depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
+            stencilLoadOp: _loadOp(d.stencilLoadAction),
+            stencilStoreOp: _storeOp(d.stencilStoreAction),
+            stencilClearValue: d.stencilClearValue,
+          );
     }
     if (hasDepth) {
-      return GPURenderPassDepthStencilAttachment(
-        view: view,
-        depthLoadOp: _loadOp(d.depthLoadAction),
-        depthStoreOp: _storeOp(d.depthStoreAction),
-        depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
-      );
+      final cached = _context._depthOnlyAttachment;
+      if (cached != null) {
+        return cached
+          ..view = view
+          ..depthLoadOp = _loadOp(d.depthLoadAction)
+          ..depthStoreOp = _storeOp(d.depthStoreAction)
+          ..depthClearValue = d.depthClearValue.clamp(0.0, 1.0);
+      }
+      return _context._depthOnlyAttachment =
+          GPURenderPassDepthStencilAttachment(
+            view: view,
+            depthLoadOp: _loadOp(d.depthLoadAction),
+            depthStoreOp: _storeOp(d.depthStoreAction),
+            depthClearValue: d.depthClearValue.clamp(0.0, 1.0),
+          );
     }
     if (hasStencil) {
-      return GPURenderPassDepthStencilAttachment(
-        view: view,
-        stencilLoadOp: _loadOp(d.stencilLoadAction),
-        stencilStoreOp: _storeOp(d.stencilStoreAction),
-        stencilClearValue: d.stencilClearValue,
-      );
+      final cached = _context._stencilOnlyAttachment;
+      if (cached != null) {
+        return cached
+          ..view = view
+          ..stencilLoadOp = _loadOp(d.stencilLoadAction)
+          ..stencilStoreOp = _storeOp(d.stencilStoreAction)
+          ..stencilClearValue = d.stencilClearValue;
+      }
+      return _context._stencilOnlyAttachment =
+          GPURenderPassDepthStencilAttachment(
+            view: view,
+            stencilLoadOp: _loadOp(d.stencilLoadAction),
+            stencilStoreOp: _storeOp(d.stencilStoreAction),
+            stencilClearValue: d.stencilClearValue,
+          );
     }
     return GPURenderPassDepthStencilAttachment(view: view);
   }

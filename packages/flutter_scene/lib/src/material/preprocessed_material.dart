@@ -58,6 +58,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
        _vertexAttributes = VertexAttributeSchema.fromMetadata(metadata),
        _vertexNeedsFullAttributes =
            metadata['vertex_needs_full_attributes'] == true,
+       _vertexDisplacesPosition =
+           metadata['vertex_displaces_position'] != false,
        _usesPlanarReflection = parsePlanarReflectionInput(
          metadata['engine_inputs'],
        ),
@@ -134,6 +136,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   // (`environment_lighting: false`), so the engine IBL samplers are absent.
   bool _environmentLighting;
   bool _vertexNeedsFullAttributes;
+  bool _vertexDisplacesPosition;
   bool _usesPlanarReflection;
   double? _sceneColorReach;
   double _reflectionRoughnessFactor = 1.0;
@@ -366,10 +369,18 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
 
   @override
   @internal
+  gpu.Shader? vertexShaderForGeometry(Geometry geometry, {bool depth = false}) {
+    if (depth && !_vertexDisplacesPosition) return null;
+    return super.vertexShaderForGeometry(geometry, depth: depth);
+  }
+
+  @override
+  @internal
   bool needsFullVertexForDepth(Geometry geometry) =>
-      (_vertexNeedsFullAttributes &&
-          vertexShaderForGeometry(geometry) != null) ||
-      super.needsFullVertexForDepth(geometry);
+      _vertexDisplacesPosition &&
+      ((_vertexNeedsFullAttributes &&
+              vertexShaderForGeometry(geometry) != null) ||
+          super.needsFullVertexForDepth(geometry));
 
   @override
   @internal
@@ -505,6 +516,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     _vertexAttributes = VertexAttributeSchema.fromMetadata(metadata);
     _vertexNeedsFullAttributes =
         metadata['vertex_needs_full_attributes'] == true;
+    _vertexDisplacesPosition = metadata['vertex_displaces_position'] != false;
     _usesPlanarReflection = parsePlanarReflectionInput(
       metadata['engine_inputs'],
     );

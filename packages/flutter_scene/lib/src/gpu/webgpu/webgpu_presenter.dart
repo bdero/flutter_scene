@@ -18,7 +18,9 @@ import 'webgpu_interop.dart';
 
 /// Owns the `OffscreenCanvas` frames are handed to Flutter through.
 final class WebGpuPresenter {
-  WebGpuPresenter(this.device) : _canvas = web.OffscreenCanvas(1, 1) {
+  WebGpuPresenter(this.device, {void Function(GPUCommandBuffer)? submitBuffer})
+    : _submitBuffer = submitBuffer,
+      _canvas = web.OffscreenCanvas(1, 1) {
     final context = _canvas.getContext('webgpu');
     if (context == null) {
       throw StateError('OffscreenCanvas has no webgpu context.');
@@ -27,9 +29,22 @@ final class WebGpuPresenter {
   }
 
   final WebGpuDevice device;
+  final void Function(GPUCommandBuffer)? _submitBuffer;
   final web.OffscreenCanvas _canvas;
   late final GPUCanvasContext _context;
   bool _configured = false;
+
+  GPURenderPassColorAttachment? _blitAttachment;
+  GPURenderPassDescriptor? _blitDescriptor;
+
+  void _submit(GPUCommandBuffer commandBuffer) {
+    final custom = _submitBuffer;
+    if (custom != null) {
+      custom(commandBuffer);
+    } else {
+      device.device.queue.submit([commandBuffer].toJS);
+    }
+  }
 
   /// The canvas texture format frames are rendered in.
   String get format => device.preferredCanvasFormat;
@@ -80,7 +95,7 @@ final class WebGpuPresenter {
           ),
         )
         .end();
-    device.device.queue.submit([encoder.finish()].toJS);
+    _submit(encoder.finish());
     return _transferSync();
   }
 
@@ -189,24 +204,30 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       _viewDescriptor(targetFormat),
     );
     final group = _blitGroupFor(source);
+    final attachment = _blitAttachment;
+    final GPURenderPassDescriptor descriptor;
+    if (attachment == null) {
+      final created = GPURenderPassColorAttachment(
+        view: target,
+        loadOp: 'clear',
+        storeOp: 'store',
+        clearValue: _clearBlack,
+      );
+      _blitAttachment = created;
+      descriptor = _blitDescriptor = GPURenderPassDescriptor(
+        colorAttachments: [created].toJS,
+      );
+    } else {
+      attachment.view = target;
+      descriptor = _blitDescriptor!;
+    }
     final encoder = device.device.createCommandEncoder();
-    encoder.beginRenderPass(
-        GPURenderPassDescriptor(
-          colorAttachments: [
-            GPURenderPassColorAttachment(
-              view: target,
-              loadOp: 'clear',
-              storeOp: 'store',
-              clearValue: _clearBlack,
-            ),
-          ].toJS,
-        ),
-      )
+    encoder.beginRenderPass(descriptor)
       ..setPipeline(_blitPipeline(targetFormat))
       ..setBindGroup(0, group)
       ..draw(3)
       ..end();
-    device.device.queue.submit([encoder.finish()].toJS);
+    _submit(encoder.finish());
     return _canvas.transferToImageBitmap();
   }
 

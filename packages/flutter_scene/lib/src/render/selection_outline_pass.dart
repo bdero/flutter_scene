@@ -13,7 +13,6 @@ import 'package:flutter_scene/src/render/render_layers.dart';
 import 'package:flutter_scene/src/render/render_scene.dart';
 import 'package:flutter_scene/src/render/resolve_pass.dart';
 import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
@@ -161,7 +160,7 @@ class SelectionOutlinePass extends RenderGraphPass {
       kSelectionMaskBlackboardKey,
     );
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _output)),
     );
@@ -192,7 +191,7 @@ class SelectionOutlinePass extends RenderGraphPass {
     );
 
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
 
     context.blackboard.set(kDisplayColorBlackboardKey, _output);
   }

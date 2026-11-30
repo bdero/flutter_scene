@@ -956,6 +956,33 @@ final RegExp _fullVertexAttrPattern = RegExp(
   r'\bvertex\s*\.\s*(color|normal|world_normal|tangent|world_tangent|uv|uv1)\b',
 );
 
+final RegExp _blockCommentPattern = RegExp(r'/\*[\s\S]*?\*/');
+final RegExp _lineCommentPattern = RegExp(r'//[^\n]*');
+final RegExp _vertexSignaturePattern = RegExp(
+  r'\bvoid\s+Vertex\s*\(\s*inout\s+VertexInputs\s+vertex\s*\)',
+);
+final RegExp _vertexPosWritePattern = RegExp(
+  r'\bvertex\s*\.\s*(?:world_position|position)(?:\s*\.\s*[xyzwrgba]+)?\s*(?:[+\-*/]=|=(?!=))',
+);
+final RegExp _bareVertexRefPattern = RegExp(r'\bvertex\b(?!\s*\.)');
+
+/// Whether [material]'s `vertex { }` hook may modify vertex positions.
+///
+/// When false (the hook only forwards varyings for the fragment stage),
+/// depth and shadow passes can skip the custom vertex shader and use the
+/// engine's position-only / merged depth+velocity shaders instead.
+bool materialVertexDisplacesPosition(FmatMaterial material) {
+  final src = material.vertexSource;
+  if (src == null) return false;
+  final stripped = src
+      .replaceAll(_blockCommentPattern, ' ')
+      .replaceAll(_lineCommentPattern, ' ')
+      .replaceAll(_vertexSignaturePattern, ' ');
+  if (_vertexPosWritePattern.hasMatch(stripped)) return true;
+  if (_bareVertexRefPattern.hasMatch(stripped)) return true;
+  return false;
+}
+
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
 /// shader-bundle entry name. Empty when the material has no `vertex { }` block
 /// (the draw then uses the engine's standard vertex shader for its geometry).
@@ -1388,6 +1415,8 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
       },
     if (materialVertexUsesFullAttributes(material))
       'vertex_needs_full_attributes': true,
+    if (material.hasVertexStage && !materialVertexDisplacesPosition(material))
+      'vertex_displaces_position': false,
     'parameters': [
       for (final p in material.uniformParameters)
         <String, Object?>{

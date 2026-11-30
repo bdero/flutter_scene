@@ -31,6 +31,7 @@ import '../shared/gpu_sample_types.dart';
 import '../shared/shader_library_sources.dart';
 import '../shared/wgsl_bindings.dart'
     show WgslBindingMap, parseWgslDeclarations;
+import '../shared/wgsl_sidecar_index.dart';
 import '../web/_gpu.dart';
 import '../web/bitmap_presentation.dart';
 import 'webgpu_device.dart';

@@ -1514,6 +1514,25 @@ abstract class Geometry {
   VertexBufferDescriptor? _velocityLayoutSource;
   VertexLayoutDescriptor? _velocityLayout;
 
+  /// Layout for the merged depth + velocity prepass: position stream (slot 0)
+  /// plus per-instance current and previous model transforms (slot 1, 128 B).
+  @internal
+  VertexLayoutDescriptor? get depthVelocityLayout {
+    final base = velocityPositionLayout;
+    if (base == null || base.buffers.isEmpty) return null;
+    final first = base.buffers.first;
+    if (identical(first, _depthVelocityLayoutSource)) {
+      return _depthVelocityLayout;
+    }
+    _depthVelocityLayoutSource = first;
+    return _depthVelocityLayout = VertexLayoutDescriptor(
+      buffers: [first, _kInstanceModelAndPreviousTransformBuffer],
+    );
+  }
+
+  VertexBufferDescriptor? _depthVelocityLayoutSource;
+  VertexLayoutDescriptor? _depthVelocityLayout;
+
   /// Assigns the position-only vertex [shader] the depth-style passes (shadow
   /// maps, the depth prepass, the selection mask) draw this geometry with, or
   /// clears it when [shader] is null.
@@ -2420,6 +2439,55 @@ const VertexBufferDescriptor _kInstanceModelTransformBuffer =
           name: 'model_transform_3',
           format: gpu.VertexFormat.float32x4,
           offsetInBytes: 48,
+        ),
+      ],
+    );
+
+/// Instance-rate current and previous model matrices for the merged
+/// depth + velocity prepass (128 bytes/instance).
+const VertexBufferDescriptor _kInstanceModelAndPreviousTransformBuffer =
+    VertexBufferDescriptor(
+      strideInBytes: 128,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'model_transform_0',
+          format: gpu.VertexFormat.float32x4,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_1',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 16,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_2',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 32,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_3',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 48,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_0',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 64,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_1',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 80,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_2',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 96,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_3',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 112,
         ),
       ],
     );

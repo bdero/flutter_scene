@@ -26,13 +26,11 @@ final class NodePoseTarget implements sim.PoseTarget {
   Quaternion get worldRotation =>
       Quaternion.fromRotation(node.globalTransform.getRotation());
 
+  static final Vector3 _unitScale = Vector3(1, 1, 1);
+
   @override
   void setWorldPose(Vector3 translation, Quaternion rotation) {
-    node.globalTransform = Matrix4.compose(
-      translation,
-      rotation,
-      Vector3(1, 1, 1),
-    );
+    node.globalTransform = Matrix4.compose(translation, rotation, _unitScale);
   }
 }
 

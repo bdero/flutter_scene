@@ -547,23 +547,62 @@ class TransientTexturePool {
 /// executes.
 ///
 /// Carries the frame's transient-uniform allocator (shared by all
-/// passes), the [TransientTexturePool], and the [Blackboard]. Each pass
-/// creates and submits its own `gpu.CommandBuffer` — Flutter GPU's
-/// `RenderPass` holds a live command encoder, so a command buffer can
-/// host only one render pass at a time. Scene-specific inputs (camera,
-/// scene root, lights, the final swapchain target) are supplied to
-/// individual passes through their constructors rather than this generic
-/// context.
+/// passes), the [TransientTexturePool], and the [Blackboard]. Steady-state
+/// runs share one `gpu.CommandBuffer` across passes via
+/// [beginCommandBuffer] and [finishCommandBuffer], submitting once at the end
+/// of [RenderGraph.execute] so transient uploads and GPU queue submissions
+/// coalesce. Capture runs (with an observer attached) submit per pass so
+/// pass-boundary copies observe each pass's output.
 class RenderGraphContext {
   RenderGraphContext({
     required this.transientsBuffer,
     required this.texturePool,
     required this.blackboard,
-  });
+    bool batchCommandBuffers = false,
+  }) : _batchCommandBuffers = batchCommandBuffers;
 
   final TransientWriter transientsBuffer;
   final TransientTexturePool texturePool;
   final Blackboard blackboard;
+  final bool _batchCommandBuffers;
+  gpu.CommandBuffer? _sharedCommandBuffer;
+
+  /// Returns a command buffer for the current pass. When batching is active,
+  /// returns the shared frame command buffer; otherwise creates a fresh one.
+  gpu.CommandBuffer beginCommandBuffer() {
+    if (!_batchCommandBuffers) {
+      return gpu.gpuContext.createCommandBuffer();
+    }
+    return _sharedCommandBuffer ??= gpu.gpuContext.createCommandBuffer();
+  }
+
+  /// Finishes a pass's work on [commandBuffer]. Submits immediately unless
+  /// [commandBuffer] is the shared frame buffer (submitted by
+  /// [flushCommandBuffer] at the end of [RenderGraph.execute]).
+  void finishCommandBuffer(
+    gpu.CommandBuffer commandBuffer, {
+    void Function()? onCompleted,
+  }) {
+    if (identical(commandBuffer, _sharedCommandBuffer) && onCompleted == null) {
+      return;
+    }
+    if (identical(commandBuffer, _sharedCommandBuffer)) {
+      _sharedCommandBuffer = null;
+    }
+    rendererSubmissions.submit(commandBuffer, onCompleted: onCompleted);
+  }
+
+  /// Submits the shared frame command buffer early, if one is open.
+  void flushCommandBuffer() {
+    final shared = _sharedCommandBuffer;
+    if (shared == null) return;
+    _sharedCommandBuffer = null;
+    rendererSubmissions.submit(shared);
+  }
+
+  void _discardCommandBuffer() {
+    _sharedCommandBuffer = null;
+  }
 }
 
 /// A single unit of rendering work in a [RenderGraph].
@@ -631,44 +670,55 @@ class RenderGraph {
       blackboard: observer == null
           ? _blackboard
           : _RecordingBlackboard(_blackboard, observer),
+      batchCommandBuffers: observer == null,
     );
     final timeline = RenderStats.timelineEvents;
     final stopwatch = Stopwatch();
-    for (var i = 0; i < _passes.length; i++) {
-      final pass = _passes[i];
-      final passStats = stats == null
-          ? null
-          : RenderPassStats(name: pass.name, indexInGraph: i);
-      if (passStats != null) {
-        stats!.passes.add(passStats);
-        _passStart.copyFrom(activeRenderCounters);
+    var completed = false;
+    try {
+      for (var i = 0; i < _passes.length; i++) {
+        final pass = _passes[i];
+        final passStats = stats == null
+            ? null
+            : RenderPassStats(name: pass.name, indexInGraph: i);
+        if (passStats != null) {
+          stats!.passes.add(passStats);
+          _passStart.copyFrom(activeRenderCounters);
+        }
+        observer?.onPassBegin(pass, i);
+        if (recorder != null) {
+          recorder.clearContext();
+          activeDrawRecorder = recorder;
+        }
+        if (timeline) developer.Timeline.startSync(pass.name);
+        stopwatch
+          ..reset()
+          ..start();
+        try {
+          pass.execute(context);
+        } finally {
+          activeDrawRecorder = null;
+        }
+        stopwatch.stop();
+        if (timeline) developer.Timeline.finishSync();
+        final elapsed = stopwatch.elapsedMicroseconds;
+        // Settle the counters before the observer runs, since a capture copies
+        // textures at the pass boundary and those draws are not the pass's.
+        if (passStats != null) {
+          passStats.cpuMicros = elapsed;
+          passStats.counters.setDelta(_passStart, activeRenderCounters);
+        }
+        observer?.onPassEnd(pass, elapsed);
+        if (profileRendering) {
+          _profile.add(pass.name, elapsed, trackMax: true);
+        }
       }
-      observer?.onPassBegin(pass, i);
-      if (recorder != null) {
-        recorder.clearContext();
-        activeDrawRecorder = recorder;
-      }
-      if (timeline) developer.Timeline.startSync(pass.name);
-      stopwatch
-        ..reset()
-        ..start();
-      try {
-        pass.execute(context);
-      } finally {
-        activeDrawRecorder = null;
-      }
-      stopwatch.stop();
-      if (timeline) developer.Timeline.finishSync();
-      final elapsed = stopwatch.elapsedMicroseconds;
-      // Settle the counters before the observer runs, since a capture copies
-      // textures at the pass boundary and those draws are not the pass's.
-      if (passStats != null) {
-        passStats.cpuMicros = elapsed;
-        passStats.counters.setDelta(_passStart, activeRenderCounters);
-      }
-      observer?.onPassEnd(pass, elapsed);
-      if (profileRendering) {
-        _profile.add(pass.name, elapsed, trackMax: true);
+      completed = true;
+    } finally {
+      if (completed) {
+        context.flushCommandBuffer();
+      } else {
+        context._discardCommandBuffer();
       }
     }
     if (profileRendering) {

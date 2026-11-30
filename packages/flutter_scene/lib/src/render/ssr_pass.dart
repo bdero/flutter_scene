@@ -23,7 +23,6 @@ import 'package:flutter_scene/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
 import 'package:flutter_scene/src/screen_space_reflections.dart';
 import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:vector_math/vector_math.dart';
@@ -162,7 +161,7 @@ class SsrPass extends RenderGraphPass {
     final traceWidth = scaledResolutionDimension(width, scale);
     final traceHeight = scaledResolutionDimension(height, scale);
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
 
     // When tracing at reduced resolution, march and denoise against a
     // trace-resolution depth-normal texture so ray-march taps stay cache-warm
@@ -457,7 +456,7 @@ class SsrPass extends RenderGraphPass {
       cubeShader: useCubeComposite,
     );
     drawCompat(compositePass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
 
     context.texturePool.releaseScoped(reflection);
     context.texturePool.releaseScoped(resolvedReflection);

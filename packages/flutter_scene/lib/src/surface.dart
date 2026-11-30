@@ -181,9 +181,11 @@ class _SizedTargets {
   final Size size;
   final gpu.PixelFormat? format;
   final int mipLevelCount;
-  final TransientTexturePool pool = TransientTexturePool(
-    framesInFlight: Surface._maxFramesInFlight,
-  );
+  // Transient render targets are written and consumed strictly inside one
+  // frame on the GPU's FIFO queue (never presented or read as cross-frame
+  // temporal history), so one physical slot per descriptor is sufficient and
+  // halves peak VRAM vs duplicating every attachment across swapchain frames.
+  final TransientTexturePool pool = TransientTexturePool(framesInFlight: 1);
   final List<gpu.Texture> swapchainColors = [];
   int cursor = 0;
 

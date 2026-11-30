@@ -359,6 +359,14 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_velocity.frag"
   },
+  "DepthVelocityUnskinnedVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_depth_velocity_unskinned.vert"
+  },
+  "LinearDepthVelocityFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_linear_depth_velocity.frag"
+  },
   "TaaFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_taa.frag"

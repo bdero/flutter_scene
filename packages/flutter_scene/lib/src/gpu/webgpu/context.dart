@@ -7,8 +7,12 @@ final class _WebGpuContext extends GpuContext {
   final WebGpuDevice device;
 
   late final _SamplerCache samplers = _SamplerCache(device);
-  late final _MipGenerator mipGenerator = _MipGenerator(device);
-  late final WebGpuPresenter presenter = WebGpuPresenter(device);
+  late final _MipGenerator mipGenerator = _MipGenerator(this);
+  late final WebGpuPresenter presenter = WebGpuPresenter(
+    device,
+    submitBuffer: (commandBuffer) =>
+        flushPendingSubmits(trailing: commandBuffer),
+  );
 
   /// Whether 32-bit float targets blend, and filter when sampled.
   late final bool float32Blendable = device.hasFeature('float32-blendable');
@@ -151,6 +155,91 @@ final class _WebGpuContext extends GpuContext {
     );
   }();
 
+  /// Scratch word storage for ByteData uploads on dart2wasm, avoiding a fresh
+  /// Uint32List allocation on every write up to [_kMaxUploadScratchWords].
+  static const int _kMaxUploadScratchWords = 65536;
+  Uint32List _uploadScratchWords = Uint32List(1024);
+  ByteData? _uploadScratchByteData;
+
+  /// Copies [source] into a 4-byte-aligned word list JS can take as is,
+  /// reusing scratch storage for bounded writes.
+  JSObject copyTypedDataToJs(TypedData source, {bool padTo4 = false}) {
+    final length = source.lengthInBytes;
+    if (!kIsWasm && (!padTo4 || (length & 3) == 0)) {
+      return source.buffer.asUint8List(source.offsetInBytes, length).toJS;
+    }
+    final wordCount = (length + 3) >> 2;
+    if (wordCount <= _kMaxUploadScratchWords) {
+      if (_uploadScratchWords.length < wordCount) {
+        var next = _uploadScratchWords.length;
+        while (next < wordCount) {
+          next <<= 1;
+        }
+        if (next > _kMaxUploadScratchWords) next = _kMaxUploadScratchWords;
+        _uploadScratchWords = Uint32List(next);
+        _uploadScratchByteData = null;
+      }
+      final scratch = _uploadScratchWords;
+      // Zero the trailing partial word if length is not 4-byte aligned.
+      if ((length & 3) != 0) {
+        scratch[wordCount - 1] = 0;
+      }
+      if (kIsWasm) {
+        final byteData = _uploadScratchByteData ??= ByteData.sublistView(
+          scratch,
+        );
+        _WebGpuDeviceBuffer._copyWords(scratch, byteData, 0, source, length);
+      } else {
+        scratch.buffer.asUint8List().setRange(
+          0,
+          length,
+          source.buffer.asUint8List(source.offsetInBytes, length),
+        );
+      }
+      return Uint32List.sublistView(scratch, 0, wordCount).toJS;
+    }
+    final words = Uint32List(wordCount);
+    if (kIsWasm) {
+      _WebGpuDeviceBuffer._copyWords(
+        words,
+        ByteData.sublistView(words),
+        0,
+        source,
+        length,
+      );
+    } else {
+      words.buffer.asUint8List().setRange(
+        0,
+        length,
+        source.buffer.asUint8List(source.offsetInBytes, length),
+      );
+    }
+    return words.toJS;
+  }
+
+  /// Reusable JS attachment and descriptor dictionaries for steady-state 1-
+  /// and 2-color render passes. Separate slots hold with/without optional
+  /// WebIDL fields so a non-nullable member is never written as null.
+  final List<GPUColorDict> _clearColors = [
+    GPUColorDict(r: 0, g: 0, b: 0, a: 0),
+    GPUColorDict(r: 0, g: 0, b: 0, a: 0),
+  ];
+  final List<GPURenderPassColorAttachment?> _plainColorAttachments = [
+    null,
+    null,
+  ];
+  final List<GPURenderPassColorAttachment?> _resolveColorAttachments = [
+    null,
+    null,
+  ];
+  JSArray<GPURenderPassColorAttachment>? _oneColorArray;
+  JSArray<GPURenderPassColorAttachment>? _twoColorArray;
+  GPURenderPassDepthStencilAttachment? _depthStencilAttachment;
+  GPURenderPassDepthStencilAttachment? _depthOnlyAttachment;
+  GPURenderPassDepthStencilAttachment? _stencilOnlyAttachment;
+  GPURenderPassDescriptor? _passDescriptorNoDepth;
+  GPURenderPassDescriptor? _passDescriptorWithDepth;
+
   @override
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes) =>
       _WebGpuDeviceBuffer._(
@@ -162,9 +251,11 @@ final class _WebGpuContext extends GpuContext {
 
   @override
   DeviceBuffer createDeviceBufferWithCopy(ByteData data) {
-    final buffer = createDeviceBuffer(
+    final buffer = _WebGpuDeviceBuffer._(
+      this,
       StorageMode.hostVisible,
       data.lengthInBytes,
+      shadowed: false,
     );
     buffer.overwrite(data);
     return buffer;
@@ -253,6 +344,42 @@ final class _WebGpuContext extends GpuContext {
     ]);
   }
 
+  final List<GPUCommandBuffer> _pendingSubmits = [];
+  bool _submitFlushScheduled = false;
+
+  /// Queues [commandBuffer] for submission. Consecutive command buffers
+  /// coalesce into one `queue.submit` call, flushing automatically before any
+  /// queue write, readback, present blit, or end of the current microtask turn.
+  void enqueueCommandBuffer(GPUCommandBuffer commandBuffer) {
+    _pendingSubmits.add(commandBuffer);
+    if (_submitFlushScheduled) return;
+    _submitFlushScheduled = true;
+    scheduleMicrotask(() {
+      _submitFlushScheduled = false;
+      flushPendingSubmits();
+    });
+  }
+
+  /// Submits all queued command buffers (plus an optional [trailing] buffer)
+  /// in one `queue.submit` call.
+  void flushPendingSubmits({GPUCommandBuffer? trailing}) {
+    if (_pendingSubmits.isEmpty) {
+      if (trailing != null) {
+        device.device.queue.submit([trailing].toJS);
+      }
+      return;
+    }
+    if (trailing != null) {
+      _pendingSubmits.add(trailing);
+    }
+    try {
+      // Submit before clearing: on JS/DDC, List.toJS aliases the Dart list.
+      device.device.queue.submit(_pendingSubmits.toJS);
+    } finally {
+      _pendingSubmits.clear();
+    }
+  }
+
   final List<CompletionCallback> _pendingCallbacks = [];
 
   /// Coalesces completion callbacks from synchronous `queue.submit` calls
@@ -262,6 +389,7 @@ final class _WebGpuContext extends GpuContext {
     _pendingCallbacks.add(callback);
     if (!firstInTurn) return;
     scheduleMicrotask(() {
+      flushPendingSubmits();
       final batch = _pendingCallbacks.toList(growable: false);
       _pendingCallbacks.clear();
       device.device.queue.onSubmittedWorkDone().toDart.then(

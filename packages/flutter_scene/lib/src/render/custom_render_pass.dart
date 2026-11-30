@@ -175,7 +175,7 @@ void generateTextureMipmaps(
   // Copy base mip 0 at 1:1 into a single-mip staging target so level 1's
   // half-res downsample never computes implicit LOD 1 against uninitialized
   // mip levels of [texture].
-  var srcTexture = pool.acquire(
+  var srcTexture = pool.acquireScoped(
     TransientTextureDescriptor.color(
       width: srcWidth,
       height: srcHeight,
@@ -188,7 +188,7 @@ void generateTextureMipmaps(
   for (var level = 1; level < mipCount; level++) {
     final dstWidth = math.max(1, srcWidth >> 1);
     final dstHeight = math.max(1, srcHeight >> 1);
-    final staged = pool.acquire(
+    final staged = pool.acquireScoped(
       TransientTextureDescriptor.color(
         width: dstWidth,
         height: dstHeight,
@@ -197,12 +197,14 @@ void generateTextureMipmaps(
       ),
     );
     encodeCopy(srcTexture, staged);
+    pool.releaseScoped(srcTexture);
     encodeCopy(staged, texture, mipLevel: level);
 
     srcTexture = staged;
     srcWidth = dstWidth;
     srcHeight = dstHeight;
   }
+  pool.releaseScoped(srcTexture);
   rendererSubmissions.submit(cmd);
 }
 
@@ -1036,7 +1038,7 @@ class RenderPassContext {
         ? gpu.RenderTarget.singleColor(attachments.first)
         : gpu.RenderTarget(colorAttachments: attachments);
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = _context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(renderTarget);
     renderPass.bindPipeline(resolvePipeline(_vertexShader, fragmentShader));
     if (blendState != null) {
@@ -1095,7 +1097,7 @@ class RenderPassContext {
     }
 
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    _context.finishCommandBuffer(commandBuffer);
 
     if (isChainPass) {
       _wrote = true;
@@ -1141,7 +1143,7 @@ class RenderPassContext {
   /// dispatches and downstream render passes.
   void dispatchComputeBatch(List<ComputeDispatch> dispatches) {
     if (dispatches.isEmpty) return;
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = _context.beginCommandBuffer();
     final pass = gpu.createComputePass(commandBuffer);
     for (final job in dispatches) {
       final shader = job.pipeline.shader;
@@ -1183,7 +1185,7 @@ class RenderPassContext {
       }
     }
     pass.end();
-    rendererSubmissions.submit(commandBuffer);
+    _context.finishCommandBuffer(commandBuffer);
   }
 }
 

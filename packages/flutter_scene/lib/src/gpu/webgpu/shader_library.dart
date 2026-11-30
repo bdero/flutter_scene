@@ -414,36 +414,47 @@ final class _WebGpuUniformSlot extends UniformSlot {
 }
 
 final class _WebGpuShaderLibrary extends ShaderLibrary {
-  _WebGpuShaderLibrary._(this._device, this._entries, this._live);
+  _WebGpuShaderLibrary._(this._device, this._index, this._live);
 
   final GPUDevice _device;
-  final Map<String, Map> _entries;
+  final WgslSidecarIndex _index;
   final Map<String, WeakReference<_WebGpuShader>>? _live;
   final Map<String, _WebGpuShader> _shaders = {};
 
-  /// Live shaders by the asset they came from, for hot reload.
+  /// Live shaders by the asset they came from, for debug hot reload.
   static final Map<String, Map<String, WeakReference<_WebGpuShader>>>
   _shadersByAsset = {};
 
-  /// The sidecar entries of each loaded asset, which hot reload replaces so a
-  /// shader first looked up after it compiles the new source.
-  static final Map<String, Map<String, Map>> _entriesByAsset = {};
+  /// Sidecar indexes by asset key so debug hot reload can replace them.
+  static final Map<String, WgslSidecarIndex> _indexesByAsset = {};
 
   @override
   Shader? operator [](String shaderName) =>
       _shaders[shaderName] ?? _compiled(shaderName);
 
   _WebGpuShader? _compiled(String name) {
-    final entry = _entries[name];
+    final entry = _index.decodeEntry(name, evict: !kDebugMode);
     if (entry == null) return null;
     final shader = _WebGpuShader(switch (entry['stage']) {
       'fragment' => ShaderStage.fragment,
       'compute' => null,
       _ => ShaderStage.vertex,
-    }).._compile(_device, name, entry.cast<String, Object?>());
+    }).._compile(_device, name, entry);
     _live?[name] = WeakReference(shader);
     return _shaders[name] = shader;
   }
+
+  /// Indexes [sidecarBytes]; each shader decodes and compiles on first lookup.
+  static _WebGpuShaderLibrary fromSidecarBytes(
+    GPUDevice device,
+    Uint8List sidecarBytes, {
+    required String source,
+    Map<String, WeakReference<_WebGpuShader>>? live,
+  }) => _WebGpuShaderLibrary._(
+    device,
+    WgslSidecarIndex.fromUtf8(sidecarBytes, source: source),
+    live,
+  );
 
   /// The shaders of [sidecarJson]; each compiles when it is first looked up.
   /// Hot reload tracks them in [live].
@@ -452,39 +463,22 @@ final class _WebGpuShaderLibrary extends ShaderLibrary {
     String sidecarJson, {
     required String source,
     Map<String, WeakReference<_WebGpuShader>>? live,
-  }) {
-    final sidecar = _checkedSidecar(sidecarJson, source: source);
-    return _WebGpuShaderLibrary._(
-      device,
-      Map.of((sidecar['shaders']! as Map).cast<String, Map>()),
-      live,
-    );
-  }
-
-  static Map<String, Object?> _checkedSidecar(
-    String sidecarJson, {
-    required String source,
-  }) {
-    final sidecar = (jsonDecode(sidecarJson) as Map).cast<String, Object?>();
-    final format = sidecar['format'];
-    if (format != 2) {
-      throw StateError(
-        'The WGSL sidecar for "$source" has format $format; this build reads '
-        'format 2. Rebuild so the hook rewrites it.',
-      );
-    }
-    return sidecar;
-  }
+  }) => _WebGpuShaderLibrary._(
+    device,
+    WgslSidecarIndex.fromJsonString(sidecarJson, source: source),
+    live,
+  );
 }
 
 /// Where a bundle's WGSL sidecar is served from.
 String _sidecarKeyFor(String bundleKey) => '$bundleKey.wgsl.json';
 
-/// The sidecar of the bundle at [assetKey]. WebGPU compiles from the sidecar
-/// alone, so the bundle itself is never fetched.
-Future<String> _loadSidecar(String assetKey) async {
+/// The raw UTF-8 sidecar bytes of the bundle at [assetKey]. WebGPU compiles
+/// from the sidecar alone, so the bundle itself is never fetched.
+Future<Uint8List> _loadSidecarBytes(String assetKey) async {
   try {
-    return await loadGeneratedAssetString(_sidecarKeyFor(assetKey));
+    final data = await loadGeneratedAsset(_sidecarKeyFor(assetKey));
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   } on FlutterError {
     throw StateError(
       'The shader bundle "$assetKey" has no WGSL sidecar, which the WebGPU '
@@ -500,16 +494,18 @@ Future<ShaderLibrary?> _loadShaderLibraryAsync(
   _WebGpuContext context,
   String assetKey,
 ) async {
-  final sidecar = await _loadSidecar(assetKey);
-  final live = <String, WeakReference<_WebGpuShader>>{};
-  final library = _WebGpuShaderLibrary.fromSidecar(
+  final sidecarBytes = await _loadSidecarBytes(assetKey);
+  final live = kDebugMode ? <String, WeakReference<_WebGpuShader>>{} : null;
+  final library = _WebGpuShaderLibrary.fromSidecarBytes(
     context.device.device,
-    sidecar,
+    sidecarBytes,
     source: assetKey,
     live: live,
   );
-  _WebGpuShaderLibrary._shadersByAsset[assetKey] = live;
-  _WebGpuShaderLibrary._entriesByAsset[assetKey] = library._entries;
+  if (kDebugMode) {
+    _WebGpuShaderLibrary._shadersByAsset[assetKey] = live!;
+    _WebGpuShaderLibrary._indexesByAsset[assetKey] = library._index;
+  }
   registerShaderLibrarySource(library, ShaderLibrarySource(assetKey: assetKey));
   return library;
 }
@@ -530,23 +526,16 @@ Future<void> _reinitializeShaderLibraryAsync(
   // A library whose shaders were never looked up still tracks into [tracked],
   // so it stays registered even when empty.
   tracked.removeWhere((_, shader) => shader.target == null);
-  final sidecar = _WebGpuShaderLibrary._checkedSidecar(
-    await _loadSidecar(assetKey),
+  final next = WgslSidecarIndex.fromUtf8(
+    await _loadSidecarBytes(assetKey),
     source: assetKey,
   );
-  final entries = (sidecar['shaders']! as Map).cast<String, Map>();
-  _WebGpuShaderLibrary._entriesByAsset[assetKey]
-    ?..clear()
-    ..addAll(entries);
+  _WebGpuShaderLibrary._indexesByAsset[assetKey]?.replaceWith(next);
   for (final MapEntry(:key, :value) in tracked.entries) {
-    final entry = entries[key];
+    final entry = next.decodeEntry(key);
     final shader = value.target;
     if (entry == null || shader == null) continue;
-    await shader._populate(
-      context.device.device,
-      key,
-      entry.cast<String, Object?>(),
-    );
+    await shader._populate(context.device.device, key, entry);
   }
 }
 
@@ -576,18 +565,13 @@ Future<void> webGpuReloadShaderLibrary(
   String sidecarJson,
 ) async {
   final device = (gpuContext as _WebGpuContext).device.device;
-  final sidecar = _WebGpuShaderLibrary._checkedSidecar(
-    sidecarJson,
-    source: 'test',
-  );
-  final entries = (sidecar['shaders']! as Map).cast<String, Map>();
-  (library as _WebGpuShaderLibrary)._entries
-    ..clear()
-    ..addAll(entries);
-  for (final MapEntry(:key, :value) in library._shaders.entries) {
-    final entry = entries[key];
+  final next = WgslSidecarIndex.fromJsonString(sidecarJson, source: 'test');
+  final webGpuLibrary = library as _WebGpuShaderLibrary;
+  webGpuLibrary._index.replaceWith(next);
+  for (final MapEntry(:key, :value) in webGpuLibrary._shaders.entries) {
+    final entry = next.decodeEntry(key);
     if (entry != null) {
-      await value._populate(device, key, entry.cast<String, Object?>());
+      await value._populate(device, key, entry);
     }
   }
 }

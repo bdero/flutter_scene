@@ -37,6 +37,10 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
 
   // Tracks each body so interpolatePoses can write back dynamic poses.
   final Map<int, _BodyRecord> _bodies = {};
+  final List<_BodyRecord> _dynamicBodies = [];
+  final Vector3 _syncedGravity = Vector3(double.nan, double.nan, double.nan);
+  final Vector3 _interpTranslation = Vector3.zero();
+  final Quaternion _interpRotation = Quaternion.identity();
 
   // Maps a collider handle to its box3d shape for mutation and teardown,
   // and to its owning body handle.
@@ -88,8 +92,12 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     // TODO(box3d-mass-override): additionalMass is stored but not pushed;
     // box3d derives mass from shape densities and the package exposes no
     // explicit mass setter.
-    _bodies[body.handle] = _BodyRecord(body, target, type)
+    final record = _BodyRecord(body, target, type)
       ..additionalMass = additionalMass;
+    _bodies[body.handle] = record;
+    if (type == BodyType.dynamic_) {
+      _dynamicBodies.add(record);
+    }
     return body.handle;
   }
 
@@ -97,6 +105,9 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   void destroyBody(int bodyHandle) {
     final record = _bodies.remove(bodyHandle);
     if (record == null) return;
+    if (record.type == BodyType.dynamic_) {
+      _dynamicBodies.remove(record);
+    }
     // box3d cascades body destruction to its shapes.
     for (final shapeHandle in record.shapeHandles) {
       _shapes.remove(shapeHandle);
@@ -109,7 +120,14 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   @override
   void setBodyKind(int bodyHandle, BodyType type) {
     final record = _record(bodyHandle);
+    final wasDynamic = record.type == BodyType.dynamic_;
+    final isDynamic = type == BodyType.dynamic_;
     record.type = type;
+    if (wasDynamic && !isDynamic) {
+      _dynamicBodies.remove(record);
+    } else if (!wasDynamic && isDynamic) {
+      _dynamicBodies.add(record);
+    }
     record.body.type = _kind(type);
     // Resync so a body becoming dynamic does not interpolate from a pose
     // captured at creation.
@@ -803,10 +821,31 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
 
   @override
   void step(double fixedDt) {
-    _world.gravity = gravity;
+    final g = gravity;
+    if (g.x != _syncedGravity.x ||
+        g.y != _syncedGravity.y ||
+        g.z != _syncedGravity.z) {
+      _world.gravity = g;
+      _syncedGravity.setFrom(g);
+    }
     _world.step(fixedDt);
-    for (final record in _bodies.values) {
-      if (record.type != BodyType.dynamic_) continue;
+    // TODO(box3d-batch-poses): package:box3d 0.1.2 only exposes per-body
+    // getters; once it offers a bulk dynamic-pose buffer read, pull all
+    // awake bodies in one Wasm/FFI crossing instead of per-body calls.
+    for (var i = 0; i < _dynamicBodies.length; i++) {
+      final record = _dynamicBodies[i];
+      if (!record.body.isAwake) {
+        if (record.settled) continue;
+        record.prevTranslation.setFrom(record.currTranslation);
+        record.prevRotation.setFrom(record.currRotation);
+        record.currTranslation.setFrom(record.body.position);
+        record.currRotation.setFrom(record.body.rotation);
+        record.settled = true;
+        record.needsFinalSync = true;
+        continue;
+      }
+      record.settled = false;
+      record.needsFinalSync = false;
       record.prevTranslation.setFrom(record.currTranslation);
       record.prevRotation.setFrom(record.currRotation);
       record.currTranslation.setFrom(record.body.position);
@@ -817,18 +856,23 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
 
   @override
   void interpolatePoses(double alpha) {
-    final t = Vector3.zero();
-    for (final record in _bodies.values) {
-      if (record.type != BodyType.dynamic_) continue;
+    final t = _interpTranslation;
+    final q = _interpRotation;
+    for (var i = 0; i < _dynamicBodies.length; i++) {
+      final record = _dynamicBodies[i];
+      if (record.settled) {
+        if (!record.needsFinalSync) continue;
+        record.needsFinalSync = false;
+        record.target.setWorldPose(record.currTranslation, record.currRotation);
+        continue;
+      }
       t
         ..setFrom(record.currTranslation)
         ..sub(record.prevTranslation)
         ..scale(alpha)
         ..add(record.prevTranslation);
-      record.target.setWorldPose(
-        t,
-        _slerp(record.prevRotation, record.currRotation, alpha),
-      );
+      _slerpInto(record.prevRotation, record.currRotation, alpha, q);
+      record.target.setWorldPose(t, q);
     }
   }
 
@@ -881,6 +925,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   void dispose() {
     _events.close();
     _bodies.clear();
+    _dynamicBodies.clear();
     _shapes.clear();
     _shapeOwners.clear();
     _triggerShapes.clear();
@@ -890,16 +935,36 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
 }
 
 class _BodyRecord {
-  _BodyRecord(this.body, this.target, this.type)
-    : prevTranslation = body.position,
-      currTranslation = body.position,
-      prevRotation = body.rotation,
-      currRotation = body.rotation;
+  factory _BodyRecord(b3.Box3dBody body, PoseTarget target, BodyType type) {
+    final pos = body.position;
+    final rot = body.rotation;
+    return _BodyRecord._(
+      body,
+      target,
+      type,
+      pos.clone(),
+      pos,
+      rot.clone(),
+      rot,
+    );
+  }
+
+  _BodyRecord._(
+    this.body,
+    this.target,
+    this.type,
+    this.prevTranslation,
+    this.currTranslation,
+    this.prevRotation,
+    this.currRotation,
+  );
 
   final b3.Box3dBody body;
   final PoseTarget target;
   BodyType type;
   double? additionalMass;
+  bool settled = false;
+  bool needsFinalSync = false;
   final List<int> shapeHandles = [];
   final Vector3 prevTranslation;
   final Vector3 currTranslation;
@@ -908,16 +973,20 @@ class _BodyRecord {
 
   // Snaps the interpolation window to the body's current pose.
   void resyncPoses() {
-    prevTranslation.setFrom(body.position);
-    currTranslation.setFrom(body.position);
-    prevRotation.setFrom(body.rotation);
-    currRotation.setFrom(body.rotation);
+    final pos = body.position;
+    final rot = body.rotation;
+    prevTranslation.setFrom(pos);
+    currTranslation.setFrom(pos);
+    prevRotation.setFrom(rot);
+    currRotation.setFrom(rot);
+    settled = false;
+    needsFinalSync = false;
   }
 }
 
-/// Shortest-arc quaternion slerp between [a] and [b] by [t], falling back
-/// to normalized-lerp when the rotations are nearly identical.
-Quaternion _slerp(Quaternion a, Quaternion b, double t) {
+/// Shortest-arc quaternion slerp between [a] and [b] by [t], written into
+/// [out] to avoid per-body allocations on the hot path.
+void _slerpInto(Quaternion a, Quaternion b, double t, Quaternion out) {
   var bx = b.x, by = b.y, bz = b.z, bw = b.w;
   var dot = a.x * bx + a.y * by + a.z * bz + a.w * bw;
   if (dot < 0) {
@@ -928,12 +997,15 @@ Quaternion _slerp(Quaternion a, Quaternion b, double t) {
     dot = -dot;
   }
   if (dot > 0.9995) {
-    return Quaternion(
-      a.x + t * (bx - a.x),
-      a.y + t * (by - a.y),
-      a.z + t * (bz - a.z),
-      a.w + t * (bw - a.w),
-    )..normalize();
+    out
+      ..setValues(
+        a.x + t * (bx - a.x),
+        a.y + t * (by - a.y),
+        a.z + t * (bz - a.z),
+        a.w + t * (bw - a.w),
+      )
+      ..normalize();
+    return;
   }
   final theta0 = math.acos(dot.clamp(-1.0, 1.0));
   final theta = theta0 * t;
@@ -941,7 +1013,7 @@ Quaternion _slerp(Quaternion a, Quaternion b, double t) {
   final sinTheta0 = math.sin(theta0);
   final s0 = math.cos(theta) - dot * sinTheta / sinTheta0;
   final s1 = sinTheta / sinTheta0;
-  return Quaternion(
+  out.setValues(
     a.x * s0 + bx * s1,
     a.y * s0 + by * s1,
     a.z * s0 + bz * s1,

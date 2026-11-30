@@ -276,6 +276,11 @@ extension type GPURenderPassDescriptor._(JSObject _) implements JSObject {
     JSArray<GPURenderPassColorAttachment> colorAttachments,
     GPURenderPassDepthStencilAttachment depthStencilAttachment,
   });
+
+  external set colorAttachments(JSArray<GPURenderPassColorAttachment> value);
+  external set depthStencilAttachment(
+    GPURenderPassDepthStencilAttachment value,
+  );
 }
 
 extension type GPURenderPassColorAttachment._(JSObject _) implements JSObject {
@@ -286,6 +291,12 @@ extension type GPURenderPassColorAttachment._(JSObject _) implements JSObject {
     String loadOp,
     String storeOp,
   });
+
+  external set view(GPUTextureView value);
+  external set resolveTarget(GPUTextureView value);
+  external set clearValue(GPUColorDict value);
+  external set loadOp(String value);
+  external set storeOp(String value);
 }
 
 extension type GPURenderPassDepthStencilAttachment._(JSObject _)
@@ -299,6 +310,14 @@ extension type GPURenderPassDepthStencilAttachment._(JSObject _)
     String stencilStoreOp,
     int stencilClearValue,
   });
+
+  external set view(GPUTextureView value);
+  external set depthLoadOp(String value);
+  external set depthStoreOp(String value);
+  external set depthClearValue(double value);
+  external set stencilLoadOp(String value);
+  external set stencilStoreOp(String value);
+  external set stencilClearValue(int value);
 }
 
 extension type GPUTextureViewDescriptor._(JSObject _) implements JSObject {
@@ -322,6 +341,11 @@ extension type GPUBufferBinding._(JSObject _) implements JSObject {
 
 extension type GPUColorDict._(JSObject _) implements JSObject {
   external factory GPUColorDict({double r, double g, double b, double a});
+
+  external set r(double value);
+  external set g(double value);
+  external set b(double value);
+  external set a(double value);
 }
 
 extension type GPUTexture._(JSObject _) implements JSObject {

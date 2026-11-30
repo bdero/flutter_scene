@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
@@ -51,7 +50,7 @@ class SceneColorBlitPass extends RenderGraphPass {
     final input = context.blackboard.require<gpu.Texture>(
       kSceneColorBlackboardKey,
     );
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _output)),
     );
@@ -64,6 +63,6 @@ class SceneColorBlitPass extends RenderGraphPass {
       sampler: _nearestClamp,
     );
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
   }
 }
