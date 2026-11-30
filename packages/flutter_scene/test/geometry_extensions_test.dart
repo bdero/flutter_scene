@@ -191,17 +191,54 @@ void main() {
       _expectOutwardWinding(smooth);
     });
 
-    test('arc-length V increases monotonically along uneven profiles', () {
-      final profile = <Vector2>[
-        Vector2(1.0, 0.0),
-        Vector2(1.0, 0.1),
-        Vector2(1.0, 1.0),
-      ];
-      final data = MeshData.lathe(profile, segments: 8, creaseAngle: null);
-      // Row 1 is at y = 0.1 of total height 1.0, so V should be ~0.1 (not 0.5).
-      final cols = 9;
-      expect(data.texCoords![cols * 2 + 1], closeTo(0.1, 1e-5));
-    });
+    test(
+      'arc-length V decreases from 1 at bottom to 0 at top with matching tangent handedness',
+      () {
+        final profile = <Vector2>[
+          Vector2(1.0, 0.0),
+          Vector2(1.0, 0.1),
+          Vector2(1.0, 1.0),
+        ];
+        final data = MeshData.lathe(
+          profile,
+          segments: 8,
+          creaseAngle: null,
+          capStart: true,
+          capEnd: true,
+        );
+        // Row 1 is at y = 0.1 of total height 1.0, so V is ~0.9 (v=0 at top, v=1 at bottom).
+        final cols = 9;
+        expect(data.texCoords![cols * 2 + 1], closeTo(0.9, 1e-5));
+
+        // Verify bitangent cross(N, T) * w aligns with -dP/dv (engine convention)
+        // on both side and caps.
+        final p = data.positions;
+        final n = data.normals!;
+        final uv = data.texCoords!;
+        final t = data.tangents!;
+        final idx = data.indices!;
+        for (var tri = 0; tri < idx.length; tri += 3) {
+          final i0 = idx[tri];
+          final i1 = idx[tri + 1];
+          final i2 = idx[tri + 2];
+          final p0 = Vector3(p[i0 * 3], p[i0 * 3 + 1], p[i0 * 3 + 2]);
+          final p1 = Vector3(p[i1 * 3], p[i1 * 3 + 1], p[i1 * 3 + 2]);
+          final p2 = Vector3(p[i2 * 3], p[i2 * 3 + 1], p[i2 * 3 + 2]);
+          final du1 = uv[i1 * 2] - uv[i0 * 2];
+          final dv1 = uv[i1 * 2 + 1] - uv[i0 * 2 + 1];
+          final du2 = uv[i2 * 2] - uv[i0 * 2];
+          final dv2 = uv[i2 * 2 + 1] - uv[i0 * 2 + 1];
+          final det = du1 * dv2 - du2 * dv1;
+          if (det.abs() < 1e-6) continue;
+          final dPdv = ((p2 - p0) * du1 - (p1 - p0) * du2) / det;
+          if (dPdv.length2 < 1e-8) continue;
+          final nv = Vector3(n[i0 * 3], n[i0 * 3 + 1], n[i0 * 3 + 2]);
+          final tv = Vector3(t[i0 * 4], t[i0 * 4 + 1], t[i0 * 4 + 2]);
+          final bv = nv.cross(tv) * t[i0 * 4 + 3];
+          expect(bv.dot(-dPdv.normalized()), greaterThan(0.5));
+        }
+      },
+    );
 
     test(
       'area-weights smooth normals so wide flat washers stay flat next to tiny chamfers',
@@ -401,6 +438,10 @@ void main() {
               .distanceTo(loop.positionAtDistance(2.0)),
           closeTo(0, 1e-5),
         );
+        final f0 = loop.frameAt(0.0);
+        final f1 = loop.frameAt(1.0);
+        expect(f0.tangent.dot(f1.tangent), closeTo(1.0, 1e-5));
+        expect(f0.normal.dot(f1.normal), closeTo(1.0, 1e-5));
       },
     );
 
@@ -490,34 +531,50 @@ void main() {
       },
     );
 
-    test('updateInstanceRange coalesces dirty ranges accurately', () {
-      final quad = MeshData(
-        positions: Float32List.fromList([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        vertexCount: 3,
-        indices: [0, 1, 2],
-      );
-      final instanced = InstancedMesh(
-        geometry: _FakeGeometry(quad),
-        material: _FakeMaterial(),
-      );
-      for (var i = 0; i < 500; i++) {
-        instanced.addInstance(Matrix4.identity());
-      }
-      // Initial addInstance marks full dirty.
-      expect(instanced.consumeDirtyRanges(), isNull);
+    test(
+      'updateInstanceRange coalesces dirty ranges accurately across multiple consumers',
+      () {
+        final quad = MeshData(
+          positions: Float32List.fromList([0, 0, 0, 1, 0, 0, 0, 1, 0]),
+          vertexCount: 3,
+          indices: [0, 1, 2],
+        );
+        final instanced = InstancedMesh(
+          geometry: _FakeGeometry(quad),
+          material: _FakeMaterial(),
+        );
+        for (var i = 0; i < 600; i++) {
+          instanced.addInstance(Matrix4.identity());
+        }
+        // Initial full sync sees null (full upload required).
+        expect(instanced.dirtyRangesSince(0), isNull);
+        var consumerA = instanced.revision;
+        var consumerB = instanced.revision;
 
-      instanced.updateInstanceRange(10, 5, (i, m) {
-        m.setTranslationRaw(i.toDouble(), 0, 0);
-      });
-      instanced.updateInstanceRange(300, 3, (i, m) {
-        m.setTranslationRaw(i.toDouble(), 0, 0);
-      });
-      final ranges = instanced.consumeDirtyRanges();
-      expect(ranges, isNotNull);
-      expect(ranges, hasLength(2));
-      expect(ranges![0], (start: 10, end: 15));
-      expect(ranges[1], (start: 300, end: 303));
-      expect(instanced.consumeDirtyRanges(), isEmpty);
-    });
+        // Disjoint ranges and a third range within mergeGap of the first merge
+        // into the first without dropping the second.
+        instanced.updateInstanceRange(0, 10, (i, m) {
+          m.setTranslationRaw(i.toDouble(), 0, 0);
+        });
+        instanced.updateInstanceRange(500, 10, (i, m) {
+          m.setTranslationRaw(i.toDouble(), 0, 0);
+        });
+        instanced.updateInstanceRange(60, 10, (i, m) {
+          m.setTranslationRaw(i.toDouble(), 0, 0);
+        });
+
+        final rangesA = instanced.dirtyRangesSince(consumerA);
+        expect(rangesA, isNotNull);
+        expect(rangesA, hasLength(2));
+        expect(rangesA![0], (start: 0, end: 70));
+        expect(rangesA[1], (start: 500, end: 510));
+        consumerA = instanced.revision;
+        expect(instanced.dirtyRangesSince(consumerA), isEmpty);
+
+        // Second consumer sharing the same InstancedMesh still receives the update.
+        final rangesB = instanced.dirtyRangesSince(consumerB);
+        expect(rangesB, equals(rangesA));
+      },
+    );
   });
 }

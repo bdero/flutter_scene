@@ -28,7 +28,7 @@ import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/render/bvh.dart';
 import 'package:flutter_scene/src/render/custom_render_pass.dart';
 import 'package:flutter_scene/src/render/instance_packing.dart'
-    show invalidateRetainedInstanceData;
+    show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
 import 'package:flutter_scene/src/mesh_draw.dart';
 import 'package:flutter_scene/src/render/lod.dart';
 import 'package:flutter_scene/src/render/render_layers.dart';
@@ -377,10 +377,12 @@ class RenderItem {
       packedWinding[i] = windingFlipped != instanceFlipped ? 1 : 0;
     }
 
-    if (dirtyRanges != null &&
+    final incremental =
+        dirtyRanges != null &&
         boundsSameLayout &&
         dataSameLayout &&
-        windingSameLayout) {
+        windingSameLayout;
+    if (incremental) {
       for (final range in dirtyRanges) {
         final start = range.start < 0 ? 0 : range.start;
         final end = range.end > instances.length ? instances.length : range.end;
@@ -394,7 +396,18 @@ class RenderItem {
       }
     }
     _instanceWorldBounds = packedBounds;
-    if (packedData != null) invalidateRetainedInstanceData(packedData);
+    if (packedData != null) {
+      if (incremental) {
+        updateRetainedInstanceRanges(
+          packedData,
+          packedWinding,
+          dirtyRanges,
+          recordFloats,
+        );
+      } else {
+        invalidateRetainedInstanceData(packedData);
+      }
+    }
     instanceWorldData = packedData;
     instanceWorldWindingFlipped = packedWinding;
   }
@@ -1060,11 +1073,18 @@ class RenderScene {
   // A bounded item moved; the BVH can refit instead of rebuilding.
   bool _boundsDirty = false;
 
+  /// Optional callback fired when scene graph contents or bounds mutate, used
+  /// by `Scene` to wake on-demand `SceneView`s.
+  void Function()? onSceneMutated;
+
+  void notifySceneMutated() => onSceneMutated?.call();
+
   void add(RenderItem item) {
     item.sceneSlot = items.length;
     items.add(item);
     _structureRevision++;
     _structureDirty = true;
+    onSceneMutated?.call();
   }
 
   void remove(RenderItem item) {
@@ -1078,6 +1098,7 @@ class RenderScene {
     item.sceneSlot = -1;
     _structureRevision++;
     _structureDirty = true;
+    onSceneMutated?.call();
   }
 
   /// Flags the BVH for a full rebuild. Called when an item's BVH
@@ -1085,12 +1106,14 @@ class RenderScene {
   /// bounded or unbounded).
   void markBvhStructureDirty() {
     _structureDirty = true;
+    onSceneMutated?.call();
   }
 
   /// Flags the BVH for a refit. Called when a bounded item moved but the
   /// item set and membership are unchanged.
   void markBvhBoundsDirty() {
     _boundsDirty = true;
+    onSceneMutated?.call();
   }
 
   /// Brings the spatial structure up to date with the current items.

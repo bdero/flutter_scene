@@ -348,7 +348,10 @@ class PolylinePath extends ScenePath {
 
   @override
   Vector3 tangentAt(double t) {
-    final (segment, _) = _segmentOf(t, _segments, closed: closed);
+    // On a closed polyline, t = 1 coincides with vertex 0, so wrap t = 1 to
+    // segment 0 so frameAt(0) and frameAt(1) share the same seam tangent.
+    final effectiveT = closed && t == 1.0 ? 0.0 : t;
+    final (segment, _) = _segmentOf(effectiveT, _segments, closed: closed);
     final direction = _pointAt(segment + 1) - _pointAt(segment);
     if (direction.length2 < 1e-12) return Vector3(1.0, 0.0, 0.0);
     return direction.normalized();

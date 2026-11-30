@@ -283,10 +283,10 @@ class TubeGeometry extends MeshGeometry {
   final int _stations;
   final bool _caps;
 
-  /// Re-sweeps the tube along [path], reusing the GPU buffers.
+  /// Re-sweeps the tube along [path], reusing GPU buffers when topology matches.
   ///
-  /// The radius, tessellation, and caps are unchanged, so the topology
-  /// is stable. Requires [GeometryStorage.updatable].
+  /// When [path.closed] toggles end caps, falls back to [rebuild]. Requires
+  /// [GeometryStorage.updatable].
   void updatePath(ScenePath path) {
     final arrays = buildTubeArrays(
       path,
@@ -295,6 +295,15 @@ class TubeGeometry extends MeshGeometry {
       stations: _stations,
       caps: _caps,
     );
+    if (arrays.positions.length != vertexCount * 3) {
+      rebuild(
+        positions: arrays.positions,
+        normals: arrays.normals,
+        texCoords: arrays.texCoords,
+        indices: arrays.indices,
+      );
+      return;
+    }
     updatePositions(arrays.positions);
     updateNormals(arrays.normals);
     updateTexCoords(arrays.texCoords);
@@ -474,10 +483,10 @@ class ExtrudeGeometry extends MeshGeometry {
   final int _stations;
   final bool _caps;
 
-  /// Re-sweeps the profile along [path], reusing the GPU buffers.
+  /// Re-sweeps the profile along [path], reusing GPU buffers when topology matches.
   ///
-  /// The profile, station count, and caps are unchanged, so the
-  /// topology is stable. Requires [GeometryStorage.updatable].
+  /// When [path.closed] toggles end caps, falls back to [rebuild]. Requires
+  /// [GeometryStorage.updatable].
   void updatePath(ScenePath path) {
     final arrays = buildExtrudeArrays(
       path,
@@ -485,6 +494,15 @@ class ExtrudeGeometry extends MeshGeometry {
       stations: _stations,
       caps: _caps,
     );
+    if (arrays.positions.length != vertexCount * 3) {
+      rebuild(
+        positions: arrays.positions,
+        normals: arrays.normals,
+        texCoords: arrays.texCoords,
+        indices: arrays.indices,
+      );
+      return;
+    }
     updatePositions(arrays.positions);
     updateNormals(arrays.normals);
     updateTexCoords(arrays.texCoords);
