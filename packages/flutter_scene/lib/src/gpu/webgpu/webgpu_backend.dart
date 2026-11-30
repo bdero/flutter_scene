@@ -259,6 +259,10 @@ final class _WebGpuBackend extends WebBackend {
       (buffer as _WebGpuDeviceBuffer)._write(source, destinationOffsetInBytes);
 
   @override
+  void discardCommandBuffer(CommandBuffer commandBuffer) =>
+      (commandBuffer as _WebGpuCommandBuffer)._discard();
+
+  @override
   Surface createSurface({required int width, required int height}) =>
       _WebGpuSurface(WebGpuPresenter(context.device), width, height);
 
@@ -282,8 +286,10 @@ final class _WebGpuBackend extends WebBackend {
   GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
       (shader as _WebGpuShader).getStorageBufferSlot(name);
 
+  // TODO(webgpu-storage-texture-reflection): return true once the WGSL sidecar
+  // reflects image2D/image3D storage texture bindings from compiled shaders.
   @override
-  bool get supportsStorageTextures => true;
+  bool get supportsStorageTextures => false;
 
   @override
   bool get supportsRenderStorageBuffers => true;

@@ -772,7 +772,9 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
             {
               'binding': block.binding,
               'visibility': _visibility(shader),
-              'buffer': {'type': 'read-only-storage'},
+              'buffer': {
+                'type': block.readOnly ? 'read-only-storage' : 'storage',
+              },
             },
     ];
     for (var i = 0; i < _sampled.length; i++) {

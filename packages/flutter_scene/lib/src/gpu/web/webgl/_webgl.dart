@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:web/web.dart' as web;
 
 import '../../../generated_assets/generated_asset_fetch_web.dart';
+import '../../../texture/half_float.dart';
 import '../../shared/encoded_image_types.dart';
 import '../../shared/glsl_transpile.dart';
 import '../../shared/external_target.dart';

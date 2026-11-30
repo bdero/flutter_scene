@@ -72,6 +72,7 @@ final class WebGpuDevice {
     'float32-filterable',
     'float32-blendable',
     'depth32float-stencil8',
+    'indirect-first-instance',
     'texture-compression-bc',
     'texture-compression-etc2',
     'texture-compression-astc',

@@ -28,13 +28,14 @@ class Texture3D implements TextureSource {
     TextureSampling? sampling,
     bool enableStorageWrite = false,
   }) {
-    final result = Texture3D.empty(
+    final result = Texture3D._allocate(
       width: width,
       height: height,
       depth: depth,
       format: format,
       sampling: sampling,
       enableStorageWrite: enableStorageWrite,
+      storageMode: gpu.StorageMode.hostVisible,
     );
     result.writeData(data);
     return result;
@@ -49,6 +50,26 @@ class Texture3D implements TextureSource {
     DataTextureFormat format = DataTextureFormat.rgba8,
     TextureSampling? sampling,
     bool enableStorageWrite = false,
+  }) => Texture3D._allocate(
+    width: width,
+    height: height,
+    depth: depth,
+    format: format,
+    sampling: sampling,
+    enableStorageWrite: enableStorageWrite,
+    storageMode: enableStorageWrite
+        ? gpu.StorageMode.devicePrivate
+        : gpu.StorageMode.hostVisible,
+  );
+
+  static Texture3D _allocate({
+    required int width,
+    required int height,
+    required int depth,
+    required DataTextureFormat format,
+    required TextureSampling? sampling,
+    required bool enableStorageWrite,
+    required gpu.StorageMode storageMode,
   }) {
     if (!isSupported) {
       throw UnsupportedError(
@@ -62,9 +83,7 @@ class Texture3D implements TextureSource {
       );
     }
     final texture = gpu.createTexture3D(
-      enableStorageWrite
-          ? gpu.StorageMode.devicePrivate
-          : gpu.StorageMode.hostVisible,
+      storageMode,
       width,
       height,
       depth,

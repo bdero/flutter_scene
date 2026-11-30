@@ -71,6 +71,10 @@ abstract base class WebBackend {
     destinationOffsetInBytes: destinationOffsetInBytes,
   );
 
+  /// Releases resources tracked for an abandoned [commandBuffer] that will
+  /// never be submitted (for example after a pass throws).
+  void discardCommandBuffer(CommandBuffer commandBuffer) {}
+
   Surface createSurface({required int width, required int height});
 
   /// See the top-level [isPipelineReady]. True by default, for a backend that
@@ -523,6 +527,11 @@ bool writeStorageData(
   source,
   destinationOffsetInBytes: destinationOffsetInBytes,
 );
+
+/// Notifies the backend that [commandBuffer] is being discarded without
+/// submission (for example after an error mid-frame).
+void discardCommandBuffer(CommandBuffer commandBuffer) =>
+    _backend.discardCommandBuffer(commandBuffer);
 
 /// Whether [pipeline] is built, so its first draw will not wait on a shader
 /// compile. On WebGL2 with `KHR_parallel_shader_compile` this polls the

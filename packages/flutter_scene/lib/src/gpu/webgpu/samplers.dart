@@ -42,7 +42,7 @@ final class _SamplerCache {
     _obj({
       'addressModeU': _addressMode(SamplerAddressMode.values[(key >> 3) & 3]),
       'addressModeV': _addressMode(SamplerAddressMode.values[(key >> 5) & 3]),
-      'addressModeW': 'clamp-to-edge',
+      'addressModeW': _addressMode(SamplerAddressMode.values[(key >> 5) & 3]),
       'minFilter': MinMagFilter.values[key & 1].name,
       'magFilter': MinMagFilter.values[(key >> 1) & 1].name,
       'mipmapFilter': MipFilter.values[(key >> 2) & 1].name,
