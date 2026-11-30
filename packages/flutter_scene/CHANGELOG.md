@@ -74,6 +74,9 @@
 * Update `flutter_scene-idioms` skill (v24) with render order, stacked translucent overlays, and the irradiance field.
 * flutter_scene's build hook compiles its engine shader bundles side by side, about halving a first build's shader compile time.
 * A `Node` with a `SkinnedGeometry` and no `Skin` draws in its bind pose at the node's transform instead of throwing, and clearing `Node.skin` detaches the previous skeleton.
+* `Scene.depthPriming` (on by default) depth-tests the scene pass against the depth prepass when one already runs at full size without MSAA, so hidden opaque fragments skip the lit shader. Frames with an opaque `ShaderMaterial`, or a `.fmat` that discards without its own depth passes, skip it.
+* With temporal anti-aliasing's object motion on, the velocity pass keeps the prepass depth intact for the translucent depth patch instead of leaving it undefined.
+* Ambient occlusion and reflections see the level of detail an LOD node draws, not its highest detail.
 
 ## 0.24.6
 
