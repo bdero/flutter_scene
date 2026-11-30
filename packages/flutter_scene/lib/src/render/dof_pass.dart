@@ -146,6 +146,33 @@ class DofPass extends RenderGraphPass {
       samplers: {'linear_depth': depthSampler},
     );
 
+    // 1b. Quarter-res energy-conserving mip (linear 2x2 RGB + min CoC) so wide
+    // bokeh gathers do not undersample small bright highlights into sparse tap
+    // stars.
+    final quarterWidth = halfResolutionDimension(halfWidth);
+    final quarterHeight = halfResolutionDimension(halfHeight);
+    final cocQuarter = context.texturePool.acquireScoped(
+      TransientTextureDescriptor.color(
+        width: quarterWidth,
+        height: quarterHeight,
+        format: _hdrFormat,
+        debugName: 'dof_coc_quarter',
+      ),
+    );
+    final quarterInfo = Float32List(12)
+      ..[4] = 1.0 / halfWidth
+      ..[5] = 1.0 / halfHeight
+      ..[11] = 1.0; // downsampleMip = true
+    _draw(
+      context,
+      commandBuffer,
+      _cocShader,
+      target: cocQuarter,
+      uniforms: {'CocInfo': quarterInfo},
+      textures: {'scene_color': cocColor, 'linear_depth': depth},
+      samplers: {'linear_depth': depthSampler},
+    );
+
     // 2. Near-field CoC dilation, so foreground blur crosses silhouettes: the
     // largest near CoC within the foreground radius, horizontally then
     // vertically. Skipped entirely in backgroundOnly mode.
@@ -195,9 +222,14 @@ class DofPass extends RenderGraphPass {
       uniforms: {
         'GatherInfo': _settings.gatherInfoBlock(halfWidth, halfHeight),
       },
-      textures: {'coc_color': cocColor, 'near_coc': nearCoc ?? cocColor},
+      textures: {
+        'coc_color': cocColor,
+        'coc_quarter': cocQuarter,
+        'near_coc': nearCoc ?? cocColor,
+      },
     );
     context.texturePool.releaseScoped(cocColor);
+    context.texturePool.releaseScoped(cocQuarter);
     if (nearCoc != null) {
       context.texturePool.releaseScoped(nearCoc);
     }

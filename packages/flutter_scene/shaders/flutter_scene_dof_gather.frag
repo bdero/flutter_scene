@@ -9,8 +9,9 @@
 
 precision highp float;
 
-uniform sampler2D coc_color; // half res, signed CoC in alpha
-uniform sampler2D near_coc;  // dilated near-field CoC (r) and its reach (g)
+uniform sampler2D coc_color;   // half res, signed CoC in alpha
+uniform sampler2D coc_quarter; // quarter res energy-conserving mip, min CoC in alpha
+uniform sampler2D near_coc;    // dilated near-field CoC (r) and its reach (g)
 
 uniform GatherInfo {
   // x: tap vec4 count in use   yz: half-res texel size   w: > 0.5 backgroundOnly
@@ -55,16 +56,28 @@ void main() {
 
     // Separate far and near fields so blurred foreground silhouettes feather
     // smoothly over the background instead of saturating to opaque coverage.
-    float farSeed = (center.a >= 0.0 && (!bgOnly || center.a >= 0.5)) ? 1.0 : 0.0;
+    // Weight each sample by its inverse CoC area (1 / max(coc, 1)^2) so tighter
+    // defocused highlights keep their physical radiance density against wider
+    // background blur; at uniform depth the factor cancels identically.
+    float farSeed = (center.a >= 0.0 && (!bgOnly || center.a >= 0.5))
+        ? 1.0 / max(center.a * center.a, 1.0)
+        : 0.0;
     vec3 farAccum = center.rgb * farSeed;
     float farWeight = farSeed;
 
     float ownNearPresence = smoothstep(0.25, 1.5, ownNear);
-    vec3 nearAccum = center.rgb * ownNearPresence;
-    float nearWeight = ownNearPresence;
+    float nearSeed = ownNearPresence / max(ownNear * ownNear, 1.0);
+    vec3 nearAccum = center.rgb * nearSeed;
+    float nearWeight = nearSeed;
     float nearCoverageSum = 0.0;
     vec3 behindAccum = vec3(0.0);
     float behindWeight = 0.0;
+
+    // Blend in the quarter-res energy-conserving mip as tap spacing grows past
+    // 1 half-res texel so sub-pixel specular glints and small highlights stay
+    // solid circular bokeh discs instead of breaking into sparse tap stars.
+    float tapSpacing = radius * 1.77245385 * invRootTaps;
+    float mipBlend = smoothstep(1.0, 2.0, tapSpacing);
 
     for (int i = 0; i < 24; i++) {
       if (i >= pairs) break;
@@ -74,16 +87,30 @@ void main() {
         vec2 k = (jitterRot * rawK) * radialScale;
         float dist = length(k) * radius;
         vec2 uv = v_uv + k * radius * texel;
-        vec4 s = texture(coc_color, uv);
+        vec4 s0 = texture(coc_color, uv);
+        vec4 s = s0;
+        if (mipBlend > 0.001) {
+          vec4 s1 = texture(coc_quarter, uv);
+          // Blend RGB linearly across mips; never mix signed CoC across the
+          // near/far sign boundary so a small near-field glint cannot flip
+          // sign into the far field.
+          bool sameField = (s0.a < 0.0 && s1.a < 0.0) ||
+                           (s0.a >= 0.0 && s1.a >= 0.0);
+          s.rgb = mix(s0.rgb, s1.rgb, mipBlend);
+          s.a = sameField
+              ? mix(s0.a, s1.a, mipBlend)
+              : (mipBlend > 0.5 ? s1.a : s0.a);
+        }
 
         if (!bgOnly && nearC > 0.25) {
           float sNear = max(-s.a, 0.0);
           float presence = smoothstep(0.25, 1.5, sNear);
           float nw = smoothstep(dist - 1.0, dist + 1.0, sNear) * presence;
+          float invNearArea = 1.0 / max(sNear * sNear, 1.0);
           float ratio = radius / max(sNear, 1.0);
-          float areaWeight = clamp(ratio * ratio, 1.0, 4.0);
-          nearAccum += s.rgb * nw;
-          nearWeight += nw;
+          float areaWeight = clamp(ratio * ratio, 1.0, 16.0);
+          nearAccum += s.rgb * (nw * invNearArea);
+          nearWeight += nw * invNearArea;
           nearCoverageSum += nw * areaWeight;
 
           // Collect non-foreground taps for pixels inside a defocused
@@ -98,7 +125,8 @@ void main() {
 
         if (farC > 0.25 && s.a >= 0.0 && (!bgOnly || s.a >= 0.5)) {
           float sFar = s.a > center.a ? min(s.a, farLimit) : s.a;
-          float fw = clamp((sFar - dist) * 0.5 + 0.5, 0.0, 1.0);
+          float fw = clamp((sFar - dist) * 0.5 + 0.5, 0.0, 1.0) /
+                     max(sFar * sFar, 1.0);
           farAccum += s.rgb * fw;
           farWeight += fw;
         }
