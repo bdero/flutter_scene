@@ -1,0 +1,39 @@
+name: flutter_scene_svg
+description: SVG drawings for the Flutter Scene 2D canvas, compiled offline or parsed at runtime and drawn on the GPU as paths, gradients, clips and layers.
+repository: https://github.com/bdero/flutter_scene
+homepage: https://fscene.dev
+version: 0.1.0
+
+topics:
+  - svg
+  - vector-graphics
+  - gamedev
+
+platforms:
+  macos:
+  ios:
+  android:
+  windows:
+  linux:
+  web:
+
+environment:
+  # vector_graphics_compiler needs Dart 3.12.
+  sdk: ^3.12.0
+  flutter: ">=3.47.0"
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_scene: ^0.24.4
+  hooks: ^2.0.0
+  # Reads the compiled vector graphics format at runtime. No dependencies.
+  vector_graphics_codec: ^1.2.0
+  # Compiles SVG sources, in the build hook and the opt-in runtime parser.
+  vector_graphics_compiler: ^1.3.6
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter

@@ -1,0 +1,6 @@
+dartdoc:
+  categories:
+    "SVG":
+      markdown: doc/categories/svg.md
+  categoryOrder:
+    - "SVG"

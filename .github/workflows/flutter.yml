@@ -119,16 +119,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { package: packages/scene, os: ubuntu-latest }
-          - { package: packages/flutter_scene_net, os: ubuntu-latest }
-          - { package: packages/flutter_scene_input, os: ubuntu-latest }
-          - { package: packages/flutter_scene_rapier, os: macos-latest }
-          - { package: packages/flutter_scene_box3d, os: macos-latest }
-          # Its device tests are skipped here, CI has no audio output (see
-          # its dart_test.yaml).
-          - { package: packages/flutter_scene_soloud, os: ubuntu-latest }
-          - { package: packages/flutter_scene_xr, os: ubuntu-latest }
+        package:
+          - packages/scene
+          - packages/flutter_scene
+          - packages/flutter_scene_net
+          - packages/flutter_scene_input
+          - packages/flutter_scene_svg
+          - packages/flutter_scene_rapier
+          - packages/flutter_scene_box3d
+          - packages/flutter_scene_xr
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
