@@ -946,6 +946,45 @@ void invalidateRetainedInstanceData(Float32List packedWorldData) {
   _retainedInstances[packedWorldData] = null;
 }
 
+/// Uploads only [dirtyRanges] of [packedWorldData] into its retained GPU
+/// buffer when one is already resident and winding stays uniform, otherwise
+/// falls back to [invalidateRetainedInstanceData].
+void updateRetainedInstanceRanges(
+  Float32List packedWorldData,
+  Uint8List packedWindingFlipped,
+  List<({int start, int end})> dirtyRanges,
+  int recordFloats,
+) {
+  final entry = _retainedInstances[packedWorldData];
+  final view = entry?.view;
+  if (entry == null || view == null || entry.mixed) {
+    _retainedInstances[packedWorldData] = null;
+    return;
+  }
+  final expected = entry.flipped ? 1 : 0;
+  final totalInstances = packedWorldData.length ~/ recordFloats;
+  for (final range in dirtyRanges) {
+    final start = range.start < 0 ? 0 : range.start;
+    final end = range.end > totalInstances ? totalInstances : range.end;
+    if (start >= end) continue;
+    for (var i = start; i < end; i++) {
+      if (packedWindingFlipped[i] != expected) {
+        _retainedInstances[packedWorldData] = null;
+        return;
+      }
+    }
+    final slice = Float32List.sublistView(
+      packedWorldData,
+      start * recordFloats,
+      end * recordFloats,
+    );
+    view.buffer.overwrite(
+      ByteData.sublistView(slice),
+      destinationOffsetInBytes: start * recordFloats * 4,
+    );
+  }
+}
+
 /// Binds every record of [packedWorldData] from a retained device buffer.
 ///
 /// Returns the winding the records share (true when flipped), or null when

@@ -67,65 +67,99 @@ class InstancedMesh implements MeshDrawSource {
   int _boundsGeometryVersion = -1;
   int _revision = 0;
 
-  // Coalesced half-open dirty instance ranges `[start, end)` since the last
-  // consumer sync. Collapses to full dirty when structure changes or more
-  // than [_kMaxDirtyRanges] disjoint spans accumulate.
+  // Revisioned log of dirty instance spans `(revision, start, end)`. Each
+  // consumer (`InstancedMeshComponent`) queries ranges newer than its own last
+  // synced revision so sharing one `InstancedMesh` across multiple components
+  // never drops updates for other consumers.
   static const int _kMaxDirtyRanges = 8;
+  static const int _kMaxDirtyLogEntries = 64;
   static const int _kCoalesceGap = 64;
-  bool _fullDirty = true;
-  final List<({int start, int end})> _dirtyRanges = [];
+  int _fullDirtyRevision = 0;
+  final List<({int revision, int start, int end})> _dirtyLog = [];
 
   void _markDirtyRange(int start, int end) {
-    if (_fullDirty || start >= end) return;
-    if (_dirtyRanges.isEmpty) {
-      _dirtyRanges.add((start: start, end: end));
+    if (start >= end) return;
+    final rev = _revision + 1;
+    if (_dirtyLog.length >= _kMaxDirtyLogEntries) {
+      _fullDirtyRevision = rev;
+      _dirtyLog.clear();
       return;
     }
-    var newStart = start;
-    var newEnd = end;
-    var write = 0;
-    for (var i = 0; i < _dirtyRanges.length; i++) {
-      final r = _dirtyRanges[i];
-      if (r.end + _kCoalesceGap < newStart) {
-        _dirtyRanges[write++] = r;
-      } else if (newEnd + _kCoalesceGap < r.start) {
-        // Insert merged range ahead of this one, then shift tail.
-        _dirtyRanges.insert(write, (start: newStart, end: newEnd));
-        if (_dirtyRanges.length > _kMaxDirtyRanges) {
-          _markFullDirty();
-        }
-        return;
-      } else {
-        if (r.start < newStart) newStart = r.start;
-        if (r.end > newEnd) newEnd = r.end;
-      }
-    }
-    _dirtyRanges.length = write;
-    _dirtyRanges.add((start: newStart, end: newEnd));
-    if (_dirtyRanges.length > _kMaxDirtyRanges) {
-      _markFullDirty();
-    }
+    _dirtyLog.add((revision: rev, start: start, end: end));
   }
 
   void _markFullDirty() {
-    _fullDirty = true;
-    _dirtyRanges.clear();
+    _fullDirtyRevision = _revision + 1;
+    _dirtyLog.clear();
   }
 
-  /// Drains pending dirty instance ranges for incremental packing, or returns
-  /// null when the whole instance list needs repacking.
+  static List<({int start, int end})>? _coalesceRanges(
+    Iterable<({int start, int end})> spans,
+  ) {
+    final merged = <({int start, int end})>[];
+    for (final span in spans) {
+      var newStart = span.start;
+      var newEnd = span.end;
+      if (newStart >= newEnd) continue;
+      if (merged.isEmpty) {
+        merged.add((start: newStart, end: newEnd));
+        continue;
+      }
+      var write = 0;
+      var inserted = false;
+      for (var i = 0; i < merged.length; i++) {
+        final r = merged[i];
+        if (r.end + _kCoalesceGap < newStart) {
+          merged[write++] = r;
+        } else if (newEnd + _kCoalesceGap < r.start) {
+          if (i > write) {
+            merged.removeRange(write, i);
+          }
+          merged.insert(write, (start: newStart, end: newEnd));
+          inserted = true;
+          break;
+        } else {
+          if (r.start < newStart) newStart = r.start;
+          if (r.end > newEnd) newEnd = r.end;
+        }
+      }
+      if (!inserted) {
+        merged.length = write;
+        merged.add((start: newStart, end: newEnd));
+      }
+      if (merged.length > _kMaxDirtyRanges) {
+        return null;
+      }
+    }
+    return merged;
+  }
+
+  /// Returns coalesced dirty instance ranges written after [lastRevision], or
+  /// null when the whole instance list must be repacked.
   @internal
-  List<({int start, int end})>? consumeDirtyRanges() {
-    if (_fullDirty) {
-      _fullDirty = false;
-      _dirtyRanges.clear();
+  List<({int start, int end})>? dirtyRangesSince(int lastRevision) {
+    if (lastRevision < 0 || lastRevision < _fullDirtyRevision) {
       return null;
     }
-    if (_dirtyRanges.isEmpty) return const [];
-    final out = List<({int start, int end})>.from(_dirtyRanges);
-    _dirtyRanges.clear();
-    return out;
+    if (lastRevision >= _revision) {
+      return const [];
+    }
+    final pending = <({int start, int end})>[];
+    for (final entry in _dirtyLog) {
+      if (entry.revision > lastRevision) {
+        pending.add((start: entry.start, end: entry.end));
+      }
+    }
+    if (pending.isEmpty) return const [];
+    return _coalesceRanges(pending);
   }
+
+  /// Convenience test helper returning coalesced ranges since revision 0 when
+  /// no full dirty occurred after the baseline, or null otherwise.
+  @visibleForTesting
+  List<({int start, int end})>? debugCoalesceRangesForTesting(
+    List<({int start, int end})> spans,
+  ) => _coalesceRanges(spans);
 
   /// The number of instances.
   int get instanceCount => _instances.length;
@@ -524,15 +558,15 @@ class _InstanceRaycastBvh {
   // Flat binary tree: each node stores (minX, minY, minZ, maxX, maxY, maxZ,
   // leftOrStart, rightOrNegCount). Negative rightOrNegCount encodes a leaf
   // of `-rightOrNegCount` entries starting at `leftOrStart` in [_order].
-  final Float32List _bounds;
+  final Float64List _bounds;
   final Int32List _meta;
   final Int32List _order;
   final int _nodes;
 
   factory _InstanceRaycastBvh.build(List<Matrix4> instances, Aabb3 base) {
     final count = instances.length;
-    final instanceMinMax = Float32List(count * 6);
-    final centroids = Float32List(count * 3);
+    final instanceMinMax = Float64List(count * 6);
+    final centroids = Float64List(count * 3);
     final aabb = Aabb3();
     for (var i = 0; i < count; i++) {
       aabb
@@ -551,7 +585,7 @@ class _InstanceRaycastBvh {
     }
     final order = Int32List.fromList(List<int>.generate(count, (i) => i));
     final maxNodes = count * 2;
-    final bounds = Float32List(maxNodes * 6);
+    final bounds = Float64List(maxNodes * 6);
     final meta = Int32List(maxNodes * 2);
     var nodeCount = 0;
 

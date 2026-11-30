@@ -126,8 +126,8 @@ class InstancedMeshComponent extends Component {
           geometryBoundsVersion == _geometryBoundsVersion &&
           instanceRevision != _instanceRevision;
       final dirtyRanges = onlyInstancesChanged
-          ? instancedMesh.consumeDirtyRanges()
-          : (instancedMesh.consumeDirtyRanges(), null).$2;
+          ? instancedMesh.dirtyRangesSince(_instanceRevision)
+          : null;
       item.refreshInstanceData(dirtyRanges: dirtyRanges);
     }
 

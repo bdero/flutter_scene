@@ -1668,8 +1668,9 @@ MeshData buildLatheMeshData(
     double v,
     double tx,
     double ty,
-    double tz,
-  ) {
+    double tz, [
+    double tw = 1.0,
+  ]) {
     final idx = positions.length ~/ 3;
     positions
       ..add(px)
@@ -1686,7 +1687,7 @@ MeshData buildLatheMeshData(
       ..add(tx)
       ..add(ty)
       ..add(tz)
-      ..add(1.0);
+      ..add(tw);
     return idx;
   }
 
@@ -1726,7 +1727,9 @@ MeshData buildLatheMeshData(
       final j = span.start + k;
       final r = clamped[j].x;
       final y = clamped[j].y;
-      final v = cumLen[j] / totalLen;
+      // Match SphereGeometry/CylinderGeometry V orientation (0 at top, 1 at
+      // bottom) so bitangent cross(N, T) * w aligns with -dP/dv.
+      final v = 1.0 - cumLen[j] / totalLen;
       final pn = profileNormals[k];
       for (var i = 0; i <= segments; i++) {
         final u = i / segments;
@@ -1774,7 +1777,23 @@ MeshData buildLatheMeshData(
   void addEndCap(double r, double y, {required bool facingUp}) {
     if (r <= poleEps) return;
     final ny = facingUp ? 1.0 : -1.0;
-    final center = addVert(0.0, y, 0.0, 0.0, ny, 0.0, 0.5, 0.5, 1.0, 0.0, 0.0);
+    // With u = 0.5 + 0.5*sinP, v = 0.5 + 0.5*cosP and T = (+1, 0, 0),
+    // N x T = (0, 0, -ny) = -dP/dv on top (+1) and +dP/dv on bottom (-1).
+    final tw = facingUp ? 1.0 : -1.0;
+    final center = addVert(
+      0.0,
+      y,
+      0.0,
+      0.0,
+      ny,
+      0.0,
+      0.5,
+      0.5,
+      1.0,
+      0.0,
+      0.0,
+      tw,
+    );
     final ringStart = positions.length ~/ 3;
     for (var i = 0; i <= segments; i++) {
       final u = i / segments;
@@ -1795,6 +1814,7 @@ MeshData buildLatheMeshData(
         1.0,
         0.0,
         0.0,
+        tw,
       );
     }
     for (var i = 0; i < segments; i++) {
