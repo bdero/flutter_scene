@@ -29,11 +29,11 @@ in vec2 v_uv;
 
 out vec4 frag_color;
 
-float HighlightWeight(vec3 rgb) {
-  float boost = coc_info.params3.x;
-  if (boost <= 0.0) return 1.0;
+// Karis luminance weighting suppresses single-pixel HDR firefly flicker during
+// 2x2 downsampling; highlightBoost applies once in the gather pass.
+float KarisWeight(vec3 rgb) {
   float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-  return 1.0 + boost * max(luma - coc_info.params3.y, 0.0);
+  return 1.0 / (1.0 + max(luma, 0.0));
 }
 
 float CocAt(float depth) {
@@ -53,10 +53,9 @@ float CocAt(float depth) {
 void main() {
   vec2 t = coc_info.params1.xy * 0.5;
   bool downsampleMip = coc_info.params2.w > 0.5;
-  // 2x2 linear box average when highlightBoost == 0 (strictly energy-conserving);
-  // when highlightBoost > 0, apply the same luminance weight as the gather so
-  // 1-2px specular glints survive downsampling into the half/quarter bokeh mips.
-  // CoC always takes the most-foreground sample so near blur wins silhouettes.
+  // 2x2 Karis-weighted average prevents single-pixel HDR fireflies from
+  // flickering into full bokeh discs across frames. CoC always takes the
+  // most-foreground sample so near blur wins silhouettes.
   vec3 color = vec3(0.0);
   float weight = 0.0;
   float coc = 1e9;
@@ -73,7 +72,7 @@ void main() {
       c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)), vec3(65504.0));
       coc = min(coc, CocAt(texture(linear_depth, v_uv + o).r));
     }
-    float w = HighlightWeight(c);
+    float w = KarisWeight(c);
     color += c * w;
     weight += w;
   }

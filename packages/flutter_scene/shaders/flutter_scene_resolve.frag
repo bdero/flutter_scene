@@ -44,7 +44,7 @@ uniform ResolveInfo {
 
   float grain_enabled;
   float grain_intensity;
-  float _pad4;
+  float dither_enabled;
   float _pad5;
 
   float bloom_enabled;
@@ -160,7 +160,8 @@ vec3 ApplyColorGrading(vec3 color) {
   color = pow(max(color, vec3(0.0)),
               1.0 / max(resolve_info.gamma.rgb, vec3(1e-4)));
 
-  // Shadows / midtones / highlights luminance-range weighting.
+  // Shadows / midtones / highlights luminance-range weighting. Renormalize so
+  // overlapping shadow and highlight ranges keep neutral total weight.
   float band_luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   float s_weight = 1.0 - smoothstep(
       resolve_info.smh_shadows.w,
@@ -171,15 +172,18 @@ vec3 ApplyColorGrading(vec3 color) {
       max(resolve_info.split_shadows.w, resolve_info.smh_highlights.w + 1e-4),
       band_luma);
   float m_weight = max(1.0 - s_weight - h_weight, 0.0);
-  color *= resolve_info.smh_shadows.rgb * s_weight +
-           resolve_info.smh_midtones.rgb * m_weight +
-           resolve_info.smh_highlights.rgb * h_weight;
+  float band_weight_sum = max(s_weight + m_weight + h_weight, 1e-5);
+  color *= (resolve_info.smh_shadows.rgb * s_weight +
+            resolve_info.smh_midtones.rgb * m_weight +
+            resolve_info.smh_highlights.rgb * h_weight) /
+           band_weight_sum;
 
   // Contrast around contrast_pivot in linear/sRGB or log working space.
   float pivot = resolve_info.grading_space_pivot.x;
   if (resolve_info.grading_space_pivot.y > 0.5 &&
       resolve_info.grading_space_pivot.y < 1.5) {
-    color = pow(max(color, vec3(0.0)) / pivot, vec3(resolve_info.contrast)) *
+    vec3 safe_color = max(color, vec3(1e-6));
+    color = pow(safe_color / pivot, vec3(max(resolve_info.contrast, 1e-4))) *
             pivot;
   } else {
     color = (color - pivot) * resolve_info.contrast + pivot;
@@ -376,10 +380,11 @@ void main() {
     vec3 added = bloom + light * ((1.0 - coverage) / (1.0 - alpha));
     if (max(added.r, max(added.g, added.b)) > 0.0) {
       vec3 increment = Display(added, exposure, false);
-      // Grading and the LUT can lift black, which must not tint the
-      // content behind the scene.
+      // Grading, LUT, and colored vignette can lift black, which must not tint
+      // the content behind the scene.
       if (resolve_info.grading_enabled > 0.5 ||
-          resolve_info.lut_params.x > 0.0) {
+          resolve_info.lut_params.x > 0.0 ||
+          resolve_info.vignette_enabled > 0.5) {
         increment =
             max(increment - Display(vec3(0.0), exposure, false), vec3(0.0));
       }
@@ -387,10 +392,10 @@ void main() {
     }
   }
 
-  // Triangular-PDF 1-LSB dither before 8-bit UNorm output to break up Mach
-  // contour banding on smooth gradients. Gated off at 0 and 1 so clear pixels,
-  // pure black, and clipped white stay bit-exact.
-  if (resolve_info.grain_enabled <= 0.5) {
+  // Opt-in triangular-PDF 1-LSB dither before 8-bit UNorm output to break up
+  // Mach contour banding on smooth gradients. Clamped to [0, alpha] so
+  // premultiplied antialiased edges stay valid.
+  if (resolve_info.dither_enabled > 0.5 && resolve_info.grain_enabled <= 0.5) {
     float n0 = fract(
         52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float n1 = fract(
@@ -398,9 +403,9 @@ void main() {
         fract(dot(gl_FragCoord.xy + vec2(5.588238, 13.73215),
                   vec2(0.06711056, 0.00583715))));
     float tri = (n0 + n1 - 1.0) / 255.0;
-    vec3 interior =
-        step(vec3(1e-4), resolved) * step(resolved, vec3(1.0 - 1e-4));
-    resolved = clamp(resolved + tri * interior, 0.0, 1.0);
+    float ceiling = max(alpha - 1e-4, 0.0);
+    vec3 interior = step(vec3(1e-4), resolved) * step(resolved, vec3(ceiling));
+    resolved = clamp(resolved + tri * interior, vec3(0.0), vec3(alpha));
   }
 
   frag_color = vec4(resolved, alpha);

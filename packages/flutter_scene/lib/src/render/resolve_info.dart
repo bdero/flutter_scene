@@ -21,9 +21,10 @@ Vector3 computeWhiteBalanceGains(double temperature, double tint) {
   final t1 = temperature.clamp(-1.0, 1.0) * 0.6;
   final t2 = tint.clamp(-1.0, 1.0) * 0.6;
   // Standard CIE D65 chromaticity (0.31271, 0.32902) shifted by temperature
-  // and tint along the Planckian/duv axes.
+  // and tint along the Planckian/duv axes. Lowering source y shifts adapted
+  // white toward green, matching the positive-tint-is-green convention.
   final x = (0.31271 - t1 * (t1 < 0.0 ? 0.1 : 0.05)).clamp(0.1, 0.6);
-  final y = (2.87 * x - 3.0 * x * x - 0.27509507 + t2 * 0.05).clamp(0.1, 0.6);
+  final y = (2.87 * x - 3.0 * x * x - 0.27509507 - t2 * 0.05).clamp(0.1, 0.6);
 
   // Reference D65 XYZ -> Bradford LMS cone response.
   const d65X = 0.95047;
@@ -149,9 +150,10 @@ Float32List packResolveInfo({
   info[30] = vignette.radius;
   info[31] = vignette.smoothness;
 
-  // Row 8: film grain, then padding.
+  // Row 8: film grain, opt-in 8-bit dither, then padding.
   info[32] = grain.enabled ? 1.0 : 0.0;
   info[33] = grain.intensity;
+  info[34] = settings.dither ? 1.0 : 0.0;
 
   // Row 9: bloom, then padding.
   info[36] = (bloomEnabled ?? bloom.enabled) ? 1.0 : 0.0;
@@ -193,7 +195,10 @@ Float32List packResolveInfo({
   info[51] = grading.vibrance;
 
   // Row 13: contrast pivot, working space, split toning balance & strength.
-  info[52] = math.max(grading.contrastPivot, 1e-4);
+  final defaultPivot = grading.workingSpace == ColorGradingSpace.srgb
+      ? 0.5
+      : 0.18;
+  info[52] = math.max(grading.contrastPivot ?? defaultPivot, 1e-4);
   info[53] = grading.workingSpace.index.toDouble();
   info[54] = grading.splitToningBalance.clamp(-1.0, 1.0);
   info[55] = grading.splitToningStrength.clamp(0.0, 1.0);

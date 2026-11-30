@@ -75,10 +75,14 @@ float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
   if (m <= 0.001) {
     return r;
   }
+  float mq = floor(m * 6.0 + 0.5);
+  if (mq < 0.5) {
+    return r;
+  }
+  mq = min(mq, 6.0);
   vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);
   vec3 q = floor(sqrt(f0) * 63.0 + 0.5);
   float rq = floor(r * 20.0 + 0.5);
-  float mq = clamp(floor(m * 6.0 + 0.5), 1.0, 6.0);
   bool high_m = mq >= 4.0;
   float mb = mq - (high_m ? 4.0 : 1.0);
   highp float payload = 2.0 + q.r + q.g * 64.0 + q.b * 4096.0 +

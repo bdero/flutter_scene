@@ -68,9 +68,19 @@ void main() {
       expect(state.hasHistory, isFalse);
       expect(state.isAllocated, isFalse);
       expect(state.frameIndex, 0);
+      state.prepareForFrame(1);
       state.finishFrame();
       expect(state.hasHistory, isTrue);
       expect(state.frameIndex, 1);
+      // Consecutive frame keeps history valid.
+      state.prepareForFrame(2);
+      expect(state.hasHistory, isTrue);
+      state.finishFrame();
+      // Skipping frames (feature toggled off) invalidates stale history.
+      state.prepareForFrame(5);
+      expect(state.hasHistory, isFalse);
+      state.finishFrame();
+      expect(state.hasHistory, isTrue);
       state.invalidate();
       expect(state.hasHistory, isFalse);
       state.dispose();
@@ -153,11 +163,23 @@ fragment {
       },
     );
 
-    test('opaque lit fmat emits linearDepthNormal unless sampling env', () {
-      const opaqueLit = '''
+    test('opaque lit fmat emits linearDepthNormal only when opting in', () {
+      const defaultOpaqueLit = '''
+material {
+  name: "DefaultLit",
+  shading_model: lit,
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.6, 0.3, 1.0);
+  }
+}
+''';
+      const optInOpaqueLit = '''
 material {
   name: "ProceduralMetal",
   shading_model: lit,
+  depth_normal_surface: true,
 }
 fragment {
   void Surface(inout MaterialInputs material) {
@@ -171,6 +193,7 @@ fragment {
 material {
   name: "EnvSurface",
   shading_model: lit,
+  depth_normal_surface: true,
 }
 fragment {
   void Surface(inout MaterialInputs material) {
@@ -179,7 +202,8 @@ fragment {
   }
 }
 ''';
-      expect(materialDepthSurfaceKinds(parseFmat(opaqueLit)), const [
+      expect(materialDepthSurfaceKinds(parseFmat(defaultOpaqueLit)), isEmpty);
+      expect(materialDepthSurfaceKinds(parseFmat(optInOpaqueLit)), const [
         DepthSurfaceKind.linearDepthNormal,
       ]);
       expect(materialDepthSurfaceKinds(parseFmat(envSamplingLit)), isEmpty);

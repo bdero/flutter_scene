@@ -27,6 +27,11 @@ class PostProcessSettings {
   /// Animated noise applied after tone mapping.
   final FilmGrainSettings filmGrain = FilmGrainSettings();
 
+  /// Whether to apply a 1-LSB triangular-PDF dither before 8-bit UNorm output
+  /// (when [filmGrain] is off) to reduce banding on smooth gradients. Off by
+  /// default so resolved output stays deterministic and bit-exact.
+  bool dither = false;
+
   /// Bright areas blooming into their surroundings, added in HDR before
   /// tone mapping.
   final BloomSettings bloom = BloomSettings();
@@ -49,8 +54,8 @@ enum ColorGradingSpace {
 
   /// Display-referred sRGB space, applied after tone mapping and sRGB encoding
   /// (and before any 3D grading LUT). Contrast pivots around perceptual
-  /// mid-gray (`0.5` when set on [ColorGradingSettings.contrastPivot]), and
-  /// saturation acts directly on tone-mapped display colors.
+  /// mid-gray (`0.5` by default when [ColorGradingSettings.contrastPivot] is
+  /// null), and saturation acts directly on tone-mapped display colors.
   srgb,
 }
 
@@ -75,8 +80,9 @@ class ColorGradingSettings {
   /// contrast, lower values flatten it.
   double contrast = 1.0;
 
-  /// Linear luminance pivot for [contrast]. Defaults to `0.18` (18% mid-gray).
-  double contrastPivot = 0.18;
+  /// Luminance pivot for [contrast]. When null, defaults to `0.18` in linear
+  /// and log working spaces and `0.5` in [ColorGradingSpace.srgb].
+  double? contrastPivot;
 
   /// Color saturation. `1.0` is neutral, `0.0` is grayscale, higher
   /// values are more saturated.
