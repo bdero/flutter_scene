@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -82,11 +83,15 @@ class UiDriver {
   }
 
   /// The view input goes to when a call names none: the implicit view when
-  /// there is one, else the first open view.
+  /// it renders, else the first open view. A multi-window app can leave the
+  /// implicit view unused.
   int get defaultViewId {
+    final views = renderViews();
     final implicit = WidgetsBinding.instance.platformDispatcher.implicitView;
-    if (implicit != null) return implicit.viewId;
-    final ids = renderViews().keys.toList()..sort();
+    if (implicit != null && views.containsKey(implicit.viewId)) {
+      return implicit.viewId;
+    }
+    final ids = views.keys.toList()..sort();
     if (ids.isEmpty) throw const DriverError('No views are open');
     return ids.first;
   }
@@ -104,6 +109,46 @@ class UiDriver {
           'default': id == defaultId,
         },
     ];
+  }
+
+  /// Makes the app active, as the click that starts a person's session
+  /// would, without involving the OS: the framework hears `resumed` the way
+  /// the engine reports it. Until then, desktop focus is parked on the root
+  /// scope and shortcuts never see a key. Returns whether anything changed.
+  Future<bool> activate() async {
+    if (SchedulerBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return false;
+    }
+    ServicesBinding.instance.channelBuffers.push(
+      SystemChannels.lifecycle.name,
+      SystemChannels.lifecycle.codec.encodeMessage(
+        AppLifecycleState.resumed.toString(),
+      ),
+      (_) {},
+    );
+    await _timing.frame();
+    return true;
+  }
+
+  /// The app's lifecycle state and where keyboard input goes.
+  Map<String, Object?> appState() => {
+    'lifecycle': SchedulerBinding.instance.lifecycleState?.name,
+    'focus': focusSummary(),
+  };
+
+  /// Where keyboard input goes now: the primary focus node and the widget
+  /// that owns it, or null when nothing has focus.
+  Map<String, Object?>? focusSummary() {
+    final node = FocusManager.instance.primaryFocus;
+    if (node == null) return null;
+    final context = node.context;
+    final object = context?.findRenderObject();
+    return {
+      'node': node.toStringShort(),
+      'widget': ?context?.widget.runtimeType.toString(),
+      if (object != null) 'viewId': ?viewIdOf(object),
+      'textField': TextInjector.focusedField() != null,
+    };
   }
 
   // --- targeting ------------------------------------------------------------
@@ -501,9 +546,21 @@ class UiDriver {
     String name,
     Map<String, Object?> args,
   ) async {
+    if (const {
+      'ui_tap',
+      'ui_long_press',
+      'ui_hover',
+      'ui_drag',
+      'ui_scroll',
+      'ui_pinch',
+      'ui_key',
+      'ui_type_text',
+    }.contains(name)) {
+      await activate();
+    }
     switch (name) {
       case 'ui_list_views':
-        return {'views': listViews()};
+        return {'views': listViews(), ...appState()};
       case 'ui_tree':
         return tree(
           viewId: _int(args, 'viewId'),
@@ -522,6 +579,8 @@ class UiDriver {
         };
       case 'ui_tap':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         final count = _int(args, 'count') ?? 1;
         await _withModifiers(
           args,
@@ -532,14 +591,18 @@ class UiDriver {
             count: count,
           ),
         );
-        return _report(target);
+        return report;
       case 'ui_long_press':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         final hold = Duration(milliseconds: _int(args, 'holdMs') ?? 800);
         await pointer.click(target.viewId, target.point, hold: hold);
-        return _report(target);
+        return report;
       case 'ui_hover':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         await pointer.moveTo(
           target.viewId,
           target.point,
@@ -547,9 +610,11 @@ class UiDriver {
           duration: const Duration(milliseconds: 80),
         );
         await _timing.frame();
-        return _report(target);
+        return report;
       case 'ui_drag':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         final toX = _num(args, 'toX');
         final toY = _num(args, 'toY');
         final dx = _num(args, 'dx');
@@ -573,17 +638,21 @@ class UiDriver {
             duration: Duration(milliseconds: _int(args, 'durationMs') ?? 300),
           ),
         );
-        return {..._report(target), 'toX': to.dx, 'toY': to.dy};
+        return {...report, 'toX': to.dx, 'toY': to.dy};
       case 'ui_scroll':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         final delta = Offset(_num(args, 'dx') ?? 0, _num(args, 'dy') ?? 0);
         await _withModifiers(
           args,
           () => pointer.scroll(target.viewId, target.point, delta),
         );
-        return _report(target);
+        return report;
       case 'ui_pinch':
         final target = _resolve(args);
+        // Described before acting, since the action may unmount it.
+        final report = _report(target);
         await pointer.panZoom(
           target.viewId,
           target.point,
@@ -591,7 +660,7 @@ class UiDriver {
           pan: Offset(_num(args, 'panX') ?? 0, _num(args, 'panY') ?? 0),
           rotation: _num(args, 'rotation') ?? 0,
         );
-        return _report(target);
+        return report;
       case 'ui_key':
         final list = args['keys'];
         if (list is! List || list.isEmpty) {
@@ -605,7 +674,7 @@ class UiDriver {
             throw DriverError(e.message);
           }
         }
-        return {'handled': handled};
+        return {'handled': handled, 'focus': focusSummary()};
       case 'ui_type_text':
         final value = args['text'];
         if (value is! String) throw const DriverError('text must be a string');
