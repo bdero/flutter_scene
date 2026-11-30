@@ -1434,6 +1434,51 @@ fragment {
       expect(unskinned, isNot(contains('out float v_instance_wobble;')));
     });
 
+    test(
+      'declares custom varyings before forwarded instance attributes in vertex and fragment',
+      () {
+        final material = parseFmat('''
+material {
+  name: "Combined",
+  varyings: [
+    { type: vec3, name: v_local_pos },
+  ],
+  instance_attributes: [
+    { type: vec2, name: heat },
+  ],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    v_local_pos = vertex.position;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(v_local_pos.x, GetInstanceHeat(), 1.0);
+    PrepareMaterial(material);
+  }
+}
+''');
+        final fragment = emitFragmentGlsl(material);
+        final fragVarIdx = fragment.indexOf('in vec3 v_local_pos;');
+        final fragInstIdx = fragment.indexOf('in vec2 v_instance_heat;');
+        expect(fragVarIdx, greaterThanOrEqualTo(0));
+        expect(fragInstIdx, greaterThan(fragVarIdx));
+
+        final variants = emitVertexGlsl(material);
+        for (final key in [
+          'CombinedUnskinnedVertex',
+          'CombinedSkinnedVertex',
+        ]) {
+          final glsl = variants[key]!;
+          final vertVarIdx = glsl.indexOf('out vec3 v_local_pos;');
+          final vertInstIdx = glsl.indexOf('out vec2 v_instance_heat;');
+          expect(vertVarIdx, greaterThanOrEqualTo(0), reason: key);
+          expect(vertInstIdx, greaterThan(vertVarIdx), reason: key);
+        }
+      },
+    );
+
     test('a material declaring none emits no instance-attribute plumbing', () {
       final material = parseFmat('''
 material { name: "Plain", shading_model: unlit }
