@@ -51,6 +51,36 @@ void main() {
     await driver.dispose();
   });
 
+  testWidgets('waits for a target that appears a moment later', (tester) async {
+    var taps = 0;
+    var shown = false;
+    await tester.pumpWidget(
+      _app(
+        StatefulBuilder(
+          builder: (context, setState) {
+            if (!shown) {
+              Future<void>.delayed(
+                const Duration(milliseconds: 300),
+                () => setState(() => shown = true),
+              );
+            }
+            return shown
+                ? GestureDetector(onTap: () => taps++, child: _box('Late'))
+                : const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final driver = _driver(tester);
+    await driver.call('ui_tap', {'text': 'Late'});
+    expect(taps, 1);
+    await expectLater(
+      driver.call('ui_tap', {'text': 'Never', 'waitMs': 100}),
+      throwsA(isA<DriverError>()),
+    );
+    await driver.dispose();
+  });
+
   testWidgets('drags past the pan threshold', (tester) async {
     var moved = Offset.zero;
     var ended = false;
