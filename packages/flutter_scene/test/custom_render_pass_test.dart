@@ -30,12 +30,36 @@ class _DepthPass extends CustomRenderPass {
   void execute(RenderPassContext context) {}
 }
 
+class _PostDofPass extends CustomRenderPass {
+  @override
+  String get name => 'post_dof';
+  @override
+  RenderStage get stage => RenderStage.afterDepthOfField;
+  @override
+  void execute(RenderPassContext context) {}
+}
+
 void main() {
   test(
     'CustomRenderPass.inputs defaults to empty; declared inputs surface',
     () {
       expect(_NoopPass().inputs, isEmpty);
       expect(_DepthPass().inputs, {RenderInput.depth, RenderInput.shadowMap});
+    },
+  );
+
+  test(
+    'RenderStage.afterDepthOfField sits between afterScene and beforeToneMapping',
+    () {
+      expect(
+        RenderStage.afterDepthOfField.index,
+        greaterThan(RenderStage.afterScene.index),
+      );
+      expect(
+        RenderStage.afterDepthOfField.index,
+        lessThan(RenderStage.beforeToneMapping.index),
+      );
+      expect(_PostDofPass().stage, RenderStage.afterDepthOfField);
     },
   );
 

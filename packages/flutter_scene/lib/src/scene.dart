@@ -5485,6 +5485,24 @@ base class Scene implements SceneGraph {
       );
     }
 
+    // Custom HDR passes right after depth of field, before TAA and bloom.
+    _addHdrCustomPasses(
+      graph,
+      RenderStage.afterDepthOfField,
+      camera,
+      pixelSize,
+      pool,
+      width,
+      height,
+      view.layerMask,
+      postTime,
+      previousViewProjection: customPrevVp,
+      currentJitterNdc: currentJitterNdc,
+      previousJitterNdc: prevJitterNdc,
+      historyStore: customHistoryStore,
+      subSceneRenderer: subSceneRenderer,
+    );
+
     // Custom effects on the linear HDR scene color, ping-ponging through
     // HDR buffers and republishing the scene-color handle that bloom and
     // the resolve read.

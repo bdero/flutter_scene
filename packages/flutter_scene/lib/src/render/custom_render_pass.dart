@@ -437,8 +437,13 @@ enum RenderStage {
   beforeScene,
 
   /// Right after the scene is drawn (opaque and transparent), on the linear
-  /// HDR scene color, before bloom and any HDR custom effects.
+  /// HDR scene color, before depth of field and bloom.
   afterScene,
+
+  /// On the linear HDR scene color right after depth of field and before
+  /// temporal anti-aliasing and bloom, for crisp post-DoF overlays (sparks,
+  /// fireflies, atmospheric particles) that still feed into bloom.
+  afterDepthOfField,
 
   /// On the linear HDR scene color just before tone mapping, after bloom
   /// and HDR custom effects.
@@ -748,6 +753,7 @@ class RenderPassContext {
       'view is drawn yet.',
     ),
     RenderStage.afterScene ||
+    RenderStage.afterDepthOfField ||
     RenderStage.beforeToneMapping => kSceneColorBlackboardKey,
     RenderStage.afterToneMapping ||
     RenderStage.afterAntiAliasing => kDisplayColorBlackboardKey,
