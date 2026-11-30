@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
+import 'package:scene/scene.dart' show AnimationClipResource, LocalId;
 import 'package:forui/forui.dart';
 
 import '../controller/editor_controller.dart';
@@ -584,21 +585,39 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     Scene.debugAllowRenderGraphCapture = true;
     WidgetsBinding.instance.addObserver(this);
     _installTransformRecordHook(_ctrl);
+    _animationEditing.addListener(_poseActiveClip);
   }
 
-  // Record mode turns transform writes into keys. Installed on the controller
-  // because setNodeTransformRouted is the one chokepoint both viewport gizmos
-  // and the inspector's transform rows go through.
+  // The player and clip last posed, so opening a clip shows its pose right
+  // away (and its keyed properties read live) instead of after a scrub.
+  (LocalId, LocalId)? _posedClip;
+
+  void _poseActiveClip() {
+    final editing = _animationEditing;
+    final playerNode = editing.playerNode;
+    final clipId = editing.clipId;
+    final next = playerNode != null && clipId != null
+        ? (playerNode, clipId)
+        : null;
+    if (next == _posedClip) return;
+    final previous = _posedClip;
+    _posedClip = next;
+    if (previous != null && previous.$1 != playerNode) {
+      _ctrl.endAnimationPreview(previous.$1);
+    }
+    if (next == null) return;
+    final clip = _ctrl.displayDocument.resources[next.$2];
+    if (clip is! AnimationClipResource) return;
+    _ctrl.previewAnimationTime(next.$1, clip.name, editing.playhead);
+  }
+
+  // An open clip routes transform writes into keys or unkeyed preview edits.
+  // Installed on the controller because setNodeTransformRouted is the one
+  // chokepoint both viewport gizmos and the inspector's transform rows go
+  // through.
   void _installTransformRecordHook(EditorController controller) {
-    controller.transformRecordHook = (id, {translation, scale, rotation}) =>
-        keyTransformAtPlayhead(
-          controller,
-          _animationEditing,
-          id,
-          translation: translation,
-          scale: scale,
-          rotation: rotation,
-        );
+    controller.transformAnimationHook = (id, write) =>
+        routeTransformForAnimation(controller, _animationEditing, id, write);
   }
 
   // The title's unsaved mark is the only thing reading dirtiness, and nothing
@@ -620,7 +639,7 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
     if (old.controller != widget.controller) {
       old.controller.lastError.removeListener(_showError);
       old.controller.session.removeDirtyListener(_onDirtyChanged);
-      old.controller.transformRecordHook = null;
+      old.controller.transformAnimationHook = null;
       _ctrl.lastError.addListener(_showError);
       _ctrl.session.addDirtyListener(_onDirtyChanged);
       _installTransformRecordHook(_ctrl);
@@ -634,10 +653,11 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _animationEditing.removeListener(_poseActiveClip);
     WidgetsBinding.instance.removeObserver(this);
     _ctrl.lastError.removeListener(_showError);
     _ctrl.session.removeDirtyListener(_onDirtyChanged);
-    _ctrl.transformRecordHook = null;
+    _ctrl.transformAnimationHook = null;
     widget.uiHandle?.detachPanels(_panelIdsForHost);
     super.dispose();
   }

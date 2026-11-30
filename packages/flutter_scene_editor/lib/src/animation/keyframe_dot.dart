@@ -10,10 +10,13 @@ import 'package:vector_math/vector_math.dart'
 import 'package:flutter_scene_editor/src/controller/editor_controller.dart';
 import 'package:flutter_scene_editor/src/panels/animation_panel.dart';
 
-/// The tri-state keyframe dot beside an animatable property row: hollow
-/// (no track in the active clip), filled (keyed at the playhead), or a ring
-/// (tracked, but no key at the playhead). Clicking keys the property's
-/// current value at the playhead.
+/// The color marking an unkeyed change to an animated property.
+const Color pendingAnimationEditColor = Color(0xFFFFA040);
+
+/// The keyframe dot beside an animatable property row: hollow (no track in
+/// the active clip), filled (keyed at the playhead), a ring (tracked, but no
+/// key at the playhead), or orange (changed, not keyed yet). Clicking keys
+/// the property's current value at the playhead.
 class KeyframeDot extends StatelessWidget {
   /// Creates a dot for [property] on [nodeId].
   const KeyframeDot({
@@ -42,12 +45,15 @@ class KeyframeDot extends StatelessWidget {
     final keyed =
         tracked &&
         animationKeyedAtPlayhead(controller, editing, nodeId, property);
-    final icon = keyed
+    final pending = controller.hasPendingAnimationEdit(nodeId, property);
+    final icon = keyed || pending
         ? Icons.circle
         : tracked
         ? Icons.radio_button_checked
         : Icons.radio_button_unchecked;
-    final color = keyed
+    final color = pending
+        ? pendingAnimationEditColor
+        : keyed
         ? scheme.primary
         : tracked
         ? scheme.primary.withValues(alpha: 0.7)
@@ -61,7 +67,10 @@ class KeyframeDot extends StatelessWidget {
         iconSize: 10,
         tooltip:
             blocked ??
-            (keyed
+            (pending
+                ? 'Changed, not keyed. Click to key it; moving the playhead '
+                      'discards the change.'
+                : keyed
                 ? 'Keyed at the playhead'
                 : tracked
                 ? 'Key at playhead'
@@ -96,6 +105,41 @@ class KeyframeDot extends StatelessWidget {
           }
         },
       ),
+    );
+  }
+}
+
+/// An animatable property row: its [KeyframeDot] beside [field], with the
+/// field tinted while it shows an unkeyed change.
+class KeyframedRow extends StatelessWidget {
+  /// Creates the row for [dot] and [field].
+  const KeyframedRow({super.key, required this.dot, required this.field});
+
+  final KeyframeDot dot;
+  final Widget field;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = dot.controller.hasPendingAnimationEdit(
+      dot.nodeId,
+      dot.property,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        dot,
+        Expanded(
+          child: pending
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: pendingAnimationEditColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: field,
+                )
+              : field,
+        ),
+      ],
     );
   }
 }
