@@ -5,7 +5,7 @@
 * Requires flutter_soloud 5.4.1, which fixes doubled distance attenuation and the inverted Doppler shift, so existing scenes sound different.
 * Positional one-shots get their distance attenuation from the first sample instead of none.
 * Clips loaded for the same asset share one decoded sound.
-* `renderAheadFrames`, `devicePeriodFrames`, and `lowLatency` (also `.fscene` config keys) start a new sound about one device period after it plays, without shrinking the mix buffer.
+* A new sound starts about one device period after it plays instead of at the next mix buffer: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`. The master bus starts with the engine, so the first sound gets the ring too. `renderAheadFrames` and `devicePeriodFrames` set other sizes, `renderAheadFrames: 0` turns the ring off, and `lowLatency` picks the device's performance profile (all also `.fscene` config keys).
 * `SoloudAudioEngine.playRepeating` repeats a clip at an exact period as one voice, and `SoloudAudioVoice.stopRepeating` lets its last passes ring out.
 * Every bus, the master included, is a native SoLoud bus, so a volume change is one call and a playing voice can move between buses.
 * 3D state is applied once per frame instead of once per setter call.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
@@ -22,22 +23,26 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// ## Low latency
 ///
-/// A sound starts at the next mix buffer, so with the default [bufferSize]
-/// of 2048 frames a shot or an impact can be heard up to about 46 ms after
-/// it was played. For games, keep the default [bufferSize] and turn on
-/// flutter_soloud's render-ahead ring instead of shrinking the buffer:
+/// Without more, a sound starts at the next mix buffer, so with the default
+/// [bufferSize] of 2048 frames a shot or an impact would be heard up to
+/// about 46 ms after it was played. The engine therefore runs SoLoud with
+/// its render-ahead ring, sized from [bufferSize]: SoLoud mixes one buffer
+/// ahead into a ring and mixes a new sound back into the part not played
+/// yet, so it is heard about one device period later (about 12 ms with the
+/// default buffer at 44.1 kHz), without the dropouts a tiny buffer causes.
+/// The same holds for a stop, and for a change of volume, pan or pitch.
 ///
-/// ```dart
-/// scene.root.addComponent(
-///   SoloudAudioEngine(renderAheadFrames: 2048, devicePeriodFrames: 512),
-/// );
-/// ```
+/// What the ring costs:
 ///
-/// The engine then mixes ahead into a ring and mixes a new sound back into
-/// the part not played yet, so it is heard about one device period later
-/// (about 12 ms with 512 frames at 44.1 kHz) without the dropouts a tiny
-/// buffer causes. The ring is native only and ignored on the web. With it,
-/// the end of a voice is reported up to [renderAheadFrames] early.
+/// * A change it cannot mix back (a seek, a resume, a move to another bus,
+///   an effect added or set) is heard one to two mix buffers later, and so
+///   is a sound started right after it.
+/// * The end of a voice is reported up to two mix buffers early.
+/// * Each start mixes the ring again, on the thread that plays the sound.
+///
+/// `renderAheadFrames: 0` turns the ring off; [renderAheadFrames] and
+/// [devicePeriodFrames] set other sizes. The ring is native only and
+/// ignored on the web.
 ///
 /// These options take effect only when this engine initializes SoLoud; an
 /// instance the app already started keeps its own settings.
@@ -86,15 +91,23 @@ import 'package:vector_math/vector_math.dart';
 // TODO(audio): configure the platform audio session (iOS category,
 // Android focus) instead of only pausing on lifecycle changes.
 class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
+  /// Creates the engine. [bufferSize] left null is SoLoud's default of 2048
+  /// frames; [renderAheadFrames] and [devicePeriodFrames] left null follow
+  /// the buffer (see each of them).
   SoloudAudioEngine({
     this.maxActiveVoices = 32,
     this.pauseWhenBackgrounded = true,
-    this.bufferSize,
-    this.renderAheadFrames,
-    this.devicePeriodFrames,
+    int? bufferSize,
+    int? renderAheadFrames,
+    int? devicePeriodFrames,
     this.lowLatency,
     this.masterLimiter = false,
-  });
+  }) : bufferSize = bufferSize ?? _defaultBufferSize,
+       renderAheadFrames =
+           renderAheadFrames ?? bufferSize ?? _defaultBufferSize,
+       devicePeriodFrames =
+           devicePeriodFrames ??
+           _devicePeriodFor(bufferSize ?? _defaultBufferSize);
 
   /// Whether the master bus gets a [LimiterEffect], so that many sounds at
   /// once are turned down instead of clipping. It is the first effect of
@@ -114,29 +127,29 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// is in the background (see "Buses and the output device" above).
   final bool pauseWhenBackgrounded;
 
-  /// Mix buffer size in frames, or null for SoLoud's default of 2048 (about
-  /// 46 ms at 44.1 kHz).
+  /// Mix buffer size in frames: 2048 by default (about 46 ms at 44.1 kHz),
+  /// SoLoud's own default.
   ///
-  /// A smaller buffer shortens the delay before a new sound is heard, at a
-  /// higher risk of crackling, above all on mobile. For reactive sounds
-  /// prefer [renderAheadFrames], which lowers that delay while keeping this
-  /// buffer large (see "Low latency" above).
-  final int? bufferSize;
+  /// A smaller buffer raises the risk of crackling, above all on mobile,
+  /// and is not needed for reactive sounds: the render-ahead ring starts
+  /// them about one device period after they are played whatever this size
+  /// is (see "Low latency" above).
+  final int bufferSize;
 
-  /// How many frames the engine mixes ahead into its render-ahead ring, or
-  /// null to leave the ring off (the default).
+  /// How many frames the engine mixes ahead into its render-ahead ring: as
+  /// many as [bufferSize] by default, 0 to leave the ring off.
   ///
   /// With the ring on, a new sound is mixed into audio that is not played
   /// yet, so it starts about one [devicePeriodFrames] after it was played
-  /// whatever [bufferSize] is. A value equal to [bufferSize] is a good
-  /// start. Native only; ignored on the web.
-  final int? renderAheadFrames;
+  /// whatever [bufferSize] is. Native only; ignored on the web.
+  final int renderAheadFrames;
 
-  /// The output device period in frames used with the render-ahead ring, or
-  /// null for flutter_soloud's default of 512 (about 12 ms at 44.1 kHz).
+  /// The output device period in frames used with the render-ahead ring: by
+  /// default a quarter of [bufferSize], kept between 128 and 512 frames
+  /// (512 frames, about 12 ms at 44.1 kHz, with the default buffer).
   ///
   /// Native only; ignored on the web.
-  final int? devicePeriodFrames;
+  final int devicePeriodFrames;
 
   /// The backend's performance profile, or null for flutter_soloud's default
   /// (`true`).
@@ -150,6 +163,13 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   // flutter_soloud's own defaults, used when an option is null.
   static const int _defaultBufferSize = 2048;
   static const bool _defaultLowLatency = true;
+
+  // The device period used with a mix buffer of [bufferSize] frames. A new
+  // sound is heard about one period after it is played, and the device
+  // asks for audio once per period: a quarter of the buffer keeps both
+  // small, down to 128 frames and up to flutter_soloud's own default.
+  static int _devicePeriodFor(int bufferSize) =>
+      math.min(bufferSize, (bufferSize ~/ 4).clamp(128, 512));
 
   final sl.SoLoud _soloud = sl.SoLoud.instance;
   final Completer<void> _ready = Completer<void>();
@@ -216,10 +236,10 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     if (_ready.isCompleted) return;
     if (!_soloud.isInitialized) {
       await _soloud.init(
-        bufferSize: bufferSize ?? _defaultBufferSize,
+        bufferSize: bufferSize,
         lowLatency: lowLatency ?? _defaultLowLatency,
         renderAheadFrames: renderAheadFrames,
-        devicePeriodFrames: devicePeriodFrames,
+        devicePeriodFrames: renderAheadFrames > 0 ? devicePeriodFrames : null,
       );
     }
     _activate();
@@ -287,6 +307,10 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   }
 
   void _startBuses() {
+    // The master bus starts with the engine, not with the first sound:
+    // starting it changes what the render-ahead ring holds, so a sound that
+    // starts it cannot be mixed into the ring and is heard a whole ring late.
+    _master._running();
     for (final bus in _buses) {
       bus._running();
     }

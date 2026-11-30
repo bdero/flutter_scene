@@ -33,10 +33,7 @@ import 'package:vector_math/vector_math.dart';
 final scene = Scene();
 // The engine first: sources and listeners find the nearest engine above
 // them when they mount, and a source mounted without one stays silent.
-final engine = SoloudAudioEngine(
-  renderAheadFrames: 2048, // low latency, see below
-  devicePeriodFrames: 512,
-);
+final engine = SoloudAudioEngine();
 scene.root.addComponent(engine);
 ```
 
@@ -82,7 +79,7 @@ Clips loaded for the same asset share one decoded sound, so loading an asset fro
 
 ## Low latency
 
-A plain sound starts at the next mix buffer, up to 46 ms late with SoLoud's default buffer. Do not shrink the buffer, which may crackle on mobile. Turn on the render-ahead ring (the two options in Setup): a new sound is then heard about one device period (12 ms) after the call. Native only; the web ignores it.
+A new sound is heard about one device period (12 ms) after the call, with no option to set: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`, and mixes the sound into audio that is not played yet. Do not shrink the buffer to react faster: it gains nothing with the ring and may crackle on mobile. `renderAheadFrames: 0` turns the ring off, and a sound then starts at the next mix buffer, up to 46 ms late. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. Native only; the web ignores it.
 
 The engine keeps the output device running while it is mounted, so the first sound after a silence is not late either.
 
@@ -186,7 +183,7 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 | `volume` or `pitch` set every frame from `update` to fade | `fadeVolume`, `fadePitch`, or a bus `fadeVolume` | One call; the engine fades per sample instead of per frame |
 | A timer or the game loop calling `playOneShot` at a fixed rate | `playRepeating(clip, every: ...)`, then `stopRepeating()` | One voice, each pass on its exact sample; the loop only reaches buffer boundaries |
 | Sounds played with `Future.delayed` or frame counting to hit a beat | `playOneShot(at: engine.clock + ...)`, `stopAt`, `fadeAt` | Placed on the audio clock, to the sample |
-| Sound reported late after a tap or a shot | `SoloudAudioEngine(renderAheadFrames: 2048, devicePeriodFrames: 512)` | About one device period of delay instead of up to one buffer; do not shrink `bufferSize` |
+| Sound reported late after a tap or a shot | Keep the engine's defaults; check that `renderAheadFrames` is not 0 and that the app did not initialize SoLoud itself | The engine's render-ahead ring gives about one device period of delay instead of up to one buffer; shrinking `bufferSize` does not help |
 | The same sound repeated identically (steps, hits) | `pitchVariation`, `volumeVariation` and `clips` on `ClipAudioSource` | Repeats stop sounding mechanical |
 | A pause menu stopping or muting every source in a loop | `bus.pause()` on the game buses, the interface on its own bus | One call, and the sounds go on from where they were |
 | Dialogue hard to hear over music | `music.fadeVolume(0.2, ...)` and back | Ducking is a bus fade |
