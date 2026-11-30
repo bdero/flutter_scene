@@ -136,6 +136,9 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
         ),
       );
     }
+    // Submit any parent-batched work (such as shadow maps or beforeScene
+    // compute passes) so the reflection pass reads current frame results.
+    context.flushCommandBuffer();
     final inner = RenderGraphContext(
       transientsBuffer: context.transientsBuffer,
       texturePool: _pool,
