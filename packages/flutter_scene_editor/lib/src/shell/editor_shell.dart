@@ -779,7 +779,9 @@ class _EditorShellState extends State<EditorShell> with WidgetsBindingObserver {
             onInvoke: (_) => setState(() => _paletteOpen = true),
           ),
         },
-        child: Focus(
+        // A scope, so focus on a widget that leaves the tree falls back here,
+        // inside the shortcuts, rather than to the route above them.
+        child: FocusScope(
           autofocus: true,
           child: Scaffold(
             body: Column(
