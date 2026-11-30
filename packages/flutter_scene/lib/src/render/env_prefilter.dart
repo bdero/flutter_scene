@@ -68,8 +68,9 @@ gpu.Texture prefilterEquirectRadiance(
   gpu.Texture sourceEquirect, {
   bool sourceIsLinear = false,
   bool mipLayout = false,
+  gpu.Texture? target,
 }) {
-  final atlas = createPrefilterAtlasTexture(mipLayout: mipLayout);
+  final atlas = target ?? createPrefilterAtlasTexture(mipLayout: mipLayout);
   if (mipLayout) {
     for (var band = 0; band < kPrefilterBandCount; band++) {
       _prefilterPass(
@@ -127,8 +128,9 @@ gpu.Texture prefilterEquirectRadianceToCube(
   gpu.Texture sourceEquirect, {
   bool sourceIsLinear = false,
   int size = kRadianceCubeSize,
+  gpu.Texture? target,
 }) {
-  final cube = createRadianceCubeTexture(size: size);
+  final cube = target ?? createRadianceCubeTexture(size: size);
   for (var face = 0; face < 6; face++) {
     for (var band = 0; band < kPrefilterBandCount; band++) {
       prefilterEquirectRadianceCubeFace(

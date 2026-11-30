@@ -82,6 +82,7 @@ import 'render/sky_bake.dart'
     show
         buildEnvironmentFromFaces,
         createHdrCaptureTarget,
+        createProbeCaptureTargets,
         cubeFaceBases,
         cubeFaceOverscan;
 import 'render/smaa_pass.dart';
@@ -214,13 +215,18 @@ ShadowAtlasLayout? planShadowAtlas(
   DirectionalLightComponent? lightComponent,
   DirectionalShadowState sunShadow,
   SpotShadowFrame? spotShadowFrame,
-  PointShadowFrame? pointShadowFrame,
-) {
+  PointShadowFrame? pointShadowFrame, {
+  bool includeTransmissionTiles = false,
+}) {
   final light = lightComponent?.light;
   final cascaded = light != null && sunShadow == DirectionalShadowState.active;
   return ShadowAtlasLayout.plan(
     cascadeCount: cascaded ? light.shadowCascadeCount.clamp(1, 4) : 0,
     cascadeResolution: cascaded ? light.shadowMapResolution : 0,
+    includeTransmissionTiles:
+        cascaded &&
+        includeTransmissionTiles &&
+        light.shadowFilter != DirectionalShadowFilter.vsm,
     spotResolutions: [
       for (final caster in spotShadowFrame?.casters ?? const [])
         caster.light.shadowMapResolution,
@@ -324,6 +330,7 @@ base class Scene implements SceneGraph {
     // logged the failure by the time this handler runs, so this only keeps an
     // unawaited future from being reported a second time as an unhandled error.
     initializeStaticResources().ignore();
+    renderScene.onSceneMutated = _repaintRequested.notify;
     root.registerAsRoot(this);
   }
 
@@ -1472,6 +1479,18 @@ base class Scene implements SceneGraph {
   @visibleForTesting
   void Function(ShadowAtlasLayout? layout)? debugOnShadowAtlasPlanned;
 
+  bool _sceneHasColoredShadowCasters() {
+    for (final item in renderScene.items) {
+      if (item.visible &&
+          item.castsShadows &&
+          !item.material.isOpaque() &&
+          item.material.shadowTransmissionColor != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   ShadowAtlasLayout? _planShadowAtlas(
     DirectionalLightComponent? lightComponent,
     DirectionalShadowState sunShadow,
@@ -1483,6 +1502,7 @@ base class Scene implements SceneGraph {
       sunShadow,
       spotShadowFrame,
       pointShadowFrame,
+      includeTransmissionTiles: _sceneHasColoredShadowCasters(),
     );
     debugOnShadowAtlasPlanned?.call(layout);
     return layout;
@@ -2323,6 +2343,7 @@ base class Scene implements SceneGraph {
   final Expando<SvgfHistoryState> _offscreenSsrSvgfStates = Expando('ssr_svgf');
   final List<SvgfHistoryState> _liveSvgfStates = [];
   int _stochasticSsrFrame = 0;
+  int _svgfRenderFrame = 0;
 
   SvgfHistoryState _aoSvgfStateFor(RenderView view, int viewIndex) {
     if (viewIndex >= 0) {
@@ -2409,11 +2430,13 @@ base class Scene implements SceneGraph {
   @override
   void add(Node child) {
     root.add(child);
+    _repaintRequested.notify();
   }
 
   @override
   void addAll(Iterable<Node> children) {
     root.addAll(children);
+    _repaintRequested.notify();
   }
 
   @override
@@ -2425,11 +2448,26 @@ base class Scene implements SceneGraph {
   @override
   void remove(Node child) {
     root.remove(child);
+    _repaintRequested.notify();
   }
 
   @override
   void removeAll() {
     root.removeAll();
+    _repaintRequested.notify();
+  }
+
+  /// Whether the scene has active time-varying work (physics, playing
+  /// animations, active particles, environment cross-fades, or live reflection
+  /// probes) that requires continuous ticking in [SceneRenderMode.onDemand].
+  @internal
+  bool get needsContinuousTick {
+    if (root.getComponent<PhysicsWorld>() != null) return true;
+    if (_crossfadeBlend > 0.0) return true;
+    for (final probe in renderScene.reflectionProbeComponents) {
+      if (probe.capturePending) return true;
+    }
+    return root.hasActiveWork;
   }
 
   // Whether the per-frame tick already ran for the upcoming render.
@@ -3106,7 +3144,10 @@ base class Scene implements SceneGraph {
 
     // A paced frame renders nothing, so the adaptive controller measures the
     // period between rendered frames rather than the vsync it ticks at.
-    if (!pacingFrame) _tickAdaptiveQuality();
+    if (!pacingFrame) {
+      _svgfRenderFrame++;
+      _tickAdaptiveQuality();
+    }
 
     // Rebuild the spatial culling structure once if the pre-pass changed the
     // scene, before the views' render passes query it.
@@ -3232,27 +3273,35 @@ base class Scene implements SceneGraph {
       final fallbackDiffuseSh = specularOnly
           ? environmentMap.diffuseShTexture
           : null;
+      const equirectWidth = 512;
+      final cubeLayout = EnvironmentMap.effectiveMipRadianceLayout;
+      var targets = probe.internalCaptureTargets;
+      if (targets == null ||
+          !targets.matches(
+            faceResolution: probe.faceResolution,
+            equirectWidth: equirectWidth,
+            specularOnly: specularOnly,
+            cubeLayout: cubeLayout,
+          )) {
+        targets?.dispose();
+        targets = createProbeCaptureTargets(
+          faceResolution: probe.faceResolution,
+          equirectWidth: equirectWidth,
+          specularOnly: specularOnly,
+        );
+        probe.internalCaptureTargets = targets;
+        probe.internalTimeSliceFaceIndex = 0;
+      }
       final useTimeSlice =
           probe.refreshMode == ReflectionProbeRefreshMode.everyFrame &&
           probe.timeSlice &&
           probe.environment != null;
       if (useTimeSlice) {
-        var faces = probe.internalTimeSliceFaces;
-        if (faces == null ||
-            probe.internalTimeSliceResolution != probe.faceResolution) {
-          faces = List<gpu.Texture?>.filled(cubeFaceBases.length, null);
-          probe.internalTimeSliceFaces = faces;
-          probe.internalTimeSliceResolution = probe.faceResolution;
-          probe.internalTimeSliceFaceIndex = 0;
-        }
         final faceIndex = probe.internalTimeSliceFaceIndex;
-        final face = faces[faceIndex] ??= createHdrCaptureTarget(
-          probe.faceResolution,
-        );
         _captureEnvironmentFace(
           position: probe.worldCenter,
           faceIndex: faceIndex,
-          face: face,
+          face: targets.faces[faceIndex],
           faceResolution: probe.faceResolution,
           layerMask: probe.layerMask,
           excludeNodes: probe.excludeNodes,
@@ -3270,11 +3319,12 @@ base class Scene implements SceneGraph {
           probe.internalTimeSliceFaceIndex = 0;
           probe.internalStoreCapture(
             buildEnvironmentFromFaces(
-              [for (final f in faces) f!],
+              targets.faces,
               probe.faceResolution,
-              equirectWidth: 512,
+              equirectWidth: equirectWidth,
               specularOnly: specularOnly,
               fallbackDiffuseSh: fallbackDiffuseSh,
+              reuseTargets: targets,
             ),
           );
         } else {
@@ -3282,17 +3332,16 @@ base class Scene implements SceneGraph {
         }
         continue;
       }
-      probe.internalStoreCapture(
-        _captureEnvironmentAt(
+      for (var i = 0; i < cubeFaceBases.length; i++) {
+        _captureEnvironmentFace(
           position: probe.worldCenter,
+          faceIndex: i,
+          face: targets.faces[i],
           faceResolution: probe.faceResolution,
-          equirectWidth: 512,
           layerMask: probe.layerMask,
           excludeNodes: probe.excludeNodes,
           near: probe.near,
           far: probe.far,
-          specularOnly: specularOnly,
-          fallbackDiffuseSh: fallbackDiffuseSh,
           environmentMap: environmentMap,
           transientsBuffer: transientsBuffer,
           lightComponent: lightComponent,
@@ -3300,6 +3349,16 @@ base class Scene implements SceneGraph {
           punctualLighting: punctualLighting,
           spotShadowFrame: spotShadowFrame,
           pointShadowFrame: pointShadowFrame,
+        );
+      }
+      probe.internalStoreCapture(
+        buildEnvironmentFromFaces(
+          targets.faces,
+          probe.faceResolution,
+          equirectWidth: equirectWidth,
+          specularOnly: specularOnly,
+          fallbackDiffuseSh: fallbackDiffuseSh,
+          reuseTargets: targets,
         ),
       );
     }
@@ -4763,7 +4822,11 @@ base class Scene implements SceneGraph {
     final postTime =
         DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
 
-    final hasUserPasses = _renderPasses.any((p) => p.enabled);
+    // Skip custom passes during linear environment/probe captures so screen
+    // post-processing does not run on cubemap faces or allocate per-face
+    // history stores.
+    final hasUserPasses =
+        !captureLinearColor && _renderPasses.any((p) => p.enabled);
     final customHistoryStore = hasUserPasses
         ? _customHistoryStoreFor(view, viewIndex)
         : null;
@@ -4841,7 +4904,9 @@ base class Scene implements SceneGraph {
               externalDepth: canLoadDepth ? prepassDepth : null,
               loadExternalDepth: canLoadDepth,
               disableDepth: depthMode == SubSceneDepthMode.none,
+              isSubScene: true,
             ).execute(subContext);
+            subContext.flushCommandBuffer();
           }
         : null;
 
@@ -5074,8 +5139,12 @@ base class Scene implements SceneGraph {
         ambientOcclusion.enabled ||
         wantContactShadows ||
         wantCustomDepth;
-    final aoSvgfState = wantAoSvgf ? _aoSvgfStateFor(view, viewIndex) : null;
-    final ssrSvgfState = wantSsrSvgf ? _ssrSvgfStateFor(view, viewIndex) : null;
+    final aoSvgfState = wantAoSvgf
+        ? (_aoSvgfStateFor(view, viewIndex)..prepareForFrame(_svgfRenderFrame))
+        : null;
+    final ssrSvgfState = wantSsrSvgf
+        ? (_ssrSvgfStateFor(view, viewIndex)..prepareForFrame(_svgfRenderFrame))
+        : null;
     Matrix4? svgfCurrentToPrev;
     if (wantAoSvgf || wantSsrSvgf) {
       final cf = camera.forward.normalized();

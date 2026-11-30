@@ -962,13 +962,19 @@ class _SceneViewState extends State<SceneView>
     widget.onTick?.call(revealElapsed, deltaSeconds);
     _repaint.notify();
     if (_isOnDemand) {
-      if (_remainingSettleFrames > 0) {
-        _remainingSettleFrames--;
-      }
-      if (_remainingSettleFrames <= 0) {
-        _resetPacing(wakeIfSleeping: false);
-        _ticker?.stop();
-        return;
+      if (_scene.needsContinuousTick) {
+        if (_remainingSettleFrames < 1) {
+          _remainingSettleFrames = 1;
+        }
+      } else {
+        if (_remainingSettleFrames > 0) {
+          _remainingSettleFrames--;
+        }
+        if (_remainingSettleFrames <= 0) {
+          _resetPacing(wakeIfSleeping: false);
+          _ticker?.stop();
+          return;
+        }
       }
     }
     _afterFrameTick(rate, now, frameTimeStamp);

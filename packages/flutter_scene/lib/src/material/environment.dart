@@ -10,12 +10,9 @@ import 'package:flutter_scene/src/material/diffuse_sh.dart';
 import 'package:flutter_scene/src/material/equirect_image.dart';
 import 'package:flutter_scene/src/material/ibl_ktx2.dart';
 import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/env_prefilter.dart';
 import 'package:flutter_scene/src/render/mip_sampling_probe.dart';
-import 'package:flutter_scene/src/render/render_layers.dart';
 import 'package:flutter_scene/src/render/sky_bake.dart';
-import 'package:flutter_scene/src/scene.dart';
 import 'package:flutter_scene/src/skybox.dart';
 import 'package:flutter_scene/src/texture/half_float.dart';
 import 'package:vector_math/vector_math.dart';
@@ -86,35 +83,6 @@ base class EnvironmentMap {
   /// World-space half extents of the parallax box proxy; see
   /// [parallaxBoxCenter].
   Vector3? parallaxBoxHalfExtents;
-
-  /// Captures [scene]'s linear HDR lighting from [position] into a prefiltered
-  /// [EnvironmentMap] in a single call.
-  ///
-  /// Useful for baking a procedural light studio or static interior into an
-  /// image-based lighting environment once at startup. Delegates to
-  /// `Scene.captureEnvironment`. Set [specularOnly] true to skip the diffuse
-  /// spherical-harmonic projection when only reflections are needed.
-  /// {@category Lighting and environment}
-  static EnvironmentMap fromScene(
-    Scene scene, {
-    Vector3? position,
-    int faceResolution = 128,
-    int equirectWidth = 512,
-    int layerMask = kRenderLayerAll,
-    Set<Node>? excludeNodes,
-    double near = 0.1,
-    double far = 100.0,
-    bool specularOnly = false,
-  }) => scene.captureEnvironment(
-    position: position ?? Vector3.zero(),
-    faceResolution: faceResolution,
-    equirectWidth: equirectWidth,
-    layerMask: layerMask,
-    excludeNodes: excludeNodes,
-    near: near,
-    far: far,
-    specularOnly: specularOnly,
-  );
 
   /// A black environment that contributes no image-based lighting.
   ///

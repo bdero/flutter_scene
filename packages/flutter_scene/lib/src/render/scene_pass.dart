@@ -133,6 +133,7 @@ class ScenePass extends RenderGraphPass {
     gpu.Texture? externalDepth,
     bool loadExternalDepth = false,
     bool disableDepth = false,
+    bool isSubScene = false,
   }) : _debugView = debugView,
        _holdShadowVariant = holdShadowVariant,
        _hasColoredShadowTransmission = hasColoredShadowTransmission,
@@ -144,6 +145,7 @@ class ScenePass extends RenderGraphPass {
        _externalDepth = externalDepth,
        _loadExternalDepth = loadExternalDepth,
        _disableDepth = disableDepth,
+       _isSubScene = isSubScene,
        _cullingFrustum = cullingFrustum,
        _captureOpaqueColor = captureOpaqueColor,
        _displayReferredLayer = displayReferredLayer,
@@ -206,6 +208,7 @@ class ScenePass extends RenderGraphPass {
   final gpu.Texture? _externalDepth;
   final bool _loadExternalDepth;
   final bool _disableDepth;
+  final bool _isSubScene;
   final PunctualLighting _punctualLighting;
   final int _layerMask;
   final List<ShadowCascade> _cascades;
@@ -248,6 +251,13 @@ class ScenePass extends RenderGraphPass {
   final bool _includeOffscreen;
 
   static const gpu.PixelFormat _hdrFormat = gpu.PixelFormat.r16g16b16a16Float;
+
+  static EnvironmentMap? _cachedEmptyEnvironment;
+  static final List<Vector3> _scaledHemiScratch = List<Vector3>.generate(
+    9,
+    (_) => Vector3.zero(),
+    growable: false,
+  );
 
   @override
   String get name => 'ScenePass';
@@ -295,6 +305,7 @@ class ScenePass extends RenderGraphPass {
     // Shader-read usage is a separate question and only the capture path
     // samples it.
     final keepDepth = capture || _displayReferredLayer;
+    final subPrefix = _isSubScene ? 'sub_' : '';
     final gpu.Texture? depth = _disableDepth
         ? null
         : (_externalDepth ??
@@ -308,21 +319,31 @@ class ScenePass extends RenderGraphPass {
                       ? gpu.StorageMode.devicePrivate
                       : gpu.StorageMode.deviceTransient,
                   enableShaderReadUsage: capture,
-                  debugName: 'scene_depth',
+                  debugName: '${subPrefix}scene_depth',
                 ),
               ));
     // Screen-reading translucent batches alternate between these targets so
     // each batch can sample the fully composed color behind it.
     final alternateColor = capture
-        ? context.texturePool.acquire(
-            TransientTextureDescriptor.color(
-              width: width,
-              height: height,
-              format: _hdrFormat,
-              debugName: 'alternate_scene_color',
-              attachmentKey: attachmentKey,
-            ),
-          )
+        ? (_isSubScene
+              ? context.texturePool.acquireScoped(
+                  TransientTextureDescriptor.color(
+                    width: width,
+                    height: height,
+                    format: _hdrFormat,
+                    debugName: 'sub_alternate_scene_color',
+                    attachmentKey: attachmentKey,
+                  ),
+                )
+              : context.texturePool.acquire(
+                  TransientTextureDescriptor.color(
+                    width: width,
+                    height: height,
+                    format: _hdrFormat,
+                    debugName: 'alternate_scene_color',
+                    attachmentKey: attachmentKey,
+                  ),
+                ))
         : null;
     // Split passes seed this attachment from resolved scene color instead of
     // relying on multisample contents surviving between render passes.
@@ -336,7 +357,7 @@ class ScenePass extends RenderGraphPass {
           sampleCount: 4,
           storageMode: gpu.StorageMode.deviceTransient,
           enableShaderReadUsage: false,
-          debugName: 'hdr_scene_color_msaa',
+          debugName: '${subPrefix}hdr_scene_color_msaa',
         ),
       );
     }
@@ -383,11 +404,11 @@ class ScenePass extends RenderGraphPass {
     gpu.Texture? shComposite;
     if (envB != null || hemiSh != null) {
       shComposite = context.texturePool.acquire(
-        const TransientTextureDescriptor.color(
+        TransientTextureDescriptor.color(
           width: 9,
           height: 2,
           format: gpu.PixelFormat.r16g16b16a16Float,
-          debugName: 'sh_composite',
+          debugName: '${subPrefix}sh_composite',
         ),
       );
       List<Vector3>? scaledHemi = hemiSh;
@@ -395,11 +416,19 @@ class ScenePass extends RenderGraphPass {
       if (hemiSh != null) {
         if (effectiveEnvIntensity > 1e-4) {
           final inv = 1.0 / effectiveEnvIntensity;
-          scaledHemi = <Vector3>[for (final c in hemiSh) c * inv];
+          for (var i = 0; i < 9; i++) {
+            final src = hemiSh[i];
+            _scaledHemiScratch[i].setValues(
+              src.x * inv,
+              src.y * inv,
+              src.z * inv,
+            );
+          }
+          scaledHemi = _scaledHemiScratch;
         } else {
           // Environment intensity is zero; keep specular black and evaluate
           // only the hemisphere SH at unit scale.
-          effectiveEnvMap = EnvironmentMap.empty();
+          effectiveEnvMap = _cachedEmptyEnvironment ??= EnvironmentMap.empty();
           effectiveEnvIntensity = 1.0;
           envScale = 0.0;
         }
@@ -576,6 +605,9 @@ class ScenePass extends RenderGraphPass {
       }
       // Kick the GPU on shadow/prepass/scene work while CPU encodes post-process.
       context.flushCommandBuffer();
+      if (_isSubScene && alternateColor != null) {
+        context.texturePool.releaseScoped(alternateColor);
+      }
       if (ssaoMap != null) context.texturePool.releaseScoped(ssaoMap);
       context.blackboard.set(kSceneColorBlackboardKey, hdrColor);
       return;
@@ -707,6 +739,24 @@ class ScenePass extends RenderGraphPass {
     }
     if (transmissionAtlas != null) {
       context.texturePool.releaseScoped(transmissionAtlas);
+    }
+
+    // When rendering into a caller-supplied outputTarget (e.g. drawLitScene)
+    // and an odd number of screen-reading translucent batches left the final
+    // image on alternateColor, copy it back so the caller sees all layers.
+    final explicitOutput = _outputTarget;
+    if (explicitOutput != null && !identical(currentColor, explicitOutput)) {
+      final copyTarget = gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: explicitOutput),
+      );
+      final copyCommands = context.beginCommandBuffer();
+      final copyPass = copyCommands.createRenderPass(copyTarget);
+      _encodeCopy(copyPass, currentColor);
+      context.finishCommandBuffer(copyCommands);
+      currentColor = explicitOutput;
+    }
+    if (_isSubScene) {
+      context.texturePool.releaseScoped(alternateColor);
     }
 
     if (depth != null) {

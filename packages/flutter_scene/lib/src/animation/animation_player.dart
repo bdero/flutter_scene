@@ -16,6 +16,14 @@ class AnimationPlayer {
   final Map<Node, AnimationTransforms> _targetTransforms = {};
   final Map<String, AnimationClip> _clips = {};
 
+  /// Whether any clip on this player is currently playing.
+  bool get hasPlayingClips {
+    for (final clip in _clips.values) {
+      if (clip.playing) return true;
+    }
+    return false;
+  }
+
   /// Instantiates [animation] as an [AnimationClip] bound to [bindTarget]
   /// and registers it with this player.
   ///

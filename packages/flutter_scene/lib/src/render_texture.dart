@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
+import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/surface.dart';
 import 'package:flutter_scene/src/texture/texture2d.dart';
@@ -242,7 +243,9 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
         _size,
         0,
         linearColor ? gpu.PixelFormat.r16g16b16a16Float : null,
-        generateMipmaps ? maxMipLevelCount(width, height) : 1,
+        generateMipmaps && EnvironmentMap.mipRadianceLayoutSupported
+            ? maxMipLevelCount(width, height)
+            : 1,
       );
 
   /// The transient texture pool for this target's render passes.

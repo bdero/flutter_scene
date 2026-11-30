@@ -234,6 +234,7 @@ class ComputeDispatch {
     this.workgroupCountZ = 1,
     this.indirectBuffer,
     this.indirectOffsetInBytes = 0,
+    this.maxWorkgroupCount,
     this.storageBuffers = const {},
     this.uniforms = const {},
     this.textures = const {},
@@ -244,18 +245,30 @@ class ComputeDispatch {
   /// The compiled compute pipeline to run.
   final gpu.GpuComputePipeline pipeline;
 
-  /// Number of workgroups along X, Y, and Z (ignored when [indirectBuffer] is
-  /// non-null).
+  /// Number of workgroups along X, Y, and Z (used when [indirectBuffer] is
+  /// null, or as the fallback capacity when [maxWorkgroupCount] is omitted on
+  /// backends without native indirect dispatch).
   final int workgroupCountX;
   final int workgroupCountY;
   final int workgroupCountZ;
 
   /// Optional GPU buffer holding a 12-byte `DispatchIndirectArgs` record at
   /// [indirectOffsetInBytes].
+  ///
+  /// On backends where `gpu.supportsIndirectDispatch` is false (Metal/Vulkan),
+  /// the engine emulates indirect dispatch without CPU readback by dispatching
+  /// [maxWorkgroupCount] (or `(workgroupCountX, workgroupCountY, workgroupCountZ)`)
+  /// directly. Compute kernels using [indirectBuffer] should bind the args
+  /// buffer and early-out when `gl_WorkGroupID` exceeds the stored counts so
+  /// one kernel runs unchanged across every compute backend.
   final StorageBuffer? indirectBuffer;
 
   /// Byte offset into [indirectBuffer] (must be 4-byte aligned).
   final int indirectOffsetInBytes;
+
+  /// Upper-bound `(x, y, z)` workgroup capacity dispatched directly on
+  /// backends where `gpu.supportsIndirectDispatch` is false.
+  final (int, int, int)? maxWorkgroupCount;
 
   /// Storage buffer bindings keyed by shader block name.
   final Map<String, StorageBuffer> storageBuffers;
@@ -520,6 +533,13 @@ enum RenderInput {
 /// passes.
 /// {@category Rendering}
 abstract class CustomRenderPass {
+  static int _nextPassId = 1;
+
+  /// Stable identity used to key persistent history targets across enable/order
+  /// changes.
+  @internal
+  final int internalId = _nextPassId++;
+
   /// A short human-readable name, used for debugging.
   String get name;
 
@@ -839,6 +859,7 @@ class RenderPassContext {
   /// Generates mip levels `1..texture.mipLevelCount - 1` of [texture] via
   /// bilinear downsampling. No-op when `texture.mipLevelCount <= 1`.
   void generateMipmaps(gpu.Texture texture) {
+    _context.flushCommandBuffer();
     generateTextureMipmaps(
       texture,
       _context.texturePool,
@@ -1116,6 +1137,7 @@ class RenderPassContext {
     int workgroupCountZ = 1,
     StorageBuffer? indirectBuffer,
     int indirectOffsetInBytes = 0,
+    (int, int, int)? maxWorkgroupCount,
     Map<String, StorageBuffer> storageBuffers = const {},
     Map<String, ByteData> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
@@ -1130,6 +1152,7 @@ class RenderPassContext {
       workgroupCountZ: workgroupCountZ,
       indirectBuffer: indirectBuffer,
       indirectOffsetInBytes: indirectOffsetInBytes,
+      maxWorkgroupCount: maxWorkgroupCount,
       storageBuffers: storageBuffers,
       uniforms: uniforms,
       textures: textures,
@@ -1172,10 +1195,17 @@ class RenderPassContext {
         );
       }
       if (job.indirectBuffer != null) {
-        pass.dispatchIndirect(
-          job.indirectBuffer!.deviceBuffer,
-          offsetInBytes: job.indirectOffsetInBytes,
-        );
+        if (gpu.supportsIndirectDispatch) {
+          pass.dispatchIndirect(
+            job.indirectBuffer!.deviceBuffer,
+            offsetInBytes: job.indirectOffsetInBytes,
+          );
+        } else {
+          final (mx, my, mz) =
+              job.maxWorkgroupCount ??
+              (job.workgroupCountX, job.workgroupCountY, job.workgroupCountZ);
+          pass.dispatch(mx, my, mz);
+        }
       } else {
         pass.dispatch(
           job.workgroupCountX,
@@ -1199,7 +1229,7 @@ class UserRenderGraphPass extends RenderGraphPass {
     required gpu.Texture? destination,
     required RenderScene renderScene,
     required int viewLayerMask,
-    required int passIndex,
+    int passIndex = 0,
     required double time,
     Matrix4? previousViewProjection,
     Vector2? currentJitterNdc,
@@ -1212,7 +1242,6 @@ class UserRenderGraphPass extends RenderGraphPass {
        _destination = destination,
        _renderScene = renderScene,
        _viewLayerMask = viewLayerMask,
-       _passIndex = passIndex,
        _time = time,
        _previousViewProjection = previousViewProjection,
        _currentJitterNdc = currentJitterNdc,
@@ -1226,7 +1255,6 @@ class UserRenderGraphPass extends RenderGraphPass {
   final gpu.Texture? _destination;
   final RenderScene _renderScene;
   final int _viewLayerMask;
-  final int _passIndex;
   final double _time;
   final Matrix4? _previousViewProjection;
   final Vector2? _currentJitterNdc;
@@ -1247,7 +1275,7 @@ class UserRenderGraphPass extends RenderGraphPass {
       _destination,
       _renderScene,
       _viewLayerMask,
-      '${_pass.stage.name}_$_passIndex',
+      '${_pass.stage.name}_${_pass.internalId}',
       _time,
       previousViewProjection: _previousViewProjection,
       currentJitterNdc: _currentJitterNdc,

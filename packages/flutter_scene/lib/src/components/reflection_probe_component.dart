@@ -5,10 +5,11 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/components/component.dart';
 import 'package:flutter_scene/src/environment_settings.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/render_layers.dart';
+import 'package:flutter_scene/src/render/sky_bake.dart'
+    show ProbeCaptureTargets;
 
 /// When a [ReflectionProbeComponent] captures the scene into its cubemap.
 /// {@category Lighting and environment}
@@ -125,14 +126,10 @@ class ReflectionProbeComponent extends Component {
 
   bool _capturePending = false;
 
-  /// Persistent six-face capture ring used when [timeSlice] spreads live
-  /// captures across frames.
+  /// Persistent GPU textures reused across captures (faces, equirect, SH,
+  /// and prefiltered radiance) so live probes avoid per-frame allocations.
   @internal
-  List<gpu.Texture?>? internalTimeSliceFaces;
-
-  /// Face resolution of [internalTimeSliceFaces].
-  @internal
-  int internalTimeSliceResolution = 0;
+  ProbeCaptureTargets? internalCaptureTargets;
 
   /// Next cube face index (`0..5`) to capture when time-slicing.
   @internal
@@ -204,6 +201,9 @@ class ReflectionProbeComponent extends Component {
 
   @override
   void onUnmount() {
+    internalCaptureTargets?.dispose();
+    internalCaptureTargets = null;
+    internalTimeSliceFaceIndex = 0;
     if (isAttached) {
       node.internalRenderScene?.removeReflectionProbeComponent(this);
     }

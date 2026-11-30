@@ -384,6 +384,80 @@ double cubeFaceOverscan(int n) => _faceOverscan(n);
 /// Creates a square fp16 render target for one capture face.
 gpu.Texture createHdrCaptureTarget(int size) => _hdrRenderTarget(size, size);
 
+/// Persistent GPU textures owned by a live reflection probe so repeated
+/// captures rebuild in place without per-cycle allocations.
+class ProbeCaptureTargets {
+  ProbeCaptureTargets({
+    required this.faceResolution,
+    required this.equirectWidth,
+    required this.specularOnly,
+    required this.cubeLayout,
+    required this.faces,
+    required this.equirect,
+    required this.sh,
+    required this.prefiltered,
+  });
+
+  final int faceResolution;
+  final int equirectWidth;
+  final bool specularOnly;
+  final bool cubeLayout;
+  final List<gpu.Texture> faces;
+  final gpu.Texture equirect;
+  final gpu.Texture? sh;
+  final gpu.Texture prefiltered;
+
+  bool matches({
+    required int faceResolution,
+    required int equirectWidth,
+    required bool specularOnly,
+    required bool cubeLayout,
+  }) =>
+      this.faceResolution == faceResolution &&
+      this.equirectWidth == equirectWidth &&
+      this.specularOnly == specularOnly &&
+      this.cubeLayout == cubeLayout;
+
+  void dispose() {
+    for (final f in faces) {
+      gpu.gpuHost.releaseTexture(f);
+    }
+    gpu.gpuHost.releaseTexture(equirect);
+    if (sh != null) {
+      gpu.gpuHost.releaseTexture(sh!);
+    }
+    gpu.gpuHost.releaseTexture(prefiltered);
+  }
+}
+
+/// Allocates a persistent [ProbeCaptureTargets] set for a reflection probe.
+ProbeCaptureTargets createProbeCaptureTargets({
+  required int faceResolution,
+  int equirectWidth = 512,
+  bool specularOnly = false,
+}) {
+  final cubeLayout = EnvironmentMap.effectiveMipRadianceLayout;
+  final faces = <gpu.Texture>[
+    for (var i = 0; i < cubeFaceBases.length; i++)
+      createHdrCaptureTarget(faceResolution),
+  ];
+  final equirect = _createEquirectTarget(equirectWidth);
+  final sh = specularOnly ? null : _createShTarget();
+  final prefiltered = cubeLayout
+      ? createRadianceCubeTexture(size: EnvironmentMap.radianceCubeSize)
+      : createPrefilterAtlasTexture(mipLayout: false);
+  return ProbeCaptureTargets(
+    faceResolution: faceResolution,
+    equirectWidth: equirectWidth,
+    specularOnly: specularOnly,
+    cubeLayout: cubeLayout,
+    faces: faces,
+    equirect: equirect,
+    sh: sh,
+    prefiltered: prefiltered,
+  );
+}
+
 /// Assembles six rendered cube faces (ordered and oriented per
 /// [cubeFaceBases], rendered with the [cubeFaceOverscan] widening) into a
 /// complete [EnvironmentMap]: equirect assembly, GPU diffuse-SH projection,
@@ -394,26 +468,32 @@ EnvironmentMap buildEnvironmentFromFaces(
   int equirectWidth = 512,
   bool specularOnly = false,
   gpu.Texture? fallbackDiffuseSh,
+  ProbeCaptureTargets? reuseTargets,
 }) {
-  final equirect = _createEquirectTarget(equirectWidth);
+  final equirect =
+      reuseTargets?.equirect ?? _createEquirectTarget(equirectWidth);
   _assembleEquirect(faces, equirect, faceResolution);
   final gpu.Texture sh;
   if (specularOnly) {
     sh = fallbackDiffuseSh ?? EnvironmentMap.empty().diffuseShTexture;
   } else {
-    sh = _createShTarget();
+    sh = reuseTargets?.sh ?? _createShTarget();
     _projectSh(equirect, sh);
   }
-  final atlas = EnvironmentMap.effectiveMipRadianceLayout
+  final cubeLayout =
+      reuseTargets?.cubeLayout ?? EnvironmentMap.effectiveMipRadianceLayout;
+  final atlas = cubeLayout
       ? prefilterEquirectRadianceToCube(
           equirect,
           sourceIsLinear: true,
           size: EnvironmentMap.radianceCubeSize,
+          target: reuseTargets?.prefiltered,
         )
       : prefilterEquirectRadiance(
           equirect,
           sourceIsLinear: true,
           mipLayout: false,
+          target: reuseTargets?.prefiltered,
         );
   return EnvironmentMap.fromGpuTextures(
     prefilteredRadiance: atlas,

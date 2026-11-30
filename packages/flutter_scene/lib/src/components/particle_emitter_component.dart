@@ -53,6 +53,10 @@ class ParticleEmitterComponent extends MeshComponent {
   /// stop advancing). Useful for editor scrubbing or off-screen emitters.
   bool paused = false;
 
+  @override
+  bool get requiresContinuousTick =>
+      enabled && !paused && (system.looping || system.storage.aliveCount > 0);
+
   /// How the billboards orient toward the camera (see [BillboardFacing]).
   BillboardFacing get facing => _geometry.facing;
   set facing(BillboardFacing value) => _geometry.facing = value;

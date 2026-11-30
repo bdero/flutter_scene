@@ -40,6 +40,10 @@ abstract class Component {
   /// [update] is skipped until this is `true`.
   bool get isLoaded => _loaded;
 
+  /// Whether this component has active time-varying work (such as emitting
+  /// particles) that should keep an on-demand `SceneView` ticking.
+  bool get requiresContinuousTick => false;
+
   /// Called when this component is added to a node.
   void onAttach() {}
 

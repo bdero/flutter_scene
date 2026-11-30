@@ -76,6 +76,10 @@ class MeshParticleEmitterComponent extends Component {
   /// stop advancing).
   bool paused = false;
 
+  @override
+  bool get requiresContinuousTick =>
+      enabled && !paused && (system.looping || system.storage.aliveCount > 0);
+
   final List<InstancedMesh> _meshes;
   final List<Node> _childNodes = [];
   late List<int> _liveCounts;
