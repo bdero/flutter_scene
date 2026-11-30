@@ -23,7 +23,8 @@ final class AudioStack extends ChangeNotifier {
   SoloudAudioEngine? _engine;
   Sounds? _sounds;
   Object? _error;
-  bool _lowLatency = false;
+  bool _renderAhead = true;
+  int _bufferSize = 1024;
   int _generation = 0;
 
   /// Whether the engine has loaded and the sounds are ready.
@@ -39,7 +40,10 @@ final class AudioStack extends ChangeNotifier {
   Sounds get sounds => _sounds!;
 
   /// Whether SoLoud runs with its render-ahead ring (see [restart]).
-  bool get lowLatency => _lowLatency;
+  bool get renderAhead => _renderAhead;
+
+  /// The mix buffer of the engine, in frames (see [restart]).
+  int get bufferSize => _bufferSize;
 
   /// Changes every time the engine is created, so a demo built on the
   /// previous one is rebuilt.
@@ -50,18 +54,20 @@ final class AudioStack extends ChangeNotifier {
   final ValueNotifier<int> frames = ValueNotifier(0);
 
   /// Creates the audio engine and loads the sounds.
-  Future<void> start({bool lowLatency = false}) async {
-    _lowLatency = lowLatency;
+  Future<void> start({bool renderAhead = true, int bufferSize = 1024}) async {
+    _renderAhead = renderAhead;
+    _bufferSize = bufferSize;
     _error = null;
-    // A 1024-frame mix buffer (about 23 ms at 44.1 kHz). The render-ahead
-    // ring mixes that far ahead, and a new sound is mixed into audio not
-    // played yet, so it can be heard about one device period after it was
-    // played. Four device periods per ring (256 frames, about 6 ms) is the
-    // ratio flutter_soloud's own setup uses (2048 and 512).
+    // The engine runs SoLoud with its render-ahead ring, sized from the mix
+    // buffer: it mixes one buffer ahead, and a new sound is mixed into audio
+    // that is not played yet, so it is heard about one device period after
+    // it was played (256 frames, about 6 ms, with a 1024-frame buffer),
+    // whatever the buffer. Without the ring a sound starts at the next mix
+    // buffer: up to 23 ms late with 1024 frames at 44.1 kHz, up to 93 ms
+    // with 4096.
     final engine = SoloudAudioEngine(
-      bufferSize: 1024,
-      renderAheadFrames: lowLatency ? 1024 : null,
-      devicePeriodFrames: lowLatency ? 256 : null,
+      bufferSize: bufferSize,
+      renderAheadFrames: renderAhead ? null : 0,
     );
     _engine = engine;
     scene.root.addComponent(engine);
@@ -81,12 +87,13 @@ final class AudioStack extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts SoLoud again, with or without the render-ahead ring.
+  /// Starts SoLoud again, with or without the render-ahead ring, and with
+  /// another mix buffer. What is left out stays as it is.
   ///
-  /// SoLoud reads that setting only when it initializes, so the engine,
+  /// SoLoud reads those settings only when it initializes, so the engine,
   /// its sounds and SoLoud itself are torn down first. The demo on screen
   /// is rebuilt on the new engine.
-  Future<void> restart({required bool lowLatency}) async {
+  Future<void> restart({bool? renderAhead, int? bufferSize}) async {
     final engine = _engine;
     final sounds = _sounds;
     _sounds = null;
@@ -104,7 +111,10 @@ final class AudioStack extends ChangeNotifier {
       scene.root.removeComponent(engine);
       soloud?.deinit();
     }
-    await start(lowLatency: lowLatency);
+    await start(
+      renderAhead: renderAhead ?? _renderAhead,
+      bufferSize: bufferSize ?? _bufferSize,
+    );
   }
 
   /// Advances the scene by [deltaSeconds].

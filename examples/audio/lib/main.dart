@@ -33,8 +33,8 @@ class AudioExampleApp extends StatelessWidget {
 
 /// The demos, in the order the picker lists them.
 enum Demo {
-  position('3D position'),
   machineGun('Machine gun'),
+  position('3D position'),
   buses('Buses'),
   music('Background music'),
   fades('Fades and oscillators'),
@@ -47,8 +47,8 @@ enum Demo {
   final String label;
 
   Widget build(AudioStack stack) => switch (this) {
-    position => PositionDemo(stack: stack),
     machineGun => MachineGunDemo(stack: stack),
+    position => PositionDemo(stack: stack),
     buses => BusesDemo(stack: stack),
     music => MusicDemo(stack: stack),
     fades => FadesDemo(stack: stack),
@@ -71,7 +71,7 @@ class _DemoHostState extends State<_DemoHost>
   final AudioStack _stack = AudioStack();
   late final Ticker _ticker = createTicker(_onTick);
   Duration _lastElapsed = Duration.zero;
-  Demo _demo = Demo.position;
+  Demo _demo = Demo.machineGun;
 
   @override
   void initState() {
