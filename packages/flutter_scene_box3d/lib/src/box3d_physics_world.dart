@@ -541,6 +541,9 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
           angularDampingRatio: desc.angularDampingRatio,
         );
       case DistanceJointDesc():
+        final hasLimit = desc.minLength != null || desc.maxLength != null;
+        final hasMotor =
+            desc.motorTargetVelocity != null || desc.motorMaxForce != null;
         return _world.createDistanceJoint(
           bodyA,
           bodyB,
@@ -548,12 +551,12 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
           frameA: b3.Box3dFrame(position: desc.localAnchorA),
           frameB: b3.Box3dFrame(position: desc.localAnchorB),
           collideConnected: desc.collisionsEnabled,
-          minLength: desc.minLength,
-          maxLength: desc.maxLength,
+          minLength: hasLimit ? (desc.minLength ?? 0.0) : null,
+          maxLength: hasLimit ? (desc.maxLength ?? 1e6) : null,
           springHertz: desc.springHertz,
           springDampingRatio: desc.springDampingRatio,
-          motorSpeed: desc.motorTargetVelocity,
-          maxMotorForce: desc.motorMaxForce,
+          motorSpeed: hasMotor ? (desc.motorTargetVelocity ?? 0.0) : null,
+          maxMotorForce: hasMotor ? (desc.motorMaxForce ?? 1e6) : null,
         );
       case SphericalJointDesc():
         return _world.createSphericalJoint(
@@ -657,7 +660,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
     bool includeTriggers = false,
   }) {
     final allTypes = includeFixed && includeKinematic && includeDynamic;
-    if (allTypes && includeTriggers) {
+    if (allTypes && (includeTriggers || _triggerShapes.isEmpty)) {
       final hit = _world.raycast(
         ray.origin,
         ray.direction,
