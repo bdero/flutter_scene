@@ -14,9 +14,11 @@ uniform CocInfo {
   // y: focus distance S (world units)
   // z: max foreground CoC radius (px)   w: max background CoC radius (px)
   vec4 params0;
-  // xy: full-res texel size   z: 1 for an orthographic camera   w: unused
+  // xy: source texel size   z: 1 for an orthographic camera   w: unused
   vec4 params1;
-  // x: focusNear   y: focusFar   z: 1 for backgroundOnly   w: unused
+  // x: focusNear   y: focusFar   z: 1 for backgroundOnly
+  // w: > 0.5 mip-downsample an existing (rgb, signedCoc) target instead of
+  //    computing CoC from linear_depth
   vec4 params2;
 }
 coc_info;
@@ -41,25 +43,27 @@ float CocAt(float depth) {
 
 void main() {
   vec2 t = coc_info.params1.xy * 0.5;
-  // 2x2 box. The color is Karis-weighted (1 / (1 + maxRGB)) so a single hot
-  // pixel cannot flicker into a huge bokeh; the CoC takes the most-foreground
-  // sample of the quad so near blur wins ties at silhouettes.
+  bool downsampleMip = coc_info.params2.w > 0.5;
+  // 2x2 energy-conserving linear box average so HDR specular glints and
+  // emissives keep their full radiant energy across the bokeh disc; the CoC
+  // takes the most-foreground sample of the quad so near blur wins ties at
+  // silhouettes.
   vec3 color = vec3(0.0);
-  float weight = 0.0;
   float coc = 1e9;
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2((i == 1 || i == 3) ? t.x : -t.x, (i < 2) ? -t.y : t.y);
-    // Clamp to a finite HDR ceiling: an infinite radiance sample makes the
-    // Karis weight 1/(1+Inf) collapse to 0 and c*w = Inf*0 = NaN, which the
-    // gather then spreads into a black bokeh disc. Half-float max is well above
-    // any legitimate bloom source, so this only bounds pathological pixels.
-    // Floor first, so a NaN maps to 0 rather than to the ceiling.
-    vec3 c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)),
-                 vec3(65504.0));
-    float w = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
-    color += c * w;
-    weight += w;
-    coc = min(coc, CocAt(texture(linear_depth, v_uv + o).r));
+    if (downsampleMip) {
+      vec4 s = texture(scene_color, v_uv + o);
+      color += min(max(s.rgb, vec3(0.0)), vec3(65504.0));
+      coc = min(coc, s.a);
+    } else {
+      // Clamp to a finite HDR ceiling so NaN/Inf pixels cannot poison the
+      // gather into a bokeh-sized black disc. Floor first so NaN maps to 0.
+      vec3 c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)),
+                   vec3(65504.0));
+      color += c;
+      coc = min(coc, CocAt(texture(linear_depth, v_uv + o).r));
+    }
   }
-  frag_color = vec4(color / weight, coc);
+  frag_color = vec4(color * 0.25, coc);
 }
