@@ -78,6 +78,7 @@
 * Skinned meshes no longer flicker to an earlier frame's pose on Vulkan. Skinning there reads joint matrices from uniform blocks, splitting a skin with more joints than one block holds into several draws, and skips the per-frame joints texture upload.
 * A morphed mesh shows its base pose and a splat cloud waits until their textures finish uploading, instead of possibly reading them early on Vulkan.
 * Compute skinning reuses a buffer only after the GPU finishes reading it, instead of a fixed three-frame ring.
+* Runtime glTF imports share one geometry across the nodes that reference a mesh, so repeated parts upload once and batch into instanced draws like preprocessed scenes.
 
 ## 0.24.6
 
