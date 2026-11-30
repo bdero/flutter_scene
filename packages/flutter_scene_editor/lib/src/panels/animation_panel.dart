@@ -8,6 +8,8 @@
 /// command, one undo step per gesture.
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart'
@@ -423,6 +425,16 @@ Future<bool> routePropertyForAnimation(
 }
 
 /// The Animation panel widget.
+/// A toolbar action, shown as an icon button inline or as a menu item once
+/// the toolbar is too narrow. [checked] marks a toggle.
+typedef _ToolAction = ({
+  String tooltip,
+  String label,
+  Widget icon,
+  VoidCallback onPressed,
+  bool? checked,
+});
+
 class AnimationPanel extends StatefulWidget {
   const AnimationPanel({
     super.key,
@@ -991,177 +1003,291 @@ class _AnimationPanelState extends State<AnimationPanel>
     editing.activate(selected, null);
   }
 
+  /// Width of a toolbar icon button, for deciding what fits inline.
+  static const double _toolButtonWidth = 40;
+
+  /// Room the player and clip pickers keep before anything else is inlined.
+  static const double _pickerWidth = 120;
+
   Widget _toolbar(ColorScheme scheme, List<NodeSpec> players) {
     final playerNode = editing.playerNode;
     final clips = playerNode == null
         ? const <AnimationClipResource>[]
         : _playerClips(playerNode);
-    return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      color: scheme.surfaceContainerHighest,
-      child: Row(
-        children: [
-          DropdownButton<LocalId>(
-            value: players.any((n) => n.id == playerNode) ? playerNode : null,
-            hint: const Text('Player'),
-            underline: const SizedBox.shrink(),
-            items: [
-              for (final node in players)
-                DropdownMenuItem(
-                  value: node.id,
-                  child: Text(node.name.isEmpty ? '(unnamed)' : node.name),
+    final clipActions = playerNode == null
+        ? const <_ToolAction>[]
+        : _clipActions();
+    final viewActions = _activeClip == null
+        ? const <_ToolAction>[]
+        : _viewActions(scheme);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth - 12;
+        final pickers = (playerNode == null ? 1 : 2) * _pickerWidth;
+        final transport = _activeClip == null
+            ? 0.0
+            : 3 * _toolButtonWidth + 72 + (_clipEditable ? 0 : 140);
+        // Too narrow for the pickers beside the transport: the pickers get a
+        // row of their own.
+        final stacked = width < pickers + transport + _toolButtonWidth;
+        // Clip management collapses into the overflow menu first, then the
+        // view controls; the pickers and transport always stay.
+        var room = width - transport - (stacked ? 0 : pickers);
+        final allInline =
+            room >=
+            (clipActions.length + viewActions.length) * _toolButtonWidth;
+        if (!allInline) room -= _toolButtonWidth;
+        final viewInline =
+            allInline || room >= viewActions.length * _toolButtonWidth;
+        final overflow = [
+          if (!allInline) ...clipActions,
+          if (!viewInline) ...viewActions,
+        ];
+        final pickerRow = [
+          Flexible(child: _playerPicker(players)),
+          const SizedBox(width: 8),
+          if (playerNode != null) Flexible(child: _clipPicker(clips)),
+        ];
+        final controls = [
+          if (allInline) ...clipActions.map(_toolButton),
+          const Spacer(),
+          if (_activeClip != null) ..._transport(scheme),
+          if (viewInline) ...viewActions.map(_toolButton),
+          if (overflow.isNotEmpty) _overflowMenu(overflow),
+        ];
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          color: scheme.surfaceContainerHighest,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (stacked) ...[
+                SizedBox(height: 36, child: Row(children: pickerRow)),
+                SizedBox(height: 36, child: Row(children: controls)),
+              ] else
+                SizedBox(
+                  height: 36,
+                  child: Row(children: [...pickerRow, ...controls]),
                 ),
             ],
-            onChanged: (id) {
-              _deactivate();
-              if (id != null) {
-                final first = _playerClips(id).firstOrNull;
-                editing.activate(id, first?.id);
-              }
-            },
           ),
-          const SizedBox(width: 8),
-          if (playerNode != null)
-            DropdownButton<LocalId>(
-              value: clips.any((c) => c.id == editing.clipId)
-                  ? editing.clipId
-                  : null,
-              hint: const Text('Clip'),
-              underline: const SizedBox.shrink(),
-              items: [
-                const DropdownMenuItem(child: Text('(none)')),
-                for (final clip in clips)
-                  DropdownMenuItem(
-                    value: clip.id,
-                    child: Text(clip.name.isEmpty ? '(unnamed)' : clip.name),
-                  ),
-              ],
-              onChanged: (id) {
-                _stop();
-                if (id == null) {
-                  _closeClip();
-                  return;
-                }
-                editing.activate(playerNode, id);
-              },
-            ),
-          if (playerNode != null) ...[
-            if (editing.clipId != null)
-              IconButton(
-                tooltip:
-                    'Close the clip and leave animation mode (the scene '
-                    'returns to its rest pose)',
-                icon: const Icon(Icons.close, size: 16),
-                onPressed: _closeClip,
-              ),
-            if (_activeClip != null && _clipEditable)
-              IconButton(
-                tooltip: 'Rename clip',
-                icon: const Icon(Icons.edit, size: 16),
-                onPressed: _renameClip,
-              ),
-            IconButton(
-              tooltip: 'New clip',
-              icon: const Icon(Icons.add, size: 18),
-              onPressed: _createClip,
-            ),
-            IconButton(
-              tooltip: 'Add an existing clip from this document',
-              icon: const Icon(Icons.playlist_add, size: 18),
-              onPressed: _addExistingClips,
-            ),
-            IconButton(
-              tooltip: 'Link clips from an animation library',
-              icon: const Icon(Icons.library_add, size: 16),
-              onPressed: _linkLibraryClips,
-            ),
-          ],
-          const Spacer(),
-          if (_activeClip != null) ...[
-            if (!_clipEditable)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: Text(
-                  'Read-only (prefab clip)',
-                  style: TextStyle(color: scheme.tertiary, fontSize: 12),
-                ),
-              ),
-            IconButton(
-              tooltip: _playing ? 'Pause' : 'Play',
-              icon: Icon(_playing ? Icons.pause : Icons.play_arrow, size: 20),
-              onPressed: _togglePlay,
-            ),
-            IconButton(
-              tooltip: 'Stop and restore the rest pose',
-              icon: const Icon(Icons.stop, size: 20),
-              onPressed: _stop,
-            ),
-            SizedBox(
-              width: 72,
-              child: Text(
-                '${editing.playhead.toStringAsFixed(2)}s',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: editing.record
-                  ? 'Disarm record'
-                  : 'Arm record (property edits become keys)',
-              icon: Icon(
-                Icons.fiber_manual_record,
-                size: 18,
-                color: editing.record ? scheme.error : scheme.onSurfaceVariant,
-              ),
-              onPressed: _clipEditable
-                  ? () => editing.record = !editing.record
-                  : null,
-            ),
-            IconButton(
-              tooltip: _snap ? 'Snapping on (1/$_fps s)' : 'Snapping off',
-              icon: Icon(
-                Icons.grid_on,
-                size: 16,
-                color: _snap ? scheme.primary : scheme.onSurfaceVariant,
-              ),
-              onPressed: () => setState(() => _snap = !_snap),
-            ),
-            IconButton(
-              tooltip: _curveMode ? 'Dopesheet' : 'Curve editor',
-              icon: Icon(
-                _curveMode ? Icons.view_timeline : Icons.show_chart,
-                size: 16,
-              ),
-              onPressed: () => setState(() => _curveMode = !_curveMode),
-            ),
-            IconButton(
-              tooltip: 'Zoom out',
-              icon: const Icon(Icons.zoom_out, size: 16),
-              onPressed: () => setState(
-                () => _pixelsPerSecond = (_pixelsPerSecond / 1.5).clamp(
-                  20.0,
-                  1000.0,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Zoom in',
-              icon: const Icon(Icons.zoom_in, size: 16),
-              onPressed: () => setState(
-                () => _pixelsPerSecond = (_pixelsPerSecond * 1.5).clamp(
-                  20.0,
-                  1000.0,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
+
+  Widget _playerPicker(List<NodeSpec> players) {
+    final playerNode = editing.playerNode;
+    return DropdownButton<LocalId>(
+      key: const ValueKey('animation.playerPicker'),
+      value: players.any((n) => n.id == playerNode) ? playerNode : null,
+      hint: const Text('Player'),
+      underline: const SizedBox.shrink(),
+      isExpanded: true,
+      items: [
+        for (final node in players)
+          DropdownMenuItem(
+            value: node.id,
+            child: Text(
+              node.name.isEmpty ? '(unnamed)' : node.name,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (id) {
+        _deactivate();
+        if (id != null) {
+          final first = _playerClips(id).firstOrNull;
+          editing.activate(id, first?.id);
+        }
+      },
+    );
+  }
+
+  Widget _clipPicker(List<AnimationClipResource> clips) {
+    final playerNode = editing.playerNode!;
+    return DropdownButton<LocalId>(
+      key: const ValueKey('animation.clipPicker'),
+      value: clips.any((c) => c.id == editing.clipId) ? editing.clipId : null,
+      hint: const Text('Clip'),
+      underline: const SizedBox.shrink(),
+      isExpanded: true,
+      items: [
+        const DropdownMenuItem(child: Text('(none)')),
+        for (final clip in clips)
+          DropdownMenuItem(
+            value: clip.id,
+            child: Text(
+              clip.name.isEmpty ? '(unnamed)' : clip.name,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: (id) {
+        _stop();
+        if (id == null) {
+          _closeClip();
+          return;
+        }
+        editing.activate(playerNode, id);
+      },
+    );
+  }
+
+  List<_ToolAction> _clipActions() => [
+    if (editing.clipId != null)
+      (
+        tooltip:
+            'Close the clip and leave animation mode (the scene returns to '
+            'its rest pose)',
+        label: 'Close clip',
+        icon: const Icon(Icons.close, size: 16),
+        onPressed: _closeClip,
+        checked: null,
+      ),
+    if (_activeClip != null && _clipEditable)
+      (
+        tooltip: 'Rename clip',
+        label: 'Rename clip',
+        icon: const Icon(Icons.edit, size: 16),
+        onPressed: _renameClip,
+        checked: null,
+      ),
+    (
+      tooltip: 'New clip',
+      label: 'New clip',
+      icon: const Icon(Icons.add, size: 18),
+      onPressed: _createClip,
+      checked: null,
+    ),
+    (
+      tooltip: 'Add an existing clip from this document',
+      label: 'Add existing clip',
+      icon: const Icon(Icons.playlist_add, size: 18),
+      onPressed: _addExistingClips,
+      checked: null,
+    ),
+    (
+      tooltip: 'Link clips from an animation library',
+      label: 'Link library clips',
+      icon: const Icon(Icons.library_add, size: 16),
+      onPressed: _linkLibraryClips,
+      checked: null,
+    ),
+  ];
+
+  List<_ToolAction> _viewActions(ColorScheme scheme) => [
+    (
+      tooltip: _snap ? 'Snapping on (1/$_fps s)' : 'Snapping off',
+      label: 'Snap to frames',
+      icon: Icon(
+        Icons.grid_on,
+        size: 16,
+        color: _snap ? scheme.primary : scheme.onSurfaceVariant,
+      ),
+      onPressed: () => setState(() => _snap = !_snap),
+      checked: _snap,
+    ),
+    (
+      tooltip: _curveMode ? 'Dopesheet' : 'Curve editor',
+      label: 'Curve editor',
+      icon: Icon(_curveMode ? Icons.view_timeline : Icons.show_chart, size: 16),
+      onPressed: () => setState(() => _curveMode = !_curveMode),
+      checked: _curveMode,
+    ),
+    (
+      tooltip: 'Zoom out',
+      label: 'Zoom out',
+      icon: const Icon(Icons.zoom_out, size: 16),
+      onPressed: () => _zoom(1 / 1.5),
+      checked: null,
+    ),
+    (
+      tooltip: 'Zoom in',
+      label: 'Zoom in',
+      icon: const Icon(Icons.zoom_in, size: 16),
+      onPressed: () => _zoom(1.5),
+      checked: null,
+    ),
+  ];
+
+  void _zoom(double factor) => setState(
+    () => _pixelsPerSecond = (_pixelsPerSecond * factor).clamp(20.0, 1000.0),
+  );
+
+  Widget _toolButton(_ToolAction action) => IconButton(
+    tooltip: action.tooltip,
+    icon: action.icon,
+    onPressed: action.onPressed,
+  );
+
+  Widget _overflowMenu(List<_ToolAction> actions) {
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'More clip and view actions',
+      icon: const Icon(Icons.more_horiz, size: 18),
+      onSelected: (action) => action(),
+      itemBuilder: (context) => [
+        for (final action in actions)
+          if (action.checked case final checked?)
+            CheckedPopupMenuItem(
+              value: action.onPressed,
+              checked: checked,
+              child: Text(action.label),
+            )
+          else
+            PopupMenuItem(
+              value: action.onPressed,
+              child: Row(
+                children: [
+                  SizedBox(width: 24, child: action.icon),
+                  const SizedBox(width: 8),
+                  Text(action.label),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  List<Widget> _transport(ColorScheme scheme) => [
+    if (!_clipEditable)
+      Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Text(
+          'Read-only (prefab clip)',
+          style: TextStyle(color: scheme.tertiary, fontSize: 12),
+        ),
+      ),
+    IconButton(
+      tooltip: _playing ? 'Pause' : 'Play',
+      icon: Icon(_playing ? Icons.pause : Icons.play_arrow, size: 20),
+      onPressed: _togglePlay,
+    ),
+    IconButton(
+      tooltip: 'Stop and restore the rest pose',
+      icon: const Icon(Icons.stop, size: 20),
+      onPressed: _stop,
+    ),
+    SizedBox(
+      width: 72,
+      child: Text(
+        '${editing.playhead.toStringAsFixed(2)}s',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+      ),
+    ),
+    IconButton(
+      tooltip: editing.record
+          ? 'Disarm record'
+          : 'Arm record (property edits become keys)',
+      icon: Icon(
+        Icons.fiber_manual_record,
+        size: 18,
+        color: editing.record ? scheme.error : scheme.onSurfaceVariant,
+      ),
+      onPressed: _clipEditable ? () => editing.record = !editing.record : null,
+    ),
+  ];
 
   Widget _timeline(ColorScheme scheme) {
     final clip = _activeClip!;
@@ -1172,29 +1298,34 @@ class _AnimationPanelState extends State<AnimationPanel>
             ? Border.all(color: scheme.error, width: 2)
             : const Border(),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: _trackListWidth, child: _trackList(scheme, clip)),
-          VerticalDivider(width: 1, color: scheme.outlineVariant),
-          Expanded(
-            child: _curveMode
-                ? AnimationCurveEditor(
-                    source: ClipCurveSource(
-                      controller: controller,
-                      editing: editing,
-                      trackIndex: _selectedTrack.clamp(
-                        0,
-                        clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: math.min(_trackListWidth, constraints.maxWidth * 0.4),
+              child: _trackList(scheme, clip),
+            ),
+            VerticalDivider(width: 1, color: scheme.outlineVariant),
+            Expanded(
+              child: _curveMode
+                  ? AnimationCurveEditor(
+                      source: ClipCurveSource(
+                        controller: controller,
+                        editing: editing,
+                        trackIndex: _selectedTrack.clamp(
+                          0,
+                          clip.tracks.isEmpty ? 0 : clip.tracks.length - 1,
+                        ),
                       ),
-                    ),
-                    snapFps: _snap ? _fps : 0,
-                    playhead: editing.playhead,
-                    onScrub: _seek,
-                  )
-                : _dopesheet(scheme, clip),
-          ),
-        ],
+                      snapFps: _snap ? _fps : 0,
+                      playhead: editing.playhead,
+                      onScrub: _seek,
+                    )
+                  : _dopesheet(scheme, clip),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1367,6 +1498,7 @@ class _AnimationPanelState extends State<AnimationPanel>
               child: Column(
                 children: [
                   GestureDetector(
+                    key: const ValueKey('animation.ruler'),
                     behavior: HitTestBehavior.opaque,
                     onTapDown: (d) =>
                         _seek(d.localPosition.dx / _pixelsPerSecond),

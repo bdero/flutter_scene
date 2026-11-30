@@ -51,6 +51,24 @@ void main() {
     await driver.dispose();
   });
 
+  testWidgets('taps at a pixel offset inside the target', (tester) async {
+    Offset? at;
+    await tester.pumpWidget(
+      _app(
+        GestureDetector(
+          key: const ValueKey('ruler'),
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => at = d.localPosition,
+          child: _box('Ruler', width: 300, height: 40),
+        ),
+      ),
+    );
+    final driver = _driver(tester);
+    await driver.call('ui_tap', {'key': 'ruler', 'ox': 25, 'fy': 0.25});
+    expect(at, const Offset(25, 10));
+    await driver.dispose();
+  });
+
   testWidgets('waits for a target that appears a moment later', (tester) async {
     var taps = 0;
     var shown = false;

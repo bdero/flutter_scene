@@ -197,9 +197,14 @@ class UiDriver {
       matches = findAll(query);
     }
     final match = _pick(query, matches, _int(args, 'index'));
-    final fx = _num(args, 'fx') ?? 0.5;
-    final fy = _num(args, 'fy') ?? 0.5;
-    return (viewId: match.viewId, point: match.pointAt(fx, fy), match: match);
+    var point = match.pointAt(_num(args, 'fx') ?? 0.5, _num(args, 'fy') ?? 0.5);
+    final ox = _num(args, 'ox');
+    final oy = _num(args, 'oy');
+    point = Offset(
+      ox == null ? point.dx : match.rect.left + ox,
+      oy == null ? point.dy : match.rect.top + oy,
+    );
+    return (viewId: match.viewId, point: point, match: match);
   }
 
   UiMatch _pick(UiQuery query, List<UiMatch> matches, int? index) {
@@ -376,6 +381,14 @@ class UiDriver {
     'index': {'type': 'integer', 'description': 'Pick among matches.'},
     'fx': {'type': 'number', 'description': 'Fraction across (0.5).'},
     'fy': {'type': 'number', 'description': 'Fraction down (0.5).'},
+    'ox': {
+      'type': 'number',
+      'description': 'Logical offset from the left edge (overrides fx).',
+    },
+    'oy': {
+      'type': 'number',
+      'description': 'Logical offset from the top edge (overrides fy).',
+    },
     'waitMs': {
       'type': 'integer',
       'description': 'How long to wait for the target to appear (1500).',

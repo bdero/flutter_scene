@@ -31,6 +31,58 @@ void main() {
     expect((left.children[1] as DockTabs).panels, ['assets', 'history']);
     expect((root.children[1] as DockTabs).panels, ['viewport']);
     expect((root.children[2] as DockTabs).panels, ['inspector']);
+    expect(layout.hidden, ['animation', 'console', 'render_graph']);
+  });
+
+  const strip = (anchor: 'viewport', zone: DockZone.bottom, share: 0.3);
+  const homes = {'animation': strip, 'console': strip};
+
+  test('a panel with a home splits off its anchor, then siblings join it', () {
+    final layout = _twoColumn();
+    layout.showPanel('animation', homes: homes);
+    final root = layout.root as DockSplit;
+    final column = root.children[0] as DockSplit;
+    expect(column.axis, Axis.vertical);
+    expect((column.children[0] as DockTabs).panels, ['viewport']);
+    expect((column.children[1] as DockTabs).panels, ['animation']);
+    expect(column.weights[1], closeTo(0.3, 1e-12));
+    expect(root.weights, [0.7, 0.3]);
+
+    layout.showPanel('console', homes: homes);
+    final strip = (layout.root as DockSplit).children[0] as DockSplit;
+    expect((strip.children[1] as DockTabs).panels, ['animation', 'console']);
+    expect((strip.children[1] as DockTabs).activePanel, 'console');
+  });
+
+  test('a panel whose anchor is not docked falls back to the last group', () {
+    final layout = _twoColumn()..hidePanel('viewport');
+    layout.showPanel('animation', homes: homes);
+    expect((layout.root as DockTabs).panels, [
+      'outliner',
+      'inspector',
+      'animation',
+    ]);
+  });
+
+  test('an edge dock into a same-axis parent splits the target by share', () {
+    final layout = _twoColumn();
+    final target = (layout.root as DockSplit).children[0] as DockTabs;
+    layout.dock('animation', target, DockZone.right, share: 0.25);
+    final weights = (layout.root as DockSplit).weights;
+    expect(weights[0], closeTo(0.525, 1e-12));
+    expect(weights[1], closeTo(0.175, 1e-12));
+    expect(weights[2], closeTo(0.3, 1e-12));
+  });
+
+  test('tryParse appends a missing panel at its home', () {
+    final source = _twoColumn().toJsonString();
+    final layout = DockLayout.tryParse(
+      source,
+      knownPanels: ['viewport', 'outliner', 'inspector', 'animation'],
+      homes: homes,
+    )!;
+    final column = (layout.root as DockSplit).children[0] as DockSplit;
+    expect((column.children[1] as DockTabs).panels, ['animation']);
   });
 
   test('json round-trips', () {
