@@ -1056,12 +1056,11 @@ class PunctualLightBuffer {
       floats[base + 13] = -1.0;
       floats[base + 14] = math.max(light.falloffExponent, 0.0);
       floats[base + 15] = math.max(light.radius, 0.0);
-      // Projected cookie/gobo: when a procedural pattern or cookie texture is
-      // configured, write the spot projection matrix into cols 4..7 (shared
-      // with shadow stamping if the spot also casts shadows) and cookie params
-      // into col 10 (pattern, scale, rotation, strength).
-      if (light.cookiePattern != SpotCookiePattern.none ||
-          light.cookieTexture != null) {
+      // Projected cookie/gobo: when a procedural pattern is configured, write
+      // the spot projection matrix into cols 4..7 (shared with shadow stamping
+      // if the spot also casts shadows) and cookie params into col 10 (pattern,
+      // scale, rotation, strength).
+      if (light.cookiePattern != SpotCookiePattern.none) {
         final vp = light.shadowViewProjection(position, direction);
         floats.setRange(base + 16, base + 32, vp.storage);
         floats[base + 40] = light.cookiePattern.index.toDouble();

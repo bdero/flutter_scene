@@ -937,13 +937,16 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       if (!ltc_ready) {
         ltc_basis = LtcTangentBasis(normal, camera_normal);
         vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
-        vec4 lt1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
-        vec4 lt2 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+        vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
+        vec4 t2_lut = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+        float det = max(t1.x * t1.w - t1.y * t1.z, 1e-8);
         ltc_inv_m = mat3(
-            vec3(lt1.x, 0.0, lt1.y), vec3(0.0, 1.0, 0.0),
-            vec3(lt1.z, 0.0, lt1.w));
-        ltc_inv_t = transpose(ltc_inv_m);
-        ltc_spec_color = reflectance * lt2.x + (1.0 - reflectance) * lt2.y;
+            vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0), vec3(t1.z, 0.0, t1.w));
+        ltc_inv_t = mat3(
+            vec3(t1.w, 0.0, -t1.z) / det, vec3(0.0, 1.0, 0.0),
+            vec3(-t1.y, 0.0, t1.x) / det);
+        ltc_spec_color =
+            reflectance * t2_lut.x + (vec3(1.0) - reflectance) * t2_lut.y;
         ltc_ready = true;
       }
       float diff_shape =
@@ -1673,6 +1676,10 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   lighting_result.direct_specular = direct_specular * hooked_direct_occlusion;
   lighting_result.indirect_diffuse =
       indirect_diffuse * diffuse_occlusion * ambient_shadow;
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+  lighting_result.indirect_diffuse +=
+      indirect_sheen * diffuse_occlusion * ambient_shadow;
+#endif
   lighting_result.indirect_specular =
       indirect_specular * specular_occlusion * ambient_shadow;
   lighting_result.emissive = emissive;

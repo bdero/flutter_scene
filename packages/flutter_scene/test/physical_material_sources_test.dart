@@ -736,9 +736,12 @@ void main() {
       source,
       isNot(contains('material.diffuse_transmission_color * albedo *')),
     );
+    expect(source, contains('SheenDirectionalAlbedo(n_dot_v_energy, sheen_r)'));
     expect(
       source,
-      contains('(1.0 - 0.5 * material.sheen_roughness) * occlusion *'),
+      contains(
+        'indirect_sheen = material.sheen_color * sheen_albedo_v * irradiance;',
+      ),
     );
     expect(source, contains('float filtered = roughness;'));
     expect(source, contains('max(material.sheen_roughness, kMinRoughness)'));

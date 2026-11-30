@@ -56,16 +56,22 @@ class ShadowAtlasLayout {
     required this.cascadeResolution,
     required this.cascadeColumns,
     required this.cascadeTiles,
+    required this.cascadeTransmissionTiles,
     required this.spotTiles,
     required this.pointTiles,
   });
 
   /// Plans the atlas for [cascadeCount] cascades at [cascadeResolution], one
   /// spot per entry of [spotResolutions], and one point light per entry of
-  /// [pointFaceResolutions]. Returns null when nothing casts.
+  /// [pointFaceResolutions]. When [includeTransmissionTiles] is true, reserves
+  /// an additional companion tile per cascade (indices `cascadeCount` to
+  /// `2 * cascadeCount - 1` in the cascade grid) for colored translucent
+  /// transmittance and nearest translucent depth. Returns null when nothing
+  /// casts.
   static ShadowAtlasLayout? plan({
     int cascadeCount = 0,
     int cascadeResolution = 0,
+    bool includeTransmissionTiles = false,
     List<int> spotResolutions = const [],
     List<int> pointFaceResolutions = const [],
     int maxDimension = kShadowAtlasMaxDimension,
@@ -76,6 +82,8 @@ class ShadowAtlasLayout {
         pointFaceResolutions.isEmpty) {
       return null;
     }
+    final hasTransTiles = includeTransmissionTiles && cascadeCount > 0;
+    final totalCascadeSlots = hasTransTiles ? cascadeCount * 2 : cascadeCount;
     int clampEdge(int edge) => edge.clamp(kShadowAtlasMinTile, maxDimension);
     final requested = [
       for (final r in spotResolutions) clampEdge(r),
@@ -103,6 +111,7 @@ class ShadowAtlasLayout {
             (cascadeCount == 0 || cascadeEdge == kShadowAtlasMinTile);
         final layout = _tryPack(
           cascadeCount,
+          totalCascadeSlots,
           cascadeEdge,
           sizes,
           spotResolutions.length,
@@ -118,17 +127,18 @@ class ShadowAtlasLayout {
 
   static ShadowAtlasLayout? _tryPack(
     int cascadeCount,
+    int totalCascadeSlots,
     int cascadeEdge,
     List<int> sizes,
     int spotCount,
     int maxDimension,
   ) {
-    final columns = cascadeCount == 0
+    final columns = totalCascadeSlots == 0
         ? 0
-        : math.min(cascadeCount, math.max(1, maxDimension ~/ cascadeEdge));
-    final rows = cascadeCount == 0
+        : math.min(totalCascadeSlots, math.max(1, maxDimension ~/ cascadeEdge));
+    final rows = totalCascadeSlots == 0
         ? 0
-        : (cascadeCount + columns - 1) ~/ columns;
+        : (totalCascadeSlots + columns - 1) ~/ columns;
     final blockWidth = columns * cascadeEdge;
     final blockHeight = rows * cascadeEdge;
     final largest = sizes.fold(0, math.max);
@@ -162,19 +172,23 @@ class ShadowAtlasLayout {
       }
     }
     if (best == null) return null;
+    final allCascadeTiles = [
+      for (var i = 0; i < totalCascadeSlots; i++)
+        ShadowAtlasTile(
+          (i % columns) * cascadeEdge,
+          (i ~/ columns) * cascadeEdge,
+          cascadeEdge,
+        ),
+    ];
     return ShadowAtlasLayout._(
       width: best.width,
       height: best.height,
       cascadeResolution: cascadeEdge,
       cascadeColumns: columns,
-      cascadeTiles: [
-        for (var i = 0; i < cascadeCount; i++)
-          ShadowAtlasTile(
-            (i % columns) * cascadeEdge,
-            (i ~/ columns) * cascadeEdge,
-            cascadeEdge,
-          ),
-      ],
+      cascadeTiles: allCascadeTiles.sublist(0, cascadeCount),
+      cascadeTransmissionTiles: totalCascadeSlots > cascadeCount
+          ? allCascadeTiles.sublist(cascadeCount)
+          : const [],
       spotTiles: best.tiles.sublist(0, spotCount),
       pointTiles: best.tiles.sublist(spotCount),
     );
@@ -233,6 +247,10 @@ class ShadowAtlasLayout {
 
   /// One tile per cascade, near to far.
   final List<ShadowAtlasTile> cascadeTiles;
+
+  /// Companion colored-transmission tiles (one per cascade) when planned with
+  /// `includeTransmissionTiles`, empty otherwise.
+  final List<ShadowAtlasTile> cascadeTransmissionTiles;
 
   /// One tile per spot shadow slot.
   final List<ShadowAtlasTile> spotTiles;

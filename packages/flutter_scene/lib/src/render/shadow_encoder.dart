@@ -29,6 +29,10 @@ import 'package:flutter_scene/src/material/vertex_attributes.dart';
 /// reusable tiles and dynamic casters on top every frame.
 enum ShadowCasterFilter { all, staticOnly, dynamicOnly }
 
+/// Sub-pass mode for rendering colored translucent shadow casters into
+/// companion cascade tiles.
+enum ColoredTransmissionMode { none, depthOnly, tintMultiply }
+
 /// Whether [item] belongs in a shadow map drawn under [filter] for a light
 /// whose casters are limited to [casterChannelMask].
 ///
@@ -69,12 +73,13 @@ class ShadowEncoder {
     ShadowCasterFilter filter = ShadowCasterFilter.all,
     int casterChannelMask = 0xFF,
     this.receiverPlanes = const [],
-    bool coloredTransmissionOnly = false,
+    ColoredTransmissionMode coloredTransmissionMode =
+        ColoredTransmissionMode.none,
   }) : _filter = filter,
        _casterChannelMask = casterChannelMask,
-       _coloredTransmissionOnly = coloredTransmissionOnly {
+       _coloredTransmissionMode = coloredTransmissionMode {
     frustum = Frustum.matrix(_lightSpaceMatrix);
-    if (_coloredTransmissionOnly) {
+    if (_coloredTransmissionMode == ColoredTransmissionMode.tintMultiply) {
       _renderPass.setDepthWriteEnable(false);
       _renderPass.setColorBlendEnable(true);
       _renderPass.setColorBlendEquation(
@@ -84,10 +89,10 @@ class ShadowEncoder {
           destinationColorBlendFactor: gpu.BlendFactor.sourceColor,
           alphaBlendOperation: gpu.BlendOperation.add,
           sourceAlphaBlendFactor: gpu.BlendFactor.zero,
-          destinationAlphaBlendFactor: gpu.BlendFactor.sourceAlpha,
+          destinationAlphaBlendFactor: gpu.BlendFactor.one,
         ),
       );
-      _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
+      _renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
     } else {
       _renderPass.setDepthWriteEnable(true);
       _renderPass.setColorBlendEnable(false);
@@ -115,7 +120,9 @@ class ShadowEncoder {
   final TransientWriter _transientsBuffer;
   final Matrix4 _lightSpaceMatrix;
   final ShadowCasterFilter _filter;
-  final bool _coloredTransmissionOnly;
+  final ColoredTransmissionMode _coloredTransmissionMode;
+  bool get _coloredTransmissionOnly =>
+      _coloredTransmissionMode != ColoredTransmissionMode.none;
 
   // The light's shadow-caster channels. An item casts only when its node's
   // light channels intersect these, independently of whether the light
@@ -587,7 +594,10 @@ class ShadowEncoder {
       _transmissionScratch[0] = tint.x;
       _transmissionScratch[1] = tint.y;
       _transmissionScratch[2] = tint.z;
-      _transmissionScratch[3] = 1.0;
+      _transmissionScratch[3] =
+          _coloredTransmissionMode == ColoredTransmissionMode.depthOnly
+          ? 1.0
+          : 0.0;
       _renderPass.bindUniform(
         fragmentShader.cachedUniformSlot('ShadowTransmissionInfo'),
         _transientsBuffer.emplace(ByteData.sublistView(_transmissionScratch)),
@@ -602,6 +612,7 @@ class ShadowEncoder {
             : _lightView.position,
         cameraForward: _lightView.forward,
         orthographic: _lightView.orthographic,
+        viewProjection: _lightSpaceMatrix,
       );
     } else if (masked) {
       item.material.bindDepthAlphaMask(

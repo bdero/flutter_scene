@@ -17,7 +17,6 @@ import 'package:flutter_scene/src/shaders.dart'
     show compiledOutLightingFeatures;
 import 'package:flutter_scene/src/render/punctual_lights.dart'
     show FroxelLighting;
-import 'package:flutter_scene/src/texture/texture2d.dart' show TextureSource;
 
 /// Which faces of a shadow caster are rendered into the shadow map (the
 /// others are culled). Trades the two shadow-map failure modes (self-shadow
@@ -108,8 +107,9 @@ enum ShadowRefreshMode {
   everyFrame,
 
   /// Render once into cached tiles, then reuse until the light's
-  /// `invalidateShadow()` method is called (or shadow resolution/parameters
-  /// change). Ideal for static architectural lighting or interior lamps.
+  /// `invalidateShadow()` method is called, its direction changes, or shadow
+  /// resolution/parameters change. Cascade coverage stays frozen until a
+  /// refresh is triggered. Ideal for static architectural lighting.
   onDemand,
 }
 
@@ -280,7 +280,6 @@ class DirectionalLight {
     this.contactShadows = false,
     this.contactShadowDistance = 0.3,
     this.angularRadius = 0.005,
-    this.cloudShadowTexture,
     this.cloudShadowStrength = 0.0,
     this.cloudShadowScale = 0.05,
     Vector2? cloudShadowOffset,
@@ -453,11 +452,8 @@ class DirectionalLight {
   /// leaks across overlapping casters at the cost of slightly darker edges.
   double shadowLightBleedReduction;
 
-  /// Optional custom cloud-shadow mask texture projected onto the world XZ
-  /// plane when [cloudShadowStrength] > `0`. When null and
-  /// [cloudShadowStrength] > `0`, a built-in procedural world-space cloud
-  /// transmittance mask runs with zero extra texture samplers.
-  TextureSource? cloudShadowTexture;
+  // TODO(light-cookie-texture): expose a custom cloud shadow texture once a
+  // sampler slot is budgeted under the 15-sampler cap.
 
   /// Strength of world-projected directional cloud shadows (`0.0` off, `1.0`
   /// full cloud darkening). Zero by default (zero shader cost when off).
@@ -816,7 +812,6 @@ class PointLight {
     this.shadowNormalBias = 0.1,
     this.shadowSoftness = 1.0,
     this.shadowCasterFaces = ShadowCasterFaces.front,
-    this.shadowRefreshMode = ShadowRefreshMode.everyFrame,
     this.channelMask = 0xFF,
     this.shadowCasterChannelMask = 0xFF,
   }) : color = color ?? Vector3(1.0, 1.0, 1.0);
@@ -887,21 +882,8 @@ class PointLight {
   /// general default.
   ShadowCasterFaces shadowCasterFaces;
 
-  /// Controls whether this point light's shadow faces refresh every frame or
-  /// only when [invalidateShadow] is called.
-  ShadowRefreshMode shadowRefreshMode;
-
-  int _shadowRevision = 0;
-
-  /// Monotonic revision bumped by [invalidateShadow].
-  @internal
-  int get shadowRevision => _shadowRevision;
-
-  /// Marks this point light's cached shadow tiles stale so they re-render on
-  /// the next frame when [shadowRefreshMode] is [ShadowRefreshMode.onDemand].
-  void invalidateShadow() {
-    _shadowRevision++;
-  }
+  // TODO(punctual-shadow-cache): expose shadowRefreshMode/invalidateShadow on
+  // PointLight once punctual shadow tiles support cached on-demand reuse.
 
   /// The light channels this light illuminates, an 8-bit mask (default
   /// `0xFF`, every channel). A node receives this light only when
@@ -1153,8 +1135,6 @@ class SpotLight {
     this.shadowSoftness = 1.0,
     this.shadowFieldOfView,
     this.shadowCasterFaces = ShadowCasterFaces.front,
-    this.shadowRefreshMode = ShadowRefreshMode.everyFrame,
-    this.cookieTexture,
     this.cookiePattern = SpotCookiePattern.none,
     this.cookieScale = 1.0,
     this.cookieRotation = 0.0,
@@ -1239,24 +1219,11 @@ class SpotLight {
   /// the general default.
   ShadowCasterFaces shadowCasterFaces;
 
-  /// Controls whether this spot's shadow tile refreshes every frame or only
-  /// when [invalidateShadow] is called.
-  ShadowRefreshMode shadowRefreshMode;
+  // TODO(punctual-shadow-cache): expose shadowRefreshMode/invalidateShadow on
+  // SpotLight once punctual shadow tiles support cached on-demand reuse.
 
-  int _shadowRevision = 0;
-
-  /// Monotonic revision bumped by [invalidateShadow].
-  @internal
-  int get shadowRevision => _shadowRevision;
-
-  /// Marks this spot light's cached shadow tile stale so it re-renders on the
-  /// next frame when [shadowRefreshMode] is [ShadowRefreshMode.onDemand].
-  void invalidateShadow() {
-    _shadowRevision++;
-  }
-
-  /// Optional projected cookie/gobo texture modulated across the spot frustum.
-  TextureSource? cookieTexture;
+  // TODO(light-cookie-texture): expose cookieTexture on SpotLight once a
+  // sampler slot is budgeted under the 15-sampler cap.
 
   /// Procedural gobo/cookie pattern projected across the spot frustum with
   /// zero extra texture samplers. Ignored when [SpotCookiePattern.none].
@@ -1346,8 +1313,6 @@ class ProjectorLight extends SpotLight {
     super.shadowSoftness = 1.0,
     super.shadowFieldOfView,
     super.shadowCasterFaces = ShadowCasterFaces.front,
-    super.shadowRefreshMode = ShadowRefreshMode.everyFrame,
-    super.cookieTexture,
     super.cookiePattern = SpotCookiePattern.window,
     super.cookieScale = 1.0,
     super.cookieRotation = 0.0,
@@ -1546,7 +1511,6 @@ class Lighting {
     this.shadowAtlas,
     this.cascades = const [],
     this.hasColoredShadowTransmission = false,
-    this.lightCookieAtlas,
     this.ssaoMap,
     this.specularOcclusionMode = 0.0,
     this.ssaoDirectLightAffect = 0.0,
@@ -1715,13 +1679,10 @@ class Lighting {
   /// when there is no shadow map this frame.
   final List<ShadowCascade> cascades;
 
-  /// Whether [shadowMap]'s `.gba` channels hold accumulated RGB transmittance
-  /// from colored translucent shadow casters this frame.
+  /// Whether [shadowMap]'s companion cascade tiles hold accumulated RGB
+  /// transmittance and nearest translucent depth from colored translucent
+  /// shadow casters this frame.
   final bool hasColoredShadowTransmission;
-
-  /// Optional packed `RGBA8` atlas of active spot cookie textures and
-  /// directional cloud masks, null when no textured light cookies are bound.
-  final gpu.Texture? lightCookieAtlas;
 
   /// The screen-space ambient-occlusion texture for this frame (occlusion
   /// factor in `.r`), or null when occlusion is off. When set, it modulates

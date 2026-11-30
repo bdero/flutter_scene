@@ -3,35 +3,18 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/light_cookie_atlas.dart';
-// ignore: implementation_imports
 import 'package:flutter_scene/src/render/punctual_lights.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/render/shadow_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
-
-String? _findImpellerc() {
-  final flutterWhich = Process.runSync('which', ['flutter']);
-  if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File(
-    (flutterWhich.stdout as String).trim(),
-  ).resolveSymbolicLinksSync();
-  final sdkRoot = File(flutterBin).parent.parent.path;
-  final candidates = [
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-arm64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/linux-x64/impellerc',
-  ];
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-  return null;
-}
 
 void main() {
   group('SphereAreaLight & TubeAreaLight', () {
@@ -140,7 +123,7 @@ void main() {
     });
   });
 
-  group('SpotLight / ProjectorLight cookies & LightCookieAtlasLayout', () {
+  group('SpotLight and ProjectorLight procedural cookies', () {
     test(
       'ProjectorLight sets defaults and packs procedural cookie into cols 4..7 and 10',
       () {
@@ -187,41 +170,13 @@ void main() {
         expect(nonZeroMatrixEntries, greaterThan(4));
       },
     );
-
-    test(
-      'LightCookieAtlasLayout plans grid dimensions and non-overlapping UVs',
-      () {
-        expect(LightCookieAtlasLayout.plan(0), isNull);
-
-        final single = LightCookieAtlasLayout.plan(1, tileSize: 256)!;
-        expect(single.width, 256);
-        expect(single.height, 256);
-        expect(single.tiles.length, 1);
-        expect(
-          single.tiles[0].uvRect(single.width, single.height),
-          Vector4(0, 0, 1, 1),
-        );
-
-        final five = LightCookieAtlasLayout.plan(5, tileSize: 256)!;
-        expect(five.width, 768);
-        expect(five.height, 512);
-        expect(five.tiles.length, 5);
-        for (final tile in five.tiles) {
-          final rect = tile.uvRect(five.width, five.height);
-          expect(rect.x, greaterThanOrEqualTo(0.0));
-          expect(rect.y, greaterThanOrEqualTo(0.0));
-          expect(rect.x + rect.z, lessThanOrEqualTo(1.0001));
-          expect(rect.y + rect.w, lessThanOrEqualTo(1.0001));
-        }
-      },
-    );
   });
 
   group(
     'ShadowRefreshMode, VSM, Cloud Shadows, and Colored Shadow Transmission',
     () {
       test(
-        'DirectionalShadowCache honors ShadowRefreshMode.onDemand and invalidateShadow()',
+        'DirectionalShadowCache honors ShadowRefreshMode.onDemand, direction changes, and invalidateShadow()',
         () {
           final light = DirectionalLight(
             castsShadow: true,
@@ -271,14 +226,33 @@ void main() {
           );
           expect(plan1.refreshes.length, 2);
 
-          // Frame 2: even with camera movement and changed signature, onDemand does not refresh.
+          // Frame 2: same direction with camera movement and changed signature
+          // keeps frozen onDemand tiles.
           final plan2 = cache.plan(
+            light: light,
+            lightDirection: Vector3(0, -1, 0),
+            idealCascades: idealMoved,
+            staticSignature: 99,
+          );
+          expect(plan2.refreshes, isEmpty);
+
+          // Rotating the directional light invalidates onDemand tiles.
+          final planDirChange = cache.plan(
             light: light,
             lightDirection: Vector3(0.5, -1, 0),
             idealCascades: idealMoved,
             staticSignature: 99,
           );
-          expect(plan2.refreshes, isEmpty);
+          expect(planDirChange.refreshes.length, 2);
+
+          // Subsequent frame at the new direction stays cached.
+          final planCached = cache.plan(
+            light: light,
+            lightDirection: Vector3(0.5, -1, 0),
+            idealCascades: idealMoved,
+            staticSignature: 99,
+          );
+          expect(planCached.refreshes, isEmpty);
 
           // Explicit invalidation triggers full re-render on the next frame.
           light.invalidateShadow();
@@ -302,7 +276,7 @@ void main() {
       );
 
       test(
-        'VSM, cloud shadow, and shadowTransmissionColor properties work',
+        'VSM, cloud shadow, and colored shadow transmission layout work',
         () {
           final sun = DirectionalLight(
             castsShadow: true,
@@ -322,90 +296,93 @@ void main() {
           expect(sun.cloudShadowCoverage, closeTo(0.55, 1e-6));
           expect(sun.cloudShadowSharpness, closeTo(0.4, 1e-6));
 
-          final point = PointLight(
-            shadowRefreshMode: ShadowRefreshMode.onDemand,
-          );
-          expect(point.shadowRevision, 0);
-          point.invalidateShadow();
-          expect(point.shadowRevision, 1);
-
-          final spot = SpotLight(shadowRefreshMode: ShadowRefreshMode.onDemand);
-          expect(spot.shadowRevision, 0);
-          spot.invalidateShadow();
-          expect(spot.shadowRevision, 1);
-
           final mat = UnlitMaterial();
           expect(mat.shadowTransmissionColor, isNull);
           mat.shadowTransmissionColor = Vector3(0.9, 0.2, 0.1);
           expect(mat.shadowTransmissionColor, Vector3(0.9, 0.2, 0.1));
+
+          final layout = ShadowAtlasLayout.plan(
+            cascadeCount: 2,
+            cascadeResolution: 512,
+            includeTransmissionTiles: true,
+          )!;
+          expect(layout.cascadeTiles.length, 2);
+          expect(layout.cascadeTransmissionTiles.length, 2);
+          expect(
+            layout.cascadeTransmissionTiles[0],
+            isNot(layout.cascadeTiles[0]),
+          );
         },
       );
     },
   );
 
-  group('Pillar C shader compilation across Metal, Vulkan, and GLES3', () {
-    test('VSM, colored transmission, standard lit, and hook shaders compile', () {
-      final impellerc = _findImpellerc();
-      if (impellerc == null) {
-        markTestSkipped('impellerc binary not found in Flutter SDK');
-        return;
-      }
-      final tempDir = Directory.systemTemp.createTempSync('pillar_c_test_');
-      addTearDown(() => tempDir.deleteSync(recursive: true));
-
-      final shaderIncludeDir = Directory('shaders').absolute.path;
-      final impellerShaderLib = '${File(impellerc).parent.path}/shader_lib';
-      final includeArgs = [
-        '--include=$shaderIncludeDir',
-        if (Directory(impellerShaderLib).existsSync())
-          '--include=$impellerShaderLib',
-      ];
-      final targets = [
-        ['--metal-desktop'],
-        ['--vulkan'],
-        ['--opengl-es', '--gles-language-version=300'],
-      ];
-
-      final shaderCases = <({String path, List<String> defines})>[
-        (path: 'shaders/flutter_scene_vsm_convert.frag', defines: const []),
-        (path: 'shaders/flutter_scene_vsm_blur.frag', defines: const []),
-        (
-          path: 'shaders/flutter_scene_shadow_transmission.frag',
-          defines: const [],
-        ),
-        (path: 'shaders/flutter_scene_standard.frag', defines: const []),
-        (
-          path: 'shaders/flutter_scene_standard.frag',
-          defines: const ['--define=FLUTTER_SCENE_SHADOWS'],
-        ),
-      ];
-
-      for (var i = 0; i < shaderCases.length; i++) {
-        final c = shaderCases[i];
-        final absInput = File(c.path).absolute.path;
-        for (final target in targets) {
-          final outSl = '${tempDir.path}/case_${i}_${target.first}.sl';
-          final outSpirv = '${tempDir.path}/case_${i}_${target.first}.spv';
-          final result = Process.runSync(impellerc, [
-            ...target,
-            ...c.defines,
-            '--input=$absInput',
-            '--input-type=frag',
-            '--sl=$outSl',
-            '--spirv=$outSpirv',
-            ...includeArgs,
-          ]);
-          expect(
-            result.exitCode,
-            0,
-            reason:
-                'impellerc failed for ${c.path} (${target.join(' ')} ${c.defines.join(' ')}): ${result.stderr}',
+  group(
+    'Area light and shadow shader compilation across Metal, Vulkan, and GLES3',
+    () {
+      test(
+        'VSM, colored transmission, standard lit, and hook shaders compile',
+        () async {
+          final impellercUri = await findImpellerC();
+          final impellerc = impellercUri.toFilePath();
+          final tempDir = Directory.systemTemp.createTempSync(
+            'area_shadow_shader_test_',
           );
-        }
-      }
+          addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      // Custom .fmat Light() and Ambient() hooks reading contact_shadow and screen_space_ao.
-      const hookFmat = '''
+          final shaderIncludeDir = Directory('shaders').absolute.path;
+          final impellerShaderLib = '${File(impellerc).parent.path}/shader_lib';
+          final includeArgs = [
+            '--include=$shaderIncludeDir',
+            if (Directory(impellerShaderLib).existsSync())
+              '--include=$impellerShaderLib',
+          ];
+          final targets = [
+            ['--metal-desktop'],
+            ['--vulkan'],
+            ['--opengl-es', '--gles-language-version=300'],
+          ];
+
+          final shaderCases = <({String path, List<String> defines})>[
+            (path: 'shaders/flutter_scene_vsm_convert.frag', defines: const []),
+            (path: 'shaders/flutter_scene_vsm_blur.frag', defines: const []),
+            (
+              path: 'shaders/flutter_scene_shadow_transmission.frag',
+              defines: const [],
+            ),
+            (path: 'shaders/flutter_scene_standard.frag', defines: const []),
+            (
+              path: 'shaders/flutter_scene_standard.frag',
+              defines: const ['--define=FLUTTER_SCENE_SHADOWS'],
+            ),
+          ];
+
+          for (var i = 0; i < shaderCases.length; i++) {
+            final c = shaderCases[i];
+            final absInput = File(c.path).absolute.path;
+            for (final target in targets) {
+              final outSl = '${tempDir.path}/case_${i}_${target.first}.sl';
+              final outSpirv = '${tempDir.path}/case_${i}_${target.first}.spv';
+              final result = Process.runSync(impellerc, [
+                ...target,
+                ...c.defines,
+                '--input=$absInput',
+                '--input-type=frag',
+                '--sl=$outSl',
+                '--spirv=$outSpirv',
+                ...includeArgs,
+              ]);
+              expect(
+                result.exitCode,
+                0,
+                reason:
+                    'impellerc failed for ${c.path} (${target.join(' ')} ${c.defines.join(' ')}): ${result.stderr}',
+              );
+            }
+          }
+
+          // Custom .fmat Light() and Ambient() hooks reading contact_shadow and screen_space_ao.
+          const hookFmat = '''
 material {
   name: "ContactAndAoHookTest",
   shading_model: lit,
@@ -434,13 +411,16 @@ fragment {
   }
 }
 ''';
-      final compiled = compileFmat(hookFmat, fileName: 'contact_ao_hook.fmat');
-      final hookFragPath = '${tempDir.path}/contact_ao_hook.frag';
-      File(hookFragPath).writeAsStringSync(compiled.glsl);
+          final compiled = compileFmat(
+            hookFmat,
+            fileName: 'contact_ao_hook.fmat',
+          );
+          final hookFragPath = '${tempDir.path}/contact_ao_hook.frag';
+          File(hookFragPath).writeAsStringSync(compiled.glsl);
 
-      // Physical shading model covering SphereAreaLight and TubeAreaLight
-      // clearcoat LTC branches across all three backends.
-      const physicalFmat = '''
+          // Physical shading model covering SphereAreaLight and TubeAreaLight
+          // clearcoat LTC branches across all three backends.
+          const physicalFmat = '''
 material {
   name: "PhysicalAreaLightTest",
   shading_model: physical,
@@ -455,37 +435,40 @@ fragment {
   }
 }
 ''';
-      final physicalCompiled = compileFmat(
-        physicalFmat,
-        fileName: 'physical_area_light.fmat',
-      );
-      final physicalFragPath = '${tempDir.path}/physical_area_light.frag';
-      File(physicalFragPath).writeAsStringSync(physicalCompiled.glsl);
-
-      for (final target in targets) {
-        for (final entry in [
-          ('hook', hookFragPath),
-          ('physical', physicalFragPath),
-        ]) {
-          final outSl = '${tempDir.path}/${entry.$1}_${target.first}.sl';
-          final outSpirv = '${tempDir.path}/${entry.$1}_${target.first}.spv';
-          final result = Process.runSync(impellerc, [
-            ...target,
-            '--define=FLUTTER_SCENE_SHADOWS',
-            '--input=${entry.$2}',
-            '--input-type=frag',
-            '--sl=$outSl',
-            '--spirv=$outSpirv',
-            ...includeArgs,
-          ]);
-          expect(
-            result.exitCode,
-            0,
-            reason:
-                'impellerc failed for ${entry.$1} .fmat (${target.join(' ')}): ${result.stderr}',
+          final physicalCompiled = compileFmat(
+            physicalFmat,
+            fileName: 'physical_area_light.fmat',
           );
-        }
-      }
-    });
-  });
+          final physicalFragPath = '${tempDir.path}/physical_area_light.frag';
+          File(physicalFragPath).writeAsStringSync(physicalCompiled.glsl);
+
+          for (final target in targets) {
+            for (final entry in [
+              ('hook', hookFragPath),
+              ('physical', physicalFragPath),
+            ]) {
+              final outSl = '${tempDir.path}/${entry.$1}_${target.first}.sl';
+              final outSpirv =
+                  '${tempDir.path}/${entry.$1}_${target.first}.spv';
+              final result = Process.runSync(impellerc, [
+                ...target,
+                '--define=FLUTTER_SCENE_SHADOWS',
+                '--input=${entry.$2}',
+                '--input-type=frag',
+                '--sl=$outSl',
+                '--spirv=$outSpirv',
+                ...includeArgs,
+              ]);
+              expect(
+                result.exitCode,
+                0,
+                reason:
+                    'impellerc failed for ${entry.$1} .fmat (${target.join(' ')}): ${result.stderr}',
+              );
+            }
+          }
+        },
+      );
+    },
+  );
 }

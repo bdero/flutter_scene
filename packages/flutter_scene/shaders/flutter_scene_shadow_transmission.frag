@@ -1,19 +1,24 @@
 #version 460 core
 
-// Colored translucent shadow caster fragment shader. Rendered with
-// multiplicative blending (src = zero, dst = srcColor, op = add) into an
-// RGBA16F shadow atlas after opaque casters: .r outputs 1.0 (preserving
-// opaque depth untouched) while .gba multiplies the accumulated shadow
-// transmittance tint by the caster's transmission color.
+// Colored translucent shadow caster fragment shader rendered into companion
+// cascade tiles. When info.tint.w > 0.5 (depth pass, blend off, depth write
+// on), records nearest translucent caster depth in .a with white .rgb. When
+// info.tint.w <= 0.5 (tint pass, depth test always, color multiplicative blend,
+// alpha preserved), multiplies .rgb by the caster's transmittance color while
+// leaving .a untouched.
 
 precision highp float;
 
 uniform ShadowTransmissionInfo {
-  vec4 tint; // rgb: linear RGB transmittance color, a: unused
+  vec4 tint; // rgb: linear RGB transmittance color, a: >0.5 depth pass else tint pass
 } info;
 
 out vec4 frag_color;
 
 void main() {
-  frag_color = vec4(1.0, clamp(info.tint.rgb, vec3(0.0), vec3(1.0)));
+  if (info.tint.w > 0.5) {
+    frag_color = vec4(1.0, 1.0, 1.0, gl_FragCoord.z);
+  } else {
+    frag_color = vec4(clamp(info.tint.rgb, vec3(0.0), vec3(1.0)), 1.0);
+  }
 }
