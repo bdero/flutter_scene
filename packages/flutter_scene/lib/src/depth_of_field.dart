@@ -96,6 +96,17 @@ class DepthOfField {
   /// count stops mattering), 0 is a hard polygon.
   double bladeCurvature = 0.0;
 
+  /// Artistic boost that lets bright HDR highlights above [highlightThreshold]
+  /// dominate defocused bokeh discs. `0` (the default) is strictly
+  /// energy-conserving; larger values emphasize specular glints and emissives
+  /// inside the circle of confusion without widening the blur radius or
+  /// changing pixels below the threshold.
+  double highlightBoost = 0.0;
+
+  /// Linear luminance above which [highlightBoost] emphasizes defocused
+  /// samples inside the bokeh disc.
+  double highlightThreshold = 1.0;
+
   /// Gather quality tier; see [DepthOfFieldQuality].
   DepthOfFieldQuality quality = DepthOfFieldQuality.medium;
 
@@ -149,6 +160,8 @@ class DepthOfField {
   /// object persists).
   @internal
   Float32List gatherInfoBlock(int halfWidth, int halfHeight) {
+    final boost = math.max(highlightBoost, 0.0);
+    final threshold = math.max(highlightThreshold, 0.0);
     final key = (
       bladeCount,
       bladeRotation,
@@ -157,17 +170,21 @@ class DepthOfField {
       halfWidth,
       halfHeight,
       backgroundOnly,
+      boost,
+      threshold,
     );
     final cached = _gatherInfoCache;
     if (cached != null && _gatherInfoKey == key) return cached;
     final taps = buildKernel();
-    final info = Float32List(4 + 24 * 4);
+    final info = Float32List(8 + 24 * 4);
     info[0] = (tapCount / 2).floorToDouble();
     info[1] = 1.0 / halfWidth;
     info[2] = 1.0 / halfHeight;
     info[3] = backgroundOnly ? 1.0 : 0.0;
+    info[4] = boost;
+    info[5] = threshold;
     for (var i = 0; i < taps.length && i < 24 * 4; i++) {
-      info[4 + i] = taps[i];
+      info[8 + i] = taps[i];
     }
     _gatherInfoCache = info;
     _gatherInfoKey = key;
@@ -175,7 +192,7 @@ class DepthOfField {
   }
 
   Float32List? _gatherInfoCache;
-  (int, double, double, int, int, int, bool)? _gatherInfoKey;
+  (int, double, double, int, int, int, bool, double, double)? _gatherInfoKey;
 
   /// Builds the unit-disc gather kernel, a Vogel spiral warped to the
   /// aperture polygon ([bladeCount]/[bladeRotation]/[bladeCurvature]), packed

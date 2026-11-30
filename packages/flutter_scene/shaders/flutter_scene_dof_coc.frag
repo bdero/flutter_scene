@@ -20,12 +20,21 @@ uniform CocInfo {
   // w: > 0.5 mip-downsample an existing (rgb, signedCoc) target instead of
   //    computing CoC from linear_depth
   vec4 params2;
+  // x: highlightBoost (>= 0)   y: highlightThreshold   zw: unused
+  vec4 params3;
 }
 coc_info;
 
 in vec2 v_uv;
 
 out vec4 frag_color;
+
+float HighlightWeight(vec3 rgb) {
+  float boost = coc_info.params3.x;
+  if (boost <= 0.0) return 1.0;
+  float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+  return 1.0 + boost * max(luma - coc_info.params3.y, 0.0);
+}
 
 float CocAt(float depth) {
   float focus = clamp(depth, coc_info.params2.x, coc_info.params2.y);
@@ -44,26 +53,29 @@ float CocAt(float depth) {
 void main() {
   vec2 t = coc_info.params1.xy * 0.5;
   bool downsampleMip = coc_info.params2.w > 0.5;
-  // 2x2 energy-conserving linear box average so HDR specular glints and
-  // emissives keep their full radiant energy across the bokeh disc; the CoC
-  // takes the most-foreground sample of the quad so near blur wins ties at
-  // silhouettes.
+  // 2x2 linear box average when highlightBoost == 0 (strictly energy-conserving);
+  // when highlightBoost > 0, apply the same luminance weight as the gather so
+  // 1-2px specular glints survive downsampling into the half/quarter bokeh mips.
+  // CoC always takes the most-foreground sample so near blur wins silhouettes.
   vec3 color = vec3(0.0);
+  float weight = 0.0;
   float coc = 1e9;
   for (int i = 0; i < 4; i++) {
     vec2 o = vec2((i == 1 || i == 3) ? t.x : -t.x, (i < 2) ? -t.y : t.y);
+    vec3 c;
     if (downsampleMip) {
       vec4 s = texture(scene_color, v_uv + o);
-      color += min(max(s.rgb, vec3(0.0)), vec3(65504.0));
+      c = min(max(s.rgb, vec3(0.0)), vec3(65504.0));
       coc = min(coc, s.a);
     } else {
       // Clamp to a finite HDR ceiling so NaN/Inf pixels cannot poison the
       // gather into a bokeh-sized black disc. Floor first so NaN maps to 0.
-      vec3 c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)),
-                   vec3(65504.0));
-      color += c;
+      c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)), vec3(65504.0));
       coc = min(coc, CocAt(texture(linear_depth, v_uv + o).r));
     }
+    float w = HighlightWeight(c);
+    color += c * w;
+    weight += w;
   }
-  frag_color = vec4(color * 0.25, coc);
+  frag_color = vec4(color / max(weight, 1e-4), coc);
 }
