@@ -1622,6 +1622,20 @@ base class Node implements SceneGraph {
     player.rebind(this, animations: _animations);
   }
 
+  /// Whether this node or any descendant has an active playing animation clip
+  /// or particle/custom component that advances over time.
+  @internal
+  bool get hasActiveWork {
+    if (_animationPlayer?.hasPlayingClips ?? false) return true;
+    for (final component in _components) {
+      if (component.requiresContinuousTick) return true;
+    }
+    for (final child in children) {
+      if (child.hasActiveWork) return true;
+    }
+    return false;
+  }
+
   /// Detaches this node from its parent in the scene graph.
   ///
   /// Once detached, this node is removed from its parent's list of children, effectively

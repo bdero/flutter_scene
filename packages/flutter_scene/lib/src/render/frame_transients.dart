@@ -20,6 +20,18 @@ class GpuSubmissionTracker {
   int _lastId = 0;
   final SplayTreeSet<int> _pending = SplayTreeSet<int>();
   final List<void Function(int id)> _beforeSubmit = [];
+  final List<void Function(gpu.CommandBuffer submitting)> _beforeFlush = [];
+
+  /// Registers [hook] to flush an open batched command buffer before any
+  /// standalone [submit] runs, keeping GPU execution and transient block
+  /// stamps ordered.
+  void addBeforeFlushHook(void Function(gpu.CommandBuffer submitting) hook) {
+    _beforeFlush.add(hook);
+  }
+
+  void removeBeforeFlushHook(void Function(gpu.CommandBuffer submitting) hook) {
+    _beforeFlush.remove(hook);
+  }
 
   /// The id of the most recent submission.
   int get latestSubmission => _lastId;
@@ -89,6 +101,11 @@ class GpuSubmissionTracker {
   /// Submits [commandBuffer] and records it for completion tracking, calling
   /// [onCompleted] once the GPU finishes it.
   void submit(gpu.CommandBuffer commandBuffer, {void Function()? onCompleted}) {
+    if (_beforeFlush.isNotEmpty) {
+      for (final hook in List.of(_beforeFlush)) {
+        hook(commandBuffer);
+      }
+    }
     final int id = record();
     try {
       commandBuffer.submit(

@@ -566,6 +566,25 @@ class RenderGraphContext {
   final Blackboard blackboard;
   final bool _batchCommandBuffers;
   gpu.CommandBuffer? _sharedCommandBuffer;
+  bool _flushHookRegistered = false;
+
+  void _flushIfOtherSubmitting(gpu.CommandBuffer submitting) {
+    final shared = _sharedCommandBuffer;
+    if (shared == null || identical(shared, submitting)) return;
+    flushCommandBuffer();
+  }
+
+  void _registerFlushHook() {
+    if (_flushHookRegistered) return;
+    _flushHookRegistered = true;
+    rendererSubmissions.addBeforeFlushHook(_flushIfOtherSubmitting);
+  }
+
+  void _unregisterFlushHook() {
+    if (!_flushHookRegistered) return;
+    _flushHookRegistered = false;
+    rendererSubmissions.removeBeforeFlushHook(_flushIfOtherSubmitting);
+  }
 
   /// Returns a command buffer for the current pass. When batching is active,
   /// returns the shared frame command buffer; otherwise creates a fresh one.
@@ -573,7 +592,12 @@ class RenderGraphContext {
     if (!_batchCommandBuffers) {
       return gpu.gpuContext.createCommandBuffer();
     }
-    return _sharedCommandBuffer ??= gpu.gpuContext.createCommandBuffer();
+    final existing = _sharedCommandBuffer;
+    if (existing != null) return existing;
+    final created = gpu.gpuContext.createCommandBuffer();
+    _sharedCommandBuffer = created;
+    _registerFlushHook();
+    return created;
   }
 
   /// Finishes a pass's work on [commandBuffer]. Submits immediately unless
@@ -588,6 +612,7 @@ class RenderGraphContext {
     }
     if (identical(commandBuffer, _sharedCommandBuffer)) {
       _sharedCommandBuffer = null;
+      _unregisterFlushHook();
     }
     rendererSubmissions.submit(commandBuffer, onCompleted: onCompleted);
   }
@@ -597,11 +622,17 @@ class RenderGraphContext {
     final shared = _sharedCommandBuffer;
     if (shared == null) return;
     _sharedCommandBuffer = null;
+    _unregisterFlushHook();
     rendererSubmissions.submit(shared);
   }
 
   void _discardCommandBuffer() {
+    final shared = _sharedCommandBuffer;
     _sharedCommandBuffer = null;
+    _unregisterFlushHook();
+    if (shared != null) {
+      gpu.discardCommandBuffer(shared);
+    }
   }
 }
 
