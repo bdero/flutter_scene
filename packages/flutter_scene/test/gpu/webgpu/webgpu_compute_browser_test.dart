@@ -288,4 +288,40 @@ void main() {
       throwsA(predicate((e) => '$e'.contains('4096 x 1 x 1'))),
     );
   });
+
+  test('releasing a buffer before submit defers GPU destruction', () async {
+    const count = 8;
+    final values = [for (var i = 0; i < count; i++) i + 10];
+    final source = gpu.createStorageDeviceBuffer(
+      gpu.StorageMode.hostVisible,
+      count * 4,
+    );
+    gpu.writeStorageData(
+      source,
+      Uint32List.fromList(values),
+      destinationOffsetInBytes: 0,
+    );
+    final result = gpu.createStorageDeviceBuffer(
+      gpu.StorageMode.devicePrivate,
+      count * 4,
+    );
+    final host = gpu.gpuContext.createHostBuffer();
+
+    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    gpu.createComputePass(commandBuffer)
+      ..bindPipeline(pipeline)
+      ..bindStorageBuffer(input, _whole(source))
+      ..bindStorageBuffer(output, _whole(result))
+      ..bindUniform(params, host.emplace(_words([count, 5])))
+      ..dispatch((count + 3) ~/ 4);
+    // Release while the command buffer is still open, before submit().
+    gpu.gpuHost.releaseBuffer(source);
+    commandBuffer.submit();
+
+    final bytes = await webGpuReadBuffer(result, length: count * 4);
+    expect(bytes.buffer.asUint32List(0, count), [
+      for (final v in values) v * 2 + 5,
+    ]);
+    gpu.gpuHost.releaseBuffer(result);
+  });
 }

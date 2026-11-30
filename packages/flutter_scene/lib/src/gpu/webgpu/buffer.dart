@@ -15,19 +15,24 @@ const int _bufferUsage =
     GPUBufferUsage.copySrc;
 
 /// Destroys a buffer's GPU allocation once its Dart wrapper is collected.
-/// WebGPU defers the destruction until submitted work using it completes.
-final Finalizer<GPUBuffer> _bufferFinalizer = Finalizer(
-  (buffer) => buffer.destroy(),
+/// Routes through [_WebGpuContext.destroyBuffer] so any queued command buffers
+/// referencing it are submitted before destruction.
+final Finalizer<(_WebGpuContext, GPUBuffer)> _bufferFinalizer = Finalizer(
+  (pair) => pair.$1.destroyBuffer(pair.$2),
 );
+
+/// Chunk size for large unshadowed uploads on dart2wasm, bounding temporary JS
+/// typed-array allocations during multi-megabyte buffer uploads.
+const int _kWasmUploadChunkBytes = 4 * 1024 * 1024;
 
 /// A [DeviceBuffer] over a `GPUBuffer`.
 ///
 /// `writeBuffer` takes only 4-byte-aligned offsets and sizes and nothing reads
 /// back synchronously, so a general host-visible buffer keeps a CPU shadow and
 /// uploads the aligned span around each write, as WebGL2 keeps its staging. A
-/// geometry buffer ([_WebGpuDeviceBuffer.geometry]) skips the shadow: its
-/// writes start 4-byte aligned and only its own tail padding absorbs a short
-/// final write.
+/// geometry or storage buffer ([_WebGpuDeviceBuffer.geometry],
+/// [_WebGpuDeviceBuffer.storage]) skips the shadow because its writes start
+/// 4-byte aligned and its tail padding absorbs a short final write.
 final class _WebGpuDeviceBuffer extends DeviceBuffer {
   _WebGpuDeviceBuffer._(
     this._context,
@@ -51,12 +56,19 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
         _shadowBytes = words.buffer.asUint8List();
       }
     }
-    _bufferFinalizer.attach(this, buffer, detach: this);
+    _bufferFinalizer.attach(this, (_context, buffer), detach: this);
   }
 
   /// A host-visible buffer for [writeGeometryData], with no CPU shadow.
   _WebGpuDeviceBuffer.geometry(_WebGpuContext context, int sizeInBytes)
     : this._(context, StorageMode.hostVisible, sizeInBytes, shadowed: false);
+
+  /// A buffer for `StorageBuffer`, with no CPU shadow.
+  _WebGpuDeviceBuffer.storage(
+    _WebGpuContext context,
+    StorageMode storageMode,
+    int sizeInBytes,
+  ) : this._(context, storageMode, sizeInBytes, shadowed: false);
 
   static int _nextId = 1;
 
@@ -86,7 +98,10 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
     if (_released) return;
     _released = true;
     _bufferFinalizer.detach(this);
-    buffer.destroy();
+    _shadowWords = null;
+    _shadowBytes = null;
+    _shadowByteData = null;
+    _context.destroyBuffer(buffer);
   }
 
   @override
@@ -116,7 +131,9 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
           'An unshadowed buffer write must start 4-byte aligned (offset $offset).',
         );
       }
-      if (length & 3 == 0) {
+      if (kIsWasm && length > _kWasmUploadChunkBytes) {
+        _writeChunkedWasm(queue, offset, source);
+      } else if (length & 3 == 0) {
         queue.writeBuffer(buffer, offset, _jsViewOf(_context, source));
       } else {
         queue.writeBuffer(
@@ -191,6 +208,120 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
       dstBytes.setUint8(dstPos, data.getUint8(srcPos));
       dstPos++;
       srcPos++;
+    }
+  }
+
+  /// Uploads a large typed list in bounded chunks on dart2wasm so multi-MB
+  /// writes do not allocate a single full-size JS typed array on the V8 heap.
+  void _writeChunkedWasm(GPUQueue queue, int offset, TypedData source) {
+    final totalBytes = source.lengthInBytes;
+    switch (source) {
+      case Float32List():
+        const chunkElems = _kWasmUploadChunkBytes >> 2;
+        final totalElems = source.length;
+        for (var e = 0; e < totalElems; e += chunkElems) {
+          final end = e + chunkElems < totalElems ? e + chunkElems : totalElems;
+          queue.writeBuffer(
+            buffer,
+            offset + (e << 2),
+            Float32List.sublistView(source, e, end).toJS,
+          );
+        }
+      case Uint32List():
+        const chunkElems = _kWasmUploadChunkBytes >> 2;
+        final totalElems = source.length;
+        for (var e = 0; e < totalElems; e += chunkElems) {
+          final end = e + chunkElems < totalElems ? e + chunkElems : totalElems;
+          queue.writeBuffer(
+            buffer,
+            offset + (e << 2),
+            Uint32List.sublistView(source, e, end).toJS,
+          );
+        }
+      case Int32List():
+        const chunkElems = _kWasmUploadChunkBytes >> 2;
+        final totalElems = source.length;
+        for (var e = 0; e < totalElems; e += chunkElems) {
+          final end = e + chunkElems < totalElems ? e + chunkElems : totalElems;
+          queue.writeBuffer(
+            buffer,
+            offset + (e << 2),
+            Int32List.sublistView(source, e, end).toJS,
+          );
+        }
+      case Uint16List():
+        const chunkElems = _kWasmUploadChunkBytes >> 1;
+        final totalElems = source.length;
+        for (var e = 0; e < totalElems; e += chunkElems) {
+          final end = e + chunkElems < totalElems ? e + chunkElems : totalElems;
+          final slice = Uint16List.sublistView(source, e, end);
+          queue.writeBuffer(
+            buffer,
+            offset + (e << 1),
+            (slice.lengthInBytes & 3) == 0
+                ? slice.toJS
+                : _context.copyTypedDataToJs(slice, padTo4: true),
+          );
+        }
+      case Int16List():
+        const chunkElems = _kWasmUploadChunkBytes >> 1;
+        final totalElems = source.length;
+        for (var e = 0; e < totalElems; e += chunkElems) {
+          final end = e + chunkElems < totalElems ? e + chunkElems : totalElems;
+          final slice = Int16List.sublistView(source, e, end);
+          queue.writeBuffer(
+            buffer,
+            offset + (e << 1),
+            (slice.lengthInBytes & 3) == 0
+                ? slice.toJS
+                : _context.copyTypedDataToJs(slice, padTo4: true),
+          );
+        }
+      case Uint8List():
+        for (var pos = 0; pos < totalBytes; pos += _kWasmUploadChunkBytes) {
+          final end = pos + _kWasmUploadChunkBytes < totalBytes
+              ? pos + _kWasmUploadChunkBytes
+              : totalBytes;
+          final slice = Uint8List.sublistView(source, pos, end);
+          queue.writeBuffer(
+            buffer,
+            offset + pos,
+            (slice.lengthInBytes & 3) == 0
+                ? slice.toJS
+                : _context.copyTypedDataToJs(slice, padTo4: true),
+          );
+        }
+      case Int8List():
+        for (var pos = 0; pos < totalBytes; pos += _kWasmUploadChunkBytes) {
+          final end = pos + _kWasmUploadChunkBytes < totalBytes
+              ? pos + _kWasmUploadChunkBytes
+              : totalBytes;
+          final slice = Int8List.sublistView(source, pos, end);
+          queue.writeBuffer(
+            buffer,
+            offset + pos,
+            (slice.lengthInBytes & 3) == 0
+                ? slice.toJS
+                : _context.copyTypedDataToJs(slice, padTo4: true),
+          );
+        }
+      default:
+        // Fallback (e.g. ByteData): chunk to the reusable upload scratch size.
+        const scratchChunk = _WebGpuContext._kMaxUploadScratchWords << 2;
+        final bytes = source is ByteData
+            ? source
+            : ByteData.sublistView(source);
+        for (var pos = 0; pos < totalBytes; pos += scratchChunk) {
+          final end = pos + scratchChunk < totalBytes
+              ? pos + scratchChunk
+              : totalBytes;
+          final slice = ByteData.sublistView(bytes, pos, end);
+          queue.writeBuffer(
+            buffer,
+            offset + pos,
+            _context.copyTypedDataToJs(slice, padTo4: true),
+          );
+        }
     }
   }
 

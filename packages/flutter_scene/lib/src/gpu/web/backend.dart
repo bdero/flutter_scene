@@ -56,6 +56,21 @@ abstract base class WebBackend {
     required int destinationOffsetInBytes,
   });
 
+  DeviceBuffer createStorageDeviceBuffer(
+    StorageMode storageMode,
+    int sizeInBytes,
+  ) => context.createDeviceBuffer(storageMode, sizeInBytes);
+
+  bool writeStorageData(
+    DeviceBuffer buffer,
+    TypedData source, {
+    required int destinationOffsetInBytes,
+  }) => writeGeometryData(
+    buffer,
+    source,
+    destinationOffsetInBytes: destinationOffsetInBytes,
+  );
+
   Surface createSurface({required int width, required int height});
 
   /// See the top-level [isPipelineReady]. True by default, for a backend that
@@ -489,6 +504,21 @@ bool writeGeometryData(
   TypedData source, {
   required int destinationOffsetInBytes,
 }) => _backend.writeGeometryData(
+  buffer,
+  source,
+  destinationOffsetInBytes: destinationOffsetInBytes,
+);
+
+DeviceBuffer createStorageDeviceBuffer(
+  StorageMode storageMode,
+  int sizeInBytes,
+) => _backend.createStorageDeviceBuffer(storageMode, sizeInBytes);
+
+bool writeStorageData(
+  DeviceBuffer buffer,
+  TypedData source, {
+  required int destinationOffsetInBytes,
+}) => _backend.writeStorageData(
   buffer,
   source,
   destinationOffsetInBytes: destinationOffsetInBytes,

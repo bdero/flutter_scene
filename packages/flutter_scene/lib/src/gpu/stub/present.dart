@@ -30,4 +30,19 @@ bool writeGeometryData(
   destinationOffsetInBytes: destinationOffsetInBytes,
 );
 
+DeviceBuffer createStorageDeviceBuffer(
+  StorageMode storageMode,
+  int sizeInBytes,
+) => gpuContext.createDeviceBuffer(storageMode, sizeInBytes);
+
+bool writeStorageData(
+  DeviceBuffer buffer,
+  TypedData source, {
+  required int destinationOffsetInBytes,
+}) => writeGeometryData(
+  buffer,
+  source,
+  destinationOffsetInBytes: destinationOffsetInBytes,
+);
+
 bool isPipelineReady(RenderPipeline pipeline) => _stub();

@@ -37,7 +37,7 @@ class StorageBuffer {
       );
     }
     final alignedBytes = (byteLength + 3) & ~3;
-    final buffer = gpu.gpuContext.createDeviceBuffer(
+    final buffer = gpu.createStorageDeviceBuffer(
       hostVisible ? gpu.StorageMode.hostVisible : gpu.StorageMode.devicePrivate,
       alignedBytes,
     );
@@ -119,18 +119,26 @@ class StorageBuffer {
         'Cannot write CPU data to a device-private StorageBuffer.',
       );
     }
-    final bytes = ByteData.sublistView(data);
-    if (offsetInBytes < 0 || offsetInBytes + bytes.lengthInBytes > byteLength) {
+    final length = data.lengthInBytes;
+    if (offsetInBytes < 0 || offsetInBytes + length > byteLength) {
       throw RangeError(
-        'Write of ${bytes.lengthInBytes} bytes at $offsetInBytes exceeds '
+        'Write of $length bytes at $offsetInBytes exceeds '
         'StorageBuffer size $byteLength.',
       );
     }
-    _buffer.overwrite(bytes, destinationOffsetInBytes: offsetInBytes);
-    _buffer.flush(
-      offsetInBytes: offsetInBytes,
-      lengthInBytes: bytes.lengthInBytes,
+    if ((offsetInBytes & 3) != 0) {
+      throw ArgumentError.value(
+        offsetInBytes,
+        'offsetInBytes',
+        'must be 4-byte aligned',
+      );
+    }
+    gpu.writeStorageData(
+      _buffer,
+      data,
+      destinationOffsetInBytes: offsetInBytes,
     );
+    _buffer.flush(offsetInBytes: offsetInBytes, lengthInBytes: length);
   }
 
   /// Uploads 32-bit float values starting at [offsetInBytes].

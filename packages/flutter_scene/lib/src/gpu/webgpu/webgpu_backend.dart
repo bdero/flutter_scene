@@ -245,6 +245,20 @@ final class _WebGpuBackend extends WebBackend {
       (buffer as _WebGpuDeviceBuffer)._write(source, destinationOffsetInBytes);
 
   @override
+  DeviceBuffer createStorageDeviceBuffer(
+    StorageMode storageMode,
+    int sizeInBytes,
+  ) => _WebGpuDeviceBuffer.storage(context, storageMode, sizeInBytes);
+
+  @override
+  bool writeStorageData(
+    DeviceBuffer buffer,
+    TypedData source, {
+    required int destinationOffsetInBytes,
+  }) =>
+      (buffer as _WebGpuDeviceBuffer)._write(source, destinationOffsetInBytes);
+
+  @override
   Surface createSurface({required int width, required int height}) =>
       _WebGpuSurface(WebGpuPresenter(context.device), width, height);
 
