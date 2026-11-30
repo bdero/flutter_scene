@@ -191,4 +191,113 @@ void main() {
       expect(reverted.tracks, hasLength(1));
     },
   );
+
+  test('an unkeyed edit to an animated property shows over the preview '
+      'until the playhead moves or it is keyed', () async {
+    final scene = await build();
+    final controller = scene.controller;
+    addTearDown(controller.dispose);
+    final player = controller.livePlayerComponent(scene.rootId)!;
+    // ignore: invalid_use_of_internal_member
+    player.mount();
+    await Future<void>.delayed(Duration.zero);
+
+    final editing = AnimationEditingState()
+      ..activate(scene.rootId, scene.clipId);
+    controller.transformAnimationHook = (id, write) =>
+        routeTransformForAnimation(controller, editing, id, write);
+    const translation = AnimationTrackProperties.translation;
+    const intensityProperty = 'components.pointLight.intensity';
+    double intensity() => controller
+        .liveNode(scene.lampId)!
+        .getComponents<PointLightComponent>()
+        .single
+        .light
+        .intensity;
+    double liveX() =>
+        controller.liveNode(scene.lampId)!.localTransform.getTranslation().x;
+    TrsTransform rest() =>
+        controller.document.nodes[scene.lampId]!.transform as TrsTransform;
+
+    // Track the lamp's translation, then pose the clip mid-way.
+    expect(
+      await keyAnimationPropertyAtPlayhead(
+        controller,
+        editing,
+        scene.lampId,
+        translation,
+        value: {'x': 0.0, 'y': 0.0, 'z': 0.0},
+      ),
+      isTrue,
+    );
+    editing.seek(0.5);
+    expect(controller.previewAnimationTime(scene.rootId, 'pulse', 0.5), isTrue);
+    expect(intensity(), closeTo(2.0, 1e-5));
+
+    // Edits to animated properties show live and leave the document alone.
+    expect(
+      await routePropertyForAnimation(
+        controller,
+        editing,
+        scene.lampId,
+        intensityProperty,
+        7.0,
+      ),
+      isTrue,
+    );
+    await controller.setNodeTransformRouted(
+      scene.lampId,
+      translation: {'x': 4.0, 'y': 0.0, 'z': 0.0},
+    );
+    expect(intensity(), closeTo(7.0, 1e-5));
+    expect(liveX(), closeTo(4.0, 1e-5));
+    expect(rest().translation.x, 0.0);
+    expect(
+      controller.hasPendingAnimationEdit(scene.lampId, translation),
+      isTrue,
+    );
+    expect(
+      controller.hasPendingAnimationEdit(scene.lampId, intensityProperty),
+      isTrue,
+    );
+
+    // An untracked channel still edits the rest pose, and the re-pose that
+    // follows keeps the unkeyed edits.
+    await controller.setNodeTransformRouted(
+      scene.lampId,
+      scale: {'x': 2.0, 'y': 2.0, 'z': 2.0},
+    );
+    expect(rest().scale.x, 2.0);
+    expect(liveX(), closeTo(4.0, 1e-5));
+    expect(intensity(), closeTo(7.0, 1e-5));
+
+    // Moving the playhead discards them.
+    editing.seek(0.25);
+    controller.previewAnimationTime(scene.rootId, 'pulse', 0.25);
+    expect(controller.pendingAnimationEdits, isEmpty);
+    expect(intensity(), closeTo(1.5, 1e-5));
+    expect(liveX(), closeTo(0.0, 1e-5));
+
+    // Keying one turns it into a key at the playhead and drops it.
+    await controller.setNodeTransformRouted(
+      scene.lampId,
+      translation: {'x': 5.0, 'y': 0.0, 'z': 0.0},
+    );
+    expect(
+      await keyAnimationPropertyAtPlayhead(
+        controller,
+        editing,
+        scene.lampId,
+        translation,
+      ),
+      isTrue,
+    );
+    expect(controller.pendingAnimationEdits, isEmpty);
+    expect(
+      animationKeyedAtPlayhead(controller, editing, scene.lampId, translation),
+      isTrue,
+    );
+    expect(liveX(), closeTo(5.0, 1e-5));
+    expect(rest().translation.x, 0.0);
+  });
 }

@@ -53,6 +53,13 @@ import '../io/glb_import_options.dart';
 import '../materials/fmat_library.dart';
 import 'collider_fit_command.dart';
 
+/// One transform write, split by channel. A null channel is left as is.
+typedef TransformWrite = ({
+  Map<String, Object>? translation,
+  Map<String, Object>? scale,
+  Object? rotation,
+});
+
 /// Reflects an [EditorSession] into a live [Scene] and back.
 class EditorController extends ChangeNotifier {
   EditorController._(
@@ -982,19 +989,15 @@ class EditorController extends ChangeNotifier {
     return run('setNodeRenderOrder', {'nodeId': id.toToken(), 'order': order});
   }
 
+  /// Consulted before a transform write reaches the document. Returns the
+  /// channels still to write to the rest pose; the ones it took became
+  /// animation keys or unkeyed preview edits. Installed by the editor shell;
+  /// null outside the editor.
+  Future<TransformWrite> Function(LocalId id, TransformWrite write)?
+  transformAnimationHook;
+
   /// Sets node [id]'s transform (overrides per supplied component when [id] is
   /// prefab content).
-  /// Consulted before a transform write reaches the document. Returns true
-  /// when the write was consumed as animation keys, leaving the rest pose
-  /// untouched. Installed by the editor shell; null outside the editor.
-  Future<bool> Function(
-    LocalId id, {
-    Map<String, Object>? translation,
-    Map<String, Object>? scale,
-    Object? rotation,
-  })?
-  transformRecordHook;
-
   Future<void> setNodeTransformRouted(
     LocalId id, {
     Map<String, Object>? translation,
@@ -1002,19 +1005,17 @@ class EditorController extends ChangeNotifier {
     Object? rotation,
   }) async {
     if (!isEditableNode(id)) return;
-    // With animation record armed, a transform write becomes keys at the
-    // playhead instead of a rest-pose edit. This is the one chokepoint every
-    // transform write goes through (viewport gizmos and the inspector's
-    // transform rows alike), so routing here covers both.
-    final record = transformRecordHook;
-    if (record != null &&
-        await record(
-          id,
-          translation: translation,
-          scale: scale,
-          rotation: rotation,
-        )) {
-      return;
+    // While a clip is open, a write to an animated channel becomes keys or
+    // an unkeyed preview edit instead of a rest-pose edit. Every transform
+    // write (viewport gizmos and inspector rows alike) passes through here.
+    final hook = transformAnimationHook;
+    if (hook != null) {
+      (:translation, :scale, :rotation) = await hook(id, (
+        translation: translation,
+        scale: scale,
+        rotation: rotation,
+      ));
+      if (translation == null && scale == null && rotation == null) return;
     }
     if (isPrefabMember(id)) {
       final origin = memberOrigin(id)!;
@@ -2203,6 +2204,13 @@ class EditorController extends ChangeNotifier {
     if (_preview?.playerNode != playerNode) {
       component.player.recaptureRestPose();
     }
+    final previous = _preview;
+    if (previous == null ||
+        previous.playerNode != playerNode ||
+        previous.clipName != clipName ||
+        previous.time != t) {
+      _pendingAnimationEdits.clear();
+    }
     _preview = (playerNode: playerNode, clipName: clipName, time: t);
     for (final animation in component.animations) {
       final other = component.player.getClipByName(animation.name);
@@ -2212,6 +2220,97 @@ class EditorController extends ChangeNotifier {
     }
     clip.seek(t);
     component.player.update(0);
+    for (final entry in _pendingAnimationEdits.entries) {
+      _writeLiveAnimatable(entry.key.$1, entry.key.$2, entry.value);
+    }
+    return true;
+  }
+
+  // Unkeyed edits to animated properties, shown over the preview pose until
+  // the preview moves to another time or clip, or the property is keyed.
+  final Map<(LocalId, String), Object> _pendingAnimationEdits = {};
+
+  /// Whether [property] of [nodeId] has an unkeyed edit showing over the
+  /// animation preview.
+  bool hasPendingAnimationEdit(LocalId nodeId, String property) =>
+      _pendingAnimationEdits.containsKey((nodeId, property));
+
+  /// The unkeyed edits showing over the animation preview, as
+  /// `(node, property)` to the edited value.
+  Map<(LocalId, String), Object> get pendingAnimationEdits =>
+      Map.unmodifiable(_pendingAnimationEdits);
+
+  /// Shows [value] for an animated [property] of [nodeId] over the current
+  /// preview pose without touching the document: an unkeyed change, kept
+  /// until the playhead or clip changes, the preview ends, or the property
+  /// is keyed. [value] takes the shapes `keyAnimationValue` accepts.
+  /// Returns false when there is no preview or the value cannot be shown.
+  bool setPendingAnimationEdit(LocalId nodeId, String property, Object value) {
+    if (_preview == null) return false;
+    if (!_writeLiveAnimatable(nodeId, property, value)) return false;
+    _pendingAnimationEdits[(nodeId, property)] = value;
+    previewEpoch.value++;
+    notifyListeners();
+    return true;
+  }
+
+  /// Drops the unkeyed edit of [property] on [nodeId] (it was keyed, so
+  /// the clip now shows the value itself).
+  void clearPendingAnimationEdit(LocalId nodeId, String property) {
+    if (_pendingAnimationEdits.remove((nodeId, property)) != null) {
+      notifyListeners();
+    }
+  }
+
+  // Writes a key-shaped [raw] value of an animatable [property] onto the
+  // live node, the same targets the player's tracks write.
+  bool _writeLiveAnimatable(LocalId nodeId, String property, Object raw) {
+    final node = _liveById[nodeId];
+    if (node == null) return false;
+    if (property.startsWith('transform.')) {
+      if (raw is! Map) return false;
+      final params = {'v': Map<String, Object?>.from(raw)};
+      final trs = DecomposedTransform.fromMatrix(node.localTransform);
+      try {
+        switch (property) {
+          case AnimationTrackProperties.translation:
+            trs.translation = requireVec3(params, 'v');
+          case AnimationTrackProperties.scale:
+            trs.scale = requireVec3(params, 'v');
+          case AnimationTrackProperties.rotation:
+            trs.rotation = requireQuaternion(params, 'v');
+          default:
+            return false;
+        }
+      } on CommandException {
+        return false;
+      }
+      node.localTransform = trs.toMatrix4();
+      return true;
+    }
+    if (property.startsWith(materialPropertyPrefix)) {
+      previewMaterialProperty(
+        nodeId,
+        property.substring(materialPropertyPrefix.length),
+        raw,
+      );
+      return true;
+    }
+    const prefix = 'components.';
+    if (!property.startsWith(prefix)) return false;
+    final rest = property.substring(prefix.length);
+    final dot = rest.indexOf('.');
+    if (dot <= 0 || dot >= rest.length - 1) return false;
+    final type = rest.substring(0, dot);
+    final name = rest.substring(dot + 1);
+    final def = componentSchema(type).where((d) => d.name == name).firstOrNull;
+    final PropertyValue value;
+    try {
+      value = coercePropertyValue(raw, def: def);
+    } on CommandException {
+      return false;
+    }
+    previewComponentProperty(nodeId, type, name, value);
     return true;
   }
 
@@ -2219,7 +2318,10 @@ class EditorController extends ChangeNotifier {
   /// the captured rest pose and property values, and re-applies subtree
   /// visibility from the document (discrete rests are not captured).
   void endAnimationPreview(LocalId playerNode) {
-    if (_preview?.playerNode == playerNode) _preview = null;
+    if (_preview?.playerNode == playerNode) {
+      _preview = null;
+      _pendingAnimationEdits.clear();
+    }
     final component = livePlayerComponent(playerNode);
     if (component == null) return;
     component.stop();

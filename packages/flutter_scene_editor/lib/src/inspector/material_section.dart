@@ -130,9 +130,8 @@ class MaterialSection extends StatelessWidget {
     _setAnimated(context, AnimationEditingScope.of(context), key, value);
   }
 
-  /// Routes a material edit while a clip is open. A tracked property (or an
-  /// armed record) keys at the playhead instead of writing the resource,
-  /// because the clip would overwrite a resource edit on the next frame.
+  /// Routes a material edit while a clip is open: record keys it, and a
+  /// property the clip animates shows as an unkeyed preview edit.
   ///
   /// Keying makes the material unique first: a material is a shared resource,
   /// so animating it would otherwise drive every node referencing it.
@@ -142,30 +141,21 @@ class MaterialSection extends StatelessWidget {
     String key,
     Object value,
   ) async {
-    final property = AnimationTrackProperties.material(key);
-    final tracked =
-        editing != null &&
-        editing.active &&
-        animationTrackIndexFor(controller, editing, nodeId, property) != null;
-    if (editing == null ||
-        !editing.active ||
-        !(editing.record || tracked) ||
-        !isAnimatableMaterialKey(key)) {
+    if (editing == null || !isAnimatableMaterialKey(key)) {
       _set(key, value);
       return;
     }
-    if (!await ensureUniqueMaterialForKeying(context, controller, nodeId)) {
-      return;
-    }
-    if (!context.mounted) return;
-    final keyed = await keyAnimationPropertyAtPlayhead(
+    final taken = await routePropertyForAnimation(
       controller,
       editing,
       nodeId,
-      property,
-      value: value,
+      AnimationTrackProperties.material(key),
+      value,
+      beforeKey: () async =>
+          context.mounted &&
+          await ensureUniqueMaterialForKeying(context, controller, nodeId),
     );
-    if (!keyed) _set(key, value);
+    if (!taken) _set(key, value);
   }
 
   void _preview(String key, Object value) =>
@@ -375,19 +365,16 @@ class MaterialSection extends StatelessWidget {
     if (editing == null || !editing.active || !isAnimatableMaterialKey(key)) {
       return field;
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        KeyframeDot(
-          controller: controller,
-          editing: editing,
-          nodeId: nodeId,
-          property: AnimationTrackProperties.material(key),
-          beforeKey: () =>
-              ensureUniqueMaterialForKeying(context, controller, nodeId),
-        ),
-        Expanded(child: field),
-      ],
+    return KeyframedRow(
+      dot: KeyframeDot(
+        controller: controller,
+        editing: editing,
+        nodeId: nodeId,
+        property: AnimationTrackProperties.material(key),
+        beforeKey: () =>
+            ensureUniqueMaterialForKeying(context, controller, nodeId),
+      ),
+      field: field,
     );
   }
 

@@ -1340,8 +1340,9 @@ class _EditorHomeState extends State<_EditorHome> {
           name: 'probe_live_node',
           description:
               'Compare a node\'s document transform with the live node the '
-              'viewport renders, plus its animation player state. A mismatch '
-              'means the screen disagrees with the document.',
+              'viewport renders, plus its animation player state and the '
+              'unkeyed animation edits showing on it. A mismatch means the '
+              'screen disagrees with the document.',
           inputSchema: {
             'type': 'object',
             'properties': {
@@ -1427,6 +1428,10 @@ class _EditorHomeState extends State<_EditorHome> {
       'live': liveTrs,
       'liveMatchesDocument': agrees,
       if (player != null) 'playerTicking': player.enabled,
+      'pendingAnimationEdits': [
+        for (final key in controller.pendingAnimationEdits.keys)
+          if (key.$1 == spec.id) key.$2,
+      ],
     };
   }
 

@@ -407,17 +407,14 @@ class _TransformEditor extends StatelessWidget {
     // selection only, matching the component rows.
     Widget keyed(String property, Widget field) {
       if (editing == null || !editing.active || !single) return field;
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          KeyframeDot(
-            controller: controller,
-            editing: editing,
-            nodeId: node.id,
-            property: property,
-          ),
-          Expanded(child: field),
-        ],
+      return KeyframedRow(
+        dot: KeyframeDot(
+          controller: controller,
+          editing: editing,
+          nodeId: node.id,
+          property: property,
+        ),
+        field: field,
       );
     }
 
@@ -779,26 +776,19 @@ class _ComponentEditor extends StatelessWidget {
 
   void _set(AnimationEditingState? editing, String name, Object? value) {
     if (value == null) return;
-    // In animation mode an edit becomes a key at the playhead rather than a
-    // rest-pose edit, when record is armed (any property) or when the
-    // property is already tracked (editing it any other way would be
-    // overwritten by the clip on the next frame, which reads as the field
-    // refusing to change). Keying is single-selection only, since each node
-    // needs its own track; an unsupported shape falls back to a plain set.
-    final property = AnimationTrackProperties.component(type, name);
-    final animating = editing != null && editing.active && single;
-    final alreadyTracked =
-        animating &&
-        animationTrackIndexFor(controller, editing, node.id, property) != null;
-    if (animating && (editing.record || alreadyTracked)) {
-      keyAnimationPropertyAtPlayhead(
+    // While a clip is open an edit becomes a key (record armed) or, for a
+    // property the clip animates, an unkeyed preview edit, since the clip
+    // would hide a rest-value edit. Keying is single-selection only, since
+    // each node needs its own track; anything not taken edits the rest value.
+    if (editing != null && editing.active && single) {
+      routePropertyForAnimation(
         controller,
         editing,
         node.id,
-        property,
-        value: value,
-      ).then((keyed) {
-        if (!keyed) {
+        AnimationTrackProperties.component(type, name),
+        value,
+      ).then((taken) {
+        if (!taken) {
           controller.setComponentPropertyRouted(node.id, type, name, value);
         }
       });
@@ -895,17 +885,14 @@ class _ComponentEditor extends StatelessWidget {
           _animatableKinds.contains(def.kind) &&
           !def.transient;
       if (!showDot) return field;
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          KeyframeDot(
-            controller: controller,
-            editing: editing,
-            nodeId: node.id,
-            property: AnimationTrackProperties.component(type, def.name),
-          ),
-          Expanded(child: field),
-        ],
+      return KeyframedRow(
+        dot: KeyframeDot(
+          controller: controller,
+          editing: editing,
+          nodeId: node.id,
+          property: AnimationTrackProperties.component(type, def.name),
+        ),
+        field: field,
       );
     }
 

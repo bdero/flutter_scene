@@ -267,6 +267,10 @@ Future<bool> keyAnimationPropertyAtPlayhead(
   }
   final keyed = value ?? animationKeyValue(controller, nodeId, property);
   if (keyed == null) return false;
+  // The key supersedes an unkeyed edit; dropping it first keeps the re-pose
+  // after the key from painting the stale edit back over it.
+  final pending = controller.pendingAnimationEdits[(nodeId, property)];
+  controller.clearPendingAnimationEdit(nodeId, property);
   try {
     await controller.run('keyAnimationValue', {
       'clipId': clipId.toToken(),
@@ -275,6 +279,9 @@ Future<bool> keyAnimationPropertyAtPlayhead(
       'value': keyed,
     });
   } on CommandException {
+    if (pending != null) {
+      controller.setPendingAnimationEdit(nodeId, property, pending);
+    }
     return false;
   }
   return true;
@@ -328,42 +335,91 @@ bool canKeyAnimation(
   return animationPathFromPlayer(controller, playerNode, nodeId) != null;
 }
 
-/// Routes a transform write into the active clip as keys at the playhead.
-/// Returns true when it consumed the write, leaving the rest pose untouched.
+/// Routes a transform write while a clip is open, returning the channels
+/// left for the rest pose.
 ///
-/// Installed on the controller as its transform record hook, so viewport
-/// gizmo drags and the inspector's transform rows both record.
-Future<bool> keyTransformAtPlayhead(
+/// With record armed the whole write becomes keys at the playhead. With
+/// record off, a channel the clip animates becomes an unkeyed preview edit
+/// ([EditorController.setPendingAnimationEdit]), since the clip would hide a
+/// rest-pose edit; other channels still edit the rest pose. Installed on the
+/// controller as its transform hook, so viewport gizmo drags and the
+/// inspector's transform rows both route through it.
+Future<TransformWrite> routeTransformForAnimation(
   EditorController controller,
   AnimationEditingState editing,
-  LocalId nodeId, {
-  Map<String, Object>? translation,
-  Map<String, Object>? scale,
-  Object? rotation,
+  LocalId nodeId,
+  TransformWrite write,
+) async {
+  if (!editing.active) return write;
+  final (:translation, :scale, :rotation) = write;
+  if (editing.record) {
+    if (!canKeyAnimation(controller, editing, nodeId)) return write;
+    var keyed = false;
+    Future<void> key(String property, Object? value) async {
+      if (value == null) return;
+      if (await keyAnimationPropertyAtPlayhead(
+        controller,
+        editing,
+        nodeId,
+        property,
+        value: value,
+      )) {
+        keyed = true;
+      }
+    }
+
+    await key(AnimationTrackProperties.translation, translation);
+    await key(AnimationTrackProperties.rotation, rotation);
+    await key(AnimationTrackProperties.scale, scale);
+    return keyed ? (translation: null, scale: null, rotation: null) : write;
+  }
+  T? pend<T extends Object>(String property, T? value) {
+    if (value == null) return null;
+    if (animationTrackIndexFor(controller, editing, nodeId, property) == null) {
+      return value;
+    }
+    return controller.setPendingAnimationEdit(nodeId, property, value)
+        ? null
+        : value;
+  }
+
+  return (
+    translation: pend(AnimationTrackProperties.translation, translation),
+    scale: pend(AnimationTrackProperties.scale, scale),
+    rotation: pend(AnimationTrackProperties.rotation, rotation),
+  );
+}
+
+/// Routes an edit of an animatable [property] on [nodeId] while a clip is
+/// open. With record armed it keys [value] at the playhead, after
+/// [beforeKey] agrees; with record off, a property the clip animates shows
+/// as an unkeyed preview edit. Returns false when neither took the edit, so
+/// the caller writes the rest value.
+Future<bool> routePropertyForAnimation(
+  EditorController controller,
+  AnimationEditingState editing,
+  LocalId nodeId,
+  String property,
+  Object value, {
+  Future<bool> Function()? beforeKey,
 }) async {
-  if (!editing.active || !editing.record) return false;
-  if (!canKeyAnimation(controller, editing, nodeId)) return false;
-  var keyed = false;
-  Future<void> key(String property, Object value) async {
-    if (await keyAnimationPropertyAtPlayhead(
+  if (!editing.active) return false;
+  if (editing.record) {
+    // A declined precondition (making a shared material unique) drops the
+    // edit rather than writing the rest value behind the user's back.
+    if (beforeKey != null && !await beforeKey()) return true;
+    return keyAnimationPropertyAtPlayhead(
       controller,
       editing,
       nodeId,
       property,
       value: value,
-    )) {
-      keyed = true;
-    }
+    );
   }
-
-  if (translation != null) {
-    await key(AnimationTrackProperties.translation, translation);
+  if (animationTrackIndexFor(controller, editing, nodeId, property) == null) {
+    return false;
   }
-  if (rotation != null) {
-    await key(AnimationTrackProperties.rotation, rotation);
-  }
-  if (scale != null) await key(AnimationTrackProperties.scale, scale);
-  return keyed;
+  return controller.setPendingAnimationEdit(nodeId, property, value);
 }
 
 /// The Animation panel widget.
