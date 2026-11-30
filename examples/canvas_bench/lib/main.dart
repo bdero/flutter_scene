@@ -44,7 +44,12 @@ import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene_svg/flutter_scene_svg.dart';
+import 'package:flutter_scene_svg/svg_parser.dart' show compileSvg;
+import 'package:vector_graphics/vector_graphics.dart' show vg;
 import 'package:vector_math/vector_math.dart' show Vector3, Vector4;
+
+import 'svg_parity.dart';
 
 const bool _stay = bool.fromEnvironment('CANVAS_BENCH_STAY');
 const String _counts = String.fromEnvironment(
@@ -60,6 +65,12 @@ const bool _parity = bool.fromEnvironment(
   'CANVAS_BENCH_PARITY',
   defaultValue: true,
 );
+// Parity scenes to run, comma separated, or empty for all.
+const String _parityOnly = String.fromEnvironment('CANVAS_BENCH_PARITY_ONLY');
+// Drawings to compare as the svg_file0, svg_file1, ... scenes, comma
+// separated: SVG sources, or drawings already compiled to the vector
+// graphics format.
+const String _svgFile = String.fromEnvironment('CANVAS_BENCH_SVG_FILE');
 const int _warmupFrames = 60;
 const int _measuredFrames = 180;
 
@@ -554,6 +565,9 @@ Future<void> _compare(
   void Function(Canvas canvas) candidate, {
   String Function()? note,
 }) async {
+  if (_parityOnly.isNotEmpty && !_parityOnly.split(',').contains(name)) {
+    return;
+  }
   final a = (await _capture(reference)).buffer.asUint8List();
   final candidateBytes = await _capture(candidate);
   final b = candidateBytes.buffer.asUint8List();
@@ -600,8 +614,94 @@ Future<void> _compare(
   }
 }
 
+// Draws the compiled drawing [bytes] fitted to the parity area, through
+// vector_graphics (what flutter_svg renders with) and through SvgDrawing.
+Future<void> _compareSvg(String name, Uint8List bytes) async {
+  if (_parityOnly.isNotEmpty && !_parityOnly.split(',').contains(name)) {
+    return;
+  }
+  const background = Color(0xFF2A2F3A);
+  final info = await vg.loadPicture(SvgBytes(bytes), null);
+  final drawing = await SvgDrawing.decode(bytes);
+  final fit = math.min(
+    _paritySize.width / info.size.width,
+    _paritySize.height / info.size.height,
+  );
+  await _compare(
+    name,
+    (canvas) {
+      canvas
+        ..drawColor(background, BlendMode.src)
+        ..save()
+        ..scale(fit)
+        ..drawPicture(info.picture)
+        ..restore();
+    },
+    (canvas) {
+      _list
+        ..reset()
+        ..layerPixelRatio = 1
+        ..save()
+        ..scale(fit, fit);
+      drawing.draw(_list);
+      _list.restore();
+      _renderer.render(
+        _list,
+        canvas,
+        Offset.zero & _paritySize,
+        pixelRatio: 1,
+        clearColor: background,
+      );
+    },
+    note: () =>
+        'records=${_list.length} runs=${_list.runCount}'
+        '${drawing.unsupported.isEmpty ? '' : ' unsupported=${drawing.unsupported}'}',
+  );
+  info.picture.dispose();
+}
+
+// A small checkerboard PNG, base64, for the embedded image scene.
+Future<String> _checkerPng() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  for (var y = 0; y < 8; y++) {
+    for (var x = 0; x < 8; x++) {
+      canvas.drawRect(
+        Rect.fromLTWH(x.toDouble(), y.toDouble(), 1, 1),
+        Paint()
+          ..color = (x + y).isEven
+              ? const Color(0xFFFF8040)
+              : const Color(0x8040C0FF),
+      );
+    }
+  }
+  final image = await recorder.endRecording().toImage(8, 8);
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return base64Encode(png!.buffer.asUint8List());
+}
+
 Future<void> _parityChecks(Atlas atlas) async {
   final sprites = Sprites(48, _paritySize)..step(0, _paritySize);
+
+  // SVG drawings, SvgDrawing against Flutter's SVG rendering.
+  for (final (name, svg) in [
+    ('svg_shapes', svgShapes),
+    ('svg_gradients', svgGradients),
+    ('svg_layers', svgLayers),
+    ('svg_image', svgImage(await _checkerPng())),
+  ]) {
+    await _compareSvg(name, compileSvg(svg, debugName: name));
+  }
+  // Files, compiled when they are SVG source, each its own scene.
+  for (final (i, path)
+      in _svgFile.split(',').where((p) => p.isNotEmpty).indexed) {
+    final file = File(path);
+    final bytes = path.endsWith('.svg')
+        ? compileSvg(file.readAsStringSync(), debugName: path)
+        : file.readAsBytesSync();
+    await _compareSvg('svg_file$i', bytes);
+  }
 
   // DrawList2D against the same calls on Flutter's canvas.
   await _compare(
