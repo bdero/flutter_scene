@@ -1,10 +1,11 @@
 // GPU-resident particle simulation compute shader.
 //
-// Each particle occupies 4 vec4s (64 bytes, std430):
-//   [i*4 + 0]: position.xyz, age (seconds)
-//   [i*4 + 1]: velocity.xyz, lifetime (seconds)
-//   [i*4 + 2]: color.rgba (linear)
-//   [i*4 + 3]: size, rotation, angular_velocity, seed (float bits)
+// Each particle occupies 4 vec4s (64 bytes, std430) laid out directly as a
+// `BillboardVertex` instance stream:
+//   [i*4 + 0]: position.xyz, age (seconds)          -> i_center (offset 0)
+//   [i*4 + 1]: velocity.xyz, lifetime (seconds)     -> i_velocity (offset 16)
+//   [i*4 + 2]: color.rgba (linear)                  -> i_color (offset 32)
+//   [i*4 + 3]: width, height, rotation, frame (0.0) -> i_size/i_rotation/i_frame (48..60)
 
 layout(local_size_x = 64) in;
 
@@ -86,9 +87,11 @@ void main() {
   float age = pos_age.w + dt;
   float life = max(vel_life.w, 1e-4);
 
+  bool alive = true;
   if (age >= life) {
     if (info.turbulence_respawn.w > 0.5) {
-      uint rng = PcgHash(idx ^ uint(info.timing.w) ^ floatBitsToUint(srs.w));
+      uint seed_bits = floatBitsToUint(pos_age.x + pos_age.y * 17.0 + vel_life.z * 31.0);
+      uint rng = PcgHash(idx ^ uint(info.timing.w) ^ seed_bits);
       age = mod(age, life);
       life = mix(info.emitter_center_min_life.w,
                  info.emitter_extents_max_life.w,
@@ -98,10 +101,10 @@ void main() {
                     HashUnitBox(rng) * info.emitter_extents_max_life.xyz;
       vel_life.xyz = info.init_vel_spread.xyz +
                      HashUnitBox(rng) * info.init_vel_spread.w;
-      srs.w = uintBitsToFloat(rng);
     } else {
       age = life;
       vel_life.xyz = vec3(0.0);
+      alive = false;
     }
   } else {
     vec3 accel = info.gravity_drag.xyz;
@@ -127,8 +130,13 @@ void main() {
 
   float t = clamp(age / life, 0.0, 1.0);
   col = mix(info.start_color, info.end_color, t);
-  srs.x = mix(info.size_range.x, info.size_range.y, t);
-  srs.y += srs.z * dt;
+  float size = alive ? mix(info.size_range.x, info.size_range.y, t) : 0.0;
+  uint spin_state = PcgHash(idx + 17u);
+  float angular_vel = (Hash01(spin_state) * 2.0 - 1.0) * 1.5;
+  srs.x = size;
+  srs.y = size;
+  srs.z += angular_vel * dt;
+  srs.w = 0.0;
 
   particles.data[base + 0u] = vec4(pos_age.xyz, age);
   particles.data[base + 1u] = vec4(vel_life.xyz, life);

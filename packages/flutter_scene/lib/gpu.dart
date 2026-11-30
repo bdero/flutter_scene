@@ -1,11 +1,12 @@
-/// Curated public GPU surface for the custom-shader ([ShaderMaterial])
-/// workflow.
+/// Curated public GPU surface for custom shaders ([ShaderMaterial]), compute
+/// pipelines (`CustomRenderPass.dispatchCompute`), external render targets,
+/// and backend capability queries.
 ///
-/// flutter_scene ships an internal `flutter_gpu` shim (a WebGL2 backend on
-/// web; a zero-cost re-export of `package:flutter_gpu` on native). Most of it
-/// is implementation detail. This library exposes only the handful of types a
-/// caller needs to author a custom material: load a compiled shader bundle and
-/// hand its fragment shader to a [ShaderMaterial].
+/// flutter_scene ships an internal `flutter_gpu` shim (WebGL2 or WebGPU on
+/// web, and `package:flutter_gpu` on native). Low-level command-buffer, pass,
+/// slot, and raw device-buffer primitives stay internal behind the higher-level
+/// engine APIs in `package:flutter_scene/scene.dart` (`CustomRenderPass`,
+/// `StorageBuffer`, `GpuReadbackRing`, `Texture3D`).
 ///
 /// ```dart
 /// import 'package:flutter_scene/gpu.dart' as gpu;
@@ -26,15 +27,6 @@ export 'src/gpu/external_targets.dart'
         textureToPlatformImage,
         wrapExternalColorTarget;
 
-export 'src/gpu/indirect_buffer.dart'
-    show
-        DispatchIndirectArgs,
-        DrawIndexedIndirectArgs,
-        DrawIndirectArgs,
-        IndirectDrawBuffer;
-export 'src/gpu/readback_ring.dart' show GpuReadbackCallback, GpuReadbackRing;
-export 'src/gpu/storage_buffer.dart' show StorageBuffer;
-
 export 'src/gpu/gpu.dart'
     show
         Shader,
@@ -43,31 +35,20 @@ export 'src/gpu/gpu.dart'
         Texture,
         PixelFormat,
         StorageMode,
-        DeviceBuffer,
-        BufferView,
         ExternalTargetHandleKind,
-        // Compute pipeline and pass primitives.
+        // Compute pipeline and backend capability surface.
         supportsCompute,
         computeLimits,
         GpuComputeLimits,
         GpuComputePipeline,
-        GpuComputePass,
-        GpuStorageBufferSlot,
         createComputePipeline,
-        createComputePass,
-        getStorageBufferSlot,
         supportsStorageTextures,
         supportsRenderStorageBuffers,
-        bindRenderPassStorageBuffer,
         supportsTexture3D,
         supportsIndirectDraw,
         supportsIndirectDispatch,
         supportsBufferReadback,
         supportsTextureReadback,
-        drawIndirectPass,
-        drawIndexedIndirectPass,
-        readBufferAsync,
-        readTextureAsync,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,

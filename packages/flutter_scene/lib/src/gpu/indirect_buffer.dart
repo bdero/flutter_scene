@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
@@ -90,7 +91,14 @@ class DispatchIndirectArgs {
 /// [ComputeDispatch.indirectBuffer] with zero CPU readback.
 /// {@category Rendering}
 class IndirectDrawBuffer {
-  IndirectDrawBuffer._(this.storageBuffer);
+  IndirectDrawBuffer._(
+    this.storageBuffer, {
+    DrawIndirectArgs? drawArgs,
+    DrawIndexedIndirectArgs? drawIndexedArgs,
+    DispatchIndirectArgs? dispatchArgs,
+  }) : _lastDrawArgs = drawArgs,
+       _lastDrawIndexedArgs = drawIndexedArgs,
+       _lastDispatchArgs = dispatchArgs;
 
   /// Allocates a buffer initialized with one [DrawIndirectArgs] record.
   factory IndirectDrawBuffer.draw(DrawIndirectArgs args) =>
@@ -99,6 +107,7 @@ class IndirectDrawBuffer {
           args.toUint32List(),
           elementStride: DrawIndirectArgs.byteSize,
         ),
+        drawArgs: args,
       );
 
   /// Allocates a buffer initialized with one [DrawIndexedIndirectArgs] record.
@@ -108,6 +117,7 @@ class IndirectDrawBuffer {
           args.toByteData(),
           elementStride: DrawIndexedIndirectArgs.byteSize,
         ),
+        drawIndexedArgs: args,
       );
 
   /// Allocates a buffer initialized with one [DispatchIndirectArgs] record.
@@ -117,34 +127,52 @@ class IndirectDrawBuffer {
           args.toUint32List(),
           elementStride: DispatchIndirectArgs.byteSize,
         ),
+        dispatchArgs: args,
       );
 
   /// Underlying storage buffer bindable in compute passes and indirect calls.
   final StorageBuffer storageBuffer;
 
+  DrawIndirectArgs? _lastDrawArgs;
+  DrawIndexedIndirectArgs? _lastDrawIndexedArgs;
+  DispatchIndirectArgs? _lastDispatchArgs;
+
+  /// Most recent CPU-written non-indexed draw args (for direct-draw fallback).
+  DrawIndirectArgs? get lastDrawArgs => _lastDrawArgs;
+
+  /// Most recent CPU-written indexed draw args (for direct-draw fallback).
+  DrawIndexedIndirectArgs? get lastDrawIndexedArgs => _lastDrawIndexedArgs;
+
+  /// Most recent CPU-written dispatch args (for direct-dispatch fallback).
+  DispatchIndirectArgs? get lastDispatchArgs => _lastDispatchArgs;
+
   /// Backing GPU device buffer.
+  @internal
   gpu.DeviceBuffer get deviceBuffer => storageBuffer.deviceBuffer;
 
   /// Overwrites a non-indexed indirect draw record at [offsetInBytes].
-  void resetDraw(DrawIndirectArgs args, {int offsetInBytes = 0}) =>
-      storageBuffer.writeUint32(
-        args.toUint32List(),
-        offsetInBytes: offsetInBytes,
-      );
+  void resetDraw(DrawIndirectArgs args, {int offsetInBytes = 0}) {
+    if (offsetInBytes == 0) _lastDrawArgs = args;
+    storageBuffer.writeUint32(
+      args.toUint32List(),
+      offsetInBytes: offsetInBytes,
+    );
+  }
 
   /// Overwrites an indexed indirect draw record at [offsetInBytes].
-  void resetDrawIndexed(
-    DrawIndexedIndirectArgs args, {
-    int offsetInBytes = 0,
-  }) =>
-      storageBuffer.writeBytes(args.toByteData(), offsetInBytes: offsetInBytes);
+  void resetDrawIndexed(DrawIndexedIndirectArgs args, {int offsetInBytes = 0}) {
+    if (offsetInBytes == 0) _lastDrawIndexedArgs = args;
+    storageBuffer.writeBytes(args.toByteData(), offsetInBytes: offsetInBytes);
+  }
 
   /// Overwrites an indirect compute dispatch record at [offsetInBytes].
-  void resetDispatch(DispatchIndirectArgs args, {int offsetInBytes = 0}) =>
-      storageBuffer.writeUint32(
-        args.toUint32List(),
-        offsetInBytes: offsetInBytes,
-      );
+  void resetDispatch(DispatchIndirectArgs args, {int offsetInBytes = 0}) {
+    if (offsetInBytes == 0) _lastDispatchArgs = args;
+    storageBuffer.writeUint32(
+      args.toUint32List(),
+      offsetInBytes: offsetInBytes,
+    );
+  }
 
   /// Releases the underlying GPU buffer.
   void dispose() => storageBuffer.dispose();

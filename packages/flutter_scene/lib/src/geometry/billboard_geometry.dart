@@ -257,8 +257,25 @@ class BillboardGeometry extends Geometry {
     setLocalBounds(aabb, vm.Sphere.centerRadius(center, radius));
   }
 
+  gpu.BufferView? _externalInstanceStream;
+  VertexLayoutDescriptor? _externalVertexLayout;
+
+  /// Binds a GPU-resident instance stream (such as a compute particle buffer)
+  /// directly to slot 1 with [layout] instead of uploading CPU [_instanceData].
+  @internal
+  void setExternalInstanceStream(
+    gpu.BufferView? view,
+    int count,
+    VertexLayoutDescriptor? layout,
+  ) {
+    _externalInstanceStream = view;
+    _externalVertexLayout = layout;
+    _instanceCount = view == null ? 0 : count;
+  }
+
   @override
-  VertexLayoutDescriptor? get defaultVertexLayout => _kBillboardLayout;
+  VertexLayoutDescriptor? get defaultVertexLayout =>
+      _externalVertexLayout ?? _kBillboardLayout;
 
   // The billboard supplies its own slot-1 instance buffer (per-instance
   // attributes) and reads the model transform from the FrameInfo uniform, so
@@ -291,14 +308,20 @@ class BillboardGeometry extends Geometry {
     // Slot 0: the shared unit quad (and its indices).
     bindGeometryBuffers(pass);
 
-    // Slot 1: the live per-instance attributes.
+    // Slot 1: the live per-instance attributes (either a GPU-resident compute
+    // stream or the CPU-staged billboard instance array).
     if (_instanceCount > 0) {
-      final live = Float32List.sublistView(
-        _instanceData,
-        0,
-        _instanceCount * floatsPerInstance,
-      );
-      pass.bindVertexBuffer(instanceTransients.emplaceTyped(live), slot: 1);
+      final external = _externalInstanceStream;
+      if (external != null) {
+        pass.bindVertexBuffer(external, slot: 1);
+      } else {
+        final live = Float32List.sublistView(
+          _instanceData,
+          0,
+          _instanceCount * floatsPerInstance,
+        );
+        pass.bindVertexBuffer(instanceTransients.emplaceTyped(live), slot: 1);
+      }
     }
 
     final frameInfo = _frameInfoScratch..fillRange(0, 48, 0.0);

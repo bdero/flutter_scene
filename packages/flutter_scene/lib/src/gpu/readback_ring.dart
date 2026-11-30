@@ -1,12 +1,18 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
 /// Callback invoked when a non-blocking GPU readback finishes.
 /// {@category Rendering}
 typedef GpuReadbackCallback = void Function(Uint8List bytes, int frameIndex);
+
+/// Callback invoked when a non-blocking GPU readback fails.
+/// {@category Rendering}
+typedef GpuReadbackErrorCallback =
+    void Function(Object error, StackTrace stackTrace, int frameIndex);
 
 /// Triple-buffered (configurable) non-blocking GPU buffer readback ring.
 ///
@@ -22,6 +28,7 @@ class GpuReadbackRing {
     required this.byteLength,
     this.maxInFlight = 3,
     this.onData,
+    this.onError,
     Future<Uint8List> Function(
       gpu.DeviceBuffer buffer,
       int offsetInBytes,
@@ -46,6 +53,10 @@ class GpuReadbackRing {
   /// Optional callback invoked whenever a newer frame's bytes arrive.
   final GpuReadbackCallback? onData;
 
+  /// Optional callback invoked when a readback throws synchronously or
+  /// asynchronously.
+  final GpuReadbackErrorCallback? onError;
+
   final Future<Uint8List> Function(
     gpu.DeviceBuffer buffer,
     int offsetInBytes,
@@ -56,6 +67,7 @@ class GpuReadbackRing {
   int _inFlight = 0;
   int _droppedCount = 0;
   int _completedCount = 0;
+  int _errorCount = 0;
   int _latestFrame = -1;
   Uint8List? _latestBytes;
   bool _disposed = false;
@@ -68,6 +80,9 @@ class GpuReadbackRing {
 
   /// Total completed readbacks delivered to this ring.
   int get completedCount => _completedCount;
+
+  /// Total readbacks that failed with an error.
+  int get errorCount => _errorCount;
 
   /// Frame index of [latestBytes], or `-1` before any readback finishes.
   int get latestFrame => _latestFrame;
@@ -91,7 +106,20 @@ class GpuReadbackRing {
     frameIndex: frameIndex,
   );
 
+  /// Requests an async readback of [texture] at [mipLevel] and [slice] tagged
+  /// with [frameIndex].
+  bool requestTexture(
+    gpu.Texture texture, {
+    int mipLevel = 0,
+    int slice = 0,
+    int frameIndex = 0,
+  }) => requestCustom(
+    () => gpu.readTextureAsync(texture, mipLevel: mipLevel, slice: slice),
+    frameIndex: frameIndex,
+  );
+
   /// Requests an async readback directly from a raw [gpu.DeviceBuffer].
+  @internal
   bool requestBuffer(
     gpu.DeviceBuffer buffer, {
     int offsetInBytes = 0,
@@ -117,7 +145,7 @@ class GpuReadbackRing {
     }
     _inFlight++;
     unawaited(
-      read().then(
+      Future<Uint8List>.sync(read).then(
         (bytes) {
           _inFlight--;
           if (_disposed) return;
@@ -128,8 +156,11 @@ class GpuReadbackRing {
             onData?.call(bytes, frameIndex);
           }
         },
-        onError: (Object _) {
+        onError: (Object error, StackTrace stackTrace) {
           _inFlight--;
+          if (_disposed) return;
+          _errorCount++;
+          onError?.call(error, stackTrace, frameIndex);
         },
       ),
     );
