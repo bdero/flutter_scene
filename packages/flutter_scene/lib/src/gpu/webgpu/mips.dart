@@ -8,8 +8,9 @@ part of 'webgpu_backend.dart';
 /// subresources of one texture, which WebGPU allows in one pass, so unlike
 /// WebGL2 no scratch texture is needed.
 final class _MipGenerator {
-  _MipGenerator(this._device);
+  _MipGenerator(this._context) : _device = _context.device;
 
+  final _WebGpuContext _context;
   final WebGpuDevice _device;
   final Map<(String, int), GPURenderPipeline> _pipelines = {};
 
@@ -125,6 +126,6 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         ..draw(3)
         ..end();
     }
-    _device.device.queue.submit([encoder.finish()].toJS);
+    _context.flushPendingSubmits(trailing: encoder.finish());
   }
 }

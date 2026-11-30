@@ -8,7 +8,6 @@ import 'package:flutter_scene/src/auto_exposure.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
 import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
@@ -145,7 +144,7 @@ class AutoExposurePass extends RenderGraphPass {
     );
 
     // Seed the metering grid from the scene color.
-    var metered = context.texturePool.acquire(
+    var metered = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: _kMeterSize,
         height: _kMeterSize,
@@ -154,6 +153,7 @@ class AutoExposurePass extends RenderGraphPass {
       ),
     );
     _draw(
+      context,
       shader: _seedShader,
       sourceSlot: 'scene_color',
       source: scene,
@@ -163,7 +163,7 @@ class AutoExposurePass extends RenderGraphPass {
     // Average down to 1x1. Each level halves exactly, so one bilinear tap
     // at the texel center is a precise 2x2 box average.
     for (var size = _kMeterSize ~/ 2; size >= 1; size ~/= 2) {
-      final level = context.texturePool.acquire(
+      final level = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: size,
           height: size,
@@ -172,11 +172,13 @@ class AutoExposurePass extends RenderGraphPass {
         ),
       );
       _draw(
+        context,
         shader: _downsampleShader,
         sourceSlot: 'source_texture',
         source: metered,
         target: level,
       );
+      context.texturePool.releaseScoped(metered);
       metered = level;
     }
 
@@ -198,6 +200,7 @@ class AutoExposurePass extends RenderGraphPass {
       ..[5] = autoExposureBlend(deltaSeconds: dt, speed: _settings.speedDown)
       ..[6] = snap ? 1.0 : 0.0;
     _draw(
+      context,
       shader: _adaptShader,
       sourceSlot: 'metered',
       source: metered,
@@ -215,12 +218,14 @@ class AutoExposurePass extends RenderGraphPass {
       },
       sampler: _nearestClamp,
     );
+    context.texturePool.releaseScoped(metered);
 
     context.blackboard.set(kAutoExposureFactorBlackboardKey, _state.next);
     _state.flip();
   }
 
-  void _draw({
+  void _draw(
+    RenderGraphContext context, {
     required gpu.Shader shader,
     required String sourceSlot,
     required gpu.Texture source,
@@ -228,7 +233,7 @@ class AutoExposurePass extends RenderGraphPass {
     void Function(gpu.RenderPass renderPass)? bind,
     gpu.SamplerOptions? sampler,
   }) {
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -242,7 +247,7 @@ class AutoExposurePass extends RenderGraphPass {
     );
     bind?.call(renderPass);
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   static double _exp2(double ev) => math.pow(2.0, ev).toDouble();

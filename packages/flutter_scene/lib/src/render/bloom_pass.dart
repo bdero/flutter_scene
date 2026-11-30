@@ -10,7 +10,6 @@ import 'package:flutter_scene/src/post_process/post_process.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
 import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
@@ -170,7 +169,7 @@ class BloomPass extends RenderGraphPass {
       width = math.max(1, width);
       height = math.max(1, height);
       down.add(
-        context.texturePool.acquire(
+        context.texturePool.acquireScoped(
           TransientTextureDescriptor.color(
             width: width,
             height: height,
@@ -184,7 +183,7 @@ class BloomPass extends RenderGraphPass {
       height = halfResolutionDimension(height);
     }
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final prefilterIntermediate = _drawPrefilter(
       context,
       commandBuffer,
@@ -218,8 +217,9 @@ class BloomPass extends RenderGraphPass {
 
     final up = List<gpu.Texture?>.filled(down.length, null);
     up[down.length - 1] = down[down.length - 1];
+    final keepUp2ForFlare = _settings.lensFlare.enabled;
     for (var i = down.length - 2; i >= 0; i--) {
-      final target = context.texturePool.acquire(
+      final target = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: sizes[i].width.toInt(),
           height: sizes[i].height.toInt(),
@@ -241,6 +241,10 @@ class BloomPass extends RenderGraphPass {
           normalization: _kMipCount,
         ),
       );
+      context.texturePool.releaseScoped(down[i]);
+      if (!(keepUp2ForFlare && i + 1 == 2)) {
+        context.texturePool.releaseScoped(up[i + 1]!);
+      }
       up[i] = target;
     }
 
@@ -251,7 +255,7 @@ class BloomPass extends RenderGraphPass {
     // write-once reason as the upsample. The chain's minimum of three levels
     // guarantees that source mip exists.
     if (_settings.lensFlare.enabled) {
-      final composite = context.texturePool.acquire(
+      final composite = context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
           width: sizes[0].width.toInt(),
           height: sizes[0].height.toInt(),
@@ -270,10 +274,12 @@ class BloomPass extends RenderGraphPass {
         target: composite,
         targetSize: sizes[0],
       );
+      context.texturePool.releaseScoped(up[2]!);
+      context.texturePool.releaseScoped(result);
       result = composite;
     }
 
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     if (prefilterIntermediate != null) {
       context.texturePool.releaseScoped(prefilterIntermediate);
     }

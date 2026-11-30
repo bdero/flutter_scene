@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/resolve_pass.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
@@ -232,8 +231,8 @@ class SmaaPass extends RenderGraphPass {
         debugName: 'smaa_edges',
       ),
     );
+    final commandBuffer = context.beginCommandBuffer();
     {
-      final commandBuffer = gpu.gpuContext.createCommandBuffer();
       final renderPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
@@ -255,7 +254,6 @@ class SmaaPass extends RenderGraphPass {
         infoView,
       );
       drawCompat(renderPass, 6);
-      rendererSubmissions.submit(commandBuffer);
     }
 
     // Pass 2: blending weights from the edge, area, and search textures.
@@ -268,7 +266,6 @@ class SmaaPass extends RenderGraphPass {
       ),
     );
     {
-      final commandBuffer = gpu.gpuContext.createCommandBuffer();
       final renderPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
@@ -300,13 +297,11 @@ class SmaaPass extends RenderGraphPass {
         infoView,
       );
       drawCompat(renderPass, 6);
-      rendererSubmissions.submit(commandBuffer);
     }
     context.texturePool.releaseScoped(edges);
 
     // Pass 3: neighborhood blending into the output.
     {
-      final commandBuffer = gpu.gpuContext.createCommandBuffer();
       final renderPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _output)),
       );
@@ -327,8 +322,8 @@ class SmaaPass extends RenderGraphPass {
         infoView,
       );
       drawCompat(renderPass, 6);
-      rendererSubmissions.submit(commandBuffer);
     }
+    context.finishCommandBuffer(commandBuffer);
 
     context.texturePool.releaseScoped(weights);
     context.blackboard.set(kDisplayColorBlackboardKey, _output);

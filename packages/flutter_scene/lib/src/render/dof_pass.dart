@@ -10,7 +10,6 @@ import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -110,7 +109,7 @@ class DofPass extends RenderGraphPass {
       );
     }
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
 
     // 1. Half-res downsample + signed CoC (in half-res pixel radii).
     final cocColor = acquire('dof_coc_color');
@@ -270,7 +269,7 @@ class DofPass extends RenderGraphPass {
       target: output,
       textures: {'scene_color': scene, 'dof_texture': dof},
     );
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     context.texturePool.releaseScoped(dof);
     context.texturePool.releaseScoped(scene);
     context.blackboard.set(kSceneColorBlackboardKey, output);

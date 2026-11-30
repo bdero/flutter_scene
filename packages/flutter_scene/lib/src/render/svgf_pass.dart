@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
@@ -219,7 +218,7 @@ gpu.Texture executeSvgfDenoise({
   final copyShader = baseShaderLibrary['CopyFragment']!;
 
   final ownsCommandBuffer = commandBuffer == null;
-  final cmd = commandBuffer ?? gpu.gpuContext.createCommandBuffer();
+  final cmd = commandBuffer ?? context.beginCommandBuffer();
 
   final tempSignal = context.texturePool.acquireScoped(
     TransientTextureDescriptor.color(
@@ -490,7 +489,7 @@ gpu.Texture executeSvgfDenoise({
   drawCompat(depthPass, 6);
 
   if (ownsCommandBuffer) {
-    rendererSubmissions.submit(cmd);
+    context.finishCommandBuffer(cmd);
   }
 
   history.finishFrame();

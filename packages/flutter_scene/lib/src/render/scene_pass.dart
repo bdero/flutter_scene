@@ -496,7 +496,7 @@ class ScenePass extends RenderGraphPass {
       compiledOutLightingFeatures,
     );
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(target);
 
     // Draw the background first, behind the geometry. It writes no depth, so
@@ -570,10 +570,12 @@ class ScenePass extends RenderGraphPass {
           flushWatch!.elapsedMicroseconds,
         );
       }
-      rendererSubmissions.submit(commandBuffer);
+      context.finishCommandBuffer(commandBuffer);
       if (depth != null) {
         _encodeDisplayReferredLayer(context, encoder, depth, width, height);
       }
+      // Kick the GPU on shadow/prepass/scene work while CPU encodes post-process.
+      context.flushCommandBuffer();
       if (ssaoMap != null) context.texturePool.releaseScoped(ssaoMap);
       context.blackboard.set(kSceneColorBlackboardKey, hdrColor);
       return;
@@ -592,7 +594,7 @@ class ScenePass extends RenderGraphPass {
     if (!encoder.hasPendingTranslucent) {
       _encodeDebugOverlays(renderPass, context.transientsBuffer, encoder);
     }
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
 
     var currentColor = hdrColor;
     var nextColor = alternateColor!;
@@ -671,7 +673,7 @@ class ScenePass extends RenderGraphPass {
                 depthClearValue: depthRasterOf(_camera).clearDepth,
               ),
       );
-      final translucentCommands = gpu.gpuContext.createCommandBuffer();
+      final translucentCommands = context.beginCommandBuffer();
       final translucentPass = translucentCommands.createRenderPass(
         translucentTarget,
       );
@@ -690,7 +692,7 @@ class ScenePass extends RenderGraphPass {
           encoder,
         );
       }
-      rendererSubmissions.submit(translucentCommands);
+      context.finishCommandBuffer(translucentCommands);
 
       final completedColor = nextColor;
       nextColor = currentColor;
@@ -710,6 +712,8 @@ class ScenePass extends RenderGraphPass {
     if (depth != null) {
       _encodeDisplayReferredLayer(context, encoder, depth, width, height);
     }
+    // Kick the GPU on shadow/prepass/scene work while CPU encodes post-process.
+    context.flushCommandBuffer();
     if (ssaoMap != null) context.texturePool.releaseScoped(ssaoMap);
     context.blackboard.set(kSceneColorBlackboardKey, currentColor);
     flushWatch?.stop();
@@ -770,7 +774,7 @@ class ScenePass extends RenderGraphPass {
       attachment.resolveTexture = layer;
       attachment.storeAction = gpu.StoreAction.multisampleResolve;
     }
-    final commands = gpu.gpuContext.createCommandBuffer();
+    final commands = context.beginCommandBuffer();
     final pass = commands.createRenderPass(
       gpu.RenderTarget.singleColor(
         attachment,
@@ -783,7 +787,7 @@ class ScenePass extends RenderGraphPass {
       ),
     );
     encoder.flushDisplayReferred(pass);
-    rendererSubmissions.submit(commands);
+    context.finishCommandBuffer(commands);
 
     context.blackboard.set(kDisplayReferredBlackboardKey, layer);
   }
@@ -1027,7 +1031,7 @@ class ScenePass extends RenderGraphPass {
     gpu.Texture atlas,
     List<gpu.Texture> mips,
   ) {
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     var previous = source;
     for (final mip in mips) {
       _encodeTransmissionDownsample(context, commandBuffer, previous, mip);
@@ -1062,7 +1066,7 @@ class ScenePass extends RenderGraphPass {
       );
       drawCompat(pass, 6);
     }
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   void _encodeTransmissionDownsample(

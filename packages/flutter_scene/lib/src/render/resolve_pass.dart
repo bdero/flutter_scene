@@ -12,7 +12,6 @@ import 'package:flutter_scene/src/render/resolve_info.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart';
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/tone_mapping.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
@@ -105,7 +104,7 @@ class ResolvePass extends RenderGraphPass {
       kSceneColorBlackboardKey,
     );
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _outputColor)),
     );
@@ -170,7 +169,7 @@ class ResolvePass extends RenderGraphPass {
       sampler: samplerOrPlaceholder(gradingLut, _linearClamp),
     );
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
 
     context.blackboard.set(kDisplayColorBlackboardKey, _outputColor);
   }

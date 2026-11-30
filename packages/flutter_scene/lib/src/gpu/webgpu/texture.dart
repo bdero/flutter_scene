@@ -218,13 +218,14 @@ final class _WebGpuTexture extends Texture {
     final block = _format.blockSize;
     final blocksX = (_mipExtent(width, mipLevel) + block - 1) ~/ block;
     final blocksY = (_mipExtent(height, mipLevel) + block - 1) ~/ block;
+    _context.flushPendingSubmits();
     _context.device.device.queue.writeTexture(
       _obj({
         'texture': texture,
         'mipLevel': mipLevel,
         'origin': [0, 0, slice],
       }),
-      _WebGpuDeviceBuffer._jsViewOf(sourceBytes),
+      _WebGpuDeviceBuffer._jsViewOf(_context, sourceBytes),
       _obj({
         'offset': 0,
         'bytesPerRow': blocksX * _format.bytesPerBlock,

@@ -16,7 +16,7 @@ Future<Uint8List> webGpuReadBuffer(
   );
   final encoder = device.createCommandEncoder()
     ..copyBufferToBuffer(source.buffer, offset, staging, 0, _align4(length));
-  device.queue.submit([encoder.finish()].toJS);
+  source._context.flushPendingSubmits(trailing: encoder.finish());
   return _mapAndCopy(staging, length);
 }
 
@@ -54,7 +54,7 @@ Future<Uint8List> webGpuReadTexture(
       _obj({'buffer': staging, 'bytesPerRow': pitch, 'rowsPerImage': blocksY}),
       _arr([blocksX * block, blocksY * block, 1]),
     );
-  device.queue.submit([encoder.finish()].toJS);
+  source._context.flushPendingSubmits(trailing: encoder.finish());
   final padded = await _mapAndCopy(staging, pitch * blocksY);
   final packed = Uint8List(rowBytes * blocksY);
   for (var row = 0; row < blocksY; row++) {

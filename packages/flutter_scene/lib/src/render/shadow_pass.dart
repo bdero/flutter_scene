@@ -12,7 +12,6 @@ import 'package:flutter_scene/src/render/render_scene.dart';
 import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
 import 'package:flutter_scene/src/render/shadow_cache.dart';
 import 'package:flutter_scene/src/render/shadow_encoder.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/spot_shadow.dart';
 import 'package:flutter_scene/src/shaders.dart';
 import 'package:flutter_scene/src/scene_encoder.dart'
@@ -285,7 +284,7 @@ class ShadowPass extends RenderGraphPass {
         depthClearValue: 1.0,
       ),
     );
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(target);
 
     // Each tile renders into its own square of the atlas. The viewport
@@ -421,7 +420,7 @@ class ShadowPass extends RenderGraphPass {
       }
     }
 
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     final publishedAtlas =
         _directionalFilter == DirectionalShadowFilter.vsm &&
             _cascades.isNotEmpty
@@ -464,7 +463,7 @@ class ShadowPass extends RenderGraphPass {
   /// composite below reads the fresh content.
   void _renderStaticTiles(RenderGraphContext context, ShadowCachePlan plan) {
     for (final refresh in plan.refreshes) {
-      final commandBuffer = gpu.gpuContext.createCommandBuffer();
+      final commandBuffer = context.beginCommandBuffer();
       final entry = refresh.entry;
       entry.tile ??= gpu.gpuContext.createTexture(
         gpu.StorageMode.devicePrivate,
@@ -506,7 +505,7 @@ class ShadowPass extends RenderGraphPass {
       final deferred = deferredPipelineBuilds;
       _renderScene.cull(encoder.frustum, encoder.submitCulled);
       encoder.flush();
-      rendererSubmissions.submit(commandBuffer);
+      context.finishCommandBuffer(commandBuffer);
       // A sliced warm-up skipped some of its casters, so render it again on
       // the next frame rather than reuse it.
       if (deferredPipelineBuilds > deferred) entry.hasContent = false;
@@ -558,7 +557,7 @@ class ShadowPass extends RenderGraphPass {
         debugName: 'vsm_moments_a',
       ),
     );
-    final momentsB = context.texturePool.acquire(
+    final momentsB = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: layout.width,
         height: layout.height,
@@ -568,7 +567,7 @@ class ShadowPass extends RenderGraphPass {
     );
 
     // 1. Depth -> moments conversion across full atlas.
-    final convertCmd = gpu.gpuContext.createCommandBuffer();
+    final convertCmd = context.beginCommandBuffer();
     final convertPass = convertCmd.createRenderPass(
       gpu.RenderTarget.singleColor(
         gpu.ColorAttachment(texture: momentsA, clearValue: Vector4(1, 1, 1, 1)),
@@ -587,7 +586,7 @@ class ShadowPass extends RenderGraphPass {
       sampler: _vsmNearestClamp,
     );
     drawCompat(convertPass, 6);
-    rendererSubmissions.submit(convertCmd);
+    context.finishCommandBuffer(convertCmd);
 
     final blurRadius = (_directionalSoftness * 24.0).round().clamp(1, 16);
     final blurPipeline = resolvePipeline(_copyVertexShader, _vsmBlurShader);
@@ -595,7 +594,7 @@ class ShadowPass extends RenderGraphPass {
     final invH = 1.0 / layout.height;
 
     void blurAxis(gpu.Texture source, gpu.Texture dest, double ax, double ay) {
-      final cmd = gpu.gpuContext.createCommandBuffer();
+      final cmd = context.beginCommandBuffer();
       final pass = cmd.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(texture: dest, clearValue: Vector4(1, 1, 1, 1)),
@@ -653,11 +652,12 @@ class ShadowPass extends RenderGraphPass {
         );
         drawCompat(pass, 6);
       }
-      rendererSubmissions.submit(cmd);
+      context.finishCommandBuffer(cmd);
     }
 
     blurAxis(momentsA, momentsB, 1.0, 0.0);
     blurAxis(momentsB, momentsA, 0.0, 1.0);
+    context.texturePool.releaseScoped(momentsB);
     return momentsA;
   }
 }

@@ -107,34 +107,23 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
     final length = source.lengthInBytes;
     if (offset + length > sizeInBytes) return false;
     if (length == 0) return true;
+    _context.flushPendingSubmits();
     final queue = _context.device.device.queue;
     final shadowWords = _shadowWords;
     if (shadowWords == null) {
       if (offset & 3 != 0) {
         throw StateError(
-          'A geometry buffer write must start 4-byte aligned (offset $offset).',
+          'An unshadowed buffer write must start 4-byte aligned (offset $offset).',
         );
       }
       if (length & 3 == 0) {
-        queue.writeBuffer(buffer, offset, _jsViewOf(source));
+        queue.writeBuffer(buffer, offset, _jsViewOf(_context, source));
       } else {
-        final paddedWords = Uint32List(_align4(length) >> 2);
-        if (kIsWasm) {
-          _copyWords(
-            paddedWords,
-            ByteData.sublistView(paddedWords),
-            0,
-            source,
-            length,
-          );
-        } else {
-          paddedWords.buffer.asUint8List().setRange(
-            0,
-            length,
-            source.buffer.asUint8List(source.offsetInBytes, length),
-          );
-        }
-        queue.writeBuffer(buffer, offset, paddedWords.toJS);
+        queue.writeBuffer(
+          buffer,
+          offset,
+          _context.copyTypedDataToJs(source, padTo4: true),
+        );
       }
       return true;
     }
@@ -208,28 +197,17 @@ final class _WebGpuDeviceBuffer extends DeviceBuffer {
   /// Hands [source] to JS without a copy when its static type matches its
   /// store, which is the cheap case under dart2wasm (see the WebGL2 buffer's
   /// `_jsViewOf` for the measurements).
-  static JSObject _jsViewOf(TypedData source) => switch (source) {
-    Float32List() => source.toJS,
-    Uint16List() => source.toJS,
-    Uint32List() => source.toJS,
-    Uint8List() => source.toJS,
-    Int8List() => source.toJS,
-    Int16List() => source.toJS,
-    Int32List() => source.toJS,
-    _ => _copyTypedDataToJs(source),
-  };
-
-  /// Copies [source] into a word list JS can take as is. An unaligned tail is
-  /// zero-padded to a whole word, which `writeTexture`'s layout never reads.
-  static JSObject _copyTypedDataToJs(TypedData source) {
-    final length = source.lengthInBytes;
-    if (!kIsWasm) {
-      return source.buffer.asUint8List(source.offsetInBytes, length).toJS;
-    }
-    final words = Uint32List((length + 3) >> 2);
-    _copyWords(words, ByteData.sublistView(words), 0, source, length);
-    return words.toJS;
-  }
+  static JSObject _jsViewOf(_WebGpuContext context, TypedData source) =>
+      switch (source) {
+        Float32List() => source.toJS,
+        Uint16List() => source.toJS,
+        Uint32List() => source.toJS,
+        Uint8List() => source.toJS,
+        Int8List() => source.toJS,
+        Int16List() => source.toJS,
+        Int32List() => source.toJS,
+        _ => context.copyTypedDataToJs(source),
+      };
 
   /// Host writes reach the GPU through the queue; there is nothing to flush.
   @override

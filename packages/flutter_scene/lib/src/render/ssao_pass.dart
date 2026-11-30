@@ -16,7 +16,6 @@ import 'package:flutter_scene/src/render/svgf_pass.dart';
 import 'package:flutter_scene/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
 import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
 import 'package:vector_math/vector_math.dart';
@@ -252,7 +251,7 @@ class SsaoPass extends RenderGraphPass {
         ? gpu.PixelFormat.r32g32b32a32Float
         : _depthFormat;
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
 
     // The base depth for the occlusion pass must match the pass resolution
     // (aoWidth x aoHeight) 1:1. When the depth prepass runs at full resolution
@@ -444,7 +443,7 @@ class SsaoPass extends RenderGraphPass {
       );
     }
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     if (_settings.depthMipChain) {
       context.texturePool.releaseScoped(mip1);
       context.texturePool.releaseScoped(mip2);
@@ -574,7 +573,7 @@ class SsaoBlurPass extends RenderGraphPass {
           debugName: debugName,
         ),
       );
-      final commandBuffer = gpu.gpuContext.createCommandBuffer();
+      final commandBuffer = context.beginCommandBuffer();
       final renderPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
       );
@@ -609,7 +608,7 @@ class SsaoBlurPass extends RenderGraphPass {
         sampler: _nearestClamp,
       );
       drawCompat(renderPass, 6);
-      rendererSubmissions.submit(commandBuffer);
+      context.finishCommandBuffer(commandBuffer);
       return target;
     }
 
@@ -687,7 +686,7 @@ class SceneColorHistoryPass extends RenderGraphPass {
         enableShaderReadUsage: true,
       );
     }
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -702,7 +701,7 @@ class SceneColorHistoryPass extends RenderGraphPass {
           : _nearestClamp,
     );
     drawCompat(renderPass, 6);
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     store(target);
   }
 }

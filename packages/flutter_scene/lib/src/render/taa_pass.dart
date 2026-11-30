@@ -6,7 +6,6 @@ import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart'
     show kLinearDepthBlackboardKey;
-import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
 import 'package:flutter_scene/src/render/scene_pass.dart'
     show kSceneColorBlackboardKey;
@@ -164,9 +163,10 @@ class TaaPass extends RenderGraphPass {
     final height = dimensions.height.toInt();
     state.ensureSize(width, height);
 
-    final velocity =
-        context.blackboard.get<gpu.Texture>(kVelocityBlackboardKey) ??
-        depthNormal;
+    final velocityTexture = context.blackboard.get<gpu.Texture>(
+      kVelocityBlackboardKey,
+    );
+    final velocity = velocityTexture ?? depthNormal;
 
     final writeHistory = state.writeHistory;
     final readHistory = state.hasHistory ? state.currentHistory : currentColor;
@@ -174,7 +174,7 @@ class TaaPass extends RenderGraphPass {
 
     final targetTexture = writeHistory;
 
-    final commandBuffer = gpu.gpuContext.createCommandBuffer();
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(
         gpu.ColorAttachment(
@@ -208,7 +208,9 @@ class TaaPass extends RenderGraphPass {
     infoData[28] = state.hasHistory ? settings.minimumCurrentWeight : 1.0;
     infoData[29] = settings.varianceGamma;
     infoData[30] = settings.sharpness;
-    infoData[31] = settings.objectMotion ? 1.0 : 0.0;
+    infoData[31] = (settings.objectMotion && velocityTexture != null)
+        ? 1.0
+        : 0.0;
     infoData[32] = width.toDouble();
     infoData[33] = height.toDouble();
     infoData[34] = 1.0 / width;
@@ -278,7 +280,7 @@ class TaaPass extends RenderGraphPass {
       drawCompat(depthCopyPass, 6);
     }
 
-    rendererSubmissions.submit(commandBuffer);
+    context.finishCommandBuffer(commandBuffer);
     context.texturePool.releaseScoped(currentColor);
     state.finishResolve();
     context.blackboard.set(kSceneColorBlackboardKey, targetTexture);
