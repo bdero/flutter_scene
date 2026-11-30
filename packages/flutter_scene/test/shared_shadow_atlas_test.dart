@@ -61,6 +61,52 @@ List<int> _shadowDraws(Scene scene) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'position-only shadow batches share geometry across materials',
+    () async {
+      if (!gpuAvailable()) return;
+      await Scene.initializeStaticResources();
+      final geometry = CuboidGeometry(Vector3.all(0.4));
+      final scene = Scene();
+      addTearDown(scene.dispose);
+
+      void addCaster(
+        double x, {
+        AlphaMode alphaMode = AlphaMode.opaque,
+        ShadowCastingMode mode = ShadowCastingMode.on,
+      }) {
+        scene.add(
+          Node(
+            mesh: Mesh(
+              geometry,
+              PhysicallyBasedMaterial()..alphaMode = alphaMode,
+            ),
+            localTransform: Matrix4.translationValues(x, 0, 0),
+          )..shadowCastingMode = mode,
+        );
+      }
+
+      addCaster(-1.5);
+      addCaster(-0.5);
+      addCaster(0.5, mode: ShadowCastingMode.doubleSided);
+      addCaster(1.5, alphaMode: AlphaMode.mask);
+      addCaster(0, mode: ShadowCastingMode.off);
+      scene.add(
+        Node(localTransform: Matrix4.translationValues(0, 4, 0))..addComponent(
+          SpotLightComponent(
+            SpotLight(direction: Vector3(0, -1, 0), castsShadow: true),
+          ),
+        ),
+      );
+
+      expect(_shadowDraws(scene), [3]);
+      final shadow = scene.renderStats.latest!.views.single.passes.singleWhere(
+        (pass) => pass.name == 'ShadowPass',
+      );
+      expect(shadow.counters.instances, 4);
+    },
+  );
+
   test('views in one frame share spot shadow tiles', () async {
     if (!gpuAvailable()) return;
     await Scene.initializeStaticResources();

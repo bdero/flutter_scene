@@ -189,6 +189,32 @@ class ShadowEncoder {
   /// Emits the accepted casters, merging compatible spatial cells back into
   /// one hardware-instanced draw after culling.
   void flush() {
+    // Only the built-in position-only path can discard material identity.
+    // Cutouts and custom depth/vertex shaders still bind per-material state.
+    final positionCasters = <gpu.CullMode, Map<Geometry, List<RenderItem>>>{};
+    _records.removeWhere((item) {
+      if (!_canBatchPositionOnly(item)) return false;
+      final cull = _effectiveCullMode(item, masked: false);
+      final geometries = positionCasters.putIfAbsent(
+        cull,
+        Map<Geometry, List<RenderItem>>.identity,
+      );
+      (geometries[item.geometry] ??= []).add(item);
+      return true;
+    });
+    for (final geometries in positionCasters.values) {
+      for (final casters in geometries.values) {
+        if (casters.length == 1) {
+          _encode(casters.single);
+          continue;
+        }
+        _batchPool.reset();
+        for (final item in casters) {
+          _batchPool.addFor(item, indices: item.visibleInstanceIndices);
+        }
+        _encode(casters.first, batches: _batchPool.batches);
+      }
+    }
     _records.sort((a, b) {
       final byMaterial = a.materialIdentity.compareTo(b.materialIdentity);
       if (byMaterial != 0) return byMaterial;
@@ -213,6 +239,27 @@ class ShadowEncoder {
       index++;
     }
     _records.clear();
+  }
+
+  bool _canBatchPositionOnly(RenderItem item) {
+    final geometry = item.geometry;
+    final material = item.material;
+    return geometry.instancedVertexLayout != null &&
+        item.jointsTexture == null &&
+        item.morphWeights == null &&
+        !hasMeshDrawSelector(item) &&
+        !material.depthAlphaMasked &&
+        material.depthSurfaceShader(DepthSurfaceKind.shadow) == null &&
+        !material.needsFullVertexForDepth(geometry) &&
+        geometry.depthOnlyVertex != null &&
+        material.vertexShaderForGeometry(geometry, depth: true) == null;
+  }
+
+  gpu.CullMode _effectiveCullMode(RenderItem item, {required bool masked}) {
+    final materialCull = item.material.renderCullMode;
+    return item.shadowDoubleSided || materialCull == gpu.CullMode.none
+        ? gpu.CullMode.none
+        : (masked ? materialCull : _casterCullMode);
   }
 
   void _encode(RenderItem item, {List<InstanceDataBatch>? batches}) {
@@ -266,10 +313,7 @@ class ShadowEncoder {
     // light leak through single-sided geometry. A double-sided material casts
     // from both faces too: it has no inside for the caster-face mode to pick
     // against, and culling one side of a card drops half of it from the map.
-    final materialCull = item.material.renderCullMode;
-    final cullMode = item.shadowDoubleSided || materialCull == gpu.CullMode.none
-        ? gpu.CullMode.none
-        : (masked ? materialCull : _casterCullMode);
+    final cullMode = _effectiveCullMode(item, masked: masked);
     if (cullMode != _currentCullMode) {
       _renderPass.setCullMode(cullMode);
       _currentCullMode = cullMode;
