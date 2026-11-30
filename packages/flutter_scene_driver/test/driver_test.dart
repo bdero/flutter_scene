@@ -129,6 +129,45 @@ void main() {
     await driver.dispose();
   });
 
+  testWidgets('activates an inactive app so focus returns for keys', (
+    tester,
+  ) async {
+    var undos = 0;
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      _app(
+        CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): () =>
+                undos++,
+          },
+          child: Focus(focusNode: focus, autofocus: true, child: _box('Doc')),
+        ),
+      ),
+    );
+    await tester.pump();
+    // A background desktop app parks focus on the root scope.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isFalse);
+
+    final driver = _driver(tester);
+    expect(await driver.activate(), isTrue);
+    expect(tester.binding.lifecycleState, AppLifecycleState.resumed);
+    // The restore is a microtask in the zone the framework's lifecycle
+    // handler runs in, which the fake clock does not drain.
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    expect(focus.hasPrimaryFocus, isTrue);
+
+    await driver.call('ui_key', {
+      'keys': ['cmd+z'],
+    });
+    expect(undos, 1);
+    expect(await driver.activate(), isFalse);
+    await driver.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('types into the focused field and submits', (tester) async {
     final controller = TextEditingController(text: 'old');
     final focus = FocusNode();
