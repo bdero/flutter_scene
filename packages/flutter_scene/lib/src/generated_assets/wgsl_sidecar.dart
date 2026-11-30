@@ -263,7 +263,8 @@ Map<String, Object?> _sidecarEntry({
           'sampler': map[t.name!]!.samplerBinding,
         },
   ],
-  if (stage == 'compute') ...{
+  if (stage == 'compute' ||
+      (reflection.storageBuffers?.isNotEmpty ?? false)) ...{
     'storageBuffers': [
       for (final b
           in reflection.storageBuffers ?? const <fb.ShaderStorageBuffer>[])
@@ -280,6 +281,8 @@ Map<String, Object?> _sidecarEntry({
                 : 'read_write',
           },
     ],
+  },
+  if (stage == 'compute') ...{
     'workgroupSize': switch (reflection.workgroupSize) {
       final size? => [size.x, size.y, size.z],
       null => [1, 1, 1],

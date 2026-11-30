@@ -193,6 +193,52 @@ fn main() {}
     ]);
   });
 
+  test('records storage buffers declared by render-stage shaders', () async {
+    const wgsl = '''
+@group(0u) @binding(5u) var<storage, read> v : Particles;
+
+@vertex
+fn main() -> @builtin(position) vec4<f32> { return vec4<f32>(0.0); }
+''';
+    final vertex = fb.BackendShaderObjectBuilder(
+      stage: fb.ShaderStage.kVertex,
+      entrypoint: 'main',
+      storageBuffers: [
+        fb.ShaderStorageBufferObjectBuilder(
+          name: 'Particles',
+          binding: 5,
+          access: fb.ShaderResourceAccess.kReadOnly,
+          sizeInBytes: 0,
+          runtimeArrayStride: 16,
+        ),
+      ],
+      shader: const [3, 2, 35, 7],
+    );
+    final bundle = fb.ShaderBundleObjectBuilder(
+      shaders: [fb.ShaderObjectBuilder(name: 'DustVertex', vulkan: vertex)],
+      formatVersion: 3,
+    ).toBytes();
+    final json = await buildWgslSidecar(
+      bundle,
+      _FakeTranslator(wgsl),
+      shippedBundleHash: 'abc',
+    );
+    final dust =
+        ((jsonDecode(json) as Map)['shaders'] as Map)['DustVertex'] as Map;
+    expect(dust['stage'], 'vertex');
+    expect(dust.containsKey('workgroupSize'), isFalse);
+    expect(dust['storageBuffers'], [
+      {
+        'name': 'Particles',
+        'group': 0,
+        'binding': 5,
+        'size': 0,
+        'stride': 16,
+        'access': 'read',
+      },
+    ]);
+  });
+
   test('fails naming the shader when Tint moves a binding', () async {
     final moved = _goodWgsl.replaceFirst('194u', '67u');
     expect(
