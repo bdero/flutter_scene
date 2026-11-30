@@ -90,6 +90,9 @@ final class WebGpuDevice {
     // Data textures size themselves to the device rather than the defaults.
     'maxTextureDimension2D',
     'maxTextureArrayLayers',
+    // Large compute scene buffers (e.g. BVH storage) can exceed the 128 MB default.
+    'maxStorageBufferBindingSize',
+    'maxBufferSize',
   ];
 
   /// Whether the device was created with [feature].
