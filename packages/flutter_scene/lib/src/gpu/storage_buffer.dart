@@ -1,15 +1,14 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 /// A typed, GPU-resident storage buffer for compute shaders and zero-copy
 /// vertex, instance, or shader reads.
 ///
 /// Wraps an underlying GPU buffer with 4-byte-aligned uploads and explicit
-/// element stride metadata. Bind it to a compute pass via
-/// [GpuComputePass.bindStorageBuffer] using [asBufferView], or hand it
-/// directly to `RenderPassContext.dispatchCompute`, `ShaderMaterial`, or
-/// GPU-driven particle/indirect-draw helpers.
+/// element stride metadata. Hand it directly to
+/// `RenderPassContext.dispatchCompute`, `ShaderMaterial`, or `GpuReadbackRing`.
 /// {@category Rendering}
 class StorageBuffer {
   StorageBuffer._(
@@ -85,6 +84,7 @@ class StorageBuffer {
   bool get isValid => !_disposed;
 
   /// The backing GPU device buffer.
+  @internal
   gpu.DeviceBuffer get deviceBuffer {
     _checkValid();
     return _buffer;
@@ -93,6 +93,7 @@ class StorageBuffer {
   /// Returns a [gpu.BufferView] spanning `[offsetInBytes, offsetInBytes + lengthInBytes)`.
   ///
   /// When [lengthInBytes] is omitted, covers the remainder of [byteLength].
+  @internal
   gpu.BufferView asBufferView({int offsetInBytes = 0, int? lengthInBytes}) {
     _checkValid();
     final length = lengthInBytes ?? (byteLength - offsetInBytes);

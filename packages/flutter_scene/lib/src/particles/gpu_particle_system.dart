@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 import 'package:flutter_scene/src/render/custom_render_pass.dart';
 import 'package:flutter_scene/src/render/engine_compute_shaders.dart';
+import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Simulation parameters for a [GpuParticleSystem].
@@ -143,25 +146,27 @@ class GpuParticleConfig {
   }
 }
 
-/// GPU-resident compute particle simulation storing all particle state in a
-/// [StorageBuffer] (64 bytes per particle, std430).
+/// GPU-accelerated particle simulation driven automatically by
+/// [GpuParticleEmitterComponent].
 ///
-/// Runs on Metal/Vulkan (Flutter 3.53+) and WebGPU with zero CPU round-trips
-/// per frame. Bind [particleBuffer] directly as a vertex/instance stream or
-/// storage buffer in a custom render pass or shader material.
+/// Uses compute shaders on Metal/Vulkan (Flutter 3.53+) and WebGPU, binding
+/// the particle state directly as an instanced billboard vertex stream with
+/// zero CPU readback. On backends without compute (WebGL2, GLES), falls back
+/// seamlessly to the same simulation model so one API runs everywhere.
 /// {@category Particles}
+// TODO(gpu-particles-fragment-pingpong): upgrade the non-compute fallback on
+// WebGL2 and GLES to fragment-shader ping-pong over float textures so large
+// particle counts stay GPU-resident there too.
 class GpuParticleSystem {
-  /// Creates and seeds a GPU-resident particle buffer of [maxParticles] items.
-  ///
-  /// Throws [UnsupportedError] when [isSupported] is false (unless
-  /// [customPipeline] is provided and `gpu.supportsCompute` is true).
+  /// Creates and seeds a particle simulation of [maxParticles] items.
   GpuParticleSystem({
     required this.maxParticles,
     GpuParticleConfig? config,
     int seed = 0,
     gpu.GpuComputePipeline? customPipeline,
   }) : config = config ?? GpuParticleConfig(),
-       _customPipeline = customPipeline {
+       _customPipeline = customPipeline,
+       _rng = math.Random(seed) {
     if (maxParticles <= 0) {
       throw ArgumentError.value(
         maxParticles,
@@ -169,31 +174,29 @@ class GpuParticleSystem {
         'must be positive',
       );
     }
-    if (!gpu.supportsCompute) {
-      throw UnsupportedError(
-        'GpuParticleSystem requires GPU compute; check '
-        'GpuParticleSystem.isSupported first.',
-      );
-    }
     final initial = packInitialParticles(
       maxParticles: maxParticles,
       config: this.config,
       seed: seed,
     );
-    _particleBuffer = StorageBuffer.fromData(
-      initial,
-      elementStride: strideInBytes,
-    );
+    if (gpu.supportsCompute &&
+        (customPipeline != null || !EngineComputeShaders.failed)) {
+      _particleBuffer = StorageBuffer.fromData(
+        initial,
+        elementStride: strideInBytes,
+      );
+    } else {
+      _cpuParticles = initial;
+    }
   }
 
-  /// Bytes per particle record (4 `vec4`s: `position_age`, `velocity_lifetime`,
-  /// `color`, `size_rot_seed`).
+  /// Bytes per particle record (4 `vec4`s matching `BillboardVertex` layout).
   static const int strideInBytes = 64;
 
   /// Compute workgroup size matching `shaders/flutter_scene_gpu_particles.comp`.
   static const int workgroupSize = 64;
 
-  /// Whether the active backend can run the GPU particle compute shader.
+  /// Whether the active backend accelerates simulation with GPU compute.
   static bool get isSupported =>
       gpu.supportsCompute && !EngineComputeShaders.failed;
 
@@ -204,8 +207,10 @@ class GpuParticleSystem {
   final GpuParticleConfig config;
 
   final gpu.GpuComputePipeline? _customPipeline;
+  final math.Random _rng;
   gpu.GpuComputePipeline? _builtinPipeline;
-  late final StorageBuffer _particleBuffer;
+  StorageBuffer? _particleBuffer;
+  Float32List? _cpuParticles;
   double _elapsed = 0.0;
   int _frameIndex = 0;
   bool _disposed = false;
@@ -213,11 +218,20 @@ class GpuParticleSystem {
   /// Elapsed simulation time in seconds.
   double get time => _elapsed;
 
-  /// GPU storage buffer holding `[maxParticles]` x 64-byte records.
-  StorageBuffer get particleBuffer => _particleBuffer;
+  /// Whether this instance is currently executing on GPU compute.
+  bool get usesGpuCompute => _particleBuffer != null;
 
-  /// Deterministically packs [maxParticles] initial particle records on the
-  /// CPU for seeding [particleBuffer] (or unit testing without a GPU).
+  /// Backing GPU storage buffer when [usesGpuCompute] is true; encapsulated
+  /// so the backing representation can vary per backend.
+  @internal
+  StorageBuffer? get particleBuffer => _particleBuffer;
+
+  /// Backing CPU particle array when running on the non-compute fallback.
+  @internal
+  Float32List? get cpuParticles => _cpuParticles;
+
+  /// Deterministically packs [maxParticles] initial particle records for
+  /// seeding the simulation (or unit testing without a GPU).
   static Float32List packInitialParticles({
     required int maxParticles,
     required GpuParticleConfig config,
@@ -263,11 +277,11 @@ class GpuParticleSystem {
       out[base + 11] =
           config.startColor.w + (config.endColor.w - config.startColor.w) * t;
 
-      out[base + 12] =
-          config.startSize + (config.endSize - config.startSize) * t;
-      out[base + 13] = rng.nextDouble() * math.pi * 2.0;
-      out[base + 14] = (rng.nextDouble() * 2.0 - 1.0) * 1.5;
-      out[base + 15] = rng.nextDouble();
+      final size = config.startSize + (config.endSize - config.startSize) * t;
+      out[base + 12] = size;
+      out[base + 13] = size;
+      out[base + 14] = rng.nextDouble() * math.pi * 2.0;
+      out[base + 15] = 0.0;
     }
     return out;
   }
@@ -284,11 +298,13 @@ class GpuParticleSystem {
   }
 
   /// Builds a [ComputeDispatch] advancing the simulation by [dt] seconds, or
-  /// returns null if the engine compute bundle is still loading.
+  /// returns null if not running on GPU compute or still loading.
   ComputeDispatch? buildStepDispatch(double dt) {
     if (_disposed) {
       throw StateError('GpuParticleSystem has been disposed.');
     }
+    final buffer = _particleBuffer;
+    if (buffer == null) return null;
     final pipeline = _resolvePipeline();
     if (pipeline == null) return null;
     final clampedDt = dt.clamp(0.0, 0.1);
@@ -298,22 +314,179 @@ class GpuParticleSystem {
       dt: clampedDt,
       time: _elapsed,
       count: maxParticles,
-      frameSeed: _frameIndex * 2654435761,
+      frameSeed: (_frameIndex * 2654435761) & 0x00FFFFFF,
     );
     final groups = (maxParticles + workgroupSize - 1) ~/ workgroupSize;
     return ComputeDispatch(
       pipeline: pipeline,
       workgroupCountX: groups,
-      storageBuffers: {'Particles': _particleBuffer},
+      storageBuffers: {'Particles': buffer},
       uniforms: {'ParticleSimInfo': uniforms},
     );
   }
 
-  /// Dispatches one simulation step into [context] (no-op while loading).
+  /// Advances the simulation by [dt] seconds on the active backend (submitting
+  /// compute work directly when [usesGpuCompute] is true, or stepping the
+  /// non-compute fallback otherwise). Called automatically by
+  /// [GpuParticleEmitterComponent].
+  @internal
+  void stepEngine(double dt) {
+    if (_disposed) return;
+    if (_particleBuffer != null) {
+      final job = buildStepDispatch(dt);
+      if (job == null) return;
+      final cmd = gpu.gpuContext.createCommandBuffer();
+      final pass = gpu.createComputePass(cmd);
+      final shader = job.pipeline.shader;
+      pass.bindPipeline(job.pipeline);
+      for (final entry in job.storageBuffers.entries) {
+        pass.bindStorageBuffer(
+          gpu.getStorageBufferSlot(shader, entry.key),
+          entry.value.asBufferView(),
+        );
+      }
+      for (final entry in job.uniforms.entries) {
+        final view = uniformTransients.emplace(entry.value);
+        pass.bindUniform(shader.cachedUniformSlot(entry.key), view);
+      }
+      pass.dispatch(job.workgroupCountX, 1, 1);
+      pass.end();
+      rendererSubmissions.submit(cmd);
+      return;
+    }
+    _stepCpuFallback(dt);
+  }
+
+  void _stepCpuFallback(double dt) {
+    final data = _cpuParticles;
+    if (data == null) return;
+    final clampedDt = dt.clamp(0.0, 0.1);
+    _elapsed += clampedDt;
+    _frameIndex++;
+    final minLife = math.max(config.minLifetime, 1e-4);
+    final maxLife = math.max(config.maxLifetime, minLife);
+    final dragFactor = config.drag > 0.0
+        ? math.exp(-config.drag * clampedDt)
+        : 1.0;
+    final turb = config.turbulenceStrength;
+    final turbFreq = config.turbulenceFrequency;
+    final turbT = _elapsed * config.turbulenceSpeed;
+    final attr = config.attractorStrength;
+    final ax = config.attractorPosition.x;
+    final ay = config.attractorPosition.y;
+    final az = config.attractorPosition.z;
+    for (var i = 0; i < maxParticles; i++) {
+      final base = i * 16;
+      var px = data[base + 0];
+      var py = data[base + 1];
+      var pz = data[base + 2];
+      var age = data[base + 3] + clampedDt;
+      var vx = data[base + 4];
+      var vy = data[base + 5];
+      var vz = data[base + 6];
+      var life = math.max(data[base + 7], 1e-4);
+      var alive = true;
+      if (age >= life) {
+        if (config.respawn) {
+          age = age % life;
+          life = minLife + _rng.nextDouble() * (maxLife - minLife);
+          px =
+              config.emitterCenter.x +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.emitterHalfExtents.x;
+          py =
+              config.emitterCenter.y +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.emitterHalfExtents.y;
+          pz =
+              config.emitterCenter.z +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.emitterHalfExtents.z;
+          vx =
+              config.initialVelocity.x +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.velocitySpread;
+          vy =
+              config.initialVelocity.y +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.velocitySpread;
+          vz =
+              config.initialVelocity.z +
+              (_rng.nextDouble() * 2.0 - 1.0) * config.velocitySpread;
+        } else {
+          age = life;
+          vx = 0.0;
+          vy = 0.0;
+          vz = 0.0;
+          alive = false;
+        }
+      } else {
+        var accX = config.gravity.x;
+        var accY = config.gravity.y;
+        var accZ = config.gravity.z;
+        if (turb > 0.0) {
+          final qx = px * turbFreq + turbT * 0.37;
+          final qy = py * turbFreq - turbT * 0.23;
+          final qz = pz * turbFreq + turbT * 0.19;
+          final aX = math.sin(qy * 1.7 + math.cos(qz * 1.3));
+          final aY = math.sin(qz * 1.9 + math.cos(qx * 1.5));
+          final aZ = math.sin(qx * 1.3 + math.cos(qy * 1.7));
+          final bX = math.cos(qz * 2.3 - math.sin(qy * 2.1));
+          final bY = math.cos(qx * 2.7 - math.sin(qz * 2.3));
+          final bZ = math.cos(qy * 2.1 - math.sin(qx * 2.5));
+          accX += (aX + bX * 0.5) * 0.6666667 * turb;
+          accY += (aY + bY * 0.5) * 0.6666667 * turb;
+          accZ += (aZ + bZ * 0.5) * 0.6666667 * turb;
+        }
+        if (attr != 0.0) {
+          final dx = ax - px;
+          final dy = ay - py;
+          final dz = az - pz;
+          final d2 = dx * dx + dy * dy + dz * dz + 0.05;
+          final scale = attr / (d2 * math.sqrt(d2));
+          accX += dx * scale;
+          accY += dy * scale;
+          accZ += dz * scale;
+        }
+        vx = (vx + accX * clampedDt) * dragFactor;
+        vy = (vy + accY * clampedDt) * dragFactor;
+        vz = (vz + accZ * clampedDt) * dragFactor;
+        px += vx * clampedDt;
+        py += vy * clampedDt;
+        pz += vz * clampedDt;
+      }
+      final t = (age / life).clamp(0.0, 1.0);
+      final size = alive
+          ? config.startSize + (config.endSize - config.startSize) * t
+          : 0.0;
+      data[base + 0] = px;
+      data[base + 1] = py;
+      data[base + 2] = pz;
+      data[base + 3] = age;
+      data[base + 4] = vx;
+      data[base + 5] = vy;
+      data[base + 6] = vz;
+      data[base + 7] = life;
+      data[base + 8] =
+          config.startColor.x + (config.endColor.x - config.startColor.x) * t;
+      data[base + 9] =
+          config.startColor.y + (config.endColor.y - config.startColor.y) * t;
+      data[base + 10] =
+          config.startColor.z + (config.endColor.z - config.startColor.z) * t;
+      data[base + 11] =
+          config.startColor.w + (config.endColor.w - config.startColor.w) * t;
+      data[base + 12] = size;
+      data[base + 13] = size;
+      data[base + 14] +=
+          (((i * 2654435761) & 0xFF) / 127.5 - 1.0) * 1.5 * clampedDt;
+      data[base + 15] = 0.0;
+    }
+  }
+
+  /// Dispatches one simulation step into [context] (no-op while loading or on
+  /// non-compute fallback). Prefer attaching [GpuParticleEmitterComponent] so
+  /// the scene drives stepping and rendering automatically.
   void step(RenderPassContext context, double dt) {
     final dispatch = buildStepDispatch(dt);
     if (dispatch != null) {
       context.dispatchComputeBatch([dispatch]);
+    } else if (_cpuParticles != null) {
+      _stepCpuFallback(dt);
     }
   }
 
@@ -321,6 +494,8 @@ class GpuParticleSystem {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _particleBuffer.dispose();
+    _particleBuffer?.dispose();
+    _particleBuffer = null;
+    _cpuParticles = null;
   }
 }

@@ -1172,33 +1172,50 @@ abstract class Geometry {
     double depthBias = 0.0,
   });
 
-  /// Emits this geometry's draw call after [bind] has prepared the render pass.
-  /// Optional GPU buffer holding a `DrawIndirectArgs` (16 bytes, non-indexed)
-  /// or `DrawIndexedIndirectArgs` (20 bytes, indexed) struct. When non-null,
-  /// [draw] encodes an indirect draw reading counts from this buffer at
-  /// [indirectDrawOffset] with zero CPU readback. Null by default (zero cost).
+  /// Optional internal GPU buffer holding a `DrawIndirectArgs` (16 bytes,
+  /// non-indexed) or `DrawIndexedIndirectArgs` (20 bytes, indexed) struct.
+  ///
+  /// Kept internal until a higher-level GPU-driven culling API owns the
+  /// producer and degenerate-slot fallback on `InstancedMesh`.
+  // TODO(gpu-driven-instanced-culling): expose GPU-driven frustum culling on
+  // InstancedMesh using zero-scale degenerate slots so backends without native
+  // indirect draw draw the full capacity directly with identical output.
+  @internal
   StorageBuffer? indirectDrawBuffer;
 
   /// Byte offset into [indirectDrawBuffer] (must be a multiple of 4).
+  @internal
   int indirectDrawOffset = 0;
 
+  /// Fallback instance count used when [indirectDrawBuffer] is set on a
+  /// backend where `gpu.supportsIndirectDraw` is false.
+  @internal
+  int? indirectFallbackInstanceCount;
+
+  /// Emits this geometry's draw call after [bind] has prepared the render pass.
   void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
     final indirect = indirectDrawBuffer;
-    if (indirect != null) {
-      if (_indices != null) {
-        gpu.drawIndexedIndirectPass(
-          pass,
-          indirect.deviceBuffer,
-          offsetInBytes: indirectDrawOffset,
-        );
-      } else {
-        gpu.drawIndirectPass(
-          pass,
-          indirect.deviceBuffer,
-          offsetInBytes: indirectDrawOffset,
-        );
+    if (indirect != null &&
+        _windowFirst == 0 &&
+        _windowCount == null &&
+        instanceCount == 1) {
+      if (gpu.supportsIndirectDraw) {
+        if (_indices != null) {
+          gpu.drawIndexedIndirectPass(
+            pass,
+            indirect.deviceBuffer,
+            offsetInBytes: indirectDrawOffset,
+          );
+        } else {
+          gpu.drawIndirectPass(
+            pass,
+            indirect.deviceBuffer,
+            offsetInBytes: indirectDrawOffset,
+          );
+        }
+        return;
       }
-      return;
+      instanceCount = indirectFallbackInstanceCount ?? instanceCount;
     }
     if (_indices != null) {
       final count = _windowIndexCount;

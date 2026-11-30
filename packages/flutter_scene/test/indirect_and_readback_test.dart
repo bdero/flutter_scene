@@ -100,5 +100,44 @@ void main() {
         expect(ring.requestCustom(enqueue, frameIndex: 4), isFalse);
       },
     );
+
+    test(
+      'surfaces synchronous and asynchronous readback errors without leaking slots',
+      () async {
+        final errors = <(int, Object)>[];
+        final ring = GpuReadbackRing(
+          byteLength: 16,
+          maxInFlight: 1,
+          onError: (err, _, frame) => errors.add((frame, err)),
+        );
+
+        // Synchronous throw must not leak the single in-flight slot.
+        expect(
+          ring.requestCustom(
+            () => throw UnsupportedError('sync'),
+            frameIndex: 1,
+          ),
+          isTrue,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(ring.inFlightCount, 0);
+        expect(ring.errorCount, 1);
+
+        // Asynchronous failure also frees the slot and fires onError.
+        expect(
+          ring.requestCustom(
+            () => Future<Uint8List>.error(StateError('async')),
+            frameIndex: 2,
+          ),
+          isTrue,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(ring.inFlightCount, 0);
+        expect(ring.errorCount, 2);
+        expect(errors.length, 2);
+        expect(errors[0].$1, 1);
+        expect(errors[1].$1, 2);
+      },
+    );
   });
 }

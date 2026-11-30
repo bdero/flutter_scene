@@ -220,6 +220,8 @@ export 'src/render/lod.dart' show LodLevel;
 export 'src/components/widget_component.dart' show WidgetComponent, WidgetInput;
 export 'src/components/particle_emitter_component.dart'
     show ParticleEmitterComponent;
+export 'src/components/gpu_particle_emitter_component.dart'
+    show GpuParticleEmitterComponent;
 export 'src/components/mesh_particle_emitter_component.dart'
     show MeshParticleEmitterComponent, MeshParticleFacing;
 export 'src/components/trail_component.dart' show TrailComponent;
@@ -288,7 +290,8 @@ export 'src/gpu/indirect_buffer.dart'
         DrawIndexedIndirectArgs,
         DrawIndirectArgs,
         IndirectDrawBuffer;
-export 'src/gpu/readback_ring.dart' show GpuReadbackCallback, GpuReadbackRing;
+export 'src/gpu/readback_ring.dart'
+    show GpuReadbackCallback, GpuReadbackErrorCallback, GpuReadbackRing;
 export 'src/gpu/storage_buffer.dart' show StorageBuffer;
 export 'src/render/custom_render_pass.dart'
     show
