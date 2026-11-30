@@ -4793,6 +4793,10 @@ base class Scene implements SceneGraph {
                 ),
               );
             }
+            // Submit any commands batched on the parent frame buffer (such as
+            // compute dispatches or custom passes encoded before drawLitScene)
+            // so the sub-scene observes their writes in submission order.
+            graphContext.flushCommandBuffer();
             final subContext = RenderGraphContext(
               transientsBuffer: graphContext.transientsBuffer,
               texturePool: graphContext.texturePool,
