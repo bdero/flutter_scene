@@ -15,13 +15,21 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
   final _WebGpuContext _context;
   final GPUCommandEncoder _encoder;
   _WebGpuOpenPass? _active;
+  bool _hasWork = false;
   bool _submitted = false;
+
+  void _markOpen() {
+    if (_hasWork) return;
+    _hasWork = true;
+    _context._onCommandBufferOpened();
+  }
 
   @override
   RenderPass createRenderPass(RenderTarget renderTarget) {
     if (_submitted) {
       throw StateError('This command buffer was already submitted.');
     }
+    _markOpen();
     _active?._end();
     final pass = _WebGpuRenderPass(_context, _encoder, renderTarget);
     _active = pass;
@@ -32,6 +40,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     if (_submitted) {
       throw StateError('This command buffer was already submitted.');
     }
+    _markOpen();
     _active?._end();
     final pass = _WebGpuComputePass(_context, _encoder);
     _active = pass;
@@ -43,6 +52,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     if (_submitted) {
       throw StateError('This command buffer was already submitted.');
     }
+    _markOpen();
     _active?._end();
     _active = null;
     final texture = destination.texture as _WebGpuTexture;
@@ -119,6 +129,9 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     _submitted = true;
     _active?._end();
     _active = null;
+    if (_hasWork) {
+      _context._onCommandBufferClosed();
+    }
     _context.enqueueCommandBuffer(_encoder.finish());
     if (completionCallback == null) return;
     _context.enqueueSubmissionCallback(completionCallback);

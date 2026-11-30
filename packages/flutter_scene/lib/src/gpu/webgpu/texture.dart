@@ -1,8 +1,8 @@
 part of 'webgpu_backend.dart';
 
 /// Destroys a texture's GPU allocation once its Dart wrapper is collected.
-final Finalizer<GPUTexture> _textureFinalizer = Finalizer(
-  (texture) => texture.destroy(),
+final Finalizer<(_WebGpuContext, GPUTexture)> _textureFinalizer = Finalizer(
+  (pair) => pair.$1.destroyTexture(pair.$2),
 );
 
 /// A [Texture] over a `GPUTexture`.
@@ -64,7 +64,7 @@ final class _WebGpuTexture extends Texture {
         'usage': usage,
       }),
     );
-    _textureFinalizer.attach(this, texture, detach: this);
+    _textureFinalizer.attach(this, (_context, texture), detach: this);
   }
 
   static int _nextId = 1;
@@ -108,7 +108,9 @@ final class _WebGpuTexture extends Texture {
     if (_released) return;
     _released = true;
     _textureFinalizer.detach(this);
-    texture.destroy();
+    _storageViews.clear();
+    _attachmentViews.clear();
+    _context.destroyTexture(texture);
   }
 
   @override

@@ -345,7 +345,56 @@ final class _WebGpuContext extends GpuContext {
   }
 
   final List<GPUCommandBuffer> _pendingSubmits = [];
+  final List<GPUBuffer> _deferredBufferDestroys = [];
+  final List<GPUTexture> _deferredTextureDestroys = [];
+  int _openCommandBuffers = 0;
   bool _submitFlushScheduled = false;
+
+  void _onCommandBufferOpened() {
+    _openCommandBuffers++;
+  }
+
+  void _onCommandBufferClosed() {
+    if (_openCommandBuffers > 0) _openCommandBuffers--;
+  }
+
+  /// Destroys [buffer] immediately when no command buffers are open or queued,
+  /// otherwise right after the next [flushPendingSubmits] once all open
+  /// encoders have been submitted so queued commands remain valid.
+  void destroyBuffer(GPUBuffer buffer) {
+    if (_pendingSubmits.isEmpty && _openCommandBuffers == 0) {
+      buffer.destroy();
+    } else {
+      _deferredBufferDestroys.add(buffer);
+    }
+  }
+
+  /// Destroys [texture] immediately when no command buffers are open or queued,
+  /// otherwise right after the next [flushPendingSubmits] once all open
+  /// encoders have been submitted so queued commands remain valid.
+  void destroyTexture(GPUTexture texture) {
+    if (_pendingSubmits.isEmpty && _openCommandBuffers == 0) {
+      texture.destroy();
+    } else {
+      _deferredTextureDestroys.add(texture);
+    }
+  }
+
+  void _flushDeferredDestroys() {
+    if (_openCommandBuffers > 0) return;
+    if (_deferredBufferDestroys.isNotEmpty) {
+      for (final buffer in _deferredBufferDestroys) {
+        buffer.destroy();
+      }
+      _deferredBufferDestroys.clear();
+    }
+    if (_deferredTextureDestroys.isNotEmpty) {
+      for (final texture in _deferredTextureDestroys) {
+        texture.destroy();
+      }
+      _deferredTextureDestroys.clear();
+    }
+  }
 
   /// Queues [commandBuffer] for submission. Consecutive command buffers
   /// coalesce into one `queue.submit` call, flushing automatically before any
@@ -367,6 +416,7 @@ final class _WebGpuContext extends GpuContext {
       if (trailing != null) {
         device.device.queue.submit([trailing].toJS);
       }
+      _flushDeferredDestroys();
       return;
     }
     if (trailing != null) {
@@ -377,6 +427,7 @@ final class _WebGpuContext extends GpuContext {
       device.device.queue.submit(_pendingSubmits.toJS);
     } finally {
       _pendingSubmits.clear();
+      _flushDeferredDestroys();
     }
   }
 

@@ -46,6 +46,21 @@ bool writeGeometryData(
   destinationOffsetInBytes: destinationOffsetInBytes,
 );
 
+DeviceBuffer createStorageDeviceBuffer(
+  StorageMode storageMode,
+  int sizeInBytes,
+) => gpuContext.createDeviceBuffer(storageMode, sizeInBytes);
+
+bool writeStorageData(
+  DeviceBuffer buffer,
+  TypedData source, {
+  required int destinationOffsetInBytes,
+}) => writeGeometryData(
+  buffer,
+  source,
+  destinationOffsetInBytes: destinationOffsetInBytes,
+);
+
 /// Whether [pipeline] is built, so its first draw will not wait on a shader
 /// compile. Always true here, since Flutter GPU has no way to poll one.
 bool isPipelineReady(RenderPipeline pipeline) => true;
