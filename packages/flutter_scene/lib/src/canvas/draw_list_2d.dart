@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show internal;
 
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
+import 'package:flutter_scene/src/canvas/canvas_layers.dart';
+import 'package:flutter_scene/src/canvas/canvas_path.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:flutter_scene/src/canvas/coverage_atlas.dart';
@@ -138,7 +140,42 @@ final class DrawList2D {
     _blendMode = ui.BlendMode.srcOver;
     _savedBlendModes.clear();
     _overdrawDepths = 0;
+    _clips.clear();
+    for (final layer in _layers) {
+      _spareLists.add(layer.records);
+    }
+    _layers.clear();
+    // Layers rendered before the last reset that this recording did not
+    // reuse are done with; those rendered since may be reused next.
+    for (final layer in _previousLayers) {
+      LayerTextures.instance.release(layer.target);
+    }
+    _previousLayers
+      ..clear()
+      ..addAll(_renderedLayers);
+    _renderedLayers.clear();
+    _provisional = false;
   }
+
+  // Clips raised into the stencil and layers opened, innermost last.
+  final List<_Clip> _clips = [];
+  final List<_Layer> _layers = [];
+  final List<QuadRecordList> _spareLists = [];
+
+  // Layers this recording rendered or reused, and those from before the
+  // last reset, which a layer with the same records reuses.
+  final List<_RenderedLayer> _renderedLayers = [];
+  final List<_RenderedLayer> _previousLayers = [];
+
+  // Draws go to the innermost layer's records.
+  QuadRecordList get _target =>
+      _clipList ?? (_layers.isEmpty ? records : _layers.last.records);
+
+  /// Whether a layer drew without its own pixels because the 2D shaders
+  /// had not loaded yet, so a retained recording should be made again.
+  @internal
+  bool get provisional => _provisional;
+  bool _provisional = false;
 
   // Overdraw-prevented draws so far, each drawn at its own depth.
   int _overdrawDepths = 0;
@@ -171,11 +208,20 @@ final class DrawList2D {
     _savedBlendModes.add(_blendMode);
   }
 
-  /// Pops the state pushed by the matching [save]. Does nothing at depth 0.
+  /// Pops the state pushed by the matching [save] or [saveLayer], lifting
+  /// the path clips made since and compositing the layer it opened. Does
+  /// nothing at depth 0.
   void restore() {
     if (_depth == 0) return;
+    while (_clips.isNotEmpty && _clips.last.depth == _depth) {
+      _lowerClip(_clips.removeLast());
+    }
+    final layer = _layers.isNotEmpty && _layers.last.depth == _depth
+        ? _layers.removeLast()
+        : null;
     _depth--;
     _blendMode = _savedBlendModes.removeLast();
+    if (layer != null) _compositeLayer(layer);
   }
 
   /// Restores until [saveCount] equals [count].
@@ -184,6 +230,343 @@ final class DrawList2D {
       restore();
     }
   }
+
+  /// Clips what follows, until the [restore] matching the current save, to
+  /// [path]'s fill in the current space, under its fill type. Returns false
+  /// and leaves the clip unchanged when its geometry cannot be read back
+  /// (see [drawPath]).
+  ///
+  /// A path clip draws the fill into the stencil, so its edges antialias
+  /// per sample on a multisampled target, as Flutter's canvas clips. It
+  /// clips in [CanvasRenderer] and screen layers; a world layer draws what
+  /// it clips unclipped.
+  // TODO(canvas-world-clips): clip in world layers, whose stencil holds
+  // overdraw marks and coverage cutouts.
+  bool clipPath(ui.Path path) {
+    final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path), 0);
+    if (drawn.contours == null) return false;
+    return _clipContours(drawn, path.fillType == ui.PathFillType.evenOdd);
+  }
+
+  /// Clips to [path] as [clipPath] clips to a `dart:ui` path. Returns false
+  /// and leaves the clip unchanged when the fill has more vertices than its
+  /// overlaps can be resolved for.
+  bool clipCanvasPath(CanvasPath path) {
+    var drawn = _drawnCanvasPaths[path];
+    if (drawn == null || drawn.version != path.version) {
+      drawn = _drawnCanvasPaths[path] = _DrawnPath(path.contours, path.version);
+    }
+    return _clipContours(drawn, path.fillType == ui.PathFillType.evenOdd);
+  }
+
+  bool _clipContours(_DrawnPath drawn, bool evenOdd) {
+    final contours = drawn.contours!;
+    final s = _stack;
+    final o = _o;
+    final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    final basis =
+        math.sqrt(math.max(ta * ta + tb * tb, tc * tc + td * td)) * curveScale;
+    final bucket = basis == 0
+        ? 1.0
+        : math.pow(2, (math.log(basis) / math.ln2).ceilToDouble()).toDouble();
+    if (drawn.fillScale != bucket || drawn.fillEvenOdd != evenOdd) {
+      drawn
+        ..fillScale = bucket
+        ..fillEvenOdd = evenOdd
+        ..fill = fillTriangles([
+          for (final c in contours) flattenContour(c, bucket),
+        ], evenOdd: evenOdd);
+    }
+    final fill = drawn.fill;
+    if (fill == null) return false;
+    final clip = _Clip(
+      _depth,
+      _target,
+      fill.vertices,
+      fill.triangles,
+      Float64List.fromList(Float64List.sublistView(s, o, o + _kStateFloats)),
+    );
+    final target = clip.target;
+    final level = target.clipLevel;
+    target.clipWrite = 1;
+    _drawClip(clip);
+    target
+      ..clipLevel = level + 1
+      ..clipWrite = 0;
+    _clips.add(clip);
+    return true;
+  }
+
+  // Lowers the stencil [clip] raised, under the state it was raised in.
+  void _lowerClip(_Clip clip) {
+    final target = clip.target;
+    final level = target.clipLevel;
+    target.clipWrite = -1;
+    _drawClip(clip);
+    target
+      ..clipLevel = level - 1
+      ..clipWrite = 0;
+  }
+
+  // Draws [clip]'s fill under the state it was made in, into its list.
+  void _drawClip(_Clip clip) {
+    final o = _o;
+    final current = Float64List.fromList(
+      Float64List.sublistView(_stack, o, o + _kStateFloats),
+    );
+    _stack.setRange(o, o + _kStateFloats, clip.state);
+    final layers = _layers.length;
+    final mode = _blendMode;
+    _blendMode = ui.BlendMode.srcOver;
+    // A clip writes into the list it was made in, which an inner layer
+    // still open does not change.
+    final saved = _clipList;
+    _clipList = clip.target;
+    for (var i = 0; i < clip.vertices.length; i++) {
+      drawTrianglesComponents(clip.vertices[i], clip.triangles[i], 1, 1, 1, 1);
+    }
+    _clipList = saved;
+    assert(_layers.length == layers);
+    _blendMode = mode;
+    _stack.setRange(o, o + _kStateFloats, current);
+  }
+
+  QuadRecordList? _clipList;
+
+  /// Draws what follows, until the matching [restore], into an offscreen
+  /// layer, then composites the layer with [opacity] and [blendMode], as
+  /// Flutter's canvas composites a save layer. The layer covers what was
+  /// drawn into it, within the clip and [bounds] (in the current space)
+  /// when given. Draws into it start with no blend mode of their own.
+  ///
+  /// With [alphaFromLuminance], the layer composites as a mask whose alpha
+  /// is its unpremultiplied luminance, with no color, as the luminance to
+  /// alpha color matrix filter makes it; a [blendMode] of
+  /// [ui.BlendMode.dstIn] then masks what is under it.
+  ///
+  /// The layer renders when restored, at [layerPixelRatio] pixels per
+  /// layer unit, and one whose records and textures match a layer from
+  /// before the last [reset] reuses its pixels. Throws for a [blendMode]
+  /// [supportsBlendMode] rejects.
+  // TODO(canvas-layer-resolution): render a layer at the scale it is drawn
+  // at, which a zooming camera or a world layer changes after recording.
+  void saveLayer({
+    ui.Rect? bounds,
+    double opacity = 1,
+    ui.BlendMode blendMode = ui.BlendMode.srcOver,
+    bool alphaFromLuminance = false,
+  }) {
+    if (!supportsBlendMode(blendMode)) {
+      throw ArgumentError.value(
+        blendMode,
+        'blendMode',
+        'is not expressible with fixed-function blending',
+      );
+    }
+    ui.Rect? layerBounds;
+    if (bounds != null) {
+      final s = _stack;
+      final o = _o;
+      final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+      final tx = s[o + 4], ty = s[o + 5];
+      var left = double.infinity, top = double.infinity;
+      var right = double.negativeInfinity, bottom = double.negativeInfinity;
+      for (final (x, y) in [
+        (bounds.left, bounds.top),
+        (bounds.right, bounds.top),
+        (bounds.left, bounds.bottom),
+        (bounds.right, bounds.bottom),
+      ]) {
+        final lx = ta * x + tc * y + tx, ly = tb * x + td * y + ty;
+        left = math.min(left, lx);
+        right = math.max(right, lx);
+        top = math.min(top, ly);
+        bottom = math.max(bottom, ly);
+      }
+      layerBounds = ui.Rect.fromLTRB(left, top, right, bottom);
+    }
+    save();
+    final list = _spareLists.isEmpty
+        ? QuadRecordList(initialCapacity: 64)
+        : (_spareLists.removeLast()..reset());
+    _layers.add(
+      _Layer(_depth, list, layerBounds, opacity, blendMode, alphaFromLuminance),
+    );
+    _blendMode = ui.BlendMode.srcOver;
+  }
+
+  /// Pixels per layer unit that [saveLayer] layers render at, or null for
+  /// [devicePixelRatio].
+  double? layerPixelRatio;
+
+  // Layers larger than this many pixels a side render at a lower scale.
+  static const int _maxLayerPixels = 4096;
+
+  // Renders [layer] (or reuses its pixels) and draws it into the list now
+  // current.
+  void _compositeLayer(_Layer layer) {
+    final list = layer.records;
+    final box = list.layerBounds();
+    if (box == null) {
+      _spareLists.add(list);
+      return;
+    }
+    final ratio = layerPixelRatio ?? devicePixelRatio;
+    var scale = ratio > 0 ? ratio : 1.0;
+    // Two pixels past the records' bounds for their antialiased edges.
+    final margin = 2 / scale;
+    var (left, top, right, bottom) = (
+      box.$1 - margin,
+      box.$2 - margin,
+      box.$3 + margin,
+      box.$4 + margin,
+    );
+    final s = _stack;
+    final o = _o;
+    final limits = [
+      if (layer.bounds != null) layer.bounds!,
+      if (s[o + 6] <= s[o + 8])
+        ui.Rect.fromLTRB(s[o + 6], s[o + 7], s[o + 8], s[o + 9]),
+    ];
+    for (final r in limits) {
+      left = math.max(left, r.left);
+      top = math.max(top, r.top);
+      right = math.min(right, r.right);
+      bottom = math.min(bottom, r.bottom);
+    }
+    if (right <= left || bottom <= top) {
+      _spareLists.add(list);
+      return;
+    }
+    final extent = math.max(right - left, bottom - top) * scale;
+    if (extent > _maxLayerPixels) scale *= _maxLayerPixels / extent;
+    // Whole pixels, on the grid the layer space has at the scale.
+    final x0 = (left * scale).floor(), y0 = (top * scale).floor();
+    final width = (right * scale).ceil() - x0;
+    final height = (bottom * scale).ceil() - y0;
+    final originX = x0 / scale, originY = y0 / scale;
+    var target = _reuseLayer(list, originX, originY, width, height, scale);
+    if (target == null) {
+      if (!canvasShadersReady()) {
+        // Drawn into the list as it is until the shaders load. A mask has
+        // nothing to stand in for it.
+        if (!layer.alphaFromLuminance) {
+          _target.appendTransformed(
+            list,
+            a: 1,
+            b: 0,
+            c: 0,
+            d: 1,
+            tx: 0,
+            ty: 0,
+            ma: layer.opacity,
+          );
+        }
+        _provisional = true;
+        _spareLists.add(list);
+        return;
+      }
+      target = LayerTextures.instance.render(
+        list,
+        originX,
+        originY,
+        width,
+        height,
+        scale,
+      );
+      _renderedLayers.add(
+        _RenderedLayer(target, originX, originY, scale, _snapshot(list)),
+      );
+    }
+    _spareLists.add(list);
+    // The layer's rect, or for a mode that changes what a clear source
+    // covers (a mask's dstIn), everything drawn under it so far, as
+    // Flutter's canvas composites an unbounded layer over the whole clip.
+    // Outside the layer the sampler clamps to its clear margin.
+    final w = width / scale, h = height / scale;
+    var (qx0, qy0, qx1, qy1) = (originX, originY, originX + w, originY + h);
+    final under = _zeroSensitive(layer.blendMode)
+        ? _target.layerBounds()
+        : null;
+    if (under != null) {
+      qx0 = math.min(qx0, under.$1);
+      qy0 = math.min(qy0, under.$2);
+      qx1 = math.max(qx1, under.$3);
+      qy1 = math.max(qy1, under.$4);
+    }
+    _target.add(
+      texture: target.texture,
+      filter: CanvasFilter.linear,
+      blendMode: layer.blendMode,
+      hasScissor: s[o + 6] <= s[o + 8],
+      scissorLeft: s[o + 6],
+      scissorTop: s[o + 7],
+      scissorRight: s[o + 8],
+      scissorBottom: s[o + 9],
+      axX: qx1 - qx0,
+      axY: 0,
+      ayX: 0,
+      ayY: qy1 - qy0,
+      originX: qx0,
+      originY: qy0,
+      u0: (qx0 - originX) / w,
+      v0: (qy0 - originY) / h,
+      u1: (qx1 - originX) / w,
+      v1: (qy1 - originY) / h,
+      r: 1,
+      g: 1,
+      b: 1,
+      a: layer.opacity,
+      flags: layer.alphaFromLuminance ? kQuadFlagLuminanceAlpha : 0,
+    );
+  }
+
+  // Whether [mode] changes the destination under a clear source.
+  static bool _zeroSensitive(ui.BlendMode mode) => switch (mode) {
+    ui.BlendMode.clear ||
+    ui.BlendMode.src ||
+    ui.BlendMode.srcIn ||
+    ui.BlendMode.dstIn ||
+    ui.BlendMode.srcOut ||
+    ui.BlendMode.dstATop ||
+    ui.BlendMode.modulate => true,
+    _ => false,
+  };
+
+  // A rendered layer from before the last reset matching [list] at the
+  // place and scale, claimed for this recording.
+  LayerTarget? _reuseLayer(
+    QuadRecordList list,
+    double originX,
+    double originY,
+    int width,
+    int height,
+    double scale,
+  ) {
+    for (var i = 0; i < _previousLayers.length; i++) {
+      final layer = _previousLayers[i];
+      final target = layer.target;
+      if (target.width != width ||
+          target.height != height ||
+          layer.originX != originX ||
+          layer.originY != originY ||
+          layer.scale != scale ||
+          !layer.snapshot.matches(list)) {
+        continue;
+      }
+      _previousLayers.removeAt(i);
+      _renderedLayers.add(layer);
+      return target;
+    }
+    return null;
+  }
+
+  static _LayerSnapshot _snapshot(QuadRecordList list) => _LayerSnapshot(
+    Float32List.fromList(
+      Float32List.sublistView(list.data, 0, list.slotCount * kQuadRecordFloats),
+    ),
+    [for (var r = 0; r < list.runCount; r++) _RunState.of(list.run(r))],
+  );
 
   /// The blend mode for subsequent draws. Throws for a mode
   /// [supportsBlendMode] rejects.
@@ -287,11 +670,21 @@ final class DrawList2D {
     return (s[o + 1] == 0 && s[o + 2] == 0) || (s[o] == 0 && s[o + 3] == 0);
   }
 
-  /// Intersects the clip with [rect] in the current space. Returns false and
-  /// leaves the clip unchanged when the transform rotates or skews, since
-  /// only axis-aligned clips are supported.
+  /// Intersects the clip with [rect] in the current space, by the scissor,
+  /// or under a rotation or skew through the stencil as [clipCanvasPath]
+  /// clips. Returns false and leaves the clip unchanged only when it would
+  /// take the stencil and the rect has no area.
   bool clipRect(ui.Rect rect) {
-    if (!isAxisAligned) return false;
+    if (!isAxisAligned) {
+      return clipCanvasPath(
+        CanvasPath()
+          ..moveTo(rect.left, rect.top)
+          ..lineTo(rect.right, rect.top)
+          ..lineTo(rect.right, rect.bottom)
+          ..lineTo(rect.left, rect.bottom)
+          ..close(),
+      );
+    }
     final s = _stack;
     final o = _o;
     final x0 = s[o] * rect.left + s[o + 2] * rect.top + s[o + 4];
@@ -665,6 +1058,8 @@ final class DrawList2D {
   /// it when [strokeWidth] is given with [join], [cap] and [miterLimit],
   /// tessellated as Flutter's canvas tessellates a path, so multisampled
   /// targets (the overlay, [CanvasRenderer]) antialias it as Flutter does.
+  /// A [gradient] colors it in place of [color], whose alpha it keeps as its
+  /// opacity.
   ///
   /// Curves flatten for the current transform's scale times [curveScale],
   /// rounded up to a power of two, so a path redrawn under a slowly changing
@@ -676,17 +1071,19 @@ final class DrawList2D {
   /// exact area coverage into a shared atlas and drawn as one textured quad,
   /// antialiased exactly on any target, for complex art redrawn often. It
   /// resamples between the scales it was rasterized at, and a path too large
-  /// for an atlas page tessellates instead.
+  /// for an atlas page, or drawn with a gradient, tessellates instead.
   ///
   /// The path's geometry is read back once and kept by identity: draw a new
-  /// [ui.Path] after changing one. Returns false and draws nothing when its
-  /// geometry cannot be read back.
+  /// [ui.Path] after changing one, or draw a [CanvasPath], which needs no
+  /// reading back. Returns false and draws nothing when its geometry cannot
+  /// be read back.
   ///
   /// [smoothEdges] adds a ramp one device pixel wide outside a fill's edges,
   /// fading out, for a target without multisampling (a world layer in a
   /// scene without MSAA); edges then sit about half a pixel out.
-  // TODO(draw-list-path-aa): ramp strokes' edges too, and inset fills by
-  // half a pixel so smoothed edges sit where the path's do.
+  // TODO(draw-list-path-aa): ramp strokes' edges too, and gradient fills',
+  // and inset fills by half a pixel so smoothed edges sit where the path's
+  // do.
   bool drawPath(
     ui.Path path,
     ui.Color color, {
@@ -696,10 +1093,109 @@ final class DrawList2D {
     double miterLimit = 4,
     bool raster = false,
     bool smoothEdges = false,
+    CanvasGradient? gradient,
   }) {
-    final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path));
-    final contours = drawn.contours;
-    if (contours == null) return false;
+    var drawn = _drawnPaths[path];
+    if (drawn == null) {
+      final contours = contoursOfPath(path);
+      drawn = _drawnPaths[path] = _DrawnPath(contours, 0)
+        ..hidesContours = hidesContours(path, contours);
+    }
+    if (drawn.contours == null) return false;
+    return _drawContours(
+      path,
+      drawn,
+      path.fillType == ui.PathFillType.evenOdd,
+      color,
+      strokeWidth,
+      join,
+      cap,
+      miterLimit,
+      raster,
+      smoothEdges,
+      gradient,
+    );
+  }
+
+  /// Draws [path] as [drawPath] draws a `dart:ui` path, from the geometry it
+  /// was built with. A change to the path shows the next time it is drawn.
+  /// Returns false and draws nothing when a fill has more vertices than its
+  /// overlaps can be resolved for.
+  bool drawCanvasPath(
+    CanvasPath path,
+    ui.Color color, {
+    double? strokeWidth,
+    ui.StrokeJoin join = ui.StrokeJoin.miter,
+    ui.StrokeCap cap = ui.StrokeCap.butt,
+    double miterLimit = 4,
+    bool raster = false,
+    bool smoothEdges = false,
+    CanvasGradient? gradient,
+  }) {
+    var drawn = _drawnCanvasPaths[path];
+    if (drawn == null || drawn.version != path.version) {
+      drawn = _drawnCanvasPaths[path] = _DrawnPath(path.contours, path.version);
+    }
+    return _drawContours(
+      path,
+      drawn,
+      path.fillType == ui.PathFillType.evenOdd,
+      color,
+      strokeWidth,
+      join,
+      cap,
+      miterLimit,
+      raster,
+      smoothEdges,
+      gradient,
+    );
+  }
+
+  static final Expando<_DrawnPath> _drawnCanvasPaths = Expando(
+    'DrawList2D canvas paths',
+  );
+
+  // Draws [drawn]'s contours, cached against [path] (a ui.Path or a
+  // CanvasPath) in the atlases.
+  bool _drawContours(
+    Object path,
+    _DrawnPath drawn,
+    bool evenOdd,
+    ui.Color color,
+    double? strokeWidth,
+    ui.StrokeJoin join,
+    ui.StrokeCap cap,
+    double miterLimit,
+    bool raster,
+    bool smoothEdges,
+    CanvasGradient? gradient,
+  ) {
+    final contours = drawn.contours!;
+    // Flutter's display list draws a filled rect path (or a stroked and
+    // closed one) as a rect and a two-point path as a line, whatever the
+    // paint (DisplayListBuilder::DrawPath).
+    if (gradient == null && !raster && !drawn.hidesContours) {
+      final (rect, closed, line) = drawn.simpleShape;
+      if (rect != null && (strokeWidth == null || closed)) {
+        drawRect(
+          rect,
+          color,
+          antiAlias: true,
+          strokeWidth: strokeWidth,
+          join: switch (join) {
+            ui.StrokeJoin.miter => CanvasStrokeJoin.miter,
+            ui.StrokeJoin.bevel => CanvasStrokeJoin.bevel,
+            ui.StrokeJoin.round => CanvasStrokeJoin.round,
+          },
+          miterLimit: miterLimit,
+        );
+        return true;
+      }
+      if (line != null) {
+        drawLine(line.$1, line.$2, color, width: strokeWidth ?? 0, cap: cap);
+        return true;
+      }
+    }
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
@@ -711,9 +1207,11 @@ final class DrawList2D {
         .pow(2, (math.log(basis) / math.ln2).ceilToDouble())
         .toDouble();
     if (raster &&
+        gradient == null &&
         _drawRasterPath(
           path,
           drawn,
+          evenOdd,
           color,
           bucket,
           basis,
@@ -725,7 +1223,6 @@ final class DrawList2D {
       return true;
     }
     if (strokeWidth == null) {
-      final evenOdd = path.fillType == ui.PathFillType.evenOdd;
       if (drawn.fillScale != bucket || drawn.fillEvenOdd != evenOdd) {
         drawn
           ..fillScale = bucket
@@ -737,6 +1234,19 @@ final class DrawList2D {
       final fill = drawn.fill;
       if (fill == null) return false;
       for (var i = 0; i < fill.vertices.length; i++) {
+        if (gradient != null) {
+          _gradientTriangles(
+            fill.vertices[i],
+            fill.triangles[i],
+            null,
+            gradient,
+            color.r,
+            color.g,
+            color.b,
+            color.a,
+          );
+          continue;
+        }
         drawTrianglesComponents(
           fill.vertices[i],
           fill.triangles[i],
@@ -766,6 +1276,22 @@ final class DrawList2D {
         );
     }
     final alpha = color.a * strokeAlphaCoverage(strokeWidth, basis);
+    if (gradient != null) {
+      // TODO(draw-list-path-gradient): blend a translucent gradient stroke
+      // once per sample where it overlaps itself, as solid ones do; shape
+      // records take no overdraw depth yet.
+      _gradientTriangles(
+        drawn.stroke!,
+        null,
+        drawn.stroke!.length ~/ 2,
+        gradient,
+        color.r,
+        color.g,
+        color.b,
+        alpha,
+      );
+      return true;
+    }
     final preventOverdraw = alpha < 1 && canPreventOverdraw;
     drawTriangleStripComponents(
       drawn.stroke!,
@@ -776,6 +1302,94 @@ final class DrawList2D {
       preventOverdraw: preventOverdraw,
     );
     return true;
+  }
+
+  // Writes gradient triangle records for the (x, y) pairs [xy] in list
+  // coordinates: the index triples [triangles], or a triangle strip of
+  // [stripCount] points when they are null (skipping triangles without
+  // area). A gradient that keeps its own frame has the corners mapped into
+  // it and the frame folded into the record's.
+  void _gradientTriangles(
+    Float64List xy,
+    Int32List? triangles,
+    int? stripCount,
+    CanvasGradient gradient,
+    double r,
+    double g,
+    double b,
+    double a,
+  ) {
+    final s = _stack;
+    final o = _o;
+    var ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
+    var tx = s[o + 4], ty = s[o + 5];
+    final frame = gradient.geometry.frame;
+    // The map from list coordinates into the gradient's space.
+    var ia = 1.0, ib = 0.0, ic = 0.0, id = 1.0, ix = 0.0, iy = 0.0;
+    if (frame != null) {
+      final fa = frame[0], fb = frame[1], fc = frame[2], fd = frame[3];
+      final fx = frame[4], fy = frame[5];
+      final det = fa * fd - fb * fc;
+      if (det == 0) return;
+      ia = fd / det;
+      ib = -fb / det;
+      ic = -fc / det;
+      id = fa / det;
+      ix = -(ia * fx + ic * fy);
+      iy = -(ib * fx + id * fy);
+      // The record maps gradient space to layer space through the frame.
+      final na = ta * fa + tc * fb, nb = tb * fa + td * fb;
+      final nc = ta * fc + tc * fd, nd = tb * fc + td * fd;
+      final nx = ta * fx + tc * fy + tx, ny = tb * fx + td * fy + ty;
+      (ta, tb, tc, td, tx, ty) = (na, nb, nc, nd, nx, ny);
+    }
+    final hasScissor = s[o + 6] <= s[o + 8];
+    final cr = r * s[o + 10], cg = g * s[o + 11];
+    final cb = b * s[o + 12], ca = a * s[o + 13];
+    void add(int p0, int p1, int p2) {
+      final x0 = xy[p0], y0 = xy[p0 + 1];
+      final x1 = xy[p1], y1 = xy[p1 + 1];
+      final x2 = xy[p2], y2 = xy[p2 + 1];
+      _target.addGradientTriangle(
+        blendMode: _blendMode,
+        hasScissor: hasScissor,
+        scissorLeft: s[o + 6],
+        scissorTop: s[o + 7],
+        scissorRight: s[o + 8],
+        scissorBottom: s[o + 9],
+        axX: ta,
+        axY: tb,
+        ayX: tc,
+        ayY: td,
+        originX: tx,
+        originY: ty,
+        x0: ia * x0 + ic * y0 + ix,
+        y0: ib * x0 + id * y0 + iy,
+        x1: ia * x1 + ic * y1 + ix,
+        y1: ib * x1 + id * y1 + iy,
+        x2: ia * x2 + ic * y2 + ix,
+        y2: ib * x2 + id * y2 + iy,
+        gradient: gradient,
+        r: cr,
+        g: cg,
+        b: cb,
+        a: ca,
+      );
+    }
+
+    if (triangles != null) {
+      for (var i = 0; i + 2 < triangles.length; i += 3) {
+        add(triangles[i] * 2, triangles[i + 1] * 2, triangles[i + 2] * 2);
+      }
+      return;
+    }
+    for (var i = 0; i + 2 < stripCount!; i++) {
+      final p0 = i * 2, p1 = p0 + 2, p2 = p0 + 4;
+      final area =
+          (xy[p1] - xy[p0]) * (xy[p2 + 1] - xy[p0 + 1]) -
+          (xy[p1 + 1] - xy[p0 + 1]) * (xy[p2] - xy[p0]);
+      if (area != 0) add(p0, p1, p2);
+    }
   }
 
   // Adds ramps outside each ring of [xy] starting at [starts]. Resolved rings
@@ -853,7 +1467,7 @@ final class DrawList2D {
       }
       for (var i = 0; i < points; i++) {
         final j = (i + 1) % points;
-        records.add(
+        _target.add(
           texture: null,
           filter: CanvasFilter.linear,
           blendMode: _blendMode,
@@ -885,8 +1499,9 @@ final class DrawList2D {
   // Draws [drawn]'s path from the raster atlas at [bucket], filled or
   // stroked. Returns false when it does not fit a page.
   bool _drawRasterPath(
-    ui.Path path,
+    Object path,
     _DrawnPath drawn,
+    bool evenOddFill,
     ui.Color color,
     double bucket,
     double basis,
@@ -896,12 +1511,14 @@ final class DrawList2D {
     double miterLimit,
   ) {
     final contours = drawn.contours!;
-    final evenOdd =
-        strokeWidth == null && path.fillType == ui.PathFillType.evenOdd;
+    final evenOdd = strokeWidth == null && evenOddFill;
     final width = strokeWidth == null
         ? 0.0
         : math.max(strokeWidth, kMinStrokePixels / basis);
-    final key = strokeWidth == null ? 'fill' : (width, join, cap, miterLimit);
+    final key = (
+      drawn.version,
+      strokeWidth == null ? 'fill' : (width, join, cap, miterLimit),
+    );
     List<Float64List> outline() => strokeWidth == null
         ? [for (final c in contours) flattenContour(c, bucket)]
         : _stripTriangles(
@@ -1016,7 +1633,7 @@ final class DrawList2D {
       final p0 = triangles[i] * 2;
       final p1 = triangles[i + 1] * 2;
       final p2 = triangles[i + 2] * 2;
-      records.add(
+      _target.add(
         texture: null,
         filter: CanvasFilter.linear,
         blendMode: _blendMode,
@@ -1089,7 +1706,7 @@ final class DrawList2D {
           (xy[p1 + 1] - xy[p0 + 1]) * (xy[p2] - xy[p0]);
       if (area == 0) continue;
       written++;
-      records.add(
+      _target.add(
         texture: null,
         filter: CanvasFilter.linear,
         blendMode: _blendMode,
@@ -1250,7 +1867,7 @@ final class DrawList2D {
         }
         final glyph = CurveGlyphCache.instance.glyph(face, run.glyphs[i]);
         if (glyph == null) continue;
-        records.addGlyph(
+        _target.addGlyph(
           blendMode: _blendMode,
           hasScissor: hasScissor,
           scissorLeft: s[o + 6],
@@ -1318,7 +1935,7 @@ final class DrawList2D {
     final fg = channel(color?.g, 8);
     final fb = channel(color?.b, 0);
     final fa = color?.a ?? ((argb >> 24) & 0xff) / 255;
-    records.addGlyph(
+    _target.addGlyph(
       blendMode: _blendMode,
       hasScissor: hasScissor,
       scissorLeft: s[o + 6],
@@ -1386,7 +2003,7 @@ final class DrawList2D {
     final s = _stack;
     final o = _o;
     const page = kBitmapPageSize;
-    records.add(
+    _target.add(
       texture: glyph.page.texture,
       filter: CanvasFilter.linear,
       blendMode: _blendMode,
@@ -1480,7 +2097,7 @@ final class DrawList2D {
     final s = _stack;
     final o = _o;
     const page = kAtlasPageSize;
-    records.add(
+    _target.add(
       texture: glyph.page.texture,
       filter: CanvasFilter.nearest,
       blendMode: _blendMode,
@@ -1576,7 +2193,7 @@ final class DrawList2D {
         cg *= ((argb >> 8) & 0xFF) / 255.0;
         cb *= (argb & 0xFF) / 255.0;
       }
-      records.add(
+      _target.add(
         texture: texture,
         filter: filter,
         blendMode: _blendMode,
@@ -1732,7 +2349,7 @@ final class DrawList2D {
       gradient == null ||
           (shapeA == 1 && shapeB == 0 && shapeC == 0 && shapeD == 1),
     );
-    records.addShape(
+    _target.addShape(
       flags: flags,
       gradient: gradient,
       extra: extra,
@@ -1792,7 +2409,7 @@ final class DrawList2D {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
-    records.add(
+    _target.add(
       texture: texture,
       filter: filter,
       blendMode: _blendMode,
@@ -1841,9 +2458,40 @@ List<Float64List> _stripTriangles(Float64List strip) {
 
 // A path's recovered geometry and its last tessellations, kept by identity.
 final class _DrawnPath {
-  _DrawnPath(this.contours);
+  _DrawnPath(this.contours, this.version);
 
   final List<PathContour>? contours;
+
+  // The CanvasPath version the contours are of, 0 for a dart:ui path.
+  final int version;
+
+  // Whether a dart:ui path holds contours its metrics skip, so it is none
+  // of the simple shapes.
+  bool hidesContours = false;
+
+  // The rect the contours trace and whether it closes, or the line.
+  late final (ui.Rect?, bool, (ui.Offset, ui.Offset)?) simpleShape = () {
+    final c = contours;
+    if (c == null || c.length != 1 || !c.single.isPolygon) {
+      return (null, false, null);
+    }
+    final contour = c.single;
+    var points = contour.points;
+    // A closed contour ending on its start traces the same polygon.
+    final n = points.length;
+    if (contour.closed &&
+        n >= 4 &&
+        points[n - 2] == points[0] &&
+        points[n - 1] == points[1]) {
+      points = Float64List.sublistView(points, 0, n - 2);
+    }
+    final polygons = [points];
+    return (
+      rectOfPolygons(polygons),
+      contour.closed,
+      contour.closed ? null : lineOfPolygons(polygons),
+    );
+  }();
   double fillScale = double.nan;
   bool fillEvenOdd = false;
   ({
@@ -1855,4 +2503,132 @@ final class _DrawnPath {
   fill;
   Object? strokeKey;
   Float64List? stroke;
+}
+
+// A path clip raised in [target]'s stencil at save [depth], with the fill
+// and the state (transform, scissor, tint) it was raised under.
+final class _Clip {
+  _Clip(this.depth, this.target, this.vertices, this.triangles, this.state);
+
+  final int depth;
+  final QuadRecordList target;
+  final List<Float64List> vertices;
+  final List<Int32List> triangles;
+  final Float64List state;
+}
+
+// A layer opened at save [depth], drawing into [records].
+final class _Layer {
+  _Layer(
+    this.depth,
+    this.records,
+    this.bounds,
+    this.opacity,
+    this.blendMode,
+    this.alphaFromLuminance,
+  );
+
+  final int depth;
+  final QuadRecordList records;
+  final ui.Rect? bounds;
+  final double opacity;
+  final ui.BlendMode blendMode;
+  final bool alphaFromLuminance;
+}
+
+// A layer's rendered pixels, where and at what scale, and the records it
+// was rendered from.
+final class _RenderedLayer {
+  _RenderedLayer(
+    this.target,
+    this.originX,
+    this.originY,
+    this.scale,
+    this.snapshot,
+  );
+
+  final LayerTarget target;
+  final double originX;
+  final double originY;
+  final double scale;
+  final _LayerSnapshot snapshot;
+}
+
+// A copy of a layer's records and run state, to tell whether a later
+// layer draws the same.
+final class _LayerSnapshot {
+  _LayerSnapshot(this.data, this.runs);
+
+  final Float32List data;
+  final List<_RunState> runs;
+
+  bool matches(QuadRecordList list) {
+    if (list.slotCount * kQuadRecordFloats != data.length ||
+        list.runCount != runs.length) {
+      return false;
+    }
+    final d = list.data;
+    for (var i = 0; i < data.length; i++) {
+      if (d[i] != data[i]) return false;
+    }
+    for (var r = 0; r < runs.length; r++) {
+      if (!runs[r].matches(list.run(r))) return false;
+    }
+    return true;
+  }
+}
+
+final class _RunState {
+  _RunState.of(CanvasRun run)
+    : kind = run.kind,
+      texture = run.texture,
+      dataPage = run.dataPage,
+      filter = run.filter,
+      blendMode = run.blendMode,
+      preventOverdraw = run.preventOverdraw,
+      clipLevel = run.clipLevel,
+      clipWrite = run.clipWrite,
+      scissor = run.hasScissor
+          ? (
+              run.scissorLeft,
+              run.scissorTop,
+              run.scissorRight,
+              run.scissorBottom,
+            )
+          : null,
+      start = run.start,
+      count = run.count;
+
+  final CanvasRecordKind kind;
+  final gpu.Texture? texture;
+  final Object? dataPage;
+  final CanvasFilter filter;
+  final ui.BlendMode blendMode;
+  final bool preventOverdraw;
+  final int clipLevel;
+  final int clipWrite;
+  final (double, double, double, double)? scissor;
+  final int start;
+  final int count;
+
+  bool matches(CanvasRun run) =>
+      run.kind == kind &&
+      identical(run.texture, texture) &&
+      identical(run.dataPage, dataPage) &&
+      run.filter == filter &&
+      run.blendMode == blendMode &&
+      run.preventOverdraw == preventOverdraw &&
+      run.clipLevel == clipLevel &&
+      run.clipWrite == clipWrite &&
+      run.start == start &&
+      run.count == count &&
+      (run.hasScissor
+          ? scissor ==
+                (
+                  run.scissorLeft,
+                  run.scissorTop,
+                  run.scissorRight,
+                  run.scissorBottom,
+                )
+          : scissor == null);
 }

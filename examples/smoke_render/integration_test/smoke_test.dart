@@ -3737,6 +3737,190 @@ void main() {
     expect(mismatches, isEmpty, reason: mismatches.join('; '));
   });
 
+  // A focal gradient path, a path clip, a translucent layer over shapes that
+  // overlap, and a luminance mask, drawn by a DrawList2D in a screen layer.
+  // Runs alone with SMOKE_ONLY=canvas_layers.
+  testWidgets('2D paths take gradients, clips, layers and masks', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_layers')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(canvas: true);
+
+    const white = Color(0xFFFFFFFF);
+    const blue = Color(0xFF2050E0);
+    const red = Color(0xFFE03020);
+    const green = Color(0xFF20C040);
+    CanvasPath rect(double l, double t, double r, double b) => CanvasPath()
+      ..moveTo(l, t)
+      ..lineTo(r, t)
+      ..lineTo(r, b)
+      ..lineTo(l, b)
+      ..close();
+    // A circle of four cubic quarters.
+    CanvasPath circle(double cx, double cy, double r) {
+      const k = 0.5522847498;
+      return CanvasPath()
+        ..moveTo(cx + r, cy)
+        ..cubicTo(cx + r, cy + k * r, cx + k * r, cy + r, cx, cy + r)
+        ..cubicTo(cx - k * r, cy + r, cx - r, cy + k * r, cx - r, cy)
+        ..cubicTo(cx - r, cy - k * r, cx - k * r, cy - r, cx, cy - r)
+        ..cubicTo(cx + k * r, cy - r, cx + r, cy - k * r, cx + r, cy)
+        ..close();
+    }
+
+    final gradient = CanvasGradient.radial(const Offset(-60, -60), 50, [
+      white,
+      blue,
+    ], focal: const Offset(-95, -95));
+    void draw(DrawList2D list) {
+      // Top left: the focal gradient.
+      list.drawCanvasPath(
+        rect(-110, -110, -10, -10),
+        white,
+        gradient: gradient,
+      );
+      // Top right: a red square clipped to a circle.
+      list
+        ..save()
+        ..clipCanvasPath(circle(60, -60, 40))
+        ..drawRect(const Rect.fromLTRB(10, -110, 110, -10), red)
+        ..restore();
+      // Bottom left: overlapping green squares at half opacity as a group.
+      list
+        ..saveLayer(opacity: 0.5)
+        ..drawRect(const Rect.fromLTRB(-110, 10, -40, 80), green)
+        ..drawRect(const Rect.fromLTRB(-80, 40, -10, 110), green)
+        ..restore();
+      // Bottom right: blue masked by black on the left, white on the right.
+      list
+        ..saveLayer()
+        ..drawRect(const Rect.fromLTRB(10, 10, 110, 110), blue)
+        ..saveLayer(blendMode: BlendMode.dstIn, alphaFromLuminance: true)
+        ..drawRect(
+          const Rect.fromLTRB(10, 10, 60, 110),
+          const Color(0xFF000000),
+        )
+        ..drawRect(const Rect.fromLTRB(60, 10, 110, 110), white)
+        ..restore()
+        ..restore();
+    }
+
+    final scene = Scene()
+      ..environment = EnvironmentMap.empty()
+      ..toneMapping = ToneMappingMode.linear;
+    scene.add(
+      Node2D()
+        ..addComponent(Camera2D())
+        ..add(
+          Node2D()
+            ..addComponent(CanvasLayer(followFactor: 0))
+            ..add(Node2D()..addComponent(DrawList2DComponent(onDraw: draw))),
+        ),
+    );
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: Center(
+            child: RepaintBoundary(
+              key: boundaryKey,
+              child: SizedBox(
+                width: kSmokeSize.toDouble(),
+                height: kSmokeSize.toDouble(),
+                child: SceneView(scene),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    await _settleGpu();
+    var paced = false;
+    for (var i = 0; i < (isAndroid ? 2 : 10); i++) {
+      paced = await _pumpSettled(
+        tester,
+        scene,
+        const Duration(milliseconds: 50),
+      );
+    }
+    await _capturableFrame(
+      tester,
+      scene,
+      const Duration(milliseconds: 50),
+      paced,
+      null,
+    );
+    final boundary =
+        boundaryKey.currentContext!.findRenderObject() as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 1.0);
+    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final width = image.width, height = image.height;
+    image.dispose();
+
+    // The pixel at list point (x, y), logical pixels from the center.
+    List<int> at(double x, double y) {
+      final o =
+          ((height / 2 + y).floor() * width + (width / 2 + x).floor()) * 4;
+      return [for (var k = 0; k < 3; k++) rgba.getUint8(o + k)];
+    }
+
+    double distance(List<int> a, Color b) {
+      var d = 0.0;
+      for (var k = 0; k < 3; k++) {
+        final e = a[k] - [b.r, b.g, b.b][k] * 255;
+        d += e * e;
+      }
+      return math.sqrt(d);
+    }
+
+    final clear = [for (var k = 0; k < 3; k++) rgba.getUint8(k)];
+    bool isClear(List<int> p) => [
+      for (var k = 0; k < 3; k++) (p[k] - clear[k]).abs(),
+    ].every((e) => e <= 8);
+    final mismatches = <String>[];
+    // Near the focal point the gradient starts white, by the far corner it
+    // has reached blue.
+    final nearFocal = at(-94, -94), farCorner = at(-14, -14);
+    if (distance(nearFocal, white) > distance(nearFocal, blue)) {
+      mismatches.add('focal point reads $nearFocal');
+    }
+    if (distance(farCorner, blue) > 40) {
+      mismatches.add('far corner reads $farCorner');
+    }
+    final clipped = at(60, -60), cut = at(16, -104);
+    if (distance(clipped, red) > 24) mismatches.add('clip inside $clipped');
+    if (!isClear(cut)) mismatches.add('clip corner $cut');
+    // One green square alone and both overlapping read the same.
+    final single = at(-100, 20), overlap = at(-60, 60);
+    final grouped = [
+      for (var k = 0; k < 3; k++) (single[k] - overlap[k]).abs(),
+    ].every((e) => e <= 6);
+    if (!grouped) mismatches.add('group $single against overlap $overlap');
+    if (isClear(single)) mismatches.add('group missing');
+    final masked = at(35, 60), kept = at(85, 60);
+    if (!isClear(masked)) mismatches.add('mask black side $masked');
+    if (distance(kept, blue) > 24) mismatches.add('mask white side $kept');
+    debugPrint(
+      'SMOKE canvas_layers: focal $nearFocal, corner $farCorner, clip '
+      '$clipped/$cut, group $single/$overlap, mask $masked/$kept '
+      'mismatches=${mismatches.length}',
+    );
+    expect(mismatches, isEmpty, reason: mismatches.join('; '));
+  });
+
   // A superellipse whose corners differ fills a quadrant a shape, each
   // shading only its own pixels: no holes along the borders between them,
   // a sharp corner stays square, and a round one cuts its corner away.

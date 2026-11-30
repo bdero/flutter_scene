@@ -122,7 +122,7 @@ final class CoverageAtlas {
   /// under [evenOdd] or non-zero. Null when it does not fit a page. It
   /// accumulates at the next [flush].
   CoveragePath? lookup(
-    ui.Path path,
+    Object path,
     Object key,
     double scale,
     List<Float64List> Function() outline, {
@@ -257,8 +257,9 @@ final class CoverageAtlas {
 
   /// Starts a new frame and accumulates the paths queued since the last
   /// call. Call before opening a render pass that draws them.
-  void flush() {
-    _frame++;
+  /// With [newFrame] false, it stays within the current frame.
+  void flush({bool newFrame = true}) {
+    if (newFrame) _frame++;
     final library = loadedCanvasShaderLibrary;
     if (library == null) return;
     for (final page in _pages) {

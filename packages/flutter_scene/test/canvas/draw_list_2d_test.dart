@@ -98,7 +98,7 @@ void main() {
     expect(_record(list, 1)[15], 1);
   });
 
-  test('nested clips intersect and rotated clips are refused', () {
+  test('nested clips intersect and rotated clips take the stencil', () {
     final list = DrawList2D();
     expect(list.clipRect(const ui.Rect.fromLTRB(0, 0, 100, 100)), isTrue);
     expect(list.clipRect(const ui.Rect.fromLTRB(50, -10, 200, 60)), isTrue);
@@ -112,9 +112,10 @@ void main() {
       [50, 0, 100, 60],
     );
 
-    list.rotate(0.3);
-    expect(list.isAxisAligned, isFalse);
-    expect(list.clipRect(const ui.Rect.fromLTRB(0, 0, 10, 10)), isFalse);
+    final turned = DrawList2D()..rotate(0.3);
+    expect(turned.isAxisAligned, isFalse);
+    expect(turned.clipRect(const ui.Rect.fromLTRB(0, 0, 10, 10)), isTrue);
+    expect(turned.records.needsStencil, isTrue);
 
     // A quarter turn keeps rects axis-aligned.
     list

@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -15,32 +16,42 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 ///
 /// {@category 2D}
 final class CanvasGradient {
-  /// A gradient along the line from [from] to [to].
+  /// A gradient along the line from [from] to [to], placed by [transform]
+  /// when given (a column-major 4x4 matrix, as `dart:ui` gradients take).
   CanvasGradient.linear(
     ui.Offset from,
     ui.Offset to,
     List<ui.Color> colors, {
     List<double>? stops,
     this.tileMode = ui.TileMode.clamp,
+    Float64List? transform,
   }) : radial = false,
        a = from,
        b = to,
        radius = 0,
+       focal = null,
+       transform = transform == null ? null : Float64List.fromList(transform),
        colors = List.unmodifiable(colors),
        stops = stops == null ? null : List.unmodifiable(stops) {
     _check();
   }
 
-  /// A gradient out from [center] to [radius].
+  /// A gradient out from [center] to [radius], placed by [transform] when
+  /// given. With a [focal] point other than the center, it is the two-point
+  /// conical gradient `dart:ui` draws: circles growing from nothing at the
+  /// focal point to [radius] at the center.
   CanvasGradient.radial(
     ui.Offset center,
     this.radius,
     List<ui.Color> colors, {
     List<double>? stops,
     this.tileMode = ui.TileMode.clamp,
+    this.focal,
+    Float64List? transform,
   }) : radial = true,
        a = center,
        b = center,
+       transform = transform == null ? null : Float64List.fromList(transform),
        colors = List.unmodifiable(colors),
        stops = stops == null ? null : List.unmodifiable(stops) {
     _check();
@@ -67,6 +78,16 @@ final class CanvasGradient {
 
   /// What lies beyond the gradient's ends.
   final ui.TileMode tileMode;
+
+  /// A radial gradient's focal point, or null for its center.
+  final ui.Offset? focal;
+
+  /// The column-major 4x4 matrix placing the gradient, or null.
+  final Float64List? transform;
+
+  /// The geometry the shaders read.
+  @internal
+  late final GradientGeometry geometry = GradientGeometry._of(this);
 
   void _check() {
     if (colors.length < 2) {
@@ -119,6 +140,130 @@ final class CanvasGradient {
 /// Rows unused for a few frames are given to new ramps once the texture is
 /// full, and it grows when every row is in use. A list holding a row that was
 /// given away re-bakes it (see [QuadRecordList.refreshGradients]).
+/// A gradient's geometry as the shaders take it: a kind and points in a
+/// gradient space that [frame] maps to the list's coordinates.
+///
+/// A transform folds into the points where the result is the same
+/// gradient (any transform of a linear one, and a radial one turned,
+/// moved or scaled evenly), leaving no frame. Otherwise the points stay in
+/// the gradient's own space and drawing maps through the frame.
+@internal
+final class GradientGeometry {
+  GradientGeometry._(
+    this.kind,
+    this.x0,
+    this.y0,
+    this.x1,
+    this.y1,
+    this.focalX,
+    this.focalY,
+    this.frame,
+  );
+
+  factory GradientGeometry._of(CanvasGradient g) {
+    final m = g.transform;
+    // The affine part, x' = a x + c y + tx and y' = b x + d y + ty.
+    final a = m?[0] ?? 1, b = m?[1] ?? 0, c = m?[4] ?? 0, d = m?[5] ?? 1;
+    final tx = m?[12] ?? 0, ty = m?[13] ?? 0;
+    (double, double) map(double x, double y) =>
+        (a * x + c * y + tx, b * x + d * y + ty);
+    final identity = a == 1 && b == 0 && c == 0 && d == 1 && tx == 0 && ty == 0;
+    final det = a * d - b * c;
+    final focal = g.focal;
+    final focused = g.radial && focal != null && focal != g.a;
+    final kind = !g.radial ? 1 : (focused ? 3 : 2);
+    if (identity) {
+      return GradientGeometry._(
+        kind,
+        g.a.dx,
+        g.a.dy,
+        g.radial ? g.radius : g.b.dx,
+        g.b.dy,
+        focal?.dx ?? 0,
+        focal?.dy ?? 0,
+        null,
+      );
+    }
+    if (!g.radial && det != 0) {
+      // The gradient's t is an affine function of the point, n . p + k, so
+      // it is the linear gradient starting where t is 0 and running 1 / |n|
+      // along n.
+      final ex = g.b.dx - g.a.dx, ey = g.b.dy - g.a.dy;
+      final e2 = ex * ex + ey * ey;
+      if (e2 > 0) {
+        // The inverse transform, p = M p' + v.
+        final ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
+        final vx = -(ia * tx + ic * ty), vy = -(ib * tx + id * ty);
+        final nx = (ia * ex + ib * ey) / e2, ny = (ic * ex + id * ey) / e2;
+        final k = ((vx - g.a.dx) * ex + (vy - g.a.dy) * ey) / e2;
+        final n2 = nx * nx + ny * ny;
+        if (n2 > 0) {
+          final sx = -k * nx / n2, sy = -k * ny / n2;
+          return GradientGeometry._(
+            1,
+            sx,
+            sy,
+            sx + nx / n2,
+            sy + ny / n2,
+            0,
+            0,
+            null,
+          );
+        }
+      }
+    }
+    // A turn, move and even scale, possibly mirrored, keeps circles round.
+    final similar = (a == d && b == -c) || (a == -d && b == c);
+    if (g.radial && similar && det != 0) {
+      final (cx, cy) = map(g.a.dx, g.a.dy);
+      final (fx, fy) = focal == null ? (cx, cy) : map(focal.dx, focal.dy);
+      return GradientGeometry._(
+        kind,
+        cx,
+        cy,
+        g.radius * math.sqrt(a * a + b * b),
+        cy,
+        fx,
+        fy,
+        null,
+      );
+    }
+    return GradientGeometry._(
+      kind,
+      g.a.dx,
+      g.a.dy,
+      g.radial ? g.radius : g.b.dx,
+      g.b.dy,
+      focal?.dx ?? 0,
+      focal?.dy ?? 0,
+      Float64List.fromList([a, b, c, d, tx, ty]),
+    );
+  }
+
+  /// 1 linear, 2 radial, 3 radial with a focal point.
+  final int kind;
+
+  /// A linear gradient's start, or a radial one's center.
+  final double x0, y0;
+
+  /// A linear gradient's end x, or a radial one's radius.
+  final double x1;
+
+  /// A linear gradient's end y.
+  final double y1;
+
+  /// A focal gradient's focal point.
+  final double focalX, focalY;
+
+  /// The affine map (a, b, c, d, tx, ty) from gradient space to the list's
+  /// coordinates, or null when the points are in the list's coordinates.
+  final Float64List? frame;
+
+  /// Whether an analytic shape can take the gradient, which it evaluates in
+  /// its own coordinates and with no focal point.
+  bool get fitsShapes => frame == null && kind != 3;
+}
+
 @internal
 final class GradientRamps {
   GradientRamps._();
@@ -239,8 +384,9 @@ final class GradientRamps {
 
   /// Starts a new frame and uploads ramps baked since the last call. Call
   /// before opening a render pass that draws them.
-  void flush() {
-    tick();
+  /// With [newFrame] false, it stays within the current frame.
+  void flush({bool newFrame = true}) {
+    if (newFrame) tick();
     if (!_dirty) return;
     _dirty = false;
     var texture = _texture;

@@ -72,9 +72,13 @@ class DrawList2DComponent extends CanvasDrawable {
   @override
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
     if (_stale || !_retained) {
-      _list.reset();
+      _list
+        ..reset()
+        ..layerPixelRatio =
+            ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio;
       draw(_list);
-      _stale = false;
+      // A layer drawn before the 2D shaders loaded records again.
+      _stale = _list.provisional;
     }
     final k = 1 / _ppu;
     final m = toLayer.storage;

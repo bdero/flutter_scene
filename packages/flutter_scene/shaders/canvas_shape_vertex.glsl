@@ -35,7 +35,8 @@ in vec4 i_origin; // xy the origin in layer units, z flags (bit 0: round caps
                   // superellipse quadrant's index), w shape type
 in vec4 i_color;  // straight-alpha RGBA
 in vec4 i_shape;  // xy the center, zw the half extents, local units
-in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top left
+in vec4 i_radii;  // corner radii, bottom right, top right, bottom left, top
+                  // left; a gradient triangle's third corner and focal point
 in vec4 i_stroke; // x width, y join, z stroked, w pixel minimum mode; a
                   // superellipse quadrant's splits instead
 in vec4 i_gradient; // x kind (0 none, 1 linear, 2 radial), y ramp row, z
@@ -91,8 +92,9 @@ vec4 CanvasShapeVertex() {
   vec2 half_size = i_shape.zw;
   vec4 color = i_color;
   // A superellipse quadrant has no stroke or pixel minimum, its splits
-  // riding there.
-  bool quadrant_shape = i_origin.w > 5.5;
+  // riding there. A gradient triangle has neither either.
+  bool quadrant_shape = i_origin.w > 5.5 && i_origin.w < 6.5;
+  bool triangle = i_origin.w > 6.5;
   // Rect::ExpandToMinTransformedSize, with the alpha scaled by the area ratio
   // unless the record keeps it (hairline lines).
   float pixel_minimum = quadrant_shape ? 0.0 : i_stroke.w;
@@ -121,7 +123,16 @@ vec4 CanvasShapeVertex() {
     // which one a pixel on a border between them belongs to.
     local = (corner * 2.0 - 1.0) * half_size;
   }
-  vec2 layer = axes * (i_shape.xy + local) + i_origin.xy;
+  vec2 shape_point = i_shape.xy + local;
+  if (triangle) {
+    // A gradient triangle places its own corners, in the gradient's space,
+    // the fourth repeating the third.
+    shape_point = corner.y > 0.5   ? i_radii.xy
+                  : corner.x > 0.5 ? i_shape.zw
+                                   : i_shape.xy;
+    local = shape_point;
+  }
+  vec2 layer = axes * shape_point + i_origin.xy;
   gl_Position = shape_info.view_transform * vec4(layer, 0.0, 1.0);
   // A shape that maps to a line or a point covers nothing.
   if (det == 0.0) {
@@ -136,7 +147,7 @@ vec4 CanvasShapeVertex() {
   // An analytic circle takes the local size of a pixel along the most
   // stretched axis (one over the transform's largest basis length), which
   // sizes the geometry the engine tessellates around it.
-  if (i_origin.w > 4.5 && !quadrant_shape) {
+  if (i_origin.w > 4.5 && i_origin.w < 5.5) {
     v_radii.x = 1.0 / max(length(basis_x), length(basis_y));
   }
   v_stroke = i_stroke;
@@ -144,7 +155,8 @@ vec4 CanvasShapeVertex() {
   v_scene = shape_info.viewport.w;
   v_gradient = i_gradient;
   // Gradient points move to the center; a superellipse's corner circle
-  // centers ride here as they are.
+  // centers ride here as they are, and a gradient triangle's position is
+  // already in the gradient's space.
   v_gradient_points =
       i_origin.w > 3.5
           ? i_gradient_points
@@ -153,5 +165,5 @@ vec4 CanvasShapeVertex() {
                                          step(1.5, i_gradient.x)));
   v_cutout = shape_info.cutout.x;
   v_view_depth = dot(shape_info.depth_row, vec4(layer, 0.0, 1.0));
-  return vec4(layer, i_shape.xy + local);
+  return vec4(layer, shape_point);
 }

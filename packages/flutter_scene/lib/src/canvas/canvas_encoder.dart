@@ -417,16 +417,17 @@ final class CanvasEncoder {
     );
   }
 
-  /// Uploads glyphs added to the text caches since the last call. Call
-  /// before opening the render pass that encodes records drawing text,
-  /// since an upload can submit work of its own.
-  static void prepare() {
-    GradientRamps.instance.flush();
-    PathAtlas.instance.flush();
-    CoverageAtlas.instance.flush();
-    GlyphAtlas.instance.flush();
-    CurveGlyphCache.instance.flush();
-    BitmapGlyphCache.instance.flush();
+  /// Uploads glyphs, path rasters and gradient ramps added since the last
+  /// call. Call before opening the render pass that encodes records drawing
+  /// them, since an upload can submit work of its own. [newFrame] false
+  /// uploads without counting a frame of use, for work within a frame.
+  static void prepare({bool newFrame = true}) {
+    GradientRamps.instance.flush(newFrame: newFrame);
+    PathAtlas.instance.flush(newFrame: newFrame);
+    CoverageAtlas.instance.flush(newFrame: newFrame);
+    GlyphAtlas.instance.flush(newFrame: newFrame);
+    CurveGlyphCache.instance.flush(newFrame: newFrame);
+    BitmapGlyphCache.instance.flush(newFrame: newFrame);
   }
 
   final Float32List _viewScratch = Float32List(24);

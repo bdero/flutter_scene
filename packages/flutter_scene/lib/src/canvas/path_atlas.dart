@@ -120,7 +120,7 @@ final class PathAtlas {
   /// stroke), from the polygons [outline] gives in path units, filled under
   /// [evenOdd] or non-zero. Null when it does not fit a page.
   AtlasPath? lookup(
-    ui.Path path,
+    Object path,
     Object key,
     double scale,
     List<Float64List> Function() outline, {
@@ -230,8 +230,9 @@ final class PathAtlas {
   /// Starts a new frame and uploads what was rasterized since the last
   /// call, in one submission. Call before opening a render pass that draws
   /// them.
-  void flush() {
-    _frame++;
+  /// With [newFrame] false, it stays within the current frame.
+  void flush({bool newFrame = true}) {
+    if (newFrame) _frame++;
     uploadPages([
       for (final page in _pages) (page._upload, page._pixels, page.texture),
     ]);

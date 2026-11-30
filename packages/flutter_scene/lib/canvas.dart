@@ -7,7 +7,7 @@
 /// - [Sprite2D] draws a texture region or a [SpriteFrame] from a
 ///   [SpriteAtlas], whole, sliced or tiled, [Text2D] a text layout, and
 ///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
-///   polygons and text.
+///   paths ([CanvasPath]), layers and text.
 /// - [ScenePick2D] finds the 2D content under a point.
 /// - [SceneCanvas] runs existing `dart:ui` [Canvas] code on the GPU, and
 ///   [CanvasRenderer] draws a [DrawList2D] into one.
@@ -16,6 +16,7 @@ library;
 import 'dart:ui' show Canvas;
 
 export 'src/canvas/canvas_gradient.dart' show CanvasGradient;
+export 'src/canvas/canvas_path.dart' show CanvasPath;
 export 'src/canvas/canvas_layer.dart'
     show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
 export 'src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;

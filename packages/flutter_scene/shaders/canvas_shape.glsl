@@ -6,7 +6,7 @@
 // do (impeller/entity/shaders/uber_sdf_common.glsl and sdf_utils.glsl), so
 // edges match Flutter's canvas: the same distance functions, pixel sizes,
 // one pixel of smoothstep coverage, and the luma-weighted gamma correction of
-// partial coverage. Solid colors only; display-referred like the quad shader.
+// partial coverage. Display-referred like the quad shader.
 //
 // Derivatives are taken in top-level code, never inside the branch on the
 // shape type, which is uniform per primitive but not per draw.
@@ -305,7 +305,7 @@ vec4 CanvasShapeColor() {
     base_sdf = distanceFromRoundedSuperellipse(p, size);
   } else if (type < 5.5) {
     base_sdf = distanceFromCircle(p, size.x);
-  } else {
+  } else if (type < 6.5) {
     // A record holds only its own quadrant, so at a neighbor's pixels,
     // which still feed its derivatives, it takes the neighbor's rect.
     // TODO(scene-canvas-superellipse): the rect stands in for the
@@ -321,6 +321,9 @@ vec4 CanvasShapeColor() {
       superellipseQuadrantFrame(p, size, owner, p_local, extents);
       base_sdf = distanceFromQuadrantRect(p_local, extents);
     }
+  } else {
+    // A gradient triangle, inside everywhere it draws.
+    base_sdf = -1.0;
   }
   float gradient_pixel_size = length(vec2(dFdx(base_sdf), dFdy(base_sdf)));
   float pixel_size =
@@ -346,13 +349,36 @@ vec4 CanvasShapeColor() {
   // A gradient replaces the color, keeping its alpha as opacity. The ramp is
   // sampled outside any branch, derivatives being implicit.
   // A superellipse carries its corner circles where gradients go.
-  float kind = type > 3.5 ? 0.0 : v_gradient.x;
+  float kind = type > 3.5 && type < 6.5 ? 0.0 : v_gradient.x;
   vec2 to_end = v_gradient_points.zw - v_gradient_points.xy;
   float along = dot(p - v_gradient_points.xy, to_end) /
                 max(dot(to_end, to_end), 1e-12);
   float out_from = length(p - v_gradient_points.xy) /
                    max(v_gradient_points.z, 1e-12);
-  float t = kind < 1.5 ? along : out_from;
+  // A focal gradient is the two-point conical one dart:ui draws: circles
+  // from radius 0 at the focal point (v_radii.zw) to the given circle, t
+  // the largest root of |p - f - t (c - f)| = t r with t r at least 0.
+  // Points no circle reaches stay clear.
+  vec2 from_focal = p - v_radii.zw;
+  vec2 focal_to_center = v_gradient_points.xy - v_radii.zw;
+  float focal_radius = v_gradient_points.z;
+  float qa = dot(focal_to_center, focal_to_center) -
+             focal_radius * focal_radius;
+  float qb = dot(from_focal, focal_to_center);
+  float qc = dot(from_focal, from_focal);
+  float focal_t;
+  float reached = 1.0;
+  if (abs(qa) < 1e-6 * focal_radius * focal_radius) {
+    // The focal point on the circle: a single root.
+    focal_t = qb > 0.0 ? qc / (2.0 * qb) : -1.0;
+  } else {
+    float disc = qb * qb - qa * qc;
+    reached = step(0.0, disc);
+    float root = sqrt(max(disc, 0.0));
+    focal_t = qa > 0.0 ? (qb + root) / qa : (qb - root) / qa;
+  }
+  reached *= step(0.0, focal_t);
+  float t = kind < 1.5 ? along : kind < 2.5 ? out_from : focal_t;
   // Clamp, repeat, mirror and decal, as dart:ui's TileMode numbers them.
   float tile = v_gradient.z;
   float inside = step(0.0, t) * step(t, 1.0);
@@ -367,8 +393,14 @@ vec4 CanvasShapeColor() {
            (v_gradient.y + 0.5) / ramp_size.y),
       0.0);
   ramp.a *= mix(1.0, inside, step(2.5, tile));
+  ramp.a *= mix(1.0, reached, step(2.5, kind));
   vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
 
+  if (type > 6.5) {
+    // Whole pixels, multisampling smoothing the edges as it does for solid
+    // path triangles.
+    return vec4(color.rgb * color.a, color.a);
+  }
   if (type > 5.5) {
     // A superellipse quadrant shades only the pixels assigned it, with no
     // gamma correction (complex_rse.frag).

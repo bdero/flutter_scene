@@ -153,8 +153,9 @@ final class CurveGlyphCache {
 
   /// Uploads every page changed since the last flush. Call before opening
   /// the render pass that encodes records drawing glyph data.
-  void flush() {
-    _frame++;
+  /// With [newFrame] false, it stays within the current frame.
+  void flush({bool newFrame = true}) {
+    if (newFrame) _frame++;
     upload();
   }
 

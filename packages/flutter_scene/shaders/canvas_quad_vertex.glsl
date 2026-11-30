@@ -96,7 +96,9 @@ vec2 CanvasQuadVertex() {
   v_color = i_color;
   float coverage = mod(floor(flags * 0.015625), 2.0) *
                    (1.0 + mod(floor(flags * 0.0078125), 2.0));
-  v_mode = vec4(mod(flags, 2.0), mod(floor(flags * 0.5), 2.0),
+  v_mode = vec4(mod(flags, 2.0),
+                mod(floor(flags * 0.5), 2.0) +
+                    2.0 * mod(floor(flags * 0.00390625), 2.0),
                 mod(floor(flags * 0.25), 2.0),
                 coverage > 0.5 ? -coverage : 1.0 - ramp * corner.y);
   v_uv_rect = mod(floor(flags * 0.0625), 2.0) > 0.5

@@ -7,7 +7,8 @@ uniform sampler2D sprite_texture;
 in vec2 v_uv;
 in vec4 v_color;
 // x is 1 for a solid quad (texture ignored), y is 1 for a straight-alpha
-// texture that needs premultiplying, z is 1 to sample mipmapped.
+// texture that needs premultiplying or 2 for a luminance mask, z is 1 to
+// sample mipmapped.
 in vec4 v_mode;
 // Planar view depth, for the depth prepass.
 in float v_view_depth;
@@ -49,7 +50,14 @@ vec4 CanvasQuadColor() {
                               : min(area, 1.0));
     fade = 1.0;
   }
-  texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y));
+  texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y) * step(v_mode.y, 1.5));
+  if (v_mode.y > 1.5) {
+    // A luminance mask's alpha is its unpremultiplied luminance, as
+    // dart:ui's luminance-to-alpha color matrix makes it.
+    vec3 rgb = texel.a > 0.0 ? texel.rgb / texel.a : vec3(0.0);
+    texel = vec4(vec3(0.0),
+                 clamp(dot(rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
+  }
   texel = mix(texel, vec4(1.0), step(0.5, v_mode.x));
   return texel * v_color * fade;
 }

@@ -7,7 +7,6 @@ import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
 import 'package:flutter_scene/src/canvas/canvas_layer.dart' show CanvasSpace;
 import 'package:flutter_scene/src/canvas/canvas_order.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
 import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -511,7 +510,7 @@ void canvasWorldDepthPlane(
   for (final view in canvas.layersInDrawOrder()) {
     if (view.space != CanvasSpace.world) continue;
     view.collectRecords();
-    final bounds = _recordBounds(view.records);
+    final bounds = view.records.layerBounds();
     if (bounds == null) continue;
     canvasLayerToWorld(
       _layerToWorld,
@@ -534,72 +533,4 @@ void canvasWorldDepthPlane(
     }
   }
   return (depth: best, node: nearest);
-}
-
-// The layer-space bounds (left, bottom, right, top) of [records], or null
-// when they hold none.
-(double, double, double, double)? _recordBounds(QuadRecordList records) {
-  var minX = double.infinity;
-  var minY = double.infinity;
-  var maxX = double.negativeInfinity;
-  var maxY = double.negativeInfinity;
-  void add(double x, double y) {
-    minX = math.min(minX, x);
-    minY = math.min(minY, y);
-    maxX = math.max(maxX, x);
-    maxY = math.max(maxY, y);
-  }
-
-  final data = records.data;
-  for (var r = 0; r < records.runCount; r++) {
-    final run = records.run(r);
-    final kind = run.kind;
-    if (kind != CanvasRecordKind.quad && kind != CanvasRecordKind.textAtlas) {
-      // Two-slot records: a local box mapped by axes and origin, a shape's
-      // center and half extents (padded by its stroke) or a glyph's extents
-      // in font units.
-      for (var i = 0; i < run.count; i++) {
-        final o = (run.start + i * 2) * kQuadRecordFloats;
-        final ax = data[o], ay = data[o + 1], bx = data[o + 2];
-        final by = data[o + 3], x = data[o + 4], y = data[o + 5];
-        double x0, y0, x1, y1;
-        if (kind == CanvasRecordKind.shape) {
-          // A superellipse quadrant holds splits where a stroke would be.
-          final pad = data[o + 7] > CanvasShapeType.analyticCircle.index
-              ? 0.0
-              : data[o + 20] * 0.5;
-          x0 = data[o + 12] - data[o + 14] - pad;
-          x1 = data[o + 12] + data[o + 14] + pad;
-          y0 = data[o + 13] - data[o + 15] - pad;
-          y1 = data[o + 13] + data[o + 15] + pad;
-        } else {
-          x0 = data[o + 12];
-          y0 = data[o + 13];
-          x1 = data[o + 14];
-          y1 = data[o + 15];
-        }
-        for (final (lx, ly) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]) {
-          add(x + ax * lx + bx * ly, y + ay * lx + by * ly);
-        }
-      }
-      continue;
-    }
-    for (var i = run.start; i < run.start + run.count; i++) {
-      final o = i * kQuadRecordFloats;
-      final ax = data[o], ay = data[o + 1], bx = data[o + 2], by = data[o + 3];
-      final x = data[o + 4], y = data[o + 5];
-      if ((data[o + 6].toInt() & kQuadFlagTriangle) != 0) {
-        // The axes hold the triangle's other two vertices.
-        add(x, y);
-        add(ax, ay);
-        add(bx, by);
-      } else {
-        add(x, y);
-        add(x + ax, y + ay);
-        add(x + bx, y + by);
-        add(x + ax + bx, y + ay + by);
-      }
-    }
-  }
-  return minX <= maxX ? (minX, minY, maxX, maxY) : null;
 }

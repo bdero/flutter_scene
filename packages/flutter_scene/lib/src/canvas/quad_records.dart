@@ -55,6 +55,10 @@ const int kQuadFlagCoverage = 64;
 /// With [kQuadFlagCoverage], fills the coverage even-odd.
 const int kQuadFlagEvenOdd = 128;
 
+/// A quad flag: the premultiplied texture is a luminance mask, drawn as
+/// alpha from its unpremultiplied luminance with no color.
+const int kQuadFlagLuminanceAlpha = 256;
+
 /// Record flag for sampling only inside the record's source rect, its uvs
 /// clamped half a texel in, as Flutter's strict source rect constraint does.
 const int kQuadFlagStrict = 16;
@@ -119,6 +123,11 @@ enum CanvasShapeType {
   /// of them draw the shape (its ComplexRoundedSuperellipseContents). The
   /// quadrant's index sits in the flags (see [kShapeFlagQuadrantShift]).
   superellipseQuadrant,
+
+  /// A triangle with hard edges colored by a gradient, a piece of a path
+  /// filled or stroked with one, which multisampling antialiases as it does
+  /// solid path triangles (see [QuadRecordList.addGradientTriangle]).
+  gradientTriangle,
 }
 
 /// How a stroked shape's corners join, numbered as the shape shader reads
@@ -690,7 +699,7 @@ final class QuadRecordList {
   /// | 12..15 | the center (12, 13) and half extents (14, 15), local |
   /// | 16..19 | corner radii |
   /// | 20..23 | stroke width, join, stroked (0 or 1), pixel minimum mode |
-  /// | 24..27 | gradient kind (0 none, 1 linear, 2 radial), ramp row, tile mode index |
+  /// | 24..27 | gradient kind (0 none, 1 linear, 2 radial, 3 radial with a focal point), ramp row, tile mode index |
   /// | 28..31 | gradient start and end, or center and radius, local |
   ///
   /// A rounded superellipse takes no gradient; its corner circles' radii and
@@ -782,17 +791,113 @@ final class QuadRecordList {
     } else if (gradient == null) {
       d.fillRange(o + 24, o + 32, 0);
     } else {
+      final g = gradient.geometry;
+      assert(g.fitsShapes);
       _gradients.add(gradient);
       _gradientSlots.add(_slots);
-      d[o + 24] = gradient.radial ? 2 : 1;
+      d[o + 24] = g.kind.toDouble();
       d[o + 25] = GradientRamps.instance.rowOf(gradient).toDouble();
       d[o + 26] = gradient.tileMode.index.toDouble();
       d[o + 27] = 0;
-      d[o + 28] = gradient.a.dx;
-      d[o + 29] = gradient.a.dy;
-      d[o + 30] = gradient.radial ? gradient.radius : gradient.b.dx;
-      d[o + 31] = gradient.radial ? 0 : gradient.b.dy;
+      d[o + 28] = g.x0;
+      d[o + 29] = g.y0;
+      d[o + 30] = g.x1;
+      d[o + 31] = g.kind == 1 ? g.y1 : 0;
     }
+    _length++;
+    _slots += 2;
+    run.count++;
+    _version++;
+  }
+
+  /// Appends one triangle shaded by [gradient], with hard edges, as a
+  /// [CanvasShapeType.gradientTriangle] shape record.
+  ///
+  /// Its corners ([x0], [y0]), ([x1], [y1]) and ([x2], [y2]) are in the
+  /// gradient's space, which maps to layer space by `origin + ax * x + ay *
+  /// y`; the gradient's points are taken there from its
+  /// [CanvasGradient.geometry]. The color is straight-alpha RGBA, whose alpha
+  /// scales the gradient's.
+  ///
+  /// | floats | meaning |
+  /// | --- | --- |
+  /// | 12..17 | the corners, local |
+  /// | 18..19 | a focal gradient's focal point, local |
+  /// | 20..23 | zero, no stroke |
+  ///
+  /// The other floats are as in [addShape].
+  void addGradientTriangle({
+    required ui.BlendMode blendMode,
+    required bool hasScissor,
+    double scissorLeft = 0,
+    double scissorTop = 0,
+    double scissorRight = 0,
+    double scissorBottom = 0,
+    required double axX,
+    required double axY,
+    required double ayX,
+    required double ayY,
+    required double originX,
+    required double originY,
+    required double x0,
+    required double y0,
+    required double x1,
+    required double y1,
+    required double x2,
+    required double y2,
+    required CanvasGradient gradient,
+    required double r,
+    required double g,
+    required double b,
+    required double a,
+  }) {
+    final run = _runFor(
+      CanvasRecordKind.shape,
+      null,
+      CanvasFilter.linear,
+      blendMode,
+      false,
+      hasScissor,
+      scissorLeft,
+      scissorTop,
+      scissorRight,
+      scissorBottom,
+    );
+    _reserve(2);
+    final d = _data;
+    final o = _slots * kQuadRecordFloats;
+    final geometry = gradient.geometry;
+    d[o] = axX;
+    d[o + 1] = axY;
+    d[o + 2] = ayX;
+    d[o + 3] = ayY;
+    d[o + 4] = originX;
+    d[o + 5] = originY;
+    d[o + 6] = 0;
+    d[o + 7] = CanvasShapeType.gradientTriangle.index.toDouble();
+    d[o + 8] = r;
+    d[o + 9] = g;
+    d[o + 10] = b;
+    d[o + 11] = a;
+    d[o + 12] = x0;
+    d[o + 13] = y0;
+    d[o + 14] = x1;
+    d[o + 15] = y1;
+    d[o + 16] = x2;
+    d[o + 17] = y2;
+    d[o + 18] = geometry.focalX;
+    d[o + 19] = geometry.focalY;
+    d.fillRange(o + 20, o + 24, 0);
+    _gradients.add(gradient);
+    _gradientSlots.add(_slots);
+    d[o + 24] = geometry.kind.toDouble();
+    d[o + 25] = GradientRamps.instance.rowOf(gradient).toDouble();
+    d[o + 26] = gradient.tileMode.index.toDouble();
+    d[o + 27] = 0;
+    d[o + 28] = geometry.x0;
+    d[o + 29] = geometry.y0;
+    d[o + 30] = geometry.x1;
+    d[o + 31] = geometry.kind == 1 ? geometry.y1 : 0;
     _length++;
     _slots += 2;
     run.count++;
@@ -884,6 +989,87 @@ final class QuadRecordList {
     _slots += 2;
     run.count++;
     _version++;
+  }
+
+  /// The layer-space bounds (min x, min y, max x, max y) of the records, or
+  /// null when there are none. Shapes count their stroke but not their
+  /// antialiasing.
+  (double, double, double, double)? layerBounds() {
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    void add(double x, double y) {
+      minX = math.min(minX, x);
+      minY = math.min(minY, y);
+      maxX = math.max(maxX, x);
+      maxY = math.max(maxY, y);
+    }
+
+    final data = _data;
+    for (var r = 0; r < _runCount; r++) {
+      final run = _runs[r];
+      final kind = run.kind;
+      if (kind != CanvasRecordKind.quad && kind != CanvasRecordKind.textAtlas) {
+        // Two-slot records: a local box mapped by axes and origin, a shape's
+        // center and half extents (padded by its stroke) or a glyph's extents
+        // in font units.
+        for (var i = 0; i < run.count; i++) {
+          final o = (run.start + i * 2) * kQuadRecordFloats;
+          final ax = data[o], ay = data[o + 1], bx = data[o + 2];
+          final by = data[o + 3], x = data[o + 4], y = data[o + 5];
+          double x0, y0, x1, y1;
+          if (kind == CanvasRecordKind.shape &&
+              data[o + 7] == CanvasShapeType.gradientTriangle.index) {
+            // A gradient triangle's corners.
+            for (var k = 12; k < 18; k += 2) {
+              final lx = data[o + k], ly = data[o + k + 1];
+              add(x + ax * lx + bx * ly, y + ay * lx + by * ly);
+            }
+            continue;
+          }
+          if (kind == CanvasRecordKind.shape) {
+            // A superellipse quadrant holds splits where a stroke would be.
+            final pad = data[o + 7] > CanvasShapeType.analyticCircle.index
+                ? 0.0
+                : data[o + 20] * 0.5;
+            x0 = data[o + 12] - data[o + 14] - pad;
+            x1 = data[o + 12] + data[o + 14] + pad;
+            y0 = data[o + 13] - data[o + 15] - pad;
+            y1 = data[o + 13] + data[o + 15] + pad;
+          } else {
+            x0 = data[o + 12];
+            y0 = data[o + 13];
+            x1 = data[o + 14];
+            y1 = data[o + 15];
+          }
+          for (final (lx, ly) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]) {
+            add(x + ax * lx + bx * ly, y + ay * lx + by * ly);
+          }
+        }
+        continue;
+      }
+      for (var i = run.start; i < run.start + run.count; i++) {
+        final o = i * kQuadRecordFloats;
+        final ax = data[o],
+            ay = data[o + 1],
+            bx = data[o + 2],
+            by = data[o + 3];
+        final x = data[o + 4], y = data[o + 5];
+        if ((data[o + 6].toInt() & kQuadFlagTriangle) != 0) {
+          // The axes hold the triangle's other two vertices.
+          add(x, y);
+          add(ax, ay);
+          add(bx, by);
+        } else {
+          add(x, y);
+          add(x + ax, y + ay);
+          add(x + bx, y + by);
+          add(x + ax + bx, y + ay + by);
+        }
+      }
+    }
+    return minX <= maxX ? (minX, minY, maxX, maxY) : null;
   }
 
   void _reserve(int slots) {

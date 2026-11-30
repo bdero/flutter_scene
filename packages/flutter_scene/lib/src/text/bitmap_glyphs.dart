@@ -107,8 +107,9 @@ final class BitmapGlyphCache {
 
   /// Uploads every page changed since the last flush. Call before encoding
   /// records that draw bitmap glyphs.
-  void flush() {
-    _frame++;
+  /// With [newFrame] false, it stays within the current frame.
+  void flush({bool newFrame = true}) {
+    if (newFrame) _frame++;
     uploadPages([
       for (final page in _pages) (page._upload, page._pixels, page.texture),
     ]);

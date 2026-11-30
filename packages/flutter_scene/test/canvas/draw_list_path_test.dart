@@ -7,17 +7,46 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const color = ui.Color(0xFF3080F0);
 
-  test('a square path fills as two triangles', () {
+  test('a quadrilateral path fills as two triangles', () {
     final path = ui.Path()
+      ..addPolygon(const [
+        ui.Offset(0, 0),
+        ui.Offset(10, 0),
+        ui.Offset(12, 10),
+        ui.Offset(0, 10),
+      ], true);
+    final list = DrawList2D();
+    expect(list.drawPath(path, color), isTrue);
+    expect(list.length, 2);
+  });
+
+  test('rect and line paths draw as a rect and a line', () {
+    final rect = ui.Path()
       ..addPolygon(const [
         ui.Offset(0, 0),
         ui.Offset(10, 0),
         ui.Offset(10, 10),
         ui.Offset(0, 10),
       ], true);
-    final list = DrawList2D();
-    expect(list.drawPath(path, color), isTrue);
+    final line = ui.Path()
+      ..moveTo(0, 0)
+      ..lineTo(20, 5);
+    final list = DrawList2D()
+      ..drawPath(rect, color)
+      ..drawPath(line, color, strokeWidth: 2);
+    // One analytic shape each, as Flutter's display list draws them.
     expect(list.length, 2);
+    expect(list.records.run(0).kind, CanvasRecordKind.shape);
+    // An open rect is a rect when filled, a path when stroked.
+    final open = ui.Path()
+      ..addPolygon(const [
+        ui.Offset(0, 0),
+        ui.Offset(10, 0),
+        ui.Offset(10, 10),
+        ui.Offset(0, 10),
+      ], false);
+    final stroked = DrawList2D()..drawPath(open, color, strokeWidth: 2);
+    expect(stroked.records.run(0).kind, CanvasRecordKind.quad);
   });
 
   test('an even-odd ring fills around its hole', () {
@@ -64,12 +93,13 @@ void main() {
   });
 
   test('smooth edges ring each boundary with outward ramps', () {
+    // A diamond, which unlike an axis-aligned square draws as a path.
     final path = ui.Path()
       ..addPolygon(const [
-        ui.Offset(0, 0),
-        ui.Offset(10, 0),
-        ui.Offset(10, 10),
-        ui.Offset(0, 10),
+        ui.Offset(5, 0),
+        ui.Offset(10, 5),
+        ui.Offset(5, 10),
+        ui.Offset(0, 5),
       ], true);
     final list = DrawList2D()..drawPath(path, color, smoothEdges: true);
     // Two fill triangles, then a ramp per edge.
@@ -78,7 +108,7 @@ void main() {
     for (var r = 2; r < 6; r++) {
       final o = r * kQuadRecordFloats;
       expect(d[o + 6].toInt() & kQuadFlagEdgeRamp, kQuadFlagEdgeRamp);
-      // Each edge's mitered normals point away from the square's middle.
+      // Each edge's mitered normals point away from the diamond's middle.
       final ox = d[o + 4], oy = d[o + 5];
       final nx = d[o + 8], ny = d[o + 9];
       expect((ox - 5) * nx + (oy - 5) * ny, greaterThan(0));
