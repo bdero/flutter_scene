@@ -125,7 +125,9 @@ class DofPass extends RenderGraphPass {
               : projection.scaleY,
         );
     final (focusNear, focusFar) = _settings.resolveFocusRange();
-    final cocInfo = Float32List(12)
+    final highlightBoost = math.max(_settings.highlightBoost, 0.0);
+    final highlightThreshold = math.max(_settings.highlightThreshold, 0.0);
+    final cocInfo = Float32List(16)
       ..[0] = _settings.cocScale(fovRadiansY, halfHeight.toDouble())
       ..[1] = _settings.focusDistance
       ..[2] = _settings.maxForegroundBlur
@@ -135,7 +137,9 @@ class DofPass extends RenderGraphPass {
       ..[6] = projection.orthographicFlag
       ..[8] = focusNear
       ..[9] = focusFar
-      ..[10] = _settings.backgroundOnly ? 1.0 : 0.0;
+      ..[10] = _settings.backgroundOnly ? 1.0 : 0.0
+      ..[12] = highlightBoost
+      ..[13] = highlightThreshold;
     _draw(
       context,
       commandBuffer,
@@ -159,10 +163,13 @@ class DofPass extends RenderGraphPass {
         debugName: 'dof_coc_quarter',
       ),
     );
-    final quarterInfo = Float32List(12)
+    final quarterInfo = Float32List(16)
       ..[4] = 1.0 / halfWidth
       ..[5] = 1.0 / halfHeight
-      ..[11] = 1.0; // downsampleMip = true
+      ..[11] =
+          1.0 // downsampleMip = true
+      ..[12] = highlightBoost
+      ..[13] = highlightThreshold;
     _draw(
       context,
       commandBuffer,

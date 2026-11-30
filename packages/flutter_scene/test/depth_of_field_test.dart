@@ -97,6 +97,22 @@ void main() {
       dof.backgroundOnly = true;
       final bg = dof.gatherInfoBlock(960, 540);
       expect(bg[3], 1.0);
+      expect(bg[4], 0.0);
+      expect(bg[5], 1.0);
+
+      dof.highlightBoost = 2.5;
+      dof.highlightThreshold = 0.8;
+      final boosted = dof.gatherInfoBlock(960, 540);
+      expect(identical(bg, boosted), isFalse);
+      expect(boosted[4], 2.5);
+      expect(boosted[5], closeTo(0.8, 1e-6));
+
+      // Negative values clamp to zero.
+      dof.highlightBoost = -1.0;
+      dof.highlightThreshold = -0.5;
+      final clamped = dof.gatherInfoBlock(960, 540);
+      expect(clamped[4], 0.0);
+      expect(clamped[5], 0.0);
     });
 
     test(
