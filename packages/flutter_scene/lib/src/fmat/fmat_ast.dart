@@ -243,8 +243,9 @@ class FmatParameter {
   final FmatHint? hint;
 
   /// Whether this sampler is read in `Vertex()` (`stage: vertex`) instead of
-  /// `Surface()`. Declared and bound only in the vertex variants so it costs
-  /// no fragment texture unit.
+  /// `Surface()`. Declared and bound only in the vertex variants so it does
+  /// not consume a fragment texture unit (it still counts toward the GLES
+  /// combined texture-unit limit).
   final bool vertexStage;
 
   /// The default value: a `num` for scalars, a `List<num>` for vectors and
@@ -362,6 +363,8 @@ class FmatMaterial {
     this.alphaToCoverage = false,
     this.alphaHash = false,
     this.writesDepthOverride = false,
+    this.depthNormalSurface = false,
+    this.vertexDisplacesPosition = true,
     this.blendEquation,
   });
 
@@ -395,6 +398,17 @@ class FmatMaterial {
   /// (`writes_depth_override:`, default false), emitted as `gl_FragDepth` in
   /// color and depth/shadow passes. Opt-in so standard materials retain Early-Z.
   final bool writesDepthOverride;
+
+  /// Whether an opaque lit/physical material emits a `DepthNormalSurface`
+  /// prepass shader (`depth_normal_surface:`, default false) so procedural
+  /// normals, roughness, and metallic feed SSR and SSGI.
+  final bool depthNormalSurface;
+
+  /// Whether a `vertex { }` stage may displace vertex positions
+  /// (`vertex_displaces_position:`, default true when a vertex block exists).
+  /// Authors with varying-only vertex hooks can set this to false so depth and
+  /// shadow passes stay on the engine's position-only fast path.
+  final bool vertexDisplacesPosition;
 
   /// The rendering contract this `.fmat` targets (surface material or sky).
   final FmatDomain domain;

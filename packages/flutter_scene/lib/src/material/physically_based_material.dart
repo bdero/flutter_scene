@@ -1993,6 +1993,7 @@ class PhysicallyBasedMaterial extends Material {
     required Vector3 cameraPosition,
     required Vector3 cameraForward,
     bool orthographic = false,
+    Matrix4? viewProjection,
   }) {
     _bindSilhouetteSurface(
       pass,

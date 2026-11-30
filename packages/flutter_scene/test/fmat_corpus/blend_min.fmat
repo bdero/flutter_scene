@@ -1,0 +1,17 @@
+// Minimized corpus entry for `blending: min` on a lit material plus
+// `blend_equation` and `depth_normal_surface` coverage.
+material {
+  name: "CorpusBlendMin",
+  shading_model: lit,
+  blending: min,
+  parameters: [
+    { name: "tint", type: vec4, default: [0.6, 0.8, 0.9, 0.7] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+    material.roughness = 0.4;
+  }
+}

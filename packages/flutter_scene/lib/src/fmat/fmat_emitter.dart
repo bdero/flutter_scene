@@ -375,14 +375,16 @@ bool materialHasDepthSurface(FmatMaterial material) =>
 
 /// Which depth-pass fragments [material] emits. Cutouts, `effects_depth`, and
 /// depth-overriding materials emit all three depth passes. Opaque lit/physical
-/// surface materials with no engine scene inputs emit `linearDepthNormal` so
-/// the depth+normal prepass carries their exact per-pixel bump normals,
-/// roughness, metallic, and base color for SSR and SSGI.
+/// surface materials that opt in via `depth_normal_surface: true` (with no
+/// engine scene inputs) emit `linearDepthNormal` so the depth+normal prepass
+/// carries their per-pixel bump normals, roughness, metallic, and base color
+/// for SSR and SSGI.
 List<DepthSurfaceKind> materialDepthSurfaceKinds(FmatMaterial material) {
   if (materialHasDepthSurface(material)) {
     return DepthSurfaceKind.values;
   }
-  if (material.domain == FmatDomain.surface &&
+  if (material.depthNormalSurface &&
+      material.domain == FmatDomain.surface &&
       material.blending == FmatBlending.opaque &&
       (material.shadingModel == FmatShadingModel.lit ||
           material.shadingModel == FmatShadingModel.physical) &&
@@ -458,9 +460,22 @@ String emitFragmentGlsl(
   // Compile the scene-input samplers and their accessors in or out by what the
   // material declares (see material_scene_inputs.glsl); a declared-but-unread
   // resource has backend-dependent liveness, so it is never a bind-time choice.
+  // `blending: min|max` also compiles in `scene_opaque_color` so backends
+  // without hardware min/max blend can emulate it against the scene snapshot.
+  final minMaxEmulation =
+      depthSurface == null &&
+      (material.blending == FmatBlending.min ||
+          material.blending == FmatBlending.max);
+  var emittedSceneColorDefine = false;
   for (final input in material.engineInputs) {
     final define = _engineInputDefines[input];
-    if (define != null) sb.writeln('#define $define');
+    if (define != null) {
+      sb.writeln('#define $define');
+      if (define == 'FLUTTER_SCENE_SCENE_COLOR') emittedSceneColorDefine = true;
+    }
+  }
+  if (minMaxEmulation && !emittedSceneColorDefine) {
+    sb.writeln('#define FLUTTER_SCENE_SCENE_COLOR');
   }
   // Fragment math defaults to mediump; the engine includes opt positions,
   // coordinates, and depth back into highp (see shaders/PRECISION.md). The
@@ -527,10 +542,10 @@ String emitFragmentGlsl(
   } else if (lit) {
     sb.writeln('#include <material_engine_lighting.glsl>');
     sb.writeln('#include <material_lighting.glsl>');
-  } else if (material.engineInputs.isNotEmpty) {
-    // An unlit material with engine inputs takes the FragInfo block and the
-    // scene-input accessors without any of the lighting samplers. The block
-    // costs no texture unit, so this stays clear of the sampler budget.
+  } else if (material.engineInputs.isNotEmpty || minMaxEmulation) {
+    // An unlit material with engine inputs (or min/max blend emulation) takes
+    // the FragInfo block and the scene-input accessors without any of the
+    // lighting samplers. The block costs no texture unit.
     sb.writeln('#include <material_scene_inputs.glsl>');
   }
   sb.writeln();
@@ -555,13 +570,27 @@ String emitFragmentGlsl(
   }
   if (uniforms.isNotEmpty ||
       samplers.isNotEmpty ||
-      material.engineInputs.isNotEmpty) {
+      material.engineInputs.isNotEmpty ||
+      material.writesDepthOverride ||
+      minMaxEmulation) {
     // Bound to zero by the runtime; main() folds the parameters and the engine
     // scene inputs into a term multiplied by it so no declared resource can be
     // optimized out (the runtime binds them all unconditionally, and binding an
     // optimized-out uniform or sampler is unsafe).
     sb.writeln('uniform $kFragmentKeepAliveBlock { vec4 keep_alive; }');
     sb.writeln('$kFragmentKeepAliveInstance;');
+    sb.writeln();
+  }
+  if (material.writesDepthOverride) {
+    sb.writeln('// Active pass view-projection (camera in color/depth passes,');
+    sb.writeln('// light in shadow passes) and linear-depth recovery terms.');
+    sb.writeln('uniform PassDepthInfo {');
+    sb.writeln('  highp mat4 view_projection;');
+    sb.writeln('  highp vec4 depth_params;');
+    sb.writeln('} pass_depth_info;');
+    sb.writeln('highp mat4 GetPassViewProjection() {');
+    sb.writeln('  return pass_depth_info.view_projection;');
+    sb.writeln('}');
     sb.writeln();
   }
 
@@ -669,6 +698,26 @@ String emitFragmentGlsl(
       // destination, keeping the premultiplied color.
       sb.writeln('  vec4 lit = EvaluateLighting(material);');
       sb.writeln('  return vec4(lit.rgb, 0.0);');
+    } else if (material.blending == FmatBlending.min) {
+      // Lift transparent regions toward white so min(src, dst) leaves them
+      // transparent instead of darkening to black; when the scene snapshot is
+      // active (backends without hardware min blend), combine in-shader.
+      sb.writeln('  vec4 lit = EvaluateLighting(material);');
+      sb.writeln('  vec4 src = vec4(lit.rgb + vec3(1.0 - lit.a), lit.a);');
+      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln(
+        '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
+      );
+      sb.writeln('  }');
+      sb.writeln('  return src;');
+    } else if (material.blending == FmatBlending.max) {
+      sb.writeln('  vec4 src = EvaluateLighting(material);');
+      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln(
+        '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
+      );
+      sb.writeln('  }');
+      sb.writeln('  return src;');
     } else {
       sb.writeln('  return EvaluateLighting(material);');
     }
@@ -680,9 +729,26 @@ String emitFragmentGlsl(
       );
     } else if (material.blending == FmatBlending.min) {
       sb.writeln(
-        '  return vec4(mix(vec3(1.0), material.base_color.rgb, '
+        '  vec4 src = vec4(mix(vec3(1.0), material.base_color.rgb, '
         'material.base_color.a), material.base_color.a);',
       );
+      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln(
+        '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
+      );
+      sb.writeln('  }');
+      sb.writeln('  return src;');
+    } else if (material.blending == FmatBlending.max) {
+      sb.writeln(
+        '  vec4 src = vec4(material.base_color.rgb, 1.0) * '
+        'material.base_color.a;',
+      );
+      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln(
+        '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
+      );
+      sb.writeln('  }');
+      sb.writeln('  return src;');
     } else {
       sb.writeln(
         '  return vec4(material.base_color.rgb, 1.0) * material.base_color.a;',
@@ -706,7 +772,12 @@ String emitFragmentGlsl(
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
     sb.writeln('  material.base_color.a = 1.0;');
   }
-  final keepAlive = _fragmentKeepAliveTerm(material, uniforms, samplers);
+  final keepAlive = _fragmentKeepAliveTerm(
+    material,
+    uniforms,
+    samplers,
+    includeMinMaxSceneColor: minMaxEmulation,
+  );
   _writeDebugViewSelect(sb);
   if (keepAlive != null) {
     // Folded into the final output, since a lighting hook may never read the
@@ -762,12 +833,14 @@ void _writeDepthSurfaceMain(
       sb.writeln('  r = clamp(r, 0.0, 1.0);');
       sb.writeln('  m = clamp(m, 0.0, 1.0);');
       sb.writeln('  if (m <= 0.001) return r;');
+      sb.writeln('  float mq = floor(m * 6.0 + 0.5);');
+      sb.writeln('  if (mq < 0.5) return r;');
+      sb.writeln('  mq = min(mq, 6.0);');
       sb.writeln(
         '  vec3 f0 = mix(vec3(0.04), clamp(base_color, vec3(0.0), vec3(1.0)), m);',
       );
       sb.writeln('  vec3 q = floor(sqrt(f0) * 63.0 + 0.5);');
       sb.writeln('  float rq = floor(r * 20.0 + 0.5);');
-      sb.writeln('  float mq = clamp(floor(m * 6.0 + 0.5), 1.0, 6.0);');
       sb.writeln('  bool high_m = mq >= 4.0;');
       sb.writeln('  float mb = mq - (high_m ? 4.0 : 1.0);');
       sb.writeln(
@@ -781,7 +854,10 @@ void _writeDepthSurfaceMain(
   }
   // The main shader declares the keep-alive block only when the material
   // has a resource to keep; this one always keeps the camera blocks.
-  if (uniforms.isEmpty && samplers.isEmpty && material.engineInputs.isEmpty) {
+  if (uniforms.isEmpty &&
+      samplers.isEmpty &&
+      material.engineInputs.isEmpty &&
+      !material.writesDepthOverride) {
     sb.writeln('uniform $kFragmentKeepAliveBlock { vec4 keep_alive; }');
     sb.writeln('$kFragmentKeepAliveInstance;');
   }
@@ -804,11 +880,51 @@ void _writeDepthSurfaceMain(
       sb.writeln(
         '  float view_depth = -dot(v_viewvector, depth_info.camera_forward.xyz);',
       );
+      if (material.writesDepthOverride) {
+        sb.writeln('  if (material.depth_override != gl_FragCoord.z) {');
+        sb.writeln('    if (pass_depth_info.depth_params.z > 0.5) {');
+        sb.writeln(
+          '      view_depth = pass_depth_info.depth_params.x + '
+          'material.depth_override * pass_depth_info.depth_params.y;',
+        );
+        sb.writeln('    } else {');
+        sb.writeln(
+          '      float denom = material.depth_override - '
+          'pass_depth_info.depth_params.x;',
+        );
+        sb.writeln('      if (abs(denom) > 1e-6) {');
+        sb.writeln(
+          '        view_depth = pass_depth_info.depth_params.y / denom;',
+        );
+        sb.writeln('      }');
+        sb.writeln('    }');
+        sb.writeln('  }');
+      }
       sb.writeln('  frag_color = vec4(view_depth, 0.0, 0.0, 1.0);');
     case DepthSurfaceKind.linearDepthNormal:
       sb.writeln(
         '  float view_depth = -dot(v_viewvector, info.camera_forward.xyz);',
       );
+      if (material.writesDepthOverride) {
+        sb.writeln('  if (material.depth_override != gl_FragCoord.z) {');
+        sb.writeln('    if (pass_depth_info.depth_params.z > 0.5) {');
+        sb.writeln(
+          '      view_depth = pass_depth_info.depth_params.x + '
+          'material.depth_override * pass_depth_info.depth_params.y;',
+        );
+        sb.writeln('    } else {');
+        sb.writeln(
+          '      float denom = material.depth_override - '
+          'pass_depth_info.depth_params.x;',
+        );
+        sb.writeln('      if (abs(denom) > 1e-6) {');
+        sb.writeln(
+          '        view_depth = pass_depth_info.depth_params.y / denom;',
+        );
+        sb.writeln('      }');
+        sb.writeln('    }');
+        sb.writeln('  }');
+      }
       sb.writeln('  vec3 n = normalize(material.normal);');
       sb.writeln('  vec3 view_normal = normalize(vec3(');
       sb.writeln('      dot(n, info.camera_right.xyz),');
@@ -837,6 +953,7 @@ void _writeDepthSurfaceMain(
     ?_fragmentKeepAliveTerm(material, uniforms, samplers),
     'view_info.camera_forward.x',
     if (lit) 'frag_info.camera_position.x',
+    if (material.writesDepthOverride) 'pass_depth_info.depth_params.x',
   ].join(' + ');
   sb.writeln('  if ($kFragmentKeepAliveInstance.keep_alive.x != 0.0) {');
   sb.writeln(
@@ -908,9 +1025,16 @@ const Map<String, String> _engineInputSamplers = <String, String>{
 String? _fragmentKeepAliveTerm(
   FmatMaterial material,
   List<FmatParameter> uniforms,
-  List<FmatParameter> samplers,
-) {
-  if (uniforms.isEmpty && samplers.isEmpty && material.engineInputs.isEmpty) {
+  List<FmatParameter> samplers, {
+  bool includeMinMaxSceneColor = false,
+}) {
+  final hasMinMaxSceneColor =
+      includeMinMaxSceneColor && !material.engineInputs.contains('scene_color');
+  if (uniforms.isEmpty &&
+      samplers.isEmpty &&
+      material.engineInputs.isEmpty &&
+      !material.writesDepthOverride &&
+      !hasMinMaxSceneColor) {
     return null;
   }
   // Every sampler, even one the source names: a reference in dead code (a
@@ -921,10 +1045,12 @@ String? _fragmentKeepAliveTerm(
     if (uniforms.isNotEmpty) _paramsKeepAliveScalar(uniforms.first),
     for (final p in samplers) _samplerKeepAliveFetch(p),
     if (material.shadingModel == FmatShadingModel.unlit &&
-        material.engineInputs.isNotEmpty)
+        (material.engineInputs.isNotEmpty || hasMinMaxSceneColor))
       'frag_info.scene_inputs.x',
     for (final input in material.engineInputs)
       'texture(${_engineInputSamplers[input]!}, vec2(0.0)).x',
+    if (hasMinMaxSceneColor) 'texture(scene_opaque_color, vec2(0.0)).x',
+    if (material.writesDepthOverride) 'pass_depth_info.depth_params.x',
   ];
   // Every declared resource is already referenced; the block still needs a
   // live operand of its own so it cannot be folded away.
@@ -956,32 +1082,13 @@ final RegExp _fullVertexAttrPattern = RegExp(
   r'\bvertex\s*\.\s*(color|normal|world_normal|tangent|world_tangent|uv|uv1)\b',
 );
 
-final RegExp _blockCommentPattern = RegExp(r'/\*[\s\S]*?\*/');
-final RegExp _lineCommentPattern = RegExp(r'//[^\n]*');
-final RegExp _vertexSignaturePattern = RegExp(
-  r'\bvoid\s+Vertex\s*\(\s*inout\s+VertexInputs\s+vertex\s*\)',
-);
-final RegExp _vertexPosWritePattern = RegExp(
-  r'\bvertex\s*\.\s*(?:world_position|position)(?:\s*\.\s*[xyzwrgba]+)?\s*(?:[+\-*/]=|=(?!=))',
-);
-final RegExp _bareVertexRefPattern = RegExp(r'\bvertex\b(?!\s*\.)');
-
 /// Whether [material]'s `vertex { }` hook may modify vertex positions.
 ///
-/// When false (the hook only forwards varyings for the fragment stage),
-/// depth and shadow passes can skip the custom vertex shader and use the
-/// engine's position-only / merged depth+velocity shaders instead.
-bool materialVertexDisplacesPosition(FmatMaterial material) {
-  final src = material.vertexSource;
-  if (src == null) return false;
-  final stripped = src
-      .replaceAll(_blockCommentPattern, ' ')
-      .replaceAll(_lineCommentPattern, ' ')
-      .replaceAll(_vertexSignaturePattern, ' ');
-  if (_vertexPosWritePattern.hasMatch(stripped)) return true;
-  if (_bareVertexRefPattern.hasMatch(stripped)) return true;
-  return false;
-}
+/// Defaults to true whenever a `vertex { }` block is present so depth and
+/// shadow passes never detach from displaced geometry. Authors with
+/// varying-only vertex hooks can opt out via `vertex_displaces_position: false`.
+bool materialVertexDisplacesPosition(FmatMaterial material) =>
+    material.hasVertexStage && material.vertexDisplacesPosition;
 
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
 /// shader-bundle entry name. Empty when the material has no `vertex { }` block

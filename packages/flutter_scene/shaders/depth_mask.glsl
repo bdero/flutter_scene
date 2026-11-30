@@ -73,13 +73,19 @@ void ApplyDepthAlphaMask() {
   highp vec2 uv = MaterialTextureUv(mask_info.uv_transform, mask_info.uv_rotation);
   float alpha = texture(mask_texture, uv).a *
                 mix(1.0, v_color.a, mask_info.params.z) * mask_info.params.y;
+  // Compute derivative-based hash threshold in uniform control flow before any
+  // discard (including the parallax silhouette discard below).
+  float hash_threshold =
+      mask_info.params.w > 0.5 ? AlphaHashThreshold(v_position) : 0.0;
 #ifdef FLUTTER_SCENE_PARALLAX_SILHOUETTE
   if (!keep) {
     discard;
   }
 #endif
   if (mask_info.params.w > 0.5) {
-    ApplyAlphaHash(alpha, v_position);
+    if (alpha <= 0.0 || (alpha < 1.0 && alpha < hash_threshold)) {
+      discard;
+    }
   } else if (alpha < mask_info.params.x) {
     discard;
   }

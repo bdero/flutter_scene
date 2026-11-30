@@ -118,6 +118,7 @@ List<String> discoverFmatMaterials(
 /// inside these are not tracked until `impellerc --depfile` is consumed in
 /// `--shader-bundle` mode (bdero/flutter_gpu_shaders#15).
 const _frameworkShaderFiles = <String>[
+  'alpha_hash.glsl',
   'contact_shadow.glsl',
   'depth_bias.glsl',
   'depth_mask.glsl',
@@ -136,6 +137,7 @@ const _frameworkShaderFiles = <String>[
   'lightmap.glsl',
   'lod_fade.glsl',
   'material_coverage.glsl',
+  'material_debug.glsl',
   'material_engine_lighting.glsl',
   'material_inputs.glsl',
   'material_lighting.glsl',
@@ -145,6 +147,7 @@ const _frameworkShaderFiles = <String>[
   'material_vertex.glsl',
   'motion_vectors.glsl',
   'noise.glsl',
+  'normal_transform.glsl',
   'normals.glsl',
   'octahedral.glsl',
   'parallax.glsl',
@@ -157,9 +160,14 @@ const _frameworkShaderFiles = <String>[
   'texture.glsl',
   'tone_mapping.glsl',
   'triplanar.glsl',
+  'view_projection.glsl',
+  'view_vector.glsl',
   'volume3d.glsl',
   'wireframe.glsl',
 ];
+
+/// Exposed for testing so every framework `#include` is tracked for rebuilds.
+const List<String> frameworkShaderFilesForTesting = _frameworkShaderFiles;
 
 /// Compiles `.fmat` custom-material files into a Flutter GPU shader bundle plus
 /// a parameter-metadata sidecar, for use with `ShaderMaterial` /
@@ -526,9 +534,13 @@ Future<void> _buildMaterials({
         debugViews: debugViews,
         compiledOutLightingFeatures: compiledOutLightingFeatures,
       );
-      for (final kind in materialDepthSurfaceKinds(compiled.material)) {
-        depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
-            entryName;
+      // Depth-overriding materials require their depth surfaces to match
+      // gl_FragDepth in color; never fall back to proxy geometry depth.
+      if (!compiled.material.writesDepthOverride) {
+        for (final kind in materialDepthSurfaceKinds(compiled.material)) {
+          depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
+              entryName;
+        }
       }
       for (final variant in fragmentVariants.entries) {
         final variantEntryName = variant.key;

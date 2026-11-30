@@ -580,6 +580,8 @@ FmatMaterial _build(
     'alpha_to_coverage',
     'alpha_hash',
     'writes_depth_override',
+    'depth_normal_surface',
+    'vertex_displaces_position',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -705,6 +707,26 @@ FmatMaterial _build(
     );
   }
   final writesDepthOverride = writesDepthOverrideValue as bool? ?? false;
+
+  final depthNormalSurfaceValue = tree['depth_normal_surface'];
+  if (depthNormalSurfaceValue != null && depthNormalSurfaceValue is! bool) {
+    throw FmatException(
+      '`depth_normal_surface` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final depthNormalSurface = depthNormalSurfaceValue as bool? ?? false;
+
+  final vertexDisplacesPositionValue = tree['vertex_displaces_position'];
+  if (vertexDisplacesPositionValue != null &&
+      vertexDisplacesPositionValue is! bool) {
+    throw FmatException(
+      '`vertex_displaces_position` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final vertexDisplacesPosition =
+      vertexDisplacesPositionValue as bool? ?? (vertex != null);
 
   final directionalLightValue = tree['directional_light'];
   if (directionalLightValue != null && directionalLightValue is! bool) {
@@ -952,11 +974,32 @@ FmatMaterial _build(
   }
 
   // A vertex-stage sampler is declared only in the generated vertex variants.
-  final vertexSampler = parameters.where((p) => p.vertexStage).firstOrNull;
-  if (vertexSampler != null && vertex == null) {
+  final vertexSamplers = parameters.where((p) => p.vertexStage).toList();
+  if (vertexSamplers.isNotEmpty && vertex == null) {
     throw FmatException(
-      'Sampler `${vertexSampler.name}` is `stage: vertex`, so the material '
-      'must declare a `vertex { }` block that reads it.',
+      'Sampler `${vertexSamplers.first.name}` is `stage: vertex`, so the '
+      'material must declare a `vertex { }` block that reads it.',
+      fileName: fileName,
+    );
+  }
+  // OpenGL ES 3.0 guarantees at least 16 vertex texture units and 32 combined
+  // texture units across vertex + fragment stages (lit passes already bind up
+  // to 15 engine fragment samplers).
+  if (vertexSamplers.length > 16) {
+    throw FmatException(
+      'Material declares ${vertexSamplers.length} vertex-stage samplers, '
+      'exceeding the 16-sampler vertex limit.',
+      fileName: fileName,
+    );
+  }
+  final totalSamplers = parameters.where((p) => p.isSampler).length;
+  final reservedEngineSamplers = shadingModel == FmatShadingModel.unlit
+      ? 0
+      : 12;
+  if (totalSamplers + reservedEngineSamplers > 32) {
+    throw FmatException(
+      'Material declares $totalSamplers samplers across vertex and fragment '
+      'stages, exceeding the combined texture-unit budget.',
       fileName: fileName,
     );
   }
@@ -1006,6 +1049,8 @@ FmatMaterial _build(
     alphaToCoverage: alphaToCoverage,
     alphaHash: alphaHash,
     writesDepthOverride: writesDepthOverride,
+    depthNormalSurface: depthNormalSurface,
+    vertexDisplacesPosition: vertexDisplacesPosition,
   );
 }
 

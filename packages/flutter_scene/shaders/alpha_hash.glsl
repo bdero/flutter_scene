@@ -4,8 +4,9 @@
 // Scale-adaptive hashed alpha testing (Wyman & McGuire, I3D 2017).
 //
 // Produces an order-independent, depth-writing stochastic coverage threshold
-// anchored in 3D surface space so the dither pattern tracks moving geometry
-// and stays near pixel scale across camera zoom levels.
+// anchored in the supplied 3D position (world space when called with
+// `v_position`) so the dither pattern stays near pixel scale across camera zoom
+// levels.
 
 highp float _AlphaHash2D(highp vec2 p) {
   return fract(1.0e4 * sin(17.0 * p.x + 0.1 * p.y) *
@@ -40,11 +41,11 @@ float AlphaHashThreshold(highp vec3 pos) {
 }
 
 // Discards the fragment when `alpha` falls below the hashed threshold at `pos`.
+// Computes the derivative-based threshold unconditionally in uniform control
+// flow before any discard.
 void ApplyAlphaHash(float alpha, highp vec3 pos) {
-  if (alpha <= 0.0) {
-    discard;
-  }
-  if (alpha < 1.0 && alpha < AlphaHashThreshold(pos)) {
+  float threshold = AlphaHashThreshold(pos);
+  if (alpha <= 0.0 || (alpha < 1.0 && alpha < threshold)) {
     discard;
   }
 }

@@ -973,6 +973,20 @@ abstract class Material {
     required Vector3 cameraPosition,
     required Vector3 cameraForward,
     bool orthographic = false,
+    Matrix4? viewProjection,
+  }) {}
+
+  /// Binds `PassDepthInfo` (`view_projection` and linear-depth recovery terms)
+  /// for materials declaring `writes_depth_override: true`.
+  @internal
+  void bindPassDepth(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    required Matrix4 viewProjection,
+    required Vector3 cameraPosition,
+    required Vector3 cameraForward,
+    bool orthographic = false,
   }) {}
 
   /// The material's own fragment for the main pass's coverage pre-draw, or

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/render/draw_recorder.dart';
@@ -75,27 +76,42 @@ gpu.BlendOperation? _nativeBlendOpByName(String name) {
   return null;
 }
 
+final gpu.BlendOperation? _nativeMinBlendOp = _nativeBlendOpByName('min');
+final gpu.BlendOperation? _nativeMaxBlendOp = _nativeBlendOpByName('max');
+
+/// Whether the active backend natively supports hardware `min`/`max` blend
+/// operations (WebGL2/WebGPU shims, or Flutter GPU once it exposes them).
+///
+/// When false, `.fmat` `blending: min|max` materials emulate the operation
+/// against the scene-color snapshot in the shader with replace blending so
+/// output matches across every backend.
+// TODO(flutter-gpu-blend-minmax): once flutter_gpu exposes BlendOperation.min
+// and BlendOperation.max, this automatically becomes true on native and skips
+// the scene-color snapshot emulation path.
+bool get supportsNativeMinMaxBlend =>
+    kIsWeb || (_nativeMinBlendOp != null && _nativeMaxBlendOp != null);
+
+bool? _supportsExtendedColorBlendEquation;
+
 gpu.BlendOperation _toGpuBlendOp(MaterialBlendOperation op) => switch (op) {
   MaterialBlendOperation.add => gpu.BlendOperation.add,
   MaterialBlendOperation.subtract => gpu.BlendOperation.subtract,
   MaterialBlendOperation.reverseSubtract => gpu.BlendOperation.reverseSubtract,
-  // TODO(flutter-gpu-blend-minmax): wire native min/max directly once
-  // flutter_gpu exposes BlendOperation.min and BlendOperation.max.
-  MaterialBlendOperation.min =>
-    _nativeBlendOpByName('min') ?? gpu.BlendOperation.add,
-  MaterialBlendOperation.max =>
-    _nativeBlendOpByName('max') ?? gpu.BlendOperation.add,
+  MaterialBlendOperation.min => _nativeMinBlendOp ?? gpu.BlendOperation.add,
+  MaterialBlendOperation.max => _nativeMaxBlendOp ?? gpu.BlendOperation.add,
 };
 
 /// Applies [state] to [pass] for [colorAttachmentIndex].
 ///
-/// Uses standard `setColorBlendEquation` for add/subtract/reverseSubtract, and
-/// routes min/max through the WebGL2/WebGPU shim extension (falling back to a
-/// dynamic native enum probe on Impeller).
+/// Uses standard `setColorBlendEquation` for add/subtract/reverseSubtract,
+/// routes min/max through the WebGL2/WebGPU shim extension (cached once), and
+/// switches to replace color blending (preserving alpha) when
+/// [emulateMinMaxInShader] is true on backends without native min/max.
 void applyMaterialBlendState(
   gpu.RenderPass pass,
   MaterialBlendState state, {
   int colorAttachmentIndex = 0,
+  bool emulateMinMaxInShader = false,
 }) {
   final srcColor = state.sourceColorFactor.toGpuBlendFactor();
   final dstColor = state.destinationColorFactor.toGpuBlendFactor();
@@ -107,19 +123,39 @@ void applyMaterialBlendState(
       state.alphaOperation == MaterialBlendOperation.min ||
       state.alphaOperation == MaterialBlendOperation.max;
   if (needsExtended) {
-    try {
-      (pass as dynamic).setExtendedColorBlendEquation(
-        colorOp: state.colorOperation.index,
-        alphaOp: state.alphaOperation.index,
-        srcColor: srcColor,
-        dstColor: dstColor,
-        srcAlpha: srcAlpha,
-        dstAlpha: dstAlpha,
+    final canExtend = _supportsExtendedColorBlendEquation;
+    if (canExtend != false) {
+      try {
+        (pass as dynamic).setExtendedColorBlendEquation(
+          colorOp: state.colorOperation.index,
+          alphaOp: state.alphaOperation.index,
+          srcColor: srcColor,
+          dstColor: dstColor,
+          srcAlpha: srcAlpha,
+          dstAlpha: dstAlpha,
+          colorAttachmentIndex: colorAttachmentIndex,
+        );
+        _supportsExtendedColorBlendEquation = true;
+        return;
+      } on NoSuchMethodError {
+        _supportsExtendedColorBlendEquation = false;
+      }
+    }
+    if (emulateMinMaxInShader && !supportsNativeMinMaxBlend) {
+      // The shader already computed min/max against scene_opaque_color; write
+      // the combined RGB directly while preserving destination alpha.
+      pass.setColorBlendEquation(
+        gpu.ColorBlendEquation(
+          colorBlendOperation: gpu.BlendOperation.add,
+          sourceColorBlendFactor: gpu.BlendFactor.one,
+          destinationColorBlendFactor: gpu.BlendFactor.zero,
+          alphaBlendOperation: gpu.BlendOperation.add,
+          sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+          destinationAlphaBlendFactor: gpu.BlendFactor.one,
+        ),
         colorAttachmentIndex: colorAttachmentIndex,
       );
       return;
-    } on NoSuchMethodError {
-      // Native Impeller render pass falls through to standard equation probe.
     }
   }
   pass.setColorBlendEquation(

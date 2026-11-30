@@ -1,0 +1,23 @@
+// Minimized corpus entry for custom `blend_equation` on a translucent material.
+material {
+  name: "CorpusBlendEquation",
+  shading_model: unlit,
+  blending: multiply,
+  blend_equation: {
+    color_op: reverse_subtract,
+    src_color: one,
+    dst_color: one,
+    alpha_op: add,
+    src_alpha: zero,
+    dst_alpha: one,
+  },
+  parameters: [
+    { name: "tint", type: vec4, default: [0.3, 0.4, 0.5, 0.8] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+  }
+}
