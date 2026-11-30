@@ -1,0 +1,24 @@
+name: flutter_scene_driver
+description: >-
+  An in-process UI driver for Flutter apps. Injects pointer, scroll, trackpad,
+  key, and text input where the platform delivers it, finds widgets across
+  views, and captures each view, so an agent can operate a running app
+  without touching the OS cursor or keyboard.
+version: 0.0.1
+# TODO(publish): drop publish_to once the driver API settles.
+publish_to: 'none'
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter

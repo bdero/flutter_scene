@@ -12,6 +12,7 @@ export 'src/mcp_server.dart' show EditorMcpServer, serveOverChannel;
 export 'src/tool_surface.dart'
     show
         EditorToolSurface,
+        HostTool,
         ScreenshotResult,
         ToolDefinition,
         ToolError,

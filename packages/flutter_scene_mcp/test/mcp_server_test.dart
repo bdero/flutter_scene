@@ -149,5 +149,63 @@ void main() {
       expect(tools, isNot(contains('screenshot_window')));
       await server.shutdown();
     });
+
+    test('serves host tools beside its own', () async {
+      final calls = <Map<String, Object?>>[];
+      final surface = EditorToolSurface(
+        () => _session(),
+        hostTools: [
+          HostTool(
+            definition: const ToolDefinition(
+              name: 'ui_tap',
+              description: 'Tap.',
+              inputSchema: {'type': 'object', 'properties': {}},
+            ),
+            handler: (args) async {
+              calls.add(args);
+              if (args['fail'] == true) throw const ToolError('No target');
+              return {'ok': true};
+            },
+          ),
+          HostTool(
+            definition: const ToolDefinition(
+              name: 'ui_screenshot',
+              description: 'Shot.',
+              returnsImage: true,
+              inputSchema: {'type': 'object', 'properties': {}},
+            ),
+            handler: (_) async => {
+              'mimeType': 'image/png',
+              'width': 1,
+              'height': 1,
+              'base64': base64Encode([9]),
+            },
+          ),
+        ],
+      );
+      final server = await _connect(surface);
+      final tools = (await server.listTools(
+        ListToolsRequest(),
+      )).tools.map((t) => t.name).toSet();
+      expect(tools, containsAll(['ui_tap', 'ui_screenshot', 'describe_scene']));
+
+      final tap = await server.callTool(
+        CallToolRequest(name: 'ui_tap', arguments: {'x': 3}),
+      );
+      expect(_text(tap), {'ok': true});
+      expect(calls.single, {'x': 3});
+
+      final failed = await server.callTool(
+        CallToolRequest(name: 'ui_tap', arguments: {'fail': true}),
+      );
+      expect(failed.isError, isTrue);
+      expect((failed.content.single as TextContent).text, 'No target');
+
+      final shot = await server.callTool(
+        CallToolRequest(name: 'ui_screenshot'),
+      );
+      expect(base64Decode((shot.content.single as ImageContent).data), [9]);
+      await server.shutdown();
+    });
   });
 }

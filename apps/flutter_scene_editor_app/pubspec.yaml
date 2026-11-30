@@ -27,6 +27,8 @@ dependencies:
     path: ../../packages/flutter_scene_editor_core
   flutter_scene_mcp:
     path: ../../packages/flutter_scene_mcp
+  flutter_scene_driver:
+    path: ../../packages/flutter_scene_driver
   hooks: ^2.0.0
   material_ui: ^1.0.0
 
