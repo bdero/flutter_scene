@@ -1175,6 +1175,10 @@ String _emitVertexVariant(
   sb.writeln('#include <material_vertex.glsl>');
   sb.writeln();
 
+  // Custom interpolants Vertex() writes by name, declared before forwarded
+  // instance attributes so vertex `out` slots match fragment `in` order.
+  _writeVaryings(sb, material, 'out');
+
   // Custom per-vertex attributes Vertex() reads by name (real inputs in the
   // color variants, zero in the depth variant).
   _writeAttributes(sb, material, isDepth: isDepth);
@@ -1210,9 +1214,6 @@ String _emitVertexVariant(
     );
     sb.writeln();
   }
-
-  // Custom interpolants Vertex() writes by name, read in the fragment stage.
-  _writeVaryings(sb, material, 'out');
 
   // Map compiler errors in the author's code back to the .fmat source line.
   sb.writeln('#line ${material.vertexSourceLine}');
