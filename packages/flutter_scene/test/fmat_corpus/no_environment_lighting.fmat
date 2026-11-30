@@ -1,0 +1,13 @@
+// A lit material with environment lighting off (#630). Its fragment kept an
+// unread RadianceLayoutInfo block at binding 0, so Vulkan dropped its draws.
+material {
+  name: "NoEnvironmentLighting",
+  shading_model: lit,
+  environment_lighting: false,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(1.0, 0.0, 1.0, 1.0);
+  }
+}

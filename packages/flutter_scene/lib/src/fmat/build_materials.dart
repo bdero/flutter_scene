@@ -763,10 +763,11 @@ Map<String, String> emitFragmentShaderVariants(
   ];
   // The outermost axis, so a Lightmap entry still gets its Shadow and Cube
   // twins. Only materials expected to carry a bake generate it; it doubles
-  // the entries of the ones that do.
+  // the entries of the ones that do. Custom ambient never reads a bake, so
+  // `environment_lighting: false` gets no twin.
   final byLightmap = <String, List<String>>{
     entryName: base,
-    if (generateLightmapVariant)
+    if (generateLightmapVariant && material.environmentLighting)
       lightmapEntryName(entryName): [...base, kLightmapDefine],
     // No lightmap twin: baked surfaces with parallax are rare.
     // TODO(parallax-lightmap): add the Lightmap axis to the Parallax entries
