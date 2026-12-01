@@ -328,86 +328,88 @@ void main() {
   bool debug_pixel = resolve_info.debug_view_active > 0.5 &&
                      (resolve_info.debug_view_split < 0.0 ||
                       v_uv.x >= resolve_info.debug_view_split);
+  // An early return here would make ANGLE wrap all of main in a [loop]
+  // do/while, which the D3D shader compiler overflows its stack on once the
+  // grading code is inlined, so the lit path sits in the else branch.
   if (debug_pixel) {
     // Debug surfaces wrote opaque display-referred color; where nothing drew
     // the target is still clear, and that transparency must survive so the
     // widget behind the scene shows through as it does for the lit image.
     frag_color = texture(scene_color, uv);
-    return;
-  }
-
-  // Sample the scene color, both as the covering surface's color and as the
-  // premultiplied light in the pixel. Chromatic aberration pulls the red and
-  // blue channels from offset positions that grow toward the edges.
-  vec4 hdr = texture(scene_color, uv);
-  vec3 color;
-  vec3 light;
-  float alpha = hdr.a;
-  if (resolve_info.chromatic_aberration_enabled > 0.5) {
-    vec2 offset =
-        (uv - 0.5) * resolve_info.chromatic_aberration_intensity * 0.04;
-    vec4 red = texture(scene_color, uv + offset);
-    vec4 blue = texture(scene_color, uv - offset);
-    color = vec3(Unpremultiply(red).r, Unpremultiply(hdr).g,
-                 Unpremultiply(blue).b);
-    light = vec3(red.r, hdr.g, blue.b);
   } else {
-    color = Unpremultiply(hdr);
-    light = hdr.rgb;
-  }
-
-  // Bloom is computed in HDR by BloomPass and added back here.
-  vec3 bloom = vec3(0.0);
-  if (resolve_info.bloom_enabled > 0.5) {
-    bloom = SampleBloom(uv) * resolve_info.bloom_intensity;
-  }
-
-  float exposure =
-      resolve_info.exposure * texture(exposure_factor, vec2(0.5, 0.5)).r;
-
-  // The covered part of the pixel resolves its surface color with alpha
-  // weighting, so antialiased edges composite exactly. Near zero alpha the
-  // color fades over to the added light below.
-  float coverage = clamp(alpha / kCoverageFloor, 0.0, 1.0);
-  vec3 resolved = vec3(0.0);
-  if (alpha > 0.0) {
-    resolved = alpha * Display(color * coverage + bloom, exposure, true);
-  }
-
-  // The uncovered part shows light added over the content behind the scene
-  // (bloom, additive draws): its display-encoded increment over black,
-  // which the premultiplied composite adds to that content.
-  if (alpha < kOpaque) {
-    vec3 added = bloom + light * ((1.0 - coverage) / (1.0 - alpha));
-    if (max(added.r, max(added.g, added.b)) > 0.0) {
-      vec3 increment = Display(added, exposure, false);
-      // Grading, LUT, and colored vignette can lift black, which must not tint
-      // the content behind the scene.
-      if (resolve_info.grading_enabled > 0.5 ||
-          resolve_info.lut_params.x > 0.0 ||
-          resolve_info.vignette_enabled > 0.5) {
-        increment =
-            max(increment - Display(vec3(0.0), exposure, false), vec3(0.0));
-      }
-      resolved += (1.0 - alpha) * increment;
+    // Sample the scene color, both as the covering surface's color and as the
+    // premultiplied light in the pixel. Chromatic aberration pulls the red and
+    // blue channels from offset positions that grow toward the edges.
+    vec4 hdr = texture(scene_color, uv);
+    vec3 color;
+    vec3 light;
+    float alpha = hdr.a;
+    if (resolve_info.chromatic_aberration_enabled > 0.5) {
+      vec2 offset =
+          (uv - 0.5) * resolve_info.chromatic_aberration_intensity * 0.04;
+      vec4 red = texture(scene_color, uv + offset);
+      vec4 blue = texture(scene_color, uv - offset);
+      color = vec3(Unpremultiply(red).r, Unpremultiply(hdr).g,
+                   Unpremultiply(blue).b);
+      light = vec3(red.r, hdr.g, blue.b);
+    } else {
+      color = Unpremultiply(hdr);
+      light = hdr.rgb;
     }
-  }
 
-  // Opt-in triangular-PDF 1-LSB dither before 8-bit UNorm output to break up
-  // Mach contour banding on smooth gradients. Clamped to [0, alpha] so
-  // premultiplied antialiased edges stay valid.
-  if (resolve_info.dither_enabled > 0.5 && resolve_info.grain_enabled <= 0.5) {
-    float n0 = fract(
-        52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float n1 = fract(
-        52.9829189 *
-        fract(dot(gl_FragCoord.xy + vec2(5.588238, 13.73215),
-                  vec2(0.06711056, 0.00583715))));
-    float tri = (n0 + n1 - 1.0) / 255.0;
-    float ceiling = max(alpha - 1e-4, 0.0);
-    vec3 interior = step(vec3(1e-4), resolved) * step(resolved, vec3(ceiling));
-    resolved = clamp(resolved + tri * interior, vec3(0.0), vec3(alpha));
-  }
+    // Bloom is computed in HDR by BloomPass and added back here.
+    vec3 bloom = vec3(0.0);
+    if (resolve_info.bloom_enabled > 0.5) {
+      bloom = SampleBloom(uv) * resolve_info.bloom_intensity;
+    }
 
-  frag_color = vec4(resolved, alpha);
+    float exposure =
+        resolve_info.exposure * texture(exposure_factor, vec2(0.5, 0.5)).r;
+
+    // The covered part of the pixel resolves its surface color with alpha
+    // weighting, so antialiased edges composite exactly. Near zero alpha the
+    // color fades over to the added light below.
+    float coverage = clamp(alpha / kCoverageFloor, 0.0, 1.0);
+    vec3 resolved = vec3(0.0);
+    if (alpha > 0.0) {
+      resolved = alpha * Display(color * coverage + bloom, exposure, true);
+    }
+
+    // The uncovered part shows light added over the content behind the scene
+    // (bloom, additive draws): its display-encoded increment over black,
+    // which the premultiplied composite adds to that content.
+    if (alpha < kOpaque) {
+      vec3 added = bloom + light * ((1.0 - coverage) / (1.0 - alpha));
+      if (max(added.r, max(added.g, added.b)) > 0.0) {
+        vec3 increment = Display(added, exposure, false);
+        // Grading, LUT, and colored vignette can lift black, which must not tint
+        // the content behind the scene.
+        if (resolve_info.grading_enabled > 0.5 ||
+            resolve_info.lut_params.x > 0.0 ||
+            resolve_info.vignette_enabled > 0.5) {
+          increment =
+              max(increment - Display(vec3(0.0), exposure, false), vec3(0.0));
+        }
+        resolved += (1.0 - alpha) * increment;
+      }
+    }
+
+    // Opt-in triangular-PDF 1-LSB dither before 8-bit UNorm output to break up
+    // Mach contour banding on smooth gradients. Clamped to [0, alpha] so
+    // premultiplied antialiased edges stay valid.
+    if (resolve_info.dither_enabled > 0.5 && resolve_info.grain_enabled <= 0.5) {
+      float n0 = fract(
+          52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float n1 = fract(
+          52.9829189 *
+          fract(dot(gl_FragCoord.xy + vec2(5.588238, 13.73215),
+                    vec2(0.06711056, 0.00583715))));
+      float tri = (n0 + n1 - 1.0) / 255.0;
+      float ceiling = max(alpha - 1e-4, 0.0);
+      vec3 interior = step(vec3(1e-4), resolved) * step(resolved, vec3(ceiling));
+      resolved = clamp(resolved + tri * interior, vec3(0.0), vec3(alpha));
+    }
+
+    frag_color = vec4(resolved, alpha);
+  }
 }
