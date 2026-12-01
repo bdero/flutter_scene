@@ -411,12 +411,14 @@ class MaterialParameters {
       value,
       Endian.host,
     );
+    notifyMaterialMutated();
   }
 
   void setInt(String name, int value) {
     _overridden.add(name);
     _assigned[name] = value;
     _block.setInt32(_slot(name, FmatType.int_).offsetBytes, value, Endian.host);
+    notifyMaterialMutated();
   }
 
   void setVec2(String name, Vector2 value) {
@@ -472,6 +474,7 @@ class MaterialParameters {
     _assigned[name] = texture;
     slot.texture = texture;
     slot.sampler = sampler;
+    notifyMaterialMutated();
   }
 
   /// Restores a sampler to its declared placeholder.
@@ -684,6 +687,7 @@ class MaterialParameters {
     for (var i = 0; i < values.length; i++) {
       _block.setFloat32(offset + i * 4, values[i], Endian.host);
     }
+    notifyMaterialMutated();
   }
 
   List<double> _readFloats(int offset, int count) => [

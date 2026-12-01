@@ -72,6 +72,8 @@ final class WebGpuDevice {
     'float32-filterable',
     'float32-blendable',
     'depth32float-stencil8',
+    // TODO(webgpu-indirect-first-instance): gate or validate nonzero
+    // firstInstance indirect draws when the adapter lacks this feature.
     'indirect-first-instance',
     'texture-compression-bc',
     'texture-compression-etc2',

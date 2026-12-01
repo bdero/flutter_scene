@@ -148,6 +148,9 @@ class ReflectionProbeComponent extends Component {
   /// previous one when it completes.
   void requestCapture() {
     _capturePending = true;
+    if (isAttached) {
+      node.internalRenderScene?.notifySceneMutated();
+    }
   }
 
   /// World-space center of the probe box (the owning node's position).
@@ -176,15 +179,19 @@ class ReflectionProbeComponent extends Component {
     capture
       ..parallaxBoxCenter = worldCenter
       ..parallaxBoxHalfExtents = Vector3.copy(extents);
-    // Replacing a prior capture drops its GPU textures (six faces + equirect +
-    // SH + prefiltered atlas) to native finalizers, since EnvironmentMap has no
-    // dispose. Fine for the occasional recapture this targets; a tight
-    // requestCapture() loop leans on GC and can spike memory before collection.
-    // TODO(probe-recapture-churn): dispose the outgoing capture explicitly once
-    // EnvironmentMap gains a dispose.
     _environment = capture;
     _crossfadeSettings = EnvironmentSettings(environment: capture);
     _capturePending = false;
+  }
+
+  /// Drops references to captured environment textures and marks the probe for
+  /// recapture (called when capture targets are disposed or resized so the
+  /// renderer never samples released GPU textures).
+  @internal
+  void internalClearCapture() {
+    _environment = null;
+    _crossfadeSettings = null;
+    _capturePending = true;
   }
 
   /// The probe's contribution to the image-based-lighting cross-fade: a
@@ -201,8 +208,11 @@ class ReflectionProbeComponent extends Component {
 
   @override
   void onUnmount() {
-    internalCaptureTargets?.dispose();
-    internalCaptureTargets = null;
+    if (internalCaptureTargets != null) {
+      internalCaptureTargets!.dispose();
+      internalCaptureTargets = null;
+      internalClearCapture();
+    }
     internalTimeSliceFaceIndex = 0;
     if (isAttached) {
       node.internalRenderScene?.removeReflectionProbeComponent(this);

@@ -586,11 +586,15 @@ class RenderGraphContext {
     rendererSubmissions.removeBeforeFlushHook(_flushIfOtherSubmitting);
   }
 
+  final List<gpu.CommandBuffer> _openUnbatchedCommandBuffers = [];
+
   /// Returns a command buffer for the current pass. When batching is active,
   /// returns the shared frame command buffer; otherwise creates a fresh one.
   gpu.CommandBuffer beginCommandBuffer() {
     if (!_batchCommandBuffers) {
-      return gpu.gpuContext.createCommandBuffer();
+      final created = gpu.gpuContext.createCommandBuffer();
+      _openUnbatchedCommandBuffers.add(created);
+      return created;
     }
     final existing = _sharedCommandBuffer;
     if (existing != null) return existing;
@@ -613,6 +617,8 @@ class RenderGraphContext {
     if (identical(commandBuffer, _sharedCommandBuffer)) {
       _sharedCommandBuffer = null;
       _unregisterFlushHook();
+    } else {
+      _openUnbatchedCommandBuffers.remove(commandBuffer);
     }
     rendererSubmissions.submit(commandBuffer, onCompleted: onCompleted);
   }
@@ -632,6 +638,12 @@ class RenderGraphContext {
     _unregisterFlushHook();
     if (shared != null) {
       gpu.discardCommandBuffer(shared);
+    }
+    if (_openUnbatchedCommandBuffers.isNotEmpty) {
+      for (final unbatched in _openUnbatchedCommandBuffers) {
+        gpu.discardCommandBuffer(unbatched);
+      }
+      _openUnbatchedCommandBuffers.clear();
     }
   }
 }

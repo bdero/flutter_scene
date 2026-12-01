@@ -330,8 +330,16 @@ base class Scene implements SceneGraph {
     // logged the failure by the time this handler runs, so this only keeps an
     // unawaited future from being reported a second time as an unhandled error.
     initializeStaticResources().ignore();
-    renderScene.onSceneMutated = _repaintRequested.notify;
+    renderScene.onSceneMutated = _onSceneMutated;
+    addMaterialMutationListener(_onSceneMutated);
     root.registerAsRoot(this);
+  }
+
+  int _renderingDepth = 0;
+
+  void _onSceneMutated() {
+    if (_renderingDepth > 0 || _disposed) return;
+    _repaintRequested.notify();
   }
 
   static Future<void>? _initializeStaticResources;
@@ -1068,6 +1076,7 @@ base class Scene implements SceneGraph {
       return;
     }
     _disposed = true;
+    removeMaterialMutationListener(_onSceneMutated);
     _releasePace(notify: false);
     // Not disposed, since the last pictures may still be on screen.
     _presentedImages.clear();
@@ -2457,13 +2466,11 @@ base class Scene implements SceneGraph {
     _repaintRequested.notify();
   }
 
-  /// Whether the scene has active time-varying work (physics, playing
-  /// animations, active particles, environment cross-fades, or live reflection
-  /// probes) that requires continuous ticking in [SceneRenderMode.onDemand].
+  /// Whether the scene has active time-varying work (awake physics bodies,
+  /// playing animations, active particles, or pending reflection probes) that
+  /// requires continuous ticking in [SceneRenderMode.onDemand].
   @internal
   bool get needsContinuousTick {
-    if (root.getComponent<PhysicsWorld>() != null) return true;
-    if (_crossfadeBlend > 0.0) return true;
     for (final probe in renderScene.reflectionProbeComponents) {
       if (probe.capturePending) return true;
     }
@@ -2880,6 +2887,29 @@ base class Scene implements SceneGraph {
     Surface? surfaceOverride,
     void Function(gpu.Texture texture)? present,
   }) {
+    _renderingDepth++;
+    try {
+      _renderViewGroupsBody(
+        groups,
+        canvas,
+        region: region,
+        pixelRatio: pixelRatio,
+        surfaceOverride: surfaceOverride,
+        present: present,
+      );
+    } finally {
+      _renderingDepth--;
+    }
+  }
+
+  void _renderViewGroupsBody(
+    List<RenderViewGroup> groups,
+    ui.Canvas? canvas, {
+    ui.Rect? region,
+    double? pixelRatio,
+    Surface? surfaceOverride,
+    void Function(gpu.Texture texture)? present,
+  }) {
     final views = <RenderView>[for (final group in groups) ...group.views];
     renderScene.recordRenderedViews(views);
     if (!isReadyToRender) {
@@ -3283,7 +3313,10 @@ base class Scene implements SceneGraph {
             specularOnly: specularOnly,
             cubeLayout: cubeLayout,
           )) {
-        targets?.dispose();
+        if (targets != null) {
+          targets.dispose();
+          probe.internalClearCapture();
+        }
         targets = createProbeCaptureTargets(
           faceResolution: probe.faceResolution,
           equirectWidth: equirectWidth,
@@ -4708,6 +4741,18 @@ base class Scene implements SceneGraph {
         light != null &&
         light.shadowFilter != DirectionalShadowFilter.vsm;
 
+    // Directional cascades, shadow-casting spots, and shadow-casting point
+    // lights share one atlas (and so one sampler in the lit shader), each
+    // light at its own resolution. Plan it before the shadow cache so cached
+    // tiles track the planned tile edge (which can shrink when transmission
+    // tiles are added).
+    final shadowAtlas = _planShadowAtlas(
+      lightComponent,
+      sunShadow,
+      spotShadowFrame,
+      pointShadowFrame,
+    );
+
     ShadowCachePlan? shadowCachePlan;
     var effectiveCascades = cascades;
     if (groupShadows != null && groupShadows.planned) {
@@ -4731,6 +4776,7 @@ base class Scene implements SceneGraph {
               lightDirection: lightDirection ?? light.direction,
               idealCascades: cascades,
               staticSignature: staticShadowSignature,
+              tileResolution: shadowAtlas?.cascadeResolution,
             );
         effectiveCascades = shadowCachePlan.cascades;
       } else if (sunShadow != DirectionalShadowState.paused ||
@@ -4932,15 +4978,6 @@ base class Scene implements SceneGraph {
       );
     }
 
-    // Directional cascades, shadow-casting spots, and shadow-casting point
-    // lights share one atlas (and so one sampler in the lit shader), each
-    // light at its own resolution.
-    final shadowAtlas = _planShadowAtlas(
-      lightComponent,
-      sunShadow,
-      spotShadowFrame,
-      pointShadowFrame,
-    );
     if (shadowAtlas != null &&
         (cascades.isNotEmpty ||
             spotShadowFrame != null ||
@@ -5559,6 +5596,7 @@ base class Scene implements SceneGraph {
           settings: depthOfField,
           dimensions: pixelSize,
           projection: projection,
+          exposure: exposure,
         ),
       );
     }

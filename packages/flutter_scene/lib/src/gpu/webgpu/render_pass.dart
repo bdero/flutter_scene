@@ -8,6 +8,10 @@ abstract interface class _WebGpuOpenPass {
   void _end();
 }
 
+final Finalizer<_WebGpuContext> _commandBufferFinalizer = Finalizer(
+  (context) => context._onCommandBufferClosed(),
+);
+
 final class _WebGpuCommandBuffer extends CommandBuffer {
   _WebGpuCommandBuffer(this._context)
     : _encoder = _context.device.device.createCommandEncoder();
@@ -22,6 +26,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     if (_hasWork) return;
     _hasWork = true;
     _context._onCommandBufferOpened();
+    _commandBufferFinalizer.attach(this, _context, detach: this);
   }
 
   @override
@@ -128,6 +133,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     _active = null;
     if (_hasWork) {
       _hasWork = false;
+      _commandBufferFinalizer.detach(this);
       _context._onCommandBufferClosed();
       _context._flushDeferredDestroys();
     }
@@ -143,6 +149,7 @@ final class _WebGpuCommandBuffer extends CommandBuffer {
     _active = null;
     if (_hasWork) {
       _hasWork = false;
+      _commandBufferFinalizer.detach(this);
       _context._onCommandBufferClosed();
     }
     _context.enqueueCommandBuffer(_encoder.finish());
@@ -857,8 +864,8 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
         case _EntryKind.storage:
           final bound = _storageBuffers[entry.binding];
           if (bound == null) {
-            final zero = _context.zeroUniformBuffer(4096);
-            keyScratch[keyIndex++] = zero._id;
+            final scratch = _context.unboundStorageScratchBuffer(4096);
+            keyScratch[keyIndex++] = scratch._id;
             keyScratch[keyIndex++] = 0;
             keyScratch[keyIndex++] = 4096;
           } else {
@@ -950,7 +957,7 @@ final class _WebGpuRenderPass extends RenderPass implements _WebGpuOpenPass {
           final int offset;
           final int size;
           if (bound == null) {
-            buffer = _context.zeroUniformBuffer(4096);
+            buffer = _context.unboundStorageScratchBuffer(4096);
             offset = 0;
             size = 4096;
           } else {

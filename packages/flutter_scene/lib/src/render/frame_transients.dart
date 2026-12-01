@@ -98,12 +98,28 @@ class GpuSubmissionTracker {
     return count;
   }
 
+  int _flushingDepth = 0;
+  bool _deferredBeforeSubmit = false;
+
   /// Submits [commandBuffer] and records it for completion tracking, calling
   /// [onCompleted] once the GPU finishes it.
   void submit(gpu.CommandBuffer commandBuffer, {void Function()? onCompleted}) {
-    if (_beforeFlush.isNotEmpty) {
-      for (final hook in List.of(_beforeFlush)) {
-        hook(commandBuffer);
+    if (_beforeFlush.isNotEmpty && _flushingDepth == 0) {
+      _flushingDepth++;
+      try {
+        for (final hook in List.of(_beforeFlush)) {
+          hook(commandBuffer);
+        }
+      } catch (_) {
+        // If a nested flush recorded a submission before throwing, seal its
+        // transient blocks against that id before unwinding.
+        if (_deferredBeforeSubmit) {
+          _deferredBeforeSubmit = false;
+          _notifyBeforeSubmit(_lastId);
+        }
+        rethrow;
+      } finally {
+        _flushingDepth--;
       }
     }
     final int id = record();
@@ -126,12 +142,24 @@ class GpuSubmissionTracker {
   @visibleForTesting
   int record() {
     final int id = _lastId + 1;
-    for (final listener in _beforeSubmit) {
-      listener(id);
+    if (_flushingDepth > 0) {
+      // Defer sealing shared transient blocks until the outer submission
+      // records its id (N+1) so blocks already staged for the outer helper
+      // stay pinned until both N and N+1 complete.
+      _deferredBeforeSubmit = true;
+    } else {
+      _deferredBeforeSubmit = false;
+      _notifyBeforeSubmit(id);
     }
     _lastId = id;
     _pending.add(id);
     return id;
+  }
+
+  void _notifyBeforeSubmit(int id) {
+    for (final listener in _beforeSubmit) {
+      listener(id);
+    }
   }
 
   final List<void Function()> _onCompleted = [];

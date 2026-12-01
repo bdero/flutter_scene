@@ -134,6 +134,13 @@ class StorageBuffer {
         'must be 4-byte aligned',
       );
     }
+    if ((length & 3) != 0) {
+      throw ArgumentError.value(
+        length,
+        'data.lengthInBytes',
+        'must be a multiple of 4',
+      );
+    }
     gpu.writeStorageData(
       _buffer,
       data,
