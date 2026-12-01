@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter/foundation.dart' show debugPrint, internal, kDebugMode;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
@@ -240,7 +240,11 @@ class ComputeDispatch {
     this.textures = const {},
     this.storageTextures = const {},
     this.samplers = const {},
-  });
+  }) : assert(
+         indirectBuffer == null || fallbackWorkgroupCount != null,
+         'ComputeDispatch.fallbackWorkgroupCount is required whenever '
+         'indirectBuffer is set.',
+       );
 
   /// The compiled compute pipeline to run.
   final gpu.GpuComputePipeline pipeline;
@@ -400,7 +404,10 @@ class CustomHistoryStore {
   }
 
   /// Swaps read/write sides for every entry touched this frame and prunes
-  /// entries left unused for more than one frame (such as removed passes).
+  /// entries left unused for more than [_kIdlePruneFrames] frames (such as
+  /// removed passes, without thrashing time-sliced or toggled passes).
+  static const int _kIdlePruneFrames = 60;
+
   void advanceFrame() {
     List<String>? staleKeys;
     for (final MapEntry(:key, value: entry) in _entries.entries) {
@@ -408,7 +415,7 @@ class CustomHistoryStore {
         entry.touchedThisFrame = false;
         entry.flip = !entry.flip;
         entry.valid = true;
-      } else if (_frame - entry.lastTouchedFrame >= 2) {
+      } else if (_frame - entry.lastTouchedFrame >= _kIdlePruneFrames) {
         (staleKeys ??= []).add(key);
       }
     }
@@ -1186,6 +1193,17 @@ class RenderPassContext {
   /// dispatches and downstream render passes.
   void dispatchComputeBatch(List<ComputeDispatch> dispatches) {
     if (dispatches.isEmpty) return;
+    // Validate every dispatch up front on all backends before opening a
+    // command buffer or compute pass, so missing fallbacks fail early and
+    // cannot abandon an open pass mid-batch.
+    for (final job in dispatches) {
+      if (job.indirectBuffer != null && job.fallbackWorkgroupCount == null) {
+        throw ArgumentError(
+          'ComputeDispatch.fallbackWorkgroupCount is required when '
+          'indirectBuffer is set.',
+        );
+      }
+    }
     final commandBuffer = _context.beginCommandBuffer();
     final pass = gpu.createComputePass(commandBuffer);
     for (final job in dispatches) {
@@ -1221,19 +1239,18 @@ class RenderPassContext {
             offsetInBytes: job.indirectOffsetInBytes,
           );
         } else {
-          final fallback = job.fallbackWorkgroupCount;
-          if (fallback == null) {
-            throw ArgumentError(
-              'ComputeDispatch.fallbackWorkgroupCount is required when '
-              'indirectBuffer is used on a backend where '
-              'supportsIndirectDispatch is false.',
-            );
-          }
           final (limX, limY, limZ) = gpu.computeLimits.maxWorkgroupCount;
-          final (fx, fy, fz) = fallback;
+          final (fx, fy, fz) = job.fallbackWorkgroupCount!;
           final cx = limX > 0 ? math.min(fx, limX) : fx;
           final cy = limY > 0 ? math.min(fy, limY) : fy;
           final cz = limZ > 0 ? math.min(fz, limZ) : fz;
+          if (kDebugMode && (cx != fx || cy != fy || cz != fz)) {
+            debugPrint(
+              'flutter_scene: ComputeDispatch.fallbackWorkgroupCount '
+              '($fx, $fy, $fz) exceeded maxWorkgroupCount '
+              '($limX, $limY, $limZ) and was clamped to ($cx, $cy, $cz).',
+            );
+          }
           pass.dispatch(cx, cy, cz);
         }
       } else {

@@ -94,5 +94,9 @@ class GpuHost {
 /// Readies the GPU backend. Flutter GPU needs nothing beyond the engine.
 Future<void> initializeGpuBackend() async {}
 
+/// Whether the GPU backend has finished initializing and capability getters
+/// like [supportsCompute] reflect the real device.
+bool get isGpuBackendInitialized => true;
+
 /// The active backend's host integration.
 const GpuHost gpuHost = GpuHost._();

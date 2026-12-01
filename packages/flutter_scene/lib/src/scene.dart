@@ -331,14 +331,28 @@ base class Scene implements SceneGraph {
     // unawaited future from being reported a second time as an unhandled error.
     initializeStaticResources().ignore();
     renderScene.onSceneMutated = _onSceneMutated;
-    addMaterialMutationListener(_onSceneMutated);
     root.registerAsRoot(this);
   }
 
+  late final _SceneMaterialListener _materialListener = _SceneMaterialListener(
+    this,
+  );
   int _renderingDepth = 0;
+  bool _mutationNotifiedSinceRender = false;
+
+  void _onRepaintListenersChanged(bool active) {
+    if (active && !_disposed) {
+      addMaterialMutationListener(_materialListener);
+    } else {
+      removeMaterialMutationListener(_materialListener);
+    }
+  }
 
   void _onSceneMutated() {
-    if (_renderingDepth > 0 || _disposed) return;
+    if (_renderingDepth > 0 || _disposed || _mutationNotifiedSinceRender) {
+      return;
+    }
+    _mutationNotifiedSinceRender = true;
     _repaintRequested.notify();
   }
 
@@ -972,7 +986,9 @@ base class Scene implements SceneGraph {
   /// should pass this as its `repaint`, or the held frame never shows.
   /// {@category Rendering}
   Listenable get repaintRequested => _repaintRequested;
-  final _RepaintRequest _repaintRequested = _RepaintRequest();
+  late final _RepaintRequest _repaintRequested = _RepaintRequest(
+    _onRepaintListenersChanged,
+  );
   bool _paceHeld = false;
 
   // Asks for a repaint once the GPU work that paced a frame completes. The
@@ -1076,7 +1092,7 @@ base class Scene implements SceneGraph {
       return;
     }
     _disposed = true;
-    removeMaterialMutationListener(_onSceneMutated);
+    removeMaterialMutationListener(_materialListener);
     _releasePace(notify: false);
     // Not disposed, since the last pictures may still be on screen.
     _presentedImages.clear();
@@ -2887,6 +2903,9 @@ base class Scene implements SceneGraph {
     Surface? surfaceOverride,
     void Function(gpu.Texture texture)? present,
   }) {
+    if (_renderingDepth == 0) {
+      _mutationNotifiedSinceRender = false;
+    }
     _renderingDepth++;
     try {
       _renderViewGroupsBody(
@@ -5591,12 +5610,19 @@ base class Scene implements SceneGraph {
     // still bloom). Needs the projection for the circle-of-confusion scale and
     // camera depth.
     if (wantDof && projectionValid) {
+      final adaptedExposure =
+          autoExposure.enabled &&
+              !debugActive &&
+              (_autoExposureState?.hasAdaptedFactor ?? false)
+          ? _autoExposureState!.previous
+          : null;
       graph.addPass(
         DofPass(
           settings: depthOfField,
           dimensions: pixelSize,
           projection: projection,
           exposure: exposure,
+          autoExposureFactor: adaptedExposure,
         ),
       );
     }
@@ -6228,7 +6254,37 @@ class _PlanarCaptureResources {
   }
 }
 
+class _SceneMaterialListener implements MaterialMutationListener {
+  _SceneMaterialListener(this._scene);
+  final Scene _scene;
+
+  @override
+  void onMaterialMutated() => _scene._onSceneMutated();
+}
+
 class _RepaintRequest extends ChangeNotifier {
+  _RepaintRequest(this._onActiveChanged);
+
+  final void Function(bool active) _onActiveChanged;
+
+  @override
+  void addListener(VoidCallback listener) {
+    final wasActive = hasListeners;
+    super.addListener(listener);
+    if (!wasActive && hasListeners) {
+      _onActiveChanged(true);
+    }
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    final wasActive = hasListeners;
+    super.removeListener(listener);
+    if (wasActive && !hasListeners) {
+      _onActiveChanged(false);
+    }
+  }
+
   void notify() => notifyListeners();
 }
 

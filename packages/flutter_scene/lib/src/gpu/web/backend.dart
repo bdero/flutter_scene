@@ -19,6 +19,10 @@ abstract base class WebBackend {
   /// before [context] is read.
   Future<void> initialize();
 
+  /// Whether [initialize] has completed and capability getters like
+  /// [supportsCompute] reflect the real device.
+  bool get isInitialized => true;
+
   GpuContext get context;
   GpuHost get host;
 
@@ -149,6 +153,9 @@ final WebBackend _backend = useWebGpuBackend
 /// Readies the selected backend. `Scene.initializeStaticResources` awaits it
 /// before anything touches [gpuContext].
 Future<void> initializeGpuBackend() => _backend.initialize();
+
+/// Whether the selected backend has finished initializing.
+bool get isGpuBackendInitialized => _backend.isInitialized;
 
 /// The active backend's context.
 GpuContext get gpuContext => _backend.context;

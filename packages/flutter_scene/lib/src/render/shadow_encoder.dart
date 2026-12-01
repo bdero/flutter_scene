@@ -48,9 +48,9 @@ bool shadowCasterAccepted(
     return false;
   }
   if (!item.castsShadows) return false;
-  if (!item.material.supportsShadowCasting) return false;
   if ((item.lightChannelMask & casterChannelMask) == 0) return false;
-  return item.visible;
+  if (!item.visible) return false;
+  return item.material.supportsShadowCasting;
 }
 
 /// Records each opaque shadow caster's depth into a shadow-map render

@@ -617,13 +617,17 @@ Future<void> _buildMaterials({
             manifest.remove(entry);
             return true;
           });
-          sidecars[material] = withoutDepthSurfaces(
+          final updated = withoutDepthSurfaces(
             (sidecars[material]! as Map).cast<String, Object?>(),
           );
+          sidecars[material] = updated;
+          final fallbackBehavior = updated['depth_override_fallback'] == true
+              ? 'so it skips depth prepass and shadow casting'
+              : 'so it casts shadows and writes depth as solid geometry';
           stderr.writeln(
             'flutter_scene: material "$material" ships without its own depth '
-            'passes, so it casts shadows and writes depth as solid geometry. '
-            'Its depth fragments failed to build:\n$error',
+            'passes, $fallbackBehavior. Its depth fragments failed to '
+            'build:\n$error',
           );
         }
       }

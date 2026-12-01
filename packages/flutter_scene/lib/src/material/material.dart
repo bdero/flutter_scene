@@ -35,27 +35,50 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 int _sceneInputsRevision = 0;
 
-final List<void Function()> _materialMutationListeners = [];
-
-/// Registers a callback invoked when live material state changes.
+/// Receiver for live material property or shader mutations.
 @internal
-void addMaterialMutationListener(void Function() listener) {
-  _materialMutationListeners.add(listener);
+abstract interface class MaterialMutationListener {
+  void onMaterialMutated();
 }
 
-/// Unregisters a callback added via [addMaterialMutationListener].
+final List<WeakReference<MaterialMutationListener>> _materialMutationListeners =
+    [];
+
+/// Registers [listener] via a weak reference so undisposed scenes can still
+/// be collected while active views wake on material mutations.
 @internal
-void removeMaterialMutationListener(void Function() listener) {
-  _materialMutationListeners.remove(listener);
+void addMaterialMutationListener(MaterialMutationListener listener) {
+  for (var i = _materialMutationListeners.length - 1; i >= 0; i--) {
+    final target = _materialMutationListeners[i].target;
+    if (target == null) {
+      _materialMutationListeners.removeAt(i);
+    } else if (identical(target, listener)) {
+      return;
+    }
+  }
+  _materialMutationListeners.add(WeakReference(listener));
+}
+
+/// Unregisters [listener] added via [addMaterialMutationListener].
+@internal
+void removeMaterialMutationListener(MaterialMutationListener listener) {
+  _materialMutationListeners.removeWhere((ref) {
+    final target = ref.target;
+    return target == null || identical(target, listener);
+  });
 }
 
 /// Notifies active scenes that a material property or shader changed so
 /// sleeping on-demand views repaint.
 @internal
 void notifyMaterialMutated() {
-  if (_materialMutationListeners.isEmpty) return;
-  for (final listener in List.of(_materialMutationListeners)) {
-    listener();
+  for (var i = _materialMutationListeners.length - 1; i >= 0; i--) {
+    final target = _materialMutationListeners[i].target;
+    if (target == null) {
+      _materialMutationListeners.removeAt(i);
+    } else {
+      target.onMaterialMutated();
+    }
   }
 }
 
@@ -329,7 +352,9 @@ abstract class Material {
   /// Applies to directional shadows (except [DirectionalShadowFilter.vsm]).
   /// When any translucent shadow-casting mesh sets this, the directional shadow
   /// atlas adds companion transmission tiles and upgrades from R32F to RGBA32F
-  /// (about 8x atlas memory). Null by default (zero extra shadow cost).
+  /// (about 8x atlas memory). Rendered as a single unblended depth-tested pass,
+  /// so the nearest colored caster wins and overlapping colored panes do not
+  /// multiply together. Null by default (zero extra shadow cost).
   Vector3? shadowTransmissionColor;
 
   /// Optional custom blend equation for translucent rendering.

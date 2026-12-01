@@ -6,6 +6,7 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
 import 'package:flutter_scene/src/depth_of_field.dart';
+import 'package:flutter_scene/src/material/material.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
@@ -30,15 +31,18 @@ class DofPass extends RenderGraphPass {
     required ui.Size dimensions,
     required ProjectionParams projection,
     double exposure = 1.0,
+    gpu.Texture? autoExposureFactor,
   }) : _settings = settings,
        _dimensions = dimensions,
        _projection = projection,
-       _exposure = exposure;
+       _exposure = exposure,
+       _autoExposureFactor = autoExposureFactor;
 
   final DepthOfField _settings;
   final ui.Size _dimensions;
   final ProjectionParams _projection;
   final double _exposure;
+  final gpu.Texture? _autoExposureFactor;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -143,14 +147,20 @@ class DofPass extends RenderGraphPass {
       ..[12] = highlightBoost
       ..[13] = highlightThreshold
       ..[14] = _exposure > 0.0 ? _exposure : 1.0;
+    final exposureFactor =
+        _autoExposureFactor ?? Material.getWhitePlaceholderTexture();
     _draw(
       context,
       commandBuffer,
       _cocShader,
       target: cocColor,
       uniforms: {'CocInfo': cocInfo},
-      textures: {'scene_color': scene, 'linear_depth': depth},
-      samplers: {'linear_depth': depthSampler},
+      textures: {
+        'scene_color': scene,
+        'linear_depth': depth,
+        'exposure_factor': exposureFactor,
+      },
+      samplers: {'linear_depth': depthSampler, 'exposure_factor': depthSampler},
     );
 
     // 1b. Quarter-res energy-conserving mip (linear 2x2 RGB + min CoC) so wide
@@ -180,8 +190,12 @@ class DofPass extends RenderGraphPass {
       _cocShader,
       target: cocQuarter,
       uniforms: {'CocInfo': quarterInfo},
-      textures: {'scene_color': cocColor, 'linear_depth': depth},
-      samplers: {'linear_depth': depthSampler},
+      textures: {
+        'scene_color': cocColor,
+        'linear_depth': depth,
+        'exposure_factor': exposureFactor,
+      },
+      samplers: {'linear_depth': depthSampler, 'exposure_factor': depthSampler},
     );
 
     // 2. Near-field CoC dilation, so foreground blur crosses silhouettes: the

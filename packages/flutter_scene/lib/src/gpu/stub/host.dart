@@ -46,3 +46,6 @@ const GpuHost gpuHost = GpuHost._();
 
 /// Readies the GPU backend; web acquires its device here.
 Future<void> initializeGpuBackend() async {}
+
+/// Whether the GPU backend has finished initializing.
+bool get isGpuBackendInitialized => true;

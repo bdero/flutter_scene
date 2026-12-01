@@ -22,7 +22,7 @@
 * `SpotLight` and `ProjectorLight` add procedural cookie patterns (`SpotCookiePattern`, `cookieScale`, `cookieRotation`, `cookieStrength`).
 * `DirectionalLight` adds procedural cloud shadows (`cloudShadowStrength`, `cloudShadowScale`, `cloudShadowOffset`, `cloudShadowCoverage`, `cloudShadowSharpness`).
 * `DirectionalLight` adds `ShadowRefreshMode`, `invalidateShadow()`, Variance Shadow Maps (`DirectionalShadowFilter.vsm`, `shadowLightBleedReduction`), and analytical receiver-plane PCSS bias.
-* `Material.shadowTransmissionColor` adds colored directional shadow transmission, and `.fmat` hooks expose `LightContext.contact_shadow` and `AmbientContext.screen_space_ao`.
+* `Material.shadowTransmissionColor` adds colored directional shadow transmission (single depth-tested pass where the nearest colored caster wins), and `.fmat` hooks expose `LightContext.contact_shadow` and `AmbientContext.screen_space_ao`.
 * `Material.blendState` (`MaterialBlendState`, `MaterialBlendOperation`, `MaterialBlendFactor`, `MaterialBlendState.straightAlpha`) adds custom blend equations including `min`/`max` on WebGL2 and WebGPU, and `.fmat` adds `blending` modes (`multiply`, `subtract`, `min`, `max`, with per-pixel snapshot emulation for `.fmat` `min`/`max` on native) plus `blend_equation`.
 * `package:flutter_scene/gpu.dart` and `package:flutter_scene/scene.dart` expose GPU compute (`supportsCompute`, `computeLimits`, `GpuComputePipeline`, `StorageBuffer`), `RenderPassContext.dispatchCompute`/`dispatchComputeBatch` (`ComputeDispatch` with `fallbackWorkgroupCount`), and `ShaderMaterial.setStorageBuffer`.
 * `Texture3D` (`sampler3D`) and `StorageTexture2D` add 3D volumetric textures (plus `#include <volume3d.glsl>`) and compute-writable storage textures.

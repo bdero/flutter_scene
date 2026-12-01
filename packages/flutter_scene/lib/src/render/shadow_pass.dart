@@ -615,13 +615,13 @@ class ShadowPass extends RenderGraphPass {
       height: tileEdge,
     );
 
+    final blurCmd = context.beginCommandBuffer();
     for (var c = 0; c < _cascades.length; c++) {
       final tile = layout.cascadeTiles[c];
       final atlasRect = tile.uvRect(layout.width, layout.height);
 
       // Horizontal blur: cascade tile in momentsA -> single-tile momentsB.
-      final hCmd = context.beginCommandBuffer();
-      final hPass = hCmd.createRenderPass(
+      final hPass = blurCmd.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
             texture: momentsB,
@@ -654,11 +654,9 @@ class ShadowPass extends RenderGraphPass {
         sampler: _vsmNearestClamp,
       );
       drawCompat(hPass, 6);
-      context.finishCommandBuffer(hCmd);
 
       // Vertical blur: single-tile momentsB -> cascade tile in momentsA.
-      final vCmd = context.beginCommandBuffer();
-      final vPass = vCmd.createRenderPass(
+      final vPass = blurCmd.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
             texture: momentsA,
@@ -691,8 +689,8 @@ class ShadowPass extends RenderGraphPass {
         sampler: _vsmNearestClamp,
       );
       drawCompat(vPass, 6);
-      context.finishCommandBuffer(vCmd);
     }
+    context.finishCommandBuffer(blurCmd);
     context.texturePool.releaseScoped(momentsB);
     return momentsA;
   }
