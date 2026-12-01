@@ -113,7 +113,14 @@ class _EffectsDemoState extends State<EffectsDemo> {
         ),
       ),
       settings: [
-        _slider('Low-pass cutoff', _lowPass.cutoff, unit: 'Hz', digits: 0),
+        // SoLoud's low-pass tops out at 8000 Hz.
+        _slider(
+          'Low-pass cutoff',
+          _lowPass.cutoff,
+          unit: 'Hz',
+          digits: 0,
+          max: 8000,
+        ),
         _slider('Reverb room size', _reverb.roomSize),
         _slider('Reverb wet', _reverb.wet),
         _slider('Echo delay', _echo.delay, unit: 's'),
@@ -145,13 +152,14 @@ class _EffectsDemoState extends State<EffectsDemo> {
     AudioEffectParameter parameter, {
     String unit = '',
     int digits = 2,
+    double? max,
   }) => LabeledSlider(
     label: label,
     unit: unit,
     fractionDigits: digits,
     value: parameter.value,
     min: parameter.min,
-    max: parameter.max,
+    max: max ?? parameter.max,
     onChanged: (value) => setState(() => parameter.value = value),
   );
 }

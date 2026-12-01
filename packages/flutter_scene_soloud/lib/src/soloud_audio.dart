@@ -722,7 +722,8 @@ class SoloudAudioBus extends AudioBus {
   /// SoLoud's limits apply. A bus takes one effect of each kind, and
   /// [LowPassEffect] and [HighPassEffect] count as one kind, since both are
   /// the same filter. A bus takes at most 8 effects. A [ReverbEffect] needs
-  /// a stereo output.
+  /// a stereo output. A cutoff tops out at 8000 Hz, and an [EqEffect] band
+  /// at about +12 dB.
   ///
   /// Throws [StateError] for a second effect of a kind. The other SoLoud
   /// filters (lo-fi, flanger, pitch shift and so on) are in `bus.filters`
@@ -891,6 +892,23 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     };
   }
 
+  // [value] of [parameter] as the flutter_soloud filter takes it. The
+  // biquad tops out at 8000 Hz, and the equalizer's gains are linear.
+  double _toNative(AudioEffectParameter parameter, double value) =>
+      switch ((_effect, parameter.name)) {
+        (LowPassEffect() || HighPassEffect(), 'cutoff') => math.min(
+          value,
+          sl.BiquadResonantEnum.frequency.max,
+        ),
+        (EqEffect(), 'low' || 'mid' || 'high') =>
+          math.pow(10, value / 20).toDouble().clamp(0, _eqMaxGain),
+        _ => value,
+      };
+
+  static final double _eqMaxGain = sl.ParametricEqParam.getMax(
+    sl.ParametricEqParam.bandGain(0),
+  );
+
   // The native bus while its parameters can be reached: they need the bus
   // to be playing.
   sl.Bus? get _bus => _owner._liveHandle == null ? null : _owner._bus;
@@ -907,7 +925,7 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
           : 0;
     }
     for (final parameter in _effect.parameters) {
-      _native(bus, parameter).value = parameter.value;
+      _native(bus, parameter).value = _toNative(parameter, parameter.value);
     }
   }
 
@@ -919,7 +937,9 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   @override
   void setParameter(AudioEffectParameter parameter, double value) {
     final bus = _bus;
-    if (bus != null) _native(bus, parameter).value = value;
+    if (bus != null) {
+      _native(bus, parameter).value = _toNative(parameter, value);
+    }
   }
 
   @override
@@ -931,10 +951,11 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     final bus = _bus;
     if (bus == null) return;
     final native = _native(bus, parameter);
+    final target = _toNative(parameter, to);
     if (duration > Duration.zero) {
-      native.fadeFilterParameter(to: to, time: duration);
+      native.fadeFilterParameter(to: target, time: duration);
     } else {
-      native.value = to;
+      native.value = target;
     }
   }
 
@@ -950,7 +971,11 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     _native(
       bus,
       parameter,
-    ).oscillateFilterParameter(from: from, to: to, time: period);
+    ).oscillateFilterParameter(
+      from: _toNative(parameter, from),
+      to: _toNative(parameter, to),
+      time: period,
+    );
   }
 }
 
