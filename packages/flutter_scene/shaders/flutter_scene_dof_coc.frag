@@ -20,7 +20,7 @@ uniform CocInfo {
   // w: > 0.5 mip-downsample an existing (rgb, signedCoc) target instead of
   //    computing CoC from linear_depth
   vec4 params2;
-  // x: highlightBoost (>= 0)   y: highlightThreshold   zw: unused
+  // x: highlightBoost (>= 0)   y: highlightThreshold   z: view exposure   w: unused
   vec4 params3;
 }
 coc_info;
@@ -30,9 +30,10 @@ in vec2 v_uv;
 out vec4 frag_color;
 
 // Karis luminance weighting suppresses single-pixel HDR firefly flicker during
-// 2x2 downsampling; highlightBoost applies once in the gather pass.
-float KarisWeight(vec3 rgb) {
-  float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+// full-to-half downsampling using exposure-scaled luma; highlightBoost applies
+// once in the gather pass.
+float KarisWeight(vec3 rgb, float exposure) {
+  float luma = dot(rgb * exposure, vec3(0.2126, 0.7152, 0.0722));
   return 1.0 / (1.0 + max(luma, 0.0));
 }
 
@@ -53,9 +54,11 @@ float CocAt(float depth) {
 void main() {
   vec2 t = coc_info.params1.xy * 0.5;
   bool downsampleMip = coc_info.params2.w > 0.5;
-  // 2x2 Karis-weighted average prevents single-pixel HDR fireflies from
-  // flickering into full bokeh discs across frames. CoC always takes the
-  // most-foreground sample so near blur wins silhouettes.
+  float exposure = coc_info.params3.z > 0.0 ? coc_info.params3.z : 1.0;
+  // Apply exposure-scaled Karis weighting only on full-to-half downsampling
+  // to suppress single-pixel firefly flicker; the half-to-quarter mip uses a
+  // linear 2x2 average so wide bokeh gathers preserve highlight energy. CoC
+  // always takes the most-foreground sample so near blur wins silhouettes.
   vec3 color = vec3(0.0);
   float weight = 0.0;
   float coc = 1e9;
@@ -72,7 +75,7 @@ void main() {
       c = min(max(texture(scene_color, v_uv + o).rgb, vec3(0.0)), vec3(65504.0));
       coc = min(coc, CocAt(texture(linear_depth, v_uv + o).r));
     }
-    float w = KarisWeight(c);
+    float w = downsampleMip ? 1.0 : KarisWeight(c, exposure);
     color += c * w;
     weight += w;
   }

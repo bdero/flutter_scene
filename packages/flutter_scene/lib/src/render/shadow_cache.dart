@@ -125,8 +125,9 @@ class DirectionalShadowCache {
     required Vector3 lightDirection,
     required List<ShadowCascade> idealCascades,
     required int staticSignature,
+    int? tileResolution,
   }) {
-    final resolution = light.shadowMapResolution;
+    final resolution = tileResolution ?? light.shadowMapResolution;
     final dir = lightDirection.normalized();
     final onDemand = light.shadowRefreshMode == ShadowRefreshMode.onDemand;
     final revisionChanged =

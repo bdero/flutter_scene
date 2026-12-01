@@ -462,7 +462,8 @@ class DirectionalLight {
   /// World-space frequency scale of the projected cloud shadow pattern.
   double cloudShadowScale;
 
-  /// World-space XZ scroll offset for animating drifting cloud shadows.
+  /// Noise-space XZ scroll offset applied after [cloudShadowScale] for
+  /// animating drifting cloud shadows.
   Vector2 cloudShadowOffset;
 
   /// Cloud cover density (`0.0` clear sky, `1.0` overcast) for the procedural

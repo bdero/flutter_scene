@@ -29,13 +29,16 @@ class DofPass extends RenderGraphPass {
     required DepthOfField settings,
     required ui.Size dimensions,
     required ProjectionParams projection,
+    double exposure = 1.0,
   }) : _settings = settings,
        _dimensions = dimensions,
-       _projection = projection;
+       _projection = projection,
+       _exposure = exposure;
 
   final DepthOfField _settings;
   final ui.Size _dimensions;
   final ProjectionParams _projection;
+  final double _exposure;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -138,7 +141,8 @@ class DofPass extends RenderGraphPass {
       ..[9] = focusFar
       ..[10] = _settings.backgroundOnly ? 1.0 : 0.0
       ..[12] = highlightBoost
-      ..[13] = highlightThreshold;
+      ..[13] = highlightThreshold
+      ..[14] = _exposure > 0.0 ? _exposure : 1.0;
     _draw(
       context,
       commandBuffer,
@@ -168,7 +172,8 @@ class DofPass extends RenderGraphPass {
       ..[11] =
           1.0 // downsampleMip = true
       ..[12] = highlightBoost
-      ..[13] = highlightThreshold;
+      ..[13] = highlightThreshold
+      ..[14] = _exposure > 0.0 ? _exposure : 1.0;
     _draw(
       context,
       commandBuffer,
