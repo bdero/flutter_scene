@@ -534,13 +534,9 @@ Future<void> _buildMaterials({
         debugViews: debugViews,
         compiledOutLightingFeatures: compiledOutLightingFeatures,
       );
-      // Depth-overriding materials require their depth surfaces to match
-      // gl_FragDepth in color; never fall back to proxy geometry depth.
-      if (!compiled.material.writesDepthOverride) {
-        for (final kind in materialDepthSurfaceKinds(compiled.material)) {
-          depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
-              entryName;
-        }
+      for (final kind in materialDepthSurfaceKinds(compiled.material)) {
+        depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
+            entryName;
       }
       for (final variant in fragmentVariants.entries) {
         final variantEntryName = variant.key;

@@ -242,6 +242,11 @@ class BillboardGeometry extends Geometry {
   }
 
   void _recomputeBounds(int count) {
+    // External GPU-resident streams (e.g. compute particle buffers) do not live
+    // in CPU `_instanceData`; keep their explicit bounds intact.
+    if (_externalInstanceStream != null) {
+      return;
+    }
     final aabb = billboardLocalBounds(
       _instanceData,
       count,
@@ -262,15 +267,28 @@ class BillboardGeometry extends Geometry {
 
   /// Binds a GPU-resident instance stream (such as a compute particle buffer)
   /// directly to slot 1 with [layout] instead of uploading CPU [_instanceData].
+  ///
+  /// Pass explicit [localBounds] (or null to disable frustum culling) so
+  /// transforms and [scaleSizesWithNode] never scan CPU [_instanceData].
   @internal
   void setExternalInstanceStream(
     gpu.BufferView? view,
     int count,
-    VertexLayoutDescriptor? layout,
-  ) {
+    VertexLayoutDescriptor? layout, {
+    vm.Aabb3? localBounds,
+  }) {
     _externalInstanceStream = view;
     _externalVertexLayout = layout;
     _instanceCount = view == null ? 0 : count;
+    if (view != null) {
+      if (localBounds == null) {
+        setLocalBounds(null, null);
+      } else {
+        final center = (localBounds.min + localBounds.max) * 0.5;
+        final radius = (localBounds.max - localBounds.min).length * 0.5;
+        setLocalBounds(localBounds, vm.Sphere.centerRadius(center, radius));
+      }
+    }
   }
 
   @override

@@ -457,50 +457,90 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
   return mix(shadow, 1.0, fade);
 }
 
-// Samples accumulated RGB shadow transmittance from colored translucent
-// casters stored in companion cascade tiles (indices count..2*count-1) when
-// frag_info.cloud_shadow_offset.w > 0.5. Each companion tile stores accumulated
-// RGB tint in .rgb and nearest translucent caster depth in .a, so receivers in
-// front of or on the caster stay untinted.
+// Samples RGB shadow transmittance from colored translucent casters stored in
+// companion cascade tiles (indices count..2*count-1) when
+// frag_info.cloud_shadow_offset.w > 0.5. Each companion tile stores the nearest
+// translucent caster's RGB tint in .rgb and depth in .a, so receivers in front
+// of or on the caster stay untinted.
+//
+// Cascades are unrolled with literal indices and no early return inside loops
+// so D3D FXC does not hit the nested-[loop] crash pattern.
 vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
-  if (frag_info.cloud_shadow_offset.w < 0.5 ||
-      frag_info.directional_light_direction.w > 3.5) {
-    return vec3(1.0);
-  }
-  int count = int(frag_info.shadow_cascade_count);
-  highp vec3 biased_world_pos = BiasDirectionalShadowPosition(world_pos, n);
-  highp vec2 extent = frag_info.shadow_atlas_params.yz;
-  highp float columns = frag_info.shadow_atlas_params.w;
-  for (int i = 0; i < count; i++) {
+  vec3 result = vec3(1.0);
+  if (frag_info.cloud_shadow_offset.w >= 0.5 &&
+      frag_info.directional_light_direction.w <= 3.5) {
+    int count = int(frag_info.shadow_cascade_count);
+    highp vec3 biased_world_pos = BiasDirectionalShadowPosition(world_pos, n);
     highp vec4 pos = vec4(biased_world_pos, 1.0);
-    highp vec4 light_clip;
-    if (i == 0) {
-      light_clip = frag_info.light_space_matrix[0] * pos;
-    } else if (i == 1) {
-      light_clip = frag_info.light_space_matrix[1] * pos;
-    } else if (i == 2) {
-      light_clip = frag_info.light_space_matrix[2] * pos;
-    } else {
-      light_clip = frag_info.light_space_matrix[3] * pos;
+    highp vec2 extent = frag_info.shadow_atlas_params.yz;
+    highp float columns = frag_info.shadow_atlas_params.w;
+    bool found = false;
+    highp vec2 found_uv = vec2(0.0);
+    highp float found_z = 0.0;
+    int found_idx = 0;
+
+    if (count > 0) {
+      highp vec4 lc = frag_info.light_space_matrix[0] * pos;
+      highp vec3 proj = lc.xyz / lc.w;
+      highp vec2 uv = proj.xy * 0.5 + 0.5;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+          proj.z >= 0.0 && proj.z <= 1.0) {
+        found = true;
+        found_uv = uv;
+        found_z = proj.z;
+        found_idx = 0;
+      }
     }
-    highp vec3 proj = light_clip.xyz / light_clip.w;
-    highp vec2 uv = proj.xy * 0.5 + 0.5;
-    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
-        proj.z >= 0.0 && proj.z <= 1.0) {
-      highp float fc = float(i + count);
+    if (!found && count > 1) {
+      highp vec4 lc = frag_info.light_space_matrix[1] * pos;
+      highp vec3 proj = lc.xyz / lc.w;
+      highp vec2 uv = proj.xy * 0.5 + 0.5;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+          proj.z >= 0.0 && proj.z <= 1.0) {
+        found = true;
+        found_uv = uv;
+        found_z = proj.z;
+        found_idx = 1;
+      }
+    }
+    if (!found && count > 2) {
+      highp vec4 lc = frag_info.light_space_matrix[2] * pos;
+      highp vec3 proj = lc.xyz / lc.w;
+      highp vec2 uv = proj.xy * 0.5 + 0.5;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+          proj.z >= 0.0 && proj.z <= 1.0) {
+        found = true;
+        found_uv = uv;
+        found_z = proj.z;
+        found_idx = 2;
+      }
+    }
+    if (!found && count > 3) {
+      highp vec4 lc = frag_info.light_space_matrix[3] * pos;
+      highp vec3 proj = lc.xyz / lc.w;
+      highp vec2 uv = proj.xy * 0.5 + 0.5;
+      if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+          proj.z >= 0.0 && proj.z <= 1.0) {
+        found = true;
+        found_uv = uv;
+        found_z = proj.z;
+        found_idx = 3;
+      }
+    }
+    if (found) {
+      highp float fc = float(found_idx + count);
       highp vec2 origin =
           vec2(mod(fc, columns), floor((fc + 0.5) / columns)) * extent;
-      highp vec2 cuv = clamp(uv, vec2(frag_info.shadow_texel_size),
+      highp vec2 cuv = clamp(found_uv, vec2(frag_info.shadow_texel_size),
                        vec2(1.0 - frag_info.shadow_texel_size));
       highp vec4 trans =
           textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0);
-      if (proj.z > trans.a + 1e-4) {
-        return trans.rgb;
+      if (found_z > trans.a + 1e-4) {
+        result = trans.rgb;
       }
-      return vec3(1.0);
     }
   }
-  return vec3(1.0);
+  return result;
 }
 #endif
 
@@ -512,9 +552,9 @@ highp float _CloudHash(highp vec2 p) {
   highp uvec2 u = uvec2(ip) * uvec2(1664525u, 1013904223u);
   u.x += u.y * 1664525u;
   u.y += u.x * 1664525u;
-  u = u ^ (u >> 16u);
+  u = u ^ ((u >> 16u) & 0x0000ffffu);
   u.x += u.y * 1664525u;
-  highp uint h = u.x ^ (u.x >> 16u);
+  highp uint h = u.x ^ ((u.x >> 16u) & 0x0000ffffu);
   return float(h & 0x00ffffffu) * (1.0 / 16777216.0);
 }
 

@@ -211,15 +211,13 @@ final class FmatRuntimeCompiler {
     final supportsDepfile = await _probeDepfileSupport();
 
     // A material whose own depth passes are all that fails is rebuilt
-    // without them and draws through the engine's depth shaders instead,
-    // except `writes_depth_override` materials where falling back to proxy
-    // depth would disagree with the color pass's gl_FragDepth.
-    final depthSurfaceOwners = compiled.material.writesDepthOverride
-        ? const <String, String>{}
-        : {
-            for (final kind in materialDepthSurfaceKinds(compiled.material))
-              depthSurfaceEntryName(compiled.material, kind): entryName,
-          };
+    // without them; depth-override materials mark `depth_override_fallback`
+    // in the sidecar so runtime skips prepass/shadows instead of drawing
+    // disagreeing proxy depth.
+    final depthSurfaceOwners = {
+      for (final kind in materialDepthSurfaceKinds(compiled.material))
+        depthSurfaceEntryName(compiled.material, kind): entryName,
+    };
     var withoutDepthPasses = false;
     while (true) {
       final args = shaderBundleImpellercArguments(
