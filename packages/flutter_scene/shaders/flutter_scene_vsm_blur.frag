@@ -27,21 +27,22 @@ void main() {
   int radius = clamp(int(radius_f + 0.5), 0, 16);
   if (radius == 0) {
     frag_color = textureLod(source_moments, clamp(base_uv, lo, hi), 0.0);
-    return;
-  }
+  } else {
+    highp vec2 axis = info.texel_axis.zw / max(radius_f, 1e-4);
+    highp vec2 step_uv = info.texel_axis.xy * axis;
+    highp float sigma = max(float(radius) * 0.45, 0.5);
+    highp float inv_two_sigma_sq = 0.5 / (sigma * sigma);
 
-  highp vec2 axis = info.texel_axis.zw / max(radius_f, 1e-4);
-  highp vec2 step_uv = info.texel_axis.xy * axis;
-  highp float sigma = max(float(radius) * 0.45, 0.5);
-  highp float inv_two_sigma_sq = 0.5 / (sigma * sigma);
-
-  highp vec4 sum = vec4(0.0);
-  highp float weight_sum = 0.0;
-  for (int i = -radius; i <= radius; i++) {
-    highp float fi = float(i);
-    highp float w = exp(-fi * fi * inv_two_sigma_sq);
-    sum += textureLod(source_moments, clamp(base_uv + step_uv * fi, lo, hi), 0.0) * w;
-    weight_sum += w;
+    highp vec4 sum = vec4(0.0);
+    highp float weight_sum = 0.0;
+    for (int i = -16; i <= 16; i++) {
+      if (i < -radius) continue;
+      if (i > radius) break;
+      highp float fi = float(i);
+      highp float w = exp(-fi * fi * inv_two_sigma_sq);
+      sum += textureLod(source_moments, clamp(base_uv + step_uv * fi, lo, hi), 0.0) * w;
+      weight_sum += w;
+    }
+    frag_color = sum / max(weight_sum, 1e-6);
   }
-  frag_color = sum / max(weight_sum, 1e-6);
 }

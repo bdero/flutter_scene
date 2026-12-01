@@ -259,67 +259,82 @@ highp float LtcLineWT(highp float d, highp float l) {
 
 // Exact horizon-clipped cosine-weighted line integral divided by pi, for a
 // unit-radius cylinder segment [a, b] in the surface's tangent frame (+Z = N).
+// Single-return so the surrounding punctual loop emits no nested do/break loop.
 highp float LtcCosineLine(highp vec3 a, highp vec3 b) {
-  if (a.z <= 0.0 && b.z <= 0.0) return 0.0;
-  highp vec3 p = a;
-  highp vec3 q = b;
-  if (p.z < 0.0) {
-    p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+  highp float result = 0.0;
+  if (a.z > 0.0 || b.z > 0.0) {
+    highp vec3 p = a;
+    highp vec3 q = b;
+    if (p.z < 0.0) {
+      p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+    }
+    if (q.z < 0.0) {
+      q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
+    }
+    highp vec3 delta = q - p;
+    highp float seg_len = length(delta);
+    if (seg_len > 1e-6) {
+      highp vec3 axis = delta / seg_len;
+      highp float l1 = dot(p, axis);
+      highp float l2 = dot(q, axis);
+      highp vec3 closest = p - axis * l1;
+      highp float d = length(closest);
+      if (d > 1e-4) {
+        highp float integral =
+            (LtcLinePO(d, l2) - LtcLinePO(d, l1)) * closest.z +
+            (LtcLineWT(d, l2) - LtcLineWT(d, l1)) * axis.z;
+        result = max(integral / kPi, 0.0);
+      }
+    }
   }
-  if (q.z < 0.0) {
-    q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
-  }
-  highp vec3 delta = q - p;
-  highp float seg_len = length(delta);
-  if (seg_len <= 1e-6) return 0.0;
-  highp vec3 axis = delta / seg_len;
-  highp float l1 = dot(p, axis);
-  highp float l2 = dot(q, axis);
-  highp vec3 closest = p - axis * l1;
-  highp float d = length(closest);
-  if (d <= 1e-4) return 0.0;
-  highp float integral =
-      (LtcLinePO(d, l2) - LtcLinePO(d, l1)) * closest.z +
-      (LtcLineWT(d, l2) - LtcLineWT(d, l1)) * axis.z;
-  return max(integral / kPi, 0.0);
+  return result;
 }
 
 // Transformed-cosine cylindrical tube integral for specular shading. Clips the
 // segment against the surface hemisphere before applying inv_m so skewed lobes
-// cannot pull below-horizon emitters into view.
+// cannot pull below-horizon emitters into view. Single-return to avoid nested
+// do/break wrappers inside the punctual loop on D3D FXC.
 float LtcTubeSpecular(highp vec3 a, highp vec3 b, highp float radius,
                       mat3 inv_m, mat3 inv_t) {
-  if (a.z <= 0.0 && b.z <= 0.0) return 0.0;
-  highp vec3 p = a;
-  highp vec3 q = b;
-  if (p.z < 0.0) {
-    p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+  float result = 0.0;
+  if (a.z > 0.0 || b.z > 0.0) {
+    highp vec3 p = a;
+    highp vec3 q = b;
+    if (p.z < 0.0) {
+      p = (p * q.z - q * p.z) / max(q.z - p.z, 1e-6);
+    }
+    if (q.z < 0.0) {
+      q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
+    }
+    highp vec3 perp = cross(p, q);
+    highp float perp_len = length(perp);
+    if (perp_len > 1e-6) {
+      highp vec3 width = perp / perp_len;
+      highp float correction = 1.0 / max(length(inv_t * width), 1e-4);
+      result = clamp(LtcCosineLine(inv_m * p, inv_m * q) * radius * correction,
+                     0.0, 1.0);
+    }
   }
-  if (q.z < 0.0) {
-    q = (q * p.z - p * q.z) / max(p.z - q.z, 1e-6);
-  }
-  highp vec3 perp = cross(p, q);
-  highp float perp_len = length(perp);
-  if (perp_len <= 1e-6) return 0.0;
-  highp vec3 width = perp / perp_len;
-  highp float correction = 1.0 / max(length(inv_t * width), 1e-4);
-  return clamp(LtcCosineLine(inv_m * p, inv_m * q) * radius * correction,
-               0.0, 1.0);
+  return result;
 }
 
 // Horizon-clipped spherical cosine integral divided by pi (Lagarde 2014).
 // Sign-safe across the full hemisphere, including centers below the horizon
-// whose upper cap still illuminates the surface.
+// whose upper cap still illuminates the surface. Single-return to avoid
+// nested do/break wrappers inside the punctual loop on D3D FXC.
 float LtcSphereDiffuse(float cosine, float sin2) {
   float c = clamp(cosine, -1.0, 1.0);
+  float result;
   if (c * c > sin2) {
-    return sin2 * max(c, 0.0);
+    result = sin2 * max(c, 0.0);
+  } else {
+    float s = sqrt(max(1.0 - c * c, 1e-8));
+    float x = sqrt(max(1.0 / max(sin2, 1e-8) - 1.0, 1e-8));
+    float y = clamp(-x * c / s, -1.0, 1.0);
+    float h = s * sqrt(max(1.0 - y * y, 0.0));
+    result = max((sin2 * (c * acos(y) - x * h) + atan(h / x)) / kPi, 0.0);
   }
-  float s = sqrt(max(1.0 - c * c, 1e-8));
-  float x = sqrt(max(1.0 / max(sin2, 1e-8) - 1.0, 1e-8));
-  float y = clamp(-x * c / s, -1.0, 1.0);
-  float h = s * sqrt(max(1.0 - y * y, 0.0));
-  return max((sin2 * (c * acos(y) - x * h) + atan(h / x)) / kPi, 0.0);
+  return result;
 }
 
 // 12-segment spherical-cap LTC specular integral. Uses the same clipped-sphere
