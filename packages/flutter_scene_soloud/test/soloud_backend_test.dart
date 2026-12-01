@@ -23,7 +23,6 @@ void main() {
           'renderAheadFrames': const IntValue(2048),
           'devicePeriodFrames': const DoubleValue(256),
           'lowLatency': const BoolValue(false),
-          'masterLimiter': const BoolValue(true),
         }),
       },
     );
@@ -36,7 +35,6 @@ void main() {
     expect(engine.renderAheadFrames, 2048);
     expect(engine.devicePeriodFrames, 256);
     expect(engine.lowLatency, isFalse);
-    expect(engine.masterLimiter, isTrue);
 
     final serialized = registry.serialize(engine, SerializeContext(document))!;
     expect(serialized.type, 'audioEngine');
@@ -61,7 +59,6 @@ void main() {
     expect(engine.renderAheadFrames, 2048);
     expect(engine.devicePeriodFrames, 512);
     expect(engine.lowLatency, isNull);
-    expect(engine.masterLimiter, isFalse);
   });
 
   test('the render-ahead ring is sized from the mix buffer', () {

@@ -152,7 +152,7 @@ lowPass.wet.fade(0, const Duration(seconds: 1));     // fully open
 sfx.addEffect(ReverbEffect(roomSize: 0.8, wet: 0.4)); // in a cave
 ```
 
-The effects are `LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect` and `EqEffect`. Create the engine with `SoloudAudioEngine(masterLimiter: true)` for a `LimiterEffect` on the master bus, so many sounds at once are turned down instead of clipping.
+The effects are `LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect` and `EqEffect`. Add a `LimiterEffect` to `engine.masterBus`, after any other master effect, so many sounds at once are turned down instead of clipping. Effects process in the order they were added.
 
 ## Fades, not per-frame volume
 
@@ -187,7 +187,7 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 | The same sound repeated identically (steps, hits) | `pitchVariation`, `volumeVariation` and `clips` on `ClipAudioSource` | Repeats stop sounding mechanical |
 | A pause menu stopping or muting every source in a loop | `bus.pause()` on the game buses, the interface on its own bus | One call, and the sounds go on from where they were |
 | Dialogue hard to hear over music | `music.fadeVolume(0.2, ...)` and back | Ducking is a bus fade |
-| Distortion when many sounds play at once | `SoloudAudioEngine(masterLimiter: true)`; lower bus volumes | Summed voices exceed full scale |
+| Distortion when many sounds play at once | `engine.masterBus.addEffect(LimiterEffect())` as the last master effect; lower bus volumes | Summed voices exceed full scale |
 | A reverb or filter per sound | One effect on the bus the sounds share | Cost per bus, not per sound; per-sound effects do not exist on the web |
 | Far sounds that never free their voice, or sounds dropping when many play | A real `maxDistance` with a `linear` rolloff on one-shots; raise `maxActiveVoices`; `priority` on what matters | An inaudible one-shot is ended and frees its slot only if distance silences it |
 | A feature the contract lacks (a filter not in the list, a waveform, visualization) | `engine.system` (the `SoLoud` instance), `voice.handle`, `bus.bus`, `clip.source` | The whole flutter_soloud API is reachable; `dart run flutter_soloud:skills` installs its skills |

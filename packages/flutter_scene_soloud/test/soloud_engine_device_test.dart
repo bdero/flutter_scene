@@ -645,22 +645,6 @@ void main() {
         expect(wet, lessThan(dry * 0.2));
       },
     );
-
-    test(
-      'the master bus gets a limiter when the engine is asked for one',
-      () async {
-        expect(engine.masterBus.effects, isEmpty);
-
-        root.remove(holder);
-        final limited = SoloudAudioEngine(masterLimiter: true);
-        holder = Node()..addComponent(limited);
-        root.add(holder);
-        while (!limited.isLoaded) {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-        }
-        expect(limited.masterBus.effects.single, isA<LimiterEffect>());
-      },
-    );
   });
 
   group('clock and scheduling', () {
