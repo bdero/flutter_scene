@@ -576,24 +576,26 @@ highp float _CloudNoise(highp vec2 p) {
 }
 
 float EvaluateDirectionalCloudShadow(highp vec3 world_pos) {
+  float result = 1.0;
   float strength = clamp(frag_info.cloud_shadow_params.x, 0.0, 1.0);
-  if (strength <= 0.0) {
-    return 1.0;
+  if (strength > 0.0) {
+    vec3 ldir = normalize(frag_info.directional_light_direction.xyz);
+    highp float inv_y = 1.0 / max(abs(ldir.y), 0.15);
+    highp vec2 projected_xz = world_pos.xz - ldir.xz * (world_pos.y * inv_y);
+    highp vec2 uv =
+        projected_xz * frag_info.cloud_shadow_params.y +
+        frag_info.cloud_shadow_offset.xy;
+    float n = _CloudNoise(uv) * 0.55 +
+              _CloudNoise(uv * 2.07 + vec2(13.1, 7.7)) * 0.30 +
+              _CloudNoise(uv * 4.13 + vec2(5.3, 19.4)) * 0.15;
+    float coverage = clamp(frag_info.cloud_shadow_params.z, 0.0, 1.0);
+    float sharpness = clamp(frag_info.cloud_shadow_params.w, 0.05, 0.95);
+    float threshold = 1.0 - coverage;
+    float cloud = smoothstep(threshold - sharpness * 0.5,
+                             threshold + sharpness * 0.5, n);
+    result = mix(1.0, 1.0 - cloud, strength);
   }
-  vec3 ldir = normalize(frag_info.directional_light_direction.xyz);
-  highp float inv_y = 1.0 / max(abs(ldir.y), 0.15);
-  highp vec2 projected_xz = world_pos.xz - ldir.xz * (world_pos.y * inv_y);
-  highp vec2 uv =
-      projected_xz * frag_info.cloud_shadow_params.y +
-      frag_info.cloud_shadow_offset.xy;
-  float n = _CloudNoise(uv) * 0.55 + _CloudNoise(uv * 2.07 + vec2(13.1, 7.7)) * 0.30 +
-            _CloudNoise(uv * 4.13 + vec2(5.3, 19.4)) * 0.15;
-  float coverage = clamp(frag_info.cloud_shadow_params.z, 0.0, 1.0);
-  float sharpness = clamp(frag_info.cloud_shadow_params.w, 0.05, 0.95);
-  float threshold = 1.0 - coverage;
-  float cloud = smoothstep(threshold - sharpness * 0.5,
-                           threshold + sharpness * 0.5, n);
-  return mix(1.0, 1.0 - cloud, strength);
+  return result;
 }
 
 
@@ -727,9 +729,11 @@ float EvaluateSpotCookie(int light_row, highp vec3 world_pos) {
 // Analytical receiver-plane depth gradient (dz/du, dz/dv) in spot-tile UV space
 // for a perspective shadow matrix `m`, NDC point `proj`, and smooth geometric
 // normal `n`. Keeps wide soft-shadow PCF kernels acne-free on tilted surfaces
-// without screen-derivative triangle seams.
+// without screen-derivative triangle seams. Single-return so the surrounding
+// punctual loop emits no nested do/break loop.
 highp vec2 PerspectiveReceiverPlaneDepthSlope(highp mat4 m, highp vec3 proj,
                                               vec3 n) {
+  highp vec2 slope = vec2(0.0);
   highp vec3 r0 = vec3(m[0][0], m[1][0], m[2][0]);
   highp vec3 r1 = vec3(m[0][1], m[1][1], m[2][1]);
   highp vec3 r2 = vec3(m[0][2], m[1][2], m[2][2]);
@@ -738,12 +742,12 @@ highp vec2 PerspectiveReceiverPlaneDepthSlope(highp mat4 m, highp vec3 proj,
   highp vec3 gv = 0.5 * (r1 - proj.y * r3);
   highp vec3 gz = r2 - proj.z * r3;
   highp float det = dot(cross(gu, gv), n);
-  if (abs(det) <= 1e-6) {
-    return vec2(0.0);
+  if (abs(det) > 1e-6) {
+    slope = clamp(
+        vec2(dot(cross(gz, gv), n), dot(cross(gu, gz), n)) / det,
+        vec2(-2.0), vec2(2.0));
   }
-  return clamp(
-      vec2(dot(cross(gz, gv), n), dot(cross(gu, gz), n)) / det,
-      vec2(-2.0), vec2(2.0));
+  return slope;
 }
 
 // One shadow comparison tap for a spot: places the tile `uv` in the spot's
