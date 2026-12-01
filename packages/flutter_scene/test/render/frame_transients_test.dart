@@ -115,6 +115,39 @@ void main() {
       final b = tracker.record();
       expect(seen, [a, b]);
     });
+
+    test(
+      'nested flush uploads before inner submit and seals with outer id',
+      () {
+        final tracker = GpuSubmissionTracker();
+        final events = <String>[];
+        tracker.addBeforeUploadListener(() => events.add('upload'));
+        tracker.addBeforeSubmitListener((id) => events.add('seal:$id'));
+
+        late int innerId;
+        final outerId = tracker.recordWithFlushHook(() {
+          innerId = tracker.record();
+          events.add('inner-submitted:$innerId');
+        });
+
+        expect(innerId, 1);
+        expect(outerId, 2);
+        expect(events, ['upload', 'inner-submitted:1', 'upload', 'seal:2']);
+
+        // If the flush hook throws after recording an inner submission, blocks
+        // still seal against the recorded inner id before unwinding.
+        events.clear();
+        expect(
+          () => tracker.recordWithFlushHook(() {
+            final id = tracker.record();
+            events.add('inner-submitted:$id');
+            throw StateError('flush boom');
+          }),
+          throwsStateError,
+        );
+        expect(events, ['upload', 'inner-submitted:3', 'seal:3']);
+      },
+    );
   });
 
   group('TransientArena.planEmplacement', () {

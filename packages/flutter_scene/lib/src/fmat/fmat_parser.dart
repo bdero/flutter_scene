@@ -7,6 +7,8 @@
 // then builds and validates an [FmatMaterial].
 
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
+import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
+    show engineFragmentSamplerCount;
 
 /// Parses [source] into a validated [FmatMaterial]. Throws [FmatException] on
 /// any syntax or validation error.
@@ -1002,28 +1004,14 @@ FmatMaterial _build(
   final fragmentSamplers = parameters
       .where((p) => p.isSampler && !p.vertexStage)
       .length;
-  var engineFragmentSamplers = 0;
-  if (shadingModel == FmatShadingModel.lit ||
-      shadingModel == FmatShadingModel.physical) {
-    // brdf_lut, shadow_map, irradiance_field, ssao_texture, punctual_lights,
-    // punctual_index, plus sh_coefficients and radiance_map when environment
-    // lighting is enabled.
-    engineFragmentSamplers += useEnvironment ? 8 : 6;
-  } else if (shadingModel == FmatShadingModel.shadowCatcher) {
-    engineFragmentSamplers += 2;
-  }
-  final readsSceneColor =
-      engineInputs.contains('scene_color') ||
-      engineInputs.contains('filtered_scene_color') ||
-      blending == FmatBlending.min ||
-      blending == FmatBlending.max;
-  if (readsSceneColor) engineFragmentSamplers += 1;
-  if (engineInputs.contains('scene_depth')) {
-    engineFragmentSamplers += 1;
-  }
-  if (engineInputs.contains('planar_reflection')) {
-    engineFragmentSamplers += 1;
-  }
+  final engineFragmentSamplers = engineFragmentSamplerCount(
+    domain: domain,
+    shadingModel: shadingModel,
+    blending: blending,
+    engineInputs: engineInputs,
+    environmentLighting: environmentLighting,
+    useEnvironment: useEnvironment,
+  );
   final totalFragmentSamplers = engineFragmentSamplers + fragmentSamplers;
   if (totalFragmentSamplers > 15) {
     throw FmatException(
