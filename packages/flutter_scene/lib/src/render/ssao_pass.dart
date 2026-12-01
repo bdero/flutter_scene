@@ -66,6 +66,7 @@ bool _ambientOcclusionPacksDepth(AmbientOcclusionSettings settings) =>
 /// occlusion texture's gba channels. Requires the ground-truth method's
 /// horizon mode; the bitmask and obscurance estimators have no bent normal.
 bool ambientOcclusionCarriesBentNormals(AmbientOcclusionSettings settings) =>
+    settings.enabled &&
     settings.method == AmbientOcclusionMethod.groundTruth &&
     !settings.visibilityBitmask &&
     settings.bentNormals;
