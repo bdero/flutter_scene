@@ -213,214 +213,214 @@ void main() {
   if (origin.z >= far) {
     if (gtao.params3.w > 0.0) {
       frag_color = vec4(0.0, 0.0, 0.0, 1.0);
-      return;
-    }
-    frag_color = compute_bent
-        ? vec4(1.0, 1.0, OctEncode(vec3(0.0, 0.0, -1.0)))
-        : vec4(1.0, 1.0, 1.0, 1.0);
-    return;
-  }
-
-  vec3 view_dir = ViewDirectionAt(origin, gtao.proj_offset.xyz);
-  vec3 normal = has_normals
-      ? DecodeDepthNormal(origin_texel.gb)
-      : ReconstructNormal(v_uv, origin);
-  if (dot(normal, view_dir) < 0.0) {
-    normal = -normal;
-  }
-
-  // Screen-space march radius, projected to this depth.
-  float gi_intensity = gtao.params3.w;
-  float screen_radius =
-      proj_scale * radius /
-      ViewProjectionDepthFactor(origin.z, gtao.proj_offset.xyz);
-  if (gi_intensity > 0.0) {
-    screen_radius = min(screen_radius,
-                        max(gtao.viewport.x, gtao.viewport.y) * 0.6);
-  }
-  float step_radius = screen_radius / (float(step_count) + 1.0);
-
-  // The slice fan rotates per pixel and the march start jitters per pixel
-  // with a decorrelated hash, trading banding for grain the bilateral blur
-  // removes. Under TAA both also shift per frame, so it accumulates more
-  // directions.
-  vec2 temporal = TemporalNoiseOffset(gtao.proj_offset.w);
-  float direction_noise =
-      fract(InterleavedGradientNoise(gl_FragCoord.xy) + temporal.x);
-  float offset_noise = fract(
-      InterleavedGradientNoise(gl_FragCoord.xy + vec2(47.0, 17.0)) +
-      temporal.y);
-
-  float contact_visibility = 1.0;
-  if (gtao.contact.w > 0.0) {
-    contact_visibility = MarchContactShadow(origin, offset_noise);
-  }
-
-  float inv_radius2 = 1.0 / max(radius * radius, kNumericEpsilon);
-  float visibility_sum = 0.0;
-  vec3 bent_sum = vec3(0.0);
-  vec3 gi_sum = vec3(0.0);
-  for (int i = 0; i < MAX_GTAO_SLICES; i++) {
-    if (i >= slice_count) {
-      break;
-    }
-    float phi = (float(i) + direction_noise) * kPi / float(slice_count);
-    // The UV-space march direction. View-space Y points up while the UV V
-    // runs down, so the in-plane view direction negates Y.
-    vec2 omega = vec2(cos(phi), sin(phi));
-    vec3 direction = vec3(omega.x, -omega.y, 0.0);
-    vec3 ortho = direction - dot(direction, view_dir) * view_dir;
-    ortho *= inversesqrt(max(dot(ortho, ortho), kNumericEpsilon));
-    // The slice plane spans [ortho] and [view_dir]; [axis] is its normal.
-    vec3 axis = cross(ortho, view_dir);
-    vec3 proj_normal = normal - axis * dot(normal, axis);
-    float proj_length = length(proj_normal);
-    float cos_norm = clamp(
-        dot(proj_normal, view_dir) / max(proj_length, kNumericEpsilon),
-        0.0, 1.0);
-    // The signed angle between the projected normal and the view direction.
-    float gamma = sign(dot(ortho, proj_normal)) * acos(cos_norm);
-
-    float horizon_cos0 = -1.0;
-    float horizon_cos1 = -1.0;
-    uint occluded_sectors = 0u;
-    vec3 last_sample0 = origin;
-    vec3 last_sample1 = origin;
-
-    for (int j = 0; j < MAX_GTAO_STEPS; j++) {
-      if (j >= step_count) {
-        break;
-      }
-      // March at least one pixel per step so short radii still walk distinct
-      // depth texels. Indirect-light gathers distribute steps quadratically so
-      // both tight contact bounce and room-scale bleed are sampled.
-      float pixel_offset;
-      if (gi_intensity > 0.0) {
-        float t = (float(j) + offset_noise) / float(step_count);
-        pixel_offset = max(t * t * screen_radius, float(j) + 1.0);
-      } else {
-        pixel_offset = max((float(j) + offset_noise) * step_radius,
-                           float(j) + 1.0);
-      }
-      // Read the depth from a coarser level as the march gets further out,
-      // matching the obscurance shader's chain selection.
-      int level = 0;
-      if (mip_levels > 1) {
-        level = clamp(
-            int(floor(log2(max(1.0, pixel_offset)))) - 3, 0, mip_levels - 1);
-      }
-      vec2 uv_offset = omega * pixel_offset * gtao.viewport.zw;
-      vec2 uv0 = v_uv + uv_offset;
-      vec2 uv1 = v_uv - uv_offset;
-      bool in_bounds0 = uv0.x > 0.0 && uv0.x < 1.0 && uv0.y > 0.0 && uv0.y < 1.0;
-      bool in_bounds1 = uv1.x > 0.0 && uv1.x < 1.0 && uv1.y > 0.0 && uv1.y < 1.0;
-      if (!in_bounds0 && !in_bounds1) {
-        break;
-      }
-      vec4 texel0 = in_bounds0 ? DepthTexelAtLevel(uv0, level) : vec4(far, 0.0, 0.0, 0.0);
-      vec4 texel1 = in_bounds1 ? DepthTexelAtLevel(uv1, level) : vec4(far, 0.0, 0.0, 0.0);
-      vec2 screen_uv0 = DepthSampleUv(uv0);
-      vec2 screen_uv1 = DepthSampleUv(uv1);
-      vec3 sample0 = ViewPositionFromUv(screen_uv0, texel0.r,
-                                        gtao.proj.xy, gtao.proj_offset.xyz);
-      vec3 sample1 = ViewPositionFromUv(screen_uv1, texel1.r,
-                                        gtao.proj.xy, gtao.proj_offset.xyz);
-      vec3 delta0 = sample0 - origin;
-      vec3 delta1 = sample1 - origin;
-      if (use_bitmask) {
-        if (in_bounds0 && texel0.r < far) {
-          uint mask0 = SectorMask(delta0, view_dir, 1.0, gamma, thickness);
-          uint fresh0 = mask0 & ~occluded_sectors;
-          occluded_sectors |= mask0;
-          if (gi_intensity > 0.0 && fresh0 != 0u) {
-            vec3 dir0 = normalize(delta0);
-            float receiver0 = max(dot(normal, dir0), 0.0);
-            vec3 emitter_n0 = has_normals
-                ? DecodeDepthNormal(texel0.gb)
-                : -cross(normalize(sample0 - last_sample0), axis);
-            float emitter0 = max(dot(emitter_n0, -dir0), 0.0);
-            vec3 rad0 =
-                texture(scene_radiance, HistoryUv(sample0, screen_uv0)).rgb;
-            rad0 *= 8.0 / max(8.0, dot(rad0, vec3(0.299, 0.587, 0.114)));
-            gi_sum += rad0 * (float(CountBits(fresh0)) / float(kSectorCount)) *
-                      receiver0 * emitter0;
-          }
-          last_sample0 = sample0;
-        }
-        if (in_bounds1 && texel1.r < far) {
-          uint mask1 = SectorMask(delta1, view_dir, -1.0, gamma, thickness);
-          uint fresh1 = mask1 & ~occluded_sectors;
-          occluded_sectors |= mask1;
-          if (gi_intensity > 0.0 && fresh1 != 0u) {
-            vec3 dir1 = normalize(delta1);
-            float receiver1 = max(dot(normal, dir1), 0.0);
-            vec3 emitter_n1 = has_normals
-                ? DecodeDepthNormal(texel1.gb)
-                : cross(normalize(sample1 - last_sample1), axis);
-            float emitter1 = max(dot(emitter_n1, -dir1), 0.0);
-            vec3 rad1 =
-                texture(scene_radiance, HistoryUv(sample1, screen_uv1)).rgb;
-            rad1 *= 8.0 / max(8.0, dot(rad1, vec3(0.299, 0.587, 0.114)));
-            gi_sum += rad1 * (float(CountBits(fresh1)) / float(kSectorCount)) *
-                      receiver1 * emitter1;
-          }
-          last_sample1 = sample1;
-        }
-      } else {
-        if (in_bounds0) {
-          horizon_cos0 = UpdateHorizon(
-              delta0, view_dir, horizon_cos0, inv_radius2, thickness_heuristic);
-        }
-        if (in_bounds1) {
-          horizon_cos1 = UpdateHorizon(
-              delta1, view_dir, horizon_cos1, inv_radius2, thickness_heuristic);
-        }
-      }
-    }
-
-    if (use_bitmask) {
-      visibility_sum +=
-          1.0 - float(CountBits(occluded_sectors)) / float(kSectorCount);
     } else {
-      // Clamp both horizons to the hemisphere around the projected normal,
-      // then integrate the two visible arcs in closed form.
-      float h0 = gamma + clamp(-acos(horizon_cos1) - gamma, -kHalfPi, kHalfPi);
-      float h1 = gamma + clamp(acos(horizon_cos0) - gamma, -kHalfPi, kHalfPi);
-      visibility_sum +=
-          proj_length * (IntegrateArc(h0, gamma) + IntegrateArc(h1, gamma));
+      frag_color = compute_bent
+          ? vec4(1.0, 1.0, OctEncode(vec3(0.0, 0.0, -1.0)))
+          : vec4(1.0, 1.0, 1.0, 1.0);
+    }
+  } else {
+
+    vec3 view_dir = ViewDirectionAt(origin, gtao.proj_offset.xyz);
+    vec3 normal = has_normals
+        ? DecodeDepthNormal(origin_texel.gb)
+        : ReconstructNormal(v_uv, origin);
+    if (dot(normal, view_dir) < 0.0) {
+      normal = -normal;
+    }
+
+    // Screen-space march radius, projected to this depth.
+    float gi_intensity = gtao.params3.w;
+    float screen_radius =
+        proj_scale * radius /
+        ViewProjectionDepthFactor(origin.z, gtao.proj_offset.xyz);
+    if (gi_intensity > 0.0) {
+      screen_radius = min(screen_radius,
+                          max(gtao.viewport.x, gtao.viewport.y) * 0.6);
+    }
+    float step_radius = screen_radius / (float(step_count) + 1.0);
+
+    // The slice fan rotates per pixel and the march start jitters per pixel
+    // with a decorrelated hash, trading banding for grain the bilateral blur
+    // removes. Under TAA both also shift per frame, so it accumulates more
+    // directions.
+    vec2 temporal = TemporalNoiseOffset(gtao.proj_offset.w);
+    float direction_noise =
+        fract(InterleavedGradientNoise(gl_FragCoord.xy) + temporal.x);
+    float offset_noise = fract(
+        InterleavedGradientNoise(gl_FragCoord.xy + vec2(47.0, 17.0)) +
+        temporal.y);
+
+    float contact_visibility = 1.0;
+    if (gtao.contact.w > 0.0) {
+      contact_visibility = MarchContactShadow(origin, offset_noise);
+    }
+
+    float inv_radius2 = 1.0 / max(radius * radius, kNumericEpsilon);
+    float visibility_sum = 0.0;
+    vec3 bent_sum = vec3(0.0);
+    vec3 gi_sum = vec3(0.0);
+    for (int i = 0; i < MAX_GTAO_SLICES; i++) {
+      if (i >= slice_count) {
+        break;
+      }
+      float phi = (float(i) + direction_noise) * kPi / float(slice_count);
+      // The UV-space march direction. View-space Y points up while the UV V
+      // runs down, so the in-plane view direction negates Y.
+      vec2 omega = vec2(cos(phi), sin(phi));
+      vec3 direction = vec3(omega.x, -omega.y, 0.0);
+      vec3 ortho = direction - dot(direction, view_dir) * view_dir;
+      ortho *= inversesqrt(max(dot(ortho, ortho), kNumericEpsilon));
+      // The slice plane spans [ortho] and [view_dir]; [axis] is its normal.
+      vec3 axis = cross(ortho, view_dir);
+      vec3 proj_normal = normal - axis * dot(normal, axis);
+      float proj_length = length(proj_normal);
+      float cos_norm = clamp(
+          dot(proj_normal, view_dir) / max(proj_length, kNumericEpsilon),
+          0.0, 1.0);
+      // The signed angle between the projected normal and the view direction.
+      float gamma = sign(dot(ortho, proj_normal)) * acos(cos_norm);
+
+      float horizon_cos0 = -1.0;
+      float horizon_cos1 = -1.0;
+      uint occluded_sectors = 0u;
+      vec3 last_sample0 = origin;
+      vec3 last_sample1 = origin;
+
+      for (int j = 0; j < MAX_GTAO_STEPS; j++) {
+        if (j >= step_count) {
+          break;
+        }
+        // March at least one pixel per step so short radii still walk distinct
+        // depth texels. Indirect-light gathers distribute steps quadratically so
+        // both tight contact bounce and room-scale bleed are sampled.
+        float pixel_offset;
+        if (gi_intensity > 0.0) {
+          float t = (float(j) + offset_noise) / float(step_count);
+          pixel_offset = max(t * t * screen_radius, float(j) + 1.0);
+        } else {
+          pixel_offset = max((float(j) + offset_noise) * step_radius,
+                             float(j) + 1.0);
+        }
+        // Read the depth from a coarser level as the march gets further out,
+        // matching the obscurance shader's chain selection.
+        int level = 0;
+        if (mip_levels > 1) {
+          level = clamp(
+              int(floor(log2(max(1.0, pixel_offset)))) - 3, 0, mip_levels - 1);
+        }
+        vec2 uv_offset = omega * pixel_offset * gtao.viewport.zw;
+        vec2 uv0 = v_uv + uv_offset;
+        vec2 uv1 = v_uv - uv_offset;
+        bool in_bounds0 = uv0.x > 0.0 && uv0.x < 1.0 && uv0.y > 0.0 && uv0.y < 1.0;
+        bool in_bounds1 = uv1.x > 0.0 && uv1.x < 1.0 && uv1.y > 0.0 && uv1.y < 1.0;
+        if (!in_bounds0 && !in_bounds1) {
+          break;
+        }
+        vec4 texel0 = in_bounds0 ? DepthTexelAtLevel(uv0, level) : vec4(far, 0.0, 0.0, 0.0);
+        vec4 texel1 = in_bounds1 ? DepthTexelAtLevel(uv1, level) : vec4(far, 0.0, 0.0, 0.0);
+        vec2 screen_uv0 = DepthSampleUv(uv0);
+        vec2 screen_uv1 = DepthSampleUv(uv1);
+        vec3 sample0 = ViewPositionFromUv(screen_uv0, texel0.r,
+                                          gtao.proj.xy, gtao.proj_offset.xyz);
+        vec3 sample1 = ViewPositionFromUv(screen_uv1, texel1.r,
+                                          gtao.proj.xy, gtao.proj_offset.xyz);
+        vec3 delta0 = sample0 - origin;
+        vec3 delta1 = sample1 - origin;
+        if (use_bitmask) {
+          if (in_bounds0 && texel0.r < far) {
+            uint mask0 = SectorMask(delta0, view_dir, 1.0, gamma, thickness);
+            uint fresh0 = mask0 & ~occluded_sectors;
+            occluded_sectors |= mask0;
+            if (gi_intensity > 0.0 && fresh0 != 0u) {
+              vec3 dir0 = normalize(delta0);
+              float receiver0 = max(dot(normal, dir0), 0.0);
+              vec3 emitter_n0 = has_normals
+                  ? DecodeDepthNormal(texel0.gb)
+                  : -cross(normalize(sample0 - last_sample0), axis);
+              float emitter0 = max(dot(emitter_n0, -dir0), 0.0);
+              vec3 rad0 =
+                  texture(scene_radiance, HistoryUv(sample0, screen_uv0)).rgb;
+              rad0 *= 8.0 / max(8.0, dot(rad0, vec3(0.299, 0.587, 0.114)));
+              gi_sum += rad0 * (float(CountBits(fresh0)) / float(kSectorCount)) *
+                        receiver0 * emitter0;
+            }
+            last_sample0 = sample0;
+          }
+          if (in_bounds1 && texel1.r < far) {
+            uint mask1 = SectorMask(delta1, view_dir, -1.0, gamma, thickness);
+            uint fresh1 = mask1 & ~occluded_sectors;
+            occluded_sectors |= mask1;
+            if (gi_intensity > 0.0 && fresh1 != 0u) {
+              vec3 dir1 = normalize(delta1);
+              float receiver1 = max(dot(normal, dir1), 0.0);
+              vec3 emitter_n1 = has_normals
+                  ? DecodeDepthNormal(texel1.gb)
+                  : cross(normalize(sample1 - last_sample1), axis);
+              float emitter1 = max(dot(emitter_n1, -dir1), 0.0);
+              vec3 rad1 =
+                  texture(scene_radiance, HistoryUv(sample1, screen_uv1)).rgb;
+              rad1 *= 8.0 / max(8.0, dot(rad1, vec3(0.299, 0.587, 0.114)));
+              gi_sum += rad1 * (float(CountBits(fresh1)) / float(kSectorCount)) *
+                        receiver1 * emitter1;
+            }
+            last_sample1 = sample1;
+          }
+        } else {
+          if (in_bounds0) {
+            horizon_cos0 = UpdateHorizon(
+                delta0, view_dir, horizon_cos0, inv_radius2, thickness_heuristic);
+          }
+          if (in_bounds1) {
+            horizon_cos1 = UpdateHorizon(
+                delta1, view_dir, horizon_cos1, inv_radius2, thickness_heuristic);
+          }
+        }
+      }
+
+      if (use_bitmask) {
+        visibility_sum +=
+            1.0 - float(CountBits(occluded_sectors)) / float(kSectorCount);
+      } else {
+        // Clamp both horizons to the hemisphere around the projected normal,
+        // then integrate the two visible arcs in closed form.
+        float h0 = gamma + clamp(-acos(horizon_cos1) - gamma, -kHalfPi, kHalfPi);
+        float h1 = gamma + clamp(acos(horizon_cos0) - gamma, -kHalfPi, kHalfPi);
+        visibility_sum +=
+            proj_length * (IntegrateArc(h0, gamma) + IntegrateArc(h1, gamma));
+        if (compute_bent) {
+          // The mid-angle of the visible arc, rotated from the view direction
+          // toward the slice's in-plane axis.
+          float mid = 0.5 * (h0 + h1);
+          bent_sum += view_dir * cos(mid) + ortho * sin(mid);
+        }
+      }
+    }
+
+    // Horizon noise overshoots 1 on grazing surfaces. The half-float target
+    // keeps the overshoot so the blur averages it, and the blur's final pass
+    // clamps, which would otherwise bias those surfaces dark.
+    float visibility = max(visibility_sum / float(slice_count), 0.0);
+    if (gi_intensity > 0.0) {
+      // Radiance in rgb, shaped visibility in a; the material composites the
+      // bounce into indirect diffuse.
+      float gi_obscurance = min(intensity * (1.0 - visibility), 0.98);
+      frag_color = vec4(
+          gi_sum * (gi_intensity / float(slice_count)),
+          pow(clamp(1.0 - gi_obscurance, 0.0, 1.0), power));
+    } else {
+      // Shared output shaping with the obscurance shader, so intensity and power
+      // keep one meaning across both methods.
+      float obscurance = min(intensity * (1.0 - visibility), 0.98);
+      float ao = pow(1.0 - obscurance, power);
+
       if (compute_bent) {
-        // The mid-angle of the visible arc, rotated from the view direction
-        // toward the slice's in-plane axis.
-        float mid = 0.5 * (h0 + h1);
-        bent_sum += view_dir * cos(mid) + ortho * sin(mid);
+        // Nudged toward the view direction so a fully occluded pixel still
+        // normalizes to a valid direction.
+        vec3 bent = normalize(bent_sum + view_dir * kNumericEpsilon);
+        frag_color = vec4(ao, contact_visibility, OctEncode(bent));
+      } else {
+        frag_color = vec4(ao, contact_visibility, ao, 1.0);
       }
     }
   }
-
-  // Horizon noise overshoots 1 on grazing surfaces. The half-float target
-  // keeps the overshoot so the blur averages it, and the blur's final pass
-  // clamps, which would otherwise bias those surfaces dark.
-  float visibility = max(visibility_sum / float(slice_count), 0.0);
-  if (gi_intensity > 0.0) {
-    // Radiance in rgb, shaped visibility in a; the material composites the
-    // bounce into indirect diffuse.
-    float gi_obscurance = min(intensity * (1.0 - visibility), 0.98);
-    frag_color = vec4(
-        gi_sum * (gi_intensity / float(slice_count)),
-        pow(clamp(1.0 - gi_obscurance, 0.0, 1.0), power));
-    return;
-  }
-  // Shared output shaping with the obscurance shader, so intensity and power
-  // keep one meaning across both methods.
-  float obscurance = min(intensity * (1.0 - visibility), 0.98);
-  float ao = pow(1.0 - obscurance, power);
-
-  if (compute_bent) {
-    // Nudged toward the view direction so a fully occluded pixel still
-    // normalizes to a valid direction.
-    vec3 bent = normalize(bent_sum + view_dir * kNumericEpsilon);
-    frag_color = vec4(ao, contact_visibility, OctEncode(bent));
-    return;
-  }
-  frag_color = vec4(ao, contact_visibility, ao, 1.0);
 }

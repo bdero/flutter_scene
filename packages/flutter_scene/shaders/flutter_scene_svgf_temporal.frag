@@ -92,90 +92,90 @@ void main() {
   if (info.flags.x < 0.5 || !IsSurface(curr_d)) {
     out_color = curr;
     out_moments = vec4(luma, luma * luma, 0.0, 1.0);
-    return;
-  }
+  } else {
 
-  float expected_prev_d;
-  bool reproj_ok;
-  vec2 camera_motion = ComputeCameraMotionVector(
-      v_uv,
-      curr_d,
-      info.current_to_previous_view_projection,
-      info.projection_params,
-      info.jitter_params,
-      info.projection_offset,
-      expected_prev_d,
-      reproj_ok);
+    float expected_prev_d;
+    bool reproj_ok;
+    vec2 camera_motion = ComputeCameraMotionVector(
+        v_uv,
+        curr_d,
+        info.current_to_previous_view_projection,
+        info.projection_params,
+        info.jitter_params,
+        info.projection_offset,
+        expected_prev_d,
+        reproj_ok);
 
-  vec2 object_delta = vec2(0.0);
-  if (info.projection_offset.w > 0.5) {
-    vec4 vel = textureLod(velocity_texture, v_uv, 0.0);
-    if (vel.b > 0.5) {
-      object_delta = vel.rg;
+    vec2 object_delta = vec2(0.0);
+    if (info.projection_offset.w > 0.5) {
+      vec4 vel = textureLod(velocity_texture, v_uv, 0.0);
+      if (vel.b > 0.5) {
+        object_delta = vel.rg;
+      }
     }
-  }
-  vec2 jitter_uv_delta =
-      (info.jitter_params.zw - info.jitter_params.xy) * vec2(0.5, -0.5);
-  vec2 prev_uv =
-      ReprojectUv(v_uv, camera_motion + object_delta) + jitter_uv_delta;
+    vec2 jitter_uv_delta =
+        (info.jitter_params.zw - info.jitter_params.xy) * vec2(0.5, -0.5);
+    vec2 prev_uv =
+        ReprojectUv(v_uv, camera_motion + object_delta) + jitter_uv_delta;
 
-  if (!reproj_ok || !IsValidReprojectionUv(prev_uv)) {
-    out_color = curr;
-    out_moments = vec4(luma, luma * luma, 0.0, 1.0);
-    return;
-  }
+    if (!reproj_ok || !IsValidReprojectionUv(prev_uv)) {
+      out_color = curr;
+      out_moments = vec4(luma, luma * luma, 0.0, 1.0);
+    } else {
 
-  // 2x2 bilateral tap on previous frame history to avoid smearing across
-  // geometry edges while preserving smooth sub-pixel reprojection.
-  vec2 prev_pixel = prev_uv * info.screen_size.xy - vec2(0.5);
-  vec2 base_coord = floor(prev_pixel);
-  vec2 frac = clamp(prev_pixel - base_coord, vec2(0.0), vec2(1.0));
-  vec2 texel = info.screen_size.zw;
+      // 2x2 bilateral tap on previous frame history to avoid smearing across
+      // geometry edges while preserving smooth sub-pixel reprojection.
+      vec2 prev_pixel = prev_uv * info.screen_size.xy - vec2(0.5);
+      vec2 base_coord = floor(prev_pixel);
+      vec2 frac = clamp(prev_pixel - base_coord, vec2(0.0), vec2(1.0));
+      vec2 texel = info.screen_size.zw;
 
-  float depth_thresh = max(info.blend_params.z, 0.01);
-  float normal_thresh = info.blend_params.w;
+      float depth_thresh = max(info.blend_params.z, 0.01);
+      float normal_thresh = info.blend_params.w;
 
-  vec4 sum_color = vec4(0.0);
-  vec4 sum_moments = vec4(0.0);
-  float sum_weight = 0.0;
+      vec4 sum_color = vec4(0.0);
+      vec4 sum_moments = vec4(0.0);
+      float sum_weight = 0.0;
 
-  for (int dy = 0; dy <= 1; dy++) {
-    for (int dx = 0; dx <= 1; dx++) {
-      vec2 tap_uv = clamp((base_coord + vec2(float(dx), float(dy)) + vec2(0.5)) * texel,
-                          vec2(0.0), vec2(1.0));
-      float bx = dx == 0 ? (1.0 - frac.x) : frac.x;
-      float by = dy == 0 ? (1.0 - frac.y) : frac.y;
-      float w = bx * by;
-      vec4 prev_d_sample = textureLod(previous_depth, tap_uv, 0.0);
-      if (ConsistentTap(curr_d, expected_prev_d, curr_n, has_normals,
-                        prev_d_sample, depth_thresh, normal_thresh)) {
-        sum_color += textureLod(history_signal, tap_uv, 0.0) * w;
-        sum_moments += textureLod(history_moments, tap_uv, 0.0) * w;
-        sum_weight += w;
+      for (int dy = 0; dy <= 1; dy++) {
+        for (int dx = 0; dx <= 1; dx++) {
+          vec2 tap_uv = clamp((base_coord + vec2(float(dx), float(dy)) + vec2(0.5)) * texel,
+                              vec2(0.0), vec2(1.0));
+          float bx = dx == 0 ? (1.0 - frac.x) : frac.x;
+          float by = dy == 0 ? (1.0 - frac.y) : frac.y;
+          float w = bx * by;
+          vec4 prev_d_sample = textureLod(previous_depth, tap_uv, 0.0);
+          if (ConsistentTap(curr_d, expected_prev_d, curr_n, has_normals,
+                            prev_d_sample, depth_thresh, normal_thresh)) {
+            sum_color += textureLod(history_signal, tap_uv, 0.0) * w;
+            sum_moments += textureLod(history_moments, tap_uv, 0.0) * w;
+            sum_weight += w;
+          }
+        }
+      }
+
+      if (sum_weight <= 1e-4) {
+        out_color = curr;
+        out_moments = vec4(luma, luma * luma, 0.0, 1.0);
+      } else {
+
+        vec4 prev_color = sum_color / sum_weight;
+        vec4 prev_moments = sum_moments / sum_weight;
+
+        float max_history = max(info.flags.w, 1.0);
+        float history_len = min(prev_moments.w + 1.0, max_history);
+
+        float alpha_c = max(info.blend_params.x, 1.0 / history_len);
+        float alpha_m = max(info.blend_params.y, 1.0 / history_len);
+
+        vec4 integrated_color = mix(prev_color, curr, alpha_c);
+        float mu1 = mix(prev_moments.x, luma, alpha_m);
+        float mu2 = mix(prev_moments.y, luma * luma, alpha_m);
+        float variance = max(0.0, mu2 - mu1 * mu1);
+
+        out_color = integrated_color;
+        out_moments = vec4(mu1, mu2, variance, history_len);
       }
     }
   }
-
-  if (sum_weight <= 1e-4) {
-    out_color = curr;
-    out_moments = vec4(luma, luma * luma, 0.0, 1.0);
-    return;
-  }
-
-  vec4 prev_color = sum_color / sum_weight;
-  vec4 prev_moments = sum_moments / sum_weight;
-
-  float max_history = max(info.flags.w, 1.0);
-  float history_len = min(prev_moments.w + 1.0, max_history);
-
-  float alpha_c = max(info.blend_params.x, 1.0 / history_len);
-  float alpha_m = max(info.blend_params.y, 1.0 / history_len);
-
-  vec4 integrated_color = mix(prev_color, curr, alpha_c);
-  float mu1 = mix(prev_moments.x, luma, alpha_m);
-  float mu2 = mix(prev_moments.y, luma * luma, alpha_m);
-  float variance = max(0.0, mu2 - mu1 * mu1);
-
-  out_color = integrated_color;
-  out_moments = vec4(mu1, mu2, variance, history_len);
 }

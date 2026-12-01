@@ -469,8 +469,8 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
 // translucent caster's RGB tint in .rgb and depth in .a, so receivers in front
 // of or on the caster stay untinted.
 //
-// Cascades are unrolled with literal indices and no early return inside loops
-// so D3D FXC does not hit the nested-[loop] crash pattern.
+// Cascades are unrolled with literal indices and a single return, so the
+// lookup emits no do/break loop.
 vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
   vec3 result = vec3(1.0);
   if (frag_info.cloud_shadow_offset.w >= 0.5 &&
@@ -800,8 +800,8 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
 // contact-hardening PCSS; penumbra pixels run an 8-tap rotated bilinear Vogel
 // disk with tightly clamped perspective receiver-plane depth slope bias.
 //
-// Written single-return so ANGLE does not wrap the body in a do/break loop
-// inside the dynamic punctual-light loop, avoiding D3D FXC nested-[loop] faults.
+// Single-return so the surrounding punctual loop emits no nested do/break
+// loop.
 float SampleSpotShadowScaled(int light_row, highp vec3 world_pos, vec3 normal,
                              float softness_scale) {
   float visibility = 1.0;

@@ -292,8 +292,8 @@ highp float LtcCosineLine(highp vec3 a, highp vec3 b) {
 
 // Transformed-cosine cylindrical tube integral for specular shading. Clips the
 // segment against the surface hemisphere before applying inv_m so skewed lobes
-// cannot pull below-horizon emitters into view. Single-return to avoid nested
-// do/break wrappers inside the punctual loop on D3D FXC.
+// cannot pull below-horizon emitters into view. Single-return so the
+// surrounding punctual loop emits no nested do/break loop.
 float LtcTubeSpecular(highp vec3 a, highp vec3 b, highp float radius,
                       mat3 inv_m, mat3 inv_t) {
   float result = 0.0;
@@ -320,8 +320,8 @@ float LtcTubeSpecular(highp vec3 a, highp vec3 b, highp float radius,
 
 // Horizon-clipped spherical cosine integral divided by pi (Lagarde 2014).
 // Sign-safe across the full hemisphere, including centers below the horizon
-// whose upper cap still illuminates the surface. Single-return to avoid
-// nested do/break wrappers inside the punctual loop on D3D FXC.
+// whose upper cap still illuminates the surface. Single-return so the
+// surrounding punctual loop emits no nested do/break loop.
 float LtcSphereDiffuse(float cosine, float sin2) {
   float c = clamp(cosine, -1.0, 1.0);
   float result;
