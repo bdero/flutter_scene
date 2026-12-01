@@ -165,115 +165,115 @@ void main() {
   int debug_view = int(composite.params.x + 0.5);
   if (debug_view != 0) {
     frag_color = vec4(refl.rgb, 1.0);
-    return;
-  }
+  } else {
 
-  vec4 base = texture(input_color, v_uv);
-  float weight = clamp(refl.a, 0.0, 1.0);
-  if (composite.params.y > 0.5) {
-    if (weight > 1e-4) {
-      vec4 depth_sample = texture(linear_depth, v_uv);
-      vec3 occluded_spec = vec3(0.0);
-      if (depth_sample.r < composite.proj.w) {
-        vec3 origin = ViewPositionFromUv(
-            v_uv, depth_sample.r, composite.proj.xy, composite.proj_offset.xyz);
-        vec3 view_dir = ViewDirectionAt(origin, composite.proj_offset.xyz);
-        vec3 normal = OctDecode(depth_sample.gb);
-        float roughness;
-        float metallic;
-        vec3 f0;
-        UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
-        float n_dot_v = clamp(dot(normal, view_dir), 1e-4, 1.0);
-        vec3 reflectance = f0;
+    vec4 base = texture(input_color, v_uv);
+    float weight = clamp(refl.a, 0.0, 1.0);
+    if (composite.params.y > 0.5) {
+      if (weight > 1e-4) {
+        vec4 depth_sample = texture(linear_depth, v_uv);
+        vec3 occluded_spec = vec3(0.0);
+        if (depth_sample.r < composite.proj.w) {
+          vec3 origin = ViewPositionFromUv(
+              v_uv, depth_sample.r, composite.proj.xy, composite.proj_offset.xyz);
+          vec3 view_dir = ViewDirectionAt(origin, composite.proj_offset.xyz);
+          vec3 normal = OctDecode(depth_sample.gb);
+          float roughness;
+          float metallic;
+          vec3 f0;
+          UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
+          float n_dot_v = clamp(dot(normal, view_dir), 1e-4, 1.0);
+          vec3 reflectance = f0;
 
-        if (composite.params.z > 0.0) {
-          vec2 f_ab = textureLod(
-              brdf_lut, DfgLutUv(clamp(vec2(n_dot_v, roughness), 0.0, 0.99)),
-              0.0).rg;
-          vec3 fss_ess = reflectance * f_ab.x + f_ab.y;
-          vec3 r_view = reflect(-view_dir, normal);
-          vec3 r_env = normalize(composite.env_right.xyz * r_view.x +
-                                 composite.env_up.xyz * r_view.y +
-                                 composite.env_forward.xyz * r_view.z);
-          vec3 env_rad =
-              SampleRadianceEnv(prefiltered_radiance, r_env, roughness) *
-              composite.params.z;
-          occluded_spec += env_rad * fss_ess;
-        }
+          if (composite.params.z > 0.0) {
+            vec2 f_ab = textureLod(
+                brdf_lut, DfgLutUv(clamp(vec2(n_dot_v, roughness), 0.0, 0.99)),
+                0.0).rg;
+            vec3 fss_ess = reflectance * f_ab.x + f_ab.y;
+            vec3 r_view = reflect(-view_dir, normal);
+            vec3 r_env = normalize(composite.env_right.xyz * r_view.x +
+                                   composite.env_up.xyz * r_view.y +
+                                   composite.env_forward.xyz * r_view.z);
+            vec3 env_rad =
+                SampleRadianceEnv(prefiltered_radiance, r_env, roughness) *
+                composite.params.z;
+            occluded_spec += env_rad * fss_ess;
+          }
 
-        int area_count = int(composite.params.w + 0.5);
-        if (area_count > 0) {
-          highp vec3 world_pos = composite.cam_pos.xyz +
-                                 composite.cam_right.xyz * origin.x +
-                                 composite.cam_up.xyz * origin.y +
-                                 composite.cam_forward.xyz * origin.z;
-          vec3 world_n = normalize(composite.cam_right.xyz * normal.x +
-                                   composite.cam_up.xyz * normal.y +
-                                   composite.cam_forward.xyz * normal.z);
-          vec3 world_v = normalize(composite.cam_right.xyz * view_dir.x +
-                                   composite.cam_up.xyz * view_dir.y +
-                                   composite.cam_forward.xyz * view_dir.z);
-          vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
-          vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
-          vec4 t2 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
-          mat3 inv_m = mat3(vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0),
-                            vec3(t1.z, 0.0, t1.w));
-          vec3 ltc_spec_color =
-              reflectance * t2.x + (vec3(1.0) - reflectance) * t2.y;
+          int area_count = int(composite.params.w + 0.5);
+          if (area_count > 0) {
+            highp vec3 world_pos = composite.cam_pos.xyz +
+                                   composite.cam_right.xyz * origin.x +
+                                   composite.cam_up.xyz * origin.y +
+                                   composite.cam_forward.xyz * origin.z;
+            vec3 world_n = normalize(composite.cam_right.xyz * normal.x +
+                                     composite.cam_up.xyz * normal.y +
+                                     composite.cam_forward.xyz * normal.z);
+            vec3 world_v = normalize(composite.cam_right.xyz * view_dir.x +
+                                     composite.cam_up.xyz * view_dir.y +
+                                     composite.cam_forward.xyz * view_dir.z);
+            vec2 ltc_uv = clamp(vec2(roughness, sqrt(1.0 - n_dot_v)), 0.0, 1.0);
+            vec4 t1 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 1.0), 0.0);
+            vec4 t2 = textureLod(brdf_lut, LtcLutUv(ltc_uv, 2.0), 0.0);
+            mat3 inv_m = mat3(vec3(t1.x, 0.0, t1.y), vec3(0.0, 1.0, 0.0),
+                              vec3(t1.z, 0.0, t1.w));
+            vec3 ltc_spec_color =
+                reflectance * t2.x + (vec3(1.0) - reflectance) * t2.y;
 
-          for (int i = 0; i < MAX_SSR_AREA_LIGHTS; i++) {
-            if (i >= area_count) {
-              break;
-            }
-            highp vec4 l0 = composite.area_lights[i * 4];
-            highp vec4 l1 = composite.area_lights[i * 4 + 1];
-            highp vec4 l2 = composite.area_lights[i * 4 + 2];
-            highp vec4 l3 = composite.area_lights[i * 4 + 3];
-            highp vec3 to_center = l0.xyz - world_pos;
-            highp float dist_sq = dot(to_center, to_center);
-            highp float factor = dist_sq * l1.w * l1.w;
-            float window = clamp(1.0 - factor * factor, 0.0, 1.0);
-            if (window <= 0.0) {
-              continue;
-            }
-            if (l0.w < 1.5) {
-              highp vec3 half_w = -l2.xyz * (l2.w * 0.5);
-              highp vec3 half_h = l3.xyz * (l3.w * 0.5);
-              highp vec3 c0 = l0.xyz - half_w - half_h;
-              highp vec3 c1 = l0.xyz + half_w - half_h;
-              highp vec3 c2 = l0.xyz + half_w + half_h;
-              highp vec3 c3 = l0.xyz - half_w + half_h;
-              float facing =
-                  step(0.0, dot(cross(c1 - c0, c3 - c0), world_pos - c0));
-              if (facing > 0.0) {
-                float shape = LtcIntegrateRect(
-                    world_n, world_v, world_pos, inv_m, c0, c1, c2, c3);
-                occluded_spec +=
-                    l1.rgb * (window * window) * ltc_spec_color * shape;
+            for (int i = 0; i < MAX_SSR_AREA_LIGHTS; i++) {
+              if (i >= area_count) {
+                break;
               }
-            } else {
-              highp float radius = max(l2.x, 1e-4);
-              highp float dist = sqrt(max(dist_sq, 1e-8));
-              if (dist > radius * 1.001) {
-                vec3 axis = to_center / dist;
-                float sin_alpha = clamp(radius / dist, 1e-5, 0.9999);
-                float shape = LtcIntegrateSphere(
-                    world_n, world_v, axis, sin_alpha, inv_m);
-                occluded_spec +=
-                    l1.rgb * (window * window) * ltc_spec_color * shape;
+              highp vec4 l0 = composite.area_lights[i * 4];
+              highp vec4 l1 = composite.area_lights[i * 4 + 1];
+              highp vec4 l2 = composite.area_lights[i * 4 + 2];
+              highp vec4 l3 = composite.area_lights[i * 4 + 3];
+              highp vec3 to_center = l0.xyz - world_pos;
+              highp float dist_sq = dot(to_center, to_center);
+              highp float factor = dist_sq * l1.w * l1.w;
+              float window = clamp(1.0 - factor * factor, 0.0, 1.0);
+              if (window <= 0.0) {
+                continue;
+              }
+              if (l0.w < 1.5) {
+                highp vec3 half_w = -l2.xyz * (l2.w * 0.5);
+                highp vec3 half_h = l3.xyz * (l3.w * 0.5);
+                highp vec3 c0 = l0.xyz - half_w - half_h;
+                highp vec3 c1 = l0.xyz + half_w - half_h;
+                highp vec3 c2 = l0.xyz + half_w + half_h;
+                highp vec3 c3 = l0.xyz - half_w + half_h;
+                float facing =
+                    step(0.0, dot(cross(c1 - c0, c3 - c0), world_pos - c0));
+                if (facing > 0.0) {
+                  float shape = LtcIntegrateRect(
+                      world_n, world_v, world_pos, inv_m, c0, c1, c2, c3);
+                  occluded_spec +=
+                      l1.rgb * (window * window) * ltc_spec_color * shape;
+                }
+              } else {
+                highp float radius = max(l2.x, 1e-4);
+                highp float dist = sqrt(max(dist_sq, 1e-8));
+                if (dist > radius * 1.001) {
+                  vec3 axis = to_center / dist;
+                  float sin_alpha = clamp(radius / dist, 1e-5, 0.9999);
+                  float shape = LtcIntegrateSphere(
+                      world_n, world_v, axis, sin_alpha, inv_m);
+                  occluded_spec +=
+                      l1.rgb * (window * window) * ltc_spec_color * shape;
+                }
               }
             }
           }
         }
+        vec3 replaced =
+            max(base.rgb - occluded_spec * weight * base.a, vec3(0.0)) +
+            refl.rgb * base.a;
+        frag_color = vec4(replaced, base.a);
+      } else {
+        frag_color = base;
       }
-      vec3 replaced =
-          max(base.rgb - occluded_spec * weight * base.a, vec3(0.0)) +
-          refl.rgb * base.a;
-      frag_color = vec4(replaced, base.a);
-      return;
+    } else {
+      frag_color = vec4(base.rgb * (1.0 - weight) + refl.rgb * base.a, base.a);
     }
-    frag_color = base;
-    return;
   }
-  frag_color = vec4(base.rgb * (1.0 - weight) + refl.rgb * base.a, base.a);
 }

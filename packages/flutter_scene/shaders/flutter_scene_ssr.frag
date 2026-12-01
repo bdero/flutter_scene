@@ -205,324 +205,324 @@ void main() {
   if (debug_view == 5) {
     float g = depth_sample.r / far;
     frag_color = vec4(vec3(g), 1.0);
-    return;
-  }
-  if (debug_view == 3) {
-    vec3 dn = OctDecode(depth_sample.gb);
-    frag_color = vec4(dn * 0.5 + 0.5, 1.0);
-    return;
-  }
-
-  // Background texels (no geometry) reflect nothing.
-  if (origin.z >= far) {
-    frag_color = vec4(0.0);
-    return;
-  }
-
-  // The smooth, interpolated view-space normal (octahedral in green/blue) and
-  // perceptual roughness (alpha) written by the depth prepass. Using the
-  // shaded vertex normal rather than one reconstructed from depth keeps
-  // reflections smooth across curved surfaces instead of faceted per triangle.
-  vec3 normal = OctDecode(depth_sample.gb);
-  float roughness;
-  float metallic;
-  vec3 f0;
-  UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
-
-  // Screen-space reflections fade out as roughness approaches max_roughness,
-  // handing rough lobes back to the environment map. Stochastic mode widens
-  // the GGX lobe physically across roughness, so it fades only near the cutoff.
-  bool replace_env = ssr.extra.x > 0.5;
-  float rough_fade_start =
-      (stochastic || replace_env) ? max_roughness * 0.85 : min_roughness_fade;
-  float roughness_fade =
-      1.0 - smoothstep(rough_fade_start, max_roughness, roughness);
-  if (roughness_fade <= 0.0) {
-    frag_color = vec4(0.0);
-    return;
-  }
-
-  // View-space reflection of the eye-to-pixel ray about the surface normal
-  // (or a VNDF GGX microfacet normal when stochastic mode is enabled).
-  vec3 incident = -ViewDirectionAt(origin, ssr.proj_offset.xyz);
-  vec3 view_dir = -incident;
-  vec3 reflection;
-  vec3 half_vec = normal;
-  float ray_jitter = 0.0;
-  float ggx_alpha = max(roughness * roughness, 0.002);
-  if (stochastic) {
-    // Spatiotemporal interleaved gradient noise decorrelated per frame.
-    vec2 seed_px = gl_FragCoord.xy + vec2(frame_idx * 5.588238, frame_idx * 3.171573);
-    float u1 = InterleavedGradientNoise(seed_px);
-    float u2 = InterleavedGradientNoise(seed_px + vec2(17.0, 31.0));
-    ray_jitter = InterleavedGradientNoise(seed_px + vec2(43.0, 11.0));
-    if (roughness > 0.04) {
-      vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-      vec3 tangent = normalize(cross(up, normal));
-      vec3 bitangent = cross(normal, tangent);
-      vec3 ve = vec3(dot(view_dir, tangent), dot(view_dir, bitangent),
-                     max(dot(view_dir, normal), 1e-4));
-      vec2 biased_u = vec2(u1 * (1.0 - ggx_bias), u2);
-      vec3 h_local = SampleGgxVndf(ve, ggx_alpha, biased_u);
-      vec3 h_view = normalize(tangent * h_local.x + bitangent * h_local.y +
-                              normal * h_local.z);
-      reflection = reflect(incident, h_view);
-      if (dot(reflection, normal) <= 0.0) {
-        h_view = normal;
-        reflection = reflect(incident, normal);
-      }
-      half_vec = h_view;
-    } else {
-      reflection = reflect(incident, normal);
-    }
   } else {
-    reflection = reflect(incident, normal);
-  }
-
-  // March the reflected ray in screen space. Stochastic/replacement mode
-  // extends grazing ray reach by 1/(N.V), clips the screen segment to the
-  // viewport before marching, and uses exponential step spacing with
-  // step-length-adaptive thickness so near contacts stay sharp while longer
-  // grazing rays reach across the room without tunneling or cutting off.
-  float ndotv_clamped = clamp(dot(normal, view_dir), 0.0, 1.0);
-  float ray_reach = (stochastic || replace_env)
-                        ? max_distance / max(ndotv_clamped, 0.15)
-                        : max_distance;
-  vec3 ray_start = origin + normal * start_bias;
-  vec3 ray_end = ray_start + reflection * ray_reach;
-  // Clip the segment to the near plane so the projection stays in front of
-  // the eye (z > near).
-  if (ray_end.z < near) {
-    float t = (near - ray_start.z) / (ray_end.z - ray_start.z);
-    ray_end = mix(ray_start, ray_end, clamp(t, 0.0, 1.0));
-  }
-
-  vec2 uv_start = UvFromView(ray_start);
-  vec2 uv_end = UvFromView(ray_end);
-  float inv_z_start = ScreenLinearDepth(ray_start.z);
-  float inv_z_end = ScreenLinearDepth(ray_end.z);
-
-  vec2 res = ssr.viewport.xy;
-  bool use_clipped_exp = stochastic || replace_env;
-  if (use_clipped_exp) {
-    // Clip the projected ray to [0, 1]^2 so every step lands on screen.
-    vec2 extent = uv_end - uv_start;
-    vec2 exit_t = vec2(
-        extent.x >= 0.0 ? (1.0 - uv_start.x) : uv_start.x,
-        extent.y >= 0.0 ? (1.0 - uv_start.y) : uv_start.y) /
-        max(abs(extent), vec2(1e-6));
-    float clip_t = min(min(exit_t.x, exit_t.y), 1.0);
-    if (clip_t < 1.0) {
-      uv_end = uv_start + extent * clip_t;
-      inv_z_end = mix(inv_z_start, inv_z_end, clip_t);
-    }
-  }
-
-  float total_px = length((uv_end - uv_start) * res);
-  if (total_px < 1.0) {
-    frag_color = vec4(0.0);
-    return;
-  }
-
-  float confidence = 0.0;
-  vec2 hit_uv = vec2(0.0);
-  // Parameter [0,1] of the accepted hit along the ray, used to widen the
-  // glossy blur with distance.
-  float hit_t = 0.0;
-  // Parameter of the previous sample, the near end of the refine bracket.
-  float prev_t = 0.0;
-  vec3 prev_ray_pos = ray_start;
-  bool prev_in_front = true;
-
-  for (int i = 1; i <= MAX_SSR_STEPS; i++) {
-    if (i > max_steps) {
-      break;
-    }
-    float t;
-    if (use_clipped_exp) {
-      float f = clamp((float(i) - ray_jitter * 0.5) / float(max_steps), 0.0, 1.0);
-      t = max(pow(f, 1.5), float(i) / max(total_px, 1.0));
-      if (t > 1.0) {
-        break;
-      }
+    if (debug_view == 3) {
+      vec3 dn = OctDecode(depth_sample.gb);
+      frag_color = vec4(dn * 0.5 + 0.5, 1.0);
     } else {
-      float traveled = (float(i) - ray_jitter * 0.75) * stride;
-      if (traveled >= total_px) {
-        break;
-      }
-      t = traveled / total_px;
-    }
-    vec2 uv = mix(uv_start, uv_end, t);
-    // Stop when the ray leaves the screen.
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-      break;
-    }
-    // Perspective-correct view-space depth of the ray at this screen point.
-    float ray_z = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, t));
-    vec3 ray_pos = ViewPositionFromUv(uv, ray_z, ssr.proj.xy, ssr.proj_offset.xyz);
-    vec4 scene_sample = texture(linear_depth, uv);
-    float scene_z = scene_sample.r;
-    float step_len = length(ray_pos - prev_ray_pos);
-    float last_t = prev_t;
-    bool last_in_front = prev_in_front;
-    prev_t = t;
-    prev_ray_pos = ray_pos;
 
-    // Skip background (sky) texels: no geometry to reflect there.
-    if (scene_z >= far) {
-      prev_in_front = true;
-      continue;
-    }
-    float delta = ray_z - scene_z;
-    bool hit_candidate = false;
-    float coarse_tk = thickness;
-    if (use_clipped_exp) {
-      if (delta >= 0.0) {
-        vec3 scene_pos =
-            ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
-        float away = PointToRayDistance(scene_pos, ray_start, reflection);
-        float px_world =
-            (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
-            ssr.viewport.z;
-        coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
-        hit_candidate = away <= coarse_tk;
-        // A ray passing far behind a foreground occluder (away > coarse_tk) is
-        // still in front of the background surface behind it, so keep
-        // prev_in_front true for binary refinement once the ray reaches the
-        // background.
-        prev_in_front = !hit_candidate;
+      // Background texels (no geometry) reflect nothing.
+      if (origin.z >= far) {
+        frag_color = vec4(0.0);
       } else {
-        prev_in_front = true;
-      }
-    } else {
-      prev_in_front = ray_z < scene_z;
-      hit_candidate = delta > 0.0 && delta < thickness;
-    }
 
-    if (hit_candidate) {
-      // Backface check on the coarse hit so rays grazing the back of thin
-      // foreground geometry continue marching toward the real surface behind it.
-      if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
-        prev_in_front = true;
-        continue;
-      }
+        // The smooth, interpolated view-space normal (octahedral in green/blue) and
+        // perceptual roughness (alpha) written by the depth prepass. Using the
+        // shaded vertex normal rather than one reconstructed from depth keeps
+        // reflections smooth across curved surfaces instead of faceted per triangle.
+        vec3 normal = OctDecode(depth_sample.gb);
+        float roughness;
+        float metallic;
+        vec3 f0;
+        UnpackSsrMaterial(depth_sample.a, roughness, metallic, f0);
 
-      // Binary-search the exact crossing between the last sample and this
-      // one, so the hit is pinned far more precisely than the coarse step.
-      float lo = last_t;
-      float hi = t;
-      if (!use_clipped_exp || last_in_front) {
-        for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
-          float mid = 0.5 * (lo + hi);
-          vec2 muv = mix(uv_start, uv_end, mid);
-          float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
-          vec4 ms = texture(linear_depth, muv);
-          bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
-          bool mhit = ms.r < far && mz - ms.r >= 0.0;
-          if (use_clipped_exp && mhit) {
-            vec3 mpos = ViewPositionFromUv(
-                muv, ms.r, ssr.proj.xy, ssr.proj_offset.xyz);
-            mhit = mfront &&
-                   PointToRayDistance(mpos, ray_start, reflection) <= coarse_tk;
-          }
-          if (mhit) {
-            hi = mid;
-          } else {
-            lo = mid;
-          }
-        }
-      }
-      vec2 candidate_uv = mix(uv_start, uv_end, hi);
-      vec4 cand_sample = texture(linear_depth, candidate_uv);
-      if (cand_sample.r >= far) {
-        continue;
-      }
-
-      // Backface rejection. A real reflection lands on a surface that faces
-      // the incoming ray.
-      vec3 hit_normal = OctDecode(cand_sample.gb);
-      float facing_hit = -dot(reflection, hit_normal);
-      if (facing_hit > 0.0) {
-        hit_t = hi;
-        hit_uv = candidate_uv;
-        vec2 edge = clamp(min(hit_uv, 1.0 - hit_uv) / kEdgeFade, 0.0, 1.0);
-        float edge_fade = smoothstep(0.0, 1.0, edge.x) *
-                          smoothstep(0.0, 1.0, edge.y);
-        if (use_clipped_exp) {
-          float dist_fade = 1.0 - smoothstep(0.85, 1.0, hit_t);
-          confidence = edge_fade * dist_fade;
+        // Screen-space reflections fade out as roughness approaches max_roughness,
+        // handing rough lobes back to the environment map. Stochastic mode widens
+        // the GGX lobe physically across roughness, so it fades only near the cutoff.
+        bool replace_env = ssr.extra.x > 0.5;
+        float rough_fade_start =
+            (stochastic || replace_env) ? max_roughness * 0.85 : min_roughness_fade;
+        float roughness_fade =
+            1.0 - smoothstep(rough_fade_start, max_roughness, roughness);
+        if (roughness_fade <= 0.0) {
+          frag_color = vec4(0.0);
         } else {
-          float range_fraction = max(hit_t, float(i) / float(max_steps));
-          float distance_fade = 1.0 - smoothstep(fade_start, 1.0, range_fraction);
-          float face_fade = smoothstep(0.0, 0.25, facing_hit);
-          confidence = edge_fade * distance_fade * face_fade;
+
+          // View-space reflection of the eye-to-pixel ray about the surface normal
+          // (or a VNDF GGX microfacet normal when stochastic mode is enabled).
+          vec3 incident = -ViewDirectionAt(origin, ssr.proj_offset.xyz);
+          vec3 view_dir = -incident;
+          vec3 reflection;
+          vec3 half_vec = normal;
+          float ray_jitter = 0.0;
+          float ggx_alpha = max(roughness * roughness, 0.002);
+          if (stochastic) {
+            // Spatiotemporal interleaved gradient noise decorrelated per frame.
+            vec2 seed_px = gl_FragCoord.xy + vec2(frame_idx * 5.588238, frame_idx * 3.171573);
+            float u1 = InterleavedGradientNoise(seed_px);
+            float u2 = InterleavedGradientNoise(seed_px + vec2(17.0, 31.0));
+            ray_jitter = InterleavedGradientNoise(seed_px + vec2(43.0, 11.0));
+            if (roughness > 0.04) {
+              vec3 up = abs(normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+              vec3 tangent = normalize(cross(up, normal));
+              vec3 bitangent = cross(normal, tangent);
+              vec3 ve = vec3(dot(view_dir, tangent), dot(view_dir, bitangent),
+                             max(dot(view_dir, normal), 1e-4));
+              vec2 biased_u = vec2(u1 * (1.0 - ggx_bias), u2);
+              vec3 h_local = SampleGgxVndf(ve, ggx_alpha, biased_u);
+              vec3 h_view = normalize(tangent * h_local.x + bitangent * h_local.y +
+                                      normal * h_local.z);
+              reflection = reflect(incident, h_view);
+              if (dot(reflection, normal) <= 0.0) {
+                h_view = normal;
+                reflection = reflect(incident, normal);
+              }
+              half_vec = h_view;
+            } else {
+              reflection = reflect(incident, normal);
+            }
+          } else {
+            reflection = reflect(incident, normal);
+          }
+
+          // March the reflected ray in screen space. Stochastic/replacement mode
+          // extends grazing ray reach by 1/(N.V), clips the screen segment to the
+          // viewport before marching, and uses exponential step spacing with
+          // step-length-adaptive thickness so near contacts stay sharp while longer
+          // grazing rays reach across the room without tunneling or cutting off.
+          float ndotv_clamped = clamp(dot(normal, view_dir), 0.0, 1.0);
+          float ray_reach = (stochastic || replace_env)
+                                ? max_distance / max(ndotv_clamped, 0.15)
+                                : max_distance;
+          vec3 ray_start = origin + normal * start_bias;
+          vec3 ray_end = ray_start + reflection * ray_reach;
+          // Clip the segment to the near plane so the projection stays in front of
+          // the eye (z > near).
+          if (ray_end.z < near) {
+            float t = (near - ray_start.z) / (ray_end.z - ray_start.z);
+            ray_end = mix(ray_start, ray_end, clamp(t, 0.0, 1.0));
+          }
+
+          vec2 uv_start = UvFromView(ray_start);
+          vec2 uv_end = UvFromView(ray_end);
+          float inv_z_start = ScreenLinearDepth(ray_start.z);
+          float inv_z_end = ScreenLinearDepth(ray_end.z);
+
+          vec2 res = ssr.viewport.xy;
+          bool use_clipped_exp = stochastic || replace_env;
+          if (use_clipped_exp) {
+            // Clip the projected ray to [0, 1]^2 so every step lands on screen.
+            vec2 extent = uv_end - uv_start;
+            vec2 exit_t = vec2(
+                extent.x >= 0.0 ? (1.0 - uv_start.x) : uv_start.x,
+                extent.y >= 0.0 ? (1.0 - uv_start.y) : uv_start.y) /
+                max(abs(extent), vec2(1e-6));
+            float clip_t = min(min(exit_t.x, exit_t.y), 1.0);
+            if (clip_t < 1.0) {
+              uv_end = uv_start + extent * clip_t;
+              inv_z_end = mix(inv_z_start, inv_z_end, clip_t);
+            }
+          }
+
+          float total_px = length((uv_end - uv_start) * res);
+          if (total_px < 1.0) {
+            frag_color = vec4(0.0);
+          } else {
+
+            float confidence = 0.0;
+            vec2 hit_uv = vec2(0.0);
+            // Parameter [0,1] of the accepted hit along the ray, used to widen the
+            // glossy blur with distance.
+            float hit_t = 0.0;
+            // Parameter of the previous sample, the near end of the refine bracket.
+            float prev_t = 0.0;
+            vec3 prev_ray_pos = ray_start;
+            bool prev_in_front = true;
+
+            for (int i = 1; i <= MAX_SSR_STEPS; i++) {
+              if (i > max_steps) {
+                break;
+              }
+              float t;
+              if (use_clipped_exp) {
+                float f = clamp((float(i) - ray_jitter * 0.5) / float(max_steps), 0.0, 1.0);
+                t = max(pow(f, 1.5), float(i) / max(total_px, 1.0));
+                if (t > 1.0) {
+                  break;
+                }
+              } else {
+                float traveled = (float(i) - ray_jitter * 0.75) * stride;
+                if (traveled >= total_px) {
+                  break;
+                }
+                t = traveled / total_px;
+              }
+              vec2 uv = mix(uv_start, uv_end, t);
+              // Stop when the ray leaves the screen.
+              if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+                break;
+              }
+              // Perspective-correct view-space depth of the ray at this screen point.
+              float ray_z = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, t));
+              vec3 ray_pos = ViewPositionFromUv(uv, ray_z, ssr.proj.xy, ssr.proj_offset.xyz);
+              vec4 scene_sample = texture(linear_depth, uv);
+              float scene_z = scene_sample.r;
+              float step_len = length(ray_pos - prev_ray_pos);
+              float last_t = prev_t;
+              bool last_in_front = prev_in_front;
+              prev_t = t;
+              prev_ray_pos = ray_pos;
+
+              // Skip background (sky) texels: no geometry to reflect there.
+              if (scene_z >= far) {
+                prev_in_front = true;
+                continue;
+              }
+              float delta = ray_z - scene_z;
+              bool hit_candidate = false;
+              float coarse_tk = thickness;
+              if (use_clipped_exp) {
+                if (delta >= 0.0) {
+                  vec3 scene_pos =
+                      ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
+                  float away = PointToRayDistance(scene_pos, ray_start, reflection);
+                  float px_world =
+                      (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
+                      ssr.viewport.z;
+                  coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
+                  hit_candidate = away <= coarse_tk;
+                  // A ray passing far behind a foreground occluder (away > coarse_tk) is
+                  // still in front of the background surface behind it, so keep
+                  // prev_in_front true for binary refinement once the ray reaches the
+                  // background.
+                  prev_in_front = !hit_candidate;
+                } else {
+                  prev_in_front = true;
+                }
+              } else {
+                prev_in_front = ray_z < scene_z;
+                hit_candidate = delta > 0.0 && delta < thickness;
+              }
+
+              if (hit_candidate) {
+                // Backface check on the coarse hit so rays grazing the back of thin
+                // foreground geometry continue marching toward the real surface behind it.
+                if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
+                  prev_in_front = true;
+                  continue;
+                }
+
+                // Binary-search the exact crossing between the last sample and this
+                // one, so the hit is pinned far more precisely than the coarse step.
+                float lo = last_t;
+                float hi = t;
+                if (!use_clipped_exp || last_in_front) {
+                  for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
+                    float mid = 0.5 * (lo + hi);
+                    vec2 muv = mix(uv_start, uv_end, mid);
+                    float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
+                    vec4 ms = texture(linear_depth, muv);
+                    bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
+                    bool mhit = ms.r < far && mz - ms.r >= 0.0;
+                    if (use_clipped_exp && mhit) {
+                      vec3 mpos = ViewPositionFromUv(
+                          muv, ms.r, ssr.proj.xy, ssr.proj_offset.xyz);
+                      mhit = mfront &&
+                             PointToRayDistance(mpos, ray_start, reflection) <= coarse_tk;
+                    }
+                    if (mhit) {
+                      hi = mid;
+                    } else {
+                      lo = mid;
+                    }
+                  }
+                }
+                vec2 candidate_uv = mix(uv_start, uv_end, hi);
+                vec4 cand_sample = texture(linear_depth, candidate_uv);
+                if (cand_sample.r >= far) {
+                  continue;
+                }
+
+                // Backface rejection. A real reflection lands on a surface that faces
+                // the incoming ray.
+                vec3 hit_normal = OctDecode(cand_sample.gb);
+                float facing_hit = -dot(reflection, hit_normal);
+                if (facing_hit > 0.0) {
+                  hit_t = hi;
+                  hit_uv = candidate_uv;
+                  vec2 edge = clamp(min(hit_uv, 1.0 - hit_uv) / kEdgeFade, 0.0, 1.0);
+                  float edge_fade = smoothstep(0.0, 1.0, edge.x) *
+                                    smoothstep(0.0, 1.0, edge.y);
+                  if (use_clipped_exp) {
+                    float dist_fade = 1.0 - smoothstep(0.85, 1.0, hit_t);
+                    confidence = edge_fade * dist_fade;
+                  } else {
+                    float range_fraction = max(hit_t, float(i) / float(max_steps));
+                    float distance_fade = 1.0 - smoothstep(fade_start, 1.0, range_fraction);
+                    float face_fade = smoothstep(0.0, 0.25, facing_hit);
+                    confidence = edge_fade * distance_fade * face_fade;
+                  }
+                  break;
+                }
+              }
+            }
+
+            if (debug_view == 1) {
+              frag_color = vec4(hit_uv * confidence, 0.0, 1.0);
+            } else {
+              if (debug_view == 2) {
+                frag_color = vec4(vec3(confidence > 0.0 ? 1.0 : 0.0), 1.0);
+              } else {
+                if (debug_view == 4) {
+                  frag_color = vec4(vec3(confidence), 1.0);
+                } else {
+
+                  if (confidence <= 0.0) {
+                    frag_color = vec4(0.0);
+                  } else {
+
+                    // Fresnel weight (Schlick) and GGX VNDF shadowing factor G1(N.L) in
+                    // stochastic mode (since VNDF importance sampling cancels G1(N.V) and D).
+                    float facing = stochastic
+                                       ? clamp(dot(view_dir, half_vec), 0.0, 1.0)
+                                       : clamp(dot(normal, view_dir), 0.0, 1.0);
+                    float fresnel_pow = pow(1.0 - facing, 5.0);
+                    float dielectric_fresnel = 0.04 + 0.96 * fresnel_pow;
+                    vec3 metallic_fresnel = f0 + (vec3(1.0) - f0) * fresnel_pow;
+                    float vndf_g1 = stochastic
+                                        ? SmithG1(clamp(dot(normal, reflection), 1e-4, 1.0),
+                                                  ggx_alpha)
+                                        : 1.0;
+                    float coverage = clamp(confidence * intensity * roughness_fade, 0.0, 1.0);
+                    float strength = mix(coverage * dielectric_fresnel, coverage, metallic);
+                    vec3 tint = mix(vec3(1.0), metallic_fresnel, metallic);
+
+                    // Glossy blur of the reflected color. Stochastic mode already spreads rays
+                    // across the GGX microfacet lobe and relies on SVGF denoising, so it keeps a
+                    // single clean hit tap instead of adding screen-space blur halos.
+                    vec3 reflected_rgb;
+                    if (blur <= 0.0 || stochastic) {
+                      reflected_rgb = Unpremultiply(texture(input_color, hit_uv));
+                    } else {
+                      float radius = blur * (0.004 + 0.03 * hit_t);
+                      vec3 sum = vec3(0.0);
+                      for (int k = 0; k < SSR_BLUR_TAPS; k++) {
+                        float tap_radius =
+                            sqrt((float(k) + 0.5) / float(SSR_BLUR_TAPS)) * radius;
+                        float theta = float(k) * kGoldenAngle;
+                        vec2 offset = vec2(cos(theta), sin(theta)) * tap_radius;
+                        sum += Unpremultiply(texture(input_color, hit_uv + offset));
+                      }
+                      reflected_rgb = sum / float(SSR_BLUR_TAPS);
+                    }
+
+                    // Output premultiplied so SVGF denoising and bilinear upsampling never bleed
+                    // uncovered texels. In replacement mode alpha carries raw hit coverage so the
+                    // composite subtracts the blocked environment specular across the full hit
+                    // while adding the Fresnel-weighted screen-space radiance.
+                    if (replace_env) {
+                      vec3 fresnel_rgb = metallic_fresnel * vndf_g1;
+                      frag_color = vec4(reflected_rgb * fresnel_rgb * coverage, coverage);
+                    } else {
+                      frag_color = vec4(reflected_rgb * tint * strength, strength);
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
-        break;
       }
     }
-  }
-
-  if (debug_view == 1) {
-    frag_color = vec4(hit_uv * confidence, 0.0, 1.0);
-    return;
-  }
-  if (debug_view == 2) {
-    frag_color = vec4(vec3(confidence > 0.0 ? 1.0 : 0.0), 1.0);
-    return;
-  }
-  if (debug_view == 4) {
-    frag_color = vec4(vec3(confidence), 1.0);
-    return;
-  }
-
-  if (confidence <= 0.0) {
-    frag_color = vec4(0.0);
-    return;
-  }
-
-  // Fresnel weight (Schlick) and GGX VNDF shadowing factor G1(N.L) in
-  // stochastic mode (since VNDF importance sampling cancels G1(N.V) and D).
-  float facing = stochastic
-                     ? clamp(dot(view_dir, half_vec), 0.0, 1.0)
-                     : clamp(dot(normal, view_dir), 0.0, 1.0);
-  float fresnel_pow = pow(1.0 - facing, 5.0);
-  float dielectric_fresnel = 0.04 + 0.96 * fresnel_pow;
-  vec3 metallic_fresnel = f0 + (vec3(1.0) - f0) * fresnel_pow;
-  float vndf_g1 = stochastic
-                      ? SmithG1(clamp(dot(normal, reflection), 1e-4, 1.0),
-                                ggx_alpha)
-                      : 1.0;
-  float coverage = clamp(confidence * intensity * roughness_fade, 0.0, 1.0);
-  float strength = mix(coverage * dielectric_fresnel, coverage, metallic);
-  vec3 tint = mix(vec3(1.0), metallic_fresnel, metallic);
-
-  // Glossy blur of the reflected color. Stochastic mode already spreads rays
-  // across the GGX microfacet lobe and relies on SVGF denoising, so it keeps a
-  // single clean hit tap instead of adding screen-space blur halos.
-  vec3 reflected_rgb;
-  if (blur <= 0.0 || stochastic) {
-    reflected_rgb = Unpremultiply(texture(input_color, hit_uv));
-  } else {
-    float radius = blur * (0.004 + 0.03 * hit_t);
-    vec3 sum = vec3(0.0);
-    for (int k = 0; k < SSR_BLUR_TAPS; k++) {
-      float tap_radius =
-          sqrt((float(k) + 0.5) / float(SSR_BLUR_TAPS)) * radius;
-      float theta = float(k) * kGoldenAngle;
-      vec2 offset = vec2(cos(theta), sin(theta)) * tap_radius;
-      sum += Unpremultiply(texture(input_color, hit_uv + offset));
-    }
-    reflected_rgb = sum / float(SSR_BLUR_TAPS);
-  }
-
-  // Output premultiplied so SVGF denoising and bilinear upsampling never bleed
-  // uncovered texels. In replacement mode alpha carries raw hit coverage so the
-  // composite subtracts the blocked environment specular across the full hit
-  // while adding the Fresnel-weighted screen-space radiance.
-  if (replace_env) {
-    vec3 fresnel_rgb = metallic_fresnel * vndf_g1;
-    frag_color = vec4(reflected_rgb * fresnel_rgb * coverage, coverage);
-  } else {
-    frag_color = vec4(reflected_rgb * tint * strength, strength);
   }
 }
