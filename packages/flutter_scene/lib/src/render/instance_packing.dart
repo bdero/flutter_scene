@@ -936,6 +936,7 @@ class _RetainedInstances {
   gpu.BufferView? view;
   bool flipped = false;
   bool mixed = false;
+  int lastBoundSubmission = 0;
 }
 
 /// Advances the frame that decides when cached instance data counts as static.
@@ -947,8 +948,9 @@ void invalidateRetainedInstanceData(Float32List packedWorldData) {
 }
 
 /// Uploads only [dirtyRanges] of [packedWorldData] into its retained GPU
-/// buffer when one is already resident and winding stays uniform, otherwise
-/// falls back to [invalidateRetainedInstanceData].
+/// buffer when one is already resident, idle on the GPU, and winding stays
+/// uniform; otherwise falls back to [invalidateRetainedInstanceData] so an
+/// in-flight Metal/Vulkan command buffer never reads overwritten bytes.
 void updateRetainedInstanceRanges(
   Float32List packedWorldData,
   Uint8List packedWindingFlipped,
@@ -957,7 +959,10 @@ void updateRetainedInstanceRanges(
 ) {
   final entry = _retainedInstances[packedWorldData];
   final view = entry?.view;
-  if (entry == null || view == null || entry.mixed) {
+  if (entry == null ||
+      view == null ||
+      entry.mixed ||
+      entry.lastBoundSubmission > rendererSubmissions.completedThrough) {
     _retainedInstances[packedWorldData] = null;
     return;
   }
@@ -1021,6 +1026,7 @@ bool? bindRetainedInstanceData(
     );
     entry.flipped = first != 0;
   }
+  entry.lastBoundSubmission = rendererSubmissions.latestSubmission + 1;
   pass.bindVertexBuffer(view, slot: slot);
   return entry.flipped;
 }

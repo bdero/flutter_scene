@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter/foundation.dart'
+    show ErrorDescription, FlutterError, FlutterErrorDetails, internal;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
@@ -29,13 +30,7 @@ class GpuReadbackRing {
     this.maxInFlight = 3,
     this.onData,
     this.onError,
-    Future<Uint8List> Function(
-      gpu.DeviceBuffer buffer,
-      int offsetInBytes,
-      int lengthInBytes,
-    )?
-    reader,
-  }) : _reader = reader {
+  }) {
     if (byteLength <= 0) {
       throw ArgumentError.value(byteLength, 'byteLength', 'must be positive');
     }
@@ -54,15 +49,9 @@ class GpuReadbackRing {
   final GpuReadbackCallback? onData;
 
   /// Optional callback invoked when a readback throws synchronously or
-  /// asynchronously.
+  /// asynchronously. When null, failures are reported through
+  /// [FlutterError.reportError] instead of being swallowed silently.
   final GpuReadbackErrorCallback? onError;
-
-  final Future<Uint8List> Function(
-    gpu.DeviceBuffer buffer,
-    int offsetInBytes,
-    int lengthInBytes,
-  )?
-  _reader;
 
   int _inFlight = 0;
   int _droppedCount = 0;
@@ -125,13 +114,11 @@ class GpuReadbackRing {
     int offsetInBytes = 0,
     int frameIndex = 0,
   }) => requestCustom(
-    () => _reader != null
-        ? _reader(buffer, offsetInBytes, byteLength)
-        : gpu.readBufferAsync(
-            buffer,
-            offsetInBytes: offsetInBytes,
-            lengthInBytes: byteLength,
-          ),
+    () => gpu.readBufferAsync(
+      buffer,
+      offsetInBytes: offsetInBytes,
+      lengthInBytes: byteLength,
+    ),
     frameIndex: frameIndex,
   );
 
@@ -160,7 +147,21 @@ class GpuReadbackRing {
           _inFlight--;
           if (_disposed) return;
           _errorCount++;
-          onError?.call(error, stackTrace, frameIndex);
+          final handler = onError;
+          if (handler != null) {
+            handler(error, stackTrace, frameIndex);
+          } else {
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stackTrace,
+                library: 'flutter_scene',
+                context: ErrorDescription(
+                  'during async GPU readback for frame $frameIndex',
+                ),
+              ),
+            );
+          }
         },
       ),
     );

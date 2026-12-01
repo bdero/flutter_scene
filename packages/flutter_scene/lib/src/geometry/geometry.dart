@@ -9,8 +9,8 @@ import 'package:flutter_scene/src/geometry/mesh_data.dart';
 import 'package:flutter_scene/src/geometry/morph_targets.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/indirect_buffer.dart';
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 import 'package:flutter_scene/src/importer/constants.dart';
 import 'package:flutter_scene/src/material/instance_attributes.dart';
 import 'package:flutter_scene/src/material/vertex_attributes.dart';
@@ -1181,24 +1181,16 @@ abstract class Geometry {
   // InstancedMesh using zero-scale degenerate slots so backends without native
   // indirect draw draw the full capacity directly with identical output.
   @internal
-  StorageBuffer? indirectDrawBuffer;
+  IndirectDrawBuffer? indirectDrawBuffer;
 
   /// Byte offset into [indirectDrawBuffer] (must be a multiple of 4).
   @internal
   int indirectDrawOffset = 0;
 
-  /// Fallback instance count used when [indirectDrawBuffer] is set on a
-  /// backend where `gpu.supportsIndirectDraw` is false.
-  @internal
-  int? indirectFallbackInstanceCount;
-
   /// Emits this geometry's draw call after [bind] has prepared the render pass.
   void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
     final indirect = indirectDrawBuffer;
-    if (indirect != null &&
-        _windowFirst == 0 &&
-        _windowCount == null &&
-        instanceCount == 1) {
+    if (indirect != null && _windowFirst == 0 && _windowCount == null) {
       if (gpu.supportsIndirectDraw) {
         if (_indices != null) {
           gpu.drawIndexedIndirectPass(
@@ -1215,7 +1207,25 @@ abstract class Geometry {
         }
         return;
       }
-      instanceCount = indirectFallbackInstanceCount ?? instanceCount;
+      if (_indices != null) {
+        final args = indirect.lastDrawIndexedArgs;
+        final count = args != null
+            ? math.min(args.indexCount, _indexCount)
+            : _windowIndexCount;
+        final instances = args?.instanceCount ?? instanceCount;
+        if (count == 0 || instances == 0) return;
+        drawIndexedCompat(pass, count, instanceCount: instances);
+        return;
+      } else {
+        final args = indirect.lastDrawArgs;
+        final count = args != null
+            ? math.min(args.vertexCount, _vertexCount)
+            : _vertexCount;
+        final instances = args?.instanceCount ?? instanceCount;
+        if (count == 0 || instances == 0) return;
+        drawCompat(pass, count, instanceCount: instances);
+        return;
+      }
     }
     if (_indices != null) {
       final count = _windowIndexCount;

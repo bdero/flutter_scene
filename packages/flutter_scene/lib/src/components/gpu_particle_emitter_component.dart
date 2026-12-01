@@ -5,7 +5,6 @@ import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/sprite_material.dart';
 import 'package:flutter_scene/src/mesh.dart';
 import 'package:flutter_scene/src/particles/gpu_particle_system.dart';
-import 'package:vector_math/vector_math.dart';
 
 /// An engine component that advances a [GpuParticleSystem] automatically with
 /// the scene's frame delta and renders its particles as camera-facing
@@ -14,8 +13,12 @@ import 'package:vector_math/vector_math.dart';
 /// On Metal/Vulkan (Flutter 3.53+) and WebGPU, the compute shader updates the
 /// particle buffer directly on the GPU and this component binds it straight as
 /// an instanced vertex stream with zero CPU readback. On backends without
-/// compute (WebGL2, GLES), the same system steps its fallback state and draws
-/// through the identical [SpriteMaterial] billboard path.
+/// compute (WebGL2, GLES), or if the compute shader bundle fails to load, the
+/// system runs its fallback simulation on the CPU and writes straight into the
+/// billboard buffer.
+///
+/// Ownership: the caller owns [system] and is responsible for calling
+/// [GpuParticleSystem.dispose] when the emitter is no longer needed.
 /// {@category Particles}
 class GpuParticleEmitterComponent extends MeshComponent {
   /// Creates an emitter that drives and renders [system].
@@ -24,7 +27,7 @@ class GpuParticleEmitterComponent extends MeshComponent {
     SpriteMaterial? material,
   }) {
     final geometry = BillboardGeometry(
-      capacity: system.usesGpuCompute ? 1 : system.maxParticles,
+      capacity: GpuParticleSystem.isSupported ? 1 : system.maxParticles,
     );
     final spriteMaterial = material ?? SpriteMaterial();
     final component = GpuParticleEmitterComponent._(
@@ -39,14 +42,13 @@ class GpuParticleEmitterComponent extends MeshComponent {
   GpuParticleEmitterComponent._(this.system, this._geometry, this._material)
     : super(Mesh(_geometry, _material));
 
-  /// The particle simulation driven and rendered by this component.
+  /// The particle simulation driven and rendered by this component (owned by
+  /// the caller; call [GpuParticleSystem.dispose] when done).
   final GpuParticleSystem system;
 
-  final BillboardGeometry _geometry;
+  BillboardGeometry _geometry;
   final SpriteMaterial _material;
-  final Vector3 _center = Vector3.zero();
-  final Vector4 _color = Vector4.zero();
-  final Vector3 _velocity = Vector3.zero();
+  bool _boundExternalStream = false;
 
   /// The material the particle billboards draw with.
   SpriteMaterial get material => _material;
@@ -70,47 +72,84 @@ class GpuParticleEmitterComponent extends MeshComponent {
   bool get scaleSizesWithNode => _geometry.scaleSizesWithNode;
   set scaleSizesWithNode(bool value) => _geometry.scaleSizesWithNode = value;
 
+  BillboardGeometry _ensureCpuCapacity() {
+    if (_geometry.capacity >= system.maxParticles) return _geometry;
+    final replacement = BillboardGeometry(capacity: system.maxParticles)
+      ..facing = _geometry.facing
+      ..velocityStretch = _geometry.velocityStretch
+      ..scaleSizesWithNode = _geometry.scaleSizesWithNode;
+    _geometry = replacement;
+    mesh = Mesh(replacement, _material);
+    _boundExternalStream = false;
+    return replacement;
+  }
+
   @override
   void update(double deltaSeconds) {
     if (!paused) {
-      system.stepEngine(deltaSeconds);
+      if (system.usesGpuCompute) {
+        system.stepEngine(deltaSeconds);
+      } else {
+        final target = system.cpuParticles != null
+            ? _ensureCpuCapacity().instanceData
+            : null;
+        system.stepEngine(deltaSeconds, targetBillboardData: target);
+        // If stepEngine lazily switched to CPU fallback on this tick without
+        // targetBillboardData, copy once into the newly sized billboard buffer.
+        if (target == null && system.cpuParticles != null) {
+          _copyCpuIntoBillboard(_ensureCpuCapacity(), system.cpuParticles!);
+        }
+      }
     }
     _syncStream();
   }
 
+  void _copyCpuIntoBillboard(BillboardGeometry geo, List<double> data) {
+    final dst = geo.instanceData;
+    final count = system.maxParticles;
+    for (var i = 0; i < count; i++) {
+      final s = i * 16;
+      final d = i * 14;
+      dst[d + 0] = data[s + 0];
+      dst[d + 1] = data[s + 1];
+      dst[d + 2] = data[s + 2];
+      dst[d + 3] = data[s + 12];
+      dst[d + 4] = data[s + 13];
+      dst[d + 5] = data[s + 14];
+      dst[d + 6] = data[s + 8];
+      dst[d + 7] = data[s + 9];
+      dst[d + 8] = data[s + 10];
+      dst[d + 9] = data[s + 11];
+      dst[d + 10] = data[s + 15];
+      dst[d + 11] = data[s + 4];
+      dst[d + 12] = data[s + 5];
+      dst[d + 13] = data[s + 6];
+    }
+  }
+
   void _syncStream() {
-    final gpuBuffer = system.particleBuffer;
-    if (gpuBuffer != null && gpuBuffer.isValid) {
-      _geometry.setExternalInstanceStream(
-        gpuBuffer.asBufferView(),
-        system.maxParticles,
-        _kGpuParticleBillboardLayout,
-      );
+    final view = system.particleBufferView;
+    if (view != null && (system.particleBuffer?.isValid ?? false)) {
+      if (!_boundExternalStream) {
+        _geometry.setExternalInstanceStream(
+          view,
+          system.maxParticles,
+          _kGpuParticleBillboardLayout,
+          localBounds: system.estimateLocalBounds(),
+        );
+        _boundExternalStream = true;
+      }
       return;
     }
-    final data = system.cpuParticles;
-    if (data == null) {
+    if (_boundExternalStream) {
+      _geometry.setExternalInstanceStream(null, 0, null);
+      _boundExternalStream = false;
+    }
+    if (system.cpuParticles == null) {
       _geometry.commit(0);
       return;
     }
-    final count = system.maxParticles;
-    for (var i = 0; i < count; i++) {
-      final o = i * 16;
-      _center.setValues(data[o + 0], data[o + 1], data[o + 2]);
-      _velocity.setValues(data[o + 4], data[o + 5], data[o + 6]);
-      _color.setValues(data[o + 8], data[o + 9], data[o + 10], data[o + 11]);
-      _geometry.setInstance(
-        i,
-        center: _center,
-        width: data[o + 12],
-        height: data[o + 13],
-        rotation: data[o + 14],
-        color: _color,
-        frame: data[o + 15],
-        velocity: _velocity,
-      );
-    }
-    _geometry.commit(count);
+    _ensureCpuCapacity().commit(system.maxParticles);
   }
 }
 

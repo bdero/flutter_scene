@@ -101,6 +101,7 @@ class IndirectDrawBuffer {
        _lastDispatchArgs = dispatchArgs;
 
   /// Allocates a buffer initialized with one [DrawIndirectArgs] record.
+  @internal
   factory IndirectDrawBuffer.draw(DrawIndirectArgs args) =>
       IndirectDrawBuffer._(
         StorageBuffer.fromData(
@@ -111,6 +112,7 @@ class IndirectDrawBuffer {
       );
 
   /// Allocates a buffer initialized with one [DrawIndexedIndirectArgs] record.
+  @internal
   factory IndirectDrawBuffer.drawIndexed(DrawIndexedIndirectArgs args) =>
       IndirectDrawBuffer._(
         StorageBuffer.fromData(
@@ -138,12 +140,15 @@ class IndirectDrawBuffer {
   DispatchIndirectArgs? _lastDispatchArgs;
 
   /// Most recent CPU-written non-indexed draw args (for direct-draw fallback).
+  @internal
   DrawIndirectArgs? get lastDrawArgs => _lastDrawArgs;
 
   /// Most recent CPU-written indexed draw args (for direct-draw fallback).
+  @internal
   DrawIndexedIndirectArgs? get lastDrawIndexedArgs => _lastDrawIndexedArgs;
 
   /// Most recent CPU-written dispatch args (for direct-dispatch fallback).
+  @internal
   DispatchIndirectArgs? get lastDispatchArgs => _lastDispatchArgs;
 
   /// Backing GPU device buffer.
@@ -151,6 +156,7 @@ class IndirectDrawBuffer {
   gpu.DeviceBuffer get deviceBuffer => storageBuffer.deviceBuffer;
 
   /// Overwrites a non-indexed indirect draw record at [offsetInBytes].
+  @internal
   void resetDraw(DrawIndirectArgs args, {int offsetInBytes = 0}) {
     if (offsetInBytes == 0) _lastDrawArgs = args;
     storageBuffer.writeUint32(
@@ -160,6 +166,7 @@ class IndirectDrawBuffer {
   }
 
   /// Overwrites an indexed indirect draw record at [offsetInBytes].
+  @internal
   void resetDrawIndexed(DrawIndexedIndirectArgs args, {int offsetInBytes = 0}) {
     if (offsetInBytes == 0) _lastDrawIndexedArgs = args;
     storageBuffer.writeBytes(args.toByteData(), offsetInBytes: offsetInBytes);

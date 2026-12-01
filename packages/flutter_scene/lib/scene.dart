@@ -285,11 +285,7 @@ export 'src/light.dart'
         SpotLight,
         TubeAreaLight;
 export 'src/gpu/indirect_buffer.dart'
-    show
-        DispatchIndirectArgs,
-        DrawIndexedIndirectArgs,
-        DrawIndirectArgs,
-        IndirectDrawBuffer;
+    show DispatchIndirectArgs, IndirectDrawBuffer;
 export 'src/gpu/readback_ring.dart'
     show GpuReadbackCallback, GpuReadbackErrorCallback, GpuReadbackRing;
 export 'src/gpu/storage_buffer.dart' show StorageBuffer;

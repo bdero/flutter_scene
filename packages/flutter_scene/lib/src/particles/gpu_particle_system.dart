@@ -93,15 +93,36 @@ class GpuParticleConfig {
   /// (10 `vec4`s = 160 bytes).
   static const int uniformByteLength = 10 * 16;
 
-  /// Packs this configuration and per-step timing into the `ParticleSimInfo`
-  /// std140 uniform block.
+  /// Packs this configuration and per-step timing into a freshly allocated
+  /// 160-byte `ParticleSimInfo` std140 uniform block.
   ByteData packUniforms({
     required double dt,
     required double time,
     required int count,
     required int frameSeed,
   }) {
-    final floats = Float32List(40)
+    final floats = Float32List(40);
+    packUniformsInto(
+      floats,
+      dt: dt,
+      time: time,
+      count: count,
+      frameSeed: frameSeed,
+    );
+    return ByteData.sublistView(floats);
+  }
+
+  /// Packs the uniform block into a caller-provided 40-float buffer without
+  /// allocating.
+  @internal
+  void packUniformsInto(
+    Float32List floats, {
+    required double dt,
+    required double time,
+    required int count,
+    required int frameSeed,
+  }) {
+    floats
       ..[0] = dt
       ..[1] = time
       ..[2] = count.toDouble()
@@ -142,7 +163,6 @@ class GpuParticleConfig {
       ..[37] = endColor.y
       ..[38] = endColor.z
       ..[39] = endColor.w;
-    return ByteData.sublistView(floats);
   }
 }
 
@@ -151,20 +171,27 @@ class GpuParticleConfig {
 ///
 /// Uses compute shaders on Metal/Vulkan (Flutter 3.53+) and WebGPU, binding
 /// the particle state directly as an instanced billboard vertex stream with
-/// zero CPU readback. On backends without compute (WebGL2, GLES), falls back
-/// seamlessly to the same simulation model so one API runs everywhere.
+/// zero CPU readback. On backends without compute (WebGL2, GLES), or if the
+/// compute shader bundle fails to load, falls back automatically to CPU
+/// simulation written straight into the billboard stream so one API runs
+/// everywhere.
 /// {@category Particles}
-// TODO(gpu-particles-fragment-pingpong): upgrade the non-compute fallback on
-// WebGL2 and GLES to fragment-shader ping-pong over float textures so large
-// particle counts stay GPU-resident there too.
+// TODO(gpu-particles-fragment-pingpong): upgrade the CPU fallback on WebGL2
+// and GLES to fragment-shader ping-pong over float textures so large particle
+// counts stay GPU-resident there too.
 class GpuParticleSystem {
-  /// Creates and seeds a particle simulation of [maxParticles] items.
+  /// Creates a particle simulation of [maxParticles] items.
+  ///
+  /// The GPU compute vs CPU fallback backend is selected lazily on the first
+  /// step so WebGPU initialization and asynchronous compute shader loading can
+  /// complete (or fall back cleanly on failure) before allocating buffers.
   GpuParticleSystem({
     required this.maxParticles,
     GpuParticleConfig? config,
     int seed = 0,
     gpu.GpuComputePipeline? customPipeline,
   }) : config = config ?? GpuParticleConfig(),
+       _seed = seed,
        _customPipeline = customPipeline,
        _rng = math.Random(seed) {
     if (maxParticles <= 0) {
@@ -173,20 +200,6 @@ class GpuParticleSystem {
         'maxParticles',
         'must be positive',
       );
-    }
-    final initial = packInitialParticles(
-      maxParticles: maxParticles,
-      config: this.config,
-      seed: seed,
-    );
-    if (gpu.supportsCompute &&
-        (customPipeline != null || !EngineComputeShaders.failed)) {
-      _particleBuffer = StorageBuffer.fromData(
-        initial,
-        elementStride: strideInBytes,
-      );
-    } else {
-      _cpuParticles = initial;
     }
   }
 
@@ -206,10 +219,15 @@ class GpuParticleSystem {
   /// Mutable simulation parameters uploaded each step.
   final GpuParticleConfig config;
 
+  final int _seed;
   final gpu.GpuComputePipeline? _customPipeline;
   final math.Random _rng;
+  final Float32List _uniformScratch = Float32List(40);
+  late final ByteData _uniformBytes = ByteData.sublistView(_uniformScratch);
   gpu.GpuComputePipeline? _builtinPipeline;
   StorageBuffer? _particleBuffer;
+  gpu.BufferView? _cachedParticleView;
+  ComputeDispatch? _cachedDispatch;
   Float32List? _cpuParticles;
   double _elapsed = 0.0;
   int _frameIndex = 0;
@@ -226,9 +244,45 @@ class GpuParticleSystem {
   @internal
   StorageBuffer? get particleBuffer => _particleBuffer;
 
-  /// Backing CPU particle array when running on the non-compute fallback.
+  /// Cached [gpu.BufferView] for [particleBuffer], avoiding per-frame
+  /// allocations in [GpuParticleEmitterComponent].
+  @internal
+  gpu.BufferView? get particleBufferView => _cachedParticleView;
+
+  /// Backing CPU particle array when running on the CPU fallback.
   @internal
   Float32List? get cpuParticles => _cpuParticles;
+
+  /// Conservative local bounding box covering emitter extents plus worst-case
+  /// ballistic travel and particle radius, used by [GpuParticleEmitterComponent]
+  /// on the GPU compute path where particle positions are not read back.
+  @internal
+  Aabb3 estimateLocalBounds() {
+    final life = math.max(
+      config.maxLifetime,
+      math.max(config.minLifetime, 0.1),
+    );
+    final v0 = config.initialVelocity.length + config.velocitySpread;
+    final g = config.gravity.length;
+    final turb = config.turbulenceStrength;
+    final maxSize = math.max(config.startSize.abs(), config.endSize.abs());
+    final travel = v0 * life + 0.5 * (g + turb) * life * life + maxSize;
+    final hx = config.emitterHalfExtents.x.abs() + travel;
+    final hy = config.emitterHalfExtents.y.abs() + travel;
+    final hz = config.emitterHalfExtents.z.abs() + travel;
+    return Aabb3.minMax(
+      Vector3(
+        config.emitterCenter.x - hx,
+        config.emitterCenter.y - hy,
+        config.emitterCenter.z - hz,
+      ),
+      Vector3(
+        config.emitterCenter.x + hx,
+        config.emitterCenter.y + hy,
+        config.emitterCenter.z + hz,
+      ),
+    );
+  }
 
   /// Deterministically packs [maxParticles] initial particle records for
   /// seeding the simulation (or unit testing without a GPU).
@@ -286,78 +340,117 @@ class GpuParticleSystem {
     return out;
   }
 
-  /// Resolves the compute pipeline, or returns null while the engine compute
-  /// shader bundle is still loading asynchronously.
-  gpu.GpuComputePipeline? _resolvePipeline() {
-    if (_customPipeline != null) return _customPipeline;
-    if (_builtinPipeline != null) return _builtinPipeline;
-    final lib = EngineComputeShaders.request();
-    final shader = lib?['GpuParticles'];
-    if (shader == null) return null;
-    return _builtinPipeline = gpu.createComputePipeline(shader);
+  void _switchToCpuFallback() {
+    _particleBuffer?.dispose();
+    _particleBuffer = null;
+    _cachedParticleView = null;
+    _cachedDispatch = null;
+    _cpuParticles ??= packInitialParticles(
+      maxParticles: maxParticles,
+      config: config,
+      seed: _seed,
+    );
   }
 
-  /// Builds a [ComputeDispatch] advancing the simulation by [dt] seconds, or
-  /// returns null if not running on GPU compute or still loading.
+  /// Resolves the compute pipeline lazily on first step, falling back to CPU
+  /// simulation if compute is unsupported or the compute shader bundle failed.
+  gpu.GpuComputePipeline? _resolveOrFallback() {
+    if (_cpuParticles != null) return null;
+    if (!gpu.supportsCompute) {
+      _switchToCpuFallback();
+      return null;
+    }
+    gpu.GpuComputePipeline? pipeline = _customPipeline ?? _builtinPipeline;
+    if (pipeline == null) {
+      if (EngineComputeShaders.failed) {
+        _switchToCpuFallback();
+        return null;
+      }
+      final lib = EngineComputeShaders.request();
+      if (EngineComputeShaders.failed) {
+        _switchToCpuFallback();
+        return null;
+      }
+      final shader = lib?['GpuParticles'];
+      if (shader == null) return null;
+      pipeline = _builtinPipeline = gpu.createComputePipeline(shader);
+    }
+    if (_particleBuffer == null) {
+      final initial = packInitialParticles(
+        maxParticles: maxParticles,
+        config: config,
+        seed: _seed,
+      );
+      final buffer = _particleBuffer = StorageBuffer.fromData(
+        initial,
+        elementStride: strideInBytes,
+      );
+      _cachedParticleView = buffer.asBufferView();
+      final groups = (maxParticles + workgroupSize - 1) ~/ workgroupSize;
+      _cachedDispatch = ComputeDispatch(
+        pipeline: pipeline,
+        workgroupCountX: groups,
+        storageBuffers: {'Particles': buffer},
+        uniforms: {'ParticleSimInfo': _uniformBytes},
+      );
+    }
+    return pipeline;
+  }
+
+  /// Builds (or updates) a reusable [ComputeDispatch] advancing the simulation
+  /// by [dt] seconds, or returns null when running on the CPU fallback or while
+  /// the compute shader bundle is still loading.
   ComputeDispatch? buildStepDispatch(double dt) {
     if (_disposed) {
       throw StateError('GpuParticleSystem has been disposed.');
     }
-    final buffer = _particleBuffer;
-    if (buffer == null) return null;
-    final pipeline = _resolvePipeline();
+    final pipeline = _resolveOrFallback();
     if (pipeline == null) return null;
     final clampedDt = dt.clamp(0.0, 0.1);
     _elapsed += clampedDt;
     _frameIndex++;
-    final uniforms = config.packUniforms(
+    config.packUniformsInto(
+      _uniformScratch,
       dt: clampedDt,
       time: _elapsed,
       count: maxParticles,
       frameSeed: (_frameIndex * 2654435761) & 0x00FFFFFF,
     );
-    final groups = (maxParticles + workgroupSize - 1) ~/ workgroupSize;
-    return ComputeDispatch(
-      pipeline: pipeline,
-      workgroupCountX: groups,
-      storageBuffers: {'Particles': buffer},
-      uniforms: {'ParticleSimInfo': uniforms},
-    );
+    return _cachedDispatch;
   }
 
   /// Advances the simulation by [dt] seconds on the active backend (submitting
-  /// compute work directly when [usesGpuCompute] is true, or stepping the
-  /// non-compute fallback otherwise). Called automatically by
-  /// [GpuParticleEmitterComponent].
+  /// compute work directly when GPU compute is active, or stepping the CPU
+  /// fallback directly into [targetBillboardData] when provided). Called
+  /// automatically by [GpuParticleEmitterComponent].
   @internal
-  void stepEngine(double dt) {
+  void stepEngine(double dt, {Float32List? targetBillboardData}) {
     if (_disposed) return;
-    if (_particleBuffer != null) {
-      final job = buildStepDispatch(dt);
-      if (job == null) return;
+    final job = buildStepDispatch(dt);
+    if (job != null) {
       final cmd = gpu.gpuContext.createCommandBuffer();
       final pass = gpu.createComputePass(cmd);
       final shader = job.pipeline.shader;
       pass.bindPipeline(job.pipeline);
-      for (final entry in job.storageBuffers.entries) {
-        pass.bindStorageBuffer(
-          gpu.getStorageBufferSlot(shader, entry.key),
-          entry.value.asBufferView(),
-        );
-      }
-      for (final entry in job.uniforms.entries) {
-        final view = uniformTransients.emplace(entry.value);
-        pass.bindUniform(shader.cachedUniformSlot(entry.key), view);
-      }
+      pass.bindStorageBuffer(
+        gpu.getStorageBufferSlot(shader, 'Particles'),
+        _cachedParticleView!,
+      );
+      pass.bindUniform(
+        shader.cachedUniformSlot('ParticleSimInfo'),
+        uniformTransients.emplace(_uniformBytes),
+      );
       pass.dispatch(job.workgroupCountX, 1, 1);
       pass.end();
       rendererSubmissions.submit(cmd);
       return;
     }
-    _stepCpuFallback(dt);
+    if (_cpuParticles != null) {
+      _stepCpuFallback(dt, targetBillboardData: targetBillboardData);
+    }
   }
 
-  void _stepCpuFallback(double dt) {
+  void _stepCpuFallback(double dt, {Float32List? targetBillboardData}) {
     final data = _cpuParticles;
     if (data == null) return;
     final clampedDt = dt.clamp(0.0, 0.1);
@@ -454,6 +547,17 @@ class GpuParticleSystem {
       final size = alive
           ? config.startSize + (config.endSize - config.startSize) * t
           : 0.0;
+      final r =
+          config.startColor.x + (config.endColor.x - config.startColor.x) * t;
+      final g =
+          config.startColor.y + (config.endColor.y - config.startColor.y) * t;
+      final b =
+          config.startColor.z + (config.endColor.z - config.startColor.z) * t;
+      final a =
+          config.startColor.w + (config.endColor.w - config.startColor.w) * t;
+      final rot =
+          data[base + 14] +
+          (((i * 2654435761) & 0xFF) / 127.5 - 1.0) * 1.5 * clampedDt;
       data[base + 0] = px;
       data[base + 1] = py;
       data[base + 2] = pz;
@@ -462,25 +566,40 @@ class GpuParticleSystem {
       data[base + 5] = vy;
       data[base + 6] = vz;
       data[base + 7] = life;
-      data[base + 8] =
-          config.startColor.x + (config.endColor.x - config.startColor.x) * t;
-      data[base + 9] =
-          config.startColor.y + (config.endColor.y - config.startColor.y) * t;
-      data[base + 10] =
-          config.startColor.z + (config.endColor.z - config.startColor.z) * t;
-      data[base + 11] =
-          config.startColor.w + (config.endColor.w - config.startColor.w) * t;
+      data[base + 8] = r;
+      data[base + 9] = g;
+      data[base + 10] = b;
+      data[base + 11] = a;
       data[base + 12] = size;
       data[base + 13] = size;
-      data[base + 14] +=
-          (((i * 2654435761) & 0xFF) / 127.5 - 1.0) * 1.5 * clampedDt;
+      data[base + 14] = rot;
       data[base + 15] = 0.0;
+      // Emplace directly into BillboardGeometry's 14-float instance buffer when
+      // attached to a GpuParticleEmitterComponent, avoiding a second pass.
+      if (targetBillboardData != null) {
+        final o = i * 14;
+        targetBillboardData[o + 0] = px;
+        targetBillboardData[o + 1] = py;
+        targetBillboardData[o + 2] = pz;
+        targetBillboardData[o + 3] = size;
+        targetBillboardData[o + 4] = size;
+        targetBillboardData[o + 5] = rot;
+        targetBillboardData[o + 6] = r;
+        targetBillboardData[o + 7] = g;
+        targetBillboardData[o + 8] = b;
+        targetBillboardData[o + 9] = a;
+        targetBillboardData[o + 10] = 0.0;
+        targetBillboardData[o + 11] = vx;
+        targetBillboardData[o + 12] = vy;
+        targetBillboardData[o + 13] = vz;
+      }
     }
   }
 
-  /// Dispatches one simulation step into [context] (no-op while loading or on
-  /// non-compute fallback). Prefer attaching [GpuParticleEmitterComponent] so
-  /// the scene drives stepping and rendering automatically.
+  /// Dispatches one simulation step into [context] (no-op while loading, or
+  /// steps the CPU fallback when compute is unavailable). Prefer attaching
+  /// [GpuParticleEmitterComponent] so the scene drives stepping and rendering
+  /// automatically.
   void step(RenderPassContext context, double dt) {
     final dispatch = buildStepDispatch(dt);
     if (dispatch != null) {
@@ -496,6 +615,8 @@ class GpuParticleSystem {
     _disposed = true;
     _particleBuffer?.dispose();
     _particleBuffer = null;
+    _cachedParticleView = null;
+    _cachedDispatch = null;
     _cpuParticles = null;
   }
 }

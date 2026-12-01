@@ -122,13 +122,17 @@ bool get supportsBufferReadback => false;
 
 /// Whether GPU textures can be read back asynchronously into CPU memory.
 ///
-/// On native Impeller, 8-bit UNorm 2D textures read back through
-/// `Texture.asImage()` + `toByteData(rawRgba)` (note GLES staleness before
-/// flutter/flutter#195927); direct copyTextureToBuffer fast-path awaits
-/// upstream Flutter GPU support.
+/// On native Impeller, readback runs through `Texture.asImage()` +
+/// `toByteData(rawRgba)`, which supports only 8-bit UNorm 2D formats at
+/// `mipLevel == 0` and `slice == 0` (float/HDR formats and nonzero mip/slice
+/// levels throw `UnsupportedError` until Flutter GPU exposes host buffer
+/// readback).
 // TODO(flutter-gpu-buffer-readback): wire CommandBuffer.copyTextureToBuffer +
 // DeviceBuffer readback once package:flutter_gpu exposes host buffer reads so
 // float formats and arbitrary mip/slice levels read back directly too.
+// TODO(gles-readback): on GLES before Flutter 3.53, ui.Image.toByteData reads
+// on the IO thread and can observe stale bytes (flutter/flutter#195927); route
+// GLES through a PictureRecorder blit workaround when targeting older engines.
 bool get supportsTextureReadback => true;
 
 /// Encodes a non-indexed indirect draw reading a 16-byte `DrawIndirectArgs`
@@ -224,10 +228,17 @@ Future<Uint8List> readTextureAsync(
       data.lengthInBytes,
     );
     final pixelCount = texture.width * texture.height;
-    if (format == PixelFormat.r8UNormInt || format == PixelFormat.a8UNormInt) {
+    if (format == PixelFormat.r8UNormInt) {
       final out = Uint8List(pixelCount);
       for (var i = 0; i < pixelCount; i++) {
         out[i] = rgba[i * 4];
+      }
+      return out;
+    }
+    if (format == PixelFormat.a8UNormInt) {
+      final out = Uint8List(pixelCount);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i] = rgba[i * 4 + 3];
       }
       return out;
     }
@@ -251,7 +262,7 @@ Future<Uint8List> readTextureAsync(
       }
       return out;
     }
-    return Uint8List.fromList(rgba);
+    return rgba;
   } finally {
     image.dispose();
   }

@@ -574,6 +574,34 @@ void main() {
         // Second consumer sharing the same InstancedMesh still receives the update.
         final rangesB = instanced.dirtyRangesSince(consumerB);
         expect(rangesB, equals(rangesA));
+
+        // 100 consecutive per-instance updates coalesce in the dirty log
+        // without overflowing into a full repack.
+        consumerA = instanced.revision;
+        for (var i = 0; i < 100; i++) {
+          instanced.setInstanceTransform(
+            i,
+            Matrix4.translationValues(i.toDouble(), 1.0, 0.0),
+          );
+        }
+        final coalesced = instanced.dirtyRangesSince(consumerA);
+        expect(coalesced, isNotNull);
+        expect(coalesced, equals([(start: 0, end: 100)]));
+
+        // Repeated per-frame disjoint updates past 64 frames keep recently
+        // synced consumers on partial uploads instead of forcing a full repack.
+        consumerA = instanced.revision;
+        for (var frame = 0; frame < 80; frame++) {
+          final idx = frame.isEven ? 400 : 10;
+          instanced.setInstanceTransform(
+            idx,
+            Matrix4.translationValues(frame.toDouble(), 0.0, 0.0),
+          );
+          final frameRanges = instanced.dirtyRangesSince(consumerA);
+          expect(frameRanges, isNotNull);
+          expect(frameRanges, equals([(start: idx, end: idx + 1)]));
+          consumerA = instanced.revision;
+        }
       },
     );
   });
