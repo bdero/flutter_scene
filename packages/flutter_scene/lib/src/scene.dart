@@ -3573,7 +3573,17 @@ base class Scene implements SceneGraph {
           );
         }
       }
-      return _renderViewsToTargets(groups, views, targets, pixelRatio);
+      // Same bracket as _renderViewGroupsInternal, so mutations raised while
+      // rendering do not request a repaint.
+      if (_renderingDepth == 0) {
+        _mutationNotifiedSinceRender = false;
+      }
+      _renderingDepth++;
+      try {
+        return _renderViewsToTargets(groups, views, targets, pixelRatio);
+      } finally {
+        _renderingDepth--;
+      }
     } finally {
       // Whatever was not presented (a skipped frame, a throw) goes back to
       // its surface.

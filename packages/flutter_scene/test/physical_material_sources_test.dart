@@ -9,6 +9,9 @@ import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_scene/src/fmat/build_materials.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
+    show engineFragmentSamplerCount;
 import 'package:flutter_test/flutter_test.dart';
 
 FmatCompilation _compile(String name) {
@@ -156,6 +159,67 @@ void main() {
   // TODO(radiance-layout) in shaders/texture.glsl. Until then, a new engine
   // sampler has to displace an existing one rather than extend the set.
   const maxFragmentSamplers = 15;
+
+  // The parser's budget check counts engine samplers from the material's
+  // settings rather than compiling, so pin that count to what the emitted
+  // shaders actually declare for every corpus and shipped material.
+  test('engine sampler count matches the compiled shaders', () async {
+    final temp = Directory.systemTemp.createTempSync('sampler_count');
+    try {
+      final impellerc = await findImpellerC();
+      final files =
+          [
+              ...Directory('test/fmat_corpus').listSync(),
+              ...Directory('assets/materials').listSync(),
+            ].whereType<File>().where((f) => f.path.endsWith('.fmat')).toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      expect(files, isNotEmpty);
+      for (final file in files) {
+        final compiled = compileFmat(
+          file.readAsStringSync(),
+          fileName: file.path,
+        );
+        final m = compiled.material;
+        final predicted =
+            engineFragmentSamplerCount(
+              domain: m.domain,
+              shadingModel: m.shadingModel,
+              blending: m.blending,
+              engineInputs: m.engineInputs,
+              environmentLighting: m.environmentLighting,
+              useEnvironment: m.useEnvironment,
+            ) +
+            m.parameters.where((p) => p.isSampler && !p.vertexStage).length;
+        final variants = emitFragmentShaderVariants(
+          compiled,
+          generateShadowVariant: true,
+        );
+        var actual = 0;
+        for (final variant in variants.entries) {
+          final reflection =
+              await _compileReflection(
+                    impellerc,
+                    temp,
+                    variant.key,
+                    variant.value,
+                    backend: '--vulkan',
+                  )
+                  as Map<String, Object?>;
+          final samplers = reflection['sampled_images']! as List<Object?>;
+          if (samplers.length > actual) actual = samplers.length;
+        }
+        expect(
+          actual,
+          predicted,
+          reason:
+              '${file.path} compiles to $actual fragment samplers but '
+              'engineFragmentSamplerCount predicts $predicted.',
+        );
+      }
+    } finally {
+      temp.deleteSync(recursive: true);
+    }
+  }, timeout: const Timeout(Duration(minutes: 10)));
 
   test('lit material variants fit the fragment texture-unit budget', () async {
     final temp = Directory.systemTemp.createTempSync('sampler_budget');

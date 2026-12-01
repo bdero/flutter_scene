@@ -21,7 +21,7 @@ class GpuSubmissionTracker {
   final SplayTreeSet<int> _pending = SplayTreeSet<int>();
   final List<void Function()> _beforeUpload = [];
   final List<void Function(int id)> _beforeSubmit = [];
-  final List<void Function(gpu.CommandBuffer submitting)> _beforeFlush = [];
+  final List<void Function(gpu.CommandBuffer? submitting)> _beforeFlush = [];
 
   /// Registers [listener] to run just before every submission records (even
   /// nested flushes) so staged CPU bytes upload before any batch hits the GPU.
@@ -31,12 +31,15 @@ class GpuSubmissionTracker {
 
   /// Registers [hook] to flush an open batched command buffer before any
   /// standalone [submit] runs, keeping GPU execution and transient block
-  /// stamps ordered.
-  void addBeforeFlushHook(void Function(gpu.CommandBuffer submitting) hook) {
+  /// stamps ordered. [hook] gets the command buffer being submitted, or null
+  /// when the submission has none.
+  void addBeforeFlushHook(void Function(gpu.CommandBuffer? submitting) hook) {
     _beforeFlush.add(hook);
   }
 
-  void removeBeforeFlushHook(void Function(gpu.CommandBuffer submitting) hook) {
+  void removeBeforeFlushHook(
+    void Function(gpu.CommandBuffer? submitting) hook,
+  ) {
     _beforeFlush.remove(hook);
   }
 
@@ -111,25 +114,7 @@ class GpuSubmissionTracker {
   /// Submits [commandBuffer] and records it for completion tracking, calling
   /// [onCompleted] once the GPU finishes it.
   void submit(gpu.CommandBuffer commandBuffer, {void Function()? onCompleted}) {
-    if (_beforeFlush.isNotEmpty && _flushingDepth == 0) {
-      _flushingDepth++;
-      try {
-        for (final hook in List.of(_beforeFlush)) {
-          hook(commandBuffer);
-        }
-      } catch (_) {
-        // If a nested flush recorded a submission before throwing, seal its
-        // transient blocks against that id before unwinding.
-        if (_deferredBeforeSubmit) {
-          _deferredBeforeSubmit = false;
-          _notifyBeforeSubmit(_lastId);
-        }
-        rethrow;
-      } finally {
-        _flushingDepth--;
-      }
-    }
-    final int id = record();
+    final int id = _recordAfterFlushHooks(commandBuffer);
     try {
       commandBuffer.submit(
         completionCallback: (_) {
@@ -145,21 +130,29 @@ class GpuSubmissionTracker {
     }
   }
 
-  /// Runs [flush] inside the nested-flush guard then records the outer
-  /// submission id, mirroring [submit]'s pre-flush lifecycle for unit tests.
+  /// Runs the before-flush hooks as [submit] does, then records a submission
+  /// without a command buffer.
   @visibleForTesting
-  int recordWithFlushHook(void Function() flush) {
-    _flushingDepth++;
-    try {
-      flush();
-    } catch (_) {
-      if (_deferredBeforeSubmit) {
-        _deferredBeforeSubmit = false;
-        _notifyBeforeSubmit(_lastId);
+  int recordAfterFlushHooks() => _recordAfterFlushHooks(null);
+
+  int _recordAfterFlushHooks(gpu.CommandBuffer? submitting) {
+    if (_beforeFlush.isNotEmpty && _flushingDepth == 0) {
+      _flushingDepth++;
+      try {
+        for (final hook in List.of(_beforeFlush)) {
+          hook(submitting);
+        }
+      } catch (_) {
+        // If a nested flush recorded a submission before throwing, seal its
+        // transient blocks against that id before unwinding.
+        if (_deferredBeforeSubmit) {
+          _deferredBeforeSubmit = false;
+          _notifyBeforeSubmit(_lastId);
+        }
+        rethrow;
+      } finally {
+        _flushingDepth--;
       }
-      rethrow;
-    } finally {
-      _flushingDepth--;
     }
     return record();
   }

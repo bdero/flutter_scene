@@ -568,7 +568,7 @@ class RenderGraphContext {
   gpu.CommandBuffer? _sharedCommandBuffer;
   bool _flushHookRegistered = false;
 
-  void _flushIfOtherSubmitting(gpu.CommandBuffer submitting) {
+  void _flushIfOtherSubmitting(gpu.CommandBuffer? submitting) {
     final shared = _sharedCommandBuffer;
     if (shared == null || identical(shared, submitting)) return;
     flushCommandBuffer();

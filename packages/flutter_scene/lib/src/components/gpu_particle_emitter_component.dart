@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_scene/src/components/mesh_component.dart';
 import 'package:flutter_scene/src/geometry/billboard_geometry.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';
@@ -49,40 +51,43 @@ class GpuParticleEmitterComponent extends MeshComponent {
   BillboardGeometry _geometry;
   final SpriteMaterial _material;
   bool _boundExternalStream = false;
-  int _lastBoundsSignature = 0;
+  // The config fields estimateLocalBounds reads, as of the last bind.
+  final Float64List _boundsInputs = Float64List(22);
 
-  int _computeBoundsSignature() {
+  bool _setBoundsInput(int index, double value) {
+    if (_boundsInputs[index] == value) return false;
+    _boundsInputs[index] = value;
+    return true;
+  }
+
+  // Copies the bounds inputs into [_boundsInputs] and reports whether any
+  // changed, comparing in place so the per-frame check allocates nothing.
+  bool _updateBoundsInputs() {
     final c = system.config;
-    return Object.hash(
-      Object.hash(
-        c.emitterCenter.x,
-        c.emitterCenter.y,
-        c.emitterCenter.z,
-        c.emitterHalfExtents.x,
-        c.emitterHalfExtents.y,
-        c.emitterHalfExtents.z,
-      ),
-      Object.hash(
-        c.initialVelocity.x,
-        c.initialVelocity.y,
-        c.initialVelocity.z,
-        c.velocitySpread,
-        c.gravity.x,
-        c.gravity.y,
-        c.gravity.z,
-      ),
-      Object.hash(
-        c.turbulenceStrength,
-        c.attractorPosition.x,
-        c.attractorPosition.y,
-        c.attractorPosition.z,
-        c.attractorStrength,
-        c.minLifetime,
-        c.maxLifetime,
-        c.startSize,
-        c.endSize,
-      ),
-    );
+    var changed = false;
+    changed = _setBoundsInput(0, c.emitterCenter.x) || changed;
+    changed = _setBoundsInput(1, c.emitterCenter.y) || changed;
+    changed = _setBoundsInput(2, c.emitterCenter.z) || changed;
+    changed = _setBoundsInput(3, c.emitterHalfExtents.x) || changed;
+    changed = _setBoundsInput(4, c.emitterHalfExtents.y) || changed;
+    changed = _setBoundsInput(5, c.emitterHalfExtents.z) || changed;
+    changed = _setBoundsInput(6, c.initialVelocity.x) || changed;
+    changed = _setBoundsInput(7, c.initialVelocity.y) || changed;
+    changed = _setBoundsInput(8, c.initialVelocity.z) || changed;
+    changed = _setBoundsInput(9, c.velocitySpread) || changed;
+    changed = _setBoundsInput(10, c.gravity.x) || changed;
+    changed = _setBoundsInput(11, c.gravity.y) || changed;
+    changed = _setBoundsInput(12, c.gravity.z) || changed;
+    changed = _setBoundsInput(13, c.turbulenceStrength) || changed;
+    changed = _setBoundsInput(14, c.attractorPosition.x) || changed;
+    changed = _setBoundsInput(15, c.attractorPosition.y) || changed;
+    changed = _setBoundsInput(16, c.attractorPosition.z) || changed;
+    changed = _setBoundsInput(17, c.attractorStrength) || changed;
+    changed = _setBoundsInput(18, c.minLifetime) || changed;
+    changed = _setBoundsInput(19, c.maxLifetime) || changed;
+    changed = _setBoundsInput(20, c.startSize) || changed;
+    changed = _setBoundsInput(21, c.endSize) || changed;
+    return changed;
   }
 
   /// The material the particle billboards draw with.
@@ -165,8 +170,8 @@ class GpuParticleEmitterComponent extends MeshComponent {
   void _syncStream() {
     final view = system.particleBufferView;
     if (view != null && (system.particleBuffer?.isValid ?? false)) {
-      final boundsSig = _computeBoundsSignature();
-      if (!_boundExternalStream || boundsSig != _lastBoundsSignature) {
+      final boundsChanged = _updateBoundsInputs();
+      if (!_boundExternalStream || boundsChanged) {
         _geometry.setExternalInstanceStream(
           view,
           system.maxParticles,
@@ -174,7 +179,6 @@ class GpuParticleEmitterComponent extends MeshComponent {
           localBounds: system.estimateLocalBounds(),
         );
         _boundExternalStream = true;
-        _lastBoundsSignature = boundsSig;
       }
       return;
     }
