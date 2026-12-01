@@ -968,10 +968,7 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   ) {
     final bus = _bus;
     if (bus == null) return;
-    _native(
-      bus,
-      parameter,
-    ).oscillateFilterParameter(
+    _native(bus, parameter).oscillateFilterParameter(
       from: _toNative(parameter, from),
       to: _toNative(parameter, to),
       time: period,
