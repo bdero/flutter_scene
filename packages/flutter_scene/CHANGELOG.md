@@ -1,37 +1,3 @@
-## Unreleased
-
-* `LatheGeometry` (`MeshData.lathe`) and `RoundedBoxGeometry` (`MeshData.roundedBox`) build revolved profiles and beveled boxes with analytical outward normals and UVs.
-* `MeshData.weld` deduplicates vertices within a tolerance using spatial hashing with `positionOnly` and degenerate-triangle removal options.
-* `ScenePath`, `PolylinePath`, and `CatmullRomPath` support closed loops (`closed: true`) with seamless frame closure and `CatmullRomPath.alpha` parameterization; `TubeGeometry` and `ExtrudeGeometry` omit end caps on closed paths.
-* `raycastNode` and `raycastNodeAll` hit `InstancedMeshComponent` instances and report `SceneRaycastHit.instanceIndex`, accelerated by a lazy AABB BVH.
-* `InstancedMesh.updateInstanceRange` tracks revisioned dirty ranges and uploads only modified slices when the retained GPU buffer is idle.
-* `HemisphereLight`, `HemisphereLightComponent`, and `Scene.hemisphereLight` fold two-color sky/ground ambient lighting into the diffuse spherical harmonics composite.
-* `ReflectionProbeComponent` adds `ReflectionProbeRefreshMode`, `timeSlice`, `affectDiffuse`, `layerMask`, `excludeNodes`, `near`, and `far` with persistent capture target reuse.
-* `PlanarReflectorComponent` adds roughness-blurred reflections (`prefilterRoughness`, `blurMipLevels`, `maxRoughness`, `excludeNodes`) and `.fmat` `GetPlanarReflection(float roughness)`.
-* `.fmat` materials add `surface_gradient.glsl` and `triplanar.glsl` includes, `stage: vertex` samplers, `alpha_hash: true`, `depth_normal_surface: true`, `vertex_displaces_position`, and full-vertex binding across depth, shadow, wireframe, and selection passes.
-* `AlphaMode.hash` adds scale-adaptive hashed alpha testing to `PhysicallyBasedMaterial` and `UnlitMaterial`.
-* `SceneView` adds `SceneRenderMode.onDemand` (`settleFrames`, `SceneViewController`) and platform reduced-motion exposure (`ReducedMotionPolicy`, `SceneScope.reducedMotion`).
-* `ColorGradingSettings` adds Bradford/LMS white balance, linear/log contrast around `contrastPivot` (`ColorGradingSpace`), `vibrance`, shadows/midtones/highlights ranges, and post-tonemap split toning.
-* `PostProcessSettings` adds opt-in `dither`, and `VignetteSettings` adds `center`, `roundness`, and `color`.
-* `DepthOfField` adds focus plateaus (`focusRange`, `focusNear`, `focusFar`), `backgroundOnly` mode, `highlightBoost`/`highlightThreshold`, exposure-scaled full-to-half Karis downsampling, and quarter-res far bokeh mipmaps.
-* `CustomRenderPass` adds multi-pass rendering, 1 to 4 attachment MRT, `RenderTargetFormat`, mipmapped transient targets (`createTransientTarget`, `generateMipmaps`), persistent history targets (`RenderHistoryTarget`, `getHistoryTarget`), `RenderInput.velocity` with `motion_vectors.glsl`, and `drawLitScene` (`SubSceneDepthMode`).
-* `RenderTexture` adds `generateMipmaps` and `RenderTextureSampling.mipFilter`, and `RenderStage.afterDepthOfField` runs custom HDR passes after depth of field.
-* `AmbientOcclusionSettings` adds `indirectOnly` and SVGF denoising (`temporalDenoise`, `denoiseIterations`, `temporalBlend`).
-* `ScreenSpaceReflectionsSettings` adds stochastic VNDF GGX sampling (`stochastic`, `ggxBias`, `maxRoughness`), SVGF denoising, `replaceEnvironmentSpecular`, and metallic F0 Fresnel.
-* `SphereAreaLight`/`SphereAreaLightComponent` and `TubeAreaLight`/`TubeAreaLightComponent` add LTC area lighting packed into the punctual light texture.
-* `SpotLight` and `ProjectorLight` add procedural cookie patterns (`SpotCookiePattern`, `cookieScale`, `cookieRotation`, `cookieStrength`).
-* `DirectionalLight` adds procedural cloud shadows (`cloudShadowStrength`, `cloudShadowScale`, `cloudShadowOffset`, `cloudShadowCoverage`, `cloudShadowSharpness`).
-* `DirectionalLight` adds `ShadowRefreshMode`, `invalidateShadow()`, Variance Shadow Maps (`DirectionalShadowFilter.vsm`, `shadowLightBleedReduction`), and analytical receiver-plane PCSS bias.
-* `Material.shadowTransmissionColor` adds colored directional shadow transmission (single depth-tested pass where the nearest colored caster wins), and `.fmat` hooks expose `LightContext.contact_shadow` and `AmbientContext.screen_space_ao`.
-* `Material.blendState` (`MaterialBlendState`, `MaterialBlendOperation`, `MaterialBlendFactor`, `MaterialBlendState.straightAlpha`) adds custom blend equations including `min`/`max` on WebGL2 and WebGPU, and `.fmat` adds `blending` modes (`multiply`, `subtract`, `min`, `max`, with per-pixel snapshot emulation for `.fmat` `min`/`max` on native) plus `blend_equation`.
-* `package:flutter_scene/gpu.dart` and `package:flutter_scene/scene.dart` expose GPU compute (`supportsCompute`, `computeLimits`, `GpuComputePipeline`, `StorageBuffer`), `RenderPassContext.dispatchCompute`/`dispatchComputeBatch` (`ComputeDispatch` with `fallbackWorkgroupCount`), and `ShaderMaterial.setStorageBuffer`.
-* `Texture3D` (`sampler3D`) and `StorageTexture2D` add 3D volumetric textures (plus `#include <volume3d.glsl>`) and compute-writable storage textures.
-* `IndirectDrawBuffer` (`DispatchIndirectArgs`), `ComputeDispatch.indirectBuffer`, and `GpuReadbackRing` add indirect compute dispatch and non-blocking multi-buffered async GPU readback.
-* `.fmat` adds opt-in `writes_depth_override: true` (`highp material.depth_override` with `GetPassViewProjection()` and `#include <impostor_depth.glsl>`).
-* `GpuParticleSystem`, `GpuParticleConfig`, and `GpuParticleEmitterComponent` add a compute-driven particle system with automatic CPU fallback on non-compute backends.
-* Direct and indirect Charlie sheen are energy-conserving, and render-graph passes batch command buffers with scope-aliased transients and automatic pre-flush hooks.
-* WebGPU coalesces queue submissions, raises storage/buffer size limits to adapter max, skips CPU shadows on `StorageBuffer`, pools readback staging buffers, and defers resource destruction until after `queue.submit`.
-
 ## 0.25.0
 
 * BREAKING: World space is right-handed (`+X` right, `+Y` up, `+Z` toward the viewer, `-Z` forward), matching glTF and `vector_math`. A camera on `+Z` looking at the origin now puts world `+X` on the right of the screen, and `Camera.right` and `Camera.horizontalRight` follow `forward.cross(up)`.
@@ -116,6 +82,37 @@
 * A morphed mesh shows its base pose and a splat cloud waits until their textures finish uploading, instead of possibly reading them early on Vulkan.
 * Compute skinning reuses a buffer only after the GPU finishes reading it, instead of a fixed three-frame ring.
 * Runtime glTF imports share one geometry across the nodes that reference a mesh, so repeated parts upload once and batch into instanced draws like preprocessed scenes.
+* `LatheGeometry` (`MeshData.lathe`) and `RoundedBoxGeometry` (`MeshData.roundedBox`) build revolved profiles and beveled boxes with analytical outward normals and UVs.
+* `MeshData.weld` deduplicates vertices within a tolerance using spatial hashing with `positionOnly` and degenerate-triangle removal options.
+* `ScenePath`, `PolylinePath`, and `CatmullRomPath` support closed loops (`closed: true`) with seamless frame closure and `CatmullRomPath.alpha` parameterization; `TubeGeometry` and `ExtrudeGeometry` omit end caps on closed paths.
+* `raycastNode` and `raycastNodeAll` hit `InstancedMeshComponent` instances and report `SceneRaycastHit.instanceIndex`, accelerated by a lazy AABB BVH.
+* `InstancedMesh.updateInstanceRange` tracks revisioned dirty ranges and uploads only modified slices when the retained GPU buffer is idle.
+* `HemisphereLight`, `HemisphereLightComponent`, and `Scene.hemisphereLight` fold two-color sky/ground ambient lighting into the diffuse spherical harmonics composite.
+* `ReflectionProbeComponent` adds `ReflectionProbeRefreshMode`, `timeSlice`, `affectDiffuse`, `layerMask`, `excludeNodes`, `near`, and `far` with persistent capture target reuse.
+* `PlanarReflectorComponent` adds roughness-blurred reflections (`prefilterRoughness`, `blurMipLevels`, `maxRoughness`, `excludeNodes`) and `.fmat` `GetPlanarReflection(float roughness)`.
+* `.fmat` materials add `surface_gradient.glsl` and `triplanar.glsl` includes, `stage: vertex` samplers, `alpha_hash: true`, `depth_normal_surface: true`, `vertex_displaces_position`, and full-vertex binding across depth, shadow, wireframe, and selection passes.
+* `AlphaMode.hash` adds scale-adaptive hashed alpha testing to `PhysicallyBasedMaterial` and `UnlitMaterial`.
+* `SceneView` adds `SceneRenderMode.onDemand` (`settleFrames`, `SceneViewController`) and platform reduced-motion exposure (`ReducedMotionPolicy`, `SceneScope.reducedMotion`).
+* `ColorGradingSettings` adds Bradford/LMS white balance, linear/log contrast around `contrastPivot` (`ColorGradingSpace`), `vibrance`, shadows/midtones/highlights ranges, and post-tonemap split toning.
+* `PostProcessSettings` adds opt-in `dither`, and `VignetteSettings` adds `center`, `roundness`, and `color`.
+* `DepthOfField` adds focus plateaus (`focusRange`, `focusNear`, `focusFar`), `backgroundOnly` mode, `highlightBoost`/`highlightThreshold`, exposure-scaled full-to-half Karis downsampling, and quarter-res far bokeh mipmaps.
+* `CustomRenderPass` adds multi-pass rendering, 1 to 4 attachment MRT, `RenderTargetFormat`, mipmapped transient targets (`createTransientTarget`, `generateMipmaps`), persistent history targets (`RenderHistoryTarget`, `getHistoryTarget`), `RenderInput.velocity` with `motion_vectors.glsl`, and `drawLitScene` (`SubSceneDepthMode`).
+* `RenderTexture` adds `generateMipmaps` and `RenderTextureSampling.mipFilter`, and `RenderStage.afterDepthOfField` runs custom HDR passes after depth of field.
+* `AmbientOcclusionSettings` adds `indirectOnly` and SVGF denoising (`temporalDenoise`, `denoiseIterations`, `temporalBlend`).
+* `ScreenSpaceReflectionsSettings` adds stochastic VNDF GGX sampling (`stochastic`, `ggxBias`, `maxRoughness`), SVGF denoising, `replaceEnvironmentSpecular`, and metallic F0 Fresnel.
+* `SphereAreaLight`/`SphereAreaLightComponent` and `TubeAreaLight`/`TubeAreaLightComponent` add LTC area lighting packed into the punctual light texture.
+* `SpotLight` and `ProjectorLight` add procedural cookie patterns (`SpotCookiePattern`, `cookieScale`, `cookieRotation`, `cookieStrength`).
+* `DirectionalLight` adds procedural cloud shadows (`cloudShadowStrength`, `cloudShadowScale`, `cloudShadowOffset`, `cloudShadowCoverage`, `cloudShadowSharpness`).
+* `DirectionalLight` adds `ShadowRefreshMode`, `invalidateShadow()`, Variance Shadow Maps (`DirectionalShadowFilter.vsm`, `shadowLightBleedReduction`), and analytical receiver-plane PCSS bias.
+* `Material.shadowTransmissionColor` adds colored directional shadow transmission (single depth-tested pass where the nearest colored caster wins), and `.fmat` hooks expose `LightContext.contact_shadow` and `AmbientContext.screen_space_ao`.
+* `Material.blendState` (`MaterialBlendState`, `MaterialBlendOperation`, `MaterialBlendFactor`, `MaterialBlendState.straightAlpha`) adds custom blend equations including `min`/`max` on WebGL2 and WebGPU, and `.fmat` adds `blending` modes (`multiply`, `subtract`, `min`, `max`, with per-pixel snapshot emulation for `.fmat` `min`/`max` on native) plus `blend_equation`.
+* `package:flutter_scene/gpu.dart` and `package:flutter_scene/scene.dart` expose GPU compute (`supportsCompute`, `computeLimits`, `GpuComputePipeline`, `StorageBuffer`), `RenderPassContext.dispatchCompute`/`dispatchComputeBatch` (`ComputeDispatch` with `fallbackWorkgroupCount`), and `ShaderMaterial.setStorageBuffer`.
+* `Texture3D` (`sampler3D`) and `StorageTexture2D` add 3D volumetric textures (plus `#include <volume3d.glsl>`) and compute-writable storage textures.
+* `IndirectDrawBuffer` (`DispatchIndirectArgs`), `ComputeDispatch.indirectBuffer`, and `GpuReadbackRing` add indirect compute dispatch and non-blocking multi-buffered async GPU readback.
+* `.fmat` adds opt-in `writes_depth_override: true` (`highp material.depth_override` with `GetPassViewProjection()` and `#include <impostor_depth.glsl>`).
+* `GpuParticleSystem`, `GpuParticleConfig`, and `GpuParticleEmitterComponent` add a compute-driven particle system with automatic CPU fallback on non-compute backends.
+* Direct and indirect Charlie sheen are energy-conserving, and render-graph passes batch command buffers with scope-aliased transients and automatic pre-flush hooks.
+* WebGPU coalesces queue submissions, raises storage/buffer size limits to adapter max, skips CPU shadows on `StorageBuffer`, pools readback staging buffers, and defers resource destruction until after `queue.submit`.
 
 ## 0.24.6
 
