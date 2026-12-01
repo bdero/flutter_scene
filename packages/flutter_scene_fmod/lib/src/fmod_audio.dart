@@ -28,7 +28,9 @@ Vector3 _toFmod(Vector3 v) => Vector3(v.x, v.y, -v.z);
 class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
   // TODO(fmod): override loadStreamedClip with FMOD_CREATESTREAM, and
   // onSoundSpeedChanged by scaling set3DSettings' distance factor
-  // (soundSpeed / 340).
+  // (soundSpeed / 340). Override clock with the master ChannelGroup's
+  // getDSPClock over the mixer rate, playheadTime as clock minus the DSP
+  // buffer, and outputLatency from getDSPBufferSize.
   FmodAudioEngine({
     this.maxChannels = 256,
     this.liveUpdate = false,
@@ -238,7 +240,13 @@ class FmodAudioEngine extends AudioEngine with WidgetsBindingObserver {
 /// FMOD Studio are separate; see [FmodAudioEngine.studioBus].
 class FmodAudioBus extends AudioBus {
   // TODO(fmod): override pause/resume/isPaused with
-  // ChannelGroup::setPaused, and fadeVolume with fade points.
+  // ChannelGroup::setPaused, and fadeVolume with fade points. Effects go
+  // on the ChannelGroup with addDSP in list order (a Studio bus through
+  // lockChannelGroup): low-pass and high-pass as MULTIBAND_EQ bands, reverb
+  // as SFXREVERB (room size to decay time), echo as ECHO (ms, feedback %),
+  // limiter as LIMITER (ceiling only), compressor as COMPRESSOR, EQ as
+  // MULTIBAND_EQ peaking bands in dB, wet with setWetDryMix. FMOD has no
+  // DSP parameter ramp, so fades step in onFrameCommit.
   FmodAudioBus._(this._engine, this.name, this._parent);
 
   final FmodAudioEngine _engine;
@@ -300,7 +308,9 @@ class FmodAudioVoice extends AudioVoice {
   // stopchannels false), fadePitch and fadePan with a ramp stepped in
   // onFrameCommit, pan with setPan, priority with setPriority (high 0,
   // normal 128, low 192), setLoopRegion with setLoopPoints, and
-  // position/seek with getPosition/setPosition.
+  // position/seek with getPosition/setPosition. startAt plays paused, sets
+  // setDelay(start, 0) on the DSP clock, then unpauses; stopAt is setDelay's
+  // end with stopchannels true; fadeAt is a pair of addFadePoint calls.
   FmodAudioVoice._(this._channel);
 
   final fmod.FmodChannel _channel;
