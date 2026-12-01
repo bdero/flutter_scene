@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart'
     show debugPrint, internal, kDebugMode, visibleForTesting;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
-    show applyMaterialBlendState, supportsNativeMinMaxBlend;
+    show applyMaterialBlendState;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -2784,17 +2784,27 @@ base class SceneEncoder {
     );
 
     MaterialBlendState? activeBlend;
+    var activeEmulateMinMax = false;
+    var activeNoSnapshotPreserve = false;
+    final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
       final desiredBlend = record.material.blendState;
-      if (desiredBlend != activeBlend) {
+      final emulatesMinMax = record.material.emulatesMinMaxInShader;
+      final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
+      final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
+      if (desiredBlend != activeBlend ||
+          useEmulation != activeEmulateMinMax ||
+          preserveNoSnapshot != activeNoSnapshotPreserve) {
         applyMaterialBlendState(
           _renderPass,
           desiredBlend ?? MaterialBlendState.premultiplied,
-          emulateMinMaxInShader:
-              !supportsNativeMinMaxBlend && _lighting.opaqueSceneColor != null,
+          emulateMinMaxInShader: useEmulation,
+          noSnapshotDestinationPreserving: preserveNoSnapshot,
         );
         activeBlend = desiredBlend;
+        activeEmulateMinMax = useEmulation;
+        activeNoSnapshotPreserve = preserveNoSnapshot;
       }
       _renderPass.setDepthWriteEnable(record.material.translucentDepthWrite);
       // Set per record, like the depth write above, so a projection volume
@@ -2892,16 +2902,26 @@ base class SceneEncoder {
     );
 
     MaterialBlendState? activeBlend;
+    var activeEmulateMinMax = false;
+    var activeNoSnapshotPreserve = false;
+    final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     for (final record in _displayReferredRecords) {
       final desiredBlend = record.material.blendState;
-      if (desiredBlend != activeBlend) {
+      final emulatesMinMax = record.material.emulatesMinMaxInShader;
+      final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
+      final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
+      if (desiredBlend != activeBlend ||
+          useEmulation != activeEmulateMinMax ||
+          preserveNoSnapshot != activeNoSnapshotPreserve) {
         applyMaterialBlendState(
           _renderPass,
           desiredBlend ?? MaterialBlendState.premultiplied,
-          emulateMinMaxInShader:
-              !supportsNativeMinMaxBlend && _lighting.opaqueSceneColor != null,
+          emulateMinMaxInShader: useEmulation,
+          noSnapshotDestinationPreserving: preserveNoSnapshot,
         );
         activeBlend = desiredBlend;
+        activeEmulateMinMax = useEmulation;
+        activeNoSnapshotPreserve = preserveNoSnapshot;
       }
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),

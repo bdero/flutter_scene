@@ -1,0 +1,16 @@
+// Minimized corpus entry for `blending: max` on a lit material.
+material {
+  name: "CorpusBlendMax",
+  shading_model: lit,
+  blending: max,
+  parameters: [
+    { name: "tint", type: vec4, default: [0.8, 0.5, 0.2, 0.9] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+    material.roughness = 0.5;
+  }
+}

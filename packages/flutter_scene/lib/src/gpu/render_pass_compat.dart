@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/blend_state.dart';
 import 'package:flutter_scene/src/render/draw_recorder.dart';
@@ -92,6 +92,7 @@ bool get supportsNativeMinMaxBlend =>
     kIsWeb || (_nativeMinBlendOp != null && _nativeMaxBlendOp != null);
 
 bool? _supportsExtendedColorBlendEquation;
+bool _warnedUnsupportedNativeMinMax = false;
 
 gpu.BlendOperation _toGpuBlendOp(MaterialBlendOperation op) => switch (op) {
   MaterialBlendOperation.add => gpu.BlendOperation.add,
@@ -104,14 +105,17 @@ gpu.BlendOperation _toGpuBlendOp(MaterialBlendOperation op) => switch (op) {
 /// Applies [state] to [pass] for [colorAttachmentIndex].
 ///
 /// Uses standard `setColorBlendEquation` for add/subtract/reverseSubtract,
-/// routes min/max through the WebGL2/WebGPU shim extension (cached once), and
+/// routes min/max through the WebGL2/WebGPU shim extension (cached once),
 /// switches to replace color blending (preserving alpha) when
-/// [emulateMinMaxInShader] is true on backends without native min/max.
+/// [emulateMinMaxInShader] is true on backends without native min/max, and
+/// leaves the destination untouched when [noSnapshotDestinationPreserving] is
+/// true (an emulated min/max pass with no scene snapshot, such as a mirror).
 void applyMaterialBlendState(
   gpu.RenderPass pass,
   MaterialBlendState state, {
   int colorAttachmentIndex = 0,
   bool emulateMinMaxInShader = false,
+  bool noSnapshotDestinationPreserving = false,
 }) {
   final srcColor = state.sourceColorFactor.toGpuBlendFactor();
   final dstColor = state.destinationColorFactor.toGpuBlendFactor();
@@ -141,21 +145,48 @@ void applyMaterialBlendState(
         _supportsExtendedColorBlendEquation = false;
       }
     }
-    if (emulateMinMaxInShader && !supportsNativeMinMaxBlend) {
-      // The shader already computed min/max against scene_opaque_color; write
-      // the combined RGB directly while preserving destination alpha.
-      pass.setColorBlendEquation(
-        gpu.ColorBlendEquation(
-          colorBlendOperation: gpu.BlendOperation.add,
-          sourceColorBlendFactor: gpu.BlendFactor.one,
-          destinationColorBlendFactor: gpu.BlendFactor.zero,
-          alphaBlendOperation: gpu.BlendOperation.add,
-          sourceAlphaBlendFactor: gpu.BlendFactor.zero,
-          destinationAlphaBlendFactor: gpu.BlendFactor.one,
-        ),
-        colorAttachmentIndex: colorAttachmentIndex,
-      );
-      return;
+    if (!supportsNativeMinMaxBlend) {
+      if (emulateMinMaxInShader) {
+        // The shader already computed min/max against scene_opaque_color; write
+        // the combined RGB directly while preserving destination alpha.
+        pass.setColorBlendEquation(
+          gpu.ColorBlendEquation(
+            colorBlendOperation: gpu.BlendOperation.add,
+            sourceColorBlendFactor: gpu.BlendFactor.one,
+            destinationColorBlendFactor: gpu.BlendFactor.zero,
+            alphaBlendOperation: gpu.BlendOperation.add,
+            sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+            destinationAlphaBlendFactor: gpu.BlendFactor.one,
+          ),
+          colorAttachmentIndex: colorAttachmentIndex,
+        );
+        return;
+      }
+      if (noSnapshotDestinationPreserving) {
+        // No scene snapshot is bound (e.g. planar reflection or sub-scene);
+        // leave destination pixels untouched rather than additive white boxes.
+        pass.setColorBlendEquation(
+          gpu.ColorBlendEquation(
+            colorBlendOperation: gpu.BlendOperation.add,
+            sourceColorBlendFactor: gpu.BlendFactor.zero,
+            destinationColorBlendFactor: gpu.BlendFactor.one,
+            alphaBlendOperation: gpu.BlendOperation.add,
+            sourceAlphaBlendFactor: gpu.BlendFactor.zero,
+            destinationAlphaBlendFactor: gpu.BlendFactor.one,
+          ),
+          colorAttachmentIndex: colorAttachmentIndex,
+        );
+        return;
+      }
+      if (!_warnedUnsupportedNativeMinMax) {
+        _warnedUnsupportedNativeMinMax = true;
+        debugPrint(
+          'flutter_scene: native backend does not expose hardware min/max '
+          'blend operations; falling back to add for non-.fmat MaterialBlendState. '
+          'Use `.fmat` `blending: min` or `blending: max` for cross-backend '
+          'emulation.',
+        );
+      }
     }
   }
   pass.setColorBlendEquation(

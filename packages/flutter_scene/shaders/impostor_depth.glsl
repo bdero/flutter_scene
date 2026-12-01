@@ -8,22 +8,22 @@
 /// `center` of `radius`. Returns true on hit and outputs `hitPos` and outward
 /// unit `hitNormal`.
 bool IntersectSphereImpostor(
-    vec3 rayOrigin,
-    vec3 rayDir,
-    vec3 center,
-    float radius,
-    out vec3 hitPos,
-    out vec3 hitNormal) {
-  vec3 oc = rayOrigin - center;
-  float b = dot(oc, rayDir);
-  float c = dot(oc, oc) - radius * radius;
-  float disc = b * b - c;
+    highp vec3 rayOrigin,
+    highp vec3 rayDir,
+    highp vec3 center,
+    highp float radius,
+    out highp vec3 hitPos,
+    out highp vec3 hitNormal) {
+  highp vec3 oc = rayOrigin - center;
+  highp float b = dot(oc, rayDir);
+  highp float c = dot(oc, oc) - radius * radius;
+  highp float disc = b * b - c;
   if (disc < 0.0) {
     hitPos = center;
     hitNormal = vec3(0.0, 1.0, 0.0);
     return false;
   }
-  float t = -b - sqrt(disc);
+  highp float t = -b - sqrt(disc);
   if (t < 0.0) {
     t = -b + sqrt(disc);
   }
@@ -39,8 +39,8 @@ bool IntersectSphereImpostor(
 
 /// Projects a world-space point into `[0, 1]` clip-space depth suitable for
 /// assigning to `material.depth_override` (`gl_FragDepth`).
-float WorldPosToClipDepth(vec3 worldPos, mat4 viewProjection) {
-  vec4 clip = viewProjection * vec4(worldPos, 1.0);
+highp float WorldPosToClipDepth(highp vec3 worldPos, highp mat4 viewProjection) {
+  highp vec4 clip = viewProjection * vec4(worldPos, 1.0);
   return clamp(clip.z / max(abs(clip.w), 1e-6), 0.0, 1.0);
 }
 
