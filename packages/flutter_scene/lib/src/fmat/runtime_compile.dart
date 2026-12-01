@@ -257,10 +257,12 @@ final class FmatRuntimeCompiler {
       }
       depthSurfaceOwners.keys.forEach(manifest.remove);
       withoutDepthPasses = true;
+      final fallbackBehavior = compiled.material.writesDepthOverride
+          ? 'so it skips depth prepass and shadow casting'
+          : 'so it casts shadows and writes depth as solid geometry';
       stderr.writeln(
         'flutter_scene: material "$entryName" draws without its own depth '
-        'passes, so it casts shadows and writes depth as solid geometry. Its '
-        'depth fragments failed to build:\n$log',
+        'passes, $fallbackBehavior. Its depth fragments failed to build:\n$log',
       );
     }
 

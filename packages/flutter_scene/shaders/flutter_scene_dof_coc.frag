@@ -8,6 +8,7 @@ precision highp float;
 
 uniform sampler2D scene_color;
 uniform sampler2D linear_depth;
+uniform sampler2D exposure_factor;
 
 uniform CocInfo {
   // x: CoC scale K, half-res pixels per unit of (1 - S/d)
@@ -54,7 +55,8 @@ float CocAt(float depth) {
 void main() {
   vec2 t = coc_info.params1.xy * 0.5;
   bool downsampleMip = coc_info.params2.w > 0.5;
-  float exposure = coc_info.params3.z > 0.0 ? coc_info.params3.z : 1.0;
+  float base_exposure = coc_info.params3.z > 0.0 ? coc_info.params3.z : 1.0;
+  float exposure = base_exposure * texture(exposure_factor, vec2(0.5)).r;
   // Apply exposure-scaled Karis weighting only on full-to-half downsampling
   // to suppress single-pixel firefly flicker; the half-to-quarter mip uses a
   // linear 2x2 average so wide bokeh gathers preserve highlight energy. CoC

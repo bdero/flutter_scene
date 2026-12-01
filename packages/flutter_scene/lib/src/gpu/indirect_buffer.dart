@@ -6,7 +6,6 @@ import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
 /// 16-byte GPU indirect draw arguments (`vertexCount`, `instanceCount`,
 /// `firstVertex`, `firstInstance`), matching Vulkan/Metal/WebGPU layouts.
-/// {@category Rendering}
 class DrawIndirectArgs {
   const DrawIndirectArgs({
     required this.vertexCount,
@@ -34,7 +33,6 @@ class DrawIndirectArgs {
 
 /// 20-byte GPU indexed indirect draw arguments (`indexCount`, `instanceCount`,
 /// `firstIndex`, `baseVertex`, `firstInstance`).
-/// {@category Rendering}
 class DrawIndexedIndirectArgs {
   const DrawIndexedIndirectArgs({
     required this.indexCount,
@@ -84,12 +82,16 @@ class DispatchIndirectArgs {
       Uint32List.fromList([workgroupCountX, workgroupCountY, workgroupCountZ]);
 }
 
-/// A GPU storage buffer holding indirect draw or compute dispatch arguments.
+/// A GPU storage buffer holding indirect compute dispatch (or internal indirect
+/// draw) arguments.
 ///
 /// Compute shaders can bind [storageBuffer] to update counts atomically on the
-/// GPU, then pass [storageBuffer] to [Geometry.indirectDrawBuffer] or
-/// [ComputeDispatch.indirectBuffer] with zero CPU readback.
+/// GPU, then pass [storageBuffer] to [ComputeDispatch.indirectBuffer] with zero
+/// CPU readback.
 /// {@category Rendering}
+// TODO(indirect-draw-fallback-offset): internal direct-draw fallback currently
+// caches only the record written at offset 0 and ignores indirectDrawOffset as
+// well as firstVertex/firstIndex/baseVertex/firstInstance.
 class IndirectDrawBuffer {
   IndirectDrawBuffer._(
     this.storageBuffer, {

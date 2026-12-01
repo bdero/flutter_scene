@@ -926,17 +926,35 @@ void bindInstanceData(gpu.RenderPass pass, Float32List packed, {int slot = 1}) {
 
 // Device-resident copies of cached instance records, keyed by the cached
 // list. An entry uploads only once the data has gone a frame unrefreshed, so
-// instancing refreshed every frame keeps using the transient arena.
+// instancing refreshed every frame without range updates keeps using the
+// transient arena. Partial range updates cycle a small completion-gated ring
+// so in-flight GPU submissions are never overwritten and steady-state partial
+// updaters neither re-upload the whole array nor allocate buffers per frame.
 final Expando<_RetainedInstances> _retainedInstances = Expando();
 int _retainedInstanceFrame = 0;
 
+class _RetainedSlot {
+  _RetainedSlot(this.view, this.lastBoundSubmission);
+  final gpu.BufferView view;
+  int lastBoundSubmission;
+  List<({int start, int end})>? pendingRanges;
+  bool needsFullUpload = false;
+}
+
 class _RetainedInstances {
   _RetainedInstances(this.seenFrame);
+
+  /// Max concurrent retained device buffers per cached array (matches
+  /// `Skin._jointsTextureRingSize`), enough to keep partial uploads running
+  /// with two frames in flight without per-frame allocation churn.
+  static const int maxRingSize = 3;
+  static const int _maxPendingRanges = 16;
+
   final int seenFrame;
-  gpu.BufferView? view;
+  final List<_RetainedSlot> slots = [];
   bool flipped = false;
   bool mixed = false;
-  int lastBoundSubmission = 0;
+  int recordFloats = 0;
 }
 
 /// Advances the frame that decides when cached instance data counts as static.
@@ -947,10 +965,9 @@ void invalidateRetainedInstanceData(Float32List packedWorldData) {
   _retainedInstances[packedWorldData] = null;
 }
 
-/// Uploads only [dirtyRanges] of [packedWorldData] into its retained GPU
-/// buffer when one is already resident, idle on the GPU, and winding stays
-/// uniform; otherwise falls back to [invalidateRetainedInstanceData] so an
-/// in-flight Metal/Vulkan command buffer never reads overwritten bytes.
+/// Records [dirtyRanges] of [packedWorldData] against its retained GPU ring
+/// when winding stays uniform; each ring slot applies only its accumulated
+/// dirty slices the next time it is idle on the GPU.
 void updateRetainedInstanceRanges(
   Float32List packedWorldData,
   Uint8List packedWindingFlipped,
@@ -958,16 +975,14 @@ void updateRetainedInstanceRanges(
   int recordFloats,
 ) {
   final entry = _retainedInstances[packedWorldData];
-  final view = entry?.view;
-  if (entry == null ||
-      view == null ||
-      entry.mixed ||
-      entry.lastBoundSubmission > rendererSubmissions.completedThrough) {
+  if (entry == null || entry.slots.isEmpty || entry.mixed) {
     _retainedInstances[packedWorldData] = null;
     return;
   }
   final expected = entry.flipped ? 1 : 0;
   final totalInstances = packedWorldData.length ~/ recordFloats;
+  entry.recordFloats = recordFloats;
+  final clampedRanges = <({int start, int end})>[];
   for (final range in dirtyRanges) {
     final start = range.start < 0 ? 0 : range.start;
     final end = range.end > totalInstances ? totalInstances : range.end;
@@ -978,23 +993,70 @@ void updateRetainedInstanceRanges(
         return;
       }
     }
+    clampedRanges.add((start: start, end: end));
+  }
+  if (clampedRanges.isEmpty) return;
+
+  final completedThrough = rendererSubmissions.completedThrough;
+  for (final slot in entry.slots) {
+    if (slot.lastBoundSubmission <= completedThrough &&
+        !slot.needsFullUpload &&
+        (slot.pendingRanges == null || slot.pendingRanges!.isEmpty)) {
+      // Idle and up to date: apply dirty slices immediately.
+      for (final range in clampedRanges) {
+        final slice = Float32List.sublistView(
+          packedWorldData,
+          range.start * recordFloats,
+          range.end * recordFloats,
+        );
+        slot.view.buffer.overwrite(
+          ByteData.sublistView(slice),
+          destinationOffsetInBytes: range.start * recordFloats * 4,
+        );
+      }
+    } else if (!slot.needsFullUpload) {
+      final pending = slot.pendingRanges ??= [];
+      pending.addAll(clampedRanges);
+      if (pending.length > _RetainedInstances._maxPendingRanges) {
+        slot.needsFullUpload = true;
+        pending.clear();
+      }
+    }
+  }
+}
+
+void _syncRetainedSlot(
+  _RetainedSlot slot,
+  Float32List packedWorldData,
+  int recordFloats,
+) {
+  if (slot.needsFullUpload) {
+    slot.view.buffer.overwrite(ByteData.sublistView(packedWorldData));
+    slot.needsFullUpload = false;
+    slot.pendingRanges?.clear();
+    return;
+  }
+  final pending = slot.pendingRanges;
+  if (pending == null || pending.isEmpty || recordFloats <= 0) return;
+  for (final range in pending) {
     final slice = Float32List.sublistView(
       packedWorldData,
-      start * recordFloats,
-      end * recordFloats,
+      range.start * recordFloats,
+      range.end * recordFloats,
     );
-    view.buffer.overwrite(
+    slot.view.buffer.overwrite(
       ByteData.sublistView(slice),
-      destinationOffsetInBytes: start * recordFloats * 4,
+      destinationOffsetInBytes: range.start * recordFloats * 4,
     );
   }
+  pending.clear();
 }
 
 /// Binds every record of [packedWorldData] from a retained device buffer.
 ///
 /// Returns the winding the records share (true when flipped), or null when
-/// the data is not retained yet or mixes windings, in which case the caller
-/// packs into transients as usual.
+/// the data is not retained yet, mixes windings, or every ring slot is still
+/// in flight on the GPU, in which case the caller packs into transients.
 bool? bindRetainedInstanceData(
   gpu.RenderPass pass,
   Float32List packedWorldData,
@@ -1009,24 +1071,55 @@ bool? bindRetainedInstanceData(
     );
     return null;
   }
-  var view = entry.view;
-  if (view == null) {
-    if (entry.mixed || entry.seenFrame == _retainedInstanceFrame) return null;
+  if (entry.mixed) return null;
+  if (entry.slots.isEmpty) {
+    if (entry.seenFrame == _retainedInstanceFrame) return null;
     final first = packedWindingFlipped.isEmpty ? 0 : packedWindingFlipped[0];
     for (final flipped in packedWindingFlipped) {
       if (flipped == first) continue;
       entry.mixed = true;
       return null;
     }
+    entry.flipped = first != 0;
+  }
+
+  final completedThrough = rendererSubmissions.completedThrough;
+  _RetainedSlot? chosen;
+  // Prefer an already up-to-date idle slot, then any idle slot, then allocate
+  // up to maxRingSize slots before falling back to transients for this frame.
+  for (final candidate in entry.slots) {
+    final isUpToDate =
+        !candidate.needsFullUpload &&
+        (candidate.pendingRanges == null || candidate.pendingRanges!.isEmpty);
+    if (isUpToDate) {
+      // Safe to bind even while in flight because no writes are pending.
+      chosen = candidate;
+      break;
+    }
+    if (chosen == null && candidate.lastBoundSubmission <= completedThrough) {
+      chosen = candidate;
+    }
+  }
+  if (chosen != null) {
+    if (chosen.needsFullUpload ||
+        (chosen.pendingRanges != null && chosen.pendingRanges!.isNotEmpty)) {
+      _syncRetainedSlot(chosen, packedWorldData, entry.recordFloats);
+    }
+  } else if (entry.slots.length < _RetainedInstances.maxRingSize) {
     final bytes = ByteData.sublistView(packedWorldData);
-    view = entry.view = gpu.BufferView(
+    final view = gpu.BufferView(
       gpu.gpuContext.createDeviceBufferWithCopy(bytes),
       offsetInBytes: 0,
       lengthInBytes: bytes.lengthInBytes,
     );
-    entry.flipped = first != 0;
+    chosen = _RetainedSlot(view, 0);
+    entry.slots.add(chosen);
+  } else {
+    // All ring slots are still in flight with pending writes; use transients
+    // this frame without dropping the retained ring.
+    return null;
   }
-  entry.lastBoundSubmission = rendererSubmissions.latestSubmission + 1;
-  pass.bindVertexBuffer(view, slot: slot);
+  chosen.lastBoundSubmission = rendererSubmissions.latestSubmission + 1;
+  pass.bindVertexBuffer(chosen.view, slot: slot);
   return entry.flipped;
 }

@@ -32,6 +32,11 @@ class AutoExposureState {
   gpu.Texture? _a;
   gpu.Texture? _b;
   int _current = 0;
+  bool _hasAdaptedFactor = false;
+
+  /// Whether [previous] holds a valid adapted exposure factor from a prior
+  /// frame.
+  bool get hasAdaptedFactor => _hasAdaptedFactor;
 
   // Remaining startup frames that snap to the target instead of easing.
   // Two, not one: easing must never start from uninitialized memory, and
@@ -59,7 +64,10 @@ class AutoExposureState {
   gpu.Texture get next => _texture(1 - _current);
 
   /// Swaps [previous] and [next] after a metered frame.
-  void flip() => _current = 1 - _current;
+  void flip() {
+    _current = 1 - _current;
+    _hasAdaptedFactor = true;
+  }
 
   /// Seconds since the last metered frame, clamped so a hitch or a pause
   /// does not step the adaptation by a huge dt. Zero on the first call.

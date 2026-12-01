@@ -49,6 +49,41 @@ class GpuParticleEmitterComponent extends MeshComponent {
   BillboardGeometry _geometry;
   final SpriteMaterial _material;
   bool _boundExternalStream = false;
+  int _lastBoundsSignature = 0;
+
+  int _computeBoundsSignature() {
+    final c = system.config;
+    return Object.hash(
+      Object.hash(
+        c.emitterCenter.x,
+        c.emitterCenter.y,
+        c.emitterCenter.z,
+        c.emitterHalfExtents.x,
+        c.emitterHalfExtents.y,
+        c.emitterHalfExtents.z,
+      ),
+      Object.hash(
+        c.initialVelocity.x,
+        c.initialVelocity.y,
+        c.initialVelocity.z,
+        c.velocitySpread,
+        c.gravity.x,
+        c.gravity.y,
+        c.gravity.z,
+      ),
+      Object.hash(
+        c.turbulenceStrength,
+        c.attractorPosition.x,
+        c.attractorPosition.y,
+        c.attractorPosition.z,
+        c.attractorStrength,
+        c.minLifetime,
+        c.maxLifetime,
+        c.startSize,
+        c.endSize,
+      ),
+    );
+  }
 
   /// The material the particle billboards draw with.
   SpriteMaterial get material => _material;
@@ -130,7 +165,8 @@ class GpuParticleEmitterComponent extends MeshComponent {
   void _syncStream() {
     final view = system.particleBufferView;
     if (view != null && (system.particleBuffer?.isValid ?? false)) {
-      if (!_boundExternalStream) {
+      final boundsSig = _computeBoundsSignature();
+      if (!_boundExternalStream || boundsSig != _lastBoundsSignature) {
         _geometry.setExternalInstanceStream(
           view,
           system.maxParticles,
@@ -138,6 +174,7 @@ class GpuParticleEmitterComponent extends MeshComponent {
           localBounds: system.estimateLocalBounds(),
         );
         _boundExternalStream = true;
+        _lastBoundsSignature = boundsSig;
       }
       return;
     }

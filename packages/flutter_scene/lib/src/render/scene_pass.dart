@@ -260,9 +260,8 @@ class ScenePass extends RenderGraphPass {
   );
 
   /// Scales a 4-coefficient hemisphere SH list by `1 / envIntensity` into
-  /// [_scaledHemiScratch], exposed for CPU regression tests.
-  @visibleForTesting
-  static List<Vector3> scaleHemisphereShForTesting(
+  /// [_scaledHemiScratch].
+  static List<Vector3> _scaleHemisphereSh(
     List<Vector3> hemiSh,
     double envIntensity,
   ) {
@@ -276,6 +275,13 @@ class ScenePass extends RenderGraphPass {
     }
     return _scaledHemiScratch;
   }
+
+  /// Exposes [_scaleHemisphereSh] for CPU regression tests.
+  @visibleForTesting
+  static List<Vector3> scaleHemisphereShForTesting(
+    List<Vector3> hemiSh,
+    double envIntensity,
+  ) => _scaleHemisphereSh(hemiSh, envIntensity);
 
   @override
   String get name => 'ScenePass';
@@ -433,10 +439,7 @@ class ScenePass extends RenderGraphPass {
       var envScale = 1.0;
       if (hemiSh != null) {
         if (effectiveEnvIntensity > 1e-4) {
-          scaledHemi = scaleHemisphereShForTesting(
-            hemiSh,
-            effectiveEnvIntensity,
-          );
+          scaledHemi = _scaleHemisphereSh(hemiSh, effectiveEnvIntensity);
         } else {
           // Environment intensity is zero; keep specular black and evaluate
           // only the hemisphere SH at unit scale.

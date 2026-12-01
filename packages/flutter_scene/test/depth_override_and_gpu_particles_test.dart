@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/fmat/depth_surface_fallback.dart';
+// ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
@@ -215,10 +217,42 @@ fragment {
         final bounds = system.estimateLocalBounds();
         expect(bounds.min.x, lessThan(config.emitterCenter.x));
         expect(bounds.max.x, greaterThan(config.emitterCenter.x));
+        // Far attractor must expand the conservative local bounds.
+        config.attractorPosition.setValues(50.0, -30.0, 40.0);
+        config.attractorStrength = 4.0;
+        final attractedBounds = system.estimateLocalBounds();
+        expect(attractedBounds.max.x, greaterThanOrEqualTo(50.0));
+        expect(attractedBounds.min.y, lessThanOrEqualTo(-30.0));
+        expect(attractedBounds.max.z, greaterThanOrEqualTo(40.0));
         system.stepEngine(0.016);
         expect(system.time, closeTo(0.016, 1e-6));
         system.dispose();
       });
+
+      test(
+        'withoutDepthSurfaces flags depth_override_fallback only for depth-override materials',
+        () {
+          final normalSidecar = <String, Object?>{
+            'shading_model': 'lit',
+            'depth_surface': {'shadow': 'FooShadow'},
+          };
+          final normalFallback = withoutDepthSurfaces(normalSidecar);
+          expect(normalFallback.containsKey('depth_surface'), isFalse);
+          expect(
+            normalFallback.containsKey('depth_override_fallback'),
+            isFalse,
+          );
+
+          final overrideSidecar = <String, Object?>{
+            'shading_model': 'lit',
+            'writes_depth_override': true,
+            'depth_surface': {'shadow': 'BarShadow', 'linear': 'BarDepth'},
+          };
+          final overrideFallback = withoutDepthSurfaces(overrideSidecar);
+          expect(overrideFallback.containsKey('depth_surface'), isFalse);
+          expect(overrideFallback['depth_override_fallback'], isTrue);
+        },
+      );
 
       test('flutter_scene_gpu_particles.comp compiles for Metal and Vulkan', () {
         final impellerc = _findImpellerc();

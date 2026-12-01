@@ -110,6 +110,7 @@ final class _WebGpuBackend extends WebBackend {
           )),
     );
     _supportsCompute = !await computeLeftOut;
+    _initialized = true;
     if (kDebugMode) {
       debugPrint('flutter_scene: WebGPU backend, $probe');
       if (!_supportsCompute) {
@@ -133,6 +134,10 @@ final class _WebGpuBackend extends WebBackend {
   }
 
   bool _supportsCompute = false;
+  bool _initialized = false;
+
+  @override
+  bool get isInitialized => _initialized;
 
   /// The context once the device is acquired, for entry points that are
   /// asynchronous anyway and so may run before startup finishes.

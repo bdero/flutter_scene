@@ -81,7 +81,11 @@ final class _WebGpuContext extends GpuContext {
     );
   }
 
+  static const int _maxReadbackStagingEntries = 8;
+  static const int _maxReadbackStagingBufferBytes = 8 * 1024 * 1024;
+  static const int _maxReadbackStagingPoolBytes = 16 * 1024 * 1024;
   final List<({GPUBuffer buffer, int size})> _readbackStagingPool = [];
+  int _readbackStagingPoolBytes = 0;
 
   /// Acquires a pooled MAP_READ | COPY_DST staging buffer of at least [size]
   /// bytes, avoiding steady-state per-frame GPU buffer allocation on readback.
@@ -98,7 +102,9 @@ final class _WebGpuContext extends GpuContext {
       }
     }
     if (bestIndex >= 0) {
-      return _readbackStagingPool.removeAt(bestIndex);
+      final picked = _readbackStagingPool.removeAt(bestIndex);
+      _readbackStagingPoolBytes -= picked.size;
+      return picked;
     }
     final buffer = device.device.createBuffer(
       GPUBufferDescriptor(
@@ -109,13 +115,23 @@ final class _WebGpuContext extends GpuContext {
     return (buffer: buffer, size: aligned);
   }
 
-  /// Returns an unmapped staging buffer to the pool, capping idle entries.
+  /// Returns an unmapped staging buffer to the pool, capping both entry count
+  /// and total pooled bytes so large one-off readbacks do not stay pinned.
   void releaseReadbackStaging(({GPUBuffer buffer, int size}) entry) {
-    if (_readbackStagingPool.length >= 8) {
+    if (entry.size > _maxReadbackStagingBufferBytes) {
       entry.buffer.destroy();
       return;
     }
+    while (_readbackStagingPool.isNotEmpty &&
+        (_readbackStagingPool.length >= _maxReadbackStagingEntries ||
+            _readbackStagingPoolBytes + entry.size >
+                _maxReadbackStagingPoolBytes)) {
+      final evicted = _readbackStagingPool.removeAt(0);
+      _readbackStagingPoolBytes -= evicted.size;
+      evicted.buffer.destroy();
+    }
     _readbackStagingPool.add(entry);
+    _readbackStagingPoolBytes += entry.size;
   }
 
   _WebGpuTexture? _blank2d;

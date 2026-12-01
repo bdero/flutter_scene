@@ -254,8 +254,9 @@ class GpuParticleSystem {
   Float32List? get cpuParticles => _cpuParticles;
 
   /// Conservative local bounding box covering emitter extents plus worst-case
-  /// ballistic travel and particle radius, used by [GpuParticleEmitterComponent]
-  /// on the GPU compute path where particle positions are not read back.
+  /// ballistic travel, attractor pull, and particle radius, used by
+  /// [GpuParticleEmitterComponent] on the GPU compute path where particle
+  /// positions are not read back.
   @internal
   Aabb3 estimateLocalBounds() {
     final life = math.max(
@@ -265,23 +266,31 @@ class GpuParticleSystem {
     final v0 = config.initialVelocity.length + config.velocitySpread;
     final g = config.gravity.length;
     final turb = config.turbulenceStrength;
+    final attr = config.attractorStrength.abs();
     final maxSize = math.max(config.startSize.abs(), config.endSize.abs());
-    final travel = v0 * life + 0.5 * (g + turb) * life * life + maxSize;
+    final travel = v0 * life + 0.5 * (g + turb + attr) * life * life + maxSize;
     final hx = config.emitterHalfExtents.x.abs() + travel;
     final hy = config.emitterHalfExtents.y.abs() + travel;
     final hz = config.emitterHalfExtents.z.abs() + travel;
-    return Aabb3.minMax(
-      Vector3(
-        config.emitterCenter.x - hx,
-        config.emitterCenter.y - hy,
-        config.emitterCenter.z - hz,
-      ),
-      Vector3(
-        config.emitterCenter.x + hx,
-        config.emitterCenter.y + hy,
-        config.emitterCenter.z + hz,
-      ),
-    );
+    var minX = config.emitterCenter.x - hx;
+    var minY = config.emitterCenter.y - hy;
+    var minZ = config.emitterCenter.z - hz;
+    var maxX = config.emitterCenter.x + hx;
+    var maxY = config.emitterCenter.y + hy;
+    var maxZ = config.emitterCenter.z + hz;
+    if (attr > 0.0) {
+      final ax = config.attractorPosition.x;
+      final ay = config.attractorPosition.y;
+      final az = config.attractorPosition.z;
+      final pad = maxSize + 0.5 * attr * life * life;
+      if (ax - pad < minX) minX = ax - pad;
+      if (ay - pad < minY) minY = ay - pad;
+      if (az - pad < minZ) minZ = az - pad;
+      if (ax + pad > maxX) maxX = ax + pad;
+      if (ay + pad > maxY) maxY = ay + pad;
+      if (az + pad > maxZ) maxZ = az + pad;
+    }
+    return Aabb3.minMax(Vector3(minX, minY, minZ), Vector3(maxX, maxY, maxZ));
   }
 
   /// Deterministically packs [maxParticles] initial particle records for
@@ -352,10 +361,12 @@ class GpuParticleSystem {
     );
   }
 
-  /// Resolves the compute pipeline lazily on first step, falling back to CPU
-  /// simulation if compute is unsupported or the compute shader bundle failed.
+  /// Resolves the compute pipeline lazily on first step, waiting until the GPU
+  /// backend has initialized and falling back to CPU simulation only once the
+  /// initialized backend reports no compute or the compute bundle fails.
   gpu.GpuComputePipeline? _resolveOrFallback() {
     if (_cpuParticles != null) return null;
+    if (!gpu.isGpuBackendInitialized) return null;
     if (!gpu.supportsCompute) {
       _switchToCpuFallback();
       return null;
