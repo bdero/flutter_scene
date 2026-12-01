@@ -108,8 +108,15 @@ base class Node implements SceneGraph {
   /// The name of this node, used for identification.
   String name;
 
+  bool _visible = true;
+
   /// Whether this node is visible in the scene. If false, the node and its children will not be rendered.
-  bool visible = true;
+  bool get visible => _visible;
+  set visible(bool value) {
+    if (_visible == value) return;
+    _visible = value;
+    _renderScene?.notifySceneMutated();
+  }
 
   /// A highlight/outline color (linear RGBA) for this node, or null for none.
   ///
@@ -1137,6 +1144,7 @@ base class Node implements SceneGraph {
   void markTransformDirty() {
     _markWorldTransformDirty();
     markBoundsDirty();
+    _renderScene?.notifySceneMutated();
   }
 
   void _markWorldTransformDirty() {

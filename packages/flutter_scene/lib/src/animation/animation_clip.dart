@@ -32,6 +32,7 @@ class _ChannelBinding {
 /// {@category Animation}
 class AnimationClip {
   Animation _animation;
+  final Node _bindTarget;
   final List<_ChannelBinding> _bindings = [];
 
   double _playbackTime = 0;
@@ -61,10 +62,19 @@ class AnimationClip {
     _weight = clampDouble(value, 0, 1);
   }
 
+  bool _playing = false;
+
   /// Whether [advance] should integrate elapsed time into [playbackTime].
   ///
   /// Toggle indirectly with [play], [pause], or [stop].
-  bool playing = false;
+  bool get playing => _playing;
+  set playing(bool value) {
+    if (_playing == value) return;
+    _playing = value;
+    if (value) {
+      _bindTarget.internalRenderScene?.notifySceneMutated();
+    }
+  }
 
   /// Whether the clip should wrap around at the end of the animation
   /// (or the beginning, when playing in reverse) instead of pausing.
@@ -74,8 +84,8 @@ class AnimationClip {
   ///
   /// Only channels whose [BindKey.nodeName] is found in the subtree are
   /// retained; missing nodes are silently ignored.
-  AnimationClip(this._animation, Node bindTarget) {
-    _bindToTarget(bindTarget);
+  AnimationClip(this._animation, this._bindTarget) {
+    _bindToTarget(_bindTarget);
   }
 
   /// Starts (or resumes) playback. Equivalent to setting [playing] to
@@ -117,7 +127,10 @@ class AnimationClip {
 
   /// Sets [playbackTime] to [time] (clamped to `[0, Animation.endTime]`).
   void seek(double time) {
-    _playbackTime = clampDouble(time, 0, _animation.endTime);
+    final next = clampDouble(time, 0, _animation.endTime);
+    if (_playbackTime == next) return;
+    _playbackTime = next;
+    _bindTarget.internalRenderScene?.notifySceneMutated();
   }
 
   /// Advances [playbackTime] by [deltaTime] seconds (scaled by

@@ -93,7 +93,11 @@ class ComputeSkinning {
       pass.end();
       rendererSubmissions.submit(commandBuffer!);
     } catch (error, stack) {
-      // Nothing was submitted, so every item falls back for good.
+      // Discard any open encoder so backends tracking open command buffers
+      // stay balanced, then fall back to vertex skinning.
+      if (commandBuffer != null) {
+        gpu.discardCommandBuffer(commandBuffer);
+      }
       _failed = true;
       _shaders = null;
       _clear(scene);

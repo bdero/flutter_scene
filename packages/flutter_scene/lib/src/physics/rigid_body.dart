@@ -206,6 +206,16 @@ class RigidBody extends Component implements PendingPhysicsRegistration {
     return handle != null && _sim!.isBodySleeping(handle);
   }
 
+  // TODO(physics-awake-query): expose a world-level awake query on
+  // PhysicsSimulation so sleeping checks do not walk every body or miss
+  // kinematic velocity drivers.
+  @override
+  bool get requiresContinuousTick =>
+      enabled &&
+      type == sim.BodyType.dynamic_ &&
+      _handle != null &&
+      !isSleeping;
+
   void wakeUp() {
     final handle = _handle;
     if (handle != null) _sim!.wakeBody(handle);

@@ -56,6 +56,7 @@ final class _WebGpuContext extends GpuContext {
   }
 
   _WebGpuDeviceBuffer? _zeroUniforms;
+  _WebGpuDeviceBuffer? _unboundStorageScratch;
 
   /// A zeroed buffer of at least [size] bytes, bound to a uniform block the
   /// renderer never binds, which reads zeros as on WebGL2.
@@ -66,6 +67,55 @@ final class _WebGpuContext extends GpuContext {
       this,
       size < 4096 ? 4096 : size,
     );
+  }
+
+  /// Dedicated scratch storage buffer bound to unbound render-stage storage
+  /// blocks so writable blocks never corrupt [zeroUniformBuffer].
+  _WebGpuDeviceBuffer unboundStorageScratchBuffer(int size) {
+    final current = _unboundStorageScratch;
+    if (current != null && current.sizeInBytes >= size) return current;
+    return _unboundStorageScratch = _WebGpuDeviceBuffer.storage(
+      this,
+      StorageMode.devicePrivate,
+      size < 4096 ? 4096 : size,
+    );
+  }
+
+  final List<({GPUBuffer buffer, int size})> _readbackStagingPool = [];
+
+  /// Acquires a pooled MAP_READ | COPY_DST staging buffer of at least [size]
+  /// bytes, avoiding steady-state per-frame GPU buffer allocation on readback.
+  ({GPUBuffer buffer, int size}) acquireReadbackStaging(int size) {
+    final aligned = _align4(size);
+    var bestIndex = -1;
+    var bestSize = 0;
+    for (var i = 0; i < _readbackStagingPool.length; i++) {
+      final candidate = _readbackStagingPool[i];
+      if (candidate.size >= aligned &&
+          (bestIndex < 0 || candidate.size < bestSize)) {
+        bestIndex = i;
+        bestSize = candidate.size;
+      }
+    }
+    if (bestIndex >= 0) {
+      return _readbackStagingPool.removeAt(bestIndex);
+    }
+    final buffer = device.device.createBuffer(
+      GPUBufferDescriptor(
+        size: aligned,
+        usage: GPUBufferUsage.mapRead | GPUBufferUsage.copyDst,
+      ),
+    );
+    return (buffer: buffer, size: aligned);
+  }
+
+  /// Returns an unmapped staging buffer to the pool, capping idle entries.
+  void releaseReadbackStaging(({GPUBuffer buffer, int size}) entry) {
+    if (_readbackStagingPool.length >= 8) {
+      entry.buffer.destroy();
+      return;
+    }
+    _readbackStagingPool.add(entry);
   }
 
   _WebGpuTexture? _blank2d;
@@ -382,7 +432,7 @@ final class _WebGpuContext extends GpuContext {
   }
 
   void _flushDeferredDestroys() {
-    if (_openCommandBuffers > 0) return;
+    if (_openCommandBuffers > 0 || _pendingSubmits.isNotEmpty) return;
     if (_deferredBufferDestroys.isNotEmpty) {
       for (final buffer in _deferredBufferDestroys) {
         buffer.destroy();
