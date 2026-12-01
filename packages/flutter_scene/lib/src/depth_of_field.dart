@@ -97,10 +97,11 @@ class DepthOfField {
   double bladeCurvature = 0.0;
 
   /// Artistic boost that lets bright HDR highlights above [highlightThreshold]
-  /// dominate defocused bokeh discs. `0` (the default) is strictly
-  /// energy-conserving; larger values emphasize specular glints and emissives
-  /// inside the circle of confusion without widening the blur radius or
-  /// changing pixels below the threshold.
+  /// stand out inside defocused bokeh discs. `0` (the default) applies no
+  /// extra highlight weighting in the gather pass (full-to-half downsampling
+  /// still uses exposure-scaled Karis weighting to suppress fireflies); larger
+  /// values emphasize specular glints and emissives without widening the blur
+  /// radius or changing pixels below the threshold.
   double highlightBoost = 0.0;
 
   /// Linear luminance above which [highlightBoost] emphasizes defocused

@@ -182,9 +182,10 @@ vec3 ApplyColorGrading(vec3 color) {
   float pivot = resolve_info.grading_space_pivot.x;
   if (resolve_info.grading_space_pivot.y > 0.5 &&
       resolve_info.grading_space_pivot.y < 1.5) {
-    vec3 safe_color = max(color, vec3(1e-6));
-    color = pow(safe_color / pivot, vec3(max(resolve_info.contrast, 1e-4))) *
-            pivot;
+    vec3 positive = step(vec3(1e-7), color);
+    vec3 safe_base = max(color, vec3(1e-7)) / pivot;
+    float exp_c = max(resolve_info.contrast, 1e-4);
+    color = positive * (pow(safe_base, vec3(exp_c)) * pivot);
   } else {
     color = (color - pivot) * resolve_info.contrast + pivot;
     color = max(color, vec3(0.0));

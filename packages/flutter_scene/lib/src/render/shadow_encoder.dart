@@ -29,10 +29,6 @@ import 'package:flutter_scene/src/material/vertex_attributes.dart';
 /// reusable tiles and dynamic casters on top every frame.
 enum ShadowCasterFilter { all, staticOnly, dynamicOnly }
 
-/// Sub-pass mode for rendering colored translucent shadow casters into
-/// companion cascade tiles.
-enum ColoredTransmissionMode { none, depthOnly, tintMultiply }
-
 /// Whether [item] belongs in a shadow map drawn under [filter] for a light
 /// whose casters are limited to [casterChannelMask].
 ///
@@ -52,6 +48,7 @@ bool shadowCasterAccepted(
     return false;
   }
   if (!item.castsShadows) return false;
+  if (!item.material.supportsShadowCasting) return false;
   if ((item.lightChannelMask & casterChannelMask) == 0) return false;
   return item.visible;
 }
@@ -73,31 +70,14 @@ class ShadowEncoder {
     ShadowCasterFilter filter = ShadowCasterFilter.all,
     int casterChannelMask = 0xFF,
     this.receiverPlanes = const [],
-    ColoredTransmissionMode coloredTransmissionMode =
-        ColoredTransmissionMode.none,
+    bool coloredTransmissionOnly = false,
   }) : _filter = filter,
        _casterChannelMask = casterChannelMask,
-       _coloredTransmissionMode = coloredTransmissionMode {
+       _coloredTransmissionOnly = coloredTransmissionOnly {
     frustum = Frustum.matrix(_lightSpaceMatrix);
-    if (_coloredTransmissionMode == ColoredTransmissionMode.tintMultiply) {
-      _renderPass.setDepthWriteEnable(false);
-      _renderPass.setColorBlendEnable(true);
-      _renderPass.setColorBlendEquation(
-        gpu.ColorBlendEquation(
-          colorBlendOperation: gpu.BlendOperation.add,
-          sourceColorBlendFactor: gpu.BlendFactor.zero,
-          destinationColorBlendFactor: gpu.BlendFactor.sourceColor,
-          alphaBlendOperation: gpu.BlendOperation.add,
-          sourceAlphaBlendFactor: gpu.BlendFactor.zero,
-          destinationAlphaBlendFactor: gpu.BlendFactor.one,
-        ),
-      );
-      _renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
-    } else {
-      _renderPass.setDepthWriteEnable(true);
-      _renderPass.setColorBlendEnable(false);
-      _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
-    }
+    _renderPass.setDepthWriteEnable(true);
+    _renderPass.setColorBlendEnable(false);
+    _renderPass.setDepthCompareOperation(gpu.CompareFunction.lessEqual);
     // TODO(shadow-slope-bias): set a slope-scaled caster bias with
     // RenderPass.setDepthBias once Flutter GPU has it, so grazing casters stop
     // relying on the receiver's shadowNormalBias alone.
@@ -120,9 +100,7 @@ class ShadowEncoder {
   final TransientWriter _transientsBuffer;
   final Matrix4 _lightSpaceMatrix;
   final ShadowCasterFilter _filter;
-  final ColoredTransmissionMode _coloredTransmissionMode;
-  bool get _coloredTransmissionOnly =>
-      _coloredTransmissionMode != ColoredTransmissionMode.none;
+  final bool _coloredTransmissionOnly;
 
   // The light's shadow-caster channels. An item casts only when its node's
   // light channels intersect these, independently of whether the light
@@ -594,10 +572,7 @@ class ShadowEncoder {
       _transmissionScratch[0] = tint.x;
       _transmissionScratch[1] = tint.y;
       _transmissionScratch[2] = tint.z;
-      _transmissionScratch[3] =
-          _coloredTransmissionMode == ColoredTransmissionMode.depthOnly
-          ? 1.0
-          : 0.0;
+      _transmissionScratch[3] = 0.0;
       _renderPass.bindUniform(
         fragmentShader.cachedUniformSlot('ShadowTransmissionInfo'),
         _transientsBuffer.emplace(ByteData.sublistView(_transmissionScratch)),

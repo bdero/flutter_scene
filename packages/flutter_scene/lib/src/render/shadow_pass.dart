@@ -249,9 +249,11 @@ class ShadowPass extends RenderGraphPass {
     // Always keep opaque shadow depth in fp32 (never fp16): the far cascade's
     // orthographic depth range spans hundreds of world units, and fp16's
     // ~11-bit mantissa quantizes window-space depth into steps coarser than
-    // the shadow depth bias, causing moire bands on distant ground. When
-    // colored translucent casters are present, upgrade to RGBA32F and store
-    // their RGB tint + nearest translucent depth in companion cascade tiles.
+    // the shadow depth bias, causing moire bands on distant ground.
+    // TODO(shadow-transmission-memory): move colored shadow transmission into a
+    // dedicated RGBA8/RGBA16F texture once a fragment sampler slot can be
+    // displaced so the main shadow atlas stays R32F and avoids the 8x atlas
+    // memory growth (2x cascade slots x 4x bytes/texel).
     final useColoredAtlas =
         _hasColoredShadowCasters &&
         _directionalFilter != DirectionalShadowFilter.vsm &&
@@ -361,9 +363,10 @@ class ShadowPass extends RenderGraphPass {
       if (useColoredAtlas) {
         final transTile = layout.cascadeTransmissionTiles[c];
         final receiverPlanes = _receiverPlanesFor(c);
-        // Sub-pass 1: record nearest translucent caster depth in .a (white .rgb).
+        // Single depth-tested pass (no FP32 blend) writes the nearest
+        // translucent caster's linear RGB tint in .rgb and depth in .a.
         renderPass.setViewport(_viewport(transTile));
-        final depthEncoder = ShadowEncoder(
+        final transEncoder = ShadowEncoder(
           renderPass,
           context.transientsBuffer,
           _cascades[c].lightSpaceMatrix,
@@ -371,33 +374,14 @@ class ShadowPass extends RenderGraphPass {
           _casterFaces,
           casterChannelMask: _casterChannelMask,
           receiverPlanes: receiverPlanes,
-          coloredTransmissionMode: ColoredTransmissionMode.depthOnly,
+          coloredTransmissionOnly: true,
         );
         _renderScene.cull(
-          depthEncoder.frustum,
-          depthEncoder.submitCulled,
+          transEncoder.frustum,
+          transEncoder.submitCulled,
           additionalPlanes: receiverPlanes,
         );
-        depthEncoder.flush();
-        // Sub-pass 2: multiplicatively accumulate RGB transmittance while
-        // preserving nearest translucent depth in .a.
-        renderPass.setViewport(_viewport(transTile));
-        final tintEncoder = ShadowEncoder(
-          renderPass,
-          context.transientsBuffer,
-          _cascades[c].lightSpaceMatrix,
-          _casterCameraPosition,
-          _casterFaces,
-          casterChannelMask: _casterChannelMask,
-          receiverPlanes: receiverPlanes,
-          coloredTransmissionMode: ColoredTransmissionMode.tintMultiply,
-        );
-        _renderScene.cull(
-          tintEncoder.frustum,
-          tintEncoder.submitCulled,
-          additionalPlanes: receiverPlanes,
-        );
-        tintEncoder.flush();
+        transEncoder.flush();
       }
     }
     final spots = _spotShadows;
@@ -576,10 +560,7 @@ class ShadowPass extends RenderGraphPass {
     gpu.Texture depthAtlas,
     ShadowAtlasLayout layout,
   ) {
-    final cascadeRows =
-        (_cascades.length + layout.cascadeColumns - 1) ~/ layout.cascadeColumns;
-    final cascadeBlockW = layout.cascadeColumns * layout.cascadeResolution;
-    final cascadeBlockH = cascadeRows * layout.cascadeResolution;
+    final tileEdge = layout.cascadeResolution;
     final momentsA = context.texturePool.acquire(
       TransientTextureDescriptor.color(
         width: layout.width,
@@ -588,12 +569,13 @@ class ShadowPass extends RenderGraphPass {
         debugName: 'vsm_moments_a',
       ),
     );
-    // Size the horizontal-blur scratch target strictly to the cascade block so
-    // spot/point shadow shelves do not inflate intermediate memory.
+    // Size the horizontal-blur scratch target to a single cascade tile so
+    // intermediate VSM memory stays 1/N of the cascade block even when no
+    // punctual shadow shelves exist.
     final momentsB = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
-        width: cascadeBlockW,
-        height: cascadeBlockH,
+        width: tileEdge,
+        height: tileEdge,
         format: gpu.PixelFormat.r32g32b32a32Float,
         debugName: 'vsm_moments_b',
       ),
@@ -623,79 +605,94 @@ class ShadowPass extends RenderGraphPass {
 
     final blurRadius = (_directionalSoftness * 24.0).round().clamp(1, 16);
     final blurPipeline = resolvePipeline(_copyVertexShader, _vsmBlurShader);
+    final invAtlasW = 1.0 / layout.width;
+    final invAtlasH = 1.0 / layout.height;
+    final invTile = 1.0 / tileEdge;
+    final tileViewport = gpu.Viewport(
+      x: 0,
+      y: 0,
+      width: tileEdge,
+      height: tileEdge,
+    );
 
-    void blurAxis({
-      required gpu.Texture source,
-      required int sourceWidth,
-      required int sourceHeight,
-      required gpu.Texture dest,
-      required double ax,
-      required double ay,
-      required gpu.LoadAction loadAction,
-    }) {
-      final invW = 1.0 / sourceWidth;
-      final invH = 1.0 / sourceHeight;
-      final cmd = context.beginCommandBuffer();
-      final pass = cmd.createRenderPass(
+    for (var c = 0; c < _cascades.length; c++) {
+      final tile = layout.cascadeTiles[c];
+      final atlasRect = tile.uvRect(layout.width, layout.height);
+
+      // Horizontal blur: cascade tile in momentsA -> single-tile momentsB.
+      final hCmd = context.beginCommandBuffer();
+      final hPass = hCmd.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
-            texture: dest,
-            loadAction: loadAction,
-            clearValue: Vector4(1, 1, 1, 1),
+            texture: momentsB,
+            loadAction: gpu.LoadAction.dontCare,
           ),
         ),
       );
-      pass.bindPipeline(blurPipeline);
-      pass.setColorBlendEnable(false);
-      pass.setCullMode(gpu.CullMode.none);
-      pass.setPrimitiveType(gpu.PrimitiveType.triangle);
-      bindVertexBufferCompat(pass, _quadView, 6);
-      for (var c = 0; c < _cascades.length; c++) {
-        final tile = layout.cascadeTiles[c];
-        pass.setViewport(_viewport(tile));
-        final rect = tile.uvRect(sourceWidth, sourceHeight);
-        final info = Float32List(8)
-          ..[0] = invW
-          ..[1] = invH
-          ..[2] = ax * blurRadius
-          ..[3] = ay * blurRadius
-          ..[4] = rect.x
-          ..[5] = rect.y
-          ..[6] = rect.x + rect.z
-          ..[7] = rect.y + rect.w;
-        pass.bindUniform(
-          _vsmBlurShader.cachedUniformSlot('VsmBlurInfo'),
-          context.transientsBuffer.emplace(ByteData.sublistView(info)),
-        );
-        pass.bindTexture(
-          _vsmBlurShader.cachedUniformSlot('source_moments'),
-          source,
-          sampler: _vsmNearestClamp,
-        );
-        drawCompat(pass, 6);
-      }
-      context.finishCommandBuffer(cmd);
-    }
+      hPass.bindPipeline(blurPipeline);
+      hPass.setColorBlendEnable(false);
+      hPass.setCullMode(gpu.CullMode.none);
+      hPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+      bindVertexBufferCompat(hPass, _quadView, 6);
+      hPass.setViewport(tileViewport);
+      final hInfo = Float32List(8)
+        ..[0] = invAtlasW
+        ..[1] = invAtlasH
+        ..[2] = blurRadius.toDouble()
+        ..[3] = 0.0
+        ..[4] = atlasRect.x
+        ..[5] = atlasRect.y
+        ..[6] = atlasRect.x + atlasRect.z
+        ..[7] = atlasRect.y + atlasRect.w;
+      hPass.bindUniform(
+        _vsmBlurShader.cachedUniformSlot('VsmBlurInfo'),
+        context.transientsBuffer.emplace(ByteData.sublistView(hInfo)),
+      );
+      hPass.bindTexture(
+        _vsmBlurShader.cachedUniformSlot('source_moments'),
+        momentsA,
+        sampler: _vsmNearestClamp,
+      );
+      drawCompat(hPass, 6);
+      context.finishCommandBuffer(hCmd);
 
-    blurAxis(
-      source: momentsA,
-      sourceWidth: layout.width,
-      sourceHeight: layout.height,
-      dest: momentsB,
-      ax: 1.0,
-      ay: 0.0,
-      loadAction: gpu.LoadAction.clear,
-    );
-    // Preserve non-cascade tiles (spot/point) in momentsA via LoadAction.load.
-    blurAxis(
-      source: momentsB,
-      sourceWidth: cascadeBlockW,
-      sourceHeight: cascadeBlockH,
-      dest: momentsA,
-      ax: 0.0,
-      ay: 1.0,
-      loadAction: gpu.LoadAction.load,
-    );
+      // Vertical blur: single-tile momentsB -> cascade tile in momentsA.
+      final vCmd = context.beginCommandBuffer();
+      final vPass = vCmd.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: momentsA,
+            loadAction: gpu.LoadAction.load,
+          ),
+        ),
+      );
+      vPass.bindPipeline(blurPipeline);
+      vPass.setColorBlendEnable(false);
+      vPass.setCullMode(gpu.CullMode.none);
+      vPass.setPrimitiveType(gpu.PrimitiveType.triangle);
+      bindVertexBufferCompat(vPass, _quadView, 6);
+      vPass.setViewport(_viewport(tile));
+      final vInfo = Float32List(8)
+        ..[0] = invTile
+        ..[1] = invTile
+        ..[2] = 0.0
+        ..[3] = blurRadius.toDouble()
+        ..[4] = 0.0
+        ..[5] = 0.0
+        ..[6] = 1.0
+        ..[7] = 1.0;
+      vPass.bindUniform(
+        _vsmBlurShader.cachedUniformSlot('VsmBlurInfo'),
+        context.transientsBuffer.emplace(ByteData.sublistView(vInfo)),
+      );
+      vPass.bindTexture(
+        _vsmBlurShader.cachedUniformSlot('source_moments'),
+        momentsB,
+        sampler: _vsmNearestClamp,
+      );
+      drawCompat(vPass, 6);
+      context.finishCommandBuffer(vCmd);
+    }
     context.texturePool.releaseScoped(momentsB);
     return momentsA;
   }
