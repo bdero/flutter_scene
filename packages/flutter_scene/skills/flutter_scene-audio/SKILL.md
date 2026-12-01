@@ -79,7 +79,7 @@ Clips loaded for the same asset share one decoded sound, so loading an asset fro
 
 ## Low latency
 
-A new sound is heard about one device period (12 ms) after the call, with no option to set: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`, and mixes the sound into audio that is not played yet. Do not shrink the buffer to react faster: it gains nothing with the ring and may crackle on mobile. `renderAheadFrames: 0` turns the ring off, and a sound then starts at the next mix buffer, up to 46 ms late. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. Native only; the web ignores it.
+A new sound is heard about one device period (12 ms) after the call by default: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`, and mixes the sound into audio that is not played yet. Do not shrink the buffer to react faster: it gains nothing with the ring and may crackle on mobile. `renderAheadFrames: 0` turns the ring off, and a sound then starts at the next mix buffer, up to 46 ms late. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. Native only; the web ignores it.
 
 The engine keeps the output device running while it is mounted, so the first sound after a silence is not late either.
 

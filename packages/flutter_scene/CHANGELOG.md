@@ -37,6 +37,9 @@
 * `ClipAudioSource` gains `streaming`, `loopStart`/`loopEnd`, `fadeIn`/`fadeOut`, `volumeVariation`/`pitchVariation`, `clips` (played in turn), `position`, `seek`, and `voice`, and the `.fscene` `audioSource` component carries the serializable ones.
 * `AudioPriority` on voices, sources, and `playOneShot` says what a voice gives up under load.
 * `AudioEngine.soundSpeed` sets the Doppler strength in world units, and a listener or source moving faster than it in one frame reads as a teleport with no Doppler burst.
+* `AudioBus.addEffect` puts `LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect`, or `EqEffect` on a bus, each parameter set or faded inside the backend.
+* `AudioEngine.clock`, `playheadTime`, and `outputLatency` expose the audio clock, and `playOneShot(at:)`, `AudioVoice.startAt`, `stopAt`, and `fadeAt` place sounds on it to the sample.
+* The `flutter_scene-audio` agent skill covers game audio, from low-latency playback to buses, effects, and timing.
 * God rays no longer misread the sun's shadow past a cascade's depth range or bleed across shadow atlas tiles.
 * God rays move the cascade transforms out of the raymarch loop, about 9% faster at the default step count.
 * Ambient occlusion on a very small view no longer reads and writes the same depth mip in one pass.
