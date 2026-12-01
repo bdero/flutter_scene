@@ -25,6 +25,12 @@ Set<String>? materialsFailingOnlyInDepthPasses(
 }
 
 /// [sidecar] without the depth-pass entries, so the runtime keeps the
-/// engine's depth shaders for the material.
-Map<String, Object?> withoutDepthSurfaces(Map<String, Object?> sidecar) =>
-    Map.of(sidecar)..remove('depth_surface');
+/// engine's depth shaders for the material (or skips prepass/shadows when
+/// `writes_depth_override` was requested so proxy depth never disagrees).
+Map<String, Object?> withoutDepthSurfaces(Map<String, Object?> sidecar) {
+  final copy = Map<String, Object?>.of(sidecar)..remove('depth_surface');
+  if (copy['writes_depth_override'] == true) {
+    copy['depth_override_fallback'] = true;
+  }
+  return copy;
+}

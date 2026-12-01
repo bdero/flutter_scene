@@ -15,6 +15,8 @@ import 'package:flutter_scene/src/render/planar_reflection_pass.dart'
     show planarReflectionMipCount;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/render/render_scene.dart';
+// ignore: implementation_imports
+import 'package:flutter_scene/src/render/scene_pass.dart' show ScenePass;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -163,5 +165,22 @@ fragment {
       expect(emitted, contains('vec4 GetPlanarReflection(float roughness)'));
       expect(emitted, contains('textureLod(planar_reflection'));
     });
+
+    test(
+      'ScenePass scales 4-coefficient HemisphereLight SH without RangeError',
+      () {
+        final hemi = HemisphereLight(
+          skyColor: Vector3(0.4, 0.6, 1.0),
+          groundColor: Vector3(0.2, 0.15, 0.1),
+          intensity: 1.5,
+        );
+        final sh = hemi.toSphericalHarmonics();
+        expect(sh, hasLength(4));
+        final scaled = ScenePass.scaleHemisphereShForTesting(sh, 2.0);
+        expect(scaled, hasLength(4));
+        expect(scaled[0].x, closeTo(sh[0].x * 0.5, 1e-6));
+        expect(scaled[3].z, closeTo(sh[3].z * 0.5, 1e-6));
+      },
+    );
   });
 }

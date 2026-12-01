@@ -254,10 +254,28 @@ class ScenePass extends RenderGraphPass {
 
   static EnvironmentMap? _cachedEmptyEnvironment;
   static final List<Vector3> _scaledHemiScratch = List<Vector3>.generate(
-    9,
+    4,
     (_) => Vector3.zero(),
     growable: false,
   );
+
+  /// Scales a 4-coefficient hemisphere SH list by `1 / envIntensity` into
+  /// [_scaledHemiScratch], exposed for CPU regression tests.
+  @visibleForTesting
+  static List<Vector3> scaleHemisphereShForTesting(
+    List<Vector3> hemiSh,
+    double envIntensity,
+  ) {
+    final inv = 1.0 / envIntensity;
+    final count = hemiSh.length < _scaledHemiScratch.length
+        ? hemiSh.length
+        : _scaledHemiScratch.length;
+    for (var i = 0; i < count; i++) {
+      final src = hemiSh[i];
+      _scaledHemiScratch[i].setValues(src.x * inv, src.y * inv, src.z * inv);
+    }
+    return _scaledHemiScratch;
+  }
 
   @override
   String get name => 'ScenePass';
@@ -415,16 +433,10 @@ class ScenePass extends RenderGraphPass {
       var envScale = 1.0;
       if (hemiSh != null) {
         if (effectiveEnvIntensity > 1e-4) {
-          final inv = 1.0 / effectiveEnvIntensity;
-          for (var i = 0; i < 9; i++) {
-            final src = hemiSh[i];
-            _scaledHemiScratch[i].setValues(
-              src.x * inv,
-              src.y * inv,
-              src.z * inv,
-            );
-          }
-          scaledHemi = _scaledHemiScratch;
+          scaledHemi = scaleHemisphereShForTesting(
+            hemiSh,
+            effectiveEnvIntensity,
+          );
         } else {
           // Environment intensity is zero; keep specular black and evaluate
           // only the hemisphere SH at unit scale.
