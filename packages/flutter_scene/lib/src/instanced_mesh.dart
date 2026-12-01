@@ -80,10 +80,26 @@ class InstancedMesh implements MeshDrawSource {
   void _markDirtyRange(int start, int end) {
     if (start >= end) return;
     final rev = _revision + 1;
+    if (_dirtyLog.isNotEmpty) {
+      final last = _dirtyLog.last;
+      if (start <= last.end + _kCoalesceGap &&
+          last.start <= end + _kCoalesceGap) {
+        _dirtyLog[_dirtyLog.length - 1] = (
+          revision: rev,
+          start: start < last.start ? start : last.start,
+          end: end > last.end ? end : last.end,
+        );
+        return;
+      }
+    }
     if (_dirtyLog.length >= _kMaxDirtyLogEntries) {
-      _fullDirtyRevision = rev;
-      _dirtyLog.clear();
-      return;
+      // Drop the oldest entry and advance _fullDirtyRevision past it so
+      // consumers synced recently keep partial uploads instead of forcing a
+      // full repack every 64 frames.
+      final dropped = _dirtyLog.removeAt(0);
+      if (dropped.revision > _fullDirtyRevision) {
+        _fullDirtyRevision = dropped.revision;
+      }
     }
     _dirtyLog.add((revision: rev, start: start, end: end));
   }
@@ -153,13 +169,6 @@ class InstancedMesh implements MeshDrawSource {
     if (pending.isEmpty) return const [];
     return _coalesceRanges(pending);
   }
-
-  /// Convenience test helper returning coalesced ranges since revision 0 when
-  /// no full dirty occurred after the baseline, or null otherwise.
-  @visibleForTesting
-  List<({int start, int end})>? debugCoalesceRangesForTesting(
-    List<({int start, int end})> spans,
-  ) => _coalesceRanges(spans);
 
   /// The number of instances.
   int get instanceCount => _instances.length;

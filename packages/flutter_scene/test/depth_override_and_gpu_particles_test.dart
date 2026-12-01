@@ -207,6 +207,17 @@ fragment {
         );
         expect(a.lengthInBytes, 32 * GpuParticleSystem.strideInBytes);
         expect(a, equals(b));
+
+        // Conservative local bounds cover emitter box and ballistic travel,
+        // and stepping/scaling a BillboardGeometry under an external stream or
+        // CPU fallback never throws a RangeError.
+        final system = GpuParticleSystem(maxParticles: 64, config: config);
+        final bounds = system.estimateLocalBounds();
+        expect(bounds.min.x, lessThan(config.emitterCenter.x));
+        expect(bounds.max.x, greaterThan(config.emitterCenter.x));
+        system.stepEngine(0.016);
+        expect(system.time, closeTo(0.016, 1e-6));
+        system.dispose();
       });
 
       test('flutter_scene_gpu_particles.comp compiles for Metal and Vulkan', () {

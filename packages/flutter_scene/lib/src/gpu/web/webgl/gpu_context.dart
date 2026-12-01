@@ -602,6 +602,9 @@ Future<Uint8List> _readBufferAsync(
     );
   }
   final gl = webGlContext._gl;
+  if (gl.isContextLost()) {
+    throw StateError('WebGL2 context was lost before buffer readback.');
+  }
   final handle = glBuf._glOtherBuffer ?? glBuf._glElementBuffer;
   if (handle == null) {
     // Buffer has not been uploaded to GL yet; return staged bytes directly.
@@ -620,13 +623,25 @@ Future<Uint8List> _readBufferAsync(
   if (sync != null) {
     gl.flush();
     try {
-      while (gl.clientWaitSync(sync, 0, 0) ==
-          web.WebGL2RenderingContext.TIMEOUT_EXPIRED) {
+      while (true) {
+        if (gl.isContextLost()) {
+          throw StateError('WebGL2 context was lost during buffer readback.');
+        }
+        final status = gl.clientWaitSync(sync, 0, 0);
+        if (status == web.WebGL2RenderingContext.WAIT_FAILED) {
+          throw StateError('WebGL2 clientWaitSync failed during readback.');
+        }
+        if (status != web.WebGL2RenderingContext.TIMEOUT_EXPIRED) {
+          break;
+        }
         await Future<void>.delayed(Duration.zero);
       }
     } finally {
       gl.deleteSync(sync);
     }
+  }
+  if (gl.isContextLost()) {
+    throw StateError('WebGL2 context was lost during buffer readback.');
   }
   final target = glBuf._glOtherBuffer != null
       ? web.WebGL2RenderingContext.COPY_READ_BUFFER
@@ -640,6 +655,9 @@ Future<Uint8List> _readBufferAsync(
   try {
     final dst = JSUint8Array.withLength(lengthInBytes);
     gl.getBufferSubData(target, offsetInBytes, dst, 0, lengthInBytes);
+    if (gl.isContextLost()) {
+      throw StateError('WebGL2 context was lost during getBufferSubData.');
+    }
     return Uint8List.fromList(dst.toDart);
   } finally {
     gl.bindBuffer(target, prev as web.WebGLBuffer?);
@@ -759,10 +777,17 @@ Future<Uint8List> _readTextureAsync(
       jsPixels,
     );
     final rgba = jsPixels.toDart;
-    if (format == PixelFormat.r8UNormInt || format == PixelFormat.a8UNormInt) {
+    if (format == PixelFormat.r8UNormInt) {
       final out = Uint8List(pixelCount);
       for (var i = 0; i < pixelCount; i++) {
         out[i] = rgba[i * 4];
+      }
+      return out;
+    }
+    if (format == PixelFormat.a8UNormInt) {
+      final out = Uint8List(pixelCount);
+      for (var i = 0; i < pixelCount; i++) {
+        out[i] = rgba[i * 4 + 3];
       }
       return out;
     }

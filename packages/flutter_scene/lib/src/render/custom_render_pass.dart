@@ -234,7 +234,7 @@ class ComputeDispatch {
     this.workgroupCountZ = 1,
     this.indirectBuffer,
     this.indirectOffsetInBytes = 0,
-    this.maxWorkgroupCount,
+    this.fallbackWorkgroupCount,
     this.storageBuffers = const {},
     this.uniforms = const {},
     this.textures = const {},
@@ -245,9 +245,7 @@ class ComputeDispatch {
   /// The compiled compute pipeline to run.
   final gpu.GpuComputePipeline pipeline;
 
-  /// Number of workgroups along X, Y, and Z (used when [indirectBuffer] is
-  /// null, or as the fallback capacity when [maxWorkgroupCount] is omitted on
-  /// backends without native indirect dispatch).
+  /// Number of workgroups along X, Y, and Z when [indirectBuffer] is null.
   final int workgroupCountX;
   final int workgroupCountY;
   final int workgroupCountZ;
@@ -257,18 +255,21 @@ class ComputeDispatch {
   ///
   /// On backends where `gpu.supportsIndirectDispatch` is false (Metal/Vulkan),
   /// the engine emulates indirect dispatch without CPU readback by dispatching
-  /// [maxWorkgroupCount] (or `(workgroupCountX, workgroupCountY, workgroupCountZ)`)
-  /// directly. Compute kernels using [indirectBuffer] should bind the args
-  /// buffer and early-out when `gl_WorkGroupID` exceeds the stored counts so
-  /// one kernel runs unchanged across every compute backend.
+  /// [fallbackWorkgroupCount] directly (required on those backends and clamped
+  /// to `gpu.computeLimits.maxWorkgroupCount`). Compute kernels using
+  /// [indirectBuffer] must bind the args buffer and early-out when any
+  /// component of `gl_WorkGroupID` is `>=` the stored count so one kernel runs
+  /// unchanged across every compute backend.
   final StorageBuffer? indirectBuffer;
 
   /// Byte offset into [indirectBuffer] (must be 4-byte aligned).
   final int indirectOffsetInBytes;
 
-  /// Upper-bound `(x, y, z)` workgroup capacity dispatched directly on
-  /// backends where `gpu.supportsIndirectDispatch` is false.
-  final (int, int, int)? maxWorkgroupCount;
+  /// Explicit upper-bound `(x, y, z)` workgroup capacity dispatched directly
+  /// on backends where `gpu.supportsIndirectDispatch` is false. Required when
+  /// [indirectBuffer] is set on such backends; clamped to
+  /// `gpu.computeLimits.maxWorkgroupCount`.
+  final (int, int, int)? fallbackWorkgroupCount;
 
   /// Storage buffer bindings keyed by shader block name.
   final Map<String, StorageBuffer> storageBuffers;
@@ -331,6 +332,7 @@ class _HistoryEntry {
   bool flip = false;
   bool valid = false;
   bool touchedThisFrame = false;
+  int lastTouchedFrame = 0;
 
   RenderHistoryTarget get handle => RenderHistoryTarget(
     previous: flip ? b : a,
@@ -349,6 +351,7 @@ class _HistoryEntry {
 @internal
 class CustomHistoryStore {
   final Map<String, _HistoryEntry> _entries = {};
+  int _frame = 0;
 
   /// Whether any persistent history textures are currently allocated.
   bool get isNotEmpty => _entries.isNotEmpty;
@@ -392,17 +395,29 @@ class CustomHistoryStore {
       _entries[key] = entry;
     }
     entry.touchedThisFrame = true;
+    entry.lastTouchedFrame = _frame;
     return entry.handle;
   }
 
-  /// Swaps read/write sides for every entry touched this frame.
+  /// Swaps read/write sides for every entry touched this frame and prunes
+  /// entries left unused for more than one frame (such as removed passes).
   void advanceFrame() {
-    for (final entry in _entries.values) {
-      if (!entry.touchedThisFrame) continue;
-      entry.touchedThisFrame = false;
-      entry.flip = !entry.flip;
-      entry.valid = true;
+    List<String>? staleKeys;
+    for (final MapEntry(:key, value: entry) in _entries.entries) {
+      if (entry.touchedThisFrame) {
+        entry.touchedThisFrame = false;
+        entry.flip = !entry.flip;
+        entry.valid = true;
+      } else if (_frame - entry.lastTouchedFrame >= 2) {
+        (staleKeys ??= []).add(key);
+      }
     }
+    if (staleKeys != null) {
+      for (final key in staleKeys) {
+        _entries.remove(key)?.release();
+      }
+    }
+    _frame++;
   }
 
   /// Releases all held history textures.
@@ -1130,6 +1145,11 @@ class RenderPassContext {
   /// Throws [UnsupportedError] when `gpu.supportsCompute` is false. Prefer
   /// [dispatchComputeBatch] when running multiple sequential compute kernels so
   /// they share one command buffer and pass encoder.
+  ///
+  /// When [indirectBuffer] is set on a backend where
+  /// `gpu.supportsIndirectDispatch` is false, pass [fallbackWorkgroupCount] and
+  /// make the compute shader early-out when any component of `gl_WorkGroupID`
+  /// is `>=` the stored count.
   void dispatchCompute(
     gpu.GpuComputePipeline pipeline, {
     int workgroupCountX = 1,
@@ -1137,7 +1157,7 @@ class RenderPassContext {
     int workgroupCountZ = 1,
     StorageBuffer? indirectBuffer,
     int indirectOffsetInBytes = 0,
-    (int, int, int)? maxWorkgroupCount,
+    (int, int, int)? fallbackWorkgroupCount,
     Map<String, StorageBuffer> storageBuffers = const {},
     Map<String, ByteData> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
@@ -1152,7 +1172,7 @@ class RenderPassContext {
       workgroupCountZ: workgroupCountZ,
       indirectBuffer: indirectBuffer,
       indirectOffsetInBytes: indirectOffsetInBytes,
-      maxWorkgroupCount: maxWorkgroupCount,
+      fallbackWorkgroupCount: fallbackWorkgroupCount,
       storageBuffers: storageBuffers,
       uniforms: uniforms,
       textures: textures,
@@ -1201,10 +1221,20 @@ class RenderPassContext {
             offsetInBytes: job.indirectOffsetInBytes,
           );
         } else {
-          final (mx, my, mz) =
-              job.maxWorkgroupCount ??
-              (job.workgroupCountX, job.workgroupCountY, job.workgroupCountZ);
-          pass.dispatch(mx, my, mz);
+          final fallback = job.fallbackWorkgroupCount;
+          if (fallback == null) {
+            throw ArgumentError(
+              'ComputeDispatch.fallbackWorkgroupCount is required when '
+              'indirectBuffer is used on a backend where '
+              'supportsIndirectDispatch is false.',
+            );
+          }
+          final (limX, limY, limZ) = gpu.computeLimits.maxWorkgroupCount;
+          final (fx, fy, fz) = fallback;
+          final cx = limX > 0 ? math.min(fx, limX) : fx;
+          final cy = limY > 0 ? math.min(fy, limY) : fy;
+          final cz = limZ > 0 ? math.min(fz, limZ) : fz;
+          pass.dispatch(cx, cy, cz);
         }
       } else {
         pass.dispatch(
