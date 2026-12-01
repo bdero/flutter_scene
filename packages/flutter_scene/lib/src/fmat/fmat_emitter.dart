@@ -124,6 +124,61 @@ void _writeInstanceAccessors(StringBuffer sb, FmatMaterial material) {
 /// supported stable, which halves those entries again.
 const String kRadianceCubeDefine = 'FLUTTER_SCENE_RADIANCE_CUBE';
 
+/// Worst-case engine fragment sampler count declared by the emitted fragment
+/// shader for [domain], [shadingModel], [blending], [engineInputs],
+/// [environmentLighting], and [useEnvironment].
+///
+/// Mirrors the exact `#define`s and `#include`s emitted by
+/// [emitFragmentShader] and [_emitSkyFragmentShader] so parser budget checks
+/// and emitted shaders stay in lockstep.
+int engineFragmentSamplerCount({
+  required FmatDomain domain,
+  required FmatShadingModel shadingModel,
+  required FmatBlending blending,
+  required Iterable<String> engineInputs,
+  required bool environmentLighting,
+  required bool useEnvironment,
+}) {
+  if (domain == FmatDomain.sky) {
+    return useEnvironment ? 1 : 0;
+  }
+  var count = 0;
+  final skipSsao =
+      engineInputs.contains('filtered_scene_color') || !environmentLighting;
+  if (shadingModel == FmatShadingModel.lit ||
+      shadingModel == FmatShadingModel.physical) {
+    // prefiltered_radiance, brdf_lut, irradiance_field (or lightmap),
+    // prefiltered_radiance_b when FLUTTER_SCENE_CUSTOM_AMBIENT is not defined.
+    if (environmentLighting) count += 4;
+    // shadow_map, optional ssao_texture, punctual_lights, punctual_index.
+    count += 1;
+    if (!skipSsao) count += 1;
+    count += 2;
+  } else if (shadingModel == FmatShadingModel.shadowCatcher) {
+    // shadow_map, optional ssao_texture, punctual_lights, punctual_index.
+    count += 1;
+    if (!skipSsao) count += 1;
+    count += 2;
+  }
+  final minMaxEmulation =
+      blending == FmatBlending.min || blending == FmatBlending.max;
+  if (engineInputs.contains('scene_color') ||
+      engineInputs.contains('filtered_scene_color') ||
+      minMaxEmulation) {
+    count += 1;
+  }
+  if (engineInputs.contains('filtered_scene_color')) {
+    count += 1;
+  }
+  if (engineInputs.contains('scene_depth')) {
+    count += 1;
+  }
+  if (engineInputs.contains('planar_reflection')) {
+    count += 1;
+  }
+  return count;
+}
+
 /// Whether [material] declares the prefiltered-radiance sampler, and so needs
 /// an entry per radiance layout. A shadow catcher never samples the
 /// environment (its generated `main()` skips `EvaluateLighting`, so the

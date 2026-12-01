@@ -19,8 +19,15 @@ import 'package:flutter_scene/src/render/transients_execution_native.dart'
 class GpuSubmissionTracker {
   int _lastId = 0;
   final SplayTreeSet<int> _pending = SplayTreeSet<int>();
+  final List<void Function()> _beforeUpload = [];
   final List<void Function(int id)> _beforeSubmit = [];
   final List<void Function(gpu.CommandBuffer submitting)> _beforeFlush = [];
+
+  /// Registers [listener] to run just before every submission records (even
+  /// nested flushes) so staged CPU bytes upload before any batch hits the GPU.
+  void addBeforeUploadListener(void Function() listener) {
+    _beforeUpload.add(listener);
+  }
 
   /// Registers [hook] to flush an open batched command buffer before any
   /// standalone [submit] runs, keeping GPU execution and transient block
@@ -138,14 +145,38 @@ class GpuSubmissionTracker {
     }
   }
 
+  /// Runs [flush] inside the nested-flush guard then records the outer
+  /// submission id, mirroring [submit]'s pre-flush lifecycle for unit tests.
+  @visibleForTesting
+  int recordWithFlushHook(void Function() flush) {
+    _flushingDepth++;
+    try {
+      flush();
+    } catch (_) {
+      if (_deferredBeforeSubmit) {
+        _deferredBeforeSubmit = false;
+        _notifyBeforeSubmit(_lastId);
+      }
+      rethrow;
+    } finally {
+      _flushingDepth--;
+    }
+    return record();
+  }
+
   /// Records a submission without a command buffer. Prefer [submit].
   @visibleForTesting
   int record() {
     final int id = _lastId + 1;
+    // Always upload staged transient bytes before this submission hits the
+    // GPU, including when flushing a shared batch from inside a pre-flush
+    // hook; defer only sealing/stamping to the outer submission (N+1) so
+    // blocks already staged for the outer helper stay pinned until both
+    // submissions complete.
+    for (final listener in _beforeUpload) {
+      listener();
+    }
     if (_flushingDepth > 0) {
-      // Defer sealing shared transient blocks until the outer submission
-      // records its id (N+1) so blocks already staged for the outer helper
-      // stay pinned until both N and N+1 complete.
       _deferredBeforeSubmit = true;
     } else {
       _deferredBeforeSubmit = false;
@@ -452,6 +483,7 @@ class TransientArena implements FrameTransients {
     int? alignment,
     this.blockLengthInBytes = kDefaultBlockLengthInBytes,
   }) : _alignmentOverride = alignment {
+    _tracker.addBeforeUploadListener(_uploadActive);
     _tracker.addBeforeSubmitListener(_onBeforeSubmit);
   }
 

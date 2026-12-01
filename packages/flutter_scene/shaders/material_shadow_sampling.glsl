@@ -40,9 +40,12 @@ float ShadowTap(vec2 p, float ca, float sa, highp float radius, highp vec2 uv,
                    vec2(1.0 - frag_info.shadow_texel_size));
   highp float caster_depth =
       textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).r;
-  highp float tap_receiver =
+  // Clamp tap_receiver to 1.0 so slope extrapolation near a cascade's far clip
+  // plane cannot exceed cleared 1.0 texels and falsely self-shadow.
+  highp float tap_receiver = min(
       receiver_depth +
-      clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
+          clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02),
+      1.0);
   return tap_receiver <= caster_depth ? 1.0 : 0.0;
 }
 
@@ -56,9 +59,10 @@ float ShadowTapBilinear(vec2 p, highp float radius, highp vec2 uv,
   highp vec2 offset = p * radius;
   highp vec2 cuv = clamp(uv + offset, vec2(frag_info.shadow_texel_size),
                    vec2(1.0 - frag_info.shadow_texel_size));
-  highp float tap_receiver =
+  highp float tap_receiver = min(
       receiver_depth +
-      clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
+          clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02),
+      1.0);
   // Texel coordinates within the tile, top-down like the atlas.
   highp vec2 tile_tex =
       vec2(cuv.x, 1.0 - cuv.y) / frag_info.shadow_texel_size - vec2(0.5);
@@ -110,25 +114,27 @@ highp vec2 ReceiverPlaneDepthSlope(highp mat4 light_matrix, vec3 n) {
 }
 
 // Variance Shadow Map Chebyshev upper bound with linear light-bleed reduction.
+// Single-return so the surrounding cascade loop emits no inner return wrapper.
 float EvaluateVsmVisibility(highp vec2 moments, highp float receiver_depth,
                             float bleed_reduction) {
-  if (receiver_depth <= moments.x) {
-    return 1.0;
+  float visibility = 1.0;
+  if (receiver_depth > moments.x) {
+    highp float variance = max(moments.y - moments.x * moments.x, 1e-6);
+    highp float d = receiver_depth - moments.x;
+    float p_max = variance / (variance + d * d);
+    float cut = clamp(bleed_reduction, 0.0, 0.95);
+    visibility = clamp((p_max - cut) / max(1.0 - cut, 1e-4), 0.0, 1.0);
   }
-  highp float variance = max(moments.y - moments.x * moments.x, 1e-6);
-  highp float d = receiver_depth - moments.x;
-  float p_max = variance / (variance + d * d);
-  float cut = clamp(bleed_reduction, 0.0, 0.95);
-  return clamp((p_max - cut) / max(1.0 - cut, 1e-4), 0.0, 1.0);
+  return visibility;
 }
 
 // Manual bilinear fetch over an FP32 VSM moment tile using nearest-filtered
 // taps, clamped strictly inside the cascade tile so float32 filtering stays
-// portable across all backends.
+// portable across all backends without textureSize() cbuffer metadata.
 highp vec2 SampleVsmMomentsBilinear(highp vec2 uv, highp vec2 origin,
                                     highp vec2 extent) {
-  highp vec2 atlas_size = vec2(textureSize(shadow_map, 0));
-  highp vec2 inv_atlas = vec2(1.0) / atlas_size;
+  highp vec2 inv_atlas = frag_info.shadow_texel_size * extent;
+  highp vec2 atlas_size = vec2(1.0) / max(inv_atlas, vec2(1e-6));
   highp vec2 min_uv = origin + inv_atlas * 0.5;
   highp vec2 max_uv = origin + extent - inv_atlas * 0.5;
   highp vec2 atlas_uv = clamp(AtlasUv(uv, origin, extent), min_uv, max_uv);
@@ -243,10 +249,10 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
                              vec2(1.0 - frag_info.shadow_texel_size));
       highp float plane_offset =
           clamp(dot(cuv - uv, receiver_plane_slope), -0.02, 0.02);
-      highp float tap_receiver = receiver_depth + plane_offset - 3e-5;
+      highp float tap_receiver = min(receiver_depth + plane_offset - 3e-5, 1.0);
       highp float caster =
           textureLod(shadow_map, AtlasUv(cuv, origin, extent), 0.0).r;
-      float hit = step(caster, tap_receiver);
+      float hit = step(caster, tap_receiver) * step(caster, 0.999999);
       blocker_sum += (caster - plane_offset) * hit;
       blocker_count += hit;
     }
@@ -552,9 +558,9 @@ highp float _CloudHash(highp vec2 p) {
   highp uvec2 u = uvec2(ip) * uvec2(1664525u, 1013904223u);
   u.x += u.y * 1664525u;
   u.y += u.x * 1664525u;
-  u = u ^ ((u >> 16u) & 0x0000ffffu);
+  u = u ^ (u >> 16u);
   u.x += u.y * 1664525u;
-  highp uint h = u.x ^ ((u.x >> 16u) & 0x0000ffffu);
+  highp uint h = u.x ^ (u.x >> 16u);
   return float(h & 0x00ffffffu) * (1.0 / 16777216.0);
 }
 
@@ -663,52 +669,57 @@ highp vec2 PunctualLightSlice() {
 // Evaluates a spot light's projected procedural gobo/cookie mask using the
 // spot projection matrix in cols 4..7 and cookie params in col 10
 // (x = pattern, y = scale, z = rotation, w = strength). Zero extra samplers.
+// Single-return so the surrounding punctual loop emits no inner return wrapper.
 float EvaluateSpotCookie(int light_row, highp vec3 world_pos) {
+  float result = 1.0;
   highp vec4 c = FetchPunctualTexel(light_row, 10);
-  if (c.x < 0.5 || c.w <= 0.0) {
-    return 1.0;
+  if (c.x >= 0.5 && c.w > 0.0) {
+    highp mat4 m = mat4(
+        FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
+        FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
+    highp vec4 clip = m * vec4(world_pos, 1.0);
+    if (clip.w <= 0.0) {
+      result = 0.0;
+    } else {
+      highp vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        result = 0.0;
+      } else {
+        vec2 centered = (uv - vec2(0.5)) * max(c.y, 0.01);
+        float ca = cos(c.z);
+        float sa = sin(c.z);
+        vec2 p = vec2(centered.x * ca - centered.y * sa,
+                      centered.x * sa + centered.y * ca) + vec2(0.5);
+        float mask = 1.0;
+        int pattern = int(c.x + 0.5);
+        if (pattern == 1) {
+          // Grid: square light panes separated by dark mullions.
+          vec2 f = abs(fract(p * 4.0) - vec2(0.5));
+          float bar =
+              max(smoothstep(0.38, 0.42, f.x), smoothstep(0.38, 0.42, f.y));
+          mask = 1.0 - bar;
+        } else if (pattern == 2) {
+          // Venetian blinds: parallel horizontal slats.
+          float f = abs(fract(p.y * 8.0) - 0.5);
+          mask = 1.0 - smoothstep(0.28, 0.34, f);
+        } else if (pattern == 3) {
+          // Concentric radial rings.
+          float r = length(p - vec2(0.5)) * 10.0;
+          mask = smoothstep(-0.1, 0.1, sin(r * 6.2831853));
+        } else if (pattern == 4) {
+          // Four-pane architectural window frame with outer border.
+          vec2 edge = abs(p - vec2(0.5));
+          float border = max(smoothstep(0.42, 0.45, edge.x),
+                             smoothstep(0.42, 0.45, edge.y));
+          float cross_bar = 1.0 - min(smoothstep(0.03, 0.05, edge.x),
+                                      smoothstep(0.03, 0.05, edge.y));
+          mask = (1.0 - border) * (1.0 - cross_bar);
+        }
+        result = mix(1.0, clamp(mask, 0.0, 1.0), clamp(c.w, 0.0, 1.0));
+      }
+    }
   }
-  highp mat4 m = mat4(
-      FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
-      FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
-  highp vec4 clip = m * vec4(world_pos, 1.0);
-  if (clip.w <= 0.0) {
-    return 0.0;
-  }
-  highp vec2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    return 0.0;
-  }
-  vec2 centered = (uv - vec2(0.5)) * max(c.y, 0.01);
-  float ca = cos(c.z);
-  float sa = sin(c.z);
-  vec2 p = vec2(centered.x * ca - centered.y * sa,
-                centered.x * sa + centered.y * ca) + vec2(0.5);
-  float mask = 1.0;
-  int pattern = int(c.x + 0.5);
-  if (pattern == 1) {
-    // Grid: square light panes separated by dark mullions.
-    vec2 f = abs(fract(p * 4.0) - vec2(0.5));
-    float bar = max(smoothstep(0.38, 0.42, f.x), smoothstep(0.38, 0.42, f.y));
-    mask = 1.0 - bar;
-  } else if (pattern == 2) {
-    // Venetian blinds: parallel horizontal slats.
-    float f = abs(fract(p.y * 8.0) - 0.5);
-    mask = 1.0 - smoothstep(0.28, 0.34, f);
-  } else if (pattern == 3) {
-    // Concentric radial rings.
-    float r = length(p - vec2(0.5)) * 10.0;
-    mask = smoothstep(-0.1, 0.1, sin(r * 6.2831853));
-  } else if (pattern == 4) {
-    // Four-pane architectural window frame with outer border.
-    vec2 edge = abs(p - vec2(0.5));
-    float border = max(smoothstep(0.42, 0.45, edge.x),
-                       smoothstep(0.42, 0.45, edge.y));
-    float cross_bar = 1.0 - min(smoothstep(0.03, 0.05, edge.x),
-                                smoothstep(0.03, 0.05, edge.y));
-    mask = (1.0 - border) * (1.0 - cross_bar);
-  }
-  return mix(1.0, clamp(mask, 0.0, 1.0), clamp(c.w, 0.0, 1.0));
+  return result;
 }
 #endif  // punctual fetch helpers
 
@@ -743,7 +754,7 @@ float SpotShadowTap(highp vec2 uv, highp vec2 offset, highp vec4 rect,
                     highp float receiver, highp vec2 slope, highp vec2 bounds) {
   highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
   highp float tap_receiver =
-      receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002);
+      min(receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002), 1.0);
   highp vec2 atlas_uv = AtlasUv(cuv, rect.xy, rect.zw);
   return tap_receiver <= textureLod(shadow_map, atlas_uv, 0.0).r ? 1.0 : 0.0;
 }
@@ -755,7 +766,7 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
                             highp vec2 slope, highp vec2 bounds) {
   highp vec2 cuv = clamp(uv + offset, bounds.x, bounds.y);
   highp float tap_receiver =
-      receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002);
+      min(receiver + clamp(dot(cuv - uv, slope), -0.002, 0.002), 1.0);
   highp vec2 tile_tex = vec2(cuv.x, 1.0 - cuv.y) / texel_size - vec2(0.5);
   highp vec2 base = floor(tile_tex);
   highp vec2 f = tile_tex - base;
@@ -784,82 +795,87 @@ float SpotShadowTapBilinear(highp vec2 uv, highp vec2 offset, highp vec4 rect,
 // settles interior pixels and estimates blocker distance for perspective
 // contact-hardening PCSS; penumbra pixels run an 8-tap rotated bilinear Vogel
 // disk with tightly clamped perspective receiver-plane depth slope bias.
+//
+// Written single-return so ANGLE does not wrap the body in a do/break loop
+// inside the dynamic punctual-light loop, avoiding D3D FXC nested-[loop] faults.
 float SampleSpotShadowScaled(int light_row, highp vec3 world_pos, vec3 normal,
                              float softness_scale) {
-  highp mat4 m = mat4(FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
-                FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
+  float visibility = 1.0;
+  highp mat4 m = mat4(
+      FetchPunctualTexel(light_row, 4), FetchPunctualTexel(light_row, 5),
+      FetchPunctualTexel(light_row, 6), FetchPunctualTexel(light_row, 7));
   highp vec4 rect = FetchPunctualTexel(light_row, 8);
   highp vec4 params = FetchPunctualTexel(light_row, 9);
   highp vec4 clip = m * vec4(world_pos + normal * params.y, 1.0);
-  if (clip.w <= 0.0) {
-    return 1.0;
-  }
-  highp vec3 proj = clip.xyz / clip.w;
-  highp vec2 uv = proj.xy * 0.5 + 0.5;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || proj.z < 0.0 ||
-      proj.z > 1.0) {
-    return 1.0;
-  }
-  highp float texel_size = params.w;
-  highp float half_texel = 0.5 * texel_size;
-  highp vec2 bounds = vec2(half_texel, 1.0 - half_texel);
-  highp float receiver = proj.z - params.x;
-  // Max penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
-  highp float max_radius = params.z * 0.004 * max(softness_scale, 0.0);
-  if (max_radius <= 0.0) {
-    return SpotShadowTap(uv, vec2(0.0), rect, receiver, vec2(0.0), bounds);
-  }
-  highp vec2 slope = PerspectiveReceiverPlaneDepthSlope(m, proj, normal);
-
-  // Per-fragment rotation breaks up kernel banding across wide penumbras.
-  highp float noise = fract(
-      52.9829189 *
-      fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float base = noise * 6.28318530718;
-  highp vec2 a = vec2(cos(base), sin(base)) * max_radius;
-  // 5-tap blocker search + early-out probe at center and four perimeter points.
-  highp float blocker_sum = 0.0;
-  float blocker_count = 0.0;
-  for (int i = 0; i < 5; i++) {
-    highp vec2 ofs = vec2(0.0);
-    if (i == 1) ofs = a;
-    else if (i == 2) ofs = -a;
-    else if (i == 3) ofs = vec2(-a.y, a.x);
-    else if (i == 4) ofs = vec2(a.y, -a.x);
-    highp vec2 cuv = clamp(uv + ofs, bounds.x, bounds.y);
-    highp float plane_ofs = clamp(dot(cuv - uv, slope), -0.002, 0.002);
-    highp float tap_receiver = receiver + plane_ofs;
-    highp float caster =
-        textureLod(shadow_map, AtlasUv(cuv, rect.xy, rect.zw), 0.0).r;
-    if (caster < tap_receiver) {
-      blocker_sum += caster - plane_ofs;
-      blocker_count += 1.0;
+  if (clip.w > 0.0) {
+    highp vec3 proj = clip.xyz / clip.w;
+    highp vec2 uv = proj.xy * 0.5 + 0.5;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
+        proj.z >= 0.0 && proj.z <= 1.0) {
+      highp float texel_size = params.w;
+      highp float half_texel = 0.5 * texel_size;
+      highp vec2 bounds = vec2(half_texel, 1.0 - half_texel);
+      highp float receiver = proj.z - params.x;
+      // Max penumbra radius in tile-UV (resolution-independent). softness 0 = hard.
+      highp float max_radius = params.z * 0.004 * max(softness_scale, 0.0);
+      if (max_radius <= 0.0) {
+        visibility =
+            SpotShadowTap(uv, vec2(0.0), rect, receiver, vec2(0.0), bounds);
+      } else {
+        highp vec2 slope = PerspectiveReceiverPlaneDepthSlope(m, proj, normal);
+        // Per-fragment rotation breaks up kernel banding across wide penumbras.
+        highp float noise = fract(
+            52.9829189 *
+            fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        float base = noise * 6.28318530718;
+        highp vec2 a = vec2(cos(base), sin(base)) * max_radius;
+        // 5-tap blocker search + early-out probe at center and four perimeter points.
+        highp float blocker_sum = 0.0;
+        float blocker_count = 0.0;
+        for (int i = 0; i < 5; i++) {
+          highp vec2 ofs = vec2(0.0);
+          if (i == 1) ofs = a;
+          else if (i == 2) ofs = -a;
+          else if (i == 3) ofs = vec2(-a.y, a.x);
+          else if (i == 4) ofs = vec2(a.y, -a.x);
+          highp vec2 cuv = clamp(uv + ofs, bounds.x, bounds.y);
+          highp float plane_ofs = clamp(dot(cuv - uv, slope), -0.002, 0.002);
+          highp float tap_receiver = min(receiver + plane_ofs, 1.0);
+          highp float caster =
+              textureLod(shadow_map, AtlasUv(cuv, rect.xy, rect.zw), 0.0).r;
+          if (caster < tap_receiver && caster < 1.0) {
+            blocker_sum += caster - plane_ofs;
+            blocker_count += 1.0;
+          }
+        }
+        if (blocker_count >= 0.5) {
+          if (blocker_count > 4.5 && softness_scale <= 1.01) {
+            visibility = 0.0;
+          } else {
+            // Exact perspective relative blocker separation (d_recv - d_block) / d_block
+            // derived from the projection's z scale A = far / (far - near) = |m_row2|.
+            highp float proj_a = length(vec3(m[0][2], m[1][2], m[2][2]));
+            highp float mean_blocker = blocker_sum / blocker_count;
+            highp float rel_sep =
+                max(receiver - mean_blocker, 0.0) / max(proj_a - receiver, 1e-4);
+            highp float radius =
+                clamp(max_radius * rel_sep * 2.5, 0.75 * texel_size, max_radius);
+            // 8-tap rotated bilinear Vogel disk for smooth, contact-hardened penumbras.
+            float lit = 0.0;
+            for (int i = 0; i < 8; i++) {
+              float r = sqrt((float(i) + 0.5) / 8.0) * radius;
+              float theta = float(i) * 2.39996323 + base;
+              lit += SpotShadowTapBilinear(
+                  uv, vec2(cos(theta), sin(theta)) * r, rect, texel_size,
+                  receiver, slope, bounds);
+            }
+            visibility = lit * 0.125;
+          }
+        }
+      }
     }
   }
-  if (blocker_count < 0.5) {
-    return 1.0;
-  }
-  if (blocker_count > 4.5 && softness_scale <= 1.01) {
-    return 0.0;
-  }
-  // Exact perspective relative blocker separation (d_recv - d_block) / d_block
-  // derived from the projection's z scale A = far / (far - near) = |m_row2|.
-  highp float proj_a = length(vec3(m[0][2], m[1][2], m[2][2]));
-  highp float mean_blocker = blocker_sum / blocker_count;
-  highp float rel_sep =
-      max(receiver - mean_blocker, 0.0) / max(proj_a - receiver, 1e-4);
-  highp float radius =
-      clamp(max_radius * rel_sep * 2.5, 0.75 * texel_size, max_radius);
-  // 8-tap rotated bilinear Vogel disk for smooth, contact-hardened penumbras.
-  float lit = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float r = sqrt((float(i) + 0.5) / 8.0) * radius;
-    float theta = float(i) * 2.39996323 + base;
-    lit += SpotShadowTapBilinear(
-        uv, vec2(cos(theta), sin(theta)) * r, rect, texel_size, receiver,
-        slope, bounds);
-  }
-  return lit * 0.125;
+  return visibility;
 }
 
 float SampleSpotShadow(int light_row, highp vec3 world_pos, vec3 normal) {
@@ -893,7 +909,9 @@ float PointShadowTap(highp vec2 uv, highp vec2 origin, highp vec2 extent,
 // carries the depth mapping (window depth = x - y / faceDepth), normal bias,
 // and softness; texel 5 the depth bias and inverse face resolution; texel 8
 // the two tiles' top-left corners and texel 9 their extent, in atlas UV.
+// Single-return so the surrounding punctual loop emits no inner return wrapper.
 float SamplePointShadow(int light_row, highp vec3 world_pos, vec3 normal) {
+  float visibility = 1.0;
   highp vec4 p4 = FetchPunctualTexel(light_row, 4);
   highp vec4 p5 = FetchPunctualTexel(light_row, 5);
   highp vec3 v = world_pos + normal * p4.z - FetchPunctualTexel(light_row, 0).xyz;
@@ -912,37 +930,37 @@ float SamplePointShadow(int light_row, highp vec3 world_pos, vec3 normal) {
     face = v.z >= 0.0 ? 4.0 : 5.0;
     local = v.z >= 0.0 ? vec3(-v.x, v.y, v.z) : vec3(v.x, v.y, -v.z);
   }
-  if (local.z <= 0.0) {
-    return 1.0;
-  }
-  highp vec2 uv = (local.xy / local.z) * 0.5 + 0.5;
-  highp float receiver = p4.x - p4.y / local.z - p5.x;
-  // Outside the face's depth window (closer than near, past far) reads lit;
-  // the range window already attenuates the far side.
-  if (receiver < 0.0 || receiver > 1.0) {
-    return 1.0;
-  }
-  highp vec4 origins = FetchPunctualTexel(light_row, 8);
-  highp vec2 extent = FetchPunctualTexel(light_row, 9).xy;
-  highp vec2 origin = face >= 4.0 ? origins.zw : origins.xy;
-  highp float q = face >= 4.0 ? face - 4.0 : face;
-  highp float qx = mod(q, 2.0);
-  highp float qy = floor(q * 0.5);
-  highp float half_texel = p5.y * 0.5;
-  // Penumbra radius in face-UV (resolution-independent). softness 0 = hard.
-  highp float radius = p4.w * 0.004;
+  if (local.z > 0.0) {
+    highp vec2 uv = (local.xy / local.z) * 0.5 + 0.5;
+    highp float receiver = p4.x - p4.y / local.z - p5.x;
+    // Outside the face's depth window (closer than near, past far) reads lit;
+    // the range window already attenuates the far side.
+    if (receiver >= 0.0 && receiver <= 1.0) {
+      highp vec4 origins = FetchPunctualTexel(light_row, 8);
+      highp vec2 extent = FetchPunctualTexel(light_row, 9).xy;
+      highp vec2 origin = face >= 4.0 ? origins.zw : origins.xy;
+      highp float q = face >= 4.0 ? face - 4.0 : face;
+      highp float qx = mod(q, 2.0);
+      highp float qy = floor(q * 0.5);
+      highp float half_texel = p5.y * 0.5;
+      // Penumbra radius in face-UV (resolution-independent). softness 0 = hard.
+      highp float radius = p4.w * 0.004;
 
-  float lit = PointShadowTap(uv, origin, extent, qx, qy, half_texel, receiver);
-  // A per-fragment rotation hides the ring pattern as a smooth edge.
-  highp float noise = fract(
-      52.9829189 *
-      fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float base = noise * 6.28318530718;
-  for (int i = 0; i < POINT_PCF_RING; i++) {
-    float angle = base + float(i) * (6.28318530718 / float(POINT_PCF_RING));
-    lit += PointShadowTap(uv + vec2(cos(angle), sin(angle)) * radius, origin,
-                          extent, qx, qy, half_texel, receiver);
+      float lit =
+          PointShadowTap(uv, origin, extent, qx, qy, half_texel, receiver);
+      // A per-fragment rotation hides the ring pattern as a smooth edge.
+      highp float noise = fract(
+          52.9829189 *
+          fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float base = noise * 6.28318530718;
+      for (int i = 0; i < POINT_PCF_RING; i++) {
+        float angle = base + float(i) * (6.28318530718 / float(POINT_PCF_RING));
+        lit += PointShadowTap(uv + vec2(cos(angle), sin(angle)) * radius,
+                              origin, extent, qx, qy, half_texel, receiver);
+      }
+      visibility = lit / float(POINT_PCF_RING + 1);
+    }
   }
-  return lit / float(POINT_PCF_RING + 1);
+  return visibility;
 }
 #endif
