@@ -80,6 +80,10 @@ final class AudioEffectParameter {
 /// backend's own effects are reached through the backend's bus type.
 /// {@category Audio}
 sealed class AudioEffect {
+  // TODO(audio): add send and return buses (a reverb fed by several buses at
+  // once) and a per-voice low-pass for occlusion; both need a backend that
+  // can route one voice to two places or filter a single voice on the web.
+
   AudioEffect({double wet = 1.0}) {
     this.wet = _parameter('wet', wet, min: 0, max: 1);
   }
@@ -137,12 +141,12 @@ sealed class AudioEffect {
 /// {@category Audio}
 final class LowPassEffect extends AudioEffect {
   LowPassEffect({double cutoff = 1000, double resonance = 2, super.wet}) {
-    this.cutoff = _parameter('cutoff', cutoff, min: 10, max: 8000);
+    this.cutoff = _parameter('cutoff', cutoff, min: 10, max: 20000);
     this.resonance = _parameter('resonance', resonance, min: 0.1, max: 20);
   }
 
-  /// The frequency, in Hz, above which the sound is cut. It tops out at
-  /// 8000 Hz: to open the filter fully, fade [wet] to zero.
+  /// The frequency, in Hz, above which the sound is cut. A backend may top
+  /// out lower; fading [wet] to zero opens the filter fully on any of them.
   late final AudioEffectParameter cutoff;
 
   /// How much the frequencies around [cutoff] are emphasized.
@@ -154,7 +158,7 @@ final class LowPassEffect extends AudioEffect {
 /// {@category Audio}
 final class HighPassEffect extends AudioEffect {
   HighPassEffect({double cutoff = 1000, double resonance = 2, super.wet}) {
-    this.cutoff = _parameter('cutoff', cutoff, min: 10, max: 8000);
+    this.cutoff = _parameter('cutoff', cutoff, min: 10, max: 20000);
     this.resonance = _parameter('resonance', resonance, min: 0.1, max: 20);
   }
 
@@ -238,22 +242,23 @@ final class CompressorEffect extends AudioEffect {
   late final AudioEffectParameter makeupGain;
 }
 
-/// Three bands of tone control. With every gain at `1.0` the sound is
+/// Three bands of tone control. With every gain at `0` dB the sound is
 /// unchanged.
 /// {@category Audio}
 final class EqEffect extends AudioEffect {
-  EqEffect({double low = 1, double mid = 1, double high = 1, super.wet}) {
-    this.low = _parameter('low', low, min: 0, max: 4);
-    this.mid = _parameter('mid', mid, min: 0, max: 4);
-    this.high = _parameter('high', high, min: 0, max: 4);
+  EqEffect({double low = 0, double mid = 0, double high = 0, super.wet}) {
+    this.low = _parameter('low', low, min: -30, max: 30);
+    this.mid = _parameter('mid', mid, min: -30, max: 30);
+    this.high = _parameter('high', high, min: -30, max: 30);
   }
 
-  /// The gain of the low frequencies, `1.0` for no change.
+  /// The gain of the low frequencies, in dB, `0` for no change. A backend
+  /// may allow less boost than [AudioEffectParameter.max].
   late final AudioEffectParameter low;
 
-  /// The gain of the middle frequencies.
+  /// The gain of the middle frequencies, in dB.
   late final AudioEffectParameter mid;
 
-  /// The gain of the high frequencies.
+  /// The gain of the high frequencies, in dB.
   late final AudioEffectParameter high;
 }

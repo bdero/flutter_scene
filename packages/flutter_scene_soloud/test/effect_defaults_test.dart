@@ -2,8 +2,9 @@
 // not depend on flutter_soloud, so their parameters carry their own default
 // values and ranges. This test keeps those equal to the ones of the
 // flutter_soloud filters that play them, so an effect added with its
-// defaults sounds as the SoLoud filter does out of the box, and a value the
-// contract accepts is one SoLoud accepts.
+// defaults sounds as the SoLoud filter does out of the box. Where the
+// contract's range is wider (a cutoff above 8000 Hz) or its unit differs
+// (equalizer gains in dB), the binding converts and clamps.
 
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
@@ -25,7 +26,11 @@ void main() {
     for (final effect in [LowPassEffect(), HighPassEffect()]) {
       final [wet, cutoff, resonance] = effect.parameters;
       _expectAligned(wet, of(sl.BiquadResonantEnum.wet));
-      _expectAligned(cutoff, of(sl.BiquadResonantEnum.frequency));
+      final frequency = sl.BiquadResonantEnum.frequency;
+      expect(cutoff.value, frequency.def);
+      expect(cutoff.min, frequency.min);
+      // The binding clamps the rest of the contract's range.
+      expect(cutoff.max, greaterThan(frequency.max));
       _expectAligned(resonance, of(sl.BiquadResonantEnum.resonance));
     }
   });
@@ -71,9 +76,11 @@ void main() {
     );
     final effect = EqEffect();
     _expectAligned(effect.wet, of(sl.ParametricEqParam.wet));
-    _expectAligned(effect.low, of(sl.ParametricEqParam.bandGain(0)));
-    _expectAligned(effect.mid, of(sl.ParametricEqParam.bandGain(1)));
-    _expectAligned(effect.high, of(sl.ParametricEqParam.bandGain(2)));
+    // The contract's gains are in dB, SoLoud's linear: 0 dB is a gain of 1.
+    for (final (i, band) in [effect.low, effect.mid, effect.high].indexed) {
+      expect(band.value, 0);
+      expect(of(sl.ParametricEqParam.bandGain(i)).def, 1);
+    }
     // The equalizer starts with three bands, one per gain.
     expect(sl.ParametricEqParam.getDefault(sl.ParametricEqParam.numBands), 3);
   });

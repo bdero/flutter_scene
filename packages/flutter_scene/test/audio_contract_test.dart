@@ -708,7 +708,7 @@ void main() {
 
     test('a value outside the range of its parameter is brought into it', () {
       final lowPass = LowPassEffect(cutoff: 50000, wet: -1);
-      expect(lowPass.cutoff.value, 8000);
+      expect(lowPass.cutoff.value, 20000);
       expect(lowPass.wet.value, 0);
       lowPass.cutoff.value = 1;
       expect(lowPass.cutoff.value, 10);
