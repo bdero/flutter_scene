@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -125,10 +126,14 @@ void main() {
         tracker.addBeforeSubmitListener((id) => events.add('seal:$id'));
 
         late int innerId;
-        final outerId = tracker.recordWithFlushHook(() {
+        void flush(gpu.CommandBuffer? submitting) {
           innerId = tracker.record();
           events.add('inner-submitted:$innerId');
-        });
+        }
+
+        tracker.addBeforeFlushHook(flush);
+        final outerId = tracker.recordAfterFlushHooks();
+        tracker.removeBeforeFlushHook(flush);
 
         expect(innerId, 1);
         expect(outerId, 2);
@@ -137,14 +142,14 @@ void main() {
         // If the flush hook throws after recording an inner submission, blocks
         // still seal against the recorded inner id before unwinding.
         events.clear();
-        expect(
-          () => tracker.recordWithFlushHook(() {
-            final id = tracker.record();
-            events.add('inner-submitted:$id');
-            throw StateError('flush boom');
-          }),
-          throwsStateError,
-        );
+        void throwingFlush(gpu.CommandBuffer? submitting) {
+          final id = tracker.record();
+          events.add('inner-submitted:$id');
+          throw StateError('flush boom');
+        }
+
+        tracker.addBeforeFlushHook(throwingFlush);
+        expect(tracker.recordAfterFlushHooks, throwsStateError);
         expect(events, ['upload', 'inner-submitted:3', 'seal:3']);
       },
     );
