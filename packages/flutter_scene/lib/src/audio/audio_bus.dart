@@ -35,6 +35,8 @@ abstract class AudioBus {
   /// and changes nothing. Throws [StateError] if [effect] is already on a
   /// bus; a backend may also refuse an effect it has no room for.
   void addEffect(AudioEffect effect) {
+    // TODO(audio): add an insert position and a move, so an effect can go
+    // before others already on the bus (a limiter kept last on the master).
     if (effect.bus != null) {
       throw StateError('The effect is already on a bus.');
     }

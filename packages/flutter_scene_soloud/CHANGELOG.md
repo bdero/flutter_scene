@@ -20,7 +20,6 @@
 * Requires flutter_soloud 5.4.3, which exports the filter types the bus effects are built on, and keeps the spacing of sounds started in a row with the render-ahead ring.
 * An app sent to the background and brought straight back no longer stays silent: the stop and the start of the output device now run one after the other.
 * Bus effects (`LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect`, `EqEffect`) play as flutter_soloud filters of the bus, with parameters set and faded inside SoLoud, and swung with `SoloudAudioBus.oscillateEffectParameter`. A bus takes one effect of each kind.
-* `masterLimiter: true` (also a `.fscene` config key) puts a `LimiterEffect` on the master bus, so many sounds at once are turned down instead of clipping.
 * `AudioEngine.clock`, `playheadTime`, and `outputLatency` report SoLoud's engine clock, and `playOneShot(at:)`, `AudioVoice.startAt`, `stopAt`, and `fadeAt` act at a time on it, to the sample.
 
 ## 0.2.0

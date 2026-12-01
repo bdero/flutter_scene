@@ -57,7 +57,7 @@ sfx.addEffect(lowPass); // under water
 lowPass.cutoff.fade(8000, const Duration(seconds: 1)); // surfacing
 ```
 
-A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. Create the engine with `masterLimiter: true` for a limiter on the master bus, which turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
+A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. A `LimiterEffect` added last to `engine.masterBus` turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
 
 `engine.clock` is SoLoud's audio clock. A one-shot with `at:` starts at that time on it, to the sample, so sounds asked for in the same frame keep their spacing:
 

@@ -101,23 +101,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     int? renderAheadFrames,
     int? devicePeriodFrames,
     this.lowLatency,
-    this.masterLimiter = false,
   }) : bufferSize = bufferSize ?? _defaultBufferSize,
        renderAheadFrames =
            renderAheadFrames ?? bufferSize ?? _defaultBufferSize,
        devicePeriodFrames =
            devicePeriodFrames ??
            _devicePeriodFor(bufferSize ?? _defaultBufferSize);
-
-  /// Whether the master bus gets a [LimiterEffect], so that many sounds at
-  /// once are turned down instead of clipping. It is the first effect of
-  /// `masterBus.effects`, where its threshold and ceiling can be changed.
-  ///
-  /// Off by default: a limiter changes the sound of a mix that goes over
-  /// its threshold.
-  final bool masterLimiter;
-
-  LimiterEffect? _limiter;
 
   /// Maximum simultaneous voices. SoLoud's default of 16 is low for
   /// scenes with many emitters.
@@ -258,9 +247,6 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _soloud
       ..set3dAutoUpdate(false)
       ..set3dSoundSpeed(soundSpeed);
-    if (masterLimiter && _limiter == null) {
-      _master.addEffect(_limiter = LimiterEffect());
-    }
     _startBuses();
   }
 
