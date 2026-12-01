@@ -1,10 +1,7 @@
-## Unreleased
-
-* Require `scene` 0.6.0 (`DistanceJointDesc` throws `UnsupportedError` until bound in the rapier native crate; `FixedJointDesc` compliance fields are currently ignored).
-
 ## 0.5.3
 
 * Require `scene` 0.5.0 and build heightfields from `HeightFieldShape.size` and `heightScale`.
+* Handle `DistanceJointDesc` in `RapierWorld` (throws `UnsupportedError` until bound in the rapier native crate; `FixedJointDesc` compliance fields are currently ignored).
 
 ## 0.5.2
 

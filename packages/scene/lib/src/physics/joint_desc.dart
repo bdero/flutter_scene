@@ -106,6 +106,12 @@ class FixedJointDesc extends JointDesc {
 
 /// Holds two anchors at [length] apart, optionally with a spring, length
 /// limits ([minLength]..[maxLength]), or a linear motor.
+///
+/// When only one limit bound is set, backends default an omitted [minLength]
+/// to `0.0` and an omitted [maxLength] to unbounded. When [motorTargetVelocity]
+/// is set with [motorMaxForce] omitted, backends apply a large default force
+/// cap; when [motorMaxForce] is set with [motorTargetVelocity] omitted, the
+/// motor targets `0.0` velocity (acting as a brake).
 /// {@category Physics}
 class DistanceJointDesc extends JointDesc {
   DistanceJointDesc({
