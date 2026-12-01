@@ -199,6 +199,9 @@ class FakeAudioEngine extends AudioEngine {
   /// Voices from [createVoice] defer a fade-out pause to its end.
   bool deferPause = false;
 
+  /// Whether voices from [createVoice] can be scheduled.
+  bool hasClock = true;
+
   final FakeBus master = FakeBus('master', null);
   final List<FakeVoice> voices = [];
   final List<String> loadedAssets = [];
@@ -239,6 +242,7 @@ class FakeAudioEngine extends AudioEngine {
   AudioVoice createVoice(AudioClip clip) {
     final fake = clip as FakeClip;
     final voice = deferPause ? DeferredPauseVoice(fake) : FakeVoice(fake);
+    voice.hasClock = hasClock;
     voices.add(voice);
     return voice;
   }
@@ -694,8 +698,9 @@ void main() {
       lowPass.cutoff.value = 400;
       lowPass.cutoff.fade(2000, second);
       expect(bus.bindings[lowPass]!.calls, [
-        'set cutoff 400.0',
-        'fade cutoff 2000.0 1000',
+        // Interpolated, so the numbers print the same on the web.
+        'set cutoff ${400.0}',
+        'fade cutoff ${2000.0} 1000',
       ]);
       expect(lowPass.cutoff.value, 2000);
       expect(lowPass.cutoff.effect, same(lowPass));
@@ -756,6 +761,19 @@ void main() {
       expect(() => voice.startAt(time), throwsUnsupportedError);
       expect(() => voice.stopAt(time), throwsUnsupportedError);
       expect(() => voice.fadeAt(time, 0, time), throwsUnsupportedError);
+    });
+
+    test('a refused scheduled one-shot does not keep its voice', () {
+      final (_, engine) = engineTree();
+      engine.hasClock = false;
+      expect(
+        () => engine.playOneShot(
+          FakeClip('note.ogg'),
+          at: const Duration(seconds: 1),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(engine.voices.single.stopped, isTrue);
     });
   });
 
