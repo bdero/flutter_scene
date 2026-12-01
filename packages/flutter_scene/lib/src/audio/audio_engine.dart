@@ -182,8 +182,14 @@ abstract class AudioEngine extends Component {
     }
     if (at == null) {
       voice.start();
-    } else {
+      return voice;
+    }
+    try {
       voice.startAt(at);
+    } on Object {
+      // A backend without a clock refuses; do not keep its voice.
+      voice.stop();
+      rethrow;
     }
     return voice;
   }
