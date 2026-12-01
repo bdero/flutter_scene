@@ -389,7 +389,6 @@ List<DepthSurfaceKind> materialDepthSurfaceKinds(FmatMaterial material) {
       (material.shadingModel == FmatShadingModel.lit ||
           material.shadingModel == FmatShadingModel.physical) &&
       material.engineInputs.isEmpty &&
-      !material.useEnvironment &&
       !_fragmentReadsEngineEnvironment(material.fragmentSource)) {
     return const [DepthSurfaceKind.linearDepthNormal];
   }
@@ -700,11 +699,12 @@ String emitFragmentGlsl(
       sb.writeln('  return vec4(lit.rgb, 0.0);');
     } else if (material.blending == FmatBlending.min) {
       // Lift transparent regions toward white so min(src, dst) leaves them
-      // transparent instead of darkening to black; when the scene snapshot is
-      // active (backends without hardware min blend), combine in-shader.
+      // transparent instead of darkening to black; when the pass sets
+      // scene_inputs.x > 1.5 (replace-blend emulation on backends without
+      // hardware min), combine in-shader against the pre-batch snapshot.
       sb.writeln('  vec4 lit = EvaluateLighting(material);');
       sb.writeln('  vec4 src = vec4(lit.rgb + vec3(1.0 - lit.a), lit.a);');
-      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
       sb.writeln(
         '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
       );
@@ -712,7 +712,7 @@ String emitFragmentGlsl(
       sb.writeln('  return src;');
     } else if (material.blending == FmatBlending.max) {
       sb.writeln('  vec4 src = EvaluateLighting(material);');
-      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
       sb.writeln(
         '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
       );
@@ -732,7 +732,7 @@ String emitFragmentGlsl(
         '  vec4 src = vec4(mix(vec3(1.0), material.base_color.rgb, '
         'material.base_color.a), material.base_color.a);',
       );
-      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
       sb.writeln(
         '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
       );
@@ -743,7 +743,7 @@ String emitFragmentGlsl(
         '  vec4 src = vec4(material.base_color.rgb, 1.0) * '
         'material.base_color.a;',
       );
-      sb.writeln('  if (frag_info.scene_inputs.x > 0.5) {');
+      sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
       sb.writeln(
         '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
       );

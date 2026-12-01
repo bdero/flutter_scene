@@ -35,6 +35,30 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 int _sceneInputsRevision = 0;
 
+final List<void Function()> _materialMutationListeners = [];
+
+/// Registers a callback invoked when live material state changes.
+@internal
+void addMaterialMutationListener(void Function() listener) {
+  _materialMutationListeners.add(listener);
+}
+
+/// Unregisters a callback added via [addMaterialMutationListener].
+@internal
+void removeMaterialMutationListener(void Function() listener) {
+  _materialMutationListeners.remove(listener);
+}
+
+/// Notifies active scenes that a material property or shader changed so
+/// sleeping on-demand views repaint.
+@internal
+void notifyMaterialMutated() {
+  if (_materialMutationListeners.isEmpty) return;
+  for (final listener in List.of(_materialMutationListeners)) {
+    listener();
+  }
+}
+
 /// Changes whenever live material metadata changes its scene inputs.
 @internal
 int get materialSceneInputsRevision => _sceneInputsRevision;
@@ -43,6 +67,7 @@ int get materialSceneInputsRevision => _sceneInputsRevision;
 @internal
 void markMaterialSceneInputsChanged() {
   _sceneInputsRevision++;
+  notifyMaterialMutated();
 }
 
 /// Resolves a texture-slot value to the texture to sample this frame.
@@ -299,10 +324,12 @@ abstract class Material {
   bool doubleSided = false;
 
   /// Optional linear RGB shadow transmittance tint for translucent materials
-  /// (such as stained glass or colored acrylic). When non-null on a translucent
-  /// shadow-casting mesh, the shadow pass multiplies this tint into the shadow
-  /// atlas transmittance channels so sunlight passing through the surface casts
-  /// a colored shadow. Null by default (zero extra shadow pass cost).
+  /// (such as stained glass or colored acrylic).
+  ///
+  /// Applies to directional shadows (except [DirectionalShadowFilter.vsm]).
+  /// When any translucent shadow-casting mesh sets this, the directional shadow
+  /// atlas adds companion transmission tiles and upgrades from R32F to RGBA32F
+  /// (about 8x atlas memory). Null by default (zero extra shadow cost).
   Vector3? shadowTransmissionColor;
 
   /// Optional custom blend equation for translucent rendering.
@@ -784,6 +811,18 @@ abstract class Material {
   // A display-referred surface is composited past the scene's depth, so it
   // must not seed the prepass that ambient occlusion and reflections read.
   bool get depthPrepassParticipates => isOpaque() && !displayReferred;
+
+  /// Whether this material can cast shadows through the shadow pass.
+  ///
+  /// False when a `writes_depth_override` material fell back without its own
+  /// depth passes, so shadow casters skip it instead of casting proxy depth.
+  @internal
+  bool get supportsShadowCasting => true;
+
+  /// Whether this material emulates `min`/`max` blending in its fragment shader
+  /// against `scene_opaque_color` on backends without hardware min/max blend.
+  @internal
+  bool get emulatesMinMaxInShader => false;
 
   /// Whether this material currently draws nothing at all, keeping its render
   /// items out of every pass (color, depth prepass, shadows).

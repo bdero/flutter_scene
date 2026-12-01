@@ -1,0 +1,21 @@
+// Minimized corpus entry for opt-in `depth_normal_surface: true` on an opaque
+// lit material so the linear depth+normal prepass carries custom roughness,
+// metallic, and normal outputs.
+material {
+  name: "CorpusDepthNormalSurface",
+  shading_model: lit,
+  blending: opaque,
+  depth_normal_surface: true,
+  parameters: [
+    { name: "roughness_val", type: float, default: 0.25 },
+    { name: "metallic_val", type: float, default: 0.85 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.8, 0.7, 0.6, 1.0);
+    material.roughness = material_params.roughness_val;
+    material.metallic = material_params.metallic_val;
+  }
+}

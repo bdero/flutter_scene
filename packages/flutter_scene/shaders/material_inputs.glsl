@@ -61,8 +61,9 @@ struct MaterialInputs {
 #endif
 #ifdef FLUTTER_SCENE_DEPTH_OVERRIDE
   // Optional fragment depth written to gl_FragDepth when the material declares
-  // `writes_depth_override: true`. Defaults to gl_FragCoord.z.
-  float depth_override;
+  // `writes_depth_override: true`. Declared highp so depth near 1.0 does not
+  // quantize on mobile GPUs. Defaults to gl_FragCoord.z.
+  highp float depth_override;
 #endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   // Advanced physical fields. These exist only in physical shader variants,

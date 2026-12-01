@@ -16,9 +16,21 @@ enum MaterialBlendOperation {
   reverseSubtract,
 
   /// Component-wise minimum of source and destination.
+  ///
+  /// Hardware-accelerated on WebGL2 and WebGPU. On native backends without
+  /// hardware min/max blend ops, `.fmat` `blending: min` emulates per-pixel
+  /// against the pre-batch scene snapshot (overlapping fragments inside one
+  /// instanced or double-sided draw keep the last writer), while non-`.fmat`
+  /// materials fall back to [add] with a warning.
   min,
 
   /// Component-wise maximum of source and destination.
+  ///
+  /// Hardware-accelerated on WebGL2 and WebGPU. On native backends without
+  /// hardware min/max blend ops, `.fmat` `blending: max` emulates per-pixel
+  /// against the pre-batch scene snapshot (overlapping fragments inside one
+  /// instanced or double-sided draw keep the last writer), while non-`.fmat`
+  /// materials fall back to [add] with a warning.
   max,
 }
 

@@ -1,0 +1,15 @@
+// Minimized corpus entry for `blending: min` on an unlit material.
+material {
+  name: "CorpusBlendMinUnlit",
+  shading_model: unlit,
+  blending: min,
+  parameters: [
+    { name: "tint", type: vec4, default: [0.6, 0.8, 0.9, 0.7] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+  }
+}

@@ -1,5 +1,4 @@
-// Minimized corpus entry for `blending: min` on a lit material plus
-// `blend_equation` and `depth_normal_surface` coverage.
+// Minimized corpus entry for `blending: min` on a lit material.
 material {
   name: "CorpusBlendMin",
   shading_model: lit,

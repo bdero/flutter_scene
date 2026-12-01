@@ -982,24 +982,63 @@ FmatMaterial _build(
       fileName: fileName,
     );
   }
-  // OpenGL ES 3.0 guarantees at least 16 vertex texture units and 32 combined
-  // texture units across vertex + fragment stages (lit passes already bind up
-  // to 15 engine fragment samplers).
-  if (vertexSamplers.length > 16) {
+  if (depthNormalSurface &&
+      (domain != FmatDomain.surface ||
+          blending != FmatBlending.opaque ||
+          (shadingModel != FmatShadingModel.lit &&
+              shadingModel != FmatShadingModel.physical) ||
+          engineInputs.isNotEmpty)) {
     throw FmatException(
-      'Material declares ${vertexSamplers.length} vertex-stage samplers, '
-      'exceeding the 16-sampler vertex limit.',
+      '`depth_normal_surface: true` only applies to opaque lit or physical '
+      'surface materials with no `engine_inputs`.',
       fileName: fileName,
     );
   }
-  final totalSamplers = parameters.where((p) => p.isSampler).length;
-  final reservedEngineSamplers = shadingModel == FmatShadingModel.unlit
-      ? 0
-      : 12;
-  if (totalSamplers + reservedEngineSamplers > 32) {
+
+  // Fragment samplers (engine + user) must stay within the 15-unit budget
+  // (leaving 1 unit for skinned joints_texture against the 16-unit Metal/GLES
+  // limit), and combined vertex + fragment samplers within 16 while Flutter
+  // 3.47 (pre-flutter/flutter#189332) is supported.
+  final fragmentSamplers = parameters
+      .where((p) => p.isSampler && !p.vertexStage)
+      .length;
+  var engineFragmentSamplers = 0;
+  if (shadingModel == FmatShadingModel.lit ||
+      shadingModel == FmatShadingModel.physical) {
+    // brdf_lut, shadow_map, irradiance_field, ssao_texture, punctual_lights,
+    // punctual_index, plus sh_coefficients and radiance_map when environment
+    // lighting is enabled.
+    engineFragmentSamplers += useEnvironment ? 8 : 6;
+  } else if (shadingModel == FmatShadingModel.shadowCatcher) {
+    engineFragmentSamplers += 2;
+  }
+  final readsSceneColor =
+      engineInputs.contains('scene_color') ||
+      engineInputs.contains('filtered_scene_color') ||
+      blending == FmatBlending.min ||
+      blending == FmatBlending.max;
+  if (readsSceneColor) engineFragmentSamplers += 1;
+  if (engineInputs.contains('scene_depth')) {
+    engineFragmentSamplers += 1;
+  }
+  if (engineInputs.contains('planar_reflection')) {
+    engineFragmentSamplers += 1;
+  }
+  final totalFragmentSamplers = engineFragmentSamplers + fragmentSamplers;
+  if (totalFragmentSamplers > 15) {
     throw FmatException(
-      'Material declares $totalSamplers samplers across vertex and fragment '
-      'stages, exceeding the combined texture-unit budget.',
+      'Material uses $totalFragmentSamplers fragment samplers '
+      '($engineFragmentSamplers engine + $fragmentSamplers user), exceeding '
+      'the 15-sampler fragment budget.',
+      fileName: fileName,
+    );
+  }
+  final totalCombinedSamplers = totalFragmentSamplers + vertexSamplers.length;
+  if (totalCombinedSamplers > 16) {
+    throw FmatException(
+      'Material uses $totalCombinedSamplers combined vertex and fragment '
+      'samplers (${vertexSamplers.length} vertex + $totalFragmentSamplers '
+      'fragment), exceeding the 16-sampler combined budget.',
       fileName: fileName,
     );
   }

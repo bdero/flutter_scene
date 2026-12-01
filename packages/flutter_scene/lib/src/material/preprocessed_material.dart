@@ -19,7 +19,7 @@ import 'package:flutter_scene/src/material/physically_based_material.dart';
 import 'package:flutter_scene/src/render/custom_render_pass.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
 import 'package:flutter_scene/src/texture/texture2d.dart';
-import 'package:vector_math/vector_math.dart' show Matrix4, Vector3, Vector4;
+import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
@@ -54,6 +54,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
        _depthWrite = metadata['depth_write'] == true,
        _effectsDepth = metadata['effects_depth'] == true,
        _writesDepthOverride = metadata['writes_depth_override'] == true,
+       _depthOverrideFallback = metadata['depth_override_fallback'] == true,
        _depthCompare = _parseDepthCompare(metadata['depth_test']),
        _sceneInputs = _parseSceneInputs(metadata['engine_inputs']),
        _environmentLighting = metadata['environment_lighting'] != false,
@@ -79,6 +80,22 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       metadata['blend_equation'],
     );
     blendState = _declaredBlendState;
+    _rebuildEffectiveSceneInputs();
+  }
+
+  late Set<RenderInput> _effectiveSceneInputs;
+
+  void _rebuildEffectiveSceneInputs() {
+    if (_needsMinMaxSceneColor &&
+        !supportsNativeMinMaxBlend &&
+        !_sceneInputs.contains(RenderInput.opaqueSceneColor)) {
+      _effectiveSceneInputs = Set.unmodifiable({
+        ..._sceneInputs,
+        RenderInput.opaqueSceneColor,
+      });
+    } else {
+      _effectiveSceneInputs = _sceneInputs;
+    }
   }
 
   MaterialBlendState? _declaredBlendState;
@@ -141,6 +158,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   bool _vertexNeedsFullAttributes;
   bool _vertexDisplacesPosition;
   bool _writesDepthOverride;
+  bool _depthOverrideFallback;
+  bool _warnedDepthOverrideFallback = false;
   bool _usesPlanarReflection;
   double? _sceneColorReach;
   double _reflectionRoughnessFactor = 1.0;
@@ -282,6 +301,9 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   }
 
   static final Float32List _passDepthScratch = Float32List(20);
+  static final ByteData _passDepthBytes = ByteData.sublistView(
+    _passDepthScratch,
+  );
 
   @override
   @internal
@@ -297,20 +319,36 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     if (!_writesDepthOverride) return;
     final slot = shader.cachedUniformSlot('PassDepthInfo');
     if (slot.sizeInBytes == null || slot.sizeInBytes == 0) return;
-    _passDepthScratch.setRange(0, 16, viewProjection.storage);
-    final fwd = cameraForward.length2 > 1e-12
-        ? cameraForward.normalized()
-        : Vector3(0.0, 0.0, -1.0);
-    // Project eye + 0*fwd and eye + 1*fwd to derive exact clip-z <-> linear
-    // view_depth parameters for any standard, reversed-Z, or ortho projection.
-    final cEye = viewProjection.transform(
-      Vector4(cameraPosition.x, cameraPosition.y, cameraPosition.z, 1.0),
-    );
-    final cFwd = viewProjection.transform(Vector4(fwd.x, fwd.y, fwd.z, 0.0));
-    if (orthographic || cFwd.w.abs() < 1e-6) {
-      final w0 = cEye.w.abs() > 1e-6 ? cEye.w : 1.0;
-      final a = cFwd.z / w0;
-      final b = cEye.z / w0;
+    final s = viewProjection.storage;
+    _passDepthScratch.setRange(0, 16, s);
+    final fx0 = cameraForward.x;
+    final fy0 = cameraForward.y;
+    final fz0 = cameraForward.z;
+    final flen2 = fx0 * fx0 + fy0 * fy0 + fz0 * fz0;
+    final double fx, fy, fz;
+    if (flen2 > 1e-12) {
+      final inv = 1.0 / math.sqrt(flen2);
+      fx = fx0 * inv;
+      fy = fy0 * inv;
+      fz = fz0 * inv;
+    } else {
+      fx = 0.0;
+      fy = 0.0;
+      fz = -1.0;
+    }
+    // Project eye + 0*fwd and eye + 1*fwd without allocating temporary vectors
+    // to derive exact clip-z <-> linear view_depth parameters.
+    final ex = cameraPosition.x;
+    final ey = cameraPosition.y;
+    final ez = cameraPosition.z;
+    final eyeZ = s[2] * ex + s[6] * ey + s[10] * ez + s[14];
+    final eyeW = s[3] * ex + s[7] * ey + s[11] * ez + s[15];
+    final fwdZ = s[2] * fx + s[6] * fy + s[10] * fz;
+    final fwdW = s[3] * fx + s[7] * fy + s[11] * fz;
+    if (orthographic || fwdW.abs() < 1e-6) {
+      final w0 = eyeW.abs() > 1e-6 ? eyeW : 1.0;
+      final a = fwdZ / w0;
+      final b = eyeZ / w0;
       if (a.abs() > 1e-6) {
         _passDepthScratch[16] = -b / a;
         _passDepthScratch[17] = 1.0 / a;
@@ -320,16 +358,13 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       }
       _passDepthScratch[18] = 1.0;
     } else {
-      // z_ndc(d) = (cFwd.z / cFwd.w) + (cEye.z / cFwd.w) / d = A + B / d.
-      _passDepthScratch[16] = cFwd.z / cFwd.w;
-      _passDepthScratch[17] = cEye.z / cFwd.w;
+      // z_ndc(d) = (fwdZ / fwdW) + (eyeZ / fwdW) / d = A + B / d.
+      _passDepthScratch[16] = fwdZ / fwdW;
+      _passDepthScratch[17] = eyeZ / fwdW;
       _passDepthScratch[18] = 0.0;
     }
     _passDepthScratch[19] = 0.0;
-    pass.bindUniform(
-      slot,
-      transientsBuffer.emplace(ByteData.sublistView(_passDepthScratch)),
-    );
+    pass.bindUniform(slot, transientsBuffer.emplace(_passDepthBytes));
   }
 
   static void _bindCameraBlock(
@@ -424,6 +459,12 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     // (count, offset) into the per-frame light-index buffer.
     fragInfo[162] = lightListCount.toDouble();
     fragInfo[163] = lightListOffset.toDouble();
+    // Signal in-shader min/max emulation (> 1.5) only when this pass actually
+    // uses replace blending against a bound scene snapshot; normal scene_color
+    // reads (> 0.5) keep working and hardware min/max passes leave it <= 1.0.
+    if (emulatesMinMaxInShader && lighting.opaqueSceneColor != null) {
+      fragInfo[16] = 2.0;
+    }
     adjustEngineLighting(fragInfo);
   }
 
@@ -438,14 +479,12 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       _blending == FmatBlending.min || _blending == FmatBlending.max;
 
   @override
-  Set<RenderInput> get sceneInputs {
-    if (_needsMinMaxSceneColor &&
-        !supportsNativeMinMaxBlend &&
-        !_sceneInputs.contains(RenderInput.opaqueSceneColor)) {
-      return {..._sceneInputs, RenderInput.opaqueSceneColor};
-    }
-    return _sceneInputs;
-  }
+  @internal
+  bool get emulatesMinMaxInShader =>
+      _needsMinMaxSceneColor && !supportsNativeMinMaxBlend;
+
+  @override
+  Set<RenderInput> get sceneInputs => _effectiveSceneInputs;
 
   @override
   @internal
@@ -464,10 +503,41 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
 
   @override
   @internal
+  bool get depthPrepassParticipates {
+    if (_depthOverrideFallback) {
+      _warnDepthOverrideFallbackOnce();
+      return false;
+    }
+    return super.depthPrepassParticipates;
+  }
+
+  @override
+  @internal
+  bool get supportsShadowCasting {
+    if (_depthOverrideFallback) {
+      _warnDepthOverrideFallbackOnce();
+      return false;
+    }
+    return true;
+  }
+
+  void _warnDepthOverrideFallbackOnce() {
+    if (_warnedDepthOverrideFallback) return;
+    _warnedDepthOverrideFallback = true;
+    debugPrint(
+      'flutter_scene: skipping depth prepass and shadow casting for '
+      'writes_depth_override material whose depth surfaces fell back at build '
+      'time so proxy geometry depth does not disagree with color.',
+    );
+  }
+
+  @override
+  @internal
   bool get usesPlanarReflection => _usesPlanarReflection;
 
   @override
-  double? get sceneColorSampleBoundsExpansion => _sceneColorReach;
+  double? get sceneColorSampleBoundsExpansion =>
+      _sceneColorReach ?? (emulatesMinMaxInShader ? 0.0 : null);
 
   /// The material's parameters, set by name. See [MaterialParameters].
   final MaterialParameters parameters;
@@ -588,8 +658,11 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     _depthWrite = metadata['depth_write'] == true;
     _effectsDepth = metadata['effects_depth'] == true;
     _writesDepthOverride = metadata['writes_depth_override'] == true;
+    _depthOverrideFallback = metadata['depth_override_fallback'] == true;
+    _warnedDepthOverrideFallback = false;
     _depthCompare = _parseDepthCompare(metadata['depth_test']);
     _sceneInputs = _parseSceneInputs(metadata['engine_inputs']);
+    _rebuildEffectiveSceneInputs();
     _environmentLighting = metadata['environment_lighting'] != false;
     // A reloaded declaration is a new schema object, which invalidates the
     // widened vertex layouts and instance buffers keyed on the old one.
