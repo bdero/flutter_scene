@@ -1,11 +1,9 @@
-## Unreleased
-
-* Require `scene` 0.6.0.
-* Implement `setBodyPose`, dynamic `recomputeMass` on collider removal and material updates, query body-type and trigger filtering (`includeFixed`, `includeKinematic`, `includeDynamic`, `includeTriggers`), compliant `FixedJointDesc` welds, and `DistanceJointDesc` in `Box3dPhysicsWorld`.
-
 ## 0.2.3
 
 * Require `scene` 0.5.0.
+* Implement `setBodyPose` and dynamic `recomputeMass` on collider removal and material updates in `Box3dPhysicsWorld`.
+* Support body-type and trigger filtering (`includeFixed`, `includeKinematic`, `includeDynamic`, `includeTriggers`) in `Box3dPhysicsWorld` queries.
+* Implement compliant `FixedJointDesc` welds and `DistanceJointDesc` joints in `Box3dPhysicsWorld`.
 * A `HeightFieldShape` cooks as a triangle mesh centered on its `size` footprint and split like the other backends, with any local pose. It was anchored at a corner with `scale` read as sample spacing.
 
 ## 0.2.2

@@ -1,12 +1,9 @@
 # Changelog
 
-## 0.6.0
+## 0.5.0
 
 - BREAKING: `DistanceJointDesc` adds a distance/spring/motor joint subclass to sealed `JointDesc` (exhaustive `switch` implementers must handle it).
 - `FixedJointDesc` adds optional compliant weld frequency and damping parameters (`linearHertz`, `angularHertz`, `linearDampingRatio`, `angularDampingRatio`).
-
-## 0.5.0
-
 - `.fscene` format version 6 stores right-handed coordinates (`-Z` forward). Versions 2 through 5 migrate on read: node transforms, bounds, light, joint, particle, physics, and character-controller vectors, prefab overrides of those properties, and the editor camera azimuth reflect across Z.
 - `GeometryResource`, `SkinSpec`, `AnimationSpec`, convex-hull, triangle-mesh, and heightfield collider shapes, and splat components carry `legacyLeftHanded` after migration so the realizer reflects their payloads. Revolute joint axes reflect as axial vectors, and generic joint limits and motors on `linearZ`, `angularX`, and `angularY` flip with their basis.
 - `splitTriangleMeshByGrid(legacyLeftHanded:)` bins and bounds vertices stored reflected across Z.
