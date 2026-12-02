@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
 import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -62,13 +63,47 @@ final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
   heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
 );
 
+/// Whether [traceWidth] x [traceHeight] is an exact 2x downsample of
+/// [fullWidth] x [fullHeight] (matching `DepthDownsampleFragment`).
+@internal
+bool ssrUsesExactHalfResolutionDepth({
+  required int fullWidth,
+  required int fullHeight,
+  required int traceWidth,
+  required int traceHeight,
+}) =>
+    (traceWidth != fullWidth || traceHeight != fullHeight) &&
+    traceWidth == halfResolutionDimension(fullWidth) &&
+    traceHeight == halfResolutionDimension(fullHeight);
+
+/// Maps trace-depth texture UV to full-res screen UV (`[sx, sy, ox, oy]`);
+/// shifts exact 2x `(2x, 2y)` subsamples by `-0.5 px`, else identity.
+@internal
+List<double> ssrTraceDepthUvMap({
+  required int fullWidth,
+  required int fullHeight,
+  required int traceWidth,
+  required int traceHeight,
+  required bool exactHalfRes,
+}) {
+  if (!exactHalfRes) {
+    return const <double>[1.0, 1.0, 0.0, 0.0];
+  }
+  return <double>[
+    2.0 * traceWidth / fullWidth,
+    2.0 * traceHeight / fullHeight,
+    -0.5 / fullWidth,
+    -0.5 / fullHeight,
+  ];
+}
+
 /// Adds screen-space reflections to the linear HDR scene color and
 /// republishes the result under [kSceneColorBlackboardKey].
 ///
 /// Two full-screen fragment draws, no compute: a trace at the (possibly
 /// reduced) reflection resolution that writes a reflection buffer
 /// (`flutter_scene_ssr.frag`), then a full-resolution composite that
-/// bilinear-upscales and blends it over the scene color
+/// edge-aware upscales and blends it over the scene color
 /// (`flutter_scene_ssr_composite.frag`).
 class SsrPass extends RenderGraphPass {
   SsrPass({
@@ -130,9 +165,16 @@ class SsrPass extends RenderGraphPass {
   // The shader's constant march-loop bound; user step counts clamp to this.
   static const int _maxStepCeiling = 256;
 
+  // Fixed `(2x, 2y)` subsample (`params.x = 0.0`) for DepthDownsampleFragment.
+  static final ByteData _fixedDownsampleInfo = ByteData.sublistView(
+    Float32List(4),
+  );
+
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
   static final gpu.Shader _copyShader = baseShaderLibrary['CopyFragment']!;
+  static final gpu.Shader _downsampleShader =
+      baseShaderLibrary['DepthDownsampleFragment']!;
   static final gpu.Shader _fragmentShader = baseShaderLibrary['SsrFragment']!;
   static final gpu.Shader _compositeShader =
       baseShaderLibrary['SsrCompositeFragment']!;
@@ -155,8 +197,8 @@ class SsrPass extends RenderGraphPass {
     final height = _dimensions.height.toInt();
 
     // The reflection is traced at a (possibly reduced) resolution and
-    // bilinear-upscaled by the composite, so the reflection layer scales
-    // cheaply while the scene image stays full resolution.
+    // joint-bilateral upscaled by the composite, so the reflection layer
+    // scales cheaply while preserving depth and material edges.
     final scale = _settings.resolutionScale.clamp(0.1, 1.0);
     final traceWidth = scaledResolutionDimension(width, scale);
     final traceHeight = scaledResolutionDimension(height, scale);
@@ -166,10 +208,19 @@ class SsrPass extends RenderGraphPass {
     // When tracing at reduced resolution, march and denoise against a
     // trace-resolution depth-normal texture so ray-march taps stay cache-warm
     // instead of thrashing the full-resolution RGBA32F prepass buffer. Reuse
-    // the occlusion pass's downsampled depth when its shape matches.
+    // SSAO's downsampled depth when its shape matches, or downsample exact
+    // half-res with DepthDownsampleFragment so the (2x, 2y) grid aligns.
+    final reducedResolution =
+        traceWidth != linearDepth.width || traceHeight != linearDepth.height;
+    final exactHalfRes = ssrUsesExactHalfResolutionDepth(
+      fullWidth: linearDepth.width,
+      fullHeight: linearDepth.height,
+      traceWidth: traceWidth,
+      traceHeight: traceHeight,
+    );
     var traceDepth = linearDepth;
     gpu.Texture? ownedTraceDepth;
-    if (traceWidth != linearDepth.width || traceHeight != linearDepth.height) {
+    if (reducedResolution) {
       final aoDepth = context.blackboard.get<gpu.Texture>(
         kSsaoDepthBlackboardKey,
       );
@@ -192,19 +243,41 @@ class SsrPass extends RenderGraphPass {
             gpu.ColorAttachment(texture: ownedTraceDepth),
           ),
         );
-        downPass.bindPipeline(resolvePipeline(_vertexShader, _copyShader));
         downPass.setColorBlendEnable(false);
         downPass.setCullMode(gpu.CullMode.none);
         bindVertexBufferCompat(downPass, _fullscreenQuad(), 6);
-        downPass.bindTexture(
-          _copyShader.cachedUniformSlot('source_texture'),
-          linearDepth,
-          sampler: _nearestClamp,
-        );
+        if (exactHalfRes) {
+          downPass.bindPipeline(
+            resolvePipeline(_vertexShader, _downsampleShader),
+          );
+          downPass.bindTexture(
+            _downsampleShader.cachedUniformSlot('source'),
+            linearDepth,
+            sampler: _nearestClamp,
+          );
+          downPass.bindUniform(
+            _downsampleShader.cachedUniformSlot('DownsampleInfo'),
+            context.transientsBuffer.emplace(_fixedDownsampleInfo),
+          );
+        } else {
+          downPass.bindPipeline(resolvePipeline(_vertexShader, _copyShader));
+          downPass.bindTexture(
+            _copyShader.cachedUniformSlot('source_texture'),
+            linearDepth,
+            sampler: _nearestClamp,
+          );
+        }
         drawCompat(downPass, 6);
         traceDepth = ownedTraceDepth;
       }
     }
+    final depthUv = ssrTraceDepthUvMap(
+      fullWidth: linearDepth.width,
+      fullHeight: linearDepth.height,
+      traceWidth: traceWidth,
+      traceHeight: traceHeight,
+      exactHalfRes: exactHalfRes,
+    );
 
     final reflection = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
@@ -225,10 +298,11 @@ class SsrPass extends RenderGraphPass {
     final startBias = maxDistance * 0.003;
     final debugView = _settings.debugView.index.toDouble();
 
+    final maxRoughness = _settings.maxRoughness.clamp(0.05, 1.0);
     // Trace: the viewport is the reduced trace resolution, so the pixel-space
     // march (stride, step budget) is measured in trace pixels.
     final projection = _projection;
-    final info = Float32List(28)
+    final info = Float32List(32)
       ..[0] = traceWidth.toDouble()
       ..[1] = traceHeight.toDouble()
       ..[2] = 1.0 / traceWidth
@@ -246,14 +320,18 @@ class SsrPass extends RenderGraphPass {
       ..[14] = _settings.blur
       ..[15] = _settings.stride
       ..[16] = _settings.distanceFadeStart
-      ..[17] = _settings.maxRoughness.clamp(0.05, 1.0)
+      ..[17] = maxRoughness
       ..[18] = _settings.stochastic ? 1.0 : 0.0
       ..[19] = _settings.ggxBias.clamp(0.0, 0.95)
       ..[20] = projection.offsetX
       ..[21] = projection.offsetY
       ..[22] = projection.orthographicFlag
       ..[23] = (_temporalNoiseFrame % 64).toDouble()
-      ..[24] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0;
+      ..[24] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0
+      ..[28] = depthUv[0]
+      ..[29] = depthUv[1]
+      ..[30] = depthUv[2]
+      ..[31] = depthUv[3];
 
     final tracePass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: reflection)),
@@ -313,8 +391,8 @@ class SsrPass extends RenderGraphPass {
       context.texturePool.releaseScoped(ownedTraceDepth);
     }
 
-    // Composite: bilinear-upscale the reflection and blend it over the
-    // full-resolution scene color.
+    // Composite: joint-bilateral upscale the reflection (or single-tap at full
+    // resolution) and blend it over the full-resolution scene color.
     final output = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
         width: width,
@@ -338,7 +416,7 @@ class SsrPass extends RenderGraphPass {
     final envForward = envXform != null
         ? envXform.transformed(_cameraForward)
         : _cameraForward;
-    final compositeInfo = Float32List(40 + _maxAreaLights * 16)
+    final compositeInfo = Float32List(44 + _maxAreaLights * 16)
       ..[0] = debugView
       ..[1] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0
       ..[2] = _environmentMap != null ? _environmentIntensity : 0.0
@@ -369,14 +447,17 @@ class SsrPass extends RenderGraphPass {
       ..[34] = _cameraUp.z
       ..[36] = _cameraForward.x
       ..[37] = _cameraForward.y
-      ..[38] = _cameraForward.z;
+      ..[38] = _cameraForward.z
+      ..[40] = reducedResolution ? 1.0 : 0.0
+      ..[41] = exactHalfRes ? 1.0 : 0.0
+      ..[42] = maxRoughness;
     var areaCount = 0;
     if (_settings.replaceEnvironmentSpecular) {
       for (final component in _rectAreaLights) {
         if (areaCount >= _maxAreaLights) break;
         final light = component.light;
         if (light.intensity <= 0.0) continue;
-        final base = 40 + areaCount * 16;
+        final base = 44 + areaCount * 16;
         final pos = component.worldPosition;
         final right = component.worldRight;
         final up = component.worldUp;
@@ -402,7 +483,7 @@ class SsrPass extends RenderGraphPass {
         if (areaCount >= _maxAreaLights) break;
         final light = component.light;
         if (light.intensity <= 0.0) continue;
-        final base = 40 + areaCount * 16;
+        final base = 44 + areaCount * 16;
         final pos = component.worldPosition;
         compositeInfo[base + 0] = pos.x;
         compositeInfo[base + 1] = pos.y;
