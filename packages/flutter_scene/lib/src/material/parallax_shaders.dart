@@ -1,14 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart'
-    show
-        ErrorDescription,
-        FlutterError,
-        FlutterErrorDetails,
-        debugPrint,
-        internal,
-        visibleForTesting;
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import '../generated_assets/generated_asset_lookup.dart';
 import '../generated_assets/generated_assets.dart';
@@ -47,7 +40,7 @@ bool materialFeatureCompiledOut(MaterialFeature feature) =>
 /// The parallax shader bundle's key in the generated tree, or null when
 /// nothing built it.
 @visibleForTesting
-Future<String?> resolveParallaxShaderBundleKey({AssetBundle? bundle}) async =>
+Future<String?> resolveParallaxShaderBundleKey({AssetSource? bundle}) async =>
     (await loadGeneratedAssetIndex(bundle)).resolveFirstKey(
       GeneratedAssetFamily.shaderBundle,
       'parallax',
@@ -117,16 +110,12 @@ void requestParallaxShaderLibrary() {
     (_) {},
     onError: (Object error, StackTrace stack) {
       _parallaxLoadFailed = true;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-          context: ErrorDescription(
+      reportEngineError(
+        error,
+        stack,
+        context:
             'while loading the parallax occlusion shaders. Materials that '
             'need them draw without parallax',
-          ),
-        ),
       );
     },
   );

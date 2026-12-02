@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// A coarse rendering budget the scene resolves its automatic settings
 /// against: which anti-aliasing `auto` picks, how many scene color captures
@@ -84,7 +83,7 @@ class RenderQualitySettings {
   /// The tier the platform starts at when [tier] is null.
   static RenderQualityTier get platformDefaultTier {
     if (kIsWeb) return RenderQualityTier.medium;
-    return defaultTargetPlatform == TargetPlatform.linux
+    return hostPlatform == HostPlatform.linux
         ? RenderQualityTier.medium
         : RenderQualityTier.high;
   }
@@ -101,9 +100,7 @@ bool automaticReceiverUsesSh(
   required bool platformDefault,
 }) {
   if (tier != RenderQualityTier.high) return true;
-  return platformDefault &&
-      !kIsWeb &&
-      defaultTargetPlatform == TargetPlatform.android;
+  return platformDefault && !kIsWeb && hostPlatform == HostPlatform.android;
 }
 
 /// Frame-period feedback for [RenderQualitySettings.adaptive]: a windowed

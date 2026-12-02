@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/node.dart';
 
 /// A unit of data or behavior attached to a [Node].

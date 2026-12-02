@@ -1,3 +1,4 @@
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -74,8 +75,8 @@ void main() {
       final bundle = _BytesAssetBundle({key: writeFsceneb(document)});
 
       try {
-        await loadScene('assets/shared', bundle: bundle);
-        await loadScene('assets/shared', bundle: bundle);
+        await loadScene('assets/shared', bundle: bundle.assetSource);
+        await loadScene('assets/shared', bundle: bundle.assetSource);
 
         expect(bundle.manifestLoads, 1);
       } finally {
@@ -96,7 +97,7 @@ void main() {
         final bundle = _BytesAssetBundle({keyA: writeFsceneb(docA)});
 
         try {
-          final nodeA = await loadScene('assets/a', bundle: bundle);
+          final nodeA = await loadScene('assets/a', bundle: bundle.assetSource);
           expect(nodeA.getChildByName('a'), isNotNull);
           expect(bundle.manifestLoads, 1);
 
@@ -104,7 +105,7 @@ void main() {
           bundle.clear();
           clearSceneTemplateCache();
 
-          final nodeB = await loadScene('assets/b', bundle: bundle);
+          final nodeB = await loadScene('assets/b', bundle: bundle.assetSource);
           expect(nodeB.getChildByName('b'), isNotNull);
           expect(bundle.manifestLoads, 2);
         } finally {
@@ -173,7 +174,7 @@ void main() {
       var reloads = 0;
       final root = await registry.loadScene(
         'assets/host',
-        bundle: bundle,
+        bundle: bundle.assetSource,
         onReload: (_) => reloads++,
       );
       final inst = root.getChildByName('inst')!;
@@ -249,7 +250,7 @@ void main() {
 
       final root = await registry.loadScene(
         'assets/stable_host',
-        bundle: bundle,
+        bundle: bundle.assetSource,
       );
       final detail = root.getChildByName('detail')!;
 
@@ -293,7 +294,7 @@ void main() {
 
     final root = await registry.loadScene(
       'assets/levels/host.fscene',
-      bundle: bundle,
+      bundle: bundle.assetSource,
     );
 
     expect(root.getChildByName('model'), isNotNull);
@@ -335,12 +336,12 @@ void main() {
 
         final root = await registry.loadScene(
           'assets/stream_host',
-          bundle: bundle,
+          bundle: bundle.assetSource,
         );
         final placeholder = root.getChildByName('spot')!;
         expect(placeholder.children, isEmpty);
 
-        await registry.loadSubtree(placeholder, bundle: bundle);
+        await registry.loadSubtree(placeholder, bundle: bundle.assetSource);
         expect(root.getChildByName('tree'), isNotNull);
 
         // Editing the streamed prefab re-streams the loaded subtree in place.
@@ -381,13 +382,16 @@ void main() {
         await expectLater(
           registry.loadScene(
             'assets/throwing',
-            bundle: bundle,
+            bundle: bundle.assetSource,
             registry: codecs,
           ),
           throwsA(isA<StateError>()),
         );
 
-        expect(await releaseScene('assets/throwing', bundle: bundle), isFalse);
+        expect(
+          await releaseScene('assets/throwing', bundle: bundle.assetSource),
+          isFalse,
+        );
         expect(sceneTemplateCacheCount(), 0);
       } finally {
         clearSceneTemplateCache();
@@ -407,7 +411,10 @@ void main() {
       final registry = await SceneRegistry.load(assetKeys: const [key]);
 
       try {
-        final root = await registry.loadScene('assets/retry', bundle: bundle);
+        final root = await registry.loadScene(
+          'assets/retry',
+          bundle: bundle.assetSource,
+        );
         expect(root.getChildByName('one'), isNotNull);
 
         // A hot reload replaces the cached template with the freshly re-read
@@ -423,7 +430,7 @@ void main() {
         bundle.failLoads = true;
         Object? error;
         try {
-          await registry.loadScene('assets/retry', bundle: bundle);
+          await registry.loadScene('assets/retry', bundle: bundle.assetSource);
         } catch (e) {
           error = e;
         }
@@ -433,7 +440,10 @@ void main() {
         // The read succeeds again, so the next load retries rather than
         // replaying the cached failure.
         bundle.failLoads = false;
-        final fresh = await registry.loadScene('assets/retry', bundle: bundle);
+        final fresh = await registry.loadScene(
+          'assets/retry',
+          bundle: bundle.assetSource,
+        );
         expect(fresh.getChildByName('two'), isNotNull);
       } finally {
         clearSceneTemplateCache();
@@ -452,16 +462,28 @@ void main() {
       final registry = await SceneRegistry.load(assetKeys: const [key]);
 
       try {
-        final first = registry.loadScene('assets/pending', bundle: bundle);
+        final first = registry.loadScene(
+          'assets/pending',
+          bundle: bundle.assetSource,
+        );
         await bundle.waitUntilSceneRead();
-        final second = registry.loadScene('assets/pending', bundle: bundle);
+        final second = registry.loadScene(
+          'assets/pending',
+          bundle: bundle.assetSource,
+        );
 
-        expect(await releaseScene('assets/pending', bundle: bundle), isFalse);
+        expect(
+          await releaseScene('assets/pending', bundle: bundle.assetSource),
+          isFalse,
+        );
         bundle.completeScene(writeFsceneb(document));
         await Future.wait([first, second]);
 
         expect(sceneTemplateCacheCount(), 1);
-        expect(await releaseScene('assets/pending', bundle: bundle), isTrue);
+        expect(
+          await releaseScene('assets/pending', bundle: bundle.assetSource),
+          isTrue,
+        );
       } finally {
         clearSceneTemplateCache();
       }
@@ -474,8 +496,14 @@ void main() {
       final bundle = _BytesAssetBundle({key: writeFsceneb(doc)});
       final registry = await SceneRegistry.load(assetKeys: const [key]);
 
-      final a = await registry.loadScene('assets/shared', bundle: bundle);
-      final b = await registry.loadScene('assets/shared', bundle: bundle);
+      final a = await registry.loadScene(
+        'assets/shared',
+        bundle: bundle.assetSource,
+      );
+      final b = await registry.loadScene(
+        'assets/shared',
+        bundle: bundle.assetSource,
+      );
 
       // Two independent instances of the same scene.
       expect(identical(a, b), isFalse);
@@ -501,7 +529,10 @@ void main() {
       final bundle = _BytesAssetBundle({key: named('one')});
       final registry = await SceneRegistry.load(assetKeys: const [key]);
 
-      final root = await registry.loadScene('assets/inval', bundle: bundle);
+      final root = await registry.loadScene(
+        'assets/inval',
+        bundle: bundle.assetSource,
+      );
       expect(root.getChildByName('one'), isNotNull);
 
       bundle.assets[key] = named('two');
@@ -510,7 +541,10 @@ void main() {
       expect(root.getChildByName('two'), isNotNull); // patched in place
 
       // A fresh load sees the edited content, not the stale template.
-      final fresh = await registry.loadScene('assets/inval', bundle: bundle);
+      final fresh = await registry.loadScene(
+        'assets/inval',
+        bundle: bundle.assetSource,
+      );
       expect(fresh.getChildByName('two'), isNotNull);
       expect(fresh.getChildByName('one'), isNull);
     });

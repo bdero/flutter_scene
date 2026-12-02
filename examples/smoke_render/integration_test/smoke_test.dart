@@ -600,12 +600,12 @@ void main() {
       RenderView(
         camera: built.left,
         externalTarget: target,
-        viewport: leftHalf,
+        viewport: leftHalf.toRect2D(),
       ),
       RenderView(
         camera: built.right,
         externalTarget: target,
-        viewport: rightHalf,
+        viewport: rightHalf.toRect2D(),
       ),
     ];
     // A few frames, so nothing still warming up is in the one compared.
@@ -643,8 +643,8 @@ void main() {
       scene.renderViewGroups(
         [
           RenderViewGroup([
-            RenderView(camera: built.left, viewport: leftHalf),
-            RenderView(camera: built.right, viewport: rightHalf),
+            RenderView(camera: built.left, viewport: leftHalf.toRect2D()),
+            RenderView(camera: built.right, viewport: rightHalf.toRect2D()),
           ]),
         ],
         Canvas(recorder),
@@ -688,7 +688,7 @@ void main() {
     final leasedSpent = leased!.isSpent;
     final surfaceImage = surface.currentImage;
     expect(surfaceImage, isNotNull, reason: 'the surface presented nothing');
-    final leasedPixels = await _rasterRgbaBytes(surfaceImage!);
+    final leasedPixels = await _rasterRgbaBytes((surfaceImage!) as ui.Image);
 
     // An eye filling a frame of its own takes the path with no copy.
     final eyeSurface = gpu_shim.gpuContext.createImageSurface(
@@ -706,7 +706,9 @@ void main() {
         ),
       ],
     );
-    final eyePixels = await _rasterRgbaBytes(eyeSurface.currentImage!);
+    final eyePixels = await _rasterRgbaBytes(
+      (eyeSurface.currentImage!) as ui.Image,
+    );
 
     // A call that throws hands the lease back unpresented.
     final abandoned = ExternalRenderTarget.surfaceFrame(
@@ -747,7 +749,7 @@ void main() {
     copyTextureToRegion(
       srgb,
       sampled,
-      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Rect2D.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
     );
     await FrameCompletion.afterSubmissions().whenGpuDone;
     final srgbSampled = await _rasterRgbaBytes(sampled.asImage());
@@ -757,7 +759,7 @@ void main() {
     final backed = texture(width, height);
     final backedTarget = ExternalRenderTarget.texture(
       backed,
-      backgroundColor: background,
+      backgroundColor: background.toRgba(),
     );
     await render(() => pair(backedTarget));
     final backedPixels = await _rasterRgbaBytes(backed.asImage());
@@ -1472,7 +1474,7 @@ void main() {
       scene.toneMapping = mode;
       final row = <String>[];
       for (final color in colors) {
-        material.setBaseColor(color);
+        material.setBaseColor(color.toRgba());
         final out = await render();
         final expected = (
           (color.r * 255).round(),

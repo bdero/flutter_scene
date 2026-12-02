@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint, internal, kDebugMode;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
@@ -80,7 +80,7 @@ ByteData packPostShadowInfo(
 /// w 1 when a velocity texture is bound).
 ByteData packPostCameraPrevInfo({
   required Camera camera,
-  required ui.Size dimensions,
+  required Size2D dimensions,
   required Matrix4 previousViewProjection,
   Vector2? currentJitterNdc,
   Vector2? previousJitterNdc,
@@ -444,7 +444,7 @@ typedef SubSceneRenderer =
       required RenderGraphContext graphContext,
       required gpu.Texture target,
       required Camera camera,
-      required ui.Size dimensions,
+      required Size2D dimensions,
       required int layerMask,
       Set<Node>? excludeNodes,
       Vector4? clearColor,
@@ -622,7 +622,7 @@ class RenderPassContext {
   final Camera camera;
 
   /// The render-target size in physical pixels.
-  final ui.Size dimensions;
+  final Size2D dimensions;
 
   // Null at [RenderStage.beforeScene], which has no color chain.
   final gpu.Texture? _destination;
@@ -972,7 +972,7 @@ class RenderPassContext {
           'lit_subscene_${_drawCounter++}',
           format: RenderTargetFormat.rgba16Float,
         );
-    final targetSize = ui.Size(
+    final targetSize = Size2D(
       resolvedTarget.width.toDouble(),
       resolvedTarget.height.toDouble(),
     );
@@ -1272,7 +1272,7 @@ class UserRenderGraphPass extends RenderGraphPass {
   UserRenderGraphPass({
     required CustomRenderPass pass,
     required Camera camera,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required gpu.Texture? destination,
     required RenderScene renderScene,
     required int viewLayerMask,
@@ -1298,7 +1298,7 @@ class UserRenderGraphPass extends RenderGraphPass {
 
   final CustomRenderPass _pass;
   final Camera _camera;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final gpu.Texture? _destination;
   final RenderScene _renderScene;
   final int _viewLayerMask;

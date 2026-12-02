@@ -1,9 +1,9 @@
 part of '_webgl.dart';
 
 /// A WebGL2-backed offscreen render target that can be snapshotted into a
-/// `ui.Image` for display by Flutter.
+/// `HostImage` for display by Flutter.
 ///
-/// Only exists to validate the WebGL2 -> ui.Image bridge on CanvasKit and
+/// Only exists to validate the WebGL2 -> HostImage bridge on CanvasKit and
 /// Skwasm. The surface API will likely change once that's confirmed.
 final class WebGlSurface extends Surface {
   WebGlSurface({required int width, required int height})
@@ -70,14 +70,14 @@ final class WebGlSurface extends Surface {
     _gl.clear(web.WebGL2RenderingContext.COLOR_BUFFER_BIT);
   }
 
-  /// Snapshot the current contents of the offscreen canvas into a `ui.Image`.
+  /// Snapshot the current contents of the offscreen canvas into a `HostImage`.
   ///
   /// When [transferOwnership] is true, the engine takes ownership of the
   /// underlying texture and can avoid an intermediate copy. The surface
   /// becomes unusable afterwards.
   @override
-  FutureOr<ui.Image> snapshot({bool transferOwnership = false}) {
-    return ui_web.createImageFromTextureSource(
+  FutureOr<HostImage> snapshot({bool transferOwnership = false}) {
+    return webHostImages.fromTextureSource(
       _canvas as JSAny,
       width: _width,
       height: _height,

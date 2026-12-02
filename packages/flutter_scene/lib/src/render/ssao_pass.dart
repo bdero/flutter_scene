@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
@@ -80,8 +80,8 @@ bool ambientOcclusionCarriesIndirectLight(AmbientOcclusionSettings settings) =>
     settings.visibilityBitmask &&
     settings.indirectLight > 0.0;
 
-ui.Size ambientOcclusionTargetSize(
-  ui.Size dimensions,
+Size2D ambientOcclusionTargetSize(
+  Size2D dimensions,
   AmbientOcclusionSettings settings,
 ) {
   if (!settings.halfResolution) {
@@ -134,7 +134,7 @@ final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
 /// algorithms.
 class SsaoPass extends RenderGraphPass {
   SsaoPass({
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required AmbientOcclusionSettings settings,
     required ProjectionParams projection,
     Vector3? contactDirectionView,
@@ -151,7 +151,7 @@ class SsaoPass extends RenderGraphPass {
        _ssgiReprojection = ssgiReprojection,
        _temporalNoiseFrame = temporalNoiseFrame;
 
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final AmbientOcclusionSettings _settings;
   final ProjectionParams _projection;
 
@@ -462,7 +462,7 @@ class SsaoPass extends RenderGraphPass {
 /// See `flutter_scene_ssao_blur.frag`.
 class SsaoBlurPass extends RenderGraphPass {
   SsaoBlurPass({
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required AmbientOcclusionSettings settings,
     bool orthographic = false,
     SvgfHistoryState? svgfState,
@@ -479,7 +479,7 @@ class SsaoBlurPass extends RenderGraphPass {
        _currentJitterNdc = currentJitterNdc,
        _previousJitterNdc = previousJitterNdc;
 
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final AmbientOcclusionSettings _settings;
 
   // Whether the depth is from an orthographic camera, where planes are
@@ -652,7 +652,7 @@ class SceneColorHistoryPass extends RenderGraphPass {
 
   /// Optional reduced resolution for the history texture (e.g. matching
   /// half-resolution SSGI). Defaults to the source scene color's size.
-  final ui.Size? targetSize;
+  final Size2D? targetSize;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;

@@ -128,7 +128,7 @@ class _HdrTabState extends State<HdrTab> {
       pass.clearBindings();
       cmd.submit();
 
-      final image = await gpu.presentTextureAsImage(resolveTex);
+      final image = await gpu.presentTextureAsImage(resolveTex) as ui.Image;
       if (!mounted) {
         image.dispose();
         return;

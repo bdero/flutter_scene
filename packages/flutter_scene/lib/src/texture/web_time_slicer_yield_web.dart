@@ -1,7 +1,7 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Yields to the browser scheduler between texture work slices.
 ///

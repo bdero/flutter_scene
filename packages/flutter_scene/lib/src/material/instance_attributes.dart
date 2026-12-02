@@ -3,7 +3,7 @@
 // `.fmat` sidecar. Values are supplied per instance through
 // `InstancedMesh.setInstanceAttribute`.
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';

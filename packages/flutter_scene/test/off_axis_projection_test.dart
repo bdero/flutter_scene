@@ -89,22 +89,34 @@ void main() {
       final ahead = camera.forward * 10.0;
       final right = camera.right;
       final up = camera.up;
-      final uvRight = camera.projectToScreenUv(ahead + right * 12.0, size)!;
-      final uvLeft = camera.projectToScreenUv(ahead - right * 4.0, size)!;
-      final uvTop = camera.projectToScreenUv(ahead + up * 3.0, size)!;
-      final uvBottom = camera.projectToScreenUv(ahead - up * 9.0, size)!;
+      final uvRight = camera.projectToScreenUv(
+        ahead + right * 12.0,
+        size.toSize2D(),
+      )!;
+      final uvLeft = camera.projectToScreenUv(
+        ahead - right * 4.0,
+        size.toSize2D(),
+      )!;
+      final uvTop = camera.projectToScreenUv(
+        ahead + up * 3.0,
+        size.toSize2D(),
+      )!;
+      final uvBottom = camera.projectToScreenUv(
+        ahead - up * 9.0,
+        size.toSize2D(),
+      )!;
       expect(uvRight.x, closeTo(1.0, 1e-6));
       expect(uvLeft.x, closeTo(0.0, 1e-6));
       expect(uvTop.y, closeTo(0.0, 1e-6));
       expect(uvBottom.y, closeTo(1.0, 1e-6));
       // The axis itself is a quarter of the way across and three quarters
       // down, not the centre.
-      final axis = camera.projectToScreenUv(ahead, size)!;
+      final axis = camera.projectToScreenUv(ahead, size.toSize2D())!;
       expect(axis.x, closeTo(0.4 / 1.6, 1e-6));
       expect(axis.y, closeTo(1.0 - 0.9 / 1.2, 1e-6));
       // Unprojecting the top-right screen corner returns a ray along the
       // frustum's top-right edge.
-      final ray = camera.screenPointToRay(const ui.Offset(200, 0), size);
+      final ray = camera.screenPointToRay(Vector2(200, 0), size.toSize2D());
       final dir = ray.direction.normalized();
       final depth = dir.dot(camera.forward);
       expect(dir.dot(right) / depth, closeTo(1.2, 1e-6));
@@ -195,7 +207,7 @@ void main() {
       const size = ui.Size(100, 100);
       final fitted = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: false,
         near: 2.0,
       )!;
@@ -204,7 +216,7 @@ void main() {
       expect(atFitted.z / atFitted.w, closeTo(0.0, 1e-6));
       final reversed = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: true,
       )!;
       final atNear = reversed.transform(Vector4(0, 0, 0.1, 1));
@@ -222,7 +234,7 @@ void main() {
         near: 0.1,
         far: 100,
       );
-      final params = ProjectionParams.of(projection, const ui.Size(1, 1));
+      final params = ProjectionParams.of(projection, const Size2D(1, 1));
       final fromMatrix = ProjectionParams.fromMatrix(
         projection.getProjectionMatrix(1.0),
       );

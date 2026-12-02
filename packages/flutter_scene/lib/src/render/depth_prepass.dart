@@ -1,14 +1,13 @@
 import 'dart:typed_data';
 import 'dart:math' as math;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/render/viewport_camera.dart';
 import 'package:flutter_scene/src/render/depth_raster.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:flutter_scene/src/mesh_draw.dart';
 import 'package:flutter_scene/src/render/instance_packing.dart';
 import 'package:flutter_scene/src/render/mesh_draw_selection.dart';
-
-import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/geometry/vertex_layout.dart'
     show VertexLayoutDescriptor;
@@ -73,7 +72,7 @@ class DepthPrepass extends RenderGraphPass {
   DepthPrepass({
     required Camera camera,
     required RenderScene renderScene,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required Vector3 cameraForward,
     required double farDepth,
     int layerMask = kRenderLayerAll,
@@ -117,7 +116,7 @@ class DepthPrepass extends RenderGraphPass {
 
   final Camera _camera;
   final RenderScene _renderScene;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final Vector3 _cameraForward;
   final double _farDepth;
   final int _layerMask;
@@ -685,7 +684,7 @@ class TranslucentDepthPatchPass extends RenderGraphPass {
 
     // Collect qualifying items before opening a render pass, so a scene with
     // no depth-carrying translucents pays only this walk.
-    final dimensions = ui.Size(
+    final dimensions = Size2D(
       linearDepth.width.toDouble(),
       linearDepth.height.toDouble(),
     );

@@ -1,11 +1,10 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show Color;
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/color_conversion.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/material.dart';
@@ -445,11 +444,11 @@ class MaterialParameters {
     _writeFloats(_slot(name, FmatType.mat4).offsetBytes, value.storage);
   }
 
-  /// Sets a vec4 parameter from a [Color]. If the parameter has a
+  /// Sets a vec4 parameter from a [Rgba]. If the parameter has a
   /// `source_color` hint, it is converted with [ColorToLinear.toLinearRgba]
   /// (sRGB-decoded, matching the shader's `SRGBToLinear`); alpha is written
   /// as-is.
-  void setColor(String name, Color color) {
+  void setColor(String name, Rgba color) {
     _overridden.add(name);
     _assigned[name] = color;
     final slot = _slot(name, FmatType.vec4);
@@ -526,13 +525,13 @@ class MaterialParameters {
   Matrix4 getMat4(String name) =>
       Matrix4.fromList(_readFloats(_slot(name, FmatType.mat4).offsetBytes, 16));
 
-  /// Effective value of a vec4 parameter as a [Color], the assigned value if
+  /// Effective value of a vec4 parameter as a [Rgba], the assigned value if
   /// set, otherwise the sidecar default. For a `source_color`-hinted
   /// parameter the rgb channels are sRGB-encoded back from the stored linear
   /// value, the inverse of [setColor]; alpha is read as-is. A non-source_color
   /// parameter reads its raw channels unencoded. Throws on an unknown name or
   /// wrong type.
-  Color getColor(String name) {
+  Rgba getColor(String name) {
     final slot = _slot(name, FmatType.vec4);
     final f = _readFloats(slot.offsetBytes, 4);
     var r = f[0], g = f[1], b = f[2];
@@ -541,7 +540,7 @@ class MaterialParameters {
       g = _linearToSrgb(g);
       b = _linearToSrgb(b);
     }
-    return Color.from(alpha: f[3], red: r, green: g, blue: b);
+    return Rgba(r, g, b, f[3]);
   }
 
   /// The texture bound to sampler [name], or null when unset. The engine
@@ -716,7 +715,7 @@ class MaterialParameters {
       setVec4(name, value);
       return;
     }
-    if (type == FmatType.vec4 && value is Color) {
+    if (type == FmatType.vec4 && value is Rgba) {
       setColor(name, value);
       return;
     }

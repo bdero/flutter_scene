@@ -374,7 +374,10 @@ class _ExampleShapesState extends State<ExampleShapes> {
   void _spawnAt(Offset screenPosition) {
     final camera = _camera;
     if (camera == null || _viewSize.isEmpty) return;
-    final ray = camera.screenPointToRay(screenPosition, _viewSize);
+    final ray = camera.screenPointToRay(
+      screenPosition.toVector2(),
+      _viewSize.toSize2D(),
+    );
     final hit = scene.raycast(ray);
     final target = hit?.worldPoint ?? _intersectGround(ray);
     if (target == null) return;

@@ -5,6 +5,7 @@
 /// what actually went wrong.
 library;
 
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
@@ -30,7 +31,10 @@ void main() {
   test('an unresolvable bundle key reports the missing-bundle cause', () async {
     // The resolution the loader runs first: with nothing built, there is no
     // key to load, which is what produces the failure the getter now names.
-    expect(await resolveBaseShaderBundleKey(bundle: _EmptyBundle()), isNull);
+    expect(
+      await resolveBaseShaderBundleKey(bundle: _EmptyBundle().assetSource),
+      isNull,
+    );
   });
 
   test('a failed load reports, and the getter names why', () async {
@@ -41,7 +45,7 @@ void main() {
     addTearDown(debugResetBaseShaderLibrary);
 
     await expectLater(
-      loadBaseShaderLibrary(bundle: _EmptyBundle()),
+      loadBaseShaderLibrary(bundle: _EmptyBundle().assetSource),
       throwsA(isA<Object>()),
     );
 

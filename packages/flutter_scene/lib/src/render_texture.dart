@@ -1,6 +1,6 @@
-import 'dart:ui' as ui;
-
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/listenable.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 import 'package:flutter_scene/src/material/environment.dart';
@@ -128,7 +128,7 @@ class RenderTextureSampling {
 /// (including the target sampling itself, a mirror facing a mirror)
 /// samples the previous frame instead of forming a feedback loop.
 /// {@category Rendering}
-class RenderTexture extends ChangeNotifier implements TextureSource {
+class RenderTexture extends SceneNotifier implements TextureSource {
   /// Creates a render target of [width] x [height] physical pixels.
   RenderTexture({
     required int width,
@@ -138,7 +138,7 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
     this.linearColor = false,
     this.generateMipmaps = false,
   }) : assert(width > 0 && height > 0, 'RenderTexture size must be positive'),
-       _size = ui.Size(width.toDouble(), height.toDouble());
+       _size = Size2D(width.toDouble(), height.toDouble());
 
   @override
   gpu.Texture? get sampledTexture => texture;
@@ -151,7 +151,7 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
   // machinery (and frames-in-flight depth) backing the screen swapchain.
   final Surface _surface = Surface();
 
-  ui.Size _size;
+  Size2D _size;
 
   /// When this target re-renders. See [RenderTextureUpdate].
   RenderTextureUpdate update;
@@ -198,7 +198,7 @@ class RenderTexture extends ChangeNotifier implements TextureSource {
   /// regardless of policy so the target is never displayed stale-sized.
   void resize(int width, int height) {
     assert(width > 0 && height > 0, 'RenderTexture size must be positive');
-    final newSize = ui.Size(width.toDouble(), height.toDouble());
+    final newSize = Size2D(width.toDouble(), height.toDouble());
     if (newSize == _size) {
       return;
     }

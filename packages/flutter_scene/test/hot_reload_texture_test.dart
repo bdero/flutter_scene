@@ -1,3 +1,4 @@
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
@@ -18,7 +19,7 @@ void main() {
     HotReloadCoordinator.instance.registerTexture(
       source,
       assetKey: fstex,
-      bundle: bundle,
+      bundle: bundle.assetSource,
       resolveAssetKey: () async => resolved,
       onReload: (key) async => reloads.add(key),
     );

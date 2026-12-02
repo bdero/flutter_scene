@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/components/directional_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -87,7 +87,7 @@ class IrradianceFieldBakeStepper {
     required void Function({
       required RenderView view,
       required gpu.Texture outputColor,
-      required ui.Size pixelSize,
+      required Size2D pixelSize,
       required TransientTexturePool pool,
       required EnvironmentMap environmentMap,
       required TransientWriter transientsBuffer,
@@ -123,7 +123,7 @@ class IrradianceFieldBakeStepper {
   final void Function({
     required RenderView view,
     required gpu.Texture outputColor,
-    required ui.Size pixelSize,
+    required Size2D pixelSize,
     required TransientTexturePool pool,
     required EnvironmentMap environmentMap,
     required TransientWriter transientsBuffer,
@@ -161,7 +161,7 @@ class IrradianceFieldBakeStepper {
 
     final end = math.min(_totalProbes, _currentProbe + probesPerStep);
     final fov = 2.0 * math.atan(1.0 / cubeFaceOverscan(faceResolution));
-    final size = ui.Size(faceResolution.toDouble(), faceResolution.toDouble());
+    final size = Size2D(faceResolution.toDouble(), faceResolution.toDouble());
 
     for (var i = _currentProbe; i < end; i++) {
       final slotZ =

@@ -5,6 +5,7 @@
 @TestOn('vm')
 library;
 
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -67,8 +68,8 @@ void main() {
         _entry(GeneratedAssetFamily.scene, 'assets/level', '.fsceneb'),
       ]),
     });
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final registry = await SceneRegistry.load(bundle: bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final registry = await SceneRegistry.load(bundle: bundle.assetSource);
     expect(
       registry.resolveKey('assets/level.glb'),
       _treeKey(GeneratedAssetFamily.scene, 'assets/level', '.fsceneb'),
@@ -90,15 +91,15 @@ void main() {
       },
       extraKeys: const [dataAssetKey],
     );
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final registry = await SceneRegistry.load(bundle: bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final registry = await SceneRegistry.load(bundle: bundle.assetSource);
     expect(registry.resolveKey('assets/level.glb'), dataAssetKey);
   });
 
   test('a missing scene names the setup step', () async {
     final bundle = _TreeBundle({_manifestKey: _manifest([])});
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final registry = await SceneRegistry.load(bundle: bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final registry = await SceneRegistry.load(bundle: bundle.assetSource);
     expect(
       () => registry.resolveKey('assets/level.glb'),
       throwsA(
@@ -120,8 +121,8 @@ void main() {
         _entry(GeneratedAssetFamily.texture, 'assets/grid', '.fstex'),
       ]),
     });
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final registry = await TextureRegistry.load(bundle: bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final registry = await TextureRegistry.load(bundle: bundle.assetSource);
     expect(
       registry.resolveKey('assets/grid.png'),
       _treeKey(GeneratedAssetFamily.texture, 'assets/grid', '.fstex'),
@@ -169,8 +170,10 @@ void main() {
         },
       }),
     });
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final registry = await FmatMaterialRegistry.load(bundle: bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final registry = await FmatMaterialRegistry.load(
+      bundle: bundle.assetSource,
+    );
     final resolution = registry.resolve('assets/toon.fmat');
     expect(resolution.entry.entryName, 'Toon');
     expect(
@@ -185,8 +188,8 @@ void main() {
 
   test('an empty index resolves nothing and reads no manifest', () async {
     final bundle = _TreeBundle(const {});
-    addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-    final index = await loadGeneratedAssetIndex(bundle);
+    addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+    final index = await loadGeneratedAssetIndex(bundle.assetSource);
     expect(index.isEmpty, isTrue);
     expect(index.resolveKey(GeneratedAssetFamily.scene, 'anything'), isNull);
   });

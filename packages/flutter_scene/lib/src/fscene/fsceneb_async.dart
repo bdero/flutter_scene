@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:scene/scene.dart';
 
 /// Parses a `.fsceneb` container from [bytes] on a background isolate.

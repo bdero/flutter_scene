@@ -55,6 +55,9 @@ dependencies:
   # 0.4.5 includes the DataAssets shader-bundle mode used by the new
   # zero-manifest .fmat workflow.
   flutter_gpu_shaders: ^0.5.1
+  # The web registrant that installs Flutter as the engine's host at startup.
+  flutter_web_plugins:
+    sdk: flutter
   hooks: ^2.0.0
   # Offline glTF texture decoding (build hook), and runtime OpenEXR decoding
   # for HDR environment maps. WASM-safe (no dart:io/dart:html on its web graph).
@@ -76,6 +79,28 @@ dev_dependencies:
   test: ^1.25.15
 
 flutter:
+  # A Dart-only plugin, so Flutter's registrant installs the engine's host
+  # before main and an app needs no startup call.
+  plugin:
+    platforms:
+      android:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      ios:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      linux:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      macos:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      windows:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      web:
+        pluginClass: FlutterSceneWeb
+        fileName: src/flutter/flutter_host_web.dart
   assets:
     # A bundled sample environment, loadable via EnvironmentMap.fromAssets.
     # (The zero-config default is the procedural EnvironmentMap.studio().)

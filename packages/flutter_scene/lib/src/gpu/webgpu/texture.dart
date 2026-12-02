@@ -239,5 +239,5 @@ final class _WebGpuTexture extends Texture {
   }
 
   @override
-  ui.Image asImage() => _textureToImageSync(this);
+  HostImage asHostImage() => _textureToImageSync(this);
 }

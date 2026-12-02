@@ -29,6 +29,7 @@ export 'src/gpu/external_targets.dart'
         textureToPlatformImage,
         wrapExternalColorTarget;
 
+export 'src/flutter/texture_images.dart' show ImageSurfaceImage, TextureAsImage;
 export 'src/gpu/gpu.dart'
     show
         Shader,

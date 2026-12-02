@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
 import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -107,7 +107,7 @@ List<double> ssrTraceDepthUvMap({
 /// (`flutter_scene_ssr_composite.frag`).
 class SsrPass extends RenderGraphPass {
   SsrPass({
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required ScreenSpaceReflectionsSettings settings,
     required ProjectionParams projection,
     EnvironmentMap? environmentMap,
@@ -142,7 +142,7 @@ class SsrPass extends RenderGraphPass {
        _currentJitterNdc = currentJitterNdc,
        _previousJitterNdc = previousJitterNdc;
 
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final ScreenSpaceReflectionsSettings _settings;
   final ProjectionParams _projection;
   final EnvironmentMap? _environmentMap;

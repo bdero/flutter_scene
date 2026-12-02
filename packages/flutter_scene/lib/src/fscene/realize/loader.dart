@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
 import 'package:flutter_scene/src/fscene/fsceneb_async.dart';
@@ -27,9 +27,9 @@ Node loadFsceneString(String source, {FsceneComponentRegistry? registry}) =>
 Future<Node> loadFsceneAsset(
   String assetPath, {
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
-  final source = await (bundle ?? rootBundle).loadString(assetPath);
+  final source = await (bundle ?? defaultAssetSource).loadString(assetPath);
   return realizeSceneAsync(
     readFscene(source),
     registry: registry,
@@ -49,14 +49,14 @@ Node loadFscenebBytes(Uint8List bytes, {FsceneComponentRegistry? registry}) =>
 
 /// Parses a `.fsceneb` container from [bytes] and realizes it, first loading
 /// any external assets, encoded image payloads, and `fmat` materials it
-/// references (from [bundle], default `rootBundle`).
+/// references (from [bundle], default `defaultAssetSource`).
 ///
 /// The container is parsed on a background isolate ([readFscenebAsync]), so a
 /// large scene does not stall the caller's frames while it inflates.
 Future<Node> loadFscenebBytesAsync(
   Uint8List bytes, {
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async => realizeSceneAsync(
   await readFscenebAsync(bytes),
   registry: registry,
@@ -71,9 +71,9 @@ Future<Node> loadFscenebBytesAsync(
 Future<Node> loadFscenebAsset(
   String assetPath, {
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
-  final resolvedBundle = bundle ?? rootBundle;
+  final resolvedBundle = bundle ?? defaultAssetSource;
   final data = await resolvedBundle.load(assetPath);
   return loadFscenebBytesAsync(
     data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),

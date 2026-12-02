@@ -144,7 +144,7 @@ class _MeshTabState extends State<MeshTab> {
       pass.clearBindings();
       cmd.submit();
 
-      final image = await gpu.presentTextureAsImage(colorTex);
+      final image = await gpu.presentTextureAsImage(colorTex) as ui.Image;
       if (!mounted) {
         image.dispose();
         return;

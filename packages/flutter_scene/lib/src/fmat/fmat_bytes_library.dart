@@ -8,7 +8,8 @@
 /// bundles.
 library;
 
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
     show radianceCubeEntryName, sidecarSamplesEnvironment;
 import 'package:flutter_scene/src/fmat/material_registry.dart';

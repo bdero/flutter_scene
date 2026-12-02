@@ -449,17 +449,17 @@ final class WebGlContext extends GpuContext {
     });
   }
 
-  /// Snapshot the underlying `OffscreenCanvas` into a `ui.Image` for display
+  /// Snapshot the underlying `OffscreenCanvas` into a `HostImage` for display
   /// in a Flutter widget. The canvas is resized if [width] / [height] differ
   /// from its current dimensions. Web-specific addition; not in flutter_gpu.
-  Future<ui.Image> snapshot({
+  Future<HostImage> snapshot({
     required int width,
     required int height,
     bool transferOwnership = false,
   }) async {
     if (_canvas.width != width) _canvas.width = width;
     if (_canvas.height != height) _canvas.height = height;
-    return await ui_web.createImageFromTextureSource(
+    return await webHostImages.fromTextureSource(
       _canvas as JSAny,
       width: width,
       height: height,
@@ -523,31 +523,26 @@ final class WebGlContext extends GpuContext {
     return _canvas.transferToImageBitmap();
   }
 
-  /// Synchronously snapshot [texture] into a `ui.Image`. Blits to the
+  /// Synchronously snapshot [texture] into a `HostImage`. Blits to the
   /// OffscreenCanvas, transfers the canvas content out as an ImageBitmap,
   /// and wraps it. `transferToImageBitmap` and `createImageFromImageBitmap`
   /// are both synchronous on CanvasKit and Skwasm, so this works inside a
   /// synchronous paint callback - which is what flutter_scene's
-  /// `Texture.asImage()` -> `canvas.drawImageRect` path needs.
-  ui.Image snapshotTextureSync(Texture texture) {
+  /// `Texture.asHostImage()` -> `canvas.drawImageRect` path needs.
+  HostImage snapshotTextureSync(Texture texture) {
     _blitTextureToCanvas(texture);
     final bitmap = _canvas.transferToImageBitmap();
-    final result = ui_web.createImageFromImageBitmap(bitmap as JSAny);
-    if (result is ui.Image) return result;
-    throw StateError(
-      'createImageFromImageBitmap returned a Future; expected a synchronous '
-      'ui.Image on this renderer.',
-    );
+    return webHostImages.fromImageBitmap(bitmap);
   }
 
-  /// Blit [texture] onto the OffscreenCanvas and return it as a `ui.Image`
+  /// Blit [texture] onto the OffscreenCanvas and return it as a `HostImage`
   /// via `createImageFromTextureSource` (async copy path).
-  Future<ui.Image> _presentTextureAsImage(
+  Future<HostImage> _presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,
   }) async {
     _blitTextureToCanvas(texture);
-    return ui_web.createImageFromTextureSource(
+    return await webHostImages.fromTextureSource(
       _canvas as JSAny,
       width: texture.width,
       height: texture.height,
@@ -560,12 +555,12 @@ final class WebGlContext extends GpuContext {
 final WebGlContext webGlContext = WebGlContext._createDefault();
 
 /// Blit [texture]'s contents onto the GpuContext's `OffscreenCanvas` and
-/// return it as a `ui.Image` for display in a Flutter widget. Web-only;
+/// return it as a `HostImage` for display in a Flutter widget. Web-only;
 /// throws on native backends.
 ///
 /// Bridge helper between offscreen-rendered Textures and Flutter widgets
 /// until the swapchain / on-screen presentation story lands in Phase 5.
-Future<ui.Image> _presentTextureAsImage(
+Future<HostImage> _presentTextureAsImage(
   Texture texture, {
   bool transferOwnership = false,
 }) => webGlContext._presentTextureAsImage(

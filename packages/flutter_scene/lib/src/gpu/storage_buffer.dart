@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 /// A typed, GPU-resident storage buffer for compute shaders and zero-copy

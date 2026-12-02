@@ -1499,7 +1499,7 @@ class EditorController extends ChangeNotifier {
             red: color.r,
             green: color.g,
             blue: color.b,
-          ),
+          ).toRgba(),
         );
       } else if (raw is num) {
         material.parameters[key] = raw;
@@ -2544,7 +2544,7 @@ class EditorController extends ChangeNotifier {
       final registry = await _diskFmatRegistryCache.putIfAbsent(
         indexFile.path,
         () => FmatMaterialRegistry.load(
-          bundle: _DiskAssetBundle({
+          bundle: (_DiskAssetBundle({
             indexKey: indexFile,
             shaderKey: File(
               '${outputDirectory.path}${Platform.pathSeparator}'
@@ -2554,7 +2554,7 @@ class EditorController extends ChangeNotifier {
               '${outputDirectory.path}${Platform.pathSeparator}'
               '$bundleName.fmat.json',
             ),
-          }),
+          })).assetSource,
           assetKeys: [indexKey],
         ),
       );

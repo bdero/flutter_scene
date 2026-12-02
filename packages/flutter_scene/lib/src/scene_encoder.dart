@@ -1,10 +1,9 @@
 import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show debugPrint, internal, kDebugMode, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
     show applyMaterialBlendState;
@@ -177,8 +176,8 @@ base class _TranslucentRecord {
   // this draw so skinned items sharing one geometry keep their own skeleton.
   late gpu.Texture? jointsTexture;
   late int jointsTextureWidth;
-  ui.Rect? screenBounds;
-  ui.Rect? sceneColorSampleBounds;
+  Rect2D? screenBounds;
+  Rect2D? sceneColorSampleBounds;
 
   void reset(
     RenderItem item,
@@ -231,10 +230,10 @@ const int maxSceneColorCaptureBatches = 8;
 base class _ScreenCoverage {
   _ScreenCoverage(this.viewport);
 
-  final ui.Size viewport;
+  final Size2D viewport;
   final Uint32List _rows = Uint32List(_transmissionCoverageRows);
 
-  bool overlaps(ui.Rect bounds) {
+  bool overlaps(Rect2D bounds) {
     final cells = _cells(bounds);
     final mask = _columnMask(cells.left, cells.right);
     for (var row = cells.top; row <= cells.bottom; row++) {
@@ -243,7 +242,7 @@ base class _ScreenCoverage {
     return false;
   }
 
-  void add(ui.Rect bounds) {
+  void add(Rect2D bounds) {
     final cells = _cells(bounds);
     final left = cells.left > 0 ? cells.left - 1 : 0;
     final right = cells.right + 1 < _transmissionCoverageColumns
@@ -259,7 +258,7 @@ base class _ScreenCoverage {
     }
   }
 
-  ({int left, int top, int right, int bottom}) _cells(ui.Rect bounds) {
+  ({int left, int top, int right, int bottom}) _cells(Rect2D bounds) {
     if (viewport.isEmpty || !bounds.isFinite || bounds.isEmpty) {
       return (
         left: 0,
@@ -296,10 +295,10 @@ base class _ScreenCoverage {
 int _sceneColorBatchEnd<T>(
   List<T> records,
   int cursor,
-  ui.Size viewport, {
+  Size2D viewport, {
   required bool Function(T record) readsSceneColor,
-  required ui.Rect Function(T record) outputBounds,
-  required ui.Rect Function(T record) sampleBounds,
+  required Rect2D Function(T record) outputBounds,
+  required Rect2D Function(T record) sampleBounds,
 }) {
   final coverage = _ScreenCoverage(viewport);
   var end = cursor;
@@ -319,8 +318,8 @@ int _sceneColorBatchEnd<T>(
 /// Counts accumulated scene-color captures for sorted translucent draws.
 @visibleForTesting
 int sceneColorCaptureBatchCount(
-  List<({ui.Rect bounds, bool readsSceneColor})> records,
-  ui.Size viewport,
+  List<({Rect2D bounds, bool readsSceneColor})> records,
+  Size2D viewport,
 ) {
   var cursor = 0;
   var batches = 0;
@@ -350,7 +349,7 @@ int sceneColorCaptureBatchCount(
 /// single-threaded, so a frame-scoped module value is safe.
 /// TODO(splats): thread the viewport through `Geometry.bind` instead once
 /// another consumer appears.
-ui.Size currentSceneEncoderViewport = ui.Size.zero;
+Size2D currentSceneEncoderViewport = Size2D.zero;
 
 /// Computes the view-axis depth used to order deferred scene draws.
 @visibleForTesting
@@ -861,7 +860,7 @@ base class SceneEncoder {
 
   // Whether this encodes a screen view's camera, for [MeshDrawSelector]s.
   final bool _primaryView;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final Lighting _lighting;
   final int _layerMask;
   // The frame's surface debug view state, or null when none is active.
@@ -2457,23 +2456,23 @@ base class SceneEncoder {
   int _translucentSortMicros = 0;
   int _translucentEncodeMicros = 0;
 
-  ui.Rect _screenBoundsOf(_TranslucentRecord record) {
+  Rect2D _screenBoundsOf(_TranslucentRecord record) {
     final cached = record.screenBounds;
     if (cached != null) return cached;
     final bounds = record.item.worldBounds;
     if (bounds == null || _dimensions.isEmpty || record.item.lod != null) {
-      return record.screenBounds = ui.Offset.zero & _dimensions;
+      return record.screenBounds = _dimensions.asRect();
     }
     return record.screenBounds = _projectBounds(bounds);
   }
 
-  ui.Rect _sceneColorSampleBoundsOf(_TranslucentRecord record) {
+  Rect2D _sceneColorSampleBoundsOf(_TranslucentRecord record) {
     final cached = record.sceneColorSampleBounds;
     if (cached != null) return cached;
     final expansion = record.material.sceneColorSampleBoundsExpansion;
     final bounds = record.item.worldBounds;
     if (expansion == null || bounds == null || record.item.lod != null) {
-      return record.sceneColorSampleBounds = ui.Offset.zero & _dimensions;
+      return record.sceneColorSampleBounds = _dimensions.asRect();
     }
     var projected = _screenBoundsOf(record);
     if (expansion > 0) {
@@ -2507,12 +2506,12 @@ base class SceneEncoder {
       final filterRadius = 4.0 * math.pow(2.0, lod.ceil()).toDouble();
       projected = projected.inflate(filterRadius);
     }
-    final viewport = ui.Offset.zero & _dimensions;
+    final viewport = _dimensions.asRect();
     return record.sceneColorSampleBounds = projected.intersect(viewport);
   }
 
-  ui.Rect _projectBounds(Aabb3 bounds) {
-    if (_dimensions.isEmpty) return ui.Offset.zero & _dimensions;
+  Rect2D _projectBounds(Aabb3 bounds) {
+    if (_dimensions.isEmpty) return _dimensions.asRect();
 
     final min = bounds.min;
     final max = bounds.max;
@@ -2542,9 +2541,9 @@ base class SceneEncoder {
       if (x > right) right = x;
       if (y > bottom) bottom = y;
     }
-    final viewport = ui.Offset.zero & _dimensions;
+    final viewport = _dimensions.asRect();
     if (!anyInFront || anyBehind) return viewport;
-    return ui.Rect.fromLTRB(
+    return Rect2D.fromLTRB(
       left.clamp(0.0, _dimensions.width),
       top.clamp(0.0, _dimensions.height),
       right.clamp(0.0, _dimensions.width),

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show Color, ColorSpace;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 // TODO(color-inputs): only the material base/emissive colors, the lights in
@@ -43,4 +44,27 @@ double _decode(double v) {
   if (v <= 0.0) return 0.0;
   if (v <= 0.04045) return v / 12.92;
   return math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+}
+
+/// The engine's color type from a Flutter [Color].
+/// {@category Materials}
+extension ColorToRgba on Color {
+  /// This color as the engine's [Rgba], in sRGB primaries.
+  Rgba toRgba() {
+    final c = _inSrgbPrimaries(this);
+    return Rgba(c.r, c.g, c.b, c.a);
+  }
+}
+
+/// A Flutter [Color] from the engine's color type.
+/// {@category Materials}
+extension RgbaToColor on Rgba {
+  /// This color as a Flutter [Color].
+  Color toColor() => Color.from(
+    alpha: a,
+    red: r,
+    green: g,
+    blue: b,
+    colorSpace: ColorSpace.extendedSRGB,
+  );
 }

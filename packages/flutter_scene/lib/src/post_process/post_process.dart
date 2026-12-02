@@ -1,8 +1,6 @@
-import 'dart:ui' show Color;
-
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/color_conversion.dart';
 import 'package:flutter_scene/src/post_process/color_lut.dart';
 import 'package:flutter_scene/src/post_process/post_effect.dart';
 
@@ -13,7 +11,7 @@ import 'package:flutter_scene/src/post_process/post_effect.dart';
 /// and adjust its fields to change the final image.
 /// {@category Rendering}
 class PostProcessSettings {
-  /// Color grading applied to the linear HDR scene color before tone
+  /// Rgba grading applied to the linear HDR scene color before tone
   /// mapping.
   final ColorGradingSettings colorGrading = ColorGradingSettings();
 
@@ -59,7 +57,7 @@ enum ColorGradingSpace {
   srgb,
 }
 
-/// Color grading applied either to linear/log HDR color before tone mapping or
+/// Rgba grading applied either to linear/log HDR color before tone mapping or
 /// to display-referred sRGB color after tone mapping (see [workingSpace]), with
 /// optional post-tonemap split toning.
 ///
@@ -84,7 +82,7 @@ class ColorGradingSettings {
   /// and log working spaces and `0.5` in [ColorGradingSpace.srgb].
   double? contrastPivot;
 
-  /// Color saturation. `1.0` is neutral, `0.0` is grayscale, higher
+  /// Rgba saturation. `1.0` is neutral, `0.0` is grayscale, higher
   /// values are more saturated.
   double saturation = 1.0;
 
@@ -190,8 +188,8 @@ class VignetteSettings {
   /// Linear RGB edge tint color. `(0, 0, 0)` (black) darkens the edges.
   Vector3 color = Vector3.zero();
 
-  /// Sets [color] from a Flutter [Color], decoding it from sRGB to linear.
-  void setColor(Color value) => color = value.toLinearRgb();
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB to linear.
+  void setColor(Rgba value) => color = value.toLinearRgb();
 }
 
 /// Adds animated noise over the final image, after tone mapping.

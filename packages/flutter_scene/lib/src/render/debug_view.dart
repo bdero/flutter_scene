@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/generated_assets/generated_assets.dart'
     show debugViewsEntrySuffix;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;

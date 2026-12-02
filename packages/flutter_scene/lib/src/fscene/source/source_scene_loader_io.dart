@@ -3,8 +3,9 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
 
@@ -61,8 +62,8 @@ final class SceneSourceLoader {
   final String root;
 
   /// Serves project-relative keys from files under [root], delegating
-  /// anything else (bundled DataAssets, the asset manifest) to [rootBundle].
-  final AssetBundle bundle;
+  /// anything else (bundled DataAssets, the asset manifest) to [defaultAssetSource].
+  final AssetSource bundle;
 
   /// Resolves a `loadScene` source path to a project-relative document key,
   /// or null when no source file exists under the root.
@@ -373,7 +374,7 @@ String _normalizeKey(String path) => path.replaceAll('\\', '/');
 /// bundle for everything else (DataAssets, `AssetManifest.bin`). Byte loads
 /// are never cached, so hot-reload re-reads see the changed file, and
 /// file-backed keys fingerprint by stat so change scans never read them.
-final class _SourceOverlayBundle extends CachingAssetBundle
+final class _SourceOverlayBundle extends AssetSource
     implements FingerprintedAssetBundle {
   _SourceOverlayBundle(this.root);
 
@@ -385,7 +386,7 @@ final class _SourceOverlayBundle extends CachingAssetBundle
     if (await file.exists()) {
       return ByteData.sublistView(await file.readAsBytes());
     }
-    return rootBundle.load(key);
+    return defaultAssetSource.load(key);
   }
 
   @override
@@ -396,8 +397,8 @@ final class _SourceOverlayBundle extends CachingAssetBundle
   }
 
   @override
-  void evict(String key) {
-    super.evict(key);
-    rootBundle.evict(key);
-  }
+  void evict(String key) => defaultAssetSource.evict(key);
+
+  @override
+  Future<List<String>?> listKeys() => defaultAssetSource.listKeys();
 }

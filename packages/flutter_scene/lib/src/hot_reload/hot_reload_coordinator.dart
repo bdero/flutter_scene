@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/listenable.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/schema.dart' show encodeComponentSchemas;
 
@@ -91,7 +92,7 @@ class HotReloadCoordinator {
 
   /// Notifies after each refresh pass so mounted `SceneView`s repaint (an
   /// extension-driven refresh has no reassemble to do it).
-  Listenable get assetsRefreshed => _assetsRefreshed;
+  SceneListenable get assetsRefreshed => _assetsRefreshed;
   final _RefreshNotifier _assetsRefreshed = _RefreshNotifier();
 
   final List<_MaterialRegistration> _materials = <_MaterialRegistration>[];
@@ -129,7 +130,11 @@ class HotReloadCoordinator {
         entryName,
       ),
     );
-    _seedBytesHash(shaderBundleAssetKey, rootBundle, _shaderBundleHashes);
+    _seedBytesHash(
+      shaderBundleAssetKey,
+      defaultAssetSource,
+      _shaderBundleHashes,
+    );
     _seedSidecarHash(sidecarAssetKey);
   }
 
@@ -144,12 +149,12 @@ class HotReloadCoordinator {
   /// ([assetKey] plus any referenced prefab `.fsceneb`s); the caller may
   /// mutate it in place as references change across reloads. Defaults to just
   /// [assetKey]. [bundle] is the bundle the keys load from (default
-  /// [rootBundle]).
+  /// [defaultAssetSource]).
   void registerScene(
     Node root, {
     required String assetKey,
     Set<String>? dependencies,
-    AssetBundle? bundle,
+    AssetSource? bundle,
     required Future<void> Function() onReload,
   }) {
     if (!kDebugMode) return;
@@ -159,12 +164,12 @@ class HotReloadCoordinator {
         WeakReference<Node>(root),
         assetKey,
         keys,
-        bundle ?? rootBundle,
+        bundle ?? defaultAssetSource,
         onReload,
       ),
     );
     for (final key in Set<String>.of(keys)) {
-      _seedBytesHash(key, bundle ?? rootBundle, _sceneHashes);
+      _seedBytesHash(key, bundle ?? defaultAssetSource, _sceneHashes);
     }
   }
 
@@ -178,7 +183,7 @@ class HotReloadCoordinator {
   void registerTexture(
     Object source, {
     required String assetKey,
-    AssetBundle? bundle,
+    AssetSource? bundle,
     Future<String> Function()? resolveAssetKey,
     required Future<void> Function(String assetKey) onReload,
   }) {
@@ -187,12 +192,12 @@ class HotReloadCoordinator {
       _TextureRegistration(
         WeakReference<Object>(source),
         assetKey,
-        bundle ?? rootBundle,
+        bundle ?? defaultAssetSource,
         resolveAssetKey,
         onReload,
       ),
     );
-    _seedBytesHash(assetKey, bundle ?? rootBundle, _textureHashes);
+    _seedBytesHash(assetKey, bundle ?? defaultAssetSource, _textureHashes);
   }
 
   /// Registers an environment loaded from the equirect image asset [assetKey]
@@ -205,7 +210,7 @@ class HotReloadCoordinator {
   void registerEnvironment(
     Object anchor, {
     required String assetKey,
-    AssetBundle? bundle,
+    AssetSource? bundle,
     required Future<void> Function() onReload,
   }) {
     if (!kDebugMode) return;
@@ -217,11 +222,11 @@ class HotReloadCoordinator {
       _EnvironmentRegistration(
         WeakReference<Object>(anchor),
         assetKey,
-        bundle ?? rootBundle,
+        bundle ?? defaultAssetSource,
         onReload,
       ),
     );
-    _seedBytesHash(assetKey, bundle ?? rootBundle, _environmentHashes);
+    _seedBytesHash(assetKey, bundle ?? defaultAssetSource, _environmentHashes);
   }
 
   /// Seeds [store] with the hash of [key]'s content as of registration, so
@@ -230,7 +235,7 @@ class HotReloadCoordinator {
   /// changed and re-reading every registered scene and bundle).
   final Set<String> _seeding = <String>{};
 
-  void _seedBytesHash(String key, AssetBundle bundle, Map<String, int> store) {
+  void _seedBytesHash(String key, AssetSource bundle, Map<String, int> store) {
     if (store.containsKey(key) || !_seeding.add(key)) return;
     final fingerprint = _fingerprintFor(bundle, key);
     if (fingerprint != null) {
@@ -254,7 +259,7 @@ class HotReloadCoordinator {
 
   void _seedSidecarHash(String key) {
     if (_sidecarHashes.containsKey(key) || !_seeding.add(key)) return;
-    rootBundle
+    defaultAssetSource
         .loadString(key)
         .then((contents) {
           _sidecarHashes.putIfAbsent(key, () => _fnv1a(contents));
@@ -314,7 +319,7 @@ class HotReloadCoordinator {
   /// scenes built from it.
   Future<void> _refreshChangedScenes() async {
     if (_scenes.isEmpty) return;
-    final bundles = <String, AssetBundle>{
+    final bundles = <String, AssetSource>{
       for (final r in _scenes)
         for (final key in r.dependencies) key: r.bundle,
     };
@@ -378,7 +383,7 @@ class HotReloadCoordinator {
       // Dropping the hash makes the pass below treat the new key as changed.
       _textureHashes.remove(key);
     }
-    final bundles = <String, AssetBundle>{
+    final bundles = <String, AssetSource>{
       for (final r in _textures) r.assetKey: r.bundle,
     };
     final changedKeys = <String>{};
@@ -417,7 +422,7 @@ class HotReloadCoordinator {
   /// each registration's reload closure.
   Future<void> _refreshChangedEnvironments() async {
     if (_environments.isEmpty) return;
-    final bundles = <String, AssetBundle>{
+    final bundles = <String, AssetSource>{
       for (final r in _environments) r.assetKey: r.bundle,
     };
     final changedKeys = <String>{};
@@ -461,10 +466,10 @@ class HotReloadCoordinator {
     final keys = <String>{for (final r in _materials) r.shaderBundleAssetKey};
     for (final key in keys) {
       // Drop the cached bytes so the hot-reloaded bundle is re-read.
-      rootBundle.evict(key);
+      defaultAssetSource.evict(key);
       List<int> bytes;
       try {
-        final data = await rootBundle.load(key);
+        final data = await defaultAssetSource.load(key);
         bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
       } catch (_) {
         continue; // not available this reload; try again next time
@@ -508,10 +513,10 @@ class HotReloadCoordinator {
     for (final entry in bySidecar.entries) {
       final key = entry.key;
       // Drop the cached bytes so the hot-reloaded sidecar is re-read.
-      rootBundle.evict(key);
+      defaultAssetSource.evict(key);
       String contents;
       try {
-        contents = await rootBundle.loadString(key);
+        contents = await defaultAssetSource.loadString(key);
       } catch (_) {
         continue; // not available this reload; try again next time
       }
@@ -556,7 +561,7 @@ class HotReloadCoordinator {
     }
   }
 
-  static int? _fingerprintFor(AssetBundle bundle, String key) =>
+  static int? _fingerprintFor(AssetSource bundle, String key) =>
       bundle is FingerprintedAssetBundle ? bundle.fingerprintFor(key) : null;
 
   static int _fnv1a(String s) => _fnv1aBytes(s.codeUnits);
@@ -571,7 +576,7 @@ class HotReloadCoordinator {
   }
 }
 
-class _RefreshNotifier extends ChangeNotifier {
+class _RefreshNotifier extends SceneNotifier {
   void notify() => notifyListeners();
 }
 
@@ -600,7 +605,7 @@ class _TextureRegistration {
 
   final WeakReference<Object> source;
   String assetKey;
-  final AssetBundle bundle;
+  final AssetSource bundle;
   final Future<String> Function()? resolveAssetKey;
   final Future<void> Function(String assetKey) onReload;
 }
@@ -621,7 +626,7 @@ class _SceneRegistration {
   /// prefabs). Shared with the registering loader, which updates it in place
   /// when a reload changes the reference set.
   final Set<String> dependencies;
-  final AssetBundle bundle;
+  final AssetSource bundle;
   final Future<void> Function() onReload;
 }
 
@@ -635,6 +640,6 @@ class _EnvironmentRegistration {
 
   final WeakReference<Object> anchor;
   final String assetKey;
-  final AssetBundle bundle;
+  final AssetSource bundle;
   final Future<void> Function() onReload;
 }

@@ -14,7 +14,7 @@ final class _WebGlBackend extends GpuBackend {
   GpuHost get host => webGlHost;
 
   @override
-  Texture textureFromImage(GpuContext gpuContext, ui.Image image) =>
+  Texture textureFromImage(GpuContext gpuContext, HostImage image) =>
       WebGlTexture.fromImage();
 
   @override
@@ -56,7 +56,7 @@ final class _WebGlBackend extends GpuBackend {
   );
 
   @override
-  Future<ui.Image> presentTextureAsImage(
+  Future<HostImage> presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,
   }) => _presentTextureAsImage(texture, transferOwnership: transferOwnership);

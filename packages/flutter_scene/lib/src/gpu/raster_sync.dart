@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/scheduler.dart';
-
+import 'package:flutter_scene/src/base/host.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 /// Waits, without blocking Dart, until the raster thread has worked through
@@ -95,13 +94,11 @@ class FramePacer {
   Future<void> awaitFrame({
     Duration timeout = const Duration(seconds: 2),
   }) async {
-    final binding = SchedulerBinding.instance;
-    if (_framesStalled || !binding.framesEnabled) {
+    if (_framesStalled || !isSceneHostInstalled || !sceneHost.framesEnabled) {
       return awaitRasterThread(timeout: timeout);
     }
     var timedOut = false;
-    binding.scheduleFrame();
-    await binding.endOfFrame.timeout(
+    await sceneHost.nextFrame().timeout(
       timeout,
       onTimeout: () {
         timedOut = true;

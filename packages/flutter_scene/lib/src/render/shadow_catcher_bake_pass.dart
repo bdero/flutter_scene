@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -185,7 +185,7 @@ class ShadowCatcherBakePass extends RenderGraphPass {
               kShadowAtlasLayoutBlackboardKey,
             ),
       cascades: shadowMap == null ? const [] : _cascades,
-      viewportSize: ui.Size(resolution.toDouble(), resolution.toDouble()),
+      viewportSize: Size2D(resolution.toDouble(), resolution.toDouble()),
     );
 
     // Footprint render: the catcher mesh with its bake-mode fragment shader,

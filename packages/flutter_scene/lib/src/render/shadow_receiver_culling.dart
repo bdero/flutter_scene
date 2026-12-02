@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/light.dart';
@@ -15,7 +15,7 @@ const double _jitterPaddingPixels = 4.0;
 
 /// The camera frustum, widened by a few pixels on every side, that bounds
 /// every fragment a view can shade.
-Frustum shadowReceiverFrustum(Matrix4 viewProjection, ui.Size pixelSize) {
+Frustum shadowReceiverFrustum(Matrix4 viewProjection, Size2D pixelSize) {
   final sx = 1.0 / (1.0 + 2.0 * _jitterPaddingPixels / pixelSize.width);
   final sy = 1.0 / (1.0 + 2.0 * _jitterPaddingPixels / pixelSize.height);
   return Frustum.matrix(

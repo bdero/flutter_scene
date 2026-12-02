@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
@@ -76,8 +76,8 @@ void drawTextureCopy(gpu.RenderPass pass, gpu.Texture source) {
 void copyTextureToRegion(
   gpu.Texture source,
   gpu.Texture destination,
-  ui.Rect region, {
-  ui.Color? background,
+  Rect2D region, {
+  Rgba? background,
   bool decodeSrgb = false,
 }) {
   final commandBuffer = gpu.gpuContext.createCommandBuffer();
@@ -124,7 +124,7 @@ void copyTextureToRegion(
 
 /// The pixel rect covering [region], rounding each edge rather than the size,
 /// so a region inside a target stays inside it and neighbors tile exactly.
-({int x, int y, int width, int height}) regionPixels(ui.Rect region) {
+({int x, int y, int width, int height}) regionPixels(Rect2D region) {
   final x = region.left.round();
   final y = region.top.round();
   return (
@@ -138,12 +138,12 @@ void copyTextureToRegion(
 /// Packs the `ExternalOutputInfo` block of `flutter_scene_external_output.frag`,
 /// the background as premultiplied display sRGB, then the decode flag.
 Float32List packExternalOutputInfo({
-  required ui.Color? background,
+  required Rgba? background,
   required bool decodeSrgb,
 }) {
   final info = Float32List(8);
   if (background != null) {
-    final color = background.withValues(colorSpace: ui.ColorSpace.sRGB);
+    final color = background;
     info[0] = color.r * color.a;
     info[1] = color.g * color.a;
     info[2] = color.b * color.a;

@@ -33,8 +33,8 @@ void main() {
       final camera = component.toCamera();
 
       const size = Size(800.0, 600.0);
-      final expected = reference.getViewTransform(size);
-      final actual = camera.getViewTransform(size);
+      final expected = reference.getViewTransform(size.toSize2D());
+      final actual = camera.getViewTransform(size.toSize2D());
       for (var i = 0; i < 16; i++) {
         expect(
           actual.storage[i],

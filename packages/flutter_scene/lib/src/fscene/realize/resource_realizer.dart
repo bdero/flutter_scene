@@ -1,9 +1,8 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:collection/collection.dart' show DeepCollectionEquality;
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/asset_helpers.dart';
@@ -39,7 +38,7 @@ import 'package:flutter_scene/src/texture/mipmap_async.dart';
 /// Loads a decoded [ui.Image] for a [TextureResource.asset] from outside the
 /// asset bundle (the editor loads a user-imported image from disk). Returns
 /// null to fall back to the asset bundle (the in-bundle example assets).
-typedef TextureAssetLoader = Future<ui.Image?> Function(AssetRef asset);
+typedef TextureAssetLoader = Future<gpu.HostImage?> Function(AssetRef asset);
 
 /// Loads a compiled `.fmat` material from outside the active asset bundle.
 typedef FmatMaterialLoader =
@@ -55,7 +54,7 @@ typedef FmatMaterialLoader =
 /// loading, so they are resolved by [preload] (await it before realizing);
 /// the synchronous path falls back to a placeholder for them.
 class ResourceRealizer {
-  /// Creates a realizer over [document]. [bundle] (default [rootBundle])
+  /// Creates a realizer over [document]. [bundle] (default [defaultAssetSource])
   /// resolves external image assets and `fmat` materials during [preload].
   /// [environmentLoader] builds an [AssetEnvironment] from outside the bundle
   /// (the editor loads a user-picked file from disk). [textureLoader] decodes a
@@ -63,17 +62,17 @@ class ResourceRealizer {
   /// [fmatMaterialLoader] loads compiled `.fmat` output from outside the bundle.
   ResourceRealizer(
     this.document, {
-    AssetBundle? bundle,
+    AssetSource? bundle,
     this.environmentLoader,
     this.textureLoader,
     this.fmatMaterialLoader,
-  }) : bundle = bundle ?? rootBundle;
+  }) : bundle = bundle ?? defaultAssetSource;
 
   /// The document whose resources are realized.
   final SceneDocument document;
 
   /// The asset bundle external assets and `fmat` materials load from.
-  final AssetBundle bundle;
+  final AssetSource bundle;
 
   /// Loads an [AssetEnvironment] from outside the asset bundle, or null to use
   /// the bundle. See [EnvironmentAssetLoader].
@@ -407,32 +406,29 @@ class ResourceRealizer {
   ) async {
     final direct = await gpuTextureFromEncodedBytes(bytes, content: content);
     if (direct != null) return direct;
-    final image = await imageFromBytes(bytes);
+    final image = await hostImageFromBytes(bytes);
     try {
       return await _mippedTextureFromImage(image, content);
     } finally {
-      image.dispose();
+      gpu.gpuHost.disposeImage(image);
     }
   }
 
   // Decodes [image] to straight-alpha RGBA and uploads it with a mip chain
   // built off the main isolate.
   Future<gpu.Texture> _mippedTextureFromImage(
-    ui.Image image,
+    gpu.HostImage image,
     TextureContent content,
   ) async {
-    final bytes = await image.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
+    final bytes = await gpu.gpuHost.readImage(
+      image,
+      format: gpu.HostImageFormat.rawStraightRgba,
     );
     if (bytes == null) {
       throw FsceneFormatException('Failed to read RGBA data from an image');
     }
-    return _mippedTexture(
-      bytes.buffer.asUint8List(),
-      image.width,
-      image.height,
-      content,
-    );
+    final (width, height) = gpu.gpuHost.imageSize(image);
+    return _mippedTexture(bytes.buffer.asUint8List(), width, height, content);
   }
 
   Future<gpu.Texture> _mippedTexture(

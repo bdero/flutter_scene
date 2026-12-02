@@ -1,5 +1,5 @@
+import 'package:flutter_scene/src/base/host.dart';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import '../gpu/gpu.dart' as gpu;
 import '../render/mip_sampling_probe.dart';
@@ -33,25 +33,8 @@ Future<gpu.Texture?> gpuTextureFromEncodedBytes(
   );
 }
 
-/// Decodes [bytes] with the platform codec. When [maxSize] is given, a larger
+/// Decodes [bytes] with the host's codec. When [maxSize] is given, a larger
 /// image is scaled down as it decodes so its longest side fits, keeping the
 /// aspect ratio; its full-size pixels are never held.
-Future<ui.Image> decodeEncodedImage(Uint8List bytes, {int? maxSize}) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final codec = await ui.instantiateImageCodecWithSize(
-    buffer,
-    getTargetSize: (width, height) {
-      if (maxSize == null) {
-        return ui.TargetImageSize(width: width, height: height);
-      }
-      final (fitWidth, fitHeight) = gpu.fitWithin(width, height, maxSize);
-      return ui.TargetImageSize(width: fitWidth, height: fitHeight);
-    },
-  );
-  try {
-    final frame = await codec.getNextFrame();
-    return frame.image;
-  } finally {
-    codec.dispose();
-  }
-}
+Future<gpu.HostImage> decodeEncodedImage(Uint8List bytes, {int? maxSize}) =>
+    sceneHost.decodeImage(bytes, maxSize: maxSize);

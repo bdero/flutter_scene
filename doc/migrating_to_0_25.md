@@ -115,6 +115,24 @@ If your sky drives a sun light, that light follows the same transform.
 
 If you hard-coded a world-space direction in a shader or component, such as a light direction, wind, gravity, or an offset, reflect it across Z too. You can leave view-space shader math alone. I didn't change view space, and the view matrix still looks down `+Z` with positive view depth.
 
+## Engine types in place of Flutter's
+
+The engine no longer takes `dart:ui` or Flutter framework types in its own API, which is what lets it run with no Flutter at all. A Flutter app converts at the boundary, and every conversion comes with `package:flutter_scene/scene.dart`.
+
+| 0.24 | 0.25 | Convert with |
+| --- | --- | --- |
+| `Size` | `Size2D` | `size.toSize2D()`, `size2D.toSize()` |
+| `Rect` | `Rect2D` | `rect.toRect2D()`, `rect2D.toRect()` |
+| `Offset` | `Vector2` | `offset.toVector2()`, `vector.toOffset()` |
+| `Color` | `Rgba` | `color.toRgba()`, `rgba.toColor()` |
+| `FilterQuality` | `SamplingQuality` | `quality.toSamplingQuality()`, `sampling.toFilterQuality()` |
+| `AssetBundle` | `AssetSource` | `bundle.assetSource` |
+| `Listenable`, `ValueListenable` | `SceneListenable`, `SceneValueListenable` | `.listenable`, `.valueListenable` |
+
+`Scene.render`, `renderViews`, `renderViewGroups` and `Texture.asImage()` still take and return Flutter types. They are extensions now, so a file that imports the engine through a `show` list or a prefix adds them to it (`SceneCanvasRendering`, `TextureAsImage`).
+
+The classes in `package:flutter_scene/gpu.dart` are the engine's own on every platform. An app that makes `package:flutter_gpu` textures itself wraps one with `adoptBackendTexture`.
+
 ## Companion packages
 
 Upgrade these packages along with flutter_scene 0.25.

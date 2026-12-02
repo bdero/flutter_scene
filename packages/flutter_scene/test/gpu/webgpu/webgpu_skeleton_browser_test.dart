@@ -48,7 +48,7 @@ void main() {
       ];
       for (final (r, g, b, a) in colors) {
         final image = presenter.clearToImageSync(16, 8, r: r, g: g, b: b, a: a);
-        expect(image.width, 16);
+        expect((image as ui.Image).width, 16);
         expect(image.height, 8);
         final rgba = await pixels(image);
         for (final i in [0, (rgba.length ~/ 4 - 1) * 4]) {
@@ -61,7 +61,7 @@ void main() {
       }
       // A resize reconfigures the canvas.
       final resized = presenter.clearToImageSync(5, 3, r: 0, g: 0, b: 1, a: 1);
-      expect((resized.width, resized.height), (5, 3));
+      expect(((resized as ui.Image).width, resized.height), (5, 3));
       expect((await pixels(resized))[2], closeTo(255, 1.5));
       presenter.dispose();
       // ignore: avoid_print

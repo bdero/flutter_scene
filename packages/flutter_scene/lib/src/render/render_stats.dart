@@ -11,7 +11,7 @@
 /// timestamp queries once flutter/flutter#190404 lands.
 library;
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Integer counters accumulated over a frame, a view, or a pass.
 /// {@category Debugging and profiling}

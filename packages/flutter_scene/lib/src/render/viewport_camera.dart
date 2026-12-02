@@ -1,5 +1,4 @@
-import 'dart:ui' as ui;
-
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -19,7 +18,7 @@ class ViewportBoundProjection extends CameraProjection {
   final CameraProjection inner;
 
   /// The view's logical size.
-  final ui.Size viewportSize;
+  final Size2D viewportSize;
 
   @override
   Matrix4 getProjectionMatrix(double aspectRatio, {Vector2? jitter}) =>
@@ -27,7 +26,7 @@ class ViewportBoundProjection extends CameraProjection {
 
   @override
   Matrix4 getProjectionMatrixForViewport(
-    ui.Size viewportSize, {
+    Size2D viewportSize, {
     Vector2? jitter,
   }) => inner.getProjectionMatrixForViewport(this.viewportSize, jitter: jitter);
 }
@@ -41,7 +40,7 @@ class ViewportBoundProjection extends CameraProjection {
 class ViewportBoundCamera extends Camera {
   ViewportBoundCamera(
     this.inner,
-    ui.Size viewportSize, {
+    Size2D viewportSize, {
     this.raster = DepthRaster.standard,
   }) : projection = ViewportBoundProjection(inner.projection, viewportSize);
 
@@ -85,7 +84,7 @@ DepthRaster depthRasterOf(Camera camera) =>
 
 // The projection passes drawing for [camera] into a [dimensions] target
 // rasterize with.
-Matrix4 _rasterProjectionOf(Camera camera, ui.Size dimensions) =>
+Matrix4 _rasterProjectionOf(Camera camera, Size2D dimensions) =>
     camera is ViewportBoundCamera
     ? rasterProjectionMatrix(
         camera.projection.inner,
@@ -96,19 +95,19 @@ Matrix4 _rasterProjectionOf(Camera camera, ui.Size dimensions) =>
 
 /// The [pixelDepthSlope] of passes drawing for [camera] into a [dimensions]
 /// target.
-double pixelDepthSlopeOf(Camera camera, ui.Size dimensions) =>
+double pixelDepthSlopeOf(Camera camera, Size2D dimensions) =>
     pixelDepthSlope(_rasterProjectionOf(camera, dimensions), dimensions.height);
 
 /// The [pixelWorldScale] of passes drawing for [camera] into a [dimensions]
 /// target.
-double pixelWorldScaleOf(Camera camera, ui.Size dimensions) =>
+double pixelWorldScaleOf(Camera camera, Size2D dimensions) =>
     pixelWorldScale(_rasterProjectionOf(camera, dimensions), dimensions.height);
 
 /// The view-projection a pass drawing for [camera] into a [dimensions] target
 /// rasterizes with.
 Matrix4 rasterViewTransformOf(
   Camera camera,
-  ui.Size dimensions, {
+  Size2D dimensions, {
   Vector2? jitter,
 }) => camera is ViewportBoundCamera
     ? camera.rasterViewTransform(jitter: jitter)
@@ -116,7 +115,7 @@ Matrix4 rasterViewTransformOf(
 
 /// [camera]'s standard view-projection with an infinite far plane pulled in
 /// to [far], for volumes that must stay bounded (shadow receiver culling).
-Matrix4 finiteViewTransformOf(Camera camera, ui.Size dimensions, double far) {
+Matrix4 finiteViewTransformOf(Camera camera, Size2D dimensions, double far) {
   final projection = camera.projection;
   final inner = projection is ViewportBoundProjection
       ? projection.inner
@@ -156,7 +155,7 @@ Matrix4 finiteViewTransformOf(Camera camera, ui.Size dimensions, double far) {
 /// The frustum CPU culling tests against for [camera], from the standard
 /// view-projection (a reversed or infinite projection loses its far plane in
 /// Gribb-Hartmann extraction).
-Frustum cullingFrustumOf(Camera camera, ui.Size dimensions) =>
+Frustum cullingFrustumOf(Camera camera, Size2D dimensions) =>
     cullingFrustum(camera.getViewTransform(dimensions));
 
 /// The six clip planes of [viewProjection], with a far plane that an infinite

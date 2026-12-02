@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'package:flutter_scene/src/base/geometry.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
@@ -24,11 +24,11 @@ void main() {
     );
     final actual = skyboxInverseViewProjection(
       reflected,
-      const ui.Size(1280, 800),
+      const Size2D(1280, 800),
     );
     final expected = skyboxInverseViewProjection(
       unclipped,
-      const ui.Size(1280, 800),
+      const Size2D(1280, 800),
     );
     // Corner rays are interpolated over the fullscreen triangles. Oblique
     // clipping must not distort that interpolation.
@@ -63,11 +63,11 @@ void main() {
 
     final origin = skyboxInverseViewProjection(
       originCamera,
-      const ui.Size(1920, 1080),
+      const Size2D(1920, 1080),
     );
     final distant = skyboxInverseViewProjection(
       distantCamera,
-      const ui.Size(1920, 1080),
+      const Size2D(1920, 1080),
     );
 
     for (var i = 0; i < 16; i++) {
@@ -79,7 +79,7 @@ void main() {
     final camera = _CachedCamera();
     final before = camera.view.clone();
 
-    skyboxInverseViewProjection(camera, const ui.Size(800, 600));
+    skyboxInverseViewProjection(camera, const Size2D(800, 600));
 
     expect(camera.view.storage, before.storage);
   });

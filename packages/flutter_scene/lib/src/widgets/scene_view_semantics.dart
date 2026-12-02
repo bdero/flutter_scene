@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart' show ObjectKey;
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
@@ -126,7 +127,7 @@ class SceneSemanticsCoordinator {
     final components = scene.renderScene.semanticsComponents;
     final entries = <_SemanticsEntry>[];
     for (var i = 0; i < components.length; i++) {
-      final component = components[i];
+      final component = components[i] as SemanticsComponent;
       if (!component.enabled) continue;
       final node = component.node;
       if (!_chainVisible(node)) continue;
@@ -255,11 +256,11 @@ class SceneSemanticsCoordinator {
       // focusable somewhere sensible.
       final screen = camera.worldToScreen(
         node.globalTransform.getTranslation(),
-        viewArea.size,
+        viewArea.size.toSize2D(),
       );
       if (screen == null) return null;
       return ui.Rect.fromCenter(
-        center: screen + viewArea.topLeft,
+        center: screen.toOffset() + viewArea.topLeft,
         width: _kUnboundedFocusExtent,
         height: _kUnboundedFocusExtent,
       );
@@ -362,7 +363,7 @@ class SceneSemanticsCoordinator {
 /// [viewArea] is returned as the conservative answer.
 ui.Rect? projectAabbToArea(vm.Aabb3 world, Camera camera, ui.Rect viewArea) {
   final viewSize = viewArea.size;
-  final viewProjection = camera.getViewTransform(viewSize);
+  final viewProjection = camera.getViewTransform(viewSize.toSize2D());
   final min = world.min;
   final max = world.max;
   var anyBehind = false;

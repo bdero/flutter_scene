@@ -92,9 +92,12 @@ void main() {
         up: Vector3(0, 1, 0),
       );
       final dimensions = const ui.Size(1920, 1080);
-      final unjittered = camera.getViewTransform(dimensions);
+      final unjittered = camera.getViewTransform(dimensions.toSize2D());
       final jitter = Vector2(0.005, -0.003);
-      final jittered = camera.getViewTransform(dimensions, jitter: jitter);
+      final jittered = camera.getViewTransform(
+        dimensions.toSize2D(),
+        jitter: jitter,
+      );
 
       expect(jittered, isNot(equals(unjittered)));
 

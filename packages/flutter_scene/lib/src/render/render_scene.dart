@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, internal;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/listenable.dart';
 import 'package:flutter_scene/src/render/debug_view.dart';
 import 'package:flutter_scene/src/skin.dart';
 import 'package:flutter_scene/src/camera.dart';
@@ -18,7 +19,6 @@ import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/components/tube_area_light_component.dart';
 import 'package:flutter_scene/src/components/planar_reflector_component.dart';
 import 'package:flutter_scene/src/components/reflection_probe_component.dart';
-import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/spot_light_component.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/geometry/joint_palette.dart';
@@ -777,7 +777,8 @@ class RenderScene {
   final List<Object> widgetComponents = [];
 
   /// Bumped whenever [widgetComponents] changes.
-  final ValueNotifier<int> widgetComponentsChanged = ValueNotifier<int>(0);
+  final SceneValueNotifier<int> widgetComponentsChanged =
+      SceneValueNotifier<int>(0);
 
   /// Registers a mounted widget component (typed as Object to keep this
   /// render-layer file free of a widgets dependency).
@@ -792,23 +793,24 @@ class RenderScene {
     widgetComponentsChanged.value++;
   }
 
-  /// The mounted [SemanticsComponent]s, in registration order. `SceneView`
+  /// The mounted semantics components, in registration order. `SceneView`
   /// projects each one's node bounds into its semantics tree while
   /// assistive technology is active.
-  final List<SemanticsComponent> semanticsComponents = [];
+  final List<Object> semanticsComponents = [];
 
   /// Bumped whenever [semanticsComponents] changes.
-  final ValueNotifier<int> semanticsComponentsChanged = ValueNotifier<int>(0);
+  final SceneValueNotifier<int> semanticsComponentsChanged =
+      SceneValueNotifier<int>(0);
 
-  /// Registers a mounted semantics component. Called by a
-  /// [SemanticsComponent] when its owning node mounts.
-  void addSemanticsComponent(SemanticsComponent component) {
+  /// Registers a mounted semantics component. Called by the component
+  /// when its owning node mounts.
+  void addSemanticsComponent(Object component) {
     semanticsComponents.add(component);
     semanticsComponentsChanged.value++;
   }
 
   /// Unregisters an unmounted semantics component.
-  void removeSemanticsComponent(SemanticsComponent component) {
+  void removeSemanticsComponent(Object component) {
     semanticsComponents.remove(component);
     semanticsComponentsChanged.value++;
   }

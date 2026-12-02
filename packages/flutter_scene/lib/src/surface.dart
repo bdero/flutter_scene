@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/external_bytes.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
@@ -72,7 +72,7 @@ class Surface {
   /// [size], advancing that view's frame. A new [size] gets its own ring and
   /// transient pool; the previous size's are kept for a return.
   gpu.Texture getNextSwapchainColorTexture(
-    Size size, [
+    Size2D size, [
     int viewIndex = 0,
     gpu.PixelFormat? format,
     int mipLevelCount = 1,
@@ -178,7 +178,7 @@ class Surface {
 class _SizedTargets {
   _SizedTargets(this.size, this.format, this.mipLevelCount);
 
-  final Size size;
+  final Size2D size;
   final gpu.PixelFormat? format;
   final int mipLevelCount;
   final TransientTexturePool pool = TransientTexturePool();
@@ -212,7 +212,7 @@ class _ViewSurface {
   gpu.Texture? _lastIssued;
 
   _SizedTargets get _current {
-    if (_sizes.isEmpty) _sizes.add(_SizedTargets(Size.zero, null, 1));
+    if (_sizes.isEmpty) _sizes.add(_SizedTargets(Size2D.zero, null, 1));
     return _sizes.last;
   }
 
@@ -239,7 +239,7 @@ class _ViewSurface {
   }
 
   gpu.Texture nextSwapchainColor(
-    Size size, [
+    Size2D size, [
     gpu.PixelFormat? format,
     int mipLevelCount = 1,
   ]) {

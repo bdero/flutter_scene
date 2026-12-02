@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
@@ -15,12 +15,12 @@ import 'package:flutter_scene/src/render/uniform_slots.dart';
 /// and republishes it so after-tone-mapping effects receive the
 /// anti-aliased image.
 class FxaaPass extends RenderGraphPass {
-  FxaaPass({required gpu.Texture output, required ui.Size dimensions})
+  FxaaPass({required gpu.Texture output, required Size2D dimensions})
     : _output = output,
       _dimensions = dimensions;
 
   final gpu.Texture _output;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;

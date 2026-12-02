@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show Color;
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -84,7 +84,7 @@ class ShadowCatcherMaterial extends Material {
 
   /// Creates a shadow catcher. All parameters can be reassigned later.
   ShadowCatcherMaterial({
-    Color shadowColor = const Color(0xFF000000),
+    Rgba shadowColor = Rgba.black,
     double shadowIntensity = 0.8,
     double aoStrength = 0.5,
     double softness = 0.0,
@@ -102,7 +102,7 @@ class ShadowCatcherMaterial extends Material {
     requestPhysicalMaterialResources();
   }
 
-  Color _shadowColor;
+  Rgba _shadowColor;
   double _shadowIntensity;
   double _aoStrength;
   double _softness;
@@ -146,8 +146,8 @@ class ShadowCatcherMaterial extends Material {
   /// Authored in sRGB and decoded to linear like other material colors. The
   /// default black is exposure-invariant; a tinted shadow is written as a
   /// linear HDR color and rides the scene's exposure and tone mapping.
-  Color get shadowColor => _shadowColor;
-  set shadowColor(Color value) {
+  Rgba get shadowColor => _shadowColor;
+  set shadowColor(Rgba value) {
     _shadowColor = value;
     _paramsDirty = true;
   }
@@ -200,7 +200,7 @@ class ShadowCatcherMaterial extends Material {
   /// the overlay reaches zero, so the plane has no hard visible edge.
   ///
   /// A [fadeEnd] at or below [fadeStart] (the default `0`/`0`) disables the
-  /// fade. Size both to the catcher mesh: for a unit plane scaled by its
+  /// fade. Size2D both to the catcher mesh: for a unit plane scaled by its
   /// node, values around half the mesh's local extent for [fadeStart] and
   /// the full extent for [fadeEnd] keep the falloff inside the geometry.
   double get fadeEnd => _fadeEnd;
@@ -432,7 +432,7 @@ class _ShadowCatcherVariant extends PreprocessedMaterial {
 
   /// sRGB-decodes [color] to a linear rgb vector, matching what `setColor`
   /// does for a `source_color` vec4 parameter (the catcher's is a vec3).
-  static Vector3 _linearColor(Color color) => Vector3(
+  static Vector3 _linearColor(Rgba color) => Vector3(
     _srgbToLinear(color.r),
     _srgbToLinear(color.g),
     _srgbToLinear(color.b),

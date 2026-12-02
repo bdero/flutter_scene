@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
@@ -120,7 +120,7 @@ class ColorLut {
   /// Loads and parses a `.cube` asset.
   static Future<ColorLut> fromCubeAsset(String assetPath) async =>
       tagColorLutSource(
-        fromCubeString(await rootBundle.loadString(assetPath)),
+        fromCubeString(await defaultAssetSource.loadString(assetPath)),
         assetPath,
       );
 }

@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
 
@@ -130,10 +130,10 @@ final class SceneRegistry {
   /// Loads the registry by scanning the asset manifest for `.fsceneb` data
   /// assets, then the generated tree's manifest for everything else.
   static Future<SceneRegistry> load({
-    AssetBundle? bundle,
+    AssetSource? bundle,
     Iterable<String>? assetKeys,
   }) async {
-    final assetBundle = bundle ?? rootBundle;
+    final assetBundle = bundle ?? defaultAssetSource;
     final keys = assetKeys ?? await _loadAssetManifestKeys(assetBundle);
     final entries = keys
         .map(SceneEntry.tryParse)
@@ -231,7 +231,7 @@ final class SceneRegistry {
   Future<Node> loadScene(
     String sourcePath, {
     String? package,
-    AssetBundle? bundle,
+    AssetSource? bundle,
     FsceneComponentRegistry? registry,
     SceneReloadCallback? onReload,
     Scene? applyStageTo,
@@ -270,7 +270,7 @@ final class SceneRegistry {
     }
 
     final key = resolveKey(sourcePath, package: package);
-    final assetBundle = bundle ?? rootBundle;
+    final assetBundle = bundle ?? defaultAssetSource;
 
     // Reads the host document and expands any prefab instances, resolving
     // each referenced prefab by source path against this same registry,
@@ -342,7 +342,7 @@ final class SceneRegistry {
   /// [loadScene], over any document composition path.
   Future<Node> _loadRealized({
     required String key,
-    required AssetBundle bundle,
+    required AssetSource bundle,
     required Future<SceneDocument> Function(Set<String> seen) readComposed,
     FsceneComponentRegistry? registry,
     SceneReloadCallback? onReload,
@@ -471,13 +471,13 @@ final class SceneRegistry {
   Future<void> loadSubtree(
     Node node, {
     String? package,
-    AssetBundle? bundle,
+    AssetSource? bundle,
     FsceneComponentRegistry? registry,
   }) async {
     // Debug source-direct mode: stream subtree content from project sources
     // the way loadScene reads whole scenes from them.
     final source = bundle == null ? activeSceneSourceLoader() : null;
-    final assetBundle = source?.bundle ?? bundle ?? rootBundle;
+    final assetBundle = source?.bundle ?? bundle ?? defaultAssetSource;
 
     Future<Set<String>> streamIn(Node target) async {
       final seen = <String>{};
@@ -539,7 +539,7 @@ final class SceneRegistry {
     );
   }
 
-  Future<SceneDocument> _readDocument(String key, AssetBundle bundle) async {
+  Future<SceneDocument> _readDocument(String key, AssetSource bundle) async {
     // Evict so a hot reload re-reads the changed asset.
     bundle.evict(key);
     final data = await bundle.load(key);
@@ -577,9 +577,8 @@ final class SceneRegistry {
     return document;
   }
 
-  static Future<List<String>> _loadAssetManifestKeys(AssetBundle bundle) async {
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    return manifest.listAssets();
+  static Future<List<String>> _loadAssetManifestKeys(AssetSource bundle) async {
+    return (await bundle.listKeys()) ?? const <String>[];
   }
 }
 
@@ -639,7 +638,7 @@ String _sceneId(String sourcePath) {
 Future<Node> loadScene(
   String sourcePath, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   FsceneComponentRegistry? registry,
   SceneReloadCallback? onReload,
   Scene? applyStageTo,
@@ -665,7 +664,7 @@ Future<Node> loadScene(
 Future<void> loadSceneSubtree(
   Node node, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   FsceneComponentRegistry? registry,
 }) async {
   final sceneRegistry = await _sharedSceneRegistry(bundle);
@@ -704,7 +703,7 @@ bool _releaseSceneTemplateClaim(String key) {
 Future<bool> releaseScene(
   String sourcePath, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
   // Source-direct templates cache under their project-relative source key.
   final sourceKey = bundle == null
@@ -716,8 +715,8 @@ Future<bool> releaseScene(
   return _releaseSceneTemplateClaim(key);
 }
 
-Future<SceneRegistry> _sharedSceneRegistry(AssetBundle? bundle) {
-  final assetBundle = bundle ?? rootBundle;
+Future<SceneRegistry> _sharedSceneRegistry(AssetSource? bundle) {
+  final assetBundle = bundle ?? defaultAssetSource;
   return _sceneRegistries[assetBundle] ??=
       SceneRegistry.load(bundle: assetBundle).onError((
         Object error,

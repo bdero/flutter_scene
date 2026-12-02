@@ -55,18 +55,39 @@ final class WebGlHost extends GpuHost {
     format: format,
   );
 
-  /// Hands [texture] to Flutter as a `ui.Image`.
+  /// Hands [texture] to Flutter as a `HostImage`.
   @override
-  ui.Image textureToImage(Texture texture) => texture.asImage();
+  HostImage textureToImage(Texture texture) => texture.asHostImage();
+
+  @override
+  HostImage cloneImage(HostImage image) => webHostImages.clone(image);
+
+  @override
+  void disposeImage(HostImage image) => webHostImages.dispose(image);
+
+  @override
+  Future<ByteData?> readImage(
+    HostImage image, {
+    HostImageFormat format = HostImageFormat.rawRgba,
+  }) => webHostImages.read(
+    image,
+    straightAlpha: format == HostImageFormat.rawStraightRgba,
+    png: format == HostImageFormat.png,
+  );
+
+  @override
+  (int, int) imageSize(HostImage image) => webHostImages.sizeOf(image);
 
   /// Always null here. See [capabilities].
   @override
-  Texture? imageToTexture(ui.Image image) => null;
+  Texture? imageToTexture(HostImage image) => null;
 
   /// Presents [texture] through the backend's own offscreen canvas path.
   @override
-  Future<ui.Image> present(Texture texture, {bool transferOwnership = false}) =>
-      _presentTextureAsImage(texture, transferOwnership: transferOwnership);
+  Future<HostImage> present(
+    Texture texture, {
+    bool transferOwnership = false,
+  }) => _presentTextureAsImage(texture, transferOwnership: transferOwnership);
 
   /// Deletes [texture]'s GL objects. Commands already issued keep it alive in
   /// the driver until they finish.

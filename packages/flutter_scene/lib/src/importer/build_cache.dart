@@ -188,8 +188,9 @@ List<Uri> materialCompilerSources() => _generator(_materialCompiler).files;
 final Map<String, ({String fingerprint, List<Uri> files})> _generators = {};
 
 // Hashes every Dart file under [packageDirectories]. A file that imports
-// Flutter cannot run in a build hook, so it is runtime code and left out; any
-// other file counts, so new generator code is covered without a list to keep.
+// Flutter, the GPU layer or the host cannot run in a build hook, so it is
+// runtime code and left out; any other file counts, so new generator code is
+// covered without a list to keep.
 // Unresolvable directories (a package missing from this isolate's config)
 // contribute nothing, leaving [buildCacheRevision] as the backstop.
 ({String fingerprint, List<Uri> files}) _generator(
@@ -211,7 +212,7 @@ final Map<String, ({String fingerprint, List<Uri> files})> _generators = {};
           ..sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
       final bytes = file.readAsBytesSync();
-      if (_importsFlutter(bytes)) continue;
+      if (_isRuntimeOnly(bytes)) continue;
       final relative = file.path.substring(root.path.length);
       entries.add('$directory$relative=${contentHash(bytes)}');
       sources.add(file.uri);
@@ -262,8 +263,13 @@ Uri? _resolveFromPackageConfig(Uri packageUri) {
 String _asDirectory(String path) =>
     path.isEmpty || path.endsWith('/') ? path : '$path/';
 
-bool _importsFlutter(List<int> bytes) {
+// The GPU layer needs a device, and assets and the host exist only in a
+// running app, so a file that imports any of them cannot run in a hook.
+bool _isRuntimeOnly(List<int> bytes) {
   final source = String.fromCharCodes(bytes);
   return source.contains("import 'dart:ui") ||
-      source.contains("import 'package:flutter/");
+      source.contains("import 'package:flutter/") ||
+      source.contains("/gpu/gpu.dart'") ||
+      source.contains("src/base/assets.dart'") ||
+      source.contains("src/base/host.dart'");
 }

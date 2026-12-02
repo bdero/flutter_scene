@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/importer/constants.dart';
@@ -101,16 +101,12 @@ class ComputeSkinning {
       _failed = true;
       _shaders = null;
       _clear(scene);
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-          context: ErrorDescription(
+      reportEngineError(
+        error,
+        stack,
+        context:
             'while skinning meshes in a compute pass. Skinned meshes skin in '
             'their vertex shader instead',
-          ),
-        ),
       );
     }
   }
@@ -204,16 +200,12 @@ class ComputeSkinning {
       );
     } catch (error, stack) {
       _failed = true;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-          context: ErrorDescription(
+      reportEngineError(
+        error,
+        stack,
+        context:
             'while preparing the compute skinning shader. Skinned meshes skin '
             'in their vertex shader instead',
-          ),
-        ),
       );
       return null;
     }

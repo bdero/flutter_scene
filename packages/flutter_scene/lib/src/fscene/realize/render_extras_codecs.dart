@@ -4,7 +4,7 @@
 /// geometry/material references of their own.
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/components/component.dart';

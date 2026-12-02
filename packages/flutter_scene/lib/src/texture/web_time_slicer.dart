@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show compute, kIsWeb;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'web_time_slicer_yield_stub.dart'
     if (dart.library.js_interop) 'web_time_slicer_yield_web.dart';

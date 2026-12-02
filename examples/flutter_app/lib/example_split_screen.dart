@@ -82,12 +82,12 @@ class _ExampleSplitScreenState extends State<ExampleSplitScreen> {
           // Left half: orbiting free camera, sees every layer.
           RenderView(
             camera: leftCamera,
-            viewport: const Rect.fromLTWH(0, 0, 0.5, 1),
+            viewport: const Rect2D.fromLTWH(0, 0, 0.5, 1),
           ),
           // Right half: static node-driven camera, hides the left-only layer.
           RenderView(
             camera: _rightCamera.toCamera(),
-            viewport: const Rect.fromLTWH(0.5, 0, 0.5, 1),
+            viewport: const Rect2D.fromLTWH(0.5, 0, 0.5, 1),
             layerMask: kRenderLayerAll & ~_leftOnlyLayer,
           ),
         ];

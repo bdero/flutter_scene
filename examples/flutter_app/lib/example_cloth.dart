@@ -470,7 +470,10 @@ class _ClothStageState extends State<_ClothStage> {
   void _onPointerDown(PointerDownEvent event) {
     final sheet = _sheet;
     if (sheet == null || _viewSize.isEmpty) return;
-    final ray = _camera.camera.screenPointToRay(event.localPosition, _viewSize);
+    final ray = _camera.camera.screenPointToRay(
+      event.localPosition.toVector2(),
+      _viewSize.toSize2D(),
+    );
     final hit = raycastNode(sheet.node, ray);
     if (hit == null) return;
     final particle = sheet.solver.nearestParticle(hit.worldPoint);
@@ -488,8 +491,8 @@ class _ClothStageState extends State<_ClothStage> {
     if (event.pointer == _grabPointer) {
       if (_viewSize.isEmpty) return;
       final ray = _camera.camera.screenPointToRay(
-        event.localPosition,
-        _viewSize,
+        event.localPosition.toVector2(),
+        _viewSize.toSize2D(),
       );
       sheet.solver.moveGrab(
         ray.origin + ray.direction.normalized() * _grabDistance,

@@ -3,6 +3,22 @@ part of '_gpu.dart';
 // Plain data shared by every web backend: descriptions of resources and
 // state, holding no backend objects of their own.
 
+/// An image owned by the host the engine runs in: a `dart:ui` `Image` under
+/// Flutter, an `ImageBitmap` on a plain web page.
+typedef HostImage = Object;
+
+/// How [GpuHost.readImage] returns an image's pixels.
+enum HostImageFormat {
+  /// 8-bit RGBA with premultiplied alpha.
+  rawRgba,
+
+  /// 8-bit RGBA with straight alpha.
+  rawStraightRgba,
+
+  /// An encoded PNG file.
+  png,
+}
+
 /// A reference to a byte range within a GPU-resident [DeviceBuffer].
 class BufferView {
   BufferView(

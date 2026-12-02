@@ -3,6 +3,7 @@
 @TestOn('vm')
 library;
 
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -125,56 +126,65 @@ void main() {
   group('the base shader bundle', () {
     test("prefers the app tree over flutter_scene's own", () async {
       final bundle = _bundleWith(appTree: true, packageTree: true);
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       expect(
-        await resolveBaseShaderBundleKey(bundle: bundle),
+        await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
         '$_appTree/$_baseFile',
       );
     });
 
     test("falls back to flutter_scene's own tree", () async {
       final bundle = _bundleWith(packageTree: true);
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       expect(
-        await resolveBaseShaderBundleKey(bundle: bundle),
+        await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
         '$_packageTree/$_baseFile',
       );
     });
 
     test('resolves nothing when no hook ran', () async {
       final bundle = _bundleWith();
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-      expect(await resolveBaseShaderBundleKey(bundle: bundle), isNull);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      expect(
+        await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
+        isNull,
+      );
     });
 
     test('resolves nothing without a manifest', () async {
       final bundle = _EmptyAssetBundle();
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-      expect(await resolveBaseShaderBundleKey(bundle: bundle), isNull);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      expect(
+        await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
+        isNull,
+      );
     });
   });
 
   group('the physical material bundle', () {
     test("prefers the app tree over flutter_scene's own", () async {
       final bundle = _bundleWith(appTree: true, packageTree: true);
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-      final keys = await resolvePhysicalBundleKeys(bundle: bundle);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      final keys = await resolvePhysicalBundleKeys(bundle: bundle.assetSource);
       expect(keys?.bundle, '$_appTree/$_physicalBundleFile');
       expect(keys?.sidecar, '$_appTree/$_physicalSidecarFile');
     });
 
     test("falls back to flutter_scene's own tree", () async {
       final bundle = _bundleWith(packageTree: true);
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-      final keys = await resolvePhysicalBundleKeys(bundle: bundle);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      final keys = await resolvePhysicalBundleKeys(bundle: bundle.assetSource);
       expect(keys?.bundle, '$_packageTree/$_physicalBundleFile');
       expect(keys?.sidecar, '$_packageTree/$_physicalSidecarFile');
     });
 
     test('resolves nothing when no hook ran', () async {
       final bundle = _bundleWith();
-      addTearDown(() => clearGeneratedAssetIndexCache(bundle));
-      expect(await resolvePhysicalBundleKeys(bundle: bundle), isNull);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      expect(
+        await resolvePhysicalBundleKeys(bundle: bundle.assetSource),
+        isNull,
+      );
     });
   });
 

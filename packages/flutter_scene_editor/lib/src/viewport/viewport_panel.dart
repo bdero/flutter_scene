@@ -697,7 +697,9 @@ class _ViewportPanelState extends State<ViewportPanel> {
       origin: origin,
       startPointer: _mousePos,
       pivotScreen:
-          _camera.camera.worldToScreen(origin, _viewSize) ??
+          _camera.camera
+              .worldToScreen(origin, _viewSize.toSize2D())
+              ?.toOffset() ??
           _viewSize.center(Offset.zero),
     )..pointer = _mousePos;
     _bumpView();
@@ -822,11 +824,12 @@ class _ViewportPanelState extends State<ViewportPanel> {
       // Project mouse movement onto the axis's screen direction, scaled by
       // how many pixels one global unit of that axis spans.
       final axisDir = _activeTransformAxes[axis];
-      final s0 = _camera.camera.worldToScreen(modal.origin, _viewSize);
-      final s1 = _camera.camera.worldToScreen(
-        modal.origin + axisDir,
-        _viewSize,
-      );
+      final s0 = _camera.camera
+          .worldToScreen(modal.origin, _viewSize.toSize2D())
+          ?.toOffset();
+      final s1 = _camera.camera
+          .worldToScreen(modal.origin + axisDir, _viewSize.toSize2D())
+          ?.toOffset();
       if (s0 == null || s1 == null) return vm.Vector3.zero();
       final axisPx = s1 - s0;
       final len2 = axisPx.dx * axisPx.dx + axisPx.dy * axisPx.dy;
@@ -875,8 +878,12 @@ class _ViewportPanelState extends State<ViewportPanel> {
     final axis = modal.axis;
     if (axis == null) return null;
     final axisDir = _activeTransformAxes[axis];
-    final s0 = _camera.camera.worldToScreen(modal.origin, _viewSize);
-    final s1 = _camera.camera.worldToScreen(modal.origin + axisDir, _viewSize);
+    final s0 = _camera.camera
+        .worldToScreen(modal.origin, _viewSize.toSize2D())
+        ?.toOffset();
+    final s1 = _camera.camera
+        .worldToScreen(modal.origin + axisDir, _viewSize.toSize2D())
+        ?.toOffset();
     if (s0 == null || s1 == null) return null;
     final d = s1 - s0;
     return d.distance < 1e-2 ? null : d / d.distance;
@@ -1020,7 +1027,10 @@ class _ViewportPanelState extends State<ViewportPanel> {
       _bumpView();
       return;
     }
-    final ray = _camera.camera.screenPointToRay(position, viewSize);
+    final ray = _camera.camera.screenPointToRay(
+      position.toVector2(),
+      viewSize.toSize2D(),
+    );
     final hit = _ctrl.scene.raycast(ray);
     // Resolve the hit to the source node the editor can act on (the node
     // itself, or the enclosing prefab instance for prefab-internal geometry).
@@ -1123,7 +1133,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
                                   if (pipCamera != null && pipRect != null)
                                     RenderView(
                                       camera: pipCamera,
-                                      viewport: Rect.fromLTWH(
+                                      viewport: Rect2D.fromLTWH(
                                         pipRect.left / size.width,
                                         pipRect.top / size.height,
                                         pipRect.width / size.width,

@@ -3,6 +3,8 @@
 // shader reflection is needed; the GPU bind path is exercised by the example
 // app and smoke-render goldens.
 
+import 'package:flutter_scene/src/flutter/color_conversion.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color;
@@ -91,7 +93,7 @@ void main() {
   group('setColor', () {
     test('sRGB-decodes rgb for a source_color parameter, alpha as-is', () {
       final p = _params();
-      p.setColor('tint', const Color(0xff800000)); // r = 0x80/0xff
+      p.setColor('tint', const Rgba.fromArgb32(0xff800000)); // r = 0x80/0xff
       final c = 0x80 / 0xff;
       final expected = math.pow((c + 0.055) / 1.055, 2.4).toDouble();
       expect(p.rawBlock.getFloat32(0, Endian.host), closeTo(expected, 1e-5));
@@ -104,7 +106,7 @@ void main() {
 
     test('sRGB-decodes dark colors with the linear segment', () {
       final p = _params();
-      p.setColor('tint', const Color(0xff010101));
+      p.setColor('tint', const Rgba.fromArgb32(0xff010101));
       final expected = (1 / 0xff) / 12.92;
       expect(p.rawBlock.getFloat32(0, Endian.host), closeTo(expected, 1e-6));
       expect(p.rawBlock.getFloat32(4, Endian.host), closeTo(expected, 1e-6));
@@ -113,7 +115,7 @@ void main() {
 
     test('writes raw channels for a non-source_color parameter', () {
       final p = _params();
-      p.setColor('plain', const Color(0xff800000));
+      p.setColor('plain', const Rgba.fromArgb32(0xff800000));
       expect(
         p.rawBlock.getFloat32(48, Endian.host),
         closeTo(0x80 / 0xff, 1e-5),
@@ -310,7 +312,7 @@ void main() {
     test('getColor round-trips a source_color parameter through sRGB', () {
       final p = _params();
       const color = Color(0xff804020);
-      p.setColor('tint', color);
+      p.setColor('tint', color.toRgba());
       final readBack = p.getColor('tint');
       expect(readBack.a, closeTo(color.a, 1e-3));
       expect(readBack.r, closeTo(color.r, 1e-3));
@@ -321,7 +323,7 @@ void main() {
     test('getColor reads raw channels for a non-source_color parameter', () {
       final p = _params();
       const color = Color(0xff804020);
-      p.setColor('plain', color);
+      p.setColor('plain', color.toRgba());
       final readBack = p.getColor('plain');
       expect(readBack.r, closeTo(color.r, 1e-6));
       expect(readBack.g, closeTo(color.g, 1e-6));

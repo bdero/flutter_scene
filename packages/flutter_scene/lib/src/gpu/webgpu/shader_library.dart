@@ -135,13 +135,7 @@ final class _WebGpuShader extends Shader {
     try {
       await _check(name, module);
     } on StateError catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-        ),
-      );
+      reportEngineError(error, stack);
     }
   }
 
@@ -479,7 +473,7 @@ Future<Uint8List> _loadSidecarBytes(String assetKey) async {
   try {
     final data = await loadGeneratedAsset(_sidecarKeyFor(assetKey));
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-  } on FlutterError {
+  } on AssetNotFoundException {
     throw StateError(
       'The shader bundle "$assetKey" has no WGSL sidecar, which the WebGPU '
       'backend needs. Set `flutter_scene_webgpu: true` under '

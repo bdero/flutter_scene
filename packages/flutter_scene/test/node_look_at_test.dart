@@ -201,7 +201,7 @@ void main() {
         expect(fromPosZ.horizontalForward.z, closeTo(-1.0, 1e-5));
         final uvPosZ = fromPosZ.projectToScreenUv(
           fromPosZ.target + fromPosZ.right,
-          viewport,
+          viewport.toSize2D(),
         )!;
         expect(uvPosZ.x, greaterThan(0.5));
 
@@ -215,7 +215,7 @@ void main() {
         expect(fromNegZ.horizontalForward.z, closeTo(1.0, 1e-5));
         final uvNegZ = fromNegZ.projectToScreenUv(
           fromNegZ.target + fromNegZ.right,
-          viewport,
+          viewport.toSize2D(),
         )!;
         expect(uvNegZ.x, greaterThan(0.5));
 

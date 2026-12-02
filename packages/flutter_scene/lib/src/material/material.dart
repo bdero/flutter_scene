@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -273,7 +273,7 @@ abstract class Material {
   /// `Scene.preload`.
   static Future<void> initializeStaticResources() async {
     if (_brdfLutTexture == null) {
-      final ltc = await rootBundle.load(
+      final ltc = await defaultAssetSource.load(
         'packages/flutter_scene/assets/ltc.bin',
       );
       final dfg = await _loadDfgTable();
@@ -299,7 +299,7 @@ abstract class Material {
   static Future<Uint16List> _loadDfgTable() async {
     String? fallbackReason;
     try {
-      final data = await rootBundle.load(
+      final data = await defaultAssetSource.load(
         'packages/flutter_scene/assets/dfg.bin',
       );
       if (data.lengthInBytes == kDfgLutTileBytes) {

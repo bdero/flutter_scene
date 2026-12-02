@@ -73,16 +73,15 @@ void main() {
   });
 
   group('memory pressure', () {
-    test('an observer is registered', () {
+    test('a listener is registered with the host', () {
       listenForMemoryPressure();
-      expect(memoryPressureObserver, isNotNull);
+      expect(isListeningForMemoryPressure, isTrue);
     });
 
-    test('registering twice keeps the same observer', () {
+    test('registering twice is harmless', () {
       listenForMemoryPressure();
-      final first = memoryPressureObserver;
       listenForMemoryPressure();
-      expect(memoryPressureObserver, same(first));
+      expect(isListeningForMemoryPressure, isTrue);
     });
 
     test('the platform notification reaches the observer', () async {

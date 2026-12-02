@@ -555,8 +555,12 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
     final center = _viewSize.center(Offset.zero);
     // PlaneGeometry puts u = 0 at -x and v = 0 at -z. The capture has u = 0
     // at screen left and v = 0 at screen top.
-    final minusX = _camera.worldToScreen(vm.Vector3(-1, 0, 0), _viewSize);
-    final minusZ = _camera.worldToScreen(vm.Vector3(0, 0, -1), _viewSize);
+    final minusX = _camera
+        .worldToScreen(vm.Vector3(-1, 0, 0), _viewSize.toSize2D())
+        ?.toOffset();
+    final minusZ = _camera
+        .worldToScreen(vm.Vector3(0, 0, -1), _viewSize.toSize2D())
+        ?.toOffset();
     final mirrorU = minusX != null && minusX.dx > center.dx;
     final mirrorV = minusZ != null && minusZ.dy > center.dy;
     _backdropMaterial.baseColorTextureTransform = TextureTransform(
@@ -809,7 +813,10 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
   }
 
   vm.Vector3 _planeHit(Offset screen, double height) {
-    final ray = _camera.screenPointToRay(screen, _viewSize);
+    final ray = _camera.screenPointToRay(
+      screen.toVector2(),
+      _viewSize.toSize2D(),
+    );
     final t = (height - ray.origin.y) / ray.direction.y;
     return ray.origin + ray.direction * t;
   }
@@ -898,7 +905,9 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
   Offset? _lightHandlePosition() {
     if (_viewSize.isEmpty) return null;
     if (_kind != _LightKind.directional) {
-      return _camera.worldToScreen(_lampPosition, _viewSize);
+      return _camera
+          .worldToScreen(_lampPosition, _viewSize.toSize2D())
+          ?.toOffset();
     }
     return _sunMarkerPosition();
   }
@@ -916,7 +925,7 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
         center +
         vm.Vector3(math.cos(_sunAzimuth), 0, math.sin(_sunAzimuth)) *
             (reach * halfExtent);
-    return _camera.worldToScreen(point, _viewSize);
+    return _camera.worldToScreen(point, _viewSize.toSize2D())?.toOffset();
   }
 
   // --- Dice -----------------------------------------------------------------
@@ -1544,7 +1553,10 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
             _kickShake(0.3);
             _playFx('firework_burst', volume: 0.8, position: apex);
             _vfx.shockwave(
-              _screenUv(_camera.worldToScreen(apex, _viewSize) ?? Offset.zero),
+              _screenUv(
+                _camera.worldToScreen(apex, _viewSize.toSize2D())?.toOffset() ??
+                    Offset.zero,
+              ),
               strength: 0.012,
             );
           },
@@ -1856,7 +1868,10 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
       (sum, i) => sum + _dice[i].node.localTransform.getTranslation(),
     )..scale(1 / matched.length);
     _vfx.shockwave(
-      _screenUv(_camera.worldToScreen(center, _viewSize) ?? Offset.zero),
+      _screenUv(
+        _camera.worldToScreen(center, _viewSize.toSize2D())?.toOffset() ??
+            Offset.zero,
+      ),
       strength: 0.02,
     );
   }
@@ -1938,8 +1953,8 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
     if (along.length < 2.5) return;
     if (_realTime - die.lastSkidTime < 0.035) return;
     die.lastSkidTime = _realTime;
-    final a = _camera.worldToScreen(at, _viewSize);
-    final b = _camera.worldToScreen(at + v, _viewSize);
+    final a = _camera.worldToScreen(at, _viewSize.toSize2D())?.toOffset();
+    final b = _camera.worldToScreen(at + v, _viewSize.toSize2D())?.toOffset();
     if (a == null || b == null) return;
     final angle = math.atan2(b.dy - a.dy, b.dx - a.dx);
     _vfx.skid(at, angle, die.color, _dieHalf * 1.2);
@@ -2122,7 +2137,7 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
           );
           _vfx.shockwave(
             _screenUv(
-              _camera.worldToScreen(banner, _viewSize) ??
+              _camera.worldToScreen(banner, _viewSize.toSize2D())?.toOffset() ??
                   _viewSize.center(Offset.zero),
             ),
             strength: loud ? 0.045 : 0.03,
@@ -2160,10 +2175,12 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
       die.node.globalTransform.getTranslation() + vm.Vector3(0, _dieHalf, 0);
 
   Offset _screenPositionOf(_Die die) =>
-      _camera.worldToScreen(
-        die.node.globalTransform.getTranslation(),
-        _viewSize,
-      ) ??
+      _camera
+          .worldToScreen(
+            die.node.globalTransform.getTranslation(),
+            _viewSize.toSize2D(),
+          )
+          ?.toOffset() ??
       Offset.zero;
 
   vm.Vector2 _screenUv(Offset position) => vm.Vector2(
@@ -2243,7 +2260,8 @@ class ExampleDiceShadowsState extends State<ExampleDiceShadows>
             ? 'land_$landing'
             : (_surface == _Surface.glass ? 'glass' : 'table');
         final screen =
-            _camera.worldToScreen(position, _viewSize) ?? Offset.zero;
+            _camera.worldToScreen(position, _viewSize.toSize2D())?.toOffset() ??
+            Offset.zero;
         _hits.add(
           DiceHit(
             _toGlobal(screen),

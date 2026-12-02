@@ -5,7 +5,7 @@
 /// mount order never strands a component.
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Implemented by physics components whose registration can wait on a
 /// dependency.

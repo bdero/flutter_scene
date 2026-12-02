@@ -2,7 +2,7 @@
 /// holding it.
 library;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'importer/scene_registry.dart';
 import 'surface.dart';

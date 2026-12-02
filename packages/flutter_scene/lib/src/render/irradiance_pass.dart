@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/global_illumination.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
@@ -281,7 +281,7 @@ class IrradianceInjectPass extends RenderGraphPass {
 
   final IrradianceFieldState state;
   final GlobalIlluminationSettings settings;
-  final ui.Size dimensions;
+  final Size2D dimensions;
   final Vector3 cameraPosition;
   final Vector3 cameraRight;
   final Vector3 cameraUp;

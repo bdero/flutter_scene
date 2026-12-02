@@ -158,12 +158,12 @@ void main() {
           RenderView(
             camera: left,
             externalTarget: shared,
-            viewport: const ui.Rect.fromLTWH(0, 0, 0.5, 1),
+            viewport: const Rect2D.fromLTWH(0, 0, 0.5, 1),
           ),
           RenderView(
             camera: right,
             externalTarget: shared,
-            viewport: const ui.Rect.fromLTWH(0.5, 0, 0.5, 1),
+            viewport: const Rect2D.fromLTWH(0.5, 0, 0.5, 1),
           ),
         ]),
       ]);

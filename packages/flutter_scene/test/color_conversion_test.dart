@@ -88,23 +88,25 @@ void main() {
     }
 
     test('UnlitMaterial.setBaseColor', () {
-      expectVector4((UnlitMaterial()..setBaseColor(color)).baseColorFactor);
+      expectVector4(
+        (UnlitMaterial()..setBaseColor(color.toRgba())).baseColorFactor,
+      );
     });
 
     test('PhysicallyBasedMaterial.setBaseColor and setEmissiveColor', () {
       final material = PhysicallyBasedMaterial()
-        ..setBaseColor(color)
-        ..setEmissiveColor(color);
+        ..setBaseColor(color.toRgba())
+        ..setEmissiveColor(color.toRgba());
       expectVector4(material.baseColorFactor);
       expectVector4(material.emissiveFactor);
     });
 
     test('light and fog setColor', () {
-      expectVector3((DirectionalLight()..setColor(color)).color);
-      expectVector3((PointLight()..setColor(color)).color);
-      expectVector3((SpotLight()..setColor(color)).color);
-      expectVector3((RectAreaLight()..setColor(color)).color);
-      expectVector3((Fog()..setColor(color)).color);
+      expectVector3((DirectionalLight()..setColor(color.toRgba())).color);
+      expectVector3((PointLight()..setColor(color.toRgba())).color);
+      expectVector3((SpotLight()..setColor(color.toRgba())).color);
+      expectVector3((RectAreaLight()..setColor(color.toRgba())).color);
+      expectVector3((Fog()..setColor(color.toRgba())).color);
     });
   });
 }

@@ -1,8 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' show Color;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_scene/src/color_conversion.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/physical_material_variant.dart';
@@ -202,8 +202,8 @@ class PhysicallyBasedMaterial extends Material {
     _markMaterialDataDirty();
   }
 
-  /// Sets [baseColorFactor] from a Flutter [Color], decoding it from sRGB.
-  void setBaseColor(Color color) => baseColorFactor = color.toLinearRgba();
+  /// Sets [baseColorFactor] from a Flutter [Rgba], decoding it from sRGB.
+  void setBaseColor(Rgba color) => baseColorFactor = color.toLinearRgba();
 
   /// How strongly per-vertex colors influence the final albedo. `0`
   /// disables vertex color contribution; `1` (the default) fully
@@ -385,9 +385,9 @@ class PhysicallyBasedMaterial extends Material {
     _markMaterialDataDirty();
   }
 
-  /// Sets [emissiveFactor] from a Flutter [Color], decoding it from sRGB.
+  /// Sets [emissiveFactor] from a Flutter [Rgba], decoding it from sRGB.
   /// Scale it past `1` with [emissiveStrength].
-  void setEmissiveColor(Color color) => emissiveFactor = color.toLinearRgba();
+  void setEmissiveColor(Rgba color) => emissiveFactor = color.toLinearRgba();
 
   /// Multiplier for emissive radiance. Values above `1` produce HDR emission.
   double get emissiveStrength => _emissiveStrength;

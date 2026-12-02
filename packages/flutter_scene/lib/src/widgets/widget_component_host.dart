@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/src/flutter/listenables.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
 import 'package:flutter_scene/src/render/render_scene.dart';
 import 'package:flutter_scene/src/widget_texture.dart';
@@ -20,7 +21,7 @@ class WidgetComponentHosts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
-      valueListenable: renderScene.widgetComponentsChanged,
+      valueListenable: renderScene.widgetComponentsChanged.valueListenable,
       builder: (context, _, _) => Stack(
         children: [
           for (final component

@@ -263,7 +263,7 @@ final class WebGlTexture extends Texture {
     _valid = true;
   }
 
-  /// Wrapping a `ui.Image`'s backing texture is not possible on this backend:
+  /// Wrapping a `HostImage`'s backing texture is not possible on this backend:
   /// the framework rasterizes with its own WebGL context, and browsers do not
   /// share textures across contexts. Always throws, mirroring flutter_gpu's
   /// contract for an image that is not backed by a compatible GPU texture;
@@ -521,12 +521,12 @@ final class WebGlTexture extends Texture {
     );
   }
 
-  /// Synchronously snapshot this texture into a `ui.Image` for display via
+  /// Synchronously snapshot this texture into a `HostImage` for display via
   /// `Canvas.drawImageRect`. Matches flutter_gpu's synchronous `asImage`,
   /// which is what flutter_scene's `Scene.render(camera, canvas)` paint
   /// path relies on.
   @override
-  ui.Image asImage() {
+  HostImage asHostImage() {
     if (!enableShaderReadUsage) {
       throw Exception('Only shader-readable textures can be used as UI images');
     }

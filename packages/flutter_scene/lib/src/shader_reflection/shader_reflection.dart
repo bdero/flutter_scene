@@ -14,7 +14,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:flutter_scene/src/generated_assets/generated_assets.dart'
     show ShaderBundleBackend, shaderBundleBackendsForOS;
@@ -691,22 +691,24 @@ abstract final class ShaderReflection {
   /// loaded through the engine's loaders) or the asset cannot be read.
   static Future<ShaderBundleInfo?> loadBundleInfo(
     gpu.ShaderLibrary library, {
-    AssetBundle? bundle,
+    AssetSource? bundle,
   }) {
     final cached = bundleInfoFor(library);
     if (cached != null) return Future.value(cached);
     final pending = _pending[library];
     if (pending != null) return pending;
-    final future = _load(library, bundle ?? rootBundle).whenComplete(() {
-      _pending[library] = null;
-    });
+    final future = _load(library, bundle ?? defaultAssetSource).whenComplete(
+      () {
+        _pending[library] = null;
+      },
+    );
     _pending[library] = future;
     return future;
   }
 
   static Future<ShaderBundleInfo?> _load(
     gpu.ShaderLibrary library,
-    AssetBundle assetBundle,
+    AssetSource assetBundle,
   ) async {
     final source = shaderLibrarySourceOf(library);
     if (source == null) return null;
@@ -732,7 +734,7 @@ abstract final class ShaderReflection {
   /// Loads bundle info for every library the engine has loaded so far, so
   /// every shader object maps to its name. Libraries whose bundle cannot be
   /// read are skipped.
-  static Future<List<ShaderBundleInfo>> loadAll({AssetBundle? bundle}) async {
+  static Future<List<ShaderBundleInfo>> loadAll({AssetSource? bundle}) async {
     final result = <ShaderBundleInfo>[];
     for (final library in knownShaderLibraries()) {
       if (library is! gpu.ShaderLibrary) continue;

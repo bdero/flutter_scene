@@ -2,21 +2,14 @@
 /// `--dart-define=flutter_scene.webgpu=true`.
 library;
 
+import 'package:flutter_scene/src/base/assets.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show
-        FlutterError,
-        FlutterErrorDetails,
-        debugPrint,
-        kDebugMode,
-        kIsWasm,
-        visibleForTesting;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:web/web.dart' as web;
 
 import '../../generated_assets/generated_asset_fetch_web.dart';
@@ -34,6 +27,7 @@ import '../shared/wgsl_bindings.dart'
 import '../shared/wgsl_sidecar_index.dart';
 import '../api/_gpu.dart';
 import '../web/bitmap_presentation.dart';
+import '../web/host_images.dart';
 import 'webgpu_device.dart';
 import 'webgpu_interop.dart';
 import 'webgpu_presenter.dart';
@@ -159,7 +153,7 @@ final class _WebGpuBackend extends GpuBackend {
   late final GpuHost host = _WebGpuHost(this);
 
   @override
-  Texture textureFromImage(GpuContext gpuContext, ui.Image image) =>
+  Texture textureFromImage(GpuContext gpuContext, HostImage image) =>
       throw Exception(
         'Texture.fromImage could not wrap the image because it is not backed '
         'by a compatible GPU texture. The web backend cannot share textures '
@@ -178,7 +172,7 @@ final class _WebGpuBackend extends GpuBackend {
         'key with loadShaderLibraryAsync.',
       );
   // TODO(webgpu-bytes-libraries): accept the sidecar alongside the bytes, for
-  // .fmat bundles loaded from a custom AssetBundle.
+  // .fmat bundles loaded from a custom AssetSource.
 
   @override
   Future<void> reinitializeShaderLibraryAsync(String assetKey) async =>
@@ -218,7 +212,7 @@ final class _WebGpuBackend extends GpuBackend {
   );
 
   @override
-  Future<ui.Image> presentTextureAsImage(
+  Future<HostImage> presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,
   }) async => _textureToImageSync(texture as _WebGpuTexture);

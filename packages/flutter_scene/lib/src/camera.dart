@@ -1,7 +1,7 @@
 import 'dart:math';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A lens projection that maps view-space coordinates into clip space.
@@ -30,7 +30,7 @@ abstract class CameraProjection {
   /// device pixel ratio or render scale. The default uses only the aspect
   /// ratio.
   Matrix4 getProjectionMatrixForViewport(
-    ui.Size viewportSize, {
+    Size2D viewportSize, {
     Vector2? jitter,
   }) => getProjectionMatrix(
     viewportSize.width / viewportSize.height,
@@ -295,14 +295,14 @@ abstract class Camera {
   /// world-space ray leaving the camera through that point, for picking
   /// (`Scene.raycast`) and pointer input. [viewSize] is the view's logical
   /// size (the constraints `SceneView` renders into).
-  Ray screenPointToRay(ui.Offset screenPosition, ui.Size viewSize) {
+  Ray screenPointToRay(Vector2 screenPosition, Size2D viewSize) {
     final viewProjection = getViewTransform(viewSize);
     final inverse = Matrix4.zero();
     if (inverse.copyInverse(viewProjection) == 0.0) {
       return Ray.originDirection(position.clone(), forward.clone());
     }
-    final ndcX = screenPosition.dx / viewSize.width * 2 - 1;
-    final ndcY = 1 - screenPosition.dy / viewSize.height * 2;
+    final ndcX = screenPosition.x / viewSize.width * 2 - 1;
+    final ndcY = 1 - screenPosition.y / viewSize.height * 2;
     Vector3 unproject(double z) {
       final v = inverse * Vector4(ndcX, ndcY, z, 1) as Vector4;
       return v.xyz / v.w;
@@ -321,12 +321,12 @@ abstract class Camera {
   /// return a position (negative, or beyond [viewSize]); callers decide
   /// whether to clamp or cull. [viewSize] is the view's logical size (the
   /// constraints `SceneView` renders into).
-  ui.Offset? worldToScreen(Vector3 worldPoint, ui.Size viewSize) {
+  Vector2? worldToScreen(Vector3 worldPoint, Size2D viewSize) {
     final uv = projectToScreenUv(worldPoint, viewSize);
     if (uv == null) {
       return null;
     }
-    return ui.Offset(uv.x * viewSize.width, uv.y * viewSize.height);
+    return Vector2(uv.x * viewSize.width, uv.y * viewSize.height);
   }
 
   /// Maps a world-space point to screen UV (origin top-left, `0..1` across
@@ -334,7 +334,7 @@ abstract class Camera {
   /// cannot disagree. Returns null when [worldPoint] is at or behind the
   /// camera plane. Values outside `0..1` are a point off screen; callers
   /// decide whether to clamp or cull.
-  Vector2? projectToScreenUv(Vector3 worldPoint, ui.Size viewport) {
+  Vector2? projectToScreenUv(Vector3 worldPoint, Size2D viewport) {
     final clip = getViewTransform(
       viewport,
     ).transform(Vector4(worldPoint.x, worldPoint.y, worldPoint.z, 1));
@@ -349,7 +349,7 @@ abstract class Camera {
   /// [CameraProjection.getProjectionMatrixForViewport]).
   ///
   /// Called once per [Scene.render] call.
-  Matrix4 getViewTransform(ui.Size dimensions, {Vector2? jitter}) =>
+  Matrix4 getViewTransform(Size2D dimensions, {Vector2? jitter}) =>
       projection.getProjectionMatrixForViewport(dimensions, jitter: jitter) *
       getViewMatrix();
 
@@ -359,7 +359,7 @@ abstract class Camera {
   /// Built from [getViewTransform] using the standard Gribb-Hartmann
   /// extraction. Useful for [Node.isVisibleTo] queries and any other
   /// caller-driven culling.
-  Frustum getFrustum(ui.Size dimensions) =>
+  Frustum getFrustum(Size2D dimensions) =>
       Frustum.matrix(getViewTransform(dimensions));
 }
 
@@ -404,10 +404,10 @@ sealed class OrthographicSize {
 
   /// The visible (width, height) in world units for a view of [viewportSize]
   /// logical pixels.
-  Vector2 visibleSize(ui.Size viewportSize);
+  Vector2 visibleSize(Size2D viewportSize);
 }
 
-double _aspectOf(ui.Size viewportSize) =>
+double _aspectOf(Size2D viewportSize) =>
     viewportSize.height > 0 ? viewportSize.width / viewportSize.height : 1.0;
 
 /// [OrthographicSize.height]: a fixed visible height.
@@ -420,7 +420,7 @@ final class OrthographicHeight extends OrthographicSize {
   final double height;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) =>
+  Vector2 visibleSize(Size2D viewportSize) =>
       Vector2(height * _aspectOf(viewportSize), height);
 }
 
@@ -434,7 +434,7 @@ final class OrthographicWidth extends OrthographicSize {
   final double width;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) =>
+  Vector2 visibleSize(Size2D viewportSize) =>
       Vector2(width, width / _aspectOf(viewportSize));
 }
 
@@ -451,7 +451,7 @@ final class OrthographicContain extends OrthographicSize {
   final double height;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) {
+  Vector2 visibleSize(Size2D viewportSize) {
     final aspectRatio = _aspectOf(viewportSize);
     return aspectRatio * height >= width
         ? Vector2(height * aspectRatio, height)
@@ -472,7 +472,7 @@ final class OrthographicCover extends OrthographicSize {
   final double height;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) {
+  Vector2 visibleSize(Size2D viewportSize) {
     final aspectRatio = _aspectOf(viewportSize);
     return aspectRatio * height <= width
         ? Vector2(height * aspectRatio, height)
@@ -493,7 +493,7 @@ final class OrthographicStretch extends OrthographicSize {
   final double height;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) => Vector2(width, height);
+  Vector2 visibleSize(Size2D viewportSize) => Vector2(width, height);
 }
 
 /// [OrthographicSize.pixelsPerUnit]: a fixed scale in logical pixels.
@@ -506,7 +506,7 @@ final class OrthographicPixelsPerUnit extends OrthographicSize {
   final double pixelsPerUnit;
 
   @override
-  Vector2 visibleSize(ui.Size viewportSize) => Vector2(
+  Vector2 visibleSize(Size2D viewportSize) => Vector2(
     viewportSize.width / pixelsPerUnit,
     viewportSize.height / pixelsPerUnit,
   );
@@ -590,7 +590,7 @@ class OrthographicProjection extends CameraProjection {
 
   /// The visible (width, height) in world units for a view of [viewportSize]
   /// logical pixels, after [zoom].
-  Vector2 visibleSize(ui.Size viewportSize) =>
+  Vector2 visibleSize(Size2D viewportSize) =>
       size.visibleSize(viewportSize) / zoom;
 
   /// Resolves [size] against a unit-height view of [aspectRatio]. An
@@ -598,11 +598,11 @@ class OrthographicProjection extends CameraProjection {
   /// the engine supplies through [getProjectionMatrixForViewport].
   @override
   Matrix4 getProjectionMatrix(double aspectRatio, {Vector2? jitter}) =>
-      getProjectionMatrixForViewport(ui.Size(aspectRatio, 1.0), jitter: jitter);
+      getProjectionMatrixForViewport(Size2D(aspectRatio, 1.0), jitter: jitter);
 
   @override
   Matrix4 getProjectionMatrixForViewport(
-    ui.Size viewportSize, {
+    Size2D viewportSize, {
     Vector2? jitter,
   }) {
     final extent = visibleSize(viewportSize);
@@ -831,7 +831,7 @@ Matrix4 _matrix4Orthographic(
 @internal
 Matrix4? buildRasterProjectionMatrix(
   CameraProjection projection,
-  ui.Size viewportSize, {
+  Size2D viewportSize, {
   required bool reversed,
   double? near,
   Vector2? jitter,

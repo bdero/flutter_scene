@@ -118,9 +118,9 @@ class _BridgeTabState extends State<BridgeTab>
       surface.clearToColor(c.r, c.g, c.b, 1.0);
 
       final snapSw = Stopwatch()..start();
-      final image = await surface.snapshot(
-        transferOwnership: _transferOwnership,
-      );
+      final image =
+          (await surface.snapshot(transferOwnership: _transferOwnership))
+              as ui.Image;
       snapSw.stop();
       _snapshotSamples.add(snapSw.elapsedMicroseconds);
 

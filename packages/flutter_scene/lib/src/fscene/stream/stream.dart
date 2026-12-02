@@ -7,8 +7,8 @@
 /// (load/unload by camera distance) can be built on top of these.
 library;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
 import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
@@ -31,7 +31,7 @@ Future<void> loadSubtree(
   Node node, {
   required AsyncPrefabLoader load,
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
   final spec = lazyInstanceOf(node);
   if (spec == null) {

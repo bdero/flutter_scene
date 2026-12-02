@@ -2,7 +2,7 @@
 // the per-vertex inputs its generated vertex shader reads, resolved from the
 // `.fmat` sidecar. Geometry supplies them with `Geometry.setCustomAttribute`.
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// One declared custom vertex attribute.
 @internal

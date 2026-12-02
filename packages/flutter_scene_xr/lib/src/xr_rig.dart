@@ -140,7 +140,7 @@ class XrRig {
         ..far = lens.far;
       views[i]
         ..externalTarget = view.target ?? frame.target
-        ..viewport = view.viewport;
+        ..viewport = view.viewport.toRect2D();
     }
     _applyInputSources(frame.inputSources);
     return views;

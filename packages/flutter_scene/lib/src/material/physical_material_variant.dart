@@ -1,15 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart'
-    show
-        ErrorDescription,
-        FlutterError,
-        FlutterErrorDetails,
-        debugPrint,
-        internal,
-        visibleForTesting;
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:vector_math/vector_math.dart';
 
 import '../fmat/fmat_emitter.dart'
@@ -90,7 +83,7 @@ Future<_PhysicalAssets> _loadPhysicalAssetsAndResetOnFailure() async {
 /// it.
 @visibleForTesting
 Future<({String bundle, String sidecar})?> resolvePhysicalBundleKeys({
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
   final index = await loadGeneratedAssetIndex(bundle);
   final generatedBundle = index.resolveFirstKey(
@@ -175,17 +168,13 @@ void requestPhysicalMaterialResources() {
     (_) {},
     onError: (Object error, StackTrace stack) {
       _physicalAssetsFailed = true;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-          context: ErrorDescription(
+      reportEngineError(
+        error,
+        stack,
+        context:
             'while loading the physical material shaders. Materials that need '
             'them draw with the standard shader, and shadow catchers draw '
             'nothing',
-          ),
-        ),
       );
     },
   );

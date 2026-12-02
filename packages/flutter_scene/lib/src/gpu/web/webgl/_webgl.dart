@@ -6,11 +6,10 @@ import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
-import 'dart:ui_web' as ui_web;
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:web/web.dart' as web;
+import '../host_images.dart';
 
 import '../../../generated_assets/generated_asset_fetch_web.dart';
 import '../../../texture/half_float.dart';

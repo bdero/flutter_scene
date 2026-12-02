@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/listenable.dart';
 
 /// Tracks a set of in-flight resource loads so a scene can wait for all of
 /// them before it is shown, and report aggregate progress while they run.
@@ -42,7 +42,7 @@ class ResourceGroup {
   final List<Future<void>> _tracked = <Future<void>>[];
   final List<Future<void> Function()> _releases = <Future<void> Function()>[];
   bool _disposed = false;
-  final ValueNotifier<double> _progress = ValueNotifier<double>(1.0);
+  final SceneValueNotifier<double> _progress = SceneValueNotifier<double>(1.0);
 
   /// Tracks [load] and returns it unchanged, so the call reads inline:
   ///
@@ -77,9 +77,9 @@ class ResourceGroup {
 
   /// Fraction of tracked loads that have settled, in the range 0 to 1.
   ///
-  /// A [ValueListenable] so a loading widget can rebuild as it changes without
+  /// A [SceneValueListenable] so a loading widget can rebuild as it changes without
   /// polling. It is 1 while the group is empty (nothing to wait for).
-  ValueListenable<double> get progress => _progress;
+  SceneValueListenable<double> get progress => _progress;
 
   /// Completes once every load tracked so far has settled (succeeded or
   /// failed). Never throws; inspect [failures] for any errors.

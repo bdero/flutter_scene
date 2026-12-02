@@ -323,7 +323,7 @@ class ComponentGizmoPainter extends CustomPainter {
     if (!preferences.enabled) return;
     _canvas = canvas;
     _size = size;
-    _viewProjection = camera.getViewTransform(size);
+    _viewProjection = camera.getViewTransform(size.toSize2D());
     _strokes.clear();
     _fills.clear();
     _icons.clear();
@@ -725,7 +725,7 @@ class ComponentGizmoPainter extends CustomPainter {
           _strokeOrthographicVolume(
             origin,
             basis,
-            projection.visibleSize(_size) * 0.5,
+            projection.visibleSize(_size.toSize2D()) * 0.5,
             projection.offset,
             near,
             far,

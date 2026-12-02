@@ -451,12 +451,12 @@ and `ShadowCatcherMaterial`, and the SMAA tables, which otherwise load on first 
 `Scene.antiAliasingMode` (`AntiAliasingMode.auto` -> msaa or fxaa; also `none`, `msaa`, `fxaa`,
 `smaa`, `taa`), `Scene.smaa` (`SmaaSettings`: threshold, search steps, corner rounding),
 `Scene.temporalAntiAliasing` (`TemporalAntiAliasingSettings`),
-`Scene.renderScale` (1.0), `Scene.filterQuality` (`FilterQuality.medium`), `Scene.views`
+`Scene.renderScale` (1.0), `Scene.filterQuality` (`SamplingQuality.medium`), `Scene.views`
 (`List<RenderView>` for RenderTexture targets).
 
-`RenderView({required Camera camera, RenderTexture? target, Rect? viewport /*normalized 0..1,
+`RenderView({required Camera camera, RenderTexture? target, Rect2D? viewport /*normalized 0..1,
 ignored when target set*/, int layerMask = kRenderLayerAll, order = 0, AntiAliasingMode?
-antiAliasingMode, double? renderScale, FilterQuality? filterQuality, List<Plane> cullingPlanes})`.
+antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, List<Plane> cullingPlanes})`.
 `kRenderLayerDefault = 1`, `kRenderLayerAll = 0xFFFFFFFF`.
 
 `RenderTexture`, `RenderTextureSampling`, `RenderTextureUpdate`, `RenderTextureView(renderTexture,

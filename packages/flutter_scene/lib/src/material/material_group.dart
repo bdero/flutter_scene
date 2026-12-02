@@ -1,5 +1,4 @@
-import 'dart:ui' show Color;
-
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/fmat/fmat_ast.dart' show FmatType;
@@ -103,7 +102,7 @@ class MaterialGroup {
   }
 
   /// Sets a color parameter named [name] on every member that declares it.
-  void setColor(String name, Color color) {
+  void setColor(String name, Rgba color) {
     for (final material in _materials) {
       if (material.parameters.hasParameterOfType(name, FmatType.vec4)) {
         material.parameters.setColor(name, color);

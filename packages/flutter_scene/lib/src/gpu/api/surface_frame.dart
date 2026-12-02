@@ -45,7 +45,7 @@ final class _SurfaceRecord {
 }
 
 /// A pool of color textures whose presented frame Flutter draws as a
-/// `ui.Image`.
+/// `HostImage`.
 final class GpuImageSurface implements GpuSurface {
   GpuImageSurface._(this._gpuContext, this._width, this._height, this._format) {
     _checkDimensions(_width, _height);
@@ -58,7 +58,7 @@ final class GpuImageSurface implements GpuSurface {
 
   final List<_SurfaceRecord> _records = [];
   _SurfaceRecord? _current;
-  ui.Image? _currentImage;
+  HostImage? _currentImage;
 
   /// The width, in pixels, of frames acquired from this surface.
   int get width => _width;
@@ -76,10 +76,10 @@ final class GpuImageSurface implements GpuSurface {
   ///
   /// A snapshot taken on first read after each present, so it stays valid
   /// when a later frame reuses the backing texture.
-  ui.Image? get currentImage {
+  HostImage? get currentImage {
     final current = _current;
     if (current == null) return null;
-    return (_currentImage ??= current.texture.asImage()).clone();
+    return gpuHost.cloneImage(_currentImage ??= current.texture.asHostImage());
   }
 
   /// Changes the size of future frames. Throws while a frame is acquired.
@@ -137,7 +137,8 @@ final class GpuImageSurface implements GpuSurface {
   void _present(_SurfaceRecord record) {
     record.acquired = false;
     _current = record;
-    _currentImage?.dispose();
+    final image = _currentImage;
+    if (image != null) gpuHost.disposeImage(image);
     _currentImage = null;
   }
 

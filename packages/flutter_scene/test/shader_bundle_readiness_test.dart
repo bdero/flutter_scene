@@ -5,6 +5,7 @@
 @TestOn('vm')
 library;
 
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -86,10 +87,13 @@ void main() {
   test('a bundle built only for another platform does not resolve', () async {
     final foreign = currentShaderTarget == 'metalIos' ? 'openglEs' : 'metalIos';
     final bundle = _bundleBuiltFor(foreign);
-    expect(await resolveBaseShaderBundleKey(bundle: bundle), isNull);
-    expect(await resolvePhysicalBundleKeys(bundle: bundle), isNull);
+    expect(
+      await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
+      isNull,
+    );
+    expect(await resolvePhysicalBundleKeys(bundle: bundle.assetSource), isNull);
 
-    final index = await loadGeneratedAssetIndex(bundle);
+    final index = await loadGeneratedAssetIndex(bundle.assetSource);
     expect(
       index.targetsOf(
         GeneratedAssetFamily.shaderBundle,
@@ -103,8 +107,14 @@ void main() {
 
   test('a bundle built for this platform still resolves', () async {
     final bundle = _bundleBuiltFor(currentShaderTarget);
-    expect(await resolveBaseShaderBundleKey(bundle: bundle), isNotNull);
-    expect(await resolvePhysicalBundleKeys(bundle: bundle), isNotNull);
+    expect(
+      await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
+      isNotNull,
+    );
+    expect(
+      await resolvePhysicalBundleKeys(bundle: bundle.assetSource),
+      isNotNull,
+    );
   });
 
   test('the wrong-target message names the mismatch and the fix', () {

@@ -123,10 +123,10 @@ void main() {
       shadowMaxDistance: 100,
     );
     final cascade = light.computeCascades(camera, 16 / 9, sun)[1];
-    final cameraMatrix = camera.getViewTransform(size);
+    final cameraMatrix = camera.getViewTransform(size.toSize2D());
     final lightFrustum = Frustum.matrix(cascade.lightSpaceMatrix);
     final planes = shadowReceiverCullingPlanes(
-      receiverFrustum: shadowReceiverFrustum(cameraMatrix, size),
+      receiverFrustum: shadowReceiverFrustum(cameraMatrix, size.toSize2D()),
       lightSpaceMatrix: cascade.lightSpaceMatrix,
       margin: 0,
     )!;

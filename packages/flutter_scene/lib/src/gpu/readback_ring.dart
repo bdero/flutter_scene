@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart'
-    show ErrorDescription, FlutterError, FlutterErrorDetails, internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/storage_buffer.dart';
 
@@ -151,15 +150,10 @@ class GpuReadbackRing {
           if (handler != null) {
             handler(error, stackTrace, frameIndex);
           } else {
-            FlutterError.reportError(
-              FlutterErrorDetails(
-                exception: error,
-                stack: stackTrace,
-                library: 'flutter_scene',
-                context: ErrorDescription(
-                  'during async GPU readback for frame $frameIndex',
-                ),
-              ),
+            reportEngineError(
+              error,
+              stackTrace,
+              context: 'during async GPU readback for frame $frameIndex',
             );
           }
         },

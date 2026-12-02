@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/audio/audio_bus.dart';
 
 /// What a backend does with the parameters of an effect on one of its

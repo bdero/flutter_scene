@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// The view-projection of the view being rendered, which geometry sized in
@@ -22,7 +22,7 @@ final Float32List currentViewSizingSize = Float32List(2)
 
 /// Sets [currentViewSizingTransform] and [currentViewSizingSize] for the
 /// passes of one view.
-void setCurrentViewSizing(Matrix4 viewProjection, ui.Size size) {
+void setCurrentViewSizing(Matrix4 viewProjection, Size2D size) {
   currentViewSizingTransform.setAll(0, viewProjection.storage);
   currentViewSizingSize[0] = size.width;
   currentViewSizingSize[1] = size.height;

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/components/mesh_component.dart';
@@ -316,7 +316,7 @@ class _TrailGeometry extends MeshGeometry {
         drawEnd: 1.0,
         viewProjection: cameraTransform,
         cameraPosition: localCamera,
-        viewportSize: const ui.Size(1, 1),
+        viewportSize: const Size2D(1, 1),
       );
       updatePositions(expanded.positions);
       updateNormals(expanded.normals);

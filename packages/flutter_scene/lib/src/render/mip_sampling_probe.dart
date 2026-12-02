@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
-
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 // ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -40,7 +39,7 @@ bool get mipChainsAreSampled => platformMipSamplingWorks != false;
 /// Runs during `Scene.initializeStaticResources`. On other platforms (and on
 /// web) the capability bits are trusted and no probe runs.
 Future<void> probePlatformMipSampling() async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+  if (kIsWeb || hostPlatform != HostPlatform.android) {
     return;
   }
   if (!gpu.gpuContext.doesSupportManuallyMippedTextures) {
@@ -184,9 +183,9 @@ Future<bool> measureMipSampling() async {
   // wrong reason).
   await awaitRasterThread();
 
-  final ui.Image image = gpu.gpuHost.textureToImage(target);
-  final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-  image.dispose();
+  final image = gpu.gpuHost.textureToImage(target);
+  final bytes = await gpu.gpuHost.readImage(image);
+  gpu.gpuHost.disposeImage(image);
   if (bytes == null) {
     throw StateError('Could not read back the mip sampling probe target.');
   }

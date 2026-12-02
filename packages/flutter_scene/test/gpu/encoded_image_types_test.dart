@@ -1,3 +1,4 @@
+import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -31,12 +32,12 @@ void main() {
         img.encodePng(img.Image(width: 4, height: 2)),
       );
       final full = await decodeEncodedImage(png);
-      addTearDown(full.dispose);
+      addTearDown((full as ui.Image).dispose);
       expect(full.width, 4);
       expect(full.height, 2);
 
       final scaled = await decodeEncodedImage(png, maxSize: 2);
-      addTearDown(scaled.dispose);
+      addTearDown((scaled as ui.Image).dispose);
       expect(scaled.width, 2);
       expect(scaled.height, 1);
     },

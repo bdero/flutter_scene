@@ -215,7 +215,7 @@ void main() {
         ExternalRenderTarget.allocate(
           width: _width,
           height: _height,
-          backgroundColor: const ui.Color(0xFF000000),
+          backgroundColor: const Rgba.fromArgb32(0xFF000000),
         ),
     ];
     final pending = List<Future<void>?>.filled(_targetPool, null);

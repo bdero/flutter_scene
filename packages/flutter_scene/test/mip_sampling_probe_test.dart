@@ -2,9 +2,9 @@
 // minified draw reads the black upper mips, so the probe reports working
 // sampling. GPU-gated like the other render suites.
 
+import 'package:flutter_scene/src/base/foundation.dart' show HostPlatform;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -53,7 +53,7 @@ void main() {
       expect(
         EnvironmentMap.shouldUseMipRadianceLayout(
           isWeb: false,
-          targetPlatform: TargetPlatform.android,
+          targetPlatform: HostPlatform.android,
           backendSupportsMips: true,
           platformMipSamplingWorks: null,
         ),

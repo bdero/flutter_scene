@@ -3,7 +3,6 @@
 // under budget pressure the largest on screen win, stably.
 
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/render/point_shadow.dart';
@@ -43,7 +42,7 @@ SpotLightComponent _spot(Vector3 at, Vector3 direction, {double range = 8.0}) {
 ShadowViewVolumes _views(Camera camera, {List<Plane> mirrors = const []}) =>
     ShadowViewVolumes(
       eyes: [camera.position],
-      frustums: [cullingFrustumOf(camera, const ui.Size(800, 600))],
+      frustums: [cullingFrustumOf(camera, const Size2D(800, 600))],
       mirrors: mirrors,
     );
 
