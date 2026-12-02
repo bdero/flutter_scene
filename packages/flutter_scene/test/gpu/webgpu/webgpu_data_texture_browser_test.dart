@@ -13,7 +13,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/gpu/shared/sidecar_hash.dart';
-import 'package:flutter_scene/src/gpu/web/_gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/webgpu/webgpu_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 

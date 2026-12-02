@@ -1,12 +1,9 @@
-// Internal flutter_gpu shim. Selects a backend by Dart library: native
-// re-exports package:flutter_gpu verbatim (zero cost); web is a facade over
-// WebGL2, or WebGPU with --dart-define=flutter_scene.webgpu=true; the analyzer
-// fallback is a throwing stub. flutter_scene
+// The internal GPU layer. The engine draws through the backend-neutral
+// interface in `api/`, which Impeller implements on native (over
+// `package:flutter_gpu`) and WebGL2 or WebGPU implement on web. flutter_scene
 // imports this internally; the curated public surface lives in
 // `package:flutter_scene/gpu.dart`.
-export 'stub/_gpu.dart'
-    if (dart.library.io) 'impeller/_gpu.dart'
-    if (dart.library.js_interop) 'web/_gpu.dart';
+export 'api/_gpu.dart';
 
 // Platform-independent helpers.
 export 'shared/encoded_image_types.dart';

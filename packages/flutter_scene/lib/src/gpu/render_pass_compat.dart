@@ -9,26 +9,14 @@ void bindVertexBufferCompat(
   gpu.BufferView bufferView,
   int vertexCount, {
   int slot = 0,
-}) {
-  try {
-    (pass as dynamic).bindVertexBuffer(bufferView, slot: slot);
-  } on NoSuchMethodError {
-    (pass as dynamic).bindVertexBuffer(bufferView, vertexCount);
-  }
-}
+}) => pass.bindVertexBuffer(bufferView, slot: slot);
 
 void bindIndexBufferCompat(
   gpu.RenderPass pass,
   gpu.BufferView bufferView,
   gpu.IndexType indexType,
   int indexCount,
-) {
-  try {
-    (pass as dynamic).bindIndexBuffer(bufferView, indexType);
-  } on NoSuchMethodError {
-    (pass as dynamic).bindIndexBuffer(bufferView, indexType, indexCount);
-  }
-}
+) => pass.bindIndexBuffer(bufferView, indexType);
 
 // Every engine draw funnels through these two, so the frame counters are
 // kept here rather than in each encoder.
@@ -41,15 +29,7 @@ void _countDraw(int vertexCount, int instanceCount, {required bool indexed}) {
 
 void drawCompat(gpu.RenderPass pass, int vertexCount, {int instanceCount = 1}) {
   _countDraw(vertexCount, instanceCount, indexed: false);
-  if (instanceCount != 1) {
-    (pass as dynamic).draw(vertexCount, instanceCount: instanceCount);
-    return;
-  }
-  try {
-    (pass as dynamic).draw(vertexCount);
-  } on NoSuchMethodError {
-    (pass as dynamic).draw();
-  }
+  pass.draw(vertexCount, instanceCount: instanceCount);
 }
 
 void drawIndexedCompat(
@@ -58,15 +38,7 @@ void drawIndexedCompat(
   int instanceCount = 1,
 }) {
   _countDraw(indexCount, instanceCount, indexed: true);
-  if (instanceCount != 1) {
-    (pass as dynamic).drawIndexed(indexCount, instanceCount: instanceCount);
-    return;
-  }
-  try {
-    (pass as dynamic).drawIndexed(indexCount);
-  } on NoSuchMethodError {
-    (pass as dynamic).draw();
-  }
+  pass.drawIndexed(indexCount, instanceCount: instanceCount);
 }
 
 gpu.BlendOperation? _nativeBlendOpByName(String name) {

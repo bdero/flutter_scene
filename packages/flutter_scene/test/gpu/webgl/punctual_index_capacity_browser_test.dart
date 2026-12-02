@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/web/_gpu.dart' show useWebGpuBackend;
+import 'package:flutter_scene/src/gpu/api/_gpu.dart' show useWebGpuBackend;
 import 'package:flutter_scene/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_scene/src/render/bvh.dart';
 import 'package:flutter_scene/src/render/punctual_lights.dart';

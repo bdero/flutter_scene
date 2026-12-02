@@ -32,7 +32,7 @@ import '../shared/shader_library_sources.dart';
 import '../shared/wgsl_bindings.dart'
     show WgslBindingMap, parseWgslDeclarations;
 import '../shared/wgsl_sidecar_index.dart';
-import '../web/_gpu.dart';
+import '../api/_gpu.dart';
 import '../web/bitmap_presentation.dart';
 import 'webgpu_device.dart';
 import 'webgpu_interop.dart';
@@ -53,7 +53,7 @@ part 'shader_library.dart';
 part 'texture.dart';
 
 /// The WebGPU backend.
-WebBackend createWebGpuBackend() => _WebGpuBackend();
+GpuBackend createWebGpuBackend() => _WebGpuBackend();
 
 /// A WebGPU descriptor dictionary. Creation-time only; per-draw paths use
 /// typed interop instead of converting a map.
@@ -80,7 +80,7 @@ void _reportUncapturedErrors(GPUDevice device) {
   );
 }
 
-final class _WebGpuBackend extends WebBackend {
+final class _WebGpuBackend extends GpuBackend {
   _WebGpuContext? _context;
 
   Future<void>? _initializing;
