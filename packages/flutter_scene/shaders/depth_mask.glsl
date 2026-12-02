@@ -64,15 +64,17 @@ bool ParallaxSilhouetteKeeps() {
 }
 #endif  // FLUTTER_SCENE_PARALLAX_SILHOUETTE
 
-// Discards the fragment when its masked alpha falls below the cutoff.
-void ApplyDepthAlphaMask() {
+// Samples mask_texture, discards below the alpha cutoff, and returns the raw
+// sRGB texel so callers can reuse it without a second fetch.
+vec4 SampleDepthAlphaMask() {
 #ifdef FLUTTER_SCENE_PARALLAX_SILHOUETTE
   // Decided before any discard, since the march takes derivatives.
   bool keep = ParallaxSilhouetteKeeps();
 #endif
   highp vec2 uv = MaterialTextureUv(mask_info.uv_transform, mask_info.uv_rotation);
-  float alpha = texture(mask_texture, uv).a *
-                mix(1.0, v_color.a, mask_info.params.z) * mask_info.params.y;
+  vec4 texel = texture(mask_texture, uv);
+  float alpha =
+      texel.a * mix(1.0, v_color.a, mask_info.params.z) * mask_info.params.y;
   // Compute derivative-based hash threshold in uniform control flow before any
   // discard (including the parallax silhouette discard below).
   float hash_threshold =
@@ -89,4 +91,10 @@ void ApplyDepthAlphaMask() {
   } else if (alpha < mask_info.params.x) {
     discard;
   }
+  return texel;
+}
+
+// Discards the fragment when its masked alpha falls below the cutoff.
+void ApplyDepthAlphaMask() {
+  SampleDepthAlphaMask();
 }

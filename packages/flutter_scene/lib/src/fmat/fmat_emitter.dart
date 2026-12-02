@@ -873,6 +873,8 @@ void _writeDepthSurfaceMain(
       sb.writeln('  vec4 camera_up;');
       sb.writeln('  vec4 roughness_uv_transform;');
       sb.writeln('  vec4 roughness_uv_rotation;');
+      sb.writeln('  vec4 base_color_uv_transform;');
+      sb.writeln('  vec4 base_color_uv_rotation;');
       sb.writeln('}');
       sb.writeln('info;');
       sb.writeln('vec2 DepthSurfaceOctEncode(vec3 n) {');

@@ -789,7 +789,7 @@ class _DepthPrepassEncoder {
     // normal-writing path also needs the right/up axes to rotate the world
     // normal into view space; the depth-only path uses just forward.
     if (writeNormals) {
-      _depthInfo = Float32List(20)
+      _depthInfo = Float32List(28)
         ..[0] = _cameraForward.x
         ..[1] = _cameraForward.y
         ..[2] = _cameraForward.z
@@ -1060,7 +1060,34 @@ class _DepthPrepassEncoder {
         ..[18] = item.material.reflectionRoughnessTextureTexCoord
             .clamp(0, 1)
             .toDouble();
-      // A surface fragment takes its roughness from Surface() instead.
+      final baseColorTexture =
+          (metallic > 0.001 && !masked && surfaceShader == null)
+          ? item.material.reflectionBaseColorTexture
+          : null;
+      if (baseColorTexture != null) {
+        final baseColorTransform =
+            item.material.reflectionBaseColorTextureTransform;
+        _depthInfo
+          ..[20] = baseColorTransform.offset.x
+          ..[21] = baseColorTransform.offset.y
+          ..[22] = baseColorTransform.scale.x
+          ..[23] = baseColorTransform.scale.y
+          ..[24] = math.cos(baseColorTransform.rotation)
+          ..[25] = math.sin(baseColorTransform.rotation)
+          ..[26] = item.material.reflectionBaseColorTextureTexCoord
+              .clamp(0, 1)
+              .toDouble();
+      } else {
+        _depthInfo
+          ..[20] = 0.0
+          ..[21] = 0.0
+          ..[22] = 1.0
+          ..[23] = 1.0
+          ..[24] = 1.0
+          ..[25] = 0.0
+          ..[26] = 0.0;
+      }
+      // A surface fragment takes its roughness and base color from Surface().
       if (surfaceShader == null) {
         final roughness = item.material.reflectionRoughnessTexture;
         _renderPass.bindTexture(
@@ -1072,6 +1099,18 @@ class _DepthPrepassEncoder {
                 _roughnessSampler,
           ),
         );
+        // The masked variant already binds baseColorTexture as mask_texture.
+        if (!masked) {
+          _renderPass.bindTexture(
+            fragmentShader.cachedUniformSlot('base_color_texture'),
+            Material.whitePlaceholder(baseColorTexture),
+            sampler: samplerOrPlaceholder(
+              baseColorTexture,
+              item.material.reflectionBaseColorTextureSampler ??
+                  _roughnessSampler,
+            ),
+          );
+        }
       }
     }
     _renderPass.bindUniform(

@@ -36,6 +36,10 @@ uniform DepthNormalInfo {
   vec4 roughness_uv_transform;
   // Cosine in x, sine in y, and the UV channel in z.
   vec4 roughness_uv_rotation;
+  // Offset in xy and scale in zw for base_color_texture.
+  vec4 base_color_uv_transform;
+  // Cosine in x, sine in y, and the UV channel in z for base_color_texture.
+  vec4 base_color_uv_rotation;
 }
 info;
 
@@ -43,6 +47,9 @@ info;
 // A white placeholder is bound for materials without one, leaving both at
 // their factors.
 uniform sampler2D metallic_roughness_texture;
+// The material's sRGB base-color map, sampled only for metallic fragments so
+// textured conductors carry their tinted F0 into SSR.
+uniform sampler2D base_color_texture;
 
 // Octahedral-encode a unit vector into two components in [-1, 1]. The prepass
 // target is float, so the encoding is stored directly; SsrFragment decodes it.
@@ -53,6 +60,12 @@ vec2 OctEncode(vec3 n) {
       : (1.0 - abs(n.yx)) *
             vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return e;
+}
+
+vec3 SRGBToLinear(vec3 color) {
+  return mix(color / 12.92,
+             pow((color + 0.055) / 1.055, vec3(2.4)),
+             step(0.04045, color));
 }
 
 vec3 UnpackBaseColor(highp float packed) {
@@ -104,15 +117,25 @@ void main() {
 
   vec2 roughness_uv = MaterialTextureUv(info.roughness_uv_transform,
                                         info.roughness_uv_rotation);
+  vec2 base_uv = MaterialTextureUv(info.base_color_uv_transform,
+                                   info.base_color_uv_rotation);
+  // Compute derivatives in uniform control flow so metallic-only textureGrad
+  // sampling satisfies WebGPU WGSL uniformity without fetching on dielectrics.
+  vec2 base_duv_dx = dFdx(base_uv);
+  vec2 base_duv_dy = dFdy(base_uv);
   vec4 mr = texture(metallic_roughness_texture, roughness_uv);
   bool skip_ssr = info.camera_forward.w > 1.5;
   float roughness =
       skip_ssr ? 1.0 : clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
   float metallic =
       skip_ssr ? 0.0 : clamp(mr.b * info.camera_right.w, 0.0, 1.0);
-  float packed = PackSsrMaterial(
-      roughness, metallic,
-      metallic > 0.001 ? UnpackBaseColor(info.camera_up.w) : vec3(1.0));
+  vec3 base_color = vec3(1.0);
+  if (metallic > 0.001) {
+    vec3 sampled_base = SRGBToLinear(
+        textureGrad(base_color_texture, base_uv, base_duv_dx, base_duv_dy).rgb);
+    base_color = UnpackBaseColor(info.camera_up.w) * sampled_base;
+  }
+  float packed = PackSsrMaterial(roughness, metallic, base_color);
 
   vec2 oct = OctEncode(view_normal);
   frag_color = vec4(view_depth, oct.x, oct.y, packed);

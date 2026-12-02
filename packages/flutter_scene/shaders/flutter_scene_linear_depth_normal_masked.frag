@@ -21,6 +21,11 @@ uniform DepthNormalInfo {
   vec4 roughness_uv_transform;
   // Cosine in x, sine in y, and the UV channel in z.
   vec4 roughness_uv_rotation;
+  // Offset in xy and scale in zw for base_color_texture (unused here; kept so
+  // DepthNormalInfo matches LinearDepthNormalFragment's layout).
+  vec4 base_color_uv_transform;
+  // Cosine in x, sine in y, and the UV channel in z.
+  vec4 base_color_uv_rotation;
 }
 info;
 
@@ -35,6 +40,12 @@ vec2 OctEncode(vec3 n) {
       : (1.0 - abs(n.yx)) *
             vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
   return e;
+}
+
+vec3 SRGBToLinear(vec3 color) {
+  return mix(color / 12.92,
+             pow((color + 0.055) / 1.055, vec3(2.4)),
+             step(0.04045, color));
 }
 
 vec3 UnpackBaseColor(highp float packed) {
@@ -69,7 +80,7 @@ float PackSsrMaterial(float roughness, float metallic, vec3 base_color) {
 }
 
 void main() {
-  ApplyDepthAlphaMask();
+  vec4 mask_sample = SampleDepthAlphaMask();
 
   float view_depth = -dot(v_viewvector, info.camera_forward.xyz);
 
@@ -86,9 +97,12 @@ void main() {
       skip_ssr ? 1.0 : clamp(mr.g * info.camera_forward.w, 0.0, 1.0);
   float metallic =
       skip_ssr ? 0.0 : clamp(mr.b * info.camera_right.w, 0.0, 1.0);
-  float packed = PackSsrMaterial(
-      roughness, metallic,
-      metallic > 0.001 ? UnpackBaseColor(info.camera_up.w) : vec3(1.0));
+  vec3 base_color = vec3(1.0);
+  if (metallic > 0.001) {
+    base_color = UnpackBaseColor(info.camera_up.w) *
+                 SRGBToLinear(mask_sample.rgb);
+  }
+  float packed = PackSsrMaterial(roughness, metallic, base_color);
 
   vec2 oct = OctEncode(view_normal);
   frag_color = vec4(view_depth, oct.x, oct.y, packed);
