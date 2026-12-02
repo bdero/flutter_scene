@@ -5,6 +5,7 @@ import 'package:scene_world_3d/src/audio/audio_bus.dart';
 import 'package:scene_world_3d/src/audio/audio_clip.dart';
 import 'package:scene_world_3d/src/audio/audio_listener.dart';
 import 'package:scene_world_3d/src/audio/audio_voice.dart';
+import 'package:scene_world_3d/src/audio/repeating_voice.dart';
 import 'package:scene_world_3d/src/audio/velocity_tracker.dart';
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/components/component.dart';
@@ -71,6 +72,15 @@ abstract class AudioEngine extends Component {
   /// How long a sound takes from being mixed to reaching the listener's
   /// ears, as far as the backend knows, or [Duration.zero].
   Duration get outputLatency => Duration.zero;
+
+  /// Whether the backend has an audio clock: [clock] advances with the
+  /// audio that is mixed, and the scheduled calls ([AudioVoice.startAt],
+  /// [AudioVoice.stopAt], [AudioVoice.fadeAt] and the `at` of
+  /// [playOneShot]) act on it, to the sample.
+  ///
+  /// False by default: [clock] then adds up the frame times, and the
+  /// scheduled calls throw [UnsupportedError].
+  bool get hasAudioClock => false;
 
   double _soundSpeed = 343.0;
 
@@ -197,6 +207,75 @@ abstract class AudioEngine extends Component {
 
   static final AudioAttenuation _oneShotAttenuation = AudioAttenuation();
 
+  // The voices of playRepeating that hand their passes over frame by frame.
+  final List<RepeatingVoice> _repeatingVoices = [];
+
+  /// Plays [clip] again and again, a new pass starting [every] after the one
+  /// before, until the returned voice is told to stop: automatic fire, a
+  /// ticking clock, steady footsteps.
+  ///
+  /// One-shots played from the game loop start when the frame comes, so a
+  /// fast cadence sounds uneven. Here the frame rate is out of the timing:
+  ///
+  /// ```dart
+  /// // When the trigger is pressed:
+  /// final burst = engine.playRepeating(
+  ///   gunshot,
+  ///   every: const Duration(milliseconds: 100),
+  ///   position: muzzle,
+  /// );
+  /// // When it is released: no further shot, the last ones ring out.
+  /// burst.stopRepeating();
+  /// ```
+  ///
+  /// The first pass starts at once. A pass does not cut the ones that still
+  /// sound, so a clip longer than [every] overlaps itself. The whole
+  /// repetition is one voice: its volume, pitch, bus and position are those
+  /// of the returned voice, and with a [position] [AudioVoice.update3d]
+  /// moves every pass together. [every] is measured at the [pitch] the voice
+  /// starts with; whether a later change of pitch also changes the cadence
+  /// depends on the backend.
+  ///
+  /// [AudioVoice.stopRepeating] ends the repetition and lets the passes that
+  /// sound play out; [AudioVoice.stop] cuts them at once.
+  ///
+  /// A backend may repeat the clip by itself, on its exact sample. The
+  /// default plays each pass as a one-shot: with an audio clock
+  /// ([hasAudioClock]) each pass is handed over a little ahead of its time
+  /// with the `at` of [playOneShot], so the cadence is exact; without one a
+  /// pass is played by the first frame that reaches its time, so the cadence
+  /// follows the frames.
+  ///
+  /// Throws [ArgumentError] if [every] is not positive.
+  AudioVoice playRepeating(
+    AudioClip clip, {
+    required Duration every,
+    Vector3? position,
+    double volume = 1.0,
+    double pitch = 1.0,
+    AudioBus? bus,
+    AudioAttenuation? attenuation,
+    AudioPriority? priority,
+  }) {
+    if (every <= Duration.zero) {
+      throw ArgumentError.value(every, 'every', 'Must be positive.');
+    }
+    final voice = RepeatingVoice(
+      this,
+      clip,
+      every: every,
+      volume: volume,
+      pitch: pitch,
+      bus: bus,
+      position: position,
+      attenuation: attenuation,
+      priority: priority,
+    );
+    _repeatingVoices.add(voice);
+    voice.start();
+    return voice;
+  }
+
   /// Plays [clip] as background music: flat (not spatialized), at
   /// [AudioPriority.high] and, by default, [looping]. The returned voice
   /// controls the playback.
@@ -291,6 +370,10 @@ abstract class AudioEngine extends Component {
           maxSpeed: _soundSpeed,
         ),
       );
+    }
+    _repeatingVoices.removeWhere((voice) => !voice.needsPump);
+    for (final voice in _repeatingVoices) {
+      voice.pump();
     }
     onFrameCommit(deltaSeconds);
   }
