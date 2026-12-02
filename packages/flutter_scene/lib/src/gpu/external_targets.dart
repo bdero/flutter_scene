@@ -51,3 +51,19 @@ gpu.Texture wrapExternalColorTarget(
 /// {@category Rendering}
 Object? textureToPlatformImage(gpu.Texture texture) =>
     gpu.gpuHost.textureToPlatformImage(texture);
+
+/// Wraps [backendTexture], a texture made with the library the backend draws
+/// with, as an engine texture sharing its storage.
+///
+/// On native that is a `package:flutter_gpu` `Texture`, so an app that makes
+/// its own Flutter GPU textures can hand one to a material. Throws
+/// [UnsupportedError] on the web backends, which have no such library.
+/// {@category Rendering}
+gpu.Texture adoptBackendTexture(Object backendTexture) =>
+    gpu.gpuHost.adoptBackendTexture(backendTexture);
+
+/// The texture [texture] wraps in the library the backend draws with (a
+/// `package:flutter_gpu` `Texture` on native), or null where there is none.
+/// {@category Rendering}
+Object? backendTextureOf(gpu.Texture texture) =>
+    gpu.gpuHost.backendTextureOf(texture);
