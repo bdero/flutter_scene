@@ -289,6 +289,74 @@ jobs:
           files=$(grep -rL --include='*_test.dart' "@TestOn('vm')" test | sort)
           flutter test --platform chrome ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }} $files
 
+  # The engine on a web page with no Flutter in it. Builds the shaders with the
+  # standalone command, compiles the page with dart2js, and checks what each
+  # backend draws in headless Chrome.
+  # TODO(flutter-free-graph): the Flutter SDK is here only for its impellerc
+  # and because flutter_gpu_shaders still depends on it. Once that dependency
+  # is gone, set up plain Dart, turn on the pinned impellerc download, and
+  # fail when the resolved package graph names a Flutter package.
+  standalone_web:
+    name: Render a plain web page (${{ matrix.backend }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: webgl2
+            define: ""
+            build: ""
+            path: /
+            chrome: --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+          # WebGPU gets the flags Flutter's headless Chrome launch adds on
+          # Linux as well, so it runs under what the other WebGPU lanes do.
+          - backend: webgpu
+            define: -Dflutter_scene.webgpu=true
+            build: --webgpu
+            path: /?backend=webgpu
+            chrome: >-
+              --flag=--enable-unsafe-webgpu --flag=--enable-features=Vulkan
+              --flag=--use-vulkan=swiftshader --flag=--no-sandbox
+              --flag=--disable-gpu-sandbox --flag=--use-gl=angle
+              --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve the page's dependencies
+        working-directory: examples/web_standalone
+        run: dart pub get
+      - name: Analyze
+        working-directory: examples/web_standalone
+        run: dart analyze --fatal-infos .
+      - name: Build the engine assets
+        working-directory: examples/web_standalone
+        run: dart run scene_world_3d:build --output web --scene assets_src/dash.glb ${{ matrix.build }}
+      - name: Compile the page
+        working-directory: examples/web_standalone
+        run: dart compile js -O2 ${{ matrix.define }} -o web/${{ matrix.backend == 'webgpu' && 'main_webgpu' || 'main' }}.dart.js web/main.dart
+      - name: Render in Chrome
+        run: >-
+          node tools/standalone_web/probe.mjs
+          --root examples/web_standalone/web --path '${{ matrix.path }}'
+          --min-colors 200 --screenshot standalone_${{ matrix.backend }}.png
+          ${{ matrix.chrome }}
+      - name: Upload the frame
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: standalone-web-${{ matrix.backend }}
+          path: standalone_${{ matrix.backend }}.png
+
   # The WebGPU backend's browser tests, on a GPU-less runner through
   # SwiftShader. Without the Vulkan flags Chrome renders WebGPU but every read
   # of its canvas returns zeros.

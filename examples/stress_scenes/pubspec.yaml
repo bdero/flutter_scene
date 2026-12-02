@@ -1,0 +1,12 @@
+name: stress_scenes
+description: Synthetic stress scenes shared by the engine's benchmarks.
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  scene_world_3d: 0.24.4
+  vector_math: ^2.1.4

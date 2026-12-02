@@ -1,0 +1,29 @@
+// A lit material with a procedural checker, written in the .fmat format. The
+// engine lights it like any PBR surface, shadows included.
+
+material {
+  name: "Checker",
+  shading_model: lit,
+  blending: opaque,
+  culling: back,
+
+  parameters: [
+    { type: vec4, name: color_a, hint: source_color, default: [0.92, 0.92, 0.94, 1.0] },
+    { type: vec4, name: color_b, hint: source_color, default: [0.16, 0.36, 0.78, 1.0] },
+    { type: float, name: cells, hint: range(1, 64, 1), default: 8.0 },
+    { type: float, name: time, default: 0.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec2 cell = floor(GetUV0() * material_params.cells);
+    float pick = mod(cell.x + cell.y, 2.0);
+    // The second color breathes, so a parameter set every frame is visible.
+    float pulse = 0.75 + 0.25 * sin(material_params.time * 2.0);
+    material.base_color = mix(material_params.color_a,
+                              material_params.color_b * pulse, pick);
+    material.roughness = mix(0.85, 0.25, pick);
+    material.metallic = 0.0;
+  }
+}

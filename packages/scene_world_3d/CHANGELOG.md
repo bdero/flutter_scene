@@ -1,3 +1,5 @@
 ## Unreleased
 
 * Split out of `flutter_scene`.
+* `BrowserSceneView` (`package:scene_world_3d/browser.dart`) draws a scene on a canvas element with no Flutter.
+* `dart run scene_world_3d:build` and `buildWebAssets` (`package:scene_world_3d/web_build.dart`) build the engine's shaders and an app's scenes and materials for a web page, outside a build hook.

@@ -128,6 +128,7 @@
 * The engine is split into packages. `scene_core` and `scene_world_3d` hold everything that runs without Flutter, `flutter_scene_core` and `flutter_scene_3d` hold the Flutter side, and `flutter_scene` exports all of it, so imports do not change.
 * BREAKING: The engine's hook switches (`debug_views`, `lighting_features`, `material_features`, `flutter_scene_webgpu`, `flutter_scene_tint`) move from `flutter_scene:` to `scene_world_3d:` under `hooks: user_defines:`. A build that still sets one under `flutter_scene:` fails and names the new place.
 * BREAKING: The engine's bundled assets load from `packages/scene_world_3d/`, where they were under `packages/flutter_scene/`.
+* The engine runs on a plain web page with no Flutter. `installBrowserHost()` and `BrowserSceneView` (`package:scene_world_3d/browser.dart`) draw a scene on a canvas element with WebGL2 or WebGPU, and `dart run scene_world_3d:build` compiles the shaders, scenes, and `.fmat` materials a page loads.
 
 ## 0.24.6
 

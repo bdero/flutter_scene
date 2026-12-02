@@ -1,0 +1,16 @@
+.dart_tool/
+pubspec.lock
+pubspec_overrides.yaml
+# Written by the asset build and the compiler.
+flutter_scene_generated/
+web/flutter_scene_generated/
+web/packages/
+web/scene_assets.json
+web/assets/
+web/main.dart.js*
+web/main_webgpu.dart.js*
+web/bench.dart.js*
+web/bench_webgpu.dart.js*
+web/main.wasm*
+web/main.mjs
+web/main.support.js

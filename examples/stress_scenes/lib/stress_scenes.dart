@@ -1,7 +1,11 @@
+/// Synthetic scenes at renderer-hostile sizes, shared by the benchmarks that
+/// run with Flutter and the ones that run without it.
+library;
+
 import 'dart:math' as math;
 
-import 'package:flutter_scene/scene.dart';
-import 'package:vector_math/vector_math.dart' hide Colors;
+import 'package:scene_world_3d/scene.dart';
+import 'package:vector_math/vector_math.dart';
 
 /// Shared per-run resources, constructed once after
 /// [Scene.initializeStaticResources] completes.
@@ -283,3 +287,67 @@ class ChurnField extends Scenario {
     }
   }
 }
+
+/// A lit field under a shadowed sun, every leaf turning. Where the unlit
+/// fields isolate the CPU walk, this one adds the lit shader, the shadow
+/// cascades and their culling.
+class LitShadowField extends Scenario {
+  LitShadowField(super.resources, {this.leafCount = 4096});
+
+  final int leafCount;
+  late List<Node> _leaves;
+
+  @override
+  String get name => 'lit_shadow_${leafCount ~/ 1024}k';
+  @override
+  int get itemCount => leafCount;
+
+  @override
+  void build() {
+    mount.add(
+      Node()..addComponent(
+        DirectionalLightComponent.aimed(
+          DirectionalLight(castsShadow: true, shadowMaxDistance: 400.0),
+          Vector3(-0.4, -1.0, 0.35),
+        ),
+      ),
+    );
+    final lit = PhysicallyBasedMaterial()
+      ..baseColorFactor = Vector4(0.85, 0.62, 0.38, 1.0)
+      ..metallicFactor = 0.0
+      ..roughnessFactor = 0.6
+      ..vertexColorWeight = 0.0;
+    mount.add(
+      Node(
+        localTransform: Matrix4.translation(Vector3(0, -12, 0)),
+        mesh: Mesh(PlaneGeometry(width: 400, depth: 400), lit),
+      ),
+    );
+    _leaves = buildField(mount, resources, leafCount: leafCount, material: lit);
+  }
+
+  @override
+  void perFrame(int frame) {
+    final angle = frame * 0.02;
+    for (final leaf in _leaves) {
+      spinNode(leaf, angle);
+    }
+  }
+}
+
+/// The scenarios the with-and-without-Flutter comparison runs, by name.
+const List<String> comparisonScenarios = [
+  'static_10k',
+  'movers_100pct_10k',
+  'instanced_50k',
+  'lit_shadow_4k',
+];
+
+/// Builds the scenario called [name], one of [comparisonScenarios].
+Scenario scenarioNamed(String name, BenchResources resources) => switch (name) {
+  'static_10k' => StaticField(resources),
+  'movers_100pct_10k' => MoversField(resources, moverFraction: 1.0),
+  'instanced_50k' => InstancedField(resources),
+  'lit_shadow_4k' => LitShadowField(resources),
+  _ => throw ArgumentError.value(name, 'name', 'Unknown scenario'),
+};
