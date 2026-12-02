@@ -23,59 +23,105 @@ Uint8List transcodeUniversalToBc3(Uint8List blocks, int blockCount) {
   for (var b = 0; b < blockCount; b++) {
     final si = b * kBlockBytes;
     final oi = b * kBc3BlockBytes;
-    _transcodeAlphaBlock(blocks, si, out, oi);
+
+    var a0 = blocks[si + 3];
+    var a1 = blocks[si + 7];
+    if (a0 == a1) {
+      // Equal endpoints encode as-is; `out` is zero-initialized so index bytes
+      // oi+2..oi+7 stay 0 (every texel decodes to a0).
+      out[oi] = a0;
+      out[oi + 1] = a1;
+    } else {
+      // The 8-interpolant mode requires alpha0 > alpha1.
+      final swapped = a0 < a1;
+      if (swapped) {
+        final t = a0;
+        a0 = a1;
+        a1 = t;
+      }
+      out[oi] = a0;
+      out[oi + 1] = a1;
+
+      // Six evenly spaced lerps from a0 to a1, kept in locals to avoid a
+      // per-block list allocation.
+      final p2 = (6 * a0 + a1) ~/ 7;
+      final p3 = (5 * a0 + 2 * a1) ~/ 7;
+      final p4 = (4 * a0 + 3 * a1) ~/ 7;
+      final p5 = (3 * a0 + 4 * a1) ~/ 7;
+      final p6 = (2 * a0 + 5 * a1) ~/ 7;
+      final p7 = (a0 + 6 * a1) ~/ 7;
+      final da = a1 - a0; // strictly negative since a0 > a1
+
+      // Pack 16 x 3-bit indices LSB-first into two 24-bit ints (exact on web).
+      var lo = 0;
+      var hi = 0;
+      final wBase = si + 8;
+      for (var i = 0; i < 16; i++) {
+        final byte = blocks[wBase + (i >> 1)];
+        final rawW = (i & 1) == 0 ? byte & 0x0F : (byte >> 4) & 0x0F;
+        final w = swapped ? 15 - rawW : rawW;
+        // Exact integer rounding for `(a0 + da * (w / 15.0)).round()` when
+        // da < 0 (`-7 ~/ 15 == 0` handles w == 0).
+        final target = a0 + ((da * w - 7) ~/ 15);
+        var best = 0;
+        var bestError = a0 - target;
+        var error = target - a1;
+        if (error < bestError) {
+          bestError = error;
+          best = 1;
+        }
+        error = p2 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          bestError = error;
+          best = 2;
+        }
+        error = p3 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          bestError = error;
+          best = 3;
+        }
+        error = p4 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          bestError = error;
+          best = 4;
+        }
+        error = p5 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          bestError = error;
+          best = 5;
+        }
+        error = p6 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          bestError = error;
+          best = 6;
+        }
+        error = p7 - target;
+        if (error < 0) error = -error;
+        if (error < bestError) {
+          best = 7;
+        }
+        if (i < 8) {
+          lo |= best << (i * 3);
+        } else {
+          hi |= best << ((i - 8) * 3);
+        }
+      }
+      out[oi + 2] = lo & 0xFF;
+      out[oi + 3] = (lo >> 8) & 0xFF;
+      out[oi + 4] = (lo >> 16) & 0xFF;
+      out[oi + 5] = hi & 0xFF;
+      out[oi + 6] = (hi >> 8) & 0xFF;
+      out[oi + 7] = (hi >> 16) & 0xFF;
+    }
+
     transcodeUniversalBlockToBc1(blocks, si, out, oi + 8);
   }
   return out;
-}
-
-void _transcodeAlphaBlock(Uint8List src, int si, Uint8List out, int oi) {
-  var a0 = src[si + 3];
-  var a1 = src[si + 7];
-  // The 8-interpolant mode requires alpha0 > alpha1; equal endpoints encode
-  // as-is (every index decodes to the same value through index 0/1).
-  final swapped = a0 < a1;
-  if (swapped) {
-    final t = a0;
-    a0 = a1;
-    a1 = t;
-  }
-  out[oi] = a0;
-  out[oi + 1] = a1;
-
-  // BC3 8-interpolant reconstruction points, in index order: a0, a1, then six
-  // evenly spaced lerps from a0 to a1.
-  final points = List<int>.generate(8, (index) {
-    if (index == 0) return a0;
-    if (index == 1) return a1;
-    return ((8 - index) * a0 + (index - 1) * a1) ~/ 7;
-  });
-
-  // Map each texel's 4-bit weight along the alpha line to the nearest
-  // reconstruction point, then pack 16 x 3-bit indices LSB-first. Bits are
-  // written byte-wise (no wide shifts) so the math stays exact on the web.
-  for (var i = 0; i < 16; i++) {
-    final byte = src[si + 8 + (i >> 1)];
-    final w = i.isEven ? byte & 0x0F : (byte >> 4) & 0x0F;
-    var t = w / 15.0;
-    if (swapped) t = 1.0 - t;
-    final target = (a0 + (a1 - a0) * t).round();
-    var best = 0;
-    var bestError = 1 << 30;
-    for (var p = 0; p < 8; p++) {
-      final error = (points[p] - target).abs();
-      if (error < bestError) {
-        bestError = error;
-        best = p;
-      }
-    }
-    for (var b = 0; b < 3; b++) {
-      if ((best >> b) & 1 != 0) {
-        final pos = i * 3 + b;
-        out[oi + 2 + (pos >> 3)] |= 1 << (pos & 7);
-      }
-    }
-  }
 }
 
 /// Decodes packed BC3 blocks to rgba8, the CPU reference for tests.
