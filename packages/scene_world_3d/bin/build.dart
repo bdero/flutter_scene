@@ -34,6 +34,13 @@ Future<void> main(List<String> arguments) async {
       negatable: false,
       help: 'Compile the surface debug views in.',
     )
+    ..addFlag(
+      'fetch-impellerc',
+      negatable: false,
+      help:
+          'Download a pinned impellerc when no Flutter SDK provides one. '
+          'It is checked against a sha256 and cached.',
+    )
     ..addFlag('help', abbr: 'h', negatable: false);
   final ArgResults options;
   try {
@@ -57,6 +64,7 @@ Future<void> main(List<String> arguments) async {
     webGpu: options.flag('webgpu'),
     tint: options.option('tint'),
     debugViews: options.flag('debug-views'),
+    fetchImpellerc: options.flag('fetch-impellerc'),
   );
   stdout.writeln('Wrote the engine assets to $output.');
 }

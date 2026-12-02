@@ -15,7 +15,7 @@ python3 -m http.server -d web 8000
 
 Then open `http://localhost:8000/`.
 
-The build command compiles the engine's shaders, the scenes it is given, and every `.fmat` under `assets/`, then copies them into `web/` beside the page. It needs an `impellerc`, which it takes from a Flutter SDK when `dart` belongs to one.
+The build command compiles the engine's shaders, the scenes it is given, and every `.fmat` under `assets/`, then copies them into `web/` beside the page. It needs an `impellerc`, which it takes from a Flutter SDK when `dart` belongs to one. With a plain Dart SDK, add `--fetch-impellerc` to download a pinned one.
 
 ## WebGPU
 
