@@ -1,4 +1,4 @@
-import 'package:flutter_scene/src/particles/distribution.dart';
+import 'package:scene_world_3d/src/particles/distribution.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

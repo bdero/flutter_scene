@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/equirect_image.dart'
+import 'package:scene_world_3d/src/material/equirect_image.dart'
     show boxDownsampleEquirect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -30,7 +30,7 @@ const List<List<List<double>>> _expected = [
 ];
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/$name').readAsBytesSync();
 
 // Builders for synthetic OpenEXR headers (magic + version + [headerBytes]),
 // for exercising the channel guard without binary fixtures.

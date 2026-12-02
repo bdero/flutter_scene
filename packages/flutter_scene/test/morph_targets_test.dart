@@ -10,10 +10,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/animation.dart' as engine;
-import 'package:flutter_scene/src/geometry/morph_targets.dart';
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/runtime_importer/animation_builder.dart';
+import 'package:scene_world_3d/src/animation.dart' as engine;
+import 'package:scene_world_3d/src/geometry/morph_targets.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/runtime_importer/animation_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' show Aabb3, Matrix4, Vector3;
 
@@ -284,7 +284,7 @@ void main() {
   group('sample asset fixtures', () {
     test('AnimatedMorphCube parses, packs, and animates weights', () {
       final bytes = File(
-        'test/fixtures/AnimatedMorphCube.glb',
+        '../flutter_scene/test/fixtures/AnimatedMorphCube.glb',
       ).readAsBytesSync();
       final container = parseGlb(bytes);
       final doc = parseGltfJson(container.json);
@@ -323,7 +323,7 @@ void main() {
 
     test('MorphPrimitivesTest primitives share one target count', () {
       final bytes = File(
-        'test/fixtures/MorphPrimitivesTest.glb',
+        '../flutter_scene/test/fixtures/MorphPrimitivesTest.glb',
       ).readAsBytesSync();
       final container = parseGlb(bytes);
       final doc = parseGltfJson(container.json);

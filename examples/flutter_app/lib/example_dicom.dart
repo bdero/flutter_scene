@@ -20,7 +20,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Material;
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'dicom/dicom_loader.dart';

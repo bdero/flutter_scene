@@ -10,9 +10,9 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/sh_composite.dart';
+import 'package:scene_world_3d/src/render/sh_composite.dart';
 
 import 'support/gpu_available.dart';
 

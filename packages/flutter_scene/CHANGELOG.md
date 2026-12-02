@@ -125,6 +125,9 @@
 * BREAKING: Engine notifiers are `SceneListenable` and `SceneValueListenable`, not Flutter's `Listenable`. `.listenable` and `.valueListenable` adapt one for a `ListenableBuilder`.
 * BREAKING: `Texture.asImage()` and the canvas forms of `Scene.render`, `renderViews`, and `renderViewGroups` are extensions, in scope with `package:flutter_scene/scene.dart`. `Scene.presentView`, `presentViews`, and `presentViewGroups` draw through a `ViewPresenter`.
 * Flutter installs itself as the engine's host at startup. `FlutterScene.ensureInitialized()` does it where that has not run, such as a test or a background isolate.
+* The engine is split into packages. `scene_core` and `scene_world_3d` hold everything that runs without Flutter, `flutter_scene_core` and `flutter_scene_3d` hold the Flutter side, and `flutter_scene` exports all of it, so imports do not change.
+* BREAKING: The engine's hook switches (`debug_views`, `lighting_features`, `material_features`, `flutter_scene_webgpu`, `flutter_scene_tint`) move from `flutter_scene:` to `scene_world_3d:` under `hooks: user_defines:`. A build that still sets one under `flutter_scene:` fails and names the new place.
+* BREAKING: The engine's bundled assets load from `packages/scene_world_3d/`, where they were under `packages/flutter_scene/`.
 
 ## 0.24.6
 

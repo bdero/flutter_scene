@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/shared/shader_library_sources.dart';
+import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

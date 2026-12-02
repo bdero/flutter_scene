@@ -1,5 +1,5 @@
-import 'package:flutter_scene/src/render/radiance_layout.dart';
-import 'package:flutter_scene/src/render/sky_bake.dart';
+import 'package:scene_world_3d/src/render/radiance_layout.dart';
+import 'package:scene_world_3d/src/render/sky_bake.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

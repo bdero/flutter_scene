@@ -4,10 +4,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/src/fscene_emitter/fscene_emitter.dart';
-import 'package:flutter_scene/src/runtime_importer/runtime_importer.dart';
+import 'package:scene_world_3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
+import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // A hidden parent whose child asks to be visible, a node that leaves the flag

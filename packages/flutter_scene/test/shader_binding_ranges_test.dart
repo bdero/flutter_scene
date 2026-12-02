@@ -17,8 +17,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
-import 'package:flutter_scene/src/fmat/fmat_emitter.dart';
-import 'package:flutter_scene/src/fmat/fmat_parser.dart';
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
+import 'package:scene_world_3d/src/fmat/fmat_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// impellerc's fragment-stage binding base (`SetBindingBaseOffset`).

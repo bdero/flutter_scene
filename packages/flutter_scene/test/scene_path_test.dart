@@ -1,7 +1,7 @@
 // Covers ScenePath: PolylinePath evaluation, arc-length measurement,
 // and rotation-minimizing frames. Pure logic, no GPU context needed.
 
-import 'package:flutter_scene/src/scene_path.dart';
+import 'package:scene_world_3d/src/scene_path.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

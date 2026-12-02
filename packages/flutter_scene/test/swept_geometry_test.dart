@@ -5,8 +5,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/geometry/swept_geometry.dart';
-import 'package:flutter_scene/src/scene_path.dart';
+import 'package:scene_world_3d/src/geometry/swept_geometry.dart';
+import 'package:scene_world_3d/src/scene_path.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

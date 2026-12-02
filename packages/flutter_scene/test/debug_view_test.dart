@@ -5,21 +5,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/build_materials.dart'
+import 'package:scene_world_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/build_engine_assets.dart'
+import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
     show wrapEngineManifest;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/debug_view.dart';
+import 'package:scene_world_3d/src/render/debug_view.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/resolve_info.dart';
+import 'package:scene_world_3d/src/render/resolve_info.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

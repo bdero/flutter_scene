@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/render/bvh.dart';
-import 'package:flutter_scene/src/render/instance_packing.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/bvh.dart';
+import 'package:scene_world_3d/src/render/instance_packing.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Non-renderable stand-ins so [RenderItem]s can be built in pure Dart,

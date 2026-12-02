@@ -4,8 +4,8 @@
 /// defaults for a texture it did not build, which is GPU-gated.
 library;
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

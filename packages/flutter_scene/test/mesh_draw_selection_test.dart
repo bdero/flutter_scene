@@ -1,6 +1,6 @@
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/mesh_draw_selection.dart';
+import 'package:scene_world_3d/src/render/mesh_draw_selection.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

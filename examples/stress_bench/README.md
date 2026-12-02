@@ -63,4 +63,4 @@ python3 -m http.server -d build/web 8000
 # open http://localhost:8000/?presentation=domCanvas (or flutterCanvas)
 ```
 
-`background=0` drops the gradient and `hud=0` drops the HUD. Add `--wasm` for Skwasm, and `--dart-define=flutter_scene.webgpu=true` (with `flutter_scene_webgpu: true` under the workspace pubspec's `hooks: user_defines:` for both `flutter_scene` and `stress_bench`, as `tools/webgpu_smoke/opt_in.sh` does for the smoke app) for WebGPU.
+`background=0` drops the gradient and `hud=0` drops the HUD. Add `--wasm` for Skwasm, and `--dart-define=flutter_scene.webgpu=true` (with `flutter_scene_webgpu: true` under the workspace pubspec's `hooks: user_defines:` for both `scene_world_3d` and `stress_bench`, as `tools/webgpu_smoke/opt_in.sh` does for the smoke app) for WebGPU.

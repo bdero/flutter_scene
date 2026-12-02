@@ -14,8 +14,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 const _layers = 3;

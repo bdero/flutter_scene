@@ -1,12 +1,12 @@
 import 'package:scene/scene.dart';
 import 'package:scene/schema.dart';
-import 'package:flutter_scene/src/fscene/realize/particle_emitter_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/particle_property_values.dart';
-import 'package:flutter_scene/src/particles/distribution.dart';
-import 'package:flutter_scene/src/particles/emitter_shape.dart';
-import 'package:flutter_scene/src/particles/particle_module.dart';
-import 'package:flutter_scene/src/particles/particle_system.dart';
-import 'package:flutter_scene/src/particles/spawner.dart';
+import 'package:scene_world_3d/src/fscene/realize/particle_emitter_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/particle_property_values.dart';
+import 'package:scene_world_3d/src/particles/distribution.dart';
+import 'package:scene_world_3d/src/particles/emitter_shape.dart';
+import 'package:scene_world_3d/src/particles/particle_module.dart';
+import 'package:scene_world_3d/src/particles/particle_system.dart';
+import 'package:scene_world_3d/src/particles/spawner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

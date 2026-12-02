@@ -8,22 +8,22 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/basisu/basis_ktx2.dart';
-import 'package:flutter_scene/src/texture/basisu/encode/bit_writer.dart';
-import 'package:flutter_scene/src/texture/basisu/encode/codebook_order.dart';
-import 'package:flutter_scene/src/texture/basisu/encode/etc1s_encoder.dart';
-import 'package:flutter_scene/src/texture/basisu/encode/vector_quantizer.dart';
-import 'package:flutter_scene/src/texture/basisu/etc1s.dart';
-import 'package:flutter_scene/src/texture/ktx2/dfd.dart';
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
-import 'package:flutter_scene/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/texture/basisu/basis_ktx2.dart';
+import 'package:scene_world_3d/src/texture/basisu/encode/bit_writer.dart';
+import 'package:scene_world_3d/src/texture/basisu/encode/codebook_order.dart';
+import 'package:scene_world_3d/src/texture/basisu/encode/etc1s_encoder.dart';
+import 'package:scene_world_3d/src/texture/basisu/encode/vector_quantizer.dart';
+import 'package:scene_world_3d/src/texture/basisu/etc1s.dart';
+import 'package:scene_world_3d/src/texture/ktx2/dfd.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import '../../tool/encode_etc1s_fixtures.dart';
+import '../../../scene_world_3d/tool/encode_etc1s_fixtures.dart';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/ktx2/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/ktx2/$name').readAsBytesSync();
 
 /// A committed source image's RGBA8 pixels and size.
 ({Uint8List rgba, int width, int height}) _source(String name) {

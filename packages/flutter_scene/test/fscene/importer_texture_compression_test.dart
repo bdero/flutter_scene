@@ -10,9 +10,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _resolve(String relative) {

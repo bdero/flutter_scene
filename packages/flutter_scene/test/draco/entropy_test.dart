@@ -5,9 +5,9 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/src/gltf/draco/decoder_buffer.dart';
-import 'package:flutter_scene/src/importer/src/gltf/draco/rans.dart';
-import 'package:flutter_scene/src/importer/src/gltf/draco/symbol_decoding.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/decoder_buffer.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/rans.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/symbol_decoding.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'entropy_helpers.dart';

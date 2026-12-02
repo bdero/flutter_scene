@@ -5,9 +5,9 @@
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
-import 'package:flutter_scene/src/fscene/realize/stage.dart';
-import 'package:flutter_scene/src/fscene/realize/views.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/realize/stage.dart';
+import 'package:scene_world_3d/src/fscene/realize/views.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gpu_available.dart';

@@ -2,8 +2,8 @@
 // tier ladder it steps through.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_scene/src/global_illumination.dart';
-import 'package:flutter_scene/src/render/render_quality.dart';
+import 'package:scene_world_3d/src/global_illumination.dart';
+import 'package:scene_world_3d/src/render/render_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

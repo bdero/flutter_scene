@@ -12,12 +12,12 @@ import 'package:flutter/widgets.dart' show Offset, Size;
 import 'package:flutter_scene/scene.dart' hide Material;
 // The packed-triangle intersector is test-only surface; reach it directly.
 // ignore: implementation_imports
-import 'package:flutter_scene/src/raycast.dart'
+import 'package:scene_world_3d/src/raycast.dart'
     show PackedTriangleHit, intersectPackedTriangles, intersectSoATriangles;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/constants.dart';
+import 'package:scene_world_3d/src/importer/constants.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart'
+import 'package:scene_core/src/gpu/gpu.dart'
     as gpu
     show IndexType, RenderPass, Shader;
 import 'package:vector_math/vector_math.dart';

@@ -35,7 +35,7 @@ import 'package:flutter/widgets.dart'
         Widget;
 import 'package:flutter_scene/scene.dart' hide Material;
 // The projection helper is internal SceneView machinery; reach it directly.
-import 'package:flutter_scene/src/widgets/scene_view_semantics.dart'
+import 'package:flutter_scene_3d/src/widgets/scene_view_semantics.dart'
     show projectAabbToArea;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

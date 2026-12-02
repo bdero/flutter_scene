@@ -10,11 +10,11 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/shared/sidecar_hash.dart';
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' as web_gpu;
-import 'package:flutter_scene/src/gpu/webgpu/webgpu_backend.dart';
-import 'package:flutter_scene/src/render/render_graph.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
+import 'package:scene_core/src/gpu/api/_gpu.dart' as web_gpu;
+import 'package:scene_core/src/gpu/webgpu/webgpu_backend.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

@@ -1,4 +1,4 @@
-import 'package:flutter_scene/src/gpu/shared/glsl_transpile.dart';
+import 'package:scene_core/src/gpu/shared/glsl_transpile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

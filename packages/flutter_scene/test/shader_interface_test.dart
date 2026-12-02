@@ -1,4 +1,4 @@
-import 'package:flutter_scene/src/material/shader_interface.dart';
+import 'package:scene_world_3d/src/material/shader_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // MSL as SPIRV-Cross emits it for the engine's skinned vertex shader and for

@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/render/instance_packing.dart';
+import 'package:scene_world_3d/src/render/instance_packing.dart';
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 

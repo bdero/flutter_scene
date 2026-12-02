@@ -3,9 +3,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/mipmap.dart' show TextureContent;
-import 'package:flutter_scene/src/texture/mipmap_async.dart';
-import 'package:flutter_scene/src/texture/web_time_slicer.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart' show TextureContent;
+import 'package:scene_world_3d/src/texture/mipmap_async.dart';
+import 'package:scene_world_3d/src/texture/web_time_slicer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

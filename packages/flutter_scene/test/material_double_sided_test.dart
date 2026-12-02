@@ -1,5 +1,5 @@
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Coverage for the runtime doubleSided wiring (PR #139): glTF

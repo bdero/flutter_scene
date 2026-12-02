@@ -1,7 +1,7 @@
 import 'package:flutter_scene/scene.dart';
 // The authored TRS decomposition is internal; these tests reach it directly.
 // ignore: implementation_imports
-import 'package:flutter_scene/src/animation.dart' show DecomposedTransform;
+import 'package:scene_world_3d/src/animation.dart' show DecomposedTransform;
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 

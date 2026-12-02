@@ -26,10 +26,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/frame_transients.dart'
+import 'package:scene_world_3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_receiver_culling.dart'
+import 'package:scene_world_3d/src/render/shadow_receiver_culling.dart'
     as receiver_culling;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';

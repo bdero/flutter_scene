@@ -1,7 +1,7 @@
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Exercises the coordinator's environment registrations directly (a plain

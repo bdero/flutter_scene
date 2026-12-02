@@ -5,17 +5,17 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/light.dart'
+import 'package:scene_world_3d/src/light.dart'
     show DirectionalShadowState, directionalShadowStateOf;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_pass.dart'
+import 'package:scene_world_3d/src/render/shadow_pass.dart'
     show shadowMapForShading;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/scene.dart' show planShadowAtlas;
+import 'package:scene_world_3d/src/scene.dart' show planShadowAtlas;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/scene_encoder.dart' show pipelineCacheSize;
+import 'package:scene_world_3d/src/scene_encoder.dart' show pipelineCacheSize;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

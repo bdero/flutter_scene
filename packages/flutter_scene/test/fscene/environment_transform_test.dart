@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/stage.dart'
+import 'package:scene_world_3d/src/fscene/realize/stage.dart'
     show environmentRotationYAndMirrorZ, environmentTransformFor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

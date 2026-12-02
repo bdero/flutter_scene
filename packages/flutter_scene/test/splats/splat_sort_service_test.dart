@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/splats/splat_sort_service.dart';
+import 'package:scene_world_3d/src/splats/splat_sort_service.dart';
 
 void main() {
   test('sorts through the background worker and survives reuse', () async {

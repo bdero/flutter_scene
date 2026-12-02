@@ -1,14 +1,14 @@
 @TestOn('vm')
 library;
 
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:data_assets/data_assets.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_scene/src/fmat/build_materials.dart';
-import 'package:flutter_scene/src/fmat/material_registry.dart';
+import 'package:scene_world_3d/src/fmat/build_materials.dart';
+import 'package:scene_world_3d/src/fmat/material_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 

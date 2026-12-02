@@ -1,5 +1,5 @@
 import 'package:flutter_scene/build_hooks.dart';
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

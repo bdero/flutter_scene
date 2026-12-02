@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
-import 'package:flutter_scene/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 double _psnr(Uint8List a, Uint8List b) {

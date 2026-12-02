@@ -2,8 +2,8 @@
 
 import 'dart:convert';
 
-import 'package:flutter_scene/src/texture/basisu/etc1s_bc1_table_data.dart';
-import 'package:flutter_scene/src/texture/basisu/etc1s_tables.dart';
+import 'package:scene_world_3d/src/texture/basisu/etc1s_bc1_table_data.dart';
+import 'package:scene_world_3d/src/texture/basisu/etc1s_tables.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 int _clamp255(int v) => v < 0 ? 0 : (v > 255 ? 255 : v);

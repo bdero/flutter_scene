@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/material/physically_based_material.dart';
-import 'package:flutter_scene/src/material/texture_transform_cache.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/material/physically_based_material.dart';
+import 'package:scene_world_3d/src/material/texture_transform_cache.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

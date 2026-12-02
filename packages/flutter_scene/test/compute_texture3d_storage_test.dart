@@ -6,11 +6,11 @@ import 'dart:io';
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/shared/gpu_sample_types.dart';
+import 'package:scene_core/src/gpu/shared/gpu_sample_types.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/shared/wgsl_bindings.dart';
+import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String? _findImpellerc() {

@@ -9,7 +9,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/fscene/source/source_scene_loader.dart';
+import 'package:scene_world_3d/src/fscene/source/source_scene_loader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 

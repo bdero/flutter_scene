@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/animation.dart'
+import 'package:scene_world_3d/src/animation.dart'
     show AnimationChannel, AnimationProperty, BindKey, PropertyResolver;
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';

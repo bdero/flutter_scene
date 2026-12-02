@@ -10,15 +10,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/geometry/geometry.dart'
+import 'package:scene_world_3d/src/geometry/geometry.dart'
     show kSkinnedPositionOnlyLayout;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/constants.dart'
+import 'package:scene_world_3d/src/importer/constants.dart'
     show kSkinnedPerVertexSize;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 
 import 'support/gpu_available.dart';
 

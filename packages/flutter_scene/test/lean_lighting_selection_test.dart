@@ -1,8 +1,8 @@
 // Covers when a frame may draw with the lean lit entries: only while every
 // feature they compile out is off, and never under the debug override.
 
-import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
-import 'package:flutter_scene/src/light.dart'
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/light.dart'
     show debugDisableLeanLighting, leanLightingAllowed, shadingTierOverride;
 import 'package:flutter_test/flutter_test.dart';
 

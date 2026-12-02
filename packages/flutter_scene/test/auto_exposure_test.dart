@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter_scene/src/auto_exposure.dart';
+import 'package:scene_world_3d/src/auto_exposure.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -20,8 +20,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -843,7 +843,7 @@ Uint8List _slice(Uint8List data, GltfBufferView view) => Uint8List.sublistView(
 );
 
 Uint8List _fixture(String name) {
-  for (final prefix in ['', 'packages/flutter_scene/']) {
+  for (final prefix in ['../flutter_scene/', '', 'packages/flutter_scene/']) {
     final file = File('${prefix}test/fixtures/meshopt/$name');
     if (file.existsSync()) return file.readAsBytesSync();
   }

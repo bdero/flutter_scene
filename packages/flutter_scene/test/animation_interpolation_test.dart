@@ -10,18 +10,18 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 // The channel/resolver data model is internal; tests reach it directly.
 // ignore: implementation_imports
-import 'package:flutter_scene/src/animation.dart'
+import 'package:scene_world_3d/src/animation.dart'
     show AnimationTransforms, DecomposedTransform, PropertyResolver;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/gltf_light_units.dart';
+import 'package:scene_world_3d/src/importer/gltf_light_units.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/runtime_importer/runtime_importer.dart';
+import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart'
     show

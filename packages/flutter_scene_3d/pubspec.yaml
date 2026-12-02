@@ -1,0 +1,57 @@
+name: flutter_scene_3d
+description: Flutter widgets for the Scene engine 3D world, SceneView, camera controls, widget and semantics components, and canvas presentation.
+version: 0.24.4
+repository: https://github.com/bdero/flutter_scene
+homepage: https://fscene.dev
+# Unpublished until the coordinated release with flutter_scene.
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  # Injectable wall clock for SceneView tick deltas (faked under flutter_test).
+  clock: ^1.1.1
+  flutter:
+    sdk: flutter
+  flutter_scene_core: 0.24.4
+  # The web registrant that installs Flutter as the engine's host at startup.
+  flutter_web_plugins:
+    sdk: flutter
+  scene: ^0.5.0
+  scene_core: 0.24.4
+  scene_world_3d: 0.24.4
+  vector_math: ^2.1.4
+  web: ^1.1.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  # A Dart-only plugin, so Flutter's registrant installs the engine's host
+  # before main and an app needs no startup call.
+  plugin:
+    platforms:
+      android:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      ios:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      linux:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      macos:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      windows:
+        dartPluginClass: FlutterScene
+        dartFileName: src/flutter/flutter_host.dart
+      web:
+        pluginClass: FlutterSceneWeb
+        fileName: src/flutter/flutter_host_web.dart

@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 
-import 'package:flutter_scene/src/gpu/raster_sync.dart';
+import 'package:scene_core/src/gpu/raster_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

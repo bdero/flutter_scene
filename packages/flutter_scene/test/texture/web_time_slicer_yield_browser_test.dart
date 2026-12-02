@@ -6,7 +6,7 @@ import 'dart:async' show Timer;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:flutter_scene/src/texture/web_time_slicer_yield_web.dart';
+import 'package:scene_world_3d/src/texture/web_time_slicer_yield_web.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 JSPromise<JSAny?> _resolvedPromise() => Future<JSAny?>.value(null).toJS;

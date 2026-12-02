@@ -1,5 +1,5 @@
 import 'package:flutter_scene/scene.dart' show IrradianceProbeGrid;
-import 'package:flutter_scene/src/render/irradiance_field.dart';
+import 'package:scene_world_3d/src/render/irradiance_field.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

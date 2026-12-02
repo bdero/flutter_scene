@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 import 'package:test/test.dart';
 
 void main() {

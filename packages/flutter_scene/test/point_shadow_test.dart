@@ -6,8 +6,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/render/point_shadow.dart';
-import 'package:flutter_scene/src/render/punctual_lights.dart';
+import 'package:scene_world_3d/src/render/point_shadow.dart';
+import 'package:scene_world_3d/src/render/punctual_lights.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -9,21 +9,21 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
-import 'package:flutter_scene/src/render/gi_scene.dart' show giBuildOnIsolate;
+import 'package:scene_world_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/radiance_layout.dart';
+import 'package:scene_world_3d/src/render/radiance_layout.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/compressed_texture.dart';
+import 'package:scene_world_3d/src/texture/compressed_texture.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/shared/half_float.dart';
+import 'package:scene_core/src/gpu/shared/half_float.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
 import 'package:smoke_render/synthetic_morph_glb.dart';
 import 'package:vector_math/vector_math.dart' as vm;

@@ -1,11 +1,11 @@
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/components/materials_variants_component.dart'
+import 'package:scene_world_3d/src/components/materials_variants_component.dart'
     show MaterialsVariantBinding;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_scene.dart' show RenderScene;
+import 'package:scene_world_3d/src/render/render_scene.dart' show RenderScene;
 import 'package:test/test.dart';
 
 /// KHR_materials_variants parsing (pure data, no GPU) and the selection

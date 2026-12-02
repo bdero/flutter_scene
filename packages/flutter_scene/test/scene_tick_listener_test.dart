@@ -6,7 +6,7 @@
 import 'package:flutter_scene/physics.dart' show PhysicsWorld;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/scene_tick_listener.dart';
+import 'package:scene_world_3d/src/scene_tick_listener.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'physics_test.dart' show FakeSimulation;

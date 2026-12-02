@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/light.dart';
+import 'package:scene_world_3d/src/light.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_cache.dart';
+import 'package:scene_world_3d/src/render/shadow_cache.dart';
 import 'package:vector_math/vector_math.dart';
 
 ShadowCascade cascade(Vector3 center, double radius, double split) =>

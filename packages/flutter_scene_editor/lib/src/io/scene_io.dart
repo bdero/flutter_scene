@@ -9,9 +9,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/inline_assets.dart';
+import 'package:scene_world_3d/src/importer/inline_assets.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:vector_math/vector_math.dart';
 

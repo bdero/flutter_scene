@@ -5,16 +5,16 @@
 @TestOn('vm')
 library;
 
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_scene/src/fmat/material_registry.dart';
-import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
-import 'package:flutter_scene/src/generated_assets/generated_file_names.dart';
-import 'package:flutter_scene/src/importer/scene_registry.dart';
-import 'package:flutter_scene/src/texture/texture_registry.dart';
+import 'package:scene_world_3d/src/fmat/material_registry.dart';
+import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
+import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
+import 'package:scene_world_3d/src/importer/scene_registry.dart';
+import 'package:scene_world_3d/src/texture/texture_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const String _manifestKey =

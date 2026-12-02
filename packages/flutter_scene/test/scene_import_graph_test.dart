@@ -14,8 +14,7 @@ final RegExp _directive = RegExp(
   multiLine: true,
 );
 
-/// Every library reachable from [entry] through relative and
-/// `package:flutter_scene/` directives, plus the SDK libraries they name.
+/// /// `package:flutter_scene/` directives, plus the SDK libraries they name.
 ({Set<String> files, Set<String> sdk}) _closure(Uri lib, String entry) {
   final files = <String>{};
   final sdk = <String>{};
@@ -32,9 +31,15 @@ final RegExp _directive = RegExp(
         sdk.add(target);
         continue;
       }
-      if (target.startsWith('package:flutter_scene/')) {
+      final owner = _enginePackages.firstWhere(
+        (name) => target.startsWith('package:$name/'),
+        orElse: () => '',
+      );
+      if (owner.isNotEmpty) {
         queue.add(
-          lib.resolve(target.substring('package:flutter_scene/'.length)),
+          lib
+              .resolve('../../$owner/lib/')
+              .resolve(target.substring('package:$owner/'.length)),
         );
         continue;
       }
@@ -45,8 +50,10 @@ final RegExp _directive = RegExp(
   return (files: files, sdk: sdk);
 }
 
+const _enginePackages = ['scene_world_3d', 'scene_core'];
+
 void main() {
-  final lib = Directory.current.uri.resolve('lib/');
+  final lib = Directory.current.uri.resolve('../scene_world_3d/lib/');
 
   test('scene.dart reaches no dart:io and no hook-only source', () {
     final closure = _closure(lib, 'scene.dart');
@@ -66,7 +73,10 @@ void main() {
   });
 
   test('the shared generated-asset layout stays pure Dart', () {
-    final closure = _closure(lib, 'src/generated_assets/generated_assets.dart');
+    final closure = _closure(
+      lib.resolve('../../scene_core/lib/'),
+      'src/generated_assets/generated_assets.dart',
+    );
     expect(closure.sdk, ['dart:convert']);
   });
 }

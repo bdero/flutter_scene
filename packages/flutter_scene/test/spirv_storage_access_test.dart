@@ -4,7 +4,7 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/generated_assets/spirv_storage_access.dart';
+import 'package:scene_world_3d/src/generated_assets/spirv_storage_access.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const int _opDecorate = 71;

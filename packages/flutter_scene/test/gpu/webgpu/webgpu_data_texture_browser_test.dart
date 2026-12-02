@@ -12,9 +12,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/shared/sidecar_hash.dart';
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/webgpu/webgpu_backend.dart';
+import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/webgpu/webgpu_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final Uint8List _bundle = Uint8List.fromList(utf8.encode('data textures'));

@@ -3,7 +3,7 @@
 // imports), with a fallback to a package-root-relative reference. This is what
 // lets an authored scene's imported/ assets resolve from the bundle at runtime.
 
-import 'package:flutter_scene/src/importer/scene_registry.dart';
+import 'package:scene_world_3d/src/importer/scene_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,14 +1,15 @@
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/components/component.dart';
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
-import 'package:flutter_scene/src/fscene/stream/stream.dart' show unloadSubtree;
-import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
-import 'package:flutter_scene/src/importer/scene_registry.dart';
+import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/stream/stream.dart'
+    show unloadSubtree;
+import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene_world_3d/src/importer/scene_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

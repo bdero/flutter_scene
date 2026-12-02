@@ -6,41 +6,4 @@
 /// codec, schema manifest, and project registrar.
 library;
 
-export 'package:scene/schema.dart'
-    show
-        GizmoArrow,
-        GizmoColor,
-        GizmoCondition,
-        GizmoFrustum,
-        GizmoIcon,
-        GizmoLines,
-        GizmoPrimitive,
-        GizmoScalar,
-        GizmoSpec,
-        GizmoVisibility,
-        GizmoWireBox,
-        GizmoWireCapsule,
-        GizmoWireCircle,
-        GizmoWireCone,
-        GizmoWireCylinder,
-        GizmoWireRect,
-        GizmoWireSphere;
-export 'src/fscene/annotations.dart'
-    show
-        AngleProperty,
-        AssetProperty,
-        BoolProperty,
-        ColorProperty,
-        EnumProperty,
-        IntProperty,
-        NodeProperty,
-        NumberProperty,
-        QuaternionProperty,
-        ResourceProperty,
-        SceneComponent,
-        SceneGizmo,
-        SceneProperty,
-        StringProperty,
-        Vec2Property,
-        Vec3Property,
-        Vec4Property;
+export 'package:flutter_scene_3d/annotations.dart';

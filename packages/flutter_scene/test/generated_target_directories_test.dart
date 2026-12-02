@@ -7,8 +7,8 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
-import 'package:flutter_scene/src/generated_assets/generated_tree.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
+import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -79,9 +79,10 @@ void main() {
     },
   );
 
-  test('flutter_scene lists every target directory and ships it empty', () {
+  test('the engine lists every target directory and ships it empty', () {
     final pubspec =
-        loadYaml(File('pubspec.yaml').readAsStringSync()) as YamlMap;
+        loadYaml(File('../scene_world_3d/pubspec.yaml').readAsStringSync())
+            as YamlMap;
     final assets = (pubspec['flutter'] as YamlMap)['assets'] as YamlList;
     final listed = {
       for (final entry in assets)

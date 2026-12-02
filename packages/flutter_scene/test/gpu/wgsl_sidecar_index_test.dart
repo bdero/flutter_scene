@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/shared/wgsl_sidecar_index.dart';
+import 'package:scene_core/src/gpu/shared/wgsl_sidecar_index.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

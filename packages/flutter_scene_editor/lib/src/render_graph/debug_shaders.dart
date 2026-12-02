@@ -9,11 +9,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart' show AssetManifest, rootBundle;
 import 'package:flutter_scene/gpu.dart' show TextureAsImage;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 
 // TODO(package-generated-assets): this bundle only exists where Dart data
 // assets are available. The fix is the pattern flutter_scene uses for its own

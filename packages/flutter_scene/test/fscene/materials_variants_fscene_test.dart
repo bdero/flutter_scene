@@ -3,26 +3,26 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart' hide Animation;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/components/materials_variants_component.dart'
+import 'package:scene_world_3d/src/components/materials_variants_component.dart'
     show MaterialsVariantBinding;
 // ignore: implementation_imports
 import 'package:scene/scene.dart';
 // ignore: implementation_imports
 // ignore: implementation_imports
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/builtin_codecs.dart';
+import 'package:scene_world_3d/src/fscene/realize/builtin_codecs.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/node_identity.dart';
+import 'package:scene_world_3d/src/fscene/realize/node_identity.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/resource_origin.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_origin.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/resource_realizer.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_realizer.dart';
 // ignore: implementation_imports
 // ignore: implementation_imports
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 import 'package:test/test.dart';
 
 /// KHR_materials_variants through the `.fscene` document pipeline. The glTF

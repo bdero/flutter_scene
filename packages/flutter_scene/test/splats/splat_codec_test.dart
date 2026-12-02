@@ -3,11 +3,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/splats/splat_codec.dart';
+import 'package:scene_world_3d/src/splats/splat_codec.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/splats/splat_data.dart';
+import 'package:scene_world_3d/src/splats/splat_data.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/splats/splat_sorter.dart';
+import 'package:scene_world_3d/src/splats/splat_sorter.dart';
 
 /// Builds a binary little-endian Gaussian-splat PLY with [restPerChannel]
 /// f_rest coefficients per channel, from per-splat property maps in

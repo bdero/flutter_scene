@@ -1,6 +1,6 @@
-import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
-import 'package:flutter_scene/src/render/region_copy.dart';
+import 'package:scene_world_3d/src/render/region_copy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

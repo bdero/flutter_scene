@@ -26,9 +26,9 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/build.dart'
     show shaderBundleImpellercArguments;
 import 'package:flutter_gpu_shaders/environment.dart';
-import 'package:flutter_scene/src/generated_assets/build_engine_assets.dart'
+import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
     show engineGlesLanguageVersion;
-import 'package:flutter_scene/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 const _litEntries = [

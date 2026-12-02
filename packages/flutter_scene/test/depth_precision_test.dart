@@ -7,15 +7,16 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/camera.dart' show buildRasterProjectionMatrix;
-import 'package:flutter_scene/src/depth_conflicts.dart';
-import 'package:flutter_scene/src/fmat/fmat.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/render/bvh.dart';
-import 'package:flutter_scene/src/render/depth_raster.dart';
-import 'package:flutter_scene/src/render/near_fit.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
-import 'package:flutter_scene/src/render/viewport_camera.dart';
+import 'package:scene_world_3d/src/camera.dart'
+    show buildRasterProjectionMatrix;
+import 'package:scene_world_3d/src/depth_conflicts.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/bvh.dart';
+import 'package:scene_world_3d/src/render/depth_raster.dart';
+import 'package:scene_world_3d/src/render/near_fit.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/viewport_camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/shared/gpu_pass_cache.dart';
+import 'package:scene_core/src/gpu/shared/gpu_pass_cache.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,0 +1,12 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  errors:
+    # The engine's packages release together at one version and pin each
+    # other exactly, so they share implementation libraries and members.
+    implementation_imports: ignore
+    invalid_use_of_internal_member: ignore
+    asset_does_not_exist: ignore
+    asset_directory_does_not_exist: ignore

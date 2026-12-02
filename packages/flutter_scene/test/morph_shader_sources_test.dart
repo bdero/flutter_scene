@@ -14,7 +14,7 @@ import 'dart:typed_data';
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/geometry/morph_targets.dart';
+import 'package:scene_world_3d/src/geometry/morph_targets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 bool _hasNamedResource(Object? value, String name) {

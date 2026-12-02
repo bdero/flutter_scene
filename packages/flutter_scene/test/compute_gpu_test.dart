@@ -10,8 +10,8 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/flutter/texture_images.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:flutter_scene_core/src/flutter/texture_images.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_test/flutter_test.dart';
 
 const _scaleSource = '''

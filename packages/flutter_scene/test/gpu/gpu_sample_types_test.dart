@@ -1,6 +1,6 @@
 // ignore_for_file: implementation_imports
-import 'package:flutter_scene/src/gpu/shared/gpu_sample_types.dart';
-import 'package:flutter_scene/src/gpu/shared/wgsl_bindings.dart';
+import 'package:scene_core/src/gpu/shared/gpu_sample_types.dart';
+import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
 import 'package:test/test.dart';
 
 const _color = (depth: false, float32: false);

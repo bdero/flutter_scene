@@ -8,16 +8,16 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/components/component.dart';
-import 'package:flutter_scene/src/fscene/realize/builtin_codecs.dart';
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/physics_codecs.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
-import 'package:flutter_scene/src/physics/character_controller.dart';
-import 'package:flutter_scene/src/physics/collider.dart';
-import 'package:flutter_scene/src/physics/joint.dart';
-import 'package:flutter_scene/src/physics/physics_world.dart';
-import 'package:flutter_scene/src/physics/rigid_body.dart';
+import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/fscene/realize/builtin_codecs.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/physics_codecs.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/physics/character_controller.dart';
+import 'package:scene_world_3d/src/physics/collider.dart';
+import 'package:scene_world_3d/src/physics/joint.dart';
+import 'package:scene_world_3d/src/physics/physics_world.dart';
+import 'package:scene_world_3d/src/physics/rigid_body.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/physics.dart' as sim;
 import 'package:scene/scene.dart';

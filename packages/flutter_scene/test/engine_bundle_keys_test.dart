@@ -3,25 +3,25 @@
 @TestOn('vm')
 library;
 
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
+import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/generated_file_names.dart';
+import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/physical_material_variant.dart';
+import 'package:scene_world_3d/src/material/physical_material_variant.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/shaders.dart';
+import 'package:scene_world_3d/src/shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The app's own tree, and flutter_scene's inside the package.
 const String _appTree = generatedAssetsDirectory;
-const String _packageTree = 'packages/flutter_scene/$generatedAssetsDirectory';
+const String _packageTree = 'packages/scene_world_3d/$generatedAssetsDirectory';
 
 final String _baseFile = generatedFileName(
   GeneratedAssetFamily.shaderBundle,
@@ -76,21 +76,21 @@ String _manifestJson(String package) => GeneratedAssetManifest(
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.shaderBundle,
       id: 'base',
-      owner: 'flutter_scene',
+      owner: 'scene_world_3d',
       file: _baseFile,
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.material,
       id: 'physical#shaderbundle',
-      owner: 'flutter_scene',
+      owner: 'scene_world_3d',
       file: _physicalBundleFile,
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.material,
       id: 'physical#sidecar',
-      owner: 'flutter_scene',
+      owner: 'scene_world_3d',
       file: _physicalSidecarFile,
       stamp: 'stamp',
     ),
@@ -106,7 +106,7 @@ _ManifestAssetBundle _bundleWith({
   final strings = <String, String>{};
   for (final (prefix, package) in [
     if (appTree) (_appTree, 'example_app'),
-    if (packageTree) (_packageTree, 'flutter_scene'),
+    if (packageTree) (_packageTree, 'scene_world_3d'),
   ]) {
     final manifestKey = '$prefix/$generatedManifestFileName';
     strings[manifestKey] = _manifestJson(package);
@@ -124,7 +124,7 @@ void main() {
   tearDown(clearGeneratedAssetIndexCache);
 
   group('the base shader bundle', () {
-    test("prefers the app tree over flutter_scene's own", () async {
+    test("prefers the app tree over the engine's own", () async {
       final bundle = _bundleWith(appTree: true, packageTree: true);
       addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       expect(
@@ -133,7 +133,7 @@ void main() {
       );
     });
 
-    test("falls back to flutter_scene's own tree", () async {
+    test("falls back to the engine's own tree", () async {
       final bundle = _bundleWith(packageTree: true);
       addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       expect(
@@ -162,7 +162,7 @@ void main() {
   });
 
   group('the physical material bundle', () {
-    test("prefers the app tree over flutter_scene's own", () async {
+    test("prefers the app tree over the engine's own", () async {
       final bundle = _bundleWith(appTree: true, packageTree: true);
       addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       final keys = await resolvePhysicalBundleKeys(bundle: bundle.assetSource);
@@ -170,7 +170,7 @@ void main() {
       expect(keys?.sidecar, '$_appTree/$_physicalSidecarFile');
     });
 
-    test("falls back to flutter_scene's own tree", () async {
+    test("falls back to the engine's own tree", () async {
       final bundle = _bundleWith(packageTree: true);
       addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
       final keys = await resolvePhysicalBundleKeys(bundle: bundle.assetSource);

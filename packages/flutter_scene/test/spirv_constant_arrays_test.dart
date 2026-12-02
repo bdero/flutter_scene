@@ -5,11 +5,11 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/generated_assets/spirv_constant_arrays.dart';
+import 'package:scene_world_3d/src/generated_assets/spirv_constant_arrays.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/spirv/$name.spv').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/spirv/$name.spv').readAsBytesSync();
 
 /// The storage class of every OpVariable, with whether it has an initializer.
 List<(int storage, bool initialized)> _variables(Uint8List spirv) {

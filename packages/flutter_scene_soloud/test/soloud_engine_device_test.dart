@@ -17,7 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_scene_soloud/flutter_scene_soloud.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
 import 'package:flutter_test/flutter_test.dart';

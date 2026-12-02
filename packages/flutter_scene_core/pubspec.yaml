@@ -1,0 +1,27 @@
+name: flutter_scene_core
+description: Flutter support for the Scene engine core, the Flutter GPU backend, the Flutter host, and conversions between engine and Flutter types.
+version: 0.24.4
+repository: https://github.com/bdero/flutter_scene
+homepage: https://fscene.dev
+# Unpublished until the coordinated release with flutter_scene.
+publish_to: none
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+  flutter: ">=3.47.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_gpu:
+    sdk: flutter
+  scene_core: 0.24.4
+  vector_math: ^2.1.4
+  web: ^1.1.0
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter

@@ -3,7 +3,7 @@
 // needed; the emitted GLSL is exercised end to end by the example app and the
 // smoke-render golden tests in later stages.
 
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _validLit = '''

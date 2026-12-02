@@ -5,8 +5,8 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/geometry/geometry.dart';
-import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/mesh_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

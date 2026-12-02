@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/custom_render_pass.dart'
+import 'package:scene_world_3d/src/render/custom_render_pass.dart'
     show packPostShadowInfo;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

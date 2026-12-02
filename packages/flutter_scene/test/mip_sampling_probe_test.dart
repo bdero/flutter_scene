@@ -2,14 +2,14 @@
 // minified draw reads the black upper mips, so the probe reports working
 // sampling. GPU-gated like the other render suites.
 
-import 'package:flutter_scene/src/base/foundation.dart' show HostPlatform;
+import 'package:scene_core/src/base/foundation.dart' show HostPlatform;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/mip_sampling_probe.dart';
+import 'package:scene_world_3d/src/render/mip_sampling_probe.dart';
 
 import 'support/gpu_available.dart';
 

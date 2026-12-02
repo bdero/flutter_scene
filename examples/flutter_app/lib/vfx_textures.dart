@@ -8,7 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/noise/fast_noise_lite.dart';
+import 'package:scene_world_3d/src/noise/fast_noise_lite.dart';
 
 double vfxSmoothstep(double a, double b, double x) {
   final t = ((x - a) / (b - a)).clamp(0.0, 1.0);

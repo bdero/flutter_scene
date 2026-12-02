@@ -3,14 +3,14 @@
 // shader reflection is needed; the GPU bind path is exercised by the example
 // app and smoke-render goldens.
 
-import 'package:flutter_scene/src/flutter/color_conversion.dart';
-import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene_core/src/flutter/color_conversion.dart';
+import 'package:scene_core/src/base/geometry.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
-import 'package:flutter_scene/src/fmat/fmat_ast.dart';
-import 'package:flutter_scene/src/material/material_parameters.dart';
+import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
+import 'package:scene_world_3d/src/material/material_parameters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

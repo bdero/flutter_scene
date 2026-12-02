@@ -28,17 +28,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show CachingAssetBundle;
 import 'package:flutter_scene/scene.dart';
 import 'package:scene/scene.dart' hide NodeChange;
-import 'package:flutter_scene/src/fmat/material_registry.dart'
+import 'package:scene_world_3d/src/fmat/material_registry.dart'
     show fmatSourcePathOf;
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/component_schema.dart';
-import 'package:flutter_scene/src/fscene/realize/placeholder_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/node_identity.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
-import 'package:flutter_scene/src/fscene/realize/resource_origin.dart';
-import 'package:flutter_scene/src/fscene/realize/resource_realizer.dart';
-import 'package:flutter_scene/src/fscene/realize/stage.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_schema.dart';
+import 'package:scene_world_3d/src/fscene/realize/placeholder_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/node_identity.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_origin.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_realizer.dart';
+import 'package:scene_world_3d/src/fscene/realize/stage.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:vector_math/vector_math.dart';
 

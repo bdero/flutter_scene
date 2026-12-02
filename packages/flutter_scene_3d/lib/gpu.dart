@@ -1,0 +1,22 @@
+/// Curated public GPU surface for custom shaders ([ShaderMaterial]), compute
+/// pipelines (`CustomRenderPass.dispatchCompute`), external render targets,
+/// and backend capability queries.
+///
+/// flutter_scene ships an internal `flutter_gpu` shim (WebGL2 or WebGPU on
+/// web, and `package:flutter_gpu` on native). Low-level command-buffer, pass,
+/// slot, and raw device-buffer primitives stay internal behind the higher-level
+/// engine APIs in `package:flutter_scene/scene.dart` (`CustomRenderPass`,
+/// `StorageBuffer`, `GpuReadbackRing`, `Texture3D`).
+///
+/// ```dart
+/// import 'package:flutter_scene/gpu.dart' as gpu;
+///
+/// final library = await gpu.loadShaderLibraryAsync(
+///   await gpu.resolveShaderBundleKey('my'),
+/// );
+/// final material = ShaderMaterial(fragmentShader: library!['MyFragment']!);
+/// ```
+library;
+
+export 'package:scene_world_3d/gpu.dart';
+export 'package:flutter_scene_core/gpu.dart';

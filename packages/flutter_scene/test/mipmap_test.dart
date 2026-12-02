@@ -7,7 +7,7 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:test/test.dart';
 
 Uint8List _solid(int w, int h, int r, int g, int b, int a) {

@@ -1,5 +1,5 @@
-import 'package:flutter_scene/src/base/foundation.dart' show HostPlatform;
-import 'package:flutter_scene/src/material/environment.dart';
+import 'package:scene_core/src/base/foundation.dart' show HostPlatform;
+import 'package:scene_world_3d/src/material/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

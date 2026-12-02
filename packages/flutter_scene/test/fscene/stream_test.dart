@@ -3,8 +3,8 @@
 // component-less nodes so realization is GPU-free.
 
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
-import 'package:flutter_scene/src/fscene/stream/stream.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/stream/stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // A single-root prefab: 'content' with a 'leaf' child (no components).

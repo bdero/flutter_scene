@@ -1,8 +1,8 @@
 // ignore_for_file: implementation_imports
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/shared/gpu_capabilities.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/shared/gpu_capabilities.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 GpuCapabilities _caps({

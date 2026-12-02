@@ -3,12 +3,12 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/components/splat_component.dart';
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/render_extras_codecs.dart';
-import 'package:flutter_scene/src/splats/gaussian_splats.dart';
-import 'package:flutter_scene/src/splats/splat_codec.dart';
-import 'package:flutter_scene/src/splats/splat_data.dart';
+import 'package:scene_world_3d/src/components/splat_component.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/render_extras_codecs.dart';
+import 'package:scene_world_3d/src/splats/gaussian_splats.dart';
+import 'package:scene_world_3d/src/splats/splat_codec.dart';
+import 'package:scene_world_3d/src/splats/splat_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 

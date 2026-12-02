@@ -6,9 +6,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/widget_component_host.dart';
+import 'package:flutter_scene_3d/src/widgets/widget_component_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';
