@@ -2039,21 +2039,44 @@ class PhysicallyBasedMaterial extends Material {
     if (alphaMode == AlphaMode.mask || alphaMode == AlphaMode.hash) {
       bindDepthAlphaMask(pass, shader, transientsBuffer);
     } else {
+      final sampleBaseColorForSsr =
+          receiveScreenSpaceReflections &&
+          metallicFactor > 0.001 &&
+          identical(
+            shader,
+            _silhouetteShader('ParallaxLinearDepthNormalFragment'),
+          );
+      final resolvedBaseColor = sampleBaseColorForSsr
+          ? resolveTextureSource(baseColorTexture)
+          : null;
       _maskInfoScratch
         ..fillRange(0, _maskInfoScratch.length, 0)
         ..[0] = -1.0
-        ..[1] = 1.0
-        ..[6] = 1.0
-        ..[7] = 1.0
-        ..[8] = 1.0;
+        ..[1] = 1.0;
+      if (resolvedBaseColor != null) {
+        packTextureTransformRecord(
+          _maskInfoScratch,
+          4,
+          baseColorTextureTransform,
+          baseColorTextureTexCoord,
+        );
+      } else {
+        _maskInfoScratch
+          ..[6] = 1.0
+          ..[7] = 1.0
+          ..[8] = 1.0;
+      }
       pass.bindUniform(
         shader.cachedUniformSlot('MaskInfo'),
         transientsBuffer.emplace(_maskInfoBytes),
       );
       pass.bindTexture(
         shader.cachedUniformSlot('mask_texture'),
-        Material.whitePlaceholder(null),
-        sampler: _repeatSampler,
+        Material.whitePlaceholder(resolvedBaseColor),
+        sampler: samplerOrPlaceholder(
+          resolvedBaseColor,
+          textureSourceSampler(baseColorTexture) ?? _repeatSampler,
+        ),
       );
     }
     _bindParallaxInfo(pass, shader, transientsBuffer);
@@ -2141,6 +2164,21 @@ class PhysicallyBasedMaterial extends Material {
 
   @override
   Vector3 get reflectionBaseColor => baseColorFactor.xyz;
+
+  @override
+  gpu.Texture? get reflectionBaseColorTexture =>
+      resolveTextureSource(baseColorTexture);
+
+  @override
+  TextureTransform get reflectionBaseColorTextureTransform =>
+      baseColorTextureTransform;
+
+  @override
+  int get reflectionBaseColorTextureTexCoord => baseColorTextureTexCoord;
+
+  @override
+  gpu.SamplerOptions? get reflectionBaseColorTextureSampler =>
+      textureSourceSampler(baseColorTexture);
 
   @override
   // A silhouette's own depth and coverage shaders apply the mask too.

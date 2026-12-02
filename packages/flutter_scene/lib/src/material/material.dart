@@ -1001,10 +1001,31 @@ abstract class Material {
   @internal
   double get reflectionMetallicFactor => 0.0;
 
-  /// Linear RGB base color tinting metallic screen-space reflections.
+  /// Linear RGB base color multiplier tinting metallic screen-space reflections.
   @internal
   Vector3 get reflectionBaseColor => _defaultReflectionBaseColor;
   static final Vector3 _defaultReflectionBaseColor = Vector3(1.0, 1.0, 1.0);
+
+  /// The sRGB base-color texture the camera depth prepass samples for metallic
+  /// fragments so textured conductors carry accurate F0 into SSR, or null to
+  /// use [reflectionBaseColor] alone.
+  @internal
+  gpu.Texture? get reflectionBaseColorTexture => null;
+
+  /// The UV transform applied to [reflectionBaseColorTexture] in the depth
+  /// prepass.
+  @internal
+  TextureTransform get reflectionBaseColorTextureTransform =>
+      TextureTransform();
+
+  /// The UV channel sampled by [reflectionBaseColorTexture] in the depth
+  /// prepass.
+  @internal
+  int get reflectionBaseColorTextureTexCoord => 0;
+
+  /// The sampler used by [reflectionBaseColorTexture] in the depth prepass.
+  @internal
+  gpu.SamplerOptions? get reflectionBaseColorTextureSampler => null;
 
   /// Whether the depth-writing passes (the shadow map and the camera depth
   /// prepass) must alpha-test this material's coverage instead of writing its

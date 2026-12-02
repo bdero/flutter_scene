@@ -351,6 +351,7 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
     _reflectionRoughnessFactor = descriptor.roughness;
     _reflectionMetallicFactor = descriptor.metallic;
     _reflectionBaseColor.setFrom(descriptor.baseColor.xyz);
+    _reflectionBaseColorTexture = descriptor.baseColorTexture;
     final isHashed = descriptor.alphaMode == AlphaMode.hash;
     final isCutout = descriptor.alphaMode == AlphaMode.mask || isHashed;
     _isOpaque =
@@ -378,6 +379,7 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
   double _reflectionRoughnessFactor = 1.0;
   double _reflectionMetallicFactor = 0.0;
   final Vector3 _reflectionBaseColor = Vector3(1.0, 1.0, 1.0);
+  PhysicalTexture _reflectionBaseColorTexture = PhysicalTexture();
 
   PhysicalTexture _lightmapTexture = PhysicalTexture(texCoord: 1);
   double _lightmapIntensity = 1.0;
@@ -458,6 +460,22 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
 
   @override
   Vector3 get reflectionBaseColor => _reflectionBaseColor;
+
+  @override
+  gpu.Texture? get reflectionBaseColorTexture =>
+      _reflectionBaseColorTexture.source?.sampledTexture;
+
+  @override
+  TextureTransform get reflectionBaseColorTextureTransform =>
+      _reflectionBaseColorTexture.transform;
+
+  @override
+  int get reflectionBaseColorTextureTexCoord =>
+      _reflectionBaseColorTexture.texCoord;
+
+  @override
+  gpu.SamplerOptions? get reflectionBaseColorTextureSampler =>
+      _reflectionBaseColorTexture.source?.sampledSampler;
 
   @override
   bool isOpaque() => _isOpaque;

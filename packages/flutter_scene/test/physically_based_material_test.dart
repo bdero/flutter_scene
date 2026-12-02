@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+// ignore: implementation_imports
 import 'package:flutter_scene/src/material/engine_lighting.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/material/material.dart' as material_internal;
@@ -11,6 +13,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 class _FakeTextureSource implements TextureSource {
+  _FakeTextureSource({gpu.SamplerOptions? sampler}) : _sampler = sampler;
+
+  final gpu.SamplerOptions? _sampler;
+
+  @override
+  gpu.SamplerOptions get sampledSampler => _sampler ?? gpu.SamplerOptions();
+
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
@@ -313,4 +322,35 @@ void main() {
     );
     expect(air.x, 0.0);
   });
+
+  test(
+    'reflectionBaseColorTexture forwards baseColorTexture slot metadata',
+    () {
+      final sampler = gpu.SamplerOptions(
+        widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+        heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+      );
+      final transform = TextureTransform(
+        offset: Vector2(0.25, 0.5),
+        scale: Vector2(2.0, 3.0),
+        rotation: 0.5,
+      );
+      final material =
+          PhysicallyBasedMaterial(
+              baseColorTexture: _FakeTextureSource(sampler: sampler),
+            )
+            ..baseColorFactor = Vector4(0.8, 0.6, 0.2, 1.0)
+            ..baseColorTextureTransform = transform
+            ..baseColorTextureTexCoord = 1;
+
+      expect(material.reflectionBaseColor, Vector3(0.8, 0.6, 0.2));
+      expect(material.reflectionBaseColorTextureTransform, same(transform));
+      expect(material.reflectionBaseColorTextureTexCoord, 1);
+      expect(material.reflectionBaseColorTextureSampler, same(sampler));
+
+      final unlit = UnlitMaterial();
+      expect(unlit.reflectionBaseColorTexture, isNull);
+      expect(unlit.reflectionBaseColorTextureSampler, isNull);
+    },
+  );
 }
