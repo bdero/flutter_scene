@@ -21,7 +21,9 @@ dependencies:
   # Native only, states the render targets a scene holds to the VM as
   # external memory.
   ffi: ^2.1.0
-  flutter_gpu_shaders: ^0.5.1
+  # 0.5.3 drops the Flutter SDK dependency and adds the pinned impellerc
+  # download a plain Dart build can opt in to.
+  flutter_gpu_shaders: ^0.5.3
   hooks: ^2.0.0
   # Offline glTF texture decoding (build hook), and runtime OpenEXR decoding
   # for HDR environment maps.

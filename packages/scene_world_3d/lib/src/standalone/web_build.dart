@@ -18,6 +18,7 @@ import '../fmat/build_materials.dart';
 import '../fmat/framework_shaders.dart';
 import '../generated_assets/build_engine_assets.dart';
 import '../generated_assets/generated_tree.dart';
+import '../generated_assets/impellerc_pin.dart';
 import '../generated_assets/tint_binary.dart';
 import '../generated_assets/wgsl_sidecar.dart';
 import '../importer/build_hooks.dart';
@@ -36,6 +37,9 @@ const String webAssetListingFileName = 'scene_assets.json';
 /// [appRoot] is the app's package root and defaults to the working directory.
 /// [scenes] names scene sources outside `assets/`, relative to [appRoot].
 /// [build] replaces the default set of builders, and then [scenes] is unused.
+/// [fetchImpellerc] lets a machine with no Flutter SDK download the pinned
+/// `impellerc` (see `impellerc_pin.dart`). With an SDK present it changes
+/// nothing.
 /// [webGpu] also writes the WGSL the WebGPU backend loads, translated by the
 /// binary at [tint] or by the pinned release when that is null. [debugViews]
 /// compiles the surface debug views in.
@@ -46,8 +50,10 @@ Future<void> buildWebAssets({
   bool debugViews = false,
   String? tint,
   List<String> scenes = const [],
+  bool fetchImpellerc = false,
   WebAssetBuild? build,
 }) async {
+  if (fetchImpellerc) allowPinnedImpellercDownload();
   final root = _directory(appRoot ?? Directory.current.uri);
   final destination = _directory(root.resolveUri(output));
   final work = root.resolve('.dart_tool/scene_build/');
