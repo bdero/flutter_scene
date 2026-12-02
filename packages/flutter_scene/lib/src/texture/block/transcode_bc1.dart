@@ -15,6 +15,23 @@ import 'package:flutter_scene/src/texture/block/universal_block.dart';
 /// Bytes per BC1 block.
 const int kBc1BlockBytes = 8;
 
+// Maps a packed 2-texel 4-bit weight byte `(w0 | (w1 << 4))` to its 4-bit BC1
+// index pair `(idx0 | (idx1 << 2))`. BC1 points sit at 0, 1/3, 2/3, 1 (indices
+// 0, 2, 3, 1), so 4-bit weights w/15 cross the midpoints at w=2/3, 7/8, 12/13.
+final Uint8List _bc1WeightLutNormal = _buildBc1WeightLut(swapped: false);
+final Uint8List _bc1WeightLutSwapped = _buildBc1WeightLut(swapped: true);
+
+Uint8List _buildBc1WeightLut({required bool swapped}) {
+  const normalIndices = [0, 0, 0, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 1, 1, 1];
+  const swappedIndices = [1, 1, 1, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 0, 0, 0];
+  final indices = swapped ? swappedIndices : normalIndices;
+  final lut = Uint8List(256);
+  for (var b = 0; b < 256; b++) {
+    lut[b] = indices[b & 0x0F] | (indices[(b >> 4) & 0x0F] << 2);
+  }
+  return lut;
+}
+
 /// Transcodes packed universal blocks to packed BC1 blocks. [blockCount] is the
 /// number of 4x4 blocks in [blocks].
 Uint8List transcodeUniversalToBc1(Uint8List blocks, int blockCount) {
@@ -70,31 +87,12 @@ void transcodeUniversalBlockToBc1(
   out[oi + 2] = c1 & 0xFF;
   out[oi + 3] = (c1 >> 8) & 0xFF;
 
-  // Map each texel's 4-bit weight along the endpoint line to a 2-bit BC1 index.
-  // BC1 reconstruction points sit at t = 0 (index 0), 1/3 (index 2), 2/3
-  // (index 3), 1 (index 1), measured from color0 to color1.
-  var bits = 0;
-  for (var i = 0; i < 16; i++) {
-    final byte = src[si + 8 + (i >> 1)];
-    final w = i.isEven ? byte & 0x0F : (byte >> 4) & 0x0F;
-    var t = w / 15.0; // 0 at endpoint 0, 1 at endpoint 1
-    if (swapped) t = 1.0 - t;
-    final int index;
-    if (t < 1 / 6) {
-      index = 0;
-    } else if (t < 3 / 6) {
-      index = 2;
-    } else if (t < 5 / 6) {
-      index = 3;
-    } else {
-      index = 1;
-    }
-    bits |= index << (i * 2);
-  }
-  out[oi + 4] = bits & 0xFF;
-  out[oi + 5] = (bits >> 8) & 0xFF;
-  out[oi + 6] = (bits >> 16) & 0xFF;
-  out[oi + 7] = (bits >> 24) & 0xFF;
+  // Map each packed pair of 4-bit weights to its 2-bit BC1 index pair via LUT.
+  final lut = swapped ? _bc1WeightLutSwapped : _bc1WeightLutNormal;
+  out[oi + 4] = lut[src[si + 8]] | (lut[src[si + 9]] << 4);
+  out[oi + 5] = lut[src[si + 10]] | (lut[src[si + 11]] << 4);
+  out[oi + 6] = lut[src[si + 12]] | (lut[src[si + 13]] << 4);
+  out[oi + 7] = lut[src[si + 14]] | (lut[src[si + 15]] << 4);
 }
 
 int _pack565(int r, int g, int b) =>

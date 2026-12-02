@@ -133,5 +133,50 @@ void main() {
       // The transcode should not diverge wildly from the block decode.
       expect(_psnrRgb(viaBlocks, viaBc1), greaterThan(24));
     });
+
+    test('matches reference weight thresholds for all 256 weight bytes', () {
+      int referenceIndex(int w, {required bool swapped}) {
+        var t = w / 15.0;
+        if (swapped) t = 1.0 - t;
+        if (t < 1 / 6) return 0;
+        if (t < 3 / 6) return 2;
+        if (t < 5 / 6) return 3;
+        return 1;
+      }
+
+      for (final swapped in [false, true]) {
+        // 32 blocks x 8 weight bytes covers all 256 packed byte values.
+        const blockCount = 32;
+        final blocks = Uint8List(blockCount * kBlockBytes);
+        for (var b = 0; b < blockCount; b++) {
+          final si = b * kBlockBytes;
+          // Distinct RGB565 endpoints: c0 > c1 when !swapped, c0 < c1 when swapped.
+          blocks[si] = swapped ? 32 : 240;
+          blocks[si + 1] = swapped ? 64 : 180;
+          blocks[si + 2] = swapped ? 96 : 120;
+          blocks[si + 4] = swapped ? 240 : 32;
+          blocks[si + 5] = swapped ? 180 : 64;
+          blocks[si + 6] = swapped ? 120 : 96;
+          for (var j = 0; j < 8; j++) {
+            blocks[si + 8 + j] = b * 8 + j;
+          }
+        }
+        final actual = transcodeUniversalToBc1(blocks, blockCount);
+        for (var b = 0; b < blockCount; b++) {
+          final si = b * kBlockBytes;
+          final oi = b * kBc1BlockBytes;
+          var expectedBits = 0;
+          for (var i = 0; i < 16; i++) {
+            final byte = blocks[si + 8 + (i >> 1)];
+            final w = i.isEven ? byte & 0x0F : (byte >> 4) & 0x0F;
+            expectedBits |= referenceIndex(w, swapped: swapped) << (i * 2);
+          }
+          expect(actual[oi + 4], expectedBits & 0xFF);
+          expect(actual[oi + 5], (expectedBits >> 8) & 0xFF);
+          expect(actual[oi + 6], (expectedBits >> 16) & 0xFF);
+          expect(actual[oi + 7], (expectedBits >> 24) & 0xFF);
+        }
+      }
+    });
   });
 }

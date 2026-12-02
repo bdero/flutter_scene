@@ -86,6 +86,82 @@ void main() {
       expect(_psnrAlpha(rgba, decoded), greaterThan(30));
       expect(_psnrRgba(rgba, decoded), greaterThan(25));
     });
+
+    test(
+      'matches reference formula across all 65,536 alpha endpoint pairs',
+      () {
+        void referenceAlphaBlock(Uint8List src, int si, Uint8List out, int oi) {
+          var a0 = src[si + 3];
+          var a1 = src[si + 7];
+          final swapped = a0 < a1;
+          if (swapped) {
+            final t = a0;
+            a0 = a1;
+            a1 = t;
+          }
+          out[oi] = a0;
+          out[oi + 1] = a1;
+          final points = List<int>.generate(8, (index) {
+            if (index == 0) return a0;
+            if (index == 1) return a1;
+            return ((8 - index) * a0 + (index - 1) * a1) ~/ 7;
+          });
+          for (var i = 0; i < 16; i++) {
+            final byte = src[si + 8 + (i >> 1)];
+            final w = i.isEven ? byte & 0x0F : (byte >> 4) & 0x0F;
+            var t = w / 15.0;
+            if (swapped) t = 1.0 - t;
+            final target = (a0 + (a1 - a0) * t).round();
+            var best = 0;
+            var bestError = 1 << 30;
+            for (var p = 0; p < 8; p++) {
+              final error = (points[p] - target).abs();
+              if (error < bestError) {
+                bestError = error;
+                best = p;
+              }
+            }
+            for (var b = 0; b < 3; b++) {
+              if ((best >> b) & 1 != 0) {
+                final pos = i * 3 + b;
+                out[oi + 2 + (pos >> 3)] |= 1 << (pos & 7);
+              }
+            }
+          }
+        }
+
+        const totalPairs = 256 * 256;
+        final pairBlocks = Uint8List(totalPairs * kBlockBytes);
+        var idx = 0;
+        for (var a0 = 0; a0 < 256; a0++) {
+          for (var a1 = 0; a1 < 256; a1++) {
+            final si = idx * kBlockBytes;
+            pairBlocks[si + 3] = a0;
+            pairBlocks[si + 7] = a1;
+            for (var j = 0; j < 8; j++) {
+              pairBlocks[si + 8 + j] = (j * 2) | ((j * 2 + 1) << 4);
+            }
+            idx++;
+          }
+        }
+
+        final actual = transcodeUniversalToBc3(pairBlocks, totalPairs);
+        final expected = Uint8List(8);
+        for (var b = 0; b < totalPairs; b++) {
+          expected.fillRange(0, 8, 0);
+          referenceAlphaBlock(pairBlocks, b * kBlockBytes, expected, 0);
+          final oi = b * kBc3BlockBytes;
+          for (var j = 0; j < 8; j++) {
+            if (actual[oi + j] != expected[j]) {
+              fail(
+                'BC3 alpha mismatch for (a0=${b >> 8}, a1=${b & 0xFF}) '
+                'byte $j: got ${actual[oi + j]}, expected ${expected[j]}',
+              );
+            }
+          }
+        }
+      },
+    );
   });
 
   group('ETC2 RGBA8 transcode', () {
