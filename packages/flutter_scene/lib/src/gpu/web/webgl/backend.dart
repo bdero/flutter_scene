@@ -1,9 +1,9 @@
 part of '_webgl.dart';
 
 /// The WebGL2 backend, the default on web.
-WebBackend createWebGlBackend() => _WebGlBackend();
+GpuBackend createWebGlBackend() => _WebGlBackend();
 
-final class _WebGlBackend extends WebBackend {
+final class _WebGlBackend extends GpuBackend {
   @override
   Future<void> initialize() async {}
 

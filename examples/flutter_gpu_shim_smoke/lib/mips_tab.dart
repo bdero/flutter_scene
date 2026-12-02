@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/src/gpu/shared/encoded_image_types.dart';
-import 'package:flutter_scene/src/gpu/web/_gpu.dart' as gpu;
+import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/web/webgl/_webgl.dart' as webgl;
 import 'package:flutter_scene/src/texture/mipmap.dart';
 import 'package:web/web.dart' as web;

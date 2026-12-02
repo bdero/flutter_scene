@@ -5,7 +5,7 @@ part of '_gpu.dart';
 
 /// A reference to a byte range within a GPU-resident [DeviceBuffer].
 class BufferView {
-  const BufferView(
+  BufferView(
     this.buffer, {
     required this.offsetInBytes,
     required this.lengthInBytes,
@@ -14,6 +14,10 @@ class BufferView {
   final DeviceBuffer buffer;
   final int offsetInBytes;
   final int lengthInBytes;
+
+  /// The active backend's own form of this view, built on first bind.
+  @internal
+  Object? backendData;
 }
 
 /// A region of one mip level and slice of a [Texture], the destination of
@@ -68,6 +72,10 @@ base class ColorAttachment {
   int slice;
 
   Texture? resolveTexture;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class DepthStencilAttachment {
@@ -97,6 +105,10 @@ base class DepthStencilAttachment {
   /// The slice of [texture] to render into. Cubemap textures are not
   /// supported on the web backend, so this must be 0.
   int slice;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class StencilConfig {
@@ -115,6 +127,10 @@ base class StencilConfig {
   StencilOperation depthStencilPassOperation;
   int readMask;
   int writeMask;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 enum StencilFace { both, front, back }
@@ -135,6 +151,10 @@ base class ColorBlendEquation {
   BlendOperation alphaBlendOperation;
   BlendFactor sourceAlphaBlendFactor;
   BlendFactor destinationAlphaBlendFactor;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class SamplerOptions {
@@ -157,6 +177,10 @@ base class SamplerOptions {
   /// disables anisotropic filtering. Mirrors `package:flutter_gpu`; applied via
   /// `EXT_texture_filter_anisotropic` and clamped to the device maximum.
   int maxAnisotropy;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class DepthRange {
@@ -168,6 +192,10 @@ base class DepthRange {
 base class Scissor {
   Scissor({this.x = 0, this.y = 0, this.width = 0, this.height = 0});
   int x, y, width, height;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class Viewport {
@@ -181,6 +209,10 @@ base class Viewport {
 
   int x, y, width, height;
   DepthRange depthRange;
+
+  /// The active backend's own form of this value, kept in step with it.
+  @internal
+  Object? backendData;
 }
 
 base class RenderTarget {

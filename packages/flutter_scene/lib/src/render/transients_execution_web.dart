@@ -1,4 +1,4 @@
-import 'package:flutter_scene/src/gpu/web/_gpu.dart' show useWebGpuBackend;
+import 'package:flutter_scene/src/gpu/api/_gpu.dart' show useWebGpuBackend;
 
 /// The WebGL2 backend executes GL commands while passes are encoded
 /// (`CommandBuffer.submit` is bookkeeping), so a draw consumes its buffers

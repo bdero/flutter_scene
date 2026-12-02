@@ -1,8 +1,8 @@
 part of '_gpu.dart';
 
-// The web shim's API as backend-neutral interfaces, and the switch that picks
-// which backend implements them. The members are exactly what flutter_scene
-// calls (the stub's surface), so a backend is complete when these are.
+// The GPU interface as backend-neutral classes, and the entry points that
+// forward to the active backend. The members are exactly what flutter_scene
+// calls, so a backend is complete when these are.
 
 /// Builds against the WebGPU backend instead of WebGL2.
 ///
@@ -13,8 +13,8 @@ part of '_gpu.dart';
 // startup when the device supports it, falling back to WebGL2.
 const bool useWebGpuBackend = bool.fromEnvironment('flutter_scene.webgpu');
 
-/// Everything a web backend provides beyond its resource classes.
-abstract base class WebBackend {
+/// Everything a backend provides beyond its resource classes.
+abstract base class GpuBackend {
   /// Readies the backend; WebGPU acquires its device here. Must complete
   /// before [context] is read.
   Future<void> initialize();
@@ -27,6 +27,9 @@ abstract base class WebBackend {
   GpuHost get host;
 
   Texture textureFromImage(GpuContext gpuContext, ui.Image image);
+
+  /// Whether the active context creates 3D volumetric textures.
+  bool get supportsTexture3D => true;
 
   Future<ShaderLibrary?> loadShaderLibraryAsync(String assetName);
   Future<ShaderLibrary?> loadShaderLibraryFromBytesAsync(ByteData bytes);
@@ -146,9 +149,7 @@ abstract base class WebBackend {
   );
 }
 
-final WebBackend _backend = useWebGpuBackend
-    ? createWebGpuBackend()
-    : createWebGlBackend();
+final GpuBackend _backend = createPlatformGpuBackend();
 
 /// Readies the selected backend. `Scene.initializeStaticResources` awaits it
 /// before anything touches [gpuContext].
@@ -191,7 +192,7 @@ bool isTexture2DArray(Texture texture) =>
 int textureLayerCount(Texture texture) => texture.layerCount;
 
 /// Whether the active context creates 3D volumetric textures.
-bool get supportsTexture3D => true;
+bool get supportsTexture3D => _backend.supportsTexture3D;
 
 /// Creates a [width] x [height] x [depth] 3D volumetric texture.
 Texture createTexture3D(
@@ -378,11 +379,15 @@ abstract base class RenderPass {
 }
 
 abstract base class ShaderLibrary {
-  /// Synchronous loading is unsupported on web; use [loadShaderLibraryAsync].
-  static ShaderLibrary? fromAsset(String assetName) => throw UnimplementedError(
-    'ShaderLibrary.fromAsset is synchronous and unsupported on web. '
-    'Use loadShaderLibraryAsync(assetName) instead.',
-  );
+  /// Loads the shader bundle at [assetName]. Same as
+  /// [loadShaderLibraryAsync].
+  static Future<ShaderLibrary?> fromAsset(String assetName) =>
+      loadShaderLibraryAsync(assetName);
+
+  /// Loads a shader bundle from [bytes]. Same as
+  /// [loadShaderLibraryFromBytesAsync].
+  static Future<ShaderLibrary?> fromBytes(ByteData bytes) =>
+      loadShaderLibraryFromBytesAsync(bytes);
 
   /// Mirrors flutter_gpu's in-place hot reload. Fires the asynchronous
   /// recompile and returns; await [reinitializeShaderLibraryAsync] when
@@ -461,6 +466,17 @@ abstract base class GpuHost {
     required ExternalTargetHandleKind kind,
     PixelFormat format = PixelFormat.r8g8b8a8UNormInt,
   });
+
+  /// Wraps a texture made by the library this backend draws with (a
+  /// `package:flutter_gpu` `Texture` on native), sharing its storage.
+  Texture adoptBackendTexture(Object backendTexture) => throw UnsupportedError(
+    'This backend cannot adopt a texture it did not create.',
+  );
+
+  /// The object [texture] wraps in the library this backend draws with (a
+  /// `package:flutter_gpu` `Texture` on native), or null where there is none
+  /// to hand out.
+  Object? backendTextureOf(Texture texture) => null;
 }
 
 Future<ShaderLibrary?> loadShaderLibraryAsync(String assetName) =>
