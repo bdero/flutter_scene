@@ -13,11 +13,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/animation.dart'
+import 'package:scene_world_3d/src/animation.dart'
     show TranslationTimelineResolver;
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/runtime_importer/runtime_importer.dart';
-import 'package:flutter_scene/src/runtime_importer/texture_builder.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
+import 'package:scene_world_3d/src/runtime_importer/texture_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -2,10 +2,10 @@
 // a runtime-imported texture. The upload needs a GPU, so only the mapping is
 // tested here.
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/runtime_importer/texture_builder.dart';
-import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/runtime_importer/texture_builder.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

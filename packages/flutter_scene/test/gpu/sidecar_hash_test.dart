@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:convert';
 
-import 'package:flutter_scene/src/gpu/shared/sidecar_hash.dart';
+import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:test/test.dart';
 
 void main() {

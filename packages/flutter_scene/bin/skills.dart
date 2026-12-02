@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter_scene/src/fmat/init_command.dart';
+import 'package:scene_world_3d/src/fmat/init_command.dart';
 
 /// Installs, updates, or checks the flutter_scene agent skill, without touching
 /// the build hook or pubspec the way `flutter_scene:init` does. Running this is

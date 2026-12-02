@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 
 const _gltf = {
   'asset': {'version': '2.0'},

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/components/directional_light_component.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
-import 'package:flutter_scene/src/runtime_importer/runtime_importer.dart';
+import 'package:scene_world_3d/src/components/directional_light_component.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

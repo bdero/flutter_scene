@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/equirect_image.dart';
+import 'package:scene_world_3d/src/material/equirect_image.dart';
 
 /// A display-referred panorama preview for an environment image.
 class EnvironmentThumbnail extends StatefulWidget {

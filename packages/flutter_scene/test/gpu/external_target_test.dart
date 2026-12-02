@@ -2,7 +2,7 @@
 @TestOn('vm')
 library;
 
-import 'package:flutter_scene/src/gpu/external_targets.dart';
+import 'package:scene_core/src/gpu/external_targets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

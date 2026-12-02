@@ -13,7 +13,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/splats/splat_codec.dart';
+import 'package:scene_world_3d/src/splats/splat_codec.dart';
 
 void main(List<String> args) {
   if (args.length != 2) {

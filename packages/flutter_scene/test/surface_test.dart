@@ -1,13 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/external_bytes.dart';
+import 'package:scene_world_3d/src/external_bytes.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' show PixelFormat;
+import 'package:scene_core/src/gpu/gpu.dart' show PixelFormat;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/texture_registry.dart';
+import 'package:scene_world_3d/src/texture/texture_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

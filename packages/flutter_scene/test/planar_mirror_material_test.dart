@@ -11,9 +11,9 @@ import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/build_materials.dart';
+import 'package:scene_world_3d/src/fmat/build_materials.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const String kMirrorFmat = '''

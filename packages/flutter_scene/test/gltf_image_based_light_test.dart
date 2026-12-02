@@ -1,5 +1,5 @@
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/importer/src/gltf/parser.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

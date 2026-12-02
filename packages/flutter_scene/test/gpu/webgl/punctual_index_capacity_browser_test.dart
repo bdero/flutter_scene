@@ -6,12 +6,12 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' show useWebGpuBackend;
-import 'package:flutter_scene/src/gpu/web/webgl/_webgl.dart';
-import 'package:flutter_scene/src/render/bvh.dart';
-import 'package:flutter_scene/src/render/punctual_lights.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/api/_gpu.dart' show useWebGpuBackend;
+import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
+import 'package:scene_world_3d/src/render/bvh.dart';
+import 'package:scene_world_3d/src/render/punctual_lights.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;

@@ -3,9 +3,9 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/src/fscene_emitter/fscene_emitter.dart';
+import 'package:scene_world_3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 

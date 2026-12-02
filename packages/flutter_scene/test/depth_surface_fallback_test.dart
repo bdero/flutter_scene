@@ -1,5 +1,5 @@
 // ignore_for_file: implementation_imports
-import 'package:flutter_scene/src/fmat/depth_surface_fallback.dart';
+import 'package:scene_world_3d/src/fmat/depth_surface_fallback.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _owners = {

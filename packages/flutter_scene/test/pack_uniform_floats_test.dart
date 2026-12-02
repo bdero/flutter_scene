@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/shader_uniform_bindings.dart';
+import 'package:scene_world_3d/src/shader_uniform_bindings.dart';
 
 List<double> _floats(ByteData? bytes) => Float32List.sublistView(bytes!);
 

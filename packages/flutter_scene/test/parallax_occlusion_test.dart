@@ -10,14 +10,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_gpu_shaders/environment.dart';
-import 'package:flutter_scene/src/fmat/build_materials.dart'
+import 'package:scene_world_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
-import 'package:flutter_scene/src/fmat/fmat.dart';
-import 'package:flutter_scene/src/generated_assets/build_engine_assets.dart'
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
     show isParallaxSilhouetteEntry, wrapEngineManifest;
-import 'package:flutter_scene/src/generated_assets/material_features.dart';
-import 'package:flutter_scene/src/render/pass_camera.dart';
-import 'package:flutter_scene/src/texture/build_textures.dart'
+import 'package:scene_world_3d/src/generated_assets/material_features.dart';
+import 'package:scene_world_3d/src/render/pass_camera.dart';
+import 'package:scene_world_3d/src/texture/build_textures.dart'
     show packParallaxHeight;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

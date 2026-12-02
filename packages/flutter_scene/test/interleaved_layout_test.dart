@@ -6,7 +6,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/geometry/interleaved_layout.dart';
+import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

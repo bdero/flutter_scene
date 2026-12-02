@@ -14,11 +14,11 @@ import 'package:flutter_gpu_shaders/build.dart'
     show shaderBundleImpellercArguments;
 import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/shared/shader_library_sources.dart'
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/shared/shader_library_sources.dart'
     show ShaderLibrarySource, registerShaderLibrarySource;
-import 'package:flutter_scene/src/material/shader_interface.dart';
-import 'package:flutter_scene/src/scene_encoder.dart' show tryResolvePipeline;
+import 'package:scene_world_3d/src/material/shader_interface.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart' show tryResolvePipeline;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

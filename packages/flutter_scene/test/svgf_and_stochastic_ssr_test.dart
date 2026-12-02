@@ -5,11 +5,11 @@ import 'dart:io';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat_emitter.dart';
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/svgf_pass.dart';
+import 'package:scene_world_3d/src/render/svgf_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String? _findImpellerc() {

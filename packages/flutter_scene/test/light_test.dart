@@ -3,8 +3,8 @@
 
 import 'dart:math';
 
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/light.dart';
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/light.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

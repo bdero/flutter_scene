@@ -13,12 +13,12 @@ import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
 import 'package:data_assets/data_assets.dart';
-import 'package:flutter_scene/src/fmat/target_shader_bundle.dart';
-import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
-import 'package:flutter_scene/src/generated_assets/generated_tree.dart';
-import 'package:flutter_scene/src/generated_assets/runtime_target.dart';
-import 'package:flutter_scene/src/generated_assets/wgsl_sidecar.dart';
+import 'package:scene_world_3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
+import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
+import 'package:scene_core/src/generated_assets/runtime_target.dart';
+import 'package:scene_world_3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 

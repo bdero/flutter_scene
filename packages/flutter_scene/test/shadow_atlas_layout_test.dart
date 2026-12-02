@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Every tile lies inside the atlas and no two overlap.

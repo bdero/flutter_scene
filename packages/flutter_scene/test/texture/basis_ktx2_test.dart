@@ -15,12 +15,12 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/basisu/basis_ktx2.dart';
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/basisu/basis_ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/ktx2/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/ktx2/$name').readAsBytesSync();
 
 Uint8List _concat(List<Uint8List> parts) {
   final builder = BytesBuilder(copy: false);

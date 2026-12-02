@@ -13,10 +13,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/material/ibl_ktx2.dart';
-import 'package:flutter_scene/src/render/radiance_layout.dart';
-import 'package:flutter_scene/src/gpu/shared/half_float.dart';
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/material/ibl_ktx2.dart';
+import 'package:scene_world_3d/src/render/radiance_layout.dart';
+import 'package:scene_core/src/gpu/shared/half_float.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

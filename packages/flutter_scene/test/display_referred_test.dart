@@ -6,7 +6,7 @@ import 'package:flutter/material.dart' hide Material;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/display_referred_pass.dart';
+import 'package:scene_world_3d/src/render/display_referred_pass.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'support/gpu_available.dart';

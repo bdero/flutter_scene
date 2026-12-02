@@ -9,11 +9,11 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/supercompress/zstd.dart';
+import 'package:scene_world_3d/src/texture/supercompress/zstd.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/zstd/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/zstd/$name').readAsBytesSync();
 
 /// Deterministic pseudo-random bytes (incompressible, forces raw blocks).
 Uint8List _lcgBytes(int length, int seed) {

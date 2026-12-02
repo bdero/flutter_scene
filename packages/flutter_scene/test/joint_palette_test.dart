@@ -4,12 +4,12 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/fmat/fmat.dart';
-import 'package:flutter_scene/src/fmat/fmat_emitter.dart';
-import 'package:flutter_scene/src/geometry/joint_palette.dart';
-import 'package:flutter_scene/src/importer/constants.dart';
-import 'package:flutter_scene/src/render/compute_skinning.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
+import 'package:scene_world_3d/src/geometry/joint_palette.dart';
+import 'package:scene_world_3d/src/importer/constants.dart';
+import 'package:scene_world_3d/src/render/compute_skinning.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Skinned vertices whose joints and weights come from [skin], one entry per

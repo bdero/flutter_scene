@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_scene/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/god_rays.dart';
+import 'package:scene_world_3d/src/god_rays.dart';
 import 'package:flutter_scene/scene.dart' show RenderInput, RenderStage;
 import 'package:flutter_test/flutter_test.dart';
 

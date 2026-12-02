@@ -25,9 +25,9 @@ import 'quake_camera.dart';
 // the per-test importer toggle below. Reaching into flutter_scene's internals
 // is intentional here: this is a renderer stress test, not a typical consumer.
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/loader.dart';
+import 'package:scene_world_3d/src/fscene/realize/loader.dart';
 
 // Toggle these on to inspect scenes as they load. Both are off by
 // default; flip them locally when debugging a renderer regression in

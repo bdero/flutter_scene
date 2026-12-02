@@ -6,14 +6,14 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/texture/basisu/basis_ktx2_loader.dart';
-import 'package:flutter_scene/src/texture/ktx2/dfd.dart';
-import 'package:flutter_scene/src/texture/mipmap.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene_world_3d/src/texture/ktx2/dfd.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/ktx2/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/ktx2/$name').readAsBytesSync();
 
 const _astc = gpu.TextureCompressionFamily.astc;
 const _bc = gpu.TextureCompressionFamily.bc;

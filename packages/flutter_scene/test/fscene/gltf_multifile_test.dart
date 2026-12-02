@@ -15,8 +15,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

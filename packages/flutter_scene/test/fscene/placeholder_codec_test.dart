@@ -2,9 +2,9 @@
 // inert data bag, serializes back losslessly (including undeclared keys),
 // and the process-wide default registry memoizes.
 
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/placeholder_codec.dart';
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/placeholder_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 import 'package:scene/schema.dart';

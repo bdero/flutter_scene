@@ -22,22 +22,22 @@ import 'package:flutter_gpu_shaders/build.dart'
     show shaderBundleImpellercArguments;
 import 'package:flutter_gpu_shaders/environment.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/build_materials.dart';
+import 'package:scene_world_3d/src/fmat/build_materials.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/depth_surface_fallback.dart';
+import 'package:scene_world_3d/src/fmat/depth_surface_fallback.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show depthSurfaceEntryName, materialHasDepthSurface;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/shader_bundle_lint.dart';
+import 'package:scene_world_3d/src/fmat/shader_bundle_lint.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/tint_binary.dart';
+import 'package:scene_world_3d/src/generated_assets/tint_binary.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/wgsl_sidecar.dart';
+import 'package:scene_world_3d/src/generated_assets/wgsl_sidecar.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -117,7 +117,7 @@ Map<String, String> _corpus(Uri repo) {
   final roots = [
     'examples',
     'apps',
-    'packages/flutter_scene/assets',
+    'packages/scene_world_3d/assets',
     'packages/flutter_scene/test/fmat_corpus',
   ];
   final found = <String, String>{};

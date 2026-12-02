@@ -6,12 +6,12 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter_scene/src/fmat/build_materials.dart'
+import 'package:scene_world_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
-import 'package:flutter_scene/src/fmat/fmat.dart';
-import 'package:flutter_scene/src/generated_assets/build_engine_assets.dart'
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
     show wrapEngineManifest;
-import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _litFmat = '''

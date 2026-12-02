@@ -5,12 +5,12 @@
 /// what actually went wrong.
 library;
 
-import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
+import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/shaders.dart';
+import 'package:scene_world_3d/src/shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A bundle with no assets at all, the state a build that never ran

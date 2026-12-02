@@ -5,12 +5,12 @@ import 'dart:io';
 
 final String fixtureDir = () {
   for (final candidate in [
-    'test/fixtures/draco',
+    '../flutter_scene/test/fixtures/draco',
     'packages/flutter_scene/test/fixtures/draco',
   ]) {
     if (Directory(candidate).existsSync()) {
       return candidate;
     }
   }
-  return 'test/fixtures/draco';
+  return '../flutter_scene/test/fixtures/draco';
 }();

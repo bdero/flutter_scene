@@ -1,7 +1,7 @@
 // A primitive's texture reads unmirrored from outside: seen from the front,
 // u runs to the right and v (0 at the top of the image) runs down.
 
-import 'package:flutter_scene/src/geometry/primitives.dart';
+import 'package:scene_world_3d/src/geometry/primitives.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

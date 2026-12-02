@@ -6,10 +6,10 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/fmat/fmat_ast.dart';
+import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/fscene/realize/fmat_overrides.dart';
-import 'package:flutter_scene/src/fscene/realize/stage.dart';
+import 'package:scene_world_3d/src/fscene/realize/fmat_overrides.dart';
+import 'package:scene_world_3d/src/fscene/realize/stage.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

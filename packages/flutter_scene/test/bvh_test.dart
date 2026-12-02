@@ -1,10 +1,10 @@
 // BVH tests. Builds a Bvh over RenderItems with stub geometry/material
 // and checks that query agrees with a brute-force frustum test.
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/render/bvh.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/bvh.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

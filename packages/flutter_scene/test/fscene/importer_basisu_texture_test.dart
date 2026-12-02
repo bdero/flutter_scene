@@ -9,10 +9,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
-import 'package:flutter_scene/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scene/scene.dart';
@@ -23,7 +23,7 @@ const _ktx2Fixture = 'uastc_alpha_srgb_32.ktx2';
 const _rgbaFixture = 'uastc_alpha_srgb_32.rgba';
 
 Uint8List _fixture(String name) =>
-    File('test/fixtures/ktx2/$name').readAsBytesSync();
+    File('../flutter_scene/test/fixtures/ktx2/$name').readAsBytesSync();
 
 void main() {
   group('offline cooker KHR_texture_basisu', () {

@@ -10,7 +10,7 @@ import 'package:flutter_scene/scene.dart';
 // The channel/resolver data model and TRS plumbing are internal; tests
 // reach them directly.
 // ignore: implementation_imports
-import 'package:flutter_scene/src/animation.dart'
+import 'package:scene_world_3d/src/animation.dart'
     show AnimationChannel, BindKey, DecomposedTransform, PropertyResolver;
 import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';

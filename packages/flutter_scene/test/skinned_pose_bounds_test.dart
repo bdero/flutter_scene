@@ -6,10 +6,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/importer/gltf.dart';
-import 'package:flutter_scene/src/importer/in_memory_import.dart';
+import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene_world_3d/src/importer/in_memory_import.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/importer/src/gltf/bounds_baker.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/bounds_baker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart' show GeometryResource;
 

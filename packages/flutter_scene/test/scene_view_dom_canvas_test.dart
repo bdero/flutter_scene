@@ -7,7 +7,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/widgets/scene_view_dom_canvas.dart';
+import 'package:flutter_scene_3d/src/widgets/scene_view_dom_canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Scene? _tryScene() {

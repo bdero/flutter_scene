@@ -17,9 +17,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/physical_material_variant.dart';
+import 'package:scene_world_3d/src/material/physical_material_variant.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/smaa_pass.dart';
+import 'package:scene_world_3d/src/render/smaa_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;

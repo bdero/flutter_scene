@@ -1,6 +1,6 @@
-import 'package:flutter_scene/src/noise/curl.dart';
-import 'package:flutter_scene/src/noise/fast_noise_lite.dart';
-import 'package:flutter_scene/src/noise/noise_pixels.dart';
+import 'package:scene_world_3d/src/noise/curl.dart';
+import 'package:scene_world_3d/src/noise/fast_noise_lite.dart';
+import 'package:scene_world_3d/src/noise/noise_pixels.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -18,9 +18,9 @@ import 'package:flutter_scene/scene.dart'
         RenderViewStats,
         ShaderUniformValue;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/render_graph_capture.dart';
+import 'package:scene_world_3d/src/render/render_graph_capture.dart';
 
 import '../controller/editor_controller.dart';
 import '../render_graph/debug_shaders.dart';

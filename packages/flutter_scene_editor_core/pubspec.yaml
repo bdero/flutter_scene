@@ -17,6 +17,7 @@ dependencies:
   vector_math: ^2.1.4
 
 dev_dependencies:
+  scene_world_3d: 0.24.4
   flutter_scene: ^0.24.0
   lints: ^5.1.0
   test: ^1.25.0

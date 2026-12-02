@@ -14,8 +14,8 @@ library;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/gpu/webgpu/webgpu_device.dart';
-import 'package:flutter_scene/src/gpu/webgpu/webgpu_presenter.dart';
+import 'package:scene_core/src/gpu/webgpu/webgpu_device.dart';
+import 'package:scene_core/src/gpu/webgpu/webgpu_presenter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,5 +1,5 @@
-import 'package:flutter_scene/src/render/render_graph.dart';
-import 'package:flutter_scene/src/render/ssr_pass.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/render/ssr_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

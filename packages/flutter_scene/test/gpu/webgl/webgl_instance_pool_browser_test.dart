@@ -13,9 +13,9 @@ library;
 import 'dart:js_interop';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/web/webgl/_webgl.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:web/web.dart' as web;
 

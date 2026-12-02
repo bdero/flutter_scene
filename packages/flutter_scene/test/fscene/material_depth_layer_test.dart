@@ -1,8 +1,8 @@
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/realize.dart';
+import 'package:scene_world_3d/src/fscene/realize/realize.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/resource_realizer.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_realizer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 import 'package:vector_math/vector_math.dart';

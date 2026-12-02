@@ -5,9 +5,9 @@ import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/shader_bundle_lint.dart';
+import 'package:scene_world_3d/src/fmat/shader_bundle_lint.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _cutout = '''

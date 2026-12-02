@@ -14,9 +14,9 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/component_codec.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fscene/realize/component_schema.dart';
+import 'package:scene_world_3d/src/fscene/realize/component_schema.dart';
 import 'package:scene/scene.dart' as doc;
 import 'package:vector_math/vector_math.dart' as vm;
 

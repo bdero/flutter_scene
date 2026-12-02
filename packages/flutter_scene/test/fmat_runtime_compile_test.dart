@@ -9,8 +9,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_gpu_shaders/environment.dart';
-import 'package:flutter_scene/src/fmat/fmat_ast.dart' show FmatException;
-import 'package:flutter_scene/src/fmat/runtime_compile.dart';
+import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show FmatException;
+import 'package:scene_world_3d/src/fmat/runtime_compile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _surface = '''

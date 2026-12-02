@@ -1,11 +1,11 @@
-import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/render/skybox_encoder.dart';
-import 'package:flutter_scene/src/render/planar_reflection.dart';
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/render/skybox_encoder.dart';
+import 'package:scene_world_3d/src/render/planar_reflection.dart';
 
 void main() {
   test('reflection sky rays use the unclipped projection', () {

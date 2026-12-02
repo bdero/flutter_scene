@@ -6,13 +6,13 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/punctual_lights.dart';
+import 'package:scene_world_3d/src/render/punctual_lights.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/shadow_cache.dart';
+import 'package:scene_world_3d/src/render/shadow_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

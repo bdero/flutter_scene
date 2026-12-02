@@ -3,7 +3,7 @@
 // reports each caster's slot (or -1 for a non-caster).
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/render/spot_shadow.dart';
+import 'package:scene_world_3d/src/render/spot_shadow.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

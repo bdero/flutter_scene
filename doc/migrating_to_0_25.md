@@ -133,6 +133,8 @@ The engine no longer takes `dart:ui` or Flutter framework types in its own API, 
 
 The classes in `package:flutter_scene/gpu.dart` are the engine's own on every platform. An app that makes `package:flutter_gpu` textures itself wraps one with `adoptBackendTexture`.
 
+The engine's build switches under `hooks: user_defines:` move from `flutter_scene:` to `scene_world_3d:`, the package whose hook compiles the shaders. A build that still sets one under the old name fails and says so.
+
 ## Companion packages
 
 Upgrade these packages along with flutter_scene 0.25.

@@ -13,8 +13,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide BoxShape;
 import 'package:flutter_scene/scene.dart' hide Material;
 import 'package:flutter_scene/physics.dart';
-import 'package:flutter_scene/src/geometry/primitives.dart' as prim;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/geometry/primitives.dart' as prim;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene_rapier/flutter_scene_rapier.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/memory_pressure.dart';
-import 'package:flutter_scene/src/render/render_graph.dart';
-import 'package:flutter_scene/src/surface.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/memory_pressure.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The byte accounting itself needs real GPU textures, so it lives in

@@ -14,9 +14,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/scene.dart'
     show PreprocessedMaterial, PreprocessedSky, Scene;
-import 'package:flutter_scene/src/fmat/fmat_bytes_library.dart';
-import 'package:flutter_scene/src/fmat/runtime_compile.dart';
-import 'package:flutter_scene/src/render/debug_view.dart'
+import 'package:scene_world_3d/src/fmat/fmat_bytes_library.dart';
+import 'package:scene_world_3d/src/fmat/runtime_compile.dart';
+import 'package:scene_world_3d/src/render/debug_view.dart'
     show engineDebugViewsCompiledIn;
 import 'package:scene/scene.dart' show AssetRef;
 

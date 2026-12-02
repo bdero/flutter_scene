@@ -181,9 +181,9 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: |
-            packages/flutter_scene/flutter_scene_generated
+            packages/scene_world_3d/flutter_scene_generated
             examples/smoke_render/flutter_scene_generated
-          key: android-scene-generated-${{ matrix.backend }}-${{ steps.engine.outputs.revision }}-${{ hashFiles('packages/flutter_scene/shaders/**', 'examples/smoke_render/shaders/**', 'examples/smoke_render/assets/**') }}
+          key: android-scene-generated-${{ matrix.backend }}-${{ steps.engine.outputs.revision }}-${{ hashFiles('packages/scene_world_3d/shaders/**', 'examples/smoke_render/shaders/**', 'examples/smoke_render/assets/**') }}
           restore-keys: |
             android-scene-generated-${{ matrix.backend }}-${{ steps.engine.outputs.revision }}-
             android-scene-generated-${{ matrix.backend }}-

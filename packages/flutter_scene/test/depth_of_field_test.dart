@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/render/dof_pass.dart';
+import 'package:scene_world_3d/src/render/dof_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/shader_material.dart'
+import 'package:scene_world_3d/src/material/shader_material.dart'
     show missingVertexVariantMessage;
 import 'package:flutter_test/flutter_test.dart';
 

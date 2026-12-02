@@ -4,11 +4,11 @@
 
 // ignore_for_file: implementation_imports
 
-import 'package:flutter_scene/src/fmat/fmat.dart';
-import 'package:flutter_scene/src/geometry/geometry.dart';
-import 'package:flutter_scene/src/geometry/vertex_layout.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/material/vertex_attributes.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _phase = VertexAttributeSchema([(name: 'phase', components: 1)]);

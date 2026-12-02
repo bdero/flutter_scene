@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _bytes(int length, {int seed = 0}) {

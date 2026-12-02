@@ -4,10 +4,10 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/importer/src/gltf/draco/corner_table.dart';
-import 'package:flutter_scene/src/importer/src/gltf/draco/decoder_buffer.dart';
-import 'package:flutter_scene/src/importer/src/gltf/draco/mesh_prediction_schemes.dart';
-import 'package:flutter_scene/src/importer/src/gltf/draco/prediction_transforms.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/corner_table.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/decoder_buffer.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/mesh_prediction_schemes.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/draco/prediction_transforms.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A hand-built fan mesh. Vertices v0=0, v1=1, v2=2, X=3, e1=4, e2=5 with

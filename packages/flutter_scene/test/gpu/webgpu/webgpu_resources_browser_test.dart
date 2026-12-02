@@ -13,8 +13,8 @@ library;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/api/_gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/webgpu/webgpu_backend.dart';
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/webgpu/webgpu_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 

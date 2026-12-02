@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flutter_scene/src/particles/emitter_shape.dart';
-import 'package:flutter_scene/src/particles/particle_storage.dart';
+import 'package:scene_world_3d/src/particles/emitter_shape.dart';
+import 'package:scene_world_3d/src/particles/particle_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

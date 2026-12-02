@@ -7,8 +7,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 import 'package:scene/scene.dart';
-import 'package:flutter_scene/src/importer/src/fscene_emitter/fscene_emitter.dart';
-import 'package:flutter_scene/src/importer/src/gltf/types.dart';
+import 'package:scene_world_3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
+import 'package:scene_world_3d/src/importer/src/gltf/types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // A PNG of [size] x [size] mid-gray pixels, embedded as a glTF image.

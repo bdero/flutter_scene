@@ -15,6 +15,9 @@ environment:
   flutter: '>=3.47.0'
 
 dependencies:
+  scene_world_3d: 0.24.4
+  scene_core: 0.24.4
+  flutter_scene_core: 0.24.4
   collection: ^1.18.0
   flutter:
     sdk: flutter

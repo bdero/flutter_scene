@@ -6,9 +6,9 @@
 // the mesh stayed visible forever. Uses stub geometry / material so no
 // GPU context is required (same pattern as cull_test / bounds_test).
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

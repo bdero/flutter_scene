@@ -4,10 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/widgets.dart' hide Animation;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/components/materials_variants_component.dart'
+import 'package:scene_world_3d/src/components/materials_variants_component.dart'
     show MaterialsVariantBinding;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/widgets/declarative.dart'
+import 'package:flutter_scene_3d/src/widgets/declarative.dart'
     show SceneAnimationBinder, SceneModelLoadGate;
 import 'package:flutter_test/flutter_test.dart';
 

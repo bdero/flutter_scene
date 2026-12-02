@@ -5,11 +5,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/block/transcode_astc.dart';
-import 'package:flutter_scene/src/texture/block/transcode_bc3.dart';
-import 'package:flutter_scene/src/texture/block/transcode_etc2.dart';
-import 'package:flutter_scene/src/texture/block/universal_block.dart';
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/texture/block/transcode_astc.dart';
+import 'package:scene_world_3d/src/texture/block/transcode_bc3.dart';
+import 'package:scene_world_3d/src/texture/block/transcode_etc2.dart';
+import 'package:scene_world_3d/src/texture/block/universal_block.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 int _blockCount(int w, int h) => ((w + 3) ~/ 4) * ((h + 3) ~/ 4);

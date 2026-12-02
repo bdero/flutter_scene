@@ -6,9 +6,9 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/texture/mipmap.dart';
-import 'package:flutter_scene/src/texture/mipmap_async.dart';
-import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/texture/mipmap_async.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

@@ -1,5 +1,5 @@
 // ignore_for_file: implementation_imports
-import 'package:flutter_scene/src/gpu/shared/wgsl_bindings.dart';
+import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 WgslReflectedResource _ubo(String name, int binding) =>

@@ -5,9 +5,9 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/fscene/realize/resource_realizer.dart';
-import 'package:flutter_scene/src/geometry/primitives.dart';
-import 'package:flutter_scene/src/geometry/interleaved_layout.dart';
+import 'package:scene_world_3d/src/fscene/realize/resource_realizer.dart';
+import 'package:scene_world_3d/src/geometry/primitives.dart';
+import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

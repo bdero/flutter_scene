@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/indirect_buffer.dart'
+import 'package:scene_core/src/gpu/indirect_buffer.dart'
     show DrawIndexedIndirectArgs, DrawIndirectArgs;
 import 'package:flutter_test/flutter_test.dart';
 
