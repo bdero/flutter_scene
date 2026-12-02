@@ -11,6 +11,8 @@
 /// timestamp queries once flutter/flutter#190404 lands.
 library;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 /// Integer counters accumulated over a frame, a view, or a pass.
 /// {@category Debugging and profiling}
 class RenderCounters {
@@ -220,9 +222,10 @@ class RenderStats {
   int historyLength;
 
   /// Whether the render graph emits `dart:developer` timeline events per
-  /// pass (visible in DevTools). On by default; the VM drops them in
-  /// release builds.
-  static bool timelineEvents = true;
+  /// pass (visible in DevTools). Defaults to `!kReleaseMode`: enabled in
+  /// debug and profile builds, and off in release builds so web builds do not
+  /// accumulate `performance.mark` entries.
+  static bool timelineEvents = !kReleaseMode;
 
   RenderFrameStats? _latest;
   final List<RenderFrameStats> _history = [];
