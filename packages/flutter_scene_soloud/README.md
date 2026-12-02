@@ -30,7 +30,7 @@ A new sound would start at the next mix buffer, up to about 46 ms late with the 
 
 `renderAheadFrames` and `devicePeriodFrames` set other sizes, and `renderAheadFrames: 0` turns the ring off. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later.
 
-For steady automatic fire, `engine.playRepeating(clip, every: ...)` starts each pass on its exact sample.
+For steady automatic fire, `engine.playRepeating(clip, every: ...)` returns one voice that SoLoud repeats by itself, each pass on its exact sample.
 
 ## Music, fades, and buses
 

@@ -88,6 +88,14 @@ abstract class AudioVoice {
   /// Ends this playback permanently.
   void stop();
 
+  /// Ends the repetition of a voice from `AudioEngine.playRepeating`: no
+  /// further pass starts, the passes that sound play to their end, and the
+  /// voice then ends by itself ([isPlaying] turns false). [stop] cuts every
+  /// pass at once instead.
+  ///
+  /// Does nothing on a voice that does not repeat.
+  void stopRepeating() {}
+
   /// Gain for this voice. `1.0` is unity. Multiplied with the routed
   /// bus chain.
   double get volume;

@@ -1,7 +1,5 @@
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_scene/scene.dart' show Component, Node;
-import 'package:flutter_scene_soloud/flutter_scene_soloud.dart'
-    show SoloudAudioVoice;
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -235,8 +233,8 @@ class _Trigger extends Component {
   /// How the shots are timed.
   _Timing timing = _Timing.oneShots;
 
-  // The voice of the burst while SoLoud repeats it, and its cadence.
-  SoloudAudioVoice? _burst;
+  // The voice of the burst while the engine repeats it, and its cadence.
+  AudioVoice? _burst;
   double _burstRate = 0;
 
   // The game clock, in seconds, and the time of the next one-shot on it.
@@ -283,7 +281,7 @@ class _Trigger extends Component {
     _cancelHandedOver();
   }
 
-  SoloudAudioVoice _startBurst() {
+  AudioVoice _startBurst() {
     _burstRate = roundsPerMinute;
     return stack.engine.playRepeating(
       stack.sounds.gunshot,

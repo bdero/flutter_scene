@@ -131,8 +131,9 @@ The engine keeps the output device running while it is mounted, so the first sou
 One-shots played from the game loop start on mix buffer boundaries, so a fast, steady cadence (automatic fire, a metronome) comes out uneven whatever the frame rate. Let the engine do the timing.
 
 ```dart
-// The same sound at a fixed period: one voice that SoLoud repeats, each
-// pass on its exact sample.
+// The same sound at a fixed period, as one voice. SoLoud repeats it by
+// itself, each pass on its exact sample; a backend without a native repeat
+// plays each pass as a one-shot, handed over ahead on the audio clock.
 final burst = engine.playRepeating(
   shot,
   every: const Duration(milliseconds: 100),
@@ -291,8 +292,8 @@ No error says why a sound is silent. Check in this order:
 - **Web:** every clip is held in memory (`isStreaming` is false), the render-ahead ring is ignored, and audio waits for the first user gesture.
 - **One analysis per SoLoud bus.** Analyzers of a bus with the same settings share it; one with another `windowSize` or `fft` throws while the first runs. It uses the bus's flutter_soloud visualization: leave `bus.bus.setVisualizationEnabled` alone meanwhile.
 - **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
-- **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`.
-- **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. Oscillators, `playRepeating` and `loadClipFromUrl` are SoLoud's own.
+- **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`. Without an audio clock (`engine.hasAudioClock` false) the passes are played from the frame loop, so the cadence follows the frame rate.
+- **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. `playRepeating` plays its passes from the frame loop. Oscillators and `loadClipFromUrl` are SoLoud's own.
 
 ## More depth
 

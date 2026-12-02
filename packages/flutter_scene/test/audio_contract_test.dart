@@ -235,6 +235,9 @@ class FakeAudioEngine extends AudioEngine {
   /// Whether voices from [createVoice] can be scheduled.
   bool hasClock = true;
 
+  @override
+  bool get hasAudioClock => hasClock;
+
   final FakeBus master = FakeBus('master', null);
   final List<FakeVoice> voices = [];
   final List<String> loadedAssets = [];
@@ -978,6 +981,140 @@ void main() {
         throwsUnsupportedError,
       );
       expect(engine.voices.single.stopped, isTrue);
+    });
+  });
+
+  group('playRepeating', () {
+    const every = Duration(milliseconds: 100);
+
+    List<Duration?> startTimes(FakeAudioEngine engine) => [
+      for (final voice in engine.voices) voice.startTime,
+    ];
+
+    test(
+      'with an audio clock, passes are handed over with their times',
+      () async {
+        final (_, engine) = engineTree();
+        await pump();
+        engine.playRepeating(FakeClip('shot.ogg'), every: every);
+        // The first pass now, and the passes within the look-ahead.
+        expect(startTimes(engine), [Duration.zero, every]);
+
+        engine.frameSync(0.05);
+        expect(engine.voices, hasLength(2));
+        engine.frameSync(0.1);
+        expect(startTimes(engine), [Duration.zero, every, every * 2]);
+      },
+    );
+
+    test(
+      'without an audio clock, the frame that reaches a pass plays it',
+      () async {
+        final (_, engine) = engineTree();
+        engine.hasClock = false;
+        await pump();
+        engine.playRepeating(FakeClip('shot.ogg'), every: every);
+        expect(engine.voices, hasLength(1));
+
+        engine.frameSync(0.05);
+        expect(engine.voices, hasLength(1));
+        engine.frameSync(0.06);
+        expect(engine.voices, hasLength(2));
+        expect(startTimes(engine), [null, null]);
+        expect(engine.voices.every((voice) => voice.started), isTrue);
+      },
+    );
+
+    test('stopRepeating cancels the passes not heard yet', () async {
+      final (_, engine) = engineTree();
+      await pump();
+      final burst = engine.playRepeating(FakeClip('shot.ogg'), every: every);
+      final [heard, pending] = engine.voices;
+
+      burst.stopRepeating();
+      expect(pending.stopped, isTrue);
+      expect(heard.stopped, isFalse, reason: 'the pass that sounds rings out');
+      expect(burst.isPlaying, isTrue);
+
+      engine.frameSync(0.5);
+      expect(engine.voices, hasLength(2), reason: 'no further pass');
+      heard.finished = true;
+      expect(burst.isPlaying, isFalse);
+    });
+
+    test('stop cuts every pass', () async {
+      final (_, engine) = engineTree();
+      await pump();
+      final burst = engine.playRepeating(FakeClip('shot.ogg'), every: every)
+        ..stop();
+      expect(engine.voices.every((voice) => voice.stopped), isTrue);
+      expect(burst.isPlaying, isFalse);
+      engine.frameSync(0.5);
+      expect(engine.voices, hasLength(2));
+    });
+
+    test('the voice sets up the passes that sound and the next ones', () async {
+      final (_, engine) = engineTree();
+      await pump();
+      final sfx = engine.createBus('sfx');
+      final attenuation = AudioAttenuation(maxDistance: 40);
+      final burst = engine.playRepeating(
+        FakeClip('shot.ogg'),
+        every: every,
+        position: Vector3(1, 0, 0),
+        bus: sfx,
+        attenuation: attenuation,
+        priority: AudioPriority.low,
+      );
+      burst
+        ..volume = 0.5
+        ..update3d(Vector3(2, 0, 0), Vector3.zero(), attenuation);
+      engine.frameSync(0.15);
+
+      expect(engine.voices, hasLength(3));
+      for (final pass in engine.voices) {
+        expect(pass.volume, 0.5);
+        expect(pass.routedBus, same(sfx));
+        expect(pass.positionalMode, isTrue);
+        expect(pass.priority, AudioPriority.low);
+        expect(pass.positions.last, Vector3(2, 0, 0));
+        expect(pass.lastAttenuation, same(attenuation));
+      }
+    });
+
+    test(
+      'a pause holds the next passes and moves them by its length',
+      () async {
+        final (_, engine) = engineTree();
+        await pump();
+        final burst = engine.playRepeating(FakeClip('shot.ogg'), every: every);
+        final [heard, pending] = engine.voices;
+
+        burst.pause();
+        expect(burst.isPaused, isTrue);
+        expect(heard.paused, isTrue);
+        expect(pending.stopped, isTrue, reason: 'handed over again at resume');
+        engine.frameSync(0.5);
+        expect(engine.voices, hasLength(2));
+
+        burst.resume();
+        expect(heard.paused, isFalse);
+        expect(startTimes(engine).skip(2), [const Duration(milliseconds: 600)]);
+      },
+    );
+
+    test('every must be positive', () {
+      final (_, engine) = engineTree();
+      expect(
+        () => engine.playRepeating(FakeClip('shot.ogg'), every: Duration.zero),
+        throwsArgumentError,
+      );
+    });
+
+    test('stopRepeating does nothing on a voice that does not repeat', () {
+      final (_, engine) = engineTree();
+      final voice = engine.playOneShot(FakeClip('shot.ogg'))..stopRepeating();
+      expect(voice.isPlaying, isTrue);
     });
   });
 

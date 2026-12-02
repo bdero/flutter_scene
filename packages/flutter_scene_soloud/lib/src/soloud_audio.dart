@@ -271,6 +271,10 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       ? _soloud.getOutputLatency() + _soloud.getHardwareOutputLatency()
       : Duration.zero;
 
+  /// SoLoud's engine time is an audio clock, on native and on the web.
+  @override
+  bool get hasAudioClock => true;
+
   @override
   void onSoundSpeedChanged(double speed) {
     if (_ready.isCompleted && _soloud.isInitialized) {
@@ -403,42 +407,19 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     );
   }
 
-  /// Plays [clip] again and again, a new pass starting [every] after the one
-  /// before, until the returned voice is told to stop: automatic fire, a
-  /// ticking clock, steady footsteps.
+  /// Plays [clip] again and again (see [AudioEngine.playRepeating]) as one
+  /// native voice: SoLoud starts every pass itself, on its exact sample, so
+  /// neither the frame rate nor the mix buffer moves it.
   ///
-  /// One-shots played from the game loop start at the next mix buffer, so
-  /// the frame rate and the buffer size both shift them and a fast cadence
-  /// sounds uneven. Here SoLoud starts every pass itself, on its exact
-  /// sample, and the game loop is out of the timing:
-  ///
-  /// ```dart
-  /// // When the trigger is pressed:
-  /// final burst = engine.playRepeating(
-  ///   gunshot,
-  ///   every: const Duration(milliseconds: 100),
-  ///   position: muzzle,
-  /// );
-  /// // When it is released: no further shot, the last ones ring out.
-  /// burst.stopRepeating();
-  /// ```
-  ///
-  /// The first pass starts at once. A pass does not cut the ones that still
-  /// sound, so a clip longer than [every] overlaps itself. The whole
-  /// repetition is one voice: its volume, pitch, bus and position are those
-  /// of the returned voice, and with a [position]
-  /// [SoloudAudioVoice.update3d] moves every pass together. [every] is the
-  /// time between two passes at the [pitch] the voice starts with; changing
-  /// the pitch afterwards, as a Doppler shift does, changes the cadence with
-  /// it.
-  ///
-  /// [SoloudAudioVoice.stopRepeating] ends the repetition and lets the
-  /// passes that sound play out; [AudioVoice.stop] cuts them at once.
+  /// [every] is the time between two passes at the [pitch] the voice starts
+  /// with; changing the pitch afterwards, as a Doppler shift does, changes
+  /// the cadence with it.
   ///
   /// This uses the `repeatEvery` argument of flutter_soloud's
   /// `playScheduled` and `play3dScheduled`, which throw for an [every] that
   /// is not positive, is shorter than one frame of the clip, or would make
   /// more than 256 passes sound at once.
+  @override
   SoloudAudioVoice playRepeating(
     AudioClip clip, {
     required Duration every,
@@ -447,10 +428,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     double pitch = 1.0,
     AudioBus? bus,
     AudioAttenuation? attenuation,
+    AudioPriority? priority,
   }) {
     final voice = createVoice(clip) as SoloudAudioVoice
       ..volume = volume
       ..pitch = pitch
+      ..priority = priority
       ..setBus(bus)
       ..setPositional(position != null)
       .._repeatEvery = every;
@@ -1599,13 +1582,9 @@ class SoloudAudioVoice extends AudioVoice {
     }
   }
 
-  /// Ends the repetition of a voice from [SoloudAudioEngine.playRepeating]:
-  /// no further pass starts, the passes that sound play to their end, and
-  /// the voice then ends by itself ([isPlaying] turns false).
-  ///
-  /// [stop] cuts every pass at once instead. A pass SoLoud has already
-  /// mixed, at most a mix buffer ahead, still plays. Does nothing on a voice
-  /// that does not repeat.
+  /// Ends the repetition (see [AudioVoice.stopRepeating]). A pass SoLoud
+  /// has already mixed, at most a mix buffer ahead, still plays.
+  @override
   void stopRepeating() {
     if (_repeatEvery == null || _stopped) return;
     final handle = _handle;
