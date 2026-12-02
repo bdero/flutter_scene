@@ -350,7 +350,9 @@ class ExampleAccessibilityState extends State<ExampleAccessibility> {
   SceneRaycastHit? _rawPick(Offset localPosition) {
     final camera = _lastCamera;
     if (camera == null || _viewSize.isEmpty) return null;
-    return scene.raycast(camera.screenPointToRay(localPosition, _viewSize));
+    return scene.raycast(
+      camera.screenPointToRay(localPosition.toVector2(), _viewSize.toSize2D()),
+    );
   }
 
   void _onHover(PointerHoverEvent event) {

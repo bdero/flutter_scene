@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 // TODO(parallax-curved-silhouette): curved silhouettes need per-vertex

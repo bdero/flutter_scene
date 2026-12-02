@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
-
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'package:flutter_scene/src/components/camera_component.dart';
 import 'package:scene/scene.dart';
@@ -140,9 +139,9 @@ void realizeViews(SceneDocument document, Scene scene, Node root) {
         filterQuality: spec.filterQuality == null
             ? null
             : _enumByName(
-                ui.FilterQuality.values,
+                SamplingQuality.values,
                 spec.filterQuality!,
-                ui.FilterQuality.medium,
+                SamplingQuality.medium,
               ),
       ),
     );

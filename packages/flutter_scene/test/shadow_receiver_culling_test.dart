@@ -2,6 +2,7 @@
 // that can shadow a receiver its cascade tile serves, and should reject
 // casters that cannot.
 
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -80,9 +81,12 @@ void main() {
       );
       final aspect = _size.width / _size.height;
       final cascades = light.computeCascades(camera, aspect, lightDirection);
-      final viewProjection = camera.getViewTransform(_size);
+      final viewProjection = camera.getViewTransform(_size.toSize2D());
       final frustum = Frustum.matrix(viewProjection);
-      final receiverFrustum = shadowReceiverFrustum(viewProjection, _size);
+      final receiverFrustum = shadowReceiverFrustum(
+        viewProjection,
+        _size.toSize2D(),
+      );
 
       final cameraForward = camera.forward;
       final right = cameraForward.cross(camera.up).normalized();
@@ -155,8 +159,11 @@ void main() {
       _size.width / _size.height,
       sun,
     );
-    final viewProjection = camera.getViewTransform(_size);
-    final receiverFrustum = shadowReceiverFrustum(viewProjection, _size);
+    final viewProjection = camera.getViewTransform(_size.toSize2D());
+    final receiverFrustum = shadowReceiverFrustum(
+      viewProjection,
+      _size.toSize2D(),
+    );
     List<Plane> planesFor(int cascade) => shadowReceiverCullingPlanes(
       receiverFrustum: receiverFrustum,
       lightSpaceMatrix: cascades[cascade].lightSpaceMatrix,
@@ -197,8 +204,8 @@ void main() {
     final light = DirectionalLight(castsShadow: true);
     final cascade = light.computeCascades(camera, 16 / 9).first;
     final receiverFrustum = shadowReceiverFrustum(
-      camera.getViewTransform(_size),
-      _size,
+      camera.getViewTransform(_size.toSize2D()),
+      _size.toSize2D(),
     );
     final tight = shadowReceiverCullingPlanes(
       receiverFrustum: receiverFrustum,

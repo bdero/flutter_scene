@@ -1,7 +1,7 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -294,7 +294,7 @@ Matrix4 reverseDepthRow(Matrix4 matrix) {
 @internal
 Matrix4 rasterProjectionMatrix(
   CameraProjection projection,
-  ui.Size viewportSize,
+  Size2D viewportSize,
   DepthRaster raster, {
   Vector2? jitter,
 }) {

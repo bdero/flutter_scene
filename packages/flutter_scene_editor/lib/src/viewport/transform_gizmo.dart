@@ -21,7 +21,7 @@ enum TransformSpace { global, local }
 /// Projects a global-space point to screen pixels. Returns null when behind the
 /// camera.
 Offset? projectToScreen(vm.Vector3 globalPoint, Camera camera, Size viewSize) {
-  final vp = camera.getViewTransform(viewSize);
+  final vp = camera.getViewTransform(viewSize.toSize2D());
   final clip = vp.transform(
     vm.Vector4(globalPoint.x, globalPoint.y, globalPoint.z, 1),
   );

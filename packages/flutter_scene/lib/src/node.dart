@@ -1,8 +1,10 @@
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' hide Matrix4;
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/components/component.dart';
 import 'package:flutter_scene/src/components/instanced_mesh_component.dart';
@@ -1115,7 +1117,7 @@ base class Node implements SceneGraph {
   ///
   /// Uses [globalTransform] to place the subtree's local-space AABB
   /// into world space.
-  bool isVisibleTo(Camera camera, Size dimensions) {
+  bool isVisibleTo(Camera camera, Size2D dimensions) {
     if (!frustumCulled) return true;
     final bounds = combinedLocalBounds;
     if (bounds == null) return true;
@@ -1245,7 +1247,7 @@ base class Node implements SceneGraph {
   ///
   /// Example:
   /// ```dart
-  /// final bytes = await rootBundle.load('assets/dash.glb');
+  /// final bytes = await defaultAssetSource.load('assets/dash.glb');
   /// final node = await Node.fromGlbBytes(bytes.buffer.asUint8List());
   /// ```
   static Future<Node> fromGlbBytes(
@@ -1272,7 +1274,7 @@ base class Node implements SceneGraph {
     GltfWarningCallback? onWarning,
     int? maxTextureSize,
   }) async {
-    final byteData = await rootBundle.load(assetPath);
+    final byteData = await defaultAssetSource.load(assetPath);
     return importGlb(
       byteData.buffer.asUint8List(
         byteData.offsetInBytes,

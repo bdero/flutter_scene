@@ -1,8 +1,8 @@
 /// Releasing GPU memory when the platform reports it is running short.
 library;
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
-import 'package:flutter/widgets.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/host.dart';
 
 import 'surface.dart';
 
@@ -29,7 +29,7 @@ int releaseTransientRenderTargets() => Surface.shedTransientRenderTargets();
 /// Whether the automatic release runs when the platform reports pressure.
 ///
 /// On by default, which matches `PaintingBinding` clearing the image cache and
-/// `ServicesBinding` clearing `rootBundle` on the same signal. Set it false if
+/// `ServicesBinding` clearing `defaultAssetSource` on the same signal. Set it false if
 /// an app would rather hold the pool and give memory back another way, or pick
 /// its own moment with [releaseTransientRenderTargets]. The listener stays
 /// registered either way, so this can be flipped at any time.
@@ -44,21 +44,18 @@ bool releaseRenderTargetsOnMemoryPressure = true;
 /// and by then it should already be listening.
 @internal
 void listenForMemoryPressure() {
-  if (memoryPressureObserver != null) return;
-  // Static resource loading already goes through `rootBundle`, so a widgets
-  // binding exists by the time this runs.
-  memoryPressureObserver = _MemoryPressureObserver();
-  WidgetsBinding.instance.addObserver(memoryPressureObserver!);
+  if (isListeningForMemoryPressure || !isSceneHostInstalled) return;
+  isListeningForMemoryPressure = true;
+  sceneHost.addMemoryPressureListener(handleMemoryPressure);
 }
 
-/// The registered observer, or null before [listenForMemoryPressure] has run.
+/// Whether [listenForMemoryPressure] has registered with the host.
 @visibleForTesting
-WidgetsBindingObserver? memoryPressureObserver;
+bool isListeningForMemoryPressure = false;
 
-class _MemoryPressureObserver with WidgetsBindingObserver {
-  @override
-  void didHaveMemoryPressure() {
-    if (!releaseRenderTargetsOnMemoryPressure) return;
-    releaseTransientRenderTargets();
-  }
+/// What the host's memory-pressure signal runs.
+@visibleForTesting
+void handleMemoryPressure() {
+  if (!releaseRenderTargetsOnMemoryPressure) return;
+  releaseTransientRenderTargets();
 }

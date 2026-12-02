@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show AssetBundle;
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/animation.dart' as engine;
@@ -90,7 +91,7 @@ Node realizeScene(SceneDocument document, {FsceneComponentRegistry? registry}) {
 
 /// Realizes [document] into a live [Node] graph, first asynchronously loading
 /// any external image assets, encoded image payloads, and `fmat` materials it
-/// references (from [bundle], default `rootBundle`).
+/// references (from [bundle], default `defaultAssetSource`).
 ///
 /// Use this (over [realizeScene]) when a document may reference such
 /// resources; the `.fscene` / `.fsceneb` asset loaders do.
@@ -102,7 +103,7 @@ Node realizeScene(SceneDocument document, {FsceneComponentRegistry? registry}) {
 Future<Node> realizeSceneAsync(
   SceneDocument document, {
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   ResourceRealizer? resources,
 }) async {
   assert(

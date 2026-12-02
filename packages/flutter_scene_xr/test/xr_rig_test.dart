@@ -47,7 +47,7 @@ void main() {
         expect(projection.tanUp, lens.tanUp);
         expect(projection.near, lens.near);
         expect(projection.far, lens.far);
-        expect(views[i].viewport, frame.views[i].viewport);
+        expect(views[i].viewport, frame.views[i].viewport.toRect2D());
         expect(identical(views[i].externalTarget, frame.target), isTrue);
       }
       expect(views[0].viewport!.left, 0);

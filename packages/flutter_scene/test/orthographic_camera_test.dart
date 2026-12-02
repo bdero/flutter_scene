@@ -27,32 +27,32 @@ void main() {
     test('height and width hold one axis and follow the aspect', () {
       final h = const OrthographicSize.height(
         10,
-      ).visibleSize(const ui.Size(2.0, 1));
+      ).visibleSize(const Size2D(2.0, 1));
       expect(h.x, 20);
       expect(h.y, 10);
       final w = const OrthographicSize.width(
         10,
-      ).visibleSize(const ui.Size(2.0, 1));
+      ).visibleSize(const Size2D(2.0, 1));
       expect(w.x, 10);
       expect(w.y, 5);
     });
 
     test('contain keeps the whole area visible', () {
       const size = OrthographicSize.contain(16, 9);
-      final wide = size.visibleSize(const ui.Size(3.0, 1));
+      final wide = size.visibleSize(const Size2D(3.0, 1));
       expect(wide.x, closeTo(27, 1e-5));
       expect(wide.y, 9);
-      final tall = size.visibleSize(const ui.Size(1.0, 1));
+      final tall = size.visibleSize(const Size2D(1.0, 1));
       expect(tall.x, 16);
       expect(tall.y, 16);
     });
 
     test('cover fills the view from the area', () {
       const size = OrthographicSize.cover(16, 9);
-      final wide = size.visibleSize(const ui.Size(3.0, 1));
+      final wide = size.visibleSize(const Size2D(3.0, 1));
       expect(wide.x, 16);
       expect(wide.y, closeTo(16 / 3, 1e-5));
-      final tall = size.visibleSize(const ui.Size(1.0, 1));
+      final tall = size.visibleSize(const Size2D(1.0, 1));
       expect(tall.x, 9);
       expect(tall.y, 9);
     });
@@ -61,7 +61,7 @@ void main() {
       final s = const OrthographicSize.stretch(
         4,
         3,
-      ).visibleSize(const ui.Size(10, 1));
+      ).visibleSize(const Size2D(10, 1));
       expect(s.x, 4);
       expect(s.y, 3);
     });
@@ -94,7 +94,7 @@ void main() {
         zoom: 2,
         offset: Vector2(3, -1),
       );
-      expect(projection.visibleSize(const ui.Size(1.0, 1)), Vector2(5, 5));
+      expect(projection.visibleSize(const Size2D(1.0, 1)), Vector2(5, 5));
       final m = projection.getProjectionMatrix(1.0);
       final center = _clip(m, Vector3(3, -1, 10));
       expect(center.x, closeTo(0, 1e-5));
@@ -156,7 +156,7 @@ void main() {
     test('reads a perspective projection', () {
       final params = ProjectionParams.of(
         PerspectiveProjection(fovRadiansY: math.pi / 2, near: 0.5, far: 80),
-        const ui.Size(2, 1),
+        const Size2D(2, 1),
       );
       expect(params.orthographic, isFalse);
       expect(params.scaleY, closeTo(1, 1e-5));
@@ -174,7 +174,7 @@ void main() {
           near: -20,
           far: 30,
         ),
-        const ui.Size(2, 1),
+        const Size2D(2, 1),
       );
       expect(params.orthographic, isTrue);
       expect(params.scaleX, closeTo(6, 1e-5));
@@ -208,8 +208,8 @@ void main() {
         ),
       );
       const view = ui.Size(200, 100);
-      final center = camera.screenPointToRay(const ui.Offset(100, 50), view);
-      final corner = camera.screenPointToRay(const ui.Offset(0, 0), view);
+      final center = camera.screenPointToRay(Vector2(100, 50), view.toSize2D());
+      final corner = camera.screenPointToRay(Vector2(0, 0), view.toSize2D());
       expect(center.direction.normalized().z, closeTo(-1, 1e-5));
       expect(corner.direction.normalized().z, closeTo(-1, 1e-5));
       expect(center.origin.z, closeTo(10, 1e-5));
@@ -226,10 +226,10 @@ void main() {
       );
       final offset = camera.worldToScreen(
         Vector3(0, 0, 5),
-        const ui.Size(100, 100),
+        const Size2D(100, 100),
       );
       expect(offset, isNotNull);
-      expect(offset!.dx, closeTo(50, 1e-5));
+      expect(offset!.x, closeTo(50, 1e-5));
     });
 
     test('framing contains the bounds inside the clip volume', () {
@@ -239,7 +239,7 @@ void main() {
         direction: Vector3(1, 1, -1),
       );
       for (final aspect in [0.5, 1.0, 2.5]) {
-        final m = camera.getViewTransform(ui.Size(100 * aspect, 100));
+        final m = camera.getViewTransform(Size2D(100 * aspect, 100));
         for (var i = 0; i < 8; i++) {
           final corner = Vector3(
             (i & 1) == 0 ? bounds.min.x : bounds.max.x,
@@ -259,7 +259,7 @@ void main() {
     test('shows the view size divided by the scale', () {
       final size = const OrthographicSize.pixelsPerUnit(
         32,
-      ).visibleSize(const ui.Size(640, 320));
+      ).visibleSize(const Size2D(640, 320));
       expect(size.x, 20);
       expect(size.y, 10);
     });
@@ -276,19 +276,19 @@ void main() {
       const logical = ui.Size(400, 200);
       // A render target at 3x density and half render scale.
       const physical = ui.Size(600, 300);
-      final bound = ViewportBoundCamera(camera, logical);
-      final rendered = bound.getViewTransform(physical);
-      final picked = camera.getViewTransform(logical);
+      final bound = ViewportBoundCamera(camera, logical.toSize2D());
+      final rendered = bound.getViewTransform(physical.toSize2D());
+      final picked = camera.getViewTransform(logical.toSize2D());
       for (var i = 0; i < 16; i++) {
         expect(rendered.storage[i], closeTo(picked.storage[i], 1e-6));
       }
       // The pick through a view corner lands on the rendered corner.
-      final ray = camera.screenPointToRay(const ui.Offset(400, 0), logical);
+      final ray = camera.screenPointToRay(Vector2(400, 0), logical.toSize2D());
       final corner = _clip(rendered, ray.origin);
       expect(corner.x, closeTo(1, 1e-5));
       expect(corner.y, closeTo(1, 1e-5));
 
-      final params = ProjectionParams.of(bound.projection, physical);
+      final params = ProjectionParams.of(bound.projection, physical.toSize2D());
       expect(params.scaleX, closeTo(10, 1e-9));
       expect(params.scaleY, closeTo(5, 1e-9));
     });
@@ -322,7 +322,7 @@ void main() {
       final right = forward.cross(camera.up)..normalize();
       final up = right.cross(forward)..normalize();
       final extent =
-          camera.projection.visibleSize(const ui.Size(aspect, 1)) * 0.5;
+          camera.projection.visibleSize(const Size2D(aspect, 1)) * 0.5;
       var sliceNear = -30.0;
       for (final cascade in cascades) {
         for (final depth in [sliceNear, cascade.splitDistance]) {
@@ -453,7 +453,7 @@ void main() {
     const size = ui.Size(320, 200);
 
     test('recovers the reflected forward from the lateral rows', () {
-      final viewProjection = capture.getViewTransform(size);
+      final viewProjection = capture.getViewTransform(size.toSize2D());
       expect(isOrthographicTransform(viewProjection), isTrue);
       final forward = orthographicForward(viewProjection);
       expect((forward - capture.forward.normalized()).length, lessThan(1e-5));
@@ -464,7 +464,7 @@ void main() {
     });
 
     test('reads the base projection terms', () {
-      final params = ProjectionParams.of(capture.projection, size);
+      final params = ProjectionParams.of(capture.projection, size.toSize2D());
       expect(params.orthographic, isTrue);
       expect(params.near, -20);
       expect(params.far, 40);

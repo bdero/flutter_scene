@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart' show SkinnedGeometry;
 import 'package:flutter_scene/src/geometry/joint_palette.dart';
@@ -68,7 +68,7 @@ class VelocityPass extends RenderGraphPass {
   VelocityPass({
     Camera? camera,
     required RenderScene renderScene,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required Matrix4 currentViewProjection,
     required Matrix4 previousViewProjection,
     required Vector2 currentJitterNdc,
@@ -94,7 +94,7 @@ class VelocityPass extends RenderGraphPass {
   final Camera? _camera;
   final Frustum? _cullingFrustum;
   final RenderScene _renderScene;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final Matrix4 _currentViewProjection;
   final Matrix4 _previousViewProjection;
   final Vector2 _currentJitterNdc;

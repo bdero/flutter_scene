@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Does nothing on the web, whose collector takes no external size.
 @internal

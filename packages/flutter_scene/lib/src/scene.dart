@@ -1,11 +1,12 @@
 import 'dart:async' show Completer, FutureExtensions, Timer;
 import 'dart:developer';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/listenable.dart';
+import 'package:flutter_scene/src/base/host.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:flutter_scene/src/coplanar_overlaps.dart'
     as coplanar
@@ -23,6 +24,7 @@ import 'package:flutter_scene/src/render/viewport_camera.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/region_copy.dart';
 import 'package:flutter_scene/src/render/view_group.dart';
+import 'package:flutter_scene/src/render/view_presenter.dart';
 import 'package:flutter_scene/src/external_render_target.dart';
 import 'package:flutter_scene/src/render/debug_view.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
@@ -245,8 +247,8 @@ ShadowAtlasLayout? planShadowAtlas(
 @visibleForTesting
 int get defaultMaxGpuFramesInFlight {
   if (kIsWeb) return 2;
-  return switch (defaultTargetPlatform) {
-    TargetPlatform.iOS || TargetPlatform.macOS => 2,
+  return switch (hostPlatform) {
+    HostPlatform.iOS || HostPlatform.macOS => 2,
     _ => 1,
   };
 }
@@ -255,7 +257,7 @@ int get defaultMaxGpuFramesInFlight {
 /// (16 to 128 tall) so cached shadow cascades stay valid, or 64x64 before any
 /// frame has presented.
 @visibleForTesting
-ui.Rect resolveWarmUpRegion({
+Rect2D resolveWarmUpRegion({
   required int lastSwapchainWidth,
   required int lastSwapchainHeight,
 }) {
@@ -264,9 +266,9 @@ ui.Rect resolveWarmUpRegion({
         .round()
         .clamp(16, 128)
         .toDouble();
-    return ui.Rect.fromLTWH(0, 0, 64, scaledH);
+    return Rect2D.fromLTWH(0, 0, 64, scaledH);
   }
-  return const ui.Rect.fromLTWH(0, 0, 64, 64);
+  return const Rect2D.fromLTWH(0, 0, 64, 64);
 }
 
 // The frame's view-independent lighting inputs (see _prepareFrameLighting).
@@ -295,7 +297,7 @@ class _GroupShadows {
   // A camera whose frustum contains every view's, bounding the receivers the
   // cascades can shadow. Null when the atlas holds no cascades.
   final Camera? receiverCamera;
-  final ui.Size receiverSize;
+  final Size2D receiverSize;
 
   // What the first view decided, reused by the rest: the static caster
   // plan, the cascades it samples through, and the receiver culling planes.
@@ -628,7 +630,7 @@ base class Scene implements SceneGraph {
   /// work on every device (the multiplier applies on top of the device
   /// pixel ratio, so the cost saving is display-relative); values above
   /// `1.0` supersample. Combine a low scale with
-  /// [FilterQuality.none] in [filterQuality] for a pixelated look.
+  /// [SamplingQuality.none] in [filterQuality] for a pixelated look.
   ///
   /// Per-view overrides via `RenderView.renderScale`. Ignored by views
   /// targeting a `RenderTexture`, whose resolution is the texture's
@@ -646,12 +648,12 @@ base class Scene implements SceneGraph {
   }
 
   /// The sampling quality used when compositing screen views onto the
-  /// canvas. Defaults to [ui.FilterQuality.medium].
+  /// canvas. Defaults to [SamplingQuality.medium].
   ///
   /// This matters most when [renderScale] is not `1.0`. The values map to
-  /// concrete sampling modes, [ui.FilterQuality.none] is nearest-neighbor
-  /// (hard pixel blocks), [ui.FilterQuality.low] is bilinear,
-  /// [ui.FilterQuality.medium] adds mipmaps, and [ui.FilterQuality.high]
+  /// concrete sampling modes, [SamplingQuality.none] is nearest-neighbor
+  /// (hard pixel blocks), [SamplingQuality.low] is bilinear,
+  /// [SamplingQuality.medium] adds mipmaps, and [SamplingQuality.high]
   /// is bicubic where the backend implements it. On native (Impeller),
   /// `high` currently behaves like `medium`, and since the composited
   /// image has no mipmaps every value except `none` resolves to plain
@@ -661,7 +663,7 @@ base class Scene implements SceneGraph {
   /// Per-view overrides via `RenderView.filterQuality`. Ignored by views
   /// targeting a `RenderTexture` (display filtering belongs to the
   /// consumer there, for example `RenderTextureView.filterQuality`).
-  ui.FilterQuality filterQuality = ui.FilterQuality.medium;
+  SamplingQuality filterQuality = SamplingQuality.medium;
 
   /// Views this scene owns and renders every frame, in addition to the
   /// views passed to each [renderViews] call.
@@ -856,11 +858,11 @@ base class Scene implements SceneGraph {
   // render texture.
   ShadowViewVolumes _shadowViewVolumes(
     List<RenderView> views,
-    ui.Size Function(RenderView view) viewSizeOf,
+    Size2D Function(RenderView view) viewSizeOf,
   ) {
     final eyes = <Vector3>[];
     final frustums = <Frustum>[];
-    void add(Camera camera, ui.Size size) {
+    void add(Camera camera, Size2D size) {
       if (size.isEmpty) return;
       eyes.add(camera.position);
       frustums.add(cullingFrustumOf(camera, size));
@@ -871,7 +873,7 @@ base class Scene implements SceneGraph {
       if (target == null) continue;
       add(
         view.camera,
-        ui.Size(target.width.toDouble(), target.height.toDouble()),
+        Size2D(target.width.toDouble(), target.height.toDouble()),
       );
     }
     for (final view in views) {
@@ -879,7 +881,7 @@ base class Scene implements SceneGraph {
       add(
         view.camera,
         target != null
-            ? ui.Size(target.width.toDouble(), target.height.toDouble())
+            ? Size2D(target.width.toDouble(), target.height.toDouble())
             : viewSizeOf(view),
       );
     }
@@ -955,37 +957,13 @@ base class Scene implements SceneGraph {
   int get pacedFrameCount => _pacedFrameCount;
   int _pacedFrameCount = 0;
 
-  /// Images each screen view handed to a canvas, oldest first.
-  final List<List<ui.Image>> _presentedImages = [];
-
-  /// Images kept per view before the oldest is disposed. Rasterization trails
-  /// painting (a web frame may still be queued when the next one paints), so
-  /// the newest few may still be drawn; anything older belongs to a picture
-  /// that has been replaced. Disposing frees a web image's bitmap without
-  /// waiting for the collector.
-  static const int _keptPresentedImages = 3;
-
-  /// [texture] as a `ui.Image` for view [viewIndex]'s canvas, disposing that
-  /// view's images older than [_keptPresentedImages].
-  ui.Image _presentImage(gpu.Texture texture, int viewIndex) {
-    final image = gpu.gpuHost.textureToImage(texture);
-    while (_presentedImages.length <= viewIndex) {
-      _presentedImages.add([]);
-    }
-    final images = _presentedImages[viewIndex]..add(image);
-    while (images.length > _keptPresentedImages) {
-      images.removeAt(0).dispose();
-    }
-    return image;
-  }
-
   /// Notifies when the scene wants painting again outside any repaint the
   /// app drives: a screen view held its previous image because the GPU was
   /// [maxGpuFramesInFlight] frames behind, and that work has now finished.
   /// [SceneView] listens. A custom painter that repaints only on demand
   /// should pass this as its `repaint`, or the held frame never shows.
   /// {@category Rendering}
-  Listenable get repaintRequested => _repaintRequested;
+  SceneListenable get repaintRequested => _repaintRequested;
   late final _RepaintRequest _repaintRequested = _RepaintRequest(
     _onRepaintListenersChanged,
   );
@@ -1094,8 +1072,6 @@ base class Scene implements SceneGraph {
     _disposed = true;
     removeMaterialMutationListener(_materialListener);
     _releasePace(notify: false);
-    // Not disposed, since the last pictures may still be on screen.
-    _presentedImages.clear();
     surface.dispose();
     _externalSurface.dispose();
     _disposeTaaStates();
@@ -1195,7 +1171,7 @@ base class Scene implements SceneGraph {
     double? exposure,
     double? rotationY,
     int maxWidth = 4096,
-    AssetBundle? bundle,
+    AssetSource? bundle,
   }) async {
     final epoch = ++_environmentLoadEpoch;
     final map = await EnvironmentMap.fromEquirectImageAsset(
@@ -1426,7 +1402,7 @@ base class Scene implements SceneGraph {
 
   // The per-frame debug view state, or null when nothing debug-related is
   // active (the common case, which costs nothing).
-  DebugViewFrame? _debugViewFrame(ui.Size pixelSize) {
+  DebugViewFrame? _debugViewFrame(Size2D pixelSize) {
     final hasOverrides = Node.debugViewOverrideCount > 0;
     if (!debug.isActive && !hasOverrides) return null;
     final split = debug.split;
@@ -1542,7 +1518,7 @@ base class Scene implements SceneGraph {
   List<PlanarReflectionCapturePass> _buildPlanarCapturePasses({
     required RenderView view,
     required Camera camera,
-    required ui.Size pixelSize,
+    required Size2D pixelSize,
     required EnvironmentMap environmentMap,
     required DirectionalLightComponent? lightComponent,
     required DirectionalShadowState sunShadow,
@@ -1615,7 +1591,7 @@ base class Scene implements SceneGraph {
       final scale = lead.resolutionScale.clamp(0.1, 1.0);
       final width = scaledResolutionDimension(pixelSize.width.floor(), scale);
       final height = scaledResolutionDimension(pixelSize.height.floor(), scale);
-      final captureSize = ui.Size(width.toDouble(), height.toDouble());
+      final captureSize = Size2D(width.toDouble(), height.toDouble());
       final resources = _planarCaptureResources.putIfAbsent(
         key,
         _PlanarCaptureResources.new,
@@ -1823,7 +1799,7 @@ base class Scene implements SceneGraph {
     // Faces render with the cube-seam overscan widening so the assembled
     // equirect's edge texel centers land on the cube-edge directions.
     final fov = 2.0 * math.atan(1.0 / cubeFaceOverscan(faceResolution));
-    final size = ui.Size(faceResolution.toDouble(), faceResolution.toDouble());
+    final size = Size2D(faceResolution.toDouble(), faceResolution.toDouble());
     final (forward, up) = cubeFaceBases[faceIndex];
     pool.beginFrame();
     _renderViewToTexture(
@@ -2606,32 +2582,29 @@ base class Scene implements SceneGraph {
     _tickedThisFrame = true;
   }
 
-  /// Renders [camera]'s view of this scene onto [canvas].
+  /// Renders [camera]'s view of this scene and shows it through
+  /// [presenter].
   ///
-  /// The [Camera] provides the perspective from which the scene is viewed,
-  /// and the [ui.Canvas] is the drawing surface onto which this [Scene] is
-  /// rendered.
-  ///
-  /// Optionally, a [ui.Rect] [viewport] limits the rendering area on the
-  /// canvas. If none is specified, the entire canvas is rendered.
+  /// [viewport] limits the area drawn, in the presenter's logical pixels, and
+  /// defaults to the presenter's bounds.
   ///
   /// [pixelRatio] is the multiplier from logical to physical pixels used
-  /// when allocating the offscreen render target. Defaults to the
-  /// implicit view's `devicePixelRatio` (or `1.0` if no view is attached),
-  /// so the scene is rasterized at the same density Flutter is
-  /// compositing the surrounding UI at. Pass a smaller value to trade
-  /// fidelity for performance, or a larger one for supersampling.
+  /// when allocating the offscreen render target. It defaults to the host's
+  /// device pixel ratio, so the scene is rasterized at the density the
+  /// surrounding UI is composited at. Pass a smaller value to trade fidelity
+  /// for performance, or a larger one for supersampling.
   ///
-  /// This is the single-view convenience over [renderViews].
-  void render(
+  /// This is the single-view convenience over [presentViews]. A Flutter app
+  /// calls `render` with a canvas, which builds the presenter.
+  void presentView(
     Camera camera,
-    ui.Canvas canvas, {
-    ui.Rect? viewport,
+    ViewPresenter presenter, {
+    Rect2D? viewport,
     double? pixelRatio,
   }) {
-    renderViews(
+    presentViews(
       [RenderView(camera: camera)],
-      canvas,
+      presenter,
       region: viewport,
       pixelRatio: pixelRatio,
     );
@@ -2645,7 +2618,7 @@ base class Scene implements SceneGraph {
   void renderToPresenter(
     Camera camera,
     void Function(gpu.Texture texture) present, {
-    required ui.Rect viewport,
+    required Rect2D viewport,
     double? pixelRatio,
   }) {
     _checkNotDisposed('renderToPresenter');
@@ -2842,54 +2815,55 @@ base class Scene implements SceneGraph {
     return Matrix4.translation(camera.position + camera.forward * (near + 2.0));
   }
 
-  /// Renders a list of [views] of this scene onto [canvas].
+  /// Renders a list of [views] of this scene and shows them through
+  /// [presenter].
   ///
   /// Each [RenderView] binds a camera to a normalized sub-rectangle of
   /// [region] (its [RenderView.viewport]), a [RenderView.layerMask], and a
-  /// compositing [RenderView.order]; views are drawn lowest-order first.
-  /// This is how split-screen and picture-in-picture are rendered. [render]
-  /// is the single-view convenience over this.
+  /// compositing [RenderView.order]. Views are drawn lowest order first.
+  /// This is how split-screen and picture-in-picture are rendered.
+  /// [presentView] is the single-view convenience over this.
   ///
   /// Each view renders into its own offscreen target (its own swapchain
   /// texture and transient texture pool), so simultaneous views never share
   /// a render target within a frame.
   ///
-  /// [region] is the canvas rectangle the views subdivide; it defaults to
-  /// the canvas clip bounds. [pixelRatio] is the logical-to-physical
-  /// multiplier for the offscreen render targets (defaults to the view's
-  /// device pixel ratio).
+  /// [region] is the rectangle the views subdivide, in the presenter's
+  /// logical pixels. It defaults to the presenter's bounds. [pixelRatio] is
+  /// the logical-to-physical multiplier for the offscreen render targets
+  /// (defaults to the host's device pixel ratio).
   ///
   /// The scene is advanced once per call (a single per-frame tick), then
   /// every view is rendered from that shared scene state.
-  void renderViews(
+  void presentViews(
     List<RenderView> views,
-    ui.Canvas canvas, {
-    ui.Rect? region,
+    ViewPresenter presenter, {
+    Rect2D? region,
     double? pixelRatio,
-  }) => renderViewGroups(
+  }) => presentViewGroups(
     [
       for (final view in views) RenderViewGroup([view]),
     ],
-    canvas,
+    presenter,
     region: region,
     pixelRatio: pixelRatio,
   );
 
-  /// Renders [groups] of views onto [canvas], each group sharing the work
-  /// that does not depend on which of its views looks (see
-  /// [RenderViewGroup]).
+  /// Renders [groups] of views and shows them through [presenter], each
+  /// group sharing the work that does not depend on which of its views looks
+  /// (see [RenderViewGroup]).
   ///
-  /// Otherwise [renderViews], which is this with one group per view.
-  void renderViewGroups(
+  /// Otherwise [presentViews], which is this with one group per view.
+  void presentViewGroups(
     List<RenderViewGroup> groups,
-    ui.Canvas canvas, {
-    ui.Rect? region,
+    ViewPresenter presenter, {
+    Rect2D? region,
     double? pixelRatio,
   }) {
-    _checkNotDisposed('renderViewGroups');
+    _checkNotDisposed('presentViewGroups');
     _renderViewGroupsInternal(
       groups,
-      canvas,
+      presenter,
       region: region,
       pixelRatio: pixelRatio,
     );
@@ -2897,8 +2871,8 @@ base class Scene implements SceneGraph {
 
   void _renderViewGroupsInternal(
     List<RenderViewGroup> groups,
-    ui.Canvas? canvas, {
-    ui.Rect? region,
+    ViewPresenter? presenter, {
+    Rect2D? region,
     double? pixelRatio,
     Surface? surfaceOverride,
     void Function(gpu.Texture texture)? present,
@@ -2910,7 +2884,7 @@ base class Scene implements SceneGraph {
     try {
       _renderViewGroupsBody(
         groups,
-        canvas,
+        presenter,
         region: region,
         pixelRatio: pixelRatio,
         surfaceOverride: surfaceOverride,
@@ -2923,8 +2897,8 @@ base class Scene implements SceneGraph {
 
   void _renderViewGroupsBody(
     List<RenderViewGroup> groups,
-    ui.Canvas? canvas, {
-    ui.Rect? region,
+    ViewPresenter? presenter, {
+    Rect2D? region,
     double? pixelRatio,
     Surface? surfaceOverride,
     void Function(gpu.Texture texture)? present,
@@ -2939,7 +2913,7 @@ base class Scene implements SceneGraph {
       return;
     }
 
-    final drawArea = region ?? canvas!.getLocalClipBounds();
+    final drawArea = region ?? presenter!.bounds;
     if (drawArea.isEmpty || views.isEmpty) {
       assert(() {
         _reportBlankFrame(
@@ -2960,9 +2934,7 @@ base class Scene implements SceneGraph {
     _applyEnvironmentVolumes(views.first.camera);
 
     final dpr =
-        pixelRatio ??
-        ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ??
-        1.0;
+        pixelRatio ?? (isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0);
 
     final environmentMap = _resolveFrameEnvironment();
 
@@ -2993,8 +2965,8 @@ base class Scene implements SceneGraph {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
       _repaintWhenLoaded(stageInterfacesLoad);
-      if (canvas != null) {
-        _presentHeldFrame(views, canvas, drawArea);
+      if (presenter != null) {
+        _presentHeldFrame(views, presenter, drawArea);
       }
       renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
       rendererSubmissions.endFrame();
@@ -3006,8 +2978,8 @@ base class Scene implements SceneGraph {
         if (view.target == null) _pacedFrameCount++;
       }
       _holdPace();
-      if (canvas != null) {
-        _presentHeldFrame(views, canvas, drawArea);
+      if (presenter != null) {
+        _presentHeldFrame(views, presenter, drawArea);
       }
       renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
       rendererSubmissions.endFrame();
@@ -3058,7 +3030,7 @@ base class Scene implements SceneGraph {
       }
       _renderViewToCanvas(
         view: view,
-        canvas: canvas,
+        presenter: presenter,
         drawArea: viewArea,
         dpr: dpr,
         viewIndex: i,
@@ -3148,11 +3120,8 @@ base class Scene implements SceneGraph {
     beginRetainedInstanceFrame();
     // Scenes painting in one display frame pace together, so one does not
     // count another's work this frame as a frame behind and starve.
-    final scheduler = SchedulerBinding.instance;
     rendererSubmissions.beginFrame(
-      scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks
-          ? scheduler.currentSystemFrameTimeStamp
-          : null,
+      isSceneHostInstalled ? sceneHost.paintingFrameTimeStamp : null,
     );
     return uniformTransients;
   }
@@ -3176,7 +3145,7 @@ base class Scene implements SceneGraph {
   // reflection-probe captures. Once per frame, before any view renders.
   _FrameLighting _prepareFrameLighting(
     List<RenderView> views, {
-    required ui.Size Function(RenderView view) viewSizeOf,
+    required Size2D Function(RenderView view) viewSizeOf,
     required EnvironmentMap environmentMap,
     required TransientWriter transientsBuffer,
     required bool pacingFrame,
@@ -3477,7 +3446,7 @@ base class Scene implements SceneGraph {
       _renderViewToTexture(
         view: view,
         outputColor: outputTexture,
-        pixelSize: ui.Size(target.width.toDouble(), target.height.toDouble()),
+        pixelSize: Size2D(target.width.toDouble(), target.height.toDouble()),
         pool: target.transientTexturePool,
         environmentMap: environmentMap,
         transientsBuffer: transientsBuffer,
@@ -3528,7 +3497,7 @@ base class Scene implements SceneGraph {
   /// Every view must carry a [RenderView.externalTarget]; its
   /// [RenderView.viewport] selects the region of that target it fills. The
   /// scene's own render-texture views ([views]) render first, as in
-  /// [renderViewGroups]. Nothing here touches a canvas, Flutter's frame
+  /// [renderViewGroups]. Nothing here touches a presenter, Flutter's frame
   /// scheduler, or GPU pacing, so it may be called from any callback; the
   /// runtime owns the cadence. [pixelRatio] is the view's logical size per
   /// target pixel, which only size-dependent projections and picking read.
@@ -3662,9 +3631,9 @@ base class Scene implements SceneGraph {
   }
 
   // The pixel rectangle of [view]'s external target that the view fills.
-  ui.Rect _externalPixelRect(RenderView view) {
+  Rect2D _externalPixelRect(RenderView view) {
     final target = view.externalTarget!;
-    final whole = ui.Rect.fromLTWH(
+    final whole = Rect2D.fromLTWH(
       0,
       0,
       target.width.toDouble(),
@@ -3672,7 +3641,7 @@ base class Scene implements SceneGraph {
     );
     final viewport = view.viewport;
     if (viewport == null) return whole;
-    return ui.Rect.fromLTWH(
+    return Rect2D.fromLTWH(
       (viewport.left * whole.width).roundToDouble(),
       (viewport.top * whole.height).roundToDouble(),
       (viewport.width * whole.width).roundToDouble(),
@@ -3702,7 +3671,7 @@ base class Scene implements SceneGraph {
     final region = _externalPixelRect(view);
     if (region.isEmpty) return;
     final scale = (view.renderScale ?? _renderScale) * adaptiveRenderScale;
-    final pixelSize = ui.Size(
+    final pixelSize = Size2D(
       math.max(1.0, (region.width * scale).ceilToDouble()),
       math.max(1.0, (region.height * scale).ceilToDouble()),
     );
@@ -3760,7 +3729,7 @@ base class Scene implements SceneGraph {
   Map<RenderView, _GroupShared> _prepareGroupShared(
     List<RenderViewGroup> groups,
     _FrameLighting lighting,
-    ui.Size Function(RenderView view) viewSizeOf,
+    Size2D Function(RenderView view) viewSizeOf,
   ) {
     final shared = <RenderView, _GroupShared>{};
     for (final group in groups) {
@@ -4034,7 +4003,7 @@ base class Scene implements SceneGraph {
     if (regionEmpty) {
       return 'The draw region is zero-sized, so there is nowhere to draw. Pass '
           'an explicit region to renderViews, or check the widget constraints '
-          '(a collapsed or unconstrained layout gives an empty canvas clip).';
+          '(a collapsed or unconstrained layout gives an empty presenter clip).';
     }
     if (noScreenViews) {
       return 'Every RenderView has a target, so nothing composites to the '
@@ -4068,11 +4037,11 @@ base class Scene implements SceneGraph {
   // GL context is warm enough for a correct radiance prefilter.
   static bool _hasPresentedFrame = false;
 
-  // Maps a view's normalized viewport rectangle (0..1) into a canvas
+  // Maps a view's normalized viewport rectangle (0..1) into a presenter
   // sub-rectangle of [area]; a null viewport fills [area].
-  ui.Rect _viewDrawArea(ui.Rect area, ui.Rect? viewport) {
+  Rect2D _viewDrawArea(Rect2D area, Rect2D? viewport) {
     if (viewport == null) return area;
-    return ui.Rect.fromLTWH(
+    return Rect2D.fromLTWH(
       area.left + viewport.left * area.width,
       area.top + viewport.top * area.height,
       viewport.width * area.width,
@@ -4085,7 +4054,7 @@ base class Scene implements SceneGraph {
   // _renderViewToCanvas, which paces per view by the same test).
   bool _canPresentHeldFrame(
     List<RenderView> views,
-    ui.Rect drawArea,
+    Rect2D drawArea,
     double dpr,
   ) {
     final screenViews = [
@@ -4112,8 +4081,8 @@ base class Scene implements SceneGraph {
   // nothing for a view that has not drawn one yet. Texture views keep theirs.
   void _presentHeldFrame(
     List<RenderView> views,
-    ui.Canvas canvas,
-    ui.Rect drawArea,
+    ViewPresenter presenter,
+    Rect2D drawArea,
   ) {
     final screenViews = [
       for (final view in views)
@@ -4124,16 +4093,17 @@ base class Scene implements SceneGraph {
       final previous = surface.lastSwapchainColorTexture(i);
       final viewArea = _viewDrawArea(drawArea, view.viewport);
       if (previous == null || viewArea.isEmpty) continue;
-      canvas.drawImageRect(
-        _presentImage(previous, i),
-        ui.Rect.fromLTWH(
+      presenter.present(
+        previous,
+        i,
+        Rect2D.fromLTWH(
           0,
           0,
           previous.width.toDouble(),
           previous.height.toDouble(),
         ),
         viewArea,
-        ui.Paint()..filterQuality = view.filterQuality ?? filterQuality,
+        view.filterQuality ?? filterQuality,
       );
     }
   }
@@ -4146,8 +4116,8 @@ base class Scene implements SceneGraph {
   // the result.
   void _renderViewToCanvas({
     required RenderView view,
-    required ui.Canvas? canvas,
-    required ui.Rect drawArea,
+    required ViewPresenter? presenter,
+    required Rect2D drawArea,
     required double dpr,
     required int viewIndex,
     required EnvironmentMap environmentMap,
@@ -4172,7 +4142,7 @@ base class Scene implements SceneGraph {
     // work (or supersampling above 1.0).
     final scale =
         dpr * (view.renderScale ?? _renderScale) * adaptiveRenderScale;
-    final pixelSize = ui.Size(
+    final pixelSize = Size2D(
       (drawArea.width * scale).ceilToDouble(),
       (drawArea.height * scale).ceilToDouble(),
     );
@@ -4196,20 +4166,19 @@ base class Scene implements SceneGraph {
         rendererSubmissions.priorFramesInFlight >= maxGpuFramesInFlight) {
       _pacedFrameCount++;
       _holdPace();
-      if (canvas != null) {
-        final srcRect = ui.Rect.fromLTWH(
+      if (presenter != null) {
+        final srcRect = Rect2D.fromLTWH(
           0,
           0,
           pixelSize.width,
           pixelSize.height,
         );
-        final paint = ui.Paint()
-          ..filterQuality = view.filterQuality ?? filterQuality;
-        canvas.drawImageRect(
-          _presentImage(previous, viewIndex),
+        presenter.present(
+          previous,
+          viewIndex,
           srcRect,
           drawArea,
-          paint,
+          view.filterQuality ?? filterQuality,
         );
       }
       return;
@@ -4254,22 +4223,24 @@ base class Scene implements SceneGraph {
       present(swapchainColor);
       return;
     }
-    if (canvas == null) {
+    if (presenter == null) {
       return;
     }
 
-    final image = _presentImage(swapchainColor, viewIndex);
-    final srcRect = ui.Rect.fromLTWH(0, 0, pixelSize.width, pixelSize.height);
-    final paint = ui.Paint()
-      ..filterQuality = view.filterQuality ?? filterQuality;
-    canvas.drawImageRect(image, srcRect, drawArea, paint);
+    presenter.present(
+      swapchainColor,
+      viewIndex,
+      Rect2D.fromLTWH(0, 0, pixelSize.width, pixelSize.height),
+      drawArea,
+      view.filterQuality ?? filterQuality,
+    );
   }
 
   // How [view]'s passes rasterize depth for a view of [viewportSize] logical
   // pixels: the depth convention, and a near plane fitted to its content.
   DepthRaster _depthRasterFor(
     RenderView view,
-    ui.Size viewportSize,
+    Size2D viewportSize,
     int viewIndex, [
     Frustum? cullingFrustum,
   ]) {
@@ -4381,7 +4352,7 @@ base class Scene implements SceneGraph {
       camera: camera ?? _probeCamera ?? PerspectiveCamera(),
       layerMask: layerMask,
     );
-    final size = ui.Size(width.toDouble(), height.toDouble());
+    final size = Size2D(width.toDouble(), height.toDouble());
     final bound = ViewportBoundCamera(
       view.camera,
       size,
@@ -4417,7 +4388,7 @@ base class Scene implements SceneGraph {
   // [view] draws, or null to keep the authored plane.
   // The clip range and the widest half-angle tangents of a pinhole projection
   // the near fit can reason about, or null for a parallel or custom one.
-  _PinholeClip? _pinholeClipOf(CameraProjection projection, ui.Size size) {
+  _PinholeClip? _pinholeClipOf(CameraProjection projection, Size2D size) {
     if (projection.runtimeType == PerspectiveProjection) {
       final perspective = projection as PerspectiveProjection;
       final tanY = math.tan(perspective.fovRadiansY * 0.5);
@@ -4442,7 +4413,7 @@ base class Scene implements SceneGraph {
 
   double? _fitNear(
     RenderView view,
-    ui.Size viewportSize,
+    Size2D viewportSize,
     _NearFitState state,
     _PinholeClip projection,
     Frustum? cullingFrustum,
@@ -4517,11 +4488,11 @@ base class Scene implements SceneGraph {
   void _renderViewToTexture({
     required RenderView view,
     required gpu.Texture outputColor,
-    required ui.Size pixelSize,
+    required Size2D pixelSize,
     // The view's logical size, which the camera projection resolves against
     // (see CameraProjection.getProjectionMatrixForViewport). Defaults to
     // [pixelSize] for views with no logical size (render textures, probes).
-    ui.Size? viewportSize,
+    Size2D? viewportSize,
     required TransientTexturePool pool,
     required EnvironmentMap environmentMap,
     required TransientWriter transientsBuffer,
@@ -4911,7 +4882,7 @@ base class Scene implements SceneGraph {
             required RenderGraphContext graphContext,
             required gpu.Texture target,
             required Camera camera,
-            required ui.Size dimensions,
+            required Size2D dimensions,
             required int layerMask,
             Set<Node>? excludeNodes,
             Vector4? clearColor,
@@ -5972,7 +5943,7 @@ base class Scene implements SceneGraph {
   IrradianceFieldBinding? _addIrradianceFieldPasses({
     required RenderGraph graph,
     required Camera camera,
-    required ui.Size pixelSize,
+    required Size2D pixelSize,
     required Vector3 cameraForward,
     required Vector3 cameraRight,
     required Vector3 cameraUp,
@@ -6182,7 +6153,7 @@ base class Scene implements SceneGraph {
     RenderGraph graph,
     RenderStage stage,
     Camera camera,
-    ui.Size pixelSize,
+    Size2D pixelSize,
     TransientTexturePool pool,
     int width,
     int height,
@@ -6272,7 +6243,7 @@ class _SceneMaterialListener implements MaterialMutationListener {
   void onMaterialMutated() => _scene._onSceneMutated();
 }
 
-class _RepaintRequest extends ChangeNotifier {
+class _RepaintRequest extends SceneNotifier {
   _RepaintRequest(this._onActiveChanged);
 
   final void Function(bool active) _onActiveChanged;

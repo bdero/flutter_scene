@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
@@ -40,7 +40,7 @@ class DepthConflict {
 
   /// Where the conflict shows, as fractions of the probe image (origin top
   /// left).
-  final ui.Rect bounds;
+  final Rect2D bounds;
 
   /// About how far from the camera the conflict shows, in world units: where
   /// the view ray through its pixels meets the nearer surface's bounds.
@@ -205,7 +205,7 @@ class DepthConflictIds {
 
   final RenderScene renderScene;
   final ViewportBoundCamera camera;
-  final ui.Size size;
+  final Size2D size;
   final int layerMask;
   final Frustum frustum;
   final double _pixelSlope;
@@ -340,7 +340,7 @@ Future<DepthConflictReport> probeDepthConflicts({
   final ids = DepthConflictIds(
     renderScene: renderScene,
     camera: camera,
-    size: ui.Size(width.toDouble(), height.toDouble()),
+    size: Size2D(width.toDouble(), height.toDouble()),
     layerMask: layerMask,
   );
   final items = ids.items;
@@ -421,7 +421,7 @@ Future<DepthConflictReport> probeDepthConflicts({
     if (cached != null) return cached;
     final image = gpu.gpuHost.textureToImage(texture);
     try {
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final bytes = await gpu.gpuHost.readImage(image);
       if (bytes == null) {
         throw StateError('Could not read back the depth conflict probe.');
       }
@@ -436,7 +436,7 @@ Future<DepthConflictReport> probeDepthConflicts({
       }
       return words[texture] = values;
     } finally {
-      image.dispose();
+      gpu.gpuHost.disposeImage(image);
     }
   }
 
@@ -494,7 +494,7 @@ Future<DepthConflictReport> probeDepthConflicts({
         nodeA: a.sourceNode is Node ? a.sourceNode as Node : null,
         nodeB: b.sourceNode is Node ? b.sourceNode as Node : null,
         pixelCount: summary.count,
-        bounds: ui.Rect.fromLTRB(
+        bounds: Rect2D.fromLTRB(
           summary.minX / width,
           summary.minY / height,
           (summary.maxX + 1) / width,

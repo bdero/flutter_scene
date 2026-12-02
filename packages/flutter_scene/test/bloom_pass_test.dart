@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart' show BloomSettings;
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/render/bloom_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -32,14 +33,18 @@ void main() {
     const header = ui.Size(820, 760);
     const overlay = ui.Size(820, 2568);
     double texel(ui.Size view, {double? reference}) =>
-        view.height / bloomBaseSize(view, reference: reference).height;
+        view.height /
+        bloomBaseSize(view.toSize2D(), reference: reference).height;
     expect(texel(overlay), greaterThan(texel(header) * 3));
     expect(
       texel(overlay, reference: 820),
       closeTo(texel(header, reference: 820), 1e-9),
     );
     // The view measured against its own size is unchanged.
-    expect(bloomBaseSize(header, reference: 820), bloomBaseSize(header));
+    expect(
+      bloomBaseSize(header.toSize2D(), reference: 820),
+      bloomBaseSize(header.toSize2D()),
+    );
   });
 
   test('the default scatter weights every mip equally', () {

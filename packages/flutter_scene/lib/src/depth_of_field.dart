@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Depth-of-field quality tiers, trading gather taps and cleanup passes for
 /// frame time. See [DepthOfField.quality].

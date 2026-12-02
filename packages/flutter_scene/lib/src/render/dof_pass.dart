@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
@@ -28,7 +28,7 @@ const gpu.PixelFormat _hdrFormat = gpu.PixelFormat.r16g16b16a16Float;
 class DofPass extends RenderGraphPass {
   DofPass({
     required DepthOfField settings,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required ProjectionParams projection,
     double exposure = 1.0,
     gpu.Texture? autoExposureFactor,
@@ -39,7 +39,7 @@ class DofPass extends RenderGraphPass {
        _autoExposureFactor = autoExposureFactor;
 
   final DepthOfField _settings;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final ProjectionParams _projection;
   final double _exposure;
   final gpu.Texture? _autoExposureFactor;

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// Runs code at fixed points of a [Scene]'s tick, before any component does.
 ///

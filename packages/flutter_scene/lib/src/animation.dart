@@ -15,9 +15,8 @@ library;
 
 import 'dart:math';
 import 'dart:typed_data';
-import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/components/directional_light_component.dart';
 import 'package:flutter_scene/src/components/point_light_component.dart';
 import 'package:flutter_scene/src/components/spot_light_component.dart';

@@ -43,29 +43,29 @@ void main() {
     () {
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: 0, lastSwapchainHeight: 0),
-        const ui.Rect.fromLTWH(0, 0, 64, 64),
+        const Rect2D.fromLTWH(0, 0, 64, 64),
       );
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: -10, lastSwapchainHeight: 480),
-        const ui.Rect.fromLTWH(0, 0, 64, 64),
+        const Rect2D.fromLTWH(0, 0, 64, 64),
       );
       // Landscape (4:3 -> 64x48) and portrait (3:4 -> 64x85).
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: 1280, lastSwapchainHeight: 960),
-        const ui.Rect.fromLTWH(0, 0, 64, 48),
+        const Rect2D.fromLTWH(0, 0, 64, 48),
       );
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: 960, lastSwapchainHeight: 1280),
-        const ui.Rect.fromLTWH(0, 0, 64, 85),
+        const Rect2D.fromLTWH(0, 0, 64, 85),
       );
       // Extreme aspect ratios clamp height to [16, 128].
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: 1000, lastSwapchainHeight: 100),
-        const ui.Rect.fromLTWH(0, 0, 64, 16),
+        const Rect2D.fromLTWH(0, 0, 64, 16),
       );
       expect(
         resolveWarmUpRegion(lastSwapchainWidth: 100, lastSwapchainHeight: 1000),
-        const ui.Rect.fromLTWH(0, 0, 64, 128),
+        const Rect2D.fromLTWH(0, 0, 64, 128),
       );
     },
   );
@@ -119,11 +119,11 @@ void main() {
       const sizeA = ui.Size(320, 180);
       const sizeB = ui.Size(400, 225);
       final ringA = {
-        scene.surface.getNextSwapchainColorTexture(sizeA),
-        scene.surface.getNextSwapchainColorTexture(sizeA),
+        scene.surface.getNextSwapchainColorTexture(sizeA.toSize2D()),
+        scene.surface.getNextSwapchainColorTexture(sizeA.toSize2D()),
       };
       final poolA = scene.surface.transientTexturePool();
-      scene.surface.getNextSwapchainColorTexture(sizeB);
+      scene.surface.getNextSwapchainColorTexture(sizeB.toSize2D());
 
       await scene.warmUp(
         _views(),
@@ -133,8 +133,8 @@ void main() {
 
       // Neither sizeA nor sizeB was evicted by warmUp's miniature pass.
       final ringAAfter = {
-        scene.surface.getNextSwapchainColorTexture(sizeA),
-        scene.surface.getNextSwapchainColorTexture(sizeA),
+        scene.surface.getNextSwapchainColorTexture(sizeA.toSize2D()),
+        scene.surface.getNextSwapchainColorTexture(sizeA.toSize2D()),
       };
       expect(ringAAfter, ringA);
       expect(identical(scene.surface.transientTexturePool(), poolA), isTrue);

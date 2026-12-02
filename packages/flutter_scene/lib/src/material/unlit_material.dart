@@ -1,7 +1,6 @@
-import 'dart:ui' show Color;
-
-import 'package:flutter/foundation.dart';
-import 'package:flutter_scene/src/color_conversion.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/material/engine_lighting.dart';
@@ -141,12 +140,12 @@ class UnlitMaterial extends Material {
   /// than copying its channels.
   Vector4 baseColorFactor = Colors.white;
 
-  /// Sets [baseColorFactor] from a Flutter [Color], decoding it from sRGB.
+  /// Sets [baseColorFactor] from a Flutter [Rgba], decoding it from sRGB.
   ///
   /// The surface then shows the color's widget value wherever the scene's
   /// display transform is identity, which is always for a [displayReferred]
   /// surface and under `ToneMappingMode.linear` at exposure 1 otherwise.
-  void setBaseColor(Color color) => baseColorFactor = color.toLinearRgba();
+  void setBaseColor(Rgba color) => baseColorFactor = color.toLinearRgba();
 
   /// How strongly per-vertex colors influence the final color. `0`
   /// disables vertex color contribution; `1` (the default) fully

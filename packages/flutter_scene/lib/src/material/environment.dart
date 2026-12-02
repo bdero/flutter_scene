@@ -1,9 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/asset_helpers.dart';
 import 'package:flutter_scene/src/material/diffuse_sh.dart';
@@ -174,7 +173,7 @@ base class EnvironmentMap {
   /// clamp is active stay on the atlas.
   static bool get mipRadianceLayoutSupported => shouldUseMipRadianceLayout(
     isWeb: kIsWeb,
-    targetPlatform: defaultTargetPlatform,
+    targetPlatform: hostPlatform,
     backendSupportsMips:
         gpu.gpuContext.doesSupportFramebufferRenderMipmap &&
         gpu.gpuContext.doesSupportManuallyMippedTextures,
@@ -187,14 +186,14 @@ base class EnvironmentMap {
   @visibleForTesting
   static bool shouldUseMipRadianceLayout({
     required bool isWeb,
-    required TargetPlatform targetPlatform,
+    required HostPlatform targetPlatform,
     required bool backendSupportsMips,
     required bool? platformMipSamplingWorks,
   }) {
     if (!backendSupportsMips) {
       return false;
     }
-    if (isWeb || targetPlatform != TargetPlatform.android) {
+    if (isWeb || targetPlatform != HostPlatform.android) {
       return true;
     }
     return platformMipSamplingWorks ?? false;
@@ -317,7 +316,7 @@ base class EnvironmentMap {
     required String assetPath,
     String? diffuseShAssetPath,
     List<Vector3>? diffuseSphericalHarmonics,
-    AssetBundle? bundle,
+    AssetSource? bundle,
   }) async {
     final environment = await fromKtx2Bytes(
       await bytesFromAsset(assetPath, bundle: bundle),
@@ -380,10 +379,10 @@ base class EnvironmentMap {
   /// The image is interpreted as sRGB-encoded. Pass [diffuseSphericalHarmonics]
   /// to supply your own diffuse term instead of projecting it.
   static Future<EnvironmentMap> fromUIImages({
-    required ui.Image radianceImage,
+    required gpu.HostImage radianceImage,
     List<Vector3>? diffuseSphericalHarmonics,
   }) async {
-    final radianceTexture = await gpuTextureFromImage(radianceImage);
+    final radianceTexture = await textureFromHostImage(radianceImage);
     final radianceFill = _buildRadiance(radianceTexture);
     final sh =
         diffuseSphericalHarmonics ??
@@ -406,7 +405,7 @@ base class EnvironmentMap {
     required String radianceImagePath,
     List<Vector3>? diffuseSphericalHarmonics,
   }) async {
-    final image = await imageFromAsset(radianceImagePath);
+    final image = await hostImageFromAsset(radianceImagePath);
     final EnvironmentMap environment;
     try {
       environment = await fromUIImages(
@@ -414,7 +413,7 @@ base class EnvironmentMap {
         diffuseSphericalHarmonics: diffuseSphericalHarmonics,
       );
     } finally {
-      image.dispose();
+      gpu.gpuHost.disposeImage(image);
     }
     _environmentAssetPaths[environment] = radianceImagePath;
     return environment;
@@ -479,7 +478,7 @@ base class EnvironmentMap {
     required String assetPath,
     int maxWidth = 4096,
     List<Vector3>? diffuseSphericalHarmonics,
-    AssetBundle? bundle,
+    AssetSource? bundle,
   }) async {
     final environment = await fromEquirectImageBytes(
       bytes: await bytesFromAsset(assetPath, bundle: bundle),
@@ -505,14 +504,14 @@ base class EnvironmentMap {
     // LDR decodes through the platform image codec on the main isolate; only
     // the CPU-heavy HDR/EXR decode (and its SH projection) is worth an isolate.
     if (detectEquirectImageFormat(bytes) == EquirectImageFormat.ldr) {
-      final image = await imageFromBytes(bytes, maxWidth: maxWidth);
+      final image = await hostImageFromBytes(bytes, maxWidth: maxWidth);
       try {
         return await fromUIImages(
           radianceImage: image,
           diffuseSphericalHarmonics: diffuseSphericalHarmonics,
         );
       } finally {
-        image.dispose();
+        gpu.gpuHost.disposeImage(image);
       }
     }
     final (pixels, width, height, shFlat) = await compute(
@@ -796,18 +795,17 @@ base class EnvironmentMap {
   /// the shader just evaluates `Sum c_i * Y_i(n)` and multiplies by the
   /// diffuse albedo.
   static Future<List<Vector3>> computeDiffuseSphericalHarmonics(
-    ui.Image equirectangular,
+    gpu.HostImage equirectangular,
   ) async {
-    final byteData = await equirectangular.toByteData(
-      format: ui.ImageByteFormat.rawRgba,
-    );
+    final byteData = await gpu.gpuHost.readImage(equirectangular);
     if (byteData == null) {
       throw Exception('Failed to read RGBA data from environment image.');
     }
+    final (width, height) = gpu.gpuHost.imageSize(equirectangular);
     return _projectEquirectToSphericalHarmonics(
       byteData.buffer.asUint8List(),
-      equirectangular.width,
-      equirectangular.height,
+      width,
+      height,
     );
   }
 

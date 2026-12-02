@@ -8,7 +8,8 @@
 // TODO(uastc-bc7-transcode): a BC7 repack would give BC-only desktops the
 // same compressed path for UASTC; they fall back to rgba8 today.
 
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/texture/basisu/basis_ktx2.dart';

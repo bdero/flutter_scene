@@ -73,7 +73,7 @@ class _RenderTextureViewState extends State<RenderTextureView> {
     cached?.dispose();
     _imageStale = false;
     _imageTexture = texture;
-    return _image = gpu.gpuHost.textureToImage(texture);
+    return _image = gpu.gpuHost.textureToImage(texture) as ui.Image;
   }
 
   @override

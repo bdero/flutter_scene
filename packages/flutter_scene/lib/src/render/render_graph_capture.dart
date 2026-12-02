@@ -9,7 +9,6 @@ library;
 
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/fmat/material_registry.dart'
     show fmatSourcePathOf;
@@ -170,8 +169,11 @@ class CapturedResource {
     if (texture == null) return false;
     try {
       final image = gpu.gpuHost.textureToImage(texture);
-      final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
+      final data = await gpu.gpuHost.readImage(
+        image,
+        format: gpu.HostImageFormat.png,
+      );
+      gpu.gpuHost.disposeImage(image);
       if (data == null) return false;
       thumbnailPng = data.buffer.asUint8List(
         data.offsetInBytes,

@@ -4,7 +4,7 @@ library;
 import 'dart:math' as math;
 import 'dart:ui' show Rect;
 
-import 'package:flutter_scene/scene.dart' show RenderView;
+import 'package:flutter_scene/scene.dart' show RectToRect2D, RenderView;
 import 'package:flutter_scene_xr/flutter_scene_xr.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
@@ -185,7 +185,7 @@ void main() {
     expect((rightEye - leftEye).length, closeTo(device.ipd, 1e-5));
     expect(leftEye.y, closeTo(1.6, 1e-5));
     for (var i = 0; i < 2; i++) {
-      expect(views![i].viewport, frame.views[i].viewport);
+      expect(views![i].viewport, frame.views[i].viewport.toRect2D());
       expect(views![i].externalTarget, isNotNull);
     }
   });

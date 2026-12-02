@@ -1,4 +1,4 @@
-import 'dart:ui' as ui;
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -167,7 +167,7 @@ class ObliqueNearClipProjection extends CameraProjection {
 
   @override
   Matrix4 getProjectionMatrixForViewport(
-    ui.Size viewportSize, {
+    Size2D viewportSize, {
     Vector2? jitter,
   }) => obliqueNearClipProjection(
     base.getProjectionMatrixForViewport(viewportSize, jitter: jitter),

@@ -16,7 +16,8 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/mip_sampling_probe.dart';

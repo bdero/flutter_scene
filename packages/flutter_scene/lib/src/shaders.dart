@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
 import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
 import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
@@ -55,7 +55,7 @@ gpu.ShaderLibrary get baseShaderLibrary {
 /// Resolves the asset key the base shader bundle shipped under: the app's own
 /// generated tree, then flutter_scene's, which its own hook always fills.
 @visibleForTesting
-Future<String?> resolveBaseShaderBundleKey({AssetBundle? bundle}) async {
+Future<String?> resolveBaseShaderBundleKey({AssetSource? bundle}) async {
   return (await loadGeneratedAssetIndex(bundle)).resolveFirstKey(
     GeneratedAssetFamily.shaderBundle,
     'base',
@@ -93,7 +93,7 @@ Set<LightingFeature> _compiledOut = const {};
 /// [baseShaderLibrary] getter has a cached library to return (shader assets
 /// can't be read synchronously on any backend).
 /// {@category Assets and loading}
-Future<void> loadBaseShaderLibrary({AssetBundle? bundle}) async {
+Future<void> loadBaseShaderLibrary({AssetSource? bundle}) async {
   if (_baseShaderLibrary != null) {
     return;
   }
@@ -108,7 +108,7 @@ Future<void> loadBaseShaderLibrary({AssetBundle? bundle}) async {
   _baseShaderLibraryLoadError = null;
 }
 
-Future<void> _loadBaseShaderLibrary(AssetBundle? bundle) async {
+Future<void> _loadBaseShaderLibrary(AssetSource? bundle) async {
   final key = await resolveBaseShaderBundleKey(bundle: bundle);
   if (key == null) {
     final built = (await loadGeneratedAssetIndex(bundle)).targetsOf(

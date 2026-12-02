@@ -1,110 +1,76 @@
-import 'dart:ui' as ui;
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/assets.dart';
+import 'package:flutter_scene/src/base/host.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
-/// Uploads a decoded `dart:ui` [ui.Image] to a Flutter GPU texture.
+/// Uploads a decoded host image to a GPU texture.
 ///
 /// The image is read as raw RGBA bytes and copied into a host-visible
 /// GPU texture matching the image's dimensions. No mip chain is built, so a
-/// minified texture shimmers; prefer `Texture2D.fromImage` for anything a
-/// material samples, and reach for this only when a raw `gpu.Texture` is what
-/// you need (building an `EnvironmentMap`, interop with a custom pipeline).
-/// A material texture slot takes a `TextureSource`, so wrap the result in
-/// `GpuTextureSource` to bind it.
+/// minified texture shimmers. Prefer `Texture2D.fromImage` for anything a
+/// material samples.
 ///
 /// Throws if the image can't be read as RGBA.
-/// {@category Assets and loading}
-Future<gpu.Texture> gpuTextureFromImage(ui.Image image) async {
+Future<gpu.Texture> textureFromHostImage(gpu.HostImage image) async {
   // Straight (non-premultiplied) alpha: the material shaders treat a sampled
   // texture as straight and premultiply on output, so a premultiplied source
-  // (the rawRgba default) would be multiplied by alpha twice and darken every
-  // partially transparent texel. Invisible for opaque images, but it crushes
-  // soft-edged content (sprites, cutouts). Mirrors the widget-texture path.
-  final byteData = await image.toByteData(
-    format: ui.ImageByteFormat.rawStraightRgba,
+  // would be multiplied by alpha twice and darken every partially transparent
+  // texel. Invisible for opaque images, but it crushes soft-edged content
+  // (sprites, cutouts). Mirrors the widget-texture path.
+  final byteData = await gpu.gpuHost.readImage(
+    image,
+    format: gpu.HostImageFormat.rawStraightRgba,
   );
   if (byteData == null) {
     throw Exception('Failed to get RGBA data from image.');
   }
-
-  // Upload the RGBA image to a Flutter GPU texture.
+  final (width, height) = gpu.gpuHost.imageSize(image);
   final texture = gpu.gpuContext.createTexture(
     gpu.StorageMode.hostVisible,
-    image.width,
-    image.height,
+    width,
+    height,
   );
   texture.overwrite(byteData);
-
   return texture;
 }
 
-/// Loads and decodes an image from the asset bundle at [assetPath].
-///
-/// Uses `dart:ui`'s built-in image codecs (PNG, JPEG, etc.). Throws if
-/// the asset is not present in the bundle or cannot be decoded.
-/// {@category Assets and loading}
-Future<ui.Image> imageFromAsset(String assetPath, {AssetBundle? bundle}) async {
-  // Load resource from the asset bundle. Throws exception if the asset couldn't
-  // be found in the bundle.
-  final buffer = await (bundle ?? rootBundle).loadBuffer(assetPath);
-
-  // Decode the image.
-  final codec = await ui.instantiateImageCodecFromBuffer(buffer);
-  try {
-    final frame = await codec.getNextFrame();
-    return frame.image;
-  } finally {
-    codec.dispose();
-  }
-}
+/// Loads and decodes the image asset at [assetPath] with the host's codecs.
+/// Throws if the asset is missing or cannot be decoded.
+Future<gpu.HostImage> hostImageFromAsset(
+  String assetPath, {
+  AssetSource? bundle,
+}) async =>
+    sceneHost.decodeImage(await bytesFromAsset(assetPath, bundle: bundle));
 
 /// Reads the raw bytes of the asset at [assetPath] from the bundle.
 Future<Uint8List> bytesFromAsset(
   String assetPath, {
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
-  final data = await (bundle ?? rootBundle).load(assetPath);
+  final data = await (bundle ?? defaultAssetSource).load(assetPath);
   return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
 }
 
-/// Decodes an encoded image (PNG, JPEG, etc.) from raw [bytes].
-///
-/// Uses `dart:ui`'s built-in image codecs. When [maxWidth] is set and the
-/// image is wider, it is decoded scaled down to [maxWidth] (aspect ratio
-/// preserved); a narrower image is never upscaled. Throws if the bytes can't
-/// be decoded as an image.
-/// {@category Assets and loading}
-Future<ui.Image> imageFromBytes(Uint8List bytes, {int? maxWidth}) async {
-  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  // Not ImageDescriptor, which the web engine does not implement.
-  final codec = await ui.instantiateImageCodecWithSize(
-    buffer,
-    getTargetSize: (width, height) => maxWidth == null || width <= maxWidth
-        ? const ui.TargetImageSize()
-        : ui.TargetImageSize(width: maxWidth),
-  );
-  try {
-    final frame = await codec.getNextFrame();
-    return frame.image;
-  } finally {
-    codec.dispose();
-  }
-}
+/// Decodes an encoded image (PNG, JPEG, etc.) from raw [bytes] with the
+/// host's codecs. When [maxWidth] is set and the image is wider, it is
+/// decoded scaled down to [maxWidth] (aspect ratio preserved). Throws if the
+/// bytes can't be decoded as an image.
+Future<gpu.HostImage> hostImageFromBytes(Uint8List bytes, {int? maxWidth}) =>
+    sceneHost.decodeImage(bytes, maxWidth: maxWidth);
 
 /// Loads an image from the asset bundle at [assetPath] and uploads it as
-/// a Flutter GPU texture.
+/// a GPU texture.
 ///
-/// The asset is decoded with [imageFromAsset] and then uploaded via
-/// [gpuTextureFromImage], mipless like that path. Prefer
+/// The asset is decoded with the host's codecs and uploaded mipless. Prefer
 /// `Texture2D.fromAsset` for material textures. Throws if the asset is not
 /// present in the bundle or cannot be decoded.
 /// {@category Assets and loading}
 Future<gpu.Texture> gpuTextureFromAsset(String assetPath) async {
-  final image = await imageFromAsset(assetPath);
+  final image = await hostImageFromAsset(assetPath);
   try {
-    return await gpuTextureFromImage(image);
+    return await textureFromHostImage(image);
   } finally {
-    image.dispose();
+    gpu.gpuHost.disposeImage(image);
   }
 }

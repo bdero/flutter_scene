@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/global_illumination.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/material/environment.dart';
@@ -101,15 +101,11 @@ class IrradianceTraceState {
 
   void _fail(Object error, StackTrace stack, String context) {
     _failed = true;
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: error,
-        stack: stack,
-        library: 'flutter_scene',
-        context: ErrorDescription(
+    reportEngineError(
+      error,
+      stack,
+      context:
           '$context. The irradiance field falls back to its screen-space feed',
-        ),
-      ),
     );
   }
 

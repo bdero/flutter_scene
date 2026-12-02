@@ -125,7 +125,7 @@ class _TriangleTabState extends State<TriangleTab> {
       pass.clearBindings();
       cmd.submit();
 
-      final image = await gpu.presentTextureAsImage(colorTex);
+      final image = await gpu.presentTextureAsImage(colorTex) as ui.Image;
 
       if (!mounted) {
         image.dispose();

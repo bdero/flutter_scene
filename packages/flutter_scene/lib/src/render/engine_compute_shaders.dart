@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
 import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -25,16 +25,12 @@ abstract final class EngineComputeShaders {
       (loaded) => _library = loaded,
       onError: (Object error, StackTrace stack) {
         _failed = true;
-        FlutterError.reportError(
-          FlutterErrorDetails(
-            exception: error,
-            stack: stack,
-            library: 'flutter_scene',
-            context: ErrorDescription(
+        reportEngineError(
+          error,
+          stack,
+          context:
               'while loading the compute shaders. Features that use them fall '
               'back to their non-compute paths',
-            ),
-          ),
         );
       },
     );

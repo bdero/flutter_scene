@@ -214,7 +214,7 @@ class ExampleSettings {
       ..tier = renderQualityTier
       ..adaptive = adaptiveQuality
       ..targetFrameRate = adaptiveTargetFrameRate;
-    scene.filterQuality = filterQuality;
+    scene.filterQuality = filterQuality.toSamplingQuality();
 
     final grading = scene.postProcess.colorGrading;
     grading.enabled = colorGrading.enabled;

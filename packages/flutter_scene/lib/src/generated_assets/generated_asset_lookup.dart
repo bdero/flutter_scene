@@ -6,8 +6,8 @@
 /// app-code change.
 library;
 
-import 'package:flutter/foundation.dart' show internal, kDebugMode;
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'generated_asset_fetch.dart';
 import 'generated_assets.dart';
@@ -150,8 +150,8 @@ final Expando<Future<GeneratedAssetIndex>> _cache =
 ///
 /// A build that registered everything as DataAssets ships no manifest, so this
 /// is an empty index there and every lookup falls straight through.
-Future<GeneratedAssetIndex> loadGeneratedAssetIndex([AssetBundle? bundle]) {
-  final assetBundle = bundle ?? rootBundle;
+Future<GeneratedAssetIndex> loadGeneratedAssetIndex([AssetSource? bundle]) {
+  final assetBundle = bundle ?? defaultAssetSource;
   return _cache[assetBundle] ??= _load(assetBundle);
 }
 
@@ -160,14 +160,14 @@ Future<GeneratedAssetIndex> loadGeneratedAssetIndex([AssetBundle? bundle]) {
 /// Called on hot reload: regenerating a source can add or repoint a manifest
 /// entry, and a cached index would keep resolving the old mapping.
 @internal
-void clearGeneratedAssetIndexCache([AssetBundle? bundle]) {
-  _cache[bundle ?? rootBundle] = null;
+void clearGeneratedAssetIndexCache([AssetSource? bundle]) {
+  _cache[bundle ?? defaultAssetSource] = null;
 }
 
-Future<GeneratedAssetIndex> _load(AssetBundle bundle) async {
+Future<GeneratedAssetIndex> _load(AssetSource bundle) async {
   List<String> keys;
   try {
-    keys = (await AssetManifest.loadFromAssetBundle(bundle)).listAssets();
+    keys = (await bundle.listKeys()) ?? const <String>[];
   } catch (_) {
     return GeneratedAssetIndex.empty;
   }
@@ -225,7 +225,7 @@ String generatedAssetFixHint(String what) =>
 Future<String> resolveShaderBundleKey(
   String bundleName, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
   final name = bundleName.endsWith('.shaderbundle')
       ? bundleName.substring(0, bundleName.length - '.shaderbundle'.length)
@@ -236,9 +236,8 @@ Future<String> resolveShaderBundleKey(
   // rather than swallowed by the missing-manifest fallback.
   var matches = const <String>[];
   try {
-    final keys = (await AssetManifest.loadFromAssetBundle(
-      bundle ?? rootBundle,
-    )).listAssets();
+    final keys =
+        (await (bundle ?? defaultAssetSource).listKeys()) ?? const <String>[];
     matches = keys
         .where(
           (key) =>

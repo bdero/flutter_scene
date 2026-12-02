@@ -1,5 +1,4 @@
-import 'dart:ui' as ui;
-
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/external_render_target.dart';
 import 'package:flutter_scene/src/render/render_layers.dart';
@@ -56,7 +55,7 @@ class RenderView {
   /// the full extent of its render texture.
   // TODO(rendertarget): support viewport sub-rects on texture targets
   // (requires compositing multiple views into one texture).
-  ui.Rect? viewport;
+  Rect2D? viewport;
 
   /// A caller-owned color target this view renders into through
   /// `Scene.renderViewsToTargets`, or null for a view drawn to the screen or
@@ -99,7 +98,7 @@ class RenderView {
   ///
   /// Ignored when [target] is set; display filtering of a render texture
   /// belongs to its consumer (for example `RenderTextureView`).
-  ui.FilterQuality? filterQuality;
+  SamplingQuality? filterQuality;
 
   /// Extra world-space planes used to reject bounded objects before drawing.
   ///

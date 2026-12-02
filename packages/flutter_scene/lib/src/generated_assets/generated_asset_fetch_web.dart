@@ -1,32 +1,34 @@
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
-import 'dart:ui_web' as ui_web;
 
-import 'package:flutter/foundation.dart' show FlutterError;
-import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:web/web.dart' as web;
+
+/// The URL the asset at [key] is served from. A plain page serves assets
+/// beside itself, under their keys. A host that serves them elsewhere
+/// installs its own.
+String Function(String key) generatedAssetUrlResolver = _relativeUrl;
+
+String _relativeUrl(String key) => Uri(path: key).toString();
 
 /// Loads the generated asset at [key], revalidating against the server.
 ///
-/// A fetch from [rootBundle] uses the browser's heuristic HTTP cache, which can
+/// A fetch from [defaultAssetSource] uses the browser's heuristic HTTP cache, which can
 /// keep an old bundle fresh for hours after a rebuild because the asset keeps
 /// its original modification time. `no-cache` always asks the server, so an
 /// unchanged asset costs a 304. A custom [bundle] is read as is.
-Future<ByteData> loadGeneratedAsset(String key, {AssetBundle? bundle}) async {
-  if (bundle != null && !identical(bundle, rootBundle)) return bundle.load(key);
+Future<ByteData> loadGeneratedAsset(String key, {AssetSource? bundle}) async {
+  if (bundle != null && !identical(bundle, defaultAssetSource))
+    return bundle.load(key);
   // Encoded the way the framework encodes a key before the engine encodes it
   // again into a URL.
-  final url = ui_web.assetManager.getAssetUrl(
-    Uri(path: Uri.encodeFull(key)).path,
-  );
+  final url = generatedAssetUrlResolver(key);
   final response = await web.window
       .fetch(url.toJS, web.RequestInit(cache: 'no-cache'))
       .toDart;
   if (!response.ok) {
-    throw FlutterError(
-      'Unable to load asset: "$key" (HTTP ${response.status}).',
-    );
+    throw AssetNotFoundException(key, 'HTTP ${response.status}');
   }
   final buffer = await response.arrayBuffer().toDart;
   return ByteData.view(buffer.toDart);
@@ -36,9 +38,9 @@ Future<ByteData> loadGeneratedAsset(String key, {AssetBundle? bundle}) async {
 /// [loadGeneratedAsset].
 Future<String> loadGeneratedAssetString(
   String key, {
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
-  if (bundle != null && !identical(bundle, rootBundle)) {
+  if (bundle != null && !identical(bundle, defaultAssetSource)) {
     return bundle.loadString(key);
   }
   final data = await loadGeneratedAsset(key);

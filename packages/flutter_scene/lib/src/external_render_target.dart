@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/external_targets.dart' as targets;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
@@ -38,7 +38,7 @@ class ExternalRenderTarget {
   /// Allocates a color target of [width] by [height] pixels this package's
   /// backend owns, for a caller that has nowhere else to render (an emulated
   /// XR layer without a framebuffer, a capture). It is shader-readable, so
-  /// `color.asImage()` draws it onto a canvas afterwards.
+  /// `color.asHostImage()` draws it onto a canvas afterwards.
   ExternalRenderTarget.allocate({
     required int width,
     required int height,
@@ -111,7 +111,7 @@ class ExternalRenderTarget {
   /// exposure or tone mapping, the way a widget behind a `SceneView` does.
   /// An opaque color makes every pixel of the target opaque, which a runtime
   /// that reads alpha as coverage needs when the scene has no skybox.
-  ui.Color? backgroundColor;
+  Rgba? backgroundColor;
 
   /// The target's width in pixels.
   int get width => color.width;

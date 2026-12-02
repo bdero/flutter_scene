@@ -10,7 +10,7 @@
 /// GPU-bound.
 library;
 
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:flutter_scene/src/animation.dart' show Animation;
 import 'package:flutter_scene/src/components/component.dart';
@@ -33,7 +33,7 @@ Future<SceneDiff> reloadScene(
   SceneDocument oldDocument,
   SceneDocument newDocument, {
   FsceneComponentRegistry? registry,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   ResourceRealizer? resources,
 }) async {
   final diff = diffScene(oldDocument, newDocument);

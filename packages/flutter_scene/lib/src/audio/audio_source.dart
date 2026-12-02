@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/audio/audio_attenuation.dart';
 import 'package:flutter_scene/src/audio/audio_engine.dart';
 import 'package:flutter_scene/src/audio/velocity_tracker.dart';

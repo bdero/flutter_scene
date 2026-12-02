@@ -120,6 +120,11 @@
 * Direct and indirect Charlie sheen are energy-conserving, and render-graph passes batch command buffers with scope-aliased transients and automatic pre-flush hooks.
 * WebGPU coalesces queue submissions, raises storage/buffer size limits to adapter max, skips CPU shadows on `StorageBuffer`, pools readback staging buffers, and defers resource destruction until after `queue.submit`.
 * BREAKING: `Texture`, `Shader`, and `ShaderLibrary` in `package:flutter_scene/gpu.dart` are the engine's own classes on every platform, where native re-exported `package:flutter_gpu`'s. `adoptBackendTexture` wraps a Flutter GPU texture for the engine and `backendTextureOf` hands it back.
+* BREAKING: The engine's API takes its own value types in place of `dart:ui`'s, so it can run without Flutter. `Size2D`, `Rect2D`, `Rgba`, and `SamplingQuality` replace `Size`, `Rect`, `Color`, and `FilterQuality`, and a 2D point is a `Vector2`. `toSize2D()`, `toRect2D()`, `toRgba()`, `toVector2()`, and their inverses convert.
+* BREAKING: Loaders take an `AssetSource` where they took an `AssetBundle`, and `bundle.assetSource` wraps one.
+* BREAKING: Engine notifiers are `SceneListenable` and `SceneValueListenable`, not Flutter's `Listenable`. `.listenable` and `.valueListenable` adapt one for a `ListenableBuilder`.
+* BREAKING: `Texture.asImage()` and the canvas forms of `Scene.render`, `renderViews`, and `renderViewGroups` are extensions, in scope with `package:flutter_scene/scene.dart`. `Scene.presentView`, `presentViews`, and `presentViewGroups` draw through a `ViewPresenter`.
+* Flutter installs itself as the engine's host at startup. `FlutterScene.ensureInitialized()` does it where that has not run, such as a test or a background isolate.
 
 ## 0.24.6
 

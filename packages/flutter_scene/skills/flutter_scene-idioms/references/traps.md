@@ -414,7 +414,7 @@ runtime on the device, not at build).
 
 ## 27. `RenderView.viewport` with a `target` set
 
-**Mistake.** `RenderView(camera: cam, target: myRenderTexture, viewport: Rect.fromLTWH(0, 0, 0.5, 1))`
+**Mistake.** `RenderView(camera: cam, target: myRenderTexture, viewport: Rect2D.fromLTWH(0, 0, 0.5, 1))`
 expecting a half-width render into the texture.
 
 **Symptom.** The view fills the entire render texture; the passed `viewport` is ignored. Reads as

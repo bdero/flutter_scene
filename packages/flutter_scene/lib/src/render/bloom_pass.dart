@@ -1,7 +1,8 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
@@ -93,7 +94,7 @@ const gpu.PixelFormat _hdrFormat = gpu.PixelFormat.r16g16b16a16Float;
 /// [reference] get the same render pixels per mip texel, so the same glow
 /// spreads alike in each.
 @visibleForTesting
-ui.Size bloomBaseSize(ui.Size dimension, {double? reference}) {
+Size2D bloomBaseSize(Size2D dimension, {double? reference}) {
   var width = dimension.width / 2.0;
   var height = dimension.height / 2.0;
   final larger =
@@ -103,7 +104,7 @@ ui.Size bloomBaseSize(ui.Size dimension, {double? reference}) {
     width *= scale;
     height *= scale;
   }
-  return ui.Size(width, height);
+  return Size2D(width, height);
 }
 
 /// Builds the bloom texture: a soft-knee threshold of the HDR scene color
@@ -114,11 +115,11 @@ ui.Size bloomBaseSize(ui.Size dimension, {double? reference}) {
 /// Each step is its own full-screen pass, so the chain needs no compute
 /// shaders or mipmap generation and runs on the WebGL2 backend.
 class BloomPass extends RenderGraphPass {
-  BloomPass({required ui.Size dimensions, required BloomSettings settings})
+  BloomPass({required Size2D dimensions, required BloomSettings settings})
     : _dimensions = dimensions,
       _settings = settings;
 
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final BloomSettings _settings;
 
   static final gpu.Shader _vertexShader =
@@ -162,7 +163,7 @@ class BloomPass extends RenderGraphPass {
     // stays stable across device pixel ratios.
     final base = bloomBaseSize(_dimensions, reference: _settings.referenceSize);
     final down = <gpu.Texture>[];
-    final sizes = <ui.Size>[];
+    final sizes = <Size2D>[];
     var width = base.width.floor();
     var height = base.height.floor();
     for (var i = 0; i < _settings.levels.clamp(3, _kMipCount); i++) {
@@ -178,7 +179,7 @@ class BloomPass extends RenderGraphPass {
           ),
         ),
       );
-      sizes.add(ui.Size(width.toDouble(), height.toDouble()));
+      sizes.add(Size2D(width.toDouble(), height.toDouble()));
       width = halfResolutionDimension(width);
       height = halfResolutionDimension(height);
     }
@@ -294,7 +295,7 @@ class BloomPass extends RenderGraphPass {
     required gpu.Texture source,
     required gpu.Texture base,
     required gpu.Texture target,
-    required ui.Size targetSize,
+    required Size2D targetSize,
   }) {
     final flare = _settings.lensFlare;
     final renderPass = commandBuffer.createRenderPass(
@@ -339,7 +340,7 @@ class BloomPass extends RenderGraphPass {
     gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
-    ui.Size targetSize,
+    Size2D targetSize,
   ) {
     final scale = bloomPrefilterScale(
       math.max(
@@ -391,7 +392,7 @@ class BloomPass extends RenderGraphPass {
     gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
-    ui.Size targetSize, {
+    Size2D targetSize, {
     required bool threshold,
   }) {
     final renderPass = commandBuffer.createRenderPass(
@@ -428,7 +429,7 @@ class BloomPass extends RenderGraphPass {
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer, {
     required gpu.Texture source,
-    required ui.Size sourceSize,
+    required Size2D sourceSize,
     required gpu.Texture target,
   }) {
     final renderPass = commandBuffer.createRenderPass(
@@ -462,7 +463,7 @@ class BloomPass extends RenderGraphPass {
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer, {
     required gpu.Texture source,
-    required ui.Size sourceSize,
+    required Size2D sourceSize,
     required gpu.Texture base,
     required gpu.Texture target,
     required ({double source, double base}) weights,

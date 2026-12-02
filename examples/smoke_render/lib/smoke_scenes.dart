@@ -1232,12 +1232,12 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           RenderView(
             camera: eyes.left,
             externalTarget: target,
-            viewport: _leftHalf,
+            viewport: _leftHalf.toRect2D(),
           ),
           RenderView(
             camera: eyes.right,
             externalTarget: target,
-            viewport: _rightHalf,
+            viewport: _rightHalf.toRect2D(),
           ),
         ],
       );

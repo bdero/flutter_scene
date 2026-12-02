@@ -1,3 +1,4 @@
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
@@ -17,7 +18,7 @@ void main() {
       HotReloadCoordinator.instance.registerEnvironment(
         anchor,
         assetKey: key,
-        bundle: bundle,
+        bundle: bundle.assetSource,
         onReload: () async => reloads++,
       );
 
@@ -50,13 +51,13 @@ void main() {
         HotReloadCoordinator.instance.registerEnvironment(
           anchor,
           assetKey: key,
-          bundle: bundle,
+          bundle: bundle.assetSource,
           onReload: () async => first++,
         );
         HotReloadCoordinator.instance.registerEnvironment(
           anchor,
           assetKey: key,
-          bundle: bundle,
+          bundle: bundle.assetSource,
           onReload: () async => second++,
         );
 
@@ -85,13 +86,13 @@ void main() {
         HotReloadCoordinator.instance.registerEnvironment(
           anchor,
           assetKey: key,
-          bundle: bundle,
+          bundle: bundle.assetSource,
           onReload: () async {
             reloads++;
             HotReloadCoordinator.instance.registerEnvironment(
               anchor,
               assetKey: key,
-              bundle: bundle,
+              bundle: bundle.assetSource,
               onReload: () async => reloads++,
             );
           },

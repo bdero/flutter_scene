@@ -1,13 +1,12 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint, internal, kDebugMode;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/color_conversion.dart';
 import 'package:flutter_scene/src/fog.dart';
 import 'package:flutter_scene/src/generated_assets/lighting_features.dart';
 import 'package:flutter_scene/src/material/environment.dart';
@@ -168,11 +167,11 @@ class HemisphereLight {
   /// Skyward axis in world space (need not be unit length; defaults to `+Y`).
   Vector3 direction;
 
-  /// Sets [skyColor] from an sRGB Flutter [ui.Color].
-  void setSkyColor(ui.Color value) => skyColor = value.toLinearRgb();
+  /// Sets [skyColor] from an sRGB Flutter [Rgba].
+  void setSkyColor(Rgba value) => skyColor = value.toLinearRgb();
 
-  /// Sets [groundColor] from an sRGB Flutter [ui.Color].
-  void setGroundColor(ui.Color value) => groundColor = value.toLinearRgb();
+  /// Sets [groundColor] from an sRGB Flutter [Rgba].
+  void setGroundColor(Rgba value) => groundColor = value.toLinearRgb();
 
   /// Evaluates the exact linear Lambertian diffuse radiance `E(N) / pi` for
   /// surface normal [normal].
@@ -303,9 +302,9 @@ class DirectionalLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB. The color
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB. The color
   /// sets hue only; brightness comes from [intensity].
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color].
   double intensity;
@@ -547,7 +546,7 @@ class DirectionalLight {
     // bound to its view ignores it.
     final projection = ProjectionParams.of(
       camera.projection,
-      ui.Size(aspectRatio, 1.0),
+      Size2D(aspectRatio, 1.0),
     );
     final orthographic = projection.orthographic;
     final count = shadowCascadeCount.clamp(1, 4);
@@ -821,9 +820,9 @@ class PointLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB. The color
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB. The color
   /// sets hue only; brightness comes from [intensity].
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color]; the radiance at unit distance.
   double intensity;
@@ -987,9 +986,9 @@ class RectAreaLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB. The color
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB. The color
   /// sets hue only; brightness comes from [intensity].
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color]; the emitted radiance of the
   /// panel's surface. The received light also grows with the panel's area.
@@ -1038,8 +1037,8 @@ class SphereAreaLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB.
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB.
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color].
   double intensity;
@@ -1078,8 +1077,8 @@ class TubeAreaLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB.
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB.
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color].
   double intensity;
@@ -1149,9 +1148,9 @@ class SpotLight {
   /// [setColor].
   Vector3 color;
 
-  /// Sets [color] from a Flutter [ui.Color], decoding it from sRGB. The color
+  /// Sets [color] from a Flutter [Rgba], decoding it from sRGB. The color
   /// sets hue only; brightness comes from [intensity].
-  void setColor(ui.Color value) => color = value.toLinearRgb();
+  void setColor(Rgba value) => color = value.toLinearRgb();
 
   /// Scalar multiplier applied to [color]; the radiance at unit distance.
   double intensity;
@@ -1519,7 +1518,7 @@ class Lighting {
     this.ssaoBentNormals = false,
     this.ssaoContactShadows = false,
     this.ssaoIndirectLight = false,
-    this.viewportSize = ui.Size.zero,
+    this.viewportSize = Size2D.zero,
     this.fog,
     this.sceneDepthLinear,
     this.filteredSceneColor,
@@ -1716,7 +1715,7 @@ class Lighting {
   /// occlusion texture's UV and into the screen UV a material samples its
   /// scene inputs at. Always the pass dimensions, independent of whether
   /// occlusion is on.
-  final ui.Size viewportSize;
+  final Size2D viewportSize;
 
   /// The opaque geometry's linear (planar view-space) depth texture for
   /// materials that declare `RenderInput.depth` in `Material.sceneInputs`

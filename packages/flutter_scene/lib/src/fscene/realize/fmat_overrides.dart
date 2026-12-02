@@ -2,9 +2,8 @@
 /// sky's typed parameters.
 library;
 
-import 'dart:ui' show Color;
-
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene/scene.dart';
@@ -42,10 +41,7 @@ void applyFmatParameterOverrides(
         case Vec4Value(:final value):
           parameters.setVec4(name, value);
         case ColorValue(:final r, :final g, :final b, :final a):
-          parameters.setColor(
-            name,
-            Color.from(alpha: a, red: r, green: g, blue: b),
-          );
+          parameters.setColor(name, Rgba(r, g, b, a));
         case Matrix4Value(:final value):
           parameters.setMat4(name, value);
         case ResourceRefValue(:final id):
@@ -95,7 +91,7 @@ Map<String, PropertyValue> serializeFmatParameterOverrides(
         properties[name] = Vec4Value(v.clone());
       case Matrix4 v:
         properties[name] = Matrix4Value(v.clone());
-      case Color c:
+      case Rgba c:
         properties[name] = ColorValue(c.r, c.g, c.b, c.a);
       case gpu.Texture t:
         final id = resolveTexture?.call(t);

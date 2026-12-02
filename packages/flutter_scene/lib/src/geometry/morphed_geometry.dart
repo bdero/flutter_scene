@@ -18,7 +18,7 @@ library;
 import 'dart:math' show max, min, sqrt;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart';
 import 'package:flutter_scene/src/geometry/morph_targets.dart';
 import 'package:flutter_scene/src/geometry/vertex_layout.dart';

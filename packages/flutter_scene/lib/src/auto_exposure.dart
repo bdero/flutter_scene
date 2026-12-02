@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 
 /// The mid-gray scene luminance the meter drives the image toward, before
 /// the scene's base exposure is applied.

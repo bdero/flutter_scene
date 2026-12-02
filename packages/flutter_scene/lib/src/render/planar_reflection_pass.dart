@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/frame_transients.dart';
@@ -70,7 +70,7 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
     required TransientTexturePool pool,
     required Object groupKey,
     required int layerMask,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     int mipCount = 1,
   }) : _scenePass = scenePass,
        _output = output,
@@ -85,7 +85,7 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
   final TransientTexturePool _pool;
   final Object _groupKey;
   final int _layerMask;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final int _mipCount;
 
   /// Number of mip levels populated on [output] (`1` for a sharp mirror).
@@ -103,7 +103,7 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
 
   /// The capture resolution in pixels.
   @visibleForTesting
-  ui.Size get dimensions => _dimensions;
+  Size2D get dimensions => _dimensions;
 
   /// The texture the capture renders into (the texture mirror materials
   /// sample this frame).

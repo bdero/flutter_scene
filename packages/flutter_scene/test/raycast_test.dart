@@ -280,8 +280,8 @@ void main() {
         target: Vector3(1, 2, -7),
       );
       final ray = camera.screenPointToRay(
-        const Offset(200, 150),
-        const Size(400, 300),
+        Vector2(200, 150),
+        const Size2D(400, 300),
       );
       final direction = ray.direction.normalized();
       expect(direction.dot(Vector3(0, 0, -1)), closeTo(1.0, 1e-4));
@@ -299,7 +299,7 @@ void main() {
 
       // Project the point to screen space the way the renderer does.
       final clip =
-          camera.getViewTransform(viewSize) *
+          camera.getViewTransform(viewSize.toSize2D()) *
                   Vector4(world.x, world.y, world.z, 1)
               as Vector4;
       final screen = Offset(
@@ -308,7 +308,10 @@ void main() {
       );
 
       // The unprojected ray must pass through the original point.
-      final ray = camera.screenPointToRay(screen, viewSize);
+      final ray = camera.screenPointToRay(
+        screen.toVector2(),
+        viewSize.toSize2D(),
+      );
       final direction = ray.direction.normalized();
       final toPoint = world - ray.origin;
       final along = toPoint.dot(direction);

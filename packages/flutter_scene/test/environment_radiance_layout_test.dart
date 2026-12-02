@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart' show HostPlatform;
 import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,7 +7,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: false,
-        targetPlatform: TargetPlatform.android,
+        targetPlatform: HostPlatform.android,
         backendSupportsMips: true,
         platformMipSamplingWorks: null,
       ),
@@ -16,7 +16,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: false,
-        targetPlatform: TargetPlatform.android,
+        targetPlatform: HostPlatform.android,
         backendSupportsMips: true,
         platformMipSamplingWorks: false,
       ),
@@ -28,7 +28,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: false,
-        targetPlatform: TargetPlatform.android,
+        targetPlatform: HostPlatform.android,
         backendSupportsMips: true,
         platformMipSamplingWorks: true,
       ),
@@ -40,7 +40,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: true,
-        targetPlatform: TargetPlatform.android,
+        targetPlatform: HostPlatform.android,
         backendSupportsMips: true,
         platformMipSamplingWorks: null,
       ),
@@ -49,7 +49,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: false,
-        targetPlatform: TargetPlatform.macOS,
+        targetPlatform: HostPlatform.macOS,
         backendSupportsMips: true,
         platformMipSamplingWorks: null,
       ),
@@ -61,7 +61,7 @@ void main() {
     expect(
       EnvironmentMap.shouldUseMipRadianceLayout(
         isWeb: false,
-        targetPlatform: TargetPlatform.macOS,
+        targetPlatform: HostPlatform.macOS,
         backendSupportsMips: false,
         platformMipSamplingWorks: true,
       ),

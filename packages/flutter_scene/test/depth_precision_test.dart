@@ -175,7 +175,7 @@ void main() {
     test('pixel depth slope is the depth constant over the focal length', () {
       final reversed = buildRasterProjectionMatrix(
         PerspectiveProjection(fovRadiansY: math.pi / 2, near: 0.5, far: 400),
-        const ui.Size(1600, 900),
+        const Size2D(1600, 900),
         reversed: true,
       )!;
       // A 90 degree view 900 pixels tall has a 450 pixel focal length, and
@@ -190,7 +190,7 @@ void main() {
           near: 0,
           far: 100,
         ),
-        const ui.Size(1600, 900),
+        const Size2D(1600, 900),
         reversed: false,
       )!;
       // 10 units over 900 pixels, with depth 1/100 per unit.
@@ -214,14 +214,14 @@ void main() {
       final projection = PerspectiveProjection(near: 0.5, far: 400);
       final reversed = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: true,
       )!;
       expect(_ndcDepth(reversed, 0.5), closeTo(1.0, 1e-6));
       expect(_ndcDepth(reversed, 400), closeTo(0.0, 1e-6));
       final standard = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: false,
       )!;
       expect(_ndcDepth(standard, 0.5), closeTo(0.0, 1e-6));
@@ -239,7 +239,7 @@ void main() {
       );
       final reversed = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: true,
       )!;
       expect(_ndcDepth(reversed, 0.25), closeTo(1.0, 1e-6));
@@ -256,7 +256,7 @@ void main() {
       final projection = PerspectiveProjection(near: 0.1, far: 100);
       final fitted = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: false,
         near: 2.0,
       )!;
@@ -264,7 +264,7 @@ void main() {
       // A fit below the authored plane never lowers it.
       final kept = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: false,
         near: 0.01,
       )!;
@@ -275,7 +275,7 @@ void main() {
       final projection = OrthographicProjection(near: -10, far: 90);
       final reversed = buildRasterProjectionMatrix(
         projection,
-        size,
+        size.toSize2D(),
         reversed: true,
       )!;
       expect(_ndcDepth(reversed, -10), closeTo(1.0, 1e-6));
@@ -304,7 +304,7 @@ void main() {
         fovNear: 0.1,
         fovFar: double.infinity,
       );
-      final frustum = cullingFrustumOf(camera, size);
+      final frustum = cullingFrustumOf(camera, size.toSize2D());
       for (final plane in [
         frustum.plane0,
         frustum.plane1,
@@ -473,7 +473,7 @@ void main() {
         fovNear: 0.1,
         fovFar: 1000,
       );
-      final frustum = cullingFrustumOf(camera, const ui.Size(800, 600));
+      final frustum = cullingFrustumOf(camera, const Size2D(800, 600));
       final bound = item.depthLowerBound(frustum, eye, forward, 0.7, 1e9);
       // Far beyond the 9.5 m to the aggregate box.
       expect(bound, greaterThan(50));
@@ -503,7 +503,7 @@ void main() {
         fovFar: 1000,
       );
       const size = ui.Size(1000, 600);
-      final frustum = cullingFrustumOf(camera, size);
+      final frustum = cullingFrustumOf(camera, size.toSize2D());
       const cosHalf = 0.6;
       double boundOf(RenderItem item) {
         final b = item.worldBounds!;
@@ -679,7 +679,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
       for (final reversed in [false, true]) {
         final matrix = buildRasterProjectionMatrix(
           projection,
-          const ui.Size(800, 600),
+          const Size2D(800, 600),
           reversed: reversed,
         )!;
         final perturbed = perturbDepthRow(matrix, 0.03, reversed: reversed);
@@ -805,7 +805,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
             nodeA: node,
             nodeB: Node(name: 'paint'),
             pixelCount: 120,
-            bounds: const ui.Rect.fromLTRB(0.1, 0.2, 0.3, 0.4),
+            bounds: const Rect2D.fromLTRB(0.1, 0.2, 0.3, 0.4),
             distance: 42,
           ),
         ],

@@ -3,7 +3,6 @@
 // code generation (runs on VM and web without a GPU context).
 
 import 'dart:math' as math;
-import 'dart:ui' show Color;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
@@ -84,8 +83,8 @@ void main() {
 
     test('setSkyColor and setGroundColor decode sRGB to linear', () {
       final light = HemisphereLight()
-        ..setSkyColor(const Color(0xFFFFFFFF))
-        ..setGroundColor(const Color(0xFF000000));
+        ..setSkyColor(const Rgba.fromArgb32(0xFFFFFFFF))
+        ..setGroundColor(const Rgba.fromArgb32(0xFF000000));
       expect(light.skyColor.x, closeTo(1.0, 1e-5));
       expect(light.groundColor.x, closeTo(0.0, 1e-5));
     });

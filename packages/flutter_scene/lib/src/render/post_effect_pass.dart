@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 
@@ -23,7 +23,7 @@ class PostEffectPass extends RenderGraphPass {
     required String inputKey,
     required String outputKey,
     required gpu.Texture output,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required double time,
   }) : _effect = effect,
        _inputKey = inputKey,
@@ -36,7 +36,7 @@ class PostEffectPass extends RenderGraphPass {
   final String _inputKey;
   final String _outputKey;
   final gpu.Texture _output;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final double _time;
 
   static final gpu.Shader _vertexShader =

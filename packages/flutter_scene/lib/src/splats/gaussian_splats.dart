@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -91,7 +92,7 @@ class GaussianSplats {
     required SplatColorSpace colorSpace,
     required bool mirrorZ,
   }) async {
-    final bytes = await rootBundle.load(assetPath);
+    final bytes = await defaultAssetSource.load(assetPath);
     return _decode(
       bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
       format:

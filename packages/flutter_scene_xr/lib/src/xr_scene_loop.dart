@@ -119,7 +119,7 @@ class XrSceneLoop {
     final background = backgroundColor;
     if (background != null) {
       for (final view in views) {
-        view.externalTarget?.backgroundColor = background;
+        view.externalTarget?.backgroundColor = background.toRgba();
       }
     }
     final completion = scene.renderViewsToTargets(

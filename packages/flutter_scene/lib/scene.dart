@@ -131,7 +131,8 @@ export 'src/ambient_occlusion.dart'
         AmbientOcclusionSettings,
         SpecularAmbientOcclusionMode;
 export 'src/auto_exposure.dart' show AutoExposureSettings;
-export 'src/color_conversion.dart' show ColorToLinear;
+export 'src/flutter/color_conversion.dart'
+    show ColorToLinear, ColorToRgba, RgbaToColor;
 export 'src/coplanar_overlaps.dart' show CoplanarOverlap;
 export 'src/depth_conflicts.dart' show DepthConflict, DepthConflictReport;
 export 'src/depth_of_field.dart' show DepthOfField, DepthOfFieldQuality;
@@ -156,12 +157,36 @@ export 'src/screen_distortion.dart'
     show DistortionPulse, ScreenDistortionSettings;
 export 'src/screen_space_reflections.dart'
     show ScreenSpaceReflectionsSettings, SsrDebugView;
-export 'src/asset_helpers.dart'
+export 'src/asset_helpers.dart' show gpuTextureFromAsset;
+export 'src/base/assets.dart' show AssetNotFoundException, AssetSource;
+export 'src/base/geometry.dart' show Rect2D, Rgba, SamplingQuality, Size2D;
+export 'src/base/listenable.dart'
     show
-        gpuTextureFromAsset,
-        gpuTextureFromImage,
-        imageFromAsset,
-        imageFromBytes;
+        SceneListenable,
+        SceneNotifier,
+        SceneValueListenable,
+        SceneValueNotifier;
+export 'src/flutter/asset_bundle_source.dart'
+    show AssetBundleForScene, AssetBundleSource;
+export 'src/flutter/canvas_presenter.dart'
+    show CanvasViewPresenter, SceneCanvasRendering;
+export 'src/flutter/flutter_host.dart' show FlutterScene;
+export 'src/flutter/geometry_conversions.dart'
+    show
+        FilterQualityToSamplingQuality,
+        OffsetToVector2,
+        Rect2DToRect,
+        RectToRect2D,
+        SamplingQualityToFilterQuality,
+        Size2DToSize,
+        SizeToSize2D,
+        Vector2ToOffset;
+export 'src/flutter/texture_images.dart' show ImageSurfaceImage, TextureAsImage;
+export 'src/flutter/listenables.dart'
+    show SceneListenableForFlutter, SceneValueListenableForFlutter;
+export 'src/render/view_presenter.dart' show ViewPresenter;
+export 'src/flutter/image_helpers.dart'
+    show gpuTextureFromImage, imageFromAsset, imageFromBytes;
 export 'src/camera.dart'
     show
         Camera,

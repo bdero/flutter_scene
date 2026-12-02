@@ -3,6 +3,7 @@
 // Also covers expandPolyline, the CPU strip expansion the trail ribbon
 // uses. All of it is pure, so it runs without a GPU context.
 
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -39,7 +40,7 @@ void main() {
     position: Vector3(0, 0, 5),
     target: Vector3(0, 0, 0),
   );
-  final viewProjection = camera.getViewTransform(size);
+  final viewProjection = camera.getViewTransform(size.toSize2D());
 
   group('PolylineGeometry construction', () {
     test('rejects fewer than two points', () {
@@ -88,7 +89,7 @@ void main() {
       drawEnd: 1.0,
       viewProjection: viewProjection,
       cameraPosition: camera.position,
-      viewportSize: size,
+      viewportSize: size.toSize2D(),
     );
 
     test('emits two vertices per point', () {
@@ -132,7 +133,7 @@ void main() {
         drawEnd: 1.0,
         viewProjection: viewProjection,
         cameraPosition: camera.position,
-        viewportSize: size,
+        viewportSize: size.toSize2D(),
       );
       for (var i = 0; i < points.length; i++) {
         final left = _toScreen(
@@ -160,7 +161,7 @@ void main() {
             drawEnd: 1.0,
             viewProjection: viewProjection,
             cameraPosition: camera.position,
-            viewportSize: size,
+            viewportSize: size.toSize2D(),
           );
       double pixelWidth(Float32List positions) {
         final left = _toScreen(viewProjection, _vertex(positions, 0), size);
@@ -302,7 +303,7 @@ void main() {
       drawEnd: drawEnd,
       viewProjection: viewProjection,
       cameraPosition: camera.position,
-      viewportSize: size,
+      viewportSize: size.toSize2D(),
     );
 
     double pairWidth(Float32List positions, int point) => _vertex(
@@ -348,7 +349,7 @@ void main() {
         drawEnd: 1.0,
         viewProjection: viewProjection,
         cameraPosition: camera.position,
-        viewportSize: size,
+        viewportSize: size.toSize2D(),
       );
     }
 
@@ -409,7 +410,7 @@ void main() {
         drawEnd: 1.0,
         viewProjection: viewProjection,
         cameraPosition: camera.position,
-        viewportSize: size,
+        viewportSize: size.toSize2D(),
       );
       // The strip is 3 points (6 vertices) plus a 17-vertex disk each.
       expect(expanded.positions, hasLength((3 * 2 + 3 * 17) * 3));

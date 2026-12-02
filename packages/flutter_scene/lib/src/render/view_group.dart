@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -23,7 +23,7 @@ const double _kCornerFar = 1.0e4;
 /// left plane, the right eye's right plane). A slot no candidate satisfies,
 /// which happens when the views' orientations differ a lot, culls nothing on
 /// that side, so the result is always conservative.
-Frustum combinedCullingFrustum(List<Camera> cameras, List<ui.Size> sizes) {
+Frustum combinedCullingFrustum(List<Camera> cameras, List<Size2D> sizes) {
   assert(cameras.length == sizes.length && cameras.isNotEmpty);
   if (cameras.length == 1) return cullingFrustumOf(cameras[0], sizes[0]);
 
@@ -98,7 +98,7 @@ Frustum combinedCullingFrustum(List<Camera> cameras, List<ui.Size> sizes) {
 /// behind the eyes, and its clip planes move back by the same amount. Each
 /// vertical edge takes the steepest slope any eye's far corner needs from
 /// that apex, so nothing an eye sees falls outside it.
-Camera? combinedViewCamera(List<Camera> cameras, List<ui.Size> sizes) {
+Camera? combinedViewCamera(List<Camera> cameras, List<Size2D> sizes) {
   assert(cameras.length == sizes.length && cameras.isNotEmpty);
   if (cameras.length == 1) return cameras[0];
   final first = cameras[0];

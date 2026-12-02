@@ -1,8 +1,7 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import '../asset_helpers.dart';
 import '../gpu/gpu.dart' as gpu;
@@ -238,7 +237,7 @@ class Texture2D implements TextureSource {
   /// only agree where alpha is 1. Backends that cannot wrap the image (the web)
   /// read it back regardless.
   static Future<Texture2D> fromImage(
-    ui.Image image, {
+    gpu.HostImage image, {
     TextureContent content = TextureContent.color,
     TextureSampling sampling = const TextureSampling(),
     bool opaque = false,
@@ -254,15 +253,15 @@ class Texture2D implements TextureSource {
         return Texture2D._(wrapped, sampling.toSamplerOptions());
       }
     }
-    final bytes = await image.toByteData(
-      format: ui.ImageByteFormat.rawStraightRgba,
+    final bytes = await gpu.gpuHost.readImage(
+      image,
+      format: gpu.HostImageFormat.rawStraightRgba,
     );
     if (bytes == null) {
       throw Exception('Failed to read RGBA data from image.');
     }
     final pixels = bytes.buffer.asUint8List();
-    final width = image.width;
-    final height = image.height;
+    final (width, height) = gpu.gpuHost.imageSize(image);
     final levels = sampling.mipmaps && mipChainsAreSampled
         ? await generateMipChainAsync(pixels, width, height, content)
         : <MipLevel>[MipLevel(width, height, pixels)];
@@ -303,7 +302,7 @@ class Texture2D implements TextureSource {
     try {
       return await fromImage(image, content: content, sampling: sampling);
     } finally {
-      image.dispose();
+      gpu.gpuHost.disposeImage(image);
     }
   }
 
@@ -313,7 +312,7 @@ class Texture2D implements TextureSource {
     String assetPath, {
     TextureContent content = TextureContent.color,
     TextureSampling sampling = const TextureSampling(),
-    AssetBundle? bundle,
+    AssetSource? bundle,
     int? maxSize,
   }) async => fromEncodedBytes(
     await bytesFromAsset(assetPath, bundle: bundle),

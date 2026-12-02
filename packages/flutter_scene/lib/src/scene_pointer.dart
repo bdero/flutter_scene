@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Offset, Size;
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
 import 'package:flutter_scene/src/node.dart';
@@ -100,7 +101,9 @@ class ScenePointer {
     Offset screenPosition, {
     required Camera camera,
     required Size viewSize,
-  }) => pointAlong(camera.screenPointToRay(screenPosition, viewSize));
+  }) => pointAlong(
+    camera.screenPointToRay(screenPosition.toVector2(), viewSize.toSize2D()),
+  );
 
   /// Points along [ray] (world space; direction need not be normalized).
   void pointAlong(Ray ray) {

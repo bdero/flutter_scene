@@ -1,8 +1,8 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
@@ -56,14 +56,14 @@ class SmaaSettings {
 class SmaaPass extends RenderGraphPass {
   SmaaPass({
     required gpu.Texture output,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     SmaaSettings? settings,
   }) : _output = output,
        _dimensions = dimensions,
        _settings = settings ?? SmaaSettings();
 
   final gpu.Texture _output;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final SmaaSettings _settings;
 
   static final gpu.Shader _vertexShader =
@@ -151,10 +151,10 @@ class SmaaPass extends RenderGraphPass {
     // The upload below is synchronous, and a lazy request can arrive before
     // the backend has its device.
     await gpu.initializeGpuBackend();
-    final area = await rootBundle.load(
+    final area = await defaultAssetSource.load(
       'packages/flutter_scene/assets/smaa_area.bin',
     );
-    final search = await rootBundle.load(
+    final search = await defaultAssetSource.load(
       'packages/flutter_scene/assets/smaa_search.bin',
     );
     // Expanded to rgba8: two-channel formats are not in the Flutter GPU

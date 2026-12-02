@@ -2,6 +2,7 @@
 // reflected camera's view matrix, and the oblique near-plane projection
 // (including the clip-bias sign). All headless; no GPU is involved.
 
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -31,7 +32,7 @@ void expectMatrix(Matrix4 actual, Matrix4 expected, {double epsilon = 1e-6}) {
 // Projects a world point through [camera] at [size], returning clip space.
 Vector4 projectPoint(Camera camera, ui.Size size, Vector3 point) {
   return camera
-      .getViewTransform(size)
+      .getViewTransform(size.toSize2D())
       .transform(Vector4(point.x, point.y, point.z, 1.0));
 }
 
@@ -195,7 +196,7 @@ void main() {
         plane: floor,
         clipBias: clipBias,
       );
-      return reflected.getViewTransform(size);
+      return reflected.getViewTransform(size.toSize2D());
     }
 
     test('keeps the x, y, and w rows of the base projection', () {

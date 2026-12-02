@@ -8,6 +8,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/widgets.dart';
 
+import 'package:flutter_scene/src/flutter/canvas_presenter.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
+import 'package:flutter_scene/src/flutter/listenables.dart';
 import 'package:flutter_scene/src/camera.dart';
 import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:flutter_scene/src/material/environment.dart';
@@ -1234,7 +1237,7 @@ class _SceneViewState extends State<SceneView>
       return builder(context, 0.0);
     }
     return ValueListenableBuilder<double>(
-      valueListenable: progress,
+      valueListenable: progress.valueListenable,
       builder: (context, value, _) => builder(context, value),
     );
   }
@@ -1340,7 +1343,7 @@ class _ScenePainter extends CustomPainter {
         for (final view in list) {
           if (view.target == null) {
             primary = view.camera;
-            area = _viewArea(size, view.viewport);
+            area = _viewArea(size, view.viewport?.toRect());
             break;
           }
         }
@@ -1354,7 +1357,7 @@ class _ScenePainter extends CustomPainter {
           scene.renderToPresenter(
             camera,
             dom.present,
-            viewport: Offset.zero & size,
+            viewport: (Offset.zero & size).toRect2D(),
             pixelRatio: pixelRatio,
           );
         } else {

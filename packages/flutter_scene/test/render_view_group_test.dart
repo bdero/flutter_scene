@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/render/view_group.dart';
@@ -23,7 +21,7 @@ import 'package:vector_math/vector_math.dart';
   return (left: eye(-ipd / 2), right: eye(ipd / 2));
 }
 
-const _size = ui.Size(100, 100);
+const _size = Size2D(100, 100);
 
 void main() {
   group('combinedCullingFrustum', () {

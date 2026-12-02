@@ -1,6 +1,6 @@
-import 'dart:ui' as ui;
-
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/render/viewport_camera.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
@@ -51,7 +51,7 @@ void encodeSkybox(
   double environmentIntensity,
   Matrix3? environmentTransform,
   Camera camera,
-  ui.Size dimensions, {
+  Size2D dimensions, {
   EnvironmentMap? environmentMapB,
   double environmentBlend = 0.0,
 }) {
@@ -124,7 +124,7 @@ void _bindFrameInfo(
   gpu.Shader vertexShader,
   Matrix3? environmentTransform,
   Camera camera,
-  ui.Size dimensions,
+  Size2D dimensions,
 ) {
   final inverseViewProjection = skyboxInverseViewProjection(camera, dimensions);
   bindSkyboxFrameInfo(
@@ -144,7 +144,7 @@ void _bindFrameInfo(
 /// inversion avoids subtracting two large float32 world positions in the
 /// vertex shader.
 @visibleForTesting
-Matrix4 skyboxInverseViewProjection(Camera camera, ui.Size dimensions) {
+Matrix4 skyboxInverseViewProjection(Camera camera, Size2D dimensions) {
   final viewRotation = camera.getViewMatrix().clone()
     ..setTranslationRaw(0.0, 0.0, 0.0);
   // The sky is at infinity, so a mirror's oblique near plane clips none of it.

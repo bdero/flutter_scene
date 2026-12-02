@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show internal;
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 
 /// Blend equation operator combining source and destination color or alpha.

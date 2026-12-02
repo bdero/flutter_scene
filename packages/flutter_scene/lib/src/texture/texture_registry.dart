@@ -3,8 +3,9 @@
 /// counterpart of `loadScene` / `loadFmatMaterial`).
 library;
 
-import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter/services.dart';
+import 'dart:typed_data';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import '../generated_assets/generated_asset_lookup.dart';
 import '../generated_assets/generated_assets.dart';
@@ -141,10 +142,10 @@ final class TextureRegistry {
   /// Loads the registry by scanning the asset manifest for texture data
   /// assets, then the generated tree's manifest for everything else.
   static Future<TextureRegistry> load({
-    AssetBundle? bundle,
+    AssetSource? bundle,
     Iterable<String>? assetKeys,
   }) async {
-    final assetBundle = bundle ?? rootBundle;
+    final assetBundle = bundle ?? defaultAssetSource;
     final keys = assetKeys ?? await _loadAssetManifestKeys(assetBundle);
     final entries = keys
         .map(TextureEntry.tryParse)
@@ -208,9 +209,8 @@ final class TextureRegistry {
     return matches.single.assetKey;
   }
 
-  static Future<List<String>> _loadAssetManifestKeys(AssetBundle bundle) async {
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    return manifest.listAssets();
+  static Future<List<String>> _loadAssetManifestKeys(AssetSource bundle) async {
+    return (await bundle.listKeys()) ?? const <String>[];
   }
 }
 
@@ -245,10 +245,10 @@ String _textureId(String sourcePath) {
 Future<TextureSource> loadTexture(
   String sourcePath, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   TextureSampling? sampling,
 }) async {
-  final assetBundle = bundle ?? rootBundle;
+  final assetBundle = bundle ?? defaultAssetSource;
   Future<Uint8List> loadBytes(String key) async {
     final data = await assetBundle.load(key);
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -330,7 +330,7 @@ void _rekeyCachedTexture(
 Future<bool> releaseTexture(
   String sourcePath, {
   String? package,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
   final registry = await TextureRegistry.load(bundle: bundle);
   final key = registry.resolveKey(sourcePath, package: package);

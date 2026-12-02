@@ -1,4 +1,4 @@
-/// Getting a WebGPU frame into Flutter as a `ui.Image`, synchronously.
+/// Getting a WebGPU frame into Flutter as a `HostImage`, synchronously.
 ///
 /// The same handoff the WebGL2 backend uses (`snapshotTextureSync` in
 /// `web/gpu_context.dart`), because `Scene.render` draws the frame inside a
@@ -8,10 +8,10 @@
 library;
 
 import 'dart:js_interop';
-import 'dart:ui' as ui;
-import 'dart:ui_web' as ui_web;
 
 import 'package:web/web.dart' as web;
+import '../api/_gpu.dart' show HostImage;
+import '../web/host_images.dart';
 
 import 'webgpu_device.dart';
 import 'webgpu_interop.dart';
@@ -69,8 +69,8 @@ final class WebGpuPresenter {
   }
 
   /// Clears a [width] by [height] frame to the given color and returns it as
-  /// a `ui.Image` without awaiting anything.
-  ui.Image clearToImageSync(
+  /// a `HostImage` without awaiting anything.
+  HostImage clearToImageSync(
     int width,
     int height, {
     required double r,
@@ -177,13 +177,13 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       );
 
   /// Copies [source], a single-level 2D view of a [width] by [height] color
-  /// texture, to a frame and returns it as a `ui.Image` without awaiting
+  /// texture, to a frame and returns it as a `HostImage` without awaiting
   /// anything.
   ///
   /// The bytes cross unchanged, rows top-down: an sRGB [source] is drawn
   /// through an sRGB view of the canvas so the decode on load is undone on
   /// store, and the canvas format's channel order is the canvas's concern.
-  ui.Image blitToImageSync(
+  HostImage blitToImageSync(
     GPUTextureView source,
     int width,
     int height, {
@@ -231,16 +231,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return _canvas.transferToImageBitmap();
   }
 
-  ui.Image _transferSync() => _wrapSync(_canvas.transferToImageBitmap());
+  HostImage _transferSync() => _wrapSync(_canvas.transferToImageBitmap());
 
-  ui.Image _wrapSync(web.ImageBitmap bitmap) {
-    final image = ui_web.createImageFromImageBitmap(bitmap as JSAny);
-    if (image is ui.Image) return image;
-    throw StateError(
-      'createImageFromImageBitmap returned a Future; the synchronous frame '
-      'path needs a ui.Image on this renderer.',
-    );
-  }
+  HostImage _wrapSync(web.ImageBitmap bitmap) =>
+      webHostImages.fromImageBitmap(bitmap);
 
   static JSObject _o(Map<String, Object?> fields) =>
       fields.jsify()! as JSObject;

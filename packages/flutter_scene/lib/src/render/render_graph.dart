@@ -1,9 +1,9 @@
 import 'dart:developer' as developer;
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/external_bytes.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/render/draw_recorder.dart';
@@ -152,7 +152,7 @@ class ObservedTexturePool extends TransientTexturePool {
 int halfResolutionDimension(int dimension) => math.max(1, dimension ~/ 2);
 
 /// [halfResolutionDimension] of each axis of [dimensions].
-ui.Size halfResolutionSize(ui.Size dimensions) => ui.Size(
+Size2D halfResolutionSize(Size2D dimensions) => Size2D(
   halfResolutionDimension(dimensions.width.floor()).toDouble(),
   halfResolutionDimension(dimensions.height.floor()).toDouble(),
 );

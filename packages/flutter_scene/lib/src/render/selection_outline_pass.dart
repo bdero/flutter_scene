@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:vector_math/vector_math.dart';
@@ -46,7 +46,7 @@ class SelectionMaskPass extends RenderGraphPass {
   SelectionMaskPass({
     required Camera camera,
     required RenderScene renderScene,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required gpu.PixelFormat colorFormat,
     int layerMask = kRenderLayerAll,
   }) : _camera = camera,
@@ -57,7 +57,7 @@ class SelectionMaskPass extends RenderGraphPass {
 
   final Camera _camera;
   final RenderScene _renderScene;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final gpu.PixelFormat _colorFormat;
   final int _layerMask;
 
@@ -111,14 +111,14 @@ class SelectionMaskPass extends RenderGraphPass {
 class SelectionOutlinePass extends RenderGraphPass {
   SelectionOutlinePass({
     required gpu.Texture output,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required double thickness,
   }) : _output = output,
        _dimensions = dimensions,
        _thickness = thickness;
 
   final gpu.Texture _output;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final double _thickness;
 
   static final gpu.Shader _vertexShader =

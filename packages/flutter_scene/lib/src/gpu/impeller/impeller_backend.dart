@@ -19,8 +19,8 @@ import '../shared/gpu_capabilities.dart';
 import '../shared/gpu_compute_limits.dart';
 import '../shared/shader_library_sources.dart';
 
-/// The native backend.
-GpuBackend createPlatformGpuBackend() => _ImpellerBackend();
+/// A backend that draws through Flutter GPU.
+GpuBackend createImpellerBackend() => _ImpellerBackend();
 
 // ---------------------------------------------------------------------------
 // Enum tables. Built by name, so an engine whose enum lacks a value this
@@ -452,7 +452,7 @@ final class ImpellerTexture extends Texture {
       raw.overwrite(sourceBytes, mipLevel: mipLevel, slice: slice);
 
   @override
-  ui.Image asImage() => raw.asImage();
+  ui.Image asHostImage() => raw.asImage();
 }
 
 /// A slot in a Flutter GPU shader.
@@ -900,15 +900,41 @@ final class _ImpellerGpuHost extends GpuHost {
   @override
   ui.Image textureToImage(Texture texture) => texture.raw.asImage();
 
+  @override
+  HostImage cloneImage(HostImage image) => (image as ui.Image).clone();
+
+  @override
+  void disposeImage(HostImage image) => (image as ui.Image).dispose();
+
+  @override
+  Future<ByteData?> readImage(
+    HostImage image, {
+    HostImageFormat format = HostImageFormat.rawRgba,
+  }) => (image as ui.Image).toByteData(
+    format: switch (format) {
+      HostImageFormat.rawRgba => ui.ImageByteFormat.rawRgba,
+      HostImageFormat.rawStraightRgba => ui.ImageByteFormat.rawStraightRgba,
+      HostImageFormat.png => ui.ImageByteFormat.png,
+    },
+  );
+
+  @override
+  (int, int) imageSize(HostImage image) {
+    final uiImage = image as ui.Image;
+    return (uiImage.width, uiImage.height);
+  }
+
   /// Null rather than throwing, because "this image cannot be wrapped" is a
   /// routine answer callers are expected to handle by reading back instead.
   /// Resolving the context is part of that, since asking for one where Impeller
   /// is disabled throws.
   @override
-  Texture? imageToTexture(ui.Image image) {
+  Texture? imageToTexture(HostImage image) {
     if (!_wrapsImages) return null;
     try {
-      return ImpellerTexture(fg.Texture.fromImage(fg.gpuContext, image));
+      return ImpellerTexture(
+        fg.Texture.fromImage(fg.gpuContext, image as ui.Image),
+      );
     } on Exception {
       // Deferred images from toImageSync have not rasterized yet, software
       // rendering produces no GPU texture at all, and a context is unavailable
@@ -972,9 +998,12 @@ final class _ImpellerBackend extends GpuBackend {
   GpuHost get host => _host;
 
   @override
-  Texture textureFromImage(GpuContext gpuContext, ui.Image image) =>
+  Texture textureFromImage(GpuContext gpuContext, HostImage image) =>
       ImpellerTexture(
-        fg.Texture.fromImage((gpuContext as ImpellerGpuContext).raw, image),
+        fg.Texture.fromImage(
+          (gpuContext as ImpellerGpuContext).raw,
+          image as ui.Image,
+        ),
       );
 
   @override
@@ -1054,7 +1083,7 @@ final class _ImpellerBackend extends GpuBackend {
   }) {
     throw UnimplementedError(
       'presentTextureAsImage is only implemented on web. On native, use '
-      'Texture.asImage().',
+      'Texture.asHostImage().',
     );
   }
 
@@ -1191,7 +1220,7 @@ final class _ImpellerBackend extends GpuBackend {
     }
   }
 
-  /// Readback runs through `Texture.asImage()` and `toByteData(rawRgba)`,
+  /// Readback runs through `Texture.asHostImage()` and `toByteData(rawRgba)`,
   /// which supports only 8-bit UNorm 2D formats at mip level 0 and slice 0.
   // TODO(flutter-gpu-buffer-readback): wire CommandBuffer.copyTextureToBuffer
   // and DeviceBuffer readback once package:flutter_gpu exposes host buffer
@@ -1257,7 +1286,7 @@ final class _ImpellerBackend extends GpuBackend {
     );
   }
 
-  /// Reads [texture] through `Texture.asImage()` and packs it tightly into
+  /// Reads [texture] through `Texture.asHostImage()` and packs it tightly into
   /// the texture's own [PixelFormat] byte layout, matching WebGPU.
   @override
   Future<Uint8List> readTextureAsync(
@@ -1280,15 +1309,15 @@ final class _ImpellerBackend extends GpuBackend {
         format != PixelFormat.r8g8UNormInt &&
         format != PixelFormat.a8UNormInt) {
       throw UnsupportedError(
-        'Native readTextureAsync via Texture.asImage() supports only 8-bit '
+        'Native readTextureAsync via Texture.asHostImage() supports only 8-bit '
         'UNorm formats (got $format).',
       );
     }
-    final image = texture.asImage();
+    final image = texture.raw.asImage();
     try {
       final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (data == null) {
-        throw StateError('Texture.asImage().toByteData() returned null.');
+        throw StateError('Texture.asHostImage().toByteData() returned null.');
       }
       final rgba = data.buffer.asUint8List(
         data.offsetInBytes,

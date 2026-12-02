@@ -3,8 +3,8 @@
 /// web compiles type-check, but never activates.
 library;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 
 import 'package:scene/scene.dart';
 
@@ -24,7 +24,7 @@ final class SceneSourceLoader {
   SceneSourceLoader._();
 
   String get root => throw UnsupportedError('source loading needs dart:io');
-  AssetBundle get bundle =>
+  AssetSource get bundle =>
       throw UnsupportedError('source loading needs dart:io');
   String? resolveScene(String sourcePath) =>
       throw UnsupportedError('source loading needs dart:io');

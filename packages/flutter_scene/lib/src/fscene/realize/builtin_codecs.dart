@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart' hide Sphere;
 
 import 'package:flutter_scene/src/camera.dart';
@@ -36,10 +36,15 @@ import 'package:flutter_scene/src/fscene/realize/declarative_codec.dart';
 import 'package:flutter_scene/src/fscene/realize/particle_emitter_codec.dart';
 import 'package:flutter_scene/src/fscene/realize/render_extras_codecs.dart';
 import 'package:flutter_scene/src/fscene/realize/resource_copy.dart';
-import 'package:flutter_scene/src/fscene/realize/ui_codecs.dart';
 import 'package:flutter_scene/src/fscene/realize/resource_origin.dart';
 import 'package:flutter_scene/src/light.dart';
 import 'package:flutter_scene/src/mesh.dart';
+
+/// Codecs for components only a host can build (a widget surface, a
+/// semantics node), which it adds at startup. They register after the
+/// rendering codecs and before the audio ones.
+final List<void Function(FsceneComponentRegistry registry)>
+hostComponentCodecRegistrars = [];
 
 /// Registers the component codecs the format ships with (mesh, directional
 /// light, camera) into [registry].
@@ -65,9 +70,11 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(SpotLightCodec())
     ..register(CameraCodec())
     ..register(EnvironmentVolumeCodec())
-    ..register(IrradianceVolumeCodec())
-    ..register(WidgetCodec())
-    ..register(SemanticsCodec())
+    ..register(IrradianceVolumeCodec());
+  for (final register in hostComponentCodecRegistrars) {
+    register(registry);
+  }
+  registry
     ..register(AudioSourceCodec())
     ..register(AudioListenerCodec())
     ..register(AudioEngineCodec());

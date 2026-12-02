@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -238,7 +238,7 @@ class PolylineGeometry extends Geometry {
 
   /// Does nothing. The line follows the rendering camera on its own.
   @Deprecated('The line follows the rendering camera on its own. Remove it.')
-  void updateForCamera(Camera camera, ui.Size viewportSize) {}
+  void updateForCamera(Camera camera, Size2D viewportSize) {}
 
   @override
   VertexLayoutDescriptor? get defaultVertexLayout => _kPolylineLayout;
@@ -491,7 +491,7 @@ Float32List polylineDrawRange(
   required double drawEnd,
   required Matrix4 viewProjection,
   required Vector3 cameraPosition,
-  required ui.Size viewportSize,
+  required Size2D viewportSize,
 }) {
   final count = points.length;
   final (drawnPoints, drawnWidths) = _applyDrawRange(

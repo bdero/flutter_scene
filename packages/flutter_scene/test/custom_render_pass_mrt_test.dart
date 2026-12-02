@@ -88,10 +88,10 @@ void main() {
         target: Vector3(0, 0, 0),
       );
       const size = ui.Size(640, 480);
-      final prevVp = camera.getViewTransform(size);
+      final prevVp = camera.getViewTransform(size.toSize2D());
       final bytes = packPostCameraPrevInfo(
         camera: camera,
-        dimensions: size,
+        dimensions: size.toSize2D(),
         previousViewProjection: prevVp,
         currentJitterNdc: Vector2(0.001, -0.002),
         previousJitterNdc: Vector2(-0.001, 0.002),

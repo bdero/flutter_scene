@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/depth_conflicts.dart' show DepthConflictIds;
 import 'package:flutter_scene/src/render/viewport_camera.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
@@ -89,7 +89,7 @@ class ScenePass extends RenderGraphPass {
   ScenePass({
     required Camera camera,
     required RenderScene renderScene,
-    required ui.Size dimensions,
+    required Size2D dimensions,
     required EnvironmentMap environmentMap,
     EnvironmentMap? environmentMapB,
     double environmentBlend = 0.0,
@@ -191,7 +191,7 @@ class ScenePass extends RenderGraphPass {
   final RenderScene _renderScene;
   // The frame's surface debug view state, or null when none is active.
   final DebugViewFrame? _debugView;
-  final ui.Size _dimensions;
+  final Size2D _dimensions;
   final EnvironmentMap _environmentMap;
   final EnvironmentMap? _environmentMapB;
   final double _environmentBlend;

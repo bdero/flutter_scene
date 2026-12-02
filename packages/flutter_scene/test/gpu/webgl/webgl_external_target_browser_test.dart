@@ -2,9 +2,9 @@
 @TestOn('browser')
 library;
 
+import 'dart:ui' as ui;
 import 'dart:js_interop';
 import 'dart:typed_data';
-import 'dart:ui' show Color;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/gpu/external_targets.dart';
@@ -170,10 +170,10 @@ void main() {
       expect(frame.present(commandBuffer), gpu.GpuPresentStatus.success);
       commandBuffer.submit();
       final image = surface.currentImage!;
-      expect((image.width, image.height), (8, 8));
+      expect(((image as ui.Image).width, image.height), (8, 8));
       image.dispose();
       // A second read is its own handle onto the same frame.
-      surface.currentImage!.dispose();
+      (surface.currentImage! as ui.Image).dispose();
       expect(() => frame.present(commandBuffer), throwsStateError);
       // Discarding after a present changes nothing.
       frame.discard();
@@ -288,10 +288,10 @@ void main() {
           4,
           format: gpu.PixelFormat.r8g8b8a8UNormIntSRGB,
         ),
-        backgroundColor: const Color(0xFF000000),
+        backgroundColor: const Rgba.fromArgb32(0xFF000000),
       );
       expect(srgb.encodesSrgb, isTrue);
-      expect(srgb.backgroundColor, const Color(0xFF000000));
+      expect(srgb.backgroundColor, const Rgba.fromArgb32(0xFF000000));
     });
   });
 }

@@ -26,7 +26,7 @@ abstract base class GpuBackend {
   GpuContext get context;
   GpuHost get host;
 
-  Texture textureFromImage(GpuContext gpuContext, ui.Image image);
+  Texture textureFromImage(GpuContext gpuContext, HostImage image);
 
   /// Whether the active context creates 3D volumetric textures.
   bool get supportsTexture3D => true;
@@ -50,7 +50,7 @@ abstract base class GpuBackend {
     int? maxSize,
   });
 
-  Future<ui.Image> presentTextureAsImage(
+  Future<HostImage> presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,
   });
@@ -149,7 +149,20 @@ abstract base class GpuBackend {
   );
 }
 
-final GpuBackend _backend = createPlatformGpuBackend();
+GpuBackend? _installedBackend;
+
+// A browser's backends come with the engine, so they create themselves. On
+// every other platform the host installs one.
+GpuBackend get _backend => _installedBackend ??= createPlatformGpuBackend();
+
+/// Whether a GPU backend is in place, either installed by the host or built
+/// in to this platform.
+bool get isGpuBackendInstalled =>
+    _installedBackend != null || hasBuiltInGpuBackend;
+
+/// Makes [backend] the one the engine draws through. A host calls this at
+/// startup, before the engine creates a GPU resource.
+void installGpuBackend(GpuBackend backend) => _installedBackend = backend;
 
 /// Readies the selected backend. `Scene.initializeStaticResources` awaits it
 /// before anything touches [gpuContext].
@@ -250,7 +263,7 @@ abstract base class GpuContext {
   });
   bool supportsTextureCompression(TextureCompressionFamily family);
 
-  /// Creates a surface whose presented frames Flutter draws as a `ui.Image`.
+  /// Creates a surface whose presented frames Flutter draws as a `HostImage`.
   GpuImageSurface createImageSurface(
     int width,
     int height, {
@@ -283,7 +296,7 @@ abstract base class HostBuffer {
 abstract base class Texture {
   Texture();
 
-  factory Texture.fromImage(GpuContext gpuContext, ui.Image image) =>
+  factory Texture.fromImage(GpuContext gpuContext, HostImage image) =>
       _backend.textureFromImage(gpuContext, image);
 
   /// The mip count the engine requests for a full chain.
@@ -316,7 +329,7 @@ abstract base class Texture {
   int getMipLevelSizeInBytes(int mipLevel);
   int getBaseMipLevelSizeInBytes();
   void overwrite(ByteData sourceBytes, {int mipLevel = 0, int slice = 0});
-  ui.Image asImage();
+  HostImage asHostImage();
 }
 
 abstract base class UniformSlot {
@@ -412,7 +425,7 @@ abstract base class Surface {
   abstract void Function()? onContextLost;
   abstract void Function()? onContextRestored;
   void clearToColor(double r, double g, double b, double a);
-  FutureOr<ui.Image> snapshot({bool transferOwnership = false});
+  FutureOr<HostImage> snapshot({bool transferOwnership = false});
   bool forceContextLoss();
   bool forceContextRestore();
   void dispose();
@@ -424,15 +437,31 @@ abstract base class GpuHost {
 
   GpuCapabilities get capabilities;
 
-  /// Hands [texture] to Flutter as a `ui.Image`.
-  ui.Image textureToImage(Texture texture);
+  /// Hands [texture] to the host as an image it can draw.
+  HostImage textureToImage(Texture texture);
+
+  /// Another handle on [image], to be disposed separately.
+  HostImage cloneImage(HostImage image);
+
+  /// Frees [image].
+  void disposeImage(HostImage image);
+
+  /// The pixels of [image] in [format], or null when the host cannot read
+  /// them.
+  Future<ByteData?> readImage(
+    HostImage image, {
+    HostImageFormat format = HostImageFormat.rawRgba,
+  });
+
+  /// The size of [image] in pixels.
+  (int width, int height) imageSize(HostImage image);
 
   /// Wraps a Flutter-rendered [image]'s backing texture, or null when this
   /// backend cannot adopt it.
-  Texture? imageToTexture(ui.Image image);
+  Texture? imageToTexture(HostImage image);
 
   /// Presents [texture] through the backend's own offscreen canvas path.
-  Future<ui.Image> present(Texture texture, {bool transferOwnership = false});
+  Future<HostImage> present(Texture texture, {bool transferOwnership = false});
 
   /// Frees [texture]'s GPU memory now instead of when it is collected.
   ///
@@ -511,7 +540,7 @@ Future<Texture?> createTextureFromEncodedImage(
   maxSize: maxSize,
 );
 
-Future<ui.Image> presentTextureAsImage(
+Future<HostImage> presentTextureAsImage(
   Texture texture, {
   bool transferOwnership = false,
 }) => _backend.presentTextureAsImage(

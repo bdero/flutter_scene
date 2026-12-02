@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera.dart';
@@ -42,7 +42,7 @@ class ProjectionParams {
   /// view depth nor constant is treated as perspective.
   factory ProjectionParams.of(
     CameraProjection projection,
-    ui.Size viewportSize,
+    Size2D viewportSize,
   ) {
     switch (projection) {
       case ViewportBoundProjection():

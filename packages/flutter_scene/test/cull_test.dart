@@ -105,7 +105,7 @@ void main() {
   group('Camera.getFrustum', () {
     test('contains the camera target and excludes a far-off-axis point', () {
       final camera = _cameraLookingAtOrigin();
-      final frustum = camera.getFrustum(_viewport);
+      final frustum = camera.getFrustum(_viewport.toSize2D());
       expect(
         frustum.containsVector3(Vector3.zero()),
         isTrue,
@@ -127,18 +127,27 @@ void main() {
   group('Node.isVisibleTo', () {
     test('cube on the line of sight is visible', () {
       final node = _unitCubeNodeAt(Vector3.zero());
-      expect(node.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isTrue);
+      expect(
+        node.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isTrue,
+      );
     });
 
     test('cube far off-screen is culled', () {
       final node = _unitCubeNodeAt(Vector3(1000, 0, 0));
-      expect(node.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isFalse);
+      expect(
+        node.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isFalse,
+      );
     });
 
     test('frustumCulled = false bypasses the cull test', () {
       final node = _unitCubeNodeAt(Vector3(1000, 0, 0));
       node.frustumCulled = false;
-      expect(node.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isTrue);
+      expect(
+        node.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isTrue,
+      );
     });
 
     test(
@@ -149,7 +158,10 @@ void main() {
         // subtree.
         final node = _unitCubeNodeAt(Vector3(1000, 0, 0));
         node.skin = Skin();
-        expect(node.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isFalse);
+        expect(
+          node.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+          isFalse,
+        );
       },
     );
 
@@ -163,7 +175,10 @@ void main() {
         ),
       );
       node.skin = Skin();
-      expect(node.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isTrue);
+      expect(
+        node.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isTrue,
+      );
     });
 
     test('parent transform is honoured when computing world AABB', () {
@@ -174,7 +189,10 @@ void main() {
         localTransform: Matrix4.translation(Vector3(1000, 0, 0)),
       );
       group.add(cube);
-      expect(cube.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isFalse);
+      expect(
+        cube.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isFalse,
+      );
     });
 
     test('negative-determinant world transform still culls correctly', () {
@@ -185,7 +203,10 @@ void main() {
         localTransform: Matrix4.identity()..setEntry(2, 2, -1.0),
       );
       flip.add(cube);
-      expect(cube.isVisibleTo(_cameraLookingAtOrigin(), _viewport), isTrue);
+      expect(
+        cube.isVisibleTo(_cameraLookingAtOrigin(), _viewport.toSize2D()),
+        isTrue,
+      );
     });
   });
 
@@ -196,7 +217,7 @@ void main() {
     // the count `cull` returns instead, the fix for that hole.
     test('a node far off-screen counts as culled', () {
       final scene = _sceneWith(_unitCubeNodeAt(Vector3(1000, 0, 0)));
-      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport);
+      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport.toSize2D());
 
       final rejected = scene.cull(frustum, (_) {});
 
@@ -205,7 +226,7 @@ void main() {
 
     test('an on-screen node does not count as culled', () {
       final scene = _sceneWith(_unitCubeNodeAt(Vector3.zero()));
-      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport);
+      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport.toSize2D());
 
       final rejected = scene.cull(frustum, (_) {});
 
@@ -215,7 +236,7 @@ void main() {
     test('frustumCulled = false never counts, even far off-screen', () {
       final node = _unitCubeNodeAt(Vector3(1000, 0, 0))..frustumCulled = false;
       final scene = _sceneWith(node);
-      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport);
+      final frustum = _cameraLookingAtOrigin().getFrustum(_viewport.toSize2D());
 
       final rejected = scene.cull(frustum, (_) {});
 

@@ -3,7 +3,6 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:ui' show Color;
 
 import 'package:flutter_gpu_shaders/environment.dart';
 // ignore: implementation_imports
@@ -176,7 +175,7 @@ void main() {
   test('shadow catcher defaults match the documented contract', () {
     final material = ShadowCatcherMaterial();
 
-    expect(material.shadowColor, const Color(0xFF000000));
+    expect(material.shadowColor, const Rgba.fromArgb32(0xFF000000));
     expect(material.shadowIntensity, 0.8);
     expect(material.aoStrength, 0.5);
     expect(material.softness, 0.0);

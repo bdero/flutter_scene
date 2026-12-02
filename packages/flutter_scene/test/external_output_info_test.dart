@@ -1,4 +1,5 @@
 // ignore_for_file: implementation_imports
+import 'package:flutter_scene/src/flutter/color_conversion.dart';
 import 'dart:ui' show Color;
 
 import 'package:flutter_scene/src/render/region_copy.dart';
@@ -14,7 +15,12 @@ void main() {
 
     test('premultiplies the background', () {
       final info = packExternalOutputInfo(
-        background: const Color.from(alpha: 0.5, red: 1.0, green: 0.5, blue: 0),
+        background: (const Color.from(
+          alpha: 0.5,
+          red: 1.0,
+          green: 0.5,
+          blue: 0,
+        )).toRgba(),
         decodeSrgb: false,
       );
       expect(info[0], closeTo(0.5, 1e-6));

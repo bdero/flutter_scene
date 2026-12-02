@@ -1,4 +1,4 @@
-import 'dart:ui';
+import 'package:flutter_scene/src/base/geometry.dart';
 
 // ignore: implementation_imports
 import 'package:flutter_scene/src/scene_encoder.dart';
@@ -48,10 +48,10 @@ void main() {
       sceneColorCaptureBatchCount([
         for (var i = 0; i < 3; i++)
           (
-            bounds: const Rect.fromLTWH(100, 100, 200, 200),
+            bounds: const Rect2D.fromLTWH(100, 100, 200, 200),
             readsSceneColor: true,
           ),
-      ], const Size(1000, 1000)),
+      ], const Size2D(1000, 1000)),
       3,
     );
   });
@@ -61,10 +61,10 @@ void main() {
       sceneColorCaptureBatchCount([
         for (var i = 0; i < 20; i++)
           (
-            bounds: const Rect.fromLTWH(100, 100, 200, 200),
+            bounds: const Rect2D.fromLTWH(100, 100, 200, 200),
             readsSceneColor: true,
           ),
-      ], const Size(1000, 1000)),
+      ], const Size2D(1000, 1000)),
       maxSceneColorCaptureBatches,
     );
   });
@@ -72,10 +72,10 @@ void main() {
   test('disjoint scene-color readers share one snapshot', () {
     expect(
       sceneColorCaptureBatchCount(const [
-        (bounds: Rect.fromLTWH(50, 100, 100, 100), readsSceneColor: true),
-        (bounds: Rect.fromLTWH(450, 100, 100, 100), readsSceneColor: true),
-        (bounds: Rect.fromLTWH(850, 100, 100, 100), readsSceneColor: true),
-      ], const Size(1000, 1000)),
+        (bounds: Rect2D.fromLTWH(50, 100, 100, 100), readsSceneColor: true),
+        (bounds: Rect2D.fromLTWH(450, 100, 100, 100), readsSceneColor: true),
+        (bounds: Rect2D.fromLTWH(850, 100, 100, 100), readsSceneColor: true),
+      ], const Size2D(1000, 1000)),
       1,
     );
   });
@@ -85,10 +85,10 @@ void main() {
       sceneColorCaptureBatchCount([
         for (var i = 0; i < 8; i++)
           (
-            bounds: Rect.fromLTWH(48.0 + i * 248.0, 100, 64, 120),
+            bounds: Rect2D.fromLTWH(48.0 + i * 248.0, 100, 64, 120),
             readsSceneColor: true,
           ),
-      ], const Size(2048, 1024)),
+      ], const Size2D(2048, 1024)),
       1,
     );
   });
@@ -96,10 +96,10 @@ void main() {
   test('reader captures overlapping ordinary translucency', () {
     expect(
       sceneColorCaptureBatchCount(const [
-        (bounds: Rect.fromLTWH(50, 100, 100, 100), readsSceneColor: true),
-        (bounds: Rect.fromLTWH(700, 100, 100, 100), readsSceneColor: false),
-        (bounds: Rect.fromLTWH(720, 100, 100, 100), readsSceneColor: true),
-      ], const Size(1000, 1000)),
+        (bounds: Rect2D.fromLTWH(50, 100, 100, 100), readsSceneColor: true),
+        (bounds: Rect2D.fromLTWH(700, 100, 100, 100), readsSceneColor: false),
+        (bounds: Rect2D.fromLTWH(720, 100, 100, 100), readsSceneColor: true),
+      ], const Size2D(1000, 1000)),
       2,
     );
   });
@@ -107,9 +107,9 @@ void main() {
   test('ordinary translucency does not create scene-color captures', () {
     expect(
       sceneColorCaptureBatchCount(const [
-        (bounds: Rect.fromLTWH(100, 100, 200, 200), readsSceneColor: false),
-        (bounds: Rect.fromLTWH(200, 200, 200, 200), readsSceneColor: false),
-      ], const Size(1000, 1000)),
+        (bounds: Rect2D.fromLTWH(100, 100, 200, 200), readsSceneColor: false),
+        (bounds: Rect2D.fromLTWH(200, 200, 200, 200), readsSceneColor: false),
+      ], const Size2D(1000, 1000)),
       0,
     );
   });

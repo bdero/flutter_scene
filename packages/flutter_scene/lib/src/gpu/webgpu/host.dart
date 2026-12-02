@@ -48,17 +48,38 @@ final class _WebGpuHost extends GpuHost {
   );
 
   @override
-  ui.Image textureToImage(Texture texture) => texture.asImage();
+  HostImage textureToImage(Texture texture) => texture.asHostImage();
 
   @override
-  Texture? imageToTexture(ui.Image image) => null;
+  HostImage cloneImage(HostImage image) => webHostImages.clone(image);
 
   @override
-  Future<ui.Image> present(Texture texture, {bool transferOwnership = false}) =>
-      _backend.presentTextureAsImage(
-        texture,
-        transferOwnership: transferOwnership,
-      );
+  void disposeImage(HostImage image) => webHostImages.dispose(image);
+
+  @override
+  Future<ByteData?> readImage(
+    HostImage image, {
+    HostImageFormat format = HostImageFormat.rawRgba,
+  }) => webHostImages.read(
+    image,
+    straightAlpha: format == HostImageFormat.rawStraightRgba,
+    png: format == HostImageFormat.png,
+  );
+
+  @override
+  (int, int) imageSize(HostImage image) => webHostImages.sizeOf(image);
+
+  @override
+  Texture? imageToTexture(HostImage image) => null;
+
+  @override
+  Future<HostImage> present(
+    Texture texture, {
+    bool transferOwnership = false,
+  }) => _backend.presentTextureAsImage(
+    texture,
+    transferOwnership: transferOwnership,
+  );
 
   /// Destroys [texture]'s `GPUTexture`, which WebGPU defers until submitted
   /// work using it completes.
@@ -72,9 +93,9 @@ final class _WebGpuHost extends GpuHost {
       (buffer as _WebGpuDeviceBuffer)._release();
 }
 
-/// Hands [texture] to Flutter as a `ui.Image`, synchronously, through the
+/// Hands [texture] to Flutter as a `HostImage`, synchronously, through the
 /// context's presenter canvas.
-ui.Image _textureToImageSync(_WebGpuTexture texture) {
+HostImage _textureToImageSync(_WebGpuTexture texture) {
   _checkPresentable(texture);
   return texture._context.presenter.blitToImageSync(
     texture.attachmentView(0, 0),
@@ -138,7 +159,7 @@ final class _WebGpuSurface extends Surface {
       _clear = (r, g, b, a);
 
   @override
-  FutureOr<ui.Image> snapshot({bool transferOwnership = false}) =>
+  FutureOr<HostImage> snapshot({bool transferOwnership = false}) =>
       _presenter.clearToImageSync(
         width,
         height,

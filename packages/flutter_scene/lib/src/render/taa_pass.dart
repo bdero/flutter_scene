@@ -1,6 +1,6 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
@@ -133,7 +133,7 @@ class TaaPass extends RenderGraphPass {
     required this.previousJitterNdc,
   });
 
-  final ui.Size dimensions;
+  final Size2D dimensions;
   final TemporalAntiAliasingSettings settings;
   final TaaHistoryState state;
   final Matrix4 currentToPreviousViewProjection;

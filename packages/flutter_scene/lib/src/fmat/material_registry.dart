@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show internal, kDebugMode;
-import 'package:flutter/services.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
     show
         kFrameworkVaryingSchemaVersion,
@@ -98,7 +98,7 @@ final class FmatMaterialIndexEntry {
 final class FmatMaterialRegistry {
   FmatMaterialRegistry._(this._bundle, this._indexes);
 
-  final AssetBundle _bundle;
+  final AssetSource _bundle;
   final List<FmatMaterialBundleIndex> _indexes;
   final Map<String, gpu.ShaderLibrary> _shaderLibraries = {};
   final Map<String, Map<String, Object?>> _sidecars = {};
@@ -106,10 +106,10 @@ final class FmatMaterialRegistry {
   /// Loads every generated flutter_scene `.fmat` bundle index the app ships,
   /// whether it arrived as a data asset or through the generated tree.
   static Future<FmatMaterialRegistry> load({
-    AssetBundle? bundle,
+    AssetSource? bundle,
     Iterable<String>? assetKeys,
   }) async {
-    final assetBundle = bundle ?? rootBundle;
+    final assetBundle = bundle ?? defaultAssetSource;
     final keys = assetKeys ?? await _loadAssetManifestKeys(assetBundle);
     final indexKeys = keys.where(isFmatIndexAssetKey).toList()..sort();
     if (assetKeys == null) {
@@ -363,15 +363,14 @@ final class FmatMaterialRegistry {
     return sky;
   }
 
-  static Future<List<String>> _loadAssetManifestKeys(AssetBundle bundle) async {
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    return manifest.listAssets();
+  static Future<List<String>> _loadAssetManifestKeys(AssetSource bundle) async {
+    return (await bundle.listKeys()) ?? const <String>[];
   }
 
   Future<gpu.ShaderLibrary> _loadShaderLibrary(String assetKey) async {
-    // TODO(fmat-hot-reload): retain the owning AssetBundle for byte-backed
+    // TODO(fmat-hot-reload): retain the owning AssetSource for byte-backed
     // libraries and reinitialize their live shaders after a bundle edit.
-    final library = identical(_bundle, rootBundle)
+    final library = identical(_bundle, defaultAssetSource)
         ? await gpu.loadShaderLibraryAsync(assetKey)
         : await gpu.loadShaderLibraryFromBytesAsync(
             await _bundle.load(assetKey),
@@ -420,10 +419,10 @@ Future<PreprocessedMaterial> loadFmatMaterial(
   String sourcePath, {
   String? package,
   String? bundleName,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   FmatMaterialFactory? factory,
 }) async {
-  final registry = await _registryFor(bundle ?? rootBundle);
+  final registry = await _registryFor(bundle ?? defaultAssetSource);
   return registry.loadMaterial(
     sourcePath,
     package: package,
@@ -444,16 +443,16 @@ Future<PreprocessedSky> loadFmatSky(
   String sourcePath, {
   String? package,
   String? bundleName,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 }) async {
-  final registry = await _registryFor(bundle ?? rootBundle);
+  final registry = await _registryFor(bundle ?? defaultAssetSource);
   return registry.loadSky(sourcePath, package: package, bundleName: bundleName);
 }
 
 final Expando<Future<FmatMaterialRegistry>> _registryCache =
     Expando<Future<FmatMaterialRegistry>>('fmat material registries');
 
-Future<FmatMaterialRegistry> _registryFor(AssetBundle bundle) =>
+Future<FmatMaterialRegistry> _registryFor(AssetSource bundle) =>
     _registryCache[bundle] ??= FmatMaterialRegistry.load(bundle: bundle);
 
 /// Normalizes a `.fmat` source path for keying (drops a trailing `.fmat`).

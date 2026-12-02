@@ -11,10 +11,10 @@
 library;
 
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:flutter_scene/src/base/geometry.dart';
+import 'package:flutter_scene/src/base/foundation.dart';
+import 'package:flutter_scene/src/base/assets.dart';
 import 'package:flutter_scene/src/post_process/color_lut.dart';
 import 'package:vector_math/vector_math.dart' show Matrix3;
 
@@ -85,7 +85,7 @@ final Expando<EnvironmentSpec> _environmentSpec = Expando(
 Future<void> realizeStage(
   SceneDocument document,
   Scene scene, {
-  AssetBundle? bundle,
+  AssetSource? bundle,
   EnvironmentAssetLoader? environmentLoader,
   FmatSkyLoader? fmatSkyLoader,
 }) async {
@@ -100,9 +100,9 @@ Future<void> realizeStage(
   );
   scene.renderScale = stage.renderScale;
   scene.filterQuality = _byName(
-    ui.FilterQuality.values,
+    SamplingQuality.values,
     stage.filterQuality,
-    ui.FilterQuality.medium,
+    SamplingQuality.medium,
   );
 
   // The stage's global look is its referenced environment resource; a missing
@@ -166,7 +166,7 @@ Future<EnvironmentSettings> realizeEnvironmentSettings({
   SkyboxSpec? skybox,
   SkyEnvironmentSpec? skyEnvironment,
   EnvironmentEffectsSpec? effects,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   EnvironmentAssetLoader? environmentLoader,
   EnvironmentPayloadLookup? payloadLookup,
   FmatSkyLoader? fmatSkyLoader,
@@ -248,7 +248,7 @@ Future<EnvironmentSettings> realizeEnvironmentSettings({
 Future<void> _applyColorGradingLut(
   EnvironmentSettings settings,
   EnvironmentEffectsSpec? effects,
-  AssetBundle? bundle,
+  AssetSource? bundle,
 ) async {
   final ref = effects?.colorGradingLut;
   if (ref == null) {
@@ -257,7 +257,7 @@ Future<void> _applyColorGradingLut(
   }
   if (settings.colorGradingLut?.sourceAsset == ref.key) return;
   try {
-    final content = await (bundle ?? rootBundle).loadString(ref.key);
+    final content = await (bundle ?? defaultAssetSource).loadString(ref.key);
     settings.colorGradingLut = tagColorLutSource(
       ColorLut.fromCubeString(content),
       ref.key,
@@ -876,7 +876,7 @@ EnvironmentResource _ensureStageEnvironment(SceneDocument document) {
 /// environment's own realization.
 Future<EnvironmentMap?> _buildEnvironment(
   EnvironmentSpec spec,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   EnvironmentAssetLoader? environmentLoader,
   EnvironmentPayloadLookup? payloadLookup,
 ) async {
@@ -956,7 +956,7 @@ Map<String, Object> _encodeEnvironment(EnvironmentSpec spec) => switch (spec) {
 
 Future<SkySource?> _realizeSkySource(
   SkySourceSpec spec,
-  AssetBundle? bundle,
+  AssetSource? bundle,
   FmatSkyLoader? fmatSkyLoader,
 ) async {
   switch (spec) {
