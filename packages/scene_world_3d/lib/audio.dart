@@ -1,6 +1,7 @@
 /// The part of `audio.dart` this package provides.
 library;
 
+export 'src/audio/audio_analyzer.dart' show AudioAnalyzer;
 export 'src/audio/audio_attenuation.dart' show AudioAttenuation, AudioRolloff;
 export 'src/audio/audio_bus.dart' show AudioBus;
 export 'src/audio/audio_clip.dart' show AudioClip;

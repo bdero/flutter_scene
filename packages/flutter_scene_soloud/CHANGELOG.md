@@ -21,6 +21,9 @@
 * An app sent to the background and brought straight back no longer stays silent: the stop and the start of the output device now run one after the other.
 * Bus effects (`LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect`, `EqEffect`) play as flutter_soloud filters of the bus, with parameters set and faded inside SoLoud, and swung with `SoloudAudioBus.oscillateEffectParameter`. A bus takes one effect of each kind.
 * `AudioEngine.clock`, `playheadTime`, and `outputLatency` report SoLoud's engine clock, and `playOneShot(at:)`, `AudioVoice.startAt`, `stopAt`, and `fadeAt` act at a time on it, to the sample.
+* Effects take a position: `addEffect(effect, index:)` and `moveEffect` put the effect's filter at that place in the bus's SoLoud filter stack, in front of the filter of the effect that follows it. Filters the app added itself through `bus.filters` keep their place. A moved filter keeps its parameter values and its running fades and oscillations.
+* `AudioBus.createAnalyzer` analyzes a bus through its flutter_soloud visualization: what leaves the bus, after its effects and volume, in time with what is heard, with a new window every device period. The analyzers of a bus share one native analysis, and they read silence at once when the bus is paused.
+* Requires flutter_soloud 5.5.0, which activates and moves a filter at a position in its stack, and analyzes a bus after its filters and in time with the playhead.
 
 ## 0.2.0
 

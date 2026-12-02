@@ -5,8 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../audio_stack.dart';
 import '../widgets.dart';
 
-/// Effects on a bus: a low-pass, a reverb and an echo on everything that
-/// plays through it, each brought in and out with its wet level.
+/// Effects on a bus: a low-pass, a reverb, an echo and a limiter on
+/// everything that plays through it, each brought in and out with its wet
+/// level, in an order that can be changed.
 class EffectsDemo extends StatefulWidget {
   /// Creates the demo on [stack].
   const EffectsDemo({required this.stack, super.key});
@@ -28,6 +29,14 @@ class _EffectsDemoState extends State<EffectsDemo> {
   final LowPassEffect _lowPass = LowPassEffect(cutoff: 600);
   final ReverbEffect _reverb = ReverbEffect(roomSize: 0.8, wet: 0.5);
   final EchoEffect _echo = EchoEffect(delay: 0.25, decay: 0.5, wet: 0.5);
+  final LimiterEffect _limiter = LimiterEffect(threshold: -12, ceiling: -9);
+
+  late final Map<AudioEffect, String> _names = {
+    _lowPass: 'Low-pass',
+    _reverb: 'Reverb',
+    _echo: 'Echo',
+    _limiter: 'Limiter',
+  };
 
   late final ClipAudioSource _loop = ClipAudioSource(
     clip: widget.stack.sounds.siren,
@@ -49,7 +58,7 @@ class _EffectsDemoState extends State<EffectsDemo> {
   @override
   void dispose() {
     widget.stack.scene.root.remove(_node);
-    for (final effect in [_lowPass, _reverb, _echo]) {
+    for (final effect in _names.keys) {
       _bus.removeEffect(effect);
     }
     super.dispose();
@@ -58,7 +67,23 @@ class _EffectsDemoState extends State<EffectsDemo> {
   bool _isOn(AudioEffect effect) => effect.bus != null;
 
   void _toggle(AudioEffect effect, bool on) {
-    setState(() => on ? _bus.addEffect(effect) : _bus.removeEffect(effect));
+    setState(() {
+      if (!on) return _bus.removeEffect(effect);
+      // An effect switched on while the limiter is last goes in front of
+      // it, so the limiter keeps the level of everything under its ceiling.
+      final effects = _bus.effects;
+      final limiterLast = effects.isNotEmpty && effects.last == _limiter;
+      _bus.addEffect(
+        effect,
+        index: limiterLast && _keepLimiterLast ? effects.length - 1 : null,
+      );
+    });
+  }
+
+  bool _keepLimiterLast = true;
+
+  void _move(AudioEffect effect, int index) {
+    setState(() => _bus.moveEffect(effect, index));
   }
 
   @override
@@ -97,11 +122,8 @@ class _EffectsDemoState extends State<EffectsDemo> {
               runSpacing: 16,
               alignment: WrapAlignment.center,
               children: [
-                for (final (label, effect) in [
-                  ('Low-pass', _lowPass),
-                  ('Reverb', _reverb),
-                  ('Echo', _echo),
-                ])
+                for (final MapEntry(key: effect, value: label)
+                    in _names.entries)
                   FilterChip(
                     label: Text(label),
                     selected: _isOn(effect),
@@ -109,6 +131,7 @@ class _EffectsDemoState extends State<EffectsDemo> {
                   ),
               ],
             ),
+            _chain(context),
           ],
         ),
       ),
@@ -125,6 +148,13 @@ class _EffectsDemoState extends State<EffectsDemo> {
         _slider('Reverb wet', _reverb.wet),
         _slider('Echo delay', _echo.delay, unit: 's'),
         _slider('Echo wet', _echo.wet),
+        _slider('Limiter ceiling', _limiter.ceiling, unit: 'dB', digits: 0),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Switch effects on in front of the limiter'),
+          value: _keepLimiterLast,
+          onChanged: (on) => setState(() => _keepLimiterLast = on),
+        ),
         FilledButton.tonal(
           // Closes the low-pass and opens it again, inside the engine.
           onPressed: _isOn(_lowPass)
@@ -141,8 +171,52 @@ class _EffectsDemoState extends State<EffectsDemo> {
         const SizedBox(height: 8),
         const Text(
           'An effect is on the bus, not on a sound: one reverb costs the '
-          'same whatever the number of sounds that play through it.',
+          'same whatever the number of sounds that play through it. The '
+          'effects process the sound in the order of the chain.',
         ),
+      ],
+    );
+  }
+
+  /// The effects on the bus in the order they process the sound, each with
+  /// arrows that move it.
+  Widget _chain(BuildContext context) {
+    final effects = _bus.effects;
+    if (effects.isEmpty) {
+      return const Text('No effect on the bus.');
+    }
+    return Wrap(
+      spacing: 4,
+      runSpacing: 8,
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const Text('Sound'),
+        for (final (index, effect) in effects.indexed) ...[
+          const Icon(Icons.arrow_forward, size: 16),
+          Card(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left),
+                  tooltip: 'Earlier',
+                  onPressed: index > 0 ? () => _move(effect, index - 1) : null,
+                ),
+                Text(_names[effect]!),
+                IconButton(
+                  icon: const Icon(Icons.chevron_right),
+                  tooltip: 'Later',
+                  onPressed: index < effects.length - 1
+                      ? () => _move(effect, index + 1)
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+        const Icon(Icons.arrow_forward, size: 16),
+        const Text('Out'),
       ],
     );
   }

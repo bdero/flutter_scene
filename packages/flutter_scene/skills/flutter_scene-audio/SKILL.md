@@ -1,7 +1,7 @@
 ---
 name: flutter_scene-audio
 version: 1
-description: Write correct game audio in flutter_scene, with low latency and low per-frame cost first. Use whenever a scene needs sound (effects, footsteps, gunfire, music, ambience, dialogue, interface sounds), spatial audio or Doppler, mix buses, fades, ducking, a pause menu, reverb or other effects, or sounds timed to a beat, and whenever sound is late, uneven, clicking, clipping, missing at a distance, or costly, because the right call depends on the kind of sound and the obvious one (a one-shot from the game loop, a volume set every frame) is usually the slow or late one.
+description: Write correct game audio in flutter_scene, with low latency and low per-frame cost first. Use whenever a scene needs sound (effects, footsteps, gunfire, music, ambience, dialogue, interface sounds), spatial audio or Doppler, mix buses, fades, ducking, a pause menu, reverb or other effects and their order, visuals that follow the sound (a spectrum, a light pulsing with the music), or sounds timed to a beat, and whenever sound is late, uneven, clicking, clipping, missing at a distance, or costly, because the right call depends on the kind of sound and the obvious one (a one-shot from the game loop, a volume set every frame) is usually the slow or late one.
 ---
 
 # Game audio in flutter_scene
@@ -152,7 +152,28 @@ lowPass.wet.fade(0, const Duration(seconds: 1));     // fully open
 sfx.addEffect(ReverbEffect(roomSize: 0.8, wet: 0.4)); // in a cave
 ```
 
-The effects are `LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect` and `EqEffect`. Add a `LimiterEffect` to `engine.masterBus`, after any other master effect, so many sounds at once are turned down instead of clipping. Effects process in the order they were added.
+The effects are `LowPassEffect`, `HighPassEffect`, `ReverbEffect`, `EchoEffect`, `LimiterEffect`, `CompressorEffect` and `EqEffect`. Add a `LimiterEffect` to `engine.masterBus`, after any other master effect, so many sounds at once are turned down instead of clipping. Effects process in the order of `bus.effects`: `addEffect(effect, index: i)` inserts at a position, and `moveEffect(effect, i)` moves one with its values and running fades, so an effect added later can still go in front of the limiter:
+
+```dart
+engine.masterBus.addEffect(EqEffect(low: 6), index: 0); // the limiter stays last
+```
+
+## Visuals that follow the sound
+
+An analyzer reads what leaves a bus: its waveform, spectrum and peak, after the bus's effects and volume, in time with what is heard. Read it in `update`, once per frame: no stream, no listener, no `setState`.
+
+```dart
+final analyzer = engine.masterBus.createAnalyzer(windowSize: 1024);
+final levels = Float32List(3);
+
+// In update():
+analyzer.bands(levels, minHz: 31.25, maxHz: 16000); // bass, mids, treble
+light.intensity = 1 + 4 * levels[0];
+
+analyzer.dispose(); // when nothing shows it any more
+```
+
+`wave` and `fft` are replaced, never changed in place, and `revision` goes up with each new window. The analysis costs an FFT per window in the audio engine: create the analyzer when something shows it, dispose it after, and pass `fft: false` when the peak or the wave is enough. Analyze the bus of the sounds that should drive the visual (the music bus for a beat), not the master, which carries every sound. A paused bus reads silence at once; a backend without analysis reads silence too.
 
 ## Fades, not per-frame volume
 
@@ -189,8 +210,10 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 | Dialogue hard to hear over music | `music.fadeVolume(0.2, ...)` and back | Ducking is a bus fade |
 | Distortion when many sounds play at once | `engine.masterBus.addEffect(LimiterEffect())` as the last master effect; lower bus volumes | Summed voices exceed full scale |
 | A reverb or filter per sound | One effect on the bus the sounds share | Cost per bus, not per sound; per-sound effects do not exist on the web |
+| An effect removed and added again to change the order, or a limiter that is no longer last | `addEffect(effect, index: ...)`, `moveEffect` | The order is the position in `bus.effects`; a move keeps the values and running fades |
+| Visuals driven by the sound through `engine.system` and its stream, or by the volumes the game set | `bus.createAnalyzer()`, read in `update` | The data is what leaves the bus, after its effects, in time with what is heard; one read per frame, no stream |
 | Far sounds that never free their voice, or sounds dropping when many play | A real `maxDistance` with a `linear` rolloff on one-shots; raise `maxActiveVoices`; `priority` on what matters | An inaudible one-shot is ended and frees its slot only if distance silences it |
-| A feature the contract lacks (a filter not in the list, a waveform, visualization) | `engine.system` (the `SoLoud` instance), `voice.handle`, `bus.bus`, `clip.source` | The whole flutter_soloud API is reachable; `dart run flutter_soloud:skills` installs its skills |
+| A feature the contract lacks (a filter not in the list, a waveform, per-channel analysis) | `engine.system` (the `SoLoud` instance), `voice.handle`, `bus.bus`, `clip.source` | The whole flutter_soloud API is reachable; `dart run flutter_soloud:skills` installs its skills |
 
 ## Traps
 
@@ -203,6 +226,7 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 - **Streamed clips on mobile** play from a temporary copy of the asset, which the OS may purge: a play long after the load can throw. Load them when the level starts, not at app start. Seeking a streamed MP3 is slow.
 - **Web:** every clip is held in memory (`isStreaming` is false), the render-ahead ring is ignored, and audio waits for the first user gesture.
 - **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
+- **One analysis per SoLoud bus.** Analyzers of a bus with the same settings share it; one with another `windowSize` or `fft` throws while the first runs. It uses the bus's flutter_soloud visualization: leave `bus.bus.setVisualizationEnabled` alone meanwhile.
 - **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`.
 - **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. Oscillators, `playRepeating` and `loadClipFromUrl` are SoLoud's own.
 

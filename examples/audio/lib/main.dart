@@ -14,6 +14,7 @@ import 'demos/machine_gun_demo.dart';
 import 'demos/music_demo.dart';
 import 'demos/position_demo.dart';
 import 'demos/scheduling_demo.dart';
+import 'demos/spectrum_demo.dart';
 
 void main() => runApp(const AudioExampleApp());
 
@@ -39,6 +40,7 @@ enum Demo {
   music('Background music'),
   fades('Fades and oscillators'),
   effects('Bus effects'),
+  spectrum('Spectrum'),
   scheduling('Scheduling');
 
   const Demo(this.label);
@@ -53,6 +55,7 @@ enum Demo {
     music => MusicDemo(stack: stack),
     fades => FadesDemo(stack: stack),
     effects => EffectsDemo(stack: stack),
+    spectrum => SpectrumDemo(stack: stack),
     scheduling => SchedulingDemo(stack: stack),
   };
 }
