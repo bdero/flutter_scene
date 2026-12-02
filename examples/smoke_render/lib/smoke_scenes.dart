@@ -19,7 +19,7 @@ import 'package:flutter_scene/src/texture/basisu/basis_ktx2_loader.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/texture/compressed_texture.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/texture/half_float.dart';
+import 'package:flutter_scene/src/gpu/shared/half_float.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports

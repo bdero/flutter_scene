@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/src/material/dfg_lut_data.dart';
-import 'package:flutter_scene/src/texture/half_float.dart';
+import 'package:flutter_scene/src/gpu/shared/half_float.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The shipped table must be exactly what the integration produces: the

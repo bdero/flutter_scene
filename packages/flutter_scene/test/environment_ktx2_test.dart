@@ -15,7 +15,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_scene/src/material/ibl_ktx2.dart';
 import 'package:flutter_scene/src/render/radiance_layout.dart';
-import 'package:flutter_scene/src/texture/half_float.dart';
+import 'package:flutter_scene/src/gpu/shared/half_float.dart';
 import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

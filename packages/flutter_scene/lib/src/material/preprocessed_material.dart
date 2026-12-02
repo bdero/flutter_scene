@@ -5,7 +5,7 @@ import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/fmat/fmat_ast.dart';
 import 'package:flutter_scene/src/geometry/geometry.dart' show Geometry;
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart'
+import 'package:flutter_scene/src/render/render_pass_compat.dart'
     show supportsNativeMinMaxBlend;
 import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:flutter_scene/src/light.dart';
