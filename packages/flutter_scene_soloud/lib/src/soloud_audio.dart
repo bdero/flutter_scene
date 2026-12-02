@@ -706,10 +706,12 @@ class SoloudAudioBus extends AudioBus {
     );
     parent?.annexSound(handle);
     _engine._updateVoiceLimit();
-    // A bus that was started, or started again, has no filter yet.
-    for (final binding in _effectBindings.values) {
-      binding.apply(bus);
+    // A bus that was started, or started again, has no filter yet: they go
+    // on in the order of effects.
+    for (final effect in effects) {
+      _effectBindings[effect]?.apply(bus);
     }
+    _startAnalysis(bus);
     return bus;
   }
 
@@ -725,6 +727,10 @@ class SoloudAudioBus extends AudioBus {
   /// a stereo output. A cutoff tops out at 8000 Hz, and an [EqEffect] band
   /// at about +12 dB.
   ///
+  /// The filter goes at the position of the effect in [effects]: in front
+  /// of the filter of the effect that follows it there, or last. Filters the
+  /// app added itself through `bus.filters` keep their place.
+  ///
   /// Throws [StateError] for a second effect of a kind. The other SoLoud
   /// filters (lo-fi, flanger, pitch shift and so on) are in `bus.filters`
   /// of [bus].
@@ -737,10 +743,64 @@ class SoloudAudioBus extends AudioBus {
         'bus takes one of each.',
       );
     }
+    final bus = _liveHandle == null ? null : _bus;
+    if (bus != null) {
+      binding.apply(bus, index: _nativeIndexOfNext(effect, bus));
+    }
     _effectBindings[effect] = binding;
-    final bus = _bus;
-    if (bus != null && _liveHandle != null) binding.apply(bus);
     return binding;
+  }
+
+  /// Moves the filter of [effect] in front of the filter of the effect that
+  /// now follows it in [effects], or after the last filter of the bus. The
+  /// filter keeps its parameter values and its running fades and
+  /// oscillations.
+  @override
+  void onMoveEffect(AudioEffect effect) {
+    final binding = _effectBindings[effect];
+    final bus = _liveHandle == null ? null : _bus;
+    if (binding == null || bus == null) return;
+    final filter = binding.filterOn(bus);
+    final current = filter.index;
+    if (current < 0) return;
+    final next = _nativeIndexOfNext(effect, bus);
+    final target = next == null
+        ? _lastFilterIndex(bus)
+        // Taken out first, the filter leaves a gap before a later one.
+        : (next > current ? next - 1 : next);
+    if (target != current) filter.moveTo(target);
+  }
+
+  // The native index of the filter of the first effect after [effect] in
+  // [effects] that has one, or null when none does.
+  int? _nativeIndexOfNext(AudioEffect effect, sl.Bus bus) {
+    final list = effects;
+    for (var i = list.indexOf(effect) + 1; i < list.length; i++) {
+      final index = _effectBindings[list[i]]?.filterOn(bus).index ?? -1;
+      if (index >= 0) return index;
+    }
+    return null;
+  }
+
+  // The index of the last filter on [bus]. Custom filters the app added
+  // itself are not counted.
+  static int _lastFilterIndex(sl.Bus bus) {
+    final filters = bus.filters;
+    return <sl.FilterBase>[
+      filters.biquadResonantFilter,
+      filters.echoFilter,
+      filters.lofiFilter,
+      filters.flangerFilter,
+      filters.bassBoostFilter,
+      filters.waveShaperFilter,
+      filters.robotizeFilter,
+      filters.freeverbFilter,
+      filters.pitchShiftFilter,
+      filters.limiterFilter,
+      filters.compressorFilter,
+      filters.parametricEqFilter,
+      filters.amplitudeModulatorFilter,
+    ].map((filter) => filter.index).reduce(math.max);
   }
 
   /// Swings [parameter], of an effect on this bus, between [from] and [to]
@@ -779,10 +839,86 @@ class SoloudAudioBus extends AudioBus {
   }
 
   void _dispose() {
+    _stopAnalysis();
     final bus = _bus;
     _bus = null;
     // An inactive bus was invalidated by a re-init of SoLoud.
     if (bus != null && bus.isActive) bus.dispose();
+  }
+
+  // The analyzers of this bus. They share one native analysis, with the
+  // settings of the first.
+  final List<_SoloudAnalyzer> _analyzers = [];
+  StreamSubscription<sl.AudioVisualizationData>? _analysis;
+
+  /// Analyzes the bus with flutter_soloud's bus visualization: what leaves
+  /// the bus, after its filters and its volume, in time with what is heard.
+  /// A new window comes every device period.
+  ///
+  /// The analyzers of a bus share one native analysis: a second one with
+  /// the same settings costs nothing more. While one is running, creating
+  /// one with another [windowSize] or [fft] throws [StateError]. The
+  /// analysis uses the visualization of [bus]: do not change it directly
+  /// while an analyzer runs.
+  @override
+  AudioAnalyzer onCreateAnalyzer({required int windowSize, required bool fft}) {
+    if (_analyzers.isNotEmpty) {
+      final running = _analyzers.first;
+      if (running.windowSize != windowSize || running.hasFft != fft) {
+        throw StateError(
+          'The bus "$name" is analyzed with a window of '
+          '${running.windowSize}${running.hasFft ? '' : ' without the FFT'}. '
+          'Dispose its analyzers first, or use the same settings.',
+        );
+      }
+    }
+    final analyzer = _SoloudAnalyzer(this, windowSize: windowSize, fft: fft);
+    _analyzers.add(analyzer);
+    if (_analyzers.length == 1) {
+      final bus = _liveHandle == null ? null : _bus;
+      if (bus != null) _startAnalysis(bus);
+    }
+    return analyzer;
+  }
+
+  void _startAnalysis(sl.Bus bus) {
+    if (_analyzers.isEmpty) return;
+    final settings = _analyzers.first;
+    bus.setVisualizationEnabled(
+      true,
+      windowSize: settings.windowSize,
+      kind: settings.hasFft
+          ? sl.VisualizationKind.waveAndFft
+          : sl.VisualizationKind.wave,
+    );
+    unawaited(_analysis?.cancel());
+    _analysis = bus.audioVisualizationEvents.listen(_onWindow);
+  }
+
+  void _stopAnalysis() {
+    unawaited(_analysis?.cancel());
+    _analysis = null;
+    for (final analyzer in _analyzers) {
+      analyzer._silence();
+    }
+  }
+
+  void _onWindow(sl.AudioVisualizationData data) {
+    // A window already on its way when the bus was paused.
+    if (_userPaused || _systemPaused) return;
+    final wave = data.waveData;
+    if (wave == null) return;
+    for (final analyzer in _analyzers) {
+      analyzer._push(wave, data.fftData);
+    }
+  }
+
+  void _removeAnalyzer(_SoloudAnalyzer analyzer) {
+    if (!_analyzers.remove(analyzer) || _analyzers.isNotEmpty) return;
+    unawaited(_analysis?.cancel());
+    _analysis = null;
+    final bus = _bus;
+    if (bus != null && bus.isActive) bus.setVisualizationEnabled(false);
   }
 
   // Paused by the app with pause(), and by the engine while the app is in
@@ -814,11 +950,44 @@ class SoloudAudioBus extends AudioBus {
   }
 
   void _applyPause() {
+    final paused = _userPaused || _systemPaused;
     final handle = _liveHandle;
     if (handle != null) {
-      _engine._soloud.setPause(handle, _userPaused || _systemPaused);
+      _engine._soloud.setPause(handle, paused);
+    }
+    if (paused) {
+      for (final analyzer in _analyzers) {
+        analyzer._silence();
+      }
     }
   }
+}
+
+// Reads the windows of its bus's native analysis.
+class _SoloudAnalyzer extends AudioAnalyzer {
+  _SoloudAnalyzer(this._owner, {required super.windowSize, required super.fft})
+    : super(sampleRate: 44100);
+
+  final SoloudAudioBus _owner;
+
+  // A bus mixes at the engine's rate.
+  @override
+  double get sampleRate {
+    final soloud = _owner._engine._soloud;
+    return soloud.isInitialized ? soloud.sampleRate.toDouble() : 44100;
+  }
+
+  void _push(Float32List wave, Float32List? fft) {
+    // Windows of other settings, from a visualization set directly.
+    if (wave.length != windowSize) return;
+    if (hasFft && fft?.length != windowSize ~/ 2) return;
+    publish(wave, fft);
+  }
+
+  void _silence() => publishSilence();
+
+  @override
+  void onDispose() => _owner._removeAnalyzer(this);
 }
 
 /// The flutter_soloud filter an effect is played with.
@@ -852,8 +1021,8 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     EqEffect() => _NativeFilter.equalizer,
   };
 
-  // The flutter_soloud filter of this effect on [bus].
-  sl.FilterBase _filter(sl.Bus bus) => switch (kind) {
+  /// The flutter_soloud filter of this effect on [bus].
+  sl.FilterBase filterOn(sl.Bus bus) => switch (kind) {
     _NativeFilter.biquad => bus.filters.biquadResonantFilter,
     _NativeFilter.freeverb => bus.filters.freeverbFilter,
     _NativeFilter.echo => bus.filters.echoFilter,
@@ -913,11 +1082,11 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   // to be playing.
   sl.Bus? get _bus => _owner._liveHandle == null ? null : _owner._bus;
 
-  /// Activates the filter on [bus], which is playing, with the values the
-  /// effect's parameters have.
-  void apply(sl.Bus bus) {
-    final filter = _filter(bus);
-    if (!filter.isActive) filter.activate();
+  /// Activates the filter on [bus], which is playing, at [index] in its
+  /// stack (last when null), with the values the effect's parameters have.
+  void apply(sl.Bus bus, {int? index}) {
+    final filter = filterOn(bus);
+    if (!filter.isActive) filter.activate(index: index);
     if (kind == _NativeFilter.biquad) {
       // 0 is a low-pass, 1 a high-pass.
       bus.filters.biquadResonantFilter.type().value = _effect is HighPassEffect
@@ -930,7 +1099,7 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   }
 
   void remove(sl.Bus bus) {
-    final filter = _filter(bus);
+    final filter = filterOn(bus);
     if (filter.isActive) filter.deactivate();
   }
 

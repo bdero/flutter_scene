@@ -57,9 +57,28 @@ class FakeBus extends AudioBus {
   /// What the effects on this bus were asked, by effect.
   final Map<AudioEffect, FakeEffectBinding> bindings = {};
 
+  /// The hook calls, with the position of the effect in [effects] when the
+  /// hook ran.
+  final List<String> hookCalls = [];
+
+  /// Whether the next attach or move fails, as a backend with no room does.
+  bool refuse = false;
+
+  String _label(AudioEffect effect) =>
+      '${effect.runtimeType}@${effects.indexOf(effect)}';
+
   @override
-  AudioEffectBinding? onAttachEffect(AudioEffect effect) =>
-      hasEffects ? bindings[effect] = FakeEffectBinding() : null;
+  AudioEffectBinding? onAttachEffect(AudioEffect effect) {
+    hookCalls.add('attach ${_label(effect)}');
+    if (refuse) throw StateError('No room.');
+    return hasEffects ? bindings[effect] = FakeEffectBinding() : null;
+  }
+
+  @override
+  void onMoveEffect(AudioEffect effect) {
+    hookCalls.add('move ${_label(effect)}');
+    if (refuse) throw StateError('No room.');
+  }
 
   @override
   void onDetachEffect(AudioEffect effect) => bindings.remove(effect);
@@ -72,6 +91,20 @@ class FakeBus extends AudioBus {
 
   @override
   double volume = 1.0;
+}
+
+/// Publishes what a test hands it, as a backend does with its windows.
+class TestAnalyzer extends AudioAnalyzer {
+  TestAnalyzer({required super.windowSize, required super.sampleRate});
+
+  int disposedCalls = 0;
+
+  void push(Float32List wave, Float32List fft) => publish(wave, fft);
+
+  void silence() => publishSilence();
+
+  @override
+  void onDispose() => disposedCalls++;
 }
 
 class FakeVoice extends AudioVoice {
@@ -719,6 +752,76 @@ void main() {
       ]);
     });
 
+    test('an effect is inserted at a position', () {
+      final bus = FakeBus('master', null, hasEffects: true);
+      final limiter = LimiterEffect();
+      final eq = EqEffect();
+      final reverb = ReverbEffect();
+      bus
+        ..addEffect(limiter)
+        ..addEffect(eq, index: 0)
+        ..addEffect(reverb, index: 1);
+      expect(bus.effects, [eq, reverb, limiter]);
+      // The hook sees the effect where it goes.
+      expect(bus.hookCalls, [
+        'attach LimiterEffect@0',
+        'attach EqEffect@0',
+        'attach ReverbEffect@1',
+      ]);
+      final echo = EchoEffect();
+      expect(() => bus.addEffect(echo, index: 4), throwsRangeError);
+      expect(() => bus.addEffect(echo, index: -1), throwsRangeError);
+      expect(echo.bus, isNull);
+      bus.addEffect(echo, index: 3);
+      expect(bus.effects.last, same(echo));
+    });
+
+    test('an effect is moved', () {
+      final bus = FakeBus('master', null, hasEffects: true);
+      final eq = EqEffect();
+      final reverb = ReverbEffect();
+      final limiter = LimiterEffect();
+      bus
+        ..addEffect(limiter)
+        ..addEffect(eq)
+        ..addEffect(reverb)
+        ..hookCalls.clear()
+        ..moveEffect(limiter, 2);
+      expect(bus.effects, [eq, reverb, limiter]);
+      bus.moveEffect(reverb, 0);
+      expect(bus.effects, [reverb, eq, limiter]);
+      // A move to where it is calls nothing.
+      bus.moveEffect(eq, 1);
+      expect(bus.hookCalls, ['move LimiterEffect@2', 'move ReverbEffect@0']);
+      // A parameter set after a move still reaches the backend.
+      limiter.ceiling.value = -2;
+      expect(bus.bindings[limiter]!.calls, ['set ceiling ${-2.0}']);
+
+      expect(() => bus.moveEffect(eq, 3), throwsRangeError);
+      expect(() => bus.moveEffect(EchoEffect(), 0), throwsStateError);
+      expect(bus.effects, [reverb, eq, limiter]);
+    });
+
+    test('a refused insert or move leaves the bus as it was', () {
+      final bus = FakeBus('master', null, hasEffects: true);
+      final eq = EqEffect();
+      final limiter = LimiterEffect();
+      bus
+        ..addEffect(eq)
+        ..addEffect(limiter)
+        ..refuse = true;
+      final reverb = ReverbEffect();
+      expect(() => bus.addEffect(reverb, index: 0), throwsStateError);
+      expect(bus.effects, [eq, limiter]);
+      expect(reverb.bus, isNull);
+      expect(() => bus.moveEffect(limiter, 0), throwsStateError);
+      expect(bus.effects, [eq, limiter]);
+      bus
+        ..refuse = false
+        ..addEffect(reverb, index: 0);
+      expect(bus.effects, [reverb, eq, limiter]);
+    });
+
     test('a backend without effects keeps the effect and its values', () {
       final bus = FakeBus('sfx', null);
       final compressor = CompressorEffect();
@@ -726,6 +829,102 @@ void main() {
       compressor.ratio.fade(8, second);
       expect(bus.effects, [compressor]);
       expect(compressor.ratio.value, 8);
+    });
+  });
+
+  group('analyzer', () {
+    test('a backend without analysis reads silence', () {
+      final bus = FakeBus('master', null);
+      final analyzer = bus.createAnalyzer(windowSize: 512);
+      expect(analyzer.windowSize, 512);
+      expect(analyzer.wave, hasLength(512));
+      expect(analyzer.fft, hasLength(256));
+      expect(analyzer.wave.every((s) => s == 0), isTrue);
+      expect(analyzer.fft.every((s) => s == 0), isTrue);
+      expect(analyzer.peak, 0);
+      final bands = Float32List(3)..fillRange(0, 3, 1);
+      analyzer.bands(bands);
+      expect(bands, [0, 0, 0]);
+      analyzer.dispose();
+      expect(analyzer.isDisposed, isTrue);
+
+      final waveOnly = bus.createAnalyzer(fft: false);
+      expect(waveOnly.wave, hasLength(256));
+      expect(waveOnly.fft, isEmpty);
+    });
+
+    test('the window size is a power of two from 128 to 8192', () {
+      final bus = FakeBus('master', null);
+      for (final size in [0, 64, 100, 300, 16384]) {
+        expect(
+          () => bus.createAnalyzer(windowSize: size),
+          throwsArgumentError,
+          reason: '$size',
+        );
+      }
+      bus
+        ..createAnalyzer(windowSize: 128)
+        ..createAnalyzer(windowSize: 8192);
+    });
+
+    test('published data is read until it goes stale', () async {
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000);
+      expect(analyzer.revision, 0);
+      final wave = Float32List(256)..[10] = -0.75;
+      final fft = Float32List(128)
+        ..[5] = 0.8
+        ..[100] = 0.4;
+      analyzer.push(wave, fft);
+      expect(analyzer.wave, same(wave));
+      expect(analyzer.fft, same(fft));
+      expect(analyzer.peak, 0.75);
+      expect(analyzer.revision, 1);
+      expect(analyzer.frequencyOf(5), 937.5);
+
+      analyzer.silence();
+      expect(analyzer.peak, 0);
+      expect(analyzer.fft[5], 0);
+      expect(analyzer.revision, 2);
+      // Silence twice is one change.
+      analyzer.silence();
+      expect(analyzer.revision, 2);
+
+      analyzer.push(wave, fft);
+      await Future<void>.delayed(
+        AudioAnalyzer.staleAfter + const Duration(milliseconds: 50),
+      );
+      expect(analyzer.peak, 0);
+      expect(analyzer.revision, 4);
+
+      analyzer.dispose();
+      analyzer.push(wave, fft);
+      expect(analyzer.peak, 0);
+      expect(analyzer.disposedCalls, 1);
+      analyzer.dispose();
+      expect(analyzer.disposedCalls, 1);
+    });
+
+    test('bands are log-spaced means of the spectrum', () {
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 25600);
+      // 100 Hz bins: 0, 100, ..., 12700 Hz.
+      final fft = Float32List(128);
+      for (var k = 0; k < 128; k++) {
+        fft[k] = k < 10 ? 1.0 : (k < 40 ? 0.5 : 0.25);
+      }
+      analyzer.push(Float32List(256), fft);
+      // 100 Hz to 10 kHz in two bands: 100-1000 Hz and 1-10 kHz.
+      final out = Float32List(2);
+      analyzer.bands(out, minHz: 100, maxHz: 10000);
+      expect(out[0], 1.0);
+      expect(out[1], closeTo((30 * 0.5 + 60 * 0.25) / 90, 1e-6));
+      // A band narrower than a bin reads the bin it falls in.
+      final narrow = Float32List(1);
+      analyzer.bands(narrow, minHz: 4210, maxHz: 4230);
+      expect(narrow[0], 0.25);
+      expect(
+        () => analyzer.bands(narrow, minHz: 100, maxHz: 100),
+        throwsArgumentError,
+      );
     });
   });
 

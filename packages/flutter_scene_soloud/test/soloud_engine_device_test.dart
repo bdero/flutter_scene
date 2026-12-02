@@ -623,6 +623,72 @@ void main() {
       }
     });
 
+    test('effects take their position in the native filter stack', () {
+      final sfx = engine.createBus('order') as SoloudAudioBus;
+      final filters = sfx.bus!.filters;
+      final limiter = LimiterEffect();
+      sfx.addEffect(limiter);
+      // A filter the app adds itself, behind the limiter.
+      filters.lofiFilter.activate();
+      final eq = EqEffect();
+      sfx.addEffect(eq, index: 0);
+      expect(
+        [
+          filters.parametricEqFilter.index,
+          filters.limiterFilter.index,
+          filters.lofiFilter.index,
+        ],
+        [0, 1, 2],
+      );
+
+      // Moved last, the EQ goes after every filter.
+      sfx.moveEffect(eq, 1);
+      expect(sfx.effects, [limiter, eq]);
+      expect(
+        [
+          filters.limiterFilter.index,
+          filters.lofiFilter.index,
+          filters.parametricEqFilter.index,
+        ],
+        [0, 1, 2],
+      );
+      // Moved first, it goes in front of the limiter.
+      sfx.moveEffect(eq, 0);
+      expect(filters.parametricEqFilter.index, 0);
+      expect(filters.limiterFilter.index, 1);
+
+      // Added last, an effect goes after every filter too.
+      final echo = EchoEffect();
+      sfx.addEffect(echo);
+      expect(filters.echoFilter.index, 3);
+      // A parameter set after the moves reaches its filter.
+      limiter.ceiling.value = -6;
+      expect(filters.limiterFilter.outputCeiling().value, closeTo(-6, 1e-6));
+      filters.lofiFilter.deactivate();
+    });
+
+    test(
+      'an EQ boost in front of a limiter is limited, behind it not',
+      () async {
+        final sfx = engine.createBus('boosted');
+        final clip = await loadTone('boosted');
+        final voice = engine.playMusic(clip, bus: sfx);
+        final limiter = LimiterEffect(threshold: -20, ceiling: -18);
+        final boost = EqEffect(low: 12, mid: 12, high: 12);
+        sfx
+          ..addEffect(limiter)
+          ..addEffect(boost, index: 0);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final limited = (await _capture()).level;
+
+        sfx.moveEffect(boost, 1);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        final boosted = (await _capture()).level;
+        expect(boosted, greaterThan(limited * 2));
+        voice.stop();
+      },
+    );
+
     test(
       'an effect added before the engine runs is applied when it does',
       () async {
@@ -645,6 +711,120 @@ void main() {
         expect(wet, lessThan(dry * 0.2));
       },
     );
+  });
+
+  group('analyzer', () {
+    // The frequency of the loudest FFT bin of [analyzer], once its data has
+    // settled.
+    Future<double> loudestFrequency(AudioAnalyzer analyzer) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final fft = analyzer.fft;
+      var loudest = 0;
+      for (var k = 1; k < fft.length; k++) {
+        if (fft[k] > fft[loudest]) loudest = k;
+      }
+      return analyzer.frequencyOf(loudest);
+    }
+
+    test(
+      'a 440 Hz tone peaks in its FFT bin, on the master and on a bus',
+      () async {
+        final sfx = engine.createBus('analyzed');
+        final onBus = sfx.createAnalyzer(windowSize: 1024);
+        final onMaster = engine.masterBus.createAnalyzer(windowSize: 1024);
+        final clip = await loadTone('analyzed');
+        // Quiet, so the loudest bin stays under the top of the decibel range
+        // (-30 dB by default) instead of several bins reading 1.
+        final voice = engine.playMusic(clip, bus: sfx, volume: 0.02);
+        final binHz = onBus.sampleRate / 1024;
+        expect(await loudestFrequency(onBus), closeTo(440, binHz));
+        expect(await loudestFrequency(onMaster), closeTo(440, binHz));
+        expect(onBus.wave, hasLength(1024));
+        expect(onBus.fft, hasLength(512));
+        // The tone at 0.01, panned to the middle (0.007 on each channel).
+        expect(onBus.peak, inInclusiveRange(0.005, 0.012));
+        // New windows keep coming, about one per device period.
+        final before = onBus.revision;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(onBus.revision, greaterThan(before + 5));
+        voice.stop();
+        onBus.dispose();
+        onMaster.dispose();
+      },
+    );
+
+    test('silence and a paused bus read zeros', () async {
+      final sfx = engine.createBus('paused');
+      final analyzer = sfx.createAnalyzer();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // A playing bus with nothing in it.
+      expect(analyzer.peak, 0);
+      final clip = await loadTone('paused');
+      final voice = engine.playMusic(clip, bus: sfx);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, greaterThan(0.1));
+
+      sfx.pause();
+      // At once, without waiting for the data to go stale.
+      expect(analyzer.peak, 0);
+      expect(analyzer.fft.every((bin) => bin == 0), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, 0);
+      sfx.resume();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, greaterThan(0.1));
+      voice.stop();
+      analyzer.dispose();
+    });
+
+    test('a low-pass on a bus takes the tone out of its data', () async {
+      final sfx = engine.createBus('filteredData');
+      final analyzer = sfx.createAnalyzer(fft: false);
+      final clip = await loadTone('filteredData');
+      final voice = engine.playMusic(clip, bus: sfx);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final dry = analyzer.peak;
+      sfx.addEffect(LowPassEffect(cutoff: 40, resonance: 0.5));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, lessThan(dry * 0.2));
+      // And its volume.
+      sfx.removeEffect(sfx.effects.single);
+      sfx.volume = 0.25;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, closeTo(dry * 0.25, dry * 0.05));
+      expect(analyzer.fft, isEmpty);
+      voice.stop();
+      analyzer.dispose();
+    });
+
+    test('the analyzers of a bus share its analysis', () async {
+      final sfx = engine.createBus('shared') as SoloudAudioBus;
+      final first = sfx.createAnalyzer(windowSize: 512);
+      final second = sfx.createAnalyzer(windowSize: 512);
+      expect(() => sfx.createAnalyzer(), throwsStateError);
+      expect(sfx.bus!.getVisualizationEnabled(), isTrue);
+      first.dispose();
+      expect(sfx.bus!.getVisualizationEnabled(), isTrue);
+      second.dispose();
+      expect(sfx.bus!.getVisualizationEnabled(), isFalse);
+      // Once they are gone, other settings are taken.
+      sfx.createAnalyzer().dispose();
+    });
+
+    test('an analyzer comes back with the engine', () async {
+      final clip = await loadTone('remount');
+      final sfx = engine.createBus('remount');
+      final analyzer = sfx.createAnalyzer();
+      root.remove(holder);
+      expect(analyzer.peak, 0);
+      root.add(holder);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final voice = engine.playMusic(clip, bus: sfx);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(analyzer.peak, greaterThan(0.1));
+      voice.stop();
+      analyzer.dispose();
+    });
   });
 
   group('clock and scheduling', () {

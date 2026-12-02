@@ -1,4 +1,5 @@
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_world_3d/src/audio/audio_analyzer.dart';
 import 'package:scene_world_3d/src/audio/audio_effect.dart';
 
 /// A named mix group owned by an `AudioEngine`.
@@ -28,21 +29,66 @@ abstract class AudioBus {
   /// The effects on this bus, in the order they process the sound.
   List<AudioEffect> get effects => List.unmodifiable(_effects);
 
-  /// Adds [effect] after the ones already on this bus: everything routed
-  /// through the bus, and the buses inside it, is processed by it.
+  /// Adds [effect] to this bus: everything routed through the bus, and the
+  /// buses inside it, is processed by it.
+  ///
+  /// The effects process the sound in the order of [effects]. [index] is
+  /// the position of [effect] there, from `0` (first) to `effects.length`;
+  /// left out, the effect goes last. A limiter kept last on the master bus
+  /// stays last when an equalizer goes in front of it:
+  ///
+  /// ```dart
+  /// engine.masterBus.addEffect(LimiterEffect());
+  /// // Later:
+  /// engine.masterBus.addEffect(EqEffect(low: 6), index: 0);
+  /// ```
   ///
   /// On a backend without effects the effect is kept, with its parameters,
   /// and changes nothing. Throws [StateError] if [effect] is already on a
-  /// bus; a backend may also refuse an effect it has no room for.
-  void addEffect(AudioEffect effect) {
-    // TODO(audio): add an insert position and a move, so an effect can go
-    // before others already on the bus (a limiter kept last on the master).
+  /// bus, and [RangeError] for an [index] out of range; a backend may also
+  /// refuse an effect it has no room for, and the bus is then left as it
+  /// was.
+  void addEffect(AudioEffect effect, {int? index}) {
     if (effect.bus != null) {
       throw StateError('The effect is already on a bus.');
     }
-    final binding = onAttachEffect(effect);
-    _effects.add(effect);
+    final at = index ?? _effects.length;
+    RangeError.checkValueInInterval(at, 0, _effects.length, 'index');
+    _effects.insert(at, effect);
+    final AudioEffectBinding? binding;
+    try {
+      binding = onAttachEffect(effect);
+    } on Object {
+      _effects.removeAt(at);
+      rethrow;
+    }
     effect.attach(this, binding);
+  }
+
+  /// Moves [effect], already on this bus, to [index] in [effects], from `0`
+  /// (first) to `effects.length - 1` (last). Its parameters keep their
+  /// values, and a fade running on one goes on.
+  ///
+  /// Throws [StateError] if [effect] is not on this bus, and [RangeError]
+  /// for an [index] out of range.
+  void moveEffect(AudioEffect effect, int index) {
+    final from = _effects.indexOf(effect);
+    if (from < 0) {
+      throw StateError('The effect is not on the bus "$name".');
+    }
+    RangeError.checkValidIndex(index, _effects, 'index');
+    if (index == from) return;
+    _effects
+      ..removeAt(from)
+      ..insert(index, effect);
+    try {
+      onMoveEffect(effect);
+    } on Object {
+      _effects
+        ..removeAt(index)
+        ..insert(from, effect);
+      rethrow;
+    }
   }
 
   /// Removes [effect] from this bus. Does nothing if it is not on it.
@@ -53,14 +99,61 @@ abstract class AudioBus {
   }
 
   /// Backend hook starting [effect] on this bus, with the values its
-  /// parameters have. Returns what applies later changes of them, or null
-  /// when the backend has no effects.
+  /// parameters have. [effect] is already in [effects], at the position it
+  /// takes in the chain. Returns what applies later changes of them, or
+  /// null when the backend has no effects.
   @protected
   AudioEffectBinding? onAttachEffect(AudioEffect effect) => null;
+
+  /// Backend hook moving [effect] in the chain to its new position in
+  /// [effects], which is already updated.
+  ///
+  /// The default does nothing, for a backend without effects.
+  @protected
+  void onMoveEffect(AudioEffect effect) {}
 
   /// Backend hook ending [effect] on this bus.
   @protected
   void onDetachEffect(AudioEffect effect) {}
+
+  /// Creates an analyzer of the sound leaving this bus, after its effects
+  /// and volume: its waveform, spectrum and peak, read once per frame (see
+  /// [AudioAnalyzer]). On the master bus that is everything the engine
+  /// plays through its buses.
+  ///
+  /// [windowSize] is the number of samples analyzed at a time, a power of
+  /// two from 128 to 8192: a larger window tells close frequencies apart,
+  /// a smaller one follows quick changes. With [fft] false only the
+  /// waveform and the peak are analyzed, which costs less.
+  ///
+  /// The analysis runs until [AudioAnalyzer.dispose]. A backend without
+  /// analysis returns an analyzer that reads silence. Throws
+  /// [ArgumentError] for a [windowSize] that is not a power of two in
+  /// range; a backend may refuse other settings while an analyzer of this
+  /// bus is running.
+  AudioAnalyzer createAnalyzer({int windowSize = 256, bool fft = true}) {
+    if (windowSize < 128 ||
+        windowSize > 8192 ||
+        windowSize & (windowSize - 1) != 0) {
+      throw ArgumentError.value(
+        windowSize,
+        'windowSize',
+        'Must be a power of two from 128 to 8192.',
+      );
+    }
+    return onCreateAnalyzer(windowSize: windowSize, fft: fft);
+  }
+
+  /// Backend hook creating the analyzer for [createAnalyzer], with
+  /// arguments already checked.
+  ///
+  /// The default returns an analyzer that reads silence, for a backend
+  /// without analysis.
+  @protected
+  AudioAnalyzer onCreateAnalyzer({
+    required int windowSize,
+    required bool fft,
+  }) => AudioAnalyzer(windowSize: windowSize, sampleRate: 48000, fft: fft);
 
   /// Pauses everything routed through this bus and the buses inside it,
   /// until [resume]: a pause menu pauses the effects bus and keeps the

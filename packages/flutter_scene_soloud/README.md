@@ -59,6 +59,31 @@ lowPass.cutoff.fade(8000, const Duration(seconds: 1)); // surfacing
 
 A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. A `LimiterEffect` added last to `engine.masterBus` turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
 
+The effects process the sound in the order of `bus.effects`. `addEffect(effect, index: 0)` puts one first, and `moveEffect` moves one, with its parameter values and its running fades. A limiter stays last when an equalizer goes in front of it:
+
+```dart
+engine.masterBus
+  ..addEffect(LimiterEffect())
+  ..addEffect(EqEffect(low: 6), index: 0); // before the limiter
+```
+
+## Visuals that follow the sound
+
+An analyzer reads what leaves a bus, once per frame: its waveform, its spectrum and its peak. It is taken after the bus's effects and volume, in time with what is heard, and a new window comes every device period, so every frame at 60 FPS reads new data.
+
+```dart
+final analyzer = engine.masterBus.createAnalyzer(windowSize: 1024);
+final levels = Float32List(3);
+
+// In update():
+analyzer.bands(levels, minHz: 31.25, maxHz: 16000); // bass, mids, treble
+light.intensity = 1 + 4 * levels[0];
+
+analyzer.dispose(); // when nothing shows it any more
+```
+
+The analyzers of one bus share its analysis; while one runs, another with a different window size throws. The analysis uses the bus's flutter_soloud visualization, so leave `SoloudAudioBus.bus.setVisualizationEnabled` alone while it runs.
+
 `engine.clock` is SoLoud's audio clock. A one-shot with `at:` starts at that time on it, to the sample, so sounds asked for in the same frame keep their spacing:
 
 ```dart
