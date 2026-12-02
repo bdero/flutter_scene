@@ -38,6 +38,9 @@ uniform CompositeInfo {
   vec4 cam_right;
   vec4 cam_up;
   vec4 cam_forward;
+  // x = 1 enables reduced-res 2x2 bilateral upsample, y = 1 marks exact 2x
+  // (2*tx, 2*ty) grid alignment, z is max roughness cutoff, w is unused.
+  vec4 upsample;
   // Up to MAX_SSR_AREA_LIGHTS area lights, 4 vec4s each.
   // [0] world position xyz and type (1 = rect, 2 = sphere)
   // [1] radiance rgb and inverse range
@@ -159,19 +162,129 @@ float LtcIntegrateSphere(vec3 n, vec3 v, vec3 axis, float sin_alpha,
   return LtcClippedSphere(form);
 }
 
-void main() {
-  vec4 refl = texture(ssr_reflection, v_uv);
+// Joint bilateral upsample thresholds (depth as a fraction of center depth).
+const float kBilateralDepthCutoff = 0.12;
+const float kBilateralDepthSigma = 0.025;
+const float kBilateralNormalExponent = 8.0;
+const float kBilateralRoughnessVar = 0.02;
+const float kBilateralMetallicVar = 0.08;
 
+// Joint bilateral 2x2 upsample guided by full-res depth, normal, roughness,
+// and metallic; single-return, falling back to a single tap at full res.
+vec4 SampleBilateralReflection(vec2 uv, out vec4 center_depth_sample,
+                               out bool has_center_depth) {
+  vec4 result = vec4(0.0);
+  has_center_depth = false;
+  center_depth_sample = vec4(0.0);
+  if (composite.upsample.x <= 0.5) {
+    result = texture(ssr_reflection, uv);
+  } else {
+    ivec2 full_size = textureSize(linear_depth, 0);
+    ivec2 trace_size = textureSize(ssr_reflection, 0);
+    ivec2 full_px =
+        clamp(ivec2(uv * vec2(full_size)), ivec2(0), full_size - ivec2(1));
+    center_depth_sample = texelFetch(linear_depth, full_px, 0);
+    has_center_depth = true;
+
+    float center_depth = center_depth_sample.r;
+    if (center_depth < composite.proj.w) {
+      float center_roughness;
+      float center_metallic;
+      vec3 center_f0;
+      UnpackSsrMaterial(center_depth_sample.a, center_roughness,
+                        center_metallic, center_f0);
+      float max_roughness = composite.upsample.z;
+      if (center_roughness < max_roughness - 1e-4) {
+        vec3 center_normal = OctDecode(center_depth_sample.gb);
+        bool exact_2x = composite.upsample.y > 0.5;
+        // Exact 2x DepthDownsampleFragment samples full-res (2*tx, 2*ty), so
+        // trace coordinates align at full_px * 0.5 without a 0.5 px shift.
+        vec2 t_coord = exact_2x ? vec2(full_px) * 0.5
+                                : uv * vec2(trace_size) - vec2(0.5);
+        ivec2 base = ivec2(floor(t_coord));
+        vec2 frac = clamp(t_coord - vec2(base), vec2(0.0), vec2(1.0));
+
+        vec4 sum = vec4(0.0);
+        float weight_sum = 0.0;
+        for (int dy = 0; dy <= 1; dy++) {
+          float wy = dy == 0 ? (1.0 - frac.y) : frac.y;
+          if (wy <= 0.0) {
+            continue;
+          }
+          for (int dx = 0; dx <= 1; dx++) {
+            float wx = dx == 0 ? (1.0 - frac.x) : frac.x;
+            float w_spatial = wx * wy;
+            if (w_spatial <= 0.0) {
+              continue;
+            }
+            ivec2 tp =
+                clamp(base + ivec2(dx, dy), ivec2(0), trace_size - ivec2(1));
+            ivec2 tap_full_px =
+                exact_2x
+                    ? min(tp * 2, full_size - ivec2(1))
+                    : clamp(ivec2(((vec2(tp) + vec2(0.5)) / vec2(trace_size)) *
+                                  vec2(full_size)),
+                            ivec2(0), full_size - ivec2(1));
+            vec4 tap_depth_sample = texelFetch(linear_depth, tap_full_px, 0);
+            if (tap_depth_sample.r >= composite.proj.w) {
+              continue;
+            }
+            float rel_dz = abs(tap_depth_sample.r - center_depth) /
+                           max(center_depth, 0.05);
+            if (rel_dz > kBilateralDepthCutoff) {
+              continue;
+            }
+            float tap_roughness;
+            float tap_metallic;
+            vec3 tap_f0;
+            UnpackSsrMaterial(tap_depth_sample.a, tap_roughness, tap_metallic,
+                              tap_f0);
+            if (tap_roughness >= max_roughness - 1e-4) {
+              continue;
+            }
+            vec3 tap_normal = OctDecode(tap_depth_sample.gb);
+            float n_dot = max(dot(center_normal, tap_normal), 0.0);
+            float w_depth = exp(-rel_dz * rel_dz /
+                                (2.0 * kBilateralDepthSigma *
+                                 kBilateralDepthSigma));
+            float w_normal = pow(n_dot, kBilateralNormalExponent);
+            float dr = tap_roughness - center_roughness;
+            float dm = tap_metallic - center_metallic;
+            float w_mat = exp(-(dr * dr) / kBilateralRoughnessVar -
+                              (dm * dm) / kBilateralMetallicVar);
+            float w = w_spatial * w_depth * w_normal * w_mat;
+            if (w > 1e-5) {
+              sum += texelFetch(ssr_reflection, tp, 0) * w;
+              weight_sum += w;
+            }
+          }
+        }
+        if (weight_sum > 1e-4) {
+          result = sum / weight_sum;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+void main() {
   int debug_view = int(composite.params.x + 0.5);
   if (debug_view != 0) {
+    vec4 refl = texture(ssr_reflection, v_uv);
     frag_color = vec4(refl.rgb, 1.0);
   } else {
-
+    vec4 center_depth_sample;
+    bool has_center_depth;
+    vec4 refl = SampleBilateralReflection(v_uv, center_depth_sample,
+                                          has_center_depth);
     vec4 base = texture(input_color, v_uv);
     float weight = clamp(refl.a, 0.0, 1.0);
     if (composite.params.y > 0.5) {
       if (weight > 1e-4) {
-        vec4 depth_sample = texture(linear_depth, v_uv);
+        vec4 depth_sample = has_center_depth
+                                ? center_depth_sample
+                                : textureLod(linear_depth, v_uv, 0.0);
         vec3 occluded_spec = vec3(0.0);
         if (depth_sample.r < composite.proj.w) {
           vec3 origin = ViewPositionFromUv(

@@ -45,6 +45,9 @@ uniform SsrInfo {
   // x: 1 when replaceEnvironmentSpecular is active (output Fresnel-weighted
   // radiance premultiplied by hit coverage in rgb, raw hit coverage in a).
   vec4 extra;
+  // Maps trace-depth texture UV to full-res screen UV (xy scale, zw offset);
+  // identity unless linear_depth is an exact 2x subsample.
+  vec4 depth_uv;
 }
 ssr;
 
@@ -76,17 +79,18 @@ const float kEdgeFade = 0.08;
 #define SSR_BLUR_TAPS 12
 const float kGoldenAngle = 2.39996323;
 
-// Reconstructs a view-space position from a depth-buffer UV. Camera space
-// places the eye at the origin looking down +Z (the convention the depth
-// prepass writes), so the stored planar depth is the view-space Z and the
-// X/Y follow from the projection. Mirrors the occlusion pass.
-vec3 ViewPositionAt(vec2 uv) {
-  return ViewPositionFromUv(uv, texture(linear_depth, uv).r, ssr.proj.xy,
-                            ssr.proj_offset.xyz);
+// The full-res screen UV a trace-depth texel at texture UV [uv] holds.
+highp vec2 DepthSampleUv(highp vec2 uv) {
+  return uv * ssr.depth_uv.xy + ssr.depth_uv.zw;
 }
 
-// Projects a view-space position back to a depth-buffer UV (the inverse of
-// ViewPositionAt). Valid for positions past the near plane.
+// The trace-depth texture UV corresponding to full-res screen UV [uv].
+highp vec2 DepthTextureUv(highp vec2 uv) {
+  return (uv - ssr.depth_uv.zw) / ssr.depth_uv.xy;
+}
+
+// Projects a view-space position to a full-res screen UV. Valid for positions
+// past the near plane.
 vec2 UvFromView(vec3 p) {
   return UvFromViewPosition(p, ssr.proj.xy, ssr.proj_offset.xyz);
 }
@@ -198,7 +202,8 @@ void main() {
   float frame_idx = ssr.proj_offset.w;
 
   vec4 depth_sample = texture(linear_depth, v_uv);
-  vec3 origin = ViewPositionAt(v_uv);
+  vec3 origin = ViewPositionFromUv(
+      DepthSampleUv(v_uv), depth_sample.r, ssr.proj.xy, ssr.proj_offset.xyz);
 
   // Debug views, evaluated before any early-out so they show what the trace
   // actually reads.
@@ -355,7 +360,7 @@ void main() {
               // Perspective-correct view-space depth of the ray at this screen point.
               float ray_z = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, t));
               vec3 ray_pos = ViewPositionFromUv(uv, ray_z, ssr.proj.xy, ssr.proj_offset.xyz);
-              vec4 scene_sample = texture(linear_depth, uv);
+              vec4 scene_sample = texture(linear_depth, DepthTextureUv(uv));
               float scene_z = scene_sample.r;
               float step_len = length(ray_pos - prev_ray_pos);
               float last_t = prev_t;
@@ -411,7 +416,7 @@ void main() {
                     float mid = 0.5 * (lo + hi);
                     vec2 muv = mix(uv_start, uv_end, mid);
                     float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
-                    vec4 ms = texture(linear_depth, muv);
+                    vec4 ms = texture(linear_depth, DepthTextureUv(muv));
                     bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
                     bool mhit = ms.r < far && mz - ms.r >= 0.0;
                     if (use_clipped_exp && mhit) {
@@ -428,7 +433,8 @@ void main() {
                   }
                 }
                 vec2 candidate_uv = mix(uv_start, uv_end, hi);
-                vec4 cand_sample = texture(linear_depth, candidate_uv);
+                vec4 cand_sample =
+                    texture(linear_depth, DepthTextureUv(candidate_uv));
                 if (cand_sample.r >= far) {
                   continue;
                 }
