@@ -22,6 +22,8 @@ export 'src/generated_assets/generated_asset_lookup.dart'
     show resolveShaderBundleKey;
 export 'src/gpu/external_targets.dart'
     show
+        adoptBackendTexture,
+        backendTextureOf,
         externalColorTargetsSupported,
         nativeGraphicsContext,
         textureToPlatformImage,

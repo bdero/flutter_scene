@@ -119,6 +119,7 @@
 * `GpuParticleSystem`, `GpuParticleConfig`, and `GpuParticleEmitterComponent` add a compute-driven particle system with automatic CPU fallback on non-compute backends.
 * Direct and indirect Charlie sheen are energy-conserving, and render-graph passes batch command buffers with scope-aliased transients and automatic pre-flush hooks.
 * WebGPU coalesces queue submissions, raises storage/buffer size limits to adapter max, skips CPU shadows on `StorageBuffer`, pools readback staging buffers, and defers resource destruction until after `queue.submit`.
+* BREAKING: `Texture`, `Shader`, and `ShaderLibrary` in `package:flutter_scene/gpu.dart` are the engine's own classes on every platform, where native re-exported `package:flutter_gpu`'s. `adoptBackendTexture` wraps a Flutter GPU texture for the engine and `backendTextureOf` hands it back.
 
 ## 0.24.6
 
