@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/base/foundation.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/render/render_pass_compat.dart';
 
 import 'package:flutter_scene/src/ambient_occlusion.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';

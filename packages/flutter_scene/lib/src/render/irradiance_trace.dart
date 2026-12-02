@@ -12,7 +12,7 @@ import 'package:flutter_scene/src/render/gi_scene.dart';
 import 'package:flutter_scene/src/render/irradiance_field.dart';
 import 'package:flutter_scene/src/render/irradiance_pass.dart';
 import 'package:flutter_scene/src/render/render_graph.dart';
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/render/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/render_scene.dart';
 import 'package:flutter_scene/src/render/uniform_slots.dart';
 import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;

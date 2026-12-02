@@ -10,7 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/src/material/diffuse_sh.dart';
 import 'package:flutter_scene/src/render/radiance_layout.dart';
-import 'package:flutter_scene/src/texture/half_float.dart';
+import 'package:flutter_scene/src/gpu/shared/half_float.dart';
 import 'package:flutter_scene/src/texture/ktx2/dfd.dart';
 import 'package:flutter_scene/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_scene/src/texture/supercompress/zstd.dart';

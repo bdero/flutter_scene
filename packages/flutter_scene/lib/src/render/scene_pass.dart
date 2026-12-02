@@ -15,7 +15,7 @@ import 'package:flutter_scene/src/material/environment.dart';
 import 'package:flutter_scene/src/node.dart';
 import 'package:flutter_scene/src/render/projection_params.dart';
 import 'package:flutter_scene/src/render/punctual_lights.dart';
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/render/render_pass_compat.dart';
 import 'package:flutter_scene/src/render/depth_prepass.dart';
 import 'package:flutter_scene/src/render/display_referred_pass.dart';
 import 'package:flutter_scene/src/render/irradiance_field.dart';

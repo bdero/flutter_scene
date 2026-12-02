@@ -6,7 +6,7 @@ import 'package:flutter_scene/src/base/geometry.dart';
 import 'package:flutter_scene/src/components/rect_area_light_component.dart';
 import 'package:flutter_scene/src/components/sphere_area_light_component.dart';
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
+import 'package:flutter_scene/src/render/render_pass_compat.dart';
 
 import 'package:flutter_scene/src/material/engine_lighting.dart'
     show EngineLightingUniforms;

@@ -13,7 +13,7 @@ import 'package:flutter_scene/src/render/env_prefilter.dart';
 import 'package:flutter_scene/src/render/mip_sampling_probe.dart';
 import 'package:flutter_scene/src/render/sky_bake.dart';
 import 'package:flutter_scene/src/skybox.dart';
-import 'package:flutter_scene/src/texture/half_float.dart';
+import 'package:flutter_scene/src/gpu/shared/half_float.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A source of image-based lighting: diffuse irradiance plus prefiltered
