@@ -10,6 +10,7 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
+  stress_scenes: any
   scene_world_3d: 0.24.4
   scene_core: 0.24.4
   flutter:

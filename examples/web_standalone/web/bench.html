@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Scene stress benchmark</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; }
+      #scene { display: block; width: 100vw; height: 100vh; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <script>
+      const script = document.createElement('script');
+      script.src =
+          new URLSearchParams(location.search).get('backend') === 'webgpu'
+              ? 'bench_webgpu.dart.js'
+              : 'bench.dart.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>

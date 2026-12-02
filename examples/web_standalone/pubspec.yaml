@@ -1,0 +1,30 @@
+name: web_standalone
+description: The Scene engine on a plain web page, with no Flutter.
+publish_to: none
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  scene_core:
+    path: ../../packages/scene_core
+  scene_world_3d:
+    path: ../../packages/scene_world_3d
+  # The scenes the benchmark page shares with the Flutter benchmark.
+  stress_scenes:
+    path: ../stress_scenes
+  vector_math: ^2.1.4
+  web: ^1.1.0
+
+# The engine packages are unpublished, so each one a dependency names is
+# pointed at this repository.
+dependency_overrides:
+  scene:
+    path: ../../packages/scene
+  scene_core:
+    path: ../../packages/scene_core
+  scene_world_3d:
+    path: ../../packages/scene_world_3d
+
+dev_dependencies:
+  lints: ^5.1.0

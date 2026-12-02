@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Scene on a plain web page</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #14161a; }
+      #scene { display: block; width: 100vw; height: 100vh; touch-action: none; }
+      #status {
+        position: fixed; left: 12px; top: 10px; margin: 0;
+        font: 12px/1.4 ui-monospace, monospace; color: #c9d1d9;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <pre id="status">loading</pre>
+    <script>
+      // ?backend=webgpu loads the WebGPU build. The backend is chosen when
+      // the page is compiled, so each build ships only one.
+      const script = document.createElement('script');
+      script.src =
+          new URLSearchParams(location.search).get('backend') === 'webgpu'
+              ? 'main_webgpu.dart.js'
+              : 'main.dart.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>

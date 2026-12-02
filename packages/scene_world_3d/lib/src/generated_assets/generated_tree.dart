@@ -139,6 +139,11 @@ void createGeneratedAssetsDirectory(
   }
 }
 
+/// Whether the generated tree reaches the app by being listed in its pubspec,
+/// as a Flutter app's is. A build that copies the tree to the app itself turns
+/// this off, and the tree stops asking for the entry.
+bool generatedTreeShipsThroughPubspec = true;
+
 /// The app's generated tree, opened for a hook run.
 ///
 /// Each builder opens it, records what it wrote, and saves; the manifest
@@ -258,6 +263,7 @@ final class GeneratedAssetTree {
   /// Fails the build unless the app lists [generatedAssetsEntry] under
   /// `flutter: assets:`. Without it the outputs never reach the app bundle.
   void requireAssetEntry() {
+    if (!generatedTreeShipsThroughPubspec) return;
     final assets = readPubspecAssets(
       File.fromUri(packageRoot.resolve('pubspec.yaml')),
     );
