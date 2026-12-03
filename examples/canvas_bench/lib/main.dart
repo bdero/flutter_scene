@@ -2,8 +2,9 @@
 // four ways and prints UI and raster frame times for each:
 //
 // - canvas_rect: save, transform, drawImageRect, restore per sprite, the way
-//   a Flame SpriteComponent renders.
-// - canvas_atlas: one drawRawAtlas for all sprites, Flame's SpriteBatch.
+//   a sprite drawn on its own renders.
+// - canvas_atlas: one drawRawAtlas for all sprites, the way a sprite batch
+//   renders.
 // - scene_rect: the same per-sprite calls on a DrawList2D.
 // - scene_atlas: one DrawList2D.drawAtlas for all sprites.
 // - adapter_rect: canvas_rect's unchanged calls through a SceneCanvas.
@@ -263,7 +264,7 @@ class Sprites {
 final Float64List _matrix = Float64List(16)..[15] = 1;
 
 // Writes translate(x, y) * rotate(angle) * scale(s) into [_matrix], the
-// transform a Flame PositionComponent applies before rendering.
+// transform a positioned sprite applies before rendering.
 Float64List _spriteMatrix(double x, double y, double angle, double s) {
   final c = math.cos(angle) * s;
   final sn = math.sin(angle) * s;

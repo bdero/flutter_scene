@@ -4,8 +4,8 @@
 
 | Mode | What it draws |
 | --- | --- |
-| `canvas_rect` | `save`, `transform`, `drawImageRect`, `restore` per sprite, the way a Flame `SpriteComponent` renders |
-| `canvas_atlas` | one `drawRawAtlas` for every sprite, Flame's `SpriteBatch` |
+| `canvas_rect` | `save`, `transform`, `drawImageRect`, `restore` per sprite, the way a sprite drawn on its own renders |
+| `canvas_atlas` | one `drawRawAtlas` for every sprite, the way a sprite batch renders |
 | `scene_rect` | the same per-sprite calls on a `DrawList2D` |
 | `scene_atlas` | one `DrawList2D.drawAtlas` for every sprite |
 
