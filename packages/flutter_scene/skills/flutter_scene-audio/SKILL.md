@@ -1,7 +1,7 @@
 ---
 name: flutter_scene-audio
 version: 1
-description: Write correct game audio in flutter_scene, with low latency and low per-frame cost first. Use whenever a scene needs sound (effects, footsteps, gunfire, music, ambience, dialogue, interface sounds), spatial audio or Doppler, mix buses, fades, ducking, a pause menu, reverb or other effects and their order, visuals that follow the sound (a spectrum, a light pulsing with the music), or sounds timed to a beat, and whenever sound is late, uneven, clicking, clipping, missing at a distance, or costly, because the right call depends on the kind of sound and the obvious one (a one-shot from the game loop, a volume set every frame) is usually the slow or late one.
+description: Write correct game audio in flutter_scene, with low latency and low per-frame cost first. Use whenever a scene needs sound (effects, footsteps, gunfire, music, ambience, dialogue, interface sounds), spatial audio or Doppler, a looping emitter (a torch, a waterfall), mix buses, volume sliders, fades, ducking, a pause menu, reverb or other effects and their order, visuals that follow the sound (a spectrum, a light pulsing with the music), sounds timed to a beat, a seek or a progress bar, audio from a URL or from bytes, audio declared in a `.fscene`, or audio on the web or with the app in the background, and whenever sound is silent, late, uneven, clicking, clipping, cut off when many play, missing at a distance, or costly in CPU or memory, because the right call depends on the kind of sound and the obvious one (a one-shot from the game loop, a volume set every frame) is usually the slow or late one.
 ---
 
 # Game audio in flutter_scene
@@ -40,6 +40,8 @@ scene.root.addComponent(engine);
 - **Web:** add `<script src="assets/packages/flutter_soloud/web/init_soloud.js" defer></script>` to `web/index.html`. The browser starts audio only after a user gesture.
 - **Listener:** with no `AudioListener` in the scene the ears follow the camera, which is right for most games. For a third-person game add `AudioListener()` to the character's node, so sounds are placed around the character and not around the camera.
 - **Space:** positions are the scene's, right-handed with -Z forward. One unit is one meter unless `engine.soundSpeed` says otherwise (see Traps).
+- **Scene files:** audio declared in a `.fscene` (`audioEngine`, `audioSource` and `audioListener` components) needs `registerSoloudAudioBackend()` once at startup, before the document loads. Without it the scene loads with no engine and no error, and its sources are silent.
+- **Formats:** WAV, MP3, Ogg Vorbis, Opus and FLAC. The first build downloads the Ogg, Opus and FLAC libraries, so it needs the network.
 - Loads complete after the engine has loaded, so `await engine.loadClip(...)` right after adding the engine is fine.
 
 ## Reactive sounds
@@ -75,7 +77,48 @@ character.addComponent(footsteps);
 footsteps.play(); // at each step
 ```
 
-Clips loaded for the same asset share one decoded sound, so loading an asset from several places costs no memory. `ClipAudioSource(asset: ...)` loads its own clip on first mount.
+Without a `position` a one-shot plays flat, at the same volume wherever the listener is: interface sounds, a pickup jingle. `ClipAudioSource(positional: false)` is the same from a node.
+
+```dart
+engine.playOneShot(click, bus: ui);
+```
+
+A sound that stays at a place and keeps playing (a torch, a waterfall, an engine hum) is a looping source that starts with its node:
+
+```dart
+torch.addComponent(
+  ClipAudioSource(
+    asset: 'assets/sounds/fire.ogg',
+    looping: true,
+    autoplay: true, // false by default: nothing plays until play()
+    attenuation: AudioAttenuation(
+      minDistance: 2, // full volume within 2 m
+      maxDistance: 20, // silent beyond 20 m
+      rolloff: AudioRolloff.linear,
+    ),
+  ),
+);
+```
+
+It is paused while it cannot be heard and goes on when it can. `AudioAttenuation` also takes `rolloffFactor`, how steep the curve is, and `dopplerFactor`: `0` turns the pitch shift off for that sound.
+
+### Loading and unloading
+
+Clips loaded for the same asset share one decoded sound, so loading an asset from several places costs no memory. `ClipAudioSource(asset: ...)` loads its own clip on first mount, and disposes it.
+
+Audio that is not an asset: `engine.loadClipFromBytes(key, bytes)` takes a file the app downloaded or generated (clips loaded with the same `key` share one sound, so a key names one sound), and SoLoud's `engine.loadClipFromUrl(url, streaming: true)` downloads a track and plays it from disk.
+
+When a level ends, `clip.dispose()` stops what is playing the clip, and the decoded sound is freed with the last clip of its asset. Clips passed to a source in `clip` or `clips` are the app's to dispose.
+
+## Many sounds at once
+
+At most `maxActiveVoices` voices are mixed at once, 32 by default. What a voice gives up is its `AudioPriority`:
+
+- `low` is ended when it cannot be heard, and may give way at the limit.
+- `normal` waits while it cannot be heard and goes on when it can.
+- `high` always plays.
+
+With no `priority` the engine chooses from the kind of sound: a positional one-shot is `low`, a positional loop `normal`, a flat sound `high`. Set `priority:` on `playOneShot` or on a `ClipAudioSource` for a positional sound that must not be lost, such as a line of dialogue spoken in the world.
 
 ## Low latency
 
@@ -126,6 +169,8 @@ engine.playMusic(battle, fadeIn: const Duration(seconds: 2));
 
 In a scene, `ClipAudioSource(asset: ..., streaming: true, looping: true, fadeIn: ..., fadeOut: ...)` does the same from a node, and the `.fscene` keys have the same names.
 
+A playback can be paused, moved and followed: `voice.pause()` and `resume()`, `voice.seek(position)`, and `voice.position` with `clip.duration` (null for some streamed formats) for a progress bar. `ClipAudioSource` has `pause`, `seek` and `position` too. No callback tells when a sound ends: read `voice.isPlaying` in `update`, which is false once the sound has finished or was stopped.
+
 ## Buses and mixing
 
 Create the buses once, route every sound through one, and mix on the buses.
@@ -140,6 +185,8 @@ sfx.volume = 0.8;                                   // a settings slider
 sfx.pause();                                        // a pause menu: ui plays on
 music.fadeVolume(0.2, const Duration(milliseconds: 300)); // duck under dialogue
 ```
+
+Route a sound with `bus:` on `playOneShot`, `playMusic` and `ClipAudioSource` (`busName:` takes the name, for scenes), and move a playing one with `voice.setBus(bus)`. Buses nest: `engine.createBus('weapons', parent: sfx)`. `engine.masterVolume` is the master slider, and `engine.fadeMasterVolume(0, duration)` fades the whole game out.
 
 Effects go on buses too. One reverb on the effects bus costs the same whatever the number of sounds on it.
 
@@ -194,6 +241,17 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 );
 ```
 
+## When nothing is heard
+
+No error says why a sound is silent. Check in this order:
+
+1. **The engine.** It is on an ancestor of the source, added first; a `.fscene` scene has `registerSoloudAudioBackend()` called before it loads.
+2. **The play.** `autoplay` is false by default, so a source is silent until `play()`. A load that threw (an asset missing from the `assets:` of `pubspec.yaml`) leaves nothing to play.
+3. **The web.** The `init_soloud.js` script is in `web/index.html`, and nothing sounds before the first tap or key.
+4. **The distance.** The ears are the camera unless an `AudioListener` is mounted, and a `linear` rolloff is silent beyond `maxDistance`. Play the sound with `positional: false`: if it is heard, the cause is its position.
+5. **The mix.** A paused bus, a bus or master volume at zero, or the app in the background.
+6. **The voice limit.** With many sounds playing, a `low` sound is the first to go (see "Many sounds at once").
+
 ## When you see X, recommend Y
 
 | When you see | Recommend | Why |
@@ -213,11 +271,17 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 | An effect removed and added again to change the order, or a limiter that is no longer last | `addEffect(effect, index: ...)`, `moveEffect` | The order is the position in `bus.effects`; a move keeps the values and running fades |
 | Visuals driven by the sound through `engine.system` and its stream, or by the volumes the game set | `bus.createAnalyzer()`, read in `update` | The data is what leaves the bus, after its effects, in time with what is heard; one read per frame, no stream |
 | Far sounds that never free their voice, or sounds dropping when many play | A real `maxDistance` with a `linear` rolloff on one-shots; raise `maxActiveVoices`; `priority` on what matters | An inaudible one-shot is ended and frees its slot only if distance silences it |
+| Audio declared in a `.fscene` that plays nothing, with no error | `registerSoloudAudioBackend()` at startup | An unregistered backend skips the engine and the scene loads without audio |
+| A volume slider or a mute that sets every voice or source | `bus.volume`, `engine.masterVolume` | One call on the bus, whatever plays on it |
+| A `Timer` or `Future.delayed(clip.duration)` to act when a sound ends | Read `voice.isPlaying` in `update` | A pause, a seek or a pitch change moves the end; the voice knows it |
+| Bytes written to a temporary file to play them | `engine.loadClipFromBytes(key, bytes)` | Loaded from memory, shared by key |
 | A feature the contract lacks (a filter not in the list, a waveform, per-channel analysis) | `engine.system` (the `SoLoud` instance), `voice.handle`, `bus.bus`, `clip.source` | The whole flutter_soloud API is reachable; `dart run flutter_soloud:skills` installs its skills |
 
 ## Traps
 
 - **No engine above the source.** A source or listener mounted with no `AudioEngine` on an ancestor is silent, with no error. Add the engine to the scene root first.
+- **The app in the background.** The engine pauses every bus and stops the output device while the app is in the background, and starts them again when it returns. `SoloudAudioEngine(pauseWhenBackgrounded: false)` keeps playing. The engine does not set up the platform audio session (the iOS category, Android audio focus, playing with the screen locked): use the `audio_session` package for that.
+- **Android screen recordings without sound.** `lowLatency`, on by default, uses AAudio's low-latency path, which screen recorders cannot capture. Pass `lowLatency: false` to record the game with its sound, at a higher output latency.
 - **`AudioRolloff.none` never gets quieter**, so the sound is never inaudible and never frees its voice. The default `inverse` gets quieter and quieter but never reaches silence either: use `linear` with a `maxDistance` for sounds that should disappear.
 - **World units and Doppler.** `engine.soundSpeed` is 343, for a world in meters. In a world in centimeters set it to 34300, or the Doppler shift is a hundred times too strong. A node that teleports gets no Doppler burst.
 - **A voice is single-use.** Once stopped or finished it cannot be restarted; play again. `ClipAudioSource.voice` is null while the source is stopped.
@@ -225,8 +289,8 @@ Oscillators (a tremolo, an auto-pan, a vibrato, a filter sweep that repeats) are
 - **A fade-out is not instant.** After `fadeOut` or a `ClipAudioSource` with `fadeOut`, the voice still reads as playing until the fade ends.
 - **Streamed clips on mobile** play from a temporary copy of the asset, which the OS may purge: a play long after the load can throw. Load them when the level starts, not at app start. Seeking a streamed MP3 is slow.
 - **Web:** every clip is held in memory (`isStreaming` is false), the render-ahead ring is ignored, and audio waits for the first user gesture.
-- **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
 - **One analysis per SoLoud bus.** Analyzers of a bus with the same settings share it; one with another `windowSize` or `fft` throws while the first runs. It uses the bus's flutter_soloud visualization: leave `bus.bus.setVisualizationEnabled` alone meanwhile.
+- **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
 - **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`.
 - **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. Oscillators, `playRepeating` and `loadClipFromUrl` are SoLoud's own.
 
