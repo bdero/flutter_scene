@@ -276,9 +276,10 @@ KHR_texture_transform order).
 
 ### SpriteMaterial
 
-`SpriteMaterial({TextureSource? colorTexture})`: `colorTexture`, `tint` (white), `blendMode`
-(`SpriteBlendMode.alpha` | `additive`), `softDepthFade` (0.0), `cameraNearFade` (0.0), `sampler`.
-Always non-opaque, always cull none.
+`SpriteMaterial({TextureSource? colorTexture})`: `colorTexture`, `tint` (white), `softDepthFade`
+(0.0), `cameraNearFade` (0.0), `sampler`. Always non-opaque, always cull none. Blend it with
+`Material.blending` (`MaterialBlending.normal` | `additive` | `multiply` | `screen` | `subtract`),
+which works on any material; `blendMode` (`SpriteBlendMode`) is deprecated.
 
 ### ShaderMaterial (raw GLSL escape hatch)
 
@@ -430,6 +431,38 @@ Custom post: `PostEffect({gpu.Shader? fragmentShader, insertion = beforeTonemap,
 useFrameInfo = false})`, added to `scene.postProcess.customEffects`. Engine binds `uniform sampler2D
 input_color` at `in vec2 v_uv`. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
 `afterTonemap` (display-referred).
+
+---
+
+## 2D (`package:flutter_scene/canvas.dart`)
+
+2D content lives in the same scene graph as 3D and draws on the GPU. It takes the engine's own
+value types, not `dart:ui`'s: `Rect2D`, `RRect2D`, `EdgeInsets2D`, `Rgba`, `Vector2`, and the
+`BlendMode2D`/`StrokeCap2D`/`StrokeJoin2D`/`PathFillType2D`/`TileMode2D` enums. Convert Flutter
+values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVector2()`,
+`toBlendMode2D()` and the like.
+
+- `Node2D({name, position, rotation, scale, skew})` places content on its parent's XY plane, y up.
+  Order with `zIndex`, `ySort`, then tree order.
+- `CanvasLayer({layer, space, camera, alphaMode, billboard, ...})` is a component; its node's
+  subtree is one layer. `CanvasSpace.overlay` (default) draws over the 3D view, `CanvasSpace.world`
+  stands in the 3D world. 2D content with no layer above it goes to an implicit overlay layer 0.
+- `Camera2D({zoom, pixelsPerUnit, pixelSnap, ...})` views a layer.
+- `Sprite2D(texture, {region, pivot, size, color, flipX, flipY, blending, drawMode, border})` draws
+  a texture region, or a `SpriteFrame` from a `SpriteAtlas` (`SpriteAtlas.fromJson(texture, json)`,
+  `atlas['name']`). `SpriteDrawMode` = `simple` | `sliced` | `tiled`.
+- `DrawList2DComponent({onDraw, pixelsPerUnit, retained})` draws immediate shapes through a
+  `DrawList2D`: `save`/`restore`/`translate`/`rotate`/`scale`, `drawRect`, `drawRRect`,
+  `drawCircle`, `drawOval`, `drawLine`, `drawCanvasPath` (a `CanvasPath`, built with `moveTo`,
+  `lineTo`, `quadraticBezierTo`, `close`), `drawTextureRect`, `drawAtlas`, and `CanvasGradient`
+  fills. `drawPath(ui.Path)` exists but reads the path back from its metrics; prefer `CanvasPath`.
+- `scene.pick2D(position, viewSize)` and `pick2DAll` (`ScenePick2D`) return `CanvasHit`s.
+- `DebugDraw2D.line`/`circle`/`box` draw for one frame over every layer.
+- `SceneCanvas` implements `dart:ui`'s `Canvas`: `begin(canvas, size)`, draw, `end()` runs
+  existing canvas code on the GPU. `CanvasRenderer().render(list, canvas, rect)` draws a
+  `DrawList2D` outside a scene.
+
+Nothing 2D draws until its shaders load; `await Scene.preload(canvas: true)` loads them up front.
 
 ---
 
