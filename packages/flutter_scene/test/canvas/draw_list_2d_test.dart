@@ -7,6 +7,8 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 List<double> _record(DrawList2D list, int index) => list.records.data
     .sublist(index * kQuadRecordFloats, (index + 1) * kQuadRecordFloats)
@@ -68,7 +70,7 @@ void main() {
       ..translate(5, 5)
       ..tint(const ui.Color(0x80FFFFFF))
       ..clipRect(const ui.Rect.fromLTWH(0, 0, 10, 10))
-      ..blendMode = ui.BlendMode.plus
+      ..blendMode = BlendMode2D.plus
       ..drawRect(const ui.Rect.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
       ..restore()
       ..drawRect(
@@ -76,10 +78,10 @@ void main() {
         const ui.Color(0xFFFFFFFF),
       );
     expect(list.saveCount, 1);
-    expect(list.blendMode, ui.BlendMode.srcOver);
+    expect(list.blendMode, BlendMode2D.srcOver);
     expect(list.runCount, 2);
     final first = list.records.run(0);
-    expect(first.blendMode, ui.BlendMode.plus);
+    expect(first.blendMode, BlendMode2D.plus);
     expect(first.hasScissor, isTrue);
     expect(
       [
@@ -92,7 +94,7 @@ void main() {
     );
     expect(_record(list, 0)[15], closeTo(128 / 255, 1e-6));
     final second = list.records.run(1);
-    expect(second.blendMode, ui.BlendMode.srcOver);
+    expect(second.blendMode, BlendMode2D.srcOver);
     expect(second.hasScissor, isFalse);
     expect(_record(list, 1)[4], 0);
     expect(_record(list, 1)[15], 1);
@@ -149,12 +151,12 @@ void main() {
     }
     expect(list.length, 100);
     expect(list.runCount, 1);
-    list.blendMode = ui.BlendMode.plus;
+    list.blendMode = BlendMode2D.plus;
     list.drawRect(
       const ui.Rect.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
     );
-    list.blendMode = ui.BlendMode.srcOver;
+    list.blendMode = BlendMode2D.srcOver;
     list.drawRect(
       const ui.Rect.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
@@ -188,23 +190,23 @@ void main() {
   });
 
   test('only exact fixed-function blend modes are accepted', () {
-    expect(DrawList2D.supportsBlendMode(ui.BlendMode.srcOver), isTrue);
-    expect(DrawList2D.supportsBlendMode(ui.BlendMode.plus), isTrue);
-    expect(DrawList2D.supportsBlendMode(ui.BlendMode.screen), isTrue);
-    expect(DrawList2D.supportsBlendMode(ui.BlendMode.multiply), isFalse);
-    expect(DrawList2D.supportsBlendMode(ui.BlendMode.darken), isFalse);
+    expect(DrawList2D.supportsBlendMode(BlendMode2D.srcOver), isTrue);
+    expect(DrawList2D.supportsBlendMode(BlendMode2D.plus), isTrue);
+    expect(DrawList2D.supportsBlendMode(BlendMode2D.screen), isTrue);
+    expect(DrawList2D.supportsBlendMode(BlendMode2D.multiply), isFalse);
+    expect(DrawList2D.supportsBlendMode(BlendMode2D.darken), isFalse);
     expect(
-      () => DrawList2D().blendMode = ui.BlendMode.overlay,
+      () => DrawList2D().blendMode = BlendMode2D.overlay,
       throwsArgumentError,
     );
 
-    final srcOver = canvasBlendEquation(ui.BlendMode.srcOver)!;
+    final srcOver = canvasBlendEquation(BlendMode2D.srcOver)!;
     expect(srcOver.sourceColorBlendFactor, gpu.BlendFactor.one);
     expect(
       srcOver.destinationColorBlendFactor,
       gpu.BlendFactor.oneMinusSourceAlpha,
     );
-    final screen = canvasBlendEquation(ui.BlendMode.screen)!;
+    final screen = canvasBlendEquation(BlendMode2D.screen)!;
     expect(
       screen.destinationColorBlendFactor,
       gpu.BlendFactor.oneMinusSourceColor,
@@ -213,7 +215,7 @@ void main() {
       screen.destinationAlphaBlendFactor,
       gpu.BlendFactor.oneMinusSourceAlpha,
     );
-    final modulate = canvasBlendEquation(ui.BlendMode.modulate)!;
+    final modulate = canvasBlendEquation(BlendMode2D.modulate)!;
     expect(modulate.sourceAlphaBlendFactor, gpu.BlendFactor.destinationAlpha);
   });
 
@@ -253,7 +255,7 @@ void main() {
         const ui.Offset(0, 10),
         const ui.Color(0xFFFFFFFF),
         width: 4,
-        cap: ui.StrokeCap.round,
+        cap: StrokeCap2D.round,
       );
     final d = list.records.data;
     // x along the line (down), y to its right (left on screen).

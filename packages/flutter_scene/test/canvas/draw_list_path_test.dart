@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 void main() {
   const color = ui.Color(0xFF3080F0);
@@ -84,7 +86,7 @@ void main() {
       ..lineTo(40, 0)
       ..lineTo(40, 30);
     final list = DrawList2D()
-      ..drawPath(path, color, strokeWidth: 4, join: ui.StrokeJoin.round);
+      ..drawPath(path, color, strokeWidth: 4, join: StrokeJoin2D.round);
     expect(list.length, greaterThan(4));
     final thin = DrawList2D()..drawPath(path, color, strokeWidth: 0.25);
     // Records hold premultiplied color; a quarter-pixel stroke fades to half.

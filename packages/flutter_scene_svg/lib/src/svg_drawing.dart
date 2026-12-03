@@ -116,7 +116,7 @@ final class SvgDrawing {
           list.restore();
         case _Mask():
           list.saveLayer(
-            blendMode: ui.BlendMode.dstIn,
+            blendMode: BlendMode2D.dstIn,
             alphaFromLuminance: true,
           );
         case _DrawImage(:final image, :final rect, :final transform):
@@ -241,12 +241,12 @@ final class SvgDrawing {
 
   static const int _maxPatternTiles = 1024;
 
-  ui.BlendMode _supportedBlend(ui.BlendMode mode, String what) {
+  BlendMode2D _supportedBlend(BlendMode2D mode, String what) {
     if (DrawList2D.supportsBlendMode(mode)) return mode;
     // TODO(svg-advanced-blend): draw the blend modes that read the
     // destination (multiply, screen, overlay and the rest).
     _decoded.unsupported.add('$what ${mode.name}');
-    return ui.BlendMode.srcOver;
+    return BlendMode2D.srcOver;
   }
 
   static void _transform(DrawList2D list, Float64List m) =>
@@ -259,10 +259,10 @@ final class _Paint {
     required this.color,
     this.stroke = false,
     this.strokeWidth = 0,
-    this.cap = ui.StrokeCap.butt,
-    this.join = ui.StrokeJoin.miter,
+    this.cap = StrokeCap2D.butt,
+    this.join = StrokeJoin2D.miter,
     this.miterLimit = 4,
-    this.blendMode = ui.BlendMode.srcOver,
+    this.blendMode = BlendMode2D.srcOver,
     this.gradient,
   });
 
@@ -272,10 +272,10 @@ final class _Paint {
   final ui.Color color;
   final bool stroke;
   final double strokeWidth;
-  final ui.StrokeCap cap;
-  final ui.StrokeJoin join;
+  final StrokeCap2D cap;
+  final StrokeJoin2D join;
   final double miterLimit;
-  final ui.BlendMode blendMode;
+  final BlendMode2D blendMode;
   final int? gradient;
 }
 
@@ -375,16 +375,16 @@ final class _Decoded implements VectorGraphicsCodecListener {
         // stroke width.
         strokeWidth: stroke ? (strokeWidth ?? 0) : 0,
         cap: stroke && strokeCap != null
-            ? ui.StrokeCap.values[strokeCap]
-            : ui.StrokeCap.butt,
+            ? StrokeCap2D.values[strokeCap]
+            : StrokeCap2D.butt,
         join: stroke && strokeJoin != null
-            ? ui.StrokeJoin.values[strokeJoin]
-            : ui.StrokeJoin.miter,
+            ? StrokeJoin2D.values[strokeJoin]
+            : StrokeJoin2D.miter,
         miterLimit: stroke ? (strokeMiterLimit ?? 4) : 4,
         // 0 is the format's unset blend mode.
         blendMode: blendMode == 0
-            ? ui.BlendMode.srcOver
-            : ui.BlendMode.values[blendMode],
+            ? BlendMode2D.srcOver
+            : BlendMode2D.values[blendMode],
         gradient: shaderId,
       ),
     );
@@ -413,7 +413,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
         ui.Offset(toX, toY),
         [for (final c in colors) ui.Color(c)],
         stops: offsets?.toList(),
-        tileMode: ui.TileMode.values[tileMode],
+        tileMode: TileMode2D.values[tileMode],
       ),
     );
   }
@@ -439,7 +439,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
         radius,
         [for (final c in colors) ui.Color(c)],
         stops: offsets?.toList(),
-        tileMode: ui.TileMode.values[tileMode],
+        tileMode: TileMode2D.values[tileMode],
         focal: focal == center ? null : focal,
         transform: transform,
       ),
@@ -448,7 +448,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
 
   @override
   void onPathStart(int id, int fillType) {
-    final path = CanvasPath(fillType: ui.PathFillType.values[fillType]);
+    final path = CanvasPath(fillType: PathFillType2D.values[fillType]);
     paths.add(path);
     _path = path;
   }

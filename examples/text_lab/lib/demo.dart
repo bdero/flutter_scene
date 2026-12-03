@@ -19,6 +19,8 @@ import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:scene_world_3d/src/text/text_geometry.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 const double _paragraphSize = 16;
 const double _paragraphWidth = 300;
@@ -508,8 +510,8 @@ class _OutlinePainter extends CustomPainter {
       final strip = strokeContours(
         contours,
         width: width,
-        join: ui.StrokeJoin.round,
-        cap: ui.StrokeCap.butt,
+        join: StrokeJoin2D.round,
+        cap: StrokeCap2D.butt,
         miterLimit: 4,
         scale: scale * dpr,
       );

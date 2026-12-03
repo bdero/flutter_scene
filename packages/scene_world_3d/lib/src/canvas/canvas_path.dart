@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// A path built from its commands, which [DrawList2D] fills, strokes and
 /// clips by as given, with no reading back of a `dart:ui` [ui.Path]'s
@@ -17,10 +18,10 @@ import 'package:scene_world_3d/src/canvas/path_contours.dart';
 /// {@category 2D}
 final class CanvasPath {
   /// An empty path filled under [fillType].
-  CanvasPath({this.fillType = ui.PathFillType.nonZero});
+  CanvasPath({this.fillType = PathFillType2D.nonZero});
 
   /// How a fill decides what is inside where contours overlap.
-  ui.PathFillType fillType;
+  PathFillType2D fillType;
 
   final List<PathContour> _done = [];
   final List<double> _points = [];
@@ -149,7 +150,7 @@ final class CanvasPath {
 
   /// The same path as a `dart:ui` [ui.Path].
   ui.Path toPath() {
-    final path = ui.Path()..fillType = fillType;
+    final path = ui.Path()..fillType = ui.PathFillType.values[fillType.index];
     for (final c in contours) {
       final p = c.points;
       path.moveTo(p[0], p[1]);

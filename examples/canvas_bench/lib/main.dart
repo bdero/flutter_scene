@@ -45,7 +45,8 @@ import 'package:flutter_scene_3d/src/flutter/image_helpers.dart'
     show gpuTextureFromImage;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
-import 'package:flutter_scene/canvas.dart' show CanvasGradient;
+import 'package:flutter_scene/canvas.dart'
+    show BlendMode2D, CanvasGradient, StrokeCap2D, StrokeJoin2D, TileMode2D;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
@@ -435,14 +436,14 @@ class _Gradient {
           b,
           colors,
           stops: stops,
-          tileMode: tile ?? TileMode.clamp,
+          tileMode: TileMode2D.values[(tile ?? TileMode.clamp).index],
         )
       : CanvasGradient.radial(
           a,
           radius!,
           colors,
           stops: stops,
-          tileMode: tile ?? TileMode.clamp,
+          tileMode: TileMode2D.values[(tile ?? TileMode.clamp).index],
         );
 }
 
@@ -763,7 +764,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         ..drawRect(const Rect.fromLTWH(20, 20, 60, 30), const Color(0x80FFCC00))
         ..save()
         ..clipRect(const Rect.fromLTWH(128, 128, 100, 100))
-        ..blendMode = BlendMode.plus
+        ..blendMode = BlendMode2D.plus
         ..drawRect(
           const Rect.fromLTWH(100, 100, 200, 200),
           const Color(0xFF3060FF),
@@ -844,8 +845,8 @@ Future<void> _parityChecks(Atlas atlas) async {
             strokeWidth: paint.style == PaintingStyle.stroke
                 ? paint.strokeWidth
                 : null,
-            join: paint.strokeJoin,
-            cap: paint.strokeCap,
+            join: StrokeJoin2D.values[paint.strokeJoin.index],
+            cap: StrokeCap2D.values[paint.strokeCap.index],
             miterLimit: 4,
           );
         }
@@ -877,8 +878,8 @@ Future<void> _parityChecks(Atlas atlas) async {
             strokeWidth: paint.style == PaintingStyle.stroke
                 ? paint.strokeWidth
                 : null,
-            join: paint.strokeJoin,
-            cap: paint.strokeCap,
+            join: StrokeJoin2D.values[paint.strokeJoin.index],
+            cap: StrokeCap2D.values[paint.strokeCap.index],
             miterLimit: 4,
             raster: true,
           );
@@ -908,8 +909,8 @@ Future<void> _parityChecks(Atlas atlas) async {
           strokeWidth: paint.style == PaintingStyle.stroke
               ? paint.strokeWidth
               : null,
-          join: paint.strokeJoin,
-          cap: paint.strokeCap,
+          join: StrokeJoin2D.values[paint.strokeJoin.index],
+          cap: StrokeCap2D.values[paint.strokeCap.index],
           raster: true,
         );
       }

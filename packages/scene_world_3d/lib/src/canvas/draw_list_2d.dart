@@ -24,6 +24,7 @@ import 'package:scene_world_3d/src/text/color_glyph_cache.dart';
 import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// An immediate-mode 2D draw list: textured and solid quads with a transform
 /// stack, a tint, a blend mode and rectangular clips.
@@ -107,12 +108,12 @@ final class DrawList2D {
   // when absent), the tint (4).
   static const int _kStateFloats = 14;
 
-  ui.BlendMode _blendMode = ui.BlendMode.srcOver;
-  final List<ui.BlendMode> _savedBlendModes = [];
+  BlendMode2D _blendMode = BlendMode2D.srcOver;
+  final List<BlendMode2D> _savedBlendModes = [];
 
   /// Whether [mode] draws exactly with fixed-function blending, and so is
   /// accepted by [blendMode].
-  static bool supportsBlendMode(ui.BlendMode mode) =>
+  static bool supportsBlendMode(BlendMode2D mode) =>
       canvasBlendEquation(mode) != null;
 
   /// The number of records.
@@ -137,7 +138,7 @@ final class DrawList2D {
     _stack[11] = 1;
     _stack[12] = 1;
     _stack[13] = 1;
-    _blendMode = ui.BlendMode.srcOver;
+    _blendMode = BlendMode2D.srcOver;
     _savedBlendModes.clear();
     _overdrawDepths = 0;
     _clips.clear();
@@ -256,7 +257,7 @@ final class DrawList2D {
     if (drawn == null || drawn.version != path.version) {
       drawn = _drawnCanvasPaths[path] = _DrawnPath(path.contours, path.version);
     }
-    return _clipContours(drawn, path.fillType == ui.PathFillType.evenOdd);
+    return _clipContours(drawn, path.fillType == PathFillType2D.evenOdd);
   }
 
   bool _clipContours(_DrawnPath drawn, bool evenOdd) {
@@ -317,7 +318,7 @@ final class DrawList2D {
     _stack.setRange(o, o + _kStateFloats, clip.state);
     final layers = _layers.length;
     final mode = _blendMode;
-    _blendMode = ui.BlendMode.srcOver;
+    _blendMode = BlendMode2D.srcOver;
     // A clip writes into the list it was made in, which an inner layer
     // still open does not change.
     final saved = _clipList;
@@ -342,7 +343,7 @@ final class DrawList2D {
   /// With [alphaFromLuminance], the layer composites as a mask whose alpha
   /// is its unpremultiplied luminance, with no color, as the luminance to
   /// alpha color matrix filter makes it; a [blendMode] of
-  /// [ui.BlendMode.dstIn] then masks what is under it.
+  /// [BlendMode2D.dstIn] then masks what is under it.
   ///
   /// The layer renders when restored, at [layerPixelRatio] pixels per
   /// layer unit, and one whose records and textures match a layer from
@@ -353,7 +354,7 @@ final class DrawList2D {
   void saveLayer({
     ui.Rect? bounds,
     double opacity = 1,
-    ui.BlendMode blendMode = ui.BlendMode.srcOver,
+    BlendMode2D blendMode = BlendMode2D.srcOver,
     bool alphaFromLuminance = false,
   }) {
     if (!supportsBlendMode(blendMode)) {
@@ -392,7 +393,7 @@ final class DrawList2D {
     _layers.add(
       _Layer(_depth, list, layerBounds, opacity, blendMode, alphaFromLuminance),
     );
-    _blendMode = ui.BlendMode.srcOver;
+    _blendMode = BlendMode2D.srcOver;
   }
 
   /// Pixels per layer unit that [saveLayer] layers render at, or null for
@@ -522,14 +523,14 @@ final class DrawList2D {
   }
 
   // Whether [mode] changes the destination under a clear source.
-  static bool _zeroSensitive(ui.BlendMode mode) => switch (mode) {
-    ui.BlendMode.clear ||
-    ui.BlendMode.src ||
-    ui.BlendMode.srcIn ||
-    ui.BlendMode.dstIn ||
-    ui.BlendMode.srcOut ||
-    ui.BlendMode.dstATop ||
-    ui.BlendMode.modulate => true,
+  static bool _zeroSensitive(BlendMode2D mode) => switch (mode) {
+    BlendMode2D.clear ||
+    BlendMode2D.src ||
+    BlendMode2D.srcIn ||
+    BlendMode2D.dstIn ||
+    BlendMode2D.srcOut ||
+    BlendMode2D.dstATop ||
+    BlendMode2D.modulate => true,
     _ => false,
   };
 
@@ -570,8 +571,8 @@ final class DrawList2D {
 
   /// The blend mode for subsequent draws. Throws for a mode
   /// [supportsBlendMode] rejects.
-  ui.BlendMode get blendMode => _blendMode;
-  set blendMode(ui.BlendMode mode) {
+  BlendMode2D get blendMode => _blendMode;
+  set blendMode(BlendMode2D mode) {
     if (!supportsBlendMode(mode)) {
       throw ArgumentError.value(
         mode,
@@ -919,8 +920,8 @@ final class DrawList2D {
         strokeContours(
           [superellipseContourOf(rse)],
           width: math.max(strokeWidth, kMinStrokePixels / basis),
-          join: ui.StrokeJoin.miter,
-          cap: ui.StrokeCap.butt,
+          join: StrokeJoin2D.miter,
+          cap: StrokeCap2D.butt,
           miterLimit: 4,
           scale: basis,
         ),
@@ -1002,20 +1003,20 @@ final class DrawList2D {
     ui.Offset p1,
     ui.Color color, {
     double width = 0,
-    ui.StrokeCap cap = ui.StrokeCap.butt,
+    StrokeCap2D cap = StrokeCap2D.butt,
   }) {
     final length = (p1 - p0).distance;
     // A zero-length line with butt caps covers nothing.
-    if (length == 0 && cap == ui.StrokeCap.butt) return;
+    if (length == 0 && cap == StrokeCap2D.butt) return;
     final halfWidth = width / 2;
-    final halfLength = cap == ui.StrokeCap.butt
+    final halfLength = cap == StrokeCap2D.butt
         ? length / 2
         : length / 2 + halfWidth;
     // The line is a rect along the segment, centered on its midpoint.
     final ux = length > 0 ? (p1.dx - p0.dx) / length : 1.0;
     final uy = length > 0 ? (p1.dy - p0.dy) / length : 0.0;
     final center = (p0 + p1) / 2;
-    final round = cap == ui.StrokeCap.round;
+    final round = cap == StrokeCap2D.round;
     final radius = halfWidth;
     _shape(
       type: round ? CanvasShapeType.roundRect : CanvasShapeType.rect,
@@ -1088,8 +1089,8 @@ final class DrawList2D {
     ui.Path path,
     ui.Color color, {
     double? strokeWidth,
-    ui.StrokeJoin join = ui.StrokeJoin.miter,
-    ui.StrokeCap cap = ui.StrokeCap.butt,
+    StrokeJoin2D join = StrokeJoin2D.miter,
+    StrokeCap2D cap = StrokeCap2D.butt,
     double miterLimit = 4,
     bool raster = false,
     bool smoothEdges = false,
@@ -1125,8 +1126,8 @@ final class DrawList2D {
     CanvasPath path,
     ui.Color color, {
     double? strokeWidth,
-    ui.StrokeJoin join = ui.StrokeJoin.miter,
-    ui.StrokeCap cap = ui.StrokeCap.butt,
+    StrokeJoin2D join = StrokeJoin2D.miter,
+    StrokeCap2D cap = StrokeCap2D.butt,
     double miterLimit = 4,
     bool raster = false,
     bool smoothEdges = false,
@@ -1139,7 +1140,7 @@ final class DrawList2D {
     return _drawContours(
       path,
       drawn,
-      path.fillType == ui.PathFillType.evenOdd,
+      path.fillType == PathFillType2D.evenOdd,
       color,
       strokeWidth,
       join,
@@ -1163,8 +1164,8 @@ final class DrawList2D {
     bool evenOdd,
     ui.Color color,
     double? strokeWidth,
-    ui.StrokeJoin join,
-    ui.StrokeCap cap,
+    StrokeJoin2D join,
+    StrokeCap2D cap,
     double miterLimit,
     bool raster,
     bool smoothEdges,
@@ -1183,9 +1184,9 @@ final class DrawList2D {
           antiAlias: true,
           strokeWidth: strokeWidth,
           join: switch (join) {
-            ui.StrokeJoin.miter => CanvasStrokeJoin.miter,
-            ui.StrokeJoin.bevel => CanvasStrokeJoin.bevel,
-            ui.StrokeJoin.round => CanvasStrokeJoin.round,
+            StrokeJoin2D.miter => CanvasStrokeJoin.miter,
+            StrokeJoin2D.bevel => CanvasStrokeJoin.bevel,
+            StrokeJoin2D.round => CanvasStrokeJoin.round,
           },
           miterLimit: miterLimit,
         );
@@ -1506,8 +1507,8 @@ final class DrawList2D {
     double bucket,
     double basis,
     double? strokeWidth,
-    ui.StrokeJoin join,
-    ui.StrokeCap cap,
+    StrokeJoin2D join,
+    StrokeCap2D cap,
     double miterLimit,
   ) {
     final contours = drawn.contours!;
@@ -2532,7 +2533,7 @@ final class _Layer {
   final QuadRecordList records;
   final ui.Rect? bounds;
   final double opacity;
-  final ui.BlendMode blendMode;
+  final BlendMode2D blendMode;
   final bool alphaFromLuminance;
 }
 
@@ -2603,7 +2604,7 @@ final class _RunState {
   final gpu.Texture? texture;
   final Object? dataPage;
   final CanvasFilter filter;
-  final ui.BlendMode blendMode;
+  final BlendMode2D blendMode;
   final bool preventOverdraw;
   final int clipLevel;
   final int clipWrite;

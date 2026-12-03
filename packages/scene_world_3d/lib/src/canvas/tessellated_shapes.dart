@@ -12,6 +12,7 @@ import 'package:scene_world_3d/src/canvas/curve_recovery.dart' show PathVerb;
 import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart'
     show isSquareAsFloats, quadrantDivisions;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // Lines shorter than this have no direction (kEhCloseEnough).
 const double _closeEnough = 1e-3;
@@ -142,7 +143,7 @@ Float64List filledRoundRectStrip(
 Float64List strokedRectStrip(
   ui.Rect rect,
   double halfWidth,
-  ui.StrokeJoin join,
+  StrokeJoin2D join,
   double scale,
 ) {
   final hsw = halfWidth;
@@ -154,7 +155,7 @@ Float64List strokedRectStrip(
     ..add(x)
     ..add(y);
   switch (join) {
-    case ui.StrokeJoin.round:
+    case StrokeJoin2D.round:
       final (cos, sin) = _trigs(quadrantDivisions(hsw * scale));
       for (var i = 0; i < cos.length; i++) {
         v(left - sin[i] * hsw, top - cos[i] * hsw);
@@ -178,7 +179,7 @@ Float64List strokedRectStrip(
         v(left - cos[i] * hsw, bottom + sin[i] * hsw);
         v(right + cos[i] * hsw, bottom + sin[i] * hsw);
       }
-    case ui.StrokeJoin.bevel:
+    case StrokeJoin2D.bevel:
       if (filled) {
         v(left, top - hsw);
         v(right, top - hsw);
@@ -207,7 +208,7 @@ Float64List strokedRectStrip(
         v(left + hsw, top + hsw);
         v(left - hsw, top);
       }
-    case ui.StrokeJoin.miter:
+    case StrokeJoin2D.miter:
       if (filled) {
         v(left - hsw, top - hsw);
         v(right + hsw, top - hsw);
@@ -240,13 +241,13 @@ Float64List lineStrip(
   double x1,
   double y1,
   double halfWidth,
-  ui.StrokeCap cap,
+  StrokeCap2D cap,
   double scale,
 ) {
   if (halfWidth < _closeEnough) return Float64List(0);
   final dx = x1 - x0, dy = y1 - y0;
   final length = math.sqrt(dx * dx + dy * dy);
-  if (cap == ui.StrokeCap.round) {
+  if (cap == StrokeCap2D.round) {
     if (length <= _closeEnough) {
       return filledCircleStrip(x0, y0, halfWidth, scale);
     }
@@ -279,7 +280,7 @@ Float64List lineStrip(
     }
     return Float64List.fromList(out);
   }
-  final square = cap == ui.StrokeCap.square;
+  final square = cap == StrokeCap2D.square;
   double ax, ay;
   if (length < _closeEnough) {
     if (!square) return Float64List(0);

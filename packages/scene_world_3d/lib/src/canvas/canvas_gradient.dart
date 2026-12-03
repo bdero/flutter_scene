@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:scene_core/src/base/foundation.dart'
     show internal, listEquals, visibleForTesting;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// A linear or radial color gradient that fills [DrawList2D] shapes in
 /// place of a solid color, in the list's coordinates at the time of the draw,
@@ -23,7 +24,7 @@ final class CanvasGradient {
     ui.Offset to,
     List<ui.Color> colors, {
     List<double>? stops,
-    this.tileMode = ui.TileMode.clamp,
+    this.tileMode = TileMode2D.clamp,
     Float64List? transform,
   }) : radial = false,
        a = from,
@@ -45,7 +46,7 @@ final class CanvasGradient {
     this.radius,
     List<ui.Color> colors, {
     List<double>? stops,
-    this.tileMode = ui.TileMode.clamp,
+    this.tileMode = TileMode2D.clamp,
     this.focal,
     Float64List? transform,
   }) : radial = true,
@@ -77,7 +78,7 @@ final class CanvasGradient {
   final List<double>? stops;
 
   /// What lies beyond the gradient's ends.
-  final ui.TileMode tileMode;
+  final TileMode2D tileMode;
 
   /// A radial gradient's focal point, or null for its center.
   final ui.Offset? focal;

@@ -3807,7 +3807,7 @@ void main() {
       list
         ..saveLayer()
         ..drawRect(const Rect.fromLTRB(10, 10, 110, 110), blue)
-        ..saveLayer(blendMode: BlendMode.dstIn, alphaFromLuminance: true)
+        ..saveLayer(blendMode: BlendMode2D.dstIn, alphaFromLuminance: true)
         ..drawRect(
           const Rect.fromLTRB(10, 10, 60, 110),
           const Color(0xFF000000),

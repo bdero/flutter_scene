@@ -25,6 +25,12 @@ import 'package:scene_world_3d/src/texture/mipmap_async.dart'
     show generateMipChainAsync;
 import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
 import 'package:vector_math/vector_math_64.dart' as vm;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+
+// The pure enums list their values in dart:ui's order.
+BlendMode2D _blend2D(ui.BlendMode mode) => BlendMode2D.values[mode.index];
+StrokeCap2D _cap2D(ui.StrokeCap cap) => StrokeCap2D.values[cap.index];
+StrokeJoin2D _join2D(ui.StrokeJoin join) => StrokeJoin2D.values[join.index];
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
 /// GPU.
@@ -1202,7 +1208,7 @@ final class SceneCanvas implements ui.Canvas {
     final records = _list.records;
     if (_gpuClipsDrawn < active) {
       _list
-        ..blendMode = ui.BlendMode.srcOver
+        ..blendMode = BlendMode2D.srcOver
         ..setLayerClip(1, 1, 0, 0);
       for (var k = _gpuClipsDrawn; k < active; k++) {
         final clip = _gpuClips[k];
@@ -1255,7 +1261,7 @@ final class SceneCanvas implements ui.Canvas {
     if (_segmentOpen && !_segmentDirect) {
       final records = _list.records;
       _list
-        ..blendMode = ui.BlendMode.srcOver
+        ..blendMode = BlendMode2D.srcOver
         ..setLayerClip(1, 1, 0, 0)
         ..setTransform(1, 0, 0, 1, 0, 0);
       for (var k = _gpuClipsDrawn; k > active; k--) {
@@ -1590,7 +1596,7 @@ final class SceneCanvas implements ui.Canvas {
       return false;
     }
     _syncGpuClips();
-    _list.blendMode = _callBlend;
+    _list.blendMode = _blend2D(_callBlend);
     if (_callBlend != ui.BlendMode.srcOver) _segmentReadsBackdrop = true;
     final level = _top;
     final m = level.matrix;
@@ -1754,7 +1760,7 @@ final class SceneCanvas implements ui.Canvas {
       // frame's first segment, started as a declared, untouched backdrop.
       if (!_backdropIntact ||
           _segmentCount > 0 ||
-          canvasBlendEquation(paint.blendMode) == null) {
+          canvasBlendEquation(_blend2D(paint.blendMode)) == null) {
         return SceneCanvasFallback.paint;
       }
     }
@@ -1956,7 +1962,10 @@ final class SceneCanvas implements ui.Canvas {
           ? ui.StrokeJoin.bevel
           : paint.strokeJoin;
       final half = math.max(paint.strokeWidth, kMinStrokePixels / scale) / 2;
-      if (_drawTessellated(strokedRectStrip(rect, half, join, scale), paint)) {
+      if (_drawTessellated(
+        strokedRectStrip(rect, half, _join2D(join), scale),
+        paint,
+      )) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
         }
@@ -2098,8 +2107,8 @@ final class SceneCanvas implements ui.Canvas {
     final strip = strokeContours(
       [contour],
       width: math.max(paint.strokeWidth, kMinStrokePixels / scale),
-      join: paint.strokeJoin,
-      cap: paint.strokeCap,
+      join: _join2D(paint.strokeJoin),
+      cap: _cap2D(paint.strokeCap),
       miterLimit: paint.strokeMiterLimit + _miterLimitBias,
       scale: scale,
     );
@@ -2490,8 +2499,8 @@ final class SceneCanvas implements ui.Canvas {
       strip = cache.strip = strokeContours(
         cache.contours!,
         width: drawn,
-        join: paint.strokeJoin,
-        cap: paint.strokeCap,
+        join: _join2D(paint.strokeJoin),
+        cap: _cap2D(paint.strokeCap),
         miterLimit: miterLimit,
         scale: scale,
       );
@@ -2735,7 +2744,7 @@ final class SceneCanvas implements ui.Canvas {
         p2.dx,
         p2.dy,
         half,
-        paint.strokeCap,
+        _cap2D(paint.strokeCap),
         scale,
       );
     }
@@ -2760,7 +2769,7 @@ final class SceneCanvas implements ui.Canvas {
       x1,
       y1,
       paint.strokeCap == ui.StrokeCap.round ? half : 0.5,
-      paint.strokeCap,
+      _cap2D(paint.strokeCap),
       1,
     );
     for (var i = 0; i < device.length; i += 2) {
@@ -2800,7 +2809,7 @@ final class SceneCanvas implements ui.Canvas {
           p2,
           color,
           width: paint.strokeWidth,
-          cap: paint.strokeCap,
+          cap: _cap2D(paint.strokeCap),
         ),
       )) {
         if (_mirroring) {
@@ -3022,8 +3031,8 @@ final class SceneCanvas implements ui.Canvas {
               superellipseContourOf(rsuperellipse),
           ],
           width: math.max(width, kMinStrokePixels / scale),
-          join: paint.strokeJoin,
-          cap: paint.strokeCap,
+          join: _join2D(paint.strokeJoin),
+          cap: _cap2D(paint.strokeCap),
           miterLimit: paint.strokeMiterLimit + _miterLimitBias,
           scale: scale,
         );
@@ -3210,19 +3219,19 @@ final class SceneCanvas implements ui.Canvas {
         strip = strokedArcStrip(
           arc,
           halfWidth: math.max(width, kMinStrokePixels / scale) * 0.5,
-          cap: paint.strokeCap,
+          cap: _cap2D(paint.strokeCap),
           scale: scale,
         );
         preventOverdraw =
-            alpha < 1 && arcCapsOverlap(arc, width, paint.strokeCap);
+            alpha < 1 && arcCapsOverlap(arc, width, _cap2D(paint.strokeCap));
       } else {
         final width = paint.strokeWidth;
         alpha *= strokeAlphaCoverage(width, scale);
         strip = strokeArc(
           arc,
           width: math.max(width, kMinStrokePixels / scale),
-          join: paint.strokeJoin,
-          cap: paint.strokeCap,
+          join: _join2D(paint.strokeJoin),
+          cap: _cap2D(paint.strokeCap),
           miterLimit: paint.strokeMiterLimit + _miterLimitBias,
           scale: scale,
         );

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'path_contours.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// The thinnest stroke, in device pixels, that Flutter's canvas draws at
 /// full alpha. Thinner strokes widen to it and fade instead.
@@ -242,7 +243,7 @@ Float64List filledArcStrip(CanvasArc arc, {required double scale}) {
 Float64List strokedArcStrip(
   CanvasArc arc, {
   required double halfWidth,
-  required ui.StrokeCap cap,
+  required StrokeCap2D cap,
   required double scale,
 }) {
   final o = arc.oval;
@@ -260,16 +261,16 @@ Float64List strokedArcStrip(
   void add(double x, double y) => out
     ..add(x)
     ..add(y);
-  final (capCos, capSin) = cap == ui.StrokeCap.round
+  final (capCos, capSin) = cap == StrokeCap2D.round
       ? _trigs(quadrantDivisions(scale * halfWidth))
       : (Float64List(0), Float64List(0));
 
   final sx = iteration.startX, sy = iteration.startY;
   switch (cap) {
-    case ui.StrokeCap.butt:
+    case StrokeCap2D.butt:
       add(cx + sx * ix, cy + sy * iy);
       add(cx + sx * ux, cy + sy * uy);
-    case ui.StrokeCap.round:
+    case StrokeCap2D.round:
       // GenerateStartRoundCap.
       final px = cx + sx * bx, py = cy + sy * by;
       final perpX = -sx * halfWidth, perpY = -sy * halfWidth;
@@ -280,7 +281,7 @@ Float64List strokedArcStrip(
         add(px - ax + qx, py - ay + qy);
         add(px - ax - qx, py - ay - qy);
       }
-    case ui.StrokeCap.square:
+    case StrokeCap2D.square:
       final offX = sy * halfWidth, offY = -sx * halfWidth;
       add(cx + sx * ix + offX, cy + sy * iy + offY);
       add(cx + sx * ux + offX, cy + sy * uy + offY);
@@ -296,10 +297,10 @@ Float64List strokedArcStrip(
   }
   final ex = iteration.endX, ey = iteration.endY;
   switch (cap) {
-    case ui.StrokeCap.butt:
+    case StrokeCap2D.butt:
       add(cx + ex * ix, cy + ey * iy);
       add(cx + ex * ux, cy + ey * uy);
-    case ui.StrokeCap.round:
+    case StrokeCap2D.round:
       // GenerateEndRoundCap.
       final px = cx + ex * bx, py = cy + ey * by;
       final perpX = -ex * halfWidth, perpY = -ey * halfWidth;
@@ -310,7 +311,7 @@ Float64List strokedArcStrip(
         add(px + ax + qx, py + ay + qy);
         add(px + ax - qx, py + ay - qy);
       }
-    case ui.StrokeCap.square:
+    case StrokeCap2D.square:
       final offX = -ey * halfWidth, offY = ex * halfWidth;
       add(cx + ex * ix, cy + ey * iy);
       add(cx + ex * ux, cy + ey * uy);
@@ -328,8 +329,8 @@ Float64List strokedArcStrip(
 Float64List strokeArc(
   CanvasArc arc, {
   required double width,
-  required ui.StrokeJoin join,
-  required ui.StrokeCap cap,
+  required StrokeJoin2D join,
+  required StrokeCap2D cap,
   required double miterLimit,
   required double scale,
 }) {
@@ -340,11 +341,11 @@ Float64List strokeArc(
 /// Whether a circular [arc] stroked [width] wide with [cap] overlaps its
 /// own caps, so a translucent stroke must blend each sample once
 /// (ArcGeometry::CapsOverlap).
-bool arcCapsOverlap(CanvasArc arc, double width, ui.StrokeCap cap) {
-  if (cap == ui.StrokeCap.butt || arc.sweep <= 180) return false;
+bool arcCapsOverlap(CanvasArc arc, double width, StrokeCap2D cap) {
+  if (cap == StrokeCap2D.butt || arc.sweep <= 180) return false;
   final radius = arc.oval.width * 0.5;
   final sweep = _f(_f(arc.sweep * _piF) / 180);
-  if (cap == ui.StrokeCap.square) {
+  if (cap == StrokeCap2D.square) {
     final half = width * 0.5;
     final inner = radius - half;
     final endX = math.cos(sweep) * inner;
@@ -429,8 +430,8 @@ Float64List dotStrip(
 Float64List strokeContours(
   List<PathContour> contours, {
   required double width,
-  required ui.StrokeJoin join,
-  required ui.StrokeCap cap,
+  required StrokeJoin2D join,
+  required StrokeCap2D cap,
   required double miterLimit,
   required double scale,
 }) {
@@ -448,8 +449,8 @@ Float64List strokePolylines(
   List<Float64List> contours,
   List<bool> closed, {
   required double width,
-  required ui.StrokeJoin join,
-  required ui.StrokeCap cap,
+  required StrokeJoin2D join,
+  required StrokeCap2D cap,
   required double miterLimit,
   required double scale,
 }) => strokeContours(
@@ -487,8 +488,8 @@ final class _Stroker {
 
   final double _half;
   final double _scale;
-  final ui.StrokeJoin _join;
-  final ui.StrokeCap _cap;
+  final StrokeJoin2D _join;
+  final StrokeCap2D _cap;
   final double _maxJoinCosine;
   final double _minMiterCosine;
   late final Float64List _cos;
@@ -717,7 +718,7 @@ final class _Stroker {
   ) {
     if (oldX * newX + oldY * newY < _cos[1]) {
       _pair(x, y, oldX * _half, oldY * _half);
-      _addJoin(ui.StrokeJoin.round, x, y, oldX, oldY, newX, newY);
+      _addJoin(StrokeJoin2D.round, x, y, oldX, oldY, newX, newY);
     }
     _pair(x, y, newX * _half, newY * _half);
   }
@@ -726,10 +727,10 @@ final class _Stroker {
     if (!_hasPriorSegment) {
       // A contour without length draws a cap box; a butt cap would draw
       // nothing, so it squares by convention.
-      final cap = _cap == ui.StrokeCap.butt ? ui.StrokeCap.square : _cap;
+      final cap = _cap == StrokeCap2D.butt ? StrokeCap2D.square : _cap;
       final ox = -_half, oy = 0.0;
       _addCap(cap, x, y, ox, oy, true);
-      if (cap == ui.StrokeCap.round) _pair(x, y, ox, oy);
+      if (cap == StrokeCap2D.round) _pair(x, y, ox, oy);
       _addCap(cap, x, y, ox, oy, false);
     } else if (withClose) {
       _addJoin(_join, x, y, _lastPx, _lastPy, _originPx, _originPy);
@@ -761,7 +762,7 @@ final class _Stroker {
   // opening pair, which the caller appends; an ending cap follows the last
   // segment's closing pair.
   void _addCap(
-    ui.StrokeCap cap,
+    StrokeCap2D cap,
     double x,
     double y,
     double ox,
@@ -769,9 +770,9 @@ final class _Stroker {
     bool start,
   ) {
     switch (cap) {
-      case ui.StrokeCap.butt:
+      case StrokeCap2D.butt:
         break;
-      case ui.StrokeCap.round:
+      case StrokeCap2D.round:
         // Along the direction of travel.
         final ax = oy, ay = -ox;
         final last = _cos.length - 1;
@@ -796,7 +797,7 @@ final class _Stroker {
           }
           _vertex(x + ax, y + ay);
         }
-      case ui.StrokeCap.square:
+      case StrokeCap2D.square:
         final ax = oy, ay = -ox;
         if (start) {
           _pair(x - ax, y - ay, ox, oy);
@@ -809,7 +810,7 @@ final class _Stroker {
   // A join at (x, y) from the old perpendicular direction to the new one,
   // ending with the new segment's opening pair.
   void _addJoin(
-    ui.StrokeJoin join,
+    StrokeJoin2D join,
     double x,
     double y,
     double oldX,
@@ -823,9 +824,9 @@ final class _Stroker {
     if (cosine >= _maxJoinCosine) return;
     final half = _half;
     switch (join) {
-      case ui.StrokeJoin.bevel:
+      case StrokeJoin2D.bevel:
         break;
-      case ui.StrokeJoin.miter:
+      case StrokeJoin2D.miter:
         if (cosine >= _minMiterCosine) {
           final mx = (oldX * half + newX * half) / (cosine + 1);
           final my = (oldY * half + newY * half) / (cosine + 1);
@@ -835,7 +836,7 @@ final class _Stroker {
             _vertex(x - mx, y - my);
           }
         }
-      case ui.StrokeJoin.round:
+      case StrokeJoin2D.round:
         _roundJoin(x, y, oldX, oldY, newX, newY, cosine);
     }
     // Every join ends with the new segment's opening pair, which is also
@@ -858,7 +859,7 @@ final class _Stroker {
     if (cosine < -_cos[1]) {
       // Nearly a reversal, which a round cap covers faster and without the
       // instability of nearly opposite vectors.
-      _addCap(ui.StrokeCap.round, x, y, oldX * half, oldY * half, false);
+      _addCap(StrokeCap2D.round, x, y, oldX * half, oldY * half, false);
       return;
     }
     // Fill clockwise from one vector to the other.

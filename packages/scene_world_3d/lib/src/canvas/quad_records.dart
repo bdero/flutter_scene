@@ -6,6 +6,7 @@ import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// Floats in one quad record.
 ///
@@ -174,7 +175,7 @@ final class CanvasRun {
 
   CanvasFilter filter = CanvasFilter.linear;
 
-  ui.BlendMode blendMode = ui.BlendMode.srcOver;
+  BlendMode2D blendMode = BlendMode2D.srcOver;
 
   /// A material blending the run draws with in place of [blendMode], or
   /// null for [blendMode].
@@ -215,7 +216,7 @@ final class CanvasRun {
     gpu.Texture? texture,
     GlyphDataPage? dataPage,
     CanvasFilter filter,
-    ui.BlendMode blendMode,
+    BlendMode2D blendMode,
     MaterialBlending? blending,
     bool preventOverdraw,
     bool hasScissor,
@@ -616,7 +617,7 @@ final class QuadRecordList {
   void add({
     required gpu.Texture? texture,
     required CanvasFilter filter,
-    required ui.BlendMode blendMode,
+    required BlendMode2D blendMode,
     required bool hasScissor,
     double scissorLeft = 0,
     double scissorTop = 0,
@@ -709,7 +710,7 @@ final class QuadRecordList {
   /// quadrants at 20..23 ([splits]) in place of a stroke.
   void addShape({
     required CanvasShapeType type,
-    required ui.BlendMode blendMode,
+    required BlendMode2D blendMode,
     required bool hasScissor,
     double scissorLeft = 0,
     double scissorTop = 0,
@@ -827,7 +828,7 @@ final class QuadRecordList {
   ///
   /// The other floats are as in [addShape].
   void addGradientTriangle({
-    required ui.BlendMode blendMode,
+    required BlendMode2D blendMode,
     required bool hasScissor,
     double scissorLeft = 0,
     double scissorTop = 0,
@@ -920,7 +921,7 @@ final class QuadRecordList {
   /// | 16..19 | the data location (16), units per em (17) |
   /// | 20..31 | unused |
   void addGlyph({
-    required ui.BlendMode blendMode,
+    required BlendMode2D blendMode,
     required bool hasScissor,
     double scissorLeft = 0,
     double scissorTop = 0,
@@ -1082,7 +1083,7 @@ final class QuadRecordList {
     CanvasRecordKind kind,
     gpu.Texture? texture,
     CanvasFilter filter,
-    ui.BlendMode blendMode,
+    BlendMode2D blendMode,
     bool preventOverdraw,
     bool hasScissor,
     double left,

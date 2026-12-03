@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // These mirror the stroke vertex tests in the engine's
 // impeller/entity/geometry/geometry_unittests.cc, so the strip matches
@@ -18,8 +20,8 @@ Float64List _strokeCurve(
   List<double> points, {
   double weight = 1,
   double width = 20,
-  ui.StrokeCap cap = ui.StrokeCap.butt,
-  ui.StrokeJoin join = ui.StrokeJoin.bevel,
+  StrokeCap2D cap = StrokeCap2D.butt,
+  StrokeJoin2D join = StrokeJoin2D.bevel,
   double miterLimit = 4,
 }) => strokeContours(
   [
@@ -41,8 +43,8 @@ Float64List _stroke(
   List<List<double>> contours, {
   List<bool>? closed,
   double width = 10,
-  ui.StrokeCap cap = ui.StrokeCap.butt,
-  ui.StrokeJoin join = ui.StrokeJoin.bevel,
+  StrokeCap2D cap = StrokeCap2D.butt,
+  StrokeJoin2D join = StrokeJoin2D.bevel,
   double miterLimit = 4,
   double scale = 1,
 }) => strokePolylines(
@@ -97,7 +99,7 @@ void main() {
     final points = _stroke([
       [20, 20, 30, 20],
       [120, 20, 130, 20],
-    ], cap: ui.StrokeCap.round);
+    ], cap: StrokeCap2D.round);
     expect(points.length, 80);
     List<double> offset(int step, bool left, bool backwards) {
       final angle = math.pi / 2 * (step / 4);
@@ -136,7 +138,7 @@ void main() {
       _stroke([
         [20, 20, 30, 20],
         [120, 20, 130, 20],
-      ], cap: ui.StrokeCap.square),
+      ], cap: StrokeCap2D.square),
       [
         15, 25, 15, 15, 20, 25, 20, 15, 30, 25, 30, 15, 35, 25, 35, 15, //
         30, 20, 30, 20, 120, 20, 120, 20, //
@@ -178,13 +180,13 @@ void main() {
     _expectPoints(
       _stroke([
         [20, 20, 30, 20, 30, 30],
-      ], join: ui.StrokeJoin.miter),
+      ], join: StrokeJoin2D.miter),
       [20, 25, 20, 15, 30, 25, 30, 15, 35, 15, 25, 20, 35, 20, 25, 30, 35, 30],
     );
     _expectPoints(
       _stroke([
         [20, 20, 30, 20, 30, 10],
-      ], join: ui.StrokeJoin.miter),
+      ], join: StrokeJoin2D.miter),
       [20, 25, 20, 15, 30, 25, 30, 15, 35, 25, 35, 20, 25, 20, 35, 10, 25, 10],
     );
   });
@@ -200,14 +202,14 @@ void main() {
         final under = _stroke(
           [path],
           width: width.toDouble(),
-          join: ui.StrokeJoin.miter,
+          join: StrokeJoin2D.miter,
           miterLimit: limit * 0.99,
         );
         expect(under.length, 16, reason: '$degrees degrees, width $width');
         final over = _stroke(
           [path],
           width: width.toDouble(),
-          join: ui.StrokeJoin.miter,
+          join: StrokeJoin2D.miter,
           miterLimit: limit * 1.01,
         );
         expect(over.length, 18, reason: '$degrees degrees, width $width');
@@ -224,12 +226,12 @@ void main() {
       _stroke(
         [path],
         width: 20,
-        join: ui.StrokeJoin.miter,
+        join: StrokeJoin2D.miter,
         miterLimit: 400,
       ).length,
       16,
     );
-    expect(_stroke([path], width: 20, join: ui.StrokeJoin.round).length, 38);
+    expect(_stroke([path], width: 20, join: StrokeJoin2D.round).length, 38);
   });
 
   test('closed contours join back to their start without caps', () {
@@ -241,8 +243,8 @@ void main() {
         ],
         closed: [true],
         width: 2,
-        join: ui.StrokeJoin.miter,
-        cap: ui.StrokeCap.round,
+        join: StrokeJoin2D.miter,
+        cap: StrokeCap2D.round,
       ),
       [
         0, 1, 0, -1, 10, 1, 10, -1, //
@@ -256,7 +258,7 @@ void main() {
 
   test('a single point draws a cap box', () {
     // Butt caps square a dot by convention.
-    for (final cap in [ui.StrokeCap.butt, ui.StrokeCap.square]) {
+    for (final cap in [StrokeCap2D.butt, StrokeCap2D.square]) {
       _expectPoints(
         _stroke([
           [5, 5],
@@ -282,7 +284,7 @@ void main() {
           points,
           weight: weight,
           width: 4,
-          cap: ui.StrokeCap.square,
+          cap: StrokeCap2D.square,
         ),
         [
           18,
@@ -331,7 +333,7 @@ void main() {
     ]);
     expect(cubic.length, 76 * 2);
     // Doubling back within a curve adds a round join whatever the paint's.
-    for (final join in ui.StrokeJoin.values) {
+    for (final join in StrokeJoin2D.values) {
       expect(
         _strokeCurve(
           PathVerb.quad,
@@ -441,7 +443,7 @@ void main() {
       final strip = strokedArcStrip(
         arc,
         halfWidth: 2,
-        cap: ui.StrokeCap.butt,
+        cap: StrokeCap2D.butt,
         scale: 1,
       );
       expect(strip.sublist(0, 4), [8, 0, 12, 0]);
@@ -460,15 +462,15 @@ void main() {
     test('caps overlap only past half a turn when they meet', () {
       final rect = const ui.Rect.fromLTWH(0, 0, 40, 40);
       expect(
-        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, ui.StrokeCap.round),
+        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, StrokeCap2D.round),
         isTrue,
       );
       expect(
-        arcCapsOverlap(CanvasArc(rect, 0, 200, false), 12, ui.StrokeCap.round),
+        arcCapsOverlap(CanvasArc(rect, 0, 200, false), 12, StrokeCap2D.round),
         isFalse,
       );
       expect(
-        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, ui.StrokeCap.butt),
+        arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, StrokeCap2D.butt),
         isFalse,
       );
     });
@@ -483,8 +485,8 @@ void main() {
       final strip = strokeArc(
         arc,
         width: 2,
-        join: ui.StrokeJoin.miter,
-        cap: ui.StrokeCap.butt,
+        join: StrokeJoin2D.miter,
+        cap: StrokeCap2D.butt,
         miterLimit: 4,
         scale: 1,
       );

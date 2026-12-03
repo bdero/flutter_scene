@@ -5,6 +5,8 @@ import 'package:scene_world_3d/src/canvas/curve_recovery.dart';
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // These follow the vertex counts and layouts of the engine's
 // impeller/entity/geometry/rect_geometry.cc, line_geometry.cc and
@@ -15,39 +17,39 @@ void main() {
 
   test('a stroked rect strip per join, hollow and filled', () {
     // Miter: a zig-zag around the ring, or the outer rect when filled.
-    expect(strokedRectStrip(rect, 2, ui.StrokeJoin.miter, 1).length, 20);
-    expect(strokedRectStrip(rect, 30, ui.StrokeJoin.miter, 1).length, 8);
-    expect(strokedRectStrip(rect, 2, ui.StrokeJoin.miter, 1).sublist(0, 4), [
+    expect(strokedRectStrip(rect, 2, StrokeJoin2D.miter, 1).length, 20);
+    expect(strokedRectStrip(rect, 30, StrokeJoin2D.miter, 1).length, 8);
+    expect(strokedRectStrip(rect, 2, StrokeJoin2D.miter, 1).sublist(0, 4), [
       8,
       18,
       12,
       22,
     ]);
     // Bevel: 17 vertices hollow, 8 filled.
-    expect(strokedRectStrip(rect, 2, ui.StrokeJoin.bevel, 1).length, 34);
-    expect(strokedRectStrip(rect, 30, ui.StrokeJoin.bevel, 1).length, 16);
+    expect(strokedRectStrip(rect, 2, StrokeJoin2D.bevel, 1).length, 34);
+    expect(strokedRectStrip(rect, 30, StrokeJoin2D.bevel, 1).length, 16);
     // Round: four per trig, plus twelve for the hollow middle.
     final trigs = quadrantDivisions(2) + 1;
     expect(
-      strokedRectStrip(rect, 2, ui.StrokeJoin.round, 1).length,
+      strokedRectStrip(rect, 2, StrokeJoin2D.round, 1).length,
       (trigs * 4 + 12) * 2,
     );
   });
 
   test('a line is a quad, extended for square caps', () {
-    expect(lineStrip(0, 0, 10, 0, 1, ui.StrokeCap.butt, 1), [
+    expect(lineStrip(0, 0, 10, 0, 1, StrokeCap2D.butt, 1), [
       0, 1, 10, 1, 0, -1, 10, -1, //
     ]);
-    expect(lineStrip(0, 0, 10, 0, 1, ui.StrokeCap.square, 1), [
+    expect(lineStrip(0, 0, 10, 0, 1, StrokeCap2D.square, 1), [
       -1, 1, 11, 1, -1, -1, 11, -1, //
     ]);
     // A point with butt caps covers nothing; with square ones a square.
-    expect(lineStrip(5, 5, 5, 5, 1, ui.StrokeCap.butt, 1), isEmpty);
-    expect(lineStrip(5, 5, 5, 5, 1, ui.StrokeCap.square, 1).length, 8);
+    expect(lineStrip(5, 5, 5, 5, 1, StrokeCap2D.butt, 1), isEmpty);
+    expect(lineStrip(5, 5, 5, 5, 1, StrokeCap2D.square, 1).length, 8);
   });
 
   test('a round-capped line walks both caps', () {
-    final strip = lineStrip(0, 0, 10, 0, 2, ui.StrokeCap.round, 1);
+    final strip = lineStrip(0, 0, 10, 0, 2, StrokeCap2D.round, 1);
     final trigs = quadrantDivisions(2) + 1;
     expect(strip.length, trigs * 8);
     // Every vertex lies within the half width of the segment.

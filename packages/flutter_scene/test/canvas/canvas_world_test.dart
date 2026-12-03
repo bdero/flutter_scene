@@ -12,6 +12,8 @@ import 'package:scene_world_3d/src/render/canvas_world_encoding.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // A unit square centered on its node.
 class _Box extends CanvasDrawable {
@@ -42,7 +44,7 @@ class _Solid extends CanvasDrawable {
     records.add(
       texture: null,
       filter: CanvasFilter.linear,
-      blendMode: ui.BlendMode.srcOver,
+      blendMode: BlendMode2D.srcOver,
       hasScissor: false,
       axX: m[0] * (right - left),
       axY: m[1] * (right - left),

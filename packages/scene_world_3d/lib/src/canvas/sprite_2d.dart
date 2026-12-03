@@ -10,6 +10,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// One sprite's place in a texture atlas: the texels it occupies, the size it
 /// had before its transparent margins were trimmed away, and how it is
@@ -364,7 +365,7 @@ class Sprite2D extends CanvasDrawable {
         records.add(
           texture: texture,
           filter: filter,
-          blendMode: ui.BlendMode.srcOver,
+          blendMode: BlendMode2D.srcOver,
           hasScissor: false,
           axX: axX,
           axY: axY,

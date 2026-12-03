@@ -22,6 +22,7 @@ import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// The fixed-function blend for [mode] over premultiplied color, or null
 /// when fixed-function blending cannot reproduce it exactly.
@@ -30,53 +31,50 @@ import 'package:scene_core/src/base/geometry.dart';
 /// separable modes that need the destination inside the formula (`multiply`,
 /// `overlay`, `darken` and the rest) are not expressible with blend factors,
 /// so callers fall back for them.
-gpu.ColorBlendEquation? canvasBlendEquation(ui.BlendMode mode) =>
+gpu.ColorBlendEquation? canvasBlendEquation(BlendMode2D mode) =>
     _blendEquations[mode];
 
-final Map<ui.BlendMode, gpu.ColorBlendEquation> _blendEquations = {
-  for (final entry in const <ui.BlendMode, (gpu.BlendFactor, gpu.BlendFactor)>{
-    ui.BlendMode.clear: (gpu.BlendFactor.zero, gpu.BlendFactor.zero),
-    ui.BlendMode.src: (gpu.BlendFactor.one, gpu.BlendFactor.zero),
-    ui.BlendMode.dst: (gpu.BlendFactor.zero, gpu.BlendFactor.one),
-    ui.BlendMode.srcOver: (
+final Map<BlendMode2D, gpu.ColorBlendEquation> _blendEquations = {
+  for (final entry in const <BlendMode2D, (gpu.BlendFactor, gpu.BlendFactor)>{
+    BlendMode2D.clear: (gpu.BlendFactor.zero, gpu.BlendFactor.zero),
+    BlendMode2D.src: (gpu.BlendFactor.one, gpu.BlendFactor.zero),
+    BlendMode2D.dst: (gpu.BlendFactor.zero, gpu.BlendFactor.one),
+    BlendMode2D.srcOver: (
       gpu.BlendFactor.one,
       gpu.BlendFactor.oneMinusSourceAlpha,
     ),
-    ui.BlendMode.dstOver: (
+    BlendMode2D.dstOver: (
       gpu.BlendFactor.oneMinusDestinationAlpha,
       gpu.BlendFactor.one,
     ),
-    ui.BlendMode.srcIn: (
-      gpu.BlendFactor.destinationAlpha,
-      gpu.BlendFactor.zero,
-    ),
-    ui.BlendMode.dstIn: (gpu.BlendFactor.zero, gpu.BlendFactor.sourceAlpha),
-    ui.BlendMode.srcOut: (
+    BlendMode2D.srcIn: (gpu.BlendFactor.destinationAlpha, gpu.BlendFactor.zero),
+    BlendMode2D.dstIn: (gpu.BlendFactor.zero, gpu.BlendFactor.sourceAlpha),
+    BlendMode2D.srcOut: (
       gpu.BlendFactor.oneMinusDestinationAlpha,
       gpu.BlendFactor.zero,
     ),
-    ui.BlendMode.dstOut: (
+    BlendMode2D.dstOut: (
       gpu.BlendFactor.zero,
       gpu.BlendFactor.oneMinusSourceAlpha,
     ),
-    ui.BlendMode.srcATop: (
+    BlendMode2D.srcATop: (
       gpu.BlendFactor.destinationAlpha,
       gpu.BlendFactor.oneMinusSourceAlpha,
     ),
-    ui.BlendMode.dstATop: (
+    BlendMode2D.dstATop: (
       gpu.BlendFactor.oneMinusDestinationAlpha,
       gpu.BlendFactor.sourceAlpha,
     ),
-    ui.BlendMode.xor: (
+    BlendMode2D.xor: (
       gpu.BlendFactor.oneMinusDestinationAlpha,
       gpu.BlendFactor.oneMinusSourceAlpha,
     ),
-    ui.BlendMode.plus: (gpu.BlendFactor.one, gpu.BlendFactor.one),
-    ui.BlendMode.modulate: (
+    BlendMode2D.plus: (gpu.BlendFactor.one, gpu.BlendFactor.one),
+    BlendMode2D.modulate: (
       gpu.BlendFactor.destinationColor,
       gpu.BlendFactor.zero,
     ),
-    ui.BlendMode.screen: (
+    BlendMode2D.screen: (
       gpu.BlendFactor.one,
       gpu.BlendFactor.oneMinusSourceColor,
     ),
@@ -87,7 +85,7 @@ final Map<ui.BlendMode, gpu.ColorBlendEquation> _blendEquations = {
 gpu.ColorBlendEquation _equation(
   gpu.BlendFactor source,
   gpu.BlendFactor destination,
-  ui.BlendMode mode,
+  BlendMode2D mode,
 ) {
   // Alpha takes the color factors, except where a color factor reads color
   // channels, which for alpha means the matching alpha factor.
@@ -1039,7 +1037,7 @@ final class CanvasEncoder {
   static final gpu.ColorBlendEquation _keepDestination = _equation(
     gpu.BlendFactor.zero,
     gpu.BlendFactor.one,
-    ui.BlendMode.dst,
+    BlendMode2D.dst,
   );
 
   // The run's layer-space scissor mapped to target pixels. Clip space is

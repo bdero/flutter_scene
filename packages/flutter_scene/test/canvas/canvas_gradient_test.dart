@@ -4,6 +4,8 @@ import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 const _red = ui.Color(0xFFFF0000);
 const _green = ui.Color(0xFF00FF00);
@@ -94,7 +96,7 @@ void main() {
       const ui.Offset(10, 20),
       const ui.Offset(50, 20),
       [_red, _blue],
-      tileMode: ui.TileMode.mirror,
+      tileMode: TileMode2D.mirror,
     );
     final radial = CanvasGradient.radial(const ui.Offset(30, 40), 15, [
       _green,

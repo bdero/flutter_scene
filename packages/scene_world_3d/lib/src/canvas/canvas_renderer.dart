@@ -107,7 +107,7 @@ final class CanvasRenderer {
     ui.Rect area, {
     double? pixelRatio,
     ui.Color clearColor = const ui.Color(0x00000000),
-    ui.FilterQuality filterQuality = ui.FilterQuality.low,
+    SamplingQuality filterQuality = SamplingQuality.low,
     vm.Matrix4? transform,
   }) {
     if (!Scene.isReadyToRender || !canvasShadersReady() || area.isEmpty) {
@@ -127,7 +127,8 @@ final class CanvasRenderer {
         last.image,
         last.source,
         last.destination,
-        ui.Paint()..filterQuality = filterQuality,
+        ui.Paint()
+          ..filterQuality = ui.FilterQuality.values[filterQuality.index],
       );
       return;
     }
@@ -154,7 +155,7 @@ final class CanvasRenderer {
       segment.image,
       segment.source,
       segment.destination,
-      ui.Paint()..filterQuality = filterQuality,
+      ui.Paint()..filterQuality = ui.FilterQuality.values[filterQuality.index],
     );
   }
 

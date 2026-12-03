@@ -8,6 +8,8 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 const _color = ui.Color(0xFF3080F0);
 const _red = ui.Color(0xFFFF0000);
@@ -93,7 +95,7 @@ void main() {
     });
 
     test('converts to a dart:ui path with the same bounds', () {
-      final path = CanvasPath(fillType: ui.PathFillType.evenOdd)
+      final path = CanvasPath(fillType: PathFillType2D.evenOdd)
         ..moveTo(0, 0)
         ..cubicTo(10, -10, 20, 10, 30, 0)
         ..lineTo(30, 20)
@@ -145,7 +147,7 @@ void main() {
         }
         path.close();
       }
-      path.fillType = ui.PathFillType.evenOdd;
+      path.fillType = PathFillType2D.evenOdd;
       final list = DrawList2D()..drawCanvasPath(path, _color);
       expect(list.length, 8);
     });
@@ -366,25 +368,25 @@ void main() {
 
     test('a mask has nothing to stand in for it', () {
       final list = DrawList2D()
-        ..saveLayer(blendMode: ui.BlendMode.dstIn, alphaFromLuminance: true)
+        ..saveLayer(blendMode: BlendMode2D.dstIn, alphaFromLuminance: true)
         ..drawRect(const ui.Rect.fromLTWH(0, 0, 10, 10), _color)
         ..restore();
       expect(list.length, 0);
     });
 
     test('restore their save depth and blend mode', () {
-      final list = DrawList2D()..blendMode = ui.BlendMode.plus;
+      final list = DrawList2D()..blendMode = BlendMode2D.plus;
       final count = list.saveCount;
-      list.saveLayer(blendMode: ui.BlendMode.dstOut);
-      expect(list.blendMode, ui.BlendMode.srcOver);
+      list.saveLayer(blendMode: BlendMode2D.dstOut);
+      expect(list.blendMode, BlendMode2D.srcOver);
       list.restore();
       expect(list.saveCount, count);
-      expect(list.blendMode, ui.BlendMode.plus);
+      expect(list.blendMode, BlendMode2D.plus);
     });
 
     test('reject a blend mode fixed-function blending cannot draw', () {
       expect(
-        () => DrawList2D().saveLayer(blendMode: ui.BlendMode.multiply),
+        () => DrawList2D().saveLayer(blendMode: BlendMode2D.multiply),
         throwsArgumentError,
       );
     });
