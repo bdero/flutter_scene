@@ -29,6 +29,7 @@
 * On Vulkan, depth of field and custom passes keep the opaque scene's depth when a translucent surface writes depth ([flutter/flutter#193804](https://github.com/flutter/flutter/issues/193804)).
 * `GltfTextureResolver` (`resolveTexture` on the runtime importers) supplies the texture for a glTF's external image, so an app can share one texture across models.
 * Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
+* KTX2 textures transcode to BC1 and BC3 several times faster on the CPU.
 * A stopped `ClipAudioSource` skips its per-frame transform sync. Custom sources opt out through `AudioSource.needsTransformSync`.
 * BREAKING: Audio backends extend `AudioVoice`, `AudioBus`, and `AudioClip` instead of implementing them, so new contract members can arrive with defaults.
 * `AudioEngine.loadStreamedClip` loads a clip decoded while it plays (`AudioClip.isStreaming`), and `playMusic` plays one flat, looping, and at high priority, with an optional fade-in and loop region.
