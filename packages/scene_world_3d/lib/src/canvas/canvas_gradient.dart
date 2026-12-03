@@ -7,6 +7,7 @@ import 'package:scene_core/src/base/foundation.dart'
     show internal, listEquals, visibleForTesting;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// A linear or radial color gradient that fills [DrawList2D] shapes in
 /// place of a solid color, in the list's coordinates at the time of the draw,
@@ -22,7 +23,7 @@ final class CanvasGradient {
   CanvasGradient.linear(
     ui.Offset from,
     ui.Offset to,
-    List<ui.Color> colors, {
+    List<Rgba> colors, {
     List<double>? stops,
     this.tileMode = TileMode2D.clamp,
     Float64List? transform,
@@ -44,7 +45,7 @@ final class CanvasGradient {
   CanvasGradient.radial(
     ui.Offset center,
     this.radius,
-    List<ui.Color> colors, {
+    List<Rgba> colors, {
     List<double>? stops,
     this.tileMode = TileMode2D.clamp,
     this.focal,
@@ -71,7 +72,7 @@ final class CanvasGradient {
   final double radius;
 
   /// The colors, at least two.
-  final List<ui.Color> colors;
+  final List<Rgba> colors;
 
   /// Where along the gradient each color sits, from 0 to 1, or null to space
   /// them evenly.
@@ -102,7 +103,7 @@ final class CanvasGradient {
   /// The straight-alpha color at [t] from 0 to 1 along the stops, before the
   /// tile mode applies.
   @internal
-  ui.Color colorAt(double t) {
+  Rgba colorAt(double t) {
     final count = colors.length;
     double stopAt(int i) => stops?[i] ?? i / (count - 1);
     if (t <= stopAt(0)) return colors.first;
@@ -111,7 +112,7 @@ final class CanvasGradient {
       if (t <= end) {
         final start = stopAt(i - 1);
         final f = end > start ? (t - start) / (end - start) : 1.0;
-        return ui.Color.lerp(colors[i - 1], colors[i], f)!;
+        return _lerp(colors[i - 1], colors[i], f);
       }
     }
     return colors.last;
@@ -402,3 +403,11 @@ final class GradientRamps {
     texture.overwrite(ByteData.sublistView(_pixels));
   }
 }
+
+// Each channel on its own, alpha included, as `dart:ui` blends two colors.
+Rgba _lerp(Rgba a, Rgba b, double t) => Rgba(
+  a.r + (b.r - a.r) * t,
+  a.g + (b.g - a.g) * t,
+  a.b + (b.b - a.b) * t,
+  a.a + (b.a - a.a) * t,
+);

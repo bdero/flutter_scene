@@ -267,9 +267,9 @@ final class _Paint {
   });
 
   // Flutter's default paint, opaque black.
-  static const _Paint empty = _Paint(color: ui.Color(0xFF000000));
+  static const _Paint empty = _Paint(color: Rgba.fromArgb32(0xFF000000));
 
-  final ui.Color color;
+  final Rgba color;
   final bool stroke;
   final double strokeWidth;
   final StrokeCap2D cap;
@@ -369,7 +369,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
     final stroke = paintStyle == 1;
     paints.add(
       _Paint(
-        color: ui.Color(color),
+        color: Rgba.fromArgb32(color),
         stroke: stroke,
         // A missing or zero width is a hairline, as Flutter's default
         // stroke width.
@@ -411,7 +411,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
       CanvasGradient.linear(
         ui.Offset(fromX, fromY),
         ui.Offset(toX, toY),
-        [for (final c in colors) ui.Color(c)],
+        [for (final c in colors) Rgba.fromArgb32(c)],
         stops: offsets?.toList(),
         tileMode: TileMode2D.values[tileMode],
       ),
@@ -437,7 +437,7 @@ final class _Decoded implements VectorGraphicsCodecListener {
       CanvasGradient.radial(
         center,
         radius,
-        [for (final c in colors) ui.Color(c)],
+        [for (final c in colors) Rgba.fromArgb32(c)],
         stops: offsets?.toList(),
         tileMode: TileMode2D.values[tileMode],
         focal: focal == center ? null : focal,

@@ -8,6 +8,8 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_text/scene_text.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:flutter_scene/scene.dart' show Rgba;
+import 'package:flutter_scene/scene.dart' show RgbaToColor;
 
 // Production layout drawn through Scene text's lanes (left) beside Flutter's
 // paragraph from the same fonts (right): justified text with soft hyphens,
@@ -17,10 +19,10 @@ import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 const double _size = 16;
 const double _width = 300;
-const Color _ink = Color(0xffe8ebf4);
-const Color _selection = Color(0x664a7dff);
-const Color _caret = Color(0xffffb347);
-const Color _box = Color(0xff3ddc97);
+const Rgba _ink = Rgba.fromArgb32(0xffe8ebf4);
+const Rgba _selection = Rgba.fromArgb32(0x664a7dff);
+const Rgba _caret = Rgba.fromArgb32(0xffffb347);
+const Rgba _box = Rgba.fromArgb32(0xff3ddc97);
 
 final class _Sample {
   const _Sample(
@@ -167,7 +169,7 @@ Future<void> captureLayout(String dir) async {
       final top = tops[i];
       _list.drawRect(
         Rect2D.fromLTWH(x, top, _width, l.height),
-        const Color(0xff1c2030),
+        const Rgba.fromArgb32(0xff1c2030),
       );
       final selection = s.selection;
       if (selection != null) {
@@ -232,14 +234,14 @@ Future<void> captureLayout(String dir) async {
         )) {
           canvas.drawRect(
             box.toRect().shift(Offset(x, top)),
-            Paint()..color = _selection,
+            Paint()..color = _selection.toColor(),
           );
         }
       }
       for (final box in p.getBoxesForPlaceholders()) {
         canvas.drawRect(
           box.toRect().shift(Offset(x, top)),
-          Paint()..color = _box,
+          Paint()..color = _box.toColor(),
         );
       }
       canvas.drawParagraph(p, Offset(x, top));
@@ -300,7 +302,7 @@ ui.Paragraph _paragraph(_Sample s) {
         ),
       )..pushStyle(
         ui.TextStyle(
-          color: _ink,
+          color: _ink.toColor(),
           fontFamily: 'LayoutRoboto',
           fontFamilyFallback: const ['LayoutHebrew', 'LayoutArabic'],
           fontSize: _size,

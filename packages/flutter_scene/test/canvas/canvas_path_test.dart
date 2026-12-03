@@ -12,10 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
-const _color = ui.Color(0xFF3080F0);
-const _red = ui.Color(0xFFFF0000);
-const _blue = ui.Color(0xFF0000FF);
+const _color = Rgba.fromArgb32(0xFF3080F0);
+const _red = Rgba.fromArgb32(0xFFFF0000);
+const _blue = Rgba.fromArgb32(0xFF0000FF);
 
 CanvasPath _square(double x, double y, double size) => CanvasPath()
   ..moveTo(x, y)

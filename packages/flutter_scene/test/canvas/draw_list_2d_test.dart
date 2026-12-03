@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 List<double> _record(DrawList2D list, int index) => list.records.data
     .sublist(index * kQuadRecordFloats, (index + 1) * kQuadRecordFloats)
@@ -34,7 +35,7 @@ void main() {
     final list = DrawList2D()
       ..drawRect(
         const Rect2D.fromLTWH(10, 20, 30, 40),
-        const ui.Color.fromARGB(128, 255, 0, 0),
+        const Rgba.fromArgb32(0x80FF0000),
       );
     expect(list.length, 1);
     expect(list.runCount, 1);
@@ -52,7 +53,10 @@ void main() {
       ..translate(100, 50)
       ..rotate(math.pi / 2)
       ..scale(2)
-      ..drawRect(const Rect2D.fromLTWH(1, 0, 1, 1), const ui.Color(0xFFFFFFFF));
+      ..drawRect(
+        const Rect2D.fromLTWH(1, 0, 1, 1),
+        const Rgba.fromArgb32(0xFFFFFFFF),
+      );
     // Canvas semantics: the point is scaled, then rotated, then translated.
     // (1, 0) scales to (2, 0), rotates a quarter turn (y down, clockwise on
     // screen) to (0, 2), then lands at (100, 52).
@@ -67,12 +71,18 @@ void main() {
     final list = DrawList2D()
       ..save()
       ..translate(5, 5)
-      ..tint(const ui.Color(0x80FFFFFF))
+      ..tint(const Rgba.fromArgb32(0x80FFFFFF))
       ..clipRect(const Rect2D.fromLTWH(0, 0, 10, 10))
       ..blendMode = BlendMode2D.plus
-      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
+      ..drawRect(
+        const Rect2D.fromLTWH(0, 0, 1, 1),
+        const Rgba.fromArgb32(0xFFFFFFFF),
+      )
       ..restore()
-      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF));
+      ..drawRect(
+        const Rect2D.fromLTWH(0, 0, 1, 1),
+        const Rgba.fromArgb32(0xFFFFFFFF),
+      );
     expect(list.saveCount, 1);
     expect(list.blendMode, BlendMode2D.srcOver);
     expect(list.runCount, 2);
@@ -102,7 +112,7 @@ void main() {
     expect(list.clipRect(const Rect2D.fromLTRB(50, -10, 200, 60)), isTrue);
     list.drawRect(
       const Rect2D.fromLTWH(0, 0, 1, 1),
-      const ui.Color(0xFFFFFFFF),
+      const Rgba.fromArgb32(0xFFFFFFFF),
     );
     final run = list.records.run(0);
     expect(
@@ -121,7 +131,7 @@ void main() {
       ..clipRect(const Rect2D.fromLTRB(0, 0, 10, 20));
     list.drawRect(
       const Rect2D.fromLTWH(0, 0, 1, 1),
-      const ui.Color(0xFFFFFFFF),
+      const Rgba.fromArgb32(0xFFFFFFFF),
     );
     final rotated = list.records.run(1);
     expect(
@@ -142,7 +152,7 @@ void main() {
     for (var i = 0; i < 100; i++) {
       list.drawRect(
         Rect2D.fromLTWH(i.toDouble(), 0, 1, 1),
-        ui.Color.fromARGB(255, i, 0, 0),
+        Rgba.fromArgb32(0xFF000000 | (i << 16)),
       );
     }
     expect(list.length, 100);
@@ -150,12 +160,12 @@ void main() {
     list.blendMode = BlendMode2D.plus;
     list.drawRect(
       const Rect2D.fromLTWH(0, 0, 1, 1),
-      const ui.Color(0xFFFFFFFF),
+      const Rgba.fromArgb32(0xFFFFFFFF),
     );
     list.blendMode = BlendMode2D.srcOver;
     list.drawRect(
       const Rect2D.fromLTWH(0, 0, 1, 1),
-      const ui.Color(0xFFFFFFFF),
+      const Rgba.fromArgb32(0xFFFFFFFF),
     );
     expect(list.runCount, 3);
     expect(
@@ -169,14 +179,17 @@ void main() {
     for (var i = 0; i < 10; i++) {
       list.drawRect(
         const Rect2D.fromLTWH(0, 0, 1, 1),
-        const ui.Color(0xFFFFFFFF),
+        const Rgba.fromArgb32(0xFFFFFFFF),
       );
     }
     final grown = list.records.data;
     list
       ..translate(3, 3)
       ..reset()
-      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF));
+      ..drawRect(
+        const Rect2D.fromLTWH(0, 0, 1, 1),
+        const Rgba.fromArgb32(0xFFFFFFFF),
+      );
     expect(identical(list.records.data, grown), isTrue);
     expect(list.length, 1);
     expect(_record(list, 0)[4], 0);
@@ -214,12 +227,15 @@ void main() {
 
   test('shapes write two-slot records with their parameters', () {
     final list = DrawList2D()
-      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
+      ..drawRect(
+        const Rect2D.fromLTWH(0, 0, 1, 1),
+        const Rgba.fromArgb32(0xFFFFFFFF),
+      )
       ..translate(10, 20)
       ..drawCircle(
         const ui.Offset(1, 2),
         3,
-        const ui.Color(0x80FF0000),
+        const Rgba.fromArgb32(0x80FF0000),
         strokeWidth: 2,
       );
     expect(list.length, 2);
@@ -246,7 +262,7 @@ void main() {
       ..drawLine(
         const ui.Offset(0, 0),
         const ui.Offset(0, 10),
-        const ui.Color(0xFFFFFFFF),
+        const Rgba.fromArgb32(0xFFFFFFFF),
         width: 4,
         cap: StrokeCap2D.round,
       );
@@ -262,7 +278,7 @@ void main() {
     list.drawLine(
       const ui.Offset(3, 3),
       const ui.Offset(3, 3),
-      const ui.Color(0xFFFFFFFF),
+      const Rgba.fromArgb32(0xFFFFFFFF),
       width: 4,
     );
     expect(list.length, 1);
@@ -272,7 +288,7 @@ void main() {
     final list = DrawList2D()
       ..drawRect(
         const Rect2D.fromLTWH(0, 0, 10, 10),
-        const ui.Color(0xFFFFFFFF),
+        const Rgba.fromArgb32(0xFFFFFFFF),
         strokeWidth: 2,
         miterLimit: 1.2,
       );

@@ -37,6 +37,9 @@ Rect2D _rect2D(ui.Rect rect) =>
 ui.Rect _rect(Rect2D rect) =>
     ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);
 ui.Rect? _rectOrNull(Rect2D? rect) => rect == null ? null : _rect(rect);
+// TODO(canvas-wide-gamut): convert a wide gamut color to sRGB primaries, as
+// the Flutter host's color conversion does.
+Rgba _rgba(ui.Color color) => Rgba(color.r, color.g, color.b, color.a);
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
 /// GPU.
@@ -1749,7 +1752,9 @@ final class SceneCanvas implements ui.Canvas {
       pixelRatio: _pixelRatio,
       slot: _segmentCount++,
       bounds: Rect2D.fromLTRB(_segLeft, _segTop, _segRight, _segBottom),
-      clearColor: readsBackdrop ? _backdrop! : const ui.Color(0x00000000),
+      clearColor: _rgba(
+        readsBackdrop ? _backdrop! : const ui.Color(0x00000000),
+      ),
     );
     stats.segments++;
     if (segment == null) return;
@@ -1995,7 +2000,7 @@ final class SceneCanvas implements ui.Canvas {
         if (_drawShape(rect, paint, stroke: paint.strokeWidth, (color) {
           _list.drawRect(
             _rect2D(rect),
-            color,
+            _rgba(color),
             strokeWidth: paint.strokeWidth,
             join: _joinOf(paint.strokeJoin),
             miterLimit: paint.strokeMiterLimit + _miterLimitBias,
@@ -2016,7 +2021,7 @@ final class SceneCanvas implements ui.Canvas {
           _engineShapes == _EngineShapes.sdf &&
           _distanceFieldBlend(paint.blendMode)) {
         if (_drawShape(rect, paint, (color) {
-          _list.drawRect(_rect2D(rect), color, antiAlias: true);
+          _list.drawRect(_rect2D(rect), _rgba(color), antiAlias: true);
         })) {
           if (_mirroring) {
             _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
@@ -2824,7 +2829,7 @@ final class SceneCanvas implements ui.Canvas {
         (color) => _list.drawLine(
           p1,
           p2,
-          color,
+          _rgba(color),
           width: paint.strokeWidth,
           cap: _cap2D(paint.strokeCap),
         ),
@@ -2916,7 +2921,8 @@ final class SceneCanvas implements ui.Canvas {
         rrect.outerRect,
         paint,
         stroke: _strokeOf(paint),
-        (color) => _list.drawRRect(rrect, color, strokeWidth: _strokeOf(paint)),
+        (color) =>
+            _list.drawRRect(rrect, _rgba(color), strokeWidth: _strokeOf(paint)),
       )) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawRRect(rrect, paint));
@@ -3027,7 +3033,7 @@ final class SceneCanvas implements ui.Canvas {
           rect,
           paint,
           stroke: null,
-          (color) => _list.drawRSuperellipse(rsuperellipse, color),
+          (color) => _list.drawRSuperellipse(rsuperellipse, _rgba(color)),
         );
       } else {
         final scale = _deviceScale;
@@ -3100,8 +3106,11 @@ final class SceneCanvas implements ui.Canvas {
         rect,
         paint,
         stroke: _strokeOf(paint),
-        (color) =>
-            _list.drawOval(_rect2D(rect), color, strokeWidth: _strokeOf(paint)),
+        (color) => _list.drawOval(
+          _rect2D(rect),
+          _rgba(color),
+          strokeWidth: _strokeOf(paint),
+        ),
       )) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawOval(rect, paint));
@@ -3150,7 +3159,12 @@ final class SceneCanvas implements ui.Canvas {
         stroke: stroke,
         (color) {
           if (polygon == null) {
-            _list.drawAnalyticCircle(c, radius, color, strokeWidth: stroke);
+            _list.drawAnalyticCircle(
+              c,
+              radius,
+              _rgba(color),
+              strokeWidth: stroke,
+            );
             return;
           }
           final records = _list.records;
@@ -3160,7 +3174,12 @@ final class SceneCanvas implements ui.Canvas {
           records
             ..clipLevel = level + 1
             ..clipWrite = 0;
-          _list.drawAnalyticCircle(c, radius, color, strokeWidth: stroke);
+          _list.drawAnalyticCircle(
+            c,
+            radius,
+            _rgba(color),
+            strokeWidth: stroke,
+          );
           records.clipWrite = -1;
           _list.drawTriangleStripComponents(polygon, 1, 1, 1, 1);
           records
@@ -3180,8 +3199,12 @@ final class SceneCanvas implements ui.Canvas {
         ui.Rect.fromCircle(center: c, radius: radius),
         paint,
         stroke: _strokeOf(paint),
-        (color) =>
-            _list.drawCircle(c, radius, color, strokeWidth: _strokeOf(paint)),
+        (color) => _list.drawCircle(
+          c,
+          radius,
+          _rgba(color),
+          strokeWidth: _strokeOf(paint),
+        ),
       )) {
         if (_mirroring) {
           _mirror((canvas) => canvas.drawCircle(c, radius, paint));

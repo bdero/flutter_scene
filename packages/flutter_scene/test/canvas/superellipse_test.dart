@@ -6,6 +6,7 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_world_3d/src/canvas/superellipse.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 void main() {
   test('the corner circle meets the superellipse inside the corner', () {
@@ -60,7 +61,7 @@ void main() {
       isFalse,
     );
     final list = DrawList2D()
-      ..drawRSuperellipse(rse, const ui.Color(0xFFFFFFFF));
+      ..drawRSuperellipse(rse, const Rgba.fromArgb32(0xFFFFFFFF));
     final d = list.records.data;
     expect(d[7], CanvasShapeType.roundSuperellipse.index);
     expect(d.sublist(12, 16), [60, 50, 50, 30]);
@@ -174,7 +175,7 @@ void main() {
       bottomRight: const ui.Radius.elliptical(30, 12),
     );
     final list = DrawList2D()
-      ..drawRSuperellipse(rse, const ui.Color(0xFFFFFFFF));
+      ..drawRSuperellipse(rse, const Rgba.fromArgb32(0xFFFFFFFF));
     final d = list.records.data;
     expect(list.records.runCount, 1);
     for (var i = 0; i < 4; i++) {

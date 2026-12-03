@@ -106,7 +106,7 @@ final class CanvasRenderer {
     ui.Canvas canvas,
     ui.Rect canvasArea, {
     double? pixelRatio,
-    ui.Color clearColor = const ui.Color(0x00000000),
+    Rgba clearColor = const Rgba.fromArgb32(0x00000000),
     SamplingQuality filterQuality = SamplingQuality.low,
     vm.Matrix4? transform,
   }) {
@@ -219,7 +219,7 @@ final class CanvasRenderer {
     Rect2D area, {
     double? pixelRatio,
     int slot = 0,
-    ui.Color clearColor = const ui.Color(0x00000000),
+    Rgba clearColor = const Rgba.fromArgb32(0x00000000),
     vm.Matrix4? transform,
     Rect2D? bounds,
   }) {

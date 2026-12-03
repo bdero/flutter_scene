@@ -5,9 +5,10 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 void main() {
-  const color = ui.Color(0xFF3080F0);
+  const color = Rgba.fromArgb32(0xFF3080F0);
 
   test('a quadrilateral path fills as two triangles', () {
     final path = ui.Path()

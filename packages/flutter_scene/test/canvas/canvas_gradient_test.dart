@@ -8,12 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
-const _red = ui.Color(0xFFFF0000);
-const _green = ui.Color(0xFF00FF00);
-const _blue = ui.Color(0xFF0000FF);
+const _red = Rgba.fromArgb32(0xFFFF0000);
+const _green = Rgba.fromArgb32(0xFF00FF00);
+const _blue = Rgba.fromArgb32(0xFF0000FF);
 
-void _expectColor(ui.Color actual, ui.Color expected) {
+void _expectColor(Rgba actual, Rgba expected) {
   expect(actual.r, closeTo(expected.r, 1e-6));
   expect(actual.g, closeTo(expected.g, 1e-6));
   expect(actual.b, closeTo(expected.b, 1e-6));
@@ -30,7 +31,7 @@ void main() {
     _expectColor(g.colorAt(0), _red);
     _expectColor(g.colorAt(0.5), _green);
     _expectColor(g.colorAt(1), _blue);
-    _expectColor(g.colorAt(0.25), ui.Color.lerp(_red, _green, 0.5)!);
+    _expectColor(g.colorAt(0.25), _mix(_red, _green));
     // Past the ends holds the end colors.
     _expectColor(g.colorAt(-1), _red);
     _expectColor(g.colorAt(2), _blue);
@@ -44,8 +45,8 @@ void main() {
       stops: [0.2, 0.4, 1],
     );
     _expectColor(g.colorAt(0.1), _red);
-    _expectColor(g.colorAt(0.3), ui.Color.lerp(_red, _green, 0.5)!);
-    _expectColor(g.colorAt(0.7), ui.Color.lerp(_green, _blue, 0.5)!);
+    _expectColor(g.colorAt(0.3), _mix(_red, _green));
+    _expectColor(g.colorAt(0.7), _mix(_green, _blue));
   });
 
   test('a stop repeated makes a hard edge', () {
@@ -79,15 +80,15 @@ void main() {
     final ramps = GradientRamps.instance;
     final a = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(5, 0), [
       _red,
-      const ui.Color(0xFF123456),
+      const Rgba.fromArgb32(0xFF123456),
     ]);
     final b = CanvasGradient.radial(const ui.Offset(3, 3), 7, [
       _red,
-      const ui.Color(0xFF123456),
+      const Rgba.fromArgb32(0xFF123456),
     ]);
     final c = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(5, 0), [
       _red,
-      const ui.Color(0xFF654321),
+      const Rgba.fromArgb32(0xFF654321),
     ]);
     expect(ramps.rowOf(a), ramps.rowOf(b));
     expect(ramps.rowOf(a), isNot(ramps.rowOf(c)));
@@ -107,13 +108,13 @@ void main() {
     final list = DrawList2D()
       ..drawRect(
         const Rect2D.fromLTWH(10, 20, 40, 30),
-        const ui.Color(0x80FFFFFF),
+        const Rgba.fromArgb32(0x80FFFFFF),
         gradient: linear,
       )
       ..drawCircle(
         const ui.Offset(30, 40),
         15,
-        const ui.Color(0xFFFFFFFF),
+        const Rgba.fromArgb32(0xFFFFFFFF),
         gradient: radial,
       );
     expect(list.records.run(0).kind, CanvasRecordKind.shape);
@@ -144,7 +145,7 @@ void main() {
   CanvasGradient numbered(int i) => CanvasGradient.linear(
     ui.Offset.zero,
     const ui.Offset(1, 0),
-    [ui.Color(0xFF000000 | i), _red],
+    [Rgba.fromArgb32(0xFF000000 | i), _red],
   );
 
   test('a full texture gives away the least recently used row', () {
@@ -200,7 +201,11 @@ void main() {
 
   test('a shape without a gradient writes none', () {
     final list = DrawList2D()
-      ..drawCircle(const ui.Offset(5, 5), 3, const ui.Color(0xFFFFFFFF));
+      ..drawCircle(const ui.Offset(5, 5), 3, const Rgba.fromArgb32(0xFFFFFFFF));
     expect(list.records.data.sublist(24, 32), List.filled(8, 0));
   });
 }
+
+// Halfway between two colors, each channel on its own.
+Rgba _mix(Rgba a, Rgba b) =>
+    Rgba((a.r + b.r) / 2, (a.g + b.g) / 2, (a.b + b.b) / 2, (a.a + b.a) / 2);

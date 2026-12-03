@@ -39,7 +39,7 @@ abstract final class DebugDraw2D {
   static void line(
     Vector2 a,
     Vector2 b, {
-    ui.Color color = const ui.Color(0xFFFFFFFF),
+    Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
   }) => list.drawLine(ui.Offset(a.x, a.y), ui.Offset(b.x, b.y), color);
 
   /// Draws the lines between consecutive [points], back to the first when
@@ -47,7 +47,7 @@ abstract final class DebugDraw2D {
   static void polyline(
     List<Vector2> points, {
     bool closed = false,
-    ui.Color color = const ui.Color(0xFFFFFFFF),
+    Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
   }) {
     for (var i = 0; i + 1 < points.length; i++) {
       line(points[i], points[i + 1], color: color);
@@ -61,7 +61,7 @@ abstract final class DebugDraw2D {
   static void box(
     Vector2 min,
     Vector2 max, {
-    ui.Color color = const ui.Color(0xFFFFFFFF),
+    Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
     bool filled = false,
   }) => list.drawRect(
     Rect2D.fromLTRB(
@@ -79,7 +79,7 @@ abstract final class DebugDraw2D {
   static void circle(
     Vector2 center,
     double radius, {
-    ui.Color color = const ui.Color(0xFFFFFFFF),
+    Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
     bool filled = false,
   }) => list.drawCircle(
     ui.Offset(center.x, center.y),
@@ -95,8 +95,8 @@ abstract final class DebugDraw2D {
     final x = transform.transform3(Vector3(size, 0, 0));
     final y = transform.transform3(Vector3(0, size, 0));
     final o = Vector2(origin.x, origin.y);
-    line(o, Vector2(x.x, x.y), color: const ui.Color(0xFFFF4040));
-    line(o, Vector2(y.x, y.y), color: const ui.Color(0xFF40FF40));
+    line(o, Vector2(x.x, x.y), color: const Rgba.fromArgb32(0xFFFF4040));
+    line(o, Vector2(y.x, y.y), color: const Rgba.fromArgb32(0xFF40FF40));
   }
 
   /// Clears everything drawn so far.

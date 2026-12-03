@@ -586,7 +586,7 @@ final class DrawList2D {
 
   /// Multiplies subsequent draws by [color] (straight alpha), on top of the
   /// tint already in effect.
-  void tint(ui.Color color) {
+  void tint(Rgba color) {
     final s = _stack;
     final o = _o + 10;
     s[o] *= color.r;
@@ -725,7 +725,7 @@ final class DrawList2D {
   /// makes it an analytic shape.
   void drawRect(
     Rect2D rect,
-    ui.Color color, {
+    Rgba color, {
     bool antiAlias = false,
     double? strokeWidth,
     CanvasStrokeJoin join = CanvasStrokeJoin.miter,
@@ -776,7 +776,7 @@ final class DrawList2D {
   void drawCircle(
     ui.Offset center,
     double radius,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
     CanvasGradient? gradient,
   }) {
@@ -799,7 +799,7 @@ final class DrawList2D {
   void drawAnalyticCircle(
     ui.Offset center,
     double radius,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
   }) {
     _shape(
@@ -818,7 +818,7 @@ final class DrawList2D {
   /// when given (see [drawRect]).
   void drawOval(
     Rect2D rect,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
     CanvasGradient? gradient,
   }) {
@@ -866,7 +866,7 @@ final class DrawList2D {
   /// antialiased edges matching Flutter's canvas.
   void drawRSuperellipse(
     ui.RSuperellipse rse,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
   }) {
     if (!supportsRSuperellipse(rse)) {
@@ -903,7 +903,7 @@ final class DrawList2D {
   // path as Flutter's canvas strokes one.
   void _unevenRSuperellipse(
     ui.RSuperellipse rse,
-    ui.Color color,
+    Rgba color,
     double? strokeWidth,
   ) {
     final rect = rse.outerRect;
@@ -971,7 +971,7 @@ final class DrawList2D {
   /// (see [drawRect]). Its corners must be circular (see [supportsRRect]).
   void drawRRect(
     ui.RRect rrect,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
     CanvasGradient? gradient,
   }) {
@@ -1002,7 +1002,7 @@ final class DrawList2D {
   void drawLine(
     ui.Offset p0,
     ui.Offset p1,
-    ui.Color color, {
+    Rgba color, {
     double width = 0,
     StrokeCap2D cap = StrokeCap2D.butt,
   }) {
@@ -1088,7 +1088,7 @@ final class DrawList2D {
   // do.
   bool drawPath(
     ui.Path path,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
     StrokeJoin2D join = StrokeJoin2D.miter,
     StrokeCap2D cap = StrokeCap2D.butt,
@@ -1125,7 +1125,7 @@ final class DrawList2D {
   /// overlaps can be resolved for.
   bool drawCanvasPath(
     CanvasPath path,
-    ui.Color color, {
+    Rgba color, {
     double? strokeWidth,
     StrokeJoin2D join = StrokeJoin2D.miter,
     StrokeCap2D cap = StrokeCap2D.butt,
@@ -1163,7 +1163,7 @@ final class DrawList2D {
     Object path,
     _DrawnPath drawn,
     bool evenOdd,
-    ui.Color color,
+    Rgba color,
     double? strokeWidth,
     StrokeJoin2D join,
     StrokeCap2D cap,
@@ -1396,12 +1396,7 @@ final class DrawList2D {
 
   // Adds ramps outside each ring of [xy] starting at [starts]. Resolved rings
   // have the fill on their left (y up); other rings fill their inside.
-  void _edgeRamps(
-    Float64List xy,
-    List<int> starts,
-    bool resolved,
-    ui.Color color,
-  ) {
+  void _edgeRamps(Float64List xy, List<int> starts, bool resolved, Rgba color) {
     final s = _stack;
     final o = _o;
     final ta = s[o], tb = s[o + 1], tc = s[o + 2], td = s[o + 3];
@@ -1504,7 +1499,7 @@ final class DrawList2D {
     Object path,
     _DrawnPath drawn,
     bool evenOddFill,
-    ui.Color color,
+    Rgba color,
     double bucket,
     double basis,
     double? strokeWidth,
@@ -1592,7 +1587,7 @@ final class DrawList2D {
   /// antialias the way Flutter's canvas does a path fill. Returns false and
   /// draws nothing when the polygon's edges cross or touch, or it has more
   /// than [kMaxPolygonVertices] vertices.
-  bool drawPolygon(List<ui.Offset> points, ui.Color color) {
+  bool drawPolygon(List<ui.Offset> points, Rgba color) {
     final xy = Float64List(points.length * 2);
     for (var i = 0; i < points.length; i++) {
       xy[i * 2] = points[i].dx;
@@ -1790,7 +1785,7 @@ final class DrawList2D {
     TextLayout layout, {
     double x = 0,
     double y = 0,
-    ui.Color? color,
+    Rgba? color,
     TextLane lane = TextLane.auto,
   }) {
     records
@@ -1901,7 +1896,7 @@ final class DrawList2D {
         // A line's thickness runs along the layout's y axis, so its minimum
         // follows that axis's length on screen, whatever the rotation.
         final yScale = math.sqrt(tc * tc + td * td);
-        _decorations(run, x, y, color ?? ui.Color(argb), yScale);
+        _decorations(run, x, y, color ?? Rgba.fromArgb32(argb), yScale);
       }
     }
   }
@@ -1922,7 +1917,7 @@ final class DrawList2D {
     double tc,
     double td,
     int argb,
-    ui.Color? color,
+    Rgba? color,
     bool hasScissor,
   ) {
     final glyph = ColorGlyphCache.instance.glyph(run.face, run.glyphs[i]);
@@ -2039,7 +2034,7 @@ final class DrawList2D {
     GlyphRun run,
     double x,
     double y,
-    ui.Color color,
+    Rgba color,
     double yScale,
   ) {
     final m = run.face.metrics;
@@ -2130,7 +2125,7 @@ final class DrawList2D {
     gpu.Texture texture,
     Rect2D src,
     Rect2D dst, {
-    ui.Color color = const ui.Color(0xFFFFFFFF),
+    Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
     bool premultiplied = false,
     CanvasFilter filter = CanvasFilter.linear,
   }) {
@@ -2330,7 +2325,7 @@ final class DrawList2D {
     double? strokeWidth,
     CanvasStrokeJoin join = CanvasStrokeJoin.miter,
     CanvasPixelMinimum pixelMinimum = CanvasPixelMinimum.none,
-    required ui.Color color,
+    required Rgba color,
     double shapeA = 1,
     double shapeB = 0,
     double shapeC = 0,

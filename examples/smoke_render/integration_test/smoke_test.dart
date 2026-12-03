@@ -2386,7 +2386,7 @@ void main() {
           DrawList2DComponent(
             onDraw: (list) => list.drawRect(
               const Rect2D.fromLTWH(-50, -20, 100, 40),
-              orange,
+              orange.toRgba(),
               antiAlias: true,
             ),
           ),
@@ -2535,7 +2535,7 @@ void main() {
               pixelsPerUnit: 100,
               onDraw: (list) => list.drawRect(
                 const Rect2D.fromLTWH(-80, -30, 160, 60),
-                orange,
+                orange.toRgba(),
                 antiAlias: true,
               ),
             ),
@@ -2727,10 +2727,14 @@ void main() {
         -0.6,
         DrawList2DComponent(
           onDraw: (list) => list
-            ..drawCircle(const ui.Offset(20, 20), 16, const Color(0xFF28C8DC))
+            ..drawCircle(
+              const ui.Offset(20, 20),
+              16,
+              const Rgba.fromArgb32(0xFF28C8DC),
+            )
             ..drawRect(
               const Rect2D.fromLTWH(50, 0, 40, 20),
-              const Color(0xFFE6D228),
+              const Rgba.fromArgb32(0xFFE6D228),
             ),
         ),
       ),
@@ -2918,14 +2922,16 @@ void main() {
         -1.4,
         0.9,
         DrawList2DComponent(
-          onDraw: (list) => list.drawCircle(ui.Offset.zero, 50, display),
+          onDraw: (list) =>
+              list.drawCircle(ui.Offset.zero, 50, display.toRgba()),
         ),
       ),
       layer(
         -0.3,
         -0.9,
         DrawList2DComponent(
-          onDraw: (list) => list.drawCircle(ui.Offset.zero, 60, display),
+          onDraw: (list) =>
+              list.drawCircle(ui.Offset.zero, 60, display.toRgba()),
         ),
       ),
       // A scene-referred rect, and text.
@@ -2935,7 +2941,7 @@ void main() {
         DrawList2DComponent(
           onDraw: (list) => list.drawRect(
             const Rect2D.fromLTWH(-40, -40, 80, 80),
-            scene,
+            scene.toRgba(),
             antiAlias: true,
           ),
         ),
@@ -2980,7 +2986,8 @@ void main() {
         ..add(
           Node2D()..addComponent(
             DrawList2DComponent(
-              onDraw: (list) => list.drawCircle(ui.Offset.zero, 30, display),
+              onDraw: (list) =>
+                  list.drawCircle(ui.Offset.zero, 30, display.toRgba()),
             ),
           ),
         ),
@@ -3234,8 +3241,11 @@ void main() {
           Node2D(position: vm.Vector2(-1.2, -1.0))..addComponent(
             DrawList2DComponent(
               pixelsPerUnit: 100,
-              onDraw: (list) =>
-                  list.drawCircle(ui.Offset.zero, 30, const Color(0xFFE6963C)),
+              onDraw: (list) => list.drawCircle(
+                ui.Offset.zero,
+                30,
+                const Rgba.fromArgb32(0xFFE6963C),
+              ),
             ),
           ),
         )
@@ -3250,7 +3260,7 @@ void main() {
                 ..clipRect(const Rect2D.fromLTWH(-40, -40, 40, 80))
                 ..drawRect(
                   const Rect2D.fromLTWH(-40, -40, 80, 80),
-                  const Color(0xFFE6963C),
+                  const Rgba.fromArgb32(0xFFE6963C),
                 )
                 ..restore(),
             ),
@@ -3388,7 +3398,7 @@ void main() {
               -1.5,
               (list) => list.drawRect(
                 const Rect2D.fromLTWH(-50, -50, 100, 100),
-                tint,
+                tint.toRgba(),
               ),
             ),
           )
@@ -3499,7 +3509,7 @@ void main() {
                 pixelsPerUnit: 100,
                 onDraw: (list) => list.drawPath(
                   disc,
-                  const Color(0xFFFFFFFF),
+                  const Rgba.fromArgb32(0xFFFFFFFF),
                   smoothEdges: smooth,
                   raster: raster,
                 ),
@@ -3583,16 +3593,21 @@ void main() {
     const green = Color(0xFF30C050);
     const blue = Color(0xFF3060E0);
     final drawer = _DebugDrawer(() {
-      DebugDraw2D.circle(vm.Vector2(-1, 0), 0.4, color: red, filled: true);
+      DebugDraw2D.circle(
+        vm.Vector2(-1, 0),
+        0.4,
+        color: red.toRgba(),
+        filled: true,
+      );
       DebugDraw2D.box(
         vm.Vector2(0.4, -0.6),
         vm.Vector2(1.6, 0.6),
-        color: green,
+        color: green.toRgba(),
       );
       DebugDraw2D.line(
         vm.Vector2(-1.5, 1.2),
         vm.Vector2(1.5, 1.2),
-        color: blue,
+        color: blue.toRgba(),
       );
     });
     final scene = Scene()
@@ -3781,38 +3796,38 @@ void main() {
     }
 
     final gradient = CanvasGradient.radial(const Offset(-60, -60), 50, [
-      white,
-      blue,
+      white.toRgba(),
+      blue.toRgba(),
     ], focal: const Offset(-95, -95));
     void draw(DrawList2D list) {
       // Top left: the focal gradient.
       list.drawCanvasPath(
         rect(-110, -110, -10, -10),
-        white,
+        white.toRgba(),
         gradient: gradient,
       );
       // Top right: a red square clipped to a circle.
       list
         ..save()
         ..clipCanvasPath(circle(60, -60, 40))
-        ..drawRect(const Rect2D.fromLTRB(10, -110, 110, -10), red)
+        ..drawRect(const Rect2D.fromLTRB(10, -110, 110, -10), red.toRgba())
         ..restore();
       // Bottom left: overlapping green squares at half opacity as a group.
       list
         ..saveLayer(opacity: 0.5)
-        ..drawRect(const Rect2D.fromLTRB(-110, 10, -40, 80), green)
-        ..drawRect(const Rect2D.fromLTRB(-80, 40, -10, 110), green)
+        ..drawRect(const Rect2D.fromLTRB(-110, 10, -40, 80), green.toRgba())
+        ..drawRect(const Rect2D.fromLTRB(-80, 40, -10, 110), green.toRgba())
         ..restore();
       // Bottom right: blue masked by black on the left, white on the right.
       list
         ..saveLayer()
-        ..drawRect(const Rect2D.fromLTRB(10, 10, 110, 110), blue)
+        ..drawRect(const Rect2D.fromLTRB(10, 10, 110, 110), blue.toRgba())
         ..saveLayer(blendMode: BlendMode2D.dstIn, alphaFromLuminance: true)
         ..drawRect(
           const Rect2D.fromLTRB(10, 10, 60, 110),
-          const Color(0xFF000000),
+          const Rgba.fromArgb32(0xFF000000),
         )
-        ..drawRect(const Rect2D.fromLTRB(60, 10, 110, 110), white)
+        ..drawRect(const Rect2D.fromLTRB(60, 10, 110, 110), white.toRgba())
         ..restore()
         ..restore();
     }
@@ -3959,8 +3974,10 @@ void main() {
           Node2D()..addComponent(
             DrawList2DComponent(
               pixelsPerUnit: 100,
-              onDraw: (list) =>
-                  list.drawRSuperellipse(uneven, const Color(0xFFFFFFFF)),
+              onDraw: (list) => list.drawRSuperellipse(
+                uneven,
+                const Rgba.fromArgb32(0xFFFFFFFF),
+              ),
             ),
           ),
         ),
@@ -4085,8 +4102,11 @@ void main() {
         ..addComponent(
           DrawList2DComponent(
             pixelsPerUnit: 100,
-            onDraw: (list) =>
-                list.drawCircle(ui.Offset.zero, 30, const Color(0xFFF0C828)),
+            onDraw: (list) => list.drawCircle(
+              ui.Offset.zero,
+              30,
+              const Rgba.fromArgb32(0xFFF0C828),
+            ),
           ),
         )
         ..addComponent(_Mover(vm.Vector2(0.05, 0)));

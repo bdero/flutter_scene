@@ -10,6 +10,7 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 // The floats of record slot [slot] in [records].
 List<double> _slot(QuadRecordList records, int slot) => records.data.sublist(
@@ -22,9 +23,9 @@ void main() {
     final list = DrawList2D()
       ..drawRect(
         const Rect2D.fromLTWH(10, 20, 30, 40),
-        const ui.Color(0xFF336699),
+        const Rgba.fromArgb32(0xFF336699),
       )
-      ..drawCircle(const ui.Offset(5, 6), 2, const ui.Color(0x80FF0000))
+      ..drawCircle(const ui.Offset(5, 6), 2, const Rgba.fromArgb32(0x80FF0000))
       ..drawTrianglesComponents(
         Float64List.fromList([0, 0, 4, 0, 0, 2]),
         Int32List.fromList([0, 1, 2]),
@@ -117,7 +118,7 @@ void main() {
       final component = DrawList2DComponent(
         onDraw: (list) => list.drawRect(
           const Rect2D.fromLTWH(0, 0, 50, 100),
-          const ui.Color(0xFFFFFFFF),
+          const Rgba.fromArgb32(0xFFFFFFFF),
         ),
       );
       root.add(
@@ -141,7 +142,7 @@ void main() {
           draws++;
           list.drawRect(
             const Rect2D.fromLTWH(0, 0, 10, 10),
-            const ui.Color(0xFFFFFFFF),
+            const Rgba.fromArgb32(0xFFFFFFFF),
           );
         },
       );

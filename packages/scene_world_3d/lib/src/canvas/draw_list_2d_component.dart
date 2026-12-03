@@ -6,6 +6,7 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Draws an immediate [DrawList2D] at its node's place in its canvas layer's
 /// order, so immediate and retained content interleave by the same key.
@@ -111,7 +112,7 @@ class Text2D extends DrawList2DComponent {
   /// [color] is given.
   Text2D(
     TextLayout layout, {
-    ui.Color? color,
+    Rgba? color,
     double anchorX = 0.5,
     double anchorY = 0.5,
     super.pixelsPerUnit,
@@ -130,9 +131,9 @@ class Text2D extends DrawList2DComponent {
   }
 
   /// The color every run draws in, or null for each run's style color.
-  ui.Color? get color => _color;
-  ui.Color? _color;
-  set color(ui.Color? value) {
+  Rgba? get color => _color;
+  Rgba? _color;
+  set color(Rgba? value) {
     _color = value;
     invalidate();
   }

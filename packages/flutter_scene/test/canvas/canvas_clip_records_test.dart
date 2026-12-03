@@ -6,6 +6,7 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
 void main() {
   final square = Float64List.fromList([0, 0, 10, 0, 0, 10, 10, 10]);
@@ -15,7 +16,7 @@ void main() {
     final records = list.records;
     list.drawRect(
       const Rect2D.fromLTWH(0, 0, 4, 4),
-      const ui.Color(0xFFFF0000),
+      const Rgba.fromArgb32(0xFFFF0000),
     );
     expect(records.needsStencil, isFalse);
     // A clip raising level 0 to 1, then content at level 1.
@@ -27,8 +28,14 @@ void main() {
       ..clipLevel = 1
       ..clipWrite = 0;
     list
-      ..drawRect(const Rect2D.fromLTWH(1, 1, 4, 4), const ui.Color(0xFF00FF00))
-      ..drawRect(const Rect2D.fromLTWH(2, 2, 4, 4), const ui.Color(0xFF0000FF));
+      ..drawRect(
+        const Rect2D.fromLTWH(1, 1, 4, 4),
+        const Rgba.fromArgb32(0xFF00FF00),
+      )
+      ..drawRect(
+        const Rect2D.fromLTWH(2, 2, 4, 4),
+        const Rgba.fromArgb32(0xFF0000FF),
+      );
     expect(records.needsStencil, isTrue);
     expect(records.runCount, 3);
     final runs = [for (var i = 0; i < records.runCount; i++) records.run(i)];

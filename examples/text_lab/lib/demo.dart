@@ -503,7 +503,11 @@ class _OutlinePainter extends CustomPainter {
       ..reset()
       ..devicePixelRatio = dpr
       ..transform(c, s, -s, c, tx, ty)
-      ..drawText(layout, color: const Color(0x30eef2ff), lane: TextLane.curves);
+      ..drawText(
+        layout,
+        color: const Rgba.fromArgb32(0x30eef2ff),
+        lane: TextLane.curves,
+      );
     // A stroke 1.25 device pixels wide, whatever the zoom.
     final width = 1.25 / (scale * dpr);
     for (final contours in _contours) {

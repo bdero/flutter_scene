@@ -60,6 +60,8 @@ import 'package:vector_math/vector_math.dart' show Vector3, Vector4;
 
 import 'svg_parity.dart';
 import 'package:flutter_scene/scene.dart' show Rect2D, RectToRect2D;
+import 'package:scene_core/src/base/geometry.dart' show Rgba;
+import 'package:flutter_scene/scene.dart' show ColorToRgba;
 
 const bool _stay = bool.fromEnvironment('CANVAS_BENCH_STAY');
 const String _counts = String.fromEnvironment(
@@ -435,14 +437,14 @@ class _Gradient {
       ? CanvasGradient.linear(
           a,
           b,
-          colors,
+          [for (final c in colors) c.toRgba()],
           stops: stops,
           tileMode: TileMode2D.values[(tile ?? TileMode.clamp).index],
         )
       : CanvasGradient.radial(
           a,
           radius!,
-          colors,
+          [for (final c in colors) c.toRgba()],
           stops: stops,
           tileMode: TileMode2D.values[(tile ?? TileMode.clamp).index],
         );
@@ -660,7 +662,7 @@ Future<void> _compareSvg(String name, Uint8List bytes) async {
         canvas,
         Offset.zero & _paritySize,
         pixelRatio: 1,
-        clearColor: background,
+        clearColor: background.toRgba(),
       );
     },
     note: () =>
@@ -764,14 +766,14 @@ Future<void> _parityChecks(Atlas atlas) async {
       _list
         ..drawRect(
           const Rect2D.fromLTWH(20, 20, 60, 30),
-          const Color(0x80FFCC00),
+          const Rgba.fromArgb32(0x80FFCC00),
         )
         ..save()
         ..clipRect(const Rect2D.fromLTWH(128, 128, 100, 100))
         ..blendMode = BlendMode2D.plus
         ..drawRect(
           const Rect2D.fromLTWH(100, 100, 200, 200),
-          const Color(0xFF3060FF),
+          const Rgba.fromArgb32(0xFF3060FF),
         )
         ..restore();
       // Destination-reading blends see only the renderer's own target, so
@@ -781,7 +783,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         canvas,
         Offset.zero & _paritySize,
         pixelRatio: 1,
-        clearColor: const Color(0xFF334455),
+        clearColor: const Rgba.fromArgb32(0xFF334455),
       );
     },
   );
@@ -812,11 +814,11 @@ Future<void> _parityChecks(Atlas atlas) async {
         final g = gradient.toCanvasGradient();
         switch (shape) {
           case final Rect r:
-            _list.drawRect(r.toRect2D(), color, gradient: g);
+            _list.drawRect(r.toRect2D(), color.toRgba(), gradient: g);
           case final RRect r:
-            _list.drawRRect(r, color, gradient: g);
+            _list.drawRRect(r, color.toRgba(), gradient: g);
           case (final Offset c, final double radius):
-            _list.drawCircle(c, radius, color, gradient: g);
+            _list.drawCircle(c, radius, color.toRgba(), gradient: g);
         }
       }
       _renderer.render(
@@ -824,7 +826,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         canvas,
         Offset.zero & _paritySize,
         pixelRatio: 1,
-        clearColor: const Color(0xFF334455),
+        clearColor: const Rgba.fromArgb32(0xFF334455),
       );
     },
   );
@@ -845,7 +847,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         for (final (path, paint) in paths) {
           _list.drawPath(
             path,
-            paint.color,
+            paint.color.toRgba(),
             strokeWidth: paint.style == PaintingStyle.stroke
                 ? paint.strokeWidth
                 : null,
@@ -859,7 +861,7 @@ Future<void> _parityChecks(Atlas atlas) async {
           canvas,
           Offset.zero & _paritySize,
           pixelRatio: 1,
-          clearColor: const Color(0xFF2A2F3A),
+          clearColor: const Rgba.fromArgb32(0xFF2A2F3A),
         );
       },
     );
@@ -878,7 +880,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         for (final (path, paint) in paths) {
           _list.drawPath(
             path,
-            paint.color,
+            paint.color.toRgba(),
             strokeWidth: paint.style == PaintingStyle.stroke
                 ? paint.strokeWidth
                 : null,
@@ -893,7 +895,7 @@ Future<void> _parityChecks(Atlas atlas) async {
           canvas,
           Offset.zero & _paritySize,
           pixelRatio: 1,
-          clearColor: const Color(0xFF2A2F3A),
+          clearColor: const Rgba.fromArgb32(0xFF2A2F3A),
         );
       },
     );
@@ -909,7 +911,7 @@ Future<void> _parityChecks(Atlas atlas) async {
       for (final (path, paint) in paths) {
         _list.drawPath(
           path,
-          paint.color,
+          paint.color.toRgba(),
           strokeWidth: paint.style == PaintingStyle.stroke
               ? paint.strokeWidth
               : null,
@@ -923,7 +925,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         canvas,
         Offset.zero & _paritySize,
         pixelRatio: 1,
-        clearColor: const Color(0xFF2A2F3A),
+        clearColor: const Rgba.fromArgb32(0xFF2A2F3A),
       );
       DrawList2D.rasterizeOnGpu = true;
     }
