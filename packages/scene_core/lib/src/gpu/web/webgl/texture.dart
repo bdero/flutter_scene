@@ -534,7 +534,7 @@ final class WebGlTexture extends Texture {
   }) {
     final gl = _gpuContext._gl;
     _gpuContext._bindTextureForSetup(glTarget, _texture);
-    if (_isArray) {
+    if (_is3dAllocated) {
       gl.texSubImage3D(
         glTarget,
         mipLevel,

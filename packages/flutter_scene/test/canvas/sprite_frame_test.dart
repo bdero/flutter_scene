@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:scene_core/src/base/geometry.dart' show Size2D;
 import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_world_3d/src/canvas/sprite_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +23,7 @@ typedef _Quad = (
 // The quads a sprite lays out, rounded to 1e-6.
 List<_Quad> _layout({
   required ui.Rect region,
-  ui.Size? sourceSize,
+  Size2D? sourceSize,
   ui.Offset offset = ui.Offset.zero,
   bool rotated = false,
   EdgeInsets border = EdgeInsets.zero,
@@ -38,8 +39,8 @@ List<_Quad> _layout({
     sourceSize:
         sourceSize ??
         (rotated
-            ? ui.Size(region.height, region.width)
-            : ui.Size(region.width, region.height)),
+            ? Size2D(region.height, region.width)
+            : Size2D(region.width, region.height)),
     offset: offset,
     rotated: rotated,
     border: border,
@@ -65,7 +66,7 @@ void main() {
   });
 
   test('a trimmed region sits where it was cut from, mirrored by flips', () {
-    const source = ui.Size(50, 60);
+    const source = Size2D(50, 60);
     const offset = ui.Offset(5, 8);
     // 5 pixels from the left and 60 - 8 - 40 = 12 from the bottom.
     expect(
@@ -161,7 +162,7 @@ void main() {
       );
       final trimmed = _layout(
         region: const ui.Rect.fromLTWH(5, 0, 25, 30),
-        sourceSize: const ui.Size(30, 30),
+        sourceSize: const Size2D(30, 30),
         offset: const ui.Offset(5, 0),
         border: border,
         drawMode: SpriteDrawMode.sliced,
@@ -245,7 +246,7 @@ void main() {
     // Stored turned, so the region swaps the frame's size.
     expect(trimmed.region, const ui.Rect.fromLTWH(2, 4, 40, 30));
     expect(trimmed.rotated, isTrue);
-    expect(trimmed.sourceSize, const ui.Size(50, 60));
+    expect(trimmed.sourceSize, const Size2D(50, 60));
     expect(trimmed.offset, const ui.Offset(5, 8));
     // The pivot's y is flipped up.
     expect(trimmed.pivot, Vector2(0.25, 0.25));
@@ -262,7 +263,7 @@ void main() {
     ui.Offset? texel(
       Vector2 point, {
       required ui.Rect region,
-      ui.Size? sourceSize,
+      Size2D? sourceSize,
       ui.Offset offset = ui.Offset.zero,
       bool rotated = false,
       EdgeInsets border = EdgeInsets.zero,
@@ -275,8 +276,8 @@ void main() {
       sourceSize:
           sourceSize ??
           (rotated
-              ? ui.Size(region.height, region.width)
-              : ui.Size(region.width, region.height)),
+              ? Size2D(region.height, region.width)
+              : Size2D(region.width, region.height)),
       offset: offset,
       rotated: rotated,
       border: border,
@@ -308,7 +309,7 @@ void main() {
         texel(
           Vector2(-0.24, 0.29),
           region: region,
-          sourceSize: const ui.Size(50, 60),
+          sourceSize: const Size2D(50, 60),
           offset: const ui.Offset(5, 8),
           size: Vector2(0.5, 0.6),
         ),

@@ -55,6 +55,7 @@ export 'src/environment_volume.dart'
         blendEnvironmentVolumes;
 export 'src/material/blend_state.dart'
     show MaterialBlendFactor, MaterialBlendOperation, MaterialBlendState;
+export 'src/material/material_blending.dart' show MaterialBlending;
 export 'src/material/diffuse_sh.dart'
     show
         ShDiffuseSummary,

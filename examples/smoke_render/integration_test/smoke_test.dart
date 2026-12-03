@@ -877,12 +877,12 @@ void main() {
         RenderView(
           camera: eyes.left,
           externalTarget: target,
-          viewport: const Rect.fromLTWH(0, 0, 0.5, 1),
+          viewport: const Rect2D.fromLTWH(0, 0, 0.5, 1),
         ),
         RenderView(
           camera: eyes.right,
           externalTarget: target,
-          viewport: const Rect.fromLTWH(0.5, 0, 0.5, 1),
+          viewport: const Rect2D.fromLTWH(0.5, 0, 0.5, 1),
         ),
       ],
     );
@@ -1531,7 +1531,7 @@ void main() {
       Node(
         mesh: Mesh(
           CuboidGeometry(vm.Vector3(4, 4, 0.01)),
-          UnlitMaterial()..setBaseColor(background),
+          UnlitMaterial()..setBaseColor(background.toRgba()),
         ),
       )..position = vm.Vector3(0, 0, -0.5),
     );
@@ -1543,7 +1543,7 @@ void main() {
             CuboidGeometry(vm.Vector3(0.6, 0.3, 0.01)),
             UnlitMaterial()
               ..alphaMode = AlphaMode.blend
-              ..setBaseColor(source)
+              ..setBaseColor(source.toRgba())
               ..blending = mode,
           ),
         )..position = vm.Vector3(0, modeY[i], 0),
@@ -1558,7 +1558,7 @@ void main() {
             CuboidGeometry(vm.Vector3(0.6, 0.2, 0.01)),
             UnlitMaterial()
               ..alphaMode = AlphaMode.blend
-              ..setBaseColor(tieColor(i)),
+              ..setBaseColor(tieColor(i).toRgba()),
           ),
         )..position = vm.Vector3(0, -1.0, 0),
       );
@@ -1872,7 +1872,7 @@ void main() {
     // A phone may give the view less than kSmokeSize across.
     final size = Size(width.toDouble(), height.toDouble());
     Sprite2D? topAt(double x, double y) =>
-        scene.pick2D(Offset(x, y), size)?.drawable as Sprite2D?;
+        scene.pick2D(vm.Vector2(x, y), size.toSize2D())?.drawable as Sprite2D?;
     var checked = 0, hit = 0;
     List<int>? background;
     final mismatches = <String>[];
@@ -1982,7 +1982,7 @@ void main() {
             Node(
               mesh: Mesh(
                 CuboidGeometry(vm.Vector3(w, h, 0.1)),
-                UnlitMaterial()..setBaseColor(color),
+                UnlitMaterial()..setBaseColor(color.toRgba()),
               ),
             )..position = vm.Vector3(x, y, z),
           );
@@ -2158,7 +2158,7 @@ void main() {
     Node box(double x, Color color) => Node(
       mesh: Mesh(
         CuboidGeometry(vm.Vector3(1.2, 3, 0.2)),
-        UnlitMaterial()..setBaseColor(color),
+        UnlitMaterial()..setBaseColor(color.toRgba()),
       ),
     )..position = vm.Vector3(x, 0, 1);
     // A world layer at depth [z] holding one sprite.
@@ -2223,7 +2223,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       // The pixel a world point lands on.
       (int, int, int) at(double x, double y, double z) {
@@ -2366,7 +2366,7 @@ void main() {
           CuboidGeometry(vm.Vector3(0.5, 0.5, 0.1)),
           UnlitMaterial()
             ..alphaMode = AlphaMode.blend
-            ..setBaseColor(glass),
+            ..setBaseColor(glass.toRgba()),
         ),
       )..position = vm.Vector3(-1.3, 0, 1),
       // A blended layer seen through a cut out sprite's transparent half.
@@ -2424,7 +2424,7 @@ void main() {
     int height;
     (rgba, width, height) = await _captureView(tester, scene, camera: camera);
     var viewProjection = camera.getViewTransform(
-      ui.Size(width.toDouble(), height.toDouble()),
+      Size2D(width.toDouble(), height.toDouble()),
     );
     // The color at the pixel layer point ([x], [y]) of a layer placed by
     // [transform] lands on.
@@ -2505,7 +2505,7 @@ void main() {
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(2, 60, 0.2)),
             UnlitMaterial()..setBaseColor(
-              i.isEven ? const Color(0xFFF0F0F0) : const Color(0xFF1E1E1E),
+              i.isEven ? const Rgba.fromArgb32(0xFFF0F0F0) : const Rgba.fromArgb32(0xFF1E1E1E),
             ),
           ),
         )..position = vm.Vector3(i * 2 + 1, 0, -25),
@@ -2557,7 +2557,7 @@ void main() {
       );
     (rgba, width, height) = await _captureView(tester, dof, camera: camera);
     viewProjection = camera.getViewTransform(
-      ui.Size(width.toDouble(), height.toDouble()),
+      Size2D(width.toDouble(), height.toDouble()),
     );
     // The largest channel difference from orange six pixels inside the
     // sprite's left and right edges and at its center.
@@ -2658,7 +2658,7 @@ void main() {
     final trimmedFrame = SpriteFrame(
       texture(2, [orange, orange, green, green]),
       region: const ui.Rect.fromLTWH(0, 0, 2, 2),
-      sourceSize: const ui.Size(4, 4),
+      sourceSize: const Size2D(4, 4),
       offset: const ui.Offset(2, 0),
     );
     // Red corners, green edges and a blue middle, one texel each.
@@ -2908,7 +2908,7 @@ void main() {
       Node(
         mesh: Mesh(
           CuboidGeometry(vm.Vector3(1.0, 3, 0.2)),
-          UnlitMaterial()..setBaseColor(green),
+          UnlitMaterial()..setBaseColor(green.toRgba()),
         ),
       )..position = vm.Vector3(0, 0, 1),
       // A circle in the open, and one half behind the box.
@@ -2954,7 +2954,7 @@ void main() {
           CuboidGeometry(vm.Vector3(0.4, 0.4, 0.05)),
           UnlitMaterial()
             ..alphaMode = AlphaMode.blend
-            ..setBaseColor(glass),
+            ..setBaseColor(glass.toRgba()),
         ),
       )..position = vm.Vector3(1.2, -0.9, 0.5),
       // A sprite half behind the box, for picks.
@@ -3000,7 +3000,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       (int, int) pixel(double x, double y, double z) {
         final clip = viewProjection.transform(vm.Vector4(x, y, z, 1));
@@ -3077,18 +3077,18 @@ void main() {
 
         final viewSize = ui.Size(width.toDouble(), height.toDouble());
         final hidden = world.pick2D(
-          logical(0.2, 1.0),
-          viewSize,
+          logical(0.2, 1.0).toVector2(),
+          viewSize.toSize2D(),
           camera: camera,
         );
         final under = world.pick2DAll(
-          logical(0.2, 1.0),
-          viewSize,
+          logical(0.2, 1.0).toVector2(),
+          viewSize.toSize2D(),
           camera: camera,
         );
         final beside = world.pick2D(
-          logical(0.65, 1.0),
-          viewSize,
+          logical(0.65, 1.0).toVector2(),
+          viewSize.toSize2D(),
           camera: camera,
         );
         report.add(
@@ -3281,7 +3281,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       double luma(double x, double z) {
         final clip = viewProjection.transform(vm.Vector4(x, 0, z, 1));
@@ -3372,7 +3372,7 @@ void main() {
         Node(
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(8, 4, 0.1)),
-            UnlitMaterial()..setBaseColor(const Color(0xFF305070)),
+            UnlitMaterial()..setBaseColor(const Rgba.fromArgb32(0xFF305070)),
           ),
         )..position = vm.Vector3(0, 0, -1),
       );
@@ -3428,7 +3428,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       (int, int, int) at(double x, double y) {
         final clip = viewProjection.transform(vm.Vector4(x, y, 0, 1));
@@ -3515,7 +3515,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       // Partial pixels anywhere, and where the 50% level falls against the
       // true edge at the disc's right, in pixels.
@@ -3973,7 +3973,7 @@ void main() {
       camera: camera,
     );
     final viewProjection = camera.getViewTransform(
-      ui.Size(width.toDouble(), height.toDouble()),
+      Size2D(width.toDouble(), height.toDouble()),
     );
     // Local pixels (y down) to the capture's.
     (int, int) pixel(double x, double y) {
@@ -4069,7 +4069,7 @@ void main() {
         Node(
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(8, 8, 0.1)),
-            UnlitMaterial()..setBaseColor(const Color(0xFF202020)),
+            UnlitMaterial()..setBaseColor(const Rgba.fromArgb32(0xFF202020)),
           ),
         )..position = vm.Vector3(0, 0, -1),
       );
@@ -4129,7 +4129,7 @@ void main() {
         camera: camera,
       );
       final viewProjection = camera.getViewTransform(
-        ui.Size(width.toDouble(), height.toDouble()),
+        Size2D(width.toDouble(), height.toDouble()),
       );
       (int, int) pixel(double x, double y) {
         final clip = viewProjection.transform(vm.Vector4(x, y, 0, 1));
@@ -4262,7 +4262,7 @@ void main() {
         Node(
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(0.9, 0.7, 0.1)),
-            UnlitMaterial()..setBaseColor(const Color(0xFF30C050)),
+            UnlitMaterial()..setBaseColor(const Rgba.fromArgb32(0xFF30C050)),
           ),
         )..position = vm.Vector3(0.6, -0.5, 0),
       );
@@ -4497,7 +4497,7 @@ void main() {
         ..environment = EnvironmentMap.empty()
         ..toneMapping = ToneMappingMode.linear
         ..renderScale = 1 / (4 * ratio)
-        ..filterQuality = FilterQuality.none;
+        ..filterQuality = SamplingQuality.none;
       final cameraNode = Node2D(position: vm.Vector2(0.02, -0.03))
         ..addComponent(
           Camera2D(pixelsPerUnit: 16, pixelSnap: true, subpixelScroll: smooth),

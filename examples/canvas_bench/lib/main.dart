@@ -32,9 +32,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/scene.dart'
-    show CuboidGeometry, Mesh, Node, PerspectiveCamera, Scene, UnlitMaterial;
+    show CuboidGeometry, Mesh, Node, PerspectiveCamera, Scene, SceneCanvasRendering, UnlitMaterial;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/asset_helpers.dart' show gpuTextureFromImage;
+import 'package:flutter_scene_3d/src/flutter/image_helpers.dart'
+    show gpuTextureFromImage;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/canvas.dart' show CanvasGradient;

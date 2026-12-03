@@ -33,12 +33,12 @@ Node2D _box(String label, double x, double y, {int z = 0}) =>
       ..zIndex = z
       ..addComponent(_Box(label));
 
-const _view = ui.Size(400, 400);
+const _view = Size2D(400, 400);
 
 // Where a point at (x, y) units lands with the default view: 100 logical
 // pixels a unit, the origin at the center, y up.
-ui.Offset _screen(double x, double y) =>
-    ui.Offset(200 + 100 * x, 200 - 100 * y);
+Vector2 _screen(double x, double y) =>
+    Vector2(200 + 100 * x, 200 - 100 * y);
 
 List<String> _labels(List<CanvasHit> hits) => [
   for (final hit in hits) (hit.drawable as _Box).label,
@@ -53,7 +53,7 @@ void main() {
     root = Node()..debugMountInto(renderScene);
   });
 
-  List<String> pick(ui.Offset at, {bool Function(Node)? where}) =>
+  List<String> pick(Vector2 at, {bool Function(Node)? where}) =>
       _labels(pickCanvas(renderScene, at, _view, where: where));
 
   test('hits come topmost first, by z then tree order', () {
@@ -102,8 +102,8 @@ void main() {
         ..add(_box('hud', -1, 0)),
     );
     // 200 logical pixels a unit around the camera at x = 1.
-    ui.Offset at(double x, double y, {double follow = 1}) =>
-        ui.Offset(200 + 200 * (x - follow), 200 - 200 * y);
+    Vector2 at(double x, double y, {double follow = 1}) =>
+        Vector2(200 + 200 * (x - follow), 200 - 200 * y);
     expect(pick(at(3.9, 0.9)), ['turned']);
     expect(pick(at(1.9, 0)), isEmpty);
     expect(pick(at(-1, 0, follow: 0)), ['hud']);

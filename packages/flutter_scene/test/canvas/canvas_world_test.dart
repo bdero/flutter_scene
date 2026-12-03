@@ -167,7 +167,7 @@ void main() {
 
   test("through the 2D camera's 3D view a world layer lands where an "
       'overlay layer does', () {
-    const size = ui.Size(400, 300);
+    const size = Size2D(400, 300);
     for (final follow in [1.0, 0.5, 0.0]) {
       renderScene = RenderScene();
       root = Node()..debugMountInto(renderScene);
@@ -207,7 +207,7 @@ void main() {
   });
 
   test('a world layer picks through a perspective camera', () {
-    const size = ui.Size(400, 300);
+    const size = Size2D(400, 300);
     final camera = PerspectiveCamera(
       position: Vector3(1, 2, 6),
       target: Vector3(0, 0, 0),
@@ -223,13 +223,13 @@ void main() {
     root.add(layer);
 
     // Where a point of the layer's plane lands on screen.
-    ui.Offset screenOf(double x, double y) {
+    Vector2 screenOf(double x, double y) {
       final clip = _clip(
         camera.getViewTransform(size) * layer.globalTransform,
         x,
         y,
       );
-      return ui.Offset(
+      return Vector2(
         (clip.x + 1) / 2 * size.width,
         (1 - clip.y) / 2 * size.height,
       );
@@ -257,8 +257,8 @@ void main() {
     root.add(
       _box(
         'overlay',
-        x: (overlayPoint.dx - 200) / 100,
-        y: (150 - overlayPoint.dy) / 100,
+        x: (overlayPoint.x - 200) / 100,
+        y: (150 - overlayPoint.y) / 100,
       ),
     );
     expect(
@@ -366,7 +366,7 @@ void main() {
   });
 
   test('a cut out layer picks before blended layers behind it', () {
-    const size = ui.Size(400, 300);
+    const size = Size2D(400, 300);
     final camera = PerspectiveCamera(
       position: Vector3(0, 0, 10),
       target: Vector3(0, 0, 0),
@@ -391,7 +391,7 @@ void main() {
       [
         for (final hit in pickCanvas(
           renderScene,
-          const ui.Offset(200, 150),
+          Vector2(200, 150),
           size,
           camera: camera,
         ))
@@ -408,7 +408,7 @@ void main() {
       renderScene,
       eye: eye,
       forward: forward,
-      viewportSize: const ui.Size(400, 300),
+      viewportSize: const Size2D(400, 300),
     );
     expect(nearest().depth, double.infinity);
 
@@ -431,7 +431,7 @@ void main() {
   });
 
   test('a billboard layer turns to the camera, keeping its place and size', () {
-    const size = ui.Size(400, 300);
+    const size = Size2D(400, 300);
     final camera = PerspectiveCamera(
       position: Vector3(3, 2, 6),
       target: Vector3(0, 0.5, 0),

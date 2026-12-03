@@ -37,7 +37,7 @@ void main() {
   });
 
   // The implicit layer's 2D view of [camera] in a view of [size].
-  Matrix4 view2D(Camera2D camera, ui.Size size) {
+  Matrix4 view2D(Camera2D camera, Size2D size) {
     root.add(Node2D()..addComponent(_Dot()));
     final view = renderScene.canvas.layersInDrawOrder().single;
     expect(view.camera, same(camera));
@@ -48,9 +48,9 @@ void main() {
 
   test('3D points on the plane draw where 2D content does', () {
     for (final (center, zoom, ppu, size) in [
-      (Vector2(0, 0), 1.0, null, const ui.Size(400, 300)),
-      (Vector2(3.5, -1.25), 1.75, 64.0, const ui.Size(390, 844)),
-      (Vector2(-120, 40), 0.3, 16.0, const ui.Size(1280, 720)),
+      (Vector2(0, 0), 1.0, null, const Size2D(400, 300)),
+      (Vector2(3.5, -1.25), 1.75, 64.0, const Size2D(390, 844)),
+      (Vector2(-120, 40), 0.3, 16.0, const Size2D(1280, 720)),
     ]) {
       renderScene = RenderScene();
       root = Node()..debugMountInto(renderScene);
@@ -84,7 +84,7 @@ void main() {
     expect(projection.far, 50);
 
     // Clip depth runs 0 at the eye to 1 at far.
-    const size = ui.Size(200, 100);
+    const size = Size2D(200, 100);
     final viewProjection = camera.getViewTransform(size);
     double depth(double z) {
       final v = viewProjection.transform(Vector4(2, 1, z, 1));
@@ -97,7 +97,7 @@ void main() {
 
     // A ray through a pixel meets the plane where that pixel's 2D content
     // sits: 100 logical pixels a unit, y up.
-    final ray = camera.screenPointToRay(const ui.Offset(150, 20), size);
+    final ray = camera.screenPointToRay(Vector2(150, 20), size);
     final t = -ray.origin.z / ray.direction.z;
     final hit = ray.at(t);
     expect(hit.x, closeTo(2.5, 1e-6));
@@ -109,7 +109,7 @@ void main() {
     final node = Node2D()..addComponent(camera2D);
     root.add(node);
     final camera = camera2D.camera;
-    const size = ui.Size(100, 100);
+    const size = Size2D(100, 100);
     node.position2D = Vector2(5, 6);
     camera2D
       ..zoom = 2
@@ -151,10 +151,10 @@ void main() {
     // Views as (logical size, target size): device pixel ratios 2 and 3, and
     // a quarter-resolution target for pixel art.
     const views = [
-      (ui.Size(400, 300), ui.Size(800, 600)),
-      (ui.Size(390, 844), ui.Size(1170, 2532)),
-      (ui.Size(1280, 720), ui.Size(320, 180)),
-      (ui.Size(401, 299), ui.Size(401, 299)),
+      (Size2D(400, 300), Size2D(800, 600)),
+      (Size2D(390, 844), Size2D(1170, 2532)),
+      (Size2D(1280, 720), Size2D(320, 180)),
+      (Size2D(401, 299), Size2D(401, 299)),
     ];
 
     test('puts the world origin on a pixel corner, in 2D and 3D alike', () {
@@ -208,8 +208,8 @@ void main() {
     });
 
     test('moves the view in whole pixels', () {
-      const viewport = ui.Size(400, 300);
-      const target = ui.Size(800, 600);
+      const viewport = Size2D(400, 300);
+      const target = Size2D(800, 600);
       final camera2D = Camera2D(pixelsPerUnit: 16, zoom: 2, pixelSnap: true);
       final node = Node2D()..addComponent(camera2D);
       root.add(node);
@@ -228,8 +228,8 @@ void main() {
     });
 
     test('leaves the view alone when off or without a target', () {
-      const viewport = ui.Size(400, 300);
-      const target = ui.Size(800, 600);
+      const viewport = Size2D(400, 300);
+      const target = Size2D(800, 600);
       final camera2D = Camera2D();
       root.add(Node2D(position: Vector2(0.123, 0.456))..addComponent(camera2D));
       expect(camera2D.viewCenter(viewport, target), Vector2(0.123, 0.456));
@@ -250,7 +250,7 @@ void main() {
 
   group('rotation', () {
     test('turns the 2D and 3D views alike, not a layer that stays put', () {
-      const size = ui.Size(400, 300);
+      const size = Size2D(400, 300);
       final camera2D = Camera2D(zoom: 1.5, followsRotation: true);
       root.add(
         Node2D(position: Vector2(2, -1), rotation: 0.6)..addComponent(camera2D),
@@ -291,7 +291,7 @@ void main() {
       root.add(node);
       expect(camera2D.viewRotation, 0);
       expect(camera2D.camera.up, Vector3(0, 1, 0));
-      const size = ui.Size(400, 300);
+      const size = Size2D(400, 300);
       expect(camera2D.viewCenter(size, size), isNot(camera2D.center));
       camera2D.followsRotation = true;
       expect(camera2D.viewCenter(size, size), camera2D.center);
@@ -299,8 +299,8 @@ void main() {
   });
 
   test('a subpixel-scrolling camera reports what its snap took off', () {
-    const viewport = ui.Size(402, 302);
-    const target = ui.Size(102, 77);
+    const viewport = Size2D(402, 302);
+    const target = Size2D(102, 77);
     final camera2D = Camera2D(pixelSnap: true, pixelsPerUnit: 16, zoom: 1.3);
     final node = Node2D(position: Vector2(0.37, -1.91))..addComponent(camera2D);
     root.add(node);

@@ -15,20 +15,4 @@ library;
 
 import 'dart:ui' show Canvas;
 
-export 'src/canvas/canvas_gradient.dart' show CanvasGradient;
-export 'src/canvas/canvas_path.dart' show CanvasPath;
-export 'src/canvas/canvas_layer.dart'
-    show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
-export 'src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;
-export 'src/canvas/canvas_renderer.dart' show CanvasRenderer;
-export 'src/canvas/debug_draw_2d.dart' show DebugDraw2D;
-export 'src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;
-export 'src/canvas/draw_list_2d_component.dart'
-    show DrawList2DComponent, Text2D;
-export 'src/canvas/node_2d.dart' show Node2D;
-export 'src/canvas/quad_records.dart' show CanvasFilter;
-export 'src/canvas/scene_canvas.dart'
-    show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
-export 'src/canvas/sprite_2d.dart'
-    show AlphaMask, Sprite2D, SpriteDrawMode, SpriteFrame;
-export 'src/canvas/sprite_atlas.dart' show SpriteAtlas;
+export 'package:flutter_scene_3d/canvas.dart';

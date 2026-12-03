@@ -14,9 +14,9 @@ import 'package:flutter_scene_core/src/flutter/listenables.dart';
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene_world_3d/src/material/environment.dart';
-import 'package:scene_world_3d/src/material/physical_material_variant.dart'
 import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show retryFailedCanvasShaderLibrary;
+import 'package:scene_world_3d/src/material/physical_material_variant.dart'
     show retryFailedPhysicalMaterialResources;
 import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show retryFailedParallaxShaderLibrary;
