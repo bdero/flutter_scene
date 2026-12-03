@@ -557,6 +557,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   /// [masked] defaults to whether a [texture] is given; pass true to mask by
   /// the constant and vertex-color alpha alone (sampling white). Pass [hashed]
   /// true for scale-adaptive hashed alpha testing instead of a hard [cutoff].
+  /// The [texture]'s color also tints metallic screen-space reflections, so
+  /// pass the base color map.
   @protected
   void configureDepthAlphaMask({
     bool? masked,

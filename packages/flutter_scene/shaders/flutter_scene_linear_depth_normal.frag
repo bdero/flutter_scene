@@ -130,6 +130,8 @@ void main() {
   float metallic =
       skip_ssr ? 0.0 : clamp(mr.b * info.camera_right.w, 0.0, 1.0);
   vec3 base_color = vec3(1.0);
+  // TODO(ssr): multiply in vertex color as the lit albedo does, which needs
+  // v_color plumbed into this unmasked variant.
   if (metallic > 0.001) {
     vec3 sampled_base = SRGBToLinear(
         textureGrad(base_color_texture, base_uv, base_duv_dx, base_duv_dy).rgb);
