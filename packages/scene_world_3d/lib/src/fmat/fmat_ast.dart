@@ -71,17 +71,53 @@ enum FmatBlending {
   /// darkened). Allowed on `lit` and `unlit` alike.
   additive,
 
-  /// Drawn in the depth-sorted translucent pass, multiplying what is behind
-  /// by the color (`MaterialBlending.multiply`).
+  /// Drawn in the depth-sorted translucent pass with premultiplied multiply
+  /// blending (`dst * (src + (1 - srcA))`).
   multiply,
 
   /// Drawn in the depth-sorted translucent pass with screen blending
-  /// (`MaterialBlending.screen`).
+  /// (`src + dst * (1 - src)`).
   screen,
 
-  /// Drawn in the depth-sorted translucent pass, subtracting the color from
-  /// what is behind (`MaterialBlending.subtract`).
+  /// Drawn in the depth-sorted translucent pass with subtractive darkening
+  /// (`dst - src`).
   subtract,
+
+  /// Drawn in the depth-sorted translucent pass with component-wise minimum
+  /// blending (`min(src, dst)`).
+  min,
+
+  /// Drawn in the depth-sorted translucent pass with component-wise maximum
+  /// blending (`max(src, dst)`).
+  max,
+}
+
+/// Custom blend equation declared in a `.fmat` `blend_equation: { ... }` block.
+class FmatBlendEquation {
+  const FmatBlendEquation({
+    this.colorOp = 'add',
+    this.alphaOp = 'add',
+    this.srcColor = 'one',
+    this.dstColor = 'one_minus_src_alpha',
+    this.srcAlpha = 'one',
+    this.dstAlpha = 'one_minus_src_alpha',
+  });
+
+  final String colorOp;
+  final String alphaOp;
+  final String srcColor;
+  final String dstColor;
+  final String srcAlpha;
+  final String dstAlpha;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'color_op': colorOp,
+    'alpha_op': alphaOp,
+    'src_color': srcColor,
+    'dst_color': dstColor,
+    'src_alpha': srcAlpha,
+    'dst_alpha': dstAlpha,
+  };
 }
 
 /// Which triangle faces are culled.
@@ -329,6 +365,11 @@ class FmatMaterial {
     this.environmentLighting = true,
     this.directionalLight = true,
     this.alphaToCoverage = false,
+    this.alphaHash = false,
+    this.writesDepthOverride = false,
+    this.depthNormalSurface = false,
+    this.vertexDisplacesPosition = true,
+    this.blendEquation,
     this.text = false,
   });
 
@@ -353,6 +394,26 @@ class FmatMaterial {
   /// such as foliage cards.
   final bool alphaToCoverage;
 
+  /// Whether an opaque material uses scale-adaptive hashed alpha testing
+  /// (`alpha_hash:`, default false) for sort-free, depth-writing stochastic
+  /// transparency.
+  final bool alphaHash;
+
+  /// Whether `Surface()` may override fragment depth via `material.depth_override`
+  /// (`writes_depth_override:`, default false), emitted as `gl_FragDepth` in
+  /// color and depth/shadow passes. Opt-in so standard materials retain Early-Z.
+  final bool writesDepthOverride;
+
+  /// Whether an opaque lit/physical material emits a `DepthNormalSurface`
+  /// prepass shader (`depth_normal_surface:`, default false) so procedural
+  /// normals, roughness, and metallic feed SSR and SSGI.
+  final bool depthNormalSurface;
+
+  /// Whether a `vertex { }` stage may displace vertex positions
+  /// (`vertex_displaces_position:`, default true when a vertex block exists).
+  /// Authors with varying-only vertex hooks can set this to false so depth and
+  /// shadow passes stay on the engine's position-only fast path.
+  final bool vertexDisplacesPosition;
   /// Whether the material also ships a text variant (`text:`, default
   /// false), so a text component can shade glyph quads with it. The variant
   /// runs the same `Surface()` with `FLUTTER_SCENE_TEXT` defined, and

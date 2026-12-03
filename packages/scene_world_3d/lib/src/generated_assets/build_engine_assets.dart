@@ -159,6 +159,9 @@ Future<void> _build({
   if (materialOff.contains(MaterialFeature.parallaxOcclusion)) {
     _dropEngineShaderBundle(buildInput, 'parallax');
   }
+  if (materialOff.contains(MaterialFeature.canvas)) {
+    _dropEngineShaderBundle(buildInput, 'canvas');
+  }
   final identity = await engineIdentity();
   // The compiler runs on one core, and these bundles compile side by side.
   // They write separate intermediates and never await between publishing a
@@ -173,48 +176,50 @@ Future<void> _build({
       debugViews: debugViews,
       lightingOff: lightingOff,
       materialOff: materialOff,
-      keepEntry: materialOff.contains(MaterialFeature.parallaxSilhouette)
-          ? (name) => !isParallaxSilhouetteEntry(name)
-          : null,
-    );
-  }
-  if (materialOff.contains(MaterialFeature.canvas)) {
-    _dropEngineShaderBundle(buildInput, 'canvas');
-  } else {
-    await _buildEngineShaderBundle(
+    ),
+    if (!materialOff.contains(MaterialFeature.parallaxOcclusion))
+      _buildEngineShaderBundle(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        id: 'parallax',
+        manifestPath: _parallaxBundleManifest,
+        debugViews: debugViews,
+        lightingOff: lightingOff,
+        materialOff: materialOff,
+        keepEntry: materialOff.contains(MaterialFeature.parallaxSilhouette)
+            ? (name) => !isParallaxSilhouetteEntry(name)
+            : null,
+      ),
+    if (!materialOff.contains(MaterialFeature.canvas))
+      _buildEngineShaderBundle(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        id: 'canvas',
+        manifestPath: _canvasBundleManifest,
+        debugViews: debugViews,
+        lightingOff: lightingOff,
+        materialOff: materialOff,
+      ),
+    buildEngineComputeShaderBundle(
+      buildInput: buildInput,
+      buildOutput: buildOutput,
+    ),
+    buildBundledPhysicalMaterials(
       buildInput: buildInput,
       buildOutput: buildOutput,
       sourceRoot: root,
-      id: 'canvas',
-      manifestPath: _canvasBundleManifest,
+      owner: _engineOwner,
+      assetMode: MaterialAssetMode.generatedTree,
+      // Engine-compiled like the base bundle, so its name separates engines
+      // too.
+      fileVariant: identity,
       debugViews: debugViews,
-      lightingOff: lightingOff,
-      materialOff: materialOff,
-    );
-  }
-  // No lit or debug-view entries, so neither option reaches it.
-  await _buildEngineShaderBundle(
-    buildInput: buildInput,
-    buildOutput: buildOutput,
-    sourceRoot: root,
-    id: 'compute',
-    manifestPath: _computeBundleManifest,
-    debugViews: false,
-    lightingOff: const {},
-    materialOff: const {},
-  );
-  await buildBundledPhysicalMaterials(
-    buildInput: buildInput,
-    buildOutput: buildOutput,
-    sourceRoot: root,
-    owner: _engineOwner,
-    assetMode: MaterialAssetMode.generatedTree,
-    // Engine-compiled like the base bundle, so its name separates engines too.
-    fileVariant: await engineIdentity(),
-    debugViews: debugViews,
-    compiledOutLightingFeatures: lightingOff,
-    compiledOutMaterialFeatures: materialOff,
-  );
+      compiledOutLightingFeatures: lightingOff,
+      compiledOutMaterialFeatures: materialOff,
+    ),
+  ]);
 }
 
 /// Builds the engine's compute shader bundle, as [buildOwnEngineAssets] does.

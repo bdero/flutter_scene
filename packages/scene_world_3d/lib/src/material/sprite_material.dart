@@ -1,14 +1,13 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/light.dart';
-import 'package:flutter_scene/src/material/engine_lighting.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/render/custom_render_pass.dart';
-import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart';
+import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
 
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';

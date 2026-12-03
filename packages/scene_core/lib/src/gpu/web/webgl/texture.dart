@@ -563,7 +563,7 @@ final class WebGlTexture extends Texture {
     );
   }
 
-  /// Synchronously snapshot this texture into a `ui.Image` for display via
+  /// Synchronously snapshot this texture into a `HostImage` for display via
   /// `Canvas.drawImageRect`. Matches flutter_gpu's synchronous `asImage`,
   /// which is what flutter_scene's `Scene.render(camera, canvas)` paint
   /// path relies on.

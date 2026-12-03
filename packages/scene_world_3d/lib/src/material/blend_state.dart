@@ -99,7 +99,7 @@ enum MaterialBlendFactor {
 /// Assign to [Material.blendState] to override the default premultiplied
 /// source-over blending on any translucent material, or choose one of the
 /// named presets ([premultiplied], [straightAlpha], [additive], [multiply],
-/// [subtract], [min], [max]).
+/// [screen], [subtract], [min], [max]).
 /// {@category Materials}
 class MaterialBlendState {
   /// Creates a custom blend state.
@@ -138,6 +138,15 @@ class MaterialBlendState {
   static const MaterialBlendState multiply = MaterialBlendState(
     sourceColorFactor: MaterialBlendFactor.destinationColor,
     destinationColorFactor: MaterialBlendFactor.oneMinusSourceAlpha,
+    sourceAlphaFactor: MaterialBlendFactor.zero,
+    destinationAlphaFactor: MaterialBlendFactor.one,
+  );
+
+  /// Screen blending (`src + dst * (1 - src)`, destination alpha preserved).
+  /// Meant for colors between 0 and 1.
+  static const MaterialBlendState screen = MaterialBlendState(
+    sourceColorFactor: MaterialBlendFactor.one,
+    destinationColorFactor: MaterialBlendFactor.oneMinusSourceColor,
     sourceAlphaFactor: MaterialBlendFactor.zero,
     destinationAlphaFactor: MaterialBlendFactor.one,
   );

@@ -3,33 +3,37 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter/foundation.dart' show ValueNotifier, internal;
-import 'package:flutter_scene/src/canvas/canvas_order.dart' show CanvasRegistry;
-import 'package:flutter_scene/src/render/debug_view.dart';
-import 'package:flutter_scene/src/skin.dart';
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/components/camera_component.dart';
-import 'package:flutter_scene/src/components/directional_light_component.dart';
-import 'package:flutter_scene/src/components/environment_volume_component.dart';
-import 'package:flutter_scene/src/components/irradiance_volume_component.dart';
-import 'package:flutter_scene/src/components/point_light_component.dart';
-import 'package:flutter_scene/src/components/rect_area_light_component.dart';
-import 'package:flutter_scene/src/components/planar_reflector_component.dart';
-import 'package:flutter_scene/src/components/reflection_probe_component.dart';
-import 'package:flutter_scene/src/components/semantics_component.dart';
-import 'package:flutter_scene/src/components/spot_light_component.dart';
-import 'package:flutter_scene/src/geometry/geometry.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/light.dart' show ShadowCastingMode;
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/render/bvh.dart';
-import 'package:flutter_scene/src/render/custom_render_pass.dart';
-import 'package:flutter_scene/src/render/instance_packing.dart'
-    show invalidateRetainedInstanceData;
-import 'package:flutter_scene/src/mesh_draw.dart';
-import 'package:flutter_scene/src/render/lod.dart';
-import 'package:flutter_scene/src/render/render_layers.dart';
-import 'package:flutter_scene/src/render_view.dart';
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/base/listenable.dart';
+import 'package:scene_world_3d/src/render/debug_view.dart';
+import 'package:scene_world_3d/src/skin.dart';
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/components/camera_component.dart';
+import 'package:scene_world_3d/src/components/directional_light_component.dart';
+import 'package:scene_world_3d/src/components/environment_volume_component.dart';
+import 'package:scene_world_3d/src/components/hemisphere_light_component.dart';
+import 'package:scene_world_3d/src/components/irradiance_volume_component.dart';
+import 'package:scene_world_3d/src/components/point_light_component.dart';
+import 'package:scene_world_3d/src/components/rect_area_light_component.dart';
+import 'package:scene_world_3d/src/components/sphere_area_light_component.dart';
+import 'package:scene_world_3d/src/components/tube_area_light_component.dart';
+import 'package:scene_world_3d/src/components/planar_reflector_component.dart';
+import 'package:scene_world_3d/src/components/reflection_probe_component.dart';
+import 'package:scene_world_3d/src/components/spot_light_component.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/joint_palette.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/light.dart' show ShadowCastingMode;
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/render/bvh.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart';
+import 'package:scene_world_3d/src/render/instance_packing.dart'
+    show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
+import 'package:scene_world_3d/src/mesh_draw.dart';
+import 'package:scene_world_3d/src/render/lod.dart';
+import 'package:scene_world_3d/src/render/render_layers.dart';
+import 'package:scene_world_3d/src/render_view.dart';
+import 'package:scene_world_3d/src/canvas/canvas_order.dart' show CanvasRegistry;
 
 /// One drawable primitive in the flat render layer.
 ///

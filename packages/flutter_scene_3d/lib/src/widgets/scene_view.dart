@@ -8,12 +8,15 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show SemanticsBinding;
 import 'package:flutter/widgets.dart';
 
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:flutter_scene_3d/src/flutter/canvas_presenter.dart';
+import 'package:flutter_scene_core/src/flutter/geometry_conversions.dart';
+import 'package:flutter_scene_core/src/flutter/listenables.dart';
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
+import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/physical_material_variant.dart'
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show retryFailedCanvasShaderLibrary;
-import 'package:flutter_scene/src/hot_reload/hot_reload_coordinator.dart';
-import 'package:flutter_scene/src/material/environment.dart';
-import 'package:flutter_scene/src/material/physical_material_variant.dart'
     show retryFailedPhysicalMaterialResources;
 import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show retryFailedParallaxShaderLibrary;

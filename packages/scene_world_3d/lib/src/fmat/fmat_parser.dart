@@ -581,6 +581,10 @@ FmatMaterial _build(
     'environment_lighting',
     'directional_light',
     'alpha_to_coverage',
+    'alpha_hash',
+    'writes_depth_override',
+    'depth_normal_surface',
+    'vertex_displaces_position',
     'text',
   };
   for (final key in tree.keys) {
@@ -678,6 +682,56 @@ FmatMaterial _build(
     );
   }
 
+  final alphaHashValue = tree['alpha_hash'];
+  if (alphaHashValue != null && alphaHashValue is! bool) {
+    throw FmatException('`alpha_hash` must be a boolean.', fileName: fileName);
+  }
+  final alphaHash = alphaHashValue as bool? ?? false;
+  if (alphaHash &&
+      (blending != FmatBlending.opaque ||
+          shadingModel == FmatShadingModel.shadowCatcher)) {
+    throw FmatException(
+      '`alpha_hash` needs `blending: opaque`; blended materials '
+      'already use their alpha.',
+      fileName: fileName,
+    );
+  }
+  if (alphaHash && alphaToCoverage) {
+    throw FmatException(
+      '`alpha_hash` and `alpha_to_coverage` cannot both be true.',
+      fileName: fileName,
+    );
+  }
+
+  final writesDepthOverrideValue = tree['writes_depth_override'];
+  if (writesDepthOverrideValue != null && writesDepthOverrideValue is! bool) {
+    throw FmatException(
+      '`writes_depth_override` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final writesDepthOverride = writesDepthOverrideValue as bool? ?? false;
+
+  final depthNormalSurfaceValue = tree['depth_normal_surface'];
+  if (depthNormalSurfaceValue != null && depthNormalSurfaceValue is! bool) {
+    throw FmatException(
+      '`depth_normal_surface` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final depthNormalSurface = depthNormalSurfaceValue as bool? ?? false;
+
+  final vertexDisplacesPositionValue = tree['vertex_displaces_position'];
+  if (vertexDisplacesPositionValue != null &&
+      vertexDisplacesPositionValue is! bool) {
+    throw FmatException(
+      '`vertex_displaces_position` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final vertexDisplacesPosition =
+      vertexDisplacesPositionValue as bool? ?? (vertex != null);
+
   final textValue = tree['text'];
   if (textValue != null && textValue is! bool) {
     throw FmatException('`text` must be a boolean.', fileName: fileName);
@@ -741,8 +795,8 @@ FmatMaterial _build(
   }
   if (depthTest != FmatDepthTest.lessEqual && blending == FmatBlending.opaque) {
     throw FmatException(
-      '`depth_test` applies to the translucent pass, so it needs a '
-      '`blending` other than `opaque`.',
+      '`depth_test` applies to the translucent pass, so it needs '
+      'a non-opaque `blending` mode.',
       fileName: fileName,
     );
   }
@@ -1051,6 +1105,10 @@ FmatMaterial _build(
     environmentLighting: environmentLighting,
     directionalLight: directionalLight,
     alphaToCoverage: alphaToCoverage,
+    alphaHash: alphaHash,
+    writesDepthOverride: writesDepthOverride,
+    depthNormalSurface: depthNormalSurface,
+    vertexDisplacesPosition: vertexDisplacesPosition,
     text: text,
   );
 }

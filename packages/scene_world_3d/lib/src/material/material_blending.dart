@@ -1,5 +1,6 @@
-import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/base/foundation.dart' show internal;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/blend_state.dart';
 
 /// How a material's color combines with what is already drawn behind it.
 ///
@@ -30,6 +31,18 @@ enum MaterialBlending {
   /// Subtracts its color from what is behind.
   subtract,
 }
+
+/// The blend state [blending] stands for, or null for
+/// [MaterialBlending.normal].
+@internal
+MaterialBlendState? blendStateFor(MaterialBlending blending) =>
+    switch (blending) {
+      MaterialBlending.normal => null,
+      MaterialBlending.additive => MaterialBlendState.additive,
+      MaterialBlending.multiply => MaterialBlendState.multiply,
+      MaterialBlending.screen => MaterialBlendState.screen,
+      MaterialBlending.subtract => MaterialBlendState.subtract,
+    };
 
 /// The fixed-function blend that draws [blending] over premultiplied color.
 @internal

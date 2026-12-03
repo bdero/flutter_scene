@@ -1,8 +1,8 @@
-import 'package:flutter_scene/src/geometry/billboard_geometry.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/material/sprite_material.dart';
-import 'package:flutter_scene/src/mesh.dart';
-import 'package:flutter_scene/src/texture/texture2d.dart';
+import 'package:scene_world_3d/src/geometry/billboard_geometry.dart';
+import 'package:scene_world_3d/src/material/sprite_material.dart';
+import 'package:scene_world_3d/src/mesh.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
 
 import 'package:vector_math/vector_math.dart';
 

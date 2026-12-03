@@ -837,6 +837,9 @@ String emitFragmentGlsl(
   }
   sb.writeln('  MaterialInputs material = InitMaterialInputs();');
   sb.writeln('  Surface(material);');
+  if (material.writesDepthOverride) {
+    sb.writeln('  gl_FragDepth = material.depth_override;');
+  }
   if (alphaToCoverage) {
     // Coverage carries the alpha; the covered samples take the full color.
     sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
@@ -1552,6 +1555,8 @@ Map<String, Object?> buildSidecar(FmatMaterial material) {
     'shading_model': material.shadingModel.name,
     if (!material.environmentLighting) 'environment_lighting': false,
     if (material.alphaToCoverage) 'alpha_to_coverage': true,
+    if (material.alphaHash) 'alpha_hash': true,
+    if (material.writesDepthOverride) 'writes_depth_override': true,
     if (material.text) 'text': textEntryName(material.name),
     'blending': material.blending.name,
     if (material.blendEquation != null)

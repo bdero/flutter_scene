@@ -854,6 +854,8 @@ final class _ImpellerGpuHost extends GpuHost {
     // Flutter GPU allocates every texture itself; wrapping a swapchain image
     // a runtime owns is proposed as flutter/flutter#192059.
     externalColorTargets: false,
+    // Texture.asImage wraps the texture itself.
+    liveTextureImages: true,
   );
 
   /// Flutter GPU keeps Impeller's device private, so there is none here.

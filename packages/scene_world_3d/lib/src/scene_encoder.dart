@@ -15,29 +15,30 @@ import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/fmat/material_registry.dart'
     show fmatSourcePathOf;
-import 'package:flutter_scene/src/material/instance_attributes.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/engine_lighting.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/material/shader_interface.dart';
-import 'package:flutter_scene/src/node.dart' show Node;
-import 'package:flutter_scene/src/render/projection_params.dart';
-import 'package:flutter_scene/src/render/custom_render_pass.dart';
-import 'package:flutter_scene/src/render/depth_raster.dart';
-import 'package:flutter_scene/src/render/debug_view.dart';
-import 'package:flutter_scene/src/render/draw_recorder.dart';
-import 'package:flutter_scene/src/mesh_draw.dart';
-import 'package:flutter_scene/src/render/mesh_draw_selection.dart';
-import 'package:flutter_scene/src/render/instance_packing.dart';
-import 'package:flutter_scene/src/render/lod.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
-import 'package:flutter_scene/src/render/render_profile.dart';
-import 'package:flutter_scene/src/render/render_stats.dart';
-import 'package:flutter_scene/src/render/viewport_camera.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/instance_batching.dart';
-import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/material/blend_state.dart';
+import 'package:scene_world_3d/src/material/instance_attributes.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene_world_3d/src/material/shader_interface.dart';
+import 'package:scene_world_3d/src/render/projection_params.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart';
+import 'package:scene_world_3d/src/render/depth_raster.dart';
+import 'package:scene_world_3d/src/render/debug_view.dart';
+import 'package:scene_world_3d/src/render/draw_recorder.dart';
+import 'package:scene_world_3d/src/mesh_draw.dart';
+import 'package:scene_world_3d/src/render/mesh_draw_selection.dart';
+import 'package:scene_world_3d/src/render/instance_packing.dart';
+import 'package:scene_world_3d/src/render/lod.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/render_profile.dart';
+import 'package:scene_world_3d/src/render/render_stats.dart';
+import 'package:scene_world_3d/src/render/viewport_camera.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/instance_batching.dart';
+import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/node.dart' show Node;
 
 /// A deferred opaque draw. Holds the [RenderItem] (instanced or not), its
 /// resolved pipeline, a per-pipeline grouping key, and the camera
@@ -2772,20 +2773,31 @@ base class SceneEncoder {
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
     _renderPass.setDepthWriteEnable(false);
     _renderPass.setColorBlendEnable(true);
-    // Each record sets its material's equation when it differs.
-    MaterialBlending? boundBlending;
-
     MaterialBlendState? activeBlend;
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
-      if (_drawInterleavedBehind(record.depth)) boundBlending = null;
-      final blending = record.material.blending;
-      if (blending != boundBlending) {
-        _renderPass.setColorBlendEquation(blendEquationFor(blending));
-        boundBlending = blending;
+      // A canvas drawn in between leaves its own blend bound.
+      final rebindBlend = _drawInterleavedBehind(record.depth);
+      final desiredBlend = record.material.resolvedBlendState;
+      final emulatesMinMax = record.material.emulatesMinMaxInShader;
+      final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
+      final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
+      if (rebindBlend ||
+          desiredBlend != activeBlend ||
+          useEmulation != activeEmulateMinMax ||
+          preserveNoSnapshot != activeNoSnapshotPreserve) {
+        applyMaterialBlendState(
+          _renderPass,
+          desiredBlend ?? MaterialBlendState.premultiplied,
+          emulateMinMaxInShader: useEmulation,
+          noSnapshotDestinationPreserving: preserveNoSnapshot,
+        );
+        activeBlend = desiredBlend;
+        activeEmulateMinMax = useEmulation;
+        activeNoSnapshotPreserve = preserveNoSnapshot;
       }
       _renderPass.setDepthWriteEnable(record.material.translucentDepthWrite);
       // Set per record, like the depth write above, so a projection volume
@@ -2932,19 +2944,30 @@ base class SceneEncoder {
 
     _renderPass.setDepthWriteEnable(false);
     _renderPass.setColorBlendEnable(true);
-    // Each record sets its material's equation when it differs.
-    MaterialBlending? boundBlending;
-
     MaterialBlendState? activeBlend;
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     for (final record in _displayReferredRecords) {
-      if (_drawInterleavedBehind(record.depth)) boundBlending = null;
-      final blending = record.material.blending;
-      if (blending != boundBlending) {
-        _renderPass.setColorBlendEquation(blendEquationFor(blending));
-        boundBlending = blending;
+      // A canvas drawn in between leaves its own blend bound.
+      final rebindBlend = _drawInterleavedBehind(record.depth);
+      final desiredBlend = record.material.resolvedBlendState;
+      final emulatesMinMax = record.material.emulatesMinMaxInShader;
+      final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
+      final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
+      if (rebindBlend ||
+          desiredBlend != activeBlend ||
+          useEmulation != activeEmulateMinMax ||
+          preserveNoSnapshot != activeNoSnapshotPreserve) {
+        applyMaterialBlendState(
+          _renderPass,
+          desiredBlend ?? MaterialBlendState.premultiplied,
+          emulateMinMaxInShader: useEmulation,
+          noSnapshotDestinationPreserving: preserveNoSnapshot,
+        );
+        activeBlend = desiredBlend;
+        activeEmulateMinMax = useEmulation;
+        activeNoSnapshotPreserve = preserveNoSnapshot;
       }
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),

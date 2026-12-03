@@ -17,22 +17,23 @@ import 'package:scene_world_3d/src/geometry/winding_audit.dart'
 import 'package:scene_world_3d/src/depth_conflicts.dart'
     as depth_conflicts
     show DepthConflictReport, probeDepthConflicts;
-import 'package:flutter_scene/src/render/canvas_world_encoding.dart'
+import 'package:scene_world_3d/src/render/compute_skinning.dart';
+import 'package:scene_world_3d/src/render/engine_compute_shaders.dart';
+import 'package:scene_world_3d/src/render/depth_raster.dart';
+import 'package:scene_world_3d/src/render/render_layers.dart';
+import 'package:scene_world_3d/src/render/near_fit.dart';
+import 'package:scene_world_3d/src/render/view_sizing.dart';
+import 'package:scene_world_3d/src/render/viewport_camera.dart';
+import 'package:scene_world_3d/src/render/projection_params.dart';
+import 'package:scene_world_3d/src/render/region_copy.dart';
+import 'package:scene_world_3d/src/render/view_group.dart';
+import 'package:scene_core/src/base/view_presenter.dart';
+import 'package:scene_world_3d/src/external_render_target.dart';
+import 'package:scene_world_3d/src/render/debug_view.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/instance_packing.dart'
+import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
     show nearestCanvasWorldDepth;
-import 'package:flutter_scene/src/render/compute_skinning.dart';
-import 'package:flutter_scene/src/render/engine_compute_shaders.dart';
-import 'package:flutter_scene/src/render/depth_raster.dart';
-import 'package:flutter_scene/src/render/render_layers.dart';
-import 'package:flutter_scene/src/render/near_fit.dart';
-import 'package:flutter_scene/src/render/view_sizing.dart';
-import 'package:flutter_scene/src/render/viewport_camera.dart';
-import 'package:flutter_scene/src/render/projection_params.dart';
-import 'package:flutter_scene/src/render/region_copy.dart';
-import 'package:flutter_scene/src/render/view_group.dart';
-import 'package:flutter_scene/src/external_render_target.dart';
-import 'package:flutter_scene/src/render/debug_view.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/instance_packing.dart'
     show beginRetainedInstanceFrame;
 import 'package:scene_world_3d/src/render/mip_sampling_probe.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -984,33 +985,8 @@ base class Scene implements SceneGraph {
   int get pacedFrameCount => _pacedFrameCount;
   int _pacedFrameCount = 0;
 
-  /// Images each screen view handed to a canvas, oldest first.
-  final List<List<ui.Image>> _presentedImages = [];
-
-  /// Images kept per view before the oldest is disposed. Rasterization trails
-  /// painting (a web frame may still be queued when the next one paints), so
-  /// the newest few may still be drawn; anything older belongs to a picture
-  /// that has been replaced. Disposing frees a web image's bitmap without
-  /// waiting for the collector.
-  static const int _keptPresentedImages = 3;
-
-  /// [texture] as a `ui.Image` for view [viewIndex]'s canvas, disposing that
-  /// view's images older than [_keptPresentedImages].
   // The part of each screen view's image last presented, by view index.
-  final Map<int, ui.Rect> _presentedSource = {};
-
-  ui.Image _presentImage(gpu.Texture texture, int viewIndex) {
-    final image = gpu.gpuHost.textureToImage(texture);
-    while (_presentedImages.length <= viewIndex) {
-      _presentedImages.add([]);
-    }
-    final images = _presentedImages[viewIndex]..add(image);
-    while (images.length > _keptPresentedImages) {
-      images.removeAt(0).dispose();
-    }
-    return image;
-  }
-
+  final Map<int, Rect2D> _presentedSource = {};
   /// Notifies when the scene wants painting again outside any repaint the
   /// app drives: a screen view held its previous image because the GPU was
   /// [maxGpuFramesInFlight] frames behind, and that work has now finished.
@@ -4177,10 +4153,11 @@ base class Scene implements SceneGraph {
       final previous = surface.lastSwapchainColorTexture(i);
       final viewArea = _viewDrawArea(drawArea, view.viewport);
       if (previous == null || viewArea.isEmpty) continue;
-      canvas.drawImageRect(
-        _presentImage(previous, i),
+      presenter.present(
+        previous,
+        i,
         _presentedSource[i] ??
-            ui.Rect.fromLTWH(
+            Rect2D.fromLTWH(
               0,
               0,
               previous.width.toDouble(),
@@ -4237,10 +4214,10 @@ base class Scene implements SceneGraph {
     // and is shown shifted by the part of a pixel its snap took off.
     var renderSize = pixelSize;
     var renderViewport = drawArea.size;
-    var srcRect = ui.Rect.fromLTWH(0, 0, pixelSize.width, pixelSize.height);
+    var srcRect = Rect2D.fromLTWH(0, 0, pixelSize.width, pixelSize.height);
     if (present == null) {
-      final marginSize = ui.Size(pixelSize.width + 2, pixelSize.height + 2);
-      final marginViewport = ui.Size(
+      final marginSize = Size2D(pixelSize.width + 2, pixelSize.height + 2);
+      final marginViewport = Size2D(
         drawArea.width * marginSize.width / pixelSize.width,
         drawArea.height * marginSize.height / pixelSize.height,
       );
@@ -4248,7 +4225,7 @@ base class Scene implements SceneGraph {
       if (scroll != null) {
         renderSize = marginSize;
         renderViewport = marginViewport;
-        srcRect = ui.Rect.fromLTWH(
+        srcRect = Rect2D.fromLTWH(
           1 + scroll.dx,
           1 - scroll.dy,
           pixelSize.width,
@@ -4274,11 +4251,10 @@ base class Scene implements SceneGraph {
         rendererSubmissions.priorFramesInFlight >= maxGpuFramesInFlight) {
       _pacedFrameCount++;
       _holdPace();
-      if (canvas != null) {
-        final paint = ui.Paint()
-          ..filterQuality = view.filterQuality ?? filterQuality;
-        canvas.drawImageRect(
-          _presentImage(previous, viewIndex),
+      if (presenter != null) {
+        presenter.present(
+          previous,
+          viewIndex,
           srcRect,
           drawArea,
           view.filterQuality ?? filterQuality,
@@ -4330,10 +4306,13 @@ base class Scene implements SceneGraph {
       return;
     }
 
-    final image = _presentImage(swapchainColor, viewIndex);
-    final paint = ui.Paint()
-      ..filterQuality = view.filterQuality ?? filterQuality;
-    canvas.drawImageRect(image, srcRect, drawArea, paint);
+    presenter.present(
+      swapchainColor,
+      viewIndex,
+      srcRect,
+      drawArea,
+      view.filterQuality ?? filterQuality,
+    );
   }
 
   // How [view]'s passes rasterize depth for a view of [viewportSize] logical
@@ -5114,6 +5093,11 @@ base class Scene implements SceneGraph {
           spotShadows: spotShadowFrame,
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,
+          directionalFilter:
+              light?.shadowFilter ?? DirectionalShadowFilter.rotatedPoisson,
+          directionalSoftness: light?.shadowSoftness ?? 0.0,
+          hasColoredShadowCasters: useColoredShadowTransmission,
+          onDemandStaticOnly: onDemandShadows,
           canvasCamera: camera,
           shared:
               groupShadows?.atlas ??

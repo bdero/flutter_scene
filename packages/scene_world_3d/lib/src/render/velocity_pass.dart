@@ -15,6 +15,8 @@ import 'package:scene_world_3d/src/render/depth_prepass.dart'
         kVelocityHandledBlackboardKey;
 import 'package:scene_world_3d/src/render/depth_raster.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
+    show encodeCanvasWorldVelocity;
 import 'package:scene_world_3d/src/render/render_graph.dart';
 import 'package:scene_world_3d/src/render/render_layers.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
@@ -400,6 +402,21 @@ class VelocityPass extends RenderGraphPass {
       );
       item.geometry.draw(renderPass, instanceCount: count);
       index = end;
+    }
+
+    // Cut out canvas layers, which the depth prepass draws, move as their
+    // nodes do.
+    if (camera != null) {
+      encodeCanvasWorldVelocity(
+        renderPass,
+        renderScene: _renderScene,
+        camera: camera,
+        currentViewProjection: _currentViewProjection,
+        previousViewProjection: _previousViewProjection,
+        previousJitter: _previousJitterNdc,
+        targetSize: _dimensions,
+        uniforms: context.transientsBuffer,
+      );
     }
 
     context.finishCommandBuffer(commandBuffer);

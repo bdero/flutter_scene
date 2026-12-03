@@ -165,7 +165,12 @@ class ShadowEncoder {
     // the whole item list (most of which is static), so the common case must
     // reject before any virtual call.
     if (!shadowCasterAccepted(item, _filter, _casterChannelMask)) return;
-    if (!item.material.drawsOpaque &&
+    if (_coloredTransmissionOnly) {
+      if (item.material.drawsOpaque ||
+          item.material.shadowTransmissionColor == null) {
+        return;
+      }
+    } else if (!item.material.drawsOpaque &&
         !item.material.castsShadowWhenTranslucent) {
       return;
     }

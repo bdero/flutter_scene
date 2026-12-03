@@ -23,6 +23,7 @@ import 'package:flutter_scene/src/text/text_glyphs.dart'
     show TextOutline, TextShadow;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
 import 'package:scene_world_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
 // ignore: implementation_imports
@@ -36,6 +37,7 @@ import 'package:scene_core/src/gpu/shared/half_float.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:flutter_scene/src/texture/ktx2_image.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';

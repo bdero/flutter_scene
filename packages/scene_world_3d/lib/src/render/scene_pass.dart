@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
-import 'package:flutter_scene/src/render/canvas_world_encoding.dart';
-import 'package:flutter_scene/src/depth_conflicts.dart' show DepthConflictIds;
-import 'package:flutter_scene/src/render/viewport_camera.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_world_3d/src/depth_conflicts.dart' show DepthConflictIds;
+import 'package:scene_world_3d/src/render/viewport_camera.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/canvas_world_encoding.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
@@ -953,7 +954,7 @@ class ScenePass extends RenderGraphPass {
     );
     encoder.flushDisplayReferred(pass);
     encoder.flushInterleaved(pass);
-    rendererSubmissions.submit(commands);
+    context.finishCommandBuffer(commands);
 
     context.blackboard.set(kDisplayReferredBlackboardKey, layer);
   }

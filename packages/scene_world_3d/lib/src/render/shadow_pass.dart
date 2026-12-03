@@ -3,22 +3,20 @@ import 'dart:typed_data';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/light.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/render/point_shadow.dart';
-import 'package:flutter_scene/src/render/canvas_world_encoding.dart'
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/render/point_shadow.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/render/shadow_cache.dart';
+import 'package:scene_world_3d/src/render/shadow_encoder.dart';
+import 'package:scene_world_3d/src/render/spot_shadow.dart';
+import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart'
+import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
     show encodeCanvasWorldShadow;
-import 'package:flutter_scene/src/camera.dart' show Camera;
-import 'package:flutter_scene/src/render/render_graph.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
-import 'package:flutter_scene/src/render/shadow_atlas_layout.dart';
-import 'package:flutter_scene/src/render/shadow_cache.dart';
-import 'package:flutter_scene/src/render/shadow_encoder.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/spot_shadow.dart';
-import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/scene_encoder.dart'
     show deferredPipelineBuilds, resolvePipeline;
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 
@@ -131,6 +129,11 @@ class ShadowPass extends RenderGraphPass {
     ByteData? shadowUniform,
     ShadowCachePlan? cachePlan,
     SharedShadowAtlas? shared,
+    DirectionalShadowFilter directionalFilter =
+        DirectionalShadowFilter.rotatedPoisson,
+    double directionalSoftness = 0.0,
+    bool hasColoredShadowCasters = false,
+    bool onDemandStaticOnly = false,
     Camera? canvasCamera,
   }) : _canvasCamera = canvasCamera,
        _renderScene = renderScene,
@@ -378,14 +381,13 @@ class ShadowPass extends RenderGraphPass {
             encoder.submit(item);
           }
           encoder.flush();
+          _encodeCanvasCasters(
+            renderPass,
+            context,
+            _cascades[c].lightSpaceMatrix,
+            _viewport(tile),
+          );
         }
-        encoder.flush();
-        _encodeCanvasCasters(
-          renderPass,
-          context,
-          _cascades[c].lightSpaceMatrix,
-          _viewport(tile),
-        );
       } else {
         renderTile(
           tile,

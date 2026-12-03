@@ -1,25 +1,30 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter_scene/src/fmat/fmat_ast.dart';
-import 'package:flutter_scene/src/fmat/fmat_emitter.dart'
+import 'dart:typed_data';
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart' show Geometry;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/render_pass_compat.dart'
+    show supportsNativeMinMaxBlend;
+import 'package:scene_world_3d/src/hot_reload/hot_reloadable_fmat.dart';
+import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/material/blend_state.dart';
+import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/instance_attributes.dart';
+import 'package:scene_world_3d/src/material/vertex_attributes.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/material_parameters.dart';
+import 'package:scene_world_3d/src/material/physically_based_material.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show radianceCubeEntryName, sidecarSamplesEnvironment;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/hot_reload/hot_reloadable_fmat.dart';
-import 'package:flutter_scene/src/light.dart';
-import 'package:flutter_scene/src/material/engine_lighting.dart';
-import 'package:flutter_scene/src/material/environment.dart';
-import 'package:flutter_scene/src/material/instance_attributes.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/material/vertex_attributes.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/material_parameters.dart';
-import 'package:flutter_scene/src/material/physically_based_material.dart';
-import 'package:flutter_scene/src/render/custom_render_pass.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/texture/texture2d.dart';
-import 'package:vector_math/vector_math.dart' show Vector3;
-import 'package:flutter_scene/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
 /// metadata (produced at build time by `buildMaterials`).
@@ -74,6 +79,12 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     depthLayer = _declaredDepthLayer;
     _declaredRenderOrder = _parseRenderOrder(metadata['render_order']);
     renderOrder = _declaredRenderOrder;
+    _declaredBlendState = resolveDeclaredBlendState(
+      _blending,
+      metadata['blend_equation'],
+    );
+    blendState = _declaredBlendState;
+    _rebuildEffectiveSceneInputs();
     blending = _materialBlending(_blending);
   }
 
@@ -1027,7 +1038,11 @@ FmatShadingModel _parseShadingModel(Object? value) => switch (value) {
 };
 
 MaterialBlending _materialBlending(FmatBlending blending) => switch (blending) {
-  FmatBlending.opaque || FmatBlending.alpha => MaterialBlending.normal,
+  // Min and max have no preset, the declared blend state carries them.
+  FmatBlending.opaque ||
+  FmatBlending.alpha ||
+  FmatBlending.min ||
+  FmatBlending.max => MaterialBlending.normal,
   FmatBlending.additive => MaterialBlending.additive,
   FmatBlending.multiply => MaterialBlending.multiply,
   FmatBlending.screen => MaterialBlending.screen,
@@ -1040,6 +1055,8 @@ FmatBlending _parseBlending(Object? value) => switch (value) {
   'multiply' => FmatBlending.multiply,
   'screen' => FmatBlending.screen,
   'subtract' => FmatBlending.subtract,
+  'min' => FmatBlending.min,
+  'max' => FmatBlending.max,
   _ => FmatBlending.opaque,
 };
 
@@ -1104,6 +1121,7 @@ MaterialBlendState? resolveDeclaredBlendState(
   }
   return switch (blending) {
     FmatBlending.multiply => MaterialBlendState.multiply,
+    FmatBlending.screen => MaterialBlendState.screen,
     FmatBlending.subtract => MaterialBlendState.subtract,
     FmatBlending.min => MaterialBlendState.min,
     FmatBlending.max => MaterialBlendState.max,
