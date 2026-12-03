@@ -1,6 +1,7 @@
 /// Acquiring a WebGPU device, and the facts backend selection needs about it.
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
@@ -58,11 +59,62 @@ final class WebGpuProbe {
 
 /// A WebGPU device and the adapter facts the shim reads from it.
 final class WebGpuDevice {
-  WebGpuDevice._(this.gpu, this.adapter, this.device);
+  WebGpuDevice._(this.gpu, this.adapter, this.device) {
+    _watchLost();
+  }
 
   final GPU gpu;
   final GPUAdapter adapter;
   final GPUDevice device;
+
+  bool _isLost = false;
+  String? _lostReason;
+  final List<void Function(String reason, String message)> _lostListeners = [];
+
+  /// Whether `GPUDevice.lost` has resolved for this device.
+  bool get isLost => _isLost;
+
+  /// The `GPUDeviceLostInfo.reason` once [isLost] is true.
+  String? get lostReason => _lostReason;
+
+  /// Registers [listener] to run once if `GPUDevice.lost` resolves.
+  ///
+  /// Does nothing if [isLost] is already `true`.
+  void addLostListener(void Function(String reason, String message) listener) {
+    if (_isLost) return;
+    _lostListeners.add(listener);
+  }
+
+  /// Removes a listener registered with [addLostListener].
+  void removeLostListener(
+    void Function(String reason, String message) listener,
+  ) {
+    _lostListeners.remove(listener);
+  }
+
+  void _watchLost() {
+    unawaited(
+      device.lost.toDart.then(
+        (GPUDeviceLostInfo info) => _markLost(info.reason, info.message),
+        onError: (Object error) => _markLost('unknown', '$error'),
+      ),
+    );
+  }
+
+  void _markLost(String reason, String message) {
+    if (_isLost) return;
+    _isLost = true;
+    _lostReason = reason;
+    final listeners = _lostListeners.toList(growable: false);
+    _lostListeners.clear();
+    for (final listener in listeners) {
+      try {
+        listener(reason, message);
+      } catch (error, stackTrace) {
+        Zone.current.handleUncaughtError(error, stackTrace);
+      }
+    }
+  }
 
   /// The swapchain format the browser prefers (`bgra8unorm` or `rgba8unorm`).
   String get preferredCanvasFormat => gpu.getPreferredCanvasFormat();

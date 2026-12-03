@@ -8,7 +8,8 @@ final class _WebGpuContext extends GpuContext {
 
   late final _SamplerCache samplers = _SamplerCache(device);
   late final _MipGenerator mipGenerator = _MipGenerator(this);
-  late final WebGpuPresenter presenter = WebGpuPresenter(
+  WebGpuPresenter? _presenter;
+  WebGpuPresenter get presenter => _presenter ??= WebGpuPresenter(
     device,
     submitBuffer: (commandBuffer) =>
         flushPendingSubmits(trailing: commandBuffer),

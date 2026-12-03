@@ -58,12 +58,12 @@ JSObject _arr(List<Object?> items) => items.jsify()! as JSObject;
 
 /// Prints WebGPU errors no error scope caught, which otherwise reach only the
 /// browser console. The first few, since one bad draw repeats every frame.
-void _reportUncapturedErrors(GPUDevice device) {
+void _reportUncapturedErrors(WebGpuDevice gpuDevice) {
   var reported = 0;
-  (device as web.EventTarget).addEventListener(
+  (gpuDevice.device as web.EventTarget).addEventListener(
     'uncapturederror',
     (web.Event event) {
-      if (reported++ >= 20) return;
+      if (gpuDevice.isLost || reported++ >= 20) return;
       final error = event.getProperty<JSObject?>('error'.toJS);
       final message = error?.getProperty<JSString?>('message'.toJS)?.toDart;
       debugPrint(
@@ -96,14 +96,31 @@ final class _WebGpuBackend extends GpuBackend {
     // rendering nothing; the auto mode that prefers WebGL2 there is
     // TODO(webgpu-runtime-selection).
     final probe = await WebGpuDevice.request(allowFallbackAdapter: true);
-    _context = _WebGpuContext(
-      probe.device ??
-          (throw StateError(
-            '$probe. Build without --dart-define=flutter_scene.webgpu=true '
-            'to use WebGL2.',
-          )),
-    );
-    _supportsCompute = !await computeLeftOut;
+    final gpuDevice =
+        probe.device ??
+        (throw StateError(
+          '$probe. Build without --dart-define=flutter_scene.webgpu=true '
+          'to use WebGL2.',
+        ));
+    final supportsCompute = !await computeLeftOut;
+    if (gpuDevice.isLost) {
+      throw StateError(
+        'WebGPU device was lost during initialization'
+        '${gpuDevice.lostReason == null ? '' : ' (${gpuDevice.lostReason})'}.',
+      );
+    }
+    final context = _WebGpuContext(gpuDevice);
+    gpuDevice.addLostListener((reason, message) {
+      context._presenter?.dispose();
+      if (kDebugMode) {
+        debugPrint(
+          'flutter_scene (WebGPU): device lost '
+          '(reason=$reason${message.isEmpty ? '' : ': $message'})',
+        );
+      }
+    });
+    _context = context;
+    _supportsCompute = supportsCompute;
     _initialized = true;
     if (kDebugMode) {
       debugPrint('flutter_scene: WebGPU backend, $probe');
@@ -113,7 +130,7 @@ final class _WebGpuBackend extends GpuBackend {
           'bundles reflect no storage buffers. Flutter 3.51 and newer do.',
         );
       }
-      _reportUncapturedErrors(probe.device!.device);
+      _reportUncapturedErrors(gpuDevice);
     }
   }
 
