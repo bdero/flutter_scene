@@ -23,6 +23,8 @@ dependency_overrides:
     path: ../../packages/scene
   scene_core:
     path: ../../packages/scene_core
+  scene_text:
+    path: ../../packages/scene_text
   scene_world_3d:
     path: ../../packages/scene_world_3d
 

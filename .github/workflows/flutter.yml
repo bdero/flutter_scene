@@ -130,6 +130,7 @@ jobs:
           - { package: packages/flutter_scene_soloud, os: ubuntu-latest }
           - { package: packages/flutter_scene_xr, os: ubuntu-latest }
           - { package: packages/flutter_scene_svg, os: ubuntu-latest }
+          - { package: packages/scene_text, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.
@@ -151,9 +152,9 @@ jobs:
       # loads. The hook runner and the generated tree both check their inputs
       # by content, and a stale restore only rebuilds.
       - name: Cache flutter_scene's hook outputs
-        # packages/scene does not depend on flutter_scene, and would save an
-        # unbuilt entry before the others.
-        if: matrix.package != 'packages/scene'
+        # packages/scene and packages/scene_text do not depend on
+        # flutter_scene, and would save an unbuilt entry before the others.
+        if: matrix.package != 'packages/scene' && matrix.package != 'packages/scene_text'
         uses: actions/cache@v6
         with:
           path: |
