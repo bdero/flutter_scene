@@ -14,6 +14,13 @@
 * glTF animations play `STEP` and `CUBICSPLINE` samplers as authored instead of as linear, whether imported at runtime or preprocessed into a `.fscene` document, so steps hold each keyframe and cubic splines follow their tangents. Baked skinned pose bounds follow those curves too, so a cubic overshoot is no longer culled.
 * `PhysicallyBasedMaterial.parallaxScale` adds parallax occlusion mapping, marching a height field carried in `normalTexture`'s alpha. `parallaxMaxSteps` caps the march, `parallaxShadowStrength` lets the relief shadow itself from the sun, and `parallaxSilhouette` (`ParallaxSilhouette`) cuts the outline, depth prepass, and shadows along the relief. Its shaders load the first time a material uses it, so other materials pay nothing.
 * `Scene.preload(parallaxOcclusion: true)` loads the parallax shaders up front, and `material_features: {parallax_occlusion: false}` under the hook user-defines leaves them out of the build.
+* `package:flutter_scene/canvas.dart` adds 2D. `Node2D` places content on a plane, a `CanvasLayer` draws its subtree over the view or standing in the 3D world, and `Camera2D` views it.
+* `Sprite2D` draws a texture region or a `SpriteFrame` from a `SpriteAtlas`, whole, sliced, or tiled, and `Text2D` draws a text layout.
+* `DrawList2D` draws quads, shapes, paths (`CanvasPath`), gradients (`CanvasGradient`), clips, layers, and text on the GPU, from a `DrawList2DComponent` in a scene or through `CanvasRenderer` outside one.
+* `SceneCanvas` runs `dart:ui` `Canvas` code on the GPU, falling back to Flutter's canvas for what it cannot draw.
+* `ScenePick2D` finds the 2D content under a point, and `DebugDraw2D` draws immediate debug shapes over every layer.
+* The 2D API takes the engine's own value types (`Rect2D`, `RRect2D`, `EdgeInsets2D`, `Rgba`, `Vector2`, `BlendMode2D`, and the other `2D` enums). `toRect2D()`, `toRRect2D()`, `toRgba()`, `toBlendMode2D()`, and their siblings convert Flutter's.
+* `Scene.preload(canvas: true)` loads the text and 2D shaders up front, and `material_features: {canvas: false}` under the hook user-defines leaves them out of the build.
 * `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material, and `.fmat` `blending:` takes `multiply`, `screen`, and `subtract` too.
 * A `Material.blendState` draws the material in the translucent pass even when it is otherwise opaque, as `Material.blending` does, and wins over it.
 * On the OpenGL ES backend, images Flutter rendered are read back and uploaded instead of wrapped, since a wrapped image leaked about a texture of GPU memory every frame it was drawn (100 MB a second on a Galaxy A16).

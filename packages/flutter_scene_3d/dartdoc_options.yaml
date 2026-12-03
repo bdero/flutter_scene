@@ -5,6 +5,7 @@ dartdoc:
     - "Materials"
     - "Lighting and environment"
     - "Rendering"
+    - "2D"
     - "Debugging and profiling"
     - "Particles"
     - "Animation"

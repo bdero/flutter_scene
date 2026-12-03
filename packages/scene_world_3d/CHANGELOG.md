@@ -1,6 +1,7 @@
 ## Unreleased
 
 * Split out of `flutter_scene`.
+* The 2D renderer (`package:scene_world_3d/canvas.dart`) and text, with no Flutter or `dart:ui` dependency.
 * `BrowserSceneView` (`package:scene_world_3d/browser.dart`) draws a scene on a canvas element with no Flutter.
 * `dart run scene_world_3d:build` and `buildWebAssets` (`package:scene_world_3d/web_build.dart`) build the engine's shaders and an app's scenes and materials for a web page, outside a build hook.
 * `dart run scene_world_3d:build --fetch-impellerc` (`buildWebAssets(fetchImpellerc: true)`) downloads a pinned, sha256-checked `impellerc` on a machine with no Flutter SDK.
