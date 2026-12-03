@@ -96,16 +96,11 @@ void main() {
   });
 
   test('a gradient shape writes its kind, row, tile mode and points', () {
-    final linear = CanvasGradient.linear(
-      Vector2(10, 20),
-      Vector2(50, 20),
-      [_red, _blue],
-      tileMode: TileMode2D.mirror,
-    );
-    final radial = CanvasGradient.radial(Vector2(30, 40), 15, [
-      _green,
+    final linear = CanvasGradient.linear(Vector2(10, 20), Vector2(50, 20), [
+      _red,
       _blue,
-    ]);
+    ], tileMode: TileMode2D.mirror);
+    final radial = CanvasGradient.radial(Vector2(30, 40), 15, [_green, _blue]);
     final list = DrawList2D()
       ..drawRect(
         const Rect2D.fromLTWH(10, 20, 40, 30),
@@ -183,8 +178,7 @@ void main() {
 
   test('a list re-bakes a row given away while it held still', () {
     final g = numbered(42);
-    final list = DrawList2D()
-      ..drawCircle(Vector2(5, 5), 3, _red, gradient: g);
+    final list = DrawList2D()..drawCircle(Vector2(5, 5), 3, _red, gradient: g);
     final row = list.records.data[25];
     // As if the row went to another ramp and back to a new one.
     list.records.data[25] = row + 1;
