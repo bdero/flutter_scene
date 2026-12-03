@@ -855,6 +855,11 @@ abstract class Geometry {
     indexCount: _indexCount,
   );
 
+  /// Retained structure-of-arrays vertex normals, or null when interleaved or
+  /// not retained.
+  @internal
+  Float32List? get cpuNormals => _cpuNormals;
+
   /// Whether this geometry retains CPU-side vertex data, making
   /// [extractMeshData] available.
   ///

@@ -106,15 +106,10 @@ routes a symptom to the right one.
 
 ### See-through or inside-out faces
 
-1. `set_viewport_debug_mode` to normals (or `get_pass_output` on the normals buffer) and look at the
-   orientation. Inverted normals confirm a winding problem.
-2. Cause is almost always clockwise hand-built triangles. flutter_scene front faces wind
-   COUNTER-CLOCKWISE (CCW) in model space, matching glTF and standard conventions. Ensure triangle
-   indices wind CCW around the outward face normal, or omit normals and let the constructor derive
-   them. NEVER fix orientation with a per-triangle winding flip on an imported model; that leaves
-   normals and IBL wrong. Traps #14 and #18.
-3. For an imported model that looks mirrored, check the camera is not seeing its back. A glTF
-   front faces `+Z`. Trap #6.
+1. Call `scene.findInvertedMeshes()` (or check debug console output from `MeshGeometry.fromArrays`) to list single-sided meshes whose triangles oppose authored normals or whose closed solids have negative signed volume.
+2. Switch to the `face_orientation` debug view (`scene.debugViewId = 'face_orientation'`, `scene.debug.view = const DebugView(channel: SurfaceDebugChannel.faceOrientation)`, or `set_viewport_debug_mode` in the editor MCP). Front faces render blue and back faces render red; any red surface the camera should see from outside is wound the wrong way.
+3. Cause is almost always clockwise hand-built triangles. flutter_scene front faces wind COUNTER-CLOCKWISE (CCW) in right-handed model space, matching glTF. Reverse triangle index order around the outward normal, or pass `outwardHint` to `GeometryBuilder.addQuad`/`addTriangle`. NEVER fix orientation with a per-triangle winding flip on an imported model; that leaves normals and IBL wrong. Traps #14 and #18.
+4. For an imported model that looks mirrored, check the camera is not seeing its back. A glTF front faces `+Z`. Trap #6.
 
 ### Missing or popping geometry
 

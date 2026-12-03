@@ -220,7 +220,7 @@ crosses and angular probes are not supported. Still silent.
 
 **Symptom.** The mesh is invisible from outside and visible from inside; a closed shape looks hollow or inside-out; lighting is inverted where it shows. ("See-through faces.")
 
-**Do instead.** flutter_scene's front faces wind COUNTER-CLOCKWISE (CCW) in model space around the outward face normal, matching glTF. Ensure triangle indices wind CCW when viewed from outside the surface, or omit `normals` and let `GeometryBuilder` derive them from your winding. Still silent.
+**Do instead.** flutter_scene's front faces wind COUNTER-CLOCKWISE (CCW) in model space around the outward face normal (`(p1 - p0).cross(p2 - p0)` points outward), matching glTF. Pass `outwardHint` to `GeometryBuilder.addQuad` or `GeometryBuilder.addTriangle` so reversed vertex order flips automatically, or verify meshes with `builder.findWindingIssues()`/`scene.findInvertedMeshes()`. Debug builds log a warning from `MeshGeometry.fromArrays` when triangles oppose authored normals or when a closed watertight solid has negative signed volume; open shells without authored normals still need visual confirmation with `SurfaceDebugChannel.faceOrientation`.
 
 ---
 

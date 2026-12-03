@@ -22,6 +22,7 @@ export 'src/geometry/mesh_data.dart'
         UnweldAttribute;
 export 'src/geometry/mesh_geometry.dart'
     show GeometryBuilder, GeometryStorage, MeshGeometry;
+export 'src/geometry/winding_audit.dart' show WindingIssue, WindingIssueKind;
 export 'src/geometry/morph_targets.dart'
     show MorphTargetData, kMaxGpuMorphTargets;
 export 'src/geometry/morphed_geometry.dart'

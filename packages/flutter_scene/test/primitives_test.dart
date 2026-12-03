@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
 // Right-hand-rule normal of a triangle. The engine treats the side
-// opposite this normal as the front face.
+// facing this normal as the front face (CCW winding).
 Vector3 triangleNormal(Float32List positions, List<int> indices, int triangle) {
   Vector3 at(int v) =>
       Vector3(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
