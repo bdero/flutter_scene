@@ -8,6 +8,7 @@ import 'package:scene_core/src/base/foundation.dart'
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 /// A linear or radial color gradient that fills [DrawList2D] shapes in
 /// place of a solid color, in the list's coordinates at the time of the draw,
@@ -21,15 +22,15 @@ final class CanvasGradient {
   /// A gradient along the line from [from] to [to], placed by [transform]
   /// when given (a column-major 4x4 matrix, as `dart:ui` gradients take).
   CanvasGradient.linear(
-    ui.Offset from,
-    ui.Offset to,
+    Vector2 from,
+    Vector2 to,
     List<Rgba> colors, {
     List<double>? stops,
     this.tileMode = TileMode2D.clamp,
     Float64List? transform,
   }) : radial = false,
-       a = from,
-       b = to,
+       a = from.clone(),
+       b = to.clone(),
        radius = 0,
        focal = null,
        transform = transform == null ? null : Float64List.fromList(transform),
@@ -43,16 +44,17 @@ final class CanvasGradient {
   /// conical gradient `dart:ui` draws: circles growing from nothing at the
   /// focal point to [radius] at the center.
   CanvasGradient.radial(
-    ui.Offset center,
+    Vector2 center,
     this.radius,
     List<Rgba> colors, {
     List<double>? stops,
     this.tileMode = TileMode2D.clamp,
-    this.focal,
+    Vector2? focal,
     Float64List? transform,
   }) : radial = true,
-       a = center,
-       b = center,
+       a = center.clone(),
+       b = center.clone(),
+       focal = focal?.clone(),
        transform = transform == null ? null : Float64List.fromList(transform),
        colors = List.unmodifiable(colors),
        stops = stops == null ? null : List.unmodifiable(stops) {
@@ -63,10 +65,10 @@ final class CanvasGradient {
   final bool radial;
 
   /// The line's start, or the center.
-  final ui.Offset a;
+  final Vector2 a;
 
   /// The line's end; the center again for a radial gradient.
-  final ui.Offset b;
+  final Vector2 b;
 
   /// A radial gradient's radius.
   final double radius;
@@ -82,7 +84,7 @@ final class CanvasGradient {
   final TileMode2D tileMode;
 
   /// A radial gradient's focal point, or null for its center.
-  final ui.Offset? focal;
+  final Vector2? focal;
 
   /// The column-major 4x4 matrix placing the gradient, or null.
   final Float64List? transform;
@@ -177,12 +179,12 @@ final class GradientGeometry {
     if (identity) {
       return GradientGeometry._(
         kind,
-        g.a.dx,
-        g.a.dy,
-        g.radial ? g.radius : g.b.dx,
-        g.b.dy,
-        focal?.dx ?? 0,
-        focal?.dy ?? 0,
+        g.a.x,
+        g.a.y,
+        g.radial ? g.radius : g.b.x,
+        g.b.y,
+        focal?.x ?? 0,
+        focal?.y ?? 0,
         null,
       );
     }
@@ -190,14 +192,14 @@ final class GradientGeometry {
       // The gradient's t is an affine function of the point, n . p + k, so
       // it is the linear gradient starting where t is 0 and running 1 / |n|
       // along n.
-      final ex = g.b.dx - g.a.dx, ey = g.b.dy - g.a.dy;
+      final ex = g.b.x - g.a.x, ey = g.b.y - g.a.y;
       final e2 = ex * ex + ey * ey;
       if (e2 > 0) {
         // The inverse transform, p = M p' + v.
         final ia = d / det, ib = -b / det, ic = -c / det, id = a / det;
         final vx = -(ia * tx + ic * ty), vy = -(ib * tx + id * ty);
         final nx = (ia * ex + ib * ey) / e2, ny = (ic * ex + id * ey) / e2;
-        final k = ((vx - g.a.dx) * ex + (vy - g.a.dy) * ey) / e2;
+        final k = ((vx - g.a.x) * ex + (vy - g.a.y) * ey) / e2;
         final n2 = nx * nx + ny * ny;
         if (n2 > 0) {
           final sx = -k * nx / n2, sy = -k * ny / n2;
@@ -217,8 +219,8 @@ final class GradientGeometry {
     // A turn, move and even scale, possibly mirrored, keeps circles round.
     final similar = (a == d && b == -c) || (a == -d && b == c);
     if (g.radial && similar && det != 0) {
-      final (cx, cy) = map(g.a.dx, g.a.dy);
-      final (fx, fy) = focal == null ? (cx, cy) : map(focal.dx, focal.dy);
+      final (cx, cy) = map(g.a.x, g.a.y);
+      final (fx, fy) = focal == null ? (cx, cy) : map(focal.x, focal.y);
       return GradientGeometry._(
         kind,
         cx,
@@ -232,12 +234,12 @@ final class GradientGeometry {
     }
     return GradientGeometry._(
       kind,
-      g.a.dx,
-      g.a.dy,
-      g.radial ? g.radius : g.b.dx,
-      g.b.dy,
-      focal?.dx ?? 0,
-      focal?.dy ?? 0,
+      g.a.x,
+      g.a.y,
+      g.radial ? g.radius : g.b.x,
+      g.b.y,
+      focal?.x ?? 0,
+      focal?.y ?? 0,
       Float64List.fromList([a, b, c, d, tx, ty]),
     );
   }

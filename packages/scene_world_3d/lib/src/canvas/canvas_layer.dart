@@ -443,7 +443,7 @@ Camera2D? camera2DOf(Camera camera) =>
 /// sits from the unsnapped one, x right and y up, or null when [camera]
 /// does not scroll that way.
 @internal
-ui.Offset? subpixelScrollOf(
+Vector2? subpixelScrollOf(
   Camera camera,
   Size2D viewportSize,
   Size2D targetSize,
@@ -458,7 +458,7 @@ ui.Offset? subpixelScrollOf(
   final snapped = camera2D.viewCenter(viewportSize, targetSize);
   final center = camera2D.center;
   final ppu = camera2D.effectivePixelsPerUnit * camera2D.zoom;
-  return ui.Offset(
+  return Vector2(
     (center.x - snapped.x) * ppu * targetSize.width / viewportSize.width,
     (center.y - snapped.y) * ppu * targetSize.height / viewportSize.height,
   );

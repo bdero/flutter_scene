@@ -12,6 +12,7 @@ import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 List<double> _record(DrawList2D list, int index) => list.records.data
     .sublist(index * kQuadRecordFloats, (index + 1) * kQuadRecordFloats)
@@ -233,7 +234,7 @@ void main() {
       )
       ..translate(10, 20)
       ..drawCircle(
-        const ui.Offset(1, 2),
+        Vector2(1, 2),
         3,
         const Rgba.fromArgb32(0x80FF0000),
         strokeWidth: 2,
@@ -260,8 +261,8 @@ void main() {
   test('lines become rects along the segment', () {
     final list = DrawList2D()
       ..drawLine(
-        const ui.Offset(0, 0),
-        const ui.Offset(0, 10),
+        Vector2(0, 0),
+        Vector2(0, 10),
         const Rgba.fromArgb32(0xFFFFFFFF),
         width: 4,
         cap: StrokeCap2D.round,
@@ -276,8 +277,8 @@ void main() {
     expect(d.sublist(16, 20), [2, 2, 2, 2]);
     // Butt caps on a zero-length line draw nothing.
     list.drawLine(
-      const ui.Offset(3, 3),
-      const ui.Offset(3, 3),
+      Vector2(3, 3),
+      Vector2(3, 3),
       const Rgba.fromArgb32(0xFFFFFFFF),
       width: 4,
     );

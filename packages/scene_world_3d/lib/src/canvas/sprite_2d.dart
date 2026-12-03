@@ -32,7 +32,7 @@ final class SpriteFrame {
     this.texture, {
     required this.region,
     Size2D? sourceSize,
-    this.offset = ui.Offset.zero,
+    Vector2? offset,
     this.rotated = false,
     Vector2? pivot,
     this.border = EdgeInsets.zero,
@@ -42,6 +42,7 @@ final class SpriteFrame {
            (rotated
                ? Size2D(region.height, region.width)
                : Size2D(region.width, region.height)),
+       offset = offset?.clone() ?? Vector2.zero(),
        pivot = pivot ?? Vector2(0.5, 0.5);
 
   /// The atlas texture.
@@ -54,7 +55,7 @@ final class SpriteFrame {
   final Size2D sourceSize;
 
   /// The trimmed region's top left inside [sourceSize], y down.
-  final ui.Offset offset;
+  final Vector2 offset;
 
   /// Whether [region] holds the sprite turned a quarter clockwise.
   final bool rotated;
@@ -76,7 +77,7 @@ final class SpriteFrame {
       : Size2D(region.width, region.height);
 
   /// Whether trimming removed any margin.
-  bool get trimmed => offset != ui.Offset.zero || trimmedSize != sourceSize;
+  bool get trimmed => offset.x != 0 || offset.y != 0 || trimmedSize != sourceSize;
 }
 
 /// How [Sprite2D] fills its [Sprite2D.size].
@@ -255,7 +256,7 @@ class Sprite2D extends CanvasDrawable {
       localPosition,
       region: region,
       sourceSize: _sourceSize,
-      offset: _frame?.offset ?? ui.Offset.zero,
+      offset: _frame?.offset ?? Vector2.zero(),
       rotated: _frame?.rotated ?? false,
       border: border,
       drawMode: drawMode,
@@ -266,7 +267,7 @@ class Sprite2D extends CanvasDrawable {
       flipY: flipY,
     );
     return texel != null &&
-        mask.alphaAt(texel.dx.floor(), texel.dy.floor()) >= hitAlphaThreshold;
+        mask.alphaAt(texel.x.floor(), texel.y.floor()) >= hitAlphaThreshold;
   }
 
   // What the records were last written from, compared field by field since
@@ -347,7 +348,7 @@ class Sprite2D extends CanvasDrawable {
     layoutSpriteQuads(
       region: region,
       sourceSize: _sourceSize,
-      offset: frame?.offset ?? ui.Offset.zero,
+      offset: frame?.offset ?? Vector2.zero(),
       rotated: rotated,
       border: border,
       drawMode: drawMode,
@@ -401,7 +402,7 @@ class Sprite2D extends CanvasDrawable {
 void layoutSpriteQuads({
   required Rect2D region,
   required Size2D sourceSize,
-  required ui.Offset offset,
+  required Vector2 offset,
   required bool rotated,
   required EdgeInsets border,
   required SpriteDrawMode drawMode,
@@ -470,9 +471,9 @@ void layoutSpriteQuads({
   final trimmed = rotated
       ? Size2D(region.height, region.width)
       : Size2D(region.width, region.height);
-  final tu0 = offset.dx / sw, tu1 = (offset.dx + trimmed.width) / sw;
-  final tv0 = (sh - offset.dy - trimmed.height) / sh;
-  final tv1 = (sh - offset.dy) / sh;
+  final tu0 = offset.x / sw, tu1 = (offset.x + trimmed.width) / sw;
+  final tv0 = (sh - offset.y - trimmed.height) / sh;
+  final tv1 = (sh - offset.y) / sh;
   // Shows the part of the untrimmed source from (u0, v0) to (u1, v1), as
   // fractions from its bottom left, y up, on the local rect from (x, y)
   // relative to the quad's corner: clipped to the trimmed region, then
@@ -578,11 +579,11 @@ void layoutSpriteQuads({
 /// as [layoutSpriteQuads] lays it out shows at [localPosition], or null
 /// where it draws nothing, as in a trimmed margin.
 @internal
-ui.Offset? spriteTexelAt(
+Vector2? spriteTexelAt(
   Vector2 localPosition, {
   required Rect2D region,
   required Size2D sourceSize,
-  required ui.Offset offset,
+  required Vector2 offset,
   required bool rotated,
   required EdgeInsets border,
   required SpriteDrawMode drawMode,
@@ -592,7 +593,7 @@ ui.Offset? spriteTexelAt(
   required bool flipX,
   required bool flipY,
 }) {
-  ui.Offset? found;
+  Vector2? found;
   layoutSpriteQuads(
     region: region,
     sourceSize: sourceSize,
@@ -612,8 +613,8 @@ ui.Offset? spriteTexelAt(
       if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
       // A rotated frame's texel x runs up the quad, its texel y along it.
       found = rotated
-          ? ui.Offset(ua + (ub - ua) * fy, va + (vb - va) * fx)
-          : ui.Offset(ua + (ub - ua) * fx, va + (vb - va) * fy);
+          ? Vector2(ua + (ub - ua) * fy, va + (vb - va) * fx)
+          : Vector2(ua + (ub - ua) * fx, va + (vb - va) * fy);
     },
   );
   return found;

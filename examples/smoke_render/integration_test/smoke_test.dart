@@ -2661,7 +2661,7 @@ void main() {
       texture(2, [orange, orange, green, green]),
       region: const Rect2D.fromLTWH(0, 0, 2, 2),
       sourceSize: const Size2D(4, 4),
-      offset: const ui.Offset(2, 0),
+      offset: vm.Vector2(2, 0),
     );
     // Red corners, green edges and a blue middle, one texel each.
     final panel = texture(3, [
@@ -2728,7 +2728,7 @@ void main() {
         DrawList2DComponent(
           onDraw: (list) => list
             ..drawCircle(
-              const ui.Offset(20, 20),
+              vm.Vector2(20, 20),
               16,
               const Rgba.fromArgb32(0xFF28C8DC),
             )
@@ -2923,7 +2923,7 @@ void main() {
         0.9,
         DrawList2DComponent(
           onDraw: (list) =>
-              list.drawCircle(ui.Offset.zero, 50, display.toRgba()),
+              list.drawCircle(vm.Vector2.zero(), 50, display.toRgba()),
         ),
       ),
       layer(
@@ -2931,7 +2931,7 @@ void main() {
         -0.9,
         DrawList2DComponent(
           onDraw: (list) =>
-              list.drawCircle(ui.Offset.zero, 60, display.toRgba()),
+              list.drawCircle(vm.Vector2.zero(), 60, display.toRgba()),
         ),
       ),
       // A scene-referred rect, and text.
@@ -2987,7 +2987,7 @@ void main() {
           Node2D()..addComponent(
             DrawList2DComponent(
               onDraw: (list) =>
-                  list.drawCircle(ui.Offset.zero, 30, display.toRgba()),
+                  list.drawCircle(vm.Vector2.zero(), 30, display.toRgba()),
             ),
           ),
         ),
@@ -3242,7 +3242,7 @@ void main() {
             DrawList2DComponent(
               pixelsPerUnit: 100,
               onDraw: (list) => list.drawCircle(
-                ui.Offset.zero,
+                vm.Vector2.zero(),
                 30,
                 const Rgba.fromArgb32(0xFFE6963C),
               ),
@@ -3795,10 +3795,10 @@ void main() {
         ..close();
     }
 
-    final gradient = CanvasGradient.radial(const Offset(-60, -60), 50, [
+    final gradient = CanvasGradient.radial(vm.Vector2(-60, -60), 50, [
       white.toRgba(),
       blue.toRgba(),
-    ], focal: const Offset(-95, -95));
+    ], focal: vm.Vector2(-95, -95));
     void draw(DrawList2D list) {
       // Top left: the focal gradient.
       list.drawCanvasPath(
@@ -4103,7 +4103,7 @@ void main() {
           DrawList2DComponent(
             pixelsPerUnit: 100,
             onDraw: (list) => list.drawCircle(
-              ui.Offset.zero,
+              vm.Vector2.zero(),
               30,
               const Rgba.fromArgb32(0xFFF0C828),
             ),

@@ -25,7 +25,7 @@ void main() {
         const Rect2D.fromLTWH(10, 20, 30, 40),
         const Rgba.fromArgb32(0xFF336699),
       )
-      ..drawCircle(const ui.Offset(5, 6), 2, const Rgba.fromArgb32(0x80FF0000))
+      ..drawCircle(Vector2(5, 6), 2, const Rgba.fromArgb32(0x80FF0000))
       ..drawTrianglesComponents(
         Float64List.fromList([0, 0, 4, 0, 0, 2]),
         Int32List.fromList([0, 1, 2]),

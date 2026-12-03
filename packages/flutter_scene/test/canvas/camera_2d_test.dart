@@ -309,12 +309,12 @@ void main() {
     for (final x in [0.37, 0.41, 0.52, 3.333]) {
       node.position2D = Vector2(x, -1.91);
       final offset = subpixelScrollOf(camera2D.camera, viewport, target)!;
-      expect(offset.dx.abs(), lessThanOrEqualTo(0.5 + 1e-9));
-      expect(offset.dy.abs(), lessThanOrEqualTo(0.5 + 1e-9));
+      expect(offset.x.abs(), lessThanOrEqualTo(0.5 + 1e-9));
+      expect(offset.y.abs(), lessThanOrEqualTo(0.5 + 1e-9));
       // The snapped center plus the offset is the camera's own.
       final snapped = camera2D.viewCenter(viewport, target);
       final scale = 16 * 1.3 * target.width / viewport.width;
-      expect(snapped.x + offset.dx / scale, closeTo(x, 1e-5));
+      expect(snapped.x + offset.x / scale, closeTo(x, 1e-5));
     }
     // Not for a camera that is no Camera2D.
     expect(subpixelScrollOf(PerspectiveCamera(), viewport, target), isNull);

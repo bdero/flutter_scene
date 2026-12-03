@@ -56,7 +56,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene_svg/flutter_scene_svg.dart';
 import 'package:flutter_scene_svg/svg_parser.dart' show compileSvg;
 import 'package:vector_graphics/vector_graphics.dart' show vg;
-import 'package:vector_math/vector_math.dart' show Vector3, Vector4;
+import 'package:vector_math/vector_math.dart' show Vector2, Vector3, Vector4;
 
 import 'svg_parity.dart';
 import 'package:flutter_scene/scene.dart' show Rect2D, RectToRect2D;
@@ -435,14 +435,14 @@ class _Gradient {
 
   CanvasGradient toCanvasGradient() => radius == null
       ? CanvasGradient.linear(
-          a,
-          b,
+          Vector2(a.dx, a.dy),
+          Vector2(b.dx, b.dy),
           [for (final c in colors) c.toRgba()],
           stops: stops,
           tileMode: TileMode2D.values[(tile ?? TileMode.clamp).index],
         )
       : CanvasGradient.radial(
-          a,
+          Vector2(a.dx, a.dy),
           radius!,
           [for (final c in colors) c.toRgba()],
           stops: stops,
@@ -818,7 +818,12 @@ Future<void> _parityChecks(Atlas atlas) async {
           case final RRect r:
             _list.drawRRect(r, color.toRgba(), gradient: g);
           case (final Offset c, final double radius):
-            _list.drawCircle(c, radius, color.toRgba(), gradient: g);
+            _list.drawCircle(
+              Vector2(c.dx, c.dy),
+              radius,
+              color.toRgba(),
+              gradient: g,
+            );
         }
       }
       _renderer.render(

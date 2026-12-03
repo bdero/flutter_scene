@@ -25,7 +25,7 @@ typedef _Quad = (
 List<_Quad> _layout({
   required Rect2D region,
   Size2D? sourceSize,
-  ui.Offset offset = ui.Offset.zero,
+  Vector2? offset,
   bool rotated = false,
   EdgeInsets border = EdgeInsets.zero,
   SpriteDrawMode drawMode = SpriteDrawMode.simple,
@@ -42,7 +42,7 @@ List<_Quad> _layout({
         (rotated
             ? Size2D(region.height, region.width)
             : Size2D(region.width, region.height)),
-    offset: offset,
+    offset: offset ?? Vector2.zero(),
     rotated: rotated,
     border: border,
     drawMode: drawMode,
@@ -68,7 +68,7 @@ void main() {
 
   test('a trimmed region sits where it was cut from, mirrored by flips', () {
     const source = Size2D(50, 60);
-    const offset = ui.Offset(5, 8);
+    final offset = Vector2(5, 8);
     // 5 pixels from the left and 60 - 8 - 40 = 12 from the bottom.
     expect(
       _layout(
@@ -164,7 +164,7 @@ void main() {
       final trimmed = _layout(
         region: const Rect2D.fromLTWH(5, 0, 25, 30),
         sourceSize: const Size2D(30, 30),
-        offset: const ui.Offset(5, 0),
+        offset: Vector2(5, 0),
         border: border,
         drawMode: SpriteDrawMode.sliced,
         size: Vector2(1.0, 0.5),
@@ -248,7 +248,7 @@ void main() {
     expect(trimmed.region, const Rect2D.fromLTWH(2, 4, 40, 30));
     expect(trimmed.rotated, isTrue);
     expect(trimmed.sourceSize, const Size2D(50, 60));
-    expect(trimmed.offset, const ui.Offset(5, 8));
+    expect(trimmed.offset, Vector2(5, 8));
     // The pivot's y is flipped up.
     expect(trimmed.pivot, Vector2(0.25, 0.25));
 
@@ -261,11 +261,11 @@ void main() {
   });
 
   group('texel under a point', () {
-    ui.Offset? texel(
+    Vector2? texel(
       Vector2 point, {
       required Rect2D region,
       Size2D? sourceSize,
-      ui.Offset offset = ui.Offset.zero,
+      Vector2? offset,
       bool rotated = false,
       EdgeInsets border = EdgeInsets.zero,
       SpriteDrawMode drawMode = SpriteDrawMode.simple,
@@ -279,7 +279,7 @@ void main() {
           (rotated
               ? Size2D(region.height, region.width)
               : Size2D(region.width, region.height)),
-      offset: offset,
+      offset: offset ?? Vector2.zero(),
       rotated: rotated,
       border: border,
       drawMode: drawMode,
@@ -294,7 +294,7 @@ void main() {
       // The top-left quarter of a 30 by 40 region at (10, 20).
       expect(
         texel(Vector2(-0.075, 0.1), region: region, size: Vector2(0.3, 0.4)),
-        const ui.Offset(17.5, 30),
+        Vector2(17.5, 30),
       );
       expect(
         texel(
@@ -303,7 +303,7 @@ void main() {
           size: Vector2(0.3, 0.4),
           flipX: true,
         ),
-        const ui.Offset(32.5, 30),
+        Vector2(32.5, 30),
       );
       // A trimmed margin shows nothing.
       expect(
@@ -311,7 +311,7 @@ void main() {
           Vector2(-0.24, 0.29),
           region: region,
           sourceSize: const Size2D(50, 60),
-          offset: const ui.Offset(5, 8),
+          offset: Vector2(5, 8),
           size: Vector2(0.5, 0.6),
         ),
         isNull,
@@ -327,8 +327,8 @@ void main() {
         rotated: true,
         size: Vector2(0.3, 0.4),
       )!;
-      expect(t.dx.floor(), 39);
-      expect(t.dy.floor(), 0);
+      expect(t.x.floor(), 39);
+      expect(t.y.floor(), 0);
     });
 
     test('keeps a sliced border at its texels', () {
@@ -341,8 +341,8 @@ void main() {
         drawMode: SpriteDrawMode.sliced,
         size: Vector2(1, 0.5),
       )!;
-      expect(t.dx, closeTo(5, 1e-4));
-      expect(t.dy, closeTo(15, 1e-4));
+      expect(t.x, closeTo(5, 1e-4));
+      expect(t.y, closeTo(15, 1e-4));
     });
   });
 

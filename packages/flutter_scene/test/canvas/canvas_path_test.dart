@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 const _color = Rgba.fromArgb32(0xFF3080F0);
 const _red = Rgba.fromArgb32(0xFFFF0000);
@@ -186,8 +187,8 @@ void main() {
         px = (d * dx - c * dy) / det;
         py = (-b * dx + a * dy) / det;
       }
-      final ex = g.b.dx - g.a.dx, ey = g.b.dy - g.a.dy;
-      return ((px - g.a.dx) * ex + (py - g.a.dy) * ey) / (ex * ex + ey * ey);
+      final ex = g.b.x - g.a.x, ey = g.b.y - g.a.y;
+      return ((px - g.a.x) * ex + (py - g.a.y) * ey) / (ex * ex + ey * ey);
     }
 
     double geometryT(GradientGeometry g, double x, double y) {
@@ -197,8 +198,8 @@ void main() {
 
     test('folds any transform of a linear gradient into its points', () {
       final g = CanvasGradient.linear(
-        const ui.Offset(1, 2),
-        const ui.Offset(7, 3),
+        Vector2(1, 2),
+        Vector2(7, 3),
         [_red, _blue],
         transform: _matrix(2, 0.5, -0.3, 1.5, 4, -6),
       );
@@ -213,7 +214,7 @@ void main() {
     test('folds a turned and evenly scaled radial gradient', () {
       final angle = 0.7;
       final g = CanvasGradient.radial(
-        const ui.Offset(3, 4),
+        Vector2(3, 4),
         5,
         [_red, _blue],
         transform: _matrix(
@@ -234,30 +235,30 @@ void main() {
     });
 
     test('keeps the frame of an unevenly scaled or focal gradient', () {
-      final stretched = CanvasGradient.radial(ui.Offset.zero, 5, [
+      final stretched = CanvasGradient.radial(Vector2.zero(), 5, [
         _red,
         _blue,
       ], transform: _matrix(2, 0, 0, 1, 0, 0));
       expect(stretched.geometry.frame, isNotNull);
       expect(stretched.geometry.fitsShapes, isFalse);
-      final focal = CanvasGradient.radial(ui.Offset.zero, 5, [
+      final focal = CanvasGradient.radial(Vector2.zero(), 5, [
         _red,
         _blue,
-      ], focal: const ui.Offset(1, 1));
+      ], focal: Vector2(1, 1));
       expect(focal.geometry.kind, 3);
       expect(focal.geometry.fitsShapes, isFalse);
       // A focal point at the center is a plain radial gradient.
-      final centered = CanvasGradient.radial(ui.Offset.zero, 5, [
+      final centered = CanvasGradient.radial(Vector2.zero(), 5, [
         _red,
         _blue,
-      ], focal: ui.Offset.zero);
+      ], focal: Vector2.zero());
       expect(centered.geometry.kind, 2);
     });
   });
 
   group('gradient paths', () {
     test('fill as gradient triangles bounded by the path', () {
-      final g = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(10, 0), [
+      final g = CanvasGradient.linear(Vector2.zero(), Vector2(10, 0), [
         _red,
         _blue,
       ]);
@@ -269,7 +270,7 @@ void main() {
     });
 
     test('map their corners into a gradient frame that lands in place', () {
-      final g = CanvasGradient.radial(ui.Offset.zero, 5, [
+      final g = CanvasGradient.radial(Vector2.zero(), 5, [
         _red,
         _blue,
       ], transform: _matrix(2, 0, 0.5, 1, 3, 4));
@@ -301,7 +302,7 @@ void main() {
     });
 
     test('a stroke draws gradient triangles too', () {
-      final g = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(10, 0), [
+      final g = CanvasGradient.linear(Vector2.zero(), Vector2(10, 0), [
         _red,
         _blue,
       ]);

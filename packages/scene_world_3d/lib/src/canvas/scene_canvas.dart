@@ -11,6 +11,8 @@ import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/frame_balance.dart';
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
+import 'package:scene_world_3d/src/canvas/polygons.dart'
+    show lineOfPolygons, rectOfPolygons;
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:scene_world_3d/src/canvas/superellipse.dart';
@@ -24,6 +26,7 @@ import 'package:scene_world_3d/src/texture/mipmap.dart'
 import 'package:scene_world_3d/src/texture/mipmap_async.dart'
     show generateMipChainAsync;
 import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
+import 'package:vector_math/vector_math.dart' show Vector2;
 import 'package:vector_math/vector_math_64.dart' as vm;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
@@ -39,6 +42,11 @@ ui.Rect _rect(Rect2D rect) =>
 ui.Rect? _rectOrNull(Rect2D? rect) => rect == null ? null : _rect(rect);
 // TODO(canvas-wide-gamut): convert a wide gamut color to sRGB primaries, as
 // the Flutter host's color conversion does.
+// TODO(canvas-adapter-points): this allocates a single-precision vector per
+// draw. Give the draw list component overloads for lines and circles, as
+// rects have, and call those from here.
+Vector2 _vec2(ui.Offset offset) => Vector2(offset.dx, offset.dy);
+
 Rgba _rgba(ui.Color color) => Rgba(color.r, color.g, color.b, color.a);
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
@@ -210,7 +218,7 @@ final class _PathCache {
   // line, which Flutter's display list draws as drawRect, drawRRect,
   // drawOval or drawLine instead of as a path.
   final ui.Rect? rect;
-  final (ui.Offset, ui.Offset)? line;
+  final (Vector2, Vector2)? line;
   final ui.Rect? oval;
   final ui.RRect? roundRect;
   // Whether the path has contours its metrics skip (see hidesContours).
@@ -2827,8 +2835,8 @@ final class SceneCanvas implements ui.Canvas {
         paint,
         stroke: paint.strokeWidth,
         (color) => _list.drawLine(
-          p1,
-          p2,
+          _vec2(p1),
+          _vec2(p2),
           _rgba(color),
           width: paint.strokeWidth,
           cap: _cap2D(paint.strokeCap),
@@ -3160,7 +3168,7 @@ final class SceneCanvas implements ui.Canvas {
         (color) {
           if (polygon == null) {
             _list.drawAnalyticCircle(
-              c,
+              _vec2(c),
               radius,
               _rgba(color),
               strokeWidth: stroke,
@@ -3175,7 +3183,7 @@ final class SceneCanvas implements ui.Canvas {
             ..clipLevel = level + 1
             ..clipWrite = 0;
           _list.drawAnalyticCircle(
-            c,
+            _vec2(c),
             radius,
             _rgba(color),
             strokeWidth: stroke,
@@ -3200,7 +3208,7 @@ final class SceneCanvas implements ui.Canvas {
         paint,
         stroke: _strokeOf(paint),
         (color) => _list.drawCircle(
-          c,
+          _vec2(c),
           radius,
           _rgba(color),
           strokeWidth: _strokeOf(paint),
@@ -3403,7 +3411,10 @@ final class SceneCanvas implements ui.Canvas {
       }
       if (!hidden && cache?.line != null) {
         final (p1, p2) = cache!.line!;
-        return _asSourcePath(path, () => drawLine(p1, p2, paint));
+        return _asSourcePath(
+          path,
+          () => drawLine(ui.Offset(p1.x, p1.y), ui.Offset(p2.x, p2.y), paint),
+        );
       }
       if (!_pathsMatch || cache?.contours == null || (hidden && !fill)) {
         blocker = SceneCanvasFallback.shape;
@@ -3929,8 +3940,13 @@ final class SceneCanvas implements ui.Canvas {
     final scale = _deviceScale;
     // A dot without width draws nothing on the engine.
     if (points.isEmpty || scale == 0 || paint.strokeWidth <= 0) return true;
+    final xy = Float64List(points.length * 2);
+    for (var i = 0; i < points.length; i++) {
+      xy[i * 2] = points[i].dx;
+      xy[i * 2 + 1] = points[i].dy;
+    }
     final strip = dotStrip(
-      points,
+      xy,
       math.max(paint.strokeWidth / 2, 0.5 / scale),
       round: paint.strokeCap == ui.StrokeCap.round,
       scale: scale,

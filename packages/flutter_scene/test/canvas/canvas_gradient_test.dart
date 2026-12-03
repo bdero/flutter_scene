@@ -9,6 +9,7 @@ import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 const _red = Rgba.fromArgb32(0xFFFF0000);
 const _green = Rgba.fromArgb32(0xFF00FF00);
@@ -23,7 +24,7 @@ void _expectColor(Rgba actual, Rgba expected) {
 
 void main() {
   test('colors spread evenly without stops', () {
-    final g = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(1, 0), [
+    final g = CanvasGradient.linear(Vector2.zero(), Vector2(1, 0), [
       _red,
       _green,
       _blue,
@@ -39,7 +40,7 @@ void main() {
 
   test('stops place the colors', () {
     final g = CanvasGradient.radial(
-      ui.Offset.zero,
+      Vector2.zero(),
       10,
       [_red, _green, _blue],
       stops: [0.2, 0.4, 1],
@@ -51,8 +52,8 @@ void main() {
 
   test('a stop repeated makes a hard edge', () {
     final g = CanvasGradient.linear(
-      ui.Offset.zero,
-      const ui.Offset(1, 0),
+      Vector2.zero(),
+      Vector2(1, 0),
       [_red, _red, _blue, _blue],
       stops: [0, 0.5, 0.5, 1],
     );
@@ -62,13 +63,13 @@ void main() {
 
   test('bad colors and stops throw', () {
     expect(
-      () => CanvasGradient.linear(ui.Offset.zero, ui.Offset.zero, [_red]),
+      () => CanvasGradient.linear(Vector2.zero(), Vector2.zero(), [_red]),
       throwsArgumentError,
     );
     expect(
       () => CanvasGradient.linear(
-        ui.Offset.zero,
-        ui.Offset.zero,
+        Vector2.zero(),
+        Vector2.zero(),
         [_red, _blue],
         stops: [0],
       ),
@@ -78,15 +79,15 @@ void main() {
 
   test('gradients with the same ramp share a row', () {
     final ramps = GradientRamps.instance;
-    final a = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(5, 0), [
+    final a = CanvasGradient.linear(Vector2.zero(), Vector2(5, 0), [
       _red,
       const Rgba.fromArgb32(0xFF123456),
     ]);
-    final b = CanvasGradient.radial(const ui.Offset(3, 3), 7, [
+    final b = CanvasGradient.radial(Vector2(3, 3), 7, [
       _red,
       const Rgba.fromArgb32(0xFF123456),
     ]);
-    final c = CanvasGradient.linear(ui.Offset.zero, const ui.Offset(5, 0), [
+    final c = CanvasGradient.linear(Vector2.zero(), Vector2(5, 0), [
       _red,
       const Rgba.fromArgb32(0xFF654321),
     ]);
@@ -96,12 +97,12 @@ void main() {
 
   test('a gradient shape writes its kind, row, tile mode and points', () {
     final linear = CanvasGradient.linear(
-      const ui.Offset(10, 20),
-      const ui.Offset(50, 20),
+      Vector2(10, 20),
+      Vector2(50, 20),
       [_red, _blue],
       tileMode: TileMode2D.mirror,
     );
-    final radial = CanvasGradient.radial(const ui.Offset(30, 40), 15, [
+    final radial = CanvasGradient.radial(Vector2(30, 40), 15, [
       _green,
       _blue,
     ]);
@@ -112,7 +113,7 @@ void main() {
         gradient: linear,
       )
       ..drawCircle(
-        const ui.Offset(30, 40),
+        Vector2(30, 40),
         15,
         const Rgba.fromArgb32(0xFFFFFFFF),
         gradient: radial,
@@ -143,8 +144,8 @@ void main() {
   });
 
   CanvasGradient numbered(int i) => CanvasGradient.linear(
-    ui.Offset.zero,
-    const ui.Offset(1, 0),
+    Vector2.zero(),
+    Vector2(1, 0),
     [Rgba.fromArgb32(0xFF000000 | i), _red],
   );
 
@@ -183,7 +184,7 @@ void main() {
   test('a list re-bakes a row given away while it held still', () {
     final g = numbered(42);
     final list = DrawList2D()
-      ..drawCircle(const ui.Offset(5, 5), 3, _red, gradient: g);
+      ..drawCircle(Vector2(5, 5), 3, _red, gradient: g);
     final row = list.records.data[25];
     // As if the row went to another ramp and back to a new one.
     list.records.data[25] = row + 1;
@@ -201,7 +202,7 @@ void main() {
 
   test('a shape without a gradient writes none', () {
     final list = DrawList2D()
-      ..drawCircle(const ui.Offset(5, 5), 3, const Rgba.fromArgb32(0xFFFFFFFF));
+      ..drawCircle(Vector2(5, 5), 3, const Rgba.fromArgb32(0xFFFFFFFF));
     expect(list.records.data.sublist(24, 32), List.filled(8, 0));
   });
 }

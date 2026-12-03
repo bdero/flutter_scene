@@ -4227,8 +4227,8 @@ base class Scene implements SceneGraph {
         renderSize = marginSize;
         renderViewport = marginViewport;
         srcRect = Rect2D.fromLTWH(
-          1 + scroll.dx,
-          1 - scroll.dy,
+          1 + scroll.x,
+          1 - scroll.y,
           pixelSize.width,
           pixelSize.height,
         );

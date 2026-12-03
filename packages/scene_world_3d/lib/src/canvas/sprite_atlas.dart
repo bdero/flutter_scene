@@ -76,7 +76,7 @@ final class SpriteAtlas {
 ({
   Rect2D region,
   Size2D sourceSize,
-  ui.Offset offset,
+  Vector2 offset,
   bool rotated,
   Vector2? pivot,
   EdgeInsets border,
@@ -102,7 +102,7 @@ readSpriteFrameJson(Map data) {
   return (
     region: region,
     sourceSize: sourceSize,
-    offset: ui.Offset(read(trim, 'x'), read(trim, 'y')),
+    offset: Vector2(read(trim, 'x'), read(trim, 'y')),
     rotated: rotated,
     pivot: pivot == null
         ? null

@@ -358,14 +358,15 @@ bool arcCapsOverlap(CanvasArc arc, double width, StrokeCap2D cap) {
   return dx * dx + dy * dy < width * width;
 }
 
-/// The triangle strip covering dots of radius [r] at [points], vertex for
+/// The triangle strip covering dots of radius [r] at [points] (x then y for
+/// each), vertex for
 /// vertex as Flutter's canvas draws a point field (Impeller's
 /// PointFieldGeometry): a [round] dot is a filled circle divided for its
 /// size in device pixels at [scale] (Tessellator::GenerateFilledCircle), a
 /// square one a quad, and consecutive dots are bridged by degenerate
 /// triangles.
 Float64List dotStrip(
-  List<ui.Offset> points,
+  Float64List points,
   double r, {
   required bool round,
   required double scale,
@@ -394,10 +395,11 @@ Float64List dotStrip(
     circle.addAll([-r, -r, r, -r, -r, r, r, r]);
   }
   final perDot = circle.length;
-  final out = Float64List(points.length * (perDot + 4) - 4);
+  final count = points.length ~/ 2;
+  final out = Float64List(count * (perDot + 4) - 4);
   var o = 0;
-  for (var p = 0; p < points.length; p++) {
-    final x = points[p].dx, y = points[p].dy;
+  for (var p = 0; p < count; p++) {
+    final x = points[p * 2], y = points[p * 2 + 1];
     if (p > 0) {
       // The last vertex again, then this dot's first, joining the strips.
       out[o] = out[o - 2];

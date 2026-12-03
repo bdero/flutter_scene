@@ -360,7 +360,7 @@ void main() {
   group('dotStrip', () {
     test('a square dot is one quad, joined to the next by a bridge', () {
       final strip = dotStrip(
-        const [ui.Offset(10, 20), ui.Offset(30, 40)],
+        Float64List.fromList([10, 20, 30, 40]),
         2,
         round: false,
         scale: 1,
@@ -373,7 +373,7 @@ void main() {
     });
 
     test('a round dot walks both halves of the circle', () {
-      final strip = dotStrip(const [ui.Offset(0, 0)], 3, round: true, scale: 2);
+      final strip = dotStrip(Float64List(2), 3, round: true, scale: 2);
       final divisions = quadrantDivisions(6);
       expect(strip.length, (divisions + 1) * 8);
       // The left end first, then the right end last.

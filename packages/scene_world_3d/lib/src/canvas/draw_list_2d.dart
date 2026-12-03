@@ -26,6 +26,7 @@ import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 /// An immediate-mode 2D draw list: textured and solid quads with a transform
 /// stack, a tint, a blend mode and rectangular clips.
@@ -774,7 +775,7 @@ final class DrawList2D {
   /// antialiased edges matching Flutter's canvas, in [gradient] when given
   /// (see [drawRect]).
   void drawCircle(
-    ui.Offset center,
+    Vector2 center,
     double radius,
     Rgba color, {
     double? strokeWidth,
@@ -782,8 +783,8 @@ final class DrawList2D {
   }) {
     _shape(
       type: CanvasShapeType.circle,
-      centerX: center.dx,
-      centerY: center.dy,
+      centerX: center.x,
+      centerY: center.y,
       halfWidth: radius,
       halfHeight: radius,
       strokeWidth: strokeWidth,
@@ -797,15 +798,15 @@ final class DrawList2D {
   /// [CanvasShapeType.analyticCircle]).
   @internal
   void drawAnalyticCircle(
-    ui.Offset center,
+    Vector2 center,
     double radius,
     Rgba color, {
     double? strokeWidth,
   }) {
     _shape(
       type: CanvasShapeType.analyticCircle,
-      centerX: center.dx,
-      centerY: center.dy,
+      centerX: center.x,
+      centerY: center.y,
       halfWidth: radius,
       halfHeight: radius,
       strokeWidth: strokeWidth,
@@ -826,7 +827,7 @@ final class DrawList2D {
     if (isSquareAsFloats(rect) &&
         (strokeWidth == null || strokeWidth < rect.width)) {
       drawCircle(
-        ui.Offset(rect.center.x, rect.center.y),
+        Vector2(rect.center.x, rect.center.y),
         rect.width / 2,
         color,
         strokeWidth: strokeWidth,
@@ -1000,13 +1001,13 @@ final class DrawList2D {
   /// Draws a line from [p0] to [p1] [width] wide (0 draws a one-pixel
   /// hairline) with antialiased edges matching Flutter's canvas.
   void drawLine(
-    ui.Offset p0,
-    ui.Offset p1,
+    Vector2 p0,
+    Vector2 p1,
     Rgba color, {
     double width = 0,
     StrokeCap2D cap = StrokeCap2D.butt,
   }) {
-    final length = (p1 - p0).distance;
+    final length = (p1 - p0).length;
     // A zero-length line with butt caps covers nothing.
     if (length == 0 && cap == StrokeCap2D.butt) return;
     final halfWidth = width / 2;
@@ -1014,8 +1015,8 @@ final class DrawList2D {
         ? length / 2
         : length / 2 + halfWidth;
     // The line is a rect along the segment, centered on its midpoint.
-    final ux = length > 0 ? (p1.dx - p0.dx) / length : 1.0;
-    final uy = length > 0 ? (p1.dy - p0.dy) / length : 0.0;
+    final ux = length > 0 ? (p1.x - p0.x) / length : 1.0;
+    final uy = length > 0 ? (p1.y - p0.y) / length : 0.0;
     final center = (p0 + p1) / 2;
     final round = cap == StrokeCap2D.round;
     final radius = halfWidth;
@@ -1039,8 +1040,8 @@ final class DrawList2D {
       shapeB: uy,
       shapeC: -uy,
       shapeD: ux,
-      shapeX: center.dx,
-      shapeY: center.dy,
+      shapeX: center.x,
+      shapeY: center.y,
       flags: round ? kShapeFlagCapRadius : 0,
     );
   }
@@ -1587,11 +1588,11 @@ final class DrawList2D {
   /// antialias the way Flutter's canvas does a path fill. Returns false and
   /// draws nothing when the polygon's edges cross or touch, or it has more
   /// than [kMaxPolygonVertices] vertices.
-  bool drawPolygon(List<ui.Offset> points, Rgba color) {
+  bool drawPolygon(List<Vector2> points, Rgba color) {
     final xy = Float64List(points.length * 2);
     for (var i = 0; i < points.length; i++) {
-      xy[i * 2] = points[i].dx;
-      xy[i * 2 + 1] = points[i].dy;
+      xy[i * 2] = points[i].x;
+      xy[i * 2 + 1] = points[i].y;
     }
     final triangles = triangulateSimplePolygon(xy);
     if (triangles == null) return false;
@@ -2467,7 +2468,7 @@ final class _DrawnPath {
   bool hidesContours = false;
 
   // The rect the contours trace and whether it closes, or the line.
-  late final (Rect2D?, bool, (ui.Offset, ui.Offset)?) simpleShape = () {
+  late final (Rect2D?, bool, (Vector2, Vector2)?) simpleShape = () {
     final c = contours;
     if (c == null || c.length != 1 || !c.single.isPolygon) {
       return (null, false, null);

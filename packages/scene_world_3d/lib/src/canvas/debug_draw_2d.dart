@@ -40,7 +40,7 @@ abstract final class DebugDraw2D {
     Vector2 a,
     Vector2 b, {
     Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
-  }) => list.drawLine(ui.Offset(a.x, a.y), ui.Offset(b.x, b.y), color);
+  }) => list.drawLine(Vector2(a.x, a.y), Vector2(b.x, b.y), color);
 
   /// Draws the lines between consecutive [points], back to the first when
   /// [closed].
@@ -82,7 +82,7 @@ abstract final class DebugDraw2D {
     Rgba color = const Rgba.fromArgb32(0xFFFFFFFF),
     bool filled = false,
   }) => list.drawCircle(
-    ui.Offset(center.x, center.y),
+    Vector2(center.x, center.y),
     radius,
     color,
     strokeWidth: filled ? null : 0,

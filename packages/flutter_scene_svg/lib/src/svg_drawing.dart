@@ -7,6 +7,7 @@ import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart' show Texture2D;
 import 'package:vector_graphics_codec/vector_graphics_codec.dart';
+import 'package:vector_math/vector_math.dart' show Vector2;
 
 import 'asset_keys.dart';
 
@@ -409,8 +410,8 @@ final class _Decoded implements VectorGraphicsCodecListener {
   ) {
     gradients.add(
       CanvasGradient.linear(
-        ui.Offset(fromX, fromY),
-        ui.Offset(toX, toY),
+        Vector2(fromX, fromY),
+        Vector2(toX, toY),
         [for (final c in colors) Rgba.fromArgb32(c)],
         stops: offsets?.toList(),
         tileMode: TileMode2D.values[tileMode],
@@ -431,8 +432,8 @@ final class _Decoded implements VectorGraphicsCodecListener {
     int tileMode,
     int id,
   ) {
-    final center = ui.Offset(centerX, centerY);
-    final focal = focalX == null ? null : ui.Offset(focalX, focalY!);
+    final center = Vector2(centerX, centerY);
+    final focal = focalX == null ? null : Vector2(focalX, focalY!);
     gradients.add(
       CanvasGradient.radial(
         center,
