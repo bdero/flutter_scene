@@ -98,6 +98,8 @@ void main() {
   float metallic =
       skip_ssr ? 0.0 : clamp(mr.b * info.camera_right.w, 0.0, 1.0);
   vec3 base_color = vec3(1.0);
+  // TODO(ssr): multiply in v_color.rgb as the lit albedo does, together with
+  // the unmasked variant so both prepass paths agree.
   if (metallic > 0.001) {
     base_color = UnpackBaseColor(info.camera_up.w) *
                  SRGBToLinear(mask_sample.rgb);
