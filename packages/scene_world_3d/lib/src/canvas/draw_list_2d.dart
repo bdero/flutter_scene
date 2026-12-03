@@ -784,11 +784,30 @@ final class DrawList2D {
     Rgba color, {
     double? strokeWidth,
     CanvasGradient? gradient,
+  }) => drawCircleComponents(
+    center.x,
+    center.y,
+    radius,
+    color,
+    strokeWidth: strokeWidth,
+    gradient: gradient,
+  );
+
+  /// [drawCircle] with its center as coordinates, for a caller holding them
+  /// in double precision.
+  @internal
+  void drawCircleComponents(
+    double centerX,
+    double centerY,
+    double radius,
+    Rgba color, {
+    double? strokeWidth,
+    CanvasGradient? gradient,
   }) {
     _shape(
       type: CanvasShapeType.circle,
-      centerX: center.x,
-      centerY: center.y,
+      centerX: centerX,
+      centerY: centerY,
       halfWidth: radius,
       halfHeight: radius,
       strokeWidth: strokeWidth,
@@ -802,15 +821,16 @@ final class DrawList2D {
   /// [CanvasShapeType.analyticCircle]).
   @internal
   void drawAnalyticCircle(
-    Vector2 center,
+    double centerX,
+    double centerY,
     double radius,
     Rgba color, {
     double? strokeWidth,
   }) {
     _shape(
       type: CanvasShapeType.analyticCircle,
-      centerX: center.x,
-      centerY: center.y,
+      centerX: centerX,
+      centerY: centerY,
       halfWidth: radius,
       halfHeight: radius,
       strokeWidth: strokeWidth,
@@ -830,8 +850,9 @@ final class DrawList2D {
     // A circle when it can be, as on the canvas.
     if (isSquareAsFloats(rect) &&
         (strokeWidth == null || strokeWidth < rect.width)) {
-      drawCircle(
-        Vector2(rect.center.x, rect.center.y),
+      drawCircleComponents(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
         rect.width / 2,
         color,
         strokeWidth: strokeWidth,
@@ -1002,8 +1023,23 @@ final class DrawList2D {
     Rgba color, {
     double width = 0,
     StrokeCap2D cap = StrokeCap2D.butt,
+  }) =>
+      drawLineComponents(p0.x, p0.y, p1.x, p1.y, color, width: width, cap: cap);
+
+  /// [drawLine] with its ends as coordinates, for a caller holding them in
+  /// double precision.
+  @internal
+  void drawLineComponents(
+    double x0,
+    double y0,
+    double x1,
+    double y1,
+    Rgba color, {
+    double width = 0,
+    StrokeCap2D cap = StrokeCap2D.butt,
   }) {
-    final length = (p1 - p0).length;
+    final dx = x1 - x0, dy = y1 - y0;
+    final length = math.sqrt(dx * dx + dy * dy);
     // A zero-length line with butt caps covers nothing.
     if (length == 0 && cap == StrokeCap2D.butt) return;
     final halfWidth = width / 2;
@@ -1011,9 +1047,8 @@ final class DrawList2D {
         ? length / 2
         : length / 2 + halfWidth;
     // The line is a rect along the segment, centered on its midpoint.
-    final ux = length > 0 ? (p1.x - p0.x) / length : 1.0;
-    final uy = length > 0 ? (p1.y - p0.y) / length : 0.0;
-    final center = (p0 + p1) / 2;
+    final ux = length > 0 ? dx / length : 1.0;
+    final uy = length > 0 ? dy / length : 0.0;
     final round = cap == StrokeCap2D.round;
     final radius = halfWidth;
     _shape(
@@ -1036,8 +1071,8 @@ final class DrawList2D {
       shapeB: uy,
       shapeC: -uy,
       shapeD: ux,
-      shapeX: center.x,
-      shapeY: center.y,
+      shapeX: (x0 + x1) / 2,
+      shapeY: (y0 + y1) / 2,
       flags: round ? kShapeFlagCapRadius : 0,
     );
   }
@@ -1191,7 +1226,15 @@ final class DrawList2D {
         return true;
       }
       if (line != null) {
-        drawLine(line.$1, line.$2, color, width: strokeWidth ?? 0, cap: cap);
+        drawLineComponents(
+          line.$1,
+          line.$2,
+          line.$3,
+          line.$4,
+          color,
+          width: strokeWidth ?? 0,
+          cap: cap,
+        );
         return true;
       }
     }
@@ -2464,28 +2507,29 @@ final class _DrawnPath {
   bool hidesContours = false;
 
   // The rect the contours trace and whether it closes, or the line.
-  late final (Rect2D?, bool, (Vector2, Vector2)?) simpleShape = () {
-    final c = contours;
-    if (c == null || c.length != 1 || !c.single.isPolygon) {
-      return (null, false, null);
-    }
-    final contour = c.single;
-    var points = contour.points;
-    // A closed contour ending on its start traces the same polygon.
-    final n = points.length;
-    if (contour.closed &&
-        n >= 4 &&
-        points[n - 2] == points[0] &&
-        points[n - 1] == points[1]) {
-      points = Float64List.sublistView(points, 0, n - 2);
-    }
-    final polygons = [points];
-    return (
-      rectOfPolygons(polygons),
-      contour.closed,
-      contour.closed ? null : lineOfPolygons(polygons),
-    );
-  }();
+  late final (Rect2D?, bool, (double, double, double, double)?) simpleShape =
+      () {
+        final c = contours;
+        if (c == null || c.length != 1 || !c.single.isPolygon) {
+          return (null, false, null);
+        }
+        final contour = c.single;
+        var points = contour.points;
+        // A closed contour ending on its start traces the same polygon.
+        final n = points.length;
+        if (contour.closed &&
+            n >= 4 &&
+            points[n - 2] == points[0] &&
+            points[n - 1] == points[1]) {
+          points = Float64List.sublistView(points, 0, n - 2);
+        }
+        final polygons = [points];
+        return (
+          rectOfPolygons(polygons),
+          contour.closed,
+          contour.closed ? null : lineOfPolygons(polygons),
+        );
+      }();
   double fillScale = double.nan;
   bool fillEvenOdd = false;
   ({

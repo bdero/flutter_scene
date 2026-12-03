@@ -27,7 +27,6 @@ import 'package:scene_world_3d/src/texture/mipmap.dart'
 import 'package:scene_world_3d/src/texture/mipmap_async.dart'
     show generateMipChainAsync;
 import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
-import 'package:vector_math/vector_math.dart' show Vector2;
 import 'package:vector_math/vector_math_64.dart' as vm;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
@@ -83,11 +82,6 @@ RRect2D _rse2D(ui.RSuperellipse r) => RRect2D.fromLTRBAndCorners(
   blRadiusX: r.blRadiusX,
   blRadiusY: r.blRadiusY,
 );
-
-// TODO(canvas-adapter-points): this allocates a single-precision vector per
-// draw. Give the draw list component overloads for lines and circles, as
-// rects have, and call those from here.
-Vector2 _vec2(ui.Offset offset) => Vector2(offset.dx, offset.dy);
 
 Rgba _rgba(ui.Color color) => Rgba(color.r, color.g, color.b, color.a);
 
@@ -260,7 +254,7 @@ final class _PathCache {
   // line, which Flutter's display list draws as drawRect, drawRRect,
   // drawOval or drawLine instead of as a path.
   final ui.Rect? rect;
-  final (Vector2, Vector2)? line;
+  final (double, double, double, double)? line;
   final ui.Rect? oval;
   final ui.RRect? roundRect;
   // Whether the path has contours its metrics skip (see hidesContours).
@@ -2878,9 +2872,11 @@ final class SceneCanvas implements ui.Canvas {
         ui.Rect.fromPoints(p1, p2).inflate(extent),
         paint,
         stroke: paint.strokeWidth,
-        (color) => _list.drawLine(
-          _vec2(p1),
-          _vec2(p2),
+        (color) => _list.drawLineComponents(
+          p1.dx,
+          p1.dy,
+          p2.dx,
+          p2.dy,
           _rgba(color),
           width: paint.strokeWidth,
           cap: _cap2D(paint.strokeCap),
@@ -3216,7 +3212,8 @@ final class SceneCanvas implements ui.Canvas {
         (color) {
           if (polygon == null) {
             _list.drawAnalyticCircle(
-              _vec2(c),
+              c.dx,
+              c.dy,
               radius,
               _rgba(color),
               strokeWidth: stroke,
@@ -3231,7 +3228,8 @@ final class SceneCanvas implements ui.Canvas {
             ..clipLevel = level + 1
             ..clipWrite = 0;
           _list.drawAnalyticCircle(
-            _vec2(c),
+            c.dx,
+            c.dy,
             radius,
             _rgba(color),
             strokeWidth: stroke,
@@ -3255,8 +3253,9 @@ final class SceneCanvas implements ui.Canvas {
         ui.Rect.fromCircle(center: c, radius: radius),
         paint,
         stroke: _strokeOf(paint),
-        (color) => _list.drawCircle(
-          _vec2(c),
+        (color) => _list.drawCircleComponents(
+          c.dx,
+          c.dy,
           radius,
           _rgba(color),
           strokeWidth: _strokeOf(paint),
@@ -3458,10 +3457,10 @@ final class SceneCanvas implements ui.Canvas {
         return _asSourcePath(path, () => drawOval(cache!.oval!, paint));
       }
       if (!hidden && cache?.line != null) {
-        final (p1, p2) = cache!.line!;
+        final (x0, y0, x1, y1) = cache!.line!;
         return _asSourcePath(
           path,
-          () => drawLine(ui.Offset(p1.x, p1.y), ui.Offset(p2.x, p2.y), paint),
+          () => drawLine(ui.Offset(x0, y0), ui.Offset(x1, y1), paint),
         );
       }
       if (!_pathsMatch || cache?.contours == null || (hidden && !fill)) {

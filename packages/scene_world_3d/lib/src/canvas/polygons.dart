@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
-import 'package:vector_math/vector_math.dart' show Vector2;
 
 /// The most vertices a polygon may have for [triangulateSimplePolygon]. The
 /// simplicity check and the ear search are quadratic, so larger polygons
@@ -274,8 +273,8 @@ Rect2D? rectOfPolygons(List<Float64List> contours) {
 
 /// The line a single two-point contour traces, which DlPath::IsLine finds,
 /// or null. Flutter's display list draws such a path as a line.
-(Vector2, Vector2)? lineOfPolygons(List<Float64List> contours) {
+(double, double, double, double)? lineOfPolygons(List<Float64List> contours) {
   if (contours.length != 1 || contours.single.length != 4) return null;
   final c = contours.single;
-  return (Vector2(c[0], c[1]), Vector2(c[2], c[3]));
+  return (c[0], c[1], c[2], c[3]);
 }
