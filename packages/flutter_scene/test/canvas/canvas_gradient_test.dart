@@ -6,6 +6,8 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 const _red = ui.Color(0xFFFF0000);
 const _green = ui.Color(0xFF00FF00);
@@ -104,7 +106,7 @@ void main() {
     ]);
     final list = DrawList2D()
       ..drawRect(
-        const ui.Rect.fromLTWH(10, 20, 40, 30),
+        const Rect2D.fromLTWH(10, 20, 40, 30),
         const ui.Color(0x80FFFFFF),
         gradient: linear,
       )

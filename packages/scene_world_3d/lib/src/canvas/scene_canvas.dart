@@ -26,11 +26,17 @@ import 'package:scene_world_3d/src/texture/mipmap_async.dart'
 import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
 import 'package:vector_math/vector_math_64.dart' as vm;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 // The pure enums list their values in dart:ui's order.
 BlendMode2D _blend2D(ui.BlendMode mode) => BlendMode2D.values[mode.index];
 StrokeCap2D _cap2D(ui.StrokeCap cap) => StrokeCap2D.values[cap.index];
 StrokeJoin2D _join2D(ui.StrokeJoin join) => StrokeJoin2D.values[join.index];
+Rect2D _rect2D(ui.Rect rect) =>
+    Rect2D.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);
+ui.Rect _rect(Rect2D rect) =>
+    ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);
+ui.Rect? _rectOrNull(Rect2D? rect) => rect == null ? null : _rect(rect);
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the
 /// GPU.
@@ -1010,12 +1016,20 @@ final class SceneCanvas implements ui.Canvas {
           same &&
           near(r.tlRadiusX, rect.width / 2) &&
           near(r.tlRadiusY, rect.height / 2)) {
-        return _pushGpuClip(rect, strip: filledEllipseStrip(rect, scale));
+        return _pushGpuClip(
+          rect,
+          strip: filledEllipseStrip(_rect2D(rect), scale),
+        );
       }
       if (scale > 0 && same) {
         return _pushGpuClip(
           rect,
-          strip: filledRoundRectStrip(rect, r.tlRadiusX, r.tlRadiusY, scale),
+          strip: filledRoundRectStrip(
+            _rect2D(rect),
+            r.tlRadiusX,
+            r.tlRadiusY,
+            scale,
+          ),
         );
       }
       if (scale > 0) {
@@ -1079,7 +1093,10 @@ final class SceneCanvas implements ui.Canvas {
       if (uniform &&
           (radius - rect.width / 2).abs() <= 1e-3 &&
           (radius - rect.height / 2).abs() <= 1e-3) {
-        return _pushGpuClip(rect, strip: filledEllipseStrip(rect, scale));
+        return _pushGpuClip(
+          rect,
+          strip: filledEllipseStrip(_rect2D(rect), scale),
+        );
       }
       return _pushGpuClip(rect, strip: superellipseFillStripOf(rse));
     }
@@ -1109,7 +1126,7 @@ final class SceneCanvas implements ui.Canvas {
       if (cache != null && !hidden && cache.oval != null) {
         return _pushGpuClip(
           cache.oval!,
-          strip: filledEllipseStrip(cache.oval!, scale),
+          strip: filledEllipseStrip(_rect2D(cache.oval!), scale),
         );
       }
       final rrect = hidden ? null : cache?.roundRect?.scaleRadii();
@@ -1123,7 +1140,7 @@ final class SceneCanvas implements ui.Canvas {
         return _pushGpuClip(
           rrect.outerRect,
           strip: filledRoundRectStrip(
-            rrect.outerRect,
+            _rect2D(rrect.outerRect),
             rrect.tlRadiusX,
             rrect.tlRadiusY,
             scale,
@@ -1728,10 +1745,10 @@ final class SceneCanvas implements ui.Canvas {
     _backdropIntact = false;
     final segment = _renderer.renderSegment(
       _list.records,
-      _area,
+      _rect2D(_area),
       pixelRatio: _pixelRatio,
       slot: _segmentCount++,
-      bounds: ui.Rect.fromLTRB(_segLeft, _segTop, _segRight, _segBottom),
+      bounds: Rect2D.fromLTRB(_segLeft, _segTop, _segRight, _segBottom),
       clearColor: readsBackdrop ? _backdrop! : const ui.Color(0x00000000),
     );
     stats.segments++;
@@ -1739,8 +1756,8 @@ final class SceneCanvas implements ui.Canvas {
     _resetTarget();
     _wrappedCanvas.drawImageRect(
       segment.image,
-      segment.source,
-      segment.destination,
+      _rect(segment.source),
+      _rect(segment.destination),
       readsBackdrop ? _replacePaint : _compositePaint,
     );
     stats.segmentMicros += _watch.elapsedMicroseconds;
@@ -1963,7 +1980,7 @@ final class SceneCanvas implements ui.Canvas {
           : paint.strokeJoin;
       final half = math.max(paint.strokeWidth, kMinStrokePixels / scale) / 2;
       if (_drawTessellated(
-        strokedRectStrip(rect, half, _join2D(join), scale),
+        strokedRectStrip(_rect2D(rect), half, _join2D(join), scale),
         paint,
       )) {
         if (_mirroring) {
@@ -1977,7 +1994,7 @@ final class SceneCanvas implements ui.Canvas {
       if (blocker == null) {
         if (_drawShape(rect, paint, stroke: paint.strokeWidth, (color) {
           _list.drawRect(
-            rect,
+            _rect2D(rect),
             color,
             strokeWidth: paint.strokeWidth,
             join: _joinOf(paint.strokeJoin),
@@ -1999,7 +2016,7 @@ final class SceneCanvas implements ui.Canvas {
           _engineShapes == _EngineShapes.sdf &&
           _distanceFieldBlend(paint.blendMode)) {
         if (_drawShape(rect, paint, (color) {
-          _list.drawRect(rect, color, antiAlias: true);
+          _list.drawRect(_rect2D(rect), color, antiAlias: true);
         })) {
           if (_mirroring) {
             _mirrorShape(paint, (canvas) => canvas.drawRect(rect, paint));
@@ -2315,7 +2332,7 @@ final class SceneCanvas implements ui.Canvas {
         PathRecovery(
           path,
           metrics: _fingerprintMetrics,
-          bounds: _fingerprintBounds,
+          bounds: _rect2D(_fingerprintBounds),
         );
     final done = recovery.resume(_pathWatch, limit);
     final micros = _pathWatch.elapsedMicroseconds;
@@ -2340,14 +2357,14 @@ final class SceneCanvas implements ui.Canvas {
     final cache = _PathCache(
       fingerprint,
       contours,
-      rect: polygons == null ? null : rectOfPolygons(polygons),
+      rect: polygons == null ? null : _rectOrNull(rectOfPolygons(polygons)),
       // SkPath::isLine needs exactly a move and a line, so no close.
       // TODO(scene-canvas-lines): a contour with collinear interior points
       // also recovers as two points, but the engine draws it as a path.
       line: polygons == null || contours!.length != 1 || contours.single.closed
           ? null
           : lineOfPolygons(polygons),
-      oval: contours == null ? null : ovalOfContours(contours),
+      oval: contours == null ? null : _rectOrNull(ovalOfContours(contours)),
       roundRect: contours == null ? null : roundRectOfContours(contours),
       hidesContours: hidesContours(path, contours),
     );
@@ -2876,7 +2893,7 @@ final class SceneCanvas implements ui.Canvas {
           r.tlRadiusY == r.brRadiusY) {
         drew = _drawTessellated(
           filledRoundRectStrip(
-            r.outerRect,
+            _rect2D(r.outerRect),
             r.tlRadiusX,
             r.tlRadiusY,
             _deviceScale,
@@ -3056,7 +3073,7 @@ final class SceneCanvas implements ui.Canvas {
       if (_top.emptyClip) return;
       final stroke = paint.style != ui.PaintingStyle.fill;
       // A circle when it can be, as the engine's DrawOval decides.
-      if (isSquareAsFloats(rect) &&
+      if (isSquareAsFloats(_rect2D(rect)) &&
           (!stroke || paint.strokeWidth < rect.width)) {
         return _asSourceCall(
           'drawOval',
@@ -3065,8 +3082,11 @@ final class SceneCanvas implements ui.Canvas {
         );
       }
       final drew = stroke
-          ? _strokeTessellated(ellipseContour(rect), paint)
-          : _drawTessellated(filledEllipseStrip(rect, _deviceScale), paint);
+          ? _strokeTessellated(ellipseContour(_rect2D(rect)), paint)
+          : _drawTessellated(
+              filledEllipseStrip(_rect2D(rect), _deviceScale),
+              paint,
+            );
       if (drew) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawOval(rect, paint));
@@ -3080,7 +3100,8 @@ final class SceneCanvas implements ui.Canvas {
         rect,
         paint,
         stroke: _strokeOf(paint),
-        (color) => _list.drawOval(rect, color, strokeWidth: _strokeOf(paint)),
+        (color) =>
+            _list.drawOval(_rect2D(rect), color, strokeWidth: _strokeOf(paint)),
       )) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawOval(rect, paint));
@@ -3184,7 +3205,12 @@ final class SceneCanvas implements ui.Canvas {
   ) {
     void source(ui.Canvas canvas) =>
         canvas.drawArc(rect, startAngle, sweepAngle, useCenter, paint);
-    final arc = CanvasArc.fromRadians(rect, startAngle, sweepAngle, useCenter);
+    final arc = CanvasArc.fromRadians(
+      _rect2D(rect),
+      startAngle,
+      sweepAngle,
+      useCenter,
+    );
     final stroke = paint.style == ui.PaintingStyle.stroke;
     final wide =
         stroke && paint.strokeWidth > math.max(rect.width, rect.height);
@@ -3210,7 +3236,7 @@ final class SceneCanvas implements ui.Canvas {
       } else if (wide) {
         final grown = rect.inflate(paint.strokeWidth * 0.5);
         strip = filledArcStrip(
-          CanvasArc(grown, arc.start, arc.sweep, true),
+          CanvasArc(_rect2D(grown), arc.start, arc.sweep, true),
           scale: scale,
         );
       } else if (!useCenter && arc.isCircle) {

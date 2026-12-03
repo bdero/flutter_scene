@@ -22,6 +22,8 @@ export 'package:scene_world_3d/src/canvas/canvas_layer.dart'
     show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
 export 'package:scene_world_3d/src/canvas/canvas_pick.dart'
     show CanvasHit, ScenePick2D;
+export 'package:scene_core/src/base/geometry.dart'
+    show Rect2D, Rgba, SamplingQuality, Size2D;
 export 'package:scene_world_3d/src/canvas/canvas_types.dart'
     show BlendMode2D, PathFillType2D, StrokeCap2D, StrokeJoin2D, TileMode2D;
 export 'package:scene_world_3d/src/canvas/canvas_renderer.dart'

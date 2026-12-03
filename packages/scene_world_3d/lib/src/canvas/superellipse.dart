@@ -12,6 +12,7 @@ import 'package:scene_world_3d/src/canvas/curve_recovery.dart' show PathVerb;
 import 'package:scene_world_3d/src/canvas/quad_records.dart'
     show CanvasShapeType;
 import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
+import 'package:scene_core/src/base/geometry.dart';
 
 // Corners with smaller radii are sharp (kEhCloseEnough).
 const double _closeEnough = 1e-3;

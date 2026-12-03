@@ -7,13 +7,14 @@ import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 // These follow the vertex counts and layouts of the engine's
 // impeller/entity/geometry/rect_geometry.cc, line_geometry.cc and
 // impeller/tessellator/tessellator.cc.
 
 void main() {
-  const rect = ui.Rect.fromLTWH(10, 20, 100, 50);
+  const rect = Rect2D.fromLTWH(10, 20, 100, 50);
 
   test('a stroked rect strip per join, hollow and filled', () {
     // Miter: a zig-zag around the ring, or the outer rect when filled.
@@ -92,7 +93,10 @@ void main() {
     expect(oval.verbs, List.filled(4, PathVerb.conic));
     expect(oval.points.sublist(0, 2), [10, 45]);
     final rrect = roundRectContour(
-      ui.RRect.fromRectAndRadius(rect, const ui.Radius.circular(5)),
+      ui.RRect.fromRectAndRadius(
+        ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom),
+        const ui.Radius.circular(5),
+      ),
     );
     expect(rrect.points.sublist(0, 2), [15, 20]);
     expect(rrect.verbs, [

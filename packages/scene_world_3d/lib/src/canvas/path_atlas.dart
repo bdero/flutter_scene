@@ -11,6 +11,7 @@ import 'package:scene_core/src/base/foundation.dart'
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/texture/page_upload.dart';
 import 'package:scene_world_3d/src/text/glyph_raster.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Pixels along each side of a path atlas page.
 const int kPathAtlasPageSize = 1024;
@@ -28,7 +29,7 @@ final class AtlasPath {
   final int x, y, width, height;
 
   /// The rect its pixels cover, in the path's coordinates.
-  final ui.Rect bounds;
+  final Rect2D bounds;
 }
 
 /// One page of rasterized paths: white, premultiplied by coverage.
@@ -201,7 +202,7 @@ final class PathAtlas {
       py,
       width,
       height,
-      ui.Rect.fromLTRB(x0 / scale, y0 / scale, x1 / scale, y1 / scale),
+      Rect2D.fromLTRB(x0 / scale, y0 / scale, x1 / scale, y1 / scale),
     );
   }
 

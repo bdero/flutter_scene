@@ -18,6 +18,7 @@ import 'package:scene_world_3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Pixels along each side of a coverage atlas page.
 const int kCoverageAtlasPageSize = 1024;
@@ -43,7 +44,7 @@ final class CoveragePath {
   final int x, y, width, height;
 
   /// The rect its pixels cover, in the path's coordinates.
-  final ui.Rect bounds;
+  final Rect2D bounds;
 
   /// Whether it fills even-odd rather than non-zero.
   final bool evenOdd;
@@ -190,7 +191,7 @@ final class CoverageAtlas {
       py,
       width,
       height,
-      ui.Rect.fromLTRB(x0 / scale, y0 / scale, x1 / scale, y1 / scale),
+      Rect2D.fromLTRB(x0 / scale, y0 / scale, x1 / scale, y1 / scale),
       evenOdd: evenOdd,
     );
   }

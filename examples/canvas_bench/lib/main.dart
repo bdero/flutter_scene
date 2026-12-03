@@ -59,6 +59,7 @@ import 'package:vector_graphics/vector_graphics.dart' show vg;
 import 'package:vector_math/vector_math.dart' show Vector3, Vector4;
 
 import 'svg_parity.dart';
+import 'package:flutter_scene/scene.dart' show Rect2D, RectToRect2D;
 
 const bool _stay = bool.fromEnvironment('CANVAS_BENCH_STAY');
 const String _counts = String.fromEnvironment(
@@ -347,8 +348,8 @@ void paintSprites(
           ..transform(m[0], m[1], m[4], m[5], m[12], m[13])
           ..drawTextureRect(
             atlas.texture,
-            _cellRect(sprites.cell[i]),
-            _spriteDst,
+            _cellRect(sprites.cell[i]).toRect2D(),
+            _spriteDst.toRect2D(),
             premultiplied: atlas.premultiplied,
           )
           ..restore();
@@ -754,19 +755,22 @@ Future<void> _parityChecks(Atlas atlas) async {
           ..transform(m[0], m[1], m[4], m[5], m[12], m[13])
           ..drawTextureRect(
             atlas.texture,
-            _cellRect(sprites.cell[i]),
-            _spriteDst,
+            _cellRect(sprites.cell[i]).toRect2D(),
+            _spriteDst.toRect2D(),
             premultiplied: atlas.premultiplied,
           )
           ..restore();
       }
       _list
-        ..drawRect(const Rect.fromLTWH(20, 20, 60, 30), const Color(0x80FFCC00))
+        ..drawRect(
+          const Rect2D.fromLTWH(20, 20, 60, 30),
+          const Color(0x80FFCC00),
+        )
         ..save()
-        ..clipRect(const Rect.fromLTWH(128, 128, 100, 100))
+        ..clipRect(const Rect2D.fromLTWH(128, 128, 100, 100))
         ..blendMode = BlendMode2D.plus
         ..drawRect(
-          const Rect.fromLTWH(100, 100, 200, 200),
+          const Rect2D.fromLTWH(100, 100, 200, 200),
           const Color(0xFF3060FF),
         )
         ..restore();
@@ -808,7 +812,7 @@ Future<void> _parityChecks(Atlas atlas) async {
         final g = gradient.toCanvasGradient();
         switch (shape) {
           case final Rect r:
-            _list.drawRect(r, color, gradient: g);
+            _list.drawRect(r.toRect2D(), color, gradient: g);
           case final RRect r:
             _list.drawRRect(r, color, gradient: g);
           case (final Offset c, final double radius):

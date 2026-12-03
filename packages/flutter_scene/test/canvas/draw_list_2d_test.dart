@@ -9,6 +9,8 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 List<double> _record(DrawList2D list, int index) => list.records.data
     .sublist(index * kQuadRecordFloats, (index + 1) * kQuadRecordFloats)
@@ -31,7 +33,7 @@ void main() {
   test('a rect writes one premultiplied solid record', () {
     final list = DrawList2D()
       ..drawRect(
-        const ui.Rect.fromLTWH(10, 20, 30, 40),
+        const Rect2D.fromLTWH(10, 20, 30, 40),
         const ui.Color.fromARGB(128, 255, 0, 0),
       );
     expect(list.length, 1);
@@ -50,10 +52,7 @@ void main() {
       ..translate(100, 50)
       ..rotate(math.pi / 2)
       ..scale(2)
-      ..drawRect(
-        const ui.Rect.fromLTWH(1, 0, 1, 1),
-        const ui.Color(0xFFFFFFFF),
-      );
+      ..drawRect(const Rect2D.fromLTWH(1, 0, 1, 1), const ui.Color(0xFFFFFFFF));
     // Canvas semantics: the point is scaled, then rotated, then translated.
     // (1, 0) scales to (2, 0), rotates a quarter turn (y down, clockwise on
     // screen) to (0, 2), then lands at (100, 52).
@@ -69,14 +68,11 @@ void main() {
       ..save()
       ..translate(5, 5)
       ..tint(const ui.Color(0x80FFFFFF))
-      ..clipRect(const ui.Rect.fromLTWH(0, 0, 10, 10))
+      ..clipRect(const Rect2D.fromLTWH(0, 0, 10, 10))
       ..blendMode = BlendMode2D.plus
-      ..drawRect(const ui.Rect.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
+      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
       ..restore()
-      ..drawRect(
-        const ui.Rect.fromLTWH(0, 0, 1, 1),
-        const ui.Color(0xFFFFFFFF),
-      );
+      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF));
     expect(list.saveCount, 1);
     expect(list.blendMode, BlendMode2D.srcOver);
     expect(list.runCount, 2);
@@ -102,10 +98,10 @@ void main() {
 
   test('nested clips intersect and rotated clips take the stencil', () {
     final list = DrawList2D();
-    expect(list.clipRect(const ui.Rect.fromLTRB(0, 0, 100, 100)), isTrue);
-    expect(list.clipRect(const ui.Rect.fromLTRB(50, -10, 200, 60)), isTrue);
+    expect(list.clipRect(const Rect2D.fromLTRB(0, 0, 100, 100)), isTrue);
+    expect(list.clipRect(const Rect2D.fromLTRB(50, -10, 200, 60)), isTrue);
     list.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      const Rect2D.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
     );
     final run = list.records.run(0);
@@ -116,15 +112,15 @@ void main() {
 
     final turned = DrawList2D()..rotate(0.3);
     expect(turned.isAxisAligned, isFalse);
-    expect(turned.clipRect(const ui.Rect.fromLTRB(0, 0, 10, 10)), isTrue);
+    expect(turned.clipRect(const Rect2D.fromLTRB(0, 0, 10, 10)), isTrue);
     expect(turned.records.needsStencil, isTrue);
 
     // A quarter turn keeps rects axis-aligned.
     list
       ..setTransform(0, 1, -1, 0, 0, 0)
-      ..clipRect(const ui.Rect.fromLTRB(0, 0, 10, 20));
+      ..clipRect(const Rect2D.fromLTRB(0, 0, 10, 20));
     list.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      const Rect2D.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
     );
     final rotated = list.records.run(1);
@@ -145,7 +141,7 @@ void main() {
     final list = DrawList2D();
     for (var i = 0; i < 100; i++) {
       list.drawRect(
-        ui.Rect.fromLTWH(i.toDouble(), 0, 1, 1),
+        Rect2D.fromLTWH(i.toDouble(), 0, 1, 1),
         ui.Color.fromARGB(255, i, 0, 0),
       );
     }
@@ -153,12 +149,12 @@ void main() {
     expect(list.runCount, 1);
     list.blendMode = BlendMode2D.plus;
     list.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      const Rect2D.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
     );
     list.blendMode = BlendMode2D.srcOver;
     list.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 1, 1),
+      const Rect2D.fromLTWH(0, 0, 1, 1),
       const ui.Color(0xFFFFFFFF),
     );
     expect(list.runCount, 3);
@@ -172,7 +168,7 @@ void main() {
     final list = DrawList2D(initialCapacity: 1);
     for (var i = 0; i < 10; i++) {
       list.drawRect(
-        const ui.Rect.fromLTWH(0, 0, 1, 1),
+        const Rect2D.fromLTWH(0, 0, 1, 1),
         const ui.Color(0xFFFFFFFF),
       );
     }
@@ -180,10 +176,7 @@ void main() {
     list
       ..translate(3, 3)
       ..reset()
-      ..drawRect(
-        const ui.Rect.fromLTWH(0, 0, 1, 1),
-        const ui.Color(0xFFFFFFFF),
-      );
+      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF));
     expect(identical(list.records.data, grown), isTrue);
     expect(list.length, 1);
     expect(_record(list, 0)[4], 0);
@@ -221,7 +214,7 @@ void main() {
 
   test('shapes write two-slot records with their parameters', () {
     final list = DrawList2D()
-      ..drawRect(const ui.Rect.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
+      ..drawRect(const Rect2D.fromLTWH(0, 0, 1, 1), const ui.Color(0xFFFFFFFF))
       ..translate(10, 20)
       ..drawCircle(
         const ui.Offset(1, 2),
@@ -278,7 +271,7 @@ void main() {
   test('a stroked rect bevels below a square-root-of-two miter limit', () {
     final list = DrawList2D()
       ..drawRect(
-        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        const Rect2D.fromLTWH(0, 0, 10, 10),
         const ui.Color(0xFFFFFFFF),
         strokeWidth: 2,
         miterLimit: 1.2,

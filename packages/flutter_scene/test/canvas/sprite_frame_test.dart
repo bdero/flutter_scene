@@ -8,6 +8,7 @@ import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_world_3d/src/canvas/sprite_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 typedef _Quad = (
   double,
@@ -22,7 +23,7 @@ typedef _Quad = (
 
 // The quads a sprite lays out, rounded to 1e-6.
 List<_Quad> _layout({
-  required ui.Rect region,
+  required Rect2D region,
   Size2D? sourceSize,
   ui.Offset offset = ui.Offset.zero,
   bool rotated = false,
@@ -57,7 +58,7 @@ List<_Quad> _layout({
 }
 
 void main() {
-  const region = ui.Rect.fromLTWH(10, 20, 30, 40);
+  const region = Rect2D.fromLTWH(10, 20, 30, 40);
 
   test('a whole region spans the quad, texel rows bottom up', () {
     expect(_layout(region: region, size: Vector2(0.3, 0.4)), [
@@ -96,7 +97,7 @@ void main() {
     // A 30 by 40 sprite stored turned as 40 by 30 texels.
     expect(
       _layout(
-        region: const ui.Rect.fromLTWH(0, 0, 40, 30),
+        region: const Rect2D.fromLTWH(0, 0, 40, 30),
         rotated: true,
         size: Vector2(0.3, 0.4),
       ),
@@ -105,7 +106,7 @@ void main() {
   });
 
   group('slicing', () {
-    const square = ui.Rect.fromLTWH(0, 0, 30, 30);
+    const square = Rect2D.fromLTWH(0, 0, 30, 30);
     const border = EdgeInsets.all(10);
 
     test('keeps the border at its pixel size', () {
@@ -161,7 +162,7 @@ void main() {
         size: Vector2(1.0, 0.5),
       );
       final trimmed = _layout(
-        region: const ui.Rect.fromLTWH(5, 0, 25, 30),
+        region: const Rect2D.fromLTWH(5, 0, 25, 30),
         sourceSize: const Size2D(30, 30),
         offset: const ui.Offset(5, 0),
         border: border,
@@ -244,7 +245,7 @@ void main() {
       'pivot': {'x': 0.25, 'y': 0.75},
     });
     // Stored turned, so the region swaps the frame's size.
-    expect(trimmed.region, const ui.Rect.fromLTWH(2, 4, 40, 30));
+    expect(trimmed.region, const Rect2D.fromLTWH(2, 4, 40, 30));
     expect(trimmed.rotated, isTrue);
     expect(trimmed.sourceSize, const Size2D(50, 60));
     expect(trimmed.offset, const ui.Offset(5, 8));
@@ -262,7 +263,7 @@ void main() {
   group('texel under a point', () {
     ui.Offset? texel(
       Vector2 point, {
-      required ui.Rect region,
+      required Rect2D region,
       Size2D? sourceSize,
       ui.Offset offset = ui.Offset.zero,
       bool rotated = false,
@@ -322,7 +323,7 @@ void main() {
       // by 30: source (0, 0) is stored at (39, 0).
       final t = texel(
         Vector2(-0.149, 0.199),
-        region: const ui.Rect.fromLTWH(0, 0, 40, 30),
+        region: const Rect2D.fromLTWH(0, 0, 40, 30),
         rotated: true,
         size: Vector2(0.3, 0.4),
       )!;
@@ -335,7 +336,7 @@ void main() {
       // 10 pixel border, halfway across it.
       final t = texel(
         Vector2(-0.45, 0),
-        region: const ui.Rect.fromLTWH(0, 0, 30, 30),
+        region: const Rect2D.fromLTWH(0, 0, 30, 30),
         border: const EdgeInsets.all(10),
         drawMode: SpriteDrawMode.sliced,
         size: Vector2(1, 0.5),

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:scene_world_3d/src/canvas/path_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 void main() {
   Float64List rect(double l, double t, double r, double b) =>
@@ -20,7 +21,7 @@ void main() {
       evenOdd: false,
     )!;
     // A pixel of margin around whole pixels: 9 to 22 across, 3 to 9 down.
-    expect(entry.bounds, const ui.Rect.fromLTRB(9, 3, 22, 9));
+    expect(entry.bounds, const Rect2D.fromLTRB(9, 3, 22, 9));
     int at(double x, double y) => entry.page.coverageAt(
       entry.x + (x - entry.bounds.left).toInt(),
       entry.y + (y - entry.bounds.top).toInt(),

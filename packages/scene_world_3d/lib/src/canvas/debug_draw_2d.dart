@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Immediate-mode 2D debug drawing, the 2D side of the 3D `DebugDraw`.
 ///
@@ -63,7 +64,7 @@ abstract final class DebugDraw2D {
     ui.Color color = const ui.Color(0xFFFFFFFF),
     bool filled = false,
   }) => list.drawRect(
-    ui.Rect.fromLTRB(
+    Rect2D.fromLTRB(
       math.min(min.x, max.x),
       math.min(min.y, max.y),
       math.max(min.x, max.x),

@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart'
     show isSquareAsFloats, quadrantDivisions;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 // Lines shorter than this have no direction (kEhCloseEnough).
 const double _closeEnough = 1e-3;
@@ -37,7 +38,7 @@ const double _sqrt2Over2 = 0.7071067811865476;
 /// The strip filling the oval in [rect] (Tessellator::FilledEllipse): a
 /// filled circle when the rect is square, else both halves of the ellipse
 /// zig-zagged, divided for its size in device pixels at [scale].
-Float64List filledEllipseStrip(ui.Rect rect, double scale) {
+Float64List filledEllipseStrip(Rect2D rect, double scale) {
   final cx = (rect.left + rect.right) / 2, cy = (rect.top + rect.bottom) / 2;
   final rx = rect.width * 0.5, ry = rect.height * 0.5;
   if (isSquareAsFloats(rect)) return filledCircleStrip(cx, cy, rx, scale);
@@ -114,7 +115,7 @@ Float64List strokedCircleStrip(
 /// every corner (Tessellator::FilledRoundRect), or its oval when the radii
 /// fill it both ways.
 Float64List filledRoundRectStrip(
-  ui.Rect rect,
+  Rect2D rect,
   double rx,
   double ry,
   double scale,
@@ -141,7 +142,7 @@ Float64List filledRoundRectStrip(
 /// The strip stroking [rect]'s outline [halfWidth] to each side with
 /// [join] (StrokeRectGeometry), divided for round joins at [scale].
 Float64List strokedRectStrip(
-  ui.Rect rect,
+  Rect2D rect,
   double halfWidth,
   StrokeJoin2D join,
   double scale,
@@ -301,7 +302,7 @@ Float64List lineStrip(
 
 /// The closed contour of the oval in [rect] as Flutter's canvas builds it
 /// (EllipsePathSource): four conics from the left middle, clockwise.
-PathContour ellipseContour(ui.Rect rect) {
+PathContour ellipseContour(Rect2D rect) {
   final l = rect.left, t = rect.top, r = rect.right, b = rect.bottom;
   final cx = (l + r) / 2, cy = (t + b) / 2;
   return PathContour(

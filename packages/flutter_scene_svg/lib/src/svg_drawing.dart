@@ -85,7 +85,7 @@ final class SvgDrawing {
     final saved = list.saveCount;
     list.save();
     if (clipToViewBox) {
-      list.clipRect(ui.Rect.fromLTWH(0, 0, _decoded.width, _decoded.height));
+      list.clipRect(Rect2D.fromLTWH(0, 0, _decoded.width, _decoded.height));
     }
     _replay(list, _decoded.commands);
     list.restoreToCount(saved);
@@ -126,7 +126,7 @@ final class SvgDrawing {
           if (transform != null) _transform(list, transform);
           list.drawTextureRect(
             texture,
-            ui.Rect.fromLTWH(
+            Rect2D.fromLTWH(
               0,
               0,
               texture.width.toDouble(),
@@ -220,12 +220,12 @@ final class SvgDrawing {
     _transform(list, m);
     // The image Flutter's SVG rendering repeats covers the tile's first
     // period, drawn clipped to the pattern's rect.
-    final tile = ui.Rect.fromLTWH(
+    final tile = Rect2D.fromLTWH(
       pattern.x,
       pattern.y,
       w,
       h,
-    ).intersect(ui.Rect.fromLTWH(0, 0, w, h));
+    ).intersect(Rect2D.fromLTWH(0, 0, w, h));
     for (var j = j0; j < j1; j++) {
       for (var i = i0; i < i1; i++) {
         list
@@ -315,7 +315,7 @@ final class _DrawImage extends _Command {
   const _DrawImage(this.image, this.rect, this.transform);
 
   final int image;
-  final ui.Rect rect;
+  final Rect2D rect;
   final Float64List? transform;
 }
 
@@ -566,6 +566,6 @@ final class _Decoded implements VectorGraphicsCodecListener {
     double height,
     Float64List? transform,
   ) => _commands.add(
-    _DrawImage(imageId, ui.Rect.fromLTWH(x, y, width, height), transform),
+    _DrawImage(imageId, Rect2D.fromLTWH(x, y, width, height), transform),
   );
 }

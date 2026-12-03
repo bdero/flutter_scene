@@ -10,6 +10,8 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 const _color = ui.Color(0xFF3080F0);
 const _red = ui.Color(0xFFFF0000);
@@ -76,7 +78,7 @@ void main() {
       final contour = path.contours.single;
       expect(contour.verbs, [PathVerb.quad, PathVerb.conic, PathVerb.cubic]);
       expect(contour.weights, [0.5]);
-      expect(path.getBounds(), const ui.Rect.fromLTRB(0, -5, 35, 10));
+      expect(path.getBounds(), const Rect2D.fromLTRB(0, -5, 35, 10));
     });
 
     test('bumps its version on every change', () {
@@ -316,9 +318,9 @@ void main() {
       final list = DrawList2D()
         ..save()
         ..clipCanvasPath(_square(0, 0, 10))
-        ..drawRect(const ui.Rect.fromLTWH(0, 0, 20, 20), _color)
+        ..drawRect(const Rect2D.fromLTWH(0, 0, 20, 20), _color)
         ..restore()
-        ..drawRect(const ui.Rect.fromLTWH(0, 0, 20, 20), _color);
+        ..drawRect(const Rect2D.fromLTWH(0, 0, 20, 20), _color);
       final records = list.records;
       expect(records.needsStencil, isTrue);
       final runs = [for (var r = 0; r < records.runCount; r++) records.run(r)];
@@ -334,7 +336,7 @@ void main() {
         ..save()
         ..clipCanvasPath(_square(0, 0, 10))
         ..clipCanvasPath(_square(5, 5, 10))
-        ..drawRect(const ui.Rect.fromLTWH(0, 0, 20, 20), _color)
+        ..drawRect(const Rect2D.fromLTWH(0, 0, 20, 20), _color)
         ..restore();
       final records = list.records;
       final runs = [for (var r = 0; r < records.runCount; r++) records.run(r)];
@@ -347,7 +349,7 @@ void main() {
     test('a turned rect clip goes through the stencil', () {
       final list = DrawList2D()
         ..rotate(0.3)
-        ..clipRect(const ui.Rect.fromLTWH(0, 0, 10, 10));
+        ..clipRect(const Rect2D.fromLTWH(0, 0, 10, 10));
       expect(list.records.needsStencil, isTrue);
     });
   });
@@ -356,7 +358,7 @@ void main() {
     test('stand in unlayered, faded, until the shaders load', () {
       final list = DrawList2D()
         ..saveLayer(opacity: 0.5)
-        ..drawRect(const ui.Rect.fromLTWH(0, 0, 10, 10), _color)
+        ..drawRect(const Rect2D.fromLTWH(0, 0, 10, 10), _color)
         ..restore();
       expect(list.provisional, isTrue);
       expect(list.length, 1);
@@ -369,7 +371,7 @@ void main() {
     test('a mask has nothing to stand in for it', () {
       final list = DrawList2D()
         ..saveLayer(blendMode: BlendMode2D.dstIn, alphaFromLuminance: true)
-        ..drawRect(const ui.Rect.fromLTWH(0, 0, 10, 10), _color)
+        ..drawRect(const Rect2D.fromLTWH(0, 0, 10, 10), _color)
         ..restore();
       expect(list.length, 0);
     });

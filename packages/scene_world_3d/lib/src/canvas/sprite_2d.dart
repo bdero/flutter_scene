@@ -48,7 +48,7 @@ final class SpriteFrame {
   final gpu.Texture texture;
 
   /// The texels the sprite occupies as stored, top-left origin.
-  final ui.Rect region;
+  final Rect2D region;
 
   /// The sprite's untrimmed size in pixels.
   final Size2D sourceSize;
@@ -109,7 +109,7 @@ class Sprite2D extends CanvasDrawable {
   /// origin), or all of it.
   Sprite2D(
     this.texture, {
-    ui.Rect? region,
+    Rect2D? region,
     Vector2? pivot,
     this.size,
     this.pixelsPerUnit,
@@ -123,7 +123,7 @@ class Sprite2D extends CanvasDrawable {
     EdgeInsets border = EdgeInsets.zero,
   }) : region =
            region ??
-           ui.Rect.fromLTWH(
+           Rect2D.fromLTWH(
              0,
              0,
              texture.width.toDouble(),
@@ -157,7 +157,7 @@ class Sprite2D extends CanvasDrawable {
   gpu.Texture texture;
 
   /// The texels shown, top-left origin.
-  ui.Rect region;
+  Rect2D region;
 
   /// The atlas frame shown, or null for [region] of [texture] as is.
   ///
@@ -399,7 +399,7 @@ class Sprite2D extends CanvasDrawable {
 /// clockwise; the texels follow that order.
 @internal
 void layoutSpriteQuads({
-  required ui.Rect region,
+  required Rect2D region,
   required Size2D sourceSize,
   required ui.Offset offset,
   required bool rotated,
@@ -580,7 +580,7 @@ void layoutSpriteQuads({
 @internal
 ui.Offset? spriteTexelAt(
   Vector2 localPosition, {
-  required ui.Rect region,
+  required Rect2D region,
   required Size2D sourceSize,
   required ui.Offset offset,
   required bool rotated,

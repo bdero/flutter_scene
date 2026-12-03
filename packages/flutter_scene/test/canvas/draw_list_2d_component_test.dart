@@ -21,7 +21,7 @@ void main() {
   test('appended records map through the transform and modulate', () {
     final list = DrawList2D()
       ..drawRect(
-        const ui.Rect.fromLTWH(10, 20, 30, 40),
+        const Rect2D.fromLTWH(10, 20, 30, 40),
         const ui.Color(0xFF336699),
       )
       ..drawCircle(const ui.Offset(5, 6), 2, const ui.Color(0x80FF0000))
@@ -116,7 +116,7 @@ void main() {
     test('draws in pixels with y down at its node', () {
       final component = DrawList2DComponent(
         onDraw: (list) => list.drawRect(
-          const ui.Rect.fromLTWH(0, 0, 50, 100),
+          const Rect2D.fromLTWH(0, 0, 50, 100),
           const ui.Color(0xFFFFFFFF),
         ),
       );
@@ -140,7 +140,7 @@ void main() {
         onDraw: (list) {
           draws++;
           list.drawRect(
-            const ui.Rect.fromLTWH(0, 0, 10, 10),
+            const Rect2D.fromLTWH(0, 0, 10, 10),
             const ui.Color(0xFFFFFFFF),
           );
         },

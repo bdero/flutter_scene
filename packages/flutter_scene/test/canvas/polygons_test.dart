@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 Float64List _xy(List<double> values) => Float64List.fromList(values);
 
@@ -236,9 +237,9 @@ void main() {
 
   group('rectOfPolygons', () {
     test('finds rects traced in either winding, and only rects', () {
-      ui.Rect? rectOf(ui.Path path) => rectOfPolygons(polygonsOfPath(path)!);
-      const expected = ui.Rect.fromLTRB(180.3, 108.6, 230.7, 124.2);
-      void expectRect(ui.Rect? actual) {
+      Rect2D? rectOf(ui.Path path) => rectOfPolygons(polygonsOfPath(path)!);
+      const expected = Rect2D.fromLTRB(180.3, 108.6, 230.7, 124.2);
+      void expectRect(Rect2D? actual) {
         expect(actual, isNotNull);
         expect(actual!.left, closeTo(expected.left, 1e-3));
         expect(actual.top, closeTo(expected.top, 1e-3));
@@ -266,7 +267,18 @@ void main() {
           ], true),
         ),
       );
-      expectRect(rectOf(ui.Path()..addRect(expected)));
+      expectRect(
+        rectOf(
+          ui.Path()..addRect(
+            ui.Rect.fromLTRB(
+              expected.left,
+              expected.top,
+              expected.right,
+              expected.bottom,
+            ),
+          ),
+        ),
+      );
       // Collinear points along an edge merge away.
       expectRect(
         rectOf(

@@ -48,6 +48,9 @@ import 'package:scene_world_3d/src/text/glyph_raster.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:scene_text/scene_text.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:flutter_scene/scene.dart' show RectToRect2D;
 
 final DrawList2D _list = DrawList2D();
 final CanvasRenderer _renderer = CanvasRenderer();
@@ -777,7 +780,11 @@ Future<Uint8List> _renderTarget(
     renderer.beginFrame();
     // ignore: invalid_use_of_internal_member
     // ignore: invalid_use_of_internal_member
-    final segment = renderer.renderSegment(_list.records, area, pixelRatio: 1);
+    final segment = renderer.renderSegment(
+      _list.records,
+      area.toRect2D(),
+      pixelRatio: 1,
+    );
     // ignore: invalid_use_of_internal_member
     renderer.endFrame();
     final data = await segment!.image.toByteData(

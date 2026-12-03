@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// A path built from its commands, which [DrawList2D] fills, strokes and
 /// clips by as given, with no reading back of a `dart:ui` [ui.Path]'s
@@ -129,9 +130,9 @@ final class CanvasPath {
     _changed();
   }
 
-  /// The bounds of every point, control points included, or [ui.Rect.zero]
+  /// The bounds of every point, control points included, or [Rect2D.zero]
   /// for an empty path.
-  ui.Rect getBounds() {
+  Rect2D getBounds() {
     var left = double.infinity, top = double.infinity;
     var right = double.negativeInfinity, bottom = double.negativeInfinity;
     for (final c in contours) {
@@ -144,8 +145,8 @@ final class CanvasPath {
       }
     }
     return left > right
-        ? ui.Rect.zero
-        : ui.Rect.fromLTRB(left, top, right, bottom);
+        ? Rect2D.zero
+        : Rect2D.fromLTRB(left, top, right, bottom);
   }
 
   /// The same path as a `dart:ui` [ui.Path].

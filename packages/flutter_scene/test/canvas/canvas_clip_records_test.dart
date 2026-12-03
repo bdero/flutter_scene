@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 void main() {
   final square = Float64List.fromList([0, 0, 10, 0, 0, 10, 10, 10]);
@@ -12,7 +14,7 @@ void main() {
     final list = DrawList2D();
     final records = list.records;
     list.drawRect(
-      const ui.Rect.fromLTWH(0, 0, 4, 4),
+      const Rect2D.fromLTWH(0, 0, 4, 4),
       const ui.Color(0xFFFF0000),
     );
     expect(records.needsStencil, isFalse);
@@ -25,11 +27,8 @@ void main() {
       ..clipLevel = 1
       ..clipWrite = 0;
     list
-      ..drawRect(const ui.Rect.fromLTWH(1, 1, 4, 4), const ui.Color(0xFF00FF00))
-      ..drawRect(
-        const ui.Rect.fromLTWH(2, 2, 4, 4),
-        const ui.Color(0xFF0000FF),
-      );
+      ..drawRect(const Rect2D.fromLTWH(1, 1, 4, 4), const ui.Color(0xFF00FF00))
+      ..drawRect(const Rect2D.fromLTWH(2, 2, 4, 4), const ui.Color(0xFF0000FF));
     expect(records.needsStencil, isTrue);
     expect(records.runCount, 3);
     final runs = [for (var i = 0; i < records.runCount; i++) records.run(i)];

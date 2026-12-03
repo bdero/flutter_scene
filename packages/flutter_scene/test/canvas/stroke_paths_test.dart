@@ -7,6 +7,8 @@ import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 // These mirror the stroke vertex tests in the engine's
 // impeller/entity/geometry/geometry_unittests.cc, so the strip matches
@@ -387,7 +389,7 @@ void main() {
   group('arcs', () {
     test('a negative sweep starts at its far end, a long one wraps', () {
       final back = CanvasArc(
-        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        const Rect2D.fromLTWH(0, 0, 10, 10),
         30,
         -50,
         false,
@@ -395,7 +397,7 @@ void main() {
       expect(back.start, -20);
       expect(back.sweep, 50);
       final long = CanvasArc(
-        const ui.Rect.fromLTWH(0, 0, 10, 10),
+        const Rect2D.fromLTWH(0, 0, 10, 10),
         0,
         800,
         false,
@@ -405,16 +407,16 @@ void main() {
     });
 
     test('circles are decided in floats', () {
-      expect(isSquareAsFloats(const ui.Rect.fromLTWH(0, 0, 36, 36)), isTrue);
+      expect(isSquareAsFloats(const Rect2D.fromLTWH(0, 0, 36, 36)), isTrue);
       // Square in doubles, not once narrowed to floats.
-      final r = ui.Rect.fromLTWH(130.6, 132.4, 46.3, 46.3);
+      final r = Rect2D.fromLTWH(130.6, 132.4, 46.3, 46.3);
       expect(r.width == r.height, isTrue);
       expect(isSquareAsFloats(r), isFalse);
     });
 
     test('a filled sector fans from the center', () {
       final arc = CanvasArc(
-        const ui.Rect.fromLTWH(-10, -10, 20, 20),
+        const Rect2D.fromLTWH(-10, -10, 20, 20),
         0,
         90,
         true,
@@ -435,7 +437,7 @@ void main() {
 
     test('a butt-capped stroke runs between its inner and outer radii', () {
       final arc = CanvasArc(
-        const ui.Rect.fromLTWH(-10, -10, 20, 20),
+        const Rect2D.fromLTWH(-10, -10, 20, 20),
         0,
         180,
         false,
@@ -460,7 +462,7 @@ void main() {
     });
 
     test('caps overlap only past half a turn when they meet', () {
-      final rect = const ui.Rect.fromLTWH(0, 0, 40, 40);
+      final rect = const Rect2D.fromLTWH(0, 0, 40, 40);
       expect(
         arcCapsOverlap(CanvasArc(rect, 0, 340, false), 12, StrokeCap2D.round),
         isTrue,
@@ -477,7 +479,7 @@ void main() {
 
     test('an oval stroke closed through its center has the center in it', () {
       final arc = CanvasArc(
-        const ui.Rect.fromLTWH(-20, -10, 40, 20),
+        const Rect2D.fromLTWH(-20, -10, 40, 20),
         0,
         120,
         true,

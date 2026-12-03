@@ -25,6 +25,7 @@ import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// An immediate-mode 2D draw list: textured and solid quads with a transform
 /// stack, a tint, a blend mode and rectangular clips.
@@ -352,7 +353,7 @@ final class DrawList2D {
   // TODO(canvas-layer-resolution): render a layer at the scale it is drawn
   // at, which a zooming camera or a world layer changes after recording.
   void saveLayer({
-    ui.Rect? bounds,
+    Rect2D? bounds,
     double opacity = 1,
     BlendMode2D blendMode = BlendMode2D.srcOver,
     bool alphaFromLuminance = false,
@@ -364,7 +365,7 @@ final class DrawList2D {
         'is not expressible with fixed-function blending',
       );
     }
-    ui.Rect? layerBounds;
+    Rect2D? layerBounds;
     if (bounds != null) {
       final s = _stack;
       final o = _o;
@@ -384,7 +385,7 @@ final class DrawList2D {
         top = math.min(top, ly);
         bottom = math.max(bottom, ly);
       }
-      layerBounds = ui.Rect.fromLTRB(left, top, right, bottom);
+      layerBounds = Rect2D.fromLTRB(left, top, right, bottom);
     }
     save();
     final list = _spareLists.isEmpty
@@ -427,7 +428,7 @@ final class DrawList2D {
     final limits = [
       if (layer.bounds != null) layer.bounds!,
       if (s[o + 6] <= s[o + 8])
-        ui.Rect.fromLTRB(s[o + 6], s[o + 7], s[o + 8], s[o + 9]),
+        Rect2D.fromLTRB(s[o + 6], s[o + 7], s[o + 8], s[o + 9]),
     ];
     for (final r in limits) {
       left = math.max(left, r.left);
@@ -675,7 +676,7 @@ final class DrawList2D {
   /// or under a rotation or skew through the stencil as [clipCanvasPath]
   /// clips. Returns false and leaves the clip unchanged only when it would
   /// take the stencil and the rect has no area.
-  bool clipRect(ui.Rect rect) {
+  bool clipRect(Rect2D rect) {
     if (!isAxisAligned) {
       return clipCanvasPath(
         CanvasPath()
@@ -723,7 +724,7 @@ final class DrawList2D {
   /// fills it in place of [color], whose alpha it keeps as its opacity, and
   /// makes it an analytic shape.
   void drawRect(
-    ui.Rect rect,
+    Rect2D rect,
     ui.Color color, {
     bool antiAlias = false,
     double? strokeWidth,
@@ -734,8 +735,8 @@ final class DrawList2D {
     if (antiAlias || strokeWidth != null || gradient != null) {
       _shape(
         type: CanvasShapeType.rect,
-        centerX: rect.center.dx,
-        centerY: rect.center.dy,
+        centerX: rect.center.x,
+        centerY: rect.center.y,
         halfWidth: rect.width / 2,
         halfHeight: rect.height / 2,
         strokeWidth: strokeWidth,
@@ -816,7 +817,7 @@ final class DrawList2D {
   /// given, with antialiased edges matching Flutter's canvas, in [gradient]
   /// when given (see [drawRect]).
   void drawOval(
-    ui.Rect rect,
+    Rect2D rect,
     ui.Color color, {
     double? strokeWidth,
     CanvasGradient? gradient,
@@ -825,7 +826,7 @@ final class DrawList2D {
     if (isSquareAsFloats(rect) &&
         (strokeWidth == null || strokeWidth < rect.width)) {
       drawCircle(
-        rect.center,
+        ui.Offset(rect.center.x, rect.center.y),
         rect.width / 2,
         color,
         strokeWidth: strokeWidth,
@@ -835,8 +836,8 @@ final class DrawList2D {
     }
     _shape(
       type: CanvasShapeType.oval,
-      centerX: rect.center.dx,
-      centerY: rect.center.dy,
+      centerX: rect.center.x,
+      centerY: rect.center.y,
       halfWidth: rect.width / 2,
       halfHeight: rect.height / 2,
       strokeWidth: strokeWidth,
@@ -1546,7 +1547,7 @@ final class DrawList2D {
         : null;
     final gpu.Texture texture;
     final int x, y, w, h;
-    final ui.Rect b;
+    final Rect2D b;
     var flags = 0;
     if (gpuEntry != null) {
       texture = gpuEntry.page.texture;
@@ -2049,7 +2050,7 @@ final class DrawList2D {
       final t = math.max(thickness * s, minimum);
       final y0 = y + run.baseline - top * s;
       drawRect(
-        ui.Rect.fromLTRB(x + run.left, y0, x + run.right, y0 + t),
+        Rect2D.fromLTRB(x + run.left, y0, x + run.right, y0 + t),
         color,
         antiAlias: true,
       );
@@ -2127,8 +2128,8 @@ final class DrawList2D {
 
   void drawTextureRect(
     gpu.Texture texture,
-    ui.Rect src,
-    ui.Rect dst, {
+    Rect2D src,
+    Rect2D dst, {
     ui.Color color = const ui.Color(0xFFFFFFFF),
     bool premultiplied = false,
     CanvasFilter filter = CanvasFilter.linear,
@@ -2471,7 +2472,7 @@ final class _DrawnPath {
   bool hidesContours = false;
 
   // The rect the contours trace and whether it closes, or the line.
-  late final (ui.Rect?, bool, (ui.Offset, ui.Offset)?) simpleShape = () {
+  late final (Rect2D?, bool, (ui.Offset, ui.Offset)?) simpleShape = () {
     final c = contours;
     if (c == null || c.length != 1 || !c.single.isPolygon) {
       return (null, false, null);
@@ -2531,7 +2532,7 @@ final class _Layer {
 
   final int depth;
   final QuadRecordList records;
-  final ui.Rect? bounds;
+  final Rect2D? bounds;
   final double opacity;
   final BlendMode2D blendMode;
   final bool alphaFromLuminance;

@@ -2385,7 +2385,7 @@ void main() {
         Node2D()..addComponent(
           DrawList2DComponent(
             onDraw: (list) => list.drawRect(
-              const ui.Rect.fromLTWH(-50, -20, 100, 40),
+              const Rect2D.fromLTWH(-50, -20, 100, 40),
               orange,
               antiAlias: true,
             ),
@@ -2534,7 +2534,7 @@ void main() {
             DrawList2DComponent(
               pixelsPerUnit: 100,
               onDraw: (list) => list.drawRect(
-                const ui.Rect.fromLTWH(-80, -30, 160, 60),
+                const Rect2D.fromLTWH(-80, -30, 160, 60),
                 orange,
                 antiAlias: true,
               ),
@@ -2652,14 +2652,14 @@ void main() {
     ]);
     final turnedFrame = SpriteFrame(
       turned,
-      region: const ui.Rect.fromLTWH(0, 0, 3, 2),
+      region: const Rect2D.fromLTWH(0, 0, 3, 2),
       rotated: true,
     );
     // A 4 by 4 sprite whose only opaque texels, a 2 by 2 block (orange over
     // green), were trimmed from its top right.
     final trimmedFrame = SpriteFrame(
       texture(2, [orange, orange, green, green]),
-      region: const ui.Rect.fromLTWH(0, 0, 2, 2),
+      region: const Rect2D.fromLTWH(0, 0, 2, 2),
       sourceSize: const Size2D(4, 4),
       offset: const ui.Offset(2, 0),
     );
@@ -2729,7 +2729,7 @@ void main() {
           onDraw: (list) => list
             ..drawCircle(const ui.Offset(20, 20), 16, const Color(0xFF28C8DC))
             ..drawRect(
-              const ui.Rect.fromLTWH(50, 0, 40, 20),
+              const Rect2D.fromLTWH(50, 0, 40, 20),
               const Color(0xFFE6D228),
             ),
         ),
@@ -2934,7 +2934,7 @@ void main() {
         -0.9,
         DrawList2DComponent(
           onDraw: (list) => list.drawRect(
-            const ui.Rect.fromLTWH(-40, -40, 80, 80),
+            const Rect2D.fromLTWH(-40, -40, 80, 80),
             scene,
             antiAlias: true,
           ),
@@ -3247,9 +3247,9 @@ void main() {
               pixelsPerUnit: 100,
               onDraw: (list) => list
                 ..save()
-                ..clipRect(const ui.Rect.fromLTWH(-40, -40, 40, 80))
+                ..clipRect(const Rect2D.fromLTWH(-40, -40, 40, 80))
                 ..drawRect(
-                  const ui.Rect.fromLTWH(-40, -40, 80, 80),
+                  const Rect2D.fromLTWH(-40, -40, 80, 80),
                   const Color(0xFFE6963C),
                 )
                 ..restore(),
@@ -3387,7 +3387,7 @@ void main() {
             drawn(
               -1.5,
               (list) => list.drawRect(
-                const ui.Rect.fromLTWH(-50, -50, 100, 100),
+                const Rect2D.fromLTWH(-50, -50, 100, 100),
                 tint,
               ),
             ),
@@ -3795,24 +3795,24 @@ void main() {
       list
         ..save()
         ..clipCanvasPath(circle(60, -60, 40))
-        ..drawRect(const Rect.fromLTRB(10, -110, 110, -10), red)
+        ..drawRect(const Rect2D.fromLTRB(10, -110, 110, -10), red)
         ..restore();
       // Bottom left: overlapping green squares at half opacity as a group.
       list
         ..saveLayer(opacity: 0.5)
-        ..drawRect(const Rect.fromLTRB(-110, 10, -40, 80), green)
-        ..drawRect(const Rect.fromLTRB(-80, 40, -10, 110), green)
+        ..drawRect(const Rect2D.fromLTRB(-110, 10, -40, 80), green)
+        ..drawRect(const Rect2D.fromLTRB(-80, 40, -10, 110), green)
         ..restore();
       // Bottom right: blue masked by black on the left, white on the right.
       list
         ..saveLayer()
-        ..drawRect(const Rect.fromLTRB(10, 10, 110, 110), blue)
+        ..drawRect(const Rect2D.fromLTRB(10, 10, 110, 110), blue)
         ..saveLayer(blendMode: BlendMode2D.dstIn, alphaFromLuminance: true)
         ..drawRect(
-          const Rect.fromLTRB(10, 10, 60, 110),
+          const Rect2D.fromLTRB(10, 10, 60, 110),
           const Color(0xFF000000),
         )
-        ..drawRect(const Rect.fromLTRB(60, 10, 110, 110), white)
+        ..drawRect(const Rect2D.fromLTRB(60, 10, 110, 110), white)
         ..restore()
         ..restore();
     }

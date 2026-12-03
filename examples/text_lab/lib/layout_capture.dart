@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_text/scene_text.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 // Production layout drawn through Scene text's lanes (left) beside Flutter's
 // paragraph from the same fonts (right): justified text with soft hyphens,
@@ -164,14 +166,14 @@ Future<void> captureLayout(String dir) async {
       const x = 20.0;
       final top = tops[i];
       _list.drawRect(
-        Rect.fromLTWH(x, top, _width, l.height),
+        Rect2D.fromLTWH(x, top, _width, l.height),
         const Color(0xff1c2030),
       );
       final selection = s.selection;
       if (selection != null) {
         for (final box in l.selectionBoxes(selection.$1, selection.$2)) {
           _list.drawRect(
-            Rect.fromLTRB(
+            Rect2D.fromLTRB(
               x + box.left,
               top + box.top,
               x + box.right,
@@ -183,7 +185,7 @@ Future<void> captureLayout(String dir) async {
       }
       for (final box in l.placeholders) {
         _list.drawRect(
-          Rect.fromLTRB(
+          Rect2D.fromLTRB(
             x + box.left,
             top + box.top,
             x + box.right,
@@ -196,7 +198,7 @@ Future<void> captureLayout(String dir) async {
       for (final p in s.carets) {
         final c = l.caretAt(p);
         _list.drawRect(
-          Rect.fromLTRB(
+          Rect2D.fromLTRB(
             x + c.x - 0.75,
             top + c.top,
             x + c.x + 0.75,
@@ -207,7 +209,7 @@ Future<void> captureLayout(String dir) async {
         // A tick on the side of the character the caret attaches to.
         final dx = c.rightToLeft ? -4.0 : 0.0;
         _list.drawRect(
-          Rect.fromLTWH(x + c.x + dx, top + c.top, 4, 1.5),
+          Rect2D.fromLTWH(x + c.x + dx, top + c.top, 4, 1.5),
           _caret,
         );
       }

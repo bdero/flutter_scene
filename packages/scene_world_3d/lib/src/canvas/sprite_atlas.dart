@@ -74,7 +74,7 @@ final class SpriteAtlas {
 /// [SpriteAtlas.fromJson]).
 @visibleForTesting
 ({
-  ui.Rect region,
+  Rect2D region,
   Size2D sourceSize,
   ui.Offset offset,
   bool rotated,
@@ -88,7 +88,7 @@ readSpriteFrameJson(Map data) {
   final rotated = data['rotated'] == true;
   final w = read(rect, 'w'), h = read(rect, 'h');
   // A rotated frame's rect gives the sprite's size; it is stored turned.
-  final region = ui.Rect.fromLTWH(
+  final region = Rect2D.fromLTWH(
     read(rect, 'x'),
     read(rect, 'y'),
     rotated ? h : w,

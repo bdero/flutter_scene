@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'curve_recovery.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 export 'curve_recovery.dart' show PathVerb;
 
@@ -57,7 +58,7 @@ final class PathContour {
 List<PathContour>? contoursOfPath(
   ui.Path path, {
   Iterable<ui.PathMetric>? metrics,
-  ui.Rect? bounds,
+  Rect2D? bounds,
   Stopwatch? watch,
   int maxMicros = 0,
 }) {
@@ -96,12 +97,9 @@ bool hidesContours(ui.Path path, List<PathContour>? contours) {
 final class PathRecovery {
   /// Starts recovering [path]. A caller that already measured it passes
   /// its [metrics] and [bounds].
-  PathRecovery(
-    ui.Path path, {
-    Iterable<ui.PathMetric>? metrics,
-    ui.Rect? bounds,
-  }) : _metrics = List.of(metrics ?? path.computeMetrics()),
-       _unit = _unitOf(bounds ?? path.getBounds());
+  PathRecovery(ui.Path path, {Iterable<ui.PathMetric>? metrics, Rect2D? bounds})
+    : _metrics = List.of(metrics ?? path.computeMetrics()),
+      _unit = _unitOf(bounds ?? _rect2D(path.getBounds()));
 
   final List<ui.PathMetric> _metrics;
   // The coordinate magnitude, which sets the float noise of the metrics.
@@ -135,7 +133,7 @@ final class PathRecovery {
     return true;
   }
 
-  static double _unitOf(ui.Rect bounds) => [
+  static double _unitOf(Rect2D bounds) => [
     bounds.left.abs(),
     bounds.top.abs(),
     bounds.right.abs(),
@@ -602,7 +600,7 @@ Float64List flattenContour(PathContour contour, double scale) {
 /// Flutter's display list draws such a path as an oval.
 // TODO(scene-canvas-curves): this matches by shape, so an oval built from
 // arcs also draws as one, where the engine draws it as a path.
-ui.Rect? ovalOfContours(List<PathContour> contours) {
+Rect2D? ovalOfContours(List<PathContour> contours) {
   if (contours.length != 1) return null;
   final c = contours.single;
   if (!c.closed || c.verbs.length != 4) return null;
@@ -676,7 +674,7 @@ ui.RRect? roundRectOfContours(List<PathContour> contours) {
 final class _RoundedShape {
   _RoundedShape(this.rect, this.tolerance);
 
-  final ui.Rect rect;
+  final Rect2D rect;
   final double tolerance;
   // Per corner, clockwise from the top left.
   final Float64List radiiX = Float64List(4);
@@ -702,7 +700,7 @@ final class _RoundedShape {
       r - l,
       b - t,
     ].reduce(math.max);
-    final shape = _RoundedShape(ui.Rect.fromLTRB(l, t, r, b), unit * 1e-5);
+    final shape = _RoundedShape(Rect2D.fromLTRB(l, t, r, b), unit * 1e-5);
     if (r - l <= shape.tolerance || b - t <= shape.tolerance) return null;
     final seen = List.filled(4, false);
     var i = 2;
@@ -752,7 +750,7 @@ final class _RoundedShape {
 /// collinear points merged, as DlPath::IsRect finds it, or null. Recovered
 /// corners carry float noise, so edges count as axis-aligned within a
 /// small tolerance. Flutter's display list draws such a path as a rect.
-ui.Rect? rectOfPolygons(List<Float64List> contours) {
+Rect2D? rectOfPolygons(List<Float64List> contours) {
   if (contours.length != 1) return null;
   final c = contours.single;
   if (c.length != 8) return null;
@@ -771,7 +769,7 @@ ui.Rect? rectOfPolygons(List<Float64List> contours) {
       return null;
     }
   }
-  return ui.Rect.fromLTRB(
+  return Rect2D.fromLTRB(
     math.min(math.min(c[0], c[2]), math.min(c[4], c[6])),
     math.min(math.min(c[1], c[3]), math.min(c[5], c[7])),
     math.max(math.max(c[0], c[2]), math.max(c[4], c[6])),
@@ -786,3 +784,6 @@ ui.Rect? rectOfPolygons(List<Float64List> contours) {
   final c = contours.single;
   return (ui.Offset(c[0], c[1]), ui.Offset(c[2], c[3]));
 }
+
+Rect2D _rect2D(ui.Rect rect) =>
+    Rect2D.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);

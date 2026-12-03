@@ -34,6 +34,8 @@ import 'package:scene_text/scene_text.dart';
 import 'demo.dart';
 import 'layout_capture.dart';
 import 'scene_text_capture.dart';
+// ignore: implementation_imports
+import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
 const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
@@ -417,7 +419,7 @@ Future<Uint8List> _renderTarget(int width, int height) async {
   final segment = _renderer.renderSegment(
     // ignore: invalid_use_of_internal_member
     _list.records,
-    ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    Rect2D.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
     pixelRatio: 1,
   );
   // ignore: invalid_use_of_internal_member
@@ -784,7 +786,7 @@ Future<void> _gammaTuning() async {
                 _renderer.render(
                   _list,
                   c,
-                  const ui.Rect.fromLTWH(0, 0, w + 0.0, h + 0.0),
+                  const Rect.fromLTWH(0, 0, w + 0.0, h + 0.0),
                   pixelRatio: 1,
                 );
               },
@@ -853,7 +855,7 @@ Future<void> _evictionCheck() async {
     _renderer.render(
       _list,
       ui.Canvas(recorder),
-      const ui.Rect.fromLTWH(0, 0, 400, 60),
+      const Rect.fromLTWH(0, 0, 400, 60),
       pixelRatio: 1,
     );
     recorder.endRecording().dispose();

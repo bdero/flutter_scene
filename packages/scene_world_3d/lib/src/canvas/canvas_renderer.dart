@@ -84,9 +84,9 @@ final class CanvasRenderer {
   // What [render] last drew, to draw again while the GPU catches up.
   ({
     ui.Image image,
-    ui.Rect source,
-    ui.Rect destination,
-    ui.Rect area,
+    Rect2D source,
+    Rect2D destination,
+    Rect2D area,
     double dpr,
   })?
   _lastRender;
@@ -104,12 +104,18 @@ final class CanvasRenderer {
   void render(
     DrawList2D list,
     ui.Canvas canvas,
-    ui.Rect area, {
+    ui.Rect canvasArea, {
     double? pixelRatio,
     ui.Color clearColor = const ui.Color(0x00000000),
     SamplingQuality filterQuality = SamplingQuality.low,
     vm.Matrix4? transform,
   }) {
+    final area = Rect2D.fromLTRB(
+      canvasArea.left,
+      canvasArea.top,
+      canvasArea.right,
+      canvasArea.bottom,
+    );
     if (!Scene.isReadyToRender || !canvasShadersReady() || area.isEmpty) {
       return;
     }
@@ -125,8 +131,8 @@ final class CanvasRenderer {
       _pacedFrames++;
       canvas.drawImageRect(
         last.image,
-        last.source,
-        last.destination,
+        _rect(last.source),
+        _rect(last.destination),
         ui.Paint()
           ..filterQuality = ui.FilterQuality.values[filterQuality.index],
       );
@@ -153,8 +159,8 @@ final class CanvasRenderer {
     );
     canvas.drawImageRect(
       segment.image,
-      segment.source,
-      segment.destination,
+      _rect(segment.source),
+      _rect(segment.destination),
       ui.Paint()..filterQuality = ui.FilterQuality.values[filterQuality.index],
     );
   }
@@ -208,14 +214,14 @@ final class CanvasRenderer {
   /// can draw. The target then covers only that part of [area], so a
   /// segment holding a few small draws costs a small target.
   @internal
-  ({ui.Image image, ui.Rect source, ui.Rect destination})? renderSegment(
+  ({ui.Image image, Rect2D source, Rect2D destination})? renderSegment(
     QuadRecordList records,
-    ui.Rect area, {
+    Rect2D area, {
     double? pixelRatio,
     int slot = 0,
     ui.Color clearColor = const ui.Color(0x00000000),
     vm.Matrix4? transform,
-    ui.Rect? bounds,
+    Rect2D? bounds,
   }) {
     assert(_inFrame);
     final dpr = pixelRatio ?? _defaultPixelRatio();
@@ -299,7 +305,7 @@ final class CanvasRenderer {
     );
     // The target rounds up to whole pixels, so map exactly its extent, which
     // keeps one logical pixel at dpr target pixels.
-    final extent = ui.Rect.fromLTWH(
+    final extent = Rect2D.fromLTWH(
       area.left + x0 / dpr,
       area.top + y0 / dpr,
       width / dpr,
@@ -329,13 +335,13 @@ final class CanvasRenderer {
     }
     return (
       image: image,
-      source: ui.Rect.fromLTWH(
+      source: Rect2D.fromLTWH(
         0,
         0,
         usedWidth.toDouble(),
         usedHeight.toDouble(),
       ),
-      destination: ui.Rect.fromLTWH(
+      destination: Rect2D.fromLTWH(
         extent.left,
         extent.top,
         usedWidth / dpr,
@@ -359,7 +365,7 @@ final class CanvasRenderer {
   }
 
   // Maps area's logical pixels (y down) to clip space (y up).
-  vm.Matrix4 _areaToClip(ui.Rect area) {
+  vm.Matrix4 _areaToClip(Rect2D area) {
     final m = _view.storage;
     final w = area.width;
     final h = area.height;
@@ -384,3 +390,6 @@ final class CanvasRenderer {
     _targetImages.clear();
   }
 }
+
+ui.Rect _rect(Rect2D rect) =>
+    ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);

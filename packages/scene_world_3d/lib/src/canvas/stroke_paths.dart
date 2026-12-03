@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'path_contours.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// The thinnest stroke, in device pixels, that Flutter's canvas draws at
 /// full alpha. Thinner strokes widen to it and fade instead.
@@ -43,7 +44,7 @@ double _f(double v) {
 /// Whether [rect] is square once its edges narrow to the floats Flutter's
 /// canvas holds them as, which decides whether it draws a circle or an
 /// oval. A rect square in doubles may not be.
-bool isSquareAsFloats(ui.Rect rect) =>
+bool isSquareAsFloats(Rect2D rect) =>
     _f(_f(rect.right) - _f(rect.left)) == _f(_f(rect.bottom) - _f(rect.top));
 
 const double _piF = 3.1415927410125732; // kPi as a float
@@ -86,7 +87,7 @@ final class CanvasArc {
   /// The arc drawn by `Canvas.drawArc` with these radian angles, converted
   /// as the engine converts them.
   factory CanvasArc.fromRadians(
-    ui.Rect oval,
+    Rect2D oval,
     double startAngle,
     double sweepAngle,
     bool useCenter,
@@ -98,7 +99,7 @@ final class CanvasArc {
   );
 
   /// The oval's bounds.
-  final ui.Rect oval;
+  final Rect2D oval;
 
   /// Whether the arc closes through the oval's center.
   final bool useCenter;
@@ -109,19 +110,19 @@ final class CanvasArc {
   /// The sweep in degrees, from 0 to below 720.
   final double sweep;
 
-  static bool _finite(ui.Rect r) =>
+  static bool _finite(Rect2D r) =>
       r.left.isFinite &&
       r.top.isFinite &&
       r.right.isFinite &&
       r.bottom.isFinite;
 
-  static double _start(ui.Rect oval, double start, double sweep) {
+  static double _start(Rect2D oval, double start, double sweep) {
     if (!_finite(oval) || !start.isFinite) return 0;
     if (!sweep.isFinite) return start;
     return sweep < 0 ? _f(start + sweep) : start;
   }
 
-  static double _sweep(ui.Rect oval, double start, double sweep) {
+  static double _sweep(Rect2D oval, double start, double sweep) {
     if (!_finite(oval) || !start.isFinite || !sweep.isFinite) return 0;
     sweep = sweep.abs();
     if (sweep > 360) sweep = _f(360 + sweep % 360);
