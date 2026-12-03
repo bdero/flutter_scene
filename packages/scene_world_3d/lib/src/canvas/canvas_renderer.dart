@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
-import 'package:flutter/scheduler.dart';
+import 'package:scene_core/src/base/host.dart';
 import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
@@ -68,7 +68,7 @@ final class CanvasRenderer {
   static const int _targetImageIdleFrames = 8;
 
   static double _defaultPixelRatio() =>
-      ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1.0;
+      isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0;
 
   /// How many earlier frames' GPU work may still be running when [render]
   /// starts one. At the limit it draws its previous image again instead of
@@ -174,11 +174,8 @@ final class CanvasRenderer {
     _slotsThisFrame.clear();
     uniformTransients.beginFrame();
     instanceTransients.beginFrame();
-    final scheduler = SchedulerBinding.instance;
     rendererSubmissions.beginFrame(
-      scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks
-          ? scheduler.currentSystemFrameTimeStamp
-          : null,
+      isSceneHostInstalled ? sceneHost.paintingFrameTimeStamp : null,
     );
   }
 

@@ -1,6 +1,7 @@
 /// What the engine needs from the program it runs inside.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'assets.dart';
@@ -42,6 +43,11 @@ abstract class SceneHost {
   /// Asks for a frame and completes once it has gone through the host's
   /// pipeline. Work submitted before it is then paced by the display.
   Future<void> nextFrame() => Future<void>.value();
+
+  /// Calls [callback] once the display frame being produced now has been
+  /// built, or the next one when none is. A host with no frame pipeline
+  /// calls it from the event loop.
+  void afterFrame(void Function() callback) => Timer.run(callback);
 
   /// Calls [listener] whenever the platform reports it is short of memory.
   /// A host with no such signal never calls it.

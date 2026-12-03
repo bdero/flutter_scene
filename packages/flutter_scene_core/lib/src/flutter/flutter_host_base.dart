@@ -65,6 +65,10 @@ final class FlutterSceneHost extends SceneHost {
     return binding.endOfFrame;
   }
 
+  @override
+  void afterFrame(VoidCallback callback) =>
+      SchedulerBinding.instance.addPostFrameCallback((_) => callback());
+
   // Asset loading already went through the root bundle by the time the
   // engine asks, so a widgets binding exists.
   @override

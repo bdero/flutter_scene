@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
-
 import 'package:scene_core/src/base/foundation.dart' show internal, protected;
+import 'package:scene_core/src/base/host.dart';
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
@@ -75,8 +74,9 @@ class DrawList2DComponent extends CanvasDrawable {
     if (_stale || !_retained) {
       _list
         ..reset()
-        ..layerPixelRatio =
-            ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio;
+        ..layerPixelRatio = isSceneHostInstalled
+            ? sceneHost.devicePixelRatio
+            : null;
       draw(_list);
       // A layer drawn before the 2D shaders loaded records again.
       _stale = _list.provisional;

@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
-import 'package:flutter/scheduler.dart';
+import 'package:scene_core/src/base/host.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:vector_math/vector_math.dart';
@@ -106,9 +106,15 @@ abstract final class DebugDraw2D {
   static void _scheduleClear() {
     if (_clearScheduled) return;
     _clearScheduled = true;
-    SchedulerBinding.instance.addPostFrameCallback((_) {
+    void run() {
       _clearScheduled = false;
       clear();
-    });
+    }
+
+    if (isSceneHostInstalled) {
+      sceneHost.afterFrame(run);
+    } else {
+      Timer.run(run);
+    }
   }
 }
