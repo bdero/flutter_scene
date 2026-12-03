@@ -222,9 +222,8 @@ class RenderStats {
   int historyLength;
 
   /// Whether the render graph emits `dart:developer` timeline events per
-  /// pass (visible in DevTools). Defaults to `!kReleaseMode`: enabled in
-  /// debug and profile builds, and off in release builds so web builds do not
-  /// accumulate `performance.mark` entries.
+  /// pass (visible in DevTools). On by default outside release builds, where
+  /// the web would still record every pass as a browser performance mark.
   static bool timelineEvents = !kReleaseMode;
 
   RenderFrameStats? _latest;
