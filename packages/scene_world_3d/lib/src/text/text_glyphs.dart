@@ -590,6 +590,7 @@ class TextGlyphMaterial extends Material {
     required vm.Vector3 cameraPosition,
     required vm.Vector3 cameraForward,
     bool orthographic = false,
+    vm.Matrix4? viewProjection,
   }) => _bindGlyphData(pass, shader);
 
   void _bindGlyphData(gpu.RenderPass pass, gpu.Shader shader) {
@@ -695,6 +696,7 @@ class TextColorGlyphMaterial extends Material {
     required vm.Vector3 cameraPosition,
     required vm.Vector3 cameraForward,
     bool orthographic = false,
+    vm.Matrix4? viewProjection,
   }) => _bindPage(pass, shader);
 
   void _bindPage(gpu.RenderPass pass, gpu.Shader shader) {

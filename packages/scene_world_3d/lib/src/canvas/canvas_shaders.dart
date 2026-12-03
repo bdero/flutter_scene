@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart'
         debugPrint,
         internal,
         visibleForTesting;
-import 'package:flutter/services.dart' show AssetBundle;
+import 'package:scene_core/src/base/assets.dart' show AssetSource;
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
@@ -46,7 +46,7 @@ bool _warnedCompiledOut = false;
 /// The canvas shader bundle's key in the generated tree, or null when nothing
 /// built it.
 @visibleForTesting
-Future<String?> resolveCanvasShaderBundleKey({AssetBundle? bundle}) async =>
+Future<String?> resolveCanvasShaderBundleKey({AssetSource? bundle}) async =>
     (await loadGeneratedAssetIndex(bundle)).resolveFirstKey(
       GeneratedAssetFamily.shaderBundle,
       'canvas',

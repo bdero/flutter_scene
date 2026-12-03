@@ -9,6 +9,7 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// One sprite's place in a texture atlas: the texels it occupies, the size it
 /// had before its transparent margins were trimmed away, and how it is
@@ -29,7 +30,7 @@ final class SpriteFrame {
   SpriteFrame(
     this.texture, {
     required this.region,
-    ui.Size? sourceSize,
+    Size2D? sourceSize,
     this.offset = ui.Offset.zero,
     this.rotated = false,
     Vector2? pivot,
@@ -38,8 +39,8 @@ final class SpriteFrame {
   }) : sourceSize =
            sourceSize ??
            (rotated
-               ? ui.Size(region.height, region.width)
-               : ui.Size(region.width, region.height)),
+               ? Size2D(region.height, region.width)
+               : Size2D(region.width, region.height)),
        pivot = pivot ?? Vector2(0.5, 0.5);
 
   /// The atlas texture.
@@ -49,7 +50,7 @@ final class SpriteFrame {
   final ui.Rect region;
 
   /// The sprite's untrimmed size in pixels.
-  final ui.Size sourceSize;
+  final Size2D sourceSize;
 
   /// The trimmed region's top left inside [sourceSize], y down.
   final ui.Offset offset;
@@ -69,9 +70,9 @@ final class SpriteFrame {
   final String? name;
 
   /// The trimmed region's size, unrotated.
-  ui.Size get trimmedSize => rotated
-      ? ui.Size(region.height, region.width)
-      : ui.Size(region.width, region.height);
+  Size2D get trimmedSize => rotated
+      ? Size2D(region.height, region.width)
+      : Size2D(region.width, region.height);
 
   /// Whether trimming removed any margin.
   bool get trimmed => offset != ui.Offset.zero || trimmedSize != sourceSize;
@@ -208,8 +209,8 @@ class Sprite2D extends CanvasDrawable {
   EdgeInsets _border = EdgeInsets.zero;
   set border(EdgeInsets value) => _border = value;
 
-  ui.Size get _sourceSize =>
-      _frame?.sourceSize ?? ui.Size(region.width, region.height);
+  Size2D get _sourceSize =>
+      _frame?.sourceSize ?? Size2D(region.width, region.height);
 
   double get _ppu => pixelsPerUnit ?? Camera2D.defaultPixelsPerUnit;
 
@@ -398,7 +399,7 @@ class Sprite2D extends CanvasDrawable {
 @internal
 void layoutSpriteQuads({
   required ui.Rect region,
-  required ui.Size sourceSize,
+  required Size2D sourceSize,
   required ui.Offset offset,
   required bool rotated,
   required EdgeInsets border,
@@ -466,8 +467,8 @@ void layoutSpriteQuads({
   // bottom left, y up.
   final sw = sourceSize.width, sh = sourceSize.height;
   final trimmed = rotated
-      ? ui.Size(region.height, region.width)
-      : ui.Size(region.width, region.height);
+      ? Size2D(region.height, region.width)
+      : Size2D(region.width, region.height);
   final tu0 = offset.dx / sw, tu1 = (offset.dx + trimmed.width) / sw;
   final tv0 = (sh - offset.dy - trimmed.height) / sh;
   final tv1 = (sh - offset.dy) / sh;
@@ -579,7 +580,7 @@ void layoutSpriteQuads({
 ui.Offset? spriteTexelAt(
   Vector2 localPosition, {
   required ui.Rect region,
-  required ui.Size sourceSize,
+  required Size2D sourceSize,
   required ui.Offset offset,
   required bool rotated,
   required EdgeInsets border,

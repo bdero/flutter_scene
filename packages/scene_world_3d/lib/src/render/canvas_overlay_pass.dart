@@ -17,6 +17,7 @@ import 'package:scene_world_3d/src/render/resolve_pass.dart'
 import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene_world_3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Draws the overlay canvas layers over the display image, after
 /// anti-aliasing, in layer order with each layer's content in its own order.
@@ -31,14 +32,14 @@ class CanvasOverlayPass extends RenderGraphPass {
   CanvasOverlayPass({
     required gpu.Texture output,
     required RenderScene renderScene,
-    required ui.Size viewportSize,
+    required Size2D viewportSize,
   }) : _output = output,
        _renderScene = renderScene,
        _viewportSize = viewportSize;
 
   final gpu.Texture _output;
   final RenderScene _renderScene;
-  final ui.Size _viewportSize;
+  final Size2D _viewportSize;
 
   static final CanvasEncoder _encoder = CanvasEncoder();
   static final Matrix4 _view = Matrix4.zero();
@@ -164,7 +165,7 @@ class CanvasOverlayPass extends RenderGraphPass {
       _view,
       view,
       _viewportSize,
-      targetSize: ui.Size(_output.width.toDouble(), _output.height.toDouble()),
+      targetSize: Size2D(_output.width.toDouble(), _output.height.toDouble()),
     );
     _encoder.encode(
       pass,

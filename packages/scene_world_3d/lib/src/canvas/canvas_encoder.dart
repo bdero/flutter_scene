@@ -21,6 +21,7 @@ import 'package:scene_world_3d/src/text/bitmap_glyphs.dart';
 import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:scene_core/src/base/geometry.dart';
 
 /// The fixed-function blend for [mode] over premultiplied color, or null
 /// when fixed-function blending cannot reproduce it exactly.
@@ -457,7 +458,7 @@ final class CanvasEncoder {
     required TransientWriter uniforms,
     CanvasWorldDraw? world,
     bool pixelSnap = false,
-    ui.Size? pixelGrid,
+    Size2D? pixelGrid,
     int viewportX = 0,
     int viewportY = 0,
   }) {
@@ -713,7 +714,7 @@ final class CanvasEncoder {
     required _CanvasOutput output,
     required CanvasWorldDraw? world,
     required bool pixelSnap,
-    required ui.Size? pixelGrid,
+    required Size2D? pixelGrid,
   }) {
     var (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
@@ -788,7 +789,7 @@ final class CanvasEncoder {
     required _CanvasOutput output,
     required CanvasWorldDraw? world,
     required bool pixelSnap,
-    required ui.Size? pixelGrid,
+    required Size2D? pixelGrid,
   }) {
     bindVertexBufferCompat(pass, _unitQuad(), 6);
     if (kind == CanvasRecordKind.glyph || kind == CanvasRecordKind.textAtlas) {
@@ -868,7 +869,7 @@ final class CanvasEncoder {
     required int targetHeight,
     required TransientWriter uniforms,
     bool pixelSnap = false,
-    ui.Size? pixelGrid,
+    Size2D? pixelGrid,
   }) {
     if (records.isEmpty) return;
     pass.clearBindings();

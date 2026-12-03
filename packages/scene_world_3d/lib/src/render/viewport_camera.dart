@@ -56,7 +56,7 @@ class ViewportBoundCamera extends Camera {
 
   /// The size in pixels of the target the view renders into, or null when
   /// unknown (then nothing snaps).
-  final ui.Size? targetSize;
+  final Size2D? targetSize;
 
   @override
   final ViewportBoundProjection projection;

@@ -628,7 +628,7 @@ abstract interface class PixelSnappedCamera {
 
   /// The snapped eye for a view [viewportSize] logical pixels large drawn
   /// into a target [targetSize] pixels large.
-  Vector3 snappedPosition(ui.Size viewportSize, ui.Size targetSize);
+  Vector3 snappedPosition(Size2D viewportSize, Size2D targetSize);
 }
 
 /// The view matrix of an eye at [position] looking at [target] with [up],

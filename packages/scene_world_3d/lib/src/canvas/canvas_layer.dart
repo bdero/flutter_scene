@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart'
     show AlphaMode;
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// A component that draws 2D content into its canvas layer, in the order its
 /// node holds there (see [Node2D.zIndex]).
@@ -335,7 +336,7 @@ class Camera2D extends Component {
   /// [center], moved under [pixelSnap] to the nearest place that puts the
   /// world's origin on a pixel corner. [center] itself without a target.
   @internal
-  Vector2 viewCenter(ui.Size viewportSize, ui.Size? targetSize) {
+  Vector2 viewCenter(Size2D viewportSize, Size2D? targetSize) {
     final c = center;
     if (!_snaps ||
         targetSize == null ||
@@ -423,7 +424,7 @@ final class _Camera2DView extends Camera implements PixelSnappedCamera {
   bool get snapsToPixels => _camera._snaps;
 
   @override
-  Vector3 snappedPosition(ui.Size viewportSize, ui.Size targetSize) {
+  Vector3 snappedPosition(Size2D viewportSize, Size2D targetSize) {
     if (!_camera.isAttached) return position;
     final center = _camera.viewCenter(viewportSize, targetSize);
     final z = _camera.node.globalTransform.storage[14];
@@ -444,8 +445,8 @@ Camera2D? camera2DOf(Camera camera) =>
 @internal
 ui.Offset? subpixelScrollOf(
   Camera camera,
-  ui.Size viewportSize,
-  ui.Size targetSize,
+  Size2D viewportSize,
+  Size2D targetSize,
 ) {
   final camera2D = camera2DOf(camera);
   if (camera2D == null ||

@@ -16,6 +16,7 @@ import 'package:scene_world_3d/src/render/projection_params.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:scene_world_3d/src/render/viewport_camera.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 final CanvasEncoder _encoder = CanvasEncoder();
 final CanvasWorldDraw _draw = CanvasWorldDraw();
@@ -55,7 +56,7 @@ final class CanvasWorldLayers {
     required RenderScene renderScene,
     required Camera camera,
     required Matrix4 viewProjection,
-    required ui.Size targetSize,
+    required Size2D targetSize,
     required TransientWriter uniforms,
     required bool sceneReferred,
     required bool cutout,
@@ -96,7 +97,7 @@ final class CanvasWorldLayers {
 
   final Camera _camera;
   final Matrix4 _viewProjection;
-  final ui.Size _targetSize;
+  final Size2D _targetSize;
   final TransientWriter _uniforms;
   final bool _sceneReferred;
   final bool _cutout;
@@ -176,7 +177,7 @@ bool encodeCanvasWorld(
   required RenderScene renderScene,
   required Camera camera,
   required Matrix4 viewProjection,
-  required ui.Size targetSize,
+  required Size2D targetSize,
   required TransientWriter uniforms,
   required bool sceneReferred,
   required bool cutout,
@@ -217,7 +218,7 @@ bool encodeCanvasWorldShadow(
     return false;
   }
   final bound = camera is ViewportBoundCamera ? camera : null;
-  final viewportSize = bound?.projection.viewportSize ?? ui.Size.zero;
+  final viewportSize = bound?.projection.viewportSize ?? Size2D.zero;
   final draw = _draw
     ..depthCompare = gpu.CompareFunction.lessEqual
     ..depthWrite = true
@@ -278,7 +279,7 @@ bool encodeCanvasWorldVelocity(
   required Matrix4 currentViewProjection,
   required Matrix4 previousViewProjection,
   required Vector2 previousJitter,
-  required ui.Size targetSize,
+  required Size2D targetSize,
   required TransientWriter uniforms,
 }) {
   if (!hasCanvasWorld(renderScene, sceneReferred: true, cutout: true)) {
@@ -351,7 +352,7 @@ bool encodeCanvasWorldLinearDepth(
   required RenderScene renderScene,
   required Camera camera,
   required Matrix4 viewProjection,
-  required ui.Size targetSize,
+  required Size2D targetSize,
   required TransientWriter uniforms,
 }) {
   if (!hasCanvasWorld(renderScene, sceneReferred: true, cutout: true)) {
@@ -500,7 +501,7 @@ void canvasWorldDepthPlane(
   RenderScene renderScene, {
   required Vector3 eye,
   required Vector3 forward,
-  required ui.Size viewportSize,
+  required Size2D viewportSize,
   Camera? camera,
 }) {
   var best = double.infinity;

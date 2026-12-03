@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Named [SpriteFrame]s packed into one texture.
 ///
@@ -74,7 +75,7 @@ final class SpriteAtlas {
 @visibleForTesting
 ({
   ui.Rect region,
-  ui.Size sourceSize,
+  Size2D sourceSize,
   ui.Offset offset,
   bool rotated,
   Vector2? pivot,
@@ -95,7 +96,7 @@ readSpriteFrameJson(Map data) {
   );
   final source = data['sourceSize'] as Map?;
   final trim = data['spriteSourceSize'] as Map?;
-  final sourceSize = ui.Size(read(source, 'w', w), read(source, 'h', h));
+  final sourceSize = Size2D(read(source, 'w', w), read(source, 'h', h));
   final pivot = data['pivot'] as Map?;
   final borders = (data['scale9Borders'] ?? data['borders']) as Map?;
   return (

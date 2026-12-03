@@ -16,6 +16,7 @@ import 'package:scene_world_3d/src/scene.dart'
     show Scene, defaultMaxGpuFramesInFlight;
 import 'package:scene_world_3d/src/surface.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:scene_core/src/base/geometry.dart';
 
 /// Renders quad records on the GPU and composites the result into a
 /// `dart:ui` canvas, for 2D drawn outside a [Scene].
@@ -237,7 +238,7 @@ final class CanvasRenderer {
     final height = _bucket(usedHeight, areaHeight);
 
     final target = _surface.getNextSwapchainColorTexture(
-      ui.Size(width.toDouble(), height.toDouble()),
+      Size2D(width.toDouble(), height.toDouble()),
       slot,
     );
     final attachment = gpu.ColorAttachment(
@@ -315,11 +316,11 @@ final class CanvasRenderer {
     final ui.Image image;
     if (_liveImages) {
       final kept = _targetImages[target];
-      image = kept?.image ?? gpu.gpuHost.textureToImage(target);
+      image = kept?.image ?? gpu.gpuHost.textureToImage(target) as ui.Image;
       _targetImages[target] = (image: image, frame: _frame);
     } else {
       rendererSubmissions.submit(commandBuffer);
-      image = gpu.gpuHost.textureToImage(target);
+      image = gpu.gpuHost.textureToImage(target) as ui.Image;
       _presented.add(image);
       while (_presented.length > _keptPresentedImages) {
         _presented.removeAt(0).dispose();

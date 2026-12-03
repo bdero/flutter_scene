@@ -12,6 +12,7 @@ import 'package:scene_world_3d/src/material/physically_based_material.dart'
     show AlphaMode;
 import 'package:scene_world_3d/src/node.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// The range effective z is clamped to, 16 bits signed.
 const int kCanvasMinZ = -32768;
@@ -491,7 +492,9 @@ final class CanvasRegistry {
               ? null
               : switch (layer.alphaMode) {
                   AlphaMode.blend => null,
-                  AlphaMode.mask => layer.alphaCutoff,
+                  // TODO(canvas-alpha-hash): hashed coverage for canvas
+                  // layers. Until then it cuts out like a mask.
+                  AlphaMode.mask || AlphaMode.hash => layer.alphaCutoff,
                   AlphaMode.opaque => 0.0,
                 }
           ..billboard = layer.space == CanvasSpace.world
@@ -836,8 +839,8 @@ final class CanvasLayerView {
 void canvasViewTransform(
   Matrix4 out,
   CanvasLayerView view,
-  ui.Size viewportSize, {
-  ui.Size? targetSize,
+  Size2D viewportSize, {
+  Size2D? targetSize,
 }) {
   final camera = view.camera;
   final ppu =
@@ -883,8 +886,8 @@ void canvasWorldTransform(
   Matrix4 out,
   CanvasLayerView view,
   Matrix4 viewProjection, {
-  required ui.Size viewportSize,
-  ui.Size? targetSize,
+  required Size2D viewportSize,
+  Size2D? targetSize,
   Camera? camera,
 }) => _placeWorldLayer(
   out..setFrom(viewProjection),
@@ -903,8 +906,8 @@ void canvasWorldTransform(
 void canvasLayerToWorld(
   Matrix4 out,
   CanvasLayerView view, {
-  required ui.Size viewportSize,
-  ui.Size? targetSize,
+  required Size2D viewportSize,
+  Size2D? targetSize,
   Camera? camera,
 }) => _placeWorldLayer(
   out..setIdentity(),
@@ -920,8 +923,8 @@ final Matrix4 _billboarded = Matrix4.zero();
 void _placeWorldLayer(
   Matrix4 out,
   CanvasLayerView view,
-  ui.Size viewportSize,
-  ui.Size? targetSize,
+  Size2D viewportSize,
+  Size2D? targetSize,
   Camera? camera,
 ) {
   final camera2D = view.camera;

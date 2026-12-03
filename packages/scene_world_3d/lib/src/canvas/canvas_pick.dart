@@ -8,6 +8,7 @@ import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:scene_world_3d/src/scene.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_core/src/base/geometry.dart';
 
 /// A 2D drawable under a picked point (see [ScenePick2D.pick2D]).
 ///
@@ -47,8 +48,8 @@ extension ScenePick2D on Scene {
   /// layer hidden there by other content, 3D included, does not count. See
   /// [pick2DAll].
   CanvasHit? pick2D(
-    ui.Offset position,
-    ui.Size viewSize, {
+    Vector2 position,
+    Size2D viewSize, {
     Camera? camera,
     bool Function(Node node)? where,
   }) {
@@ -67,7 +68,7 @@ extension ScenePick2D on Scene {
 
   // The depth along the view of the nearest opaque 3D surface under
   // [position], or infinity.
-  double _occlusionDepth(ui.Offset position, ui.Size viewSize, Camera? camera) {
+  double _occlusionDepth(Vector2 position, Size2D viewSize, Camera? camera) {
     final viewCamera = camera ?? renderScene.primaryCamera;
     if (viewCamera == null || viewSize.isEmpty) return double.infinity;
     final ray = viewCamera.screenPointToRay(position, viewSize);
@@ -97,8 +98,8 @@ extension ScenePick2D on Scene {
   /// are skipped. 3D content in front of a world layer does not stop a
   /// pick.
   List<CanvasHit> pick2DAll(
-    ui.Offset position,
-    ui.Size viewSize, {
+    Vector2 position,
+    Size2D viewSize, {
     Camera? camera,
     bool Function(Node node)? where,
   }) => pickCanvas(
@@ -122,8 +123,8 @@ final Matrix4 _toLayer = Matrix4.zero();
 @internal
 List<CanvasHit> pickCanvas(
   RenderScene renderScene,
-  ui.Offset position,
-  ui.Size viewSize, {
+  Vector2 position,
+  Size2D viewSize, {
   Camera? camera,
   bool Function(Node node)? where,
   int? limit,
@@ -133,8 +134,8 @@ List<CanvasHit> pickCanvas(
   final hits = <CanvasHit>[];
   if (renderScene.canvas.isEmpty || viewSize.isEmpty) return hits;
   // The point in clip space, y up.
-  final clipX = 2 * position.dx / viewSize.width - 1;
-  final clipY = 1 - 2 * position.dy / viewSize.height;
+  final clipX = 2 * position.x / viewSize.width - 1;
+  final clipY = 1 - 2 * position.y / viewSize.height;
   final canvas = renderScene.canvas;
   final views = canvas.layersInDrawOrder();
   for (var v = views.length - 1; v >= 0; v--) {
@@ -224,7 +225,7 @@ final Matrix4 _toWorld = Matrix4.zero();
 // seen in a view [viewSize] large.
 double _rayDepth(
   CanvasLayerView view,
-  ui.Size viewSize,
+  Size2D viewSize,
   Camera camera,
   Vector3 forward,
   CanvasHit hit,
