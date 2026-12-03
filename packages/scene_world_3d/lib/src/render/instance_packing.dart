@@ -1073,6 +1073,22 @@ class RetainedRing<T> {
 final Expando<_RetainedInstances> _retainedInstances = Expando();
 int _retainedInstanceFrame = 0;
 
+/// Returns the byte slice covering instance records `[start, end)` in
+/// [records], where each record spans [recordFloats] floats.
+@visibleForTesting
+ByteData retainedInstanceRangeBytes(
+  Float32List records,
+  int recordFloats,
+  int start,
+  int end,
+) {
+  return ByteData.sublistView(
+    records,
+    start * recordFloats,
+    end * recordFloats,
+  );
+}
+
 class _RetainedInstances implements RetainedRingWriter<gpu.BufferView> {
   _RetainedInstances(this.seenFrame, this.records);
 
@@ -1097,11 +1113,7 @@ class _RetainedInstances implements RetainedRingWriter<gpu.BufferView> {
   void writeRange(gpu.BufferView payload, int start, int end) {
     if (recordFloats <= 0) return;
     payload.buffer.overwrite(
-      ByteData.sublistView(
-        records,
-        start * recordFloats * 4,
-        end * recordFloats * 4,
-      ),
+      retainedInstanceRangeBytes(records, recordFloats, start, end),
       destinationOffsetInBytes: start * recordFloats * 4,
     );
   }
