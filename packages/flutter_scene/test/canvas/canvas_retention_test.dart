@@ -9,7 +9,6 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
-// ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // A drawable that writes one solid quad and counts its writes. It changes

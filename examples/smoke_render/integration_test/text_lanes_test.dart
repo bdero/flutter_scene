@@ -779,8 +779,8 @@ Future<Uint8List> _renderTarget(
     // ignore: invalid_use_of_internal_member
     renderer.beginFrame();
     // ignore: invalid_use_of_internal_member
-    // ignore: invalid_use_of_internal_member
     final segment = renderer.renderSegment(
+      // ignore: invalid_use_of_internal_member
       _list.records,
       area.toRect2D(),
       pixelRatio: 1,
