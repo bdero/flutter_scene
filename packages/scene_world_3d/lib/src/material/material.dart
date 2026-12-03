@@ -361,7 +361,8 @@ abstract class Material {
   ///
   /// When null (the default), translucent draws use premultiplied source-over
   /// blending ([MaterialBlendState.premultiplied]) with zero per-draw state
-  /// changes. Ignored for opaque materials.
+  /// changes. Setting it draws the material in the translucent pass even when
+  /// it is otherwise opaque, as [blending] does, and wins over [blending].
   MaterialBlendState? blendState;
 
   /// The blend a translucent draw uses, [blendState] when set and the
@@ -431,7 +432,8 @@ abstract class Material {
   /// Whether the renderer draws this material in the opaque pass: it is
   /// opaque ([isOpaque]) and blends normally.
   @internal
-  bool get drawsOpaque => blending == MaterialBlending.normal && isOpaque();
+  bool get drawsOpaque =>
+      blending == MaterialBlending.normal && blendState == null && isOpaque();
 
   /// A rank in `0..2` from this material's creation order, which the
   /// automatic coplanar tie-break (`Scene.coplanarTieBreak`) turns into a

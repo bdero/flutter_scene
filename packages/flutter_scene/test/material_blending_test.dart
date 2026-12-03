@@ -108,6 +108,15 @@ void main() {
       }
       expect(_StubMaterial(opaque: false).drawsOpaque, isFalse);
     });
+
+    test('a custom blend state draws an opaque material translucent', () {
+      final material = _StubMaterial()
+        ..blendState = MaterialBlendState.additive;
+      expect(material.drawsOpaque, isFalse);
+      expect(material.depthPrepassParticipates, isFalse);
+      material.blendState = null;
+      expect(material.drawsOpaque, isTrue);
+    });
   });
 
   group('tree order', () {
