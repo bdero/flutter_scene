@@ -2,8 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/polygons.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // A segment as built, with its verb, points after its start, and conic

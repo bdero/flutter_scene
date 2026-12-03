@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/texture/page_upload.dart';
-import 'package:flutter_scene/src/text/glyph_curves.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/texture/page_upload.dart';
+import 'package:scene_world_3d/src/text/glyph_curves.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// The most rows of [kGlyphDataWidth] texels a glyph data page holds: 8 MB

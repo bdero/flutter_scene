@@ -2,10 +2,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 
 /// Floats in one quad record.
 ///

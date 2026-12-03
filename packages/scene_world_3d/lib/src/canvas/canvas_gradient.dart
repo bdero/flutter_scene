@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
     show internal, listEquals, visibleForTesting;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 /// A linear or radial color gradient that fills [DrawList2D] shapes in
 /// place of a solid color, in the list's coordinates at the time of the draw,

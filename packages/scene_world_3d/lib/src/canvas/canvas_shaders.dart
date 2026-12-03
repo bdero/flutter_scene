@@ -7,15 +7,15 @@ import 'package:flutter/foundation.dart'
         internal,
         visibleForTesting;
 import 'package:flutter/services.dart' show AssetBundle;
-import 'package:flutter_scene/src/generated_assets/generated_asset_lookup.dart';
-import 'package:flutter_scene/src/generated_assets/generated_assets.dart';
-import 'package:flutter_scene/src/generated_assets/material_features.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/material/parallax_shaders.dart'
+import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
+import 'package:scene_core/src/generated_assets/generated_assets.dart';
+import 'package:scene_world_3d/src/generated_assets/material_features.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show materialFeatureCompiledOut;
-import 'package:flutter_scene/src/material/shader_interface.dart'
+import 'package:scene_world_3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
-import 'package:flutter_scene/src/shaders.dart';
+import 'package:scene_world_3d/src/shaders.dart';
 
 /// Whether [name] is an entry of the canvas bundle (text and 2D) rather than
 /// the base one.

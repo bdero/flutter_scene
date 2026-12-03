@@ -8,9 +8,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/curve_recovery.dart' show PathVerb;
-import 'package:flutter_scene/src/canvas/path_contours.dart' show PathContour;
-import 'package:flutter_scene/src/canvas/stroke_paths.dart'
+import 'package:scene_world_3d/src/canvas/curve_recovery.dart' show PathVerb;
+import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
+import 'package:scene_world_3d/src/canvas/stroke_paths.dart'
     show isSquareAsFloats, quadrantDivisions;
 
 // Lines shorter than this have no direction (kEhCloseEnough).

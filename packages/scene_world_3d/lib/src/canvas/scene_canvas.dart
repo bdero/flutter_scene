@@ -2,28 +2,28 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/canvas_encoder.dart'
+import 'package:scene_world_3d/src/canvas/canvas_encoder.dart'
     show canvasBlendEquation;
-import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/frame_balance.dart';
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/polygon_fill.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/canvas/stroke_paths.dart';
-import 'package:flutter_scene/src/canvas/superellipse.dart';
-import 'package:flutter_scene/src/canvas/tessellated_shapes.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/scene.dart' show Scene;
-import 'package:flutter_scene/src/render/mip_sampling_probe.dart'
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/frame_balance.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
+import 'package:scene_world_3d/src/canvas/superellipse.dart';
+import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/scene.dart' show Scene;
+import 'package:scene_world_3d/src/render/mip_sampling_probe.dart'
     show mipChainsAreSampled;
-import 'package:flutter_scene/src/texture/mipmap.dart'
+import 'package:scene_world_3d/src/texture/mipmap.dart'
     show MipLevel, TextureContent;
-import 'package:flutter_scene/src/texture/mipmap_async.dart'
+import 'package:scene_world_3d/src/texture/mipmap_async.dart'
     show generateMipChainAsync;
-import 'package:flutter_scene/src/texture/texture2d.dart' show uploadMipLevels;
+import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
 import 'package:vector_math/vector_math_64.dart' as vm;
 
 /// Why a [SceneCanvas] call drew through the wrapped canvas instead of on the

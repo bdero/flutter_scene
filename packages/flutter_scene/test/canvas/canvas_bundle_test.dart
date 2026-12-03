@@ -5,16 +5,16 @@ import 'dart:convert';
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart';
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/build_materials.dart'
+import 'package:scene_world_3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/generated_assets/material_features.dart';
+import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/material/parallax_shaders.dart'
+import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show isParallaxEntryName;
 import 'package:flutter_test/flutter_test.dart';
 

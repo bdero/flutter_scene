@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/canvas.dart';
-import 'package:flutter_scene/src/canvas/canvas_order.dart';
+import 'package:scene_world_3d/src/canvas/canvas_order.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

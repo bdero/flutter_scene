@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/canvas.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_scene_svg/flutter_scene_svg.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene_svg/src/asset_keys.dart';

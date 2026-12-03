@@ -5,7 +5,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/text/area_coverage.dart';
+import 'package:scene_world_3d/src/text/area_coverage.dart';
 
 /// A premultiplied or straight RGBA color in [0, 1].
 final class Rgba {

@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart' show EdgeInsets;
-import 'package:flutter_scene/src/canvas/sprite_2d.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
 /// Named [SpriteFrame]s packed into one texture.

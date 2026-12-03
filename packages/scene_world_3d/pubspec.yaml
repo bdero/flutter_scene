@@ -31,6 +31,8 @@ dependencies:
   meta: ^1.15.0
   scene: ^0.5.0
   scene_core: 0.24.4
+  # Fonts, outlines, shaping and layout for engine text.
+  scene_text: ^0.1.0-dev
   vector_math: ^2.1.4
   # The browser view. The web backends themselves are in scene_core.
   web: ^1.1.0

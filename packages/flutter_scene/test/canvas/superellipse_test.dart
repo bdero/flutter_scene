@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/curve_recovery.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/canvas/superellipse.dart';
+import 'package:scene_world_3d/src/canvas/curve_recovery.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/superellipse.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

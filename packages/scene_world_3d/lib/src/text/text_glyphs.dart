@@ -5,28 +5,28 @@ import 'package:flutter/foundation.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show
         canvasShaderLibraryPending,
         canvasShadersReady,
         loadedCanvasShaderLibrary;
-import 'package:flutter_scene/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
-import 'package:flutter_scene/src/geometry/geometry.dart';
-import 'package:flutter_scene/src/geometry/vertex_layout.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/light.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/render/custom_render_pass.dart'
+import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
+import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart'
     show RenderInput;
-import 'package:flutter_scene/src/render/depth_raster.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/uniform_slots.dart';
-import 'package:flutter_scene/src/scene_encoder.dart'
+import 'package:scene_world_3d/src/render/depth_raster.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart'
     show currentSceneEncoderViewport;
-import 'package:flutter_scene/src/text/color_glyph_cache.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/color_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 
 /// Floats in one glyph record: axes, origin, color, extents and glyph, a
 /// vec4 each, as `flutter_scene_text.vert` reads them.

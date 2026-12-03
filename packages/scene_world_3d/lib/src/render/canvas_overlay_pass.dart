@@ -2,20 +2,20 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
-import 'package:flutter_scene/src/canvas/canvas_layer.dart' show CanvasSpace;
-import 'package:flutter_scene/src/canvas/canvas_order.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/render_graph.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
-import 'package:flutter_scene/src/render/uniform_slots.dart';
-import 'package:flutter_scene/src/render/resolve_pass.dart'
+import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart' show CanvasSpace;
+import 'package:scene_world_3d/src/canvas/canvas_order.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/render/resolve_pass.dart'
     show kDisplayColorBlackboardKey;
-import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
-import 'package:flutter_scene/src/shaders.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene_world_3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Draws the overlay canvas layers over the display image, after

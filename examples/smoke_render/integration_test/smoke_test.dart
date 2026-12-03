@@ -12,9 +12,9 @@ import 'package:flutter_scene/noise.dart';
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/components/text_component.dart';
+import 'package:scene_world_3d/src/components/text_component.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/render/env_prefilter.dart'

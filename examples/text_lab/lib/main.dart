@@ -20,15 +20,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
-import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/scene_canvas.dart';
-import 'package:flutter_scene/src/text/area_coverage.dart';
-import 'package:flutter_scene/src/text/color_coverage.dart';
-import 'package:flutter_scene/src/text/color_glyphs.dart';
-import 'package:flutter_scene/src/text/glyph_atlas.dart';
-import 'package:flutter_scene/src/text/glyph_curves.dart';
-import 'package:flutter_scene/src/text/glyph_raster.dart';
+import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
+import 'package:scene_world_3d/src/text/area_coverage.dart';
+import 'package:scene_world_3d/src/text/color_coverage.dart';
+import 'package:scene_world_3d/src/text/color_glyphs.dart';
+import 'package:scene_world_3d/src/text/glyph_atlas.dart';
+import 'package:scene_world_3d/src/text/glyph_curves.dart';
+import 'package:scene_world_3d/src/text/glyph_raster.dart';
 import 'package:scene_text/scene_text.dart';
 
 import 'demo.dart';

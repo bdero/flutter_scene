@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/components/text_component.dart';
+import 'package:scene_world_3d/src/components/text_component.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

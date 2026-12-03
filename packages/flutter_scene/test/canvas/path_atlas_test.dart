@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/path_atlas.dart';
+import 'package:scene_world_3d/src/canvas/path_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

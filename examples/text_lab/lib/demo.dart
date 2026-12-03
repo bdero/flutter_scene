@@ -11,12 +11,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/scene_canvas.dart';
-import 'package:flutter_scene/src/canvas/stroke_paths.dart';
-import 'package:flutter_scene/src/text/text_geometry.dart';
+import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
+import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
+import 'package:scene_world_3d/src/text/text_geometry.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

@@ -1,5 +1,5 @@
-import 'package:flutter_scene/src/text/color_glyphs.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/color_glyphs.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// A color glyph's paint program in the curve lane's data pages.

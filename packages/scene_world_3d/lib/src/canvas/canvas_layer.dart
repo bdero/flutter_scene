@@ -3,14 +3,14 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/canvas/canvas_order.dart';
-import 'package:flutter_scene/src/canvas/node_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/components/camera_component.dart'
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/canvas/canvas_order.dart';
+import 'package:scene_world_3d/src/canvas/node_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/components/camera_component.dart'
     show CameraComponent;
-import 'package:flutter_scene/src/components/component.dart';
-import 'package:flutter_scene/src/material/physically_based_material.dart'
+import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/material/physically_based_material.dart'
     show AlphaMode;
 import 'package:vector_math/vector_math.dart';
 

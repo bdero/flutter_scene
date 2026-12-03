@@ -3,11 +3,11 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d_component.dart';
-import 'package:flutter_scene/src/canvas/node_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d_component.dart';
+import 'package:scene_world_3d/src/canvas/node_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

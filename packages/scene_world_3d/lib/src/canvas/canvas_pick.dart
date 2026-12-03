@@ -1,12 +1,12 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
-import 'package:flutter_scene/src/canvas/canvas_order.dart';
-import 'package:flutter_scene/src/node.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
-import 'package:flutter_scene/src/scene.dart';
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_order.dart';
+import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A 2D drawable under a picked point (see [ScenePick2D.pick2D]).

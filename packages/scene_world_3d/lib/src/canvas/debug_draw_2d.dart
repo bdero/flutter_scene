@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 import 'package:flutter/scheduler.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Immediate-mode 2D debug drawing, the 2D side of the 3D `DebugDraw`.

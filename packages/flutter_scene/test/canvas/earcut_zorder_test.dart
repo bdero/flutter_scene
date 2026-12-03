@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/canvas/earcut.dart';
+import 'package:scene_world_3d/src/canvas/earcut.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Large rings take the z-order hashed ear test, which must still cover the

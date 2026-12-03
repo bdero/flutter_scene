@@ -3,14 +3,14 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/camera.dart';
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
-import 'package:flutter_scene/src/canvas/debug_draw_2d.dart';
-import 'package:flutter_scene/src/canvas/node_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/material/physically_based_material.dart'
+import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
+import 'package:scene_world_3d/src/canvas/debug_draw_2d.dart';
+import 'package:scene_world_3d/src/canvas/node_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/material/physically_based_material.dart'
     show AlphaMode;
-import 'package:flutter_scene/src/node.dart';
+import 'package:scene_world_3d/src/node.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// The range effective z is clamped to, 16 bits signed.

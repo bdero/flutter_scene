@@ -9,20 +9,20 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/node_2d.dart';
+import 'package:scene_world_3d/src/canvas/node_2d.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/quad_records.dart' show CanvasFilter;
+import 'package:scene_world_3d/src/canvas/quad_records.dart' show CanvasFilter;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/sprite_2d.dart';
+import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/components/text_component.dart';
+import 'package:scene_world_3d/src/components/text_component.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/text_glyphs.dart'
+import 'package:scene_world_3d/src/text/text_glyphs.dart'
     show TextOutline, TextShadow;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu_shim;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports, invalid_use_of_visible_for_testing_member
 import 'package:scene_world_3d/src/render/gi_scene.dart' show giBuildOnIsolate;
@@ -38,7 +38,7 @@ import 'package:scene_core/src/gpu/shared/half_float.dart';
 import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/texture/ktx2_image.dart';
-import 'package:flutter_scene/src/texture/ktx2_image.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:smoke_render/emulated_xr_smoke.dart';
 import 'package:smoke_render/synthetic_morph_glb.dart';

@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
 
 /// A path built from its commands, which [DrawList2D] fills, strokes and
 /// clips by as given, with no reading back of a `dart:ui` [ui.Path]'s

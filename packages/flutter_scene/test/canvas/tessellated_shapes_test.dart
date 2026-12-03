@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/curve_recovery.dart';
-import 'package:flutter_scene/src/canvas/stroke_paths.dart';
-import 'package:flutter_scene/src/canvas/tessellated_shapes.dart';
+import 'package:scene_world_3d/src/canvas/curve_recovery.dart';
+import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
+import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // These follow the vertex counts and layouts of the engine's

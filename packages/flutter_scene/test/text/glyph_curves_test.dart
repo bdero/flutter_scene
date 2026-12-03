@@ -1,9 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:flutter_scene/src/text/area_coverage.dart';
-import 'package:flutter_scene/src/text/glyph_curves.dart';
-import 'package:flutter_scene/src/text/glyph_raster.dart';
+import 'package:scene_world_3d/src/text/area_coverage.dart';
+import 'package:scene_world_3d/src/text/glyph_curves.dart';
+import 'package:scene_world_3d/src/text/glyph_raster.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 

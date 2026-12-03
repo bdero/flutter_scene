@@ -31,9 +31,9 @@ import 'package:scene_core/src/base/view_presenter.dart';
 import 'package:scene_world_3d/src/external_render_target.dart';
 import 'package:scene_world_3d/src/render/debug_view.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/render/instance_packing.dart'
 import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
     show nearestCanvasWorldDepth;
+import 'package:scene_world_3d/src/render/instance_packing.dart'
     show beginRetainedInstanceFrame;
 import 'package:scene_world_3d/src/render/mip_sampling_probe.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;

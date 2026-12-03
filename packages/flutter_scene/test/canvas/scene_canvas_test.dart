@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/scene_canvas.dart';
+import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const int _size = 96;

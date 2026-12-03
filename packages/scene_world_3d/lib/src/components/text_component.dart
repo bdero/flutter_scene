@@ -2,16 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show requestCanvasShaderLibrary;
-import 'package:flutter_scene/src/components/mesh_component.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/unlit_material.dart';
-import 'package:flutter_scene/src/mesh.dart';
-import 'package:flutter_scene/src/node.dart';
-import 'package:flutter_scene/src/shaders.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
-import 'package:flutter_scene/src/text/text_glyphs.dart';
+import 'package:scene_world_3d/src/components/mesh_component.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/unlit_material.dart';
+import 'package:scene_world_3d/src/mesh.dart';
+import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/text_glyphs.dart';
 
 /// Draws a [TextLayout] in the scene, on the owning node's local XY plane
 /// with y up, facing +z: it reads left to right when viewed along the

@@ -27,24 +27,24 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugPrint, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/area_coverage.dart';
+import 'package:scene_world_3d/src/text/area_coverage.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
+import 'package:scene_world_3d/src/text/bitmap_glyphs.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/color_coverage.dart';
+import 'package:scene_world_3d/src/text/color_coverage.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/color_glyphs.dart';
+import 'package:scene_world_3d/src/text/color_glyphs.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/glyph_atlas.dart';
+import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/glyph_curves.dart';
+import 'package:scene_world_3d/src/text/glyph_curves.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/text/glyph_raster.dart';
+import 'package:scene_world_3d/src/text/glyph_raster.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:scene_text/scene_text.dart';

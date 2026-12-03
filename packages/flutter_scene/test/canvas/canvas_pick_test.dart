@@ -3,11 +3,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
-import 'package:flutter_scene/src/canvas/canvas_pick.dart';
-import 'package:flutter_scene/src/canvas/node_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/render/render_scene.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_pick.dart';
+import 'package:scene_world_3d/src/canvas/node_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

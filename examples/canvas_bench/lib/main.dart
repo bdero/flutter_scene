@@ -34,16 +34,16 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_scene/scene.dart'
     show CuboidGeometry, Mesh, Node, PerspectiveCamera, Scene, UnlitMaterial;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/asset_helpers.dart' show gpuTextureFromImage;
+import 'package:scene_world_3d/src/asset_helpers.dart' show gpuTextureFromImage;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/canvas_renderer.dart';
+import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/canvas.dart' show CanvasGradient;
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/canvas/scene_canvas.dart';
+import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene_svg/flutter_scene_svg.dart';
 import 'package:flutter_scene_svg/svg_parser.dart' show compileSvg;
 import 'package:vector_graphics/vector_graphics.dart' show vg;

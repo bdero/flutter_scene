@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flutter_scene/src/animation.dart' show DecomposedTransform;
-import 'package:flutter_scene/src/node.dart';
+import 'package:scene_world_3d/src/animation.dart' show DecomposedTransform;
+import 'package:scene_world_3d/src/node.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// A node on its parent's XY plane: 2D position, rotation, scale and skew,

@@ -7,9 +7,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal, visibleForTesting;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/texture/page_upload.dart';
-import 'package:flutter_scene/src/text/glyph_raster.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/texture/page_upload.dart';
+import 'package:scene_world_3d/src/text/glyph_raster.dart';
 
 /// Pixels along each side of a path atlas page.
 const int kPathAtlasPageSize = 1024;

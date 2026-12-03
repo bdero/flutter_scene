@@ -2,24 +2,24 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
-import 'package:flutter_scene/src/canvas/coverage_atlas.dart';
-import 'package:flutter_scene/src/canvas/path_atlas.dart';
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
+import 'package:scene_world_3d/src/canvas/coverage_atlas.dart';
+import 'package:scene_world_3d/src/canvas/path_atlas.dart';
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/geometry/vertex_layout.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/material/material_blending.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart';
-import 'package:flutter_scene/src/render/render_stats.dart';
-import 'package:flutter_scene/src/render/uniform_slots.dart';
-import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
-import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
-import 'package:flutter_scene/src/text/glyph_atlas.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/render_stats.dart';
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene_world_3d/src/text/bitmap_glyphs.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 /// The fixed-function blend for [mode] over premultiplied color, or null

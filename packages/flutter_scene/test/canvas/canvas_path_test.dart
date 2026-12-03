@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
-import 'package:flutter_scene/src/canvas/canvas_path.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
+import 'package:scene_world_3d/src/canvas/canvas_path.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _color = ui.Color(0xFF3080F0);

@@ -9,15 +9,15 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
-import 'package:flutter_scene/src/geometry/vertex_layout.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/gpu/render_pass_compat.dart';
-import 'package:flutter_scene/src/render/frame_transients.dart'
+import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene_world_3d/src/render/frame_transients.dart'
     show rendererSubmissions;
-import 'package:flutter_scene/src/render/uniform_slots.dart';
-import 'package:flutter_scene/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 
 /// Pixels along each side of a coverage atlas page.
 const int kCoverageAtlasPageSize = 1024;

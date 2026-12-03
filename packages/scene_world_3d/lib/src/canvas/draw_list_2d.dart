@@ -4,25 +4,25 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal;
 
-import 'package:flutter_scene/src/canvas/canvas_encoder.dart';
-import 'package:flutter_scene/src/canvas/canvas_gradient.dart';
-import 'package:flutter_scene/src/canvas/canvas_layers.dart';
-import 'package:flutter_scene/src/canvas/canvas_path.dart';
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
+import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layers.dart';
+import 'package:scene_world_3d/src/canvas/canvas_path.dart';
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
-import 'package:flutter_scene/src/canvas/coverage_atlas.dart';
-import 'package:flutter_scene/src/canvas/polygons.dart';
-import 'package:flutter_scene/src/canvas/polygon_fill.dart';
-import 'package:flutter_scene/src/canvas/path_atlas.dart';
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
-import 'package:flutter_scene/src/canvas/stroke_paths.dart';
-import 'package:flutter_scene/src/canvas/superellipse.dart';
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/text/bitmap_glyphs.dart';
-import 'package:flutter_scene/src/text/color_glyph_cache.dart';
-import 'package:flutter_scene/src/text/curve_glyph_cache.dart';
-import 'package:flutter_scene/src/text/glyph_atlas.dart';
+import 'package:scene_world_3d/src/canvas/coverage_atlas.dart';
+import 'package:scene_world_3d/src/canvas/polygons.dart';
+import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
+import 'package:scene_world_3d/src/canvas/path_atlas.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
+import 'package:scene_world_3d/src/canvas/superellipse.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/text/bitmap_glyphs.dart';
+import 'package:scene_world_3d/src/text/color_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
+import 'package:scene_world_3d/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// An immediate-mode 2D draw list: textured and solid quads with a transform

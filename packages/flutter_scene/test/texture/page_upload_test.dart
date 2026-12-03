@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/texture/page_upload.dart';
+import 'package:scene_world_3d/src/texture/page_upload.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

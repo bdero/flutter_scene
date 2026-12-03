@@ -8,7 +8,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/text/glyph_curves.dart';
+import 'package:scene_world_3d/src/text/glyph_curves.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// The deepest group nesting the shader's stack holds.

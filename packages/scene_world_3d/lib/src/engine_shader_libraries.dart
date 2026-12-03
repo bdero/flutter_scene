@@ -1,10 +1,10 @@
 import 'package:flutter/foundation.dart' show internal;
-import 'package:flutter_scene/src/canvas/canvas_shaders.dart'
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show isCanvasEntryName, loadedCanvasShaderLibrary;
-import 'package:flutter_scene/src/gpu/gpu.dart' as gpu;
-import 'package:flutter_scene/src/material/parallax_shaders.dart'
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show isParallaxEntryName, loadedParallaxShaderLibrary;
-import 'package:flutter_scene/src/shaders.dart';
+import 'package:scene_world_3d/src/shaders.dart';
 
 /// The engine library holding the entry [name]. The parallax and canvas
 /// entries live in bundles loaded on demand, so this is null until the one

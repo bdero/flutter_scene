@@ -1,9 +1,9 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show internal, protected;
-import 'package:flutter_scene/src/canvas/canvas_layer.dart';
-import 'package:flutter_scene/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene/src/canvas/quad_records.dart';
+import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
+import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart';
 

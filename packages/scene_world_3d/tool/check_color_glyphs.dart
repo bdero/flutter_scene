@@ -15,8 +15,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/text/color_coverage.dart';
-import 'package:flutter_scene/src/text/color_glyphs.dart';
+import 'package:scene_world_3d/src/text/color_coverage.dart';
+import 'package:scene_world_3d/src/text/color_glyphs.dart';
 import 'package:scene_text/scene_text.dart';
 
 const _foreground = Rgba(0x10 / 255, 0x20 / 255, 0x30 / 255, 1);

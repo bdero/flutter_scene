@@ -14,9 +14,10 @@ import 'package:scene_world_3d/src/render/shadow_cache.dart';
 import 'package:scene_world_3d/src/render/shadow_encoder.dart';
 import 'package:scene_world_3d/src/render/spot_shadow.dart';
 import 'package:scene_world_3d/src/shaders.dart';
-import 'package:scene_world_3d/src/scene_encoder.dart'
+import 'package:scene_world_3d/src/camera.dart' show Camera;
 import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
     show encodeCanvasWorldShadow;
+import 'package:scene_world_3d/src/scene_encoder.dart'
     show deferredPipelineBuilds, resolvePipeline;
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 

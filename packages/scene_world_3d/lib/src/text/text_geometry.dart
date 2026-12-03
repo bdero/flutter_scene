@@ -1,12 +1,12 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/canvas/earcut.dart';
-import 'package:flutter_scene/src/canvas/path_contours.dart';
-import 'package:flutter_scene/src/canvas/polygon_fill.dart';
-import 'package:flutter_scene/src/geometry/mesh_geometry.dart';
-import 'package:flutter_scene/src/material/material.dart';
-import 'package:flutter_scene/src/mesh.dart';
+import 'package:scene_world_3d/src/canvas/earcut.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
+import 'package:scene_world_3d/src/geometry/mesh_geometry.dart';
+import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/mesh.dart';
 import 'package:scene_text/scene_text.dart';
 
 /// One filled region of an outline: an outer ring and the holes inside it,

@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show EdgeInsets;
-import 'package:flutter_scene/src/canvas/sprite_2d.dart';
-import 'package:flutter_scene/src/canvas/sprite_atlas.dart';
+import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
+import 'package:scene_world_3d/src/canvas/sprite_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

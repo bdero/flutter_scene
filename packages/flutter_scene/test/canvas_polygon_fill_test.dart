@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter_scene/src/canvas/earcut.dart';
-import 'package:flutter_scene/src/canvas/polygon_fill.dart';
+import 'package:scene_world_3d/src/canvas/earcut.dart';
+import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Float64List _rect(
