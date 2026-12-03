@@ -3,7 +3,7 @@
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/render/frame_transients.dart'
     show rendererSubmissions;

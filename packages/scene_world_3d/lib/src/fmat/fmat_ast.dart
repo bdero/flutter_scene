@@ -414,6 +414,7 @@ class FmatMaterial {
   /// Authors with varying-only vertex hooks can set this to false so depth and
   /// shadow passes stay on the engine's position-only fast path.
   final bool vertexDisplacesPosition;
+
   /// Whether the material also ships a text variant (`text:`, default
   /// false), so a text component can shade glyph quads with it. The variant
   /// runs the same `Surface()` with `FLUTTER_SCENE_TEXT` defined, and

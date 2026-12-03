@@ -3,7 +3,7 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 
 /// A running average of frame build and raster times, and the factor a cost

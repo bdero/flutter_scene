@@ -37,8 +37,7 @@ const _view = Size2D(400, 400);
 
 // Where a point at (x, y) units lands with the default view: 100 logical
 // pixels a unit, the origin at the center, y up.
-Vector2 _screen(double x, double y) =>
-    Vector2(200 + 100 * x, 200 - 100 * y);
+Vector2 _screen(double x, double y) => Vector2(200 + 100 * x, 200 - 100 * y);
 
 List<String> _labels(List<CanvasHit> hits) => [
   for (final hit in hits) (hit.drawable as _Box).label,

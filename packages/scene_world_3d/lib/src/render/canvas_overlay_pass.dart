@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart' show CanvasSpace;
 import 'package:scene_world_3d/src/canvas/canvas_order.dart';

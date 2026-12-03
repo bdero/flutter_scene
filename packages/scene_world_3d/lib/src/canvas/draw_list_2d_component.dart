@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal, protected;
+import 'package:scene_core/src/base/foundation.dart' show internal, protected;
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';

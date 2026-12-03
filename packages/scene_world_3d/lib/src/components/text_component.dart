@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';

@@ -15,14 +15,18 @@ library;
 
 import 'dart:ui' show Canvas;
 
-export 'package:scene_world_3d/src/canvas/canvas_gradient.dart' show CanvasGradient;
+export 'package:scene_world_3d/src/canvas/canvas_gradient.dart'
+    show CanvasGradient;
 export 'package:scene_world_3d/src/canvas/canvas_path.dart' show CanvasPath;
 export 'package:scene_world_3d/src/canvas/canvas_layer.dart'
     show Camera2D, CanvasBillboard, CanvasDrawable, CanvasLayer, CanvasSpace;
-export 'package:scene_world_3d/src/canvas/canvas_pick.dart' show CanvasHit, ScenePick2D;
-export 'package:scene_world_3d/src/canvas/canvas_renderer.dart' show CanvasRenderer;
+export 'package:scene_world_3d/src/canvas/canvas_pick.dart'
+    show CanvasHit, ScenePick2D;
+export 'package:scene_world_3d/src/canvas/canvas_renderer.dart'
+    show CanvasRenderer;
 export 'package:scene_world_3d/src/canvas/debug_draw_2d.dart' show DebugDraw2D;
-export 'package:scene_world_3d/src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;
+export 'package:scene_world_3d/src/canvas/draw_list_2d.dart'
+    show DrawList2D, TextLane;
 export 'package:scene_world_3d/src/canvas/draw_list_2d_component.dart'
     show DrawList2DComponent, Text2D;
 export 'package:scene_world_3d/src/canvas/node_2d.dart' show Node2D;

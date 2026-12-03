@@ -2505,7 +2505,9 @@ void main() {
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(2, 60, 0.2)),
             UnlitMaterial()..setBaseColor(
-              i.isEven ? const Rgba.fromArgb32(0xFFF0F0F0) : const Rgba.fromArgb32(0xFF1E1E1E),
+              i.isEven
+                  ? const Rgba.fromArgb32(0xFFF0F0F0)
+                  : const Rgba.fromArgb32(0xFF1E1E1E),
             ),
           ),
         )..position = vm.Vector3(i * 2 + 1, 0, -25),

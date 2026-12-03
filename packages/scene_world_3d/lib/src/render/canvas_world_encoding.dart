@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';

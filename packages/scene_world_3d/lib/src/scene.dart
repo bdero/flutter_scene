@@ -987,6 +987,7 @@ base class Scene implements SceneGraph {
 
   // The part of each screen view's image last presented, by view index.
   final Map<int, Rect2D> _presentedSource = {};
+
   /// Notifies when the scene wants painting again outside any repaint the
   /// app drives: a screen view held its previous image because the GPU was
   /// [maxGpuFramesInFlight] frames behind, and that work has now finished.

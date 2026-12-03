@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show internal, visibleForTesting;
+import 'package:scene_core/src/base/foundation.dart'
+    show internal, visibleForTesting;
 import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;

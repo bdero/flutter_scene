@@ -8,7 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show loadedCanvasShaderLibrary;
 import 'package:scene_world_3d/src/geometry/vertex_layout.dart';

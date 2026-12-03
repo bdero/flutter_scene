@@ -33,7 +33,8 @@ import 'package:scene_world_3d/src/mesh_draw.dart';
 import 'package:scene_world_3d/src/render/lod.dart';
 import 'package:scene_world_3d/src/render/render_layers.dart';
 import 'package:scene_world_3d/src/render_view.dart';
-import 'package:scene_world_3d/src/canvas/canvas_order.dart' show CanvasRegistry;
+import 'package:scene_world_3d/src/canvas/canvas_order.dart'
+    show CanvasRegistry;
 
 /// One drawable primitive in the flat render layer.
 ///

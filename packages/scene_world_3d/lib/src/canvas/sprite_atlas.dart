@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:scene_core/src/base/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;

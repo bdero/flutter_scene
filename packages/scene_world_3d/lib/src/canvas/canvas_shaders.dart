@@ -1,11 +1,5 @@
-import 'package:flutter/foundation.dart'
-    show
-        ErrorDescription,
-        FlutterError,
-        FlutterErrorDetails,
-        debugPrint,
-        internal,
-        visibleForTesting;
+import 'package:scene_core/src/base/foundation.dart'
+    show debugPrint, internal, reportEngineError, visibleForTesting;
 import 'package:scene_core/src/base/assets.dart' show AssetSource;
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
@@ -133,16 +127,12 @@ void requestCanvasShaderLibrary() {
     (_) {},
     onError: (Object error, StackTrace stack) {
       _canvasLoadFailed = true;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: 'flutter_scene',
-          context: ErrorDescription(
+      reportEngineError(
+        error,
+        stack,
+        context:
             'while loading the text and 2D shaders. Text draws nothing '
             'until they load',
-          ),
-        ),
       );
     },
   );
