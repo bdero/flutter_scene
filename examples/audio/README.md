@@ -29,7 +29,7 @@ flutter create . --platforms=macos,ios,android,linux,windows
 flutter run -d macos --enable-flutter-gpu
 ```
 
-The background music and buses demos download their music, so the app needs
+The background music, buses and spectrum demos download their music, so the app needs
 network access:
 
 - macOS: the generated app is sandboxed without it. Add
@@ -71,7 +71,7 @@ The engine starts with a 1024-frame mix buffer (about 23 ms at 44.1 kHz); the ma
 | Background music | Press Play. | A track downloaded at run time (see the credits), streamed from a temporary file or held decoded in memory. It fades in and out, the bar shows the position and seeks, the loop region repeats from 0:10 to 0:20, and Duck dips the music bus for two seconds. |
 | Fades and oscillators | Press the buttons and the chips. | Volume fades and pitch glides on a looping sound, and the oscillators: tremolo (volume), auto-pan and vibrato (pitch). Each is one call, and SoLoud moves the value while it mixes. |
 | Bus effects | Play the sounds, then switch the effects on. | A low-pass, a reverb, an echo and a limiter on a bus, which process everything that plays through it. The sliders set their parameters, and Sweep fades the low-pass cutoff inside the engine. The chain shows the effects in the order they process the sound, and the arrows move one (`moveEffect`). An effect switched on while the limiter is last goes in front of it (`addEffect(index:)`), so the limiter keeps everything under its ceiling. |
-| Spectrum | Play the siren and the shots. | An analyzer on the master bus or on the siren's bus (`createAnalyzer`), read every frame: spectrum bars, the wave line, and three circles that pulse with the bass, the mids and the treble (`bands`). The data is what leaves the bus, after its effects, in time with what is heard: the shots play on the master bus and do not show on the siren's, and the low-pass on the siren's bus shows on both. The window size trades frequency detail for speed. |
+| Spectrum | Play the music and the shots. | An analyzer on the master bus or on the music's bus (`createAnalyzer`), read every frame: spectrum bars, the wave line, and three circles that pulse with the bass, the mids and the treble (`bands`). The data is what leaves the bus, after its effects, in time with what is heard: the shots play on the master bus and do not show on the music's, and the low-pass on the music's bus shows on both. The window size trades frequency detail for speed. |
 | Scheduling | Press Start. | A step sequencer. With On the audio clock, each step is started at its exact time on the engine clock (`playOneShot(at:)`); off, it is played by the frame that reaches it, at the next mix buffer, and the rhythm is uneven. The bar that lights up is the step being heard (`playheadTime`). |
 
 ## Sounds
@@ -84,6 +84,6 @@ The sound files are in `assets/sounds/`. All of them are CC0.
 | `gunshot.mp3` | [Impact gunshot 25](https://sfxmint.com/sounds/impact-gunshot-25), shortened |
 | `siren.mp3` | [Police siren (US)](https://sfxjar.com/police-siren/) |
 
-The music of the background music and buses demos is downloaded at run
+The music of the background music, buses and spectrum demos is downloaded at run
 time; it is not in the repository: Bach, Goldberg Variations, Aria, Musopen recording, CC0 1.0, on
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Bach,_Goldberg_Variations,_Aria_(Musopen_version).ogg).
