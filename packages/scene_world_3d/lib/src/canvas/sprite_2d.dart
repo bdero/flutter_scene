@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
-import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -35,7 +35,7 @@ final class SpriteFrame {
     Vector2? offset,
     this.rotated = false,
     Vector2? pivot,
-    this.border = EdgeInsets.zero,
+    this.border = EdgeInsets2D.zero,
     this.name,
   }) : sourceSize =
            sourceSize ??
@@ -66,7 +66,7 @@ final class SpriteFrame {
 
   /// The edges kept from stretching by [SpriteDrawMode.sliced] and
   /// [SpriteDrawMode.tiled], in pixels of the untrimmed source.
-  final EdgeInsets border;
+  final EdgeInsets2D border;
 
   /// The frame's name in its atlas, if any.
   final String? name;
@@ -77,7 +77,8 @@ final class SpriteFrame {
       : Size2D(region.width, region.height);
 
   /// Whether trimming removed any margin.
-  bool get trimmed => offset.x != 0 || offset.y != 0 || trimmedSize != sourceSize;
+  bool get trimmed =>
+      offset.x != 0 || offset.y != 0 || trimmedSize != sourceSize;
 }
 
 /// How [Sprite2D] fills its [Sprite2D.size].
@@ -121,7 +122,7 @@ class Sprite2D extends CanvasDrawable {
     this.straightAlpha = false,
     this.blending = MaterialBlending.normal,
     this.drawMode = SpriteDrawMode.simple,
-    EdgeInsets border = EdgeInsets.zero,
+    EdgeInsets2D border = EdgeInsets2D.zero,
   }) : region =
            region ??
            Rect2D.fromLTWH(
@@ -207,9 +208,9 @@ class Sprite2D extends CanvasDrawable {
 
   /// The edges [drawMode] keeps from stretching, in pixels: the frame's
   /// border when there is a frame.
-  EdgeInsets get border => _frame?.border ?? _border;
-  EdgeInsets _border = EdgeInsets.zero;
-  set border(EdgeInsets value) => _border = value;
+  EdgeInsets2D get border => _frame?.border ?? _border;
+  EdgeInsets2D _border = EdgeInsets2D.zero;
+  set border(EdgeInsets2D value) => _border = value;
 
   Size2D get _sourceSize =>
       _frame?.sourceSize ?? Size2D(region.width, region.height);
@@ -404,7 +405,7 @@ void layoutSpriteQuads({
   required Size2D sourceSize,
   required Vector2 offset,
   required bool rotated,
-  required EdgeInsets border,
+  required EdgeInsets2D border,
   required SpriteDrawMode drawMode,
   required Vector2 pivot,
   required Vector2 size,
@@ -508,7 +509,7 @@ void layoutSpriteQuads({
   }
 
   final slicing =
-      drawMode != SpriteDrawMode.simple && border != EdgeInsets.zero;
+      drawMode != SpriteDrawMode.simple && border != EdgeInsets2D.zero;
   if (!slicing) {
     piece(0, 0, size.x, size.y, 0, 0, 1, 1);
     return;
@@ -585,7 +586,7 @@ Vector2? spriteTexelAt(
   required Size2D sourceSize,
   required Vector2 offset,
   required bool rotated,
-  required EdgeInsets border,
+  required EdgeInsets2D border,
   required SpriteDrawMode drawMode,
   required Vector2 pivot,
   required Vector2 size,

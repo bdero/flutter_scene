@@ -322,7 +322,7 @@ PathContour ellipseContour(Rect2D rect) {
 /// The closed contour of [rrect] as Flutter's canvas builds it
 /// (RoundRect::Dispatch): from the top left corner's end, a line and a
 /// quarter conic per side.
-PathContour roundRectContour(ui.RRect rrect) {
+PathContour roundRectContour(RRect2D rrect) {
   final l = rrect.left, t = rrect.top, r = rrect.right, b = rrect.bottom;
   final points = <double>[l + rrect.tlRadiusX, t];
   final verbs = <PathVerb>[];

@@ -2707,7 +2707,7 @@ void main() {
           pixelsPerUnit: 10,
           filter: CanvasFilter.nearest,
           drawMode: SpriteDrawMode.sliced,
-          border: const EdgeInsets.all(1),
+          border: const EdgeInsets2D.all(1),
         ),
       ),
       place(
@@ -2719,7 +2719,7 @@ void main() {
           pixelsPerUnit: 10,
           filter: CanvasFilter.nearest,
           drawMode: SpriteDrawMode.tiled,
-          border: const EdgeInsets.all(1),
+          border: const EdgeInsets2D.all(1),
         ),
       ),
       place(
@@ -3975,7 +3975,7 @@ void main() {
             DrawList2DComponent(
               pixelsPerUnit: 100,
               onDraw: (list) => list.drawRSuperellipse(
-                uneven,
+                uneven.toRRect2D(),
                 const Rgba.fromArgb32(0xFFFFFFFF),
               ),
             ),

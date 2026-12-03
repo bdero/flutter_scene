@@ -15,4 +15,14 @@ library;
 
 import 'dart:ui' show Canvas;
 
+export 'package:flutter_scene_3d/src/flutter/canvas_conversions.dart'
+    show
+        BlendModeToBlendMode2D,
+        EdgeInsetsToEdgeInsets2D,
+        PathFillTypeToPathFillType2D,
+        RRectToRRect2D,
+        RSuperellipseToRRect2D,
+        StrokeCapToStrokeCap2D,
+        StrokeJoinToStrokeJoin2D,
+        TileModeToTileMode2D;
 export 'package:scene_world_3d/canvas.dart';

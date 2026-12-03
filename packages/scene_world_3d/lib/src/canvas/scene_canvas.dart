@@ -42,6 +42,36 @@ ui.Rect _rect(Rect2D rect) =>
 ui.Rect? _rectOrNull(Rect2D? rect) => rect == null ? null : _rect(rect);
 // TODO(canvas-wide-gamut): convert a wide gamut color to sRGB primaries, as
 // the Flutter host's color conversion does.
+RRect2D _rrect2D(ui.RRect r) => RRect2D.fromLTRBAndCorners(
+  r.left,
+  r.top,
+  r.right,
+  r.bottom,
+  tlRadiusX: r.tlRadiusX,
+  tlRadiusY: r.tlRadiusY,
+  trRadiusX: r.trRadiusX,
+  trRadiusY: r.trRadiusY,
+  brRadiusX: r.brRadiusX,
+  brRadiusY: r.brRadiusY,
+  blRadiusX: r.blRadiusX,
+  blRadiusY: r.blRadiusY,
+);
+
+RRect2D _rse2D(ui.RSuperellipse r) => RRect2D.fromLTRBAndCorners(
+  r.left,
+  r.top,
+  r.right,
+  r.bottom,
+  tlRadiusX: r.tlRadiusX,
+  tlRadiusY: r.tlRadiusY,
+  trRadiusX: r.trRadiusX,
+  trRadiusY: r.trRadiusY,
+  brRadiusX: r.brRadiusX,
+  brRadiusY: r.brRadiusY,
+  blRadiusX: r.blRadiusX,
+  blRadiusY: r.blRadiusY,
+);
+
 // TODO(canvas-adapter-points): this allocates a single-precision vector per
 // draw. Give the draw list component overloads for lines and circles, as
 // rects have, and call those from here.
@@ -1044,7 +1074,7 @@ final class SceneCanvas implements ui.Canvas {
         );
       }
       if (scale > 0) {
-        final fan = _convexFan(roundRectContour(r), scale);
+        final fan = _convexFan(roundRectContour(_rrect2D(r)), scale);
         if (fan != null) {
           return _pushGpuClip(rect, vertices: [fan.$1], triangles: [fan.$2]);
         }
@@ -1096,7 +1126,7 @@ final class SceneCanvas implements ui.Canvas {
           empty(rse.brRadiusX, rse.brRadiusY)) {
         return _pushGpuClip(rect, strip: _rectStrip(rect));
       }
-      final uniform = DrawList2D.supportsRSuperellipse(rse);
+      final uniform = DrawList2D.supportsRSuperellipse(_rse2D(rse));
       final radius = math.min(
         rse.tlRadiusX,
         math.min(rect.width, rect.height) / 2,
@@ -1109,7 +1139,7 @@ final class SceneCanvas implements ui.Canvas {
           strip: filledEllipseStrip(_rect2D(rect), scale),
         );
       }
-      return _pushGpuClip(rect, strip: superellipseFillStripOf(rse));
+      return _pushGpuClip(rect, strip: superellipseFillStripOf(_rse2D(rse)));
     }
     _complexClip(rsuperellipse.outerRect);
   }
@@ -2887,7 +2917,7 @@ final class SceneCanvas implements ui.Canvas {
       }
     }
     var blocker = _shapeBlocker(paint);
-    if (blocker == null && !DrawList2D.supportsRRect(rrect)) {
+    if (blocker == null && !DrawList2D.supportsRRect(_rrect2D(rrect))) {
       blocker = SceneCanvasFallback.shape;
     }
     if (_gpuBlocker(paint) == null && _tessellates(paint)) {
@@ -2897,7 +2927,7 @@ final class SceneCanvas implements ui.Canvas {
       final r = rrect.scaleRadii();
       final bool drew;
       if (paint.style != ui.PaintingStyle.fill) {
-        drew = _strokeTessellated(roundRectContour(r), paint);
+        drew = _strokeTessellated(roundRectContour(_rrect2D(r)), paint);
       } else if (r.tlRadiusX == r.trRadiusX &&
           r.tlRadiusX == r.blRadiusX &&
           r.tlRadiusX == r.brRadiusX &&
@@ -2914,7 +2944,7 @@ final class SceneCanvas implements ui.Canvas {
           paint,
         );
       } else {
-        drew = _fillConvexTessellated(roundRectContour(r), paint);
+        drew = _fillConvexTessellated(roundRectContour(_rrect2D(r)), paint);
       }
       if (drew) {
         if (_mirroring) {
@@ -2929,8 +2959,11 @@ final class SceneCanvas implements ui.Canvas {
         rrect.outerRect,
         paint,
         stroke: _strokeOf(paint),
-        (color) =>
-            _list.drawRRect(rrect, _rgba(color), strokeWidth: _strokeOf(paint)),
+        (color) => _list.drawRRect(
+          _rrect2D(rrect),
+          _rgba(color),
+          strokeWidth: _strokeOf(paint),
+        ),
       )) {
         if (_mirroring) {
           _mirrorShape(paint, (canvas) => canvas.drawRRect(rrect, paint));
@@ -2979,7 +3012,7 @@ final class SceneCanvas implements ui.Canvas {
     void source(ui.Canvas canvas) =>
         canvas.drawRSuperellipse(rsuperellipse, paint);
     final rect = rsuperellipse.outerRect;
-    final uniform = DrawList2D.supportsRSuperellipse(rsuperellipse);
+    final uniform = DrawList2D.supportsRSuperellipse(_rse2D(rsuperellipse));
     final w = rect.width.abs(), h = rect.height.abs();
     final radius = uniform
         ? math.min(rsuperellipse.tlRadiusX, math.min(w, h) / 2)
@@ -3018,7 +3051,7 @@ final class SceneCanvas implements ui.Canvas {
               h / 2,
               radius,
             )
-          : superellipseFillStripOf(rsuperellipse);
+          : superellipseFillStripOf(_rse2D(rsuperellipse));
       if (_drawTessellated(strip, paint)) {
         if (_mirroring) _mirrorShape(paint, source);
         return;
@@ -3041,7 +3074,8 @@ final class SceneCanvas implements ui.Canvas {
           rect,
           paint,
           stroke: null,
-          (color) => _list.drawRSuperellipse(rsuperellipse, _rgba(color)),
+          (color) =>
+              _list.drawRSuperellipse(_rse2D(rsuperellipse), _rgba(color)),
         );
       } else {
         final scale = _deviceScale;
@@ -3059,7 +3093,7 @@ final class SceneCanvas implements ui.Canvas {
                 radius,
               )
             else
-              superellipseContourOf(rsuperellipse),
+              superellipseContourOf(_rse2D(rsuperellipse)),
           ],
           width: math.max(width, kMinStrokePixels / scale),
           join: _join2D(paint.strokeJoin),

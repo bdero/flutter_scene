@@ -92,12 +92,7 @@ void main() {
     final oval = ellipseContour(rect);
     expect(oval.verbs, List.filled(4, PathVerb.conic));
     expect(oval.points.sublist(0, 2), [10, 45]);
-    final rrect = roundRectContour(
-      ui.RRect.fromRectAndRadius(
-        ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom),
-        const ui.Radius.circular(5),
-      ),
-    );
+    final rrect = roundRectContour(RRect2D.fromRectAndRadius(rect, 5));
     expect(rrect.points.sublist(0, 2), [15, 20]);
     expect(rrect.verbs, [
       for (var i = 0; i < 4; i++) ...[PathVerb.line, PathVerb.conic],

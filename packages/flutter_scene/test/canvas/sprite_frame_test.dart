@@ -2,7 +2,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Size2D;
 import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_world_3d/src/canvas/sprite_atlas.dart';
@@ -27,7 +27,7 @@ List<_Quad> _layout({
   Size2D? sourceSize,
   Vector2? offset,
   bool rotated = false,
-  EdgeInsets border = EdgeInsets.zero,
+  EdgeInsets2D border = EdgeInsets2D.zero,
   SpriteDrawMode drawMode = SpriteDrawMode.simple,
   required Vector2 size,
   bool flipX = false,
@@ -107,7 +107,7 @@ void main() {
 
   group('slicing', () {
     const square = Rect2D.fromLTWH(0, 0, 30, 30);
-    const border = EdgeInsets.all(10);
+    const border = EdgeInsets2D.all(10);
 
     test('keeps the border at its pixel size', () {
       final quads = _layout(
@@ -205,7 +205,7 @@ void main() {
     });
 
     test('mirrors an uneven border with the sprite', () {
-      const uneven = EdgeInsets.fromLTRB(10, 0, 5, 0);
+      const uneven = EdgeInsets2D.fromLTRB(10, 0, 5, 0);
       final plain = _layout(
         region: square,
         border: uneven,
@@ -256,7 +256,7 @@ void main() {
       'frame': {'x': 0, 'y': 0, 'w': 30, 'h': 30},
       'scale9Borders': {'x': 10, 'y': 8, 'w': 12, 'h': 16},
     });
-    expect(sliced.border, const EdgeInsets.fromLTRB(10, 8, 8, 6));
+    expect(sliced.border, const EdgeInsets2D.fromLTRB(10, 8, 8, 6));
     expect(sliced.pivot, isNull);
   });
 
@@ -267,7 +267,7 @@ void main() {
       Size2D? sourceSize,
       Vector2? offset,
       bool rotated = false,
-      EdgeInsets border = EdgeInsets.zero,
+      EdgeInsets2D border = EdgeInsets2D.zero,
       SpriteDrawMode drawMode = SpriteDrawMode.simple,
       required Vector2 size,
       bool flipX = false,
@@ -337,7 +337,7 @@ void main() {
       final t = texel(
         Vector2(-0.45, 0),
         region: const Rect2D.fromLTWH(0, 0, 30, 30),
-        border: const EdgeInsets.all(10),
+        border: const EdgeInsets2D.all(10),
         drawMode: SpriteDrawMode.sliced,
         size: Vector2(1, 0.5),
       )!;

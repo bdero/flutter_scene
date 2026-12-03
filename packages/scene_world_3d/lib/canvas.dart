@@ -25,7 +25,14 @@ export 'package:scene_world_3d/src/canvas/canvas_pick.dart'
 export 'package:scene_core/src/base/geometry.dart'
     show Rect2D, Rgba, SamplingQuality, Size2D;
 export 'package:scene_world_3d/src/canvas/canvas_types.dart'
-    show BlendMode2D, PathFillType2D, StrokeCap2D, StrokeJoin2D, TileMode2D;
+    show
+        BlendMode2D,
+        EdgeInsets2D,
+        PathFillType2D,
+        RRect2D,
+        StrokeCap2D,
+        StrokeJoin2D,
+        TileMode2D;
 export 'package:scene_world_3d/src/canvas/canvas_renderer.dart'
     show CanvasRenderer;
 export 'package:scene_world_3d/src/canvas/debug_draw_2d.dart' show DebugDraw2D;

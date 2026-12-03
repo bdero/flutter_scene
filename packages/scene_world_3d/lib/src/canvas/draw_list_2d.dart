@@ -850,7 +850,7 @@ final class DrawList2D {
   /// Whether [rse] has one circular radius at every corner, which
   /// [drawRSuperellipse] draws as one shape; others take one per quadrant,
   /// and their strokes follow their path.
-  static bool supportsRSuperellipse(ui.RSuperellipse rse) {
+  static bool supportsRSuperellipse(RRect2D rse) {
     bool near(double a, double b) => (a - b).abs() <= 1e-3;
     final r = rse.tlRadiusX;
     return r > 1e-3 &&
@@ -865,11 +865,7 @@ final class DrawList2D {
 
   /// Fills [rse], or strokes it when [strokeWidth] is given, with
   /// antialiased edges matching Flutter's canvas.
-  void drawRSuperellipse(
-    ui.RSuperellipse rse,
-    Rgba color, {
-    double? strokeWidth,
-  }) {
+  void drawRSuperellipse(RRect2D rse, Rgba color, {double? strokeWidth}) {
     if (!supportsRSuperellipse(rse)) {
       _unevenRSuperellipse(rse, color, strokeWidth);
       return;
@@ -885,8 +881,8 @@ final class DrawList2D {
     final radii = params.radii;
     _shape(
       type: CanvasShapeType.roundSuperellipse,
-      centerX: rect.center.dx,
-      centerY: rect.center.dy,
+      centerX: rse.centerX,
+      centerY: rse.centerY,
       halfWidth: w / 2,
       halfHeight: h / 2,
       radiusBottomRight: radii[0],
@@ -902,11 +898,7 @@ final class DrawList2D {
   // A superellipse whose corners differ: filled a quadrant a shape, each
   // shading the pixels Flutter's canvas assigns it, and stroked along its
   // path as Flutter's canvas strokes one.
-  void _unevenRSuperellipse(
-    ui.RSuperellipse rse,
-    Rgba color,
-    double? strokeWidth,
-  ) {
+  void _unevenRSuperellipse(RRect2D rse, Rgba color, double? strokeWidth) {
     final rect = rse.outerRect;
     final w = rect.width.abs(), h = rect.height.abs();
     if (strokeWidth != null) {
@@ -941,8 +933,8 @@ final class DrawList2D {
       final (:radii, :rest, :splits) = quadrants[i];
       _shape(
         type: CanvasShapeType.superellipseQuadrant,
-        centerX: rect.center.dx,
-        centerY: rect.center.dy,
+        centerX: rse.centerX,
+        centerY: rse.centerY,
         halfWidth: w / 2,
         halfHeight: h / 2,
         radiusBottomRight: radii[0],
@@ -958,7 +950,7 @@ final class DrawList2D {
   }
 
   /// Whether [rrect] has circular corners, which [drawRRect] requires.
-  static bool supportsRRect(ui.RRect rrect) {
+  static bool supportsRRect(RRect2D rrect) {
     bool near(double a, double b) => (a - b).abs() <= 1e-3;
     final r = rrect.scaleRadii();
     return near(r.tlRadiusX, r.tlRadiusY) &&
@@ -971,7 +963,7 @@ final class DrawList2D {
   /// antialiased edges matching Flutter's canvas, in [gradient] when given
   /// (see [drawRect]). Its corners must be circular (see [supportsRRect]).
   void drawRRect(
-    ui.RRect rrect,
+    RRect2D rrect,
     Rgba color, {
     double? strokeWidth,
     CanvasGradient? gradient,
@@ -981,8 +973,8 @@ final class DrawList2D {
     final r = rrect.scaleRadii();
     _shape(
       type: CanvasShapeType.roundRect,
-      centerX: r.center.dx,
-      centerY: r.center.dy,
+      centerX: r.centerX,
+      centerY: r.centerY,
       halfWidth: r.width / 2,
       halfHeight: r.height / 2,
       radiusBottomRight: r.brRadiusX,

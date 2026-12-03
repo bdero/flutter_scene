@@ -5,6 +5,7 @@ import 'package:scene_world_3d/src/canvas/curve_recovery.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 import 'package:scene_world_3d/src/canvas/quad_records.dart';
 import 'package:scene_world_3d/src/canvas/superellipse.dart';
+import 'package:flutter_scene/canvas.dart' show RSuperellipseToRRect2D;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
 
@@ -50,18 +51,18 @@ void main() {
       const ui.Rect.fromLTWH(10, 20, 100, 60),
       const ui.Radius.circular(12),
     );
-    expect(DrawList2D.supportsRSuperellipse(rse), isTrue);
+    expect(DrawList2D.supportsRSuperellipse(rse.toRRect2D()), isTrue);
     expect(
       DrawList2D.supportsRSuperellipse(
         ui.RSuperellipse.fromRectAndCorners(
           const ui.Rect.fromLTWH(0, 0, 10, 10),
           topLeft: const ui.Radius.circular(2),
-        ),
+        ).toRRect2D(),
       ),
       isFalse,
     );
     final list = DrawList2D()
-      ..drawRSuperellipse(rse, const Rgba.fromArgb32(0xFFFFFFFF));
+      ..drawRSuperellipse(rse.toRRect2D(), const Rgba.fromArgb32(0xFFFFFFFF));
     final d = list.records.data;
     expect(d[7], CanvasShapeType.roundSuperellipse.index);
     expect(d.sublist(12, 16), [60, 50, 50, 30]);
@@ -115,7 +116,7 @@ void main() {
     }
 
     test('the contour fills the bounds and keeps the sharp corner', () {
-      final contour = superellipseContourOf(rse);
+      final contour = superellipseContourOf(rse.toRRect2D());
       expect(contour.closed, isTrue);
       final points = contour.points;
       final (l, t, r, b) = bounds(points);
@@ -130,7 +131,7 @@ void main() {
     });
 
     test('the fill strip fills the bounds and keeps the sharp corner', () {
-      final strip = superellipseFillStripOf(rse);
+      final strip = superellipseFillStripOf(rse.toRRect2D());
       final (l, t, r, b) = bounds(strip);
       expect(l, closeTo(10, 1e-6));
       expect(t, closeTo(20, 1e-6));
@@ -147,10 +148,10 @@ void main() {
         topRight: const ui.Radius.circular(30),
         bottomRight: const ui.Radius.circular(10),
       );
-      final (l, t, r, b) = bounds(superellipseFillStripOf(big));
+      final (l, t, r, b) = bounds(superellipseFillStripOf(big.toRRect2D()));
       expect((l, t, r, b), (0, 0, 40, 40));
       // The square bottom left corner survives the scaling.
-      expect(has(superellipseContourOf(big).points, 0, 40), isTrue);
+      expect(has(superellipseContourOf(big.toRRect2D()).points, 0, 40), isTrue);
     });
 
     test('elliptical corners alike mirror one quadrant', () {
@@ -159,7 +160,7 @@ void main() {
         24,
         8,
       );
-      final strip = superellipseFillStripOf(ellipse);
+      final strip = superellipseFillStripOf(ellipse.toRRect2D());
       // Mirror images across both axes.
       for (var i = 0; i < strip.length; i += 2) {
         final x = strip[i], y = strip[i + 1];
@@ -175,7 +176,7 @@ void main() {
       bottomRight: const ui.Radius.elliptical(30, 12),
     );
     final list = DrawList2D()
-      ..drawRSuperellipse(rse, const Rgba.fromArgb32(0xFFFFFFFF));
+      ..drawRSuperellipse(rse.toRRect2D(), const Rgba.fromArgb32(0xFFFFFFFF));
     final d = list.records.data;
     expect(list.records.runCount, 1);
     for (var i = 0; i < 4; i++) {

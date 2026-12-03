@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/canvas/quad_records.dart'
     show CanvasShapeType;
 import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // Corners with smaller radii are sharp (kEhCloseEnough).
 const double _closeEnough = 1e-3;
@@ -156,7 +157,7 @@ double _split(double left, double right, double ratioLeft, double ratioRight) {
 // empty corners zeroed, then all scaled down together until adjacent ones
 // fit the side between them. Top left, top right, bottom right, bottom left,
 // each (x, y).
-List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
+List<(double, double)> _scaledRadii(RRect2D rse) {
   (double, double) corner(double x, double y) =>
       x <= 0 || y <= 0 ? (0.0, 0.0) : (x, y);
   final r = [
@@ -165,7 +166,7 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
     corner(rse.brRadiusX, rse.brRadiusY),
     corner(rse.blRadiusX, rse.blRadiusY),
   ];
-  final w = rse.outerRect.width.abs(), h = rse.outerRect.height.abs();
+  final w = rse.width.abs(), h = rse.height.abs();
   var scale = 1.0;
   void fit(double a, double b, double size) {
     if (a + b > size && a + b > 0) scale = math.min(scale, size / (a + b));
@@ -188,7 +189,7 @@ List<(double, double)> _scaledRadii(ui.RSuperellipse rse) {
   List<(_Quadrant, bool, double, double)> quadrants,
   (double, double, double, double) splits,
 })
-_quadrants(ui.RSuperellipse rse) {
+_quadrants(RRect2D rse) {
   final rect = rse.outerRect;
   final l = math.min(rect.left, rect.right),
       r = math.max(rect.left, rect.right);
@@ -289,15 +290,14 @@ _quadrants(ui.RSuperellipse rse) {
 /// center, as (top, bottom, left, right) (splits).
 @internal
 List<({Float64List radii, Float64List rest, Float64List splits})>
-superellipseQuadrantParameters(ui.RSuperellipse rse) {
+superellipseQuadrantParameters(RRect2D rse) {
   final (mirrored: _, :quadrants, :splits) = _quadrants(rse);
-  final center = rse.outerRect.center;
   final (top, bottom, left, right) = splits;
   final relative = Float64List.fromList([
-    top - center.dx,
-    bottom - center.dx,
-    left - center.dy,
-    right - center.dy,
+    top - rse.centerX,
+    bottom - rse.centerX,
+    left - rse.centerY,
+    right - rse.centerY,
   ]);
   // Path order is top right, bottom right, bottom left, top left.
   final byIndex = [
@@ -343,20 +343,19 @@ PathContour superellipseContour(
   double halfHeight,
   double radius,
 ) => superellipseContourOf(
-  ui.RSuperellipse.fromRectAndRadius(
-    ui.Rect.fromCenter(
-      center: ui.Offset(cx, cy),
-      width: halfWidth * 2,
-      height: halfHeight * 2,
-    ),
-    ui.Radius.circular(radius),
+  RRect2D.fromLTRBR(
+    cx - halfWidth,
+    cy - halfHeight,
+    cx + halfWidth,
+    cy + halfHeight,
+    radius,
   ),
 );
 
 /// The closed contour of [rse] as Flutter's canvas builds its path
 /// (RoundSuperellipseParam::Dispatch), corners even or not.
 @internal
-PathContour superellipseContourOf(ui.RSuperellipse rse) {
+PathContour superellipseContourOf(RRect2D rse) {
   final quadrants = _quadrants(rse).quadrants;
   final first = quadrants.first.$1;
   final points = <double>[];
@@ -624,13 +623,12 @@ Float64List superellipseFillStrip(
   double halfHeight,
   double radius,
 ) => superellipseFillStripOf(
-  ui.RSuperellipse.fromRectAndRadius(
-    ui.Rect.fromCenter(
-      center: ui.Offset(cx, cy),
-      width: halfWidth * 2,
-      height: halfHeight * 2,
-    ),
-    ui.Radius.circular(radius),
+  RRect2D.fromLTRBR(
+    cx - halfWidth,
+    cy - halfHeight,
+    cx + halfWidth,
+    cy + halfHeight,
+    radius,
   ),
 );
 
@@ -640,15 +638,14 @@ Float64List superellipseFillStrip(
 /// the quadrants joined into one convex contour, and the contour zig-zagged
 /// from its first point.
 @internal
-Float64List superellipseFillStripOf(ui.RSuperellipse rse) {
+Float64List superellipseFillStripOf(RRect2D rse) {
   final (:mirrored, :quadrants, splits: _) = _quadrants(rse);
   final contour = <double>[];
   if (mirrored) {
     // MirroredQuadrantRearranger: the quadrant from the top axis to the
     // right one, then mirrored down, left and up, each sharing its axis
     // point.
-    final rect = rse.outerRect;
-    final cx = rect.center.dx, cy = rect.center.dy;
+    final cx = rse.centerX, cy = rse.centerY;
     final q = _sampleQuadrant(quadrants.first.$1, 0, 0);
     final l = q.length ~/ 2;
     void point(int i, double mx, double my) => contour

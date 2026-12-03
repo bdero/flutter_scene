@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show visibleForTesting;
-import 'package:flutter/painting.dart' show EdgeInsets;
+import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
@@ -79,7 +79,7 @@ final class SpriteAtlas {
   Vector2 offset,
   bool rotated,
   Vector2? pivot,
-  EdgeInsets border,
+  EdgeInsets2D border,
 })
 readSpriteFrameJson(Map data) {
   double read(Map? map, String key, [double fallback = 0]) =>
@@ -108,8 +108,8 @@ readSpriteFrameJson(Map data) {
         ? null
         : Vector2(read(pivot, 'x', 0.5), 1 - read(pivot, 'y', 0.5)),
     border: borders == null
-        ? EdgeInsets.zero
-        : EdgeInsets.fromLTRB(
+        ? EdgeInsets2D.zero
+        : EdgeInsets2D.fromLTRB(
             read(borders, 'x'),
             read(borders, 'y'),
             sourceSize.width - read(borders, 'x') - read(borders, 'w'),

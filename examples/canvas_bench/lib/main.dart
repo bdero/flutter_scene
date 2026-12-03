@@ -46,7 +46,13 @@ import 'package:flutter_scene_3d/src/flutter/image_helpers.dart'
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/canvas.dart'
-    show BlendMode2D, CanvasGradient, StrokeCap2D, StrokeJoin2D, TileMode2D;
+    show
+        BlendMode2D,
+        CanvasGradient,
+        RRectToRRect2D,
+        StrokeCap2D,
+        StrokeJoin2D,
+        TileMode2D;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
@@ -816,7 +822,7 @@ Future<void> _parityChecks(Atlas atlas) async {
           case final Rect r:
             _list.drawRect(r.toRect2D(), color.toRgba(), gradient: g);
           case final RRect r:
-            _list.drawRRect(r, color.toRgba(), gradient: g);
+            _list.drawRRect(r.toRRect2D(), color.toRgba(), gradient: g);
           case (final Offset c, final double radius):
             _list.drawCircle(
               Vector2(c.dx, c.dy),
