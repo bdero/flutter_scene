@@ -70,6 +70,12 @@ final class WebGpuPresenter {
   }
 
   void _resize(int width, int height) {
+    if (device.isLost) {
+      throw StateError(
+        'Cannot present a WebGPU frame after the GPUDevice was lost'
+        '${device.lostReason == null ? '' : ' (${device.lostReason})'}.',
+      );
+    }
     if (_canvas.width != width || _canvas.height != height) {
       _canvas.width = width;
       _canvas.height = height;
@@ -289,5 +295,9 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       _configured = false;
     }
     _transferredSinceConfigure = false;
+    _cachedBlitSource = null;
+    _cachedBlitGroup = null;
+    _blitAttachment = null;
+    _blitDescriptor = null;
   }
 }

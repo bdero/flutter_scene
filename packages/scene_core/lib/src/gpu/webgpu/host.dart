@@ -134,7 +134,10 @@ void _checkPresentable(_WebGpuTexture texture) {
 /// An offscreen WebGPU canvas whose frames reach Flutter as images. Exists
 /// for the shim smoke app's handoff checks.
 final class _WebGpuSurface extends Surface {
-  _WebGpuSurface(this._presenter, this.width, this.height) : super.base();
+  _WebGpuSurface(this._presenter, this.width, this.height) : super.base() {
+    isLost = _presenter.device.isLost;
+    _presenter.device.addLostListener(_onDeviceLost);
+  }
 
   final WebGpuPresenter _presenter;
   (double, double, double, double) _clear = (0, 0, 0, 0);
@@ -154,6 +157,12 @@ final class _WebGpuSurface extends Surface {
   @override
   void Function()? onContextRestored;
 
+  void _onDeviceLost(String reason, String message) {
+    _presenter.dispose();
+    isLost = true;
+    onContextLost?.call();
+  }
+
   @override
   void clearToColor(double r, double g, double b, double a) =>
       _clear = (r, g, b, a);
@@ -169,8 +178,8 @@ final class _WebGpuSurface extends Surface {
         a: _clear.$4,
       );
 
-  // TODO(webgpu-device-loss): drive these from GPUDevice.lost, and recreate
-  // the device and its resources on restore.
+  // TODO(webgpu-device-loss): recreate the device and its resources on
+  // restore, and implement forceContextLoss/forceContextRestore.
   @override
   bool forceContextLoss() => false;
 
@@ -178,5 +187,8 @@ final class _WebGpuSurface extends Surface {
   bool forceContextRestore() => false;
 
   @override
-  void dispose() => _presenter.dispose();
+  void dispose() {
+    _presenter.device.removeLostListener(_onDeviceLost);
+    _presenter.dispose();
+  }
 }
