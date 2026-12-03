@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene_3d/src/canvas/scene_canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -139,7 +140,11 @@ void main() {
         expect(worst, lessThanOrEqualTo(32), reason: 'seed $seed');
       }
     });
-  });
+    // Flutter's web canvas shades a layer differently when a transform
+    // follows the layer's last draw, so the reference itself moves there.
+    // TODO(scene-canvas-web-parity): reduce that to a Flutter issue and
+    // compare on web once it is fixed.
+  }, skip: kIsWeb);
 
   test('state queries track the mirrored stack', () {
     final recorder = ui.PictureRecorder();

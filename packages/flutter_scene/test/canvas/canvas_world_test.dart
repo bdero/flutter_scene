@@ -303,7 +303,7 @@ void main() {
         eye: Vector3(0, 0, 10),
         forward: Vector3(0, 0, -1),
       ))
-        '${view.root.name} ${view.alphaCutoff}',
+        '${view.root.name} ${view.alphaCutoff?.toStringAsFixed(1)}',
     ];
     expect(order(cutout: false), ['blend null']);
     expect(order(cutout: true), ['opaque 0.0', 'mask 0.5']);
