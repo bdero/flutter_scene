@@ -26,7 +26,9 @@ class GeometryBuilder {
   GeometryBuilder tangent(vm.Vector4 value);      // xyz + handedness in w
 
   int addVertex(vm.Vector3 position);             // returns the vertex index
-  GeometryBuilder addTriangle(int a, int b, int c); // throws RangeError on a bad index
+  GeometryBuilder addTriangle(int a, int b, int c, {vm.Vector3? outwardHint});
+  GeometryBuilder addQuad(int a, int b, int c, int d, {vm.Vector3? outwardHint});
+  List<WindingIssue> findWindingIssues();         // pure, no GPU context needed
 
   int get vertexCount;
   int get triangleCount;
@@ -67,7 +69,17 @@ With `deduplicate: true` (the default), `addVertex` merges a vertex equal to one
 
 ### Winding
 
-flutter_scene's front faces wind **counter-clockwise in model space**, matching glTF and standard conventions. For a surface that should face +Y (a heightmap, a floor), match the built-in plane's winding: for a cell with corners `v00`(x,z), `v10`(x+1,z), `v01`(x,z+1), `v11`(x+1,z+1), emit `addTriangle(v00, v01, v10)` and `addTriangle(v10, v01, v11)`.
+flutter_scene's front faces wind **counter-clockwise in right-handed model space** so `(p1 - p0).cross(p2 - p0)` points along the outward normal, matching glTF. Debug builds warn automatically in `MeshGeometry.fromArrays` (and `GeometryBuilder.build`) when triangles oppose authored normals or when a closed watertight solid has negative signed volume. You can also audit pure `MeshData`/`GeometryBuilder` objects with `findWindingIssues()` or a live scene with `scene.findInvertedMeshes()`.
+
+Verified outward CCW recipes for the three shapes that trip up hand-authored geometry most often:
+
+- **Hand-authored quads and prisms.** Pass `outwardHint` to `addQuad` (or `addTriangle`) so reversed vertex order is corrected automatically:
+  ```dart
+  builder.addQuad(a, b, c, d, outwardHint: expectedOutwardNormal);
+  ```
+- **XZ horizontal surfaces facing `+Y` (floors, heightmaps).** For a grid cell with corners `v00`(x,z), `v10`(x+1,z), `v01`(x,z+1), `v11`(x+1,z+1), emit `addTriangle(v00, v01, v10)` and `addTriangle(v10, v01, v11)`.
+- **Displaced UV spheres.** With latitude `lat` from `0` (`+Y` pole) to `pi` (`-Y` pole), longitude `lon` from `0` to `2*pi`, and `p = r * (sin(lat)*cos(lon), cos(lat), sin(lat)*sin(lon))`, each cell (`a = row*cols + s`, `b = a + 1`, `c = a + cols`, `d = c + 1`) emits `(a, b, c)` and `(b, d, c)`.
+- **Swept tubes and branches.** Keep the cross-section frame right-handed so `N.cross(B) == T` (compute `B = T.cross(N)` with `N` perpendicular to the forward tangent `T`). Sample ring vertices at `center + radius * (cos(theta)*N + sin(theta)*B)` and stitch ring `s` to `s + 1` with `(a, b, c)` and `(b, d, c)` where `a = ring0[j]`, `b = ring0[j + 1]`, `c = ring1[j]`, `d = ring1[j + 1]`.
 
 If a mesh renders inside-out (invisible from the front, visible and inverted-lit from behind), reverse each triangle's index order. Because generated normals follow the winding, fixing the winding fixes the normals too. This freedom is only for geometry you author. Never apply a per-triangle winding flip to an imported model to correct its orientation, that leaves its normals and image-based lighting wrong.
 

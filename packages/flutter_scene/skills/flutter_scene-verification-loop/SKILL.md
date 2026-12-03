@@ -1,6 +1,6 @@
 ---
 name: flutter_scene-verification-loop
-version: 6
+version: 7
 description: Close the visual-iteration loop when building or debugging a flutter_scene 3D app so you see your own output and self-correct. Use whenever a change affects what renders (geometry, materials, lighting, shaders, post-processing) or a frame looks wrong (black, washed-out, see-through, missing geometry).
 ---
 
@@ -21,6 +21,10 @@ flutter_scene renders 3D. A rendering change you cannot see is a guess, and gues
 ## Flicker needs motion, not a screenshot
 
 Two surfaces that overlap in one plane trade pixels as the camera moves (z-fighting), and any single frame can look right. Wherever surfaces meet or lie on each other (paint on a road, a screen on a wall, barriers along a track, overlapping tiles), prove the scene clean with a number: `await scene.probeDepthConflicts(camera: camera)` from each camera the app uses, driving `report.conflicts` to empty (each entry names the two nodes, the pixels they trade, and the distance). `scene.debug.overlays.add(DebugOverlay.depthConflicts)` shows the same live in magenta, and the editor MCP's `scan_for_depth_conflicts` runs the probe for you. Without either, compare two frames a few centimetres of camera motion apart.
+
+## Check procedural winding before tuning lighting
+
+An inside-out procedural mesh can look shaded or hollow from the wrong side, which is easy to misread as a lighting or material issue. When you build custom meshes, check `scene.findInvertedMeshes()` (and watch debug logs from `MeshGeometry.fromArrays`) to catch triangles opposing authored normals or negative-volume closed solids. For open shells or visual confirmation, switch to `scene.debugViewId = 'face_orientation'` (`SurfaceDebugChannel.faceOrientation`), where front faces render blue and back faces render red.
 
 ## The readiness gate (do not debug through it)
 

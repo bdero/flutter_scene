@@ -11,6 +11,9 @@ import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene_world_3d/src/coplanar_overlaps.dart'
     as coplanar
     show CoplanarOverlap, CoplanarOverlapScan, describeCoplanarOverlaps;
+import 'package:scene_world_3d/src/geometry/winding_audit.dart'
+    as winding_audit
+    show WindingIssue, findInvertedMeshes;
 import 'package:scene_world_3d/src/depth_conflicts.dart'
     as depth_conflicts
     show DepthConflictReport, probeDepthConflicts;
@@ -3854,6 +3857,16 @@ base class Scene implements SceneGraph {
     scan.advance();
     return scan.result!;
   }
+
+  /// Audits single-sided triangle meshes in the scene for inverted winding,
+  /// without rendering.
+  ///
+  /// Checks every drawn mesh that retains CPU data (up to 20,000 triangles)
+  /// for triangles wound opposite to authored normals and closed watertight
+  /// solids with negative signed volume. Double-sided and front-culled
+  /// materials are skipped.
+  List<winding_audit.WindingIssue> findInvertedMeshes() =>
+      winding_audit.findInvertedMeshes(renderScene.items);
 
   coplanar.CoplanarOverlapScan _coplanarOverlapScan({Camera? camera}) {
     final view = camera ?? _probeCamera;

@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart';
 import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
 import 'package:scene_world_3d/src/geometry/mesh_data.dart';
+import 'package:scene_world_3d/src/geometry/winding_audit.dart';
 
 /// How a [MeshGeometry] manages its GPU buffers over its lifetime.
 /// {@category Geometry}
@@ -49,7 +50,20 @@ enum GeometryStorage {
 /// capacity.
 /// {@category Geometry}
 class MeshGeometry extends UnskinnedGeometry {
+  /// Whether debug builds audit triangle meshes passed to
+  /// [MeshGeometry.fromArrays] (and [GeometryBuilder.build]) for inverted
+  /// winding, logging a warning when triangles oppose authored normals or a
+  /// closed solid has negative signed volume.
+  ///
+  /// Has no effect in profile or release builds. Defaults to true.
+  static bool debugCheckWinding = true;
+
   /// Builds a mesh from structure-of-arrays vertex attributes.
+  ///
+  /// Front faces wind counter-clockwise (CCW) in right-handed model space so
+  /// `(p1 - p0).cross(p2 - p0)` points along the outward normal, matching glTF.
+  /// Debug builds check authored normals and closed watertight solids for
+  /// inverted winding when [debugCheckWinding] is true.
   ///
   /// [positions] is required and holds three floats per vertex. The
   /// optional attributes hold, per vertex, three floats for [normals],
@@ -110,6 +124,24 @@ class MeshGeometry extends UnskinnedGeometry {
     }
     final vertexCount = positions.length ~/ 3;
     this.primitiveType = primitiveType;
+
+    assert(() {
+      if (debugCheckWinding &&
+          vertexCount > 0 &&
+          primitiveType == gpu.PrimitiveType.triangle) {
+        final issues = auditMeshWinding(
+          positions: positions,
+          normals: normals,
+          indices: indices,
+          expectClockwise: sourceWindingFlipped,
+        );
+        final report = describeWindingIssues(issues);
+        if (report != null) {
+          debugPrint(report);
+        }
+      }
+      return true;
+    }());
 
     if (bounds != null) {
       final center = (bounds.min + bounds.max) * 0.5;
@@ -1110,20 +1142,106 @@ class GeometryBuilder {
 
   /// Adds a triangle referencing three previously added vertex indices.
   ///
-  /// Vertices must be specified in Counter-Clockwise (CCW) order around the
-  /// outward-facing normal, matching the glTF and engine front-face convention.
-  GeometryBuilder addTriangle(int a, int b, int c) {
-    final count = vertexCount;
-    for (final index in [a, b, c]) {
-      if (index < 0 || index >= count) {
-        throw RangeError.range(index, 0, count - 1, 'vertex index');
-      }
+  /// Vertices wind counter-clockwise (CCW) around the outward-facing normal,
+  /// matching the glTF and engine front-face convention. When [outwardHint] is
+  /// supplied and `(pB - pA).cross(pC - pA)` points opposite to it, [b] and
+  /// [c] are swapped so the emitted triangle faces [outwardHint].
+  GeometryBuilder addTriangle(int a, int b, int c, {Vector3? outwardHint}) {
+    _checkVertexIndex(a);
+    _checkVertexIndex(b);
+    _checkVertexIndex(c);
+    var i1 = b;
+    var i2 = c;
+    if (outwardHint != null && _triangleDotHint(a, b, c, outwardHint) < 0) {
+      i1 = c;
+      i2 = b;
     }
     _indices
       ..add(a)
-      ..add(b)
-      ..add(c);
+      ..add(i1)
+      ..add(i2);
     return this;
+  }
+
+  /// Adds a quad `(a, b, c, d)` split into two triangles along the `a`-`c`
+  /// diagonal.
+  ///
+  /// Vertices wind counter-clockwise (CCW) around the outward-facing normal.
+  /// When [outwardHint] is supplied and the quad's geometric normal
+  /// `(pC - pA).cross(pD - pB)` points opposite to it, [b] and [d] are swapped
+  /// so both emitted triangles face [outwardHint].
+  GeometryBuilder addQuad(int a, int b, int c, int d, {Vector3? outwardHint}) {
+    _checkVertexIndex(a);
+    _checkVertexIndex(b);
+    _checkVertexIndex(c);
+    _checkVertexIndex(d);
+    var i1 = b;
+    var i3 = d;
+    if (outwardHint != null && _quadDotHint(a, b, c, d, outwardHint) < 0) {
+      i1 = d;
+      i3 = b;
+    }
+    _indices
+      ..add(a)
+      ..add(i1)
+      ..add(c)
+      ..add(a)
+      ..add(c)
+      ..add(i3);
+    return this;
+  }
+
+  /// Audits the accumulated triangles for inverted winding without uploading
+  /// to the GPU.
+  List<WindingIssue> findWindingIssues() {
+    if (_indices.isEmpty) return const [];
+    return auditMeshWinding(
+      positions: Float32List.fromList(_positions),
+      normals: _normalsAuthored ? Float32List.fromList(_normals) : null,
+      indices: _indices,
+    );
+  }
+
+  void _checkVertexIndex(int index) {
+    final count = vertexCount;
+    if (index < 0 || index >= count) {
+      throw RangeError.range(index, 0, count - 1, 'vertex index');
+    }
+  }
+
+  double _triangleDotHint(int a, int b, int c, Vector3 hint) {
+    final oa = a * 3;
+    final ob = b * 3;
+    final oc = c * 3;
+    final ex = _positions[ob] - _positions[oa];
+    final ey = _positions[ob + 1] - _positions[oa + 1];
+    final ez = _positions[ob + 2] - _positions[oa + 2];
+    final fx = _positions[oc] - _positions[oa];
+    final fy = _positions[oc + 1] - _positions[oa + 1];
+    final fz = _positions[oc + 2] - _positions[oa + 2];
+    final nx = ey * fz - ez * fy;
+    final ny = ez * fx - ex * fz;
+    final nz = ex * fy - ey * fx;
+    return nx * hint.x + ny * hint.y + nz * hint.z;
+  }
+
+  double _quadDotHint(int a, int b, int c, int d, Vector3 hint) {
+    final oa = a * 3;
+    final ob = b * 3;
+    final oc = c * 3;
+    final od = d * 3;
+    // (pC - pA) x (pD - pB) equals the sum of the two triangle cross products
+    // (pB - pA) x (pC - pA) and (pC - pA) x (pD - pA).
+    final acx = _positions[oc] - _positions[oa];
+    final acy = _positions[oc + 1] - _positions[oa + 1];
+    final acz = _positions[oc + 2] - _positions[oa + 2];
+    final bdx = _positions[od] - _positions[ob];
+    final bdy = _positions[od + 1] - _positions[ob + 1];
+    final bdz = _positions[od + 2] - _positions[ob + 2];
+    final nx = acy * bdz - acz * bdy;
+    final ny = acz * bdx - acx * bdz;
+    final nz = acx * bdy - acy * bdx;
+    return nx * hint.x + ny * hint.y + nz * hint.z;
   }
 
   /// Packs the accumulated vertices into the interleaved layout.
@@ -1152,9 +1270,12 @@ class GeometryBuilder {
     GeometryBufferArena? bufferArena,
     bool retainCpuData = true,
   }) {
+    final authoredNormals = _normalsAuthored
+        ? Float32List.fromList(_normals)
+        : (_indices.isEmpty ? _resolveNormals() : null);
     return MeshGeometry.fromArrays(
       positions: Float32List.fromList(_positions),
-      normals: _resolveNormals(),
+      normals: authoredNormals,
       texCoords: Float32List.fromList(_texCoords),
       texCoords1: Float32List.fromList(_texCoords1),
       colors: Float32List.fromList(_colors),

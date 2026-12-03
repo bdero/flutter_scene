@@ -6,6 +6,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
 import 'package:scene_world_3d/src/geometry/primitives.dart'
     show buildLatheMeshData, buildRoundedBoxMeshData;
+import 'package:scene_world_3d/src/geometry/winding_audit.dart'
+    show WindingIssue, auditMeshWinding;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene/physics.dart' show ConvexHullShape, TriMeshShape;
 
@@ -234,6 +236,20 @@ class MeshData {
   int get triangleCount => primitiveType == gpu.PrimitiveType.triangle
       ? (indices?.length ?? vertexCount) ~/ 3
       : 0;
+
+  /// Audits this mesh for inverted triangle winding (triangles opposing
+  /// authored normals or closed solids with negative signed volume).
+  ///
+  /// Returns an empty list for non-triangle primitives or valid outward
+  /// counter-clockwise geometry.
+  List<WindingIssue> findWindingIssues() {
+    if (primitiveType != gpu.PrimitiveType.triangle) return const [];
+    return auditMeshWinding(
+      positions: positions,
+      normals: normals,
+      indices: indices,
+    );
+  }
 
   /// Iterates the mesh's triangles with their corner indices and positions.
   ///
