@@ -34,18 +34,19 @@ void main() {
   }
   float y0 = max(a.y, cell.y);
   float y1 = min(b.y, cell.y + 1.0);
-  if (y1 <= y0 || b.y <= a.y) {
-    frag_color = vec4(0.0);
-    return;
+  // One exit from main, which the D3D compiler needs.
+  float area = 0.0;
+  if (y1 > y0 && b.y > a.y) {
+    float slope = (b.x - a.x) / (b.y - a.y);
+    float x0 = a.x + (y0 - a.y) * slope;
+    float x1 = a.x + (y1 - a.y) * slope;
+    float covered;
+    if (abs(x1 - x0) < 1e-6) {
+      covered = clamp(cell.x + 1.0 - x0, 0.0, 1.0);
+    } else {
+      covered = (Covered(x1, cell.x) - Covered(x0, cell.x)) / (x1 - x0);
+    }
+    area = direction * (y1 - y0) * covered;
   }
-  float slope = (b.x - a.x) / (b.y - a.y);
-  float x0 = a.x + (y0 - a.y) * slope;
-  float x1 = a.x + (y1 - a.y) * slope;
-  float covered;
-  if (abs(x1 - x0) < 1e-6) {
-    covered = clamp(cell.x + 1.0 - x0, 0.0, 1.0);
-  } else {
-    covered = (Covered(x1, cell.x) - Covered(x0, cell.x)) / (x1 - x0);
-  }
-  frag_color = vec4(direction * (y1 - y0) * covered, 0.0, 0.0, 0.0);
+  frag_color = vec4(area, 0.0, 0.0, 0.0);
 }
