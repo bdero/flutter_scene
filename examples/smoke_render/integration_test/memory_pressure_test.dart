@@ -19,6 +19,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:smoke_render/smoke_scenes.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
+import 'layout_size.dart';
+
 /// The byte accounting and the release path, over real GPU textures. The unit
 /// tests in `packages/flutter_scene/test` cover the wiring but cannot allocate,
 /// so this is where the numbers are actually checked.
@@ -152,6 +154,7 @@ void main() {
   testWidgets('a scene keeps drawing with the pool shed every frame', (
     tester,
   ) async {
+    await ensureLayoutSize(tester);
     final smoke = kSmokeScenes.firstWhere(
       (scene) => scene.id == 'soft_shadows',
       orElse: () => kSmokeScenes.first,
@@ -216,6 +219,7 @@ void main() {
   testWidgets('cached static shadows keep drawing with the pool shed', (
     tester,
   ) async {
+    await ensureLayoutSize(tester);
     final setup = kSmokeScenes
         .firstWhere((scene) => scene.id == 'soft_shadows')
         .setup();
@@ -285,6 +289,7 @@ void main() {
   testWidgets('warmed-up smoke scenes render without allocating', (
     tester,
   ) async {
+    await ensureLayoutSize(tester);
     int allocations() =>
         TransientArena.buffersCreated +
         ImmediatePoolTransients.buffersCreated +
