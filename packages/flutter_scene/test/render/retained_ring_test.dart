@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:scene_world_3d/src/render/instance_packing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,6 +104,27 @@ void main() {
       }
       expect(ring.slots, hasLength(1));
       expect(ring.slots.single.isUpToDate, isTrue);
+    });
+
+    test('retainedInstanceRangeBytes slices Float32List by element index', () {
+      const recordFloats = 20;
+      const instanceCount = 12;
+      final records = Float32List(instanceCount * recordFloats);
+      for (var i = 0; i < records.length; i++) {
+        records[i] = i.toDouble();
+      }
+
+      // Full-range and tail-range slices must not scale element indices by 4.
+      final tail = retainedInstanceRangeBytes(records, recordFloats, 8, 12);
+      expect(tail.lengthInBytes, 4 * recordFloats * 4);
+      expect(tail.getFloat32(0, Endian.host), 8.0 * recordFloats);
+      expect(
+        tail.getFloat32(tail.lengthInBytes - 4, Endian.host),
+        (instanceCount * recordFloats - 1).toDouble(),
+      );
+
+      final full = retainedInstanceRangeBytes(records, recordFloats, 0, 12);
+      expect(full.lengthInBytes, records.lengthInBytes);
     });
   });
 }
