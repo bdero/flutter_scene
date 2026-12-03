@@ -2,10 +2,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:flutter_scene_3d/src/canvas/path_recovery.dart';
 
 Float64List _xy(List<double> values) => Float64List.fromList(values);
 

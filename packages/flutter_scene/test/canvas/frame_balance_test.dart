@@ -1,4 +1,4 @@
-import 'package:scene_world_3d/src/canvas/frame_balance.dart';
+import 'package:flutter_scene_3d/src/canvas/frame_balance.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -9,11 +9,9 @@
 ///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
 ///   paths ([CanvasPath]), layers and text.
 /// - [ScenePick2D] finds the 2D content under a point.
-/// - [SceneCanvas] runs existing `dart:ui` [Canvas] code on the GPU, and
-///   [CanvasRenderer] draws a [DrawList2D] into one.
+/// - [CanvasRenderer] renders a [DrawList2D] into an image for the host to
+///   draw.
 library;
-
-import 'dart:ui' show Canvas;
 
 export 'package:scene_world_3d/src/canvas/canvas_gradient.dart'
     show CanvasGradient;
@@ -42,8 +40,6 @@ export 'package:scene_world_3d/src/canvas/draw_list_2d_component.dart'
     show DrawList2DComponent, Text2D;
 export 'package:scene_world_3d/src/canvas/node_2d.dart' show Node2D;
 export 'package:scene_world_3d/src/canvas/quad_records.dart' show CanvasFilter;
-export 'package:scene_world_3d/src/canvas/scene_canvas.dart'
-    show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
 export 'package:scene_world_3d/src/canvas/sprite_2d.dart'
     show AlphaMask, Sprite2D, SpriteDrawMode, SpriteFrame;
 export 'package:scene_world_3d/src/canvas/sprite_atlas.dart' show SpriteAtlas;

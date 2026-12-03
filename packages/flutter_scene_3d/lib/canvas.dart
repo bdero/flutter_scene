@@ -15,6 +15,14 @@ library;
 
 import 'dart:ui' show Canvas;
 
+export 'package:flutter_scene_3d/src/canvas/canvas_extensions.dart'
+    show
+        CanvasPathToPath,
+        CanvasRendererRendering,
+        DrawList2DPaths,
+        ImageToAlphaMask;
+export 'package:flutter_scene_3d/src/canvas/scene_canvas.dart'
+    show SceneCanvas, SceneCanvasFallback, SceneCanvasStats;
 export 'package:flutter_scene_3d/src/flutter/canvas_conversions.dart'
     show
         BlendModeToBlendMode2D,

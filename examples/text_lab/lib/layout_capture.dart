@@ -10,6 +10,7 @@ import 'package:scene_text/scene_text.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:flutter_scene/scene.dart' show Rgba;
 import 'package:flutter_scene/scene.dart' show RgbaToColor;
+import 'package:flutter_scene/canvas.dart' show CanvasRendererRendering;
 
 // Production layout drawn through Scene text's lanes (left) beside Flutter's
 // paragraph from the same fonts (right): justified text with soft hyphens,

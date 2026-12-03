@@ -56,7 +56,7 @@ import 'package:flutter_scene/canvas.dart'
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
+import 'package:flutter_scene_3d/src/canvas/scene_canvas.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene_svg/flutter_scene_svg.dart';
@@ -68,6 +68,8 @@ import 'svg_parity.dart';
 import 'package:flutter_scene/scene.dart' show Rect2D, RectToRect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
 import 'package:flutter_scene/scene.dart' show ColorToRgba;
+import 'package:flutter_scene/canvas.dart'
+    show CanvasRendererRendering, DrawList2DPaths;
 
 const bool _stay = bool.fromEnvironment('CANVAS_BENCH_STAY');
 const String _counts = String.fromEnvironment(

@@ -8,7 +8,8 @@ import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
     show canvasShadersReady;
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
-import 'package:scene_world_3d/src/canvas/frame_balance.dart';
+import 'package:flutter_scene_3d/src/canvas/frame_balance.dart';
+import 'package:flutter_scene_3d/src/canvas/path_recovery.dart';
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
 import 'package:scene_world_3d/src/canvas/polygons.dart'
@@ -40,8 +41,19 @@ Rect2D _rect2D(ui.Rect rect) =>
 ui.Rect _rect(Rect2D rect) =>
     ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);
 ui.Rect? _rectOrNull(Rect2D? rect) => rect == null ? null : _rect(rect);
-// TODO(canvas-wide-gamut): convert a wide gamut color to sRGB primaries, as
-// the Flutter host's color conversion does.
+ui.RRect? _rrectOrNull(RRect2D? r) => r == null
+    ? null
+    : ui.RRect.fromLTRBAndCorners(
+        r.left,
+        r.top,
+        r.right,
+        r.bottom,
+        topLeft: ui.Radius.elliptical(r.tlRadiusX, r.tlRadiusY),
+        topRight: ui.Radius.elliptical(r.trRadiusX, r.trRadiusY),
+        bottomRight: ui.Radius.elliptical(r.brRadiusX, r.brRadiusY),
+        bottomLeft: ui.Radius.elliptical(r.blRadiusX, r.blRadiusY),
+      );
+
 RRect2D _rrect2D(ui.RRect r) => RRect2D.fromLTRBAndCorners(
   r.left,
   r.top,
@@ -1798,7 +1810,7 @@ final class SceneCanvas implements ui.Canvas {
     if (segment == null) return;
     _resetTarget();
     _wrappedCanvas.drawImageRect(
-      segment.image,
+      segment.image as ui.Image,
       _rect(segment.source),
       _rect(segment.destination),
       readsBackdrop ? _replacePaint : _compositePaint,
@@ -2408,7 +2420,9 @@ final class SceneCanvas implements ui.Canvas {
           ? null
           : lineOfPolygons(polygons),
       oval: contours == null ? null : _rectOrNull(ovalOfContours(contours)),
-      roundRect: contours == null ? null : roundRectOfContours(contours),
+      roundRect: contours == null
+          ? null
+          : _rrectOrNull(roundRectOfContours(contours)),
       hidesContours: hidesContours(path, contours),
     );
     _pathCaches[path] = cache;

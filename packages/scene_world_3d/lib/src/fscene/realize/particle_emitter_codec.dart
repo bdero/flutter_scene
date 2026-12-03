@@ -14,7 +14,6 @@ import 'package:scene_world_3d/src/fscene/realize/resource_origin.dart';
 import 'package:scene_world_3d/src/geometry/billboard_geometry.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart';
 import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/material/sprite_material.dart';
 import 'package:scene_world_3d/src/particles/distribution.dart';
 import 'package:scene_world_3d/src/particles/emitter_shape.dart';
 import 'package:scene_world_3d/src/particles/particle_module.dart';

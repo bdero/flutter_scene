@@ -15,7 +15,6 @@ import 'package:flutter_scene/scene.dart';
 import 'package:scene_world_3d/src/components/text_component.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
-import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/render/env_prefilter.dart'
     show radiancePrefilterPending;

@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 
@@ -88,7 +87,7 @@ final class _TextRoute {
 /// call writing GPU records in painter order.
 ///
 /// A list is drawn by a `DrawList2DComponent` in a canvas layer, by
-/// [CanvasRenderer] into a `dart:ui` canvas, or by [SceneCanvas].
+/// [CanvasRenderer] into an image, or by a Flutter host's `SceneCanvas`.
 ///
 /// {@category 2D}
 final class DrawList2D {
@@ -236,8 +235,8 @@ final class DrawList2D {
 
   /// Clips what follows, until the [restore] matching the current save, to
   /// [path]'s fill in the current space, under its fill type. Returns false
-  /// and leaves the clip unchanged when its geometry cannot be read back
-  /// (see [drawPath]).
+  /// and leaves the clip unchanged when the fill has more vertices than its
+  /// overlaps can be resolved for.
   ///
   /// A path clip draws the fill into the stencil, so its edges antialias
   /// per sample on a multisampled target, as Flutter's canvas clips. It
@@ -245,21 +244,26 @@ final class DrawList2D {
   /// it clips unclipped.
   // TODO(canvas-world-clips): clip in world layers, whose stencil holds
   // overdraw marks and coverage cutouts.
-  bool clipPath(ui.Path path) {
-    final drawn = _drawnPaths[path] ??= _DrawnPath(contoursOfPath(path), 0);
-    if (drawn.contours == null) return false;
-    return _clipContours(drawn, path.fillType == ui.PathFillType.evenOdd);
-  }
-
-  /// Clips to [path] as [clipPath] clips to a `dart:ui` path. Returns false
-  /// and leaves the clip unchanged when the fill has more vertices than its
-  /// overlaps can be resolved for.
   bool clipCanvasPath(CanvasPath path) {
     var drawn = _drawnCanvasPaths[path];
     if (drawn == null || drawn.version != path.version) {
       drawn = _drawnCanvasPaths[path] = _DrawnPath(path.contours, path.version);
     }
     return _clipContours(drawn, path.fillType == PathFillType2D.evenOdd);
+  }
+
+  /// Clips to a host's own path as [clipCanvasPath] clips to a [CanvasPath].
+  /// [path] keys the cache, and [read] recovers its contours the first time
+  /// it is seen, null when they cannot be read back, which returns false.
+  @internal
+  bool clipHostPath(
+    Object path,
+    bool evenOdd,
+    List<PathContour>? Function() read,
+  ) {
+    final drawn = _drawnPaths[path] ??= _DrawnPath(read(), 0);
+    if (drawn.contours == null) return false;
+    return _clipContours(drawn, evenOdd);
   }
 
   bool _clipContours(_DrawnPath drawn, bool evenOdd) {
@@ -1038,12 +1042,12 @@ final class DrawList2D {
     );
   }
 
-  /// Whether [drawPath]'s raster lane accumulates coverage on the GPU, into
+  /// Whether [drawCanvasPath]'s raster lane accumulates coverage on the GPU, into
   /// half-float atlas pages, rather than on the CPU.
   static bool rasterizeOnGpu = true;
 
   /// Device pixels one list unit covers before the list's transform, which
-  /// sets how finely [drawPath] flattens curves: the target's pixel ratio
+  /// sets how finely [drawCanvasPath] flattens curves: the target's pixel ratio
   /// for a list in logical pixels, or a world layer's pixels per unit.
   double curveScale = 1;
 
@@ -1054,7 +1058,9 @@ final class DrawList2D {
   /// tessellated as Flutter's canvas tessellates a path, so multisampled
   /// targets (the overlay, [CanvasRenderer]) antialias it as Flutter does.
   /// A [gradient] colors it in place of [color], whose alpha it keeps as its
-  /// opacity.
+  /// opacity. A change to the path shows the next time it is drawn. Returns
+  /// false and draws nothing when a fill has more vertices than its overlaps
+  /// can be resolved for.
   ///
   /// Curves flatten for the current transform's scale times [curveScale],
   /// rounded up to a power of two, so a path redrawn under a slowly changing
@@ -1068,54 +1074,12 @@ final class DrawList2D {
   /// resamples between the scales it was rasterized at, and a path too large
   /// for an atlas page, or drawn with a gradient, tessellates instead.
   ///
-  /// The path's geometry is read back once and kept by identity: draw a new
-  /// [ui.Path] after changing one, or draw a [CanvasPath], which needs no
-  /// reading back. Returns false and draws nothing when its geometry cannot
-  /// be read back.
-  ///
   /// [smoothEdges] adds a ramp one device pixel wide outside a fill's edges,
   /// fading out, for a target without multisampling (a world layer in a
   /// scene without MSAA); edges then sit about half a pixel out.
   // TODO(draw-list-path-aa): ramp strokes' edges too, and gradient fills',
   // and inset fills by half a pixel so smoothed edges sit where the path's
   // do.
-  bool drawPath(
-    ui.Path path,
-    Rgba color, {
-    double? strokeWidth,
-    StrokeJoin2D join = StrokeJoin2D.miter,
-    StrokeCap2D cap = StrokeCap2D.butt,
-    double miterLimit = 4,
-    bool raster = false,
-    bool smoothEdges = false,
-    CanvasGradient? gradient,
-  }) {
-    var drawn = _drawnPaths[path];
-    if (drawn == null) {
-      final contours = contoursOfPath(path);
-      drawn = _drawnPaths[path] = _DrawnPath(contours, 0)
-        ..hidesContours = hidesContours(path, contours);
-    }
-    if (drawn.contours == null) return false;
-    return _drawContours(
-      path,
-      drawn,
-      path.fillType == ui.PathFillType.evenOdd,
-      color,
-      strokeWidth,
-      join,
-      cap,
-      miterLimit,
-      raster,
-      smoothEdges,
-      gradient,
-    );
-  }
-
-  /// Draws [path] as [drawPath] draws a `dart:ui` path, from the geometry it
-  /// was built with. A change to the path shows the next time it is drawn.
-  /// Returns false and draws nothing when a fill has more vertices than its
-  /// overlaps can be resolved for.
   bool drawCanvasPath(
     CanvasPath path,
     Rgba color, {
@@ -1146,11 +1110,51 @@ final class DrawList2D {
     );
   }
 
+  /// Draws a host's own path as [drawCanvasPath] draws a [CanvasPath].
+  /// [path] keys the cache, and [read] recovers its contours the first time
+  /// it is seen (null when they cannot be read back, which returns false)
+  /// and says whether it holds contours they miss.
+  @internal
+  bool drawHostPath(
+    Object path,
+    bool evenOdd,
+    ({List<PathContour>? contours, bool hidesContours}) Function() read,
+    Rgba color, {
+    double? strokeWidth,
+    StrokeJoin2D join = StrokeJoin2D.miter,
+    StrokeCap2D cap = StrokeCap2D.butt,
+    double miterLimit = 4,
+    bool raster = false,
+    bool smoothEdges = false,
+    CanvasGradient? gradient,
+  }) {
+    var drawn = _drawnPaths[path];
+    if (drawn == null) {
+      final recovered = read();
+      drawn = _drawnPaths[path] = _DrawnPath(recovered.contours, 0)
+        ..hidesContours = recovered.hidesContours;
+    }
+    if (drawn.contours == null) return false;
+    return _drawContours(
+      path,
+      drawn,
+      evenOdd,
+      color,
+      strokeWidth,
+      join,
+      cap,
+      miterLimit,
+      raster,
+      smoothEdges,
+      gradient,
+    );
+  }
+
   static final Expando<_DrawnPath> _drawnCanvasPaths = Expando(
     'DrawList2D canvas paths',
   );
 
-  // Draws [drawn]'s contours, cached against [path] (a ui.Path or a
+  // Draws [drawn]'s contours, cached against [path] (a host path or a
   // CanvasPath) in the atlases.
   bool _drawContours(
     Object path,
@@ -2452,11 +2456,11 @@ final class _DrawnPath {
 
   final List<PathContour>? contours;
 
-  // The CanvasPath version the contours are of, 0 for a dart:ui path.
+  // The CanvasPath version the contours are of, 0 for a host path.
   final int version;
 
-  // Whether a dart:ui path holds contours its metrics skip, so it is none
-  // of the simple shapes.
+  // Whether a host path holds contours its metrics skip, so it is none of
+  // the simple shapes.
   bool hidesContours = false;
 
   // The rect the contours trace and whether it closes, or the line.

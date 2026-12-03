@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
 import 'package:scene_world_3d/src/canvas/coverage_atlas.dart';

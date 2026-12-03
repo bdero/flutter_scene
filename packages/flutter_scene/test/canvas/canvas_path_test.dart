@@ -14,6 +14,7 @@ import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
 import 'package:vector_math/vector_math.dart' show Vector2;
+import 'package:flutter_scene/canvas.dart' show CanvasPathToPath;
 
 const _color = Rgba.fromArgb32(0xFF3080F0);
 const _red = Rgba.fromArgb32(0xFFFF0000);
@@ -197,12 +198,10 @@ void main() {
     }
 
     test('folds any transform of a linear gradient into its points', () {
-      final g = CanvasGradient.linear(
-        Vector2(1, 2),
-        Vector2(7, 3),
-        [_red, _blue],
-        transform: _matrix(2, 0.5, -0.3, 1.5, 4, -6),
-      );
+      final g = CanvasGradient.linear(Vector2(1, 2), Vector2(7, 3), [
+        _red,
+        _blue,
+      ], transform: _matrix(2, 0.5, -0.3, 1.5, 4, -6));
       final geometry = g.geometry;
       expect(geometry.frame, isNull);
       expect(geometry.fitsShapes, isTrue);

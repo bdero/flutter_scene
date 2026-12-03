@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show visibleForTesting;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';

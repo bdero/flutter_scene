@@ -49,8 +49,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:scene_text/scene_text.dart';
 // ignore: implementation_imports
-import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:flutter_scene/scene.dart' show RectToRect2D;
+import 'package:flutter_scene/canvas.dart' show CanvasRendererRendering;
 
 final DrawList2D _list = DrawList2D();
 final CanvasRenderer _renderer = CanvasRenderer();
@@ -787,7 +787,7 @@ Future<Uint8List> _renderTarget(
     );
     // ignore: invalid_use_of_internal_member
     renderer.endFrame();
-    final data = await segment!.image.toByteData(
+    final data = await (segment!.image as ui.Image).toByteData(
       format: ui.ImageByteFormat.rawRgba,
     );
     return data!.buffer.asUint8List();

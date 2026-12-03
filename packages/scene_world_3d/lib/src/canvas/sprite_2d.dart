@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
@@ -10,7 +9,6 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 /// One sprite's place in a texture atlas: the texels it occupies, the size it
 /// had before its transparent margins were trimmed away, and how it is
@@ -630,14 +628,15 @@ final class AlphaMask {
   AlphaMask(this.width, this.height, this.alpha)
     : assert(alpha.length == width * height);
 
-  /// Reads [image]'s alpha.
-  static Future<AlphaMask> fromImage(ui.Image image) async {
-    final rgba = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    final alpha = Uint8List(image.width * image.height);
+  /// Reads the alpha of [rgba], four bytes a texel with alpha last, row by
+  /// row from the top.
+  factory AlphaMask.fromRgba(int width, int height, Uint8List rgba) {
+    assert(rgba.length == width * height * 4);
+    final alpha = Uint8List(width * height);
     for (var i = 0; i < alpha.length; i++) {
-      alpha[i] = rgba.getUint8(i * 4 + 3);
+      alpha[i] = rgba[i * 4 + 3];
     }
-    return AlphaMask(image.width, image.height, alpha);
+    return AlphaMask(width, height, alpha);
   }
 
   /// The mask's size in texels.

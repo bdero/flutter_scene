@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart';

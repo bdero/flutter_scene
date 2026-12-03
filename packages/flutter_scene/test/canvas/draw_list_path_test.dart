@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rgba;
+import 'package:flutter_scene/canvas.dart' show DrawList2DPaths;
 
 void main() {
   const color = Rgba.fromArgb32(0xFF3080F0);

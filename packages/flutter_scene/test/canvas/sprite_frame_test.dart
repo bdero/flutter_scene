@@ -1,6 +1,5 @@
 // ignore_for_file: implementation_imports
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Size2D;

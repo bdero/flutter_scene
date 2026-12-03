@@ -1,6 +1,5 @@
 // ignore_for_file: implementation_imports
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_world_3d/src/canvas/canvas_layer.dart';

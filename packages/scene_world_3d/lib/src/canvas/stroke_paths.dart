@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'path_contours.dart';
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';

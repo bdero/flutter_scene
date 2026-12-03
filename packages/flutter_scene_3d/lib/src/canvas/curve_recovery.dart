@@ -2,9 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-/// The kinds of segment in a recovered contour, as the engine's path
-/// segment receivers see them.
-enum PathVerb { line, quad, conic, cubic }
+import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathVerb;
 
 /// A curve recovered from a path's metrics.
 final class RecoveredCurve {

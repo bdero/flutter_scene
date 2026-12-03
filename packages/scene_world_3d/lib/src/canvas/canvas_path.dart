@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_world_3d/src/canvas/path_contours.dart';
@@ -8,10 +7,9 @@ import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
 
 /// A path built from its commands, which [DrawList2D] fills, strokes and
-/// clips by as given, with no reading back of a `dart:ui` [ui.Path]'s
-/// geometry.
+/// clips by as given, with no reading back of a `dart:ui` path's geometry.
 ///
-/// Contours follow [ui.Path]'s rules: [moveTo] starts one, a segment with
+/// Contours follow a `dart:ui` path's rules: [moveTo] starts one, a segment with
 /// none started begins at the current point, and after [close] the current
 /// point returns to the closed contour's start. Drawing after a change uses
 /// the new geometry.
@@ -147,42 +145,6 @@ final class CanvasPath {
     return left > right
         ? Rect2D.zero
         : Rect2D.fromLTRB(left, top, right, bottom);
-  }
-
-  /// The same path as a `dart:ui` [ui.Path].
-  ui.Path toPath() {
-    final path = ui.Path()..fillType = ui.PathFillType.values[fillType.index];
-    for (final c in contours) {
-      final p = c.points;
-      path.moveTo(p[0], p[1]);
-      var i = 2;
-      var w = 0;
-      for (final verb in c.verbs) {
-        switch (verb) {
-          case PathVerb.line:
-            path.lineTo(p[i], p[i + 1]);
-            i += 2;
-          case PathVerb.quad:
-            path.quadraticBezierTo(p[i], p[i + 1], p[i + 2], p[i + 3]);
-            i += 4;
-          case PathVerb.conic:
-            path.conicTo(p[i], p[i + 1], p[i + 2], p[i + 3], c.weights[w++]);
-            i += 4;
-          case PathVerb.cubic:
-            path.cubicTo(
-              p[i],
-              p[i + 1],
-              p[i + 2],
-              p[i + 3],
-              p[i + 4],
-              p[i + 5],
-            );
-            i += 6;
-        }
-      }
-      if (c.closed) path.close();
-    }
-    return path;
   }
 
   // A segment with no contour started begins one at the current point.

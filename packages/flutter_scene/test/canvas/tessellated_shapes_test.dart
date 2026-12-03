@@ -1,13 +1,12 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/curve_recovery.dart';
 import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
 import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathVerb;
 
 // These follow the vertex counts and layouts of the engine's
 // impeller/entity/geometry/rect_geometry.cc, line_geometry.cc and

@@ -22,7 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
-import 'package:scene_world_3d/src/canvas/scene_canvas.dart';
+import 'package:flutter_scene_3d/src/canvas/scene_canvas.dart';
 import 'package:scene_world_3d/src/text/area_coverage.dart';
 import 'package:scene_world_3d/src/text/color_coverage.dart';
 import 'package:scene_world_3d/src/text/color_glyphs.dart';
@@ -36,6 +36,7 @@ import 'layout_capture.dart';
 import 'scene_text_capture.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
+import 'package:flutter_scene/canvas.dart' show CanvasRendererRendering;
 
 const bool _stay = bool.fromEnvironment('TEXT_LAB_STAY');
 const bool _demo = bool.fromEnvironment('TEXT_LAB_DEMO');
@@ -424,7 +425,7 @@ Future<Uint8List> _renderTarget(int width, int height) async {
   );
   // ignore: invalid_use_of_internal_member
   _renderer.endFrame();
-  final data = await segment!.image.toByteData(
+  final data = await (segment!.image as ui.Image).toByteData(
     format: ui.ImageByteFormat.rawRgba,
   );
   return data!.buffer.asUint8List();

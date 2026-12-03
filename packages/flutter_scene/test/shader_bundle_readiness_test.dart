@@ -14,7 +14,6 @@ import 'package:flutter/services.dart';
 import 'package:scene_world_3d/src/canvas/canvas_shaders.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
-import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports

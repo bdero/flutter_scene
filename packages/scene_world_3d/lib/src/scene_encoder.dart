@@ -37,7 +37,6 @@ import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/instance_batching.dart';
 import 'package:scene_world_3d/src/shaders.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
-import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:scene_world_3d/src/node.dart' show Node;
 
 /// A deferred opaque draw. Holds the [RenderItem] (instanced or not), its

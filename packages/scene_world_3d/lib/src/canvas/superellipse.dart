@@ -5,14 +5,12 @@
 
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
-import 'package:scene_world_3d/src/canvas/curve_recovery.dart' show PathVerb;
 import 'package:scene_world_3d/src/canvas/quad_records.dart'
     show CanvasShapeType;
-import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathContour;
-import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_world_3d/src/canvas/path_contours.dart'
+    show PathContour, PathVerb;
 import 'package:scene_world_3d/src/canvas/canvas_types.dart';
 
 // Corners with smaller radii are sharp (kEhCloseEnough).

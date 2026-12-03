@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_core/src/base/host.dart';
@@ -18,17 +17,18 @@ import 'package:scene_world_3d/src/surface.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';
 
-/// Renders quad records on the GPU and composites the result into a
-/// `dart:ui` canvas, for 2D drawn outside a [Scene].
+/// Renders quad records on the GPU into an image for the host to composite,
+/// for 2D drawn outside a [Scene]. A Flutter host draws it into a `dart:ui`
+/// canvas with `render`.
 ///
-/// The records are in the canvas's coordinate space (logical pixels, y down),
-/// and only what falls inside the rendered area shows. Each render draws into
-/// an offscreen target sized to the area at the device pixel ratio and draws
-/// that target as one image, so a list of any length costs Flutter one image
-/// draw.
+/// The records are in the host canvas's coordinate space (logical pixels, y
+/// down), and only what falls inside the rendered area shows. Each render
+/// draws into an offscreen target sized to the area at the device pixel
+/// ratio and hands that target back as one image, so a list of any length
+/// costs the host one image draw.
 ///
 /// Records blend against the renderer's own target, which starts as
-/// `clearColor`, not against what the canvas already holds beneath it. So
+/// `clearColor`, not against what the host already holds beneath it. So
 /// `srcOver` content composites as expected, while a mode that reads the
 /// destination (`plus`, `modulate`, `dstOut`) only sees what this list drew.
 ///
@@ -48,7 +48,7 @@ final class CanvasRenderer {
   final Set<int> _slotsThisFrame = {};
   final CanvasEncoder _encoder = CanvasEncoder();
   final vm.Matrix4 _view = vm.Matrix4.zero();
-  final List<ui.Image> _presented = [];
+  final List<gpu.HostImage> _presented = [];
   // Every segment of a frame presents an image, so keep a few frames' worth.
   static const int _keptPresentedImages = 24;
   bool _inFrame = false;
@@ -61,7 +61,7 @@ final class CanvasRenderer {
   // submits before its image is taken.
   static final bool _liveImages = gpu.gpuHost.capabilities.liveTextureImages;
   gpu.CommandBuffer? _frameCommands;
-  final Map<gpu.Texture, ({ui.Image image, int frame})> _targetImages = {};
+  final Map<gpu.Texture, ({gpu.HostImage image, int frame})> _targetImages = {};
 
   // Frames a target's image is kept after its last use. The ring reuses a
   // target every few frames; one left longer was released or resized away.
@@ -70,20 +70,22 @@ final class CanvasRenderer {
   static double _defaultPixelRatio() =>
       isSceneHostInstalled ? sceneHost.devicePixelRatio : 1.0;
 
-  /// How many earlier frames' GPU work may still be running when [render]
-  /// starts one. At the limit it draws its previous image again instead of
+  /// How many earlier frames' GPU work may still be running when
+  /// [renderList] starts one. At the limit it returns its previous image
+  /// again instead of
   /// queuing more work, as `Scene.maxGpuFramesInFlight` paces a scene. 0
   /// never holds.
   int maxFramesInFlight = defaultMaxGpuFramesInFlight;
 
-  /// Frames [render] drew its previous image for, the GPU being
+  /// Frames [renderList] returned its previous image for, the GPU being
   /// [maxFramesInFlight] frames behind. A diagnostic counter.
   int get pacedFrames => _pacedFrames;
   int _pacedFrames = 0;
 
-  // What [render] last drew, to draw again while the GPU catches up.
+  // What [renderList] last returned, to return again while the GPU catches
+  // up.
   ({
-    ui.Image image,
+    gpu.HostImage image,
     Rect2D source,
     Rect2D destination,
     Rect2D area,
@@ -91,33 +93,28 @@ final class CanvasRenderer {
   })?
   _lastRender;
 
-  /// Draws [list] into [canvas] over [area].
+  /// Renders [list] over [area] and returns the host image holding it with
+  /// the rectangles to draw it with, or null when there is nothing to draw.
   ///
-  /// [pixelRatio] defaults to the implicit view's device pixel ratio. Nothing
-  /// draws until [Scene.initializeStaticResources] has completed and the 2D
+  /// [pixelRatio] defaults to the host's device pixel ratio. Nothing renders
+  /// until [Scene.initializeStaticResources] has completed and the 2D
   /// shaders have loaded, which the first call starts (`Scene.preload` with
   /// `canvas: true` loads them up front).
   ///
   /// [transform], when given, maps layer space before the area's own
   /// mapping, so records can be drawn in perspective. Only its x, y and w
   /// outputs matter; records keep their own depth.
-  void render(
+  ///
+  /// The renderer owns the image, which stays valid for a few frames.
+  ({gpu.HostImage image, Rect2D source, Rect2D destination})? renderList(
     DrawList2D list,
-    ui.Canvas canvas,
-    ui.Rect canvasArea, {
+    Rect2D area, {
     double? pixelRatio,
     Rgba clearColor = const Rgba.fromArgb32(0x00000000),
-    SamplingQuality filterQuality = SamplingQuality.low,
     vm.Matrix4? transform,
   }) {
-    final area = Rect2D.fromLTRB(
-      canvasArea.left,
-      canvasArea.top,
-      canvasArea.right,
-      canvasArea.bottom,
-    );
     if (!Scene.isReadyToRender || !canvasShadersReady() || area.isEmpty) {
-      return;
+      return null;
     }
     beginFrame();
     final dpr = pixelRatio ?? _defaultPixelRatio();
@@ -129,14 +126,11 @@ final class CanvasRenderer {
         rendererSubmissions.priorFramesInFlight >= maxFramesInFlight) {
       endFrame();
       _pacedFrames++;
-      canvas.drawImageRect(
-        last.image,
-        _rect(last.source),
-        _rect(last.destination),
-        ui.Paint()
-          ..filterQuality = ui.FilterQuality.values[filterQuality.index],
+      return (
+        image: last.image,
+        source: last.source,
+        destination: last.destination,
       );
-      return;
     }
     final segment = renderSegment(
       list.records,
@@ -148,7 +142,7 @@ final class CanvasRenderer {
     endFrame();
     if (segment == null) {
       _lastRender = null;
-      return;
+      return null;
     }
     _lastRender = (
       image: segment.image,
@@ -157,12 +151,7 @@ final class CanvasRenderer {
       area: area,
       dpr: dpr,
     );
-    canvas.drawImageRect(
-      segment.image,
-      _rect(segment.source),
-      _rect(segment.destination),
-      ui.Paint()..filterQuality = ui.FilterQuality.values[filterQuality.index],
-    );
+    return segment;
   }
 
   /// Starts a frame of one or more [renderSegment] calls.
@@ -196,7 +185,7 @@ final class CanvasRenderer {
         // The image held while pacing stays however long the hold lasts.
         if (identical(entry.image, held)) return false;
         if (_frame - entry.frame <= _targetImageIdleFrames) return false;
-        entry.image.dispose();
+        gpu.gpuHost.disposeImage(entry.image);
         return true;
       });
     }
@@ -211,7 +200,7 @@ final class CanvasRenderer {
   /// can draw. The target then covers only that part of [area], so a
   /// segment holding a few small draws costs a small target.
   @internal
-  ({ui.Image image, Rect2D source, Rect2D destination})? renderSegment(
+  ({gpu.HostImage image, Rect2D source, Rect2D destination})? renderSegment(
     QuadRecordList records,
     Rect2D area, {
     double? pixelRatio,
@@ -317,17 +306,17 @@ final class CanvasRenderer {
       targetHeight: height,
       uniforms: uniformTransients,
     );
-    final ui.Image image;
+    final gpu.HostImage image;
     if (_liveImages) {
       final kept = _targetImages[target];
-      image = kept?.image ?? gpu.gpuHost.textureToImage(target) as ui.Image;
+      image = kept?.image ?? gpu.gpuHost.textureToImage(target);
       _targetImages[target] = (image: image, frame: _frame);
     } else {
       rendererSubmissions.submit(commandBuffer);
-      image = gpu.gpuHost.textureToImage(target) as ui.Image;
+      image = gpu.gpuHost.textureToImage(target);
       _presented.add(image);
       while (_presented.length > _keptPresentedImages) {
-        _presented.removeAt(0).dispose();
+        gpu.gpuHost.disposeImage(_presented.removeAt(0));
       }
     }
     return (
@@ -378,15 +367,12 @@ final class CanvasRenderer {
   /// Releases the presented images. The renderer stays usable.
   void dispose() {
     for (final image in _presented) {
-      image.dispose();
+      gpu.gpuHost.disposeImage(image);
     }
     _presented.clear();
     for (final entry in _targetImages.values) {
-      entry.image.dispose();
+      gpu.gpuHost.disposeImage(entry.image);
     }
     _targetImages.clear();
   }
 }
-
-ui.Rect _rect(Rect2D rect) =>
-    ui.Rect.fromLTRB(rect.left, rect.top, rect.right, rect.bottom);
