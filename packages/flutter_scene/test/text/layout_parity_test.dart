@@ -137,7 +137,8 @@ const _cases = [
     known: [
       r'^line [03] width: flutter [\d.]+, scene [\d.]+$',
       r'^boxes \[(4, 5|18, 19)\) \u00AD: flutter \[[\d.]+\.\.[\d.]+\], scene \[[\d.]+\.\.[\d.]+\]$',
-      r'^hit \([\d.]+, (5|35)\.0\): flutter (5|19), scene (4|18)$',
+      // Flutter's affinity here differs between releases.
+      r'^hit \([\d.]+, (5|35)\.0\): flutter (5|19)\^?, scene (4|18)$',
     ],
   ),
   _Case('max lines', 'ab cd ef gh ij', width: 20, maxLines: 2),
@@ -153,7 +154,7 @@ const _cases = [
     known: [
       r'^line 0 width: flutter 26\.5, scene 35\.5$',
       r'^boxes \[5, 6\) e: flutter \[20\.900\.\.35\.500\], scene \[20\.900\.\.26\.500\]$',
-      r'^hit \(3[1-5][\d.]*, 5\.0\): flutter 6, scene 14\^$',
+      r'^hit \(3[1-5][\d.]*, 5\.0\): flutter 6\^?, scene 14\^$',
     ],
   ),
   _Case(
