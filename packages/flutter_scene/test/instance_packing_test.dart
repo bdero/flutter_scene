@@ -244,4 +244,18 @@ void main() {
       expect(packed.cw[12], 3);
     });
   });
+
+  test(
+    'isIdentityMatrix4 and kIdentityInstanceRecord match packed identity',
+    () {
+      final id = Matrix4.identity();
+      expect(isIdentityMatrix4(id), isTrue);
+      expect(isIdentityMatrix4(Matrix4.translationValues(0, 0, 1)), isFalse);
+      final packed = packSingleInstanceData(id);
+      expect(kIdentityInstanceRecord.length, packed.length);
+      for (var i = 0; i < packed.length; i++) {
+        expect(kIdentityInstanceRecord[i], packed[i]);
+      }
+    },
+  );
 }
