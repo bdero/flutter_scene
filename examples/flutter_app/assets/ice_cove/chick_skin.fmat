@@ -1,0 +1,21 @@
+material {
+  name: "CoveChickSkin",
+  shading_model: unlit,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(GetViewDirection());
+    vec3 key = normalize(vec3(0.65, 0.86, 0.95));
+    vec3 back = normalize(vec3(-0.74, 0.53, -0.65));
+    float wrap = max((dot(n, key) + 0.72) / 1.72, 0.0);
+    float edge = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+    float backLight = smoothstep(-0.4, 0.83, dot(n, back));
+    vec3 pigment = GetVertexColor().rgb;
+    vec3 lit = pigment * (0.39 + wrap * vec3(0.88, 0.84, 0.79));
+    vec3 scattered = mix(vec3(0.32, 0.44, 0.51), pigment, 0.44);
+    lit += scattered * edge * (0.20 + backLight * 0.8) * 0.72 * 0.13;
+    material.base_color = vec4(lit, 1.0);
+  }
+}

@@ -5,36 +5,42 @@ import 'dart:typed_data';
 ///
 /// Rasterized ribbon centerlines deposit extinction into a small uniform grid.
 /// Sweeping the grid toward each light integrates that extinction. The result
-/// is sampled into vertex UVs once, so animation needs no volume pass.
+/// is sampled at the rest-pose points, so animation needs no volume pass.
 class CoatLight {
-  CoatLight._(this._grid, this._keyDepth, this._rimDepth);
+  CoatLight._(this._grid, this._keyDepth, this._rimDepth, this._fillDepth);
 
-  factory CoatLight.fromRibbons(Float32List positions, int vertexCount) {
+  factory CoatLight.fromStrands(
+    Float32List positions,
+    Float32List strandUv,
+    int vertexCount,
+  ) {
     final grid = _Grid(positions, vertexCount);
     for (var base = 0; base < vertexCount; base += 9) {
-      var start = _center(positions, base, tip: false);
+      var start = _center(positions, strandUv, base);
       for (var segment = 0; segment < 4; segment++) {
-        final end = _center(
-          positions,
-          base + 2 * (segment + 1),
-          tip: segment == 3,
-        );
+        final end = _center(positions, strandUv, base + 2 * (segment + 1));
         grid.addSegment(start, end);
         start = end;
       }
     }
     return CoatLight._(
       grid,
-      grid.integrate(0.65, 0.86, 0.95),
-      grid.integrate(-0.74, 0.53, -0.65),
+      grid.integrate(-.67, .78, 1.03),
+      grid.integrate(.40, .52, -1.0),
+      grid.integrate(.94, .08, .53),
     );
   }
 
   final _Grid _grid;
-  final Float32List _keyDepth, _rimDepth;
+  final Float32List _keyDepth, _rimDepth, _fillDepth;
 
-  Float32List sampleVertices(Float32List positions, int count) {
-    final values = Float32List(count * 2);
+  Float32List sampleVertices(
+    Float32List positions,
+    int count, {
+    bool strands = false,
+  }) {
+    final stride = strands ? 3 : 2;
+    final values = Float32List(count * stride);
     for (var index = 0; index < count; index++) {
       final x = (positions[index * 3] - _grid.minX) / _Grid.cell;
       final y = (positions[index * 3 + 1] - _grid.minY) / _Grid.cell;
@@ -43,14 +49,20 @@ class CoatLight {
       // Discount part of the current cell so a wisp does not count its own
       // deposited footprint as a fully separate occluder.
       final current = _grid.sample(_grid.extinction, x, y, z) * 0.38;
-      values[index * 2] = math.max(
+      values[index * stride] = math.max(
         0,
         _grid.sample(_keyDepth, x, y, z) - current,
       );
-      values[index * 2 + 1] = math.max(
+      values[index * stride + 1] = math.max(
         0,
         _grid.sample(_rimDepth, x, y, z) - current,
       );
+      if (strands) {
+        values[index * stride + 2] = math.max(
+          0,
+          _grid.sample(_fillDepth, x, y, z) - current,
+        );
+      }
     }
     return values;
   }
@@ -58,20 +70,13 @@ class CoatLight {
 
 typedef _Center = ({double x, double y, double z, double diameter});
 
-_Center _center(Float32List points, int vertex, {required bool tip}) {
+_Center _center(Float32List points, Float32List strandUv, int vertex) {
   final index = vertex * 3;
-  final x = points[index];
-  final y = points[index + 1];
-  final z = points[index + 2];
-  if (tip) return (x: x, y: y, z: z, diameter: 0);
-  final dx = points[index + 3] - x;
-  final dy = points[index + 4] - y;
-  final dz = points[index + 5] - z;
   return (
-    x: x + dx * 0.5,
-    y: y + dy * 0.5,
-    z: z + dz * 0.5,
-    diameter: math.sqrt(dx * dx + dy * dy + dz * dz),
+    x: points[index],
+    y: points[index + 1],
+    z: points[index + 2],
+    diameter: 2 * strandUv[vertex * 2],
   );
 }
 

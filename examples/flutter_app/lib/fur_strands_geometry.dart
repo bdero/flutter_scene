@@ -55,7 +55,7 @@ MeshGeometry strandGeometry(ByteData data, {int stride = 1}) {
   final vertexCount = selectedPoints * 2;
   final positions = Float32List(vertexCount * 3);
   final normals = Float32List(vertexCount * 3);
-  final axes = Float32List(vertexCount * 3);
+  final tangents = Float32List(vertexCount * 4);
   final depths = Float32List(vertexCount * 3);
   final uv = Float32List(vertexCount * 2);
   final radius = Float32List(vertexCount * 2);
@@ -102,7 +102,9 @@ MeshGeometry strandGeometry(ByteData data, {int stride = 1}) {
       for (var side = 0; side < 2; side++) {
         point.copyIntoArray(positions, (vertex + side) * 3);
         normal.copyIntoArray(normals, (vertex + side) * 3);
-        next.copyIntoArray(axes, (vertex + side) * 3);
+        final tangentOffset = (vertex + side) * 4;
+        next.copyIntoArray(tangents, tangentOffset);
+        tangents[tangentOffset + 3] = 1;
         final depth = (vertex + side) * 3;
         depths[depth] = keyDepth;
         depths[depth + 1] = rimDepth;
@@ -125,12 +127,11 @@ MeshGeometry strandGeometry(ByteData data, {int stride = 1}) {
   }
 
   return MeshGeometry.fromArrays(
-      positions: positions,
-      normals: normals,
-      texCoords: uv,
-      texCoords1: radius,
-      indices: indices,
-    )
-    ..setCustomAttribute('fiber_axis', axes, components: 3)
-    ..setCustomAttribute('light_depth', depths, components: 3);
+    positions: positions,
+    normals: normals,
+    texCoords: uv,
+    texCoords1: radius,
+    indices: indices,
+    tangents: tangents,
+  )..setCustomAttribute('light_depth', depths, components: 3);
 }

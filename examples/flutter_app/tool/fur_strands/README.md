@@ -38,12 +38,16 @@ At 36,000 strands the current mesh path expands 216,000 source points into 432,0
 
 ## Little Ice Cove
 
-Pick **Little Ice Cove** to watch two penguin chicks and a seal pup in a ten-second loop. The seal's head and body share the converted Alembic groom used above, sampled at every third strand for the wider shot. Its ribbons use the same material and packed optical-depth data. The penguins use procedural skinned down.
+Pick **Little Ice Cove** to watch two penguin chicks and a seal pup in a ten-second loop. The seal's head and body share the converted Alembic groom used above, sampled at every third strand for the wider shot. The penguins use procedural centerlines with per-strand color and an optical-depth bake in the rest pose. All three animals render those curves with the same fur material.
 
-**Coat lighting** toggles the seal's transmittance and scattering approximation and the penguins' density shadows. **Seal subpixel coverage** toggles the one-pixel ribbon-width experiment on the seal. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
+The penguins carry the centerline positions and their tangents through the body and head skin before the shader expands the ribbons. Their flippers move the groom with the same node transform as the shell. **Coat lighting** toggles the depth-based transmittance and scattering approximation. **Subpixel coverage** toggles the minimum ribbon width for all three animals.
+
+Switch to **Penguin close-up** for the waddle and flap. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
 
 ```sh
 flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Little Ice Cove"
 ```
 
 ![Little Ice Cove animation with two penguin chicks and an Alembic-groomed seal pup](little-ice-cove.webp)
+
+![Close-up of the penguins waddling and flapping with skinned fur](penguin-close-up.webp)

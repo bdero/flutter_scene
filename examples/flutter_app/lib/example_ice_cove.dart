@@ -185,7 +185,16 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                   setState(() => cove.coatLighting = value),
                             ),
                             FilterChip(
-                              label: const Text('Seal subpixel coverage'),
+                              label: const Text('Penguin close-up'),
+                              selected: cove.penguinCloseUp,
+                              onSelected: (value) => setState(() {
+                                cove.penguinCloseUp = value;
+                                cove.resetCamera();
+                                _orbiting = false;
+                              }),
+                            ),
+                            FilterChip(
+                              label: const Text('Subpixel coverage'),
                               selected: cove.subpixelCoverage,
                               onSelected: (value) =>
                                   setState(() => cove.subpixelCoverage = value),

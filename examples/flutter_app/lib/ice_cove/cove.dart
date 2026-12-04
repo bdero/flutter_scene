@@ -10,16 +10,24 @@ import 'seal.dart';
 
 class Cove {
   Cove._(
-    this._down,
+    PreprocessedMaterial chickSkin,
+    this._chickFur,
     this._undercoat,
     this._water,
     this._sealFur,
     MeshGeometry sealGroom,
     EnvironmentMap studio,
-  ) : _pip = Penguin(_down, _undercoat, detail: .56, tint: Vector3(1, 1, 1)),
-      _moss = Penguin(
-        _down,
+  ) : _pip = Penguin(
+        chickSkin,
         _undercoat,
+        _chickFur,
+        detail: .56,
+        tint: Vector3(1, 1, 1),
+      ),
+      _moss = Penguin(
+        chickSkin,
+        _undercoat,
+        _chickFur,
         detail: .37,
         tint: Vector3(1.11, 1.04, .94),
       ),
@@ -53,6 +61,8 @@ class Cove {
 
   static Future<Cove> load() async {
     await Scene.initializeStaticResources();
+    final chickFur = await loadFmatMaterial('assets/fur_strands.fmat');
+    chickFur.parameters.setFloat('use_vertex_pigment', 1);
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters.setVec3('pigment', Vector3(.72, .62, .53));
     final studio = await EnvironmentMap.fromEquirectImageAsset(
@@ -60,7 +70,8 @@ class Cove {
     );
     final sealGroom = await loadFurStrands(stride: 3);
     return Cove._(
-      await loadFmatMaterial('assets/ice_cove/down.fmat'),
+      await loadFmatMaterial('assets/ice_cove/chick_skin.fmat'),
+      chickFur,
       await loadFmatMaterial('assets/ice_cove/undercoat.fmat'),
       await loadFmatMaterial('assets/ice_cove/lagoon.fmat'),
       sealFur,
@@ -75,7 +86,7 @@ class Cove {
     fovRadiansY: .50,
     fovFar: 42,
   );
-  final PreprocessedMaterial _down, _undercoat, _sealFur;
+  final PreprocessedMaterial _chickFur, _undercoat, _sealFur;
   final PreprocessedMaterial _water;
   final Penguin _pip, _moss;
   final SealPup _seal;
@@ -94,6 +105,7 @@ class Cove {
 
   bool coatLighting = true;
   bool subpixelCoverage = true;
+  bool penguinCloseUp = false;
 
   void present(
     double elapsed, {
@@ -105,8 +117,10 @@ class Cove {
     final cycle = 2 * math.pi * t / duration;
 
     final stroll = _pulse(t, 1.20, 2.05) + _pulse(t, 7.30, 2.05);
+    final follow = _pulse(t, 1.67, 1.61) + _pulse(t, 7.53, 1.75);
     final closer = smooth(1.20, 3.29, t) * (1 - smooth(7.24, 9.45, t));
     final answer = _pulse(t, 3.32, 2.25);
+    final reply = _pulse(t, 4.12, 1.98);
     final sealWave = _pulse(t, 5.20, 2.75);
     final pipX = 1.30 - .31 * closer;
     final pipZ = .08 - .04 * closer;
@@ -119,7 +133,13 @@ class Cove {
       ..position = Vector3(pipX, _heightAt(pipX, pipZ) - .006, pipZ)
       ..scale = Vector3.all(.88)
       ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), -.06 - .26 * closer);
-    _pip.pose(t, offset: .33, steps: stroll, flap: 0, look: -.24 * closer);
+    _pip.pose(
+      t,
+      offset: .33,
+      steps: stroll,
+      flap: .79 * reply,
+      look: -.24 * closer,
+    );
 
     _moss.node
       ..position = Vector3(mossX, _heightAt(mossX, mossZ) - .006, mossZ)
@@ -128,7 +148,7 @@ class Cove {
     _moss.pose(
       t,
       offset: 2.16,
-      steps: .1 * answer,
+      steps: .62 * follow + .1 * answer,
       flap: answer,
       look: .13 * closer,
     );
@@ -142,31 +162,37 @@ class Cove {
     _seal.pose(cycle, sealWave, -.48 + .17 * _pulse(t, 2.32, 5.48));
 
     _water.parameters.setFloat('phase', cycle);
-    _down.parameters.setFloat('time', cycle);
     final azimuth = _azimuth + (cameraMotion ? .10 * math.sin(cycle - .5) : 0);
-    final distance = 10.35 * math.max(1.0, 1.30 / aspect);
-    final horizontal = distance * math.cos(_elevation);
-    final target = Vector3(0, .35, 0);
+    final distance =
+        (penguinCloseUp ? 5.27 : 10.35) *
+        math.max(1.0, (penguinCloseUp ? 1.22 : 1.30) / aspect);
+    final elevation = penguinCloseUp
+        ? math.max(.15, _elevation - .145)
+        : _elevation;
+    final horizontal = distance * math.cos(elevation);
+    final target = penguinCloseUp
+        ? Vector3((pipX + mossX) * .5, 1.14, -.04)
+        : Vector3(0, .35, 0);
     camera
       ..target = target
       ..position =
           target +
           Vector3(
             horizontal * math.sin(azimuth),
-            distance * math.sin(_elevation),
+            distance * math.sin(elevation),
             horizontal * math.cos(azimuth),
           );
 
-    _sealFur.parameters
-      ..setVec3('view_axis', (camera.position - camera.target).normalized())
-      ..setFloat('coat_lighting', coatLighting ? 1 : 0)
-      ..setFloat(
-        'minimum_width',
-        subpixelCoverage
-            ? 2 * distance * math.tan(.25) / math.max(1.0, pixelHeight)
-            : 0,
-      );
-    _down.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
+    final viewAxis = (camera.position - camera.target).normalized();
+    final minimumWidth = subpixelCoverage
+        ? 2 * distance * math.tan(.25) / math.max(1.0, pixelHeight)
+        : 0.0;
+    for (final fur in [_chickFur, _sealFur]) {
+      fur.parameters
+        ..setVec3('view_axis', viewAxis)
+        ..setFloat('coat_lighting', coatLighting ? 1 : 0)
+        ..setFloat('minimum_width', minimumWidth);
+    }
     _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
   }
 

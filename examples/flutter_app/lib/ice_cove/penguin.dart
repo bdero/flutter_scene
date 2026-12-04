@@ -8,16 +8,18 @@ import 'groom.dart';
 
 class Penguin {
   Penguin(
-    this._down,
-    this._undercoat, {
+    this._skin,
+    this._undercoat,
+    this._strands, {
     required this.detail,
     required this.tint,
   }) {
     _buildChick();
   }
 
-  final PreprocessedMaterial _down;
+  final PreprocessedMaterial _skin;
   final PreprocessedMaterial _undercoat;
+  final PreprocessedMaterial _strands;
   final double detail;
   final Vector3 tint;
 
@@ -198,14 +200,14 @@ class Penguin {
   }) {
     final part = Node()..position = position;
     parent.add(part);
-    part.add(Node(mesh: Mesh(surface.skin(), _down))..skin = skin);
+    part.add(Node(mesh: Mesh(surface.skin(), _skin))..skin = skin);
     final groom = surface.flyaways((wisps * detail).round(), seed);
     final undercoat = _coatMesh(
       surface.undercoat(groom.light),
       _undercoat,
       skin,
     );
-    final fibers = _coatMesh(groom.geometry, _down, skin);
+    final fibers = _coatMesh(groom.geometry, _strands, skin);
     part
       ..add(undercoat)
       ..add(fibers);
