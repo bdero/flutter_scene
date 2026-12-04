@@ -267,6 +267,21 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 _orbiting = false;
                               }),
                             ),
+                            if (cove.subject == CoveSubject.nori &&
+                                exampleSettings.antiAliasingMode !=
+                                    AntiAliasingMode.taa)
+                              DropdownButton<CoveCheekMode>(
+                                value: cove.cheekMode,
+                                items: [
+                                  for (final mode in CoveCheekMode.values)
+                                    DropdownMenuItem(
+                                      value: mode,
+                                      child: Text(mode.label),
+                                    ),
+                                ],
+                                onChanged: (value) =>
+                                    setState(() => cove.cheekMode = value!),
+                              ),
                             DropdownButton<CoveDensity>(
                               value: cove.density,
                               items: [

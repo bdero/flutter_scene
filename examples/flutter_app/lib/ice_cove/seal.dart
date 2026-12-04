@@ -11,6 +11,7 @@ class SealPup {
   SealPup(
     StrandGeometry bodyGroom,
     StrandGeometry headGroom,
+    StrandGeometry Function() buildPrototypeHeadGroom,
     this._furMaterial,
   ) {
     final skin = _material(Vector3(.47, .54, .60), .82);
@@ -33,13 +34,14 @@ class SealPup {
       bodyGroom,
       undercoat,
     );
-    _coat(
+    _referenceHeadFur = _coat(
       _head,
       Vector3.zero(),
       Vector3(.535, .429, .449),
       headGroom,
       undercoat,
     );
+    _buildPrototypeHeadGroom = buildPrototypeHeadGroom;
 
     for (final side in const [-1.0, 1.0]) {
       final flipper = Node()..position = Vector3(.27 * side, .219, .20);
@@ -104,6 +106,36 @@ class SealPup {
       Vector3(0, -.145, .523),
       Vector3(0, -.168, .503),
     ], .008);
+  }
+
+  static final cheekDirection = Vector3(-.75, -.37, .54).normalized();
+  static const cheekEdge = .87;
+
+  static bool cheekGuard(Vector3 root, int strand) =>
+      strand % 6 == 0 &&
+      root.normalized().dot(cheekDirection) > cheekEdge + .01;
+
+  static double cheekPrototypeMask(Vector3 root) =>
+      headFurMask(root) *
+      (1 -
+          smooth(
+            cheekEdge + .015,
+            cheekEdge + .078,
+            root.normalized().dot(cheekDirection),
+          ));
+
+  late final Node _referenceHeadFur;
+  Node? _prototypeHeadFur;
+  StrandGeometry Function()? _buildPrototypeHeadGroom;
+  Node get cheekAnchor => _referenceHeadFur.parent!;
+
+  void showCheekPrototype(bool enabled) {
+    if (enabled && _prototypeHeadFur == null) {
+      _prototypeHeadFur = _addStrands(cheekAnchor, _buildPrototypeHeadGroom!());
+      _buildPrototypeHeadGroom = null;
+    }
+    _referenceHeadFur.visible = !enabled;
+    _prototypeHeadFur?.visible = enabled;
   }
 
   double density = 1;
@@ -227,7 +259,7 @@ class SealPup {
     );
   }
 
-  void _coat(
+  Node _coat(
     Node parent,
     Vector3 position,
     Vector3 radius,
@@ -238,6 +270,11 @@ class SealPup {
       ..position = position
       ..scale = radius / .9;
     parent.add(group);
+    group.add(Node(mesh: Mesh(_substrate, undercoat)));
+    return _addStrands(group, strands);
+  }
+
+  Node _addStrands(Node group, StrandGeometry strands) {
     final fibers = Mesh(strands, _furMaterial);
     fibers.primitives.single.drawSelector = (_) => density >= 1
         ? MeshDrawSelection.all
@@ -249,9 +286,8 @@ class SealPup {
     final coatNode = Node(mesh: fibers)
       ..shadowCastingMode = ShadowCastingMode.off;
     coatStrands.add(coatNode);
-    group
-      ..add(Node(mesh: Mesh(_substrate, undercoat)))
-      ..add(coatNode);
+    group.add(coatNode);
+    return coatNode;
   }
 }
 

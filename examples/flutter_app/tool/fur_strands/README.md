@@ -162,3 +162,37 @@ and composition. A short coat can also use an authored undercoat with
 sparser strands for the silhouette and face detail.
 
 [MachineGames SIGGRAPH 2025 slides.](https://advances.realtimerendering.com/s2025/content/Strand%20Hair%20in%20IJGC%20-%20Final%20Slides%20%28Post-Conference%29.pdf)
+
+## Short fur on Nori's cheek
+
+In **Nori close-up** with MSAA, compare **Original ribbons**, **Volume
+undercoat**, and **Volume + guard hairs**. The prototype replaces a feathered
+patch of the dense cheek groom. The undercoat integrates a shaped density
+field over seven samples, clipped by the scene's opaque depth. The guard pass
+rasterizes a sparse sample of the fitted Alembic strands into a
+coverage-and-tangent buffer, then shades the accumulated coverage in the
+composite. The maximum visibility target dimension is 384 pixels and the
+guard draw is capped at 1,600 segments. The current effect uses a rigid round
+substrate and a single directional lighting approximation.
+
+[Watch the matched Metal comparison.](nori-cheek-undercoat.webp)
+
+In a 960 × 720 Apple M1 Pro debug capture, the 18 interleaved samples per
+mode had median frame-and-readback times of 156.9 ms for the original
+ribbons, 163.5 ms for the volume, and 168.6 ms for volume plus guards.
+The render counters dropped from 8.49 M to 8.45 M total submitted draw
+elements with both prototype passes enabled. The small patch saved little
+scene geometry, while the resolve still ran across the view. The feathered
+patch is visible during the turn. The cove keeps this as a comparison
+control. These are offscreen capture times, including RGBA readback.
+
+### Alternative references
+
+- [Three.js shells-and-fins implementation](https://github.com/piellardj/fur-threejs)
+  uses layered coverage with controls for length, thickness, flow and
+  pattern. This provides a useful baseline for a directional plush coat.
+- [Babylon.js fur example](https://www.babylonjs.com/Demos/Fur/source/)
+  exposes a small shell count and texture, useful for an inexpensive
+  short-pile test.
+- [Weta Digital's Meerkat breakdown](https://www.unrealengine.com/spotlights/behind-the-scenes-on-weta-digital-s-real-time-hair-and-fur-short-meerkat)
+  shows the artist-authored groom and Alembic workflow for a hero character.

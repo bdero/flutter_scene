@@ -48,6 +48,7 @@ StrandGeometry strandGeometry(
   double Function(Vector3 root)? cutout,
   StrandFit? fit,
   double Function(Vector3 position)? strandClearance,
+  ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
 }) {
   if (stride < 1) throw ArgumentError.value(stride, 'stride');
   const byteOrder = Endian.little;
@@ -71,31 +72,10 @@ StrandGeometry strandGeometry(
       'Groom metadata does not match the strand cache.',
     );
   }
-  var selectedPoints = 0;
-  var selectedStrands = 0;
-  var previousOffset = 0;
-  for (var strand = 0; strand < strandCount; strand++) {
-    final end = data.getUint32(16 + strand * 4, byteOrder);
-    if (end < previousOffset + 2 || end > pointCount) {
-      throw FormatException('Invalid offsets for curve ${strand + 1}');
-    }
-    if (strand % stride == 0) {
-      selectedPoints += end - previousOffset;
-      selectedStrands++;
-    }
-    previousOffset = end;
-  }
-
-  final positions = Float32List(selectedPoints * 3);
-  final normals = Float32List(selectedPoints * 3);
-  final depths = Float32List(selectedPoints * 3);
-  final radii = Float32List(selectedPoints);
-  final colors = fit == null ? null : Float32List(selectedPoints * 4);
-  final offsets = Uint32List(selectedStrands + 1);
-
   final point = Vector3.zero();
   final root = Vector3.zero();
   final tip = Vector3.zero();
+  final previous = Vector3.zero();
   void loadPosition(Vector3 into, int index) {
     final byte = pointsStart + index * 16;
     into.setValues(
@@ -105,17 +85,51 @@ StrandGeometry strandGeometry(
     );
   }
 
+  final activeCurves = Uint8List(strandCount);
+  final widths = Float32List(strandCount);
+  var selectedPoints = 0;
+  var selectedStrands = 0;
+  var previousOffset = 0;
+  for (var strand = 0; strand < strandCount; strand++) {
+    final end = data.getUint32(16 + strand * 4, byteOrder);
+    if (end < previousOffset + 2 || end > pointCount) {
+      throw FormatException('Invalid offsets for curve ${strand + 1}');
+    }
+    if (strand % stride == 0) {
+      loadPosition(root, previousOffset);
+      final width = cutout?.call(root) ?? 1.0;
+      if (width > 0) {
+        widths[strand] = width;
+        activeCurves[strand] = 1;
+        selectedPoints += end - previousOffset;
+        selectedStrands++;
+      }
+    }
+    previousOffset = end;
+  }
+
+  if (selectedStrands == 0) {
+    throw const FormatException('The filter removed every strand.');
+  }
+  final positions = Float32List(selectedPoints * 3);
+  final normals = Float32List(selectedPoints * 3);
+  final depths = Float32List(selectedPoints * 3);
+  final radii = Float32List(selectedPoints);
+  final colors = fit == null ? null : Float32List(selectedPoints * 4);
+  final offsets = Uint32List(selectedStrands + 1);
+
   var end = 0;
   var pointIndex = 0;
   var curveIndex = 0;
   for (var strand = 0; strand < strandCount; strand++) {
     final start = end;
     end = data.getUint32(16 + strand * 4, byteOrder);
-    if (strand % stride != 0) continue;
+    if (activeCurves[strand] == 0) continue;
     loadPosition(root, start);
     final normal = root.normalized();
-    final widthScale = cutout?.call(root) ?? 1.0;
+    final widthScale = widths[strand];
     final profile = fit?.call(root, strand);
+    final keepGuard = guards?.select(root, strand) ?? false;
     var curlLength = 0.0;
     if (profile != null) {
       loadPosition(tip, end - 1);
@@ -147,6 +161,20 @@ StrandGeometry strandGeometry(
           widthScale *
           (profile?.width ?? 1.0) *
           (strandClearance?.call(point) ?? 1.0);
+      if (keepGuard) {
+        if (sample > start &&
+            (radii[pointIndex - 1] + radii[pointIndex]) > 1e-6) {
+          guards!.segments.add(
+            FurSegment(
+              previous.clone(),
+              point.clone(),
+              radii[pointIndex - 1],
+              radii[pointIndex],
+            ),
+          );
+        }
+        previous.setFrom(point);
+      }
       for (var light = 0; light < 3; light++) {
         depths[pointIndex * 3 + light] =
             data.getUint16(depthStart + sample * 6 + light * 2, byteOrder) /
@@ -159,28 +187,29 @@ StrandGeometry strandGeometry(
 
   final asset = GroomAsset(
     offsets: offsets,
-    metadata: metadata == null || stride == 1
+    metadata: metadata == null || selectedStrands == strandCount
         ? metadata
         : GroomMetadata(
             strandIds: [
-              for (var i = 0; i < strandCount; i += stride)
-                metadata.strandIds[i],
+              for (var i = 0; i < strandCount; i++)
+                if (activeCurves[i] != 0) metadata.strandIds[i],
             ],
             groupIds: [
-              for (var i = 0; i < strandCount; i += stride)
-                metadata.groupIds?[i] ?? 0,
+              for (var i = 0; i < strandCount; i++)
+                if (activeCurves[i] != 0) metadata.groupIds?[i] ?? 0,
             ],
             guideIds: [
-              for (var i = 0; i < strandCount; i += stride)
-                metadata.guideIds?[i] ?? -1,
+              for (var i = 0; i < strandCount; i++)
+                if (activeCurves[i] != 0) metadata.guideIds?[i] ?? -1,
             ],
             rootUvs: metadata.rootUvs == null
                 ? null
                 : [
-                    for (var i = 0; i < strandCount; i += stride) ...[
-                      metadata.rootUvs![i * 2],
-                      metadata.rootUvs![i * 2 + 1],
-                    ],
+                    for (var i = 0; i < strandCount; i++)
+                      if (activeCurves[i] != 0) ...[
+                        metadata.rootUvs![i * 2],
+                        metadata.rootUvs![i * 2 + 1],
+                      ],
                   ],
           ),
     positions: positions,

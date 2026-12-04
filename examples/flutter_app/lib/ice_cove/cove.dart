@@ -20,6 +20,8 @@ class Cove {
     this._sealFur,
     StrandGeometry sealGroom,
     StrandGeometry sealHeadGroom,
+    StrandGeometry Function() buildPrototypeHeadGroom,
+    List<FurSegment> cheekGuards,
     EnvironmentMap studio,
   ) : _pip = Penguin(
         _chickSkin,
@@ -28,7 +30,12 @@ class Cove {
         detail: 1,
         tint: Vector3(1, 1, 1),
       ),
-      _seal = SealPup(sealGroom, sealHeadGroom, _sealFur) {
+      _seal = SealPup(
+        sealGroom,
+        sealHeadGroom,
+        buildPrototypeHeadGroom,
+        _sealFur,
+      ) {
     scene
       ..environment = studio
       ..exposure = 1.02
@@ -46,6 +53,14 @@ class Cove {
         shadowDepthBias: .012,
         shadowNormalBias: .034,
       );
+    _cheekPass = ShortFurPass(
+      anchor: _seal.cheekAnchor,
+      direction: SealPup.cheekDirection,
+      capCosine: SealPup.cheekEdge,
+      thickness: .052,
+      segments: cheekGuards,
+    )..enabled = false;
+    scene.addRenderPass(_cheekPass);
     _floes = addShore(
       scene,
       _water,
@@ -81,10 +96,19 @@ class Cove {
       adjustableDensity: true,
       fit: SealPup.fitCoat(head: false),
     );
+    final cheekGuards = <FurSegment>[];
     final sealHeadGroom = strandGeometry(
       sealCache,
       adjustableDensity: true,
       cutout: SealPup.headFurMask,
+      strandClearance: SealPup.headStrandClearance,
+      fit: SealPup.fitCoat(head: true),
+      guards: (segments: cheekGuards, select: SealPup.cheekGuard),
+    );
+    StrandGeometry buildPrototypeHead() => strandGeometry(
+      sealCache,
+      adjustableDensity: true,
+      cutout: SealPup.cheekPrototypeMask,
       strandClearance: SealPup.headStrandClearance,
       fit: SealPup.fitCoat(head: true),
     );
@@ -103,6 +127,8 @@ class Cove {
       sealFur,
       sealGroom,
       sealHeadGroom,
+      buildPrototypeHead,
+      cheekGuards,
       studio,
     );
   }
@@ -136,6 +162,9 @@ class Cove {
     _azimuth = -.08;
     _elevation = .40;
   }
+
+  late final ShortFurPass _cheekPass;
+  CoveCheekMode cheekMode = CoveCheekMode.ribbons;
 
   CoveDensity density = CoveDensity.full;
   CoveSubject subject = CoveSubject.cove;
@@ -297,6 +326,18 @@ class Cove {
         ..setFloat('stochastic_strands', stochasticCoverage ? 1 : 0);
     }
     _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
+    final prototype =
+        subject == CoveSubject.nori &&
+        cheekMode != CoveCheekMode.ribbons &&
+        scene.effectiveAntiAliasingMode == AntiAliasingMode.msaa;
+    if (_cheekPass.enabled != prototype) {
+      _lastCoatTime = null;
+      _seal.showCheekPrototype(prototype);
+    }
+    _cheekPass
+      ..enabled = prototype
+      ..showGuardHairs = cheekMode == CoveCheekMode.visibility
+      ..lightDirection = -(scene.directionalLight?.direction ?? -coatKeyAxis);
     _updateCoatLighting(t);
   }
 
@@ -439,4 +480,13 @@ enum CoveDensity {
 
   final String label;
   final double pipFraction, noriFraction;
+}
+
+enum CoveCheekMode {
+  ribbons('Original ribbons'),
+  volume('Volume undercoat'),
+  visibility('Volume + guard hairs');
+
+  const CoveCheekMode(this.label);
+  final String label;
 }

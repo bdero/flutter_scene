@@ -223,6 +223,18 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_fullscreen.vert"
   },
+  "ShortFurVisibilityVertex": {
+    "type": "vertex",
+    "file": "shaders/short_fur_visibility.vert"
+  },
+  "ShortFurVisibilityFragment": {
+    "type": "fragment",
+    "file": "shaders/short_fur_visibility.frag"
+  },
+  "ShortFurCompositeFragment": {
+    "type": "fragment",
+    "file": "shaders/short_fur_composite.frag"
+  },
   "ResolveFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_resolve.frag"

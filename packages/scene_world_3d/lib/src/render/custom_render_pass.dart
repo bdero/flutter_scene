@@ -11,6 +11,7 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/light.dart';
+import '../geometry/vertex_layout.dart';
 import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/render/depth_prepass.dart';
 import 'package:scene_world_3d/src/render/object_filter.dart';
@@ -988,6 +989,51 @@ class RenderPassContext {
       includeSkybox: includeSkybox,
     );
     return resolvedTarget;
+  }
+
+  /// Draws a packed triangle buffer into an intermediate single-sample
+  /// target. The color chain is left available to a following composite.
+  @internal
+  void drawTransientTriangles({
+    required gpu.Texture target,
+    required gpu.Shader vertexShader,
+    required gpu.Shader fragmentShader,
+    required VertexLayoutDescriptor layout,
+    required gpu.BufferView triangles,
+    required int vertexCount,
+    required ByteData uniformData,
+    required gpu.Texture sceneDepth,
+    required MaterialBlendState blendState,
+  }) {
+    final command = _context.beginCommandBuffer();
+    final pass = command.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(texture: target, clearValue: Vector4.zero()),
+      ),
+    );
+    final info = _context.transientsBuffer.emplace(uniformData);
+    pass
+      ..bindPipeline(
+        resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
+      )
+      ..setPrimitiveType(gpu.PrimitiveType.triangle)
+      ..setCullMode(gpu.CullMode.none)
+      ..setDepthWriteEnable(false)
+      ..setColorBlendEnable(true)
+      ..bindUniform(vertexShader.cachedUniformSlot('CoatVisibilityInfo'), info)
+      ..bindUniform(
+        fragmentShader.cachedUniformSlot('CoatVisibilityInfo'),
+        info,
+      )
+      ..bindTexture(
+        fragmentShader.cachedUniformSlot('scene_depth'),
+        sceneDepth,
+        sampler: gpu.SamplerOptions(),
+      );
+    applyMaterialBlendState(pass, blendState);
+    bindVertexBufferCompat(pass, triangles, vertexCount);
+    drawCompat(pass, vertexCount);
+    _context.finishCommandBuffer(command);
   }
 
   /// Runs [fragmentShader] as a full-screen pass.
