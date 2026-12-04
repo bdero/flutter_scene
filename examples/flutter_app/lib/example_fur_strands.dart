@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:archive/archive.dart';
 import 'package:flutter/material.dart' hide Material;
-import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -54,26 +52,20 @@ class _ExampleFurStrandsState extends State<ExampleFurStrands> {
       final substrate = await loadFmatMaterial(
         'assets/fur_strands/substrate.fmat',
       );
-      final packed = await rootBundle.load(
-        'assets/fur_strands/silver-down.strands.gz',
-      );
       final environment = await EnvironmentMap.fromEquirectImageAsset(
         assetPath: 'assets/fur_strands/studio.exr',
       );
       if (!mounted) return;
 
-      final asset = const GZipDecoder().decodeBytes(
-        packed.buffer.asUint8List(packed.offsetInBytes, packed.lengthInBytes),
-        verify: true,
-      );
+      final geometry = await loadFurStrands();
+      if (!mounted) return;
       _scene.environment = environment;
       exampleSettings.applyTo(_scene);
       _material = material;
       material.parameters.setFloat('coat_lighting', 1);
       _updateView();
-      final fur = Node(
-        mesh: Mesh(strandGeometry(ByteData.sublistView(asset)), material),
-      )..shadowCastingMode = ShadowCastingMode.off;
+      final fur = Node(mesh: Mesh(geometry, material))
+        ..shadowCastingMode = ShadowCastingMode.off;
       _scene
         ..add(
           Node(

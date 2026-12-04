@@ -1,0 +1,26 @@
+material {
+  name: "IceCoveLagoon",
+  shading_model: unlit,
+  parameters: [
+    { type: float, name: phase, default: 0.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec3 p = GetWorldPosition();
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(GetViewDirection());
+    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.0);
+    float time = material_params.phase;
+    float swell = sin(p.z * 11.0 + p.x * 2.4 + sin(p.x * 2.3 - time) + time);
+    float shortWave = sin(p.z * 18.0 - p.x * 3.2 - time * 2.0);
+    float reflection = exp(-2.2 * (p.x + .36 * p.z - .48) *
+                                 (p.x + .36 * p.z - .48));
+    float glint = smoothstep(.83, 1.0, .66 * swell + .34 * shortWave);
+    vec3 color = mix(vec3(.065, .27, .33), vec3(.24, .59, .66), .32 + .39 * rim);
+    color += reflection * (.10 + .14 * glint) * vec3(.62, .83, .91);
+    color += .023 * swell * vec3(.34, .77, .87);
+    material.base_color = vec4(color, 1.0);
+  }
+}

@@ -5,6 +5,7 @@ material {
   alpha_to_coverage: true,
   parameters: [
     { type: vec3, name: view_axis, default: [0.32, 0.11, 0.94] },
+    { type: vec3, name: pigment, default: [0.53, 0.54, 0.56] },
     { type: float, name: minimum_width, default: 0.0 },
     { type: float, name: coat_lighting, default: 0.0 },
   ],
@@ -43,7 +44,7 @@ fragment {
     vec2 fiber = GetUV0();
     float width = fiber.x * 2.0 - 1.0;
     float coverage = smoothstep(0.0, 0.26, 1.0 - abs(width)) * width_coverage;
-    material.base_color = vec4(0.53, 0.54, 0.56, coverage);
+    material.base_color = vec4(material_params.pigment, coverage);
     material.normal = normalize(GetWorldNormal() + ribbon_side * width * 0.28);
     material.roughness = 0.66;
     material.anisotropy = 0.62;

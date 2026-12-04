@@ -1,0 +1,87 @@
+material {
+  name: "CoveChickDown",
+  shading_model: unlit,
+  culling: none,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: float, name: time, default: 0.0 },
+    { type: float, name: rim_mix, default: 0.0 },
+    { type: float, name: shadow_strength, default: 1.0 },
+  ],
+  attributes: [
+    { type: vec3, name: fiber_direction },
+  ],
+  varyings: [
+    { type: vec3, name: view_direction },
+    { type: vec3, name: strand_tangent },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    float depth = max(vertex.uv.y, 0.0);
+    float phase = dot(vertex.position, vec3(7.5, 5.2, 8.3));
+    float flutter = sin(material_params.time * 9.0 + phase) +
+                    0.35 * sin(material_params.time * 19.0 - phase);
+    vertex.world_position += vec3(0.9, 0.2, 0.33) * flutter *
+                             depth * depth * 0.005;
+    view_direction = vertex.camera_position - vertex.world_position;
+
+    vec3 n = normalize(vertex.world_normal);
+    vec3 across = normalize(cross(vec3(0.001, 1.0, 0.0007), n));
+    vec3 along = cross(n, across);
+    strand_tangent = across * fiber_direction.x +
+                     along * fiber_direction.y +
+                     n * fiber_direction.z;
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec2 opticalDepth = GetUV1() * material_params.shadow_strength;
+    float keyVisibility = exp(-opticalDepth.x * .95);
+    float diffuseFill = exp(-opticalDepth.x * .24);
+    float rimVisibility = exp(-opticalDepth.y * .45);
+    float keyTransport = .32 * diffuseFill + .68 * keyVisibility;
+
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(view_direction);
+    vec3 t = normalize(strand_tangent + n * 0.0001);
+    vec3 key = normalize(vec3(0.65, 0.86, 0.95));
+    vec3 back = normalize(vec3(-0.74, 0.53, -0.65));
+    vec2 fiberUv = GetUV0();
+    float layer = fiberUv.y;
+    float height = max(layer, 0.0);
+
+    float wrap = max((dot(n, key) + 0.72) / 1.72, 0.0);
+    float facing = max(dot(n, v), 0.0);
+    float edge = pow(1.0 - facing, 3.2);
+    float backLight = smoothstep(-0.4, 0.83, dot(n, back));
+    vec3 h = normalize(key + v);
+    float tilt = dot(t, h);
+    float broadHighlight = pow(max(1.0 - tilt * tilt, 0.0), 2.6);
+    float fiberGlint = broadHighlight * (0.50 + wrap * 0.50) *
+                       smoothstep(0.16, 0.88, height);
+
+    vec3 pigment = GetVertexColor().rgb;
+    float ambient = mix(0.39, 0.26, material_params.rim_mix);
+    vec3 lit = pigment * (ambient * mix(.83, 1., diffuseFill) +
+                         wrap * vec3(.88, .84, .79) * keyTransport);
+    lit += pigment * (.16 * wrap) * (diffuseFill - keyVisibility);
+    float alpha = 1.0;
+    float lightThroughTips = 0.13;
+    if (layer >= 0.0) {
+      lit *= mix(0.74, 1.06, smoothstep(0.08, 0.89, height));
+      lit += pigment * fiberGlint * .123 * mix(diffuseFill, keyVisibility, .5);
+      lightThroughTips = 0.27 + height * 0.73;
+      float center = 1.0 - abs(fiberUv.x * 2.0 - 1.0);
+      float profile = mix(0.23, 1.0, smoothstep(0.0, 0.51, center));
+      alpha = profile * (1.0 - 0.55 * smoothstep(0.62, 1.0, height));
+    }
+    vec3 scattered = mix(vec3(0.32, 0.44, 0.51), pigment, 0.44);
+    lit += scattered * edge * (0.20 + backLight * 0.8) *
+           (0.72 + material_params.rim_mix * 1.08) * lightThroughTips *
+           mix(.37, 1., rimVisibility);
+    material.base_color = vec4(lit, alpha);
+  }
+}

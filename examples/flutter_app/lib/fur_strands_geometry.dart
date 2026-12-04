@@ -1,10 +1,26 @@
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
+/// Loads the shared converted Alembic fixture. A stride allows a smaller
+/// screen-space groom to retain the source points and widths of selected hairs.
+Future<MeshGeometry> loadFurStrands({int stride = 1}) async {
+  final packed = await rootBundle.load(
+    'assets/fur_strands/silver-down.strands.gz',
+  );
+  final asset = const GZipDecoder().decodeBytes(
+    packed.buffer.asUint8List(packed.offsetInBytes, packed.lengthInBytes),
+    verify: true,
+  );
+  return strandGeometry(ByteData.sublistView(asset), stride: stride);
+}
+
 /// Builds renderable ribbons from a static, build-time Alembic conversion.
-MeshGeometry strandGeometry(ByteData data) {
+MeshGeometry strandGeometry(ByteData data, {int stride = 1}) {
+  if (stride < 1) throw ArgumentError.value(stride, 'stride');
   const byteOrder = Endian.little;
   if (data.lengthInBytes < 16 || data.getUint32(0, byteOrder) != 0x32525453) {
     throw const FormatException('Expected an STR2 strand asset');
@@ -21,14 +37,29 @@ MeshGeometry strandGeometry(ByteData data) {
     throw const FormatException('Invalid strand offsets or point count');
   }
 
-  final vertexCount = pointCount * 2;
+  var selectedPoints = 0;
+  var selectedStrands = 0;
+  var previousOffset = 0;
+  for (var strand = 0; strand < strandCount; strand++) {
+    final end = data.getUint32(16 + strand * 4, byteOrder);
+    if (end < previousOffset + 2 || end > pointCount) {
+      throw FormatException('Invalid offsets for curve ${strand + 1}');
+    }
+    if (strand % stride == 0) {
+      selectedPoints += end - previousOffset;
+      selectedStrands++;
+    }
+    previousOffset = end;
+  }
+
+  final vertexCount = selectedPoints * 2;
   final positions = Float32List(vertexCount * 3);
   final normals = Float32List(vertexCount * 3);
   final axes = Float32List(vertexCount * 3);
   final depths = Float32List(vertexCount * 3);
   final uv = Float32List(vertexCount * 2);
   final radius = Float32List(vertexCount * 2);
-  final indices = Uint32List((pointCount - strandCount) * 6);
+  final indices = Uint32List((selectedPoints - selectedStrands) * 6);
 
   final point = Vector3.zero();
   final previous = Vector3.zero();
@@ -44,12 +75,11 @@ MeshGeometry strandGeometry(ByteData data) {
 
   var end = 0;
   var index = 0;
+  var vertex = 0;
   for (var strand = 0; strand < strandCount; strand++) {
     final start = end;
     end = data.getUint32(16 + strand * 4, byteOrder);
-    if (end < start + 2 || end > pointCount) {
-      throw FormatException('Invalid offsets for curve ${strand + 1}');
-    }
+    if (strand % stride != 0) continue;
     loadPosition(point, start);
     final normal = point.normalized();
     for (var sample = start; sample < end; sample++) {
@@ -69,7 +99,6 @@ MeshGeometry strandGeometry(ByteData data) {
       final keyDepth = data.getUint16(sampleDepth, byteOrder) / 8192;
       final rimDepth = data.getUint16(sampleDepth + 2, byteOrder) / 8192;
       final fillDepth = data.getUint16(sampleDepth + 4, byteOrder) / 8192;
-      final vertex = 2 * sample;
       for (var side = 0; side < 2; side++) {
         point.copyIntoArray(positions, (vertex + side) * 3);
         normal.copyIntoArray(normals, (vertex + side) * 3);
@@ -91,6 +120,7 @@ MeshGeometry strandGeometry(ByteData data) {
         indices[index++] = vertex + 3;
         indices[index++] = vertex + 2;
       }
+      vertex += 2;
     }
   }
 
