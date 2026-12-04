@@ -8,7 +8,8 @@ import 'package:flutter_scene_editor/flutter_scene_editor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The real thing, network and all: creates a managed checkout at the
-/// editor's build commit (clone, bootstrap, precache, ~1.5 GB of downloads).
+/// editor's build commit (release archive or clone, bootstrap, precache, a
+/// few GB of downloads).
 /// Gated behind dart-defines so the normal suite never runs it:
 ///
 ///   flutter test test/managed_checkout_real_test.dart \

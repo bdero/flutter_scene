@@ -45,7 +45,7 @@ class _ManagedCheckoutProgress extends StatelessWidget {
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 10),
-                for (final phase in ManagedCheckoutPhase.values)
+                for (final phase in job.phases)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
