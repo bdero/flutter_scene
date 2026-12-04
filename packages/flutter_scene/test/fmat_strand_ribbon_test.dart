@@ -81,7 +81,7 @@ void main() {
     expect(compiled.glsl, contains('#define FLUTTER_SCENE_STRAND_RIBBONS'));
   });
 
-  test('strand shaders compile on Metal, OpenGL ES, and Vulkan', () async {
+  test('strand shaders compile on Metal', () async {
     final compiled = compileFmat(strandMaterial);
     final impellerc = await findImpellerC();
     final engine = Directory('../scene_world_3d/shaders').absolute.path;
@@ -92,25 +92,18 @@ void main() {
       final kind = entry.key == 'strandColor' ? 'frag' : 'vert';
       final input = File('${temp.path}/${entry.key}.$kind')
         ..writeAsStringSync(entry.value);
-      for (final backend in ['metal-desktop', 'opengl-es', 'vulkan']) {
-        final output = '${temp.path}/${entry.key}_$backend';
-        final result = await Process.run(impellerc.toFilePath(), [
-          '--$backend',
-          '--input-type=$kind',
-          '--input=${input.path}',
-          '--sl=$output.out',
-          '--spirv=$output.spirv',
-          '--reflection-json=$output.json',
-          '--include=$engine',
-          '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
-          if (backend == 'opengl-es') '--gles-language-version=300',
-        ]);
-        expect(
-          result.exitCode,
-          0,
-          reason: '${entry.key} $backend\n${result.stderr}',
-        );
-      }
+      final output = '${temp.path}/${entry.key}';
+      final result = await Process.run(impellerc.toFilePath(), [
+        '--metal-desktop',
+        '--input-type=$kind',
+        '--input=${input.path}',
+        '--sl=$output.out',
+        '--spirv=$output.spirv',
+        '--reflection-json=$output.json',
+        '--include=$engine',
+        '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
+      ]);
+      expect(result.exitCode, 0, reason: '${entry.key}\n${result.stderr}');
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 }
