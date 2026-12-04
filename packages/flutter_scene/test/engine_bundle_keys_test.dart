@@ -12,6 +12,8 @@ import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/canvas/canvas_shaders.dart';
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/material/physical_material_variant.dart';
@@ -26,6 +28,11 @@ const String _packageTree = 'packages/scene_world_3d/$generatedAssetsDirectory';
 final String _baseFile = generatedFileName(
   GeneratedAssetFamily.shaderBundle,
   'base',
+  '.shaderbundle',
+);
+final String _canvasFile = generatedFileName(
+  GeneratedAssetFamily.shaderBundle,
+  'canvas',
   '.shaderbundle',
 );
 final String _physicalBundleFile = generatedFileName(
@@ -81,6 +88,13 @@ String _manifestJson(String package) => GeneratedAssetManifest(
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
+      family: GeneratedAssetFamily.shaderBundle,
+      id: 'canvas',
+      owner: 'scene_world_3d',
+      file: _canvasFile,
+      stamp: 'stamp',
+    ),
+    GeneratedAssetEntry(
       family: GeneratedAssetFamily.material,
       id: 'physical#shaderbundle',
       owner: 'scene_world_3d',
@@ -113,6 +127,7 @@ _ManifestAssetBundle _bundleWith({
     keys.addAll([
       manifestKey,
       '$prefix/$_baseFile',
+      '$prefix/$_canvasFile',
       '$prefix/$_physicalBundleFile',
       '$prefix/$_physicalSidecarFile',
     ]);
@@ -157,6 +172,26 @@ void main() {
       expect(
         await resolveBaseShaderBundleKey(bundle: bundle.assetSource),
         isNull,
+      );
+    });
+  });
+
+  group('the canvas shader bundle', () {
+    test("prefers the app tree over the engine's own", () async {
+      final bundle = _bundleWith(appTree: true, packageTree: true);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      expect(
+        await resolveCanvasShaderBundleKey(bundle: bundle.assetSource),
+        '$_appTree/$_canvasFile',
+      );
+    });
+
+    test("falls back to the engine's own tree", () async {
+      final bundle = _bundleWith(packageTree: true);
+      addTearDown(() => clearGeneratedAssetIndexCache(bundle.assetSource));
+      expect(
+        await resolveCanvasShaderBundleKey(bundle: bundle.assetSource),
+        '$_packageTree/$_canvasFile',
       );
     });
   });

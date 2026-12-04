@@ -44,7 +44,7 @@ Future<String?> resolveCanvasShaderBundleKey({AssetSource? bundle}) async =>
     (await loadGeneratedAssetIndex(bundle)).resolveFirstKey(
       GeneratedAssetFamily.shaderBundle,
       'canvas',
-      package: 'flutter_scene',
+      package: engineAssetPackage,
     );
 
 // Completes with null when the build left the canvas out.
