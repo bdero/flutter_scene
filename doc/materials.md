@@ -1632,3 +1632,64 @@ list before suspecting the platform.
 - `packages/scene_world_3d/shaders/flutter_scene_standard.frag` and
   `material_lighting.glsl`: the engine's PBR shader and the lighting framework a
   `lit` material composes against.
+
+## Groom rendering
+
+`GroomAsset` packages centerlines with optional `GroomMetadata` for stable
+strand IDs, groups, guide IDs, and root UVs. `bindRoots` converts authored
+triangle and barycentric attachments into four-influence skin weights.
+`GroomPoseCache` samples fixed-topology animation, and `GroomGuideSimulation`
+updates a small set of pinned guides with length constraints and sphere
+colliders. Pass the guide pose through `deformFromGuides` to reconstruct
+followers. These APIs produce posed centerlines on the CPU.
+
+Use `GroomAsset.decimate` to prepare a lower-detail asset with separate
+strides for curve count and point count. `buildCards` generates UV-mapped
+guide strips for a two-sided cutout card material. Set up distance variants
+through `LodComponent` using viewport size, hysteresis, and material-supported
+cross-fading. Set `adjustableDensity: true` on `StrandGeometry` for
+`indexCountForStrands` when the same geometry needs adjustable draw density.
+
+### Fiber material
+
+Set `fiber_use_cylinder` in a `fiber_lighting: true` material to use
+lobe approximations for surface reflection, transmission, and internal
+reflection. Set `fiber_roughness` along the strand, `fiber_radial_roughness`
+across it, `fiber_ior`, and `fiber_cuticle_tilt` in radians. Negative
+`fiber_absorption` derives it from the base color. Use explicit RGB absorption
+or an artist's melanin parameterization for pigmented hair. Optional
+`fiber_medulla_scatter` broadens transmission by approximating the scattering
+core of mammalian fur. This model is an approximation for rasterized strands.
+
+### Dynamic coat opacity
+
+Build geometry with an `opacitySampleLimit`. Update `CoatOpacityMap` with
+its posed nodes, draw densities, and the directional light's travel
+direction. This accumulates projected optical depth in a bounded atlas with
+16 depth layers. It samples a sparse subset on the CPU and accounts for
+node and skin poses. Use these material parameters to bind the map:
+
+```glsl
+parameters: [
+  { type: sampler2d, name: coat_opacity_map, hint: default_black },
+  { type: mat4, name: coat_world_to_atlas },
+],
+```
+
+Include `<coat_opacity.glsl>` in the fragment block and call
+`SampleCoatOpticalDepth(coat_opacity_map, material_params.coat_world_to_atlas,
+GetWorldPosition())`. Apply its exponential attenuation on a substrate
+receiver or assign the depth to `fiber_coat_depth` in the strand material.
+`fiber_coat_scatter` adds approximate fill through the coat for that key.
+Choose tight world bounds around the intended receivers and update on pose
+and light changes. The single-light pass uses the same opacity model for all
+included strand nodes. Offline baked depth remains a lower-cost option.
+
+### Motion and coverage
+
+Native strand ribbons use a dedicated velocity vertex stage with the current
+and previous pose, including skinned curves. The scene's existing TAA
+reprojection consumes those vectors and validates the history against
+depth and nearby colors. For comparison with alpha-to-coverage, set
+`strand_stochastic_coverage` on a `strand_ribbons: true` alpha-to-coverage
+material to use scale-adaptive hashed alpha. Both modes use bounded memory.

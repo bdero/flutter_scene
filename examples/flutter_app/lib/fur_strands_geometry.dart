@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -7,7 +8,10 @@ import 'package:vector_math/vector_math.dart';
 
 /// Loads the shared converted Alembic fixture. A stride allows a smaller
 /// screen-space groom to retain the source points and widths of selected hairs.
-Future<StrandGeometry> loadFurStrands({int stride = 1}) async {
+Future<StrandGeometry> loadFurStrands({int stride = 1}) async =>
+    strandGeometry(await loadFurStrandBytes(), stride: stride);
+
+Future<ByteData> loadFurStrandBytes() async {
   final packed = await rootBundle.load(
     'assets/fur_strands/silver-down.strands.gz',
   );
@@ -15,11 +19,23 @@ Future<StrandGeometry> loadFurStrands({int stride = 1}) async {
     packed.buffer.asUint8List(packed.offsetInBytes, packed.lengthInBytes),
     verify: true,
   );
-  return strandGeometry(ByteData.sublistView(asset), stride: stride);
+  return ByteData.sublistView(asset);
 }
 
+Future<GroomMetadata> loadFurStrandMetadata(String path) async =>
+    GroomMetadata.fromJson(
+      (jsonDecode(await rootBundle.loadString(path)) as Map)
+          .cast<String, Object?>(),
+    );
+
 /// Loads centerlines from a static, build-time Alembic conversion.
-StrandGeometry strandGeometry(ByteData data, {int stride = 1}) {
+StrandGeometry strandGeometry(
+  ByteData data, {
+  int stride = 1,
+  bool adjustableDensity = false,
+  GroomMetadata? metadata,
+  double Function(Vector3 root)? cutout,
+}) {
   if (stride < 1) throw ArgumentError.value(stride, 'stride');
   const byteOrder = Endian.little;
   if (data.lengthInBytes < 16 || data.getUint32(0, byteOrder) != 0x32525453) {
@@ -37,6 +53,11 @@ StrandGeometry strandGeometry(ByteData data, {int stride = 1}) {
     throw const FormatException('Invalid strand offsets or point count');
   }
 
+  if (metadata != null && metadata.strandIds.length != strandCount) {
+    throw const FormatException(
+      'Groom metadata does not match the strand cache.',
+    );
+  }
   var selectedPoints = 0;
   var selectedStrands = 0;
   var previousOffset = 0;
@@ -77,14 +98,14 @@ StrandGeometry strandGeometry(ByteData data, {int stride = 1}) {
     if (strand % stride != 0) continue;
     loadPosition(point, start);
     final normal = point.normalized();
+    final widthScale = cutout?.call(point) ?? 1.0;
     for (var sample = start; sample < end; sample++) {
       loadPosition(point, sample);
       point.copyIntoArray(positions, pointIndex * 3);
       normal.copyIntoArray(normals, pointIndex * 3);
-      radii[pointIndex] = data.getFloat32(
-        pointsStart + sample * 16 + 12,
-        byteOrder,
-      );
+      radii[pointIndex] =
+          data.getFloat32(pointsStart + sample * 16 + 12, byteOrder) *
+          widthScale;
       for (var light = 0; light < 3; light++) {
         depths[pointIndex * 3 + light] =
             data.getUint16(depthStart + sample * 6 + light * 2, byteOrder) /
@@ -95,12 +116,40 @@ StrandGeometry strandGeometry(ByteData data, {int stride = 1}) {
     offsets[++curveIndex] = pointIndex;
   }
 
-  return StrandGeometry.fromArrays(
-    radiusSpace: StrandRadiusSpace.world,
+  final asset = GroomAsset(
     offsets: offsets,
+    metadata: metadata == null || stride == 1
+        ? metadata
+        : GroomMetadata(
+            strandIds: [
+              for (var i = 0; i < strandCount; i += stride)
+                metadata.strandIds[i],
+            ],
+            groupIds: [
+              for (var i = 0; i < strandCount; i += stride)
+                metadata.groupIds?[i] ?? 0,
+            ],
+            guideIds: [
+              for (var i = 0; i < strandCount; i += stride)
+                metadata.guideIds?[i] ?? -1,
+            ],
+            rootUvs: metadata.rootUvs == null
+                ? null
+                : [
+                    for (var i = 0; i < strandCount; i += stride) ...[
+                      metadata.rootUvs![i * 2],
+                      metadata.rootUvs![i * 2 + 1],
+                    ],
+                  ],
+          ),
     positions: positions,
     radii: radii,
     normals: normals,
     attributes: {'light_depth': MeshAttributeData(depths, components: 3)},
+  );
+  return asset.buildGeometry(
+    radiusSpace: StrandRadiusSpace.world,
+    adjustableDensity: adjustableDensity,
+    opacitySampleLimit: adjustableDensity ? 1800 : 0,
   );
 }

@@ -670,6 +670,14 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   // 16 zero bytes (a std140 vec4) for the VertexKeepAlive block below.
   static final ByteData _zeroKeepAlive = ByteData(16);
 
+  @internal
+  bool get usesStrandRibbons =>
+      _vertexShaders?.values.any(
+        (shader) =>
+            shader.cachedUniformSlot('StrandViewInfo').sizeInBytes != null,
+      ) ??
+      false;
+
   /// Smallest rasterized width in pixels for a `strand_ribbons` material.
   /// The shader reduces alpha in proportion to any width increase.
   /// Set this to zero to use the authored width at every depth.

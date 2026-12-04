@@ -21,6 +21,8 @@ class Penguin {
   final PreprocessedMaterial _undercoat;
   final PreprocessedMaterial _strands;
   final double detail;
+  double density = 1;
+  final List<Node> coatStrands = [];
   final Vector3 tint;
 
   Node get node => _root;
@@ -202,7 +204,16 @@ class Penguin {
       _undercoat,
       skin,
     );
-    final fibers = _coatMesh(groom.geometry, _strands, skin);
+    final geometry = groom.geometry;
+    final fibers = _coatMesh(geometry, _strands, skin);
+    coatStrands.add(fibers);
+    fibers.mesh!.primitives.single.drawSelector = (_) => density >= 1
+        ? MeshDrawSelection.all
+        : MeshDrawSelection(
+            indexCount: geometry.indexCountForStrands(
+              (geometry.strandCount * density).round(),
+            ),
+          );
     part
       ..add(undercoat)
       ..add(fibers);

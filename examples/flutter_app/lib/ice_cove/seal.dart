@@ -5,7 +5,11 @@ import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 /// A seal pup with the Alembic fixture fitted to its head and body.
 class SealPup {
-  SealPup(this._strands, this._furMaterial) {
+  SealPup(
+    StrandGeometry bodyGroom,
+    StrandGeometry headGroom,
+    this._furMaterial,
+  ) {
     final skin = _material(Vector3(.47, .54, .60), .82);
     final undercoat = _material(Vector3(.66, .72, .76), .86);
     final cream = _material(Vector3(.87, .85, .79), .87);
@@ -19,8 +23,20 @@ class SealPup {
     node
       ..add(_body)
       ..add(_head);
-    _coat(_body, Vector3(0, .35, -.27), Vector3(.62, .35, .89), undercoat);
-    _coat(_head, Vector3.zero(), Vector3(.535, .429, .449), undercoat);
+    _coat(
+      _body,
+      Vector3(0, .35, -.27),
+      Vector3(.62, .35, .89),
+      bodyGroom,
+      undercoat,
+    );
+    _coat(
+      _head,
+      Vector3.zero(),
+      Vector3(.535, .429, .449),
+      headGroom,
+      undercoat,
+    );
 
     for (final side in const [-1.0, 1.0]) {
       final flipper = Node()..position = Vector3(.27 * side, .219, .20);
@@ -87,7 +103,34 @@ class SealPup {
     ], .008);
   }
 
-  final StrandGeometry _strands;
+  double density = 1;
+  final List<Node> coatStrands = [];
+  // The Alembic swatch covers a sphere. Feather it away from the sockets
+  // and muzzle when fitting that swatch to Nori's head.
+  static double headFurMask(Vector3 root) {
+    final x = root.x.abs() * (.535 / .9);
+    final y = root.y * (.429 / .9);
+    final z = root.z * (.449 / .9);
+    if (z < .20) return 1;
+    final eye = _ellipseDistance(x, y, .207, .042, .089, .095);
+    final muzzle = _ellipseDistance(x, y, .095, -.116, .130, .081);
+    final edge = math.min(eye, muzzle);
+    final t = ((edge - .74) / .60).clamp(0.0, 1.0);
+    return t * t * (3 - 2 * t);
+  }
+
+  static double _ellipseDistance(
+    double x,
+    double y,
+    double cx,
+    double cy,
+    double rx,
+    double ry,
+  ) {
+    final a = (x - cx) / rx, b = (y - cy) / ry;
+    return math.sqrt(a * a + b * b);
+  }
+
   final PreprocessedMaterial _furMaterial;
   final Node node = Node(name: 'Seal pup');
   final Node _body = Node();
@@ -126,18 +169,27 @@ class SealPup {
     Node parent,
     Vector3 position,
     Vector3 radius,
+    StrandGeometry strands,
     Material undercoat,
   ) {
     final group = Node()
       ..position = position
       ..scale = radius / .9;
     parent.add(group);
+    final fibers = Mesh(strands, _furMaterial);
+    fibers.primitives.single.drawSelector = (_) => density >= 1
+        ? MeshDrawSelection.all
+        : MeshDrawSelection(
+            indexCount: strands.indexCountForStrands(
+              (strands.strandCount * density).round(),
+            ),
+          );
+    final coatNode = Node(mesh: fibers)
+      ..shadowCastingMode = ShadowCastingMode.off;
+    coatStrands.add(coatNode);
     group
       ..add(Node(mesh: Mesh(_substrate, undercoat)))
-      ..add(
-        Node(mesh: Mesh(_strands, _furMaterial))
-          ..shadowCastingMode = ShadowCastingMode.off,
-      );
+      ..add(coatNode);
   }
 }
 

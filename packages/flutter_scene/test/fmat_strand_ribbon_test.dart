@@ -9,10 +9,14 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/fmat/fmat.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/fmat/build_materials.dart';
 
 const strandMaterial = '''
 material {
   name: "TestStrands",
+  shading_model: physical,
+  fiber_lighting: true,
   strand_ribbons: true,
   alpha_to_coverage: true,
   culling: none,
@@ -20,6 +24,9 @@ material {
 fragment {
   void Surface(inout MaterialInputs material) {
     material.base_color = vec4(vec3(.4), GetStrandCoverage());
+    material.fiber_use_cylinder = true;
+    material.strand_stochastic_coverage = GetUV0().y > 0.5;
+    material.fiber_absorption = vec3(.2, .4, .6);
   }
 }
 ''';
@@ -87,12 +94,20 @@ void main() {
     final engine = Directory('../scene_world_3d/shaders').absolute.path;
     final temp = Directory.systemTemp.createTempSync('fmat_strands');
     addTearDown(() => temp.deleteSync(recursive: true));
-    final shaders = {...compiled.vertexGlsl, 'strandColor': compiled.glsl};
-    for (final entry in shaders.entries) {
-      final kind = entry.key == 'strandColor' ? 'frag' : 'vert';
-      final input = File('${temp.path}/${entry.key}.$kind')
-        ..writeAsStringSync(entry.value);
-      final output = '${temp.path}/${entry.key}';
+    final inputs = [
+      for (final entry in compiled.vertexGlsl.entries)
+        File('${temp.path}/${entry.key}.vert')..writeAsStringSync(entry.value),
+      for (final entry in emitFragmentShaderVariants(
+        compiled,
+        generateShadowVariant: true,
+      ).entries)
+        File('${temp.path}/${entry.key}.frag')..writeAsStringSync(entry.value),
+      File('$engine/flutter_scene_strand_velocity_rigid.vert'),
+      File('$engine/flutter_scene_strand_velocity_skinned.vert'),
+    ];
+    for (final (index, input) in inputs.indexed) {
+      final kind = input.path.endsWith('.vert') ? 'vert' : 'frag';
+      final output = '${temp.path}/out_$index';
       final result = await Process.run(impellerc.toFilePath(), [
         '--metal-desktop',
         '--input-type=$kind',
@@ -103,7 +118,7 @@ void main() {
         '--include=$engine',
         '--include=${impellerc.resolve('./shader_lib').toFilePath()}',
       ]);
-      expect(result.exitCode, 0, reason: '${entry.key}\n${result.stderr}');
+      expect(result.exitCode, 0, reason: '${input.path}\n${result.stderr}');
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

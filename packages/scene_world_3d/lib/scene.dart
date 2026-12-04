@@ -8,6 +8,11 @@ export 'src/geometry/billboard_geometry.dart'
 export 'src/geometry/geometry.dart'
     show Geometry, GeometryBufferArena, SkinnedGeometry, UnskinnedGeometry;
 export 'src/geometry/line_segments_geometry.dart' show LineSegmentsGeometry;
+export 'src/geometry/groom_guide_simulation.dart'
+    show GroomCollider, GroomGuideSimulation;
+export 'src/geometry/groom_asset.dart'
+    show GroomAsset, GroomMetadata, GroomPoseCache, GroomSkinWeights;
+
 export 'src/geometry/strand_geometry.dart'
     show StrandGeometry, StrandLod, StrandRadiusSpace;
 export 'src/geometry/vertex_layout.dart'
@@ -260,6 +265,7 @@ export 'src/render/custom_render_pass.dart'
         SubSceneDepthMode;
 export 'src/render/render_graph.dart' show RenderTargetFormat;
 export 'src/render/frame_transients.dart' show TransientWriter;
+export 'src/render/coat_opacity_map.dart' show CoatOpacityMap;
 export 'src/render/shadow_pass.dart' show SpotShadowInfo;
 export 'src/render/draw_recorder.dart'
     show BatchBreakReason, DrawPhase, DrawSkipReason;

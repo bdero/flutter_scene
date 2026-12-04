@@ -3,13 +3,19 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart'
-    show AmbientOcclusionMethod, FogMode, SceneView, ToneMappingMode;
+    show
+        AntiAliasingMode,
+        AmbientOcclusionMethod,
+        FogMode,
+        SceneView,
+        ToneMappingMode;
 
 import 'example_settings.dart';
 import 'ice_cove/coat_light.dart';
 import 'ice_cove/cove.dart';
 
 ExampleSettings iceCoveSettings() => ExampleSettings()
+  ..antiAliasingMode = AntiAliasingMode.msaa
   ..toneMapping = ToneMappingMode.pbrNeutral
   ..exposure = 1.06
   ..environmentIntensity = .98
@@ -221,19 +227,90 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                   setState(() => cove.coatLighting = value),
                             ),
                             FilterChip(
+                              label: const Text('Posed shadows'),
+                              selected: cove.dynamicCoatLighting,
+                              onSelected: (value) => setState(() {
+                                cove.dynamicCoatLighting = value;
+                              }),
+                            ),
+                            FilterChip(
+                              label: const Text('Cylinder shading'),
+                              selected: cove.cylinderFibers,
+                              onSelected: (value) =>
+                                  setState(() => cove.cylinderFibers = value),
+                            ),
+                            FilterChip(
                               label: const Text('Fiber shading'),
                               selected: cove.fiberShading,
                               onSelected: (value) =>
                                   setState(() => cove.fiberShading = value),
                             ),
-                            FilterChip(
-                              label: const Text('Penguin close-up'),
-                              selected: cove.penguinCloseUp,
-                              onSelected: (value) => setState(() {
-                                cove.penguinCloseUp = value;
+                            DropdownButton<CoveSubject>(
+                              value: cove.subject,
+                              items: const [
+                                DropdownMenuItem(
+                                  value: CoveSubject.cove,
+                                  child: Text('Cove'),
+                                ),
+                                DropdownMenuItem(
+                                  value: CoveSubject.pip,
+                                  child: Text('Pip close-up'),
+                                ),
+                                DropdownMenuItem(
+                                  value: CoveSubject.nori,
+                                  child: Text('Nori close-up'),
+                                ),
+                              ],
+                              onChanged: (value) => setState(() {
+                                cove.subject = value!;
                                 cove.resetCamera();
                                 _orbiting = false;
                               }),
+                            ),
+                            DropdownButton<CoveDensity>(
+                              value: cove.density,
+                              items: [
+                                for (final density in CoveDensity.values)
+                                  DropdownMenuItem(
+                                    value: density,
+                                    child: Text('${density.label} density'),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => cove.density = value!),
+                            ),
+                            FilterChip(
+                              label: const Text('Adaptive LOD'),
+                              selected: cove.adaptiveDensity,
+                              onSelected: (value) => setState(() {
+                                cove.adaptiveDensity = value;
+                              }),
+                            ),
+                            FilterChip(
+                              label: const Text('Slow turn'),
+                              selected: cove.slowTurn,
+                              onSelected: (value) => setState(() {
+                                cove.slowTurn = value;
+                                _orbiting = false;
+                              }),
+                            ),
+                            FilterChip(
+                              label: const Text('Temporal AA'),
+                              selected:
+                                  exampleSettings.antiAliasingMode ==
+                                  AntiAliasingMode.taa,
+                              onSelected: (value) => setState(() {
+                                exampleSettings.antiAliasingMode = value
+                                    ? AntiAliasingMode.taa
+                                    : AntiAliasingMode.msaa;
+                              }),
+                            ),
+                            FilterChip(
+                              label: const Text('Stochastic coverage'),
+                              selected: cove.stochasticCoverage,
+                              onSelected: (value) => setState(
+                                () => cove.stochasticCoverage = value,
+                              ),
                             ),
                             FilterChip(
                               label: const Text('Subpixel coverage'),

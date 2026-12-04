@@ -1,5 +1,7 @@
 """Pack a single static Blender Curves object read from an Alembic file."""
+import argparse
 import gzip
+import json
 import struct
 import sys
 from pathlib import Path
@@ -48,10 +50,54 @@ def import_groom(path):
     return curves[0]
 
 
+def read_metadata(obj):
+    attrs = obj.data.attributes
+    curves = len(obj.data.curves)
+    result = {'version': 1, 'strandIds': list(range(curves))}
+    for key, names in {
+        'strandIds': ('groom_id', 'id'),
+        'groupIds': ('groom_group_id',),
+        'guideIds': ('groom_closest_guides', 'guide_curve_index', 'groom_guide_id'),
+    }.items():
+        for name in names:
+            attribute = attrs.get(name)
+            if attribute is None or attribute.domain != 'CURVE' or attribute.data_type != 'INT':
+                continue
+            values = np.empty(curves, dtype=np.int32)
+            attribute.data.foreach_get('value', values)
+            if key == 'strandIds' and (
+                np.any(values < 0) or len(np.unique(values)) != curves
+            ):
+                continue
+            result[key] = values.tolist()
+            break
+    for name in ('groom_root_uv', 'surface_uv_coordinate'):
+        attribute = attrs.get(name)
+        if attribute is None or attribute.domain != 'CURVE':
+            continue
+        if attribute.data_type == 'FLOAT2':
+            uv = np.empty(curves * 2, dtype=np.float32)
+            attribute.data.foreach_get('vector', uv)
+        elif attribute.data_type == 'FLOAT_VECTOR':
+            uv = np.empty(curves * 3, dtype=np.float32)
+            attribute.data.foreach_get('vector', uv)
+            uv = uv.reshape(-1, 3)[:, :2].ravel()
+        else:
+            continue
+        result['rootUvs'] = uv.tolist()
+        break
+    return result
+
+
 def pack(path, curves):
     offsets, positions, radii = curves
     # Convert Blender's Z-up coordinates to Y-up with a proper rotation.
-    data = np.column_stack((positions[:, 0], positions[:, 2], -positions[:, 1], radii))
+    engine_points = np.column_stack((positions[:, 0], positions[:, 2], -positions[:, 1]))
+    pack_engine_space(path, offsets, engine_points, radii)
+
+
+def pack_engine_space(path, offsets, positions, radii):
+    data = np.column_stack((positions, radii))
     depths = packed_depths(data[:, :3], radii, offsets)
     print(f'Optical depth range: {depths.min() / 8192:.3f}–{depths.max() / 8192:.3f}')
     with path.open('wb') as file:
@@ -63,8 +109,15 @@ def pack(path, curves):
 
 
 if __name__ == '__main__':
-    source, dest = map(Path, sys.argv[sys.argv.index('--') + 1:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path)
+    parser.add_argument('destination', type=Path)
+    parser.add_argument('--metadata', type=Path)
+    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    curves = read_curves(import_groom(source.resolve()))
-    pack(dest, curves)
-    print(f'Packed {len(curves[0]) - 1:,} curves with {len(curves[1]):,} points from {source.name}')
+    obj = import_groom(args.source.resolve())
+    curves = read_curves(obj)
+    pack(args.destination, curves)
+    if args.metadata:
+        args.metadata.write_text(json.dumps(read_metadata(obj), separators=(',', ':')) + '\n')
+    print(f'Packed {len(curves[0]) - 1:,} curves with {len(curves[1]):,} points from {args.source.name}')

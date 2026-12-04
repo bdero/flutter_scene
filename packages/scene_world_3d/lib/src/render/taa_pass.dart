@@ -251,10 +251,12 @@ class TaaPass extends RenderGraphPass {
     );
 
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
 
     final prevDepthTexture = state.previousLinearDepth;
     if (prevDepthTexture != null) {
-      final depthCopyPass = commandBuffer.createRenderPass(
+      final depthCopyBuffer = context.beginCommandBuffer();
+      final depthCopyPass = depthCopyBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(
           gpu.ColorAttachment(
             texture: prevDepthTexture,
@@ -278,9 +280,9 @@ class TaaPass extends RenderGraphPass {
         sampler: _nearestClamp,
       );
       drawCompat(depthCopyPass, 6);
+      context.finishCommandBuffer(depthCopyBuffer);
     }
 
-    context.finishCommandBuffer(commandBuffer);
     context.texturePool.releaseScoped(currentColor);
     state.finishResolve();
     context.blackboard.set(kSceneColorBlackboardKey, targetTexture);

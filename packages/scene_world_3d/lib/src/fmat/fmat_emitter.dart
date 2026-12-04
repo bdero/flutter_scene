@@ -605,7 +605,8 @@ String emitFragmentGlsl(
   if (alphaToCoverage && depthSurface == null) {
     sb.writeln('#include <material_coverage.glsl>');
   }
-  if (material.alphaHash) {
+  if (material.alphaHash ||
+      (material.alphaToCoverage && material.strandRibbons)) {
     sb.writeln('#include <alpha_hash.glsl>');
   }
   if (surfaceOnly) {
@@ -849,7 +850,20 @@ String emitFragmentGlsl(
   }
   if (alphaToCoverage) {
     // Coverage carries the alpha; the covered samples take the full color.
-    sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
+    if (material.strandRibbons) {
+      sb.writeln('  if (material.strand_stochastic_coverage) {');
+      sb.writeln('    ApplyAlphaHash(material.base_color.a, v_position);');
+      sb.writeln(
+        '#if defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)',
+      );
+      sb.writeln('    gl_SampleMask[0] = 15;');
+      sb.writeln('#endif');
+      sb.writeln('  } else {');
+      sb.writeln('    ApplyAlphaToCoverage(material.base_color.a);');
+      sb.writeln('  }');
+    } else {
+      sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
+    }
     sb.writeln('  material.base_color.a = 1.0;');
   } else if (material.alphaHash) {
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
@@ -958,6 +972,12 @@ void _writeDepthSurfaceMain(
   }
   if (material.alphaHash) {
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
+  } else if (material.alphaToCoverage && material.strandRibbons) {
+    sb.writeln('  if (material.strand_stochastic_coverage) {');
+    sb.writeln('    ApplyAlphaHash(material.base_color.a, v_position);');
+    sb.writeln('  } else if (material.base_color.a < 0.5) {');
+    sb.writeln('    discard;');
+    sb.writeln('  }');
   } else if (material.alphaToCoverage || material.effectsDepth) {
     sb.writeln('  if (material.base_color.a < 0.5) {');
     sb.writeln('    discard;');

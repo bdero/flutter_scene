@@ -65,12 +65,23 @@ struct MaterialInputs {
   // quantize on mobile GPUs. Defaults to gl_FragCoord.z.
   highp float depth_override;
 #endif
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  bool strand_stochastic_coverage;
+#endif
 #ifdef FLUTTER_SCENE_FIBER_LIGHTING
   bool fiber_enabled;
   float fiber_roughness;
   float fiber_transmission;
   float fiber_cross_section;
   float fiber_visibility;
+  bool fiber_use_cylinder;
+  vec3 fiber_absorption;
+  float fiber_radial_roughness;
+  float fiber_ior;
+  float fiber_cuticle_tilt;
+  float fiber_coat_depth;
+  float fiber_coat_scatter;
+  float fiber_medulla_scatter;
 #endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   // Advanced physical fields. These exist only in physical shader variants,
@@ -116,12 +127,23 @@ MaterialInputs InitMaterialInputs() {
 #ifdef FLUTTER_SCENE_DEPTH_OVERRIDE
   material.depth_override = gl_FragCoord.z;
 #endif
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  material.strand_stochastic_coverage = false;
+#endif
 #ifdef FLUTTER_SCENE_FIBER_LIGHTING
   material.fiber_enabled = true;
   material.fiber_roughness = 0.48;
   material.fiber_transmission = 0.6;
   material.fiber_cross_section = 0.0;
   material.fiber_visibility = 1.0;
+  material.fiber_use_cylinder = false;
+  material.fiber_absorption = vec3(-1.0);
+  material.fiber_radial_roughness = 0.53;
+  material.fiber_ior = 1.55;
+  material.fiber_cuticle_tilt = 0.07;
+  material.fiber_coat_depth = 0.0;
+  material.fiber_coat_scatter = 0.0;
+  material.fiber_medulla_scatter = 0.0;
 #endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   material.specular_color = vec3(1.0);

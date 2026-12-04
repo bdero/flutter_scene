@@ -47,7 +47,10 @@ abstract interface class StrandGeometry implements Geometry {
     Map<String, MeshAttributeData> attributes = const {},
     Aabb3? posedBounds,
     List<StrandLod> lod = const [],
+    bool adjustableDensity = false,
+    int opacitySampleLimit = 0,
   }) {
+    RangeError.checkNotNegative(opacitySampleLimit, 'opacitySampleLimit');
     if (positions.length % 3 != 0 || offsets.length < 2) {
       throw ArgumentError('Strands require xyz positions and curve offsets.');
     }
@@ -115,9 +118,21 @@ abstract interface class StrandGeometry implements Geometry {
       colors,
       attributes,
       lod,
+      adjustableDensity,
       radiusSpace,
     );
     final StrandGeometry geometry;
+    final samples = opacitySampleLimit == 0
+        ? null
+        : StrandOpacitySamples._(
+            offsets,
+            positions,
+            radii,
+            radiusSpace,
+            jointIndices,
+            jointWeights,
+            opacitySampleLimit,
+          );
     final curves = offsets.length - 1;
     if (jointIndices != null && jointWeights != null) {
       geometry = _SkinnedStrands(
@@ -127,9 +142,10 @@ abstract interface class StrandGeometry implements Geometry {
         jointIndices,
         jointWeights,
         posedBounds,
+        samples,
       );
     } else {
-      geometry = _RigidStrands(curves, count, expanded);
+      geometry = _RigidStrands(curves, count, expanded, samples);
     }
     for (final entry in expanded.attributes.entries) {
       geometry.setCustomAttribute(
@@ -141,11 +157,18 @@ abstract interface class StrandGeometry implements Geometry {
     return geometry;
   }
 
+  /// Sparse centerlines retained for the optional posed opacity pass.
+  StrandOpacitySamples? get opacitySamples;
+
   /// Number of curves in the groom.
   int get strandCount;
 
   /// Number of authored centerline samples, before ribbon expansion.
   int get pointCount;
+
+  /// Index count for a stable prefix with the requested number of curves.
+  /// Requires `adjustableDensity: true` or at least one configured LOD.
+  int indexCountForStrands(int count);
 
   /// Whether this geometry can give the renderer a shorter index range.
   bool get hasDistanceLod;
@@ -157,6 +180,16 @@ abstract interface class StrandGeometry implements Geometry {
 
 mixin _StrandDistanceLod {
   late final List<({double distance, int indices})> _levels;
+  late final Uint32List? _densityPrefix;
+
+  int indexCountForStrands(int count) {
+    final prefix = _densityPrefix;
+    if (prefix == null) {
+      throw StateError('Create the geometry with adjustableDensity enabled.');
+    }
+    RangeError.checkValidIndex(count, prefix, 'count');
+    return prefix[count];
+  }
 
   bool get hasDistanceLod => _levels.isNotEmpty;
 
@@ -172,8 +205,12 @@ mixin _StrandDistanceLod {
 class _RigidStrands extends MeshGeometry
     with _StrandDistanceLod
     implements StrandGeometry {
-  _RigidStrands(this.strandCount, this.pointCount, _StrandCorners mesh)
-    : super.fromArrays(
+  _RigidStrands(
+    this.strandCount,
+    this.pointCount,
+    _StrandCorners mesh,
+    this.opacitySamples,
+  ) : super.fromArrays(
         positions: mesh.positions,
         normals: mesh.normals,
         tangents: mesh.tangents,
@@ -184,10 +221,14 @@ class _RigidStrands extends MeshGeometry
         bounds: mesh.bounds,
       ) {
     _levels = mesh.levels;
+    _densityPrefix = mesh.densityPrefix;
   }
 
   @override
   final int strandCount, pointCount;
+
+  @override
+  final StrandOpacitySamples? opacitySamples;
 }
 
 class _SkinnedStrands extends SkinnedGeometry
@@ -200,8 +241,10 @@ class _SkinnedStrands extends SkinnedGeometry
     Uint16List joints,
     Float32List weights,
     Aabb3? posedBounds,
+    this.opacitySamples,
   ) {
     _levels = mesh.levels;
+    _densityPrefix = mesh.densityPrefix;
     final packed = Float32List(mesh.points.length * 26);
     for (var i = 0; i < mesh.points.length; i++) {
       final base = i * 26;
@@ -234,6 +277,55 @@ class _SkinnedStrands extends SkinnedGeometry
 
   @override
   final int strandCount, pointCount;
+
+  @override
+  final StrandOpacitySamples? opacitySamples;
+}
+
+/// A distributed subset of the authored curves for coarse coat shadows.
+final class StrandOpacitySamples {
+  StrandOpacitySamples._(
+    Uint32List sourceOffsets,
+    Float32List sourcePositions,
+    Float32List sourceRadii,
+    this.radiusSpace,
+    Uint16List? sourceJoints,
+    Float32List? sourceWeights,
+    int limit,
+  ) {
+    final curves = sourceOffsets.length - 1;
+    final step = (curves / limit).ceil();
+    final count = (curves / step).ceil();
+    populationScale = curves / count;
+    offsets = Uint32List(count + 1);
+    var points = 0;
+    for (var i = 0; i < count; i++) {
+      final curve = i * step;
+      points += sourceOffsets[curve + 1] - sourceOffsets[curve];
+      offsets[i + 1] = points;
+    }
+    positions = Float32List(points * 3);
+    radii = Float32List(points);
+    joints = sourceJoints == null ? null : Uint16List(points * 4);
+    weights = sourceWeights == null ? null : Float32List(points * 4);
+    for (var i = 0; i < count; i++) {
+      final dst = offsets[i], end = offsets[i + 1];
+      final src = sourceOffsets[i * step];
+      positions.setRange(dst * 3, end * 3, sourcePositions, src * 3);
+      radii.setRange(dst, end, sourceRadii, src);
+      if (sourceJoints != null && sourceWeights != null) {
+        joints!.setRange(dst * 4, end * 4, sourceJoints, src * 4);
+        weights!.setRange(dst * 4, end * 4, sourceWeights, src * 4);
+      }
+    }
+  }
+
+  final StrandRadiusSpace radiusSpace;
+  late final Uint32List offsets;
+  late final Float32List positions, radii;
+  late final Uint16List? joints;
+  late final Float32List? weights;
+  late final double populationScale;
 }
 
 class _StrandCorners {
@@ -247,6 +339,7 @@ class _StrandCorners {
     Float32List? sourceColors,
     Map<String, MeshAttributeData> custom,
     List<StrandLod> lod,
+    bool adjustableDensity,
     StrandRadiusSpace radiusSpace,
   ) {
     final count = widths.length;
@@ -352,7 +445,7 @@ class _StrandCorners {
     }
     bounds = Aabb3.minMax(boundsMin, boundsMax);
     levels = [];
-    if (lod.isNotEmpty) {
+    if (lod.isNotEmpty || adjustableDensity) {
       // Draw a stable, distributed prefix at every distance. Only the index
       // buffer changes order; vertex streams and skin weights stay in place.
       final strands = offsets.length - 1;
@@ -361,6 +454,7 @@ class _StrandCorners {
         ..sort((a, b) => keys[a].compareTo(keys[b]));
       final original = Uint32List.fromList(indices);
       final prefix = Uint32List(strands + 1);
+      densityPrefix = prefix;
       for (var rank = 0; rank < strands; rank++) {
         final strand = order[rank];
         final start = indexStarts[strand];
@@ -375,6 +469,7 @@ class _StrandCorners {
     }
   }
 
+  Uint32List? densityPrefix;
   late final Uint32List points, indices;
   late final Float32List positions, normals, tangents, uv, radius, colors;
   late final Map<String, MeshAttributeData> attributes;

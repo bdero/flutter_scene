@@ -4,6 +4,9 @@ material {
   alpha_to_coverage: true,
   culling: back,
   parameters: [
+    { type: sampler2d, name: coat_opacity_map, hint: default_black },
+    { type: mat4, name: coat_world_to_atlas },
+    { type: float, name: dynamic_coat, default: 0.0 },
     { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
     { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
     { type: float, name: rim_mix, default: 0.0 },
@@ -26,6 +29,8 @@ vertex {
 }
 
 fragment {
+  #include <coat_opacity.glsl>
+
   float CoatHash(vec2 coordinate) {
     vec3 hash = fract(vec3(coordinate.xyx) * 0.1031);
     hash += dot(hash, hash.yzx + 33.33);
@@ -56,7 +61,12 @@ fragment {
     float footprint = max(fwidth(cells.x), fwidth(cells.y));
     float fine = mix(CoatNoise(cells), .5, smoothstep(.59, 1.86, footprint));
 
-    vec2 opticalDepth = GetUV1() * material_params.shadow_strength;
+    vec2 opticalDepth = GetUV1();
+    if (material_params.dynamic_coat > 0.5) {
+      opticalDepth.x = SampleCoatOpticalDepth(
+          coat_opacity_map, material_params.coat_world_to_atlas, GetWorldPosition());
+    }
+    opticalDepth *= material_params.shadow_strength;
     float keyVisibility = exp(-opticalDepth.x * .95);
     float diffuseFill = exp(-opticalDepth.x * .24);
     float rimVisibility = exp(-opticalDepth.y * .45);

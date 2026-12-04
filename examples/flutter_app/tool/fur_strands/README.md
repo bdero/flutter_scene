@@ -85,3 +85,45 @@ The Flutter target writes the current shader with its fiber shading toggle off a
 The strand material opts into the renderer’s `fiber_lighting: true` mode and supplies pigment, ribbon coverage, and the coat visibility baked in the rest pose. The renderer approximates two fiber lobes with the skinned world-space tangent. Reflection uses the light color and transmission filters the light through the authored pigment. The direct-light hook uses Scene's light falloff and shadow visibility. The environment samples use Scene's prefiltered HDR radiance, environment intensity, and rotation. The world-space tangent comes from the same skinning as the centerline.
 
 This is a real-time material experiment on the existing ribbon geometry. The coat transmittance bake stays in the rest pose. The material uses the approximate two-lobe approach described in [Practical Real-Time Hair Rendering and Shading](https://shaderwrangler.com/publications/hairsketch/) and the reflection and transmission behavior described in [Light Scattering from Human Hair Fibers](https://graphics.stanford.edu/papers/hair/).
+
+## Full-density cove study
+
+Little Ice Cove starts at full groom density. Pick **Pip close-up** or
+**Nori close-up**, use **Slow turn**, and change **Density** to compare
+nested subsets with the same strand widths and animation. Nori selects
+12,000, 18,000, or 36,000 curves per imported patch. Pip uses 56%, 78%,
+or 100% of the generated curves. The original-density control matches
+the earlier draw counts using the current groom's stable ordering.
+
+**Posed shadows** toggles the new directional opacity atlas against the
+previous bake. **Cylinder shading** compares the new fiber lobes with the
+previous approximation. **Adaptive LOD** enables screen-size-based strand
+budgets with partial coverage compensation. Leave it off for a matched
+density test. **Stochastic coverage** compares hashed transparency with
+alpha-to-coverage. The cove defaults to MSAA with alpha-to-coverage.
+Enable **Temporal AA** to exercise strand motion vectors and compare
+coverage modes under temporal reconstruction.
+
+For a converter input that provides them, the optional
+`--metadata path/to/groom.json` sidecar writes stable IDs, root UVs,
+guide links, and group IDs alongside the existing packed strand cache.
+The example can load that sidecar with `loadFurStrandMetadata` and pass it to
+`strandGeometry`.
+
+For USD, run `convert_usd_groom.py` with Blender's bundled OpenUSD Python
+module. The converter samples linear or non-periodic cubic BasisCurves
+(Bezier, B-spline, or Catmull–Rom), converts widths to radii, and respects
+stage units and up axis. Use `--prim` to select a prim in a multi-groom stage
+and `--time` to select a time sample.
+
+```sh
+blender -b --python-exit-code 1 --python convert_usd_groom.py -- \
+  groom.usda groom.strands.gz --prim /Groom --metadata groom.groom.json
+```
+
+To reproduce the separate Cycles density swatches using the same stable
+Alembic curve subsets, run `render_cycles.py -- OUTPUT --density-study`.
+
+[View the Cycles swatches.](cycles-density-study.png)
+
+[Watch the matched Metal comparison.](cove-density-posed-shadows.webp)

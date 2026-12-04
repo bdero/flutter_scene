@@ -359,6 +359,14 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_velocity_skinned.vert"
   },
+  "StrandVelocityRigidVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_strand_velocity_rigid.vert"
+  },
+  "StrandVelocitySkinnedVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_strand_velocity_skinned.vert"
+  },
   "VelocityFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_velocity.frag"

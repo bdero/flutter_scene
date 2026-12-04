@@ -1,4 +1,5 @@
 """Render the imported fixture under the HDR studio used by the Scene example."""
+import argparse
 import sys
 from pathlib import Path
 
@@ -8,7 +9,11 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from convert_alembic import import_groom
 
-OUTPUT = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('output', type=Path)
+parser.add_argument('--density-study', action='store_true')
+args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])
+OUTPUT = args.output.resolve()
 OUTPUT.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -69,8 +74,29 @@ scene.render.film_transparent = True
 scene.view_settings.view_transform = 'Standard'
 scene.view_settings.look = 'None'
 
-for bare in (False, True):
-    groom.hide_render = bare
-    scene.cycles.samples = 24 if bare else 48
-    scene.render.filepath = str(OUTPUT / ('cycles-bare.png' if bare else 'cycles.png'))
-    bpy.ops.render.render(write_still=True)
+if args.density_study:
+    # Same stable prefix ordering as StrandGeometry.adjustableDensity.
+    def key(index):
+        return int(f'{index:032b}'[::-1], 2)
+
+    original = groom.data
+    order = sorted(range(len(original.curves)), key=key)
+    scene.cycles.samples = 32
+    scene.render.resolution_x = 540
+    scene.render.resolution_y = 540
+    for fraction in (1 / 3, 1 / 2, 1):
+        count = round(len(order) * fraction)
+        if count == len(order):
+            groom.data = original
+        else:
+            density = original.copy()
+            density.remove_curves(indices=sorted(order[count:]))
+            groom.data = density
+        scene.render.filepath = str(OUTPUT / f'cycles-{count}.png')
+        bpy.ops.render.render(write_still=True)
+else:
+    for bare in (False, True):
+        groom.hide_render = bare
+        scene.cycles.samples = 24 if bare else 48
+        scene.render.filepath = str(OUTPUT / ('cycles-bare.png' if bare else 'cycles.png'))
+        bpy.ops.render.render(write_still=True)

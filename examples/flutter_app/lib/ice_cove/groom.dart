@@ -152,7 +152,7 @@ class CoatSurface {
     return data.upload(light);
   }
 
-  ({Geometry geometry, CoatLight light}) flyaways(int count, int seed) {
+  ({StrandGeometry geometry, CoatLight light}) flyaways(int count, int seed) {
     final random = math.Random(seed);
     final positions = <double>[];
     final normals = <double>[];
@@ -241,6 +241,8 @@ class CoatSurface {
       geometry: StrandGeometry.fromArrays(
         radiusSpace: StrandRadiusSpace.world,
         positions: points,
+        adjustableDensity: true,
+        opacitySampleLimit: 1600,
         radii: widths,
         offsets: ranges,
         normals: Float32List.fromList(normals),
