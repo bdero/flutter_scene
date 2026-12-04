@@ -3681,7 +3681,7 @@ void main() {
     // The nearest of the palette to the pixel at world (x, y), a hundred
     // logical pixels a unit about the center, y up.
     String at(ByteData rgba, int width, int height, double x, double y) {
-      final unit = 100 * width / kSmokeSize;
+      final unit = 100 * tester.view.devicePixelRatio;
       final px = (width / 2 + x * unit).floor();
       final py = (height / 2 - y * unit).floor();
       final o = (py * width + px) * 4;
@@ -3725,8 +3725,8 @@ void main() {
       for (var k = 0; k < 3; k++) {
         length += (target[k] - background[k]) * (target[k] - background[k]);
       }
-      final unit = 100 * width / kSmokeSize;
-      final reach = (2 * width / kSmokeSize).ceil();
+      final unit = 100 * tester.view.devicePixelRatio;
+      final reach = (2 * tester.view.devicePixelRatio).ceil();
       var best = 0.0;
       for (var d = -reach; d <= reach; d++) {
         final px = (width / 2 + x * unit).floor() + (alongX ? d : 0);
@@ -4148,13 +4148,19 @@ void main() {
         position: vm.Vector3(0, 0, 6),
         target: vm.Vector3.zero(),
       );
+      // The second frame rendered: the first has no last frame to measure
+      // motion from. Where the movers stood in it is kept to read it at.
+      const request = RenderGraphCaptureRequest(
+        fullResolution: true,
+        onlyKeys: {'velocity'},
+      );
+      var capturedX = 0.0;
       final graph = objectMotion
-          ? scene.captureRenderGraph(
-              request: const RenderGraphCaptureRequest(
-                fullResolution: true,
-                onlyKeys: {'velocity'},
-              ),
-            )
+          ? scene.captureRenderGraph(request: request).then((_) async {
+              final result = await scene.captureRenderGraph(request: request);
+              capturedX = mover.position2D.x;
+              return result;
+            })
           : null;
       final (rgba, width, height) = await _captureView(
         tester,
@@ -4191,8 +4197,8 @@ void main() {
           return (bytes.getUint8(o), bytes.getUint8(o + 2));
         }
 
-        velocity = read(mover.position2D.x, 0);
-        shapeVelocity = read(shapeMover.position2D.x, 1.2);
+        velocity = read(capturedX, 0);
+        shapeVelocity = read(capturedX, 1.2);
         image.dispose();
       }
       final x = mover.position2D.x;
