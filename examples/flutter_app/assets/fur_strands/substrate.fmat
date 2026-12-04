@@ -1,0 +1,13 @@
+material {
+  name: "FurStrandsSubstrate",
+  shading_model: lit,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(0.31, 0.315, 0.32, 1.0);
+    material.roughness = 0.97;
+    material.specular = 0.0;
+    PrepareMaterial(material);
+  }
+}

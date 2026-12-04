@@ -1,24 +1,81 @@
 material {
-  name: "FurStrands",
+  name: "AlembicDown",
   shading_model: physical,
   culling: none,
   alpha_to_coverage: true,
+  parameters: [
+    { type: vec3, name: view_axis, default: [0.32, 0.11, 0.94] },
+    { type: float, name: minimum_width, default: 0.0 },
+    { type: float, name: coat_lighting, default: 0.0 },
+  ],
+  attributes: [
+    { type: vec3, name: fiber_axis },
+    { type: vec3, name: light_depth },
+  ],
+  varyings: [
+    { type: vec3, name: ribbon_side },
+    { type: float, name: width_coverage },
+    { type: vec3, name: optical_depth },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    // Each side begins at the imported centerline. Expand it by the radius
+    // stored on that exact Alembic point, in the orthographic view plane.
+    optical_depth = light_depth;
+    vec3 axis = normalize(mat3(vertex.model_transform) * fiber_axis);
+    vec3 side = cross(axis, material_params.view_axis);
+    if (dot(side, side) < 0.00001) {
+      side = cross(axis, vec3(0.0, 1.0, 0.0));
+    }
+    ribbon_side = normalize(side);
+    float imported_width = vertex.uv1.x * 2.0;
+    float raster_width = max(imported_width, material_params.minimum_width);
+    width_coverage = imported_width / max(raster_width, 0.000001);
+    vertex.world_position += ribbon_side *
+                             (vertex.uv.x - 0.5) * raster_width;
+  }
 }
 
 fragment {
   void Surface(inout MaterialInputs material) {
-    // The U coordinate runs across the ribbon, V runs from root to tip.
     vec2 fiber = GetUV0();
-    float center = 1.0 - abs(2.0 * fiber.x - 1.0);
-    float coverage = smoothstep(0.0, 0.38, center) *
-                     (1.0 - smoothstep(0.73, 1.0, fiber.y));
-    float rootShade = mix(0.49, 1.0, smoothstep(0.03, 0.74, fiber.y));
-
-    vec3 pigment = GetVertexColor().rgb;
-    material.base_color = vec4(pigment * rootShade, coverage);
-    material.roughness = 0.72;
-    material.anisotropy = 0.68;
+    float width = fiber.x * 2.0 - 1.0;
+    float coverage = smoothstep(0.0, 0.26, 1.0 - abs(width)) * width_coverage;
+    material.base_color = vec4(0.53, 0.54, 0.56, coverage);
+    material.normal = normalize(GetWorldNormal() + ribbon_side * width * 0.28);
+    material.roughness = 0.66;
+    material.anisotropy = 0.62;
     material.anisotropy_direction = vec2(0.0, 1.0);
+    material.sheen_color = vec3(0.075, 0.079, 0.088);
+    material.sheen_roughness = 0.70;
+    material.diffuse_transmission = 0.16;
+    material.occlusion = mix(0.52, 1.0, smoothstep(0.0, 0.79, fiber.y));
+    // Approximate the three lobes of this fixture's HDR studio. A short
+    // path absorbs direct light; a broader lobe approximates light that
+    // reaches the strand after scattering through the surrounding fibers.
+    const vec3 key = vec3(-.67, .78, 1.03);
+    const vec3 rim = vec3(.40, .52, -1.0);
+    const vec3 fill = vec3(.94, .08, .53);
+    vec3 n = GetWorldNormal();
+    vec3 incidence = vec3(dot(n, normalize(key)), dot(n, normalize(rim)),
+                         dot(n, normalize(fill)));
+    vec3 weights = smoothstep(-.4, .75, incidence) * vec3(1.0, .66, .32);
+    weights /= max(dot(weights, vec3(1.0)), .001);
+    vec3 transmittance = exp(-.93 * optical_depth);
+    vec3 spread = exp(-.26 * optical_depth) - transmittance;
+    float visibility = dot(weights, transmittance);
+    float amount = material_params.coat_lighting;
+    material.occlusion *= mix(1.0, mix(.67, 1.0, visibility), amount);
+
+    float forward_rim = pow(max(dot(-normalize(rim), material_params.view_axis), 0.0), 3.0);
+    float rim_exposure = smoothstep(-.48, .6, incidence.y);
+    vec3 scatter = weights.x * spread.x * vec3(.12, .10, .086) +
+                   weights.y * spread.y * vec3(.081, .115, .165) +
+                   weights.z * spread.z * vec3(.085, .098, .13);
+    scatter += forward_rim * rim_exposure * spread.y * vec3(.035, .064, .14);
+    material.emissive = material.base_color.rgb * scatter * amount;
     PrepareMaterial(material);
   }
 }

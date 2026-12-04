@@ -83,6 +83,10 @@ void main() {
 /// (see [resetExampleSettings]), so tuning one scene never leaks into
 /// another.
 final Map<String, ExampleSettings Function()> settingsDefaults = {
+  // The groom comparison uses only the shared HDR map in both renderers.
+  'Fur Strands': () => ExampleSettings()
+    ..directionalLightEnabled = false
+    ..toneMapping = ToneMappingMode.linear,
   // The campfire's night look: a soft blue moonlight key from the south,
   // ambient occlusion grounding the logs, rocks, and grass, and a warm
   // saturated grade that leans into the firelight.

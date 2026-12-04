@@ -1,0 +1,106 @@
+import 'dart:typed_data';
+
+import 'package:flutter_scene/scene.dart';
+import 'package:vector_math/vector_math.dart';
+
+/// Builds renderable ribbons from a static, build-time Alembic conversion.
+MeshGeometry strandGeometry(ByteData data) {
+  const byteOrder = Endian.little;
+  if (data.lengthInBytes < 16 || data.getUint32(0, byteOrder) != 0x32525453) {
+    throw const FormatException('Expected an STR2 strand asset');
+  }
+  final strandCount = data.getUint32(4, byteOrder);
+  final pointCount = data.getUint32(8, byteOrder);
+  final pointsStart = 12 + (strandCount + 1) * 4;
+  final depthStart = pointsStart + pointCount * 16;
+  if (strandCount == 0 ||
+      pointCount < strandCount * 2 ||
+      data.lengthInBytes != depthStart + pointCount * 6 ||
+      data.getUint32(12, byteOrder) != 0 ||
+      data.getUint32(pointsStart - 4, byteOrder) != pointCount) {
+    throw const FormatException('Invalid strand offsets or point count');
+  }
+
+  final vertexCount = pointCount * 2;
+  final positions = Float32List(vertexCount * 3);
+  final normals = Float32List(vertexCount * 3);
+  final axes = Float32List(vertexCount * 3);
+  final depths = Float32List(vertexCount * 3);
+  final uv = Float32List(vertexCount * 2);
+  final radius = Float32List(vertexCount * 2);
+  final indices = Uint32List((pointCount - strandCount) * 6);
+
+  final point = Vector3.zero();
+  final previous = Vector3.zero();
+  final next = Vector3.zero();
+  void loadPosition(Vector3 into, int index) {
+    final byte = pointsStart + index * 16;
+    into.setValues(
+      data.getFloat32(byte, byteOrder),
+      data.getFloat32(byte + 4, byteOrder),
+      data.getFloat32(byte + 8, byteOrder),
+    );
+  }
+
+  var end = 0;
+  var index = 0;
+  for (var strand = 0; strand < strandCount; strand++) {
+    final start = end;
+    end = data.getUint32(16 + strand * 4, byteOrder);
+    if (end < start + 2 || end > pointCount) {
+      throw FormatException('Invalid offsets for curve ${strand + 1}');
+    }
+    loadPosition(point, start);
+    final normal = point.normalized();
+    for (var sample = start; sample < end; sample++) {
+      loadPosition(point, sample);
+      loadPosition(previous, sample == start ? sample : sample - 1);
+      loadPosition(next, sample == end - 1 ? sample : sample + 1);
+      next.sub(previous);
+      if (next.length2 < 1e-14) next.setFrom(normal);
+      next.normalize();
+      final t = (sample - start) / (end - start - 1);
+      final pointRadius = data.getFloat32(
+        pointsStart + sample * 16 + 12,
+        byteOrder,
+      );
+
+      final sampleDepth = depthStart + sample * 6;
+      final keyDepth = data.getUint16(sampleDepth, byteOrder) / 8192;
+      final rimDepth = data.getUint16(sampleDepth + 2, byteOrder) / 8192;
+      final fillDepth = data.getUint16(sampleDepth + 4, byteOrder) / 8192;
+      final vertex = 2 * sample;
+      for (var side = 0; side < 2; side++) {
+        point.copyIntoArray(positions, (vertex + side) * 3);
+        normal.copyIntoArray(normals, (vertex + side) * 3);
+        next.copyIntoArray(axes, (vertex + side) * 3);
+        final depth = (vertex + side) * 3;
+        depths[depth] = keyDepth;
+        depths[depth + 1] = rimDepth;
+        depths[depth + 2] = fillDepth;
+        final texel = (vertex + side) * 2;
+        uv[texel] = side.toDouble();
+        uv[texel + 1] = t;
+        radius[texel] = pointRadius;
+      }
+      if (sample < end - 1) {
+        indices[index++] = vertex;
+        indices[index++] = vertex + 1;
+        indices[index++] = vertex + 2;
+        indices[index++] = vertex + 1;
+        indices[index++] = vertex + 3;
+        indices[index++] = vertex + 2;
+      }
+    }
+  }
+
+  return MeshGeometry.fromArrays(
+      positions: positions,
+      normals: normals,
+      texCoords: uv,
+      texCoords1: radius,
+      indices: indices,
+    )
+    ..setCustomAttribute('fiber_axis', axes, components: 3)
+    ..setCustomAttribute('light_depth', depths, components: 3);
+}

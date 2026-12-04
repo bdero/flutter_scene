@@ -20,3 +20,7 @@ flutter run --enable-flutter-gpu --enable-impeller
 
 (Add `-d <device>` if multiple devices are connected.)
 
+
+## Fur Strands
+
+The Fur Strands example includes a Blender Alembic groom, an offline converter, and a matched Cycles render. See the [experiment and reproduction steps](tool/fur_strands/README.md).

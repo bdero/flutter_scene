@@ -1,0 +1,33 @@
+# Fur Strands experiment
+
+Open **Fur Strands** in the example picker. **Comparison view** sets the reference camera and pauses the orbit. **Fur** reveals the matte sphere used to check the light direction and framing. **Coat lighting** toggles the experimental transmittance and scattering approximation. **Subpixel coverage** tests a one-pixel minimum projected ribbon width and scales its opacity by the original width divided by the expanded width.
+
+## Alembic fixture
+
+`silver-down.abc` is an original Blender Hair Curves swatch authored for this experiment. It contains 36,000 curves, 216,000 control points, and per-point radii. Blender 5.2.2 round-tripped the authored points and radii with zero observed error.
+
+Run these commands from `examples/flutter_app` with Blender 5.2 or newer. The Flutter example ships the generated cache, so Blender is needed only for conversion or for rendering the reference.
+
+```sh
+blender -b --python-exit-code 1 --python tool/fur_strands/convert_alembic.py -- \
+  tool/fur_strands/silver-down.abc assets/fur_strands/silver-down.strands.gz
+
+blender -b --python-exit-code 1 --python tool/fur_strands/render_cycles.py -- \
+  /tmp/fur-strands-cycles
+```
+
+The converter reads one static Alembic Curves object with per-point radii. It rotates Blender's Z-up coordinates to Y-up. The private example cache contains curve offsets, centerline points, radii, and directional optical depth. Scene expands the data into camera-facing ribbons with a physical material. The example uses radial normals for the sphere.
+
+## Matched reference
+
+![Flutter Scene baseline, experimental coat lighting, and Blender Cycles rendering the identical Alembic groom](comparison.webp)
+
+Both use the same half-float EXR studio, orthographic framing, and exposure. Cycles uses native curve primitives and the Principled Hair material. Both Flutter Scene views use the imported strand widths. The one-pixel coverage experiment is disabled for this comparison.
+
+## Coat lighting
+
+The converter deposits segment area into three small density grids aligned with the key, rim, and fill lobes of the studio map. It integrates each grid toward its light and stores an optical depth for each strand point. The shader uses that depth to attenuate local lighting and add a broad, colored scattering term. This is a fixed-light approximation for the static swatch. Moving fur or lights would require updating the density or transmittance as they move.
+
+## Where this could live
+
+At 36,000 strands the current mesh path expands 216,000 source points into 432,000 vertices and 360,000 triangles. An engine-level strand primitive could keep the curve representation for culling and level of detail, then expand only visible segments. A groom-aware light pass could update directional transmittance and approximate multiple scattering for animated grooms. The natural place for the geometry and lighting is the existing `scene_world_3d` renderer, exposed through `flutter_scene`. Alembic conversion can stay in offline tooling.
