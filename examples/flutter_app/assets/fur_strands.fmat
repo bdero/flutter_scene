@@ -4,6 +4,9 @@ material {
   culling: none,
   alpha_to_coverage: true,
   parameters: [
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
+    { type: vec3, name: coat_fill_axis, default: [0.94, 0.08, 0.53] },
     { type: vec3, name: view_axis, default: [0.32, 0.11, 0.94] },
     { type: vec3, name: pigment, default: [0.53, 0.54, 0.56] },
     { type: float, name: use_vertex_pigment, default: 0.0 },
@@ -61,9 +64,9 @@ fragment {
     // Approximate the three lobes of this fixture's HDR studio. A short
     // path absorbs direct light; a broader lobe approximates light that
     // reaches the strand after scattering through the surrounding fibers.
-    const vec3 key = vec3(-.67, .78, 1.03);
-    const vec3 rim = vec3(.40, .52, -1.0);
-    const vec3 fill = vec3(.94, .08, .53);
+    vec3 key = material_params.coat_key_axis;
+    vec3 rim = material_params.coat_rim_axis;
+    vec3 fill = material_params.coat_fill_axis;
     vec3 n = GetWorldNormal();
     vec3 incidence = vec3(dot(n, normalize(key)), dot(n, normalize(rim)),
                          dot(n, normalize(fill)));

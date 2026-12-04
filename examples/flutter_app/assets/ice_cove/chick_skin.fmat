@@ -1,14 +1,18 @@
 material {
   name: "CoveChickSkin",
   shading_model: unlit,
+  parameters: [
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
+  ],
 }
 
 fragment {
   void Surface(inout MaterialInputs material) {
     vec3 n = normalize(GetWorldNormal());
     vec3 v = normalize(GetViewDirection());
-    vec3 key = normalize(vec3(0.65, 0.86, 0.95));
-    vec3 back = normalize(vec3(-0.74, 0.53, -0.65));
+    vec3 key = normalize(material_params.coat_key_axis);
+    vec3 back = normalize(material_params.coat_rim_axis);
     float wrap = max((dot(n, key) + 0.72) / 1.72, 0.0);
     float edge = pow(1.0 - max(dot(n, v), 0.0), 3.2);
     float backLight = smoothstep(-0.4, 0.83, dot(n, back));

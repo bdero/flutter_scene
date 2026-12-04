@@ -4,6 +4,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 import '../fur_strands_geometry.dart';
+import 'coat_light.dart';
 import 'groom.dart';
 import 'penguin.dart';
 import 'seal.dart';
@@ -37,7 +38,7 @@ class Cove {
       ..exposure = 1.02
       ..environmentIntensity = .91
       ..directionalLight = DirectionalLight(
-        direction: Vector3(-.65, -.86, -.95),
+        direction: -coatKeyAxis,
         color: Vector3(1, .94, .84),
         intensity: 1.83,
         castsShadow: true,
@@ -69,10 +70,17 @@ class Cove {
       assetPath: 'assets/fur_strands/studio.exr',
     );
     final sealGroom = await loadFurStrands(stride: 3);
+    final chickSkin = await loadFmatMaterial('assets/ice_cove/chick_skin.fmat');
+    final undercoat = await loadFmatMaterial('assets/ice_cove/undercoat.fmat');
+    configureCoatLight(
+      skin: chickSkin,
+      undercoat: undercoat,
+      strands: chickFur,
+    );
     return Cove._(
-      await loadFmatMaterial('assets/ice_cove/chick_skin.fmat'),
+      chickSkin,
       chickFur,
-      await loadFmatMaterial('assets/ice_cove/undercoat.fmat'),
+      undercoat,
       await loadFmatMaterial('assets/ice_cove/lagoon.fmat'),
       sealFur,
       sealGroom,

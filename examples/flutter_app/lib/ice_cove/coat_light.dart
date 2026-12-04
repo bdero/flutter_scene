@@ -1,6 +1,26 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter_scene/scene.dart' show PreprocessedMaterial;
+import 'package:vector_math/vector_math.dart' show Vector3;
+
+Vector3 get coatKeyAxis => Vector3(-.67, .78, 1.03);
+Vector3 get _coatRimAxis => Vector3(.40, .52, -1.0);
+Vector3 get _coatFillAxis => Vector3(.94, .08, .53);
+
+void configureCoatLight({
+  required PreprocessedMaterial skin,
+  required PreprocessedMaterial undercoat,
+  required PreprocessedMaterial strands,
+}) {
+  for (final material in [skin, undercoat, strands]) {
+    material.parameters
+      ..setVec3('coat_key_axis', coatKeyAxis)
+      ..setVec3('coat_rim_axis', _coatRimAxis);
+  }
+  strands.parameters.setVec3('coat_fill_axis', _coatFillAxis);
+}
+
 /// A rest-pose estimate of how much down lies between a point and each light.
 ///
 /// Rasterized ribbon centerlines deposit extinction into a small uniform grid.
@@ -25,9 +45,9 @@ class CoatLight {
     }
     return CoatLight._(
       grid,
-      grid.integrate(-.67, .78, 1.03),
-      grid.integrate(.40, .52, -1.0),
-      grid.integrate(.94, .08, .53),
+      grid.integrate(coatKeyAxis),
+      grid.integrate(_coatRimAxis),
+      grid.integrate(_coatFillAxis),
     );
   }
 
@@ -157,7 +177,8 @@ class _Grid {
 
   /// Integrate light incident along a fixed vector by sweeping one z slice
   /// at a time and interpolating the accumulated depth in the previous slice.
-  Float32List integrate(double lx, double ly, double lz) {
+  Float32List integrate(Vector3 axis) {
+    final Vector3(x: lx, y: ly, z: lz) = axis;
     final values = Float32List(extinction.length);
     final direction = lz > 0 ? 1 : -1;
     final shiftX = lx / lz.abs(), shiftY = ly / lz.abs();

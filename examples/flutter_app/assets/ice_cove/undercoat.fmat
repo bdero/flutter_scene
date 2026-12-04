@@ -4,6 +4,8 @@ material {
   alpha_to_coverage: true,
   culling: back,
   parameters: [
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
     { type: float, name: rim_mix, default: 0.0 },
     { type: float, name: shadow_strength, default: 1.0 },
   ],
@@ -62,8 +64,8 @@ fragment {
 
     vec3 n = normalize(GetWorldNormal());
     vec3 v = normalize(view_direction);
-    vec3 key = normalize(vec3(0.65, 0.86, 0.95));
-    vec3 back = normalize(vec3(-0.74, 0.53, -0.65));
+    vec3 key = normalize(material_params.coat_key_axis);
+    vec3 back = normalize(material_params.coat_rim_axis);
     float facing = max(dot(n, v), 0.0);
     float wrap = max((dot(n, key) + .72) / 1.72, 0.0);
     float rim = pow(1.0 - facing, 3.2);

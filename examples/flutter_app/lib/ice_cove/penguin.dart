@@ -24,6 +24,7 @@ class Penguin {
   final Vector3 tint;
 
   Node get node => _root;
+  late final Node bodyCoat;
 
   final Node _root = Node(name: 'Chick');
   final Node _body = Node(name: 'Body pivot');
@@ -43,7 +44,7 @@ class Penguin {
         Matrix4.identity(),
         Matrix4.translationValues(0, -1.61, -0.055),
       ]);
-    _attachCoat(
+    bodyCoat = _attachCoat(
       _body,
       _chickSurface(tint),
       Vector3.zero(),

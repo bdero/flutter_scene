@@ -51,3 +51,22 @@ flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Little Ice Cove
 ![Little Ice Cove animation with two penguin chicks and an Alembic-groomed seal pup](little-ice-cove.webp)
 
 ![Close-up of the penguins waddling and flapping with skinned fur](penguin-close-up.webp)
+
+## Matched penguin cheek
+
+![Pip's cheek in Flutter Scene and Blender Cycles using the same groom](penguin-cheek-comparison.webp)
+
+The cheek crop uses Pip's body coat in the rest pose. Both views use the same centerline points, radii, per-strand pigment, skin and undercoat meshes, orthographic camera, and EXR studio at unit strength. The close-up isolates the coat from the rest of the cove and uses the studio as the only light. Flutter Scene uses its ribbon material with coat lighting enabled and the width floor disabled. Cycles uses native curves and Principled Hair, with a diffuse material on the shared substrate meshes.
+
+The cove now shares the studio key and rim directions between the skin, the undercoat, the strands, and the directional-depth bake. The scene's directional light follows the same key axis. Optical depth is still sampled in the rest pose.
+
+From `examples/flutter_app`, run the capture target and pass the temporary directory printed in the console to Blender.
+
+```sh
+flutter run -d macos --enable-flutter-gpu -t tool/fur_strands/penguin_cheek.dart
+
+blender -b --python-exit-code 1 --python tool/fur_strands/render_penguin_cheek.py -- \
+  "CAPTURE_DIRECTORY"
+```
+
+The Flutter target writes the fixed-direction render, a control with the original undercoat and skin directions, and the exact geometry and camera fixture for Blender. The Cycles script checks the curve point and radius readback before rendering.
