@@ -616,7 +616,10 @@ class _EditorHomeState extends State<_EditorHome> {
   }
 
   Future<void> _newProject() async {
-    final recommended = await _matchingInstallation();
+    final detected = await _detectedInstallations();
+    final installations = [..._settings.flutterInstallations, ...detected];
+    final recommended = await _matchingInstallation(installations);
+    final notes = await _installationNotes(installations);
     if (!mounted) return;
     final revision = _buildInfo.frameworkRevision;
     final managedId = revision == null
@@ -627,9 +630,10 @@ class _EditorHomeState extends State<_EditorHome> {
     );
     final choice = await showNewProjectDialog(
       context,
-      installations: _settings.flutterInstallations,
+      installations: installations,
       initialInstallation: recommended ?? _settings.selectedInstallation,
       recommended: recommended,
+      installationNotes: notes,
       installManaged: _buildInfo.isKnown && !managedRegistered
           ? () => _managedCheckouts.create(_buildInfo)
           : null,
@@ -644,14 +648,52 @@ class _EditorHomeState extends State<_EditorHome> {
     unawaited(_openProjectScene(project));
   }
 
-  /// The first healthy installation matching the editor's Flutter revision,
-  /// the selected one preferred, or null when none matches.
-  Future<FlutterInstallation?> _matchingInstallation() async {
+  /// Flutter SDKs installed on this machine but not yet registered, named by
+  /// their version when it is known.
+  Future<List<FlutterInstallation>> _detectedInstallations() async {
+    final detected = await detectFlutterInstallations(
+      exclude: _settings.flutterInstallations,
+    );
+    return [
+      for (final installation in detected)
+        switch ((await _inspector.probe(installation)).frameworkVersion) {
+          final version? => installation.copyWith(name: 'Flutter $version'),
+          null => installation,
+        },
+    ];
+  }
+
+  /// A note for each installation whose Flutter differs from the editor's,
+  /// since the editor compiles materials with the selected installation.
+  Future<Map<String, String>> _installationNotes(
+    List<FlutterInstallation> installations,
+  ) async {
+    if (!_buildInfo.isKnown) return const {};
+    final notes = <String, String>{};
+    for (final installation in installations) {
+      final revision = (await _inspector.probe(installation)).frameworkRevision;
+      if (revision == null || revision == _buildInfo.frameworkRevision) {
+        continue;
+      }
+      final editorVersion = _buildInfo.frameworkVersion;
+      notes[installation.id] =
+          'Differs from the editor\'s Flutter'
+          '${editorVersion == null ? '' : ' $editorVersion'}, so materials '
+          'the editor compiles with it may not load.';
+    }
+    return notes;
+  }
+
+  /// The first healthy installation among [candidates] matching the editor's
+  /// Flutter revision, the selected one preferred, or null when none matches.
+  Future<FlutterInstallation?> _matchingInstallation(
+    List<FlutterInstallation> candidates,
+  ) async {
     if (!_buildInfo.isKnown) return null;
     final selected = _settings.selectedInstallation;
     for (final candidate in [
       ?selected,
-      ..._settings.flutterInstallations.where((c) => c.id != selected?.id),
+      ...candidates.where((c) => c.id != selected?.id),
     ]) {
       final validation = await _inspector.validate(candidate, _buildInfo);
       if (validation.severity == InstallationSeverity.ok) return candidate;
