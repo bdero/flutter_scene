@@ -94,25 +94,32 @@ void uploadPages(List<(PageUpload, Uint8List, gpu.Texture)> pages) {
   }
   if (total == 0) return;
   final staging = Uint8List(total);
-  final buffer = gpu.gpuContext.createDeviceBuffer(
-    gpu.StorageMode.hostVisible,
-    total,
-  );
-  final commands = gpu.gpuContext.createCommandBuffer();
+  final copies = <(int, int, gpu.TextureRegion)>[];
   var offset = 0;
   for (final (upload, pixels, texture) in pages) {
     offset = upload.stage(
       pixels,
       staging,
       offset,
-      (start, length, x, y, width, height) => commands.copyBufferToTexture(
-        gpu.BufferView(buffer, offsetInBytes: start, lengthInBytes: length),
+      (start, length, x, y, width, height) => copies.add((
+        start,
+        length,
         gpu.TextureRegion(texture, x: x, y: y, width: width, height: height),
-      ),
+      )),
     );
   }
-  buffer
-    ..overwrite(ByteData.sublistView(staging))
-    ..flush();
+  // Filled before the copies are encoded, since a backend may run each copy
+  // as it encodes.
+  final buffer =
+      gpu.gpuContext.createDeviceBuffer(gpu.StorageMode.hostVisible, total)
+        ..overwrite(ByteData.sublistView(staging))
+        ..flush();
+  final commands = gpu.gpuContext.createCommandBuffer();
+  for (final (start, length, region) in copies) {
+    commands.copyBufferToTexture(
+      gpu.BufferView(buffer, offsetInBytes: start, lengthInBytes: length),
+      region,
+    );
+  }
   rendererSubmissions.submit(commands);
 }
