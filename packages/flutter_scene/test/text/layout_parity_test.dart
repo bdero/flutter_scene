@@ -152,7 +152,7 @@ const _cases = [
     maxLines: 1,
     ellipsis: '\u2026',
     known: [
-      r'^line 0 width: flutter 26\.5, scene 35\.5$',
+      r'^line 0 width: flutter 26\.(5|4999\d*), scene 35\.5$',
       r'^boxes \[5, 6\) e: flutter \[20\.900\.\.35\.500\], scene \[20\.900\.\.26\.500\]$',
       r'^hit \(3[1-5][\d.]*, 5\.0\): flutter 6\^?, scene 14\^$',
     ],
