@@ -1,0 +1,20 @@
+// Screen-space derivatives in a hashed cutout, whose discard must stay
+// out of the derivatives' function (see derivative_antialias.fmat).
+material {
+  name: "CorpusDerivativeAntialiasCutout",
+  shading_model: lit,
+  alpha_hash: true,
+  parameters: [
+    { name: "stripes", type: float, default: 8.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    float stripe = abs(fract(v_texture_coords.x * material_params.stripes) - 0.5);
+    float width = fwidth(stripe);
+    float line = smoothstep(0.25 - width, 0.25 + width, stripe);
+    material.base_color = vec4(vec3(1.0), line);
+    material.roughness = 0.5;
+  }
+}

@@ -1,0 +1,20 @@
+// Corpus entry for screen-space derivatives in a surface function. The
+// wrapper around it must not put them in a loop that exits early, where
+// Direct3D reads them as zero.
+material {
+  name: "CorpusDerivativeAntialias",
+  shading_model: lit,
+  parameters: [
+    { name: "stripes", type: float, default: 8.0 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    float stripe = abs(fract(v_texture_coords.x * material_params.stripes) - 0.5);
+    float width = fwidth(stripe);
+    float line = smoothstep(0.25 - width, 0.25 + width, stripe);
+    material.base_color = vec4(vec3(line), 1.0);
+    material.roughness = 0.5;
+  }
+}

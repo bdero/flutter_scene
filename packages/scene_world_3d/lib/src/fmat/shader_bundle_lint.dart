@@ -1,6 +1,8 @@
 // Checks a compiled shader bundle for the shapes that compile cleanly but
 // misbehave on some backends.
 
+import 'dart:convert';
+
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 
 /// Problems in [bundle] by entry name, one sentence each. [glsl] maps entry
@@ -15,6 +17,10 @@ import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 /// - A sample mask output in an entry that never writes coverage reaches
 ///   Vulkan and WebGPU as a mask of 0, which discards every sample. It is read
 ///   from the SPIR-V, since the Metal output may already have dropped it.
+/// - A screen-space derivative in a loop that exits early, which is what a
+///   function with early returns compiles to, reads as zero on Direct3D (see
+///   [derivativesInsideLoops]). It is read from the OpenGL ES source, the
+///   one translated for Direct3D.
 Map<String, List<String>> lintShaderBundle(
   fb.ShaderBundle bundle, [
   Map<String, String> glsl = const {},
@@ -47,6 +53,20 @@ Map<String, List<String>> lintShaderBundle(
           name,
           'declares a sample mask it never writes, which drops every sample '
           'on Vulkan and WebGPU',
+        );
+      }
+    }
+    final gles = shader.openglEs;
+    if (gles != null && gles.stage == fb.ShaderStage.kFragment) {
+      final inside = derivativesInsideLoops(
+        utf8.decode(gles.shader ?? const [], allowMalformed: true),
+      );
+      if (inside.isNotEmpty) {
+        add(
+          name,
+          'takes a screen-space derivative (${inside.toSet().join(', ')}) in '
+          'a function that returns or discards early, or one called from it, '
+          'which reads as zero on Direct3D',
         );
       }
     }
@@ -92,35 +112,58 @@ String describeLintProblems(Map<String, List<String>> problems) => [
 ].join('\n');
 
 final RegExp _loopToken = RegExp(
-  r'\bdo\b|\bfor\s*\(|\bwhile\s*\(|[{}]|\b(dFdx|dFdy|dfdx|dfdy|fwidth)\s*\(',
+  r'\bdo\b|\bfor\s*\(|\bwhile\s*\(|[{}]|'
+  r'\b(dFdx|dFdy|dfdx|dfdy|fwidth)\s*\(|'
+  r'\b(break|continue|return|discard|discard_fragment)\b',
 );
 
+// An open brace: a loop body, or a block.
+final class _Scope {
+  _Scope(this.isLoop);
+
+  final bool isLoop;
+  bool exitsEarly = false;
+  final List<int> derivatives = [];
+}
+
 /// The screen-space derivative calls in [source] (compiled GLSL or MSL) that
-/// sit inside a loop, by name.
+/// sit inside a loop a `break`, `continue`, `return` or `discard` leaves
+/// early, by name.
 ///
-/// A function with early returns compiles to a single-pass loop its returns
-/// break out of. Direct3D rejects derivatives inside a loop that exits early,
-/// so shaders translated for it read them as zero there, which hardens every
-/// edge antialiased from them. Take derivatives before the first early
-/// return, or return once.
-// TODO(lint-loop-derivatives): report these from lintShaderBundle for
-// material bundles too, along with implicit-LOD texture reads in such loops,
-// which the same translation samples at level 0.
+/// A function with early returns is inlined as a single-pass loop its
+/// returns break out of, around its whole body. Direct3D rejects derivatives
+/// inside a loop that exits early, so shaders translated for it read them as
+/// zero there, which hardens every edge antialiased from them. A function
+/// that takes a derivative, and every function that calls it, must return
+/// once.
+///
+/// Implicit-LOD texture reads in such a loop sample level 0 there as well.
+/// They are not reported, since the engine's own are all of textures with
+/// one level, and the compiled source does not say which those are.
 List<String> derivativesInsideLoops(String source) {
-  final found = <String>[];
-  // Whether each open brace began a loop body.
-  final braces = <bool>[];
+  final names = <String>[];
+  final flagged = <int>{};
+  final scopes = <_Scope>[];
   var loopAhead = false;
   for (final match in _loopToken.allMatches(source)) {
     final token = match.group(0)!;
     final derivative = match.group(1);
     if (derivative != null) {
-      if (braces.contains(true)) found.add(derivative);
+      for (final scope in scopes) {
+        if (scope.isLoop) scope.derivatives.add(names.length);
+      }
+      names.add(derivative);
+    } else if (match.group(2) != null) {
+      for (final scope in scopes) {
+        scope.exitsEarly = true;
+      }
     } else if (token == '{') {
-      braces.add(loopAhead);
+      scopes.add(_Scope(loopAhead));
       loopAhead = false;
     } else if (token == '}') {
-      if (braces.isNotEmpty) braces.removeLast();
+      if (scopes.isEmpty) continue;
+      final scope = scopes.removeLast();
+      if (scope.isLoop && scope.exitsEarly) flagged.addAll(scope.derivatives);
     } else if (token == 'do' || token.startsWith('for')) {
       loopAhead = true;
     } else {
@@ -130,5 +173,8 @@ List<String> derivativesInsideLoops(String source) {
       if (!before.endsWith('}')) loopAhead = true;
     }
   }
-  return found;
+  return [
+    for (var i = 0; i < names.length; i++)
+      if (flagged.contains(i)) names[i],
+  ];
 }
