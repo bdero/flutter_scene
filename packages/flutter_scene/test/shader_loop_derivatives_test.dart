@@ -11,7 +11,7 @@ import 'package:scene_world_3d/src/fmat/shader_bundle_lint.dart';
 import 'package:scene_world_3d/src/shader_reflection/shader_reflection.dart';
 
 void main() {
-  test('finds a derivative inside a loop', () {
+  test('finds a derivative inside a loop that exits early', () {
     expect(
       derivativesInsideLoops('''
 void main() {
@@ -22,18 +22,22 @@ void main() {
 }'''),
       ['fwidth'],
     );
+    // A discard leaves every loop around it.
     expect(
       derivativesInsideLoops('''
 void main() {
   for (int i = 0; i < 4; i++) {
-    if (i > 2) { x += dFdy(v); }
+    x += dFdy(v);
+    do {
+      if (x > 2.0) { discard; }
+    } while(false);
   }
 }'''),
       ['dFdy'],
     );
   });
 
-  test('passes a derivative outside any loop', () {
+  test('passes a derivative outside any loop that exits early', () {
     expect(
       derivativesInsideLoops('''
 void main() {
@@ -43,6 +47,9 @@ void main() {
   } while(false);
   float h = dFdy(v);
   if (h > 0.0) { h = fwidth(h); }
+  for (int i = 0; i < 4; i++) {
+    h += fwidth(float(i) * v);
+  }
 }'''),
       isEmpty,
     );
