@@ -3124,6 +3124,12 @@ void main() {
           }
         }
         report.add('radius $radius edge $partial');
+        // The pixels across the circle's right edge.
+        final edgeRow = [
+          for (var px = cx + radius - 3; px <= cx + radius + 3; px++)
+            color(px, cy).$1,
+        ];
+        report.add('edge row $edgeRow');
         if (partial < 4 * radius) {
           mismatches.add('circle edge has only $partial partial pixels');
         }

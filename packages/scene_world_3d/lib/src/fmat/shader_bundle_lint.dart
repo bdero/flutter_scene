@@ -90,3 +90,45 @@ String describeLintProblems(Map<String, List<String>> problems) => [
   for (final MapEntry(key: entry, value: list) in problems.entries)
     for (final problem in list) '$entry: $problem',
 ].join('\n');
+
+final RegExp _loopToken = RegExp(
+  r'\bdo\b|\bfor\s*\(|\bwhile\s*\(|[{}]|\b(dFdx|dFdy|dfdx|dfdy|fwidth)\s*\(',
+);
+
+/// The screen-space derivative calls in [source] (compiled GLSL or MSL) that
+/// sit inside a loop, by name.
+///
+/// A function with early returns compiles to a single-pass loop its returns
+/// break out of. Direct3D rejects derivatives inside a loop that exits early,
+/// so shaders translated for it read them as zero there, which hardens every
+/// edge antialiased from them. Take derivatives before the first early
+/// return, or return once.
+// TODO(lint-loop-derivatives): report these from lintShaderBundle for
+// material bundles too, along with implicit-LOD texture reads in such loops,
+// which the same translation samples at level 0.
+List<String> derivativesInsideLoops(String source) {
+  final found = <String>[];
+  // Whether each open brace began a loop body.
+  final braces = <bool>[];
+  var loopAhead = false;
+  for (final match in _loopToken.allMatches(source)) {
+    final token = match.group(0)!;
+    final derivative = match.group(1);
+    if (derivative != null) {
+      if (braces.contains(true)) found.add(derivative);
+    } else if (token == '{') {
+      braces.add(loopAhead);
+      loopAhead = false;
+    } else if (token == '}') {
+      if (braces.isNotEmpty) braces.removeLast();
+    } else if (token == 'do' || token.startsWith('for')) {
+      loopAhead = true;
+    } else {
+      // A `while` after a closing brace ends a do loop rather than opening
+      // a loop of its own.
+      final before = source.substring(0, match.start).trimRight();
+      if (!before.endsWith('}')) loopAhead = true;
+    }
+  }
+  return found;
+}

@@ -396,12 +396,15 @@ vec4 CanvasShapeColor() {
   ramp.a *= mix(1.0, reached, step(2.5, kind));
   vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
 
+  // One return below. Early returns compile to a loop the function breaks
+  // out of, and Direct3D reads derivatives inside such a loop as zero, which
+  // would harden every edge antialiased from the ones above.
+  vec4 shaded;
   if (type > 6.5) {
     // Whole pixels, multisampling smoothing the edges as it does for solid
     // path triangles.
-    return vec4(color.rgb * color.a, color.a);
-  }
-  if (type > 5.5) {
+    shaded = vec4(color.rgb * color.a, color.a);
+  } else if (type > 5.5) {
     // A superellipse quadrant shades only the pixels assigned it, with no
     // gamma correction (complex_rse.frag).
     if (abs(owner - v_shape.y) > 0.5) {
@@ -409,9 +412,8 @@ vec4 CanvasShapeColor() {
     }
     float fade = pixel_size * 0.5;
     float quadrant_alpha = color.a * (1.0 - smoothstep(-fade, fade, sdf));
-    return vec4(color.rgb * quadrant_alpha, quadrant_alpha);
-  }
-  if (type > 4.5) {
+    shaded = vec4(color.rgb * quadrant_alpha, quadrant_alpha);
+  } else if (type > 4.5) {
     // The engine's analytic circle where it draws no distance fields
     // (impeller/entity/shaders/circle.frag): half a pixel of smoothstep
     // measured toward the center, a stroke at least that wide, and no
@@ -435,16 +437,17 @@ vec4 CanvasShapeColor() {
                       step(0.5, v_stroke.z));
     coverage *= step(reach, pixel);
     float circle_alpha = color.a * coverage;
-    return vec4(color.rgb * circle_alpha, circle_alpha);
+    shaded = vec4(color.rgb * circle_alpha, circle_alpha);
+  } else {
+    // SDFAlpha with one pixel of antialiasing.
+    float fade_size = pixel_size * 0.5;
+    float alpha = 1.0 - smoothstep(-fade_size, fade_size, sdf);
+    alpha = clamp(alpha, 0.0, 1.0);
+    if (alpha < 1.0) {
+      alpha = gammaCorrectedAlpha(alpha, color.rgb);
+    }
+    float a = color.a * alpha;
+    shaded = vec4(color.rgb * a, a);
   }
-
-  // SDFAlpha with one pixel of antialiasing.
-  float fade_size = pixel_size * 0.5;
-  float alpha = 1.0 - smoothstep(-fade_size, fade_size, sdf);
-  alpha = clamp(alpha, 0.0, 1.0);
-  if (alpha < 1.0) {
-    alpha = gammaCorrectedAlpha(alpha, color.rgb);
-  }
-  float a = color.a * alpha;
-  return vec4(color.rgb * a, a);
+  return shaded;
 }
