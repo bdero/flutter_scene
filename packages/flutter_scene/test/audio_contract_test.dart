@@ -849,7 +849,7 @@ void main() {
       expect(analyzer.isDisposed, isTrue);
 
       final waveOnly = bus.createAnalyzer(fft: false);
-      expect(waveOnly.wave, hasLength(256));
+      expect(waveOnly.wave, hasLength(1024));
       expect(waveOnly.fft, isEmpty);
     });
 
@@ -865,6 +865,7 @@ void main() {
       bus
         ..createAnalyzer(windowSize: 128)
         ..createAnalyzer(windowSize: 8192);
+      expect(bus.createAnalyzer().windowSize, 1024);
     });
 
     test('published data is read until it goes stale', () async {
@@ -890,9 +891,8 @@ void main() {
       expect(analyzer.revision, 2);
 
       analyzer.push(wave, fft);
-      await Future<void>.delayed(
-        AudioAnalyzer.staleAfter + const Duration(milliseconds: 50),
-      );
+      // Stale after about 200 ms.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
       expect(analyzer.peak, 0);
       expect(analyzer.revision, 4);
 
@@ -921,6 +921,11 @@ void main() {
       final narrow = Float32List(1);
       analyzer.bands(narrow, minHz: 4210, maxHz: 4230);
       expect(narrow[0], 0.25);
+      // Bin 0, the constant offset, is left out of a band reaching below it.
+      fft[0] = 0;
+      analyzer.push(Float32List(256), fft);
+      analyzer.bands(narrow, minHz: 10, maxHz: 150);
+      expect(narrow[0], 1.0);
       expect(
         () => analyzer.bands(narrow, minHz: 100, maxHz: 100),
         throwsArgumentError,
