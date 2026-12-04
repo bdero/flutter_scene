@@ -171,6 +171,7 @@ const _frameworkShaderFiles = <String>[
   'smaa.glsl',
   'ssao_depth_pack.glsl',
   'ssao_geometry.glsl',
+  'strand_ribbon.glsl',
   'surface_gradient.glsl',
   'text.glsl',
   'text_gamma.glsl',

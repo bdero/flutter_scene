@@ -495,6 +495,9 @@ String emitFragmentGlsl(
   if (material.shadingModel == FmatShadingModel.physical) {
     sb.writeln('#define FLUTTER_SCENE_PHYSICAL_MATERIAL');
   }
+  if (material.strandRibbons) {
+    sb.writeln('#define FLUTTER_SCENE_STRAND_RIBBONS');
+  }
   if (material.fiberLighting) {
     sb.writeln('#define FLUTTER_SCENE_FIBER_LIGHTING');
   }
@@ -1158,6 +1161,7 @@ String _samplerKeepAliveFetch(FmatParameter p) => switch (p.type) {
 /// position-only depth body zeroes out (`color`, `normal`, `tangent`, `uv`,
 /// `uv1`), requiring depth and shadow passes to bind the full vertex stream.
 bool materialVertexUsesFullAttributes(FmatMaterial material) {
+  if (material.strandRibbons) return true;
   final src = material.vertexSource;
   if (src == null) return false;
   return _fullVertexAttrPattern.hasMatch(src);
@@ -1173,7 +1177,8 @@ final RegExp _fullVertexAttrPattern = RegExp(
 /// shadow passes never detach from displaced geometry. Authors with
 /// varying-only vertex hooks can opt out via `vertex_displaces_position: false`.
 bool materialVertexDisplacesPosition(FmatMaterial material) =>
-    material.hasVertexStage && material.vertexDisplacesPosition;
+    material.strandRibbons ||
+    (material.hasVertexStage && material.vertexDisplacesPosition);
 
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
 /// shader-bundle entry name. Empty when the material has no `vertex { }` block
@@ -1322,7 +1327,8 @@ int skinnedVariantJointPaletteCapacity(FmatMaterial material) {
   final free =
       _kMaxStageUniformBytes -
       _kSkinnedBodyUniformBytes -
-      materialParamsDeclaredSize(material);
+      materialParamsDeclaredSize(material) -
+      (material.strandRibbons ? 16 : 0);
   final capacity = free ~/ 48;
   if (capacity > kDefaultJointPaletteCapacity) {
     return kDefaultJointPaletteCapacity;
@@ -1341,6 +1347,9 @@ String _emitVertexVariant(
   sb.writeln(
     '// Generated from a .fmat material by flutter_scene. Do not edit.',
   );
+  if (material.strandRibbons) {
+    sb.writeln('#define FLUTTER_SCENE_STRAND_RIBBONS');
+  }
   if (jointPaletteCapacity != null &&
       jointPaletteCapacity != kDefaultJointPaletteCapacity) {
     // The material's own blocks share the stage's uniform budget with the
@@ -1435,9 +1444,16 @@ String _emitVertexVariant(
   }
 
   // Map compiler errors in the author's code back to the .fmat source line.
-  sb.writeln('#line ${material.vertexSourceLine}');
-  sb.write(material.vertexSource);
-  if (!material.vertexSource!.endsWith('\n')) sb.writeln();
+  if (material.vertexSource case final source?) {
+    sb.writeln('#line ${material.vertexSourceLine}');
+    sb.write(source);
+    if (!source.endsWith('\n')) sb.writeln();
+  } else {
+    sb.writeln('void Vertex(inout VertexInputs vertex) {}');
+  }
+  if (material.strandRibbons) {
+    sb.writeln('#include <strand_ribbon.glsl>');
+  }
   sb.writeln();
 
   // The engine body for this mesh type builds VertexInputs, calls Vertex(),

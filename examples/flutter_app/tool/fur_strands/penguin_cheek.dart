@@ -34,6 +34,7 @@ Future<void> main() async {
       size: const OrthographicSize.height(framing),
     ),
   );
+  strands.strandMinimumPixelWidth = 0;
   strands.parameters
     ..setFloat('use_vertex_pigment', 1)
     ..setFloat('coat_lighting', 1)

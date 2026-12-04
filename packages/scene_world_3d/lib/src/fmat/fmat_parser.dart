@@ -564,6 +564,7 @@ FmatMaterial _build(
     'name',
     'shading_model',
     'fiber_lighting',
+    'strand_ribbons',
     'blending',
     'blend_equation',
     'culling',
@@ -632,6 +633,20 @@ FmatMaterial _build(
         fileName: fileName,
       );
     }
+  }
+  final strandRibbonsValue = tree['strand_ribbons'];
+  if (strandRibbonsValue != null && strandRibbonsValue is! bool) {
+    throw FmatException(
+      '`strand_ribbons` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final strandRibbons = strandRibbonsValue as bool? ?? false;
+  if (strandRibbons && domain != FmatDomain.surface) {
+    throw FmatException(
+      '`strand_ribbons` requires a surface material.',
+      fileName: fileName,
+    );
   }
   final blending = _enum<FmatBlending>(
     tree['blending'],
@@ -1130,6 +1145,7 @@ FmatMaterial _build(
     environmentLighting: environmentLighting,
     directionalLight: directionalLight,
     fiberLighting: fiberLighting,
+    strandRibbons: strandRibbons,
     alphaToCoverage: alphaToCoverage,
     alphaHash: alphaHash,
     writesDepthOverride: writesDepthOverride,

@@ -87,7 +87,7 @@ class SealPup {
     ], .008);
   }
 
-  final MeshGeometry _strands;
+  final StrandGeometry _strands;
   final PreprocessedMaterial _furMaterial;
   final Node node = Node(name: 'Seal pup');
   final Node _body = Node();

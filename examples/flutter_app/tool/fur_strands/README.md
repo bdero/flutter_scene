@@ -16,7 +16,7 @@ blender -b --python-exit-code 1 --python tool/fur_strands/render_cycles.py -- \
   /tmp/fur-strands-cycles
 ```
 
-The converter reads one static Alembic Curves object with per-point radii. It rotates Blender's Z-up coordinates to Y-up. The private example cache contains curve offsets, centerline points, radii, and directional optical depth. Scene expands the data into camera-facing ribbons with a physical material. The example uses radial normals for the sphere.
+The converter reads one static Alembic Curves object with per-point radii. It rotates Blender's Z-up coordinates to Y-up. The private example cache contains curve offsets, centerline points, radii, and directional optical depth. The loader submits the converted centerlines as `StrandGeometry`. Scene expands their corner vertices into camera-facing ribbons with a physical material. The example uses radial normals for the sphere.
 
 ## Matched reference
 
@@ -34,13 +34,13 @@ The converter deposits segment area into three small density grids aligned with 
 
 ## Where this could live
 
-At 36,000 strands the current mesh path expands 216,000 source points into 432,000 vertices and 360,000 triangles. An engine-level strand primitive could keep the curve representation for culling and level of detail, then expand only visible segments. A groom-aware light pass could update directional transmittance and approximate multiple scattering for animated grooms. The natural place for the geometry and lighting is the existing `scene_world_3d` renderer, exposed through `flutter_scene`. Alembic conversion can stay in offline tooling.
+The native `StrandGeometry` path builds indexed ribbon corner buffers and expands the corners in the vertex shader. Materials can opt into viewport-aware minimum width and nodes can supply optional distance-based density levels. A future coat-lighting pass could update directional transmittance and approximate scattering for a moving groom. Alembic conversion stays in offline tooling.
 
 ## Little Ice Cove
 
 Pick **Little Ice Cove** for a ten-second loop with Pip the penguin chick and Nori the seal pup. Pip takes alternating planted steps before flapping a greeting. Nori answers with a flipper wave that coincides with ripples at the edge of the pool. Snow falls in world space. The pool and surrounding open water use displaced swells, moving normals, shallow caustics, and broken shore foam. Ice floes drift and tilt.
 
-Pip's procedural down follows its skinned body and head. Nori wears the imported Alembic groom, sampled at every third strand. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
+Pip's procedural skinned groom and Nori's Alembic groom both use `StrandGeometry`. Nori's source groom is sampled at every third strand. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
 
 Switch to **Penguin close-up** for the footwork and flaps. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
 
@@ -51,6 +51,14 @@ flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Little Ice Cove
 ![Little Ice Cove animation with a penguin chick and an Alembic-groomed seal pup](little-ice-cove.webp)
 
 ![Close-up of Pip waddling and flapping with skinned fur](penguin-close-up.webp)
+
+
+## StrandGeometry in motion
+
+![Pip and Nori with previous ribbons and native StrandGeometry](strand-geometry-motion.webp)
+
+The two views use matched camera poses, animation times, lighting, and source grooms. The legacy example authored width in world units, so the demo uses `StrandRadiusSpace.world` to preserve the same widths. The native path faces the active view and computes the subpixel width using each point’s projection. The comparison keeps the groom density fixed. Distance LOD is an optional engine feature.
+
 
 ## Matched penguin cheek
 

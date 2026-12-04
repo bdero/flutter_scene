@@ -17,7 +17,7 @@ class Cove {
     this._undercoat,
     this._water,
     this._sealFur,
-    MeshGeometry sealGroom,
+    StrandGeometry sealGroom,
     EnvironmentMap studio,
   ) : _pip = Penguin(
         chickSkin,
@@ -118,7 +118,6 @@ class Cove {
   void present(
     double elapsed, {
     double aspect = 1.4,
-    double pixelHeight = 860,
     bool cameraMotion = true,
   }) {
     final t = elapsed % duration;
@@ -233,15 +232,12 @@ class Cove {
           );
 
     final viewAxis = (camera.position - camera.target).normalized();
-    final minimumWidth = subpixelCoverage
-        ? 2 * distance * math.tan(.25) / math.max(1.0, pixelHeight)
-        : 0.0;
     for (final fur in [_chickFur, _sealFur]) {
+      fur.strandMinimumPixelWidth = subpixelCoverage ? 1.35 : 0;
       fur.parameters
         ..setVec3('view_axis', viewAxis)
         ..setFloat('coat_lighting', coatLighting ? 1 : 0)
-        ..setFloat('fiber_shading', fiberShading ? 1 : 0)
-        ..setFloat('minimum_width', minimumWidth);
+        ..setFloat('fiber_shading', fiberShading ? 1 : 0);
     }
     _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
   }

@@ -170,10 +170,6 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                       cove.present(
                         _time,
                         aspect: aspect,
-                        pixelHeight:
-                            bounds.maxHeight *
-                            pixelRatio *
-                            exampleSettings.renderScale,
                         cameraMotion: !_orbiting,
                       );
                     },

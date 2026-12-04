@@ -365,6 +365,7 @@ class FmatMaterial {
     this.environmentLighting = true,
     this.directionalLight = true,
     this.fiberLighting = false,
+    this.strandRibbons = false,
     this.alphaToCoverage = false,
     this.alphaHash = false,
     this.writesDepthOverride = false,
@@ -393,6 +394,9 @@ class FmatMaterial {
   /// Whether this physical surface uses tangent-based fiber lighting
   /// (`fiber_lighting:`, default false).
   final bool fiberLighting;
+
+  /// Expand `StrandGeometry` corners into view-facing ribbons.
+  final bool strandRibbons;
 
   /// Whether an opaque material turns its surface alpha into MSAA coverage
   /// (`alpha_to_coverage:`, default false), for crisp, sort-free cutouts
@@ -480,7 +484,7 @@ class FmatMaterial {
   final int vertexSourceLine;
 
   /// Whether this material customizes the vertex stage.
-  bool get hasVertexStage => vertexSource != null;
+  bool get hasVertexStage => vertexSource != null || strandRibbons;
 
   /// Custom interpolants forwarded from `Vertex()` to `Surface()`, in declared
   /// order. Empty unless the material declares a `varyings` list.

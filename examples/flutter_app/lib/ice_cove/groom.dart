@@ -154,12 +154,16 @@ class CoatSurface {
 
   ({Geometry geometry, CoatLight light}) flyaways(int count, int seed) {
     final random = math.Random(seed);
-    final data = _MeshData(
-      count * 9,
-      count * 21,
-      strands: true,
-      skinned: headWeight != null,
-    );
+    final positions = <double>[];
+    final normals = <double>[];
+    final tangents = <double>[];
+    final pigments = <double>[];
+    final radii = <double>[];
+    final coordinates = <double>[];
+    final offsets = <int>[0];
+    final joints = <int>[];
+    final weights = <double>[];
+    final skinned = headWeight != null;
     const fibersPerTuft = 29;
     final tuftCount = (count / fibersPerTuft).ceil();
     final tufts = [
@@ -197,7 +201,6 @@ class CoatSurface {
           : 0.00097 + random.nextDouble() * 0.00087;
       final pigment =
           sample.color * tuft.tint * (0.96 + 0.09 * random.nextDouble());
-      final first = data.vertexCount;
       for (final height in const [0.0, 0.24, 0.49, 0.75, 1.0]) {
         final h2 = height * height;
         final lateralCurl = math.sin(phase + 4.7 * height) * 0.235;
@@ -217,46 +220,44 @@ class CoatSurface {
                             (2 * height * lateralCurl +
                                 h2 * 1.1045 * math.cos(phase + 4.7 * height))))
                 .normalized();
-        if (height == 1) {
-          data.strandVertex(
-            position,
-            n,
-            pigment,
-            .5,
-            height,
-            tangent,
-            0,
-            sample.headWeight,
-          );
-        } else {
-          final radius = width * (1 - height * .79);
-          for (final side in const [0.0, 1.0]) {
-            data.strandVertex(
-              position,
-              n,
-              pigment,
-              side,
-              height,
-              tangent,
-              radius,
-              sample.headWeight,
-            );
-          }
+        positions.addAll(position.storage);
+        normals.addAll(n.storage);
+        tangents.addAll(tangent.storage);
+        pigments.addAll([...pigment.storage, 1]);
+        radii.add(height == 1 ? 0 : width * (1 - height * .79));
+        coordinates.add(height);
+        if (skinned) {
+          joints.addAll(const [0, 1, 0, 0]);
+          weights.addAll([1 - sample.headWeight, sample.headWeight, 0, 0]);
         }
       }
-      for (var segment = 0; segment < 3; segment++) {
-        final index = first + segment * 2;
-        data.triangle(index, index + 1, index + 2);
-        data.triangle(index + 1, index + 3, index + 2);
-      }
-      data.triangle(first + 6, first + 7, first + 8);
+      offsets.add(radii.length);
     }
-    final light = CoatLight.fromStrands(
-      data.positions,
-      data.strandUv!,
-      data.vertexCount,
+    final points = Float32List.fromList(positions);
+    final widths = Float32List.fromList(radii);
+    final ranges = Uint32List.fromList(offsets);
+    final light = CoatLight.fromStrands(points, widths, ranges);
+    return (
+      geometry: StrandGeometry.fromArrays(
+        radiusSpace: StrandRadiusSpace.world,
+        positions: points,
+        radii: widths,
+        offsets: ranges,
+        normals: Float32List.fromList(normals),
+        tangents: Float32List.fromList(tangents),
+        colors: Float32List.fromList(pigments),
+        coordinates: Float32List.fromList(coordinates),
+        jointIndices: skinned ? Uint16List.fromList(joints) : null,
+        jointWeights: skinned ? Float32List.fromList(weights) : null,
+        attributes: {
+          'light_depth': MeshAttributeData(
+            light.sampleVertices(points, widths.length, strands: true),
+            components: 3,
+          ),
+        },
+      ),
+      light: light,
     );
-    return (geometry: data.upload(light), light: light);
   }
 
   _Tuft _tuft(int i, int count, math.Random rng) {
@@ -401,7 +402,6 @@ class _MeshData {
     int indexCapacity, {
     this.attributeName,
     bool skinned = false,
-    bool strands = false,
   }) : positions = Float32List(vertexCapacity * 3),
        normals = Float32List(vertexCapacity * 3),
        colors = Float32List(vertexCapacity * 4),
@@ -410,13 +410,11 @@ class _MeshData {
            ? null
            : Float32List(vertexCapacity * 3),
        headWeights = skinned ? Float32List(vertexCapacity) : null,
-       tangents = strands ? Float32List(vertexCapacity * 4) : null,
-       strandUv = strands ? Float32List(vertexCapacity * 2) : null,
        indices = Uint32List(indexCapacity);
 
   final Float32List positions, normals, colors, uv;
   final String? attributeName;
-  final Float32List? attribute, headWeights, tangents, strandUv;
+  final Float32List? attribute, headWeights;
   final Uint32List indices;
   int vertexCount = 0;
   int _indexCount = 0;
@@ -443,23 +441,6 @@ class _MeshData {
     vertexCount++;
   }
 
-  void strandVertex(
-    Vector3 point,
-    Vector3 normal,
-    Vector3 pigment,
-    double side,
-    double height,
-    Vector3 tangent,
-    double radius,
-    double weight,
-  ) {
-    final index = vertexCount;
-    vertex(point, normal, pigment, side, height, null, 1, weight);
-    tangent.copyIntoArray(tangents!, index * 4);
-    tangents![index * 4 + 3] = 1;
-    strandUv![index * 2] = radius;
-  }
-
   void triangle(int a, int b, int c) {
     indices[_indexCount++] = a;
     indices[_indexCount++] = b;
@@ -469,13 +450,7 @@ class _MeshData {
   Geometry upload([CoatLight? light]) {
     final elements = Uint32List.sublistView(indices, 0, _indexCount);
     final weights = headWeights;
-    final strands = strandUv != null;
-    final lightDepths = light?.sampleVertices(
-      positions,
-      vertexCount,
-      strands: strands,
-    );
-    final uv1 = strands ? strandUv : lightDepths;
+    final uv1 = light?.sampleVertices(positions, vertexCount);
     final geometry = weights == null
         ? MeshGeometry.fromArrays(
             positions: Float32List.sublistView(positions, 0, vertexCount * 3),
@@ -484,18 +459,15 @@ class _MeshData {
             texCoords1: uv1 == null
                 ? null
                 : Float32List.sublistView(uv1, 0, vertexCount * 2),
-            tangents: tangents == null
-                ? null
-                : Float32List.sublistView(tangents!, 0, vertexCount * 4),
             colors: Float32List.sublistView(colors, 0, vertexCount * 4),
             indices: elements,
             retainCpuData: false,
           )
         : _uploadSkinned(weights, elements, uv1);
-    final stream = strands ? lightDepths : attribute;
+    final stream = attribute;
     if (stream != null) {
       geometry.setCustomAttribute(
-        strands ? 'light_depth' : attributeName!,
+        attributeName!,
         Float32List.sublistView(stream, 0, vertexCount * 3),
         components: 3,
       );
@@ -528,14 +500,8 @@ class _MeshData {
       for (var channel = 0; channel < 4; channel++) {
         packed[base + 10 + channel] = colors[rgba + channel];
       }
-      if (tangents case final data?) {
-        for (var channel = 0; channel < 4; channel++) {
-          packed[base + 14 + channel] = data[rgba + channel];
-        }
-      } else {
-        packed[base + 14] = 1;
-        packed[base + 17] = 1;
-      }
+      packed[base + 14] = 1;
+      packed[base + 17] = 1;
       packed[base + 19] = 1;
       packed[base + 22] = 1 - weights[i];
       packed[base + 23] = weights[i];

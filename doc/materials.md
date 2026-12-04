@@ -386,6 +386,34 @@ The renderer supplies the `Light()` and `Composite()` hooks for this option.
 The material still supplies geometry, coverage, pigment, and coat
 transmittance. For an example that supplies all four, see Little Ice Cove.
 
+
+## Strand ribbons
+
+Create a `StrandGeometry.fromArrays` with flattened xyz centerline points,
+one radius per point, and inclusive-start offsets plus a final point-count
+offset. Optional streams carry normals, tangents, RGBA pigment, custom
+attributes, a root-to-tip coordinate, or four skin joint indices and weights
+per point. Radii default to object units. Use `StrandRadiusSpace.world` when
+the groom already specifies world-space width. Attach it through
+`Mesh` like any other geometry. A skinned groom uses its node's `Skin`.
+
+Set `strand_ribbons: true` in the material block. The vertex pipeline skins
+and transforms the strand centerline and then expands its corners toward the
+active camera. This also supplies a vertex stage when the material has no
+`vertex { }` block. In `Surface()`, use `GetStrandCoverage()` as alpha with
+`alpha_to_coverage: true`. `PreprocessedMaterial.strandMinimumPixelWidth`
+sets the minimum color-pass ribbon width in pixels. The renderer projects
+each point using the current raster dimensions and reduces its alpha when
+it expands the ribbon to preserve coverage.
+
+Optional `StrandLod` levels reduce the submitted index range at increasing
+distances. Each lower level keeps a stable subset of the previous level.
+The distances are measured from the node origin. A primitive's explicit draw
+selector takes precedence.
+
+The current path rasterizes indexed ribbons. Supply a coat-lighting estimate
+separately when the material needs one.
+
 ---
 
 # The `vertex` block

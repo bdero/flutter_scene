@@ -41,16 +41,16 @@ class CoatLight {
 
   factory CoatLight.fromStrands(
     Float32List positions,
-    Float32List strandUv,
-    int vertexCount,
+    Float32List radii,
+    Uint32List offsets,
   ) {
-    final grid = _Grid(positions, vertexCount);
-    for (var base = 0; base < vertexCount; base += 9) {
-      var start = _center(positions, strandUv, base);
-      for (var segment = 0; segment < 4; segment++) {
-        final end = _center(positions, strandUv, base + 2 * (segment + 1));
-        grid.addSegment(start, end);
-        start = end;
+    final grid = _Grid(positions, radii.length);
+    for (var strand = 0; strand < offsets.length - 1; strand++) {
+      var front = _center(positions, radii, offsets[strand]);
+      for (var p = offsets[strand] + 1; p < offsets[strand + 1]; p++) {
+        final next = _center(positions, radii, p);
+        grid.addSegment(front, next);
+        front = next;
       }
     }
     return CoatLight._(
@@ -100,13 +100,13 @@ class CoatLight {
 
 typedef _Center = ({double x, double y, double z, double diameter});
 
-_Center _center(Float32List points, Float32List strandUv, int vertex) {
+_Center _center(Float32List points, Float32List radii, int vertex) {
   final index = vertex * 3;
   return (
     x: points[index],
     y: points[index + 1],
     z: points[index + 2],
-    diameter: 2 * strandUv[vertex * 2],
+    diameter: 2 * radii[vertex],
   );
 }
 

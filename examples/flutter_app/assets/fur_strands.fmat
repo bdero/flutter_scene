@@ -2,6 +2,7 @@ material {
   name: "AlembicDown",
   shading_model: physical,
   fiber_lighting: true,
+  strand_ribbons: true,
   culling: none,
   alpha_to_coverage: true,
   parameters: [
@@ -11,7 +12,6 @@ material {
     { type: vec3, name: view_axis, default: [0.32, 0.11, 0.94] },
     { type: vec3, name: pigment, default: [0.53, 0.54, 0.56] },
     { type: float, name: use_vertex_pigment, default: 0.0 },
-    { type: float, name: minimum_width, default: 0.0 },
     { type: float, name: coat_lighting, default: 0.0 },
     { type: float, name: fiber_shading, default: 0.0 },
     { type: float, name: fiber_roughness, default: 0.48 },
@@ -21,33 +21,13 @@ material {
     { type: vec3, name: light_depth },
   ],
   varyings: [
-    { type: vec3, name: ribbon_side },
-    { type: float, name: width_coverage },
     { type: vec3, name: optical_depth },
   ],
 }
 
 vertex {
   void Vertex(inout VertexInputs vertex) {
-    // Both sides begin at the centerline. The renderer transforms the
-    // authored tangent with the same model and skin matrices as the point.
     optical_depth = light_depth;
-    vec3 axis = vertex.world_tangent.xyz;
-    if (dot(axis, axis) < 0.00001) {
-      axis = vec3(0.0, 1.0, 0.0);
-    }
-    vec3 side = cross(axis, material_params.view_axis);
-    if (dot(side, side) < 0.00001) {
-      vec3 fallback = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0)
-                                       : vec3(1.0, 0.0, 0.0);
-      side = cross(axis, fallback);
-    }
-    ribbon_side = normalize(side);
-    float imported_width = vertex.uv1.x * 2.0;
-    float raster_width = max(imported_width, material_params.minimum_width);
-    width_coverage = imported_width / max(raster_width, 0.000001);
-    vertex.world_position += ribbon_side *
-                             (vertex.uv.x - 0.5) * raster_width;
   }
 }
 
@@ -55,11 +35,13 @@ fragment {
   void Surface(inout MaterialInputs material) {
     vec2 fiber = GetUV0();
     float width = fiber.x * 2.0 - 1.0;
-    float coverage = smoothstep(0.0, 0.26, 1.0 - abs(width)) * width_coverage;
+    float coverage = GetStrandCoverage();
     vec3 pigment = mix(material_params.pigment, GetVertexColor().rgb,
                       material_params.use_vertex_pigment);
     material.base_color = vec4(pigment, coverage);
-    material.normal = normalize(GetWorldNormal() + ribbon_side * width * 0.28);
+    vec3 side = cross(GetWorldTangent().xyz, GetViewDirection());
+    if (dot(side, side) > 1e-8) side = normalize(side);
+    material.normal = normalize(GetWorldNormal() + side * width * 0.28);
     material.roughness = 0.66;
     material.anisotropy = 0.62;
     material.anisotropy_direction = vec2(0.0, 1.0);

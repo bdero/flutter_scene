@@ -63,6 +63,7 @@ class _ExampleFurStrandsState extends State<ExampleFurStrands> {
       exampleSettings.applyTo(_scene);
       _material = material;
       material.parameters.setFloat('coat_lighting', 1);
+      material.strandMinimumPixelWidth = 0;
       _updateView();
       final fur = Node(mesh: Mesh(geometry, material))
         ..shadowCastingMode = ShadowCastingMode.off;
@@ -124,16 +125,9 @@ class _ExampleFurStrandsState extends State<ExampleFurStrands> {
                   _updateView();
                 }
                 exampleSettings.applyTo(_scene);
-                final targetHeight =
-                    constraints.maxHeight *
-                    pixelRatio *
-                    exampleSettings.renderScale;
-                _material?.parameters.setFloat(
-                  'minimum_width',
-                  _subpixelCoverage
-                      ? _viewHeight / math.max(1.0, targetHeight)
-                      : 0,
-                );
+                _material?.strandMinimumPixelWidth = _subpixelCoverage
+                    ? 1.35
+                    : 0;
               },
             ),
           ),
