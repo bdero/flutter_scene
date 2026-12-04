@@ -850,6 +850,10 @@ void bindSingleInstanceTransform(
   Matrix4 worldTransform, {
   int slot = 1,
 }) {
+  if (isIdentityMatrix4(worldTransform)) {
+    pass.bindVertexBuffer(_sharedIdentityTransformView(), slot: slot);
+    return;
+  }
   bindInstanceTransforms(
     pass,
     _singleTransformScratch..setAll(0, worldTransform.storage),
@@ -868,11 +872,98 @@ void bindSingleInstanceData(
   int slot = 1,
   int attributeFloats = 0,
 }) {
+  if (attributeFloats == 0 && isIdentityMatrix4(worldTransform)) {
+    pass.bindVertexBuffer(_sharedIdentityDataView(), slot: slot);
+    return;
+  }
   bindInstanceData(
     pass,
     packSingleInstanceData(worldTransform, attributeFloats: attributeFloats),
     slot: slot,
   );
+}
+
+/// Returns true when [transform] equals the 4x4 identity matrix.
+@visibleForTesting
+bool isIdentityMatrix4(Matrix4 transform) {
+  final s = transform.storage;
+  return s[0] == 1.0 &&
+      s[1] == 0.0 &&
+      s[2] == 0.0 &&
+      s[3] == 0.0 &&
+      s[4] == 0.0 &&
+      s[5] == 1.0 &&
+      s[6] == 0.0 &&
+      s[7] == 0.0 &&
+      s[8] == 0.0 &&
+      s[9] == 0.0 &&
+      s[10] == 1.0 &&
+      s[11] == 0.0 &&
+      s[12] == 0.0 &&
+      s[13] == 0.0 &&
+      s[14] == 0.0 &&
+      s[15] == 1.0;
+}
+
+/// Shared 20-float identity instance record (4x4 identity + white color),
+/// backing both 64-byte transform and 80-byte transform+color views.
+@visibleForTesting
+final Float32List kIdentityInstanceRecord = Float32List.fromList(<double>[
+  1.0, 0.0, 0.0, 0.0, //
+  0.0, 1.0, 0.0, 0.0, //
+  0.0, 0.0, 1.0, 0.0, //
+  0.0, 0.0, 0.0, 1.0, //
+  1.0, 1.0, 1.0, 1.0, //
+]);
+
+const int _kIdentityTransformBytes = kInstanceTransformFloats * 4;
+const int _kIdentityDataBytes = kInstanceRecordFloats * 4;
+
+gpu.GpuContext? _identityInstanceContext;
+gpu.DeviceBuffer? _identityInstanceBuffer;
+gpu.BufferView? _identityTransformView;
+gpu.BufferView? _identityDataView;
+
+void _ensureSharedIdentityInstanceBuffer() {
+  final context = gpu.gpuContext;
+  final existing = _identityInstanceBuffer;
+  if (identical(_identityInstanceContext, context) &&
+      existing != null &&
+      existing.isValid) {
+    return;
+  }
+  if (existing != null && existing.isValid) {
+    gpu.gpuHost.releaseBuffer(existing);
+  }
+  final buffer = gpu.createGeometryBuffers(_kIdentityDataBytes, 0).vertex;
+  gpu.writeGeometryData(
+    buffer,
+    kIdentityInstanceRecord,
+    destinationOffsetInBytes: 0,
+  );
+  buffer.flush();
+  _identityInstanceContext = context;
+  _identityInstanceBuffer = buffer;
+  _identityTransformView = gpu.BufferView(
+    buffer,
+    offsetInBytes: 0,
+    lengthInBytes: _kIdentityTransformBytes,
+  );
+  _identityDataView = gpu.BufferView(
+    buffer,
+    offsetInBytes: 0,
+    lengthInBytes: _kIdentityDataBytes,
+  );
+}
+
+gpu.BufferView _sharedIdentityTransformView() {
+  _ensureSharedIdentityInstanceBuffer();
+  return _identityTransformView!;
+}
+
+gpu.BufferView _sharedIdentityDataView() {
+  _ensureSharedIdentityInstanceBuffer();
+  return _identityDataView!;
 }
 
 /// The one-element record [bindSingleInstanceData] uploads: [worldTransform], a
