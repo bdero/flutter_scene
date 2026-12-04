@@ -148,6 +148,16 @@ class SelectionOutlinePass extends RenderGraphPass {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  // The mask is read a texel at a time. Filtered, a sample a rasterizer
+  // lands slightly off a texel center blends covered and empty texels, and
+  // the faint result still counts as covered but carries a darkened color.
+  static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
   @override
   String get name => 'SelectionOutlinePass';
 
@@ -175,12 +185,13 @@ class SelectionOutlinePass extends RenderGraphPass {
     renderPass.bindTexture(
       _fragmentShader.cachedUniformSlot('selection_mask'),
       mask,
-      sampler: _linearClamp,
+      sampler: _nearestClamp,
     );
 
     // OutlineInfo std140: { vec2 texel_size; float thickness; float _pad; }.
-    final w = _dimensions.width;
-    final h = _dimensions.height;
+    // The mask's whole texels, as SelectionMaskPass sizes it.
+    final w = _dimensions.width.toInt();
+    final h = _dimensions.height.toInt();
     final info = Float32List(4)
       ..[0] = w == 0 ? 0.0 : 1.0 / w
       ..[1] = h == 0 ? 0.0 : 1.0 / h

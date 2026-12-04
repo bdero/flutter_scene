@@ -146,6 +146,7 @@
 * The engine runs on a plain web page with no Flutter. `installBrowserHost()` and `BrowserSceneView` (`package:scene_world_3d/browser.dart`) draw a scene on a canvas element with WebGL2 or WebGPU, and `dart run scene_world_3d:build` compiles the shaders, scenes, and `.fmat` materials a page loads.
 * `Scene.findInvertedMeshes()`, `MeshData.findWindingIssues()`, and `GeometryBuilder.findWindingIssues()` report meshes wound clockwise as `WindingIssue`s. Debug builds log the same from `MeshGeometry.fromArrays` unless `MeshGeometry.debugCheckWinding` is false.
 * `GeometryBuilder.addQuad` adds a quad as two triangles, and `outwardHint` on it and on `addTriangle` flips a face wound away from the hint.
+* A `Node.highlightColor` outline no longer shows dark specks along its edge on software rasterizers.
 
 ## 0.24.6
 
