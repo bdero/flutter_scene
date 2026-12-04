@@ -43,6 +43,7 @@
 * `AudioEngine.clock`, `playheadTime`, and `outputLatency` expose the audio clock, and `playOneShot(at:)`, `AudioVoice.startAt`, `stopAt`, and `fadeAt` place sounds on it to the sample.
 * `AudioBus.addEffect` takes an index, and `AudioBus.moveEffect` moves an effect in a bus's chain.
 * `AudioBus.createAnalyzer` returns an `AudioAnalyzer` that reads the waveform, spectrum, peak, and log-spaced bands of what leaves a bus.
+* `AudioEngine.playRepeating` plays a clip at a fixed period as one voice until `AudioVoice.stopRepeating`, sample-exact on a backend with an audio clock (`AudioEngine.hasAudioClock`).
 * The `flutter_scene-audio` agent skill covers game audio, from low-latency playback to buses, effects, and timing.
 * God rays no longer misread the sun's shadow past a cascade's depth range or bleed across shadow atlas tiles.
 * God rays move the cascade transforms out of the raymarch loop, about 9% faster at the default step count.
