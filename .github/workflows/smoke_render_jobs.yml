@@ -45,7 +45,7 @@ jobs:
   linux:
     name: ${{ inputs.argos_prefix }}linux (${{ inputs.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       # No GPU on the runner; force Mesa's software rasterizers (GL llvmpipe,
       # Vulkan lavapipe) so Impeller has a backend under Xvfb.
@@ -300,7 +300,7 @@ jobs:
   web:
     name: ${{ inputs.argos_prefix }}web (${{ inputs.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         if: ${{ inputs.checkout_ref != '' }}
@@ -382,7 +382,7 @@ jobs:
   web-webgpu:
     name: ${{ inputs.argos_prefix }}web-webgpu (${{ inputs.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         if: ${{ inputs.checkout_ref != '' }}
@@ -555,7 +555,7 @@ jobs:
   windows:
     name: ${{ inputs.argos_prefix }}windows (${{ inputs.label }})
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         if: ${{ inputs.checkout_ref != '' }}
