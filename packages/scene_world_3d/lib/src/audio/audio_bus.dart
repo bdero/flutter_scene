@@ -122,7 +122,7 @@ abstract class AudioBus {
   /// plays through its buses.
   ///
   /// [windowSize] is the number of samples analyzed at a time, a power of
-  /// two from 128 to 8192: a larger window tells close frequencies apart,
+  /// two from 128 to 8192 (1024 by default): a larger window tells close frequencies apart,
   /// a smaller one follows quick changes. With [fft] false only the
   /// waveform and the peak are analyzed, which costs less.
   ///
@@ -131,7 +131,7 @@ abstract class AudioBus {
   /// [ArgumentError] for a [windowSize] that is not a power of two in
   /// range; a backend may refuse other settings while an analyzer of this
   /// bus is running.
-  AudioAnalyzer createAnalyzer({int windowSize = 256, bool fft = true}) {
+  AudioAnalyzer createAnalyzer({int windowSize = 1024, bool fft = true}) {
     if (windowSize < 128 ||
         windowSize > 8192 ||
         windowSize & (windowSize - 1) != 0) {

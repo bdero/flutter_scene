@@ -32,6 +32,9 @@ import 'package:scene_core/src/base/foundation.dart';
 /// The analysis itself runs in the audio engine, one window at a time, so
 /// create an analyzer when something shows it and [dispose] it after.
 /// {@category Audio}
+// TODO(audio): add optional smoothing over time (attack and release, as
+// visuals usually want) and an RMS level beside [peak]. Until then apps
+// smooth the values themselves.
 class AudioAnalyzer {
   /// Creates an analyzer of [windowSize] samples of audio at [sampleRate]
   /// Hz, silent until the backend [publish]es data. With [fft] false only
@@ -71,10 +74,9 @@ class AudioAnalyzer {
   bool _disposed = false;
   final Stopwatch _sincePublish = Stopwatch();
 
-  /// How long the analyzer keeps the last window when no new one comes,
-  /// before it reads silence: the bus was paused or stopped, or the output
-  /// device was.
-  static const Duration staleAfter = Duration(milliseconds: 200);
+  // How long the last window is kept when no new one comes, before the
+  // analyzer reads silence: the bus, or the output device, stopped.
+  static const Duration _staleAfter = Duration(milliseconds: 200);
 
   /// The latest window of the sound, [windowSize] samples from `-1` to `1`,
   /// the channels mixed to one.
@@ -83,9 +85,10 @@ class AudioAnalyzer {
     return _wave;
   }
 
-  /// The magnitudes of the latest window, `windowSize / 2` bins from `0` to
-  /// `1`, on a decibel scale: bin `k` is centered at [frequencyOf] `k`.
-  /// Empty when the analyzer was created without the spectrum.
+  /// The magnitudes of the latest window, `windowSize / 2` bins on a
+  /// decibel scale, `0` at -100 dB and `1` at -30 dB or louder: bin `k` is
+  /// centered at [frequencyOf] `k`. Empty when the analyzer was created
+  /// without the spectrum.
   Float32List get fft {
     _expire();
     return _fft;
@@ -111,7 +114,8 @@ class AudioAnalyzer {
   /// spaced evenly on a log scale from [minHz] to [maxHz] (capped at half
   /// the [sampleRate]), so the low notes get as many bands as the high
   /// ones. Each level is the mean of the [fft] bins in its band, from `0`
-  /// to `1`; a band narrower than a bin reads the bin it falls in.
+  /// to `1`; a band narrower than a bin reads the bin it falls in. Bin `0`,
+  /// the constant offset of the signal, is left out.
   ///
   /// Three bands from 40 Hz to 8 kHz make a bass, mid and treble for an
   /// object that pulses with the music. Fills zeros without the spectrum.
@@ -123,7 +127,7 @@ class AudioAnalyzer {
       );
     }
     final fft = this.fft;
-    if (fft.isEmpty || out.isEmpty) {
+    if (fft.length < 2 || out.isEmpty) {
       out.fillRange(0, out.length, 0);
       return;
     }
@@ -134,10 +138,10 @@ class AudioAnalyzer {
     for (var i = 0; i < out.length; i++) {
       final lo = bottom * math.pow(ratio, i / out.length);
       final hi = bottom * math.pow(ratio, (i + 1) / out.length);
-      var first = (lo / binHz).round().clamp(0, fft.length - 1);
-      var end = (hi / binHz).round().clamp(0, fft.length);
+      var first = (lo / binHz).round().clamp(1, fft.length - 1);
+      var end = (hi / binHz).round().clamp(1, fft.length);
       if (end <= first) {
-        first = ((lo + hi) / 2 / binHz).round().clamp(0, fft.length - 1);
+        first = ((lo + hi) / 2 / binHz).round().clamp(1, fft.length - 1);
         end = first + 1;
       }
       var sum = 0.0;
@@ -182,7 +186,7 @@ class AudioAnalyzer {
   }
 
   /// Turns the data to silence at once, as when the bus is paused, instead
-  /// of after [staleAfter].
+  /// of about 200 ms after the last window.
   @protected
   void publishSilence() {
     _sincePublish.stop();
@@ -199,6 +203,6 @@ class AudioAnalyzer {
   void onDispose() {}
 
   void _expire() {
-    if (!_silent && _sincePublish.elapsed > staleAfter) publishSilence();
+    if (!_silent && _sincePublish.elapsed > _staleAfter) publishSilence();
   }
 }
