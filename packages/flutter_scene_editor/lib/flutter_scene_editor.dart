@@ -92,6 +92,7 @@ export 'src/toolchains/managed_checkout.dart'
         ManagedCheckouts;
 export 'src/toolchains/device_catalog.dart' show DeviceCatalog, FlutterDevice;
 export 'src/toolchains/editor_build_info.dart' show EditorBuildInfo;
+export 'src/toolchains/flutter_detection.dart' show detectFlutterInstallations;
 export 'src/toolchains/flutter_installation.dart'
     show
         FlutterInstallation,

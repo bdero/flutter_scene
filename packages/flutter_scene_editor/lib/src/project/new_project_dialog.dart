@@ -27,14 +27,16 @@ typedef NewProjectChoice = ({FProject? project, bool useExisting});
 /// is given, an entry that installs the editor's managed Flutter SDK
 /// ([managedVersion] names it). It starts on [initialInstallation], else the
 /// managed entry, else the first installation. [recommended] is marked as
-/// matching the editor. [onInstallationUsed] receives the installation the
-/// app is created with (a freshly installed one included) before
-/// scaffolding starts.
+/// matching the editor, and [installationNotes] (by installation id) shows
+/// under the picker while that installation is chosen. [onInstallationUsed]
+/// receives the installation the app is created with (a freshly installed
+/// one included) before scaffolding starts.
 Future<NewProjectChoice?> showNewProjectDialog(
   BuildContext context, {
   required List<FlutterInstallation> installations,
   FlutterInstallation? initialInstallation,
   FlutterInstallation? recommended,
+  Map<String, String> installationNotes = const {},
   ManagedCheckoutJob Function()? installManaged,
   void Function(FlutterInstallation installation)? onInstallationUsed,
   String? managedVersion,
@@ -50,6 +52,7 @@ Future<NewProjectChoice?> showNewProjectDialog(
         installations: installations,
         initialInstallation: initialInstallation,
         recommended: recommended,
+        installationNotes: installationNotes,
         installManaged: installManaged,
         onInstallationUsed: onInstallationUsed,
         managedVersion: managedVersion,
@@ -70,7 +73,8 @@ String _homeDirectory() =>
     Platform.environment['HOME'] ??
     Directory.current.path;
 
-/// Whether `git` runs; the managed SDK is a git checkout.
+/// Whether `git` runs; the Flutter tool needs it, and a non-release managed
+/// SDK is a git checkout.
 Future<bool> _gitAvailable() async {
   try {
     return (await Process.run('git', ['--version'])).exitCode == 0;
@@ -84,6 +88,7 @@ class _NewProjectDialog extends StatefulWidget {
     required this.installations,
     required this.initialInstallation,
     required this.recommended,
+    required this.installationNotes,
     required this.installManaged,
     required this.onInstallationUsed,
     required this.managedVersion,
@@ -94,6 +99,7 @@ class _NewProjectDialog extends StatefulWidget {
   final List<FlutterInstallation> installations;
   final FlutterInstallation? initialInstallation;
   final FlutterInstallation? recommended;
+  final Map<String, String> installationNotes;
   final ManagedCheckoutJob Function()? installManaged;
   final void Function(FlutterInstallation installation)? onInstallationUsed;
   final String? managedVersion;
@@ -284,6 +290,14 @@ class _NewProjectDialogState extends State<_NewProjectDialog> {
             child: Text(
               'A one-time download of a few GB, shared by every project.',
               style: TextStyle(fontSize: 11, color: editorMutedTextColor),
+            ),
+          )
+        else if (widget.installationNotes[_choice] case final note?)
+          Padding(
+            padding: const EdgeInsets.only(left: 70),
+            child: Text(
+              note,
+              style: const TextStyle(fontSize: 11, color: editorMutedTextColor),
             ),
           ),
         if (_error != null)
