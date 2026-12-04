@@ -40,7 +40,7 @@ At 36,000 strands the current mesh path expands 216,000 source points into 432,0
 
 Pick **Little Ice Cove** to watch two penguin chicks and a seal pup in a ten-second loop. The seal's head and body share the converted Alembic groom used above, sampled at every third strand for the wider shot. The penguins use procedural centerlines with per-strand color and an optical-depth bake in the rest pose. All three animals render those curves with the same fur material.
 
-The penguins carry the centerline positions and their tangents through the body and head skin before the shader expands the ribbons. Their flippers move the groom with the same node transform as the shell. **Coat lighting** toggles the depth-based transmittance and scattering approximation. **Subpixel coverage** toggles the minimum ribbon width for all three animals.
+The penguins carry the centerline positions and their tangents through the body and head skin before the shader expands the ribbons. Their flippers move the groom with the same node transform as the shell. **Coat lighting** toggles the depth-based transmittance and scattering approximation. **Fiber shading** switches between the original surface response and the tangent-based material on all three animals. **Subpixel coverage** toggles the minimum ribbon width.
 
 Switch to **Penguin close-up** for the waddle and flap. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
 
@@ -54,9 +54,9 @@ flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Little Ice Cove
 
 ## Matched penguin cheek
 
-![Pip's cheek in Flutter Scene and Blender Cycles using the same groom](penguin-cheek-comparison.webp)
+![Pip's cheek with the previous Flutter Scene material, fiber shading, and Cycles using the same groom](penguin-cheek-comparison.webp)
 
-The cheek crop uses Pip's body coat in the rest pose. Both views use the same centerline points, radii, per-strand pigment, skin and undercoat meshes, orthographic camera, and EXR studio at unit strength. The close-up isolates the coat from the rest of the cove and uses the studio as the only light. Flutter Scene uses its ribbon material with coat lighting enabled and the width floor disabled. Cycles uses native curves and Principled Hair, with a diffuse material on the shared substrate meshes.
+The cheek crop uses Pip's body coat in the rest pose. All three views use the same centerline points, radii, per-strand pigment, skin and undercoat meshes, orthographic camera, and EXR studio at unit strength. The close-up isolates the coat from the rest of the cove and uses the studio as the only light. Both Flutter Scene panels use identical ribbons, coat lighting enabled, and the width floor disabled. The left panel is the original capture. The center panel uses the fiber shading hooks and the same byte-identical export. Cycles uses native curves and Principled Hair, with a diffuse material on the shared substrate meshes.
 
 The cove now shares the studio key and rim directions between the skin, the undercoat, the strands, and the directional-depth bake. The scene's directional light follows the same key axis. Optical depth is still sampled in the rest pose.
 
@@ -69,4 +69,11 @@ blender -b --python-exit-code 1 --python tool/fur_strands/render_penguin_cheek.p
   "CAPTURE_DIRECTORY"
 ```
 
-The Flutter target writes the fixed-direction render, a control with the original undercoat and skin directions, and the exact geometry and camera fixture for Blender. The Cycles script checks the curve point and radius readback before rendering.
+The Flutter target writes the current shader with its fiber shading toggle off and on, a control with the original undercoat and skin directions, and the exact geometry and camera fixture for Blender. The Cycles script checks the curve point and radius readback before rendering.
+
+
+### Fiber shading
+
+The strand material approximates two fiber lobes with the skinned world-space tangent. Reflection uses the light color and transmission filters the light through the authored pigment. The direct-light hook uses Scene's light falloff and shadow visibility. The environment samples use Scene's prefiltered HDR radiance, environment intensity, and rotation. The world-space tangent comes from the same skinning as the centerline.
+
+This is a real-time material experiment on the existing ribbon geometry. The coat transmittance bake stays in the rest pose. The material uses the approximate two-lobe approach described in [Practical Real-Time Hair Rendering and Shading](https://shaderwrangler.com/publications/hairsketch/) and the reflection and transmission behavior described in [Light Scattering from Human Hair Fibers](https://graphics.stanford.edu/papers/hair/).

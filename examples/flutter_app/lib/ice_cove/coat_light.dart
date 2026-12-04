@@ -5,6 +5,16 @@ import 'package:flutter_scene/scene.dart' show PreprocessedMaterial;
 import 'package:vector_math/vector_math.dart' show Vector3;
 
 Vector3 get coatKeyAxis => Vector3(-.67, .78, 1.03);
+double get coatKeyAzimuthDegrees {
+  final axis = coatKeyAxis;
+  return (math.atan2(-axis.z, -axis.x) * 180 / math.pi) % 360;
+}
+
+double get coatKeyElevationDegrees {
+  final axis = coatKeyAxis;
+  return math.asin(axis.y / axis.length) * 180 / math.pi;
+}
+
 Vector3 get _coatRimAxis => Vector3(.40, .52, -1.0);
 Vector3 get _coatFillAxis => Vector3(.94, .08, .53);
 

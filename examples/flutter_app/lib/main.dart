@@ -34,6 +34,8 @@ import 'example_dice_shadows.dart';
 import 'example_dicom.dart';
 import 'example_fur_strands.dart';
 import 'example_ice_cove.dart';
+import 'ice_cove/coat_light.dart'
+    show coatKeyAzimuthDegrees, coatKeyElevationDegrees;
 import 'example_kit.dart';
 import 'example_lights.dart';
 import 'example_spot_shadow.dart';
@@ -87,8 +89,8 @@ final Map<String, ExampleSettings Function()> settingsDefaults = {
   'Little Ice Cove': () => ExampleSettings()
     ..exposure = 1.02
     ..environmentIntensity = .91
-    ..lightAzimuthDegrees = 235.6
-    ..lightElevationDegrees = 36.7
+    ..lightAzimuthDegrees = coatKeyAzimuthDegrees
+    ..lightElevationDegrees = coatKeyElevationDegrees
     ..lightColor.setValues(1, .94, .84)
     ..lightIntensity = 1.83
     ..shadowMapResolution = 1536

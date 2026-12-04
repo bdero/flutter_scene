@@ -112,6 +112,7 @@ class Cove {
   }
 
   bool coatLighting = true;
+  bool fiberShading = true;
   bool subpixelCoverage = true;
   bool penguinCloseUp = false;
 
@@ -199,6 +200,7 @@ class Cove {
       fur.parameters
         ..setVec3('view_axis', viewAxis)
         ..setFloat('coat_lighting', coatLighting ? 1 : 0)
+        ..setFloat('fiber_shading', fiberShading ? 1 : 0)
         ..setFloat('minimum_width', minimumWidth);
     }
     _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);

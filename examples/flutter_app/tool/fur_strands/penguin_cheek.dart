@@ -89,6 +89,9 @@ Future<void> main() async {
     scene.add(Node(mesh: part.mesh));
   }
   await _capture(scene, camera, directory, 'flutter-scene.png');
+  strands.parameters.setFloat('fiber_shading', 1);
+  await _capture(scene, camera, directory, 'flutter-fiber.png');
+  strands.parameters.setFloat('fiber_shading', 0);
 
   for (final material in [skin, undercoat]) {
     material.parameters

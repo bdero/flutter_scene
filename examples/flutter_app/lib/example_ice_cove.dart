@@ -185,6 +185,12 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                   setState(() => cove.coatLighting = value),
                             ),
                             FilterChip(
+                              label: const Text('Fiber shading'),
+                              selected: cove.fiberShading,
+                              onSelected: (value) =>
+                                  setState(() => cove.fiberShading = value),
+                            ),
+                            FilterChip(
                               label: const Text('Penguin close-up'),
                               selected: cove.penguinCloseUp,
                               onSelected: (value) => setState(() {
