@@ -773,20 +773,18 @@ String emitFragmentGlsl(
       // transparent instead of darkening to black; when the pass sets
       // scene_inputs.x > 1.5 (replace-blend emulation on backends without
       // hardware min), combine in-shader against the pre-batch snapshot.
+      // One return, as for max below: an early one would put the lighting's
+      // derivatives in a loop that exits early, which Direct3D reads as zero.
       sb.writeln('  vec4 lit = EvaluateLighting(material);');
       sb.writeln('  vec4 src = vec4(lit.rgb + vec3(1.0 - lit.a), lit.a);');
       sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
-      sb.writeln(
-        '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
-      );
+      sb.writeln('    src.rgb = min(src.rgb, GetSceneColor(vec2(0.0)));');
       sb.writeln('  }');
       sb.writeln('  return src;');
     } else if (material.blending == FmatBlending.max) {
       sb.writeln('  vec4 src = EvaluateLighting(material);');
       sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
-      sb.writeln(
-        '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
-      );
+      sb.writeln('    src.rgb = max(src.rgb, GetSceneColor(vec2(0.0)));');
       sb.writeln('  }');
       sb.writeln('  return src;');
     } else {
@@ -804,9 +802,7 @@ String emitFragmentGlsl(
         'material.base_color.a), material.base_color.a);',
       );
       sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
-      sb.writeln(
-        '    return vec4(min(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
-      );
+      sb.writeln('    src.rgb = min(src.rgb, GetSceneColor(vec2(0.0)));');
       sb.writeln('  }');
       sb.writeln('  return src;');
     } else if (material.blending == FmatBlending.max) {
@@ -815,9 +811,7 @@ String emitFragmentGlsl(
         'material.base_color.a;',
       );
       sb.writeln('  if (frag_info.scene_inputs.x > 1.5) {');
-      sb.writeln(
-        '    return vec4(max(src.rgb, GetSceneColor(vec2(0.0))), src.a);',
-      );
+      sb.writeln('    src.rgb = max(src.rgb, GetSceneColor(vec2(0.0)));');
       sb.writeln('  }');
       sb.writeln('  return src;');
     } else {
