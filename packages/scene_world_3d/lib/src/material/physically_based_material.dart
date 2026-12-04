@@ -1823,10 +1823,10 @@ class PhysicallyBasedMaterial extends Material {
     //   [133]     float alpha_cutoff
     //   [138]     float specular_aa_variance
     //   [139]     float specular_aa_threshold
-    // A shared scratch (zeroed each bind, matching a fresh allocation's
-    // unwritten slots) instead of a per-draw allocation; emplace below copies
+    // A shared scratch instead of a per-draw allocation; packInto overwrites
+    // every slot from its pre-zeroed template, and emplace below copies
     // the bytes out immediately.
-    final fragInfo = _fragInfoScratch..fillRange(0, _fragInfoScratch.length, 0);
+    final fragInfo = _fragInfoScratch;
     EngineLightingUniforms.packInto(
       fragInfo,
       lighting,
