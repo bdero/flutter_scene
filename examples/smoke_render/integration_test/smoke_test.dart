@@ -3659,7 +3659,11 @@ void main() {
       final boundary =
           boundaryKey.currentContext!.findRenderObject()
               as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 1.0);
+      // At the device's pixels, where a hairline covers a whole one: a
+      // capture any coarser can sample between them.
+      final image = await boundary.toImage(
+        pixelRatio: tester.view.devicePixelRatio,
+      );
       final rgba = (await image.toByteData(
         format: ui.ImageByteFormat.rawRgba,
       ))!;
@@ -3669,10 +3673,11 @@ void main() {
     }
 
     // The nearest of the palette to the pixel at world (x, y), a hundred
-    // pixels a unit about the center, y up.
+    // logical pixels a unit about the center, y up.
     String at(ByteData rgba, int width, int height, double x, double y) {
-      final px = (width / 2 + x * 100).floor();
-      final py = (height / 2 - y * 100).floor();
+      final unit = 100 * width / kSmokeSize;
+      final px = (width / 2 + x * unit).floor();
+      final py = (height / 2 - y * unit).floor();
       final o = (py * width + px) * 4;
       // The top left pixel, which nothing covers, for the background.
       final palette = {
@@ -3697,9 +3702,8 @@ void main() {
       return best;
     }
 
-    // How far toward [color] from the background the pixels within two of
-    // world (x, y) along an axis reach at most, from 0 to 1: a hairline one
-    // device pixel wide covers only part of a capture pixel.
+    // How far toward [color] from the background the pixels within two
+    // logical ones of world (x, y) along an axis reach at most, from 0 to 1.
     double toward(
       ByteData rgba,
       int width,
@@ -3715,10 +3719,12 @@ void main() {
       for (var k = 0; k < 3; k++) {
         length += (target[k] - background[k]) * (target[k] - background[k]);
       }
+      final unit = 100 * width / kSmokeSize;
+      final reach = (2 * width / kSmokeSize).ceil();
       var best = 0.0;
-      for (var d = -2; d <= 2; d++) {
-        final px = (width / 2 + x * 100).floor() + (alongX ? d : 0);
-        final py = (height / 2 - y * 100).floor() + (alongX ? 0 : d);
+      for (var d = -reach; d <= reach; d++) {
+        final px = (width / 2 + x * unit).floor() + (alongX ? d : 0);
+        final py = (height / 2 - y * unit).floor() + (alongX ? 0 : d);
         final o = (py * width + px) * 4;
         var along = 0.0;
         for (var k = 0; k < 3; k++) {
@@ -4591,12 +4597,18 @@ void main() {
     final smooth = shifts(await frames(smooth: true));
     final stepped = shifts(await frames(smooth: false));
     final mismatches = <String>[];
+    // Under a fractional device pixel ratio the motion is whole device
+    // pixels but not whole capture pixels, which leaves edge pixels between
+    // the two frames' colors.
+    final budget = ratio == ratio.roundToDouble()
+        ? 40
+        : kSmokeSize * kSmokeSize ~/ 100;
     for (var k = 1; k < 7; k++) {
       // Content moves left and down by the camera's motion: 1.2 logical
       // pixels a frame smoothly, whole target pixels (4) when stepped.
       final want = 1.2 * k;
       final (misfits, dx, dy) = smooth[k - 1];
-      if ((dx - want).abs() > 1 || (-dy - want).abs() > 1 || misfits > 40) {
+      if ((dx - want).abs() > 1 || (-dy - want).abs() > 1 || misfits > budget) {
         mismatches.add('smooth frame $k moved ($dx, $dy), $misfits misfits');
       }
       final (_, sx, sy) = stepped[k - 1];
