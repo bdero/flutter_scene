@@ -8,7 +8,7 @@
 
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
-    show engineFragmentSamplerCount;
+    show engineFragmentSamplerCount, lightingHooksIn;
 
 /// Parses [source] into a validated [FmatMaterial]. Throws [FmatException] on
 /// any syntax or validation error.
@@ -563,6 +563,7 @@ FmatMaterial _build(
   const knownKeys = {
     'name',
     'shading_model',
+    'fiber_lighting',
     'blending',
     'blend_equation',
     'culling',
@@ -608,6 +609,30 @@ FmatMaterial _build(
     defaultValue: FmatShadingModel.lit,
     fileName: fileName,
   );
+  final fiberLightingValue = tree['fiber_lighting'];
+  if (fiberLightingValue != null && fiberLightingValue is! bool) {
+    throw FmatException(
+      '`fiber_lighting` must be a boolean.',
+      fileName: fileName,
+    );
+  }
+  final fiberLighting = fiberLightingValue as bool? ?? false;
+  if (fiberLighting) {
+    if (domain != FmatDomain.surface ||
+        shadingModel != FmatShadingModel.physical) {
+      throw FmatException(
+        '`fiber_lighting: true` requires a physical surface material.',
+        fileName: fileName,
+      );
+    }
+    final hooks = lightingHooksIn(body.content);
+    if (hooks.contains('Light') || hooks.contains('Composite')) {
+      throw FmatException(
+        '`fiber_lighting` supplies the Light() and Composite() hooks.',
+        fileName: fileName,
+      );
+    }
+  }
   final blending = _enum<FmatBlending>(
     tree['blending'],
     FmatBlending.values,
@@ -1104,6 +1129,7 @@ FmatMaterial _build(
     sceneColorReach: sceneColorReach,
     environmentLighting: environmentLighting,
     directionalLight: directionalLight,
+    fiberLighting: fiberLighting,
     alphaToCoverage: alphaToCoverage,
     alphaHash: alphaHash,
     writesDepthOverride: writesDepthOverride,

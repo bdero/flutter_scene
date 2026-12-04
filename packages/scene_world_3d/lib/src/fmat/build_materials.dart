@@ -153,6 +153,7 @@ const _frameworkShaderFiles = <String>[
   'material_coverage.glsl',
   'material_debug.glsl',
   'material_engine_lighting.glsl',
+  'material_fiber_lighting.glsl',
   'material_inputs.glsl',
   'material_lighting.glsl',
   'material_scene_inputs.glsl',

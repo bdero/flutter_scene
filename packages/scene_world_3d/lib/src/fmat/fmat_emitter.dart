@@ -495,6 +495,9 @@ String emitFragmentGlsl(
   if (material.shadingModel == FmatShadingModel.physical) {
     sb.writeln('#define FLUTTER_SCENE_PHYSICAL_MATERIAL');
   }
+  if (material.fiberLighting) {
+    sb.writeln('#define FLUTTER_SCENE_FIBER_LIGHTING');
+  }
   if (material.shadingModel == FmatShadingModel.shadowCatcher) {
     sb.writeln('#define FLUTTER_SCENE_SHADOW_CATCHER');
   }
@@ -520,6 +523,10 @@ String emitFragmentGlsl(
   if (lit &&
       material.shadingModel != FmatShadingModel.shadowCatcher &&
       !surfaceOnly) {
+    if (material.fiberLighting) {
+      sb.writeln('#define FLUTTER_SCENE_HOOK_LIGHT');
+      sb.writeln('#define FLUTTER_SCENE_HOOK_COMPOSITE');
+    }
     for (final hook in lightingHooksIn(material.fragmentSource)) {
       sb.writeln('#define ${_lightingHookDefines[hook]}');
     }
@@ -612,6 +619,9 @@ String emitFragmentGlsl(
   } else if (lit) {
     sb.writeln('#include <material_engine_lighting.glsl>');
     sb.writeln('#include <material_lighting.glsl>');
+    if (material.fiberLighting) {
+      sb.writeln('#include <material_fiber_lighting.glsl>');
+    }
   } else if (material.engineInputs.isNotEmpty || minMaxEmulation) {
     // An unlit material with engine inputs (or min/max blend emulation) takes
     // the FragInfo block and the scene-input accessors without any of the

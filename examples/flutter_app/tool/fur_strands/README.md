@@ -74,6 +74,6 @@ The Flutter target writes the current shader with its fiber shading toggle off a
 
 ### Fiber shading
 
-The strand material approximates two fiber lobes with the skinned world-space tangent. Reflection uses the light color and transmission filters the light through the authored pigment. The direct-light hook uses Scene's light falloff and shadow visibility. The environment samples use Scene's prefiltered HDR radiance, environment intensity, and rotation. The world-space tangent comes from the same skinning as the centerline.
+The strand material opts into the renderer’s `fiber_lighting: true` mode and supplies pigment, ribbon coverage, and the coat visibility baked in the rest pose. The renderer approximates two fiber lobes with the skinned world-space tangent. Reflection uses the light color and transmission filters the light through the authored pigment. The direct-light hook uses Scene's light falloff and shadow visibility. The environment samples use Scene's prefiltered HDR radiance, environment intensity, and rotation. The world-space tangent comes from the same skinning as the centerline.
 
 This is a real-time material experiment on the existing ribbon geometry. The coat transmittance bake stays in the rest pose. The material uses the approximate two-lobe approach described in [Practical Real-Time Hair Rendering and Shading](https://shaderwrangler.com/publications/hairsketch/) and the reflection and transmission behavior described in [Light Scattering from Human Hair Fibers](https://graphics.stanford.edu/papers/hair/).

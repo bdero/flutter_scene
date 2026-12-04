@@ -364,6 +364,7 @@ class FmatMaterial {
     this.sceneColorReach,
     this.environmentLighting = true,
     this.directionalLight = true,
+    this.fiberLighting = false,
     this.alphaToCoverage = false,
     this.alphaHash = false,
     this.writesDepthOverride = false,
@@ -388,6 +389,10 @@ class FmatMaterial {
   /// the light's term inlines a second copy of `Light()` that some drivers
   /// take many times longer to compile.
   final bool directionalLight;
+
+  /// Whether this physical surface uses tangent-based fiber lighting
+  /// (`fiber_lighting:`, default false).
+  final bool fiberLighting;
 
   /// Whether an opaque material turns its surface alpha into MSAA coverage
   /// (`alpha_to_coverage:`, default false), for crisp, sort-free cutouts

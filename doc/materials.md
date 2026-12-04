@@ -352,9 +352,39 @@ lighting plus the scene's directional light, with shadows). For an `unlit`
 material, compute whatever you want and write it into `base_color`; the engine
 outputs it premultiplied.
 
-> The per-light `light()` hook (a custom BRDF inside the engine light loop) is
-> not implemented yet; today, `lit` uses the engine BRDF and `unlit` gives you
-> full control.
+## Fiber lighting
+
+Set `fiber_lighting: true` on a physical surface material to shade hair or fur
+with the renderer's two-lobe fiber approximation. Provide normalized tangents
+that run along the fiber from root to tip. The vertex pipeline transforms the
+tangents to world space, including skinning when the mesh is skinned.
+
+```glsl
+material {
+  name: "Down",
+  shading_model: physical,
+  fiber_lighting: true,
+  culling: none,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = GetVertexColor();
+    material.fiber_roughness = 0.48;
+    material.fiber_transmission = 0.6;
+  }
+}
+```
+
+Set `fiber_enabled` to false to use surface lighting. `fiber_cross_section`
+optionally specifies a signed position across the strand in [-1, 1], and
+`fiber_visibility` scales the environment highlights in [0, 1]. Both default
+to the center of the fiber and full visibility, respectively. Meshes with
+missing or degenerate tangents use the surface-lighting fallback.
+
+The renderer supplies the `Light()` and `Composite()` hooks for this option.
+The material still supplies geometry, coverage, pigment, and coat
+transmittance. For an example that supplies all four, see Little Ice Cove.
 
 ---
 
@@ -1509,9 +1539,6 @@ The `.fmat` format, its preprocessor, the `buildMaterials` hook,
 `PreprocessedMaterial`, the `vertex { }` stage (with custom varyings and
 attributes), and hot reload are implemented. Remaining and in-flight work:
 
-- **The `light()` hook** for a custom per-light BRDF (toon banding inside the
-  engine light loop) is not implemented; use `unlit` for fully custom shading
-  for now.
 - **Typed codegen.** A future step will generate a typed Dart class per `.fmat`
   (compile-time-checked setters); today you use the name-based
   `MaterialParameters` API.

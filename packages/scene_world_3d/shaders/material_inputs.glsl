@@ -65,6 +65,13 @@ struct MaterialInputs {
   // quantize on mobile GPUs. Defaults to gl_FragCoord.z.
   highp float depth_override;
 #endif
+#ifdef FLUTTER_SCENE_FIBER_LIGHTING
+  bool fiber_enabled;
+  float fiber_roughness;
+  float fiber_transmission;
+  float fiber_cross_section;
+  float fiber_visibility;
+#endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   // Advanced physical fields. These exist only in physical shader variants,
   // so standard/unlit materials keep their original interface and cost.
@@ -108,6 +115,13 @@ MaterialInputs InitMaterialInputs() {
 #endif
 #ifdef FLUTTER_SCENE_DEPTH_OVERRIDE
   material.depth_override = gl_FragCoord.z;
+#endif
+#ifdef FLUTTER_SCENE_FIBER_LIGHTING
+  material.fiber_enabled = true;
+  material.fiber_roughness = 0.48;
+  material.fiber_transmission = 0.6;
+  material.fiber_cross_section = 0.0;
+  material.fiber_visibility = 1.0;
 #endif
 #ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
   material.specular_color = vec3(1.0);
