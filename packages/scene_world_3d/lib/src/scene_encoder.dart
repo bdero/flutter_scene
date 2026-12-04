@@ -2772,6 +2772,8 @@ base class SceneEncoder {
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
     _renderPass.setDepthWriteEnable(false);
     _renderPass.setColorBlendEnable(true);
+    // The pass has no blend equation bound yet.
+    var blendStale = true;
     MaterialBlendState? activeBlend;
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
@@ -2779,12 +2781,12 @@ base class SceneEncoder {
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
       // A canvas drawn in between leaves its own blend bound.
-      final rebindBlend = _drawInterleavedBehind(record.depth);
+      if (_drawInterleavedBehind(record.depth)) blendStale = true;
       final desiredBlend = record.material.resolvedBlendState;
       final emulatesMinMax = record.material.emulatesMinMaxInShader;
       final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
       final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
-      if (rebindBlend ||
+      if (blendStale ||
           desiredBlend != activeBlend ||
           useEmulation != activeEmulateMinMax ||
           preserveNoSnapshot != activeNoSnapshotPreserve) {
@@ -2794,6 +2796,7 @@ base class SceneEncoder {
           emulateMinMaxInShader: useEmulation,
           noSnapshotDestinationPreserving: preserveNoSnapshot,
         );
+        blendStale = false;
         activeBlend = desiredBlend;
         activeEmulateMinMax = useEmulation;
         activeNoSnapshotPreserve = preserveNoSnapshot;
@@ -2943,18 +2946,20 @@ base class SceneEncoder {
 
     _renderPass.setDepthWriteEnable(false);
     _renderPass.setColorBlendEnable(true);
+    // The pass has no blend equation bound yet.
+    var blendStale = true;
     MaterialBlendState? activeBlend;
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
     for (final record in _displayReferredRecords) {
       // A canvas drawn in between leaves its own blend bound.
-      final rebindBlend = _drawInterleavedBehind(record.depth);
+      if (_drawInterleavedBehind(record.depth)) blendStale = true;
       final desiredBlend = record.material.resolvedBlendState;
       final emulatesMinMax = record.material.emulatesMinMaxInShader;
       final useEmulation = emulatesMinMax && hasOpaqueSnapshot;
       final preserveNoSnapshot = emulatesMinMax && !hasOpaqueSnapshot;
-      if (rebindBlend ||
+      if (blendStale ||
           desiredBlend != activeBlend ||
           useEmulation != activeEmulateMinMax ||
           preserveNoSnapshot != activeNoSnapshotPreserve) {
@@ -2964,6 +2969,7 @@ base class SceneEncoder {
           emulateMinMaxInShader: useEmulation,
           noSnapshotDestinationPreserving: preserveNoSnapshot,
         );
+        blendStale = false;
         activeBlend = desiredBlend;
         activeEmulateMinMax = useEmulation;
         activeNoSnapshotPreserve = preserveNoSnapshot;
