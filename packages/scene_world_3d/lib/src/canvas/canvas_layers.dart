@@ -64,7 +64,7 @@ final class LayerTextures {
     final target = _acquire(width, height);
     records.refreshGradients();
     CanvasEncoder.prepare(newFrame: false);
-    final format = gpu.gpuContext.defaultColorFormat;
+    final format = _layerFormat;
     final color = gpu.ColorAttachment(
       texture: target.texture,
       clearValue: vm.Vector4.zero(),
@@ -131,6 +131,18 @@ final class LayerTextures {
     if (_free.length > maxFreeTargets) _free.removeAt(0);
   }
 
+  // The context's default color format, or RGBA8 where the default is one
+  // the GPU API cannot name (an extended-range display), which no texture
+  // can be created in.
+  // TODO(canvas-wide-gamut): render layers in the extended-range format once
+  // it can be named, so wide-gamut colors survive a layer.
+  static gpu.PixelFormat get _layerFormat {
+    final format = gpu.gpuContext.defaultColorFormat;
+    return format == gpu.PixelFormat.unknown
+        ? gpu.PixelFormat.r8g8b8a8UNormInt
+        : format;
+  }
+
   LayerTarget _acquire(int width, int height) {
     final done = rendererSubmissions.completedThrough;
     for (var i = _free.length - 1; i >= 0; i--) {
@@ -148,7 +160,7 @@ final class LayerTextures {
         gpu.StorageMode.devicePrivate,
         width,
         height,
-        format: gpu.gpuContext.defaultColorFormat,
+        format: _layerFormat,
         enableRenderTargetUsage: true,
         enableShaderReadUsage: true,
       ),
