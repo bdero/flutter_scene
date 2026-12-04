@@ -40,6 +40,7 @@ class GpuCapabilities {
     required this.compute,
     this.externalColorTargets = false,
     this.liveTextureImages = false,
+    this.multipleColorAttachments = true,
   });
 
   /// A rendered texture can be handed to Flutter as a `ui.Image` without a
@@ -75,6 +76,13 @@ class GpuCapabilities {
   /// flutter/flutter#192059).
   final bool externalColorTargets;
 
+  /// A render pass can draw into more than one color attachment at once.
+  ///
+  /// False on Flutter GPU's OpenGL ES backend, which takes one. Features
+  /// that fill several targets in one pass draw them in separate passes
+  /// there, or stay off.
+  final bool multipleColorAttachments;
+
   /// The tier these capabilities add up to.
   GpuHostTier get hostTier {
     if (!textureToImage && !presentAsImage) return GpuHostTier.headless;
@@ -87,5 +95,6 @@ class GpuCapabilities {
       'GpuCapabilities(${hostTier.name}, textureToImage: $textureToImage, '
       'imageToTexture: $imageToTexture, presentAsImage: $presentAsImage, '
       'compute: $compute, externalColorTargets: $externalColorTargets, '
-      'liveTextureImages: $liveTextureImages)';
+      'liveTextureImages: $liveTextureImages, '
+      'multipleColorAttachments: $multipleColorAttachments)';
 }

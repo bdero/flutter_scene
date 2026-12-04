@@ -5215,13 +5215,17 @@ base class Scene implements SceneGraph {
         wantCustomNormals ||
         wantCustomVelocity ||
         customInputs.contains(RenderInput.depth);
+    // The denoiser fills two targets in one pass.
+    final canDenoise = gpu.gpuHost.capabilities.multipleColorAttachments;
     final wantAoSvgf =
+        canDenoise &&
         !captureLinearColor &&
         !debugActive &&
         projectionValid &&
         ambientOcclusion.enabled &&
         ambientOcclusion.temporalDenoise;
-    final wantSsrSvgf = wantSsr && screenSpaceReflections.temporalDenoise;
+    final wantSsrSvgf =
+        canDenoise && wantSsr && screenSpaceReflections.temporalDenoise;
     final wantVelocity =
         (enableTaa && temporalAntiAliasing.objectMotion) ||
         wantCustomVelocity ||

@@ -198,7 +198,10 @@ class DepthPrepass extends RenderGraphPass {
     final fallbackMovingItems = <RenderItem>[];
     var mrtHasMoving = false;
     final allowMrt =
-        _writeVelocity && !_writeNormals && _previousViewProjection != null;
+        _writeVelocity &&
+        !_writeNormals &&
+        _previousViewProjection != null &&
+        gpu.gpuHost.capabilities.multipleColorAttachments;
     _renderScene.cull(frustum, (item) {
       if (!item.drawsColor) return;
       if ((item.layers & _layerMask) == 0) return;

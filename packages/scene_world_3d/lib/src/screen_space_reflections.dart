@@ -117,6 +117,9 @@ class ScreenSpaceReflectionsSettings {
   /// Enables temporal reprojection and variance-guided a-trous spatial
   /// denoising (SVGF) on the reflection buffer before compositing. Off by
   /// default (zero extra history memory or velocity pass).
+  ///
+  /// Stays off on a backend that draws into one color target at a time
+  /// (Flutter's OpenGL ES).
   bool temporalDenoise = false;
 
   /// Number of a-trous spatial wavelet iterations when [temporalDenoise] is

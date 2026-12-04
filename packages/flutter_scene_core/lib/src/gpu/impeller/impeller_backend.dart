@@ -856,6 +856,7 @@ final class _ImpellerGpuHost extends GpuHost {
     externalColorTargets: false,
     // Texture.asImage wraps the texture itself.
     liveTextureImages: true,
+    multipleColorAttachments: _drawsSeveralColorTargets,
   );
 
   /// Flutter GPU keeps Impeller's device private, so there is none here.
@@ -897,6 +898,13 @@ final class _ImpellerGpuHost extends GpuHost {
   // TODO(gles-wrap-leak): file upstream with a repro on current master, and
   // ask for the running backend rather than inferring it from compute.
   bool get _wrapsImages => _backend.supportsCompute;
+
+  // Impeller's GLES backend aborts on a pipeline with more than one color
+  // attachment. Inferred from compute as above, so engines too old to report
+  // compute take the single-target paths on every backend.
+  // TODO(gles-multiple-targets): ask for the running backend once Flutter
+  // GPU reports it, and drop this once Impeller's GLES backend takes several.
+  bool get _drawsSeveralColorTargets => _backend.supportsCompute;
 
   /// Hands [texture] to Flutter as a `ui.Image`, without a copy.
   @override

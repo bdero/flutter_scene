@@ -177,6 +177,9 @@ class AmbientOcclusionSettings {
   /// Off by default (uses the spatial-only bilateral blur with zero extra
   /// history memory or velocity pass). Enabling this stabilizes low-sample
   /// GTAO and 1-bounce screen-space indirect light across frames.
+  ///
+  /// Stays off on a backend that draws into one color target at a time
+  /// (Flutter's OpenGL ES), which keeps the spatial blur.
   bool temporalDenoise = false;
 
   /// Number of a-trous spatial wavelet iterations when [temporalDenoise] is
