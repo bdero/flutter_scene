@@ -28,6 +28,10 @@ Both use the same half-float EXR studio, orthographic framing, and exposure. Cyc
 
 The converter deposits segment area into three small density grids aligned with the key, rim, and fill lobes of the studio map. It integrates each grid toward its light and stores an optical depth for each strand point. The shader uses that depth to attenuate local lighting and add a broad, colored scattering term. This is a fixed-light approximation for the static swatch. Moving fur or lights would require updating the density or transmittance as they move.
 
+## Subpixel experiment
+
+[Compare the 320 × 320 captures.](subpixel-coverage.webp) Across nine closely spaced camera poses, the mean absolute consecutive-frame luminance change within the swatch went from 0.01342 to 0.01031. Mean swatch luminance went from 0.123 to 0.133.
+
 ## Where this could live
 
 At 36,000 strands the current mesh path expands 216,000 source points into 432,000 vertices and 360,000 triangles. An engine-level strand primitive could keep the curve representation for culling and level of detail, then expand only visible segments. A groom-aware light pass could update directional transmittance and approximate multiple scattering for animated grooms. The natural place for the geometry and lighting is the existing `scene_world_3d` renderer, exposed through `flutter_scene`. Alembic conversion can stay in offline tooling.
