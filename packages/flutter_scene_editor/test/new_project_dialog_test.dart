@@ -42,6 +42,7 @@ void main() {
     required List<FlutterInstallation> installations,
     FlutterInstallation? initial,
     FlutterInstallation? recommended,
+    Map<String, String> notes = const {},
     bool canInstall = true,
     void Function(FlutterInstallation)? onUsed,
     ProjectScaffolder Function(FlutterInstallation)? scaffolderFor,
@@ -60,6 +61,7 @@ void main() {
                   installations: installations,
                   initialInstallation: initial,
                   recommended: recommended,
+                  installationNotes: notes,
                   // Never started; the tests stop before any download.
                   installManaged: canInstall
                       ? () => throw StateError('no install in tests')
@@ -111,6 +113,17 @@ void main() {
     await open(tester, installations: const [_other]);
     expect(find.text('Install Flutter 3.47.1 (managed)'), findsOneWidget);
     expect(createEnabled(tester), isTrue);
+  });
+
+  testWidgets('a chosen installation shows its note', (tester) async {
+    await open(
+      tester,
+      installations: const [_other, _custom],
+      initial: _other,
+      notes: const {'other': 'Differs from the editor.'},
+    );
+    expect(find.text('Differs from the editor.'), findsOneWidget);
+    expect(find.textContaining('one-time download'), findsNothing);
   });
 
   testWidgets('it falls back to a configured installation', (tester) async {
