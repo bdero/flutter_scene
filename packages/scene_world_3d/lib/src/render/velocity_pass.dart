@@ -16,7 +16,7 @@ import 'package:scene_world_3d/src/render/depth_prepass.dart'
 import 'package:scene_world_3d/src/render/depth_raster.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
-    show encodeCanvasWorldVelocity;
+    show encodeCanvasWorldVelocity, hasCanvasWorld;
 import 'package:scene_world_3d/src/render/render_graph.dart';
 import 'package:scene_world_3d/src/render/render_layers.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
@@ -147,7 +147,10 @@ class VelocityPass extends RenderGraphPass {
       }, additionalPlanes: _cullingPlanes);
     }
 
-    if (movingItems.isEmpty) return;
+    final canvasMoves =
+        camera != null &&
+        hasCanvasWorld(_renderScene, sceneReferred: true, cutout: true);
+    if (movingItems.isEmpty && !canvasMoves) return;
 
     final existingVelocity = context.blackboard.get<gpu.Texture>(
       kVelocityBlackboardKey,

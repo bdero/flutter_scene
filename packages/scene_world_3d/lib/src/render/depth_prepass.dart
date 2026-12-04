@@ -197,10 +197,17 @@ class DepthPrepass extends RenderGraphPass {
     final regularItems = <RenderItem>[];
     final fallbackMovingItems = <RenderItem>[];
     var mrtHasMoving = false;
+    // Cut out canvas layers write their depth and motion on the
+    // single-target path.
+    // TODO(canvas-merged-velocity): draw them in the merged pass too.
+    final canvasMoves =
+        _writeVelocity &&
+        hasCanvasWorld(_renderScene, sceneReferred: true, cutout: true);
     final allowMrt =
         _writeVelocity &&
         !_writeNormals &&
         _previousViewProjection != null &&
+        !canvasMoves &&
         gpu.gpuHost.capabilities.multipleColorAttachments;
     _renderScene.cull(frustum, (item) {
       if (!item.drawsColor) return;
@@ -218,7 +225,8 @@ class DepthPrepass extends RenderGraphPass {
       }
     }, additionalPlanes: _cullingPlanes);
 
-    final anyMoving = mrtHasMoving || fallbackMovingItems.isNotEmpty;
+    final anyMoving =
+        mrtHasMoving || fallbackMovingItems.isNotEmpty || canvasMoves;
     if (_writeVelocity && !anyMoving) {
       context.blackboard.set(kVelocityHandledBlackboardKey, true);
     }
