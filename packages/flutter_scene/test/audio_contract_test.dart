@@ -1103,6 +1103,25 @@ void main() {
       },
     );
 
+    test('a stalled frame plays one late pass, not every missed one', () async {
+      final (_, engine) = engineTree();
+      await pump();
+      engine.playRepeating(FakeClip('shot.ogg'), every: every);
+      engine.frameSync(0.5);
+      expect(startTimes(engine), [Duration.zero, every, every * 5, every * 6]);
+
+      final (_, unclocked) = engineTree();
+      unclocked.hasClock = false;
+      await pump();
+      unclocked.playRepeating(FakeClip('shot.ogg'), every: every);
+      unclocked.frameSync(0.5);
+      expect(unclocked.voices, hasLength(2));
+      unclocked.frameSync(0.05);
+      expect(unclocked.voices, hasLength(2), reason: 'the cadence holds');
+      unclocked.frameSync(0.05);
+      expect(unclocked.voices, hasLength(3));
+    });
+
     test('every must be positive', () {
       final (_, engine) = engineTree();
       expect(

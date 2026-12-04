@@ -14,6 +14,9 @@ import 'package:vector_math/vector_math.dart';
 /// clock (`playOneShot(at:)`), so the cadence is exact whatever the frame
 /// rate. Without one, a pass is played by the first frame that reaches its
 /// time, so the cadence follows the frames.
+// TODO(audio): carry more of AudioVoice to the passes. fadeOut stops at
+// once, fadePitch and fadePan jump, and stopAt and fadeAt throw even with
+// an audio clock, where the passes could take them.
 @internal
 class RepeatingVoice extends AudioVoice {
   RepeatingVoice(
@@ -101,7 +104,13 @@ class RepeatingVoice extends AudioVoice {
     _passes.removeWhere((pass) => !pass.$2.isPlaying);
     if (!needsPump || _paused) return;
     final clocked = _engine.hasAudioClock;
-    final horizon = _engine.clock + (clocked ? lookAhead : Duration.zero);
+    final now = _engine.clock;
+    if (_next < now) {
+      // A stalled frame drops the passes it missed rather than playing
+      // them all at once, so at most one plays late and the cadence holds.
+      _next += every * ((now - _next).inMicroseconds ~/ every.inMicroseconds);
+    }
+    final horizon = now + (clocked ? lookAhead : Duration.zero);
     while (_next <= horizon) {
       _passes.add((_next, _playPass(clocked ? _next : null)));
       _next += every;

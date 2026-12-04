@@ -315,6 +315,8 @@ class FmodAudioVoice extends AudioVoice {
   // position/seek with getPosition/setPosition. startAt plays paused, sets
   // setDelay(start, 0) on the DSP clock, then unpauses; stopAt is setDelay's
   // end with stopchannels true; fadeAt is a pair of addFadePoint calls.
+  // With clock and startAt in place, FmodAudioEngine.hasAudioClock turns
+  // true and playRepeating keeps an exact cadence.
   FmodAudioVoice._(this._channel);
 
   final fmod.FmodChannel _channel;
