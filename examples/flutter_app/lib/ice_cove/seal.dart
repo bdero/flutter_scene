@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
+import '../fur_strands_geometry.dart' show StrandFit;
+import 'groom.dart' show eyeClearance, mix, smooth;
+
 /// A seal pup with the Alembic fixture fitted to its head and body.
 class SealPup {
   SealPup(
@@ -11,7 +14,7 @@ class SealPup {
     this._furMaterial,
   ) {
     final skin = _material(Vector3(.47, .54, .60), .82);
-    final undercoat = _material(Vector3(.66, .72, .76), .86);
+    final undercoat = _material(Vector3(.57, .62, .65), .96);
     final cream = _material(Vector3(.87, .85, .79), .87);
     final eye = _material(Vector3(.041, .030, .026), .32);
     final nose = _material(Vector3(.08, .045, .052), .41);
@@ -105,6 +108,65 @@ class SealPup {
 
   double density = 1;
   final List<Node> coatStrands = [];
+
+  /// Art-directed coat flow over the imported roots. Fine down and longer
+  /// guard fibers share the same local flow but taper to different lengths.
+  static StrandFit fitCoat({required bool head}) => (root, strand) {
+    final n = root.normalized();
+    final noise = math.sin(n.y * 24 + n.z * 16 + math.sin(n.x * 17));
+    final wave = math.sin(n.x * 32 - n.y * 36 + n.z * 19);
+    final random = ((strand * 2654435761) & 0xffff) / 65535;
+    final face = head ? smooth(.37, .88, n.z) : 0.0;
+    final cheek = head
+        ? smooth(.29, .72, n.x.abs()) * smooth(-.77, -.02, n.y)
+        : 0.0;
+    final crown = head ? smooth(.25, .92, n.y) : 0.0;
+    final guard = random > .79;
+    final groomDirection = Vector3(
+      n.x * (head ? .67 : .21) + .21 * noise,
+      -1 + .23 * wave,
+      head ? -.18 : -.77,
+    );
+    final comb = groomDirection - n * n.dot(groomDirection);
+    final cream = face * .68 + .27 * (1 - smooth(-.76, .35, n.y));
+    final rootPigment = mix(
+      Vector3(.40, .44, .48),
+      Vector3(.65, .60, .51),
+      cream,
+    );
+    final tipPigment = mix(
+      Vector3(.64, .69, .74),
+      Vector3(.91, .83, .70),
+      cream,
+    );
+    final variation = .91 + .14 * random + .035 * noise;
+    final length =
+        (1.14 + .26 * cheek + .32 * crown - .25 * face) *
+        (guard ? 1.22 + .24 * random : .85 + .31 * random) *
+        (1 + .19 * noise + .12 * wave);
+    return (
+      length: length,
+      width: (guard ? .91 : .78) + .16 * random,
+      comb: comb * (guard ? .52 : .35),
+      rootColor: rootPigment * variation,
+      tipColor: tipPigment * variation,
+    );
+  };
+
+  static double headStrandClearance(Vector3 position) => eyeClearance(
+    Vector3(
+      position.x * (.535 / .9),
+      position.y * (.429 / .9),
+      position.z * (.449 / .9),
+    ),
+    x: .207,
+    y: .042,
+    z: .393,
+    turn: .31,
+    width: .122,
+    height: .126,
+  );
+
   // The Alembic swatch covers a sphere. Feather it away from the sockets
   // and muzzle when fitting that swatch to Nori's head.
   static double headFurMask(Vector3 root) {

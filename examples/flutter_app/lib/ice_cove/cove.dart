@@ -63,20 +63,30 @@ class Cove {
   static Future<Cove> load() async {
     await Scene.initializeStaticResources();
     final chickFur = await loadFmatMaterial('assets/fur_strands.fmat');
-    chickFur.parameters.setFloat('use_vertex_pigment', 1);
+    chickFur.parameters
+      ..setFloat('use_vertex_pigment', 1)
+      ..setFloat('fiber_roughness', .57);
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters
-      ..setVec3('pigment', Vector3(.71, .72, .70))
+      ..setFloat('use_vertex_pigment', 1)
+      ..setFloat('fiber_roughness', .61)
+      ..setFloat('fiber_transmission', .69)
       ..setFloat('medulla_scatter', .24);
     final studio = await EnvironmentMap.fromEquirectImageAsset(
       assetPath: 'assets/fur_strands/studio.exr',
     );
     final sealCache = await loadFurStrandBytes();
-    final sealGroom = strandGeometry(sealCache, adjustableDensity: true);
+    final sealGroom = strandGeometry(
+      sealCache,
+      adjustableDensity: true,
+      fit: SealPup.fitCoat(head: false),
+    );
     final sealHeadGroom = strandGeometry(
       sealCache,
       adjustableDensity: true,
       cutout: SealPup.headFurMask,
+      strandClearance: SealPup.headStrandClearance,
+      fit: SealPup.fitCoat(head: true),
     );
     final chickSkin = await loadFmatMaterial('assets/ice_cove/chick_skin.fmat');
     final undercoat = await loadFmatMaterial('assets/ice_cove/undercoat.fmat');
@@ -130,7 +140,7 @@ class Cove {
   CoveDensity density = CoveDensity.full;
   CoveSubject subject = CoveSubject.cove;
   bool slowTurn = false;
-  bool adaptiveDensity = false;
+  bool adaptiveDensity = true;
 
   bool coatLighting = true;
   bool dynamicCoatLighting = true;
@@ -266,7 +276,7 @@ class Cove {
     double budget(Vector3 center, double radius) {
       if (!adaptiveDensity) return 1;
       final size = radius / (camera.position.distanceTo(center) * projection);
-      return .34 + .28 * smooth(.17, .24, size) + .38 * smooth(.34, .44, size);
+      return .20 + .34 * smooth(.17, .30, size) + .46 * smooth(.31, .60, size);
     }
 
     final pipBudget = budget(Vector3(x, 1, z), .78);
@@ -298,10 +308,13 @@ class Cove {
     }
     if (!enabled) return;
     final direction = scene.directionalLight?.direction ?? -coatKeyAxis;
+    final updateInterval = adaptiveDensity && subject == CoveSubject.cove
+        ? 1 / 10
+        : 1 / 20;
     if (_lastCoatTime != null &&
-        (time - _lastCoatTime!).abs() < 1 / 20 &&
-        _lastPipDensity == _pip.density &&
-        _lastNoriDensity == _seal.density &&
+        (time - _lastCoatTime!).abs() < updateInterval &&
+        (_lastPipDensity! - _pip.density).abs() < .035 &&
+        (_lastNoriDensity! - _seal.density).abs() < .035 &&
         _lastCoatDirection == direction) {
       return;
     }

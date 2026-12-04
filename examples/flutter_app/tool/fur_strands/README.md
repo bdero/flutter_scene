@@ -88,7 +88,7 @@ This is a real-time material experiment on the existing ribbon geometry. The coa
 
 ## Full-density cove study
 
-Little Ice Cove starts at full groom density. Pick **Pip close-up** or
+Little Ice Cove starts with the full groom assets and an adaptive draw budget. Pick **Pip close-up** or
 **Nori close-up**, use **Slow turn**, and change **Density** to compare
 nested subsets with the same strand widths and animation. Nori selects
 12,000, 18,000, or 36,000 curves per imported patch. Pip uses 56%, 78%,
@@ -97,9 +97,9 @@ the earlier draw counts using the current groom's stable ordering.
 
 **Posed shadows** toggles the new directional opacity atlas against the
 previous bake. **Cylinder shading** compares the new fiber lobes with the
-previous approximation. **Adaptive LOD** enables screen-size-based strand
-budgets with partial coverage compensation. Leave it off for a matched
-density test. **Stochastic coverage** compares hashed transparency with
+previous approximation. **Adaptive LOD** applies a screen-size strand budget with partial coverage
+compensation and a lower atlas update cadence in the wide view. Switch it
+off for a matched density test. **Stochastic coverage** compares hashed transparency with
 alpha-to-coverage. The cove defaults to MSAA with alpha-to-coverage.
 Enable **Temporal AA** to exercise strand motion vectors and compare
 coverage modes under temporal reconstruction.
@@ -127,3 +127,38 @@ Alembic curve subsets, run `render_cycles.py -- OUTPUT --density-study`.
 [View the Cycles swatches.](cycles-density-study.png)
 
 [Watch the matched Metal comparison.](cove-density-posed-shadows.webp)
+
+## Character groom fit and eye clearance
+
+Pip's down uses a shallower loft undercoat, with short grouped fibers and
+longer tapered tips. Nori's imported roots are fitted to the head and body
+with separate comb directions, length distributions, and root-to-tip
+pigment. Both grooms taper strand samples approaching the visible eye
+surfaces in the animals' local space, including tips whose roots sit outside
+the socket mask.
+
+[Watch both animals turn under the same lighting.](cove-eye-clearance.webp)
+
+### Metal timing
+
+Median of 26 measured frames per variant after eight warm-up frames.
+Captured at 960 × 720 with MSAA on an Apple M1 Pro using the debug app.
+Frame time includes updating the pose, rendering an offscreen frame, and
+reading back RGBA. The engine's indexed-vertex counter covers all passes.
+These are capture timings. Live frame rate and GPU pass timings require
+a separate profile.
+
+| Wide view | Frame and readback | Pose update | Draw indices and vertices |
+|---|---:|---:|---:|
+| Full density with posed shadows | 118.2 ms | 6.36 ms | 8.81 M |
+| Adaptive density with posed shadows | 56.5 ms | 2.76 ms | 4.17 M |
+| Full density with baked shadows | 104.8 ms | 0.16 ms | 8.81 M |
+| Strands hidden | 27.4 ms | 3.73 ms | 1.04 M |
+
+A dedicated hair visibility buffer and bounded shading work would address
+the dominant cost in this comparison. MachineGames' shipped pipeline culls
+segments, applies a screen-area budget, and separates visibility, shading,
+and composition. A short coat can also use an authored undercoat with
+sparser strands for the silhouette and face detail.
+
+[MachineGames SIGGRAPH 2025 slides.](https://advances.realtimerendering.com/s2025/content/Strand%20Hair%20in%20IJGC%20-%20Final%20Slides%20%28Post-Conference%29.pdf)

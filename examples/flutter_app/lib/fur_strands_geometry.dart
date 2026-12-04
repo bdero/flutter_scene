@@ -28,6 +28,17 @@ Future<GroomMetadata> loadFurStrandMetadata(String path) async =>
           .cast<String, Object?>(),
     );
 
+/// An authored coat profile for fitting the imported groom to a character.
+typedef StrandFit =
+    ({
+      double length,
+      double width,
+      Vector3 comb,
+      Vector3 rootColor,
+      Vector3 tipColor,
+    })
+    Function(Vector3 root, int strand);
+
 /// Loads centerlines from a static, build-time Alembic conversion.
 StrandGeometry strandGeometry(
   ByteData data, {
@@ -35,6 +46,8 @@ StrandGeometry strandGeometry(
   bool adjustableDensity = false,
   GroomMetadata? metadata,
   double Function(Vector3 root)? cutout,
+  StrandFit? fit,
+  double Function(Vector3 position)? strandClearance,
 }) {
   if (stride < 1) throw ArgumentError.value(stride, 'stride');
   const byteOrder = Endian.little;
@@ -77,9 +90,12 @@ StrandGeometry strandGeometry(
   final normals = Float32List(selectedPoints * 3);
   final depths = Float32List(selectedPoints * 3);
   final radii = Float32List(selectedPoints);
+  final colors = fit == null ? null : Float32List(selectedPoints * 4);
   final offsets = Uint32List(selectedStrands + 1);
 
   final point = Vector3.zero();
+  final root = Vector3.zero();
+  final tip = Vector3.zero();
   void loadPosition(Vector3 into, int index) {
     final byte = pointsStart + index * 16;
     into.setValues(
@@ -96,16 +112,41 @@ StrandGeometry strandGeometry(
     final start = end;
     end = data.getUint32(16 + strand * 4, byteOrder);
     if (strand % stride != 0) continue;
-    loadPosition(point, start);
-    final normal = point.normalized();
-    final widthScale = cutout?.call(point) ?? 1.0;
+    loadPosition(root, start);
+    final normal = root.normalized();
+    final widthScale = cutout?.call(root) ?? 1.0;
+    final profile = fit?.call(root, strand);
+    var curlLength = 0.0;
+    if (profile != null) {
+      loadPosition(tip, end - 1);
+      curlLength = tip.distanceTo(root) * widthScale;
+    }
     for (var sample = start; sample < end; sample++) {
       loadPosition(point, sample);
+      final u = (sample - start) / (end - start - 1);
+      if (profile != null) {
+        final lift = 1 + (profile.length - 1) * widthScale;
+        point
+          ..sub(root)
+          ..scale(lift)
+          ..add(root)
+          ..addScaled(profile.comb, curlLength * u * u);
+        final gradient = u * u * (3 - 2 * u);
+        for (var channel = 0; channel < 3; channel++) {
+          colors![pointIndex * 4 + channel] =
+              profile.rootColor[channel] +
+              (profile.tipColor[channel] - profile.rootColor[channel]) *
+                  gradient;
+        }
+        colors![pointIndex * 4 + 3] = 1;
+      }
       point.copyIntoArray(positions, pointIndex * 3);
       normal.copyIntoArray(normals, pointIndex * 3);
       radii[pointIndex] =
           data.getFloat32(pointsStart + sample * 16 + 12, byteOrder) *
-          widthScale;
+          widthScale *
+          (profile?.width ?? 1.0) *
+          (strandClearance?.call(point) ?? 1.0);
       for (var light = 0; light < 3; light++) {
         depths[pointIndex * 3 + light] =
             data.getUint16(depthStart + sample * 6 + light * 2, byteOrder) /
@@ -145,6 +186,7 @@ StrandGeometry strandGeometry(
     positions: positions,
     radii: radii,
     normals: normals,
+    colors: colors,
     attributes: {'light_depth': MeshAttributeData(depths, components: 3)},
   );
   return asset.buildGeometry(

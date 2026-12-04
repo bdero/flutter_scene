@@ -435,7 +435,7 @@ CoatSurface _chickSurface(Vector3 tint) {
           (1 - smooth(0.07, 0.26, (face.y + 0.31).abs())) *
           smooth(0.73, 0.96, face.z);
       final headLength =
-          (0.027 + 0.027 * smooth(0.39, 0.93, face.y)) *
+          (0.030 + 0.036 * smooth(0.34, 0.93, face.y)) *
           (1 - 0.76 * aroundEye) *
           (1 - 0.70 * beak);
       final torsoLength =
@@ -444,6 +444,15 @@ CoatSurface _chickSurface(Vector3 tint) {
           0.026 * (1 - smooth(0.13, 0.45, p.y));
       return torsoLength + (headLength - torsoLength) * smooth(0.84, 1.12, p.y);
     },
+    strandClearance: (p) => eyeClearance(
+      p,
+      x: .226,
+      y: 1.25 - .012,
+      z: .079 + .529,
+      turn: .23,
+      width: .115,
+      height: .125,
+    ),
     headWeight: (d) => smooth(0.82, 1.21, height(d)),
     steps: 76,
     bands: 58,

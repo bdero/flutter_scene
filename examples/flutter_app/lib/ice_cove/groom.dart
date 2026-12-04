@@ -14,6 +14,26 @@ double smooth(double a, double b, double value) {
   return t * t * (3 - 2 * t);
 }
 
+/// A feathered keep-clear region in the local space of a mirrored eye pair.
+double eyeClearance(
+  Vector3 point, {
+  required double x,
+  required double y,
+  required double z,
+  required double turn,
+  required double width,
+  required double height,
+}) {
+  final dx = point.x.abs() - x;
+  final dz = point.z - z;
+  final sine = math.sin(turn);
+  final cosine = math.cos(turn);
+  if (sine * dx + cosine * dz < -.050) return 1;
+  final u = (cosine * dx - sine * dz) / width;
+  final v = (point.y - y) / height;
+  return smooth(1.03, 1.40, math.sqrt(u * u + v * v));
+}
+
 typedef Pigment = Vector3 Function(Vector3 unit);
 typedef Shape = Vector3 Function(Vector3 unit);
 
@@ -29,6 +49,7 @@ class CoatSurface {
     required this.steps,
     required this.bands,
     this.headWeight,
+    this.strandClearance,
   });
 
   factory CoatSurface.ellipsoid({
@@ -65,6 +86,7 @@ class CoatSurface {
   final Pigment pigment;
   final CoatAmount length;
   final CoatAmount? headWeight;
+  final CoatAmount? strandClearance;
   final int steps, bands;
 
   _CoatPoint _sample(Vector3 d) {
@@ -101,8 +123,8 @@ class CoatSurface {
     final amounts = [
       for (final sample in chart)
         lofted
-            ? 0.56 +
-                  0.17 *
+            ? 0.27 +
+                  0.15 *
                       smooth(0.13, 0.88, _groomNoise(sample.position, 12, 63))
             : 0.0,
     ];
@@ -164,7 +186,7 @@ class CoatSurface {
     final joints = <int>[];
     final weights = <double>[];
     final skinned = headWeight != null;
-    const fibersPerTuft = 29;
+    const fibersPerTuft = 38;
     final tuftCount = (count / fibersPerTuft).ceil();
     final tufts = [
       for (var i = 0; i < tuftCount; i++) _tuft(i, tuftCount, random),
@@ -183,11 +205,11 @@ class CoatSurface {
       final n = sample.normal;
       final across = Vector3(0.001, 1, 0.0007).cross(n).normalized();
       final reach = random.nextDouble();
-      final fine = (i % 5) < 3;
+      final fine = i % 7 != 0;
       final length =
           sample.length *
           tuft.reach *
-          (fine ? 1.03 + 0.62 * reach : 1.46 + 0.83 * reach);
+          (fine ? 1.03 + 0.59 * reach : 1.78 + 0.88 * reach);
       if (length < 0.006) continue;
       final comb =
           sample.flow * 0.36 +
@@ -207,12 +229,12 @@ class CoatSurface {
         final position =
             sample.position -
             n * 0.0015 +
-            n * (length * height * (1.0 - height * 0.32)) +
+            n * (length * height * (1.0 - height * 0.28)) +
             comb * (length * h2 * .64) +
             convergence * (h2 * tuft.clump) +
             across * (length * h2 * lateralCurl);
         final tangent =
-            (n * (length * (1 - 0.64 * height)) +
+            (n * (length * (1 - 0.56 * height)) +
                     (comb * (length * .64) + convergence * tuft.clump) *
                         (2 * height) +
                     across *
@@ -223,8 +245,13 @@ class CoatSurface {
         positions.addAll(position.storage);
         normals.addAll(n.storage);
         tangents.addAll(tangent.storage);
-        pigments.addAll([...pigment.storage, 1]);
-        radii.add(height == 1 ? 0 : width * (1 - height * .79));
+        final gradient = .69 + .33 * smooth(0, .90, height);
+        pigments.addAll([
+          for (final color in pigment.storage) color * gradient,
+          1,
+        ]);
+        final clearance = strandClearance?.call(position) ?? 1;
+        radii.add(height == 1 ? 0 : width * (1 - height * .88) * clearance);
         coordinates.add(height);
         if (skinned) {
           joints.addAll(const [0, 1, 0, 0]);
@@ -283,7 +310,7 @@ class CoatSurface {
       turn: (rng.nextDouble() - 0.5) * 0.54,
       reach: 0.77 + rng.nextDouble() * 0.57,
       tint: 0.87 + rng.nextDouble() * 0.29,
-      clump: 0.25 + rng.nextDouble() * 0.19,
+      clump: 0.31 + rng.nextDouble() * 0.22,
       phase: rng.nextDouble() * 2 * math.pi,
     );
   }
