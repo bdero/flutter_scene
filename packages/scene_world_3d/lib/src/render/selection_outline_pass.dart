@@ -20,12 +20,37 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 /// drawn flat in their highlight color (coverage in alpha), everything else 0.
 const String kSelectionMaskBlackboardKey = 'selection_mask';
 
+/// Render-graph blackboard key for the selection mask's row scan: per texel,
+/// the nearest covered texel in its row (see [SelectionSpreadPass]).
+const String kSelectionSpreadBlackboardKey = 'selection_spread';
+
+/// The widest outline drawn, in texels. Matches `kMaxReach` in the outline
+/// shaders.
+const double kSelectionOutlineMaxReach = 64.0;
+
 /// How the selection outline (around nodes with a `Node.highlightColor`) is
 /// drawn. Reachable through `Scene.highlightStyle`.
 /// {@category Rendering}
 class HighlightStyle {
-  /// Outline width in screen pixels.
+  /// Outline width in logical pixels, so it looks the same at any device
+  /// pixel ratio. Drawn at most 64 device pixels wide.
+  ///
+  /// A view with no logical size, such as a `RenderTexture`, takes it in
+  /// its own pixels.
   double thickness = 3.0;
+}
+
+/// The outline's reach in texels of a view [pixelSize] large showing
+/// [viewportSize] logical pixels, for [thickness] logical pixels.
+double selectionOutlineReach(
+  double thickness,
+  Size2D pixelSize,
+  Size2D? viewportSize,
+) {
+  final ratio = viewportSize == null || viewportSize.width <= 0
+      ? 1.0
+      : pixelSize.width / viewportSize.width;
+  return (thickness * ratio).clamp(1.0, kSelectionOutlineMaxReach);
 }
 
 /// Whether [renderScene] has any visible highlighted item, i.e. whether the
@@ -105,58 +130,129 @@ class SelectionMaskPass extends RenderGraphPass {
   }
 }
 
+final gpu.Shader _fullscreenVertexShader =
+    baseShaderLibrary['FullscreenVertex']!;
+
+final gpu.DeviceBuffer _quadBuffer = gpu.gpuContext.createDeviceBufferWithCopy(
+  ByteData.sublistView(
+    Float32List.fromList(<double>[
+      -1.0, -1.0, 1.0, -1.0, -1.0, 1.0, //
+      -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, //
+    ]),
+  ),
+);
+final gpu.BufferView _quadView = gpu.BufferView(
+  _quadBuffer,
+  offsetInBytes: 0,
+  lengthInBytes: 6 * 2 * 4,
+);
+
+final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(
+  minFilter: gpu.MinMagFilter.linear,
+  magFilter: gpu.MinMagFilter.linear,
+  widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+);
+
+// The mask and its row scan are read a texel at a time. Filtered, a sample a
+// rasterizer lands slightly off a texel center blends covered and empty
+// texels, and the faint result still counts as covered but carries a
+// darkened color.
+final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
+  minFilter: gpu.MinMagFilter.nearest,
+  magFilter: gpu.MinMagFilter.nearest,
+  widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+);
+
+// OutlineInfo std140: { vec2 texel_size; float thickness; float _pad; }, for
+// a mask of [dimensions]' whole texels, as SelectionMaskPass sizes it.
+ByteData _outlineInfo(Size2D dimensions, double reach) {
+  final w = dimensions.width.toInt();
+  final h = dimensions.height.toInt();
+  final info = Float32List(4)
+    ..[0] = w == 0 ? 0.0 : 1.0 / w
+    ..[1] = h == 0 ? 0.0 : 1.0 / h
+    ..[2] = reach;
+  return ByteData.sublistView(info);
+}
+
+/// Scans each row of the selection mask for the nearest covered texel within
+/// [reach] texels, published on the blackboard for [SelectionOutlinePass],
+/// which scans its columns. The two together find the nearest covered texel
+/// in any direction at a cost that grows with the reach, not its square.
+class SelectionSpreadPass extends RenderGraphPass {
+  SelectionSpreadPass({required Size2D dimensions, required double reach})
+    : _dimensions = dimensions,
+      _reach = reach;
+
+  final Size2D _dimensions;
+  final double _reach;
+
+  static final gpu.Shader _fragmentShader =
+      baseShaderLibrary['OutlineSpreadFragment']!;
+
+  @override
+  String get name => 'SelectionSpreadPass';
+
+  @override
+  void execute(RenderGraphContext context) {
+    final mask = context.blackboard.require<gpu.Texture>(
+      kSelectionMaskBlackboardKey,
+    );
+    // Whole texel offsets in eight bits a channel, whatever the mask holds.
+    final spread = context.texturePool.acquire(
+      TransientTextureDescriptor.color(
+        width: _dimensions.width.toInt(),
+        height: _dimensions.height.toInt(),
+        format: gpu.PixelFormat.r8g8b8a8UNormInt,
+        debugName: 'selection_spread',
+      ),
+    );
+
+    final commandBuffer = context.beginCommandBuffer();
+    final renderPass = commandBuffer.createRenderPass(
+      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: spread)),
+    );
+    renderPass.bindPipeline(
+      resolvePipeline(_fullscreenVertexShader, _fragmentShader),
+    );
+    bindVertexBufferCompat(renderPass, _quadView, 6);
+    renderPass.bindTexture(
+      _fragmentShader.cachedUniformSlot('selection_mask'),
+      mask,
+      sampler: _nearestClamp,
+    );
+    renderPass.bindUniform(
+      _fragmentShader.cachedUniformSlot('OutlineInfo'),
+      context.transientsBuffer.emplace(_outlineInfo(_dimensions, _reach)),
+    );
+    drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
+
+    context.blackboard.set(kSelectionSpreadBlackboardKey, spread);
+  }
+}
+
 /// Composites a uniform-width outline around the selection mask onto the
-/// display-referred image. Reads the display color and the mask from the
-/// blackboard, writes [_output], and republishes the display color.
+/// display-referred image. Reads the display color, the mask and its row
+/// scan from the blackboard, writes [_output], and republishes the display
+/// color.
 class SelectionOutlinePass extends RenderGraphPass {
   SelectionOutlinePass({
     required gpu.Texture output,
     required Size2D dimensions,
-    required double thickness,
+    required double reach,
   }) : _output = output,
        _dimensions = dimensions,
-       _thickness = thickness;
+       _reach = reach;
 
   final gpu.Texture _output;
   final Size2D _dimensions;
-  final double _thickness;
+  final double _reach;
 
-  static final gpu.Shader _vertexShader =
-      baseShaderLibrary['FullscreenVertex']!;
   static final gpu.Shader _fragmentShader =
       baseShaderLibrary['OutlineFragment']!;
-
-  static final gpu.DeviceBuffer _quadBuffer = gpu.gpuContext
-      .createDeviceBufferWithCopy(
-        ByteData.sublistView(
-          Float32List.fromList(<double>[
-            -1.0, -1.0, 1.0, -1.0, -1.0, 1.0, //
-            -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, //
-          ]),
-        ),
-      );
-  static final gpu.BufferView _quadView = gpu.BufferView(
-    _quadBuffer,
-    offsetInBytes: 0,
-    lengthInBytes: 6 * 2 * 4,
-  );
-
-  static final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.linear,
-    magFilter: gpu.MinMagFilter.linear,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
-
-  // The mask is read a texel at a time. Filtered, a sample a rasterizer
-  // lands slightly off a texel center blends covered and empty texels, and
-  // the faint result still counts as covered but carries a darkened color.
-  static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.nearest,
-    magFilter: gpu.MinMagFilter.nearest,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
 
   @override
   String get name => 'SelectionOutlinePass';
@@ -170,11 +266,17 @@ class SelectionOutlinePass extends RenderGraphPass {
       kSelectionMaskBlackboardKey,
     );
 
+    final spread = context.blackboard.require<gpu.Texture>(
+      kSelectionSpreadBlackboardKey,
+    );
+
     final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: _output)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+    renderPass.bindPipeline(
+      resolvePipeline(_fullscreenVertexShader, _fragmentShader),
+    );
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
     renderPass.bindTexture(
@@ -187,18 +289,14 @@ class SelectionOutlinePass extends RenderGraphPass {
       mask,
       sampler: _nearestClamp,
     );
-
-    // OutlineInfo std140: { vec2 texel_size; float thickness; float _pad; }.
-    // The mask's whole texels, as SelectionMaskPass sizes it.
-    final w = _dimensions.width.toInt();
-    final h = _dimensions.height.toInt();
-    final info = Float32List(4)
-      ..[0] = w == 0 ? 0.0 : 1.0 / w
-      ..[1] = h == 0 ? 0.0 : 1.0 / h
-      ..[2] = _thickness;
+    renderPass.bindTexture(
+      _fragmentShader.cachedUniformSlot('selection_spread'),
+      spread,
+      sampler: _nearestClamp,
+    );
     renderPass.bindUniform(
       _fragmentShader.cachedUniformSlot('OutlineInfo'),
-      context.transientsBuffer.emplace(ByteData.sublistView(info)),
+      context.transientsBuffer.emplace(_outlineInfo(_dimensions, _reach)),
     );
 
     drawCompat(renderPass, 6);

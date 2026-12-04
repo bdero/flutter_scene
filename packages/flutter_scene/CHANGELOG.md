@@ -147,6 +147,7 @@
 * `Scene.findInvertedMeshes()`, `MeshData.findWindingIssues()`, and `GeometryBuilder.findWindingIssues()` report meshes wound clockwise as `WindingIssue`s. Debug builds log the same from `MeshGeometry.fromArrays` unless `MeshGeometry.debugCheckWinding` is false.
 * `GeometryBuilder.addQuad` adds a quad as two triangles, and `outwardHint` on it and on `addTriangle` flips a face wound away from the hint.
 * A `Node.highlightColor` outline no longer shows dark specks along its edge on software rasterizers.
+* BREAKING: `HighlightStyle.thickness` is in logical pixels, so a highlight outline is the same width at any device pixel ratio, and it draws up to 64 device pixels wide where it stopped at 4.
 
 ## 0.24.6
 

@@ -5987,11 +5987,17 @@ base class Scene implements SceneGraph {
           layerMask: view.layerMask,
         ),
       );
+      final reach = selectionOutlineReach(
+        highlightStyle.thickness,
+        pixelSize,
+        viewportSize,
+      );
+      graph.addPass(SelectionSpreadPass(dimensions: pixelSize, reach: reach));
       displaySteps.add(
         (output) => SelectionOutlinePass(
           output: output,
           dimensions: pixelSize,
-          thickness: highlightStyle.thickness,
+          reach: reach,
         ),
       );
     }

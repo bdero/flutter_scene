@@ -167,6 +167,10 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_outline.frag"
   },
+  "OutlineSpreadFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_outline_spread.frag"
+  },
   "DepthConflictOverlayFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_depth_conflict_overlay.frag"
