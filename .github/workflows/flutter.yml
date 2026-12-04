@@ -332,6 +332,10 @@ jobs:
           cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
           pub-cache: true
           pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      # The steps below only run dart, which never fetches the engine's host
+      # artifacts, so a fresh SDK cache has no impellerc without this.
+      - name: Fetch impellerc
+        run: flutter precache --no-android --no-ios
       - name: Resolve the page's dependencies
         working-directory: examples/web_standalone
         run: dart pub get
