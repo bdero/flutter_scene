@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart';
@@ -70,144 +71,236 @@ List<Plane>? shadowReceiverCullingPlanes({
   final m = lightSpaceMatrix.storage;
   // Orthographic rows 0 and 1 are the light's right and up axes over the box
   // half-width; row 2 is its travel direction over the depth range.
-  final right = Vector3(m[0], m[4], m[8]);
-  final up = Vector3(m[1], m[5], m[9]);
-  final travel = Vector3(m[2], m[6], m[10]);
-  final rightScale = right.length;
-  final upScale = up.length;
-  if (rightScale == 0.0 || upScale == 0.0 || travel.length == 0.0) {
+  final rxRaw = m[0];
+  final ryRaw = m[4];
+  final rzRaw = m[8];
+  final uxRaw = m[1];
+  final uyRaw = m[5];
+  final uzRaw = m[9];
+  final txRaw = m[2];
+  final tyRaw = m[6];
+  final tzRaw = m[10];
+  final rightScale = math.sqrt(rxRaw * rxRaw + ryRaw * ryRaw + rzRaw * rzRaw);
+  final upScale = math.sqrt(uxRaw * uxRaw + uyRaw * uyRaw + uzRaw * uzRaw);
+  final travelScale = math.sqrt(txRaw * txRaw + tyRaw * tyRaw + tzRaw * tzRaw);
+  if (rightScale == 0.0 || upScale == 0.0 || travelScale == 0.0) {
     return null;
   }
-  right.scale(1.0 / rightScale);
-  up.scale(1.0 / upScale);
-  travel.normalize();
+  final invRightScale = 1.0 / rightScale;
+  final invUpScale = 1.0 / upScale;
+  final invTravelScale = 1.0 / travelScale;
+  final rx = rxRaw * invRightScale;
+  final ry = ryRaw * invRightScale;
+  final rz = rzRaw * invRightScale;
+  final upx = uxRaw * invUpScale;
+  final upy = uyRaw * invUpScale;
+  final upz = uzRaw * invUpScale;
+  final tx = txRaw * invTravelScale;
+  final ty = tyRaw * invTravelScale;
+  final tz = tzRaw * invTravelScale;
 
-  final frustumPlanes = <Plane>[
-    receiverFrustum.plane0,
-    receiverFrustum.plane1,
-    receiverFrustum.plane2,
-    receiverFrustum.plane3,
-    receiverFrustum.plane4,
-    receiverFrustum.plane5,
-  ];
-  // The prism's lateral sides: -1 <= row.p + w <= 1, normalized.
-  final halfSpaces = <Plane>[
-    for (final plane in frustumPlanes) _normalized(plane),
-    Plane.normalconstant(right.clone(), (m[12] + 1.0) / rightScale),
-    Plane.normalconstant(-right, (1.0 - m[12]) / rightScale),
-    Plane.normalconstant(up.clone(), (m[13] + 1.0) / upScale),
-    Plane.normalconstant(-up, (1.0 - m[13]) / upScale),
-  ];
+  // Store the 6 normalized frustum planes + 4 lateral prism half-spaces
+  // (-1 <= row.p + w <= 1, normalized) in flat scratch storage.
+  _storeNormalizedHalfSpace(0, receiverFrustum.plane0);
+  _storeNormalizedHalfSpace(1, receiverFrustum.plane1);
+  _storeNormalizedHalfSpace(2, receiverFrustum.plane2);
+  _storeNormalizedHalfSpace(3, receiverFrustum.plane3);
+  _storeNormalizedHalfSpace(4, receiverFrustum.plane4);
+  _storeNormalizedHalfSpace(5, receiverFrustum.plane5);
+  _storeHalfSpace(6, rx, ry, rz, (m[12] + 1.0) * invRightScale);
+  _storeHalfSpace(7, -rx, -ry, -rz, (1.0 - m[12]) * invRightScale);
+  _storeHalfSpace(8, upx, upy, upz, (m[13] + 1.0) * invUpScale);
+  _storeHalfSpace(9, -upx, -upy, -upz, (1.0 - m[13]) * invUpScale);
 
   // The receiver volume's vertices, projected onto the light plane.
-  final points = <_Point2>[];
-  final count = halfSpaces.length;
-  for (var i = 0; i < count - 2; i++) {
-    for (var j = i + 1; j < count - 1; j++) {
-      for (var k = j + 1; k < count; k++) {
-        final p = _intersect(halfSpaces[i], halfSpaces[j], halfSpaces[k]);
-        if (p == null || !_insideAll(halfSpaces, p)) continue;
-        points.add(_Point2(right.dot(p), up.dot(p)));
+  final h = _halfSpacesScratch;
+  var pointCount = 0;
+  for (var i = 0; i < _kHalfSpaceCount - 2; i++) {
+    final ia = i * 4;
+    final ax = h[ia];
+    final ay = h[ia + 1];
+    final az = h[ia + 2];
+    final ac = h[ia + 3];
+    for (var j = i + 1; j < _kHalfSpaceCount - 1; j++) {
+      final ib = j * 4;
+      final bx = h[ib];
+      final by = h[ib + 1];
+      final bz = h[ib + 2];
+      final bc = h[ib + 3];
+      final abx = ay * bz - az * by;
+      final aby = az * bx - ax * bz;
+      final abz = ax * by - ay * bx;
+      for (var k = j + 1; k < _kHalfSpaceCount; k++) {
+        final ic = k * 4;
+        final cx = h[ic];
+        final cy = h[ic + 1];
+        final cz = h[ic + 2];
+        final cc = h[ic + 3];
+        final bcx = by * cz - bz * cy;
+        final bcy = bz * cx - bx * cz;
+        final bcz = bx * cy - by * cx;
+        final det = ax * bcx + ay * bcy + az * bcz;
+        if (det.abs() < 1e-9) continue;
+        final cax = cy * az - cz * ay;
+        final cay = cz * ax - cx * az;
+        final caz = cx * ay - cy * ax;
+        final invDet = 1.0 / det;
+        final px = (bcx * -ac + cax * -bc + abx * -cc) * invDet;
+        final py = (bcy * -ac + cay * -bc + aby * -cc) * invDet;
+        final pz = (bcz * -ac + caz * -bc + abz * -cc) * invDet;
+        if (!_insideAllHalfSpaces(px, py, pz)) continue;
+        _pointsXScratch[pointCount] = rx * px + ry * py + rz * pz;
+        _pointsYScratch[pointCount] = upx * px + upy * py + upz * pz;
+        pointCount++;
       }
     }
   }
-  final hull = _convexHull(points);
-  if (hull.length < 3) return null;
+  final hullLen = _convexHullScratch(pointCount);
+  if (hullLen < 3) return null;
 
   final planes = <Plane>[];
   // Receiver faces that point away from the sun still bound the sweep.
   for (var i = 0; i < 6; i++) {
-    final plane = halfSpaces[i];
-    if (plane.normal.dot(travel) < -1e-9) {
-      planes.add(Plane.normalconstant(plane.normal, plane.constant + margin));
+    final base = i * 4;
+    final nx = h[base];
+    final ny = h[base + 1];
+    final nz = h[base + 2];
+    if (nx * tx + ny * ty + nz * tz < -1e-9) {
+      planes.add(
+        Plane.normalconstant(Vector3(nx, ny, nz), h[base + 3] + margin),
+      );
     }
   }
   // The tile's sides in light-plane coordinates. A hull edge lying on one is
   // looser than the light frustum's own side plane, so it is skipped.
-  final minX = (-1.0 - m[12]) / rightScale;
-  final maxX = (1.0 - m[12]) / rightScale;
-  final minY = (-1.0 - m[13]) / upScale;
-  final maxY = (1.0 - m[13]) / upScale;
+  final minX = (-1.0 - m[12]) * invRightScale;
+  final maxX = (1.0 - m[12]) * invRightScale;
+  final minY = (-1.0 - m[13]) * invUpScale;
+  final maxY = (1.0 - m[13]) * invUpScale;
   final sideTolerance = 1e-5 / math.min(rightScale, upScale);
   bool onSide(double a, double b, double side) =>
       (a - side).abs() < sideTolerance && (b - side).abs() < sideTolerance;
   // Silhouette planes run along the light, through each hull edge.
-  for (var i = 0; i < hull.length; i++) {
-    final a = hull[i];
-    final b = hull[(i + 1) % hull.length];
-    if (onSide(a.x, b.x, minX) ||
-        onSide(a.x, b.x, maxX) ||
-        onSide(a.y, b.y, minY) ||
-        onSide(a.y, b.y, maxY)) {
+  for (var i = 0; i < hullLen; i++) {
+    final ai = _hullIndicesScratch[i];
+    final bi = _hullIndicesScratch[(i + 1) % hullLen];
+    final ax = _pointsXScratch[ai];
+    final ay = _pointsYScratch[ai];
+    final bx = _pointsXScratch[bi];
+    final by = _pointsYScratch[bi];
+    if (onSide(ax, bx, minX) ||
+        onSide(ax, bx, maxX) ||
+        onSide(ay, by, minY) ||
+        onSide(ay, by, maxY)) {
       continue;
     }
-    final nx = -(b.y - a.y);
-    final ny = b.x - a.x;
+    final nx = -(by - ay);
+    final ny = bx - ax;
     final length = math.sqrt(nx * nx + ny * ny);
     if (length < 1e-12) continue;
-    final ux = nx / length;
-    final uy = ny / length;
-    final normal = right * ux + up * uy;
-    planes.add(Plane.normalconstant(normal, -(ux * a.x + uy * a.y) + margin));
+    final invLength = 1.0 / length;
+    final ux = nx * invLength;
+    final uy = ny * invLength;
+    planes.add(
+      Plane.normalconstant(
+        Vector3(rx * ux + upx * uy, ry * ux + upy * uy, rz * ux + upz * uy),
+        -(ux * ax + uy * ay) + margin,
+      ),
+    );
   }
   return planes;
 }
 
-Plane _normalized(Plane plane) {
-  final length = plane.normal.length;
-  return Plane.normalconstant(plane.normal / length, plane.constant / length);
+// Fixed scratch storage for [shadowReceiverCullingPlanes]: 10 half-spaces
+// intersect in at most C(10, 3) = 120 vertices.
+const int _kHalfSpaceCount = 10;
+const int _kMaxIntersections = 120;
+final Float64List _halfSpacesScratch = Float64List(_kHalfSpaceCount * 4);
+final Float64List _pointsXScratch = Float64List(_kMaxIntersections);
+final Float64List _pointsYScratch = Float64List(_kMaxIntersections);
+final Int32List _hullIndicesScratch = Int32List(_kMaxIntersections * 2);
+
+void _storeNormalizedHalfSpace(int index, Plane plane) {
+  final n = plane.normal;
+  final nx = n.x;
+  final ny = n.y;
+  final nz = n.z;
+  final invLen = 1.0 / math.sqrt(nx * nx + ny * ny + nz * nz);
+  final base = index * 4;
+  _halfSpacesScratch[base] = nx * invLen;
+  _halfSpacesScratch[base + 1] = ny * invLen;
+  _halfSpacesScratch[base + 2] = nz * invLen;
+  _halfSpacesScratch[base + 3] = plane.constant * invLen;
 }
 
-Vector3? _intersect(Plane a, Plane b, Plane c) {
-  final bc = b.normal.cross(c.normal);
-  final det = a.normal.dot(bc);
-  if (det.abs() < 1e-9) return null;
-  final ca = c.normal.cross(a.normal);
-  final ab = a.normal.cross(b.normal);
-  return (bc * -a.constant + ca * -b.constant + ab * -c.constant) / det;
+void _storeHalfSpace(int index, double nx, double ny, double nz, double c) {
+  final base = index * 4;
+  _halfSpacesScratch[base] = nx;
+  _halfSpacesScratch[base + 1] = ny;
+  _halfSpacesScratch[base + 2] = nz;
+  _halfSpacesScratch[base + 3] = c;
 }
 
 // Tolerant, so roundoff never drops a real vertex (which would shrink the
 // hull); a stray near-vertex only enlarges it.
-bool _insideAll(List<Plane> planes, Vector3 p) {
+bool _insideAllHalfSpaces(double px, double py, double pz) {
   final tolerance =
-      1e-6 * math.max(1.0, math.max(p.x.abs(), math.max(p.y.abs(), p.z.abs())));
-  for (final plane in planes) {
-    if (plane.normal.dot(p) + plane.constant < -tolerance) return false;
+      1e-6 * math.max(1.0, math.max(px.abs(), math.max(py.abs(), pz.abs())));
+  final h = _halfSpacesScratch;
+  for (var base = 0; base < _kHalfSpaceCount * 4; base += 4) {
+    if (h[base] * px + h[base + 1] * py + h[base + 2] * pz + h[base + 3] <
+        -tolerance) {
+      return false;
+    }
   }
   return true;
 }
 
-class _Point2 {
-  _Point2(this.x, this.y);
-  final double x;
-  final double y;
+double _crossIdx(int oi, int ai, int bi) {
+  final ox = _pointsXScratch[oi];
+  final oy = _pointsYScratch[oi];
+  return (_pointsXScratch[ai] - ox) * (_pointsYScratch[bi] - oy) -
+      (_pointsYScratch[ai] - oy) * (_pointsXScratch[bi] - ox);
 }
 
-double _cross(_Point2 o, _Point2 a, _Point2 b) =>
-    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+/// Counter-clockwise convex hull (monotone chain) over the first [pointCount]
+/// entries of [_pointsXScratch]/[_pointsYScratch], writing hull vertex indices
+/// into [_hullIndicesScratch] and returning the hull length.
+int _convexHullScratch(int pointCount) {
+  if (pointCount < 3) return pointCount;
+  // Insertion sort in place by (x, y); clipped frustum prisms yield ~8-24
+  // vertices, so this stays fast with zero allocations or comparator closures.
+  for (var i = 1; i < pointCount; i++) {
+    final x = _pointsXScratch[i];
+    final y = _pointsYScratch[i];
+    var j = i - 1;
+    while (j >= 0 &&
+        (_pointsXScratch[j] > x ||
+            (_pointsXScratch[j] == x && _pointsYScratch[j] > y))) {
+      _pointsXScratch[j + 1] = _pointsXScratch[j];
+      _pointsYScratch[j + 1] = _pointsYScratch[j];
+      j--;
+    }
+    _pointsXScratch[j + 1] = x;
+    _pointsYScratch[j + 1] = y;
+  }
 
-/// Counter-clockwise convex hull (monotone chain).
-List<_Point2> _convexHull(List<_Point2> points) {
-  if (points.length < 3) return points;
-  points.sort((a, b) => a.x != b.x ? a.x.compareTo(b.x) : a.y.compareTo(b.y));
-  final hull = <_Point2>[];
-  for (final p in points) {
-    while (hull.length >= 2 &&
-        _cross(hull[hull.length - 2], hull.last, p) <= 0) {
-      hull.removeLast();
+  final hull = _hullIndicesScratch;
+  var hullLen = 0;
+  for (var i = 0; i < pointCount; i++) {
+    while (hullLen >= 2 &&
+        _crossIdx(hull[hullLen - 2], hull[hullLen - 1], i) <= 0) {
+      hullLen--;
     }
-    hull.add(p);
+    hull[hullLen++] = i;
   }
-  final lowerLength = hull.length + 1;
-  for (var i = points.length - 2; i >= 0; i--) {
-    final p = points[i];
-    while (hull.length >= lowerLength &&
-        _cross(hull[hull.length - 2], hull.last, p) <= 0) {
-      hull.removeLast();
+  final lowerLength = hullLen + 1;
+  for (var i = pointCount - 2; i >= 0; i--) {
+    while (hullLen >= lowerLength &&
+        _crossIdx(hull[hullLen - 2], hull[hullLen - 1], i) <= 0) {
+      hullLen--;
     }
-    hull.add(p);
+    hull[hullLen++] = i;
   }
-  hull.removeLast();
-  return hull;
+  return hullLen - 1;
 }
