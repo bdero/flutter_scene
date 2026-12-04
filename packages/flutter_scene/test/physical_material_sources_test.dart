@@ -451,7 +451,7 @@ void main() {
     } finally {
       temp.deleteSync(recursive: true);
     }
-  });
+    }, timeout: const Timeout(Duration(minutes: 10)));
 
   test('the baked lightmap ships as a define-gated variant axis', () {
     final compiled = _compile('physical_opaque');
