@@ -32,6 +32,7 @@ import 'example_cloth.dart';
 import 'example_configurator.dart';
 import 'example_dice_shadows.dart';
 import 'example_dicom.dart';
+import 'example_fur_strands.dart';
 import 'example_kit.dart';
 import 'example_lights.dart';
 import 'example_spot_shadow.dart';
@@ -294,6 +295,7 @@ class _MyAppState extends State<MyApp> {
       'Planar Mirror': (context) => const ExamplePlanarMirror(),
       'Spot Shadow': (context) => const ExampleSpotShadow(),
       'Cloth': (context) => const ExampleCloth(),
+      'Fur Strands': (context) => const ExampleFurStrands(),
       'Gameplay Kit': (context) => const ExampleKit(),
       'Particles': (context) => const ExampleParticles(),
       'Explosions': (context) => const ExampleExplosion(),

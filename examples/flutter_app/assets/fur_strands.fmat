@@ -1,0 +1,24 @@
+material {
+  name: "FurStrands",
+  shading_model: physical,
+  culling: none,
+  alpha_to_coverage: true,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    // The U coordinate runs across the ribbon, V runs from root to tip.
+    vec2 fiber = GetUV0();
+    float center = 1.0 - abs(2.0 * fiber.x - 1.0);
+    float coverage = smoothstep(0.0, 0.38, center) *
+                     (1.0 - smoothstep(0.73, 1.0, fiber.y));
+    float rootShade = mix(0.49, 1.0, smoothstep(0.03, 0.74, fiber.y));
+
+    vec3 pigment = GetVertexColor().rgb;
+    material.base_color = vec4(pigment * rootShade, coverage);
+    material.roughness = 0.72;
+    material.anisotropy = 0.68;
+    material.anisotropy_direction = vec2(0.0, 1.0);
+    PrepareMaterial(material);
+  }
+}
