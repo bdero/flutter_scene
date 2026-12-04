@@ -19,6 +19,7 @@ dependencies:
   scene_core: 0.24.4
   flutter_scene_core: 0.24.4
   collection: ^1.18.0
+  crypto: ^3.0.0
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
