@@ -129,18 +129,25 @@ MeshGeometry _buildFur() {
   for (var strand = 0; strand < strandCount; strand++) {
     // A jittered Fibonacci sphere distributes roots evenly without rows.
     final y = 1 - 2 * (strand + random.nextDouble()) / strandCount;
-    final azimuth = strand * goldenAngle + (random.nextDouble() - 0.5) * 0.014;
+    final azimuth = strand * goldenAngle;
     final radius = math.sqrt(1 - y * y);
     final normal = vm.Vector3(
       radius * math.cos(azimuth),
       y,
       radius * math.sin(azimuth),
     );
+    final around = vm.Vector3(-math.sin(azimuth), 0, math.cos(azimuth));
+    final along = normal.cross(around);
+    normal
+      ..addScaled(around, (random.nextDouble() - 0.5) * 0.049)
+      ..addScaled(along, (random.nextDouble() - 0.5) * 0.049)
+      ..normalize();
     final comb = combAxis - normal * normal.dot(combAxis);
     final across = normal.cross(comb)..normalize();
-    final drift = across * ((random.nextDouble() - 0.5) * 0.36);
-    final lean = comb + drift;
-    final length = 0.085 + 0.085 * random.nextDouble();
+    final drift = across * ((random.nextDouble() - 0.5) * 0.78);
+    final lean = comb * (0.7 + 0.6 * random.nextDouble()) + drift;
+    final lengthSample = random.nextDouble();
+    final length = 0.065 + 0.12 * lengthSample * lengthSample;
     final halfWidth = 0.002 + 0.0015 * random.nextDouble();
     final tint = 0.74 + 0.32 * random.nextDouble();
     final base = vertex;
