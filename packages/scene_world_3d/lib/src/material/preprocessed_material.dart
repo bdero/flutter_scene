@@ -506,7 +506,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   /// into the shared `FragInfo` scratch, then lets [adjustEngineLighting]
   /// apply per-material overrides before the caller emplaces it.
   void _packEngineFragInfo(Lighting lighting, EnvironmentMap env) {
-    final fragInfo = _fragInfoScratch..fillRange(0, _fragInfoScratch.length, 0);
+    final fragInfo = _fragInfoScratch;
     EngineLightingUniforms.packInto(
       fragInfo,
       lighting,

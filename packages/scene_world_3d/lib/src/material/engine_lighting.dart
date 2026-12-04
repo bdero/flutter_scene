@@ -53,8 +53,9 @@ class EngineLightingUniforms {
   static const defaultSpecularAaThreshold = 1.0;
 
   /// Writes the engine lighting / IBL / shadow fields of `FragInfo` into
-  /// [fragInfo] from [lighting] and [env]. Leaves the material-specific fields
-  /// (color, factors, alpha mode) untouched for the caller to fill.
+  /// [fragInfo] from [lighting] and [env], overwriting all [fragInfoFloatCount]
+  /// slots from a pre-zeroed per-[Lighting] template so material-specific slots
+  /// start zeroed for the caller to fill afterward.
   ///
   /// [nodeChannelMask] is the drawing item's `Node.lightChannelMask`. When it
   /// misses the directional light's own channels the light is packed away for
@@ -69,29 +70,32 @@ class EngineLightingUniforms {
     double modelScaleY = 1.0,
     double modelScaleZ = 1.0,
   }) {
-    // Default to fully drawn; a material with an active LOD cross-fade
-    // overwrites this. Without it the zero-initialized slot would discard
-    // every fragment.
-    fragInfo[fadeIndex] = 1.0;
     // A node outside the light's channels gets no direct sun and no cast
     // shadow; the image-based ambient is untouched, so the shadow-ambient
-    // control is cleared with it below.
+    // control is cleared with it in the no-sun template.
     final scene = lighting.directionalLight;
-    final light = scene != null && (scene.channelMask & nodeChannelMask) != 0
-        ? scene
-        : null;
-    final cascades = lighting.shadowMap == null
-        ? const <ShadowCascade>[]
-        : lighting.cascades;
+    final includeSun =
+        scene != null && (scene.channelMask & nodeChannelMask) != 0;
+    final template = includeSun
+        ? (lighting.fragInfoTemplateWithSun ??= _buildTemplate(lighting, scene))
+        : (lighting.fragInfoTemplateNoSun ??= _buildTemplate(lighting, null));
+    fragInfo.setAll(0, template);
 
-    // diffuse_sh0..6 at [8..35] are now unused: the shader samples the
-    // sh_coefficients texture (bound in bindEngineTextures) instead, so the
-    // GPU-computed coefficients of a baked sky need no read-back. Left zero.
+    // Volatile mid-pass scene-color gates (mutated in ScenePass between
+    // screen-reading translucent batches). The template already zeroes
+    // [34..35] when no filtered scene color is bound.
+    fragInfo[16] = lighting.opaqueSceneColor != null ? 1.0 : 0.0;
+    final filtered = lighting.filteredSceneColor;
+    fragInfo[32] = filtered != null ? 1.0 : 0.0;
+    fragInfo[33] = lighting.transmissionFilterBandCount.toDouble();
+    if (filtered != null) {
+      fragInfo[34] = filtered.width > 0 ? 1.0 / filtered.width : 0.0;
+      fragInfo[35] = filtered.height > 0 ? 1.0 / filtered.height : 0.0;
+    }
 
     // probe_box [36..39] and probe_extents [40..43] (the retired sh7/sh8
-    // rows): the primary environment's parallax box proxy, when it carries
-    // one. Written unconditionally since the scratch list is shared across
-    // draws with different environments.
+    // rows): the draw's environment parallax box proxy, when it carries one.
+    // The template already zeroes [36..43] for the common no-parallax case.
     final parallaxCenter = env.parallaxBoxCenter;
     final parallaxExtents = env.parallaxBoxHalfExtents;
     if (parallaxCenter != null && parallaxExtents != null) {
@@ -102,16 +106,36 @@ class EngineLightingUniforms {
       fragInfo[40] = parallaxExtents.x;
       fragInfo[41] = parallaxExtents.y;
       fragInfo[42] = parallaxExtents.z;
-    } else {
-      fragInfo[36] = 0.0;
-      fragInfo[37] = 0.0;
-      fragInfo[38] = 0.0;
-      fragInfo[39] = 0.0;
-      fragInfo[40] = 0.0;
-      fragInfo[41] = 0.0;
-      fragInfo[42] = 0.0;
     }
-    fragInfo[43] = 0.0;
+
+    // model_scale at [168..170]: the draw's model scale, set by the encoder
+    // on the material before bind (replaces the old v_model_scale varying).
+    fragInfo[168] = modelScaleX;
+    fragInfo[169] = modelScaleY;
+    fragInfo[170] = modelScaleZ;
+  }
+
+  /// Builds the pre-zeroed frame/view-constant `FragInfo` template for
+  /// [lighting] and optional primary directional [light].
+  static Float32List _buildTemplate(
+    Lighting lighting,
+    DirectionalLight? light,
+  ) {
+    final fragInfo = Float32List(fragInfoFloatCount);
+    // Default to fully drawn; a material with an active LOD cross-fade
+    // overwrites this. Without it the zero-initialized slot would discard
+    // every fragment.
+    fragInfo[fadeIndex] = 1.0;
+    final cascades = lighting.shadowMap == null
+        ? const <ShadowCascade>[]
+        : lighting.cascades;
+
+    // diffuse_sh0..6 at [8..35] are now unused: the shader samples the
+    // sh_coefficients texture (bound in bindEngineTextures) instead, so the
+    // GPU-computed coefficients of a baked sky need no read-back. Left zero.
+
+    // probe_box [36..39] and probe_extents [40..43] are patched per draw in
+    // packInto; left zero in the template.
 
     // directional_light_direction [44..47], directional_light_color [48..51].
     if (light != null) {
@@ -193,11 +217,7 @@ class EngineLightingUniforms {
     fragInfo[165] = lighting.ssaoMultiBounce.clamp(0.0, 1.0);
     fragInfo[166] = lighting.ssaoBentNormals ? 1.0 : 0.0;
     fragInfo[167] = lighting.ssaoContactShadows ? 1.0 : 0.0;
-    // model_scale at [168..170]: the draw's model scale, set by the encoder
-    // on the material before bind (replaces the old v_model_scale varying).
-    fragInfo[168] = modelScaleX;
-    fragInfo[169] = modelScaleY;
-    fragInfo[170] = modelScaleZ;
+    // model_scale at [168..170] is patched per draw in packInto.
     // dielectric_f0 at [172..174]: the standard shader path's dielectric
     // reflectance, the plain 0.04 unless the material overwrites it.
     fragInfo[dielectricF0Index] = defaultDielectricF0;
@@ -305,12 +325,8 @@ class EngineLightingUniforms {
     fragInfo[13] = cascadeExtent?.x ?? 0.0;
     fragInfo[14] = cascadeExtent?.y ?? 0.0;
     fragInfo[15] = (atlas?.cascadeColumns ?? 0).toDouble();
-    // scene_inputs [16..19] (more of the unused SH region): gates for the
-    // material scene-input samplers (bound only into materials that declare
-    // engine_inputs) and the engine time. The accumulated snapshot exists only
-    // while a screen-reading translucent batch encodes, so earlier draws read
-    // 0 for x.
-    fragInfo[16] = lighting.opaqueSceneColor != null ? 1.0 : 0.0;
+    // scene_inputs [16..19]: [16] (opaqueSceneColor) is mutated mid-pass and
+    // patched per draw in packInto.
     fragInfo[17] = lighting.sceneDepthLinear != null ? 1.0 : 0.0;
     fragInfo[18] = lighting.time;
     // scene_inputs.w / camera_forward.w: the projection's view-space extent
@@ -343,15 +359,9 @@ class EngineLightingUniforms {
       fragInfo[29] = up.y;
       fragInfo[30] = up.z;
     }
-    // transmission_info [32..35]: the filtered scene-color atlas is packed
-    // into unused SH storage so the shared uniform block does not grow.
-    final filtered = lighting.filteredSceneColor;
-    fragInfo[32] = filtered != null ? 1.0 : 0.0;
-    fragInfo[33] = lighting.transmissionFilterBandCount.toDouble();
-    if (filtered != null) {
-      fragInfo[34] = filtered.width > 0 ? 1.0 / filtered.width : 0.0;
-      fragInfo[35] = filtered.height > 0 ? 1.0 / filtered.height : 0.0;
-    }
+    // transmission_info [32..35] is mutated mid-pass and patched per draw in
+    // packInto; left zero in the template.
+    return fragInfo;
   }
 
   /// Binds the `ViewInfo` block `material_varyings.glsl` declares for

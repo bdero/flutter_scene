@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
@@ -1795,4 +1796,15 @@ class Lighting {
   /// [Material.supportsTextGlyphs]). Set only around those calls.
   @internal
   bool drawsTextGlyphs = false;
+
+  /// Cached frame-constant `FragInfo` templates built lazily by
+  /// `EngineLightingUniforms.packInto` (with and without the primary
+  /// directional light). Assumes referenced light and field objects are not
+  /// mutated while this [Lighting] instance is reused within a pass.
+  @internal
+  Float32List? fragInfoTemplateWithSun;
+
+  /// See [fragInfoTemplateWithSun].
+  @internal
+  Float32List? fragInfoTemplateNoSun;
 }
