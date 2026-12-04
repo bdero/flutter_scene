@@ -205,12 +205,13 @@ class CoatSurface {
             sample.position -
             n * 0.0015 +
             n * (length * height * (1.0 - height * 0.32)) +
-            comb * (length * h2) +
+            comb * (length * h2 * .64) +
             convergence * (h2 * tuft.clump) +
             across * (length * h2 * lateralCurl);
         final tangent =
             (n * (length * (1 - 0.64 * height)) +
-                    (comb * length + convergence * tuft.clump) * (2 * height) +
+                    (comb * (length * .64) + convergence * tuft.clump) *
+                        (2 * height) +
                     across *
                         (length *
                             (2 * height * lateralCurl +

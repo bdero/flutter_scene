@@ -8,6 +8,7 @@ import 'coat_light.dart';
 import 'groom.dart';
 import 'penguin.dart';
 import 'seal.dart';
+import 'shore.dart';
 
 class Cove {
   Cove._(
@@ -24,13 +25,6 @@ class Cove {
         _chickFur,
         detail: .56,
         tint: Vector3(1, 1, 1),
-      ),
-      _moss = Penguin(
-        chickSkin,
-        _undercoat,
-        _chickFur,
-        detail: .37,
-        tint: Vector3(1.11, 1.04, .94),
       ),
       _seal = SealPup(sealGroom, _sealFur) {
     scene
@@ -50,12 +44,16 @@ class Cove {
         shadowDepthBias: .012,
         shadowNormalBias: .034,
       );
-    _buildTerrain();
+    _floes = addShore(
+      scene,
+      _water,
+    ).map((node) => (node: node, rest: node.position)).toList();
+    _addSnow();
+    _addTracks();
     _pip.node.name = 'Pip the penguin';
-    _moss.node.name = 'Moss the penguin';
+    _seal.node.name = 'Nori the seal';
     scene
       ..add(_pip.node)
-      ..add(_moss.node)
       ..add(_seal.node);
     present(0);
   }
@@ -65,7 +63,7 @@ class Cove {
     final chickFur = await loadFmatMaterial('assets/fur_strands.fmat');
     chickFur.parameters.setFloat('use_vertex_pigment', 1);
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
-    sealFur.parameters.setVec3('pigment', Vector3(.72, .62, .53));
+    sealFur.parameters.setVec3('pigment', Vector3(.71, .72, .70));
     final studio = await EnvironmentMap.fromEquirectImageAsset(
       assetPath: 'assets/fur_strands/studio.exr',
     );
@@ -92,14 +90,15 @@ class Cove {
   final Scene scene = Scene();
   final PerspectiveCamera camera = PerspectiveCamera(
     fovRadiansY: .50,
-    fovFar: 42,
+    fovFar: 66,
   );
   final PreprocessedMaterial _chickFur, _undercoat, _sealFur;
   final PreprocessedMaterial _water;
-  final Penguin _pip, _moss;
+  final Penguin _pip;
   final SealPup _seal;
+  late final List<({Node node, Vector3 rest})> _floes;
   double _azimuth = -.08;
-  double _elevation = .365;
+  double _elevation = .40;
 
   void orbit(double dx, double dy) {
     _azimuth = (_azimuth - dx * .006).clamp(-1.0, 1.0);
@@ -108,7 +107,7 @@ class Cove {
 
   void resetCamera() {
     _azimuth = -.08;
-    _elevation = .365;
+    _elevation = .40;
   }
 
   bool coatLighting = true;
@@ -125,63 +124,104 @@ class Cove {
     final t = elapsed % duration;
     final cycle = 2 * math.pi * t / duration;
 
-    final stroll = _pulse(t, 1.20, 2.05) + _pulse(t, 7.30, 2.05);
-    final follow = _pulse(t, 1.67, 1.61) + _pulse(t, 7.53, 1.75);
-    final closer = smooth(1.20, 3.29, t) * (1 - smooth(7.24, 9.45, t));
-    final answer = _pulse(t, 3.32, 2.25);
-    final reply = _pulse(t, 4.12, 1.98);
-    final sealWave = _pulse(t, 5.20, 2.75);
-    final pipX = 1.30 - .31 * closer;
-    final pipZ = .08 - .04 * closer;
-    final mossX = -.25 + .042 * answer;
-    final mossZ = -.44 + .092 * answer;
-    final sealX = -1.53 + .061 * sealWave;
-    const sealZ = .36;
-
+    final returning = t >= 6.05;
+    final from = returning ? _near : _far;
+    final to = returning ? _far : _near;
+    final progress = ((t - (returning ? 6.38 : 1.08)) / 2.45).clamp(0.0, 1.0);
+    final move = smooth(0, 1, progress);
+    final x = from.x * (1 - move) + to.x * move;
+    final z = from.z * (1 - move) + to.z * move;
+    final lifting = progress * 4;
+    final step = math.min(lifting.floor(), 3);
+    final swingU = lifting - step;
+    final lift = math.pow(math.sin(math.pi * swingU), 2).toDouble();
+    final sway = (step.isEven ? 1 : -1) * lift;
+    final startYaw = returning ? -.37 : .17;
+    final stepYaw = returning ? .67 : -.67;
+    final finalYaw = returning ? .17 : -.37;
+    final turnIn = smooth(0, .20, progress);
+    final turnOut = smooth(.78, 1, progress);
+    final yaw =
+        (startYaw + (stepYaw - startYaw) * turnIn) * (1 - turnOut) +
+        finalYaw * turnOut;
+    final terrainY = snowHeight(x, z);
     _pip.node
-      ..position = Vector3(pipX, _heightAt(pipX, pipZ) - .006, pipZ)
-      ..scale = Vector3.all(.88)
-      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), -.06 - .26 * closer);
+      ..position = Vector3(x, terrainY, z)
+      ..scale = Vector3.all(_pipScale)
+      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), yaw);
+    final footPitches = <double>[];
+    final feet = <Vector3>[];
+    for (var foot = 0; foot < 2; foot++) {
+      final last = step - (step % 2 == foot ? 2 : 1);
+      final previous = _contact(from, to, startYaw, finalYaw, last, foot);
+      final isSwinging = step % 2 == foot;
+      final next = _contact(from, to, startYaw, finalYaw, step, foot);
+      final landing = smooth(0, 1, swingU);
+      final world = isSwinging ? mix(previous, next, landing) : previous;
+      world.y =
+          snowHeight(world.x, world.z) +
+          .065 * _pipScale +
+          (isSwinging ? lift * .169 : 0);
+      final local = (world - _pip.node.position) / _pipScale;
+      final c = math.cos(yaw);
+      final s = math.sin(yaw);
+      feet.add(
+        Vector3(c * local.x - s * local.z, local.y, s * local.x + c * local.z),
+      );
+      footPitches.add(isSwinging ? .29 * lift * math.cos(swingU * math.pi) : 0);
+    }
+    final greeting = .99 * _pulse(t, 3.60, 2.16);
     _pip.pose(
       t,
-      offset: .33,
-      steps: stroll,
-      flap: .79 * reply,
-      look: -.24 * closer,
+      gait: sway,
+      swing: lift,
+      flap: greeting,
+      look: -.08 - .29 * greeting,
+      feet: feet,
+      footPitches: footPitches,
     );
 
-    _moss.node
-      ..position = Vector3(mossX, _heightAt(mossX, mossZ) - .006, mossZ)
-      ..scale = Vector3.all(.73)
-      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .13 + .22 * closer);
-    _moss.pose(
-      t,
-      offset: 2.16,
-      steps: .62 * follow + .1 * answer,
-      flap: answer,
-      look: .13 * closer,
-    );
-
+    const sealX = -1.50;
+    const sealZ = -.65;
+    final wave = _pulse(t, 4.77, 2.30);
     _seal.node
-      ..position = Vector3(sealX, _heightAt(sealX, sealZ) - .024, sealZ)
-      ..rotation = Quaternion.axisAngle(
-        Vector3(0, 1, 0),
-        .88 + .058 * sealWave,
-      );
-    _seal.pose(cycle, sealWave, -.48 + .17 * _pulse(t, 2.32, 5.48));
+      ..position = Vector3(sealX, snowHeight(sealX, sealZ) - .055, sealZ)
+      ..scale = Vector3.all(.88)
+      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .35);
+    _seal.pose(cycle, wave, .10 + .14 * greeting);
+    _animateSnow(t);
+    for (final (i, floe) in _floes.indexed) {
+      final drift = cycle + i * 1.73;
+      final rock = math.sin(2 * cycle + i * .48);
+      floe.node
+        ..position =
+            floe.rest +
+            Vector3(.052 * math.sin(drift), .032 * rock, .040 * math.cos(drift))
+        ..rotation =
+            Quaternion.axisAngle(
+              Vector3(0, 1, 0),
+              i * .88 + .19 * math.sin(drift),
+            ) *
+            Quaternion.axisAngle(Vector3(1, 0, 0), .12 * rock);
+    }
+    for (final (step, track) in _tracks.indexed) {
+      track.visible = t >= 1.08 + (step + 1) * 2.45 / 4;
+    }
 
-    _water.parameters.setFloat('phase', cycle);
+    _water.parameters
+      ..setFloat('phase', cycle)
+      ..setFloat('ripple_strength', .42 + .52 * wave);
     final azimuth = _azimuth + (cameraMotion ? .10 * math.sin(cycle - .5) : 0);
     final distance =
-        (penguinCloseUp ? 5.27 : 10.35) *
-        math.max(1.0, (penguinCloseUp ? 1.22 : 1.30) / aspect);
+        (penguinCloseUp ? 4.61 : 10.35) *
+        math.max(1.0, (penguinCloseUp ? .85 : 1.30) / aspect);
     final elevation = penguinCloseUp
-        ? math.max(.15, _elevation - .145)
+        ? math.max(.20, _elevation - .17)
         : _elevation;
     final horizontal = distance * math.cos(elevation);
     final target = penguinCloseUp
-        ? Vector3((pipX + mossX) * .5, 1.14, -.04)
-        : Vector3(0, .35, 0);
+        ? Vector3(x, 1.16, z + .18)
+        : Vector3(0, .70, -.19);
     camera
       ..target = target
       ..position =
@@ -206,205 +246,91 @@ class Cove {
     _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
   }
 
-  static double _edge(double angle) =>
-      1 + .055 * math.sin(3 * angle + .45) + .032 * math.sin(5 * angle - .9);
+  static const _pipScale = .91;
+  static final _far = Vector3(1.48, 0, -.99);
+  static final _near = Vector3(.35, 0, -1.03);
 
-  static double _cap(double y, double x, double z) {
-    final crest = y < 0 ? y : math.pow(y, .49).toDouble();
-    return -.105 +
-        .32 * crest +
-        math.sin(x * 13 + z * 7) *
-            math.cos(z * 12) *
-            .019 *
-            smooth(.05, .94, y);
+  // The anchor is an absolute contact in the cove. During the stance part
+  // of a step it stays fixed even as the root travels and turns.
+  static Vector3 _contact(
+    Vector3 from,
+    Vector3 to,
+    double startYaw,
+    double endYaw,
+    int step,
+    int foot,
+  ) {
+    final t = step < 0
+        ? 0.0
+        : step >= 2
+        ? 1.0
+        : (step + 1.26) / 4;
+    final point = mix(from, to, smooth(0, 1, t));
+    final yaw = startYaw * (1 - t) + endYaw * t;
+    final side = (foot == 0 ? -.228 : .228) * _pipScale;
+    const forward = .103 * _pipScale;
+    point.x += math.cos(yaw) * side + math.sin(yaw) * forward;
+    point.z += -math.sin(yaw) * side + math.cos(yaw) * forward;
+    return point;
   }
 
-  static double _heightAt(double x, double z) {
-    final u = x / 3.09;
-    final v = (z + .54) / 1.69;
-    final edge = _edge(math.atan2(v, u));
-    final nx = u / edge;
-    final nz = v / edge;
-    return _cap(math.sqrt(math.max(0, 1 - nx * nx - nz * nz)), nx, nz);
-  }
+  final _tracks = <Node>[];
 
-  void _buildTerrain() {
-    final terrain = _material(Vector3.all(1), .87);
-    void surface(String name, Geometry geometry, Material material) {
-      scene.add(
-        Node(name: name, mesh: Mesh(geometry, material))
-          ..shadowCastingMode = ShadowCastingMode.off,
-      );
-    }
-
-    surface(
-      'Layered sea ice',
-      ellipsoid(
-        steps: 112,
-        bands: 47,
-        point: (d) {
-          final edge = _edge(math.atan2(d.z, d.x) - .4);
-          return Vector3(
-            d.x * 3.41 * edge,
-            -.398 + .32 * d.y,
-            d.z * 2.30 * edge,
-          );
-        },
-        normal: (d) => Vector3(d.x / 3.41, d.y / .32, d.z / 2.30).normalized(),
-        pigment: (d) {
-          final seam = math.sin(42 * d.y + math.sin(8 * d.z) + 1.6 * d.x);
-          final frost = smooth(-.51, .38, d.y);
-          return mix(Vector3(.065, .23, .31), Vector3(.26, .57, .65), frost) *
-              (1 + .12 * seam);
-        },
-      ),
-      terrain,
-    );
-    surface(
-      'Tidal water',
-      ellipsoid(
-        steps: 104,
-        bands: 44,
-        point: (d) {
-          final edge = _edge(math.atan2(d.z, d.x) - .4);
-          return Vector3(
-            d.x * 3.34 * edge,
-            -.224 + d.y * .162,
-            d.z * 2.23 * edge,
-          );
-        },
-        normal: (d) => Vector3(d.x / 3.34, d.y / .33, d.z / 2.23).normalized(),
-        pigment: (d) => Vector3.all(1),
-      ),
-      _water,
-    );
-    surface(
-      'Snow bank',
-      ellipsoid(
-        steps: 116,
-        bands: 62,
-        point: (d) {
-          final edge = _edge(math.atan2(d.z, d.x));
-          return Vector3(
-            3.09 * edge * d.x,
-            _cap(d.y, d.x, d.z),
-            -.54 + 1.69 * edge * d.z,
-          );
-        },
-        normal: (d) => Vector3(d.x / 3.09, d.y / .38, d.z / 1.69).normalized(),
-        pigment: (d) {
-          final detail =
-              math.sin(37 * d.x + 9 * d.z) * math.cos(33 * d.z - 10 * d.y);
-          final shade =
-              .94 + .041 * detail + .024 * math.cos(11 * d.x + 7 * d.z);
-          final snow = Vector3(.82, .91, .94) * shade;
-          return mix(Vector3(.23, .52, .64), snow, smooth(.05, .42, d.y));
-        },
-      ),
-      terrain,
-    );
-
-    final snow = _material(Vector3(.72, .85, .90), .98);
-    final sideSnow = _material(Vector3(.58, .77, .83), .96);
-    final ice = _material(Vector3(.27, .59, .67), .72);
-    final slate = _material(Vector3(.24, .40, .46), .91);
-    final print = _material(Vector3(.59, .73, .80), .98);
-
-    for (final (x, z, width, tall) in const [
-      (2.43, -.91, .49, .24),
-      (2.02, -1.35, .50, .33),
-      (1.66, -1.68, .39, .21),
-      (2.54, -.37, .30, .14),
-      (-2.32, -1.12, .56, .26),
-      (-1.92, -1.56, .40, .20),
-      (-2.62, -.54, .29, .16),
-      (.45, -1.77, .43, .14),
-    ]) {
-      _place(
-        snow,
-        x,
-        _heightAt(x, z) - .038,
-        z,
-        Vector3(width, tall, width * .73),
-      );
-    }
-    for (final (x, z, width, tall) in const [
-      (-2.19, -.53, .27, .14),
-      (-2.37, -.46, .22, .095),
-      (2.11, -.96, .24, .21),
-      (2.28, -.84, .17, .082),
-      (-2.02, .38, .13, .065),
-      (1.83, .83, .18, .076),
-    ]) {
-      final rock = _place(
-        slate,
-        x,
-        _heightAt(x, z) - tall * .15,
-        z,
-        Vector3(width, tall, width * .62),
-      );
-      rock.rotation = Quaternion.axisAngle(
-        Vector3(.44, .80, .38),
-        .43 + x * .2,
-      );
-      _place(
-        sideSnow,
-        x + width * .04,
-        _heightAt(x, z) + tall * .59,
-        z - .02,
-        Vector3(width * .86, tall * .40, width * .52),
-      );
-    }
-
-    for (final (x, z, w) in const [
-      (2.02, 1.13, .32),
-      (1.73, 1.43, .16),
-      (.92, 1.69, .25),
-      (-.39, 1.89, .22),
-      (-1.64, 1.44, .38),
-      (-2.18, 1.10, .22),
-    ]) {
-      final floe = _place(ice, x, -.096, z, Vector3(w, .055, w * .71));
-      floe.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), x * .57);
-      _place(
-        sideSnow,
-        x - .012,
-        -.063,
-        z + .025,
-        Vector3(w * .86, .034, w * .60),
-      );
-    }
-
-    for (var index = 0; index < 6; index++) {
-      final side = index.isEven ? 1.0 : -1.0;
-      final x = .42 + side * .075 - index * .078;
-      final z = .98 - index * .203;
-      final y = _heightAt(x, z);
-      final track = _place(print, x, y + .002, z, Vector3(.042, .006, .072));
-      track.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .21 - .24);
-      for (var toe = -1; toe <= 1; toe++) {
-        final px = x + toe * .028;
-        final pz = z + .059 - toe.abs() * .004;
-        _place(
-          print,
-          px,
-          _heightAt(px, pz) + .001,
-          pz,
-          Vector3(.015, .005, .029),
+  void _addTracks() {
+    final material = PhysicallyBasedMaterial()
+      ..baseColorFactor = Vector4(.58, .69, .77, 1)
+      ..metallicFactor = 0
+      ..roughnessFactor = 1;
+    final mark = SphereGeometry(radius: 1, segments: 14, rings: 8);
+    for (var step = 0; step < 4; step++) {
+      final anchor = _contact(_far, _near, .17, -.37, step, step % 2);
+      final track = Node(name: 'Penguin track', mesh: Mesh(mark, material))
+        ..position = Vector3(
+          anchor.x,
+          snowHeight(anchor.x, anchor.z + .08),
+          anchor.z + .08,
+        )
+        ..scale = Vector3(.089, .006, .126)
+        ..shadowCastingMode = ShadowCastingMode.off
+        ..rotation = Quaternion.axisAngle(
+          Vector3(0, 1, 0),
+          step.isEven ? -.24 : .13,
         );
-      }
+      scene.add(track);
+      _tracks.add(track);
     }
   }
 
-  final _pebble = SphereGeometry(radius: 1, segments: 22, rings: 14);
+  final _flakes = <({Node node, double x, double y, double z, int speed})>[];
 
-  Node _place(Material material, double x, double y, double z, Vector3 size) {
-    final node = Node(mesh: Mesh(_pebble, material))
-      ..position = Vector3(x, y, z)
-      ..scale = size
-      ..shadowCastingMode = ShadowCastingMode.off;
-    scene.add(node);
-    return node;
+  void _addSnow() {
+    final random = math.Random(318);
+    final crystal = SphereGeometry(radius: 1, segments: 7, rings: 5);
+    final material = UnlitMaterial()
+      ..baseColorFactor = Vector4(.89, .93, .97, 1);
+    for (var index = 0; index < 68; index++) {
+      final size = .006 + random.nextDouble() * .012;
+      final flake = Node(name: 'Snowflake', mesh: Mesh(crystal, material))
+        ..shadowCastingMode = ShadowCastingMode.off
+        ..scale = Vector3(size, size * 1.08, size);
+      scene.add(flake);
+      _flakes.add((
+        node: flake,
+        x: random.nextDouble() * 9.0 - 4.5,
+        y: random.nextDouble() * 4.4,
+        z: random.nextDouble() * 5.6 - 3.1,
+        speed: index.isEven ? 1 : 2,
+      ));
+    }
+  }
+
+  void _animateSnow(double time) {
+    final phase = time / duration;
+    for (final flake in _flakes) {
+      final y = (flake.y - phase * 4.4 * flake.speed) % 4.4;
+      final sway = .26 * math.sin(phase * 2 * math.pi + flake.y * 1.8);
+      flake.node.position = Vector3(flake.x + sway, y - .74, flake.z);
+    }
   }
 
   void dispose() => scene.dispose();
@@ -415,8 +341,3 @@ double _pulse(double time, double start, double length) {
   final s = math.sin(math.pi * phase);
   return s * s;
 }
-
-PhysicallyBasedMaterial _material(Vector3 color, double roughness) =>
-    PhysicallyBasedMaterial()
-      ..baseColorFactor = Vector4(color.x, color.y, color.z, 1)
-      ..roughnessFactor = roughness;

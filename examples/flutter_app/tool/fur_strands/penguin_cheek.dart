@@ -24,7 +24,7 @@ Future<void> main() async {
   final strands = await loadFmatMaterial('assets/fur_strands.fmat');
   configureCoatLight(skin: skin, undercoat: undercoat, strands: strands);
 
-  final target = Vector3(.35, 1.57, .41);
+  final target = Vector3(.35, 1.24, .45);
   final viewAxis = Vector3(.78, .12, .64).normalized();
   final eye = target + viewAxis * 4;
   final camera = OrthographicCamera(

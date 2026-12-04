@@ -6,31 +6,31 @@ import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 /// A seal pup with the Alembic fixture fitted to its head and body.
 class SealPup {
   SealPup(this._strands, this._furMaterial) {
-    final skin = _material(Vector3(.51, .42, .355), .82);
-    final undercoat = _material(Vector3(.61, .512, .432), .86);
-    final cream = _material(Vector3(.79, .69, .58), .87);
-    final eye = _material(Vector3(.025, .016, .016), .24);
-    final nose = _material(Vector3(.083, .042, .038), .41);
-    final mouth = _material(Vector3(.21, .126, .11), .93);
-    final whisker = _material(Vector3(.56, .47, .39), .84);
+    final skin = _material(Vector3(.47, .54, .60), .82);
+    final undercoat = _material(Vector3(.66, .72, .76), .86);
+    final cream = _material(Vector3(.87, .85, .79), .87);
+    final eye = _material(Vector3(.041, .030, .026), .32);
+    final nose = _material(Vector3(.08, .045, .052), .41);
+    final mouth = _material(Vector3(.25, .138, .144), .93);
+    final whisker = _material(Vector3(.72, .65, .60), .84);
     final sparkle = UnlitMaterial()
       ..baseColorFactor = Vector4(.88, .92, .96, 1);
 
     node
       ..add(_body)
       ..add(_head);
-    _coat(_body, Vector3(0, .40, -.25), Vector3(.57, .41, .88), undercoat);
-    _coat(_head, Vector3.zero(), Vector3(.44, .413, .41), undercoat);
+    _coat(_body, Vector3(0, .35, -.27), Vector3(.62, .35, .89), undercoat);
+    _coat(_head, Vector3.zero(), Vector3(.535, .429, .449), undercoat);
 
     for (final side in const [-1.0, 1.0]) {
-      final flipper = Node()..position = Vector3(.35 * side, .18, .24);
+      final flipper = Node()..position = Vector3(.27 * side, .219, .20);
       _body.add(flipper);
       _foreflippers.add(flipper);
       _oval(
         flipper,
         skin,
-        Vector3(.077 * side, -.070, .12),
-        Vector3(.23, .078, .245),
+        Vector3(.067 * side, -.058, .139),
+        Vector3(.205, .082, .247),
       );
       final tail = _oval(
         _body,
@@ -41,49 +41,49 @@ class SealPup {
       tail.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .60);
 
       final socket = Node()
-        ..position = Vector3(side * .228, .065, .347)
-        ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .51);
+        ..position = Vector3(side * .207, .042, .393)
+        ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .31);
       _head.add(socket);
       _eyes.add(socket);
-      _oval(socket, eye, Vector3.zero(), Vector3(.088, .094, .046));
+      _oval(socket, eye, Vector3.zero(), Vector3(.100, .108, .053));
       _oval(
         socket,
         sparkle,
-        Vector3(-.023, .027, .043),
-        Vector3(.017, .017, .006),
+        Vector3(-.030, .032, .046),
+        Vector3(.018, .020, .004),
       ).shadowCastingMode = ShadowCastingMode.off;
       _oval(
         socket,
         sparkle,
-        Vector3(.031, -.028, .039),
+        Vector3(.035, -.032, .046),
         Vector3(.006, .006, .004),
       ).shadowCastingMode = ShadowCastingMode.off;
 
       _oval(
         _head,
         cream,
-        Vector3(.096 * side, -.112, .328),
-        Vector3(.174, .105, .112),
+        Vector3(.094 * side, -.116, .406),
+        Vector3(.163, .100, .102),
       );
       _line(_head, mouth, [
-        Vector3(0, -.161, .426),
-        Vector3(.055 * side, -.184, .427),
-        Vector3(.111 * side, -.181, .418),
-      ], .006);
+        Vector3(0, -.163, .506),
+        Vector3(.055 * side, -.185, .497),
+        Vector3(.111 * side, -.173, .482),
+      ], .0065);
       for (var index = 0; index < 3; index++) {
         final dy = index * .026;
         _line(_head, whisker, [
-          Vector3(.173 * side, -.104 - dy, .437 - dy * .4),
-          Vector3(.275 * side, -.102 - dy * 1.5, .427 - dy * .5),
-          Vector3((.358 - dy * .46) * side, -.109 - dy * 2.0, .396),
+          Vector3(.173 * side, -.104 - dy, .502 - dy * .4),
+          Vector3(.275 * side, -.102 - dy * 1.5, .478 - dy * .5),
+          Vector3((.358 - dy * .46) * side, -.109 - dy * 2.0, .428),
         ], .0038 - index * .0005);
       }
     }
-    _oval(_head, nose, Vector3(0, -.070, .436), Vector3(.099, .056, .054));
+    _oval(_head, nose, Vector3(0, -.072, .506), Vector3(.087, .054, .049));
     _line(_head, mouth, [
-      Vector3(0, -.111, .460),
-      Vector3(0, -.152, .443),
-      Vector3(0, -.166, .424),
+      Vector3(0, -.112, .543),
+      Vector3(0, -.145, .523),
+      Vector3(0, -.168, .503),
     ], .008);
   }
 
@@ -101,7 +101,7 @@ class SealPup {
         .pow((math.cos(2 * cycle + .41) + 1) * .5, 550)
         .toDouble();
     _body.scale = Vector3(1 + .014 * breath, 1 + .026 * breath, 1);
-    _head.position = Vector3(0, .67 + .018 * breath + .047 * wave, .49);
+    _head.position = Vector3(0, .575 + .021 * breath + .056 * wave, .51);
     _head.rotation =
         Quaternion.axisAngle(Vector3(0, 1, 0), look + .065 * math.sin(cycle)) *
         Quaternion.axisAngle(
@@ -112,9 +112,10 @@ class SealPup {
     for (var index = 0; index < _eyes.length; index++) {
       _eyes[index].scale = Vector3(1, 1 - .93 * blink, 1);
     }
+    final greeting = wave * (.70 + .30 * math.sin(9 * cycle));
     _foreflippers.first.rotation =
-        Quaternion.axisAngle(Vector3(0, 0, 1), -wave * .58) *
-        Quaternion.axisAngle(Vector3(0, 1, 0), -.24 - wave * .19);
+        Quaternion.axisAngle(Vector3(0, 0, 1), -greeting * .82) *
+        Quaternion.axisAngle(Vector3(0, 1, 0), -.24 - greeting * .19);
     _foreflippers.last.rotation = Quaternion.axisAngle(
       Vector3(0, 1, 0),
       .19 + .038 * math.sin(3 * cycle),
@@ -175,4 +176,5 @@ void _line(
 PhysicallyBasedMaterial _material(Vector3 color, double roughness) =>
     PhysicallyBasedMaterial()
       ..baseColorFactor = Vector4(color.x, color.y, color.z, 1)
+      ..metallicFactor = 0
       ..roughnessFactor = roughness;

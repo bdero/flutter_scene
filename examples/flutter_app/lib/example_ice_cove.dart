@@ -2,10 +2,50 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_scene/scene.dart' show SceneView;
+import 'package:flutter_scene/scene.dart'
+    show AmbientOcclusionMethod, FogMode, SceneView, ToneMappingMode;
 
 import 'example_settings.dart';
+import 'ice_cove/coat_light.dart';
 import 'ice_cove/cove.dart';
+
+ExampleSettings iceCoveSettings() => ExampleSettings()
+  ..toneMapping = ToneMappingMode.pbrNeutral
+  ..exposure = 1.06
+  ..environmentIntensity = .98
+  ..lightAzimuthDegrees = coatKeyAzimuthDegrees
+  ..lightElevationDegrees = coatKeyElevationDegrees
+  ..lightColor.setValues(1, .92, .83)
+  ..lightIntensity = 1.72
+  ..shadowMapResolution = 1536
+  ..shadowCascadeCount = 1
+  ..shadowMaxDistance = 19
+  ..shadowSoftness = .40
+  ..shadowAmbientStrength = .33
+  ..shadowDepthBias = .008
+  ..shadowNormalBias = .025
+  ..ambientOcclusion.enabled = true
+  ..ambientOcclusion.method = AmbientOcclusionMethod.groundTruth
+  ..ambientOcclusion.halfResolution = true
+  ..ambientOcclusion.radius = .31
+  ..ambientOcclusion.intensity = .75
+  ..ambientOcclusion.bias = .021
+  ..ambientOcclusion.sampleCount = 12
+  ..bloom.enabled = true
+  ..bloom.threshold = 1.21
+  ..bloom.intensity = .13
+  ..bloom.scatter = .57
+  ..colorGrading.enabled = true
+  ..colorGrading.contrast = 1.08
+  ..colorGrading.saturation = 1.10
+  ..colorGrading.temperature = -.07
+  ..vignette.enabled = true
+  ..vignette.intensity = .16
+  ..fog.enabled = true
+  ..fog.mode = FogMode.exponentialSquared
+  ..fog.color.setValues(.50, .64, .75)
+  ..fog.density = .019
+  ..fog.maxOpacity = .12;
 
 class ExampleIceCove extends StatefulWidget {
   const ExampleIceCove({super.key});
@@ -229,15 +269,15 @@ class _WinterBackdrop extends CustomPainter {
       frame,
       Paint()
         ..shader = const RadialGradient(
-          center: Alignment(-.20, -.48),
+          center: Alignment(-.29, -.62),
           radius: .96,
-          colors: [Color(0xffa4c4ca), Color(0xff577e88), Color(0xff253f4c)],
+          colors: [Color(0xffd0dce5), Color(0xff829bad), Color(0xff415d73)],
           stops: [0, .53, 1],
         ).createShader(frame),
     );
 
     canvas.save();
-    canvas.translate(size.width * .50, size.height * .786);
+    canvas.translate(size.width * .50, size.height * .816);
     canvas.scale(1, .21);
     final radius = size.shortestSide * .55;
     final shape = Rect.fromCircle(center: Offset.zero, radius: radius);
@@ -246,7 +286,7 @@ class _WinterBackdrop extends CustomPainter {
       radius,
       Paint()
         ..shader = const RadialGradient(
-          colors: [Color(0x9a102b36), Color(0x00102b36)],
+          colors: [Color(0x82263755), Color(0x00102b36)],
           stops: [.24, 1],
         ).createShader(shape),
     );

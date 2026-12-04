@@ -38,29 +38,29 @@ At 36,000 strands the current mesh path expands 216,000 source points into 432,0
 
 ## Little Ice Cove
 
-Pick **Little Ice Cove** to watch two penguin chicks and a seal pup in a ten-second loop. The seal's head and body share the converted Alembic groom used above, sampled at every third strand for the wider shot. The penguins use procedural centerlines with per-strand color and an optical-depth bake in the rest pose. All three animals render those curves with the same fur material.
+Pick **Little Ice Cove** for a ten-second loop with Pip the penguin chick and Nori the seal pup. Pip takes alternating planted steps before flapping a greeting. Nori answers with a flipper wave that coincides with ripples at the edge of the pool. Snow falls in world space. The pool and surrounding open water use displaced swells, moving normals, shallow caustics, and broken shore foam. Ice floes drift and tilt.
 
-The penguins carry the centerline positions and their tangents through the body and head skin before the shader expands the ribbons. Their flippers move the groom with the same node transform as the shell. **Coat lighting** toggles the depth-based transmittance and scattering approximation. **Fiber shading** switches between the original surface response and the tangent-based material on all three animals. **Subpixel coverage** toggles the minimum ribbon width.
+Pip's procedural down follows its skinned body and head. Nori wears the imported Alembic groom, sampled at every third strand. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
 
-Switch to **Penguin close-up** for the waddle and flap. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
+Switch to **Penguin close-up** for the footwork and flaps. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
 
 ```sh
 flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Little Ice Cove"
 ```
 
-![Little Ice Cove animation with two penguin chicks and an Alembic-groomed seal pup](little-ice-cove.webp)
+![Little Ice Cove animation with a penguin chick and an Alembic-groomed seal pup](little-ice-cove.webp)
 
-![Close-up of the penguins waddling and flapping with skinned fur](penguin-close-up.webp)
+![Close-up of Pip waddling and flapping with skinned fur](penguin-close-up.webp)
 
 ## Matched penguin cheek
 
 ![Pip's cheek with the previous Flutter Scene material, fiber shading, and Cycles using the same groom](penguin-cheek-comparison.webp)
 
-The cheek crop uses Pip's body coat in the rest pose. All three views use the same centerline points, radii, per-strand pigment, skin and undercoat meshes, orthographic camera, and EXR studio at unit strength. The close-up isolates the coat from the rest of the cove and uses the studio as the only light. Both Flutter Scene panels use identical ribbons, coat lighting enabled, and the width floor disabled. The left panel is the original capture. The center panel uses the fiber shading hooks and the same byte-identical export. Cycles uses native curves and Principled Hair, with a diffuse material on the shared substrate meshes.
+The archived comparison uses the [previous penguin model and groom](https://github.com/flowhorn/flutter_scene/tree/ec8055d23392597a3ac0a0f330ffd2e40603d6c4/examples/flutter_app) in the rest pose. All three views use the same centerline points, radii, per-strand pigment, skin and undercoat meshes, orthographic camera, and EXR studio at unit strength. The close-up isolates the coat from the rest of the cove and uses the studio as the only light. Both Flutter Scene panels use identical ribbons, coat lighting enabled, and the width floor disabled. The left panel is the original capture. The center panel uses the fiber shading hooks and the same byte-identical export. Cycles uses native curves and Principled Hair, with a diffuse material on the shared substrate meshes.
 
 The cove now shares the studio key and rim directions between the skin, the undercoat, the strands, and the directional-depth bake. The scene's directional light follows the same key axis. Optical depth is still sampled in the rest pose.
 
-From `examples/flutter_app`, run the capture target and pass the temporary directory printed in the console to Blender.
+To reproduce the archived figure, run the capture target from the revision linked above. To compare the current groom, follow the same steps on this revision. From `examples/flutter_app`, run the target and pass the temporary directory printed in the console to Blender.
 
 ```sh
 flutter run -d macos --enable-flutter-gpu -t tool/fur_strands/penguin_cheek.dart
