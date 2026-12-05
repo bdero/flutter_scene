@@ -38,7 +38,7 @@ The native `StrandGeometry` path builds indexed ribbon corner buffers and expand
 
 ## Little Ice Cove
 
-Pick **Little Ice Cove** for a ten-second loop with Pip the penguin chick and Nori the seal pup. Pip takes alternating planted steps before flapping a greeting. Nori answers with a flipper wave that coincides with ripples at the edge of the pool. Snow falls in world space. The pool and surrounding open water use displaced swells, moving normals, shallow caustics, and broken shore foam. Ice floes drift and tilt.
+Pick **Little Ice Cove** for a ten-second loop with Pip the penguin chick and Nori the seal pup. Pip takes alternating planted steps before flapping a greeting. Nori rises through the center pool, sending out short-lived water sheets, airborne droplets, and surface wakes. The camera pushes in as Pip looks over. Nori waves and dives as the loop resets. Snow falls in world space, water moves around the island, and ice floes drift and tilt.
 
 The cove uses weighted strand visibility for its main coats and supports native ribbons for Nori. Nori's Alembic groom shares a sculpt with the eye and mouth exclusions. Guide-generated foreflipper layers use strand and card LODs. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
 
@@ -146,18 +146,20 @@ Alembic curve subsets, run `render_cycles.py -- OUTPUT --density-study`.
 
 [Watch the matched Metal comparison.](cove-density-posed-shadows.webp)
 
-## Nori’s upright sculpt
+## Nori’s splash and the character eyes
 
-The Alembic coat is refitted to the rounded upright silhouette. The eye and
-mouth exclusions get checked along the strand segments, and the face and
-whiskers animate with the body. The foreflippers use UV masks and separate
-underfur and guard guide groups prepared through `scene_groom`. Scene uses
-full strands up close, a compensated subset in the middle, and ribbon cards
-at distance.
+Nori's Alembic coat fits the upright sculpt. The eye and mouth exclusions
+are sampled along the strand segments. Both characters have shaded pupils,
+striated irises, and small corneal catchlights. Pip's eyes turn toward the
+splash. Nori's guide-generated foreflipper layers use strand and card LODs.
 
-![Nori close-up on Metal](nori-upright-metal.webp)
+The splash is deterministic when the viewer scrubs the animation. Mesh
+sheets crest briefly at the waterline, droplets follow ballistic paths,
+and expanding broken wakes fade across the surface.
 
-[Watch Nori turn and wave.](nori-upright-turn.webp)
+![Nori breaking the surface on Metal](nori-splash-metal.webp)
+
+[Watch Nori rise, splash, and wave.](nori-splash-motion.webp)
 
 ### Metal timing
 

@@ -122,7 +122,7 @@ class SealPup {
   void pose(double cycle, double wave, double look) {
     final breath = math.sin(3 * cycle + .9);
     final blink = math
-        .pow((math.cos(2 * cycle + .41) + 1) * .5, 550)
+        .pow((math.cos(2 * cycle - .35) + 1) * .5, 550)
         .toDouble();
     _body
       ..scale = Vector3(1 + .014 * breath, 1 + .019 * breath, 1)
@@ -136,7 +136,7 @@ class SealPup {
             -.039 * wave + .018 * math.sin(2 * cycle + .7),
           ) *
           Quaternion.axisAngle(Vector3(0, 0, 1), .033 * math.sin(cycle + .6));
-    _face.blink(blink);
+    _face.poseEyes(blink, look);
     _body.position = Vector3(0, .039 * wave * math.sin(cycle + .3), 0);
     final greeting = wave * (.78 + .22 * math.sin(7 * cycle - .2));
     for (final (index, flipper) in _foreflippers.indexed) {

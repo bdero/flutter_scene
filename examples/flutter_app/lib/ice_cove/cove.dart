@@ -9,6 +9,7 @@ import 'coat_light.dart';
 import 'groom.dart';
 import 'seal.dart';
 import 'shore.dart';
+import 'splash.dart';
 import 'study_penguin.dart';
 
 class Cove {
@@ -49,7 +50,8 @@ class Cove {
     _seal.node.name = 'Nori the seal';
     scene
       ..add(_pip.node)
-      ..add(_seal.node);
+      ..add(_seal.node)
+      ..add(_splash.node);
     present(0);
   }
 
@@ -78,6 +80,8 @@ class Cove {
   }
 
   static const duration = 10.0;
+  static const _sealX = -.94, _sealZ = .29;
+  static const _splashAt = 4.12;
   final Scene scene = Scene();
   final PerspectiveCamera camera = PerspectiveCamera(
     fovRadiansY: .50,
@@ -93,6 +97,7 @@ class Cove {
   final PreprocessedMaterial _water;
   final StudyPenguin _pip;
   final SealPup _seal;
+  final _splash = CoveSplash(_sealX, _sealZ);
   late final List<({Node node, Vector3 rest})> _floes;
   double _azimuth = -.08;
   double _elevation = .285;
@@ -178,6 +183,7 @@ class Cove {
     final greeting = .99 * _pulse(t, 3.47, 2.27);
     _pip.pose(
       t,
+      gaze: -.23 * _pulse(t, 3.95, 4.26),
       gait: sway,
       swing: lift,
       flap: greeting,
@@ -185,14 +191,26 @@ class Cove {
       footPitches: footPitches,
     );
 
-    const sealX = -1.50;
-    const sealZ = -.65;
-    final wave = _pulse(t, 4.77, 2.30);
+    final rise = smooth(3.63, 4.45, t);
+    final dive = smooth(8.10, 9.18, t);
+    final surface = rise * (1 - dive);
+    final elapsedSplash = t - _splashAt;
+    final settle = math.max(0.0, t - 4.38);
+    final bob =
+        .105 * math.sin(settle * 11) * math.exp(-settle * 3.1) +
+        .019 * math.sin(cycle * 3);
+    final wave = _pulse(t, 4.67, 2.57);
     _seal.node
-      ..position = Vector3(sealX, snowHeight(sealX, sealZ) - .055, sealZ)
+      ..visible = surface > .03
+      ..position = Vector3(
+        _sealX + .045 * math.sin(cycle) * surface,
+        waterLevel - 1.68 + (1.63 + bob) * surface,
+        _sealZ - .11 * (1 - surface),
+      )
       ..scale = Vector3.all(.88)
-      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .44);
+      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .32);
     _seal.pose(cycle, wave, .10 + .14 * greeting);
+    _splash.present(elapsedSplash);
     _animateSnow(t);
     for (final (i, floe) in _floes.indexed) {
       final drift = cycle + i * 1.73;
@@ -214,7 +232,7 @@ class Cove {
 
     _water.parameters
       ..setFloat('phase', cycle)
-      ..setFloat('ripple_strength', .42 + .52 * wave);
+      ..setFloat('ripple_strength', .42 + .38 * _pulse(t, 4, 1.8) + .14 * wave);
     final orbitAmount = slowTurn ? .68 : .10;
     final subjectAngle = switch (subject) {
       CoveSubject.cove => 0.0,
@@ -226,8 +244,11 @@ class Cove {
         subjectAngle +
         (cameraMotion ? orbitAmount * math.sin(cycle - .5) : 0);
     final closeUp = subject != CoveSubject.cove;
+    final splashFocus = cameraMotion
+        ? smooth(3.23, 4.25, t) * (1 - smooth(5.35, 7.19, t))
+        : 0.0;
     final viewDistance = switch (subject) {
-      CoveSubject.cove => 11.05,
+      CoveSubject.cove => 11.05 - 2.48 * splashFocus,
       CoveSubject.pip => 4.86,
       CoveSubject.nori => 4.12,
     };
@@ -236,9 +257,13 @@ class Cove {
     final elevation = closeUp ? math.max(.20, _elevation - .17) : _elevation;
     final horizontal = distance * math.cos(elevation);
     final target = switch (subject) {
-      CoveSubject.cove => Vector3(0, .91, -.40),
+      CoveSubject.cove => Vector3(
+        -.26 * splashFocus,
+        .91,
+        -.40 + .56 * splashFocus,
+      ),
       CoveSubject.pip => Vector3(x, 1.05, z + .19),
-      CoveSubject.nori => Vector3(sealX + .16, 1.02, sealZ + .31),
+      CoveSubject.nori => Vector3(_sealX + .10, .77, _sealZ + .16),
     };
     camera
       ..target = target
@@ -257,7 +282,7 @@ class Cove {
       return .20 + .34 * smooth(.17, .30, size) + .46 * smooth(.31, .60, size);
     }
 
-    final noriBudget = budget(Vector3(sealX, .51, sealZ + .28), .60);
+    final noriBudget = budget(Vector3(_sealX, .67, _sealZ), .60);
     _seal.density = noriBudget * density.noriFraction;
     _sealFur
       ..strandMinimumPixelWidth = subpixelCoverage ? 1.35 : 0

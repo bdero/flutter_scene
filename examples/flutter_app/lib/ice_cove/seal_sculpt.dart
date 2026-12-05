@@ -6,6 +6,7 @@ import 'package:scene_groom/scene_groom.dart' show GroomClearance;
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 import '../fur_strands_geometry.dart' show FittedFurStrands, fitFurStrands;
+import 'eyes.dart';
 import 'groom.dart' show ellipsoid, eyeClearance, mix, smooth;
 
 /// The upright sculpt supplies the surface for the eyes, mouth and groom.
@@ -188,9 +189,6 @@ double _bell(double x, double spread) => math.exp(-x * x / (spread * spread));
 /// Sculpted facial details share the same rest transform as the coat.
 class SealFace {
   SealFace(Node parent) {
-    final eyeball = _surface(Vector3.all(1), .19)
-      ..clearcoat = .20
-      ..clearcoatRoughness = .19;
     final lid = _surface(Vector3(.21, .22, .22), .62);
     final lip = _surface(Vector3(.071, .054, .057), .59);
     final nose = _surface(Vector3(.080, .055, .045), .34)..clearcoat = .16;
@@ -212,10 +210,12 @@ class SealFace {
       parent.add(eyeRoot);
       final opening = Node(name: 'Seal eyelids');
       eyeRoot.add(opening);
-      _eyes.add(opening);
+      final eye = CoveEye(cool: true);
+      _eyes.add((opening: opening, eye: eye));
       opening.add(
-        Node(name: 'Iris and cornea', mesh: Mesh(_lens, eyeball))
-          ..position = Vector3(0, 0, .012),
+        eye.node
+          ..position = Vector3(0, 0, .012)
+          ..scale = Vector3(SealSculpt.eyeWidth, SealSculpt.eyeHeight, .064),
       );
       for (final upper in [true, false]) {
         final points = [
@@ -341,11 +341,12 @@ class SealFace {
     );
   }
 
-  final _eyes = <Node>[];
+  final _eyes = <({Node opening, CoveEye eye})>[];
 
-  void blink(double amount) {
-    for (final eye in _eyes) {
-      eye.scale = Vector3(1, 1 - amount * .94, 1);
+  void poseEyes(double blink, double look) {
+    for (final entry in _eyes) {
+      entry.opening.scale = Vector3(1, 1 - blink * .94, 1);
+      entry.eye.look(.07 + .24 * look, .025);
     }
   }
 
@@ -358,26 +359,6 @@ class SealFace {
       .014 + .005 * s,
     );
   }
-
-  static final _lens = ellipsoid(
-    steps: 54,
-    bands: 36,
-    point: (d) => Vector3(
-      d.x * SealSculpt.eyeWidth,
-      d.y * SealSculpt.eyeHeight,
-      d.z * .064,
-    ),
-    normal: (d) => Vector3(
-      d.x / SealSculpt.eyeWidth,
-      d.y / SealSculpt.eyeHeight,
-      d.z / .064,
-    ).normalized(),
-    pigment: (d) {
-      final radius = math.sqrt(d.x * d.x + d.y * d.y);
-      final rim = smooth(.68, .99, radius);
-      return mix(Vector3(.004, .008, .015), Vector3(.045, .052, .061), rim);
-    },
-  );
 
   static final _nose = ellipsoid(
     steps: 48,

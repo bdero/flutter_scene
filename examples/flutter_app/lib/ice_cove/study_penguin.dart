@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
+import 'eyes.dart';
 import 'groom.dart' show smooth;
 
 /// The pear-shaped Blender chick, with separate rigid groom anchors for
@@ -41,7 +42,7 @@ class StudyPenguin {
         ..metallicFactor = 0
         ..roughnessFactor = .63,
     );
-    final eyes = <({Node node, Vector3 scale})>[];
+    final eyes = <({Node node, Vector3 scale, CoveEye eye})>[];
     final wingAnchors = <Node>[];
     for (final (index, side) in _sides.indexed) {
       final wingPivot = Vector3(index == 0 ? -.592 : .592, 1.38, .112);
@@ -74,7 +75,11 @@ class StudyPenguin {
       final eye = body.children.singleWhere(
         (node) => node.name == '$side dark eye',
       );
-      eyes.add((node: eye, scale: eye.scale));
+      final glossy = CoveEye(cool: false);
+      eye
+        ..mesh = null
+        ..add(glossy.node);
+      eyes.add((node: eye, scale: eye.scale, eye: glossy));
     }
 
     final fill = await _StudyCoat.load('$_assets/pip-fill.strands.gz');
@@ -99,11 +104,12 @@ class StudyPenguin {
   final Node node;
   final Node _body;
   final List<Node> _wings, _feet, _ankles;
-  final List<({Node node, Vector3 scale})> _eyes;
+  final List<({Node node, Vector3 scale, CoveEye eye})> _eyes;
   final StrandVisibilityPass coat;
 
   void pose(
     double time, {
+    required double gaze,
     required double gait,
     required double swing,
     required double flap,
@@ -146,6 +152,7 @@ class StudyPenguin {
         )
         ..scale = Vector3(.076, .036 + leg.length * .62, .076);
       final eye = _eyes[index];
+      eye.eye.look(gaze, .025 - .08 * swing);
       eye.node.scale = Vector3(
         eye.scale.x,
         eye.scale.y * (1 - .93 * blink),
