@@ -44,18 +44,19 @@ fragment {
     float b = dot(point, vec2(-5.3, 3.1)) + 3.0 * phase;
     float c = dot(point, vec2(7.7, 9.4)) - 4.0 * phase;
     float broad = dot(point, vec2(1.8, 2.9)) - phase;
-    float shear = .85 * sin(a * .6 + b * .27) + .38 * sin(b - broad);
+    float wind = sin(dot(point, vec2(.93, 1.52)) - phase);
+    float shear = .71 * sin(a * .46 + b * .31 + wind) + .24 * sin(b - broad);
     vec2 rippleOffset = point - vec2(-1.36, -.16);
     float r = length(rippleOffset);
     float rings = r * 25.0 - 6.0 * phase;
     float ringWeight = exp(-1.65 * r) * material_params.ripple_strength;
     vec2 rippleAxis = rippleOffset / max(r, .01);
     float distanceCalm = smoothstep(1.1, 3.30, sea);
-    vec2 slope = .075 * cos(a + shear) * vec2(.55, .84) +
-                 .049 * cos(b) * vec2(-.86, .51) +
-                 .023 * cos(c + shear) * vec2(.64, .77) +
-                 .035 * cos(broad) * vec2(.53, .85);
-    slope *= mix(1.0, .16, distanceCalm);
+    vec2 slope = (.062 * cos(a + shear) * vec2(.55, .84) +
+                  .042 * cos(b + .36 * wind) * vec2(-.86, .51) +
+                  .014 * cos(c + shear) * vec2(.64, .77) +
+                  .035 * cos(broad) * vec2(.53, .85));
+    slope *= mix(.83 + .17 * wind, .17, distanceCalm);
     slope += .25 * cos(rings) * ringWeight * rippleAxis;
     material.normal = normalize(vec3(slope.x, 1.0, slope.y));
 
@@ -65,17 +66,24 @@ fragment {
     float drift = .023 * sin(a + shear) + .012 * sin(b - broad);
     float foam = 1.0 - smoothstep(.010, .037, abs(shore - .051 - drift));
     foam *= smoothstep(-.25, .71, .55 * sin(a + b) + .45 * sin(c - broad));
-    float crest = smoothstep(.69, 1.0, .75 * sin(a + shear) + .25 * sin(b));
-    float crossing = crest * smoothstep(.27, .88, sin(broad + c)) * (1.0 - distanceCalm);
-    vec3 cyan = mix(vec3(.20, .58, .62), vec3(.022, .177, .267), depth);
-    if (exterior) cyan *= mix(vec3(.91, .94, 1.0), vec3(.48, .68, .87), depth);
-    cyan += .02 * sin(broad + shear) * vec3(.4, 1.0, .90);
-    material.base_color = vec4(cyan, 1.0);
-    material.metallic = .14;
-    material.roughness = .28 + .24 * distanceCalm + .17 * foam - .06 * crest;
-    material.specular = 1.29;
-    material.emissive = cyan * .11 + vec3(.46, .88, .91) *
-        (caustic * .11 + foam * .205 + crossing * .07 +
-         ringWeight * .13 * smoothstep(.47, 1.0, sin(rings)));
+    float crest = smoothstep(.72, 1.0, .80 * sin(a + shear) + .20 * sin(b));
+    vec3 n = material.normal;
+    vec3 v = normalize(GetViewDirection());
+    vec3 skyRay = reflect(-v, n);
+    float horizon = pow(1.0 - clamp(abs(skyRay.y), 0.0, 1.0), 6.0);
+    float sunBand = exp(-7.0 * pow(skyRay.x + .50, 2.0)) * horizon;
+    float fresnel = .033 + .967 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    vec3 water = mix(vec3(.20, .52, .55), vec3(.022, .124, .205), depth);
+    if (exterior) {
+      water = mix(water, vec3(.025, .097, .161), smoothstep(.26, .94, shore));
+    }
+    vec3 sky = mix(vec3(.19, .40, .59), vec3(.67, .55, .44), sunBand * .65);
+    material.base_color = vec4(water, 1.0);
+    material.metallic = .04;
+    material.roughness = .16 + .22 * distanceCalm + .17 * foam - .04 * crest;
+    material.specular = 1.06;
+    material.emissive = sky * fresnel * (.42 + .48 * horizon) +
+        vec3(.52, .83, .91) * (caustic * .09 + foam * .16 +
+        ringWeight * .092 * smoothstep(.47, 1.0, sin(rings)));
   }
 }

@@ -33,18 +33,29 @@ double snowHeight(double x, double z) {
   final v = (z + .34) / _outerLength;
   final outer = math.sqrt(u * u + v * v) / _outerEdge(math.atan2(v, u));
   final slope = smooth(.82, 1, outer);
-  final drift = .028 * math.sin(x * 3.4 + z) * math.cos(z * 2.8);
-  return waterLevel - .029 + lake * (.235 + drift) - .208 * slope;
+  final drift =
+      .045 * math.sin(x * 1.72 + z * 2.1) +
+      .025 * math.cos(x * 3.05 - z * 2.8) +
+      .012 * math.sin(x * 6.4 + z * 4.2);
+  return waterLevel -
+      .029 +
+      lake * (.235 + drift * (1 - .67 * slope)) -
+      .208 * slope;
 }
 
 List<Node> addShore(Scene scene, Material water) {
   final snow = _paint(Vector3.all(1), .92)..depthLayer = 1;
-  final glacialIce = _paint(Vector3(.30, .67, .78), .53);
-  final powder = _paint(Vector3(.86, .94, .96), .94);
-  final boulder = _paint(Vector3(.38, .52, .62), .89);
-  final crystalTint = _paint(Vector3(.30, .65, .78), .42);
-  final frostedIce = _paint(Vector3(.49, .78, .87), .62);
-  final stone = SphereGeometry(radius: 1, segments: 26, rings: 18);
+  final glacialIce = _paint(Vector3(.28, .58, .69), .47);
+  final powder = _paint(Vector3(.94, .95, .96), .91);
+  final boulder = _paint(Vector3(.38, .39, .46), .86);
+  final crystalTint = _paint(Vector3(.40, .71, .81), .34);
+  final frostedIce = _paint(Vector3(.66, .84, .89), .54);
+  final rockForms = [
+    for (final seed in [25, 117, 204]) _brokenIce(seed),
+  ];
+  final floeForms = [
+    for (final seed in [81, 137, 381]) _brokenIce(seed, sides: 10),
+  ];
 
   void add(String name, Geometry geometry, Material material) {
     scene.add(
@@ -102,10 +113,17 @@ List<Node> addShore(Scene scene, Material water) {
       },
       pigment: (p) {
         final bank = smooth(0, .12, _distanceToWater(p.x, p.z));
-        final grain =
-            .98 + .02 * math.cos(p.x * 52 + p.z * 36) * math.sin(p.z * 45);
-        return mix(Vector3(.49, .80, .90), Vector3(.89, .95, .99), bank) *
-            grain;
+        final wind =
+            .52 * math.cos(p.x * 12 + p.z * 23) +
+            .31 * math.sin(p.z * 29 - p.x * 4) +
+            .17 * math.cos(p.x * 39 + p.z * 31);
+        final crust = Vector3(.44, .68, .80);
+        final powderTint = mix(
+          Vector3(.85, .91, .97),
+          Vector3(1, .95, .91),
+          .50 + .50 * wind,
+        );
+        return mix(crust, powderTint, bank);
       },
     ),
     snow,
@@ -155,19 +173,23 @@ List<Node> addShore(Scene scene, Material water) {
     double x,
     double y,
     double z,
-    Vector3 scale, [
+    Vector3 scale,
+    Geometry geometry, {
     double yaw = 0,
-  ]) {
-    final node = Node(name: name, mesh: Mesh(stone, material))
+    bool castsShadow = false,
+  }) {
+    final node = Node(name: name, mesh: Mesh(geometry, material))
       ..position = Vector3(x, y, z)
       ..scale = scale
       ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), yaw)
-      ..shadowCastingMode = ShadowCastingMode.off;
+      ..shadowCastingMode = castsShadow
+          ? ShadowCastingMode.on
+          : ShadowCastingMode.off;
     scene.add(node);
     return node;
   }
 
-  for (final (x, z, width, tall) in const [
+  for (final (i, (x, z, width, tall)) in const [
     (-2.46, -1.27, .57, .31),
     (-2.04, -1.82, .60, .46),
     (-1.38, -2.29, .59, .25),
@@ -180,8 +202,9 @@ List<Node> addShore(Scene scene, Material water) {
     (-2.77, .35, .31, .22),
     (-2.33, 1.13, .39, .16),
     (1.85, 1.42, .35, .16),
-  ]) {
+  ].indexed) {
     final h = snowHeight(x, z);
+    final form = rockForms[i % rockForms.length];
     cluster(
       'Glacial rock',
       boulder,
@@ -189,16 +212,59 @@ List<Node> addShore(Scene scene, Material water) {
       h - .051,
       z,
       Vector3(width, tall * .69, width * .66),
-      x * .44,
+      form,
+      yaw: x * .44,
+      castsShadow: true,
     );
     cluster(
       'Windblown snow',
       powder,
       x + width * .07,
-      h + tall * .35,
+      h + tall * .33,
       z - .02,
-      Vector3(width * .91, tall * .61, width * .62),
-      x * .42,
+      Vector3(width * .94, tall * .44, width * .63),
+      form,
+      yaw: x * .44,
+      castsShadow: true,
+    );
+  }
+
+  final glacier = _paint(Vector3(.58, .69, .79), .92);
+  for (final (x, z, width, height, depth, seed) in const [
+    (-12.0, -21.5, 6.3, 1.67, 3.2, 13),
+    (-6.2, -24.0, 7.2, 2.71, 3.6, 431),
+    (-2.4, -22.2, 4.2, 1.52, 2.7, 83),
+    (5.5, -27.6, 7.8, 2.05, 3.8, 212),
+    (12.2, -29.0, 7.0, 2.66, 4.1, 347),
+  ]) {
+    cluster(
+      'Distant glacial ridge',
+      glacier,
+      x,
+      -.08,
+      z,
+      Vector3(width, height, depth),
+      _glacialRidge(seed),
+    );
+  }
+
+  final scatter = math.Random(188);
+  for (var i = 0; i < 30; i++) {
+    final angle = i * 2.399963;
+    final band = .80 + .16 * scatter.nextDouble();
+    final x = math.cos(angle) * _outerWidth * band;
+    final z = -.34 + math.sin(angle) * _outerLength * band;
+    if (_distanceToWater(x, z) < .05) continue;
+    final w = .032 + .092 * scatter.nextDouble();
+    cluster(
+      'Ice chips on the snow',
+      i % 4 == 0 ? boulder : frostedIce,
+      x,
+      snowHeight(x, z) + .018,
+      z,
+      Vector3(w, w * .41, w * .73),
+      rockForms[i % rockForms.length],
+      yaw: angle,
     );
   }
 
@@ -226,7 +292,7 @@ List<Node> addShore(Scene scene, Material water) {
   }
 
   final floes = <Node>[];
-  for (final (x, z, width) in const [
+  for (final (i, (x, z, width)) in const [
     (-1.83, .67, .22),
     (-1.49, 1.27, .18),
     (-.98, 1.52, .13),
@@ -238,17 +304,23 @@ List<Node> addShore(Scene scene, Material water) {
     (2.31, 2.64, .29),
     (-1.30, 2.75, .32),
     (.63, 3.18, .24),
-  ]) {
+    (3.85, .47, .12),
+    (-2.96, 2.17, .14),
+    (1.97, 2.83, .10),
+    (-1.72, 1.01, .067),
+    (1.01, .82, .084),
+  ].indexed) {
+    final shape = floeForms[i % floeForms.length];
     final floe = Node(name: 'Drifting ice');
     floe.add(
-      Node(mesh: Mesh(stone, frostedIce))
-        ..scale = Vector3(width, .037, width * .66)
+      Node(mesh: Mesh(shape, frostedIce))
+        ..scale = Vector3(width, .045, width * (.63 + .09 * (i % 3)))
         ..shadowCastingMode = ShadowCastingMode.off,
     );
     floe.add(
-      Node(mesh: Mesh(stone, powder))
-        ..position = Vector3(.012, .023, 0)
-        ..scale = Vector3(width * .71, .024, width * .48)
+      Node(mesh: Mesh(shape, powder))
+        ..position = Vector3(.012, .032, 0)
+        ..scale = Vector3(width * .81, .029, width * .54)
         ..shadowCastingMode = ShadowCastingMode.off,
     );
     floe.position = Vector3(x, waterLevel + .021, z);
@@ -256,6 +328,109 @@ List<Node> addShore(Scene scene, Material water) {
     floes.add(floe);
   }
   return floes;
+}
+
+Geometry _glacialRidge(int seed) {
+  final random = math.Random(seed);
+  final peaks = List.generate(
+    4,
+    (i) => (
+      x: -.81 + i * .49 + .19 * random.nextDouble(),
+      y: .46 + .49 * random.nextDouble(),
+      z: -.26 + .52 * random.nextDouble(),
+    ),
+  );
+  double height(double x, double z) {
+    var ridge = 0.0;
+    for (final peak in peaks) {
+      final dx = (x - peak.x) / .31;
+      final dz = (z - peak.z) / .61;
+      ridge = math.max(ridge, peak.y * (1 - math.sqrt(dx * dx + dz * dz)));
+    }
+    final foothill = .33 * math.max(0, 1 - x * x - z * z);
+    return math.max(foothill, ridge) - .055;
+  }
+
+  return _polarSurface(
+    point: (angle, t) {
+      final radius = math.max(.001, t);
+      final x = radius * 1.16 * math.cos(angle);
+      final z = radius * math.sin(angle);
+      return Vector3(x, height(x, z), z);
+    },
+    normal: (p) {
+      const d = .027;
+      return Vector3(
+        height(p.x - d, p.z) - height(p.x + d, p.z),
+        2 * d,
+        height(p.x, p.z - d) - height(p.x, p.z + d),
+      ).normalized();
+    },
+    pigment: (p) => mix(
+      Vector3(.65, .75, .89),
+      Vector3(.97, .98, 1),
+      smooth(.09, .64, p.y + .067 * math.sin(35 * p.x + 8 * p.z)),
+    ),
+  );
+}
+
+/// Fractured sides and a beveled top give the bank and floes distinct profiles.
+Geometry _brokenIce(int seed, {int sides = 13}) {
+  final random = math.Random(seed);
+  final contour = <Vector3>[];
+  for (var i = 0; i < sides; i++) {
+    final angle = 2 * math.pi * (i + .34 * random.nextDouble()) / sides;
+    final edge = .79 + .24 * random.nextDouble();
+    contour.add(
+      Vector3(
+        edge * math.cos(angle),
+        random.nextDouble() - .5,
+        edge * math.sin(angle),
+      ),
+    );
+  }
+  Vector3 corner(int ring, int i) {
+    const radius = [.65, 1.0, .87, .64];
+    const height = [-.91, -.29, .55, .87];
+    final v = contour[i % sides];
+    return Vector3(
+      v.x * radius[ring] + .045 * ring,
+      height[ring] + .34 * v.y,
+      v.z * radius[ring] - .053 * ring,
+    );
+  }
+
+  final positions = <double>[];
+  final normals = <double>[];
+  final colors = <double>[];
+  void triangle(Vector3 a, Vector3 b, Vector3 c, int layer) {
+    final normal = (b - a).cross(c - a).normalized();
+    final tint = .91 + .09 * random.nextDouble();
+    final color = mix(Vector3(.68, .79, .89), Vector3.all(1), layer / 3) * tint;
+    for (final vertex in [a, b, c]) {
+      positions.addAll(vertex.storage);
+      normals.addAll(normal.storage);
+      colors.addAll([...color.storage, 1]);
+    }
+  }
+
+  for (var i = 0; i < sides; i++) {
+    for (var ring = 0; ring < 3; ring++) {
+      final a = corner(ring, i);
+      final b = corner(ring, i + 1);
+      final c = corner(ring + 1, i);
+      final d = corner(ring + 1, i + 1);
+      triangle(a, c, b, ring);
+      triangle(b, c, d, ring);
+    }
+    triangle(Vector3(.13, 1, -.16), corner(3, i + 1), corner(3, i), 3);
+    triangle(Vector3(0, -.99, 0), corner(0, i), corner(0, i + 1), 0);
+  }
+  return MeshGeometry.fromArrays(
+    positions: Float32List.fromList(positions),
+    normals: Float32List.fromList(normals),
+    colors: Float32List.fromList(colors),
+  );
 }
 
 Geometry _polarSurface({

@@ -130,7 +130,7 @@ class Cove {
   final SealPup _seal;
   late final List<({Node node, Vector3 rest})> _floes;
   double _azimuth = -.08;
-  double _elevation = .40;
+  double _elevation = .285;
 
   void orbit(double dx, double dy) {
     _azimuth = (_azimuth - dx * .006).clamp(-1.0, 1.0);
@@ -139,7 +139,7 @@ class Cove {
 
   void resetCamera() {
     _azimuth = -.08;
-    _elevation = .40;
+    _elevation = .285;
   }
 
   late final ShortFurPass _cheekPass;
@@ -211,7 +211,7 @@ class Cove {
       );
       footPitches.add(isSwinging ? .29 * lift * math.cos(swingU * math.pi) : 0);
     }
-    final greeting = .99 * _pulse(t, 3.60, 2.16);
+    final greeting = .99 * _pulse(t, 3.47, 2.27);
     _pip.pose(
       t,
       gait: sway,
@@ -263,7 +263,7 @@ class Cove {
         (cameraMotion ? orbitAmount * math.sin(cycle - .5) : 0);
     final closeUp = subject != CoveSubject.cove;
     final viewDistance = switch (subject) {
-      CoveSubject.cove => 10.35,
+      CoveSubject.cove => 11.05,
       CoveSubject.pip => 4.86,
       CoveSubject.nori => 3.75,
     };
@@ -272,7 +272,7 @@ class Cove {
     final elevation = closeUp ? math.max(.20, _elevation - .17) : _elevation;
     final horizontal = distance * math.cos(elevation);
     final target = switch (subject) {
-      CoveSubject.cove => Vector3(0, .70, -.19),
+      CoveSubject.cove => Vector3(0, .91, -.40),
       CoveSubject.pip => Vector3(x, 1.05, z + .19),
       CoveSubject.nori => Vector3(sealX, .53, sealZ + .36),
     };

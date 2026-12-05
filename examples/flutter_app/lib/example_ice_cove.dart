@@ -19,16 +19,16 @@ ExampleSettings iceCoveSettings() => ExampleSettings()
   ..temporalAntiAliasing.objectMotion = true
   ..temporalAntiAliasing.skinnedMotion = true
   ..toneMapping = ToneMappingMode.pbrNeutral
-  ..exposure = 1.06
-  ..environmentIntensity = .98
+  ..exposure = 1.09
+  ..environmentIntensity = 1.02
   ..lightAzimuthDegrees = coatKeyAzimuthDegrees
   ..lightElevationDegrees = coatKeyElevationDegrees
-  ..lightColor.setValues(1, .92, .83)
+  ..lightColor.setValues(1, .88, .75)
   ..lightIntensity = 1.72
   ..shadowMapResolution = 1536
   ..shadowCascadeCount = 1
   ..shadowMaxDistance = 19
-  ..shadowSoftness = .40
+  ..shadowSoftness = .53
   ..shadowAmbientStrength = .33
   ..shadowDepthBias = .008
   ..shadowNormalBias = .025
@@ -44,16 +44,16 @@ ExampleSettings iceCoveSettings() => ExampleSettings()
   ..bloom.intensity = .13
   ..bloom.scatter = .57
   ..colorGrading.enabled = true
-  ..colorGrading.contrast = 1.08
-  ..colorGrading.saturation = 1.10
-  ..colorGrading.temperature = -.07
+  ..colorGrading.contrast = 1.065
+  ..colorGrading.saturation = 1.01
+  ..colorGrading.temperature = .025
   ..vignette.enabled = true
   ..vignette.intensity = .16
   ..fog.enabled = true
   ..fog.mode = FogMode.exponentialSquared
-  ..fog.color.setValues(.50, .64, .75)
-  ..fog.density = .019
-  ..fog.maxOpacity = .12;
+  ..fog.color.setValues(.60, .70, .83)
+  ..fog.density = .027
+  ..fog.maxOpacity = .44;
 
 class ExampleIceCove extends StatefulWidget {
   const ExampleIceCove({super.key});
@@ -362,29 +362,27 @@ class _WinterBackdrop extends CustomPainter {
     canvas.drawRect(
       frame,
       Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(-.29, -.62),
-          radius: .96,
-          colors: [Color(0xffd0dce5), Color(0xff829bad), Color(0xff415d73)],
-          stops: [0, .53, 1],
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color(0xff506e95),
+            Color(0xffb3becf),
+            Color(0xffe6c6b6),
+            Color(0xff87a5c1),
+          ],
+          stops: [0, .30, .58, 1],
         ).createShader(frame),
     );
-
-    canvas.save();
-    canvas.translate(size.width * .50, size.height * .816);
-    canvas.scale(1, .21);
-    final radius = size.shortestSide * .55;
-    final shape = Rect.fromCircle(center: Offset.zero, radius: radius);
-    canvas.drawCircle(
-      Offset.zero,
-      radius,
+    canvas.drawRect(
+      frame,
       Paint()
         ..shader = const RadialGradient(
-          colors: [Color(0x82263755), Color(0x00102b36)],
-          stops: [.24, 1],
-        ).createShader(shape),
+          center: Alignment(-.69, -.24),
+          radius: .71,
+          colors: [Color(0x9affd5a5), Color(0x00ffd5a5)],
+        ).createShader(frame),
     );
-    canvas.restore();
   }
 
   @override

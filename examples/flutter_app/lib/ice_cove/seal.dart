@@ -4,7 +4,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 import '../fur_strands_geometry.dart' show StrandFit;
-import 'groom.dart' show eyeClearance, mix, smooth;
+import 'groom.dart' show ellipsoid, eyeClearance, mix, smooth;
 
 /// A seal pup with the Alembic fixture fitted to its head and body.
 class SealPup {
@@ -14,12 +14,12 @@ class SealPup {
     StrandGeometry Function() buildPrototypeHeadGroom,
     this._furMaterial,
   ) {
-    final skin = _material(Vector3(.47, .54, .60), .82);
-    final undercoat = _material(Vector3(.63, .63, .60), .96);
-    final cream = _material(Vector3(.76, .73, .66), .87);
+    final skin = _material(Vector3(.40, .49, .56), .79);
+    final undercoat = _material(Vector3(.64, .65, .63), .96);
+    final cream = _material(Vector3(.74, .72, .67), .87);
     final eye = _material(Vector3(.023, .017, .015), .32);
-    final nose = _material(Vector3(.056, .034, .036), .41);
-    final mouth = _material(Vector3(.25, .138, .144), .93);
+    final nose = _material(Vector3(.043, .033, .035), .38);
+    final mouth = _material(Vector3(.17, .123, .130), .93);
     final whisker = _material(Vector3(.72, .65, .60), .84);
     final sparkle = UnlitMaterial()
       ..baseColorFactor = Vector4(.88, .92, .96, 1);
@@ -30,14 +30,14 @@ class SealPup {
     _coat(
       _body,
       Vector3(0, .35, -.27),
-      Vector3(.62, .35, .89),
+      Vector3(.61, .345, .925),
       bodyGroom,
       undercoat,
     );
     _referenceHeadFur = _coat(
       _head,
       Vector3.zero(),
-      Vector3(.535, .429, .449),
+      _headSize,
       headGroom,
       undercoat,
     );
@@ -47,11 +47,9 @@ class SealPup {
       final flipper = Node()..position = Vector3(.27 * side, .219, .20);
       _body.add(flipper);
       _foreflippers.add(flipper);
-      _oval(
-        flipper,
-        skin,
-        Vector3(.067 * side, -.058, .139),
-        Vector3(.205, .082, .247),
+      flipper.add(
+        Node(mesh: Mesh(_paddle, skin))
+          ..position = Vector3(.061 * side, -.055, .127),
       );
       final tail = _oval(
         _body,
@@ -62,51 +60,57 @@ class SealPup {
       tail.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .60);
 
       final socket = Node()
-        ..position = Vector3(side * .207, .042, .393)
-        ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .31);
+        ..position = Vector3(side * _eyeX, _eyeY, _eyeZ)
+        ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * _eyeTurn);
       _head.add(socket);
       _eyes.add(socket);
-      _oval(socket, eye, Vector3.zero(), Vector3(.100, .108, .053));
+      _oval(socket, eye, Vector3.zero(), Vector3(.102, .090, .046));
       _oval(
         socket,
         sparkle,
-        Vector3(-.030, .032, .046),
-        Vector3(.018, .020, .004),
+        Vector3(-.027, .026, .046),
+        Vector3(.013, .015, .003),
       ).shadowCastingMode = ShadowCastingMode.off;
       _oval(
         socket,
         sparkle,
-        Vector3(.035, -.032, .046),
-        Vector3(.006, .006, .004),
+        Vector3(.031, -.026, .043),
+        Vector3(.005, .005, .003),
       ).shadowCastingMode = ShadowCastingMode.off;
 
       _oval(
         _head,
         cream,
-        Vector3(.088 * side, -.116, .405),
-        Vector3(.147, .092, .100),
+        Vector3(.082 * side, -.112, .419),
+        Vector3(.138, .084, .090),
       );
       _line(_head, mouth, [
-        Vector3(0, -.163, .506),
-        Vector3(.055 * side, -.185, .497),
-        Vector3(.111 * side, -.173, .482),
-      ], .0065);
-      for (var index = 0; index < 3; index++) {
-        final dy = index * .026;
+        Vector3(0, -.156, .508),
+        Vector3(.043 * side, -.176, .502),
+        Vector3(.080 * side, -.176, .496),
+        Vector3(.114 * side, -.167, .487),
+      ], .0040);
+      for (var index = 0; index < 4; index++) {
+        final dy = index * .020;
         _line(_head, whisker, [
-          Vector3(.173 * side, -.104 - dy, .502 - dy * .4),
-          Vector3(.275 * side, -.102 - dy * 1.5, .478 - dy * .5),
-          Vector3((.358 - dy * .46) * side, -.109 - dy * 2.0, .428),
-        ], .0038 - index * .0005);
+          Vector3(.155 * side, -.098 - dy, .508 - dy * .32),
+          Vector3(.260 * side, -.096 - dy * 1.3, .484 - dy * .6),
+          Vector3((.353 - dy * .53) * side, -.101 - dy * 1.9, .438),
+        ], .0027 - index * .00034);
       }
     }
-    _oval(_head, nose, Vector3(0, -.072, .506), Vector3(.077, .048, .046));
+    _head.add(
+      Node(mesh: Mesh(_nose, nose))..position = Vector3(0, -.071, .508),
+    );
     _line(_head, mouth, [
-      Vector3(0, -.112, .543),
-      Vector3(0, -.145, .523),
-      Vector3(0, -.168, .503),
-    ], .008);
+      Vector3(0, -.106, .540),
+      Vector3(0, -.130, .525),
+      Vector3(0, -.155, .508),
+    ], .0048);
   }
+
+  static final _headSize = Vector3(.507, .414, .460);
+  static const _eyeX = .199, _eyeY = .046, _eyeZ = .413, _eyeTurn = .30;
 
   static final cheekDirection = Vector3(-.75, -.37, .54).normalized();
   static const cheekEdge = .87;
@@ -173,13 +177,13 @@ class SealPup {
     );
     final variation = .91 + .14 * random + .035 * noise;
     final length =
-        (1.02 + .18 * cheek + .19 * crown - .31 * face) *
+        (.97 + .13 * cheek + .16 * crown - .36 * face) *
         (guard ? 1.19 + .18 * random : .83 + .27 * random) *
         (1 + .12 * noise + .08 * wave);
     return (
       length: length,
       width: (guard ? .91 : .78) + .16 * random,
-      comb: comb * (guard ? .46 : .34),
+      comb: comb * (guard ? .51 : .39),
       rootColor: rootPigment * variation,
       tipColor: tipPigment * variation,
     );
@@ -187,27 +191,27 @@ class SealPup {
 
   static double headStrandClearance(Vector3 position) => eyeClearance(
     Vector3(
-      position.x * (.535 / .9),
-      position.y * (.429 / .9),
-      position.z * (.449 / .9),
+      position.x * (_headSize.x / .9),
+      position.y * (_headSize.y / .9),
+      position.z * (_headSize.z / .9),
     ),
-    x: .207,
-    y: .042,
-    z: .393,
-    turn: .31,
-    width: .122,
-    height: .126,
+    x: _eyeX,
+    y: _eyeY,
+    z: _eyeZ,
+    turn: _eyeTurn,
+    width: .119,
+    height: .105,
   );
 
   // The Alembic swatch covers a sphere. Feather it away from the sockets
   // and muzzle when fitting that swatch to Nori's head.
   static double headFurMask(Vector3 root) {
-    final x = root.x.abs() * (.535 / .9);
-    final y = root.y * (.429 / .9);
-    final z = root.z * (.449 / .9);
+    final x = root.x.abs() * (_headSize.x / .9);
+    final y = root.y * (_headSize.y / .9);
+    final z = root.z * (_headSize.z / .9);
     if (z < .20) return 1;
-    final eye = _ellipseDistance(x, y, .207, .042, .089, .095);
-    final muzzle = _ellipseDistance(x, y, .095, -.116, .130, .081);
+    final eye = _ellipseDistance(x, y, _eyeX, _eyeY, .091, .083);
+    final muzzle = _ellipseDistance(x, y, .082, -.112, .130, .077);
     final edge = math.min(eye, muzzle);
     final t = ((edge - .74) / .60).clamp(0.0, 1.0);
     return t * t * (3 - 2 * t);
@@ -238,7 +242,7 @@ class SealPup {
         .pow((math.cos(2 * cycle + .41) + 1) * .5, 550)
         .toDouble();
     _body.scale = Vector3(1 + .014 * breath, 1 + .026 * breath, 1);
-    _head.position = Vector3(0, .575 + .021 * breath + .056 * wave, .51);
+    _head.position = Vector3(0, .552 + .021 * breath + .046 * wave, .54);
     _head.rotation =
         Quaternion.axisAngle(Vector3(0, 1, 0), look + .065 * math.sin(cycle)) *
         Quaternion.axisAngle(
@@ -293,6 +297,30 @@ class SealPup {
 
 final _substrate = SphereGeometry(radius: .9, segments: 48, rings: 32);
 final _sphere = SphereGeometry(radius: 1, segments: 36, rings: 24);
+
+final _paddle = ellipsoid(
+  steps: 32,
+  bands: 22,
+  point: (d) => Vector3(
+    d.x * .198 * (1 - .33 * d.z),
+    d.y * .063 - .037 * d.z,
+    d.z * .247,
+  ),
+  normal: (d) => Vector3(d.x / .196, d.y / .063, d.z / .247).normalized(),
+  pigment: (d) => mix(
+    Vector3(.73, .79, .84),
+    Vector3.all(1),
+    smooth(-.95, .75, d.y - .24 * d.z),
+  ),
+);
+
+final _nose = ellipsoid(
+  steps: 32,
+  bands: 22,
+  point: (d) => Vector3(d.x * .075 * (1 + .34 * d.y), d.y * .044, d.z * .044),
+  normal: (d) => Vector3(d.x / .075, d.y / .044, d.z / .044).normalized(),
+  pigment: (d) => Vector3.all(.78 + .22 * smooth(-.9, .7, d.y)),
+);
 
 Node _oval(Node parent, Material material, Vector3 position, Vector3 size) {
   final node = Node(mesh: Mesh(_sphere, material))

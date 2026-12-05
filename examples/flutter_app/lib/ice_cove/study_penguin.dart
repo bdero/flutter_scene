@@ -44,7 +44,7 @@ class StudyPenguin {
     final eyes = <({Node node, Vector3 scale})>[];
     final wingAnchors = <Node>[];
     for (final (index, side) in _sides.indexed) {
-      final wingPivot = Vector3(index == 0 ? -.656 : .656, 1.38, .035);
+      final wingPivot = Vector3(index == 0 ? -.592 : .592, 1.38, .112);
       final wing = Node(name: '$side flipper pivot')..position = wingPivot;
       final wingMesh = body.children.singleWhere(
         (node) => node.name == '$side flipper',
@@ -111,22 +111,22 @@ class StudyPenguin {
     required List<double> footPitches,
   }) {
     final cycle = 2 * math.pi * time / 10;
-    final wave = (math.sin(9 * cycle) + 1) * .5;
+    final wave = .5 + .5 * math.sin(7 * cycle - .6);
+    final breath = math.sin(3 * cycle);
     final blink =
         1 - smooth(0, .105, math.min((time - 1.03).abs(), (time - 5.66).abs()));
     _body
-      ..position = Vector3(
-        gait * .060,
-        .009 * math.sin(3 * cycle) + swing * .05,
-        0,
-      )
+      ..position = Vector3(gait * .060, .009 * breath + swing * .05, 0)
       ..rotation = _rotate(-.026 * swing, -.028 * gait, -.113 * gait);
     for (var index = 0; index < 2; index++) {
       final sign = index == 0 ? -1.0 : 1.0;
+      final balance = .11 * swing + .052 * gait * sign;
+      final lift =
+          flap * (index == 0 ? .50 + .33 * wave : .09 + .08 * (1 - wave));
       _wings[index].rotation = _rotate(
-        .04 + .14 * gait * sign,
-        .07 * sign,
-        sign * (.10 * swing + flap * (.35 + .52 * wave)),
+        -.05 + .10 * gait * sign + .20 * lift,
+        sign * (.04 + .23 * lift),
+        sign * (.055 + balance + lift + .022 * breath),
       );
       _feet[index]
         ..position = feet[index]
