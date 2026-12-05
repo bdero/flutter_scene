@@ -49,8 +49,8 @@ class _MusicDemoState extends State<MusicDemo> {
     super.dispose();
   }
 
-  // Downloads the track, streamed from a temporary file or decoded in
-  // memory, and keeps it until the mode changes.
+  // Downloads the track, streamed or decoded in memory, and keeps it until
+  // the mode changes.
   Future<AudioClip?> _load() async {
     if (_clip case final clip?) return clip;
     setState(() {
@@ -163,7 +163,7 @@ class _MusicDemoState extends State<MusicDemo> {
           title: const Text('Streamed'),
           subtitle: Text(
             clip == null
-                ? 'Decoded while it plays, from a temporary file'
+                ? 'Decoded while it plays'
                 : clip.isStreaming
                 ? 'This clip is decoded while it plays'
                 : 'This clip is held decoded in memory',

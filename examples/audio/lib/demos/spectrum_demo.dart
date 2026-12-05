@@ -12,7 +12,8 @@ import '../widgets.dart';
 
 /// Visuals that follow the sound: an analyzer on the master bus or on the
 /// music's bus, read once per frame, drawn as spectrum bars and a wave line,
-/// and three circles that pulse with the bass, the mids and the treble.
+/// a level meter, and three circles that pulse with the bass, the mids and
+/// the treble. The analyzer smooths the levels with its attack and release.
 class SpectrumDemo extends StatefulWidget {
   /// Creates the demo on [stack].
   const SpectrumDemo({required this.stack, super.key});
@@ -51,12 +52,15 @@ class _SpectrumDemoState extends State<SpectrumDemo> {
 
   _Tap _tap = _Tap.master;
   int _windowSize = 1024;
+  // The levels rise at once and sink back, like a meter.
+  Duration _attack = Duration.zero;
+  Duration _release = const Duration(milliseconds: 150);
   late AudioAnalyzer _analyzer = _createAnalyzer();
 
   AudioAnalyzer _createAnalyzer() => switch (_tap) {
     _Tap.master => _engine.masterBus,
     _Tap.music => _bus,
-  }.createAnalyzer(windowSize: _windowSize);
+  }.createAnalyzer(windowSize: _windowSize, attack: _attack, release: _release);
 
   void _reconfigure({_Tap? tap, int? windowSize}) {
     setState(() {
@@ -181,6 +185,19 @@ class _SpectrumDemoState extends State<SpectrumDemo> {
               ),
             ),
             SizedBox(
+              height: 12,
+              child: CustomPaint(
+                size: Size.infinite,
+                painter: _LevelPainter(
+                  analyzer: _analyzer,
+                  frames: widget.stack.frames,
+                  level: colors.primary,
+                  peak: colors.tertiary,
+                  track: colors.surfaceContainerHighest,
+                ),
+              ),
+            ),
+            SizedBox(
               height: 120,
               child: CustomPaint(
                 size: Size.infinite,
@@ -207,13 +224,48 @@ class _SpectrumDemoState extends State<SpectrumDemo> {
               _reconfigure(windowSize: selection.single),
         ),
         const SizedBox(height: 16),
+        const Text('Attack (ms)'),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: [
+            for (final ms in [0, 30, 100])
+              ButtonSegment(value: ms, label: Text('$ms')),
+          ],
+          selected: {_attack.inMilliseconds},
+          // The analyzer takes a new time as it is, with no restart.
+          onSelectionChanged: (selection) => setState(
+            () => _analyzer.attack = _attack = Duration(
+              milliseconds: selection.single,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('Release (ms)'),
+        const SizedBox(height: 8),
+        SegmentedButton<int>(
+          segments: [
+            for (final ms in [0, 150, 500])
+              ButtonSegment(value: ms, label: Text('$ms')),
+          ],
+          selected: {_release.inMilliseconds},
+          onSelectionChanged: (selection) => setState(
+            () => _analyzer.release = _release = Duration(
+              milliseconds: selection.single,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         const Text(
           'The analyzer reads what leaves the bus, after its effects and its '
           'volume, in time with what is heard: a new window every device '
           'period. The shots play on the master bus, so the music bus does '
           'not show them, and the low-pass shows on both. A larger window '
           'tells close frequencies apart, a smaller one follows the shots '
-          'more closely.',
+          'more closely.\n\n'
+          'The analyzer smooths the levels itself: with a release the bars '
+          'jump with a shot and sink back, with an attack they rise slowly, '
+          'and at 0 ms they follow each window and flicker. The meter is '
+          'the RMS level, how loud the sound is, with a tick at the peak.',
         ),
       ],
     );
@@ -279,6 +331,43 @@ class _SpectrumPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SpectrumPainter old) =>
       old.analyzer != analyzer || old.bars != bars || old.wave != wave;
+}
+
+/// A level meter: a bar as long as the RMS level, and a tick at the peak.
+class _LevelPainter extends CustomPainter {
+  _LevelPainter({
+    required this.analyzer,
+    required ValueNotifier<int> frames,
+    required this.level,
+    required this.peak,
+    required this.track,
+  }) : super(repaint: frames);
+
+  final AudioAnalyzer analyzer;
+  final Color level;
+  final Color peak;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..drawRect(Offset.zero & size, Paint()..color = track)
+      ..drawRect(
+        Rect.fromLTWH(0, 0, analyzer.rms * size.width, size.height),
+        Paint()..color = level,
+      )
+      ..drawRect(
+        Rect.fromLTWH(analyzer.peak * size.width - 3, 0, 3, size.height),
+        Paint()..color = peak,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_LevelPainter old) =>
+      old.analyzer != analyzer ||
+      old.level != level ||
+      old.peak != peak ||
+      old.track != track;
 }
 
 /// Three circles, for the bass, the mids and the treble, each scaled by the
