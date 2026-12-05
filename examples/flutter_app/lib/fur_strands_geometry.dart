@@ -74,6 +74,7 @@ FittedFurStrands fitFurStrands(
   double Function(Vector3 root)? cutout,
   StrandFit? fit,
   StrandPlacement? placement,
+  bool Function(Vector3 root, int index)? selectRoot,
   Quaternion? sourceRotation,
   double Function(Vector3 position)? strandClearance,
   ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
@@ -126,7 +127,8 @@ FittedFurStrands fitFurStrands(
     }
     if (strand % stride == 0) {
       loadPosition(root, previousOffset);
-      final width = cutout?.call(root) ?? 1.0;
+      final selected = selectRoot?.call(root, strand) ?? true;
+      final width = selected ? (cutout?.call(root) ?? 1.0) : 0.0;
       if (width > 0) {
         widths[strand] = width;
         activeCurves[strand] = 1;
@@ -303,6 +305,7 @@ class FittedFurStrands {
     Node anchor, {
     required double radiusScale,
     required int curveBudget,
+    int shadowCurveBudget = 2100,
   }) {
     final colors = _colors;
     if (colors == null) {
@@ -324,7 +327,7 @@ class FittedFurStrands {
       pigment: pigment,
       normals: _normals,
       curveBudget: curveBudget,
-      shadowCurveBudget: 2100,
+      shadowCurveBudget: shadowCurveBudget,
     );
   }
 }

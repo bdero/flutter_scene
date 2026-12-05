@@ -158,6 +158,22 @@ the socket mask.
 
 [Watch both animals turn under the same lighting.](cove-eye-clearance.webp)
 
+### Nori cheek and crown undercoat
+
+Little Ice Cove adds 3,598 short curves from a rotated fit of the source
+groom, with a feathered cheek-and-crown density mask. The extra layer uses
+a wider eye exclusion at the roots and along the full curve. The previous
+underfur, guard hairs, and eyelids are shared across the comparison.
+
+[Matched slow turn on Metal.](nori-undercoat-turn.webp)
+
+[Side-by-side still.](nori-undercoat-comparison.webp)
+
+To run the previous coat, add `--dart-define=NORI_DENSE_UNDERCOAT=false`
+to the Little Ice Cove launch command. The close-up capture uses the
+weighted strand visibility path, MSAA, and a 2800-pixel visibility cap
+for both variants.
+
 ### Metal timing
 
 Median of 26 measured frames per variant after eight warm-up frames.

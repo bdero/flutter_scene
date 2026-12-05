@@ -14,6 +14,10 @@ class SealSculpt {
   static const _center = -.125, _length = 1.145;
   static final _eyePosition = facePoint(eyeX, eyeY);
   static final _crownAxis = Vector3(0, 1, 0);
+  static final _undercoatRotation = Quaternion.axisAngle(
+    Vector3(.34, .89, -.21).normalized(),
+    .39,
+  );
   static final _groomRotation = Quaternion.axisAngle(Vector3(.5, .7, .3), .61);
 
   static Geometry get mesh => _mesh;
@@ -115,22 +119,40 @@ class SealSculpt {
     return mix(warmFace, Vector3(.48, .43, .38), .28 * orbit);
   }
 
-  static List<FittedFurStrands> groom(ByteData fixture) => [
+  static List<FittedFurStrands> groom(
+    ByteData fixture, {
+    required bool denseUndercoat,
+  }) => [
     _layer(fixture, fine: true),
     _layer(fixture, fine: false),
+    if (denseUndercoat) _layer(fixture, fine: true, regionalFill: true),
   ];
 
-  static FittedFurStrands _layer(ByteData fixture, {required bool fine}) {
+  static FittedFurStrands _layer(
+    ByteData fixture, {
+    required bool fine,
+    bool regionalFill = false,
+  }) {
+    final clearance = regionalFill ? _fillClearance : _clearance;
     return fitFurStrands(
       fixture,
       stride: fine ? 1 : 2,
-      sourceRotation: fine ? null : _groomRotation,
+      sourceRotation: regionalFill
+          ? _undercoatRotation
+          : (fine ? null : _groomRotation),
       placement: (root) {
         final d = root.normalized();
         return (position: point(d), normal: normal(d));
       },
-      cutout: (root) => _clearance(point(root.normalized())),
-      strandClearance: _clearance,
+      selectRoot: regionalFill
+          ? (root, index) {
+              final p = point(root.normalized());
+              final random = ((index * 2246822519) & 0xffff) / 65536;
+              return random < _fillDensity(p);
+            }
+          : null,
+      cutout: (root) => clearance(point(root.normalized())),
+      strandClearance: clearance,
       fit: (root, index) {
         final d = root.normalized();
         final p = point(d);
@@ -143,10 +165,10 @@ class SealSculpt {
         sweep.addScaled(d, -d.dot(sweep));
         return (
           length:
-              (fine ? .48 : .88) *
+              (regionalFill ? .38 : (fine ? .48 : .88)) *
               (1 - .65 * front) *
               (.84 + .33 * seed + .16 * cheek),
-          width: (fine ? .55 : .49) * (.88 + .23 * seed),
+          width: (regionalFill ? .51 : (fine ? .55 : .49)) * (.88 + .23 * seed),
           comb: sweep * (fine ? .23 : .42),
           rootColor: base * .72,
           tipColor: mix(base, Vector3(.96, .91, .84), fine ? .16 : .35),
@@ -154,6 +176,29 @@ class SealSculpt {
       },
     );
   }
+
+  static double _fillDensity(Vector3 p) {
+    final head = smooth(.23, .53, p.z);
+    final crown = head * smooth(.57, .72, p.y);
+    final cheek =
+        smooth(.48, .70, p.z) *
+        smooth(.14, .28, p.x.abs()) *
+        smooth(.30, .45, p.y) *
+        (1 - smooth(.63, .76, p.y));
+    return math.max(crown, cheek);
+  }
+
+  static double _fillClearance(Vector3 p) =>
+      _clearance(p) *
+      eyeClearance(
+        p,
+        x: eyeX,
+        y: eyeY,
+        z: _eyePosition.z,
+        turn: eyeTurn,
+        width: .128,
+        height: .103,
+      );
 
   static double _clearance(Vector3 p) {
     final eye = eyeClearance(

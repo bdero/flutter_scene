@@ -53,7 +53,12 @@ class Cove {
     present(0);
   }
 
-  static Future<Cove> load() async {
+  static Future<Cove> load({
+    bool denseNoriUndercoat = const bool.fromEnvironment(
+      'NORI_DENSE_UNDERCOAT',
+      defaultValue: true,
+    ),
+  }) async {
     await Scene.initializeStaticResources();
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters
@@ -68,7 +73,11 @@ class Cove {
       await StudyPenguin.load(),
       await loadFmatMaterial('assets/ice_cove/lagoon.fmat'),
       sealFur,
-      SealPup(await loadFurStrandBytes(), sealFur),
+      SealPup(
+        await loadFurStrandBytes(),
+        sealFur,
+        denseUndercoat: denseNoriUndercoat,
+      ),
       studio,
     );
   }

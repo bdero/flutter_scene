@@ -9,7 +9,11 @@ import 'seal_sculpt.dart';
 
 /// Nori's body, face, and fitted Alembic coat share one pivot.
 class SealPup {
-  SealPup(ByteData fixture, PreprocessedMaterial fur) {
+  SealPup(
+    ByteData fixture,
+    PreprocessedMaterial fur, {
+    required bool denseUndercoat,
+  }) {
     final skin = PhysicallyBasedMaterial()
       ..baseColorFactor = Vector4(.50, .54, .57, 1)
       ..metallicFactor = 0
@@ -23,7 +27,7 @@ class SealPup {
       Node(name: 'Seal sculpt', mesh: Mesh(SealSculpt.mesh, undercoat)),
     );
     _face = SealFace(_body);
-    final layers = SealSculpt.groom(fixture);
+    final layers = SealSculpt.groom(fixture, denseUndercoat: denseUndercoat);
     for (final (index, strands) in layers.indexed) {
       final geometry = strands.buildGeometry(adjustableDensity: true);
       final fibers = Mesh(geometry, fur);
@@ -35,7 +39,11 @@ class SealPup {
               ),
             );
       final coatNode = Node(
-        name: index == 0 ? 'Seal underfur' : 'Seal guard hairs',
+        name: switch (index) {
+          0 => 'Seal underfur',
+          1 => 'Seal guard hairs',
+          _ => 'Seal cheek and crown underfur',
+        },
         mesh: fibers,
       )..shadowCastingMode = ShadowCastingMode.off;
       _body.add(coatNode);
@@ -47,8 +55,9 @@ class SealPup {
               for (final (i, layer) in layers.indexed)
                 layer.buildVisibilityGroom(
                   _body,
-                  radiusScale: i == 0 ? 1.26 : 1.10,
+                  radiusScale: i == 1 ? 1.10 : 1.26,
                   curveBudget: i == 0 ? 33000 : 16000,
+                  shadowCurveBudget: i < 2 ? 2100 : 1100,
                 ),
             ],
             shadowResolution: 64,
