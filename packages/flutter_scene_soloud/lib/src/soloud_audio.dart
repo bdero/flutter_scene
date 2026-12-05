@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
@@ -152,6 +151,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   // flutter_soloud's own defaults, used when an option is null.
   static const int _defaultBufferSize = 2048;
   static const bool _defaultLowLatency = true;
+  static const double _defaultFftSmoothing = 0.8;
 
   // The device period used with a mix buffer of [bufferSize] frames. A new
   // sound is heard about one period after it is played, and the device
@@ -193,6 +193,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   ///
   /// * Do not call `init()` or `deinit()`: the engine and its clips would
   ///   stop working until the scene recreates them.
+  /// * Leave `setFftSmoothing` alone while an `AudioAnalyzer` exists. The
+  ///   analyzers smooth their own data (`AudioAnalyzer.attack` and
+  ///   `release`), so the engine sets flutter_soloud's smoothing to 0 while
+  ///   one exists, and back to flutter_soloud's default (a decay of 0.8 and
+  ///   no attack) when the last one is disposed. It is one setting for every
+  ///   flutter_soloud visualization, the app's own included.
   /// * Leave `set3dAutoUpdate` alone. The engine turns it off and calls
   ///   `update3dAudio()` once per frame, so a 3D setter called directly
   ///   takes effect at the next frame.
@@ -315,6 +321,19 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     );
   }
 
+  // The analyzers smooth their data themselves, so a bus turns flutter_soloud's
+  // FFT smoothing off when its analysis starts, and the last analyzer to go
+  // puts the default back. Each call sets the attack too: left out it is 0,
+  // which is also its default.
+  // TODO(audio): the smoothing is one setting for every flutter_soloud
+  // visualization, with no getter. Once a bus can take its own, turn it off
+  // for the analyzed bus only.
+  void _restoreFftSmoothing() {
+    if (!_soloud.isInitialized) return;
+    if (_buses.any((bus) => bus._analyzers.isNotEmpty)) return;
+    _soloud.setFftSmoothing(_defaultFftSmoothing);
+  }
+
   // SoLoud ignores a voice limit above this.
   static const int _maxVoiceCount = 1023;
 
@@ -359,10 +378,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// * The asset is copied to a temporary file and played from there. A
   ///   mobile OS may purge that file between the load and a later play,
   ///   which then throws.
-  /// * Seeking a streamed MP3 is slow.
-  /// * On the web every sound is held in memory, so the clip is not
-  ///   streamed there ([AudioClip.isStreaming] is false).
-  /// * M4A and MP4 stream from disk only on Android, iOS and macOS.
+  /// * On the web there is no disk: the clip keeps its compressed bytes in
+  ///   memory, and each voice decodes them while it plays.
+  /// * M4A and MP4 stream only on Android, iOS and macOS. Elsewhere, the
+  ///   web included, they are decoded when loaded, and so is AAC.
+  /// * [playRepeating] throws for a streamed clip: only a clip held decoded
+  ///   in memory can repeat.
   ///
   /// The same asset loaded with [loadClip] is a separate, decoded sound.
   @override
@@ -375,8 +396,9 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// Downloads [url] with flutter_soloud's `loadUrl`, or shares the sound
   /// already loaded for it in the same mode.
   ///
-  /// With [streaming] the download is saved to a temporary file and decoded
-  /// from it while it plays, with the limits of [loadStreamedClip].
+  /// With [streaming] the download is decoded while it plays, from a
+  /// temporary file where there is a disk, with the limits of
+  /// [loadStreamedClip].
   ///
   /// This is SoLoud API. Code that targets any backend downloads the bytes
   /// itself and calls [loadClipFromBytes].
@@ -402,8 +424,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       key,
       source,
       _soloud.getLength(source),
-      // The web holds every sound in memory.
-      isStreaming: streaming && !kIsWeb,
+      isStreaming: streaming,
     );
   }
 
@@ -418,7 +439,8 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// This uses the `repeatEvery` argument of flutter_soloud's
   /// `playScheduled` and `play3dScheduled`, which throw for an [every] that
   /// is not positive, is shorter than one frame of the clip, or would make
-  /// more than 256 passes sound at once.
+  /// more than 256 passes sound at once, and for a streamed [clip] (see
+  /// [loadStreamedClip]).
   @override
   SoloudAudioVoice playRepeating(
     AudioClip clip, {
@@ -843,6 +865,10 @@ class SoloudAudioBus extends AudioBus {
   /// one with another [windowSize] or [fft] throws [StateError]. The
   /// analysis uses the visualization of [bus]: do not change it directly
   /// while an analyzer runs.
+  ///
+  /// Each analyzer smooths its own data, with its `attack` and `release`,
+  /// so flutter_soloud's FFT smoothing is off while an analyzer exists (see
+  /// [SoloudAudioEngine.system]).
   @override
   AudioAnalyzer onCreateAnalyzer({required int windowSize, required bool fft}) {
     if (_analyzers.isNotEmpty) {
@@ -867,6 +893,7 @@ class SoloudAudioBus extends AudioBus {
   void _startAnalysis(sl.Bus bus) {
     if (_analyzers.isEmpty) return;
     final settings = _analyzers.first;
+    _engine._soloud.setFftSmoothing(0);
     bus.setVisualizationEnabled(
       true,
       windowSize: settings.windowSize,
@@ -902,6 +929,7 @@ class SoloudAudioBus extends AudioBus {
     _analysis = null;
     final bus = _bus;
     if (bus != null && bus.isActive) bus.setVisualizationEnabled(false);
+    _engine._restoreFftSmoothing();
   }
 
   // Paused by the app with pause(), and by the engine while the app is in
