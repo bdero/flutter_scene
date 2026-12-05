@@ -32,6 +32,8 @@ import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 
+import 'strand_taa_frame.dart';
+
 /// Packs the `PostShadowInfo` std140 block a depth-aware custom pass reads
 /// (exposed as [RenderPassContext.shadowInfo]) from the frame's [cascades],
 /// the light's world-space travel [direction], its [color] premultiplied by
@@ -701,6 +703,13 @@ class RenderPassContext {
   /// view, or null on the first frame.
   Matrix4? get previousViewProjection => _previousViewProjection;
 
+  /// Current NDC jitter shared with the opaque depth prepass.
+  Vector2? get currentJitterNdc => _currentJitterNdc;
+
+  @internal
+  StrandTaaFrame? get strandTaaFrame =>
+      _context.blackboard.get<StrandTaaFrame>(StrandTaaFrame.key);
+
   /// Packed `PostCameraPrevInfo` std140 uniform block for
   /// `shaders/motion_vectors.glsl`. On the first frame, falls back to the
   /// current view-projection so camera motion evaluates to zero.
@@ -1009,6 +1018,7 @@ class RenderPassContext {
     required MaterialBlendState blendState,
     String uniformBlock = 'CoatVisibilityInfo',
     gpu.Texture? secondaryTarget,
+    gpu.Texture? tertiaryTarget,
     Map<String, gpu.Texture> textures = const {},
     Map<String, gpu.SamplerOptions> samplers = const {},
     gpu.BufferView? instances,
@@ -1020,16 +1030,16 @@ class RenderPassContext {
       loadAction: clear ? gpu.LoadAction.clear : gpu.LoadAction.load,
       clearValue: Vector4.zero(),
     );
+    final attachments = [
+      attachment(target),
+      if (secondaryTarget != null) attachment(secondaryTarget),
+      if (tertiaryTarget != null) attachment(tertiaryTarget),
+    ];
     final command = _context.beginCommandBuffer();
     final pass = command.createRenderPass(
-      secondaryTarget == null
-          ? gpu.RenderTarget.singleColor(attachment(target))
-          : gpu.RenderTarget(
-              colorAttachments: [
-                attachment(target),
-                attachment(secondaryTarget),
-              ],
-            ),
+      attachments.length == 1
+          ? gpu.RenderTarget.singleColor(attachments.first)
+          : gpu.RenderTarget(colorAttachments: attachments),
     );
     final info = _context.transientsBuffer.emplace(uniformData);
     pass
@@ -1053,7 +1063,7 @@ class RenderPassContext {
         sampler: samplers[entry.key] ?? _linearClamp,
       );
     }
-    for (var i = 0; i < (secondaryTarget == null ? 1 : 2); i++) {
+    for (var i = 0; i < attachments.length; i++) {
       pass.setColorBlendEnable(true, colorAttachmentIndex: i);
       applyMaterialBlendState(pass, blendState, colorAttachmentIndex: i);
     }
@@ -1070,7 +1080,8 @@ class RenderPassContext {
   /// When both [target] and [targets] are omitted, advances this stage's color
   /// chain by binding the current color as `sampler2D input_color` (sampled at
   /// `v_uv`), rendering into the chain's next buffer, and publishing it for
-  /// downstream passes.
+  /// downstream passes. [chainAttachments] adds equal-sized MRT outputs
+  /// alongside the color chain.
   ///
   /// Pass [target] to render into an intermediate or history texture (such as
   /// one from [createTransientTarget] or [getHistoryTarget]), or pass
@@ -1095,6 +1106,7 @@ class RenderPassContext {
     bool frameInfo = false,
     gpu.Texture? target,
     List<gpu.Texture>? targets,
+    List<gpu.Texture> chainAttachments = const [],
     List<Vector4>? clearColors,
     int mipLevel = 0,
     MaterialBlendState? blendState,
@@ -1107,32 +1119,25 @@ class RenderPassContext {
       );
     }
     final isChainPass = target == null && targets == null;
-    final List<gpu.Texture> destinations;
-    if (isChainPass) {
-      destinations = [_destination!];
-    } else if (target != null) {
-      destinations = [target];
-    } else {
-      if (targets!.isEmpty || targets.length > 4) {
-        throw RangeError.range(
-          targets.length,
-          1,
-          4,
-          'targets',
-          'MRT supports between 1 and 4 color attachments.',
-        );
-      }
-      final refW = targets.first.width;
-      final refH = targets.first.height;
-      for (var i = 1; i < targets.length; i++) {
-        if (targets[i].width != refW || targets[i].height != refH) {
-          throw ArgumentError(
-            'All MRT targets must share dimensions '
-            '(${refW}x$refH != ${targets[i].width}x${targets[i].height}).',
-          );
-        }
-      }
-      destinations = targets;
+    if (!isChainPass && chainAttachments.isNotEmpty) {
+      throw ArgumentError('chainAttachments requires the current color chain.');
+    }
+    final destinations = isChainPass
+        ? [_destination!, ...chainAttachments]
+        : target != null
+        ? [target]
+        : targets!;
+    if (destinations.isEmpty || destinations.length > 4) {
+      throw ArgumentError('MRT supports between 1 and 4 color attachments.');
+    }
+    final first = destinations.first;
+    if (destinations
+        .skip(1)
+        .any(
+          (texture) =>
+              texture.width != first.width || texture.height != first.height,
+        )) {
+      throw ArgumentError('All MRT targets must share dimensions.');
     }
 
     final shouldBindInputColor = bindInputColor ?? isChainPass;

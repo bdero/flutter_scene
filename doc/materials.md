@@ -1752,8 +1752,16 @@ counts according to the target device.
 
 The current path follows the anchor transform, uses one directional key,
 and shadows the fibers. Its depth test reads opaque geometry. It does not
-write hair depth or velocity for downstream depth-of-field or temporal
-passes, and it does not cast shadows onto other meshes.
+write hair depth for depth of field or cast shadows onto other meshes.
+
+With `AntiAliasingMode.taa`, the pass publishes coverage-weighted linear
+strand depth and unjittered motion from the previous camera and rigid anchor.
+The temporal resolve uses these where strand coverage is significant,
+checks prior strand depth and coverage, and continues to use opaque inputs
+elsewhere. Separate passes share the closest usable metadata at overlaps.
+Use `scene.temporalAntiAliasing.strandHistory = false` for standard TAA.
+Call `scene.resetTemporalAntiAliasingHistory()` after a camera cut. The
+history depth is a weighted approximation in pixels where fibers overlap.
 
 ### Motion and coverage
 

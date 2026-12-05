@@ -9,6 +9,8 @@ uniform StrandVisibilityInfo {
   highp vec4 resolution_population_layers;
   highp vec4 light_key;
   highp vec4 fill_shadow_filter_bias;
-  highp vec4 scatter_projection;
+  highp vec4 scatter_projection; // scatter, orthographic, vertical scale, has previous pose
+  highp mat4 current_unjittered_clip;
+  highp mat4 previous_unjittered_clip;
 } groom;
 #endif

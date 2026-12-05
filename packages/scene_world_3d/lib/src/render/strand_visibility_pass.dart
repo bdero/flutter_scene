@@ -11,6 +11,7 @@ import '../node.dart';
 import '../shaders.dart';
 import 'coat_opacity_map.dart';
 import 'custom_render_pass.dart';
+import 'viewport_camera.dart';
 
 /// Rigid centerlines drawn by [StrandVisibilityPass]. Supply linear RGB at
 /// each point and local root or surface normals where they are available.
@@ -324,7 +325,18 @@ final class StrandVisibilityPass extends CustomRenderPass {
     );
     final source = context.cameraInfo;
     final camera = Float32List.view(source.buffer, source.offsetInBytes, 20);
-    final clip = context.camera.getViewTransform(size);
+    final temporal = context.strandTaaFrame;
+    final unjittered = context.camera.getViewTransform(size);
+    final rasterCamera = context.camera;
+    final clip = rasterCamera is ViewportBoundCamera
+        ? rasterCamera.rasterViewTransform(jitter: context.currentJitterNdc)
+        : unjittered;
+    final motion = temporal == null
+        ? null
+        : context.createTransientTarget(
+            'strand_motion_depth',
+            scale: resolution,
+          );
     final forward = Vector3.array(camera, 12);
     final eye = Vector3.array(camera, 16);
     final closest =
@@ -334,7 +346,10 @@ final class StrandVisibilityPass extends CustomRenderPass {
         );
     for (final (index, pose) in visible.indexed) {
       final groom = pose.groom;
-      final data = Float32List(72)
+      final previous = temporal?.previousModels[groom.anchor];
+      final previousProjection = temporal?.previousViewProjection;
+      temporal?.currentModels[groom.anchor] = pose.model;
+      final data = Float32List(104)
         ..setRange(0, 16, (clip * pose.model).storage)
         ..setRange(16, 32, pose.model.storage)
         ..setRange(32, 48, worldToAtlas.storage)
@@ -354,12 +369,24 @@ final class StrandVisibilityPass extends CustomRenderPass {
         ..[67] = shadowBias
         ..[68] = scatter
         ..[69] = camera[15]
-        ..[70] = camera[1];
+        ..[70] = camera[1]
+        ..[71] = previous != null && previousProjection != null ? 1.0 : 0.0
+        ..setRange(72, 88, (unjittered * pose.model).storage)
+        ..setRange(
+          88,
+          104,
+          ((previousProjection ?? unjittered) * (previous ?? pose.model))
+              .storage,
+        );
       context.drawTransientTriangles(
         target: color,
         secondaryTarget: optical,
+        tertiaryTarget: motion,
         vertexShader: baseShaderLibrary['StrandVisibilityVertex']!,
-        fragmentShader: baseShaderLibrary['StrandVisibilityFragment']!,
+        fragmentShader:
+            baseShaderLibrary[motion == null
+                ? 'StrandVisibilityFragment'
+                : 'StrandVisibilityTemporalFragment']!,
         uniformBlock: 'StrandVisibilityInfo',
         uniformData: ByteData.sublistView(data),
         layout: _layout,
@@ -373,9 +400,34 @@ final class StrandVisibilityPass extends CustomRenderPass {
         clear: index == 0,
       );
     }
+    if (temporal == null || motion == null) {
+      context.applyShader(
+        baseShaderLibrary['StrandVisibilityResolveFragment']!,
+        textures: {'strand_color': color, 'strand_optical_depth': optical},
+      );
+      return;
+    }
+    final metadata = context.createTransientTarget('strand_temporal_metadata');
+    final previousPass = temporal.metadata;
+    final resolveInfo = Float32List.fromList([
+      closest,
+      previousPass == null ? 0 : 1,
+      0,
+      0,
+    ]);
     context.applyShader(
-      baseShaderLibrary['StrandVisibilityResolveFragment']!,
-      textures: {'strand_color': color, 'strand_optical_depth': optical},
+      baseShaderLibrary['StrandVisibilityTemporalResolveFragment']!,
+      chainAttachments: [metadata],
+      textures: {
+        'strand_color': color,
+        'strand_optical_depth': optical,
+        'strand_motion_depth': motion,
+        'prior_strand_metadata': previousPass ?? optical,
+      },
+      uniforms: {
+        'StrandTemporalResolveInfo': ByteData.sublistView(resolveInfo),
+      },
     );
+    temporal.metadata = metadata;
   }
 }

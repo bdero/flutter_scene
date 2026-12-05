@@ -12,6 +12,12 @@ in highp vec2 profile;
 layout(location = 0) out vec4 weighted_color;
 layout(location = 1) out vec4 optical_depth;
 
+#ifdef STRAND_TEMPORAL
+in highp vec4 current_strand_clip;
+in highp vec4 previous_strand_clip;
+layout(location = 2) out vec4 strand_motion_depth;
+#endif
+
 float FilteredTransmittance(vec3 point) {
   float layers = groom.resolution_population_layers.w;
   if (layers < 1.0) return 1.0;
@@ -64,4 +70,20 @@ void main() {
   float weight = 1.0 / (1.0 + 8.0 * relative_depth * relative_depth);
   weighted_color = vec4(lit, 1.0) * (tau * weight);
   optical_depth = vec4(tau, 0.0, 0.0, 0.0);
+#ifdef STRAND_TEMPORAL
+  float weighted_tau = tau * weight;
+  bool valid = groom.scatter_projection.w > 0.5 &&
+      current_strand_clip.w > 1e-5 && previous_strand_clip.w > 1e-5;
+  vec2 velocity = vec2(0.0);
+  if (valid) {
+    vec2 current = current_strand_clip.xy / current_strand_clip.w;
+    vec2 previous = previous_strand_clip.xy / previous_strand_clip.w;
+    velocity = (current - previous) * vec2(0.5, -0.5);
+  }
+  optical_depth.g = weighted_tau;
+  strand_motion_depth = vec4(
+      velocity,
+      relative_depth,
+      valid ? 1.0 : 0.0) * weighted_tau;
+#endif
 }

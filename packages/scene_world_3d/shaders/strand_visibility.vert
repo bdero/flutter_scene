@@ -14,6 +14,9 @@ out highp vec3 strand_tangent;
 out highp vec3 pigment;
 out highp vec2 profile; // Authored coverage fraction and signed ribbon width.
 
+out highp vec4 current_strand_clip;
+out highp vec4 previous_strand_clip;
+
 void main() {
   vec4 a = groom.model_to_clip * vec4(segment_start, 1.0);
   vec4 b = groom.model_to_clip * vec4(segment_end, 1.0);
@@ -24,6 +27,8 @@ void main() {
   strand_tangent = mat3(groom.model_to_world) * (segment_end - segment_start);
   pigment = mix(pigment_start, pigment_end, corner.x);
   profile = vec2(0.0);
+  current_strand_clip = groom.current_unjittered_clip * vec4(local, 1.0);
+  previous_strand_clip = groom.previous_unjittered_clip * vec4(local, 1.0);
   if (a.w < 1e-4 || b.w < 1e-4) {
     gl_Position = vec4(3.0, 3.0, 0.0, 1.0);
     return;

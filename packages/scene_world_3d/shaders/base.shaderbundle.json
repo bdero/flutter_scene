@@ -243,6 +243,18 @@
     "type": "fragment",
     "file": "shaders/strand_visibility.frag"
   },
+  "StrandVisibilityTemporalFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_temporal.frag"
+  },
+  "StrandVisibilityTemporalResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_temporal_resolve.frag"
+  },
+  "StrandTaaFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_strand_taa.frag"
+  },
   "StrandVisibilityResolveFragment": {
     "type": "fragment",
     "file": "shaders/strand_visibility_resolve.frag"

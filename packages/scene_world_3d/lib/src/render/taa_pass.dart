@@ -1,5 +1,8 @@
 import 'dart:typed_data';
 
+import '../node.dart';
+import 'strand_taa_frame.dart';
+
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/render/render_pass_compat.dart';
@@ -52,6 +55,10 @@ class TaaHistoryState {
   gpu.Texture? _historyA;
   gpu.Texture? _historyB;
   gpu.Texture? _previousLinearDepth;
+  gpu.Texture? _strandHistoryA;
+  gpu.Texture? _strandHistoryB;
+  bool _hasStrandHistory = false;
+  Map<Node, Matrix4> _previousStrandModels = const {};
   bool _historyIsA = true;
   int _width = 0;
   int _height = 0;
@@ -68,6 +75,29 @@ class TaaHistoryState {
   gpu.Texture get writeHistory => _historyIsA ? _historyB! : _historyA!;
   gpu.Texture? get previousLinearDepth => _previousLinearDepth;
   bool get hasHistory => _hasHistory;
+  bool get hasStrandHistory => _hasHistory && _hasStrandHistory;
+  gpu.Texture? get currentStrands =>
+      _historyIsA ? _strandHistoryA : _strandHistoryB;
+  gpu.Texture? get writeStrands =>
+      _historyIsA ? _strandHistoryB : _strandHistoryA;
+
+  StrandTaaFrame createStrandFrame() => StrandTaaFrame(
+    previousViewProjection: previousViewTransform,
+    previousModels: _previousStrandModels,
+  );
+
+  void ensureStrandTextures() {
+    gpu.Texture create() => gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      _width,
+      _height,
+      format: gpu.PixelFormat.r16g16b16a16Float,
+      enableRenderTargetUsage: true,
+      enableShaderReadUsage: true,
+    );
+    _strandHistoryA ??= create();
+    _strandHistoryB ??= create();
+  }
 
   void ensureSize(int width, int height) {
     if (_width == width && _height == height && _historyA != null) return;
@@ -98,23 +128,39 @@ class TaaHistoryState {
       enableShaderReadUsage: true,
     );
     _historyIsA = true;
-    _hasHistory = false;
+    invalidate();
+    _strandHistoryA = null;
+    _strandHistoryB = null;
   }
 
-  void finishResolve() {
+  void finishResolve(StrandTaaFrame? strands) {
     _historyIsA = !_historyIsA;
     _hasHistory = true;
+    _hasStrandHistory = strands?.metadata != null;
+    _previousStrandModels = strands?.currentModels ?? const {};
   }
 
   void invalidate() {
     _hasHistory = false;
+    _hasStrandHistory = false;
+    _previousStrandModels = const {};
+  }
+
+  void reset() {
+    invalidate();
+    previousViewTransform = null;
+    frameIndex = 0;
+    previousJitterNdc = Vector2.zero();
+    previousJitterUv = Vector2.zero();
   }
 
   void dispose() {
     _historyA = null;
     _historyB = null;
     _previousLinearDepth = null;
-    _hasHistory = false;
+    _strandHistoryA = null;
+    _strandHistoryB = null;
+    invalidate();
     _width = 0;
     _height = 0;
   }
@@ -126,6 +172,7 @@ class TaaPass extends RenderGraphPass {
     required this.dimensions,
     required this.settings,
     required this.state,
+    this.strandFrame,
     required this.currentToPreviousViewProjection,
     required this.cameraPosition,
     required this.projection,
@@ -136,6 +183,7 @@ class TaaPass extends RenderGraphPass {
   final Size2D dimensions;
   final TemporalAntiAliasingSettings settings;
   final TaaHistoryState state;
+  final StrandTaaFrame? strandFrame;
   final Matrix4 currentToPreviousViewProjection;
   final Vector3 cameraPosition;
   final ProjectionParams projection;
@@ -145,9 +193,12 @@ class TaaPass extends RenderGraphPass {
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
   static final gpu.Shader _fragmentShader = baseShaderLibrary['TaaFragment']!;
+  static gpu.Shader get _strandFragmentShader =>
+      baseShaderLibrary['StrandTaaFragment']!;
 
   @override
-  String get name => 'TaaPass';
+  String get name =>
+      strandFrame?.metadata != null ? 'StrandTaaPass' : 'TaaPass';
 
   @override
   void execute(RenderGraphContext context) {
@@ -172,23 +223,33 @@ class TaaPass extends RenderGraphPass {
     final readHistory = state.hasHistory ? state.currentHistory : currentColor;
     final prevDepth = state.previousLinearDepth ?? depthNormal;
 
+    final strands = strandFrame?.metadata;
+    final previousStrands = strandFrame != null && state.hasStrandHistory
+        ? state.currentStrands
+        : null;
+    final useStrands = strands != null || previousStrands != null;
+    if (useStrands) state.ensureStrandTextures();
+    final fragment = useStrands ? _strandFragmentShader : _fragmentShader;
     final targetTexture = writeHistory;
 
     final commandBuffer = context.beginCommandBuffer();
+    final attachments = [
+      gpu.ColorAttachment(texture: targetTexture),
+      if (useStrands) gpu.ColorAttachment(texture: state.writeStrands!),
+    ];
     final renderPass = commandBuffer.createRenderPass(
-      gpu.RenderTarget.singleColor(
-        gpu.ColorAttachment(
-          texture: targetTexture,
-          loadAction: gpu.LoadAction.clear,
-          clearValue: Vector4.zero(),
-        ),
-      ),
+      useStrands
+          ? gpu.RenderTarget(colorAttachments: attachments)
+          : gpu.RenderTarget.singleColor(attachments.first),
     );
 
     renderPass.setColorBlendEnable(false);
+    if (useStrands) {
+      renderPass.setColorBlendEnable(false, colorAttachmentIndex: 1);
+    }
     renderPass.setCullMode(gpu.CullMode.none);
     renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+    renderPass.bindPipeline(resolvePipeline(_vertexShader, fragment));
     bindVertexBufferCompat(renderPass, _taaFullscreenView, 6);
 
     final infoData = Float32List(40);
@@ -218,37 +279,53 @@ class TaaPass extends RenderGraphPass {
     infoData[36] = projection.offsetX;
     infoData[37] = projection.offsetY;
     infoData[38] = projection.orthographicFlag;
+    infoData[39] =
+        (strands != null ? 1 : 0) + (previousStrands != null ? 2 : 0);
 
     renderPass.bindUniform(
-      _fragmentShader.cachedUniformSlot('TaaInfo'),
+      fragment.cachedUniformSlot('TaaInfo'),
       context.transientsBuffer.emplace(ByteData.sublistView(infoData)),
     );
 
     renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('current_color'),
+      fragment.cachedUniformSlot('current_color'),
       currentColor,
       sampler: _nearestClamp,
     );
     renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('history_color'),
+      fragment.cachedUniformSlot('history_color'),
       readHistory,
       sampler: _linearClamp,
     );
     renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('velocity_texture'),
+      fragment.cachedUniformSlot('velocity_texture'),
       velocity,
       sampler: _nearestClamp,
     );
     renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('current_depth'),
+      fragment.cachedUniformSlot('current_depth'),
       depthNormal,
       sampler: _nearestClamp,
     );
     renderPass.bindTexture(
-      _fragmentShader.cachedUniformSlot('previous_depth'),
+      fragment.cachedUniformSlot('previous_depth'),
       prevDepth,
       sampler: _nearestClamp,
     );
+
+    if (useStrands) {
+      renderPass
+        ..bindTexture(
+          fragment.cachedUniformSlot('current_strands'),
+          strands ?? depthNormal,
+          sampler: _nearestClamp,
+        )
+        ..bindTexture(
+          fragment.cachedUniformSlot('previous_strands'),
+          previousStrands ?? depthNormal,
+          sampler: _nearestClamp,
+        );
+    }
 
     drawCompat(renderPass, 6);
     context.finishCommandBuffer(commandBuffer);
@@ -284,7 +361,7 @@ class TaaPass extends RenderGraphPass {
     }
 
     context.texturePool.releaseScoped(currentColor);
-    state.finishResolve();
+    state.finishResolve(strandFrame);
     context.blackboard.set(kSceneColorBlackboardKey, targetTexture);
   }
 }
