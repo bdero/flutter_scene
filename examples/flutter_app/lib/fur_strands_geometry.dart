@@ -61,6 +61,10 @@ StrandGeometry strandGeometry(
   ).buildGeometry(adjustableDensity: adjustableDensity);
 }
 
+/// Places a fixture root on an authored surface in the groom's local space.
+typedef StrandPlacement =
+    ({Vector3 position, Vector3 normal}) Function(Vector3 root);
+
 /// Fitted centerlines shared by the ribbon and weighted visibility examples.
 FittedFurStrands fitFurStrands(
   ByteData data, {
@@ -68,6 +72,8 @@ FittedFurStrands fitFurStrands(
   GroomMetadata? metadata,
   double Function(Vector3 root)? cutout,
   StrandFit? fit,
+  StrandPlacement? placement,
+  Quaternion? sourceRotation,
   double Function(Vector3 position)? strandClearance,
   ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
 }) {
@@ -104,6 +110,7 @@ FittedFurStrands fitFurStrands(
       data.getFloat32(byte + 4, byteOrder),
       data.getFloat32(byte + 8, byteOrder),
     );
+    sourceRotation?.rotate(into);
   }
 
   final activeCurves = Uint8List(strandCount);
@@ -147,7 +154,12 @@ FittedFurStrands fitFurStrands(
     end = data.getUint32(16 + strand * 4, byteOrder);
     if (activeCurves[strand] == 0) continue;
     loadPosition(root, start);
-    final normal = root.normalized();
+    final sourceNormal = root.normalized();
+    final placed = placement?.call(root);
+    final normal = placed?.normal ?? sourceNormal;
+    final rotation = placed == null
+        ? null
+        : Quaternion.fromTwoVectors(sourceNormal, normal);
     final widthScale = widths[strand];
     final profile = fit?.call(root, strand);
     final keepGuard = guards?.select(root, strand) ?? false;
@@ -174,6 +186,11 @@ FittedFurStrands fitFurStrands(
                   gradient;
         }
         colors![pointIndex * 4 + 3] = 1;
+      }
+      if (rotation != null) {
+        point.sub(root);
+        rotation.rotate(point);
+        point.add(placed!.position);
       }
       point.copyIntoArray(positions, pointIndex * 3);
       normal.copyIntoArray(normals, pointIndex * 3);
