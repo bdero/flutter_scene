@@ -370,8 +370,9 @@ class Cove {
         : (step + 1.26) / 4;
     final point = mix(from, to, smooth(0, 1, t));
     final yaw = startYaw * (1 - t) + endYaw * t;
-    final side = (foot == 0 ? -.330 : .330) * _pipScale;
-    final forward = (foot == 0 ? .32 : .23) * _pipScale;
+    final rest = StudyPenguin.footRest(foot);
+    final side = rest.x * _pipScale;
+    final forward = rest.z * _pipScale;
     point.x += math.cos(yaw) * side + math.sin(yaw) * forward;
     point.z += -math.sin(yaw) * side + math.cos(yaw) * forward;
     return point;

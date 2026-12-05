@@ -8,8 +8,8 @@ import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 import 'groom.dart' show smooth;
 
-/// The cove adaptation of the Blender sculpt and groom from the strand
-/// visibility study. Each flipper and the body carry rigid groom anchors.
+/// The pear-shaped Blender chick, with separate rigid groom anchors for
+/// the body and flippers.
 /// The sculpted feet and claws follow the cove's planted steps.
 class StudyPenguin {
   StudyPenguin._(
@@ -24,6 +24,9 @@ class StudyPenguin {
 
   static const _assets = 'assets/ice_cove/pip';
   static const _sides = ['Left', 'Right'];
+
+  static Vector3 footRest(int index) =>
+      Vector3(index == 0 ? -.315 : .315, .0205, index == 0 ? .322 : .192);
 
   static Future<StudyPenguin> load() async {
     final body = await Node.fromGlbAsset('$_assets/pip.glb');
@@ -41,8 +44,7 @@ class StudyPenguin {
     final eyes = <({Node node, Vector3 scale})>[];
     final wingAnchors = <Node>[];
     for (final (index, side) in _sides.indexed) {
-      final sign = index == 0 ? -1.0 : 1.0;
-      final wingPivot = Vector3(index == 0 ? -.496 : .499, 1.443, -.023);
+      final wingPivot = Vector3(index == 0 ? -.656 : .656, 1.38, .035);
       final wing = Node(name: '$side flipper pivot')..position = wingPivot;
       final wingMesh = body.children.singleWhere(
         (node) => node.name == '$side flipper',
@@ -56,8 +58,7 @@ class StudyPenguin {
       wingAnchors.add(wingAnchor);
 
       final foot = Node(name: '$side foot pivot');
-      final footRest = Vector3(sign * .33, .025, index == 0 ? .32 : .23);
-      final footMesh = Node()..position = -footRest;
+      final footMesh = Node()..position = -footRest(index);
       root.add(foot..add(footMesh));
       for (final node in body.children.toList()) {
         final isWebbing = node.name == '$side webbed foot';
@@ -78,33 +79,12 @@ class StudyPenguin {
 
     final fill = await _StudyCoat.load('$_assets/pip-fill.strands.gz');
     final tips = await _StudyCoat.load('$_assets/pip-tips.strands.gz');
-    // These are the export's ordered Blender groups. The fine cache contains
-    // left flipper, mantle and breast, right flipper. The guard cache puts
-    // cheek, mantle and crown before the two flipper contours.
+    final anchors = [body, ...wingAnchors];
     final coat =
         StrandVisibilityPass(
             grooms: [
-              fill.groom(wingAnchors[0], start: 0, count: 7871, budget: 3900),
-              fill.groom(body, start: 7871, count: 141359, budget: 92000),
-              fill.groom(
-                wingAnchors[1],
-                start: 149230,
-                count: 7876,
-                budget: 3900,
-              ),
-              tips.groom(body, start: 0, count: 21104, budget: 16500),
-              tips.groom(
-                wingAnchors[0],
-                start: 21104,
-                count: 1129,
-                budget: 750,
-              ),
-              tips.groom(
-                wingAnchors[1],
-                start: 22233,
-                count: 1124,
-                budget: 750,
-              ),
+              ...fill.buildGrooms(anchors, const [92000, 3900, 3900]),
+              ...tips.buildGrooms(anchors, const [16500, 750, 750]),
             ],
             shadowResolution: 64,
             shadowDepthLayers: 32,
@@ -181,7 +161,8 @@ Quaternion _rotate(double x, double y, double z) =>
     Quaternion.axisAngle(Vector3(1, 0, 0), x);
 
 class _StudyCoat {
-  _StudyCoat(this._values, this._curves, this._pointsPerCurve);
+  _StudyCoat(this._values, this._pointsPerCurve, this._groupCounts)
+    : _curves = _groupCounts.reduce((a, b) => a + b);
 
   static Future<_StudyCoat> load(String path) async {
     final bundle = await rootBundle.load(path);
@@ -189,20 +170,48 @@ class _StudyCoat {
       Uint8List.sublistView(bundle),
       verify: true,
     );
-    final header = ByteData.sublistView(raw);
-    final curves = header.getUint32(0, Endian.little);
-    final points = header.getUint32(4, Endian.little);
-    final values = Float32List.sublistView(raw, 8);
-    if (points < 2 || values.length != curves * (points * 7 + 3)) {
+    // Header order follows the rigid anchors: body, left flipper, right flipper.
+    const headerBytes = 16;
+    if (raw.length < headerBytes || raw.length % 4 != 0) {
+      throw FormatException('Invalid Pip strand cache header', path);
+    }
+    final header = ByteData.sublistView(raw, 0, headerBytes);
+    final points = header.getUint32(0, Endian.little);
+    final counts = [
+      for (var offset = 4; offset < headerBytes; offset += 4)
+        header.getUint32(offset, Endian.little),
+    ];
+    final curves = counts.reduce((a, b) => a + b);
+    final values = Float32List.sublistView(raw, headerBytes);
+    if (points < 2 ||
+        counts.contains(0) ||
+        values.length != curves * (points * 7 + 3)) {
       throw FormatException('Invalid Pip strand cache', path);
     }
-    return _StudyCoat(values, curves, points);
+    return _StudyCoat(values, points, counts);
   }
 
   final Float32List _values;
   final int _curves, _pointsPerCurve;
+  final List<int> _groupCounts;
 
-  StrandVisibilityGroom groom(
+  Iterable<StrandVisibilityGroom> buildGrooms(
+    List<Node> anchors,
+    List<int> budgets,
+  ) sync* {
+    var start = 0;
+    for (final (index, count) in _groupCounts.indexed) {
+      yield _groom(
+        anchors[index],
+        start: start,
+        count: count,
+        budget: budgets[index],
+      );
+      start += count;
+    }
+  }
+
+  StrandVisibilityGroom _groom(
     Node anchor, {
     required int start,
     required int count,
