@@ -279,6 +279,7 @@ Future<void> buildBundledPhysicalMaterials({
     'assets/materials/physical_opaque.fmat',
     'assets/materials/physical_transmission.fmat',
     'assets/materials/shadow_catcher.fmat',
+    'assets/materials/hair_card.fmat',
   ],
   bundleName: 'physical',
   discoveryRoot: 'assets/',

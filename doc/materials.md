@@ -1650,6 +1650,38 @@ through `LodComponent` using viewport size, hysteresis, and material-supported
 cross-fading. Set `adjustableDensity: true` on `StrandGeometry` for
 `indexCountForStrands` when the same geometry needs adjustable draw density.
 
+### Textured hair cards
+
+Sample each authored Bézier or NURBS guide from root to tip and supply
+`HairCardSample` positions and widths in model units. A `HairCardGuide`
+assigns a rectangle in the baked atlas. Supply an across direction to
+control the card's roll, an optional shading normal for clump lighting, and
+an explicit V coordinate when the atlas uses its own curve parameterization.
+Otherwise V follows distance along the curve. UV1 contains local card UVs.
+
+```dart
+final guides = [
+  HairCardGuide(
+    atlas: (u0: 0.0, v0: 0.0, u1: 0.5, v1: 1.0),
+    samples: [
+      HairCardSample(position: Vector3(0, 0, 0), width: 0.030),
+      HairCardSample(position: Vector3(0, 0.08, 0.02), width: 0.023),
+      HairCardSample(position: Vector3(0.01, 0.15, 0.04), width: 0.004),
+    ],
+  ),
+];
+final geometry = MeshGeometry.fromMeshData(buildHairCardMeshData(guides));
+final material = await loadHairCardMaterial(atlas: clumpAtlas);
+scene.antiAliasingMode = AntiAliasingMode.msaa;
+scene.add(Node(mesh: Mesh(geometry, material)));
+```
+
+Bake pigment into the atlas's sRGB channels and coverage into its alpha
+channel. The optional linear RG flow texture changes the direction of
+anisotropic highlights within each card. Use the same UV layout and leave
+padding around atlas tiles for texture filtering. Cards work with mesh LODs
+and can share a character with native strands.
+
 ### Fiber material
 
 Set `fiber_use_cylinder` in a `fiber_lighting: true` material to use

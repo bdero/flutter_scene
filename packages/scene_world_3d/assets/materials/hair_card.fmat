@@ -1,0 +1,30 @@
+material {
+  name: "HairCard",
+  shading_model: physical,
+  culling: none,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: sampler2d, name: atlas, hint: default_white },
+    { type: sampler2d, name: flow, hint: default_white },
+    { type: float, name: use_flow, default: 0.0 },
+    { type: float, name: roughness, default: 0.70 },
+    { type: float, name: anisotropy, default: 0.56 },
+    { type: float, name: coverage_scale, default: 1.0 },
+    { type: float, name: diffuse_transmission, default: 0.10 },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec2 uv = GetUV0();
+    vec4 texel = texture(atlas, uv);
+    vec2 direction = mix(vec2(0.0, 1.0), texture(flow, uv).rg * 2.0 - 1.0, material_params.use_flow);
+    material.base_color = vec4(SRGBToLinear(texel.rgb), clamp(texel.a * material_params.coverage_scale, 0.0, 1.0));
+    material.roughness = material_params.roughness;
+    material.anisotropy = material_params.anisotropy;
+    material.anisotropy_direction = dot(direction, direction) > 1e-4
+        ? normalize(direction) : vec2(0.0, 1.0);
+    material.diffuse_transmission = material_params.diffuse_transmission;
+    PrepareMaterial(material);
+  }
+}

@@ -13,6 +13,8 @@ export 'src/geometry/groom_guide_simulation.dart'
 export 'src/geometry/groom_asset.dart'
     show GroomAsset, GroomMetadata, GroomPoseCache, GroomSkinWeights;
 
+export 'src/geometry/hair_card_geometry.dart'
+    show HairCardGuide, HairCardSample, buildHairCardMeshData;
 export 'src/geometry/strand_geometry.dart'
     show StrandGeometry, StrandLod, StrandRadiusSpace;
 export 'src/geometry/vertex_layout.dart'
@@ -81,6 +83,7 @@ export 'src/material/equirect_image.dart'
 export 'src/material/exr_decoder.dart' show ExrFormatException, decodeOpenExr;
 export 'src/material/hdr_decoder.dart'
     show DecodedHdr, HdrFormatException, decodeRadianceHdr;
+export 'src/material/hair_card_material.dart' show loadHairCardMaterial;
 export 'src/material/material.dart' show Material;
 export 'src/material/material_group.dart' show MaterialGroup;
 export 'src/material/material_parameters.dart' show MaterialParameters;
