@@ -99,7 +99,8 @@ class TestAnalyzer extends AudioAnalyzer {
 
   int disposedCalls = 0;
 
-  void push(Float32List wave, Float32List fft) => publish(wave, fft);
+  void push(Float32List wave, Float32List fft, [Duration? elapsed]) =>
+      publish(wave, fft, elapsed);
 
   void silence() => publishSilence();
 
@@ -933,6 +934,146 @@ void main() {
         () => analyzer.bands(narrow, minHz: 100, maxHz: 100),
         throwsArgumentError,
       );
+    });
+
+    test('rms is the level of the whole window', () {
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000);
+      expect(analyzer.rms, 0);
+      final fft = Float32List(128);
+      // A square wave at 0.5 is at 0.5 all the time.
+      final square = Float32List(256);
+      for (var i = 0; i < 256; i++) {
+        square[i] = i.isEven ? 0.5 : -0.5;
+      }
+      analyzer.push(square, fft);
+      expect(analyzer.rms, closeTo(0.5, 1e-6));
+      expect(analyzer.peak, 0.5);
+      // A sine reads 0.7 of its peak.
+      final sine = Float32List(256);
+      for (var i = 0; i < 256; i++) {
+        sine[i] = 0.8 * math.sin(2 * math.pi * 8 * i / 256);
+      }
+      analyzer.push(sine, fft);
+      expect(analyzer.rms, closeTo(0.8 / math.sqrt2, 1e-6));
+      expect(analyzer.peak, closeTo(0.8, 1e-6));
+      // One loud sample is the peak, and hardly a level.
+      analyzer.push(Float32List(256)..[10] = -1, fft);
+      expect(analyzer.peak, 1);
+      expect(analyzer.rms, closeTo(1 / 16, 1e-6));
+
+      analyzer.silence();
+      expect(analyzer.rms, 0);
+    });
+
+    test('a release lets the levels fall slowly, an attack rise slowly', () {
+      const time = Duration(milliseconds: 100);
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000)
+        ..release = time;
+      final loud = Float32List(256)..fillRange(0, 256, 0.5);
+      final loudFft = Float32List(128)..[5] = 1;
+      final quiet = Float32List(256);
+      final quietFft = Float32List(128)..[9] = 0.5;
+      final left = math.exp(-1);
+
+      // No attack: a rise is followed at once.
+      analyzer.push(loud, loudFft, time);
+      expect(analyzer.peak, 0.5);
+      expect(analyzer.rms, closeTo(0.5, 1e-6));
+      expect(analyzer.fft[5], 1);
+      final first = analyzer.fft;
+
+      // A fall covers 1 - 1/e of the way in one release time, and a bin that
+      // rises in the same window jumps.
+      analyzer.push(quiet, quietFft, time);
+      expect(analyzer.peak, closeTo(0.5 * left, 1e-6));
+      expect(analyzer.rms, closeTo(0.5 * left, 1e-6));
+      expect(analyzer.fft[5], closeTo(left, 1e-6));
+      expect(analyzer.fft[9], 0.5);
+      // Twice the time, as far again.
+      analyzer.push(quiet, quietFft, time * 2);
+      expect(analyzer.peak, closeTo(0.5 * left * left * left, 1e-6));
+      expect(analyzer.fft[5], closeTo(left * left * left, 1e-6));
+
+      // The wave is as published, and so are the lists of the backend and
+      // the ones already read.
+      expect(analyzer.wave, same(quiet));
+      expect(analyzer.fft, isNot(same(quietFft)));
+      expect(loudFft[5], 1);
+      expect(quietFft[5], 0);
+      expect(first[5], 1);
+      // The bands read the smoothed spectrum: bin 5 is at 937.5 Hz.
+      final band = Float32List(1);
+      analyzer.bands(band, minHz: 900, maxHz: 980);
+      expect(band[0], closeTo(left * left * left, 1e-6));
+
+      // Silence is read at once, and the next window starts from it.
+      analyzer.silence();
+      expect(analyzer.peak, 0);
+      expect(analyzer.rms, 0);
+      expect(analyzer.fft[5], 0);
+
+      // An attack alone: a rise covers 1 - 1/e of the way in one attack
+      // time, and a fall is followed at once.
+      analyzer
+        ..release = Duration.zero
+        ..attack = time;
+      analyzer.push(loud, loudFft, time);
+      expect(analyzer.peak, closeTo(0.5 * (1 - left), 1e-6));
+      expect(analyzer.fft[5], closeTo(1 - left, 1e-6));
+      analyzer.push(quiet, quietFft, time);
+      expect(analyzer.peak, 0);
+      expect(analyzer.fft[5], 0);
+
+      // With no time given, the first window after silence counts for its
+      // own length: 256 samples at 48 kHz.
+      analyzer.silence();
+      analyzer.push(loud, loudFft);
+      expect(
+        analyzer.peak,
+        closeTo(0.5 * (1 - math.exp(-256 / 48000 / 0.1)), 1e-6),
+      );
+
+      // Without smoothing the lists are the published ones again.
+      analyzer.attack = Duration.zero;
+      analyzer.push(loud, loudFft);
+      expect(analyzer.fft, same(loudFft));
+      expect(analyzer.peak, 0.5);
+    });
+
+    test('smoothing starts again from silence after stale data', () async {
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000)
+        ..attack = const Duration(milliseconds: 100);
+      final loud = Float32List(256)..fillRange(0, 256, 0.5);
+      final fft = Float32List(128);
+      analyzer.push(loud, fft, const Duration(milliseconds: 100));
+      expect(analyzer.peak, closeTo(0.5 * (1 - math.exp(-1)), 1e-6));
+      // Stale after about 200 ms, though nothing read it meanwhile: the next
+      // window rises from zero, not from the last level.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      analyzer.push(loud, fft);
+      expect(
+        analyzer.peak,
+        closeTo(0.5 * (1 - math.exp(-256 / 48000 / 0.1)), 1e-6),
+      );
+    });
+
+    test('attack and release are set at creation, and never negative', () {
+      final bus = FakeBus('master', null);
+      final analyzer = bus.createAnalyzer();
+      expect(analyzer.attack, Duration.zero);
+      expect(analyzer.release, Duration.zero);
+      const negative = Duration(milliseconds: -1);
+      expect(() => analyzer.attack = negative, throwsArgumentError);
+      expect(() => analyzer.release = negative, throwsArgumentError);
+
+      final smoothed = bus.createAnalyzer(
+        attack: const Duration(milliseconds: 10),
+        release: const Duration(milliseconds: 150),
+      );
+      expect(smoothed.attack, const Duration(milliseconds: 10));
+      expect(smoothed.release, const Duration(milliseconds: 150));
+      expect(() => bus.createAnalyzer(attack: negative), throwsArgumentError);
+      expect(() => bus.createAnalyzer(release: negative), throwsArgumentError);
     });
   });
 

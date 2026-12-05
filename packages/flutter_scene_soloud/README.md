@@ -44,7 +44,7 @@ music.fadeOut(const Duration(seconds: 2)); // then stops by itself
 engine.findBus('sfx')?.pause(); // a pause menu
 ```
 
-A streamed clip plays from a temporary copy of the asset, which a mobile OS may purge between the load and a later play. On the web every clip is held in memory.
+A streamed clip plays from a temporary copy of the asset, which a mobile OS may purge between the load and a later play. On the web, where there is no disk, it keeps its compressed bytes in memory and each voice decodes them while it plays.
 
 ## Effects and timing
 
@@ -69,18 +69,24 @@ engine.masterBus
 
 ## Visuals that follow the sound
 
-An analyzer reads what leaves a bus, once per frame: its waveform, its spectrum and its peak. It is taken after the bus's effects and volume, in time with what is heard, and a new window comes every device period, so every frame at 60 FPS reads new data.
+An analyzer reads what leaves a bus, once per frame: its waveform, its spectrum, its peak and its RMS level. It is taken after the bus's effects and volume, in time with what is heard, and a new window comes every device period, so every frame at 60 FPS reads new data.
 
 ```dart
-final analyzer = engine.masterBus.createAnalyzer(windowSize: 1024);
+final analyzer = engine.masterBus.createAnalyzer(
+  windowSize: 1024,
+  release: const Duration(milliseconds: 150), // jumps with a beat, sinks back
+);
 final levels = Float32List(3);
 
 // In update():
 analyzer.bands(levels, minHz: 31.25, maxHz: 16000); // bass, mids, treble
 light.intensity = 1 + 4 * levels[0];
+meter.scale = Vector3(analyzer.rms, 1, 1); // how loud the bus is
 
 analyzer.dispose(); // when nothing shows it any more
 ```
+
+With an `attack` and a `release` an analyzer smooths its spectrum, its peak and its RMS level over time, with no code per frame. The analyzers smooth their own data, so the engine sets flutter_soloud's FFT smoothing (`SoLoud.setFftSmoothing`) to 0 while an analyzer exists, and back to flutter_soloud's default when the last one is disposed. That setting is one for every flutter_soloud visualization, so leave it alone meanwhile.
 
 The analyzers of one bus share its analysis; while one runs, another with a different window size throws. The analysis uses the bus's flutter_soloud visualization, so leave `SoloudAudioBus.bus.setVisualizationEnabled` alone while it runs.
 

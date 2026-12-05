@@ -289,6 +289,18 @@ void main() {
       },
     );
 
+    test('a streamed clip cannot repeat', () async {
+      serveAssets();
+      final streamed = await engine.loadStreamedClip('theme.wav');
+      expect(
+        () => engine.playRepeating(
+          streamed,
+          every: const Duration(milliseconds: 200),
+        ),
+        throwsA(isA<sl.SoLoudNotImplementedException>()),
+      );
+    });
+
     test('a loop region repeats only its part of the clip', () async {
       // One second of tone, looping between 200 and 400 ms.
       final clip = await loadTone('region');
@@ -825,6 +837,70 @@ void main() {
       voice.stop();
       analyzer.dispose();
     });
+
+    test('the rms level and a release follow a tone', () async {
+      final sfx = engine.createBus('levels');
+      final analyzer = sfx.createAnalyzer(
+        release: const Duration(milliseconds: 300),
+      );
+      final clip = await loadTone('levels');
+      final voice = engine.playMusic(clip, bus: sfx);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final peak = analyzer.peak;
+      expect(peak, greaterThan(0.1));
+      // A sine: 0.7 of its peak.
+      expect(analyzer.rms, closeTo(peak / math.sqrt2, peak * 0.08));
+      expect(analyzer.fft.reduce(math.max), greaterThan(0.9));
+
+      voice.stop();
+      // Half a release time later the levels are on their way down.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(analyzer.peak, inExclusiveRange(peak * 0.4, peak * 0.9));
+      expect(analyzer.rms, inExclusiveRange(peak * 0.25, peak * 0.65));
+      expect(analyzer.fft.reduce(math.max), inExclusiveRange(0.4, 0.9));
+      // And five release times later they are down.
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      expect(analyzer.peak, lessThan(peak * 0.03));
+      expect(analyzer.fft.reduce(math.max), lessThan(0.03));
+      analyzer.dispose();
+    });
+
+    test(
+      "flutter_soloud's own FFT smoothing is off while an analyzer exists",
+      () async {
+        final sfx = engine.createBus('raw') as SoloudAudioBus;
+        final clip = await loadTone('raw');
+        final analyzer = sfx.createAnalyzer();
+        var voice = engine.playMusic(clip, bus: sfx);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(analyzer.fft.reduce(math.max), greaterThan(0.9));
+        voice.stop();
+        // With flutter_soloud's default smoothing the bins of a tone that
+        // stopped take half a second to fall.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(analyzer.fft.reduce(math.max), lessThan(0.05));
+        analyzer.dispose();
+
+        // The default is back for a visualization of the app's own.
+        final bus = sfx.bus!;
+        bus.setVisualizationEnabled(
+          true,
+          windowSize: 1024,
+          kind: sl.VisualizationKind.waveAndFft,
+        );
+        Float32List? latest;
+        final events = bus.audioVisualizationEvents.listen(
+          (data) => latest = data.fftData,
+        );
+        voice = engine.playMusic(clip, bus: sfx);
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        voice.stop();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(latest!.reduce(math.max), greaterThan(0.5));
+        await events.cancel();
+        bus.setVisualizationEnabled(false);
+      },
+    );
   });
 
   group('clock and scheduling', () {
