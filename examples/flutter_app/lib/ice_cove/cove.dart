@@ -300,11 +300,17 @@ class Cove {
     _pip.coat
       ..lightDirection = -(key?.direction ?? -coatKeyAxis)
       ..keyIntensity = (key?.intensity ?? 0) * .43
+      ..keyColor = key?.color ?? Vector3.all(1)
+      ..useEnvironmentLighting = coatLighting
+      ..multipleScatteringStrength = coatLighting ? .85 : 0
       ..ambientIntensity = scene.environmentIntensity * .42
       ..shadowStrength = coatLighting && key != null ? 1.65 : 0;
     _seal.coat
       ..lightDirection = -(key?.direction ?? -coatKeyAxis)
       ..keyIntensity = (key?.intensity ?? 0) * .38
+      ..keyColor = key?.color ?? Vector3.all(1)
+      ..useEnvironmentLighting = coatLighting
+      ..multipleScatteringStrength = coatLighting ? .85 : 0
       ..ambientIntensity = scene.environmentIntensity * .46
       ..shadowStrength = coatLighting && key != null ? 1.28 : 0;
     final wetness = wetSeal && _seal.node.visible

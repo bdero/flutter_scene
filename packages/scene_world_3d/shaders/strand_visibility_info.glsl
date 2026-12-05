@@ -13,5 +13,8 @@ uniform StrandVisibilityInfo {
   highp mat4 current_unjittered_clip;
   highp mat4 previous_unjittered_clip;
   highp vec4 wetness; // current pose, previous pose, reserved, reserved
+  highp mat4 environment_transform;
+  highp vec4 environment_info; // intensity, blend, enabled, reserved
+  highp vec4 key_color_scattering; // linear key tint, multiple scattering strength
 } groom;
 #endif

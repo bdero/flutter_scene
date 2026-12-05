@@ -234,3 +234,23 @@ control. These are offscreen capture times, including RGBA readback.
   short-pile test.
 - [Weta Digital's Meerkat breakdown](https://www.unrealengine.com/spotlights/behind-the-scenes-on-weta-digital-s-real-time-hair-and-fur-short-meerkat)
   shows the artist-authored groom and Alembic workflow for a hero character.
+
+
+## Nori cheek lighting on Metal
+
+![Nori's cheek with scalar fill on Metal, with directional HDRI and coat scattering on Metal, and in Cycles](nori-cheek-lighting-comparison.webp)
+
+The two Metal panels use the same revised Nori groom and offscreen MSAA.
+The exact exported curve positions, radii, and pigment match the data used
+to build the native Blender hair curves. The 1120 × 1120 panels share an
+orthographic camera, `studio.exr` at 0.76 intensity, and a directional key
+with intensity 0.86 and linear tint (1, 0.95, 0.89). The legacy fill is
+0.302, the luminance of the HDRI's mean diffuse contribution. The new
+path uses the scene's directional diffuse irradiance and sets
+`multipleScatteringStrength` to 0.85. Cycles uses Principled Hair at 48
+samples with denoising.
+
+The new Metal path captures the cool shadow gradient on the right cheek.
+Cycles blends the individual fibers more softly. Their lighting models
+evaluate the same source rig differently, including how light travels
+between strands and how much it spreads along a fiber.

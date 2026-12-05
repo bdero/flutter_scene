@@ -219,9 +219,36 @@ final class StrandVisibilityPass extends CustomRenderPass {
   /// Surface-to-light direction in world space.
   Vector3 lightDirection = Vector3(-.44, .54, .71);
 
-  /// Direct and indirect linear light intensities.
+  /// Direct intensity and linear RGB tint of the directional key.
   double keyIntensity = .94;
+  Vector3 keyColor = Vector3.all(1);
+
+  /// Uniform fill used when [useEnvironmentLighting] is off.
   double ambientIntensity = .40;
+
+  /// Use the scene's directional diffuse irradiance for the strand fill.
+  ///
+  /// Uses the same HDR environment, rotation, intensity and cross-fade as
+  /// opaque materials. The strand root normal sets the lookup direction.
+  bool useEnvironmentLighting = false;
+
+  /// Strength of the local multiple-scattering approximation, in [0, 1].
+  ///
+  /// Uses the nearby optical thickness in the coat atlas. Has no effect
+  /// when [shadowStrength] is zero. Wet fibers retain less scattered light.
+  double get multipleScatteringStrength => _multipleScatteringStrength;
+  set multipleScatteringStrength(double value) {
+    if (!value.isFinite || value < 0 || value > 1) {
+      throw ArgumentError.value(
+        value,
+        'multipleScatteringStrength',
+        'must be in [0, 1]',
+      );
+    }
+    _multipleScatteringStrength = value;
+  }
+
+  double _multipleScatteringStrength = 0;
 
   /// Extinction multiplier. Zero allows a visibility-only comparison.
   double shadowStrength = 1;
@@ -461,6 +488,13 @@ final class StrandVisibilityPass extends CustomRenderPass {
         ? _prepareShadow(visible, bounds, light).sampling
         : (depth, Matrix4.identity());
 
+    final environment = useEnvironmentLighting
+        ? context.sceneDiffuseEnvironment
+        : null;
+    final environmentTransform = Matrix4.identity();
+    final rotation = environment?.transform;
+    if (rotation != null) environmentTransform.setRotation(rotation);
+
     final resolution = math.min(
       1.0,
       maxResolution / math.max(size.width, size.height),
@@ -502,7 +536,7 @@ final class StrandVisibilityPass extends CustomRenderPass {
       final previousProjection = temporal?.previousViewProjection;
       temporal?.currentModels[groom.anchor] = pose.model;
       final canWet = groom._wetShadowSamples != null;
-      final data = Float32List(108)
+      final data = Float32List(132)
         ..setRange(0, 16, (clip * pose.model).storage)
         ..setRange(16, 32, pose.model.storage)
         ..setRange(32, 48, worldToAtlas.storage)
@@ -532,7 +566,13 @@ final class StrandVisibilityPass extends CustomRenderPass {
               .storage,
         )
         ..[104] = canWet ? wetness : 0
-        ..[105] = canWet ? priorWetness : 0;
+        ..[105] = canWet ? priorWetness : 0
+        ..setRange(108, 124, environmentTransform.storage)
+        ..[124] = environment?.intensity ?? 0
+        ..[125] = environment?.blend ?? 0
+        ..[126] = environment == null ? 0 : 1
+        ..setRange(128, 131, keyColor.storage)
+        ..[131] = multipleScatteringStrength;
       context.drawTransientTriangles(
         target: color,
         secondaryTarget: optical,
@@ -553,7 +593,10 @@ final class StrandVisibilityPass extends CustomRenderPass {
         instances: groom._segments,
         instanceCount: groom._segmentCount,
         sceneDepth: depth,
-        textures: {'coat_opacity': atlas},
+        textures: {
+          'coat_opacity': atlas,
+          'strand_environment_sh': environment?.coefficients ?? depth,
+        },
         blendState: _accumulate,
         clear: index == 0,
       );

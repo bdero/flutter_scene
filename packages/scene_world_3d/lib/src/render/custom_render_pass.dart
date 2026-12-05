@@ -688,6 +688,10 @@ class RenderPassContext {
   gpu.Texture? get sceneDepthLinear =>
       _context.blackboard.get<gpu.Texture>(kLinearDepthBlackboardKey);
 
+  @internal
+  SceneDiffuseEnvironment? get sceneDiffuseEnvironment => _context.blackboard
+      .get<SceneDiffuseEnvironment>(kSceneDiffuseEnvironmentKey);
+
   /// Layer mask of the active view, for passes that draw their own geometry.
   int get viewLayerMask => _viewLayerMask;
 

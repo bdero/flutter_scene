@@ -1,8 +1,10 @@
 #include <strand_visibility_info.glsl>
 #include <coat_opacity.glsl>
+#include <diffuse_sh.glsl>
 
 uniform sampler2D scene_depth;
 uniform sampler2D coat_opacity;
+uniform sampler2D strand_environment_sh;
 
 in highp vec3 world_position;
 in highp vec3 strand_normal;
@@ -18,6 +20,31 @@ in highp vec4 current_strand_clip;
 in highp vec4 previous_strand_clip;
 layout(location = 2) out vec4 strand_motion_depth;
 #endif
+
+vec3 StrandEnvironment(vec3 normal) {
+  if (groom.environment_info.z < 0.5) {
+    return vec3(groom.fill_shadow_filter_bias.x);
+  }
+  vec3 direction = mat3(groom.environment_transform) * normal;
+  vec3 irradiance = EvaluateDiffuseSH(strand_environment_sh, direction, 0);
+  float blend = groom.environment_info.y;
+  if (blend > 0.0) {
+    irradiance = mix(irradiance, EvaluateDiffuseSH(strand_environment_sh, direction, 1), blend);
+  }
+  return max(irradiance, vec3(0.0)) * groom.environment_info.x;
+}
+
+// Differencing the cumulative atlas removes extinction from distant fibers.
+// Sample a short interval on either side of the fiber along the key axis.
+float NearbyFiberInteraction(vec3 position) {
+  int layers = int(groom.resolution_population_layers.w);
+  if (layers < 4) return 0.0;
+  vec3 p = (groom.world_to_atlas * vec4(position, 1.0)).xyz;
+  float step_z = 1.5 / float(layers);
+  float nearer = SampleLayeredCoatOpacity(coat_opacity, p - vec3(0.0, 0.0, step_z), layers);
+  float farther = SampleLayeredCoatOpacity(coat_opacity, p + vec3(0.0, 0.0, step_z), layers);
+  return 1.0 - exp(-groom.fill_shadow_filter_bias.y * max(farther - nearer, 0.0));
+}
 
 void main() {
   vec2 uv = gl_FragCoord.xy / groom.resolution_population_layers.xy;
@@ -47,9 +74,25 @@ void main() {
   float forward = .35 + .65 * pow(clamp(.5 - .5 * dot(l, v), 0.0, 1.0), 2.0);
   float scattered = (1.0 - transmitted) * forward * groom.scatter_projection.x * (1.0 - .65 * moisture);
   vec3 wet_pigment = pigment * mix(vec3(1.0), vec3(.54, .62, .68), moisture);
-  vec3 lit = wet_pigment * (groom.fill_shadow_filter_bias.x +
-                         groom.light_key.w * (key * transmitted + scattered));
-  lit += vec3(.88, .95, 1.0) * mix(.034, .16, moisture) * sheen * transmitted * groom.light_key.w;
+  vec3 fill = StrandEnvironment(dot(n, n) > 0.25 ? n : v);
+  vec3 key_light = groom.key_color_scattering.rgb * groom.light_key.w;
+  vec3 direct = key_light * key * transmitted;
+  vec3 indirect = key_light * scattered;
+  float scattering_strength = groom.key_color_scattering.w;
+  if (scattering_strength > 0.0) {
+    float interaction = NearbyFiberInteraction(world_position) * scattering_strength;
+    // Each extra interaction retains a pigment-dependent fraction of the
+    // incident light. The short geometric series stays bounded in dense fur.
+    vec3 retention = clamp(wet_pigment, 0.0, 1.0) *
+        (interaction * mix(0.55, 0.23, moisture));
+    vec3 bounces = retention * (1.0 + retention * (1.0 + retention));
+    // Broaden key light into the coat while letting dense roots occlude fill.
+    vec3 incident = fill + key_light * sqrt(transmitted) * (0.25 + 0.25 * forward);
+    indirect = mix(indirect, vec3(0.0), interaction) + incident * bounces;
+    fill *= 1.0 - 0.65 * interaction;
+  }
+  vec3 lit = wet_pigment * (fill + direct + indirect);
+  lit += vec3(.88, .95, 1.0) * mix(.034, .16, moisture) * sheen * transmitted * key_light;
 
   // Favor the front of the coat while keeping overlap order independent.
   float relative_depth = max(0.0, z - groom.forward_depth.w);

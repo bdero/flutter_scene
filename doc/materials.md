@@ -1746,6 +1746,8 @@ final groom = StrandVisibilityGroom(
 );
 final fur = StrandVisibilityPass(grooms: [groom])
   ..lightDirection = Vector3(-0.4, 0.6, 0.7)
+  ..useEnvironmentLighting = true
+  ..multipleScatteringStrength = 0.85
   ..shadowBias = 0.006
   ..shadowSoftness = 1.5;
 scene.addRenderPass(fur);
@@ -1758,6 +1760,15 @@ zero for a visibility-only comparison. Use the same light direction as the
 character's opaque material. The atlas refits when the grooms move and does
 not need an update during a camera orbit. Cap visibility resolution and curve
 counts according to the target device.
+
+Set `useEnvironmentLighting` to replace scalar ambient fill with the scene's
+rotated, intensity-scaled diffuse irradiance at each strand's root normal.
+Supply the directional key's linear RGB tint with `keyColor`. Set
+`multipleScatteringStrength` to approximate light bouncing between nearby
+fibers. It estimates local density from a short interval in the same coat
+atlas, reduces fill in dense regions, and returns some of the incident light
+as pigment-dependent scatter. It uses the key-aligned atlas and needs no
+additional density pass. Both lighting controls are opt-in.
 
 For a pose-dependent coat, provide an alternate, same-topology
 `wetPositions` stream and optional per-point `wetMask` when constructing
