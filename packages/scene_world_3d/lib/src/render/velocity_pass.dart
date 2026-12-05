@@ -73,23 +73,40 @@ const _strandVelocityAttributes = {
   'joints',
   'weights',
 };
-final _strandVelocityLayouts = Expando<VertexLayoutDescriptor>();
+typedef _StrandVelocityBinding = ({
+  VertexLayoutDescriptor layout,
+  List<int> streams,
+});
 
-VertexLayoutDescriptor _strandVelocityLayout(VertexLayoutDescriptor base) =>
-    _strandVelocityLayouts[base] ??= VertexLayoutDescriptor(
-      buffers: [
-        for (final buffer in base.buffers)
-          if (buffer.stepMode == gpu.VertexStepMode.vertex)
-            VertexBufferDescriptor(
-              strideInBytes: buffer.strideInBytes,
-              attributes: [
-                for (final attribute in buffer.attributes)
-                  if (_strandVelocityAttributes.contains(attribute.name))
-                    attribute,
-              ],
-            ),
-      ],
+final _strandVelocityBindings = Expando<_StrandVelocityBinding>();
+
+_StrandVelocityBinding _strandVelocityBinding(VertexLayoutDescriptor base) =>
+    _strandVelocityBindings[base] ??= _buildStrandVelocityBinding(base);
+
+_StrandVelocityBinding _buildStrandVelocityBinding(
+  VertexLayoutDescriptor base,
+) {
+  final buffers = <VertexBufferDescriptor>[];
+  final streams = <int>[];
+  for (final (slot, buffer) in base.buffers.indexed) {
+    if (buffer.stepMode != gpu.VertexStepMode.vertex) continue;
+    final attributes = buffer.attributes
+        .where(
+          (attribute) => _strandVelocityAttributes.contains(attribute.name),
+        )
+        .toList();
+    // Metal requires every declared stream to supply a shader attribute.
+    if (attributes.isEmpty) continue;
+    buffers.add(
+      VertexBufferDescriptor(
+        strideInBytes: buffer.strideInBytes,
+        attributes: attributes,
+      ),
     );
+    streams.add(slot);
+  }
+  return (layout: VertexLayoutDescriptor(buffers: buffers), streams: streams);
+}
 
 /// Renders screen-space motion vectors for dynamic and deforming geometry.
 ///
@@ -304,11 +321,11 @@ class VelocityPass extends RenderGraphPass {
         final vertexShader = isSkinned
             ? _strandSkinnedShader
             : _strandRigidShader;
-        final baseLayout = geometry.instancedVertexLayout!;
+        final binding = _strandVelocityBinding(geometry.instancedVertexLayout!);
         final pipeline = resolvePipeline(
           vertexShader,
           _fragmentShader,
-          vertexLayout: _strandVelocityLayout(baseLayout),
+          vertexLayout: binding.layout,
         );
         if (!identical(boundPipeline, pipeline)) {
           renderPass.clearBindings();
@@ -355,7 +372,7 @@ class VelocityPass extends RenderGraphPass {
         try {
           geometry
             ..useVertexAttributes(VertexAttributeSchema.none)
-            ..bindGeometryBuffers(renderPass);
+            ..bindVertexStreams(renderPass, binding.streams);
           if (isSkinned) {
             final skin = item.skin;
             if (skin != null && jointPaletteCapacity(vertexShader) > 0) {

@@ -16,6 +16,8 @@ import 'ice_cove/cove.dart';
 
 ExampleSettings iceCoveSettings() => ExampleSettings()
   ..antiAliasingMode = AntiAliasingMode.msaa
+  ..temporalAntiAliasing.objectMotion = true
+  ..temporalAntiAliasing.skinnedMotion = true
   ..toneMapping = ToneMappingMode.pbrNeutral
   ..exposure = 1.06
   ..environmentIntensity = .98
@@ -98,6 +100,7 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
   void _resetView() {
     setState(() {
       _cove?.resetCamera();
+      _cove?.scene.resetTemporalAntiAliasingHistory();
       _orbiting = false;
     });
   }
@@ -264,6 +267,7 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                               onChanged: (value) => setState(() {
                                 cove.subject = value!;
                                 cove.resetCamera();
+                                cove.scene.resetTemporalAntiAliasingHistory();
                                 _orbiting = false;
                               }),
                             ),

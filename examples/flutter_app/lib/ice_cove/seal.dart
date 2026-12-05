@@ -15,10 +15,10 @@ class SealPup {
     this._furMaterial,
   ) {
     final skin = _material(Vector3(.47, .54, .60), .82);
-    final undercoat = _material(Vector3(.57, .62, .65), .96);
-    final cream = _material(Vector3(.87, .85, .79), .87);
-    final eye = _material(Vector3(.041, .030, .026), .32);
-    final nose = _material(Vector3(.08, .045, .052), .41);
+    final undercoat = _material(Vector3(.63, .63, .60), .96);
+    final cream = _material(Vector3(.76, .73, .66), .87);
+    final eye = _material(Vector3(.023, .017, .015), .32);
+    final nose = _material(Vector3(.056, .034, .036), .41);
     final mouth = _material(Vector3(.25, .138, .144), .93);
     final whisker = _material(Vector3(.72, .65, .60), .84);
     final sparkle = UnlitMaterial()
@@ -83,8 +83,8 @@ class SealPup {
       _oval(
         _head,
         cream,
-        Vector3(.094 * side, -.116, .406),
-        Vector3(.163, .100, .102),
+        Vector3(.088 * side, -.116, .405),
+        Vector3(.147, .092, .100),
       );
       _line(_head, mouth, [
         Vector3(0, -.163, .506),
@@ -100,7 +100,7 @@ class SealPup {
         ], .0038 - index * .0005);
       }
     }
-    _oval(_head, nose, Vector3(0, -.072, .506), Vector3(.087, .054, .049));
+    _oval(_head, nose, Vector3(0, -.072, .506), Vector3(.077, .048, .046));
     _line(_head, mouth, [
       Vector3(0, -.112, .543),
       Vector3(0, -.145, .523),
@@ -153,33 +153,33 @@ class SealPup {
         ? smooth(.29, .72, n.x.abs()) * smooth(-.77, -.02, n.y)
         : 0.0;
     final crown = head ? smooth(.25, .92, n.y) : 0.0;
-    final guard = random > .79;
+    final guard = random > .87;
     final groomDirection = Vector3(
-      n.x * (head ? .67 : .21) + .21 * noise,
-      -1 + .23 * wave,
+      n.x * (head ? .39 : .21) + .13 * noise,
+      -1 + .14 * wave,
       head ? -.18 : -.77,
     );
     final comb = groomDirection - n * n.dot(groomDirection);
     final cream = face * .68 + .27 * (1 - smooth(-.76, .35, n.y));
     final rootPigment = mix(
-      Vector3(.40, .44, .48),
-      Vector3(.65, .60, .51),
+      Vector3(.44, .45, .45),
+      Vector3(.65, .61, .52),
       cream,
     );
     final tipPigment = mix(
-      Vector3(.64, .69, .74),
-      Vector3(.91, .83, .70),
+      Vector3(.69, .72, .74),
+      Vector3(.89, .84, .73),
       cream,
     );
     final variation = .91 + .14 * random + .035 * noise;
     final length =
-        (1.14 + .26 * cheek + .32 * crown - .25 * face) *
-        (guard ? 1.22 + .24 * random : .85 + .31 * random) *
-        (1 + .19 * noise + .12 * wave);
+        (1.02 + .18 * cheek + .19 * crown - .31 * face) *
+        (guard ? 1.19 + .18 * random : .83 + .27 * random) *
+        (1 + .12 * noise + .08 * wave);
     return (
       length: length,
       width: (guard ? .91 : .78) + .16 * random,
-      comb: comb * (guard ? .52 : .35),
+      comb: comb * (guard ? .46 : .34),
       rootColor: rootPigment * variation,
       tipColor: tipPigment * variation,
     );

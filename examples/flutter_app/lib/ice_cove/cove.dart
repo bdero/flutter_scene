@@ -274,8 +274,15 @@ class Cove {
       ..setFloat('phase', cycle)
       ..setFloat('ripple_strength', .42 + .52 * wave);
     final orbitAmount = slowTurn ? .68 : .10;
+    final subjectAngle = switch (subject) {
+      CoveSubject.cove => 0.0,
+      CoveSubject.pip => -.19,
+      CoveSubject.nori => .28,
+    };
     final azimuth =
-        _azimuth + (cameraMotion ? orbitAmount * math.sin(cycle - .5) : 0);
+        _azimuth +
+        subjectAngle +
+        (cameraMotion ? orbitAmount * math.sin(cycle - .5) : 0);
     final closeUp = subject != CoveSubject.cove;
     final viewDistance = switch (subject) {
       CoveSubject.cove => 10.35,

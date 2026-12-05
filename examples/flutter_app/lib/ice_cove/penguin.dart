@@ -84,13 +84,13 @@ class Penguin {
         d.z / eyeRadius.z,
       ).normalized(),
       pigment: (d) {
-        final pupil = smooth(.75, .91, d.z - .09 * d.x - .10 * d.y);
+        final pupil = smooth(.67, .85, d.z - .07 * d.x - .09 * d.y);
         final lightEdge = smooth(-.90, .60, -d.y);
         final limbal = smooth(.12, .54, d.z);
         final iris =
             mix(
-              Vector3(.043, .025, .018),
-              Vector3(.123, .071, .044),
+              Vector3(.028, .017, .013),
+              Vector3(.069, .042, .027),
               lightEdge,
             ) *
             (.66 + .34 * limbal);
@@ -103,7 +103,7 @@ class Penguin {
       ..baseColorFactor = Vector4(.93, .95, .96, 1);
     final smallHighlight = UnlitMaterial()
       ..baseColorFactor = Vector4(.32, .36, .44, 1);
-    final ankleMaterial = _pbr(Vector3(.49, .233, .082), roughness: .68);
+    final ankleMaterial = _pbr(Vector3(.087, .068, .059), roughness: .68);
 
     final footMaterial = _pbr(Vector3.all(1), roughness: 0.58);
     final webbedFoot = _webbedFoot();
@@ -226,11 +226,11 @@ class Penguin {
         ..shadowCastingMode = ShadowCastingMode.off;
 
   void _beak({required bool upper}) {
-    final material = _pbr(Vector3.all(1), roughness: 0.55);
+    final material = _pbr(Vector3.all(1), roughness: 0.45);
     Vector3 warp(Vector3 d) => Vector3(
-      d.x * (upper ? 0.104 : 0.094) * (1 - 0.28 * d.z),
-      d.y * (upper ? 0.060 : 0.027) - 0.014 * d.z,
-      d.z * (upper ? 0.140 : 0.124),
+      d.x * (upper ? 0.114 : 0.101) * (1 - 0.42 * d.z),
+      d.y * (upper ? 0.058 : 0.021) - 0.018 * d.z,
+      d.z * (upper ? 0.149 : 0.123),
     );
 
     final geometry = ellipsoid(
@@ -245,8 +245,8 @@ class Penguin {
       pigment: (d) {
         final glint = smooth(-0.5, 1, d.y) * (0.74 + 0.26 * d.z);
         final color = mix(
-          Vector3(0.35, 0.105, 0.038),
-          upper ? Vector3(0.95, 0.43, 0.12) : Vector3(0.78, 0.29, 0.08),
+          Vector3(.043, .033, .030),
+          upper ? Vector3(.131, .103, .080) : Vector3(.109, .075, .052),
           glint,
         );
         final nostril =
@@ -264,7 +264,7 @@ class Penguin {
     _head.add(
       Node(mesh: Mesh(geometry, material))
         ..shadowCastingMode = ShadowCastingMode.off
-        ..position = Vector3(0, upper ? -0.177 : -0.215, upper ? 0.543 : 0.533),
+        ..position = Vector3(0, upper ? -0.173 : -0.211, upper ? 0.545 : 0.536),
     );
   }
 
@@ -284,7 +284,11 @@ class Penguin {
     final wave = (math.sin(9 * cycle) + 1) * .5;
     final blinkDistance = math.min((time - 1.03).abs(), (time - 5.66).abs());
     final blink = 1 - smooth(0, .105, blinkDistance);
-    _body.position = Vector3(gait * .073, .008 * breath + swing * .037, 0);
+    _body.position = Vector3(
+      gait * .073,
+      -.040 + .008 * breath + swing * .055,
+      0,
+    );
     _body.rotation = _rotation(-.035 * swing, -.065 * gait, -.15 * gait);
     _body.scale = Vector3(
       1 + breath * .008,
@@ -499,24 +503,25 @@ Vector3 _bodyPigment(Vector3 unit) {
 }
 
 Geometry _webbedFoot() {
-  const x = .153, y = .053, z = .174;
+  const x = .145, y = .053, z = .177;
   return ellipsoid(
     point: (d) {
       final angle = math.atan2(d.x, d.z);
-      final toes = .033 * math.cos(angle * 10) * smooth(.46, .93, d.z);
+      final fan = smooth(.18, .90, d.z);
+      final toes = .019 * math.cos(angle * 12) * fan;
       return Vector3(
-        d.x * x * (1 + .26 * d.z),
-        d.y * y - .012,
+        d.x * x * (1 + .38 * d.z),
+        d.y * y * (1 - .24 * fan * smooth(0, .35, d.y)) - .012,
         .093 + d.z * z + toes,
       );
     },
     normal: (d) => Vector3(d.x / x, d.y / y, d.z / z).normalized(),
     pigment: (d) => mix(
-      Vector3(.41, .15, .043),
-      Vector3(.84, .40, .106),
+      Vector3(.057, .044, .042),
+      Vector3(.147, .118, .097),
       smooth(-.78, .92, .63 * d.y + .37 * d.z),
     ),
-    steps: 40,
-    bands: 22,
+    steps: 56,
+    bands: 28,
   );
 }
