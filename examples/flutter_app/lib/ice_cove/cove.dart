@@ -16,8 +16,8 @@ class Cove {
     this._pip,
     this._water,
     this._sealFur,
-    StrandGeometry sealGroom,
-    StrandGeometry sealHeadGroom,
+    FittedFurStrands sealGroom,
+    FittedFurStrands sealHeadGroom,
     StrandGeometry Function() buildPrototypeHeadGroom,
     List<FurSegment> cheekGuards,
     EnvironmentMap studio,
@@ -53,7 +53,9 @@ class Cove {
     )..enabled = false;
     scene
       ..addRenderPass(_pip.coat)
+      ..addRenderPass(_seal.coat)
       ..addRenderPass(_cheekPass);
+    _seal.showCoat(ribbons: false, cheekPrototype: false);
     _floes = addShore(
       scene,
       _water,
@@ -79,15 +81,13 @@ class Cove {
       assetPath: 'assets/fur_strands/studio.exr',
     );
     final sealCache = await loadFurStrandBytes();
-    final sealGroom = strandGeometry(
+    final sealGroom = fitFurStrands(
       sealCache,
-      adjustableDensity: true,
       fit: SealPup.fitCoat(head: false),
     );
     final cheekGuards = <FurSegment>[];
-    final sealHeadGroom = strandGeometry(
+    final sealHeadGroom = fitFurStrands(
       sealCache,
-      adjustableDensity: true,
       cutout: SealPup.headFurMask,
       strandClearance: SealPup.headStrandClearance,
       fit: SealPup.fitCoat(head: true),
@@ -144,6 +144,7 @@ class Cove {
 
   late final ShortFurPass _cheekPass;
   CoveCheekMode cheekMode = CoveCheekMode.ribbons;
+  bool sealRibbons = false;
 
   CoveDensity density = CoveDensity.full;
   CoveSubject subject = CoveSubject.cove;
@@ -227,7 +228,7 @@ class Cove {
     _seal.node
       ..position = Vector3(sealX, snowHeight(sealX, sealZ) - .055, sealZ)
       ..scale = Vector3.all(.88)
-      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .35);
+      ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), .44);
     _seal.pose(cycle, wave, .10 + .14 * greeting);
     _animateSnow(t);
     for (final (i, floe) in _floes.indexed) {
@@ -255,7 +256,7 @@ class Cove {
     final subjectAngle = switch (subject) {
       CoveSubject.cove => 0.0,
       CoveSubject.pip => -.19,
-      CoveSubject.nori => .28,
+      CoveSubject.nori => .36,
     };
     final azimuth =
         _azimuth +
@@ -265,7 +266,7 @@ class Cove {
     final viewDistance = switch (subject) {
       CoveSubject.cove => 11.05,
       CoveSubject.pip => 4.86,
-      CoveSubject.nori => 3.75,
+      CoveSubject.nori => 3.95,
     };
     final distance =
         viewDistance * math.max(1.0, (closeUp ? .85 : 1.30) / aspect);
@@ -274,7 +275,7 @@ class Cove {
     final target = switch (subject) {
       CoveSubject.cove => Vector3(0, .91, -.40),
       CoveSubject.pip => Vector3(x, 1.05, z + .19),
-      CoveSubject.nori => Vector3(sealX, .53, sealZ + .36),
+      CoveSubject.nori => Vector3(sealX, .51, sealZ + .28),
     };
     camera
       ..target = target
@@ -293,7 +294,7 @@ class Cove {
       return .20 + .34 * smooth(.17, .30, size) + .46 * smooth(.31, .60, size);
     }
 
-    final noriBudget = budget(Vector3(sealX, .53, sealZ + .36), .60);
+    final noriBudget = budget(Vector3(sealX, .51, sealZ + .28), .60);
     _seal.density = noriBudget * density.noriFraction;
     _sealFur
       ..strandMinimumPixelWidth = subpixelCoverage ? 1.35 : 0
@@ -310,19 +311,25 @@ class Cove {
       ..keyIntensity = (key?.intensity ?? 0) * .43
       ..ambientIntensity = scene.environmentIntensity * .42
       ..shadowStrength = coatLighting && key != null ? 1.65 : 0;
+    _seal.coat
+      ..lightDirection = -(key?.direction ?? -coatKeyAxis)
+      ..keyIntensity = (key?.intensity ?? 0) * .38
+      ..ambientIntensity = scene.environmentIntensity * .46
+      ..shadowStrength = coatLighting && key != null ? 1.28 : 0;
     final prototype =
+        sealRibbons &&
         subject == CoveSubject.nori &&
         cheekMode != CoveCheekMode.ribbons &&
         scene.effectiveAntiAliasingMode == AntiAliasingMode.msaa;
-    if (_cheekPass.enabled != prototype) {
+    if (_seal.coat.enabled == sealRibbons || _cheekPass.enabled != prototype) {
       _lastCoatTime = null;
-      _seal.showCheekPrototype(prototype);
+      _seal.showCoat(ribbons: sealRibbons, cheekPrototype: prototype);
     }
     _cheekPass
       ..enabled = prototype
       ..showGuardHairs = cheekMode == CoveCheekMode.visibility
       ..lightDirection = -(scene.directionalLight?.direction ?? -coatKeyAxis);
-    _updateCoatLighting(t);
+    if (sealRibbons) _updateCoatLighting(t);
   }
 
   void _updateCoatLighting(double time) {

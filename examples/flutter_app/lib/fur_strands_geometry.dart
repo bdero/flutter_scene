@@ -50,6 +50,27 @@ StrandGeometry strandGeometry(
   double Function(Vector3 position)? strandClearance,
   ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
 }) {
+  return fitFurStrands(
+    data,
+    stride: stride,
+    metadata: metadata,
+    cutout: cutout,
+    fit: fit,
+    strandClearance: strandClearance,
+    guards: guards,
+  ).buildGeometry(adjustableDensity: adjustableDensity);
+}
+
+/// Fitted centerlines shared by the ribbon and weighted visibility examples.
+FittedFurStrands fitFurStrands(
+  ByteData data, {
+  int stride = 1,
+  GroomMetadata? metadata,
+  double Function(Vector3 root)? cutout,
+  StrandFit? fit,
+  double Function(Vector3 position)? strandClearance,
+  ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
+}) {
   if (stride < 1) throw ArgumentError.value(stride, 'stride');
   const byteOrder = Endian.little;
   if (data.lengthInBytes < 16 || data.getUint32(0, byteOrder) != 0x32525453) {
@@ -185,7 +206,7 @@ StrandGeometry strandGeometry(
     offsets[++curveIndex] = pointIndex;
   }
 
-  final asset = GroomAsset(
+  return FittedFurStrands._(
     offsets: offsets,
     metadata: metadata == null || selectedStrands == strandCount
         ? metadata
@@ -216,11 +237,76 @@ StrandGeometry strandGeometry(
     radii: radii,
     normals: normals,
     colors: colors,
-    attributes: {'light_depth': MeshAttributeData(depths, components: 3)},
+    lightDepth: depths,
   );
-  return asset.buildGeometry(
-    radiusSpace: StrandRadiusSpace.world,
-    adjustableDensity: adjustableDensity,
-    opacitySampleLimit: adjustableDensity ? 1800 : 0,
-  );
+}
+
+class FittedFurStrands {
+  FittedFurStrands._({
+    required Uint32List offsets,
+    required Float32List positions,
+    required Float32List radii,
+    required Float32List normals,
+    required Float32List? colors,
+    required Float32List lightDepth,
+    required GroomMetadata? metadata,
+  }) : _offsets = offsets,
+       _positions = positions,
+       _radii = radii,
+       _normals = normals,
+       _colors = colors,
+       _lightDepth = lightDepth,
+       _metadata = metadata;
+
+  final Uint32List _offsets;
+  final Float32List _positions, _radii, _normals, _lightDepth;
+  final Float32List? _colors;
+  final GroomMetadata? _metadata;
+
+  StrandGeometry buildGeometry({bool adjustableDensity = false}) {
+    return GroomAsset(
+      offsets: _offsets,
+      positions: _positions,
+      radii: _radii,
+      normals: _normals,
+      colors: _colors,
+      metadata: _metadata,
+      attributes: {
+        'light_depth': MeshAttributeData(_lightDepth, components: 3),
+      },
+    ).buildGeometry(
+      radiusSpace: StrandRadiusSpace.world,
+      adjustableDensity: adjustableDensity,
+      opacitySampleLimit: adjustableDensity ? 1800 : 0,
+    );
+  }
+
+  StrandVisibilityGroom buildVisibilityGroom(
+    Node anchor, {
+    required double radiusScale,
+    required int curveBudget,
+  }) {
+    final colors = _colors;
+    if (colors == null) {
+      throw StateError(
+        'The visibility example requires fitted strand pigment.',
+      );
+    }
+    final pigment = Float32List(_positions.length);
+    final widths = Float32List(_radii.length);
+    for (var point = 0; point < _radii.length; point++) {
+      pigment.setRange(point * 3, point * 3 + 3, colors, point * 4);
+      widths[point] = _radii[point] * radiusScale;
+    }
+    return StrandVisibilityGroom(
+      anchor: anchor,
+      offsets: _offsets,
+      positions: _positions,
+      radii: widths,
+      pigment: pigment,
+      normals: _normals,
+      curveBudget: curveBudget,
+      shadowCurveBudget: 2100,
+    );
+  }
 }

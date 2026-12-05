@@ -230,24 +230,34 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                   setState(() => cove.coatLighting = value),
                             ),
                             FilterChip(
-                              label: const Text('Seal shadows'),
-                              selected: cove.dynamicCoatLighting,
+                              label: const Text('Seal ribbons'),
+                              selected: cove.sealRibbons,
                               onSelected: (value) => setState(() {
-                                cove.dynamicCoatLighting = value;
+                                cove.sealRibbons = value;
+                                cove.scene.resetTemporalAntiAliasingHistory();
                               }),
                             ),
-                            FilterChip(
-                              label: const Text('Seal cylinder shading'),
-                              selected: cove.cylinderFibers,
-                              onSelected: (value) =>
-                                  setState(() => cove.cylinderFibers = value),
-                            ),
-                            FilterChip(
-                              label: const Text('Seal fiber shading'),
-                              selected: cove.fiberShading,
-                              onSelected: (value) =>
-                                  setState(() => cove.fiberShading = value),
-                            ),
+                            if (cove.sealRibbons) ...[
+                              FilterChip(
+                                label: const Text('Seal shadows'),
+                                selected: cove.dynamicCoatLighting,
+                                onSelected: (value) => setState(() {
+                                  cove.dynamicCoatLighting = value;
+                                }),
+                              ),
+                              FilterChip(
+                                label: const Text('Seal cylinder shading'),
+                                selected: cove.cylinderFibers,
+                                onSelected: (value) =>
+                                    setState(() => cove.cylinderFibers = value),
+                              ),
+                              FilterChip(
+                                label: const Text('Seal fiber shading'),
+                                selected: cove.fiberShading,
+                                onSelected: (value) =>
+                                    setState(() => cove.fiberShading = value),
+                              ),
+                            ],
                             DropdownButton<CoveSubject>(
                               value: cove.subject,
                               items: const [
@@ -271,7 +281,8 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 _orbiting = false;
                               }),
                             ),
-                            if (cove.subject == CoveSubject.nori &&
+                            if (cove.sealRibbons &&
+                                cove.subject == CoveSubject.nori &&
                                 exampleSettings.antiAliasingMode !=
                                     AntiAliasingMode.taa)
                               DropdownButton<CoveCheekMode>(
@@ -286,27 +297,29 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 onChanged: (value) =>
                                     setState(() => cove.cheekMode = value!),
                               ),
-                            DropdownButton<CoveDensity>(
-                              value: cove.density,
-                              items: [
-                                for (final density in CoveDensity.values)
-                                  DropdownMenuItem(
-                                    value: density,
-                                    child: Text(
-                                      '${density.label} seal density',
+                            if (cove.sealRibbons) ...[
+                              DropdownButton<CoveDensity>(
+                                value: cove.density,
+                                items: [
+                                  for (final density in CoveDensity.values)
+                                    DropdownMenuItem(
+                                      value: density,
+                                      child: Text(
+                                        '${density.label} seal density',
+                                      ),
                                     ),
-                                  ),
-                              ],
-                              onChanged: (value) =>
-                                  setState(() => cove.density = value!),
-                            ),
-                            FilterChip(
-                              label: const Text('Seal adaptive LOD'),
-                              selected: cove.adaptiveDensity,
-                              onSelected: (value) => setState(() {
-                                cove.adaptiveDensity = value;
-                              }),
-                            ),
+                                ],
+                                onChanged: (value) =>
+                                    setState(() => cove.density = value!),
+                              ),
+                              FilterChip(
+                                label: const Text('Seal adaptive LOD'),
+                                selected: cove.adaptiveDensity,
+                                onSelected: (value) => setState(() {
+                                  cove.adaptiveDensity = value;
+                                }),
+                              ),
+                            ],
                             FilterChip(
                               label: const Text('Slow turn'),
                               selected: cove.slowTurn,
@@ -326,19 +339,22 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                     : AntiAliasingMode.msaa;
                               }),
                             ),
-                            FilterChip(
-                              label: const Text('Seal stochastic coverage'),
-                              selected: cove.stochasticCoverage,
-                              onSelected: (value) => setState(
-                                () => cove.stochasticCoverage = value,
+                            if (cove.sealRibbons) ...[
+                              FilterChip(
+                                label: const Text('Seal stochastic coverage'),
+                                selected: cove.stochasticCoverage,
+                                onSelected: (value) => setState(
+                                  () => cove.stochasticCoverage = value,
+                                ),
                               ),
-                            ),
-                            FilterChip(
-                              label: const Text('Seal subpixel coverage'),
-                              selected: cove.subpixelCoverage,
-                              onSelected: (value) =>
-                                  setState(() => cove.subpixelCoverage = value),
-                            ),
+                              FilterChip(
+                                label: const Text('Seal subpixel coverage'),
+                                selected: cove.subpixelCoverage,
+                                onSelected: (value) => setState(
+                                  () => cove.subpixelCoverage = value,
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

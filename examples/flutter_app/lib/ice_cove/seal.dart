@@ -3,14 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
-import '../fur_strands_geometry.dart' show StrandFit;
+import '../fur_strands_geometry.dart' show FittedFurStrands, StrandFit;
 import 'groom.dart' show ellipsoid, eyeClearance, mix, smooth;
 
 /// A seal pup with the Alembic fixture fitted to its head and body.
 class SealPup {
   SealPup(
-    StrandGeometry bodyGroom,
-    StrandGeometry headGroom,
+    FittedFurStrands bodyGroom,
+    FittedFurStrands headGroom,
     StrandGeometry Function() buildPrototypeHeadGroom,
     this._furMaterial,
   ) {
@@ -27,37 +27,62 @@ class SealPup {
     node
       ..add(_body)
       ..add(_head);
-    _coat(
+    _referenceBodyFur = _coat(
       _body,
-      Vector3(0, .35, -.27),
-      Vector3(.61, .345, .925),
-      bodyGroom,
+      Vector3(0, .365, -.215),
+      Vector3(.615, .357, .897),
+      bodyGroom.buildGeometry(adjustableDensity: true),
       undercoat,
     );
     _referenceHeadFur = _coat(
       _head,
       Vector3.zero(),
       _headSize,
-      headGroom,
+      headGroom.buildGeometry(adjustableDensity: true),
       undercoat,
     );
     _buildPrototypeHeadGroom = buildPrototypeHeadGroom;
+    coat =
+        StrandVisibilityPass(
+            grooms: [
+              bodyGroom.buildVisibilityGroom(
+                _referenceBodyFur.parent!,
+                radiusScale: 1.08,
+                curveBudget: 34000,
+              ),
+              headGroom.buildVisibilityGroom(
+                _referenceHeadFur.parent!,
+                radiusScale: 1.87,
+                curveBudget: 31000,
+              ),
+            ],
+            shadowResolution: 64,
+            shadowDepthLayers: 32,
+          )
+          ..shadowSoftness = 1.8
+          ..shadowBias = .006
+          ..scatter = .25;
 
     for (final side in const [-1.0, 1.0]) {
-      final flipper = Node()..position = Vector3(.27 * side, .219, .20);
+      final paddle = _paddle(side);
+      final flipper = Node(name: 'Seal foreflipper pivot')
+        ..position = Vector3(.35 * side, .205, .23);
       _body.add(flipper);
       _foreflippers.add(flipper);
       flipper.add(
-        Node(mesh: Mesh(_paddle, skin))
-          ..position = Vector3(.061 * side, -.055, .127),
+        Node(name: 'Seal foreflipper', mesh: Mesh(paddle, skin))
+          ..position = Vector3(.074 * side, -.043, .115),
       );
-      final tail = _oval(
-        _body,
-        skin,
-        Vector3(.135 * side, .15, -1.02),
-        Vector3(.19, .069, .24),
+
+      final tail = Node(name: 'Seal hind flipper pivot')
+        ..position = Vector3(.118 * side, .128, -1.02);
+      tail.add(
+        Node(name: 'Seal hind flipper', mesh: Mesh(paddle, skin))
+          ..position = Vector3(.055 * side, -.026, -.126)
+          ..rotation = Quaternion.axisAngle(Vector3(0, 1, 0), math.pi),
       );
-      tail.rotation = Quaternion.axisAngle(Vector3(0, 1, 0), side * .60);
+      _body.add(tail);
+      _hindFlippers.add(tail);
 
       final socket = Node()
         ..position = Vector3(side * _eyeX, _eyeY, _eyeZ)
@@ -128,18 +153,21 @@ class SealPup {
             root.normalized().dot(cheekDirection),
           ));
 
-  late final Node _referenceHeadFur;
+  late final StrandVisibilityPass coat;
+  late final Node _referenceBodyFur, _referenceHeadFur;
   Node? _prototypeHeadFur;
   StrandGeometry Function()? _buildPrototypeHeadGroom;
   Node get cheekAnchor => _referenceHeadFur.parent!;
 
-  void showCheekPrototype(bool enabled) {
-    if (enabled && _prototypeHeadFur == null) {
+  void showCoat({required bool ribbons, required bool cheekPrototype}) {
+    if (cheekPrototype && _prototypeHeadFur == null) {
       _prototypeHeadFur = _addStrands(cheekAnchor, _buildPrototypeHeadGroom!());
       _buildPrototypeHeadGroom = null;
     }
-    _referenceHeadFur.visible = !enabled;
-    _prototypeHeadFur?.visible = enabled;
+    coat.enabled = !ribbons;
+    _referenceBodyFur.visible = ribbons;
+    _referenceHeadFur.visible = ribbons && !cheekPrototype;
+    _prototypeHeadFur?.visible = cheekPrototype;
   }
 
   double density = 1;
@@ -157,11 +185,11 @@ class SealPup {
         ? smooth(.29, .72, n.x.abs()) * smooth(-.77, -.02, n.y)
         : 0.0;
     final crown = head ? smooth(.25, .92, n.y) : 0.0;
-    final guard = random > .87;
+    final guard = random > .92;
     final groomDirection = Vector3(
       n.x * (head ? .39 : .21) + .13 * noise,
       -1 + .14 * wave,
-      head ? -.18 : -.77,
+      head ? -.24 : -1.14,
     );
     final comb = groomDirection - n * n.dot(groomDirection);
     final cream = face * .68 + .27 * (1 - smooth(-.76, .35, n.y));
@@ -175,9 +203,18 @@ class SealPup {
       Vector3(.89, .84, .73),
       cream,
     );
-    final variation = .91 + .14 * random + .035 * noise;
+    final fleck = head
+        ? 0.0
+        : smooth(
+                .7,
+                1.05,
+                .61 * math.sin(n.x * 17 + n.z * 13) +
+                    .45 * math.cos(n.y * 24 - n.z * 18),
+              ) *
+              smooth(-.20, .54, n.y);
+    final variation = .91 + .14 * random + .035 * noise - .19 * fleck;
     final length =
-        (.97 + .13 * cheek + .16 * crown - .36 * face) *
+        (.85 + .10 * cheek + .11 * crown - .32 * face) *
         (guard ? 1.19 + .18 * random : .83 + .27 * random) *
         (1 + .12 * noise + .08 * wave);
     return (
@@ -234,7 +271,7 @@ class SealPup {
   final Node _body = Node();
   final Node _head = Node();
   final List<Node> _eyes = [];
-  final List<Node> _foreflippers = [];
+  final List<Node> _foreflippers = [], _hindFlippers = [];
 
   void pose(double cycle, double wave, double look) {
     final breath = math.sin(3 * cycle + .9);
@@ -242,7 +279,7 @@ class SealPup {
         .pow((math.cos(2 * cycle + .41) + 1) * .5, 550)
         .toDouble();
     _body.scale = Vector3(1 + .014 * breath, 1 + .026 * breath, 1);
-    _head.position = Vector3(0, .552 + .021 * breath + .046 * wave, .54);
+    _head.position = Vector3(0, .537 + .021 * breath + .046 * wave, .515);
     _head.rotation =
         Quaternion.axisAngle(Vector3(0, 1, 0), look + .065 * math.sin(cycle)) *
         Quaternion.axisAngle(
@@ -253,14 +290,18 @@ class SealPup {
     for (var index = 0; index < _eyes.length; index++) {
       _eyes[index].scale = Vector3(1, 1 - .93 * blink, 1);
     }
-    final greeting = wave * (.70 + .30 * math.sin(9 * cycle));
-    _foreflippers.first.rotation =
-        Quaternion.axisAngle(Vector3(0, 0, 1), -greeting * .82) *
-        Quaternion.axisAngle(Vector3(0, 1, 0), -.24 - greeting * .19);
-    _foreflippers.last.rotation = Quaternion.axisAngle(
-      Vector3(0, 1, 0),
-      .19 + .038 * math.sin(3 * cycle),
-    );
+    final greeting = wave * (.78 + .22 * math.sin(7 * cycle - .2));
+    for (final (index, flipper) in _foreflippers.indexed) {
+      final side = index == 0 ? -1.0 : 1.0;
+      final lift = index == 0 ? greeting : wave * .12;
+      flipper.rotation =
+          Quaternion.axisAngle(Vector3(0, 0, 1), side * .30 * lift) *
+          Quaternion.axisAngle(Vector3(1, 0, 0), -.81 * lift) *
+          Quaternion.axisAngle(Vector3(0, 1, 0), side * (.30 + .47 * lift));
+      _hindFlippers[index].rotation =
+          Quaternion.axisAngle(Vector3(0, 1, 0), -side * (.28 + .10 * breath)) *
+          Quaternion.axisAngle(Vector3(1, 0, 0), .05 * breath + .12 * wave);
+    }
   }
 
   Node _coat(
@@ -298,17 +339,22 @@ class SealPup {
 final _substrate = SphereGeometry(radius: .9, segments: 48, rings: 32);
 final _sphere = SphereGeometry(radius: 1, segments: 36, rings: 24);
 
-final _paddle = ellipsoid(
+Geometry _paddle(double side) => ellipsoid(
   steps: 32,
   bands: 22,
   point: (d) => Vector3(
-    d.x * .198 * (1 - .33 * d.z),
-    d.y * .063 - .037 * d.z,
-    d.z * .247,
+    (d.x * .145 * (1 - .25 * d.z)) + side * (.11 * d.z + .032 * d.z * d.z),
+    d.y * .050 - .020 * d.z,
+    d.z * .235,
   ),
-  normal: (d) => Vector3(d.x / .196, d.y / .063, d.z / .247).normalized(),
+  normal: (d) {
+    final x = d.x / (.145 * (1 - .25 * d.z));
+    final y = d.y / .050;
+    final shear = -.03625 * d.x + side * (.11 + .064 * d.z);
+    return Vector3(x, y, (d.z - x * shear + .020 * y) / .235).normalized();
+  },
   pigment: (d) => mix(
-    Vector3(.73, .79, .84),
+    Vector3(.67, .72, .78),
     Vector3.all(1),
     smooth(-.95, .75, d.y - .24 * d.z),
   ),
