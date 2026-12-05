@@ -117,21 +117,29 @@ abstract class AudioBus {
   void onDetachEffect(AudioEffect effect) {}
 
   /// Creates an analyzer of the sound leaving this bus, after its effects
-  /// and volume: its waveform, spectrum and peak, read once per frame (see
-  /// [AudioAnalyzer]). On the master bus that is everything the engine
-  /// plays through its buses.
+  /// and volume: its waveform, spectrum, peak and RMS level, read once per
+  /// frame (see [AudioAnalyzer]). On the master bus that is everything the
+  /// engine plays through its buses.
   ///
   /// [windowSize] is the number of samples analyzed at a time, a power of
   /// two from 128 to 8192 (1024 by default): a larger window tells close frequencies apart,
   /// a smaller one follows quick changes. With [fft] false only the
-  /// waveform and the peak are analyzed, which costs less.
+  /// waveform, the peak and the RMS level are analyzed, which costs less.
+  ///
+  /// [attack] and [release] smooth the levels over time (see
+  /// [AudioAnalyzer.attack]); they can be changed on the analyzer later.
   ///
   /// The analysis runs until [AudioAnalyzer.dispose]. A backend without
   /// analysis returns an analyzer that reads silence. Throws
   /// [ArgumentError] for a [windowSize] that is not a power of two in
-  /// range; a backend may refuse other settings while an analyzer of this
-  /// bus is running.
-  AudioAnalyzer createAnalyzer({int windowSize = 1024, bool fft = true}) {
+  /// range, or a negative [attack] or [release]; a backend may refuse other
+  /// settings while an analyzer of this bus is running.
+  AudioAnalyzer createAnalyzer({
+    int windowSize = 1024,
+    bool fft = true,
+    Duration attack = Duration.zero,
+    Duration release = Duration.zero,
+  }) {
     if (windowSize < 128 ||
         windowSize > 8192 ||
         windowSize & (windowSize - 1) != 0) {
@@ -141,7 +149,15 @@ abstract class AudioBus {
         'Must be a power of two from 128 to 8192.',
       );
     }
-    return onCreateAnalyzer(windowSize: windowSize, fft: fft);
+    if (attack.isNegative) {
+      throw ArgumentError.value(attack, 'attack', 'Must not be negative.');
+    }
+    if (release.isNegative) {
+      throw ArgumentError.value(release, 'release', 'Must not be negative.');
+    }
+    return onCreateAnalyzer(windowSize: windowSize, fft: fft)
+      ..attack = attack
+      ..release = release;
   }
 
   /// Backend hook creating the analyzer for [createAnalyzer], with
