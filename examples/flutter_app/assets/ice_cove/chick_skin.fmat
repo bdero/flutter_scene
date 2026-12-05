@@ -1,0 +1,36 @@
+material {
+  name: "CoveChickSkin",
+  shading_model: unlit,
+  parameters: [
+    { type: sampler2d, name: coat_opacity_map, hint: default_black },
+    { type: mat4, name: coat_world_to_atlas },
+    { type: float, name: dynamic_coat, default: 0.0 },
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
+  ],
+}
+
+fragment {
+  #include <coat_opacity.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(GetViewDirection());
+    vec3 key = normalize(material_params.coat_key_axis);
+    vec3 back = normalize(material_params.coat_rim_axis);
+    float wrap = max((dot(n, key) + 0.72) / 1.72, 0.0);
+    float edge = pow(1.0 - max(dot(n, v), 0.0), 3.2);
+    float backLight = smoothstep(-0.4, 0.83, dot(n, back));
+    vec3 pigment = GetVertexColor().rgb;
+    float depth = 0.0;
+    if (material_params.dynamic_coat > 0.5) {
+      depth = SampleCoatOpticalDepth(
+          coat_opacity_map, material_params.coat_world_to_atlas, GetWorldPosition());
+    }
+    float visibility = 0.30 * exp(-0.24 * depth) + 0.70 * exp(-depth);
+    vec3 lit = pigment * (0.39 + visibility * wrap * vec3(0.88, 0.84, 0.79));
+    vec3 scattered = mix(vec3(0.32, 0.44, 0.51), pigment, 0.44);
+    lit += scattered * edge * (0.20 + backLight * 0.8) * 0.72 * 0.13;
+    material.base_color = vec4(lit, 1.0);
+  }
+}

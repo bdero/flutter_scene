@@ -404,8 +404,6 @@ class DepthPrepass extends RenderGraphPass {
             ),
     );
 
-    final commandBuffer = context.beginCommandBuffer();
-
     // Non-MRT items (custom vertex/depth shaders, skinned, instanced) draw
     // first so their depth blocks occluded moving MRT items from writing
     // velocity into their pixels.
@@ -421,7 +419,8 @@ class DepthPrepass extends RenderGraphPass {
           depthStoreAction: gpu.StoreAction.store,
         ),
       );
-      final regularPass = commandBuffer.createRenderPass(regularTarget);
+      final regularBuffer = context.beginCommandBuffer();
+      final regularPass = regularBuffer.createRenderPass(regularTarget);
       final regularEncoder = _DepthPrepassEncoder(
         regularPass,
         context.transientsBuffer,
@@ -439,6 +438,7 @@ class DepthPrepass extends RenderGraphPass {
       );
       regularEncoder.addPreculled(regularItems);
       regularEncoder.flush();
+      context.finishCommandBuffer(regularBuffer);
     }
 
     final target = gpu.RenderTarget(
@@ -465,6 +465,7 @@ class DepthPrepass extends RenderGraphPass {
       ),
     );
 
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(target);
     renderPass.setDepthWriteEnable(true);
     renderPass.setDepthCompareOperation(raster.nearerOrEqual);

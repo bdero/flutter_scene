@@ -223,6 +223,66 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_fullscreen.vert"
   },
+  "ShortFurVisibilityVertex": {
+    "type": "vertex",
+    "file": "shaders/short_fur_visibility.vert"
+  },
+  "ShortFurVisibilityFragment": {
+    "type": "fragment",
+    "file": "shaders/short_fur_visibility.frag"
+  },
+  "ShortFurCompositeFragment": {
+    "type": "fragment",
+    "file": "shaders/short_fur_composite.frag"
+  },
+  "StrandVisibilityVertex": {
+    "type": "vertex",
+    "file": "shaders/strand_visibility.vert"
+  },
+  "StrandVisibilityWetVertex": {
+    "type": "vertex",
+    "file": "shaders/strand_visibility_wet.vert"
+  },
+  "StrandVisibilityFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility.frag"
+  },
+  "StrandVisibilityTemporalFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_temporal.frag"
+  },
+  "StrandFrontDepthFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_front_depth.frag"
+  },
+  "StrandVisibilityLayeredFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered.frag"
+  },
+  "StrandVisibilityLayeredTemporalFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_temporal.frag"
+  },
+  "StrandVisibilityLayeredResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_resolve.frag"
+  },
+  "StrandVisibilityLayeredTemporalResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_temporal_resolve.frag"
+  },
+  "StrandVisibilityTemporalResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_temporal_resolve.frag"
+  },
+  "StrandTaaFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_strand_taa.frag"
+  },
+  "StrandVisibilityResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_resolve.frag"
+  },
   "ResolveFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_resolve.frag"
@@ -358,6 +418,14 @@
   "VelocitySkinnedVertex": {
     "type": "vertex",
     "file": "shaders/flutter_scene_velocity_skinned.vert"
+  },
+  "StrandVelocityRigidVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_strand_velocity_rigid.vert"
+  },
+  "StrandVelocitySkinnedVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_strand_velocity_skinned.vert"
   },
   "VelocityFragment": {
     "type": "fragment",

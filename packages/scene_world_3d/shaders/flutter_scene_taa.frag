@@ -12,7 +12,7 @@ uniform TaaInfo {
   vec4 jitter_params; // xy: current jitter NDC, zw: previous jitter NDC
   vec4 taa_settings; // x: minimumCurrentWeight, y: varianceGamma, z: sharpness, w: objectMotion
   vec4 screen_size; // xy: width, height, zw: 1.0/width, 1.0/height
-  vec4 projection_offset; // xy: NDC position of the view axis, z: 1 orthographic
+  vec4 projection_offset; // xy: NDC position of the view axis, z: 1 orthographic, w: strand current/previous bitmask
 } info;
 
 #include <view_projection.glsl>
@@ -31,7 +31,13 @@ uniform sampler2D previous_depth;
 
 in vec2 v_uv;
 
-out vec4 frag_color;
+layout(location = 0) out vec4 frag_color;
+#ifdef STRAND_TAA
+uniform sampler2D current_strands;
+uniform sampler2D previous_strands;
+layout(location = 1) out vec4 strand_history;
+const float kStrandCoverage = 0.10;
+#endif
 
 vec3 RGB2YCoCg(vec3 c) {
   return vec3(
@@ -126,6 +132,31 @@ void main() {
 
   // 3. Compute camera velocity at closest depth.
   float depth = closest_depth < 1e7 ? closest_depth : textureLod(current_depth, uv, 0.0).r;
+#ifdef STRAND_TAA
+  bool has_strands = mod(info.projection_offset.w, 2.0) > 0.5;
+  bool has_previous_strands = info.projection_offset.w > 1.5;
+  vec4 strand = has_strands ? textureLod(current_strands, uv, 0.0) : vec4(0.0);
+  // Only pixels with meaningful coverage can override the opaque motion.
+  // Search a small footprint so a newly jittered subpixel fiber can still
+  // follow the groom. An opaque object at the center blocks borrowed depth.
+  float coverage = abs(strand.w);
+  vec4 guide = strand;
+  if (has_strands && coverage < kStrandCoverage) {
+    float opaque_center = textureLod(current_depth, uv, 0.0).r;
+    for (int dy = -1; dy <= 1; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        vec2 tap_uv = uv + vec2(float(dx), float(dy)) * texel_size;
+        vec4 tap = textureLod(current_strands, tap_uv, 0.0);
+        if (abs(tap.w) > max(0.20, abs(guide.w)) &&
+            (!IsSurfaceDepth(opaque_center) || tap.z <= opaque_center + 0.003)) {
+          guide = tap;
+        }
+      }
+    }
+  }
+  bool follows_strands = abs(guide.w) >= kStrandCoverage && IsSurfaceDepth(guide.z);
+  if (follows_strands) depth = guide.z;
+#endif
   vec2 screen_ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
   vec2 unjittered_ndc = screen_ndc - info.jitter_params.xy;
 
@@ -187,6 +218,38 @@ void main() {
     }
   }
 
+#ifdef STRAND_TAA
+  float strand_weight = 0.0;
+  if (follows_strands) {
+    total_velocity_uv = guide.xy;
+    history_uv = uv - total_velocity_uv;
+    history_valid = guide.w > 0.0 && has_previous_strands &&
+        all(greaterThanEqual(history_uv, vec2(0.0))) &&
+        all(lessThanEqual(history_uv, vec2(1.0)));
+    disoccluded = false;
+    if (history_valid) {
+      vec2 previous = textureLod(previous_strands, history_uv, 0.0).rg;
+      float expected = info.projection_offset.z > 0.5
+          ? prev_clip.z * (info.projection_params.z - info.projection_params.w) +
+                info.projection_params.w
+          : prev_clip.w;
+      // The motion already includes rigid anchor motion. The camera-only
+      // expected depth is a conservative rejection test for shifts in Z.
+      float tolerance = 0.018 + 0.017 * abs(expected);
+      if (previous.y > kStrandCoverage && abs(previous.x - expected) > tolerance) {
+        disoccluded = true;
+      }
+      strand_weight = min(0.40, abs(coverage - previous.y) * 0.68);
+    }
+  } else if (history_valid && has_previous_strands && coverage < 0.03) {
+    // Limit stale fur on newly uncovered opaque pixels and background.
+    float old_coverage = textureLod(previous_strands, history_uv, 0.0).g;
+    strand_weight = smoothstep(0.04, 0.6, old_coverage) * 0.72;
+  }
+  // Store measured coverage, never the dilated guidance sample.
+  strand_history = vec4(strand.z, coverage, 0.0, 0.0);
+#endif
+
   // 5. Neighborhood statistics, tone-mapped like the mix below so one
   // extreme HDR pixel cannot blow open the clip box, then variance clipping
   // in YCoCg.
@@ -239,6 +302,9 @@ void main() {
   // 7. Tone-mapped mix.
   float vel_len = length(total_velocity_uv * info.screen_size.xy);
   float weight = max(info.taa_settings.x, min(0.2, vel_len * 0.02));
+#ifdef STRAND_TAA
+  weight = max(weight, strand_weight);
+#endif
   if (disoccluded) {
     weight = max(weight, 0.35);
   }

@@ -11,6 +11,7 @@ environment:
 
 dependencies:
   scene_world_3d: 0.24.4
+  scene_groom: 0.24.4
   scene_core: 0.24.4
   flutter_scene_core: 0.24.4
   data_assets: ^0.20.0
@@ -60,6 +61,9 @@ flutter:
     - assets/little_paris_eiffel_tower.png
     # Looping test pattern for the External Texture example.
     - assets/testsrc.mp4
+    - assets/fur_strands/silver-down.strands.gz
+    - assets/fur_strands/studio.exr
+    - assets/ice_cove/pip/
     # Generated test tones for the Audio example.
     - assets/sounds/
     # Source .glb files for the runtime importer demo.

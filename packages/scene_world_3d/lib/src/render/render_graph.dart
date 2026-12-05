@@ -713,7 +713,10 @@ class RenderGraph {
       blackboard: observer == null
           ? _blackboard
           : _RecordingBlackboard(_blackboard, observer),
-      batchCommandBuffers: observer == null,
+      // The macOS Flutter GPU backend can keep a Metal render encoder
+      // open until submission. Let each render pass submit its own buffer.
+      batchCommandBuffers:
+          observer == null && (kIsWeb || hostPlatform != HostPlatform.macOS),
     );
     final timeline = RenderStats.timelineEvents;
     final stopwatch = Stopwatch();

@@ -1,0 +1,111 @@
+material {
+  name: "AlembicDown",
+  shading_model: physical,
+  fiber_lighting: true,
+  strand_ribbons: true,
+  culling: none,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: sampler2d, name: coat_opacity_map, hint: default_black },
+    { type: mat4, name: coat_world_to_atlas },
+    { type: float, name: dynamic_coat, default: 0.0 },
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
+    { type: vec3, name: coat_fill_axis, default: [0.94, 0.08, 0.53] },
+    { type: vec3, name: view_axis, default: [0.32, 0.11, 0.94] },
+    { type: vec3, name: pigment, default: [0.53, 0.54, 0.56] },
+    { type: float, name: use_vertex_pigment, default: 0.0 },
+    { type: float, name: coat_lighting, default: 0.0 },
+    { type: float, name: fiber_shading, default: 0.0 },
+    { type: float, name: stochastic_strands, default: 0.0 },
+    { type: float, name: medulla_scatter, default: 0.0 },
+    { type: float, name: coverage_scale, default: 1.0 },
+    { type: float, name: cylinder_fibers, default: 0.0 },
+    { type: float, name: fiber_roughness, default: 0.48 },
+    { type: float, name: fiber_radial_roughness, default: 0.64 },
+    { type: float, name: fiber_ior, default: 1.55 },
+    { type: float, name: fiber_cuticle_tilt, default: 0.07 },
+    { type: float, name: fiber_transmission, default: 0.6 },
+  ],
+  attributes: [
+    { type: vec3, name: light_depth },
+  ],
+  varyings: [
+    { type: vec3, name: optical_depth },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    optical_depth = light_depth;
+  }
+}
+
+fragment {
+  #include <coat_opacity.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    vec2 fiber = GetUV0();
+    float width = fiber.x * 2.0 - 1.0;
+    float coverage = min(1.0, GetStrandCoverage() * material_params.coverage_scale);
+    vec3 pigment = mix(material_params.pigment, GetVertexColor().rgb,
+                      material_params.use_vertex_pigment);
+    material.base_color = vec4(pigment, coverage);
+    material.strand_stochastic_coverage = material_params.stochastic_strands > 0.5;
+    vec3 side = cross(GetWorldTangent().xyz, GetViewDirection());
+    if (dot(side, side) > 1e-8) side = normalize(side);
+    material.normal = normalize(GetWorldNormal() + side * width * 0.28);
+    material.roughness = 0.66;
+    material.anisotropy = 0.62;
+    material.anisotropy_direction = vec2(0.0, 1.0);
+    material.sheen_color = vec3(0.075, 0.079, 0.088);
+    material.sheen_roughness = 0.70;
+    material.diffuse_transmission = 0.16;
+    material.occlusion = mix(0.52, 1.0, smoothstep(0.0, 0.79, fiber.y));
+    // Approximate the three lobes of this fixture's HDR studio. A short
+    // path absorbs direct light; a broader lobe approximates light that
+    // reaches the strand after scattering through the surrounding fibers.
+    vec3 key = material_params.coat_key_axis;
+    vec3 rim = material_params.coat_rim_axis;
+    vec3 fill = material_params.coat_fill_axis;
+    vec3 n = GetWorldNormal();
+    vec3 incidence = vec3(dot(n, normalize(key)), dot(n, normalize(rim)),
+                         dot(n, normalize(fill)));
+    vec3 weights = smoothstep(-.4, .75, incidence) * vec3(1.0, .66, .32);
+    weights /= max(dot(weights, vec3(1.0)), .001);
+    vec3 depth = optical_depth;
+    if (material_params.dynamic_coat > 0.5) {
+      depth.x = SampleCoatOpticalDepth(
+          coat_opacity_map, material_params.coat_world_to_atlas, GetWorldPosition());
+    }
+    vec3 transmittance = exp(-.93 * depth);
+    vec3 spread = exp(-.26 * depth) - transmittance;
+    float visibility = dot(weights, transmittance);
+    float amount = material_params.coat_lighting;
+    material.occlusion *= mix(1.0, mix(.67, 1.0, visibility), amount);
+
+    float forward_rim = pow(max(dot(-normalize(rim), material_params.view_axis), 0.0), 3.0);
+    float rim_exposure = smoothstep(-.48, .6, incidence.y);
+    vec3 scatter = weights.x * spread.x * vec3(.12, .10, .086) +
+                   weights.y * spread.y * vec3(.081, .115, .165) +
+                   weights.z * spread.z * vec3(.085, .098, .13);
+    scatter += forward_rim * rim_exposure * spread.y * vec3(.035, .064, .14);
+    material.emissive = material.base_color.rgb * scatter * amount;
+    material.fiber_enabled = material_params.fiber_shading > 0.5;
+    material.fiber_roughness = material_params.fiber_roughness;
+    material.fiber_transmission = material_params.fiber_transmission;
+    material.fiber_cross_section = width;
+    material.fiber_use_cylinder = material_params.cylinder_fibers > 0.5;
+    material.fiber_radial_roughness = material_params.fiber_radial_roughness;
+    material.fiber_ior = material_params.fiber_ior;
+    material.fiber_cuticle_tilt = material_params.fiber_cuticle_tilt;
+    material.fiber_coat_depth = depth.x * amount;
+    material.fiber_coat_scatter = 0.50;
+    material.fiber_medulla_scatter = material_params.medulla_scatter;
+    float root_visibility = mix(0.60, 1.0, smoothstep(0.0, 0.72, fiber.y));
+    float coat_visibility = mix(1.0, 0.56 + 0.44 * exp(-0.55 * depth.x),
+                                amount);
+    material.fiber_visibility = root_visibility * coat_visibility;
+    PrepareMaterial(material);
+  }
+}

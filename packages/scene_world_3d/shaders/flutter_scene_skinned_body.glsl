@@ -110,6 +110,9 @@ void main() {
   // Vertex() sees is the node transform alone.
   vertex.model_transform = frame_info.model_transform;
   Vertex(vertex);
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  ExpandStrandRibbon(vertex, frame_info.camera_transform, mat3(combined_transform));
+#endif
 
   v_position = vertex.world_position;
   vec3 draw_position = ApplyDepthBias(

@@ -131,6 +131,7 @@ jobs:
           - { package: packages/flutter_scene_xr, os: ubuntu-latest }
           - { package: packages/flutter_scene_svg, os: ubuntu-latest }
           - { package: packages/scene_text, os: ubuntu-latest }
+          - { package: packages/scene_groom, os: ubuntu-latest }
     steps:
       - uses: actions/checkout@v7
       # The SDK cache turns over daily, so runs stay on a recent master.

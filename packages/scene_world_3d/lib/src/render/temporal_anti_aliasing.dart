@@ -12,6 +12,7 @@ class TemporalAntiAliasingSettings {
     this.sharpness = 0.15,
     this.objectMotion = false,
     this.skinnedMotion = false,
+    this.strandHistory = true,
   });
 
   /// Length of the Halton (2, 3) jitter sequence. Longer sequences resolve
@@ -44,6 +45,11 @@ class TemporalAntiAliasingSettings {
   /// Whether skinned meshes contribute deformation velocity, which needs the
   /// previous frame's joint matrices kept alive.
   bool skinnedMotion;
+
+  /// Use coverage, depth and motion from strand visibility when available.
+  /// This includes the rigid groom's anchor motion independently of
+  /// [objectMotion], which controls the opaque mesh velocity pass.
+  bool strandHistory;
 }
 
 /// Computes the [index]-th term of the Halton sequence for [base].

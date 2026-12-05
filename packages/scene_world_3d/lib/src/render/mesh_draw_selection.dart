@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene_world_3d/src/geometry/strand_geometry.dart';
 import 'package:scene_world_3d/src/mesh_draw.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
@@ -21,7 +22,18 @@ MeshDrawSelection beginMeshDraw(
   bool primaryView,
 ) {
   final selector = item.drawSource?.drawSelector;
-  if (selector == null) return MeshDrawSelection.all;
+  if (selector == null) {
+    if (geometry is StrandGeometry && geometry.hasDistanceLod) {
+      final count = geometry.indexCountForDistance(
+        cameraPosition.distanceTo(item.worldTransform.getTranslation()),
+      );
+      if (count != null) {
+        geometry.setDrawWindow(0, count);
+        return MeshDrawSelection(indexCount: count);
+      }
+    }
+    return MeshDrawSelection.all;
+  }
   _context
     ..pass = pass
     ..cameraPosition = cameraPosition
@@ -37,8 +49,11 @@ MeshDrawSelection beginMeshDraw(
 void endMeshDraw(Geometry geometry) => geometry.clearDrawWindow();
 
 /// Whether [item] has a selector, which keeps it out of cross-node batching.
-bool hasMeshDrawSelector(RenderItem item) =>
-    item.drawSource?.drawSelector != null;
+bool hasMeshDrawSelector(RenderItem item) {
+  final geometry = item.geometry;
+  return item.drawSource?.drawSelector != null ||
+      (geometry is StrandGeometry && geometry.hasDistanceLod);
+}
 
 /// [indices] (ascending instance indices, or null for all [count]) limited
 /// to instances below [limit]. Returns [indices] itself when nothing is cut.

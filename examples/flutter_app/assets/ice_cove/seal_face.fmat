@@ -1,0 +1,36 @@
+material {
+  name: "NoriCoatReceiver",
+  shading_model: physical,
+  parameters: [
+    { type: sampler2d, name: coat_opacity_map, hint: default_black },
+    { type: mat4, name: coat_world_to_atlas },
+    { type: vec4, name: coat_shadow_info, default: [0.0, 0.0, 0.0, 0.0] },
+    { type: vec3, name: coat_shadow_axis, default: [-0.44, 0.54, 0.71] },
+    { type: float, name: wetness, default: 0.0 },
+  ],
+  varyings: [
+    { type: float, name: rest_height },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    rest_height = vertex.position.y;
+  }
+}
+
+fragment {
+  #include <coat_opacity.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    float moisture = material_params.wetness *
+                     (1.0 - .78 * smoothstep(.59, 1.54, rest_height));
+    vec3 pigment = GetVertexColor().rgb;
+    material.base_color = vec4(pigment * mix(vec3(1.0), vec3(.64, .70, .75), moisture), 1.0);
+    material.roughness = mix(.91, .42, moisture);
+    material.directional_visibility = FilteredCoatTransmittance(
+        coat_opacity_map, material_params.coat_world_to_atlas, GetWorldPosition(),
+        material_params.coat_shadow_axis, material_params.coat_shadow_info);
+    PrepareMaterial(material);
+  }
+}
