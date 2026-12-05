@@ -585,6 +585,17 @@ abstract class CustomRenderPass {
   void execute(RenderPassContext context);
 }
 
+@internal
+typedef TransientTriangleDraw = ({
+  gpu.Shader vertexShader,
+  VertexLayoutDescriptor layout,
+  gpu.BufferView triangles,
+  int vertexCount,
+  ByteData uniforms,
+  gpu.BufferView? instances,
+  int instanceCount,
+});
+
 /// The frame context handed to [CustomRenderPass.execute].
 ///
 /// A friendlier facade over the internal render graph. It exposes the
@@ -866,6 +877,20 @@ class RenderPassContext {
     );
   }
 
+  /// A pooled depth attachment for a single intermediate render pass.
+  @internal
+  gpu.Texture createTransientDepthTarget(
+    gpu.Texture colorTarget, {
+    required gpu.PixelFormat format,
+  }) => _context.texturePool.acquire(
+    TransientTextureDescriptor.depth(
+      width: colorTarget.width,
+      height: colorTarget.height,
+      format: format,
+      debugName: 'custom_target_${_passKey}_depth',
+    ),
+  );
+
   /// Acquires a persistent per-view ping-pong history pair keyed by [name].
   ///
   /// Read last frame's output from [RenderHistoryTarget.previous] (guarded by
@@ -1007,8 +1032,8 @@ class RenderPassContext {
     return resolvedTarget;
   }
 
-  /// Draws a packed triangle buffer into an intermediate single-sample
-  /// target. The color chain is left available to a following composite.
+  /// Draws packed triangles into an intermediate single-sample target.
+  /// The color chain is left available to a following composite.
   @internal
   void drawTransientTriangles({
     required gpu.Texture target,
@@ -1023,59 +1048,130 @@ class RenderPassContext {
     String uniformBlock = 'CoatVisibilityInfo',
     gpu.Texture? secondaryTarget,
     gpu.Texture? tertiaryTarget,
+    List<gpu.Texture> additionalTargets = const [],
     Map<String, gpu.Texture> textures = const {},
     Map<String, gpu.SamplerOptions> samplers = const {},
     gpu.BufferView? instances,
     int instanceCount = 1,
     bool clear = true,
   }) {
-    gpu.ColorAttachment attachment(gpu.Texture texture) => gpu.ColorAttachment(
-      texture: texture,
-      loadAction: clear ? gpu.LoadAction.clear : gpu.LoadAction.load,
-      clearValue: Vector4.zero(),
+    _drawTransientTriangleBatch(
+      targets: [
+        target,
+        if (secondaryTarget != null) secondaryTarget,
+        if (tertiaryTarget != null) tertiaryTarget,
+        ...additionalTargets,
+      ],
+      fragmentShader: fragmentShader,
+      uniformBlock: uniformBlock,
+      sceneDepth: sceneDepth,
+      blendState: blendState,
+      textures: textures,
+      samplers: samplers,
+      clear: clear,
+      draws: [
+        (
+          vertexShader: vertexShader,
+          layout: layout,
+          triangles: triangles,
+          vertexCount: vertexCount,
+          uniforms: uniformData,
+          instances: instances,
+          instanceCount: instanceCount,
+        ),
+      ],
     );
-    final attachments = [
-      attachment(target),
-      if (secondaryTarget != null) attachment(secondaryTarget),
-      if (tertiaryTarget != null) attachment(tertiaryTarget),
-    ];
+  }
+
+  /// Draws all groups of a depth prepass into the same encoder.
+  @internal
+  void drawTransientDepthBatch({
+    required gpu.Texture target,
+    required gpu.DepthStencilAttachment depthAttachment,
+    required gpu.CompareFunction depthCompare,
+    required gpu.Shader fragmentShader,
+    required gpu.Texture sceneDepth,
+    required String uniformBlock,
+    required Iterable<TransientTriangleDraw> draws,
+  }) {
+    _drawTransientTriangleBatch(
+      targets: [target],
+      fragmentShader: fragmentShader,
+      sceneDepth: sceneDepth,
+      uniformBlock: uniformBlock,
+      depthAttachment: depthAttachment,
+      depthCompare: depthCompare,
+      draws: draws,
+    );
+  }
+
+  void _drawTransientTriangleBatch({
+    required List<gpu.Texture> targets,
+    required gpu.Shader fragmentShader,
+    required gpu.Texture sceneDepth,
+    required String uniformBlock,
+    required Iterable<TransientTriangleDraw> draws,
+    MaterialBlendState? blendState,
+    gpu.DepthStencilAttachment? depthAttachment,
+    gpu.CompareFunction depthCompare = gpu.CompareFunction.always,
+    Map<String, gpu.Texture> textures = const {},
+    Map<String, gpu.SamplerOptions> samplers = const {},
+    bool clear = true,
+  }) {
     final command = _context.beginCommandBuffer();
     final pass = command.createRenderPass(
-      attachments.length == 1
-          ? gpu.RenderTarget.singleColor(attachments.first)
-          : gpu.RenderTarget(colorAttachments: attachments),
+      gpu.RenderTarget(
+        colorAttachments: [
+          for (final texture in targets)
+            gpu.ColorAttachment(
+              texture: texture,
+              loadAction: clear ? gpu.LoadAction.clear : gpu.LoadAction.load,
+              clearValue: Vector4.zero(),
+            ),
+        ],
+        depthStencilAttachment: depthAttachment,
+      ),
     );
-    final info = _context.transientsBuffer.emplace(uniformData);
-    pass
-      ..bindPipeline(
-        resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
-      )
-      ..setPrimitiveType(gpu.PrimitiveType.triangle)
-      ..setCullMode(gpu.CullMode.none)
-      ..setDepthWriteEnable(false)
-      ..bindUniform(vertexShader.cachedUniformSlot(uniformBlock), info)
-      ..bindUniform(fragmentShader.cachedUniformSlot(uniformBlock), info)
-      ..bindTexture(
-        fragmentShader.cachedUniformSlot('scene_depth'),
-        sceneDepth,
-        sampler: gpu.SamplerOptions(),
-      );
-    for (final entry in textures.entries) {
-      pass.bindTexture(
-        fragmentShader.cachedUniformSlot(entry.key),
-        entry.value,
-        sampler: samplers[entry.key] ?? _linearClamp,
-      );
+    for (final draw in draws) {
+      final info = _context.transientsBuffer.emplace(draw.uniforms);
+      pass
+        ..bindPipeline(
+          resolvePipeline(
+            draw.vertexShader,
+            fragmentShader,
+            vertexLayout: draw.layout,
+          ),
+        )
+        ..setPrimitiveType(gpu.PrimitiveType.triangle)
+        ..setCullMode(gpu.CullMode.none)
+        ..setDepthWriteEnable(depthAttachment != null)
+        ..setDepthCompareOperation(depthCompare)
+        ..bindUniform(draw.vertexShader.cachedUniformSlot(uniformBlock), info)
+        ..bindUniform(fragmentShader.cachedUniformSlot(uniformBlock), info)
+        ..bindTexture(
+          fragmentShader.cachedUniformSlot('scene_depth'),
+          sceneDepth,
+          sampler: gpu.SamplerOptions(),
+        );
+      for (final entry in textures.entries) {
+        pass.bindTexture(
+          fragmentShader.cachedUniformSlot(entry.key),
+          entry.value,
+          sampler: samplers[entry.key] ?? _linearClamp,
+        );
+      }
+      for (var i = 0; i < targets.length; i++) {
+        pass.setColorBlendEnable(blendState != null, colorAttachmentIndex: i);
+        if (blendState != null) {
+          applyMaterialBlendState(pass, blendState, colorAttachmentIndex: i);
+        }
+      }
+      bindVertexBufferCompat(pass, draw.triangles, draw.vertexCount);
+      if (draw.instances case final instances?) {
+        pass.bindVertexBuffer(instances, slot: 1);
+      }
+      drawCompat(pass, draw.vertexCount, instanceCount: draw.instanceCount);
     }
-    for (var i = 0; i < attachments.length; i++) {
-      pass.setColorBlendEnable(true, colorAttachmentIndex: i);
-      applyMaterialBlendState(pass, blendState, colorAttachmentIndex: i);
-    }
-    bindVertexBufferCompat(pass, triangles, vertexCount);
-    if (instances != null) {
-      pass.bindVertexBuffer(instances, slot: 1);
-    }
-    drawCompat(pass, vertexCount, instanceCount: instanceCount);
     _context.finishCommandBuffer(command);
   }
 

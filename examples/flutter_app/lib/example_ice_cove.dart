@@ -237,6 +237,15 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 cove.scene.resetTemporalAntiAliasingHistory();
                               }),
                             ),
+                            if (!cove.sealRibbons)
+                              FilterChip(
+                                label: const Text('Seal two-layer resolve'),
+                                selected: cove.sealTwoLayerResolve,
+                                onSelected: (value) => setState(() {
+                                  cove.sealTwoLayerResolve = value;
+                                  cove.scene.resetTemporalAntiAliasingHistory();
+                                }),
+                              ),
                             if (cove.sealRibbons) ...[
                               FilterChip(
                                 label: const Text('Seal shadows'),

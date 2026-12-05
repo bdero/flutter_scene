@@ -285,3 +285,35 @@ after completion. GPU active time is the union of the 12 command-buffer
 execution intervals submitted by each `Scene.render`. Screenshot compositing,
 readback, CPU submission time, and application presentation are outside this
 measurement. [Per-frame samples](nori-shared-fiber-metal-timing.csv).
+
+
+## Two-layer strand resolve on Metal
+
+![Matched turns of Nori with one weighted layer and two depth layers](nori-layered-strands-metal-turn.webp)
+
+In Little Ice Cove, select **Nori close-up** and toggle **Seal two-layer
+resolve** with **Seal ribbons** off. On a `StrandVisibilityPass`, a positive
+`frontLayerThickness` selects the two-layer path. Nori uses 0.022 world units.
+One depth prepass finds the nearest covered fiber across all groom groups.
+The existing shading draw splits its optical thickness between the two
+layers and the resolve composites front over rear. Both layers use the
+same shared fiber lighting and remain weighted approximations within
+each layer. The front layer supplies strand motion and depth for TAA.
+
+The matched turn uses the same 98,313 curves, camera, lighting, and
+960 × 960 MSAA targets. The outer fibers are a little clearer at the
+backlit edge and upper cheek. The broad shading is similar.
+
+| GPU active time per scene render | Median | 95th percentile |
+| --- | ---: | ---: |
+| Current single-layer resolve | 10.04 ms | 10.56 ms |
+| Two-layer resolve | 12.59 ms | 13.40 ms |
+
+The median difference is 2.55 ms (+25.4%) on an Apple M1 Pro. Each
+mode has 48 warmed frames at 24 matched camera angles, interleaved in
+opposite orders. The macOS debug capture uses completed Metal command-buffer
+timestamps. GPU active time is the union of the command-buffer execution
+intervals submitted by each `Scene.render`. The single-layer and two-layer
+paths submitted 12 and 13 buffers per frame respectively. CPU time,
+presentation, and screenshot readback are outside the measurement.
+[Per-frame samples](nori-layered-strands-metal-timing.csv).

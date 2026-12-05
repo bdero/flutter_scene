@@ -251,6 +251,26 @@
     "type": "fragment",
     "file": "shaders/strand_visibility_temporal.frag"
   },
+  "StrandFrontDepthFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_front_depth.frag"
+  },
+  "StrandVisibilityLayeredFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered.frag"
+  },
+  "StrandVisibilityLayeredTemporalFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_temporal.frag"
+  },
+  "StrandVisibilityLayeredResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_resolve.frag"
+  },
+  "StrandVisibilityLayeredTemporalResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_layered_temporal_resolve.frag"
+  },
   "StrandVisibilityTemporalResolveFragment": {
     "type": "fragment",
     "file": "shaders/strand_visibility_temporal_resolve.frag"

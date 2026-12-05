@@ -1782,6 +1782,15 @@ The two render paths retain their existing environment and coat visibility
 sampling. Weighted short fur also keeps a broad undercoat term based on the
 surface normal, so the tip highlights do not have to carry the coat's volume.
 
+Set `StrandVisibilityPass.frontLayerThickness` to a positive world-space
+distance to try a two-layer resolve. A depth prepass finds the nearest
+visible fiber at each pixel. The pass splits optical thickness across two
+weighted layers with a smooth transition and composites the front over the
+rear. The split preserves total transmittance and improves ordering between
+the two layers. With TAA, front fibers supply motion and depth. The resolve
+rejects history where the rear layer dominates. The default thickness of
+zero uses the single-layer resolve.
+
 For a pose-dependent coat, provide an alternate, same-topology
 `wetPositions` stream and optional per-point `wetMask` when constructing
 the groom. Drive `StrandVisibilityPass.wetness` between 0 and 1. The pass

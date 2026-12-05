@@ -13,6 +13,7 @@ import '../node.dart';
 import '../shaders.dart';
 import 'coat_opacity_map.dart';
 import 'custom_render_pass.dart';
+import 'render_graph.dart' show RenderTargetFormat;
 import 'viewport_camera.dart';
 
 /// Rigid centerlines drawn by [StrandVisibilityPass]. Supply linear RGB at
@@ -259,6 +260,25 @@ final class StrandVisibilityPass extends CustomRenderPass {
   ///
   /// With no material here or on the groom, the pass uses its original sheen.
   StrandFiberMaterial? fiberMaterial;
+
+  /// Thickness, in world units, of the front layer of a two-layer resolve.
+  ///
+  /// The split follows the nearest visible strand in each pixel and softly
+  /// distributes nearby fragments across the front and rear layers. Zero
+  /// uses the single-layer resolve. Overlapping grooms should share this pass.
+  double get frontLayerThickness => _frontLayerThickness;
+  set frontLayerThickness(double value) {
+    if (!value.isFinite || value < 0) {
+      throw ArgumentError.value(
+        value,
+        'frontLayerThickness',
+        'must be finite and nonnegative',
+      );
+    }
+    _frontLayerThickness = value;
+  }
+
+  double _frontLayerThickness = 0;
 
   /// Extinction multiplier. Zero allows a visibility-only comparison.
   double shadowStrength = 1;
@@ -517,6 +537,24 @@ final class StrandVisibilityPass extends CustomRenderPass {
       'strand_optical_depth',
       scale: resolution,
     );
+    final layered = frontLayerThickness > 0;
+    final rear = layered
+        ? context.createTransientTarget('strand_rear_color', scale: resolution)
+        : null;
+    final frontDepth = layered
+        ? context.createTransientTarget(
+            'strand_front_depth',
+            format: RenderTargetFormat.r32Float,
+            scale: resolution,
+          )
+        : null;
+    final raster = depthRasterOf(context.camera);
+    final depthAttachment = frontDepth == null
+        ? null
+        : context.createTransientDepthTarget(
+            frontDepth,
+            format: raster.depthStencilFormat,
+          );
     final source = context.cameraInfo;
     final camera = Float32List.view(source.buffer, source.offsetInBytes, 20);
     final temporal = context.strandTaaFrame;
@@ -540,7 +578,8 @@ final class StrandVisibilityPass extends CustomRenderPass {
         );
     final priorWetness = temporal?.previousWetness[this] ?? wetness;
     temporal?.currentWetness[this] = wetness;
-    for (final (index, pose) in visible.indexed) {
+    final draws = <TransientTriangleDraw>[];
+    for (final pose in visible) {
       final groom = pose.groom;
       final previous = temporal?.previousModels[groom.anchor];
       final previousProjection = temporal?.previousViewProjection;
@@ -594,38 +633,77 @@ final class StrandVisibilityPass extends CustomRenderPass {
           ..[137] = fiber.medullaScatter
           ..[138] = 1;
       }
-      context.drawTransientTriangles(
-        target: color,
-        secondaryTarget: optical,
-        tertiaryTarget: motion,
+      data[139] = frontLayerThickness;
+      draws.add((
         vertexShader:
             baseShaderLibrary[canWet
                 ? 'StrandVisibilityWetVertex'
                 : 'StrandVisibilityVertex']!,
-        fragmentShader:
-            baseShaderLibrary[motion == null
-                ? 'StrandVisibilityFragment'
-                : 'StrandVisibilityTemporalFragment']!,
-        uniformBlock: 'StrandVisibilityInfo',
-        uniformData: ByteData.sublistView(data),
         layout: canWet ? _wetLayout : _dryLayout,
         triangles: _corners,
         vertexCount: 6,
+        uniforms: ByteData.sublistView(data),
         instances: groom._segments,
         instanceCount: groom._segmentCount,
+      ));
+    }
+    if (frontDepth != null && depthAttachment != null) {
+      context.drawTransientDepthBatch(
+        target: frontDepth,
+        depthAttachment: gpu.DepthStencilAttachment(
+          texture: depthAttachment,
+          depthClearValue: raster.clearDepth,
+        ),
+        depthCompare: raster.nearerOrEqual,
+        fragmentShader: baseShaderLibrary['StrandFrontDepthFragment']!,
+        sceneDepth: depth,
+        uniformBlock: 'StrandVisibilityInfo',
+        draws: draws,
+      );
+    }
+    final shadingShader =
+        baseShaderLibrary[switch ((layered, motion != null)) {
+          (false, false) => 'StrandVisibilityFragment',
+          (false, true) => 'StrandVisibilityTemporalFragment',
+          (true, false) => 'StrandVisibilityLayeredFragment',
+          (true, true) => 'StrandVisibilityLayeredTemporalFragment',
+        }]!;
+    for (final (index, draw) in draws.indexed) {
+      context.drawTransientTriangles(
+        target: color,
+        secondaryTarget: optical,
+        tertiaryTarget: rear ?? motion,
+        additionalTargets: [if (rear != null && motion != null) motion],
+        vertexShader: draw.vertexShader,
+        fragmentShader: shadingShader,
+        uniformBlock: 'StrandVisibilityInfo',
+        uniformData: draw.uniforms,
+        layout: draw.layout,
+        triangles: draw.triangles,
+        vertexCount: draw.vertexCount,
+        instances: draw.instances,
+        instanceCount: draw.instanceCount,
         sceneDepth: depth,
         textures: {
           'coat_opacity': atlas,
           'strand_environment_sh': environment?.coefficients ?? depth,
+          if (frontDepth != null) 'strand_front_depth': frontDepth,
         },
         blendState: _accumulate,
         clear: index == 0,
       );
     }
+    final resolveTextures = {
+      'strand_color': color,
+      'strand_optical_depth': optical,
+      if (rear != null) 'rear_strand_color': rear,
+    };
     if (temporal == null || motion == null) {
       context.applyShader(
-        baseShaderLibrary['StrandVisibilityResolveFragment']!,
-        textures: {'strand_color': color, 'strand_optical_depth': optical},
+        baseShaderLibrary[layered
+            ? 'StrandVisibilityLayeredResolveFragment'
+            : 'StrandVisibilityResolveFragment']!,
+        textures: resolveTextures,
       );
       return;
     }
@@ -638,11 +716,12 @@ final class StrandVisibilityPass extends CustomRenderPass {
       0,
     ]);
     context.applyShader(
-      baseShaderLibrary['StrandVisibilityTemporalResolveFragment']!,
+      baseShaderLibrary[layered
+          ? 'StrandVisibilityLayeredTemporalResolveFragment'
+          : 'StrandVisibilityTemporalResolveFragment']!,
       chainAttachments: [metadata],
       textures: {
-        'strand_color': color,
-        'strand_optical_depth': optical,
+        ...resolveTextures,
         'strand_motion_depth': motion,
         'prior_strand_metadata': previousPass ?? optical,
       },

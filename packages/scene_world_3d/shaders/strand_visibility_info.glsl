@@ -17,6 +17,6 @@ uniform StrandVisibilityInfo {
   highp vec4 environment_info; // intensity, blend, enabled, reserved
   highp vec4 key_color_scattering; // linear key tint, multiple scattering strength
   highp vec4 fiber_parameters; // longitudinal, radial, cuticle tilt, IOR
-  highp vec4 fiber_options; // transmission, medulla, enabled, reserved
+  highp vec4 fiber_options; // transmission, medulla, enabled, front layer thickness
 } groom;
 #endif

@@ -131,6 +131,7 @@ class Cove {
   }
 
   bool sealRibbons = false;
+  bool sealTwoLayerResolve = false;
 
   CoveDensity density = CoveDensity.full;
   CoveSubject subject = CoveSubject.cove;
@@ -325,6 +326,7 @@ class Cove {
       ..ambientIntensity = scene.environmentIntensity * .42
       ..shadowStrength = coatLighting && key != null ? 1.65 : 0;
     _seal.coat
+      ..frontLayerThickness = sealTwoLayerResolve ? .022 : 0
       ..fiberMaterial = useCylinder ? _sealFiber : null
       ..lightDirection = -(key?.direction ?? -coatKeyAxis)
       ..keyIntensity = (key?.intensity ?? 0) * .38

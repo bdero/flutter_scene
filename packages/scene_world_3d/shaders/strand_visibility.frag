@@ -3,7 +3,7 @@
 #include <diffuse_sh.glsl>
 #include <fiber_scattering.glsl>
 
-uniform sampler2D scene_depth;
+#include <strand_fragment_coverage.glsl>
 uniform sampler2D coat_opacity;
 uniform sampler2D strand_environment_sh;
 
@@ -15,11 +15,19 @@ in highp vec2 profile;
 in highp float moisture;
 layout(location = 0) out vec4 weighted_color;
 layout(location = 1) out vec4 optical_depth;
+#ifdef STRAND_LAYERS
+uniform sampler2D strand_front_depth;
+layout(location = 2) out vec4 rear_weighted_color;
+#endif
 
 #ifdef STRAND_TEMPORAL
 in highp vec4 current_strand_clip;
 in highp vec4 previous_strand_clip;
+#ifdef STRAND_LAYERS
+layout(location = 3) out vec4 strand_motion_depth;
+#else
 layout(location = 2) out vec4 strand_motion_depth;
+#endif
 #endif
 
 vec3 StrandEnvironment(vec3 normal) {
@@ -48,15 +56,9 @@ float NearbyFiberInteraction(vec3 position) {
 }
 
 void main() {
-  vec2 uv = gl_FragCoord.xy / groom.resolution_population_layers.xy;
-  ivec2 extent = textureSize(scene_depth, 0);
-  float opaque = texelFetch(scene_depth,
-                            clamp(ivec2(uv * vec2(extent)), ivec2(0), extent - 1), 0).r;
   vec3 eye_delta = groom.eye_radius.xyz - world_position;
   float z = -dot(eye_delta, groom.forward_depth.xyz);
-  if (z <= 0.0 || (opaque > 0.0 && z > opaque + .0015)) discard;
-
-  float coverage = clamp(profile.x * (1.0 - smoothstep(.3, 1.0, abs(profile.y))), 0.0, .97);
+  float coverage = StrandCoverage(z, profile);
   if (coverage <= .0001) discard;
   float tau = -log(1.0 - coverage) * groom.resolution_population_layers.z;
 
@@ -119,10 +121,26 @@ void main() {
   // Favor the front of the coat while keeping overlap order independent.
   float relative_depth = max(0.0, z - groom.forward_depth.w);
   float weight = 1.0 / (1.0 + 8.0 * relative_depth * relative_depth);
-  weighted_color = vec4(lit, 1.0) * (tau * weight);
+  float front_tau = tau;
+#ifdef STRAND_LAYERS
+  float nearest = texelFetch(strand_front_depth, ivec2(gl_FragCoord.xy), 0).r;
+  float thickness = groom.fiber_options.w;
+  float front = nearest > 0.0
+      ? 1.0 - smoothstep(thickness * 0.5, thickness * 1.5, z - nearest)
+      : 1.0;
+  front_tau *= front;
+  float rear_tau = tau - front_tau;
+  rear_weighted_color = vec4(lit, 1.0) * (rear_tau * weight);
+  optical_depth = vec4(front_tau, rear_tau, 0.0, 0.0);
+#else
   optical_depth = vec4(tau, 0.0, 0.0, 0.0);
+#endif
+  float weighted_tau = front_tau * weight;
+  weighted_color = vec4(lit, 1.0) * weighted_tau;
 #ifdef STRAND_TEMPORAL
-  float weighted_tau = tau * weight;
+#ifndef STRAND_LAYERS
+  optical_depth.g = weighted_tau;
+#endif
   bool valid = groom.scatter_projection.w > 0.5 &&
       current_strand_clip.w > 1e-5 && previous_strand_clip.w > 1e-5;
   vec2 velocity = vec2(0.0);
@@ -131,7 +149,6 @@ void main() {
     vec2 previous = previous_strand_clip.xy / previous_strand_clip.w;
     velocity = (current - previous) * vec2(0.5, -0.5);
   }
-  optical_depth.g = weighted_tau;
   strand_motion_depth = vec4(
       velocity,
       relative_depth,
