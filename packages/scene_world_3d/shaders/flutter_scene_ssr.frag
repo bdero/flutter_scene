@@ -376,33 +376,33 @@ void main() {
               float delta = ray_z - scene_z;
               bool hit_candidate = false;
               float coarse_tk = thickness;
-              if (use_clipped_exp) {
-                if (delta >= 0.0) {
-                  vec3 scene_pos =
-                      ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
-                  float away = PointToRayDistance(scene_pos, ray_start, reflection);
+              if (delta >= 0.0) {
+                vec3 scene_pos =
+                    ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
+                float away = PointToRayDistance(scene_pos, ray_start, reflection);
+                if (use_clipped_exp) {
                   float px_world =
                       (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
                       ssr.viewport.z;
                   coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
                   hit_candidate = away <= coarse_tk;
-                  // A ray passing far behind a foreground occluder (away > coarse_tk) is
-                  // still in front of the background surface behind it, so keep
-                  // prev_in_front true for binary refinement once the ray reaches the
-                  // background.
-                  prev_in_front = !hit_candidate;
                 } else {
-                  prev_in_front = true;
+                  hit_candidate =
+                      delta > 0.0 && delta < thickness && away <= thickness;
                 }
+                // A ray passing far behind a foreground occluder (away > coarse_tk) is
+                // still in front of the background surface behind it, so keep
+                // prev_in_front true for binary refinement once the ray reaches the
+                // background.
+                prev_in_front = !hit_candidate;
               } else {
-                prev_in_front = ray_z < scene_z;
-                hit_candidate = delta > 0.0 && delta < thickness;
+                prev_in_front = true;
               }
 
               if (hit_candidate) {
                 // Backface check on the coarse hit so rays grazing the back of thin
                 // foreground geometry continue marching toward the real surface behind it.
-                if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
+                if (-dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
                   prev_in_front = true;
                   continue;
                 }
@@ -411,15 +411,17 @@ void main() {
                 // one, so the hit is pinned far more precisely than the coarse step.
                 float lo = last_t;
                 float hi = t;
-                if (!use_clipped_exp || last_in_front) {
+                if (last_in_front) {
                   for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
                     float mid = 0.5 * (lo + hi);
                     vec2 muv = mix(uv_start, uv_end, mid);
                     float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
                     vec4 ms = texture(linear_depth, DepthTextureUv(muv));
-                    bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
-                    bool mhit = ms.r < far && mz - ms.r >= 0.0;
-                    if (use_clipped_exp && mhit) {
+                    float mdelta = mz - ms.r;
+                    bool mhit = ms.r < far && mdelta >= 0.0 &&
+                                (use_clipped_exp || mdelta < thickness);
+                    if (mhit) {
+                      bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
                       vec3 mpos = ViewPositionFromUv(
                           muv, ms.r, ssr.proj.xy, ssr.proj_offset.xyz);
                       mhit = mfront &&
