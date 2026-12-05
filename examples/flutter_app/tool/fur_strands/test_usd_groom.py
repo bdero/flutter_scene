@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from pxr import Gf, Usd, UsdGeom
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'packages/scene_groom/tool'))
 from convert_usd_groom import read_curves, read_metadata
 
 

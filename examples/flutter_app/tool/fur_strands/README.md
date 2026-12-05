@@ -9,14 +9,14 @@ Open **Fur Strands** in the example picker. **Comparison view** sets the referen
 Run these commands from `examples/flutter_app` with Blender 5.2 or newer. The Flutter example ships the generated cache, so Blender is needed only for conversion or for rendering the reference.
 
 ```sh
-blender -b --python-exit-code 1 --python tool/fur_strands/convert_alembic.py -- \
+dart run scene_groom:convert \
   tool/fur_strands/silver-down.abc assets/fur_strands/silver-down.strands.gz
 
 blender -b --python-exit-code 1 --python tool/fur_strands/render_cycles.py -- \
   /tmp/fur-strands-cycles
 ```
 
-The converter reads one static Alembic Curves object with per-point radii. It rotates Blender's Z-up coordinates to Y-up. The private example cache contains curve offsets, centerline points, radii, and directional optical depth. The loader submits the converted centerlines as `StrandGeometry`. Scene expands their corner vertices into camera-facing ribbons with a physical material. The example uses radial normals for the sphere.
+The converter reads one static Alembic Curves object with per-point radii. It rotates Blender's Z-up coordinates to Y-up. The package cache contains curve offsets, centerline points, radii, and directional optical depth. The loader submits the converted centerlines as `StrandGeometry`. Scene expands their corner vertices into camera-facing ribbons with a physical material. The example uses radial normals for the sphere.
 
 ## Matched reference
 
@@ -40,7 +40,7 @@ The native `StrandGeometry` path builds indexed ribbon corner buffers and expand
 
 Pick **Little Ice Cove** for a ten-second loop with Pip the penguin chick and Nori the seal pup. Pip takes alternating planted steps before flapping a greeting. Nori answers with a flipper wave that coincides with ripples at the edge of the pool. Snow falls in world space. The pool and surrounding open water use displaced swells, moving normals, shallow caustics, and broken shore foam. Ice floes drift and tilt.
 
-Pip's procedural skinned groom and Nori's Alembic groom both use `StrandGeometry`. Nori's source groom is sampled at every third strand. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
+The cove uses weighted strand visibility for its main coats and supports native ribbons for Nori. Nori's Alembic groom shares a sculpt with the eye and mouth exclusions. Guide-generated foreflipper layers use strand and card LODs. **Fiber shading** switches between the surface and tangent-based lighting responses, **Coat lighting** toggles the baked transmittance and scattering approximation, and **Subpixel coverage** toggles the minimum ribbon width. The scene uses PBR Neutral tone mapping, low-resolution ground-truth ambient occlusion, bloom, cool color grading, and distance fog.
 
 Switch to **Penguin close-up** for the footwork and flaps. Drag or use the arrow keys to orbit. Press Space or the playback button to pause.
 
@@ -110,15 +110,14 @@ guide links, and group IDs alongside the existing packed strand cache.
 The example can load that sidecar with `loadFurStrandMetadata` and pass it to
 `strandGeometry`.
 
-For USD, run `convert_usd_groom.py` with Blender's bundled OpenUSD Python
-module. The converter samples linear or non-periodic cubic BasisCurves
+For USD, run `scene_groom:convert` with a Blender build that includes OpenUSD. The converter samples linear or non-periodic cubic BasisCurves
 (Bézier, B-spline, or Catmull–Rom), converts widths to radii, and respects
 stage units and up axis. The packed cache stores centerlines and radii.
 Export oriented USD ribbons as mesh cards to retain authored orientation.
 Bake nonuniform scale and shear before conversion.
 
 ```sh
-blender -b --python-exit-code 1 --python convert_usd_groom.py -- \
+dart run scene_groom:convert \
   tapered-groom.usda groom.strands.gz --prim /Study/Tapered --metadata groom.groom.json
 blender -b --python-exit-code 1 --python test_usd_groom.py
 ```
@@ -147,32 +146,18 @@ Alembic curve subsets, run `render_cycles.py -- OUTPUT --density-study`.
 
 [Watch the matched Metal comparison.](cove-density-posed-shadows.webp)
 
-## Character groom fit and eye clearance
+## Nori’s upright sculpt
 
-Pip's down uses a shallower loft undercoat, with short grouped fibers and
-longer tapered tips. Nori's imported roots are fitted to the head and body
-with separate comb directions, length distributions, and root-to-tip
-pigment. Both grooms taper strand samples approaching the visible eye
-surfaces in the animals' local space, including tips whose roots sit outside
-the socket mask.
+The Alembic coat is refitted to the rounded upright silhouette. The eye and
+mouth exclusions get checked along the strand segments, and the face and
+whiskers animate with the body. The foreflippers use UV masks and separate
+underfur and guard guide groups prepared through `scene_groom`. Scene uses
+full strands up close, a compensated subset in the middle, and ribbon cards
+at distance.
 
-[Watch both animals turn under the same lighting.](cove-eye-clearance.webp)
+![Nori close-up on Metal](nori-upright-metal.webp)
 
-### Nori cheek and crown undercoat
-
-Little Ice Cove adds 3,598 short curves from a rotated fit of the source
-groom, with a feathered cheek-and-crown density mask. The extra layer uses
-a wider eye exclusion at the roots and along the full curve. The previous
-underfur, guard hairs, and eyelids are shared across the comparison.
-
-[Matched slow turn on Metal.](nori-undercoat-turn.webp)
-
-[Side-by-side still.](nori-undercoat-comparison.webp)
-
-To run the previous coat, add `--dart-define=NORI_DENSE_UNDERCOAT=false`
-to the Little Ice Cove launch command. The close-up capture uses the
-weighted strand visibility path, MSAA, and a 2800-pixel visibility cap
-for both variants.
+[Watch Nori turn and wave.](nori-upright-turn.webp)
 
 ### Metal timing
 

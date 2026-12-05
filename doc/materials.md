@@ -1639,7 +1639,10 @@ Add the experimental `scene_groom` package and import
 `package:scene_groom/scene_groom.dart` for asset and animation APIs.
 `scene_world_3d` provides the strand geometry, materials, and render passes
 through the existing Scene API. See the [package README](../packages/scene_groom/README.md)
-for how to connect an asset to the renderer.
+for how to convert Alembic and USD into a `GroomArchive` and connect it to
+the renderer. `GroomGuideField` builds followers from nearby guides in a
+surface frame, with per-group length, clump, and masks. Use
+`GroomAsset.buildLodComponent` for full strands, reduced strands, and cards.
 
 `GroomAsset` packages centerlines with optional `GroomMetadata` for stable
 strand IDs, groups, guide IDs, and root UVs. `bindRoots` converts authored

@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_groom/scene_groom.dart';
@@ -16,11 +15,9 @@ Future<ByteData> loadFurStrandBytes() async {
   final packed = await rootBundle.load(
     'assets/fur_strands/silver-down.strands.gz',
   );
-  final asset = const GZipDecoder().decodeBytes(
+  return GroomArchive.inflate(
     packed.buffer.asUint8List(packed.offsetInBytes, packed.lengthInBytes),
-    verify: true,
   );
-  return ByteData.sublistView(asset);
 }
 
 Future<GroomMetadata> loadFurStrandMetadata(String path) async =>
@@ -77,24 +74,12 @@ FittedFurStrands fitFurStrands(
   bool Function(Vector3 root, int index)? selectRoot,
   Quaternion? sourceRotation,
   double Function(Vector3 position)? strandClearance,
+  GroomClearance? clearanceVolume,
   ({List<FurSegment> segments, bool Function(Vector3, int) select})? guards,
 }) {
   if (stride < 1) throw ArgumentError.value(stride, 'stride');
-  const byteOrder = Endian.little;
-  if (data.lengthInBytes < 16 || data.getUint32(0, byteOrder) != 0x32525453) {
-    throw const FormatException('Expected an STR2 strand asset');
-  }
-  final strandCount = data.getUint32(4, byteOrder);
-  final pointCount = data.getUint32(8, byteOrder);
-  final pointsStart = 12 + (strandCount + 1) * 4;
-  final depthStart = pointsStart + pointCount * 16;
-  if (strandCount == 0 ||
-      pointCount < strandCount * 2 ||
-      data.lengthInBytes != depthStart + pointCount * 6 ||
-      data.getUint32(12, byteOrder) != 0 ||
-      data.getUint32(pointsStart - 4, byteOrder) != pointCount) {
-    throw const FormatException('Invalid strand offsets or point count');
-  }
+  final archive = GroomArchive.fromBytes(data);
+  final strandCount = archive.strandCount;
 
   if (metadata != null && metadata.strandIds.length != strandCount) {
     throw const FormatException(
@@ -105,13 +90,9 @@ FittedFurStrands fitFurStrands(
   final root = Vector3.zero();
   final tip = Vector3.zero();
   final previous = Vector3.zero();
+  final previousSurfaceSample = Vector3.zero();
   void loadPosition(Vector3 into, int index) {
-    final byte = pointsStart + index * 16;
-    into.setValues(
-      data.getFloat32(byte, byteOrder),
-      data.getFloat32(byte + 4, byteOrder),
-      data.getFloat32(byte + 8, byteOrder),
-    );
+    archive.readPosition(index, into);
     sourceRotation?.rotate(into);
   }
 
@@ -121,10 +102,7 @@ FittedFurStrands fitFurStrands(
   var selectedStrands = 0;
   var previousOffset = 0;
   for (var strand = 0; strand < strandCount; strand++) {
-    final end = data.getUint32(16 + strand * 4, byteOrder);
-    if (end < previousOffset + 2 || end > pointCount) {
-      throw FormatException('Invalid offsets for curve ${strand + 1}');
-    }
+    final end = archive.offset(strand + 1);
     if (strand % stride == 0) {
       loadPosition(root, previousOffset);
       final selected = selectRoot?.call(root, strand) ?? true;
@@ -154,7 +132,7 @@ FittedFurStrands fitFurStrands(
   var curveIndex = 0;
   for (var strand = 0; strand < strandCount; strand++) {
     final start = end;
-    end = data.getUint32(16 + strand * 4, byteOrder);
+    end = archive.offset(strand + 1);
     if (activeCurves[strand] == 0) continue;
     loadPosition(root, start);
     final sourceNormal = root.normalized();
@@ -171,6 +149,7 @@ FittedFurStrands fitFurStrands(
       loadPosition(tip, end - 1);
       curlLength = tip.distanceTo(root) * widthScale;
     }
+    var clipped = false;
     for (var sample = start; sample < end; sample++) {
       loadPosition(point, sample);
       final u = (sample - start) / (end - start - 1);
@@ -197,11 +176,24 @@ FittedFurStrands fitFurStrands(
       }
       point.copyIntoArray(positions, pointIndex * 3);
       normal.copyIntoArray(normals, pointIndex * 3);
+      var clearance = strandClearance?.call(point) ?? 1.0;
+      final volume = clearanceVolume;
+      if (volume != null) {
+        final factor = sample == start
+            ? volume.sample(point)
+            : volume.sampleSegment(previousSurfaceSample, point);
+        if (!clipped && factor == 0) {
+          if (sample != start) radii[pointIndex - 1] = 0;
+          clipped = true;
+        }
+        clearance *= clipped ? 0 : factor;
+        previousSurfaceSample.setFrom(point);
+      }
       radii[pointIndex] =
-          data.getFloat32(pointsStart + sample * 16 + 12, byteOrder) *
+          archive.radius(sample) *
           widthScale *
           (profile?.width ?? 1.0) *
-          (strandClearance?.call(point) ?? 1.0);
+          clearance;
       if (keepGuard) {
         if (sample > start &&
             (radii[pointIndex - 1] + radii[pointIndex]) > 1e-6) {
@@ -217,9 +209,7 @@ FittedFurStrands fitFurStrands(
         previous.setFrom(point);
       }
       for (var light = 0; light < 3; light++) {
-        depths[pointIndex * 3 + light] =
-            data.getUint16(depthStart + sample * 6 + light * 2, byteOrder) /
-            8192;
+        depths[pointIndex * 3 + light] = archive.opticalDepth(sample, light);
       }
       pointIndex++;
     }

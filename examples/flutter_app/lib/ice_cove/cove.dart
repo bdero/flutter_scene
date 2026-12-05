@@ -53,12 +53,7 @@ class Cove {
     present(0);
   }
 
-  static Future<Cove> load({
-    bool denseNoriUndercoat = const bool.fromEnvironment(
-      'NORI_DENSE_UNDERCOAT',
-      defaultValue: true,
-    ),
-  }) async {
+  static Future<Cove> load() async {
     await Scene.initializeStaticResources();
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters
@@ -76,7 +71,7 @@ class Cove {
       SealPup(
         await loadFurStrandBytes(),
         sealFur,
-        denseUndercoat: denseNoriUndercoat,
+        await loadSealFlipperCards(),
       ),
       studio,
     );
@@ -234,7 +229,7 @@ class Cove {
     final viewDistance = switch (subject) {
       CoveSubject.cove => 11.05,
       CoveSubject.pip => 4.86,
-      CoveSubject.nori => 3.95,
+      CoveSubject.nori => 4.12,
     };
     final distance =
         viewDistance * math.max(1.0, (closeUp ? .85 : 1.30) / aspect);
@@ -243,7 +238,7 @@ class Cove {
     final target = switch (subject) {
       CoveSubject.cove => Vector3(0, .91, -.40),
       CoveSubject.pip => Vector3(x, 1.05, z + .19),
-      CoveSubject.nori => Vector3(sealX, .51, sealZ + .28),
+      CoveSubject.nori => Vector3(sealX + .16, 1.02, sealZ + .31),
     };
     camera
       ..target = target

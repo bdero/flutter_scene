@@ -3,12 +3,17 @@ import 'dart:typed_data';
 
 import 'package:scene_world_3d/scene.dart'
     show
+        LodComponent,
+        LodLevel,
+        Material,
         MeshAttributeData,
         MeshGeometry,
         StrandGeometry,
         StrandLod,
         StrandRadiusSpace;
 import 'package:vector_math/vector_math.dart';
+
+import 'groom_mask.dart';
 
 /// Immutable metadata used to bind, identify, and group groom curves.
 final class GroomMetadata {
@@ -196,11 +201,158 @@ final class GroomAsset {
     if (pointStride < 1 || !radiusScale.isFinite || radiusScale <= 0) {
       throw ArgumentError('Point stride and radius scale must be positive.');
     }
-    final curves = <int>[];
+    return _subset(
+      [
+        for (var strand = 0; strand < strandCount; strand += strandStride)
+          strand,
+      ],
+      pointStride,
+      (_) => radiusScale,
+    );
+  }
+
+  /// Retains a stable nested subset in each group and compensates for loss
+  /// of integrated strand width by scaling the retained radii in that group.
+  /// The cap prevents sparse LODs from producing thick, visible outliers.
+  GroomAsset reducedDetail({
+    required double fraction,
+    int pointStride = 1,
+    double maximumRadiusScale = 2,
+    int seed = 0,
+  }) {
+    if (!fraction.isFinite ||
+        fraction <= 0 ||
+        fraction > 1 ||
+        pointStride < 1 ||
+        !maximumRadiusScale.isFinite ||
+        maximumRadiusScale < 1) {
+      throw ArgumentError(
+        'Invalid groom LOD fraction, point stride, or radius cap.',
+      );
+    }
+    final grouped = _rankByGroup(seed);
+    final scales = <int, double>{};
+    final retained = <int>[];
+    for (final entry in grouped.entries) {
+      final all = entry.value;
+      final selected = all.take((all.length * fraction).ceil());
+      final before = all.fold(
+        0.0,
+        (sum, strand) => sum + _strandCoverage(strand, 1),
+      );
+      final after = selected.fold(
+        0.0,
+        (sum, strand) => sum + _strandCoverage(strand, pointStride),
+      );
+      scales[entry.key] = after <= 0
+          ? 1
+          : (before / after).clamp(1.0, maximumRadiusScale);
+      retained.addAll(selected);
+    }
+    retained.sort();
+    return _subset(retained, pointStride, (strand) => scales[_group(strand)]!);
+  }
+
+  int _group(int strand) => metadata?.groupIds?[strand] ?? 0;
+
+  Map<int, List<int>> _rankByGroup(int seed) {
+    final groups = <int, List<int>>{};
+    final ranking = [
+      for (var i = 0; i < strandCount; i++)
+        groomStableFraction(metadata?.strandIds[i] ?? i, seed),
+    ];
+    for (var strand = 0; strand < strandCount; strand++) {
+      (groups[_group(strand)] ??= []).add(strand);
+    }
+    for (final group in groups.values) {
+      group.sort((a, b) {
+        final rank = ranking[a].compareTo(ranking[b]);
+        return rank != 0 ? rank : a.compareTo(b);
+      });
+    }
+    return groups;
+  }
+
+  double _strandCoverage(int strand, int stride) {
+    final last = _offsets[strand + 1] - 1;
+    var total = 0.0;
+    for (var point = _offsets[strand]; point < last; point += stride) {
+      final next = math.min(last, point + stride);
+      final a = point * 3, b = next * 3;
+      final dx = _positions[b] - _positions[a];
+      final dy = _positions[b + 1] - _positions[a + 1];
+      final dz = _positions[b + 2] - _positions[a + 2];
+      total +=
+          math.sqrt(dx * dx + dy * dy + dz * dz) *
+          (_radii[point] + _radii[next]);
+    }
+    return total;
+  }
+
+  /// Prepares full strands, reduced strands, and per-group ribbon cards for
+  /// Scene's projected-size LOD selection. Supply a cutout card material.
+  /// Dithered transitions depend on the material's LOD fade support.
+  LodComponent buildLodComponent({
+    required Material strandMaterial,
+    required Material cardMaterial,
+    required double fullScreenSize,
+    required double reducedScreenSize,
+    double reducedFraction = .45,
+    double cardFraction = .025,
+    required double cardWidth,
+    double blendRange = .10,
+    int seed = 0,
+  }) {
+    if (!fullScreenSize.isFinite ||
+        !reducedScreenSize.isFinite ||
+        fullScreenSize <= reducedScreenSize ||
+        reducedScreenSize <= 0 ||
+        !cardFraction.isFinite ||
+        cardFraction <= 0 ||
+        cardFraction > 1 ||
+        !blendRange.isFinite ||
+        blendRange < 0 ||
+        blendRange > 1) {
+      throw ArgumentError(
+        'Invalid groom LOD thresholds, card fraction, or blend range.',
+      );
+    }
+    final reduced = reducedDetail(
+      fraction: reducedFraction,
+      seed: seed,
+      pointStride: 2,
+    );
+    final cards = [
+      for (final group in _rankByGroup(seed).values)
+        ...group.take((group.length * cardFraction).ceil()),
+    ];
+    return LodComponent([
+      LodLevel(
+        geometry: buildGeometry(),
+        material: strandMaterial,
+        screenSize: fullScreenSize,
+      ),
+      LodLevel(
+        geometry: reduced.buildGeometry(),
+        material: strandMaterial,
+        screenSize: reducedScreenSize,
+      ),
+      LodLevel(
+        geometry: buildCards(guides: cards, width: cardWidth),
+        material: cardMaterial,
+        screenSize: 0,
+      ),
+    ], blendRange: blendRange);
+  }
+
+  GroomAsset _subset(
+    List<int> curves,
+    int pointStride,
+    double Function(int strand) radiusScale,
+  ) {
     final points = <int>[];
     final starts = <int>[0];
-    for (var strand = 0; strand < strandCount; strand += strandStride) {
-      curves.add(strand);
+    for (final strand in curves) {
       final end = _offsets[strand + 1] - 1;
       for (var p = _offsets[strand]; p < end; p += pointStride) {
         points.add(p);
@@ -223,8 +375,11 @@ final class GroomAsset {
 
     final meta = metadata;
     final radii = select(_radii, 1);
-    for (var i = 0; i < radii.length; i++) {
-      radii[i] *= radiusScale;
+    for (final (index, strand) in curves.indexed) {
+      final scale = radiusScale(strand);
+      for (var i = starts[index]; i < starts[index + 1]; i++) {
+        radii[i] *= scale;
+      }
     }
     return GroomAsset(
       offsets: Uint32List.fromList(starts),

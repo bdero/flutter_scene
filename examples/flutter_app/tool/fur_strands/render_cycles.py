@@ -7,6 +7,7 @@ import bpy
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'packages/scene_groom/tool'))
 from convert_alembic import import_groom
 
 parser = argparse.ArgumentParser(description=__doc__)
