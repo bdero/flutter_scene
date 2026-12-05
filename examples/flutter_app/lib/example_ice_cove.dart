@@ -230,20 +230,20 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                   setState(() => cove.coatLighting = value),
                             ),
                             FilterChip(
-                              label: const Text('Posed shadows'),
+                              label: const Text('Seal shadows'),
                               selected: cove.dynamicCoatLighting,
                               onSelected: (value) => setState(() {
                                 cove.dynamicCoatLighting = value;
                               }),
                             ),
                             FilterChip(
-                              label: const Text('Cylinder shading'),
+                              label: const Text('Seal cylinder shading'),
                               selected: cove.cylinderFibers,
                               onSelected: (value) =>
                                   setState(() => cove.cylinderFibers = value),
                             ),
                             FilterChip(
-                              label: const Text('Fiber shading'),
+                              label: const Text('Seal fiber shading'),
                               selected: cove.fiberShading,
                               onSelected: (value) =>
                                   setState(() => cove.fiberShading = value),
@@ -292,14 +292,16 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 for (final density in CoveDensity.values)
                                   DropdownMenuItem(
                                     value: density,
-                                    child: Text('${density.label} density'),
+                                    child: Text(
+                                      '${density.label} seal density',
+                                    ),
                                   ),
                               ],
                               onChanged: (value) =>
                                   setState(() => cove.density = value!),
                             ),
                             FilterChip(
-                              label: const Text('Adaptive LOD'),
+                              label: const Text('Seal adaptive LOD'),
                               selected: cove.adaptiveDensity,
                               onSelected: (value) => setState(() {
                                 cove.adaptiveDensity = value;
@@ -325,14 +327,14 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                               }),
                             ),
                             FilterChip(
-                              label: const Text('Stochastic coverage'),
+                              label: const Text('Seal stochastic coverage'),
                               selected: cove.stochasticCoverage,
                               onSelected: (value) => setState(
                                 () => cove.stochasticCoverage = value,
                               ),
                             ),
                             FilterChip(
-                              label: const Text('Subpixel coverage'),
+                              label: const Text('Seal subpixel coverage'),
                               selected: cove.subpixelCoverage,
                               onSelected: (value) =>
                                   setState(() => cove.subpixelCoverage = value),

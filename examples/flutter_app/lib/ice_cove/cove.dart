@@ -7,15 +7,13 @@ import 'package:vector_math/vector_math.dart'
 import '../fur_strands_geometry.dart';
 import 'coat_light.dart';
 import 'groom.dart';
-import 'penguin.dart';
 import 'seal.dart';
 import 'shore.dart';
+import 'study_penguin.dart';
 
 class Cove {
   Cove._(
-    this._chickSkin,
-    this._chickFur,
-    this._undercoat,
+    this._pip,
     this._water,
     this._sealFur,
     StrandGeometry sealGroom,
@@ -23,14 +21,7 @@ class Cove {
     StrandGeometry Function() buildPrototypeHeadGroom,
     List<FurSegment> cheekGuards,
     EnvironmentMap studio,
-  ) : _pip = Penguin(
-        _chickSkin,
-        _undercoat,
-        _chickFur,
-        detail: 1,
-        tint: Vector3(1, 1, 1),
-      ),
-      _seal = SealPup(
+  ) : _seal = SealPup(
         sealGroom,
         sealHeadGroom,
         buildPrototypeHeadGroom,
@@ -60,14 +51,15 @@ class Cove {
       thickness: .052,
       segments: cheekGuards,
     )..enabled = false;
-    scene.addRenderPass(_cheekPass);
+    scene
+      ..addRenderPass(_pip.coat)
+      ..addRenderPass(_cheekPass);
     _floes = addShore(
       scene,
       _water,
     ).map((node) => (node: node, rest: node.position)).toList();
     _addSnow();
     _addTracks();
-    _pip.node.name = 'Pip the penguin';
     _seal.node.name = 'Nori the seal';
     scene
       ..add(_pip.node)
@@ -77,10 +69,6 @@ class Cove {
 
   static Future<Cove> load() async {
     await Scene.initializeStaticResources();
-    final chickFur = await loadFmatMaterial('assets/fur_strands.fmat');
-    chickFur.parameters
-      ..setFloat('use_vertex_pigment', 1)
-      ..setFloat('fiber_roughness', .57);
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters
       ..setFloat('use_vertex_pigment', 1)
@@ -112,17 +100,8 @@ class Cove {
       strandClearance: SealPup.headStrandClearance,
       fit: SealPup.fitCoat(head: true),
     );
-    final chickSkin = await loadFmatMaterial('assets/ice_cove/chick_skin.fmat');
-    final undercoat = await loadFmatMaterial('assets/ice_cove/undercoat.fmat');
-    configureCoatLight(
-      skin: chickSkin,
-      undercoat: undercoat,
-      strands: chickFur,
-    );
     return Cove._(
-      chickSkin,
-      chickFur,
-      undercoat,
+      await StudyPenguin.load(),
       await loadFmatMaterial('assets/ice_cove/lagoon.fmat'),
       sealFur,
       sealGroom,
@@ -139,15 +118,15 @@ class Cove {
     fovRadiansY: .50,
     fovFar: 66,
   );
-  final PreprocessedMaterial _chickSkin, _chickFur, _undercoat, _sealFur;
+  final PreprocessedMaterial _sealFur;
   final _coatMap = CoatOpacityMap(
     bounds: Aabb3.minMax(Vector3(-2.6, -.30, -2.6), Vector3(2.6, 2.45, 1.15)),
   );
   double? _lastCoatTime;
-  double? _lastPipDensity, _lastNoriDensity;
+  double? _lastNoriDensity;
   final _lastCoatDirection = Vector3.zero();
   final PreprocessedMaterial _water;
-  final Penguin _pip;
+  final StudyPenguin _pip;
   final SealPup _seal;
   late final List<({Node node, Vector3 rest})> _floes;
   double _azimuth = -.08;
@@ -222,7 +201,7 @@ class Cove {
       final world = isSwinging ? mix(previous, next, landing) : previous;
       world.y =
           snowHeight(world.x, world.z) +
-          .065 * _pipScale +
+          .009 * _pipScale +
           (isSwinging ? lift * .169 : 0);
       final local = (world - _pip.node.position) / _pipScale;
       final c = math.cos(yaw);
@@ -238,7 +217,6 @@ class Cove {
       gait: sway,
       swing: lift,
       flap: greeting,
-      look: -.08 - .29 * greeting,
       feet: feet,
       footPitches: footPitches,
     );
@@ -286,7 +264,7 @@ class Cove {
     final closeUp = subject != CoveSubject.cove;
     final viewDistance = switch (subject) {
       CoveSubject.cove => 10.35,
-      CoveSubject.pip => 4.61,
+      CoveSubject.pip => 4.86,
       CoveSubject.nori => 3.75,
     };
     final distance =
@@ -295,7 +273,7 @@ class Cove {
     final horizontal = distance * math.cos(elevation);
     final target = switch (subject) {
       CoveSubject.cove => Vector3(0, .70, -.19),
-      CoveSubject.pip => Vector3(x, 1.16, z + .18),
+      CoveSubject.pip => Vector3(x, 1.05, z + .19),
       CoveSubject.nori => Vector3(sealX, .53, sealZ + .36),
     };
     camera
@@ -315,24 +293,23 @@ class Cove {
       return .20 + .34 * smooth(.17, .30, size) + .46 * smooth(.31, .60, size);
     }
 
-    final pipBudget = budget(Vector3(x, 1, z), .78);
     final noriBudget = budget(Vector3(sealX, .53, sealZ + .36), .60);
-    _pip.density = pipBudget * density.pipFraction;
     _seal.density = noriBudget * density.noriFraction;
-    _chickFur.parameters.setFloat('coverage_scale', 1 / math.sqrt(pipBudget));
-    _sealFur.parameters.setFloat('coverage_scale', 1 / math.sqrt(noriBudget));
-
-    final viewAxis = (camera.position - camera.target).normalized();
-    for (final fur in [_chickFur, _sealFur]) {
-      fur.strandMinimumPixelWidth = subpixelCoverage ? 1.35 : 0;
-      fur.parameters
-        ..setVec3('view_axis', viewAxis)
-        ..setFloat('coat_lighting', coatLighting ? 1 : 0)
-        ..setFloat('fiber_shading', fiberShading ? 1 : 0)
-        ..setFloat('cylinder_fibers', cylinderFibers ? 1 : 0)
-        ..setFloat('stochastic_strands', stochasticCoverage ? 1 : 0);
-    }
-    _undercoat.parameters.setFloat('shadow_strength', coatLighting ? 1 : 0);
+    _sealFur
+      ..strandMinimumPixelWidth = subpixelCoverage ? 1.35 : 0
+      ..parameters.setFloat('coverage_scale', 1 / math.sqrt(noriBudget));
+    _sealFur.parameters
+      ..setVec3('view_axis', (camera.position - camera.target).normalized())
+      ..setFloat('coat_lighting', coatLighting ? 1 : 0)
+      ..setFloat('fiber_shading', fiberShading ? 1 : 0)
+      ..setFloat('cylinder_fibers', cylinderFibers ? 1 : 0)
+      ..setFloat('stochastic_strands', stochasticCoverage ? 1 : 0);
+    final key = scene.directionalLight;
+    _pip.coat
+      ..lightDirection = -(key?.direction ?? -coatKeyAxis)
+      ..keyIntensity = (key?.intensity ?? 0) * .43
+      ..ambientIntensity = scene.environmentIntensity * .42
+      ..shadowStrength = coatLighting && key != null ? 1.65 : 0;
     final prototype =
         subject == CoveSubject.nori &&
         cheekMode != CoveCheekMode.ribbons &&
@@ -349,11 +326,8 @@ class Cove {
   }
 
   void _updateCoatLighting(double time) {
-    final materials = [_chickFur, _sealFur, _undercoat, _chickSkin];
     final enabled = coatLighting && dynamicCoatLighting;
-    for (final material in materials) {
-      material.parameters.setFloat('dynamic_coat', enabled ? 1 : 0);
-    }
+    _sealFur.parameters.setFloat('dynamic_coat', enabled ? 1 : 0);
     if (!enabled) return;
     final direction = scene.directionalLight?.direction ?? -coatKeyAxis;
     final updateInterval = adaptiveDensity && subject == CoveSubject.cove
@@ -361,26 +335,21 @@ class Cove {
         : 1 / 20;
     if (_lastCoatTime != null &&
         (time - _lastCoatTime!).abs() < updateInterval &&
-        (_lastPipDensity! - _pip.density).abs() < .035 &&
         (_lastNoriDensity! - _seal.density).abs() < .035 &&
         _lastCoatDirection == direction) {
       return;
     }
     _coatMap.update([
-      for (final node in _pip.coatStrands) (node: node, density: _pip.density),
       for (final node in _seal.coatStrands)
         (node: node, density: _seal.density),
     ], direction);
-    for (final material in materials) {
-      _coatMap.bindTo(material);
-    }
+    _coatMap.bindTo(_sealFur);
     _lastCoatTime = time;
-    _lastPipDensity = _pip.density;
     _lastNoriDensity = _seal.density;
     _lastCoatDirection.setFrom(direction);
   }
 
-  static const _pipScale = .91;
+  static const _pipScale = .75;
   static final _far = Vector3(1.48, 0, -.99);
   static final _near = Vector3(.35, 0, -1.03);
 
@@ -401,8 +370,8 @@ class Cove {
         : (step + 1.26) / 4;
     final point = mix(from, to, smooth(0, 1, t));
     final yaw = startYaw * (1 - t) + endYaw * t;
-    final side = (foot == 0 ? -.228 : .228) * _pipScale;
-    const forward = .103 * _pipScale;
+    final side = (foot == 0 ? -.330 : .330) * _pipScale;
+    final forward = (foot == 0 ? .32 : .23) * _pipScale;
     point.x += math.cos(yaw) * side + math.sin(yaw) * forward;
     point.z += -math.sin(yaw) * side + math.cos(yaw) * forward;
     return point;
@@ -479,14 +448,14 @@ double _pulse(double time, double start, double length) {
 enum CoveSubject { cove, pip, nori }
 
 enum CoveDensity {
-  original('Original', .56, 1 / 3),
-  medium('Medium', .78, .5),
-  full('Full', 1, 1);
+  original('Original', 1 / 3),
+  medium('Medium', .5),
+  full('Full', 1);
 
-  const CoveDensity(this.label, this.pipFraction, this.noriFraction);
+  const CoveDensity(this.label, this.noriFraction);
 
   final String label;
-  final double pipFraction, noriFraction;
+  final double noriFraction;
 }
 
 enum CoveCheekMode {
