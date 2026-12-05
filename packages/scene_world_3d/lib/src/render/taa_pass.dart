@@ -59,6 +59,7 @@ class TaaHistoryState {
   gpu.Texture? _strandHistoryB;
   bool _hasStrandHistory = false;
   Map<Node, Matrix4> _previousStrandModels = const {};
+  Map<Object, double> _previousStrandWetness = const {};
   bool _historyIsA = true;
   int _width = 0;
   int _height = 0;
@@ -84,6 +85,7 @@ class TaaHistoryState {
   StrandTaaFrame createStrandFrame() => StrandTaaFrame(
     previousViewProjection: previousViewTransform,
     previousModels: _previousStrandModels,
+    previousWetness: _previousStrandWetness,
   );
 
   void ensureStrandTextures() {
@@ -138,12 +140,14 @@ class TaaHistoryState {
     _hasHistory = true;
     _hasStrandHistory = strands?.metadata != null;
     _previousStrandModels = strands?.currentModels ?? const {};
+    _previousStrandWetness = strands?.currentWetness ?? const {};
   }
 
   void invalidate() {
     _hasHistory = false;
     _hasStrandHistory = false;
     _previousStrandModels = const {};
+    _previousStrandWetness = const {};
   }
 
   void reset() {

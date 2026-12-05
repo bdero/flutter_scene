@@ -74,6 +74,7 @@ class Cove {
         await loadFurStrandBytes(),
         sealFur,
         await loadSealFlipperCards(),
+        await loadFmatMaterial('assets/ice_cove/seal_face.fmat'),
       ),
       studio,
     );
@@ -119,6 +120,8 @@ class Cove {
   bool slowTurn = false;
   bool adaptiveDensity = true;
 
+  bool wetSeal = true;
+  bool sealFaceShadows = true;
   bool coatLighting = true;
   bool dynamicCoatLighting = true;
   bool cylinderFibers = true;
@@ -304,6 +307,13 @@ class Cove {
       ..keyIntensity = (key?.intensity ?? 0) * .38
       ..ambientIntensity = scene.environmentIntensity * .46
       ..shadowStrength = coatLighting && key != null ? 1.28 : 0;
+    final wetness = wetSeal && _seal.node.visible
+        ? .22 + .78 * math.max(1 - smooth(4.35, 7.72, t), dive)
+        : 0.0;
+    _seal.updateCoatResponse(
+      wetness,
+      receiveShadow: coatLighting && sealFaceShadows,
+    );
     if (_seal.coat.enabled == sealRibbons) {
       _lastCoatTime = null;
       _seal.showCoat(ribbons: sealRibbons);

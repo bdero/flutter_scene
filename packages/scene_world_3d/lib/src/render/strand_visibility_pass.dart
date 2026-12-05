@@ -7,6 +7,7 @@ import 'package:vector_math/vector_math.dart';
 import '../geometry/strand_geometry.dart';
 import '../geometry/vertex_layout.dart';
 import '../material/blend_state.dart';
+import '../material/preprocessed_material.dart';
 import '../node.dart';
 import '../shaders.dart';
 import 'coat_opacity_map.dart';
@@ -15,6 +16,8 @@ import 'viewport_camera.dart';
 
 /// Rigid centerlines drawn by [StrandVisibilityPass]. Supply linear RGB at
 /// each point and local root or surface normals where they are available.
+/// The optional wet position stream supplies an alternate shape in the same
+/// topology, with the wet mask scaling deformation and wet shading per point.
 final class StrandVisibilityGroom {
   StrandVisibilityGroom({
     required this.anchor,
@@ -23,6 +26,8 @@ final class StrandVisibilityGroom {
     required Float32List radii,
     required Float32List pigment,
     Float32List? normals,
+    Float32List? wetPositions,
+    Float32List? wetMask,
     int curveBudget = 60000,
     int shadowCurveBudget = 8000,
   }) {
@@ -38,6 +43,13 @@ final class StrandVisibilityGroom {
         offsets.last != radii.length ||
         positions.length != radii.length * 3 ||
         pigment.length != positions.length ||
+        (wetPositions != null &&
+            (wetPositions.length != positions.length ||
+                wetPositions.any((v) => !v.isFinite))) ||
+        (wetMask != null &&
+            (wetPositions == null ||
+                wetMask.length != radii.length ||
+                wetMask.any((v) => !v.isFinite || v < 0 || v > 1))) ||
         normals != null && normals.length != positions.length ||
         radii.any((v) => !v.isFinite || v < 0) ||
         positions.any((v) => !v.isFinite) ||
@@ -52,6 +64,14 @@ final class StrandVisibilityGroom {
         );
       }
     }
+    final target = wetPositions == null
+        ? null
+        : Float32List.fromList(wetPositions);
+    if (target != null && wetMask != null) {
+      for (var i = 0; i < target.length; i++) {
+        target[i] = positions[i] + (target[i] - positions[i]) * wetMask[i ~/ 3];
+      }
+    }
     final curves = offsets.length - 1;
     final selected = math.min(curves, curveBudget);
     _population = curves / selected;
@@ -61,8 +81,9 @@ final class StrandVisibilityGroom {
       final r = radii[point] + .001;
       for (var axis = 0; axis < 3; axis++) {
         final v = positions[point * 3 + axis];
-        lo[axis] = math.min(lo[axis], v - r);
-        hi[axis] = math.max(hi[axis], v + r);
+        final wet = target?[point * 3 + axis] ?? v;
+        lo[axis] = math.min(lo[axis], math.min(v, wet) - r);
+        hi[axis] = math.max(hi[axis], math.max(v, wet) + r);
       }
     }
     _bounds = Aabb3.minMax(lo, hi);
@@ -74,12 +95,23 @@ final class StrandVisibilityGroom {
       limit: shadowCurveBudget,
     );
 
+    if (target != null) {
+      _wetShadowSamples = StrandOpacitySamples.sampleRigid(
+        offsets,
+        target,
+        radii,
+        radiusSpace: StrandRadiusSpace.object,
+        limit: shadowCurveBudget,
+      );
+      _mixedShadowSamples = StrandOpacitySamples.copy(_shadowSamples);
+    }
+    final stride = target == null ? 17 : 25;
     var count = 0;
     for (var i = 0; i < selected; i++) {
       final curve = i * curves ~/ selected;
       count += offsets[curve + 1] - offsets[curve] - 1;
     }
-    final data = Float32List(count * 17);
+    final data = Float32List(count * stride);
     final center = (lo + hi) * .5;
     var write = 0;
     for (var i = 0; i < selected; i++) {
@@ -95,7 +127,14 @@ final class StrandVisibilityGroom {
           ..[write + 7] = radii[b]
           ..setRange(write + 8, write + 11, normal.storage)
           ..setRange(write + 11, write + 17, pigment, a * 3);
-        write += 17;
+        if (target != null) {
+          data
+            ..setRange(write + 17, write + 20, target, a * 3)
+            ..[write + 20] = wetMask?[a] ?? 1
+            ..setRange(write + 21, write + 24, target, b * 3)
+            ..[write + 24] = wetMask?[b] ?? 1;
+        }
+        write += stride;
       }
     }
     _segmentCount = count;
@@ -110,6 +149,22 @@ final class StrandVisibilityGroom {
   late final StrandOpacitySamples _shadowSamples;
   late final gpu.BufferView _segments;
   late final int _segmentCount;
+  StrandOpacitySamples? _wetShadowSamples, _mixedShadowSamples;
+  double? _mixedWetness;
+
+  StrandOpacitySamples _samplesAt(double wetness) {
+    final wet = _wetShadowSamples;
+    if (wet == null || wetness == 0) return _shadowSamples;
+    if (wetness == 1) return wet;
+    final mixed = _mixedShadowSamples!;
+    if (_mixedWetness == wetness) return mixed;
+    final dry = _shadowSamples.positions;
+    for (var i = 0; i < dry.length; i++) {
+      mixed.positions[i] = dry[i] + (wet.positions[i] - dry[i]) * wetness;
+    }
+    _mixedWetness = wetness;
+    return mixed;
+  }
 
   static gpu.BufferView _upload(Float32List values) {
     final bytes = ByteData.sublistView(values);
@@ -178,6 +233,19 @@ final class StrandVisibilityPass extends CustomRenderPass {
   /// A small amount of forward scatter fills shadowed fibers.
   double scatter = .21;
 
+  /// Blends authored [StrandVisibilityGroom] wet poses and shades wet fibers.
+  /// A groom without a wet target is unaffected.
+  double get wetness => _wetness;
+  set wetness(double value) {
+    if (!value.isFinite || value < 0 || value > 1) {
+      throw ArgumentError.value(value, 'wetness', 'must be in [0, 1]');
+    }
+    _wetness = value;
+  }
+
+  double _wetness = 0;
+  double _lastShadowWetness = 0;
+
   CoatOpacityMap? _shadow;
   Aabb3? _shadowBounds;
   Vector3? _lastLight;
@@ -192,54 +260,179 @@ final class StrandVisibilityPass extends CustomRenderPass {
     destinationAlphaFactor: MaterialBlendFactor.one,
   );
 
-  static const _layout = VertexLayoutDescriptor(
-    buffers: [
-      VertexBufferDescriptor(
-        strideInBytes: 8,
-        attributes: [
-          VertexAttributeDescriptor(
-            name: 'corner',
-            format: gpu.VertexFormat.float32x2,
-          ),
-        ],
+  static const _cornerBuffer = VertexBufferDescriptor(
+    strideInBytes: 8,
+    attributes: [
+      VertexAttributeDescriptor(
+        name: 'corner',
+        format: gpu.VertexFormat.float32x2,
       ),
+    ],
+  );
+  static const _segmentAttributes = [
+    VertexAttributeDescriptor(
+      name: 'segment_start',
+      format: gpu.VertexFormat.float32x3,
+    ),
+    VertexAttributeDescriptor(
+      name: 'segment_end',
+      format: gpu.VertexFormat.float32x3,
+      offsetInBytes: 12,
+    ),
+    VertexAttributeDescriptor(
+      name: 'radii',
+      format: gpu.VertexFormat.float32x2,
+      offsetInBytes: 24,
+    ),
+    VertexAttributeDescriptor(
+      name: 'root_normal',
+      format: gpu.VertexFormat.float32x3,
+      offsetInBytes: 32,
+    ),
+    VertexAttributeDescriptor(
+      name: 'pigment_start',
+      format: gpu.VertexFormat.float32x3,
+      offsetInBytes: 44,
+    ),
+    VertexAttributeDescriptor(
+      name: 'pigment_end',
+      format: gpu.VertexFormat.float32x3,
+      offsetInBytes: 56,
+    ),
+  ];
+  static const _dryLayout = VertexLayoutDescriptor(
+    buffers: [
+      _cornerBuffer,
       VertexBufferDescriptor(
         strideInBytes: 68,
         stepMode: gpu.VertexStepMode.instance,
+        attributes: _segmentAttributes,
+      ),
+    ],
+  );
+  static const _wetLayout = VertexLayoutDescriptor(
+    buffers: [
+      _cornerBuffer,
+      VertexBufferDescriptor(
+        strideInBytes: 100,
+        stepMode: gpu.VertexStepMode.instance,
         attributes: [
+          ..._segmentAttributes,
           VertexAttributeDescriptor(
-            name: 'segment_start',
-            format: gpu.VertexFormat.float32x3,
+            name: 'wet_start',
+            format: gpu.VertexFormat.float32x4,
+            offsetInBytes: 68,
           ),
           VertexAttributeDescriptor(
-            name: 'segment_end',
-            format: gpu.VertexFormat.float32x3,
-            offsetInBytes: 12,
-          ),
-          VertexAttributeDescriptor(
-            name: 'radii',
-            format: gpu.VertexFormat.float32x2,
-            offsetInBytes: 24,
-          ),
-          VertexAttributeDescriptor(
-            name: 'root_normal',
-            format: gpu.VertexFormat.float32x3,
-            offsetInBytes: 32,
-          ),
-          VertexAttributeDescriptor(
-            name: 'pigment_start',
-            format: gpu.VertexFormat.float32x3,
-            offsetInBytes: 44,
-          ),
-          VertexAttributeDescriptor(
-            name: 'pigment_end',
-            format: gpu.VertexFormat.float32x3,
-            offsetInBytes: 56,
+            name: 'wet_end',
+            format: gpu.VertexFormat.float32x4,
+            offsetInBytes: 84,
           ),
         ],
       ),
     ],
   );
+
+  List<({StrandVisibilityGroom groom, Matrix4 model})> _visible(int mask) => [
+    for (final groom in _grooms)
+      if (groom.anchor.internalEffectiveVisible &&
+          (groom.anchor.layers & mask) != 0)
+        (groom: groom, model: Matrix4.copy(groom.anchor.globalTransform)),
+  ];
+
+  Aabb3 _boundsOf(List<({StrandVisibilityGroom groom, Matrix4 model})> poses) {
+    Aabb3 world(({StrandVisibilityGroom groom, Matrix4 model}) pose) =>
+        Aabb3.copy(pose.groom._bounds)..transform(pose.model);
+    final bounds = world(poses.first);
+    for (final pose in poses.skip(1)) {
+      bounds.hull(world(pose));
+    }
+    return bounds;
+  }
+
+  /// Prepares the same atlas the fiber pass will sample and binds it to
+  /// opaque receivers before Scene renders their materials. Receivers declare
+  /// the conventional `coat_opacity_map`, `coat_world_to_atlas`,
+  /// `coat_shadow_info` and `coat_shadow_axis` .fmat parameters.
+  /// Use the same view mask for receivers and the visibility pass.
+  void bindCoatShadowReceivers(
+    Iterable<PreprocessedMaterial> receivers, {
+    int viewLayerMask = 0xffffffff,
+    double strength = 1,
+  }) {
+    if (!strength.isFinite || strength < 0) {
+      throw ArgumentError.value(strength, 'strength');
+    }
+    final poses = _visible(viewLayerMask);
+    final active =
+        strength > 0 &&
+        shadowStrength > 0 &&
+        poses.isNotEmpty &&
+        lightDirection.length2 > 1e-10 &&
+        lightDirection.length2.isFinite;
+    if (!active) {
+      for (final receiver in receivers) {
+        receiver.parameters.setVec4('coat_shadow_info', Vector4.zero());
+      }
+      return;
+    }
+    final light = lightDirection.normalized();
+    final shadow = _prepareShadow(poses, _boundsOf(poses), light);
+    for (final receiver in receivers) {
+      shadow.bindTo(receiver, layered: true);
+      receiver.parameters
+        ..setVec4(
+          'coat_shadow_info',
+          Vector4(
+            shadowDepthLayers.toDouble(),
+            strength * shadowStrength,
+            shadowSoftness,
+            shadowBias,
+          ),
+        )
+        ..setVec3('coat_shadow_axis', light);
+    }
+  }
+
+  CoatOpacityMap _prepareShadow(
+    List<({StrandVisibilityGroom groom, Matrix4 model})> poses,
+    Aabb3 bounds,
+    Vector3 light,
+  ) {
+    if (_shadowBounds == null ||
+        _shadowBounds!.min != bounds.min ||
+        _shadowBounds!.max != bounds.max) {
+      _shadow ??= CoatOpacityMap(
+        bounds: bounds,
+        resolution: shadowResolution,
+        depthLayers: shadowDepthLayers,
+      );
+      _shadow!.setBounds(bounds);
+      _shadowBounds = bounds;
+      _lastPoses = const [];
+    }
+    if (_lastLight != light ||
+        _lastShadowWetness != wetness ||
+        _lastPoses.length != poses.length ||
+        !_lastPoses.asMap().entries.every((entry) {
+          final now = poses[entry.key];
+          return identical(now.groom, entry.value.groom) &&
+              now.model == entry.value.model;
+        })) {
+      _shadow!.updateSamples([
+        for (final pose in poses)
+          (
+            node: pose.groom.anchor,
+            samples: pose.groom._samplesAt(wetness),
+            density: 1.0,
+          ),
+      ], -light);
+      _lastLight = light;
+      _lastShadowWetness = wetness;
+      _lastPoses = poses;
+    }
+    return _shadow!;
+  }
 
   @override
   String get name => 'Strand visibility and self-shadowing';
@@ -252,12 +445,7 @@ final class StrandVisibilityPass extends CustomRenderPass {
   void execute(RenderPassContext context) {
     final depth = context.sceneDepthLinear;
     if (depth == null) return;
-    final visible = [
-      for (final groom in _grooms)
-        if (groom.anchor.internalEffectiveVisible &&
-            (groom.anchor.layers & context.viewLayerMask) != 0)
-          (groom: groom, model: Matrix4.copy(groom.anchor.globalTransform)),
-    ];
+    final visible = _visible(context.viewLayerMask);
     if (visible.isEmpty) return;
     final size = context.dimensions;
     if (size.width < 1 ||
@@ -268,48 +456,10 @@ final class StrandVisibilityPass extends CustomRenderPass {
     }
     final light = lightDirection.normalized();
     final useShadows = shadowStrength > 0;
-    Aabb3 boundsOf(({StrandVisibilityGroom groom, Matrix4 model}) pose) =>
-        Aabb3.copy(pose.groom._bounds)..transform(pose.model);
-    final bounds = boundsOf(visible.first);
-    for (final pose in visible.skip(1)) {
-      bounds.hull(boundsOf(pose));
-    }
-
-    var atlas = depth;
-    var worldToAtlas = Matrix4.identity();
-    if (useShadows) {
-      if (_shadowBounds == null ||
-          _shadowBounds!.min != bounds.min ||
-          _shadowBounds!.max != bounds.max) {
-        _shadow ??= CoatOpacityMap(
-          bounds: bounds,
-          resolution: shadowResolution,
-          depthLayers: shadowDepthLayers,
-        );
-        _shadow!.setBounds(bounds);
-        _shadowBounds = bounds;
-        _lastPoses = const [];
-      }
-      if (_lastLight != light ||
-          _lastPoses.length != visible.length ||
-          !_lastPoses.asMap().entries.every((entry) {
-            final now = visible[entry.key];
-            return identical(now.groom, entry.value.groom) &&
-                now.model == entry.value.model;
-          })) {
-        _shadow!.updateSamples([
-          for (final pose in visible)
-            (
-              node: pose.groom.anchor,
-              samples: pose.groom._shadowSamples,
-              density: 1.0,
-            ),
-        ], -light);
-        _lastLight = light;
-        _lastPoses = visible;
-      }
-      (atlas, worldToAtlas) = _shadow!.sampling;
-    }
+    final bounds = _boundsOf(visible);
+    final (atlas, worldToAtlas) = useShadows
+        ? _prepareShadow(visible, bounds, light).sampling
+        : (depth, Matrix4.identity());
 
     final resolution = math.min(
       1.0,
@@ -344,12 +494,15 @@ final class StrandVisibilityPass extends CustomRenderPass {
         (bounds.max - bounds.center).dot(
           Vector3(forward.x.abs(), forward.y.abs(), forward.z.abs()),
         );
+    final priorWetness = temporal?.previousWetness[this] ?? wetness;
+    temporal?.currentWetness[this] = wetness;
     for (final (index, pose) in visible.indexed) {
       final groom = pose.groom;
       final previous = temporal?.previousModels[groom.anchor];
       final previousProjection = temporal?.previousViewProjection;
       temporal?.currentModels[groom.anchor] = pose.model;
-      final data = Float32List(104)
+      final canWet = groom._wetShadowSamples != null;
+      final data = Float32List(108)
         ..setRange(0, 16, (clip * pose.model).storage)
         ..setRange(16, 32, pose.model.storage)
         ..setRange(32, 48, worldToAtlas.storage)
@@ -377,19 +530,24 @@ final class StrandVisibilityPass extends CustomRenderPass {
           104,
           ((previousProjection ?? unjittered) * (previous ?? pose.model))
               .storage,
-        );
+        )
+        ..[104] = canWet ? wetness : 0
+        ..[105] = canWet ? priorWetness : 0;
       context.drawTransientTriangles(
         target: color,
         secondaryTarget: optical,
         tertiaryTarget: motion,
-        vertexShader: baseShaderLibrary['StrandVisibilityVertex']!,
+        vertexShader:
+            baseShaderLibrary[canWet
+                ? 'StrandVisibilityWetVertex'
+                : 'StrandVisibilityVertex']!,
         fragmentShader:
             baseShaderLibrary[motion == null
                 ? 'StrandVisibilityFragment'
                 : 'StrandVisibilityTemporalFragment']!,
         uniformBlock: 'StrandVisibilityInfo',
         uniformData: ByteData.sublistView(data),
-        layout: _layout,
+        layout: canWet ? _wetLayout : _dryLayout,
         triangles: _corners,
         vertexCount: 6,
         instances: groom._segments,

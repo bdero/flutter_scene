@@ -11,18 +11,22 @@ import 'seal_sculpt.dart';
 
 /// Nori's body, face, and fitted Alembic coat share one pivot.
 class SealPup {
-  SealPup(ByteData fixture, PreprocessedMaterial fur, Material flipperCards) {
+  SealPup(
+    ByteData fixture,
+    PreprocessedMaterial fur,
+    Material flipperCards,
+    this._surface,
+  ) {
     final skin = PhysicallyBasedMaterial()
       ..baseColorFactor = Vector4(.71, .76, .79, 1)
       ..metallicFactor = 0
       ..roughnessFactor = .76;
-    final undercoat = PhysicallyBasedMaterial()
-      ..baseColorFactor = Vector4.all(1)
-      ..metallicFactor = 0
-      ..roughnessFactor = .91;
     node.add(_body);
     _body.add(
-      Node(name: 'Seal sculpt', mesh: Mesh(SealSculpt.mesh, undercoat)),
+      Node(
+        name: 'Seal sculpt and coat shadow receiver',
+        mesh: Mesh(SealSculpt.mesh, _surface),
+      ),
     );
     _face = SealFace(_body);
     final layers = SealSculpt.groom(fixture);
@@ -40,7 +44,8 @@ class SealPup {
         name: switch (index) {
           0 => 'Seal underfur',
           1 => 'Seal guard hairs',
-          _ => 'Seal cheek and crown underfur',
+          2 => 'Seal cheek and crown underfur',
+          _ => 'Seal velvet undercoat',
         },
         mesh: fibers,
       )..shadowCastingMode = ShadowCastingMode.off;
@@ -54,12 +59,13 @@ class SealPup {
                 layer.buildVisibilityGroom(
                   _body,
                   radiusScale: i == 1 ? 1.10 : 1.26,
-                  curveBudget: i == 0 ? 33000 : 16000,
-                  shadowCurveBudget: i < 2 ? 2100 : 1100,
+                  curveBudget: i == 0 ? 33000 : (i == 3 ? 18500 : 16000),
+                  shadowCurveBudget: i < 2 ? 2100 : 1350,
+                  wetPose: SealSculpt.wetPose,
                 ),
             ],
-            shadowResolution: 64,
-            shadowDepthLayers: 32,
+            shadowResolution: 96,
+            shadowDepthLayers: 48,
           )
           ..shadowSoftness = 1.85
           ..shadowBias = .006
@@ -109,8 +115,15 @@ class SealPup {
   final List<Node> _foreflippers = [], _hindFlippers = [];
   final List<Node> coatStrands = [];
   late final SealFace _face;
+  final PreprocessedMaterial _surface;
   late final StrandVisibilityPass coat;
   double density = 1;
+
+  void updateCoatResponse(double wetness, {required bool receiveShadow}) {
+    coat.wetness = wetness;
+    _surface.parameters.setFloat('wetness', wetness);
+    coat.bindCoatShadowReceivers([_surface], strength: receiveShadow ? .92 : 0);
+  }
 
   void showCoat({required bool ribbons}) {
     coat.enabled = !ribbons;

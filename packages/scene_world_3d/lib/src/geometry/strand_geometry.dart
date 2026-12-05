@@ -337,6 +337,21 @@ final class StrandOpacitySamples {
     }
   }
 
+  /// Copies a sparse sample set so a caller can deform its positions while
+  /// preserving its original population and radius units.
+  StrandOpacitySamples.copy(StrandOpacitySamples source)
+    : radiusSpace = source.radiusSpace,
+      offsets = Uint32List.fromList(source.offsets),
+      positions = Float32List.fromList(source.positions),
+      radii = Float32List.fromList(source.radii),
+      joints = source.joints == null
+          ? null
+          : Uint16List.fromList(source.joints!),
+      weights = source.weights == null
+          ? null
+          : Float32List.fromList(source.weights!),
+      populationScale = source.populationScale;
+
   final StrandRadiusSpace radiusSpace;
   late final Uint32List offsets;
   late final Float32List positions, radii;

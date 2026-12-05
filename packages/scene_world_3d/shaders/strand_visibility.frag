@@ -9,6 +9,7 @@ in highp vec3 strand_normal;
 in highp vec3 strand_tangent;
 in highp vec3 pigment;
 in highp vec2 profile;
+in highp float moisture;
 layout(location = 0) out vec4 weighted_color;
 layout(location = 1) out vec4 optical_depth;
 
@@ -17,24 +18,6 @@ in highp vec4 current_strand_clip;
 in highp vec4 previous_strand_clip;
 layout(location = 2) out vec4 strand_motion_depth;
 #endif
-
-float FilteredTransmittance(vec3 point) {
-  float layers = groom.resolution_population_layers.w;
-  if (layers < 1.0) return 1.0;
-  vec3 biased = point + groom.light_key.xyz * groom.fill_shadow_filter_bias.w;
-  vec3 p = (groom.world_to_atlas * vec4(biased, 1.0)).xyz;
-  float radius = groom.fill_shadow_filter_bias.z / float(textureSize(coat_opacity, 0).x);
-  float strength = groom.fill_shadow_filter_bias.y;
-  float center = exp(-strength * SampleLayeredCoatOpacity(coat_opacity, p, int(layers)));
-  float edges = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec2 shift = i < 2 ? vec2(radius, 0.0) : vec2(0.0, radius);
-    if ((i % 2) != 0) shift = -shift;
-    float tau = SampleLayeredCoatOpacity(coat_opacity, p + vec3(shift, 0.0), int(layers));
-    edges += exp(-strength * tau);
-  }
-  return .40 * center + .15 * edges;
-}
 
 void main() {
   vec2 uv = gl_FragCoord.xy / groom.resolution_population_layers.xy;
@@ -57,13 +40,16 @@ void main() {
   float key = mix(sqrt(max(1.0 - tl * tl, 0.0)), max(dot(n, l), 0.0), .46);
   vec3 h = normalize(l + v + vec3(0.0, 0.00001, 0.0));
   float th = dot(t, h);
-  float sheen = pow(max(1.0 - th * th, 0.0), 9.0) * max(dot(n, l) + .25, 0.0);
-  float transmitted = FilteredTransmittance(world_position);
+  float sheen = pow(max(1.0 - th * th, 0.0), mix(9.0, 27.0, moisture)) * max(dot(n, l) + .25, 0.0);
+  float transmitted = FilteredCoatTransmittance(
+      coat_opacity, groom.world_to_atlas, world_position, l,
+      vec4(groom.resolution_population_layers.w, groom.fill_shadow_filter_bias.yzw));
   float forward = .35 + .65 * pow(clamp(.5 - .5 * dot(l, v), 0.0, 1.0), 2.0);
-  float scattered = (1.0 - transmitted) * forward * groom.scatter_projection.x;
-  vec3 lit = pigment * (groom.fill_shadow_filter_bias.x +
+  float scattered = (1.0 - transmitted) * forward * groom.scatter_projection.x * (1.0 - .65 * moisture);
+  vec3 wet_pigment = pigment * mix(vec3(1.0), vec3(.54, .62, .68), moisture);
+  vec3 lit = wet_pigment * (groom.fill_shadow_filter_bias.x +
                          groom.light_key.w * (key * transmitted + scattered));
-  lit += vec3(.034) * sheen * transmitted * groom.light_key.w;
+  lit += vec3(.88, .95, 1.0) * mix(.034, .16, moisture) * sheen * transmitted * groom.light_key.w;
 
   // Favor the front of the coat while keeping overlap order independent.
   float relative_depth = max(0.0, z - groom.forward_depth.w);

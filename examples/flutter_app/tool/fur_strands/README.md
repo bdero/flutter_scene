@@ -161,6 +161,22 @@ and expanding broken wakes fade across the surface.
 
 [Watch Nori rise, splash, and wave.](nori-splash-motion.webp)
 
+### Wet coat and face shadows
+
+Nori's denser undercoat adds 15,267 short fibers from a second fit of the source groom.
+The weighted visibility renderer interpolates toward an authored wet pose
+as she rises, pulling the tips into small clumps and flattening the loft.
+The lower coat darkens more than the crown as it emerges. The face receives
+soft directional shadows from the same layered opacity atlas as the fibers.
+
+Select **Nori close-up** for the **Wet coat** and **Face shadows** controls.
+Use the default weighted visibility path for the wet shape. The native
+ribbon control shows the dry centerlines and still shares the face shadow
+receiver.
+
+[Watch the wet coat as Nori emerges and dries.](nori-wet-fur-motion.webp)
+
+
 ### Metal timing
 
 Median of 26 measured frames per variant after eight warm-up frames.

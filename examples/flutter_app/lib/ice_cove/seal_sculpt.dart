@@ -18,6 +18,10 @@ class SealSculpt {
   static final _eyePosition = facePoint(eyeX, eyeY);
   static final _clearanceVolume = GroomClearance(_clearance, maximumStep: .008);
   static final _up = Vector3(0, 1, 0);
+  static final _velvetRotation = Quaternion.axisAngle(
+    Vector3(-.41, .32, .76).normalized(),
+    .83,
+  );
   static final _guardRotation = Quaternion.axisAngle(
     Vector3(.5, .7, .3).normalized(),
     .61,
@@ -118,28 +122,33 @@ class SealSculpt {
     _layer(fixture, fine: true),
     _layer(fixture, fine: false),
     _layer(fixture, fine: true, regionalFill: true),
+    _layer(fixture, fine: true, velvet: true),
   ];
 
   static FittedFurStrands _layer(
     ByteData fixture, {
     required bool fine,
     bool regionalFill = false,
+    bool velvet = false,
   }) {
     return fitFurStrands(
       fixture,
       stride: fine ? 1 : 3,
-      sourceRotation: regionalFill
-          ? _fillRotation
-          : (fine ? null : _guardRotation),
+      sourceRotation: velvet
+          ? _velvetRotation
+          : (regionalFill ? _fillRotation : (fine ? null : _guardRotation)),
       placement: (root) {
         final d = root.normalized();
         return (position: point(d), normal: normal(d));
       },
-      selectRoot: regionalFill
+      selectRoot: regionalFill || velvet
           ? (root, index) {
               final p = point(root.normalized());
               final random = ((index * 2246822519) & 0xffff) / 65536;
-              return random < smooth(.82, 1.26, p.y) * smooth(-.12, .17, p.z);
+              final coverage = velvet
+                  ? .31 + .65 * smooth(.57, 1.24, p.y) * smooth(-.17, .41, p.z)
+                  : smooth(.82, 1.26, p.y) * smooth(-.12, .17, p.z);
+              return random < coverage;
             }
           : null,
       cutout: (root) => _clearance(point(root.normalized())),
@@ -154,16 +163,47 @@ class SealSculpt {
         sweep.addScaled(d, -d.dot(sweep));
         return (
           length:
-              (regionalFill ? .34 : (fine ? .44 : .63)) *
+              (velvet ? .30 : (regionalFill ? .39 : (fine ? .47 : .63))) *
               (1 - .30 * front) *
               (.85 + .31 * seed),
-          width: (fine ? .52 : .46) * (.88 + .23 * seed),
+          width: (velvet ? .40 : (fine ? .49 : .43)) * (.88 + .23 * seed),
           comb: sweep * (fine ? .22 : .39),
           rootColor: base * .72,
           tipColor: mix(base, Vector3(.93, .95, .96), fine ? .16 : .35),
         );
       },
     );
+  }
+
+  /// Art-directed wet pose. Roots stay attached; tips gather into small
+  /// tufts and lie closer to the skin. Clearance also gates the wet target.
+  static ({Vector3 position, double amount}) wetPose(
+    Vector3 root,
+    Vector3 point,
+    Vector3 normal,
+    double tip,
+  ) {
+    final delta = point - root;
+    final down = Vector3(.13 * root.x, -1, -.10);
+    down.addScaled(normal, -normal.dot(down));
+    final cell = .045;
+    final tuft = Vector3(
+      ((root.x / cell).floor() + .5) * cell - root.x,
+      ((root.y / cell).floor() + .5) * cell - root.y,
+      ((root.z / cell).floor() + .5) * cell - root.z,
+    );
+    tuft.addScaled(normal, -normal.dot(tuft));
+    final target = point.clone()
+      ..addScaled(normal, -.62 * math.max(0, delta.dot(normal)))
+      ..addScaled(down, delta.length * .27 * tip)
+      ..addScaled(tuft, .36 * tip * tip);
+    final moisture =
+        (1 - .78 * smooth(.57, 1.60, root.y)) *
+        math.min(
+          _clearanceVolume.sampleSegment(point, target),
+          _clearance(root),
+        );
+    return (position: target, amount: moisture);
   }
 
   static double _clearance(Vector3 p) {

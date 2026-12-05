@@ -1759,12 +1759,23 @@ character's opaque material. The atlas refits when the grooms move and does
 not need an update during a camera orbit. Cap visibility resolution and curve
 counts according to the target device.
 
-The current path follows the anchor transform, uses one directional key,
-and shadows the fibers. Its depth test reads opaque geometry. It does not
-write hair depth for depth of field or cast shadows onto other meshes.
+For a pose-dependent coat, provide an alternate, same-topology
+`wetPositions` stream and optional per-point `wetMask` when constructing
+the groom. Drive `StrandVisibilityPass.wetness` between 0 and 1. The pass
+blends the centerlines and opacity samples and uses the same wetness in
+fiber shading. Other grooms in the pass use their dry centerlines.
+
+Call `bindCoatShadowReceivers` before the frame to share the atlas
+with opaque .fmat materials. The receiver declares `coat_opacity_map`,
+`coat_world_to_atlas`, `coat_shadow_axis`, and `coat_shadow_info`.
+Use `FilteredCoatTransmittance` from `coat_opacity.glsl` in the receiver's
+`Surface()` and assign the result to `material.directional_visibility`.
+That field attenuates the directional light while leaving the indirect
+lighting available. The weighted pass uses one directional key and clips
+against opaque depth.
 
 With `AntiAliasingMode.taa`, the pass publishes coverage-weighted linear
-strand depth and unjittered motion from the previous camera and rigid anchor.
+strand depth and unjittered motion from the previous camera, rigid anchor, and wet pose.
 The temporal resolve uses these where strand coverage is significant,
 checks prior strand depth and coverage, and continues to use opaque inputs
 elsewhere. Separate passes share the closest usable metadata at overlaps.

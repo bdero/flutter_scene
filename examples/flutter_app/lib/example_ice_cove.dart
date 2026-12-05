@@ -281,6 +281,24 @@ class _ExampleIceCoveState extends State<ExampleIceCove> {
                                 _orbiting = false;
                               }),
                             ),
+                            if (cove.subject == CoveSubject.nori) ...[
+                              FilterChip(
+                                label: const Text('Wet coat'),
+                                selected: cove.wetSeal,
+                                onSelected: (value) => setState(() {
+                                  cove.wetSeal = value;
+                                  cove.scene.resetTemporalAntiAliasingHistory();
+                                }),
+                              ),
+                              FilterChip(
+                                label: const Text('Face shadows'),
+                                selected: cove.sealFaceShadows,
+                                onSelected: (value) => setState(() {
+                                  cove.sealFaceShadows = value;
+                                  cove.scene.resetTemporalAntiAliasingHistory();
+                                }),
+                              ),
+                            ],
                             if (cove.sealRibbons) ...[
                               DropdownButton<CoveDensity>(
                                 value: cove.density,

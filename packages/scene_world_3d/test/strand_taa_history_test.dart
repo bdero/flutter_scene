@@ -22,6 +22,18 @@ void main() {
     },
   );
 
+  test('a wet pose advances only its view history and clears on reset', () {
+    final left = TaaHistoryState(), right = TaaHistoryState();
+    final pass = Object();
+    final frame = left.createStrandFrame();
+    frame.currentWetness[pass] = .7;
+    left.finishResolve(frame);
+    expect(left.createStrandFrame().previousWetness[pass], .7);
+    expect(right.createStrandFrame().previousWetness, isEmpty);
+    left.reset();
+    expect(left.createStrandFrame().previousWetness, isEmpty);
+  });
+
   test('a temporal reset clears prior strand transforms and jitter phase', () {
     final history = TaaHistoryState();
     final frame = history.createStrandFrame();

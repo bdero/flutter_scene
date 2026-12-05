@@ -1,8 +1,8 @@
 #ifndef FLUTTER_SCENE_COAT_OPACITY_GLSL
 #define FLUTTER_SCENE_COAT_OPACITY_GLSL
 
-// The atlas stores 16 depth layers in four stacked RGBA planes. Clamp the
-// spatial footprint to one plane so hardware filtering never crosses slabs.
+// Depth layers are packed into stacked RGBA planes. Clamp the spatial
+// footprint to one plane so hardware filtering never crosses slabs.
 float ReadCoatOpacityLayer(sampler2D atlas, vec2 uv, int layer, int layers) {
   vec2 size = vec2(textureSize(atlas, 0));
   float planes = float(layers / 4);
@@ -26,6 +26,28 @@ float SampleCoatOpticalDepth(
     sampler2D atlas, mat4 world_to_atlas, vec3 world_position) {
   return SampleLayeredCoatOpacity(
       atlas, (world_to_atlas * vec4(world_position, 1.0)).xyz, 16);
+}
+
+// Strength is optical extinction and softness is measured in atlas texels.
+// Positive bias moves the receiver toward the light.
+float FilteredCoatTransmittance(
+    sampler2D atlas, mat4 world_to_atlas, vec3 point, vec3 light_axis,
+    vec4 shadow_info) {
+  int layers = int(shadow_info.x);
+  if (layers < 4 || shadow_info.y <= 0.0) return 1.0;
+  vec3 biased = point + light_axis * shadow_info.w;
+  vec3 p = (world_to_atlas * vec4(biased, 1.0)).xyz;
+  float radius = shadow_info.z / float(textureSize(atlas, 0).x);
+  float strength = shadow_info.y;
+  float center = exp(-strength * SampleLayeredCoatOpacity(atlas, p, layers));
+  float edges = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 shift = i < 2 ? vec2(radius, 0.0) : vec2(0.0, radius);
+    if ((i % 2) != 0) shift = -shift;
+    float tau = SampleLayeredCoatOpacity(atlas, p + vec3(shift, 0.0), layers);
+    edges += exp(-strength * tau);
+  }
+  return .40 * center + .15 * edges;
 }
 
 #endif

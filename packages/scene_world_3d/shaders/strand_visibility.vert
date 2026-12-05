@@ -7,28 +7,43 @@ in vec2 radii;
 in vec3 root_normal;
 in vec3 pigment_start;
 in vec3 pigment_end;
+#ifdef STRAND_WET_POSE
+in vec4 wet_start;
+in vec4 wet_end;
+#endif
 
 out highp vec3 world_position;
 out highp vec3 strand_normal;
 out highp vec3 strand_tangent;
 out highp vec3 pigment;
 out highp vec2 profile; // Authored coverage fraction and signed ribbon width.
+out highp float moisture;
 
 out highp vec4 current_strand_clip;
 out highp vec4 previous_strand_clip;
 
 void main() {
-  vec4 a = groom.model_to_clip * vec4(segment_start, 1.0);
-  vec4 b = groom.model_to_clip * vec4(segment_end, 1.0);
+  vec3 start = segment_start, end = segment_end;
+  vec3 previous_local = mix(start, end, corner.x);
+  moisture = 0.0;
+#ifdef STRAND_WET_POSE
+  previous_local = mix(previous_local, mix(wet_start.xyz, wet_end.xyz, corner.x),
+                       groom.wetness.y);
+  start = mix(start, wet_start.xyz, groom.wetness.x);
+  end = mix(end, wet_end.xyz, groom.wetness.x);
+  moisture = mix(wet_start.w, wet_end.w, corner.x) * groom.wetness.x;
+#endif
+  vec4 a = groom.model_to_clip * vec4(start, 1.0);
+  vec4 b = groom.model_to_clip * vec4(end, 1.0);
   vec2 resolution = groom.resolution_population_layers.xy;
-  vec3 local = mix(segment_start, segment_end, corner.x);
+  vec3 local = mix(start, end, corner.x);
   world_position = (groom.model_to_world * vec4(local, 1.0)).xyz;
   strand_normal = mat3(groom.model_to_world) * root_normal;
-  strand_tangent = mat3(groom.model_to_world) * (segment_end - segment_start);
+  strand_tangent = mat3(groom.model_to_world) * (end - start);
   pigment = mix(pigment_start, pigment_end, corner.x);
   profile = vec2(0.0);
   current_strand_clip = groom.current_unjittered_clip * vec4(local, 1.0);
-  previous_strand_clip = groom.previous_unjittered_clip * vec4(local, 1.0);
+  previous_strand_clip = groom.previous_unjittered_clip * vec4(previous_local, 1.0);
   if (a.w < 1e-4 || b.w < 1e-4) {
     gl_Position = vec4(3.0, 3.0, 0.0, 1.0);
     return;

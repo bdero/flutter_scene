@@ -9,6 +9,7 @@ final class StrandTaaFrame extends RenderGraphPass {
   StrandTaaFrame({
     required this.previousViewProjection,
     required this.previousModels,
+    this.previousWetness = const {},
   });
 
   static const key = 'strand_taa_frame';
@@ -16,6 +17,8 @@ final class StrandTaaFrame extends RenderGraphPass {
   final Matrix4? previousViewProjection;
   final Map<Node, Matrix4> previousModels;
   final Map<Node, Matrix4> currentModels = {};
+  final Map<Object, double> previousWetness;
+  final Map<Object, double> currentWetness = {};
   gpu.Texture? metadata;
 
   @override

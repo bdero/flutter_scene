@@ -51,6 +51,8 @@ struct MaterialInputs {
   float specular;
   // Ambient occlusion in [0, 1]: 1 unoccluded.
   float occlusion;
+  // Extra directional-light visibility from the surface, such as a coat atlas.
+  float directional_visibility;
   // A value the material wants to inspect. Never shaded; shown raw by the
   // `custom` surface debug channel (see material_debug.glsl).
   vec3 debug;
@@ -120,6 +122,7 @@ MaterialInputs InitMaterialInputs() {
   material.roughness = 1.0;
   material.specular = 1.0;
   material.occlusion = 1.0;
+  material.directional_visibility = 1.0;
   material.debug = vec3(0.0);
 #ifdef FLUTTER_SCENE_PARALLAX_OCCLUSION
   material.parallax_sun_visibility = 1.0;

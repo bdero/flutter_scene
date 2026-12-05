@@ -12,5 +12,6 @@ uniform StrandVisibilityInfo {
   highp vec4 scatter_projection; // scatter, orthographic, vertical scale, has previous pose
   highp mat4 current_unjittered_clip;
   highp mat4 previous_unjittered_clip;
+  highp vec4 wetness; // current pose, previous pose, reserved, reserved
 } groom;
 #endif

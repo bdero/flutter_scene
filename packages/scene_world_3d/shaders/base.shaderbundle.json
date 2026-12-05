@@ -239,6 +239,10 @@
     "type": "vertex",
     "file": "shaders/strand_visibility.vert"
   },
+  "StrandVisibilityWetVertex": {
+    "type": "vertex",
+    "file": "shaders/strand_visibility_wet.vert"
+  },
   "StrandVisibilityFragment": {
     "type": "fragment",
     "file": "shaders/strand_visibility.frag"

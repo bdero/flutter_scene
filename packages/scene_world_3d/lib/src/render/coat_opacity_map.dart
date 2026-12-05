@@ -136,11 +136,11 @@ final class CoatOpacityMap {
     _ready = true;
   }
 
-  /// Updates the conventional .fmat parameters for [SampleCoatOpticalDepth]
-  /// in `coat_opacity.glsl`. This convention uses the default 16 layers.
-  /// Use [sampling] for a custom layer count. Call following [update].
-  void bindTo(PreprocessedMaterial material) {
-    if (depthLayers != 16) {
+  /// Updates conventional .fmat texture and transform parameters. Pass
+  /// [layered] for materials that sample all [depthLayers]; the legacy
+  /// `SampleCoatOpticalDepth` convention expects exactly 16 layers.
+  void bindTo(PreprocessedMaterial material, {bool layered = false}) {
+    if (!layered && depthLayers != 16) {
       throw StateError('The conventional coat material expects 16 layers.');
     }
     final (texture, transform) = sampling;

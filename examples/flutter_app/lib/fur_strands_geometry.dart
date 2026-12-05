@@ -296,6 +296,13 @@ class FittedFurStrands {
     required double radiusScale,
     required int curveBudget,
     int shadowCurveBudget = 2100,
+    ({Vector3 position, double amount}) Function(
+      Vector3 root,
+      Vector3 position,
+      Vector3 normal,
+      double tip,
+    )?
+    wetPose,
   }) {
     final colors = _colors;
     if (colors == null) {
@@ -309,6 +316,27 @@ class FittedFurStrands {
       pigment.setRange(point * 3, point * 3 + 3, colors, point * 4);
       widths[point] = _radii[point] * radiusScale;
     }
+    final wetPositions = wetPose == null
+        ? null
+        : Float32List(_positions.length);
+    final wetMask = wetPose == null ? null : Float32List(_radii.length);
+    if (wetPose != null) {
+      for (var curve = 0; curve < _offsets.length - 1; curve++) {
+        final first = _offsets[curve], last = _offsets[curve + 1] - 1;
+        final root = Vector3.array(_positions, first * 3);
+        final normal = Vector3.array(_normals, first * 3);
+        for (var point = first; point <= last; point++) {
+          final wet = wetPose(
+            root,
+            Vector3.array(_positions, point * 3),
+            normal,
+            (point - first) / (last - first),
+          );
+          wet.position.copyIntoArray(wetPositions!, point * 3);
+          wetMask![point] = wet.amount;
+        }
+      }
+    }
     return StrandVisibilityGroom(
       anchor: anchor,
       offsets: _offsets,
@@ -316,6 +344,8 @@ class FittedFurStrands {
       radii: widths,
       pigment: pigment,
       normals: _normals,
+      wetPositions: wetPositions,
+      wetMask: wetMask,
       curveBudget: curveBudget,
       shadowCurveBudget: shadowCurveBudget,
     );

@@ -779,6 +779,7 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   // Parallax self-shadowing, the relief's own occlusion of the sun.
   shadow = min(shadow, material.parallax_sun_visibility);
 #endif
+  shadow *= clamp(material.directional_visibility, 0.0, 1.0);
   float sun_visibility = facing * shadow;
 
   vec3 camera_normal = GetViewDirection();
