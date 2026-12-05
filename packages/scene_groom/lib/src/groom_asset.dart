@@ -110,12 +110,19 @@ final class GroomAsset {
   StrandGeometry buildGeometry({
     Float32List? posedPoints,
     GroomSkinWeights? skin,
+    GroomBinding? binding,
     StrandRadiusSpace radiusSpace = StrandRadiusSpace.object,
     bool adjustableDensity = false,
     int opacitySampleLimit = 0,
     List<StrandLod> lod = const [],
     Aabb3? posedBounds,
   }) {
+    if (binding != null && (skin != null || !identical(binding.asset, this))) {
+      throw ArgumentError(
+        'Use a binding prepared for this asset or raw skin weights.',
+      );
+    }
+    final weights = binding?.skinWeights ?? skin;
     return StrandGeometry.fromArrays(
       offsets: _offsets,
       positions: posedPoints ?? _positions,
@@ -123,8 +130,8 @@ final class GroomAsset {
       normals: posedPoints == null ? _normals : null,
       colors: _colors,
       attributes: _attributes,
-      jointIndices: skin?.indices,
-      jointWeights: skin?.weights,
+      jointIndices: weights?.indices,
+      jointWeights: weights?.weights,
       radiusSpace: radiusSpace,
       adjustableDensity: adjustableDensity,
       opacitySampleLimit: opacitySampleLimit,
@@ -458,5 +465,63 @@ final class GroomPoseCache {
       out[i] = a[i] + (b[i] - a[i]) * weight;
     }
     return out;
+  }
+}
+
+/// Baked attachment for a groom asset and a particular skinned mesh layout.
+///
+/// Share one binding across instances of the same mesh and joint layout.
+/// If the mesh is reimported, use [matchesSurface] to check its topology
+/// before reusing the binding. Changes to joint indices or weights also
+/// require a new binding, even when the topology matches.
+final class GroomBinding {
+  factory GroomBinding.prepare({
+    required GroomAsset asset,
+    required List<int> triangles,
+    required List<Vector3> barycentrics,
+    required Uint32List surfaceTriangles,
+    required Uint16List surfaceJointIndices,
+    required Float32List surfaceJointWeights,
+  }) {
+    final skin = asset.bindRoots(
+      triangles: triangles,
+      barycentrics: barycentrics,
+      surfaceTriangles: surfaceTriangles,
+      surfaceJointIndices: surfaceJointIndices,
+      surfaceJointWeights: surfaceJointWeights,
+    );
+    return GroomBinding._(
+      asset,
+      Uint32List.fromList(surfaceTriangles),
+      surfaceJointIndices.length ~/ 4,
+      GroomSkinWeights(
+        skin.indices.asUnmodifiableView(),
+        skin.weights.asUnmodifiableView(),
+      ),
+    );
+  }
+
+  GroomBinding._(
+    this.asset,
+    this._surfaceTriangles,
+    this._surfaceVertexCount,
+    this.skinWeights,
+  );
+
+  final GroomAsset asset;
+  final GroomSkinWeights skinWeights;
+  final Uint32List _surfaceTriangles;
+  final int _surfaceVertexCount;
+
+  /// Checks the exact index stream and vertex count used during preparation.
+  bool matchesSurface(Uint32List triangles, {required int vertexCount}) {
+    if (vertexCount != _surfaceVertexCount ||
+        triangles.length != _surfaceTriangles.length) {
+      return false;
+    }
+    for (var i = 0; i < triangles.length; i++) {
+      if (triangles[i] != _surfaceTriangles[i]) return false;
+    }
+    return true;
   }
 }

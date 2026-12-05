@@ -7,8 +7,10 @@ Scene 3D runtime.
 
 - `GroomAsset` stores packed centerlines, per-point radii and optional
   strand IDs, groups, guide IDs, and root UVs.
-- `bindRoots` turns authored surface triangle attachments into skin
-  weights for the groom. `GroomPoseCache` and `GroomGuideSimulation`
+- `GroomBinding.prepare` bakes authored triangle attachments into skin
+  weights that can be shared across character instances. Use
+  `matchesSurface` when reimporting a mesh. `GroomPoseCache` and
+  `GroomGuideSimulation`
   supply animated positions for fixed-topology grooms.
 - `buildGeometry` creates native strand geometry for a Scene mesh.
   `decimate` and `buildCards` prepare strand and card variants for the

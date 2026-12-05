@@ -2,6 +2,11 @@
 library;
 
 export 'src/groom_asset.dart'
-    show GroomAsset, GroomMetadata, GroomPoseCache, GroomSkinWeights;
+    show
+        GroomAsset,
+        GroomBinding,
+        GroomMetadata,
+        GroomPoseCache,
+        GroomSkinWeights;
 export 'src/groom_guide_simulation.dart'
     show GroomCollider, GroomGuideSimulation;

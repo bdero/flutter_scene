@@ -56,7 +56,10 @@ def read_metadata(schema, time, count):
 def read_curves(stage, schema, time, subdivisions):
     count = list(schema.GetCurveVertexCountsAttr().Get(time) or [])
     positions = np.asarray(schema.GetPointsAttr().Get(time) or [], dtype=np.float64)
-    if not count or min(count) < 2 or positions.shape != (sum(count), 3):
+    if (
+        not count or min(count) < 2 or positions.shape != (sum(count), 3)
+        or not np.isfinite(positions).all()
+    ):
         raise ValueError('Missing or inconsistent BasisCurves topology.')
     if schema.GetWrapAttr().Get(time) != 'nonperiodic':
         raise ValueError('This converter expects nonperiodic BasisCurves.')
@@ -69,6 +72,12 @@ def read_curves(stage, schema, time, subdivisions):
         raise ValueError('Invalid BasisCurves segment counts.')
 
     primvars = UsdGeom.PrimvarsAPI(schema.GetPrim())
+    normal_primvar = primvars.GetPrimvar('normals')
+    if schema.GetNormalsAttr().Get(time) or (
+        normal_primvar and normal_primvar.ComputeFlattened(time)
+    ):
+        raise ValueError('Oriented USD ribbons require a normal stream; convert these to mesh cards.')
+
     width_primvar = primvars.GetPrimvar('widths')
     if width_primvar and width_primvar.GetAttr().HasAuthoredValueOpinion():
         width = width_primvar.ComputeFlattened(time)
@@ -89,18 +98,25 @@ def read_curves(stage, schema, time, subdivisions):
         raise ValueError('Widths must be finite and nonnegative.')
 
     transform = UsdGeom.XformCache(time).GetLocalToWorldTransform(schema.GetPrim())
-    scales = [transform.TransformDir(v).GetLength() for v in (
+    axes = np.asarray([tuple(transform.TransformDir(v)) for v in (
         Gf.Vec3d(1, 0, 0), Gf.Vec3d(0, 1, 0), Gf.Vec3d(0, 0, 1),
-    )]
-    if scales[0] <= 0 or not np.allclose(scales, scales[0]):
-        raise ValueError('Bake nonuniform transform scales before converting.')
+    )])
+    scale = np.linalg.norm(axes[0])
+    if not np.isfinite(axes).all() or scale <= 0 or not np.allclose(
+        (axes / scale) @ (axes / scale).T, np.eye(3), atol=1e-6,
+    ):
+        raise ValueError('Bake nonuniform transform scales and shear before converting.')
     units = UsdGeom.GetStageMetersPerUnit(stage)
+    if not np.isfinite(units) or units <= 0:
+        raise ValueError('Stage metersPerUnit must be finite and positive.')
     points = np.asarray([
         tuple(transform.Transform(Gf.Vec3d(*point))) for point in positions
     ]) * units
     if UsdGeom.GetStageUpAxis(stage) == 'Z':
         points = np.column_stack((points[:, 0], points[:, 2], -points[:, 1]))
-    radius = width * (scales[0] * units * .5)
+    if not np.isfinite(points).all():
+        raise ValueError('Transformed groom positions must be finite.')
+    radius = width * (scale * units * .5)
     offsets, out_points, out_radii = [0], [], []
     vertex, varying = 0, 0
     for curve, (vertex_count, segment_count) in enumerate(zip(count, segments)):

@@ -112,14 +112,33 @@ The example can load that sidecar with `loadFurStrandMetadata` and pass it to
 
 For USD, run `convert_usd_groom.py` with Blender's bundled OpenUSD Python
 module. The converter samples linear or non-periodic cubic BasisCurves
-(Bezier, B-spline, or Catmull–Rom), converts widths to radii, and respects
-stage units and up axis. Use `--prim` to select a prim in a multi-groom stage
-and `--time` to select a time sample.
+(Bézier, B-spline, or Catmull–Rom), converts widths to radii, and respects
+stage units and up axis. The packed cache stores centerlines and radii.
+Export oriented USD ribbons as mesh cards to retain authored orientation.
+Bake nonuniform scale and shear before conversion.
 
 ```sh
 blender -b --python-exit-code 1 --python convert_usd_groom.py -- \
-  groom.usda groom.strands.gz --prim /Groom --metadata groom.groom.json
+  tapered-groom.usda groom.strands.gz --prim /Study/Tapered --metadata groom.groom.json
+blender -b --python-exit-code 1 --python test_usd_groom.py
 ```
+
+The fixture covers a two-span cubic taper, varying widths, a scaled
+Z-up stage, stable IDs, and a separate oriented curve that the converter
+rejects with a diagnostic. Use `--time` to select an authored time sample.
+
+## Skinned groom binding on Metal
+
+From `examples/flutter_app`, run
+`flutter run -d macos --enable-flutter-gpu --dart-define="EXAMPLE=Groom Binding"`.
+
+The two swatches share the substrate mesh, groom centerlines, and animation.
+The left uses a prepared `GroomBinding` with native skinned ribbons. The
+right can switch between rigid ribbons (matched material) and rigid weighted
+visibility (its own fiber-lighting path). The camera starts still so exposed
+substrate and detached roots on the right can be attributed to the bend.
+Enable **Slow orbit** to inspect the silhouette. This capture checks
+deformation and coverage. Timing GPU work requires a separate Metal trace.
 
 To reproduce the separate Cycles density swatches using the same stable
 Alembic curve subsets, run `render_cycles.py -- OUTPUT --density-study`.

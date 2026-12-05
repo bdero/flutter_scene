@@ -83,6 +83,61 @@ void main() {
     expect(skin.weights[12], 1);
   });
 
+  test('prepared bindings cache weights and detect changed topology', () {
+    final asset = _groom();
+    final surface = Uint32List.fromList([0, 1, 2]);
+    final binding = GroomBinding.prepare(
+      asset: asset,
+      triangles: [0, 0],
+      barycentrics: [Vector3(.25, .75, 0), Vector3(1, 0, 0)],
+      surfaceTriangles: surface,
+      surfaceJointIndices: Uint16List.fromList([
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+      ]),
+      surfaceJointWeights: Float32List.fromList([
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+      ]),
+    );
+    expect(binding.asset, same(asset));
+    expect(binding.skinWeights.weights.sublist(0, 2), [.75, .25]);
+    expect(() => binding.skinWeights.weights[0] = 0, throwsUnsupportedError);
+    expect(binding.matchesSurface(surface, vertexCount: 3), isTrue);
+    expect(binding.matchesSurface(surface, vertexCount: 4), isFalse);
+    surface[1] = 2;
+    expect(binding.matchesSurface(surface, vertexCount: 3), isFalse);
+    expect(
+      binding.matchesSurface(Uint32List.fromList([0, 1, 2]), vertexCount: 3),
+      isTrue,
+    );
+    expect(() => _groom().buildGeometry(binding: binding), throwsArgumentError);
+    expect(
+      () => asset.buildGeometry(binding: binding, skin: binding.skinWeights),
+      throwsArgumentError,
+    );
+  });
+
   test(
     'guide deformation interpolates motion and leaves unbound curves alone',
     () {
