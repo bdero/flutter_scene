@@ -1,10 +1,7 @@
-@TestOn('vm')
-library;
-
 import 'dart:typed_data';
 
-import 'package:flutter_scene/scene.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_groom/scene_groom.dart';
+import 'package:test/test.dart';
 import 'package:vector_math/vector_math.dart';
 
 GroomAsset _groom({List<int>? guideIds}) => GroomAsset(

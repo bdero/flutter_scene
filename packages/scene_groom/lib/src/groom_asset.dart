@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:scene_world_3d/scene.dart'
+    show
+        MeshAttributeData,
+        MeshGeometry,
+        StrandGeometry,
+        StrandLod,
+        StrandRadiusSpace;
 import 'package:vector_math/vector_math.dart';
-
-import 'mesh_data.dart';
-import 'mesh_geometry.dart';
-import 'strand_geometry.dart';
 
 /// Immutable metadata used to bind, identify, and group groom curves.
 final class GroomMetadata {

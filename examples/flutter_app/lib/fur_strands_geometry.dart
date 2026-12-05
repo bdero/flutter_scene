@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/scene.dart';
+import 'package:scene_groom/scene_groom.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Loads the shared converted Alembic fixture. A stride allows a smaller

@@ -1,0 +1,17 @@
+name: scene_groom
+description: Reusable groom assets, surface binding, guide animation, and geometry preparation for Scene.
+version: 0.24.4
+publish_to: none
+repository: https://github.com/bdero/flutter_scene
+
+resolution: workspace
+
+environment:
+  sdk: ^3.10.0
+
+dependencies:
+  scene_world_3d: 0.24.4
+  vector_math: ^2.1.4
+
+dev_dependencies:
+  test: ^1.25.15

@@ -11,6 +11,7 @@ environment:
 
 dependencies:
   scene_world_3d: 0.24.4
+  scene_groom: 0.24.4
   scene_core: 0.24.4
   flutter_scene_core: 0.24.4
   data_assets: ^0.20.0

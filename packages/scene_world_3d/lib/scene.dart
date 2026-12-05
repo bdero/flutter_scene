@@ -8,11 +8,6 @@ export 'src/geometry/billboard_geometry.dart'
 export 'src/geometry/geometry.dart'
     show Geometry, GeometryBufferArena, SkinnedGeometry, UnskinnedGeometry;
 export 'src/geometry/line_segments_geometry.dart' show LineSegmentsGeometry;
-export 'src/geometry/groom_guide_simulation.dart'
-    show GroomCollider, GroomGuideSimulation;
-export 'src/geometry/groom_asset.dart'
-    show GroomAsset, GroomMetadata, GroomPoseCache, GroomSkinWeights;
-
 export 'src/geometry/hair_card_geometry.dart'
     show HairCardGuide, HairCardSample, buildHairCardMeshData;
 export 'src/geometry/strand_geometry.dart'

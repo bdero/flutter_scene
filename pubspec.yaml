@@ -8,6 +8,7 @@ workspace:
   - packages/scene
   - packages/scene_core
   - packages/scene_world_3d
+  - packages/scene_groom
   - packages/flutter_scene_core
   - packages/flutter_scene_3d
   - packages/scene_text

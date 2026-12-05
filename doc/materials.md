@@ -1635,6 +1635,12 @@ list before suspecting the platform.
 
 ## Groom rendering
 
+Add the experimental `scene_groom` package and import
+`package:scene_groom/scene_groom.dart` for asset and animation APIs.
+`scene_world_3d` provides the strand geometry, materials, and render passes
+through the existing Scene API. See the [package README](../packages/scene_groom/README.md)
+for how to connect an asset to the renderer.
+
 `GroomAsset` packages centerlines with optional `GroomMetadata` for stable
 strand IDs, groups, guide IDs, and root UVs. `bindRoots` converts authored
 triangle and barycentric attachments into four-influence skin weights.
