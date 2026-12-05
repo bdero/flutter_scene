@@ -5,6 +5,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' show Quaternion, Vector3, Vector4;
 
 import 'groom.dart';
+import 'shore_detail.dart';
 
 const pondX = -.30;
 const pondZ = .59;
@@ -36,7 +37,9 @@ double snowHeight(double x, double z) {
   final drift =
       .045 * math.sin(x * 1.72 + z * 2.1) +
       .025 * math.cos(x * 3.05 - z * 2.8) +
-      .012 * math.sin(x * 6.4 + z * 4.2);
+      .012 * math.sin(x * 6.4 + z * 4.2) +
+      .031 * (coveNoise(x * 6.4 + 8, z * 4.7 - 3) - .5) +
+      .009 * (coveNoise(x * 17.4 - z * 3, z * 14.5) - .5);
   return waterLevel -
       .029 +
       lake * (.235 + drift * (1 - .67 * slope)) -
@@ -50,11 +53,21 @@ List<Node> addShore(Scene scene, Material water) {
   final boulder = _paint(Vector3(.38, .39, .46), .86);
   final crystalTint = _paint(Vector3(.40, .71, .81), .34);
   final frostedIce = _paint(Vector3(.66, .84, .89), .54);
+  final snowDetail = ShoreDetail(ice: false);
+  final iceDetail = ShoreDetail(ice: true);
+  snowDetail
+    ..apply(snow, strength: .82)
+    ..apply(powder, strength: .72)
+    ..apply(boulder, strength: .60);
+  iceDetail
+    ..apply(glacialIce, strength: .38)
+    ..apply(frostedIce, strength: .84)
+    ..apply(crystalTint, strength: .47);
   final rockForms = [
     for (final seed in [25, 117, 204]) _brokenIce(seed),
   ];
   final floeForms = [
-    for (final seed in [81, 137, 381]) _brokenIce(seed, sides: 10),
+    for (final seed in [81, 137, 381]) _brokenIce(seed, sides: 22),
   ];
 
   void add(String name, Geometry geometry, Material material) {
@@ -90,6 +103,9 @@ List<Node> addShore(Scene scene, Material water) {
   add(
     'Snow around the pool',
     _polarSurface(
+      spokes: 192,
+      rings: 52,
+      uvScale: .59,
       point: (angle, t) {
         final c = math.cos(angle);
         final s = math.sin(angle);
@@ -117,13 +133,14 @@ List<Node> addShore(Scene scene, Material water) {
             .52 * math.cos(p.x * 12 + p.z * 23) +
             .31 * math.sin(p.z * 29 - p.x * 4) +
             .17 * math.cos(p.x * 39 + p.z * 31);
-        final crust = Vector3(.44, .68, .80);
+        final crust = Vector3(.45, .68, .78);
         final powderTint = mix(
           Vector3(.85, .91, .97),
           Vector3(1, .95, .91),
           .50 + .50 * wind,
         );
-        return mix(crust, powderTint, bank);
+        final packed = coveNoise(p.x * 5 + 13, p.z * 7 - 5);
+        return mix(crust, powderTint, bank) * (.93 + .07 * packed);
       },
     ),
     snow,
@@ -341,17 +358,30 @@ Geometry _glacialRidge(int seed) {
     ),
   );
   double height(double x, double z) {
+    final bend = coveNoise(3.8 * x + 7, 3.3 * z, seed: seed) - .5;
+    final cross = coveNoise(8.7 * x, 6.3 * z + 4, seed: seed) - .5;
     var ridge = 0.0;
     for (final peak in peaks) {
-      final dx = (x - peak.x) / .31;
-      final dz = (z - peak.z) / .61;
-      ridge = math.max(ridge, peak.y * (1 - math.sqrt(dx * dx + dz * dz)));
+      final dx = (x - peak.x + .21 * bend) / .37;
+      final dz = (z - peak.z + .18 * cross) / .62;
+      final profile = math.max(0, 1 - math.sqrt(dx * dx + dz * dz));
+      ridge = math.max(ridge, peak.y * math.pow(profile, .83).toDouble());
     }
-    final foothill = .33 * math.max(0, 1 - x * x - z * z);
-    return math.max(foothill, ridge) - .055;
+    final foothill = .32 * math.max(0, 1 - x * x - z * z);
+    final field = math.max(foothill, ridge);
+    final cracks =
+        (1 -
+        2 * (coveNoise(17 * x + 4 * bend, 8 * z, seed: seed + 11) - .5).abs());
+    final broken = coveNoise(36 * x + 17, 24 * z, seed: seed) - .5;
+    return field -
+        .055 +
+        (.15 * cross + .064 * broken - .046 * cracks * cracks) *
+            smooth(0, .35, field);
   }
 
   return _polarSurface(
+    spokes: 174,
+    rings: 42,
     point: (angle, t) {
       final radius = math.max(.001, t);
       final x = radius * 1.16 * math.cos(angle);
@@ -359,77 +389,107 @@ Geometry _glacialRidge(int seed) {
       return Vector3(x, height(x, z), z);
     },
     normal: (p) {
-      const d = .027;
+      const d = .011;
       return Vector3(
         height(p.x - d, p.z) - height(p.x + d, p.z),
         2 * d,
         height(p.x, p.z - d) - height(p.x, p.z + d),
       ).normalized();
     },
-    pigment: (p) => mix(
-      Vector3(.65, .75, .89),
-      Vector3(.97, .98, 1),
-      smooth(.09, .64, p.y + .067 * math.sin(35 * p.x + 8 * p.z)),
-    ),
+    pigment: (p) {
+      final seams = coveNoise(22 * p.x + 3 * p.y, 16 * p.z, seed: seed);
+      final strata = math.sin(p.y * 41 + p.x * 13 + seams * 2.4);
+      final frost = smooth(.11, .65, p.y + .16 * seams + .048 * strata);
+      return mix(Vector3(.43, .58, .72), Vector3(.97, .98, 1), frost) *
+          (.86 + .15 * seams + .033 * strata);
+    },
   );
 }
 
 /// Fractured sides and a beveled top give the bank and floes distinct profiles.
-Geometry _brokenIce(int seed, {int sides = 13}) {
+Geometry _brokenIce(int seed, {int sides = 26}) {
   final random = math.Random(seed);
-  final contour = <Vector3>[];
-  for (var i = 0; i < sides; i++) {
-    final angle = 2 * math.pi * (i + .34 * random.nextDouble()) / sides;
-    final edge = .79 + .24 * random.nextDouble();
-    contour.add(
-      Vector3(
-        edge * math.cos(angle),
-        random.nextDouble() - .5,
-        edge * math.sin(angle),
-      ),
-    );
-  }
+  final rotation = random.nextDouble() * 2 * math.pi;
+  const radius = [.65, .86, 1.0, .96, .90, .78, .65, .38];
+  const height = [-.91, -.55, -.22, .09, .43, .67, .81, .94];
+  final rings = radius.length;
+
   Vector3 corner(int ring, int i) {
-    const radius = [.65, 1.0, .87, .64];
-    const height = [-.91, -.29, .55, .87];
-    final v = contour[i % sides];
+    final angle = 2 * math.pi * (i % sides) / sides;
+    final c = math.cos(angle);
+    final s = math.sin(angle);
+    final grain = coveNoise(c * 3.3 + 9, s * 3.3, seed: seed) - .5;
+    final breakup = coveNoise(c * 5.2 + ring * .41, s * 5.2, seed: seed) - .5;
+    final edge =
+        .91 +
+        .095 * math.cos(3 * angle + rotation) +
+        .064 * math.cos(5 * angle - rotation) +
+        .21 * grain +
+        .082 * breakup;
     return Vector3(
-      v.x * radius[ring] + .045 * ring,
-      height[ring] + .34 * v.y,
-      v.z * radius[ring] - .053 * ring,
+      c * edge * radius[ring] + .033 * ring,
+      height[ring] + .19 * grain + .115 * breakup + .09 * c,
+      s * edge * radius[ring] - .037 * ring,
     );
   }
 
   final positions = <double>[];
   final normals = <double>[];
   final colors = <double>[];
-  void triangle(Vector3 a, Vector3 b, Vector3 c, int layer) {
-    final normal = (b - a).cross(c - a).normalized();
-    final tint = .91 + .09 * random.nextDouble();
-    final color = mix(Vector3(.68, .79, .89), Vector3.all(1), layer / 3) * tint;
-    for (final vertex in [a, b, c]) {
-      positions.addAll(vertex.storage);
-      normals.addAll(normal.storage);
-      colors.addAll([...color.storage, 1]);
-    }
+  final uv = <double>[];
+  final indices = <int>[];
+
+  void vertex(Vector3 p, Vector3 n, double t) {
+    final grain = coveNoise(p.x * 9 + p.y * 3, p.z * 9, seed: seed);
+    final vein = math.sin(27 * p.y + 4 * p.x + grain * 2);
+    final color =
+        mix(
+          Vector3(.63, .73, .84),
+          Vector3.all(1),
+          smooth(.14, .84, t + .052 * vein),
+        ) *
+        (.89 + .12 * grain + .035 * vein);
+    positions.addAll(p.storage);
+    normals.addAll(n.storage);
+    colors.addAll([...color.storage, 1]);
+    uv.addAll([p.x * .66, p.z * .66 + .21 * p.y]);
   }
 
-  for (var i = 0; i < sides; i++) {
-    for (var ring = 0; ring < 3; ring++) {
-      final a = corner(ring, i);
-      final b = corner(ring, i + 1);
-      final c = corner(ring + 1, i);
-      final d = corner(ring + 1, i + 1);
-      triangle(a, c, b, ring);
-      triangle(b, c, d, ring);
+  for (var ring = 0; ring < rings; ring++) {
+    for (var side = 0; side < sides; side++) {
+      final across = corner(ring, side + 1) - corner(ring, side - 1);
+      final along =
+          corner(math.min(rings - 1, ring + 1), side) -
+          corner(math.max(0, ring - 1), side);
+      var normal = along.cross(across).normalized();
+      if (ring == 0) {
+        normal = mix(normal, Vector3(0, -1, 0), .37).normalized();
+      } else if (ring == rings - 1) {
+        normal = mix(normal, Vector3(0, 1, 0), .67).normalized();
+      }
+      vertex(corner(ring, side), normal, ring / (rings - 1));
+      if (ring < rings - 1) {
+        final a = ring * sides + side;
+        final b = ring * sides + (side + 1) % sides;
+        indices.addAll([a, a + sides, b, b, a + sides, b + sides]);
+      }
     }
-    triangle(Vector3(.13, 1, -.16), corner(3, i + 1), corner(3, i), 3);
-    triangle(Vector3(0, -.99, 0), corner(0, i), corner(0, i + 1), 0);
+  }
+  final bottom = rings * sides;
+  final top = bottom + 1;
+  vertex(Vector3(0, -.96, 0), Vector3(0, -1, 0), 0);
+  vertex(Vector3(.22, 1.01, -.22), Vector3(0, 1, 0), 1);
+  for (var side = 0; side < sides; side++) {
+    final next = (side + 1) % sides;
+    final last = (rings - 1) * sides;
+    indices.addAll([bottom, side, next, top, last + next, last + side]);
   }
   return MeshGeometry.fromArrays(
     positions: Float32List.fromList(positions),
     normals: Float32List.fromList(normals),
     colors: Float32List.fromList(colors),
+    texCoords: Float32List.fromList(uv),
+    indices: Uint32List.fromList(indices),
   );
 }
 
@@ -437,12 +497,14 @@ Geometry _polarSurface({
   required Vector3 Function(double angle, double radius) point,
   required Vector3 Function(Vector3 point) normal,
   required Vector3 Function(Vector3 point) pigment,
+  int spokes = 112,
+  int rings = 23,
+  double uvScale = 1,
 }) {
-  const spokes = 112;
-  const rings = 23;
   final positions = <double>[];
   final normals = <double>[];
   final colors = <double>[];
+  final uv = <double>[];
   final indices = <int>[];
   for (var radial = 0; radial <= rings; radial++) {
     for (var side = 0; side < spokes; side++) {
@@ -450,6 +512,7 @@ Geometry _polarSurface({
       positions.addAll(p.storage);
       normals.addAll(normal(p).storage);
       colors.addAll([...pigment(p).storage, 1]);
+      uv.addAll([p.x * uvScale, p.z * uvScale]);
       if (radial < rings) {
         final a = radial * spokes + side;
         final b = radial * spokes + (side + 1) % spokes;
@@ -461,6 +524,7 @@ Geometry _polarSurface({
     positions: Float32List.fromList(positions),
     normals: Float32List.fromList(normals),
     colors: Float32List.fromList(colors),
+    texCoords: Float32List.fromList(uv),
     indices: Uint32List.fromList(indices),
   );
 }
