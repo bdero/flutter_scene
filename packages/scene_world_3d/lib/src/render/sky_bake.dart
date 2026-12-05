@@ -175,7 +175,11 @@ void _renderFace(
   // submission (via rendererSubmissions) seals the blocks it wrote.
   final transients = uniformTransients;
   final vertexShader = baseShaderLibrary['SkyboxVertex']!;
-  pass.bindPipeline(resolvePipeline(vertexShader, source.fragmentShader));
+  // The variant `source.bind` fills the slots of, which is not always
+  // `source.fragmentShader`.
+  pass.bindPipeline(
+    resolvePipeline(vertexShader, source.shaderForEnvironment(noEnvironment)),
+  );
   pass.setColorBlendEnable(false);
   pass.setCullMode(gpu.CullMode.none);
   pass.setPrimitiveType(gpu.PrimitiveType.triangle);
