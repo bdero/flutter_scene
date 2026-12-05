@@ -240,4 +240,58 @@ void main() {
       closeTo(tan(0.01) * 7 * box + texel, 1e-9),
     );
   });
+
+  test(
+    'consecutive calls return independent plane lists despite scratch reuse',
+    () {
+      final camA = PerspectiveCamera(
+        position: Vector3(0, 2, 0),
+        target: Vector3(0, 2, -1),
+      );
+      final camB = PerspectiveCamera(
+        position: Vector3(20, 10, 5),
+        target: Vector3(15, 0, -10),
+      );
+      final lightA = DirectionalLight(castsShadow: true);
+      final lightB = DirectionalLight(
+        castsShadow: true,
+        direction: Vector3(1, -1, 0.5).normalized(),
+      );
+      final planesA = shadowReceiverCullingPlanes(
+        receiverFrustum: shadowReceiverFrustum(
+          camA.getViewTransform(_size.toSize2D()),
+          _size.toSize2D(),
+        ),
+        lightSpaceMatrix: lightA
+            .computeCascades(camA, 16 / 9)
+            .first
+            .lightSpaceMatrix,
+        margin: 0.1,
+      )!;
+      final snapshotA = [
+        for (final p in planesA)
+          (p.normal.x, p.normal.y, p.normal.z, p.constant),
+      ];
+
+      final planesB = shadowReceiverCullingPlanes(
+        receiverFrustum: shadowReceiverFrustum(
+          camB.getViewTransform(_size.toSize2D()),
+          _size.toSize2D(),
+        ),
+        lightSpaceMatrix: lightB
+            .computeCascades(camB, 16 / 9)
+            .first
+            .lightSpaceMatrix,
+        margin: 0.5,
+      )!;
+      expect(planesB, isNotEmpty);
+
+      for (var i = 0; i < planesA.length; i++) {
+        expect(planesA[i].normal.x, snapshotA[i].$1);
+        expect(planesA[i].normal.y, snapshotA[i].$2);
+        expect(planesA[i].normal.z, snapshotA[i].$3);
+        expect(planesA[i].constant, snapshotA[i].$4);
+      }
+    },
+  );
 }
