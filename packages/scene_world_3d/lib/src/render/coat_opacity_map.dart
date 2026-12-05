@@ -12,20 +12,28 @@ import '../node.dart';
 /// strand centerlines. Sample spreading and a bounded sparse curve set keep
 /// the atlas independent of the full-resolution ribbon draw.
 final class CoatOpacityMap {
-  CoatOpacityMap({required Aabb3 bounds, this.resolution = 96})
-    : _min = bounds.min.clone(),
-      _max = bounds.max.clone() {
+  CoatOpacityMap({
+    required Aabb3 bounds,
+    this.resolution = 96,
+    this.depthLayers = 16,
+  }) : _min = bounds.min.clone(),
+       _max = bounds.max.clone() {
     RangeError.checkValueInInterval(resolution, 16, 512, 'resolution');
-    if ((_max - _min).storage.any((v) => !v.isFinite || v <= 0)) {
-      throw ArgumentError('The coat shadow bounds must enclose a volume.');
+    RangeError.checkValueInInterval(depthLayers, 4, 128, 'depthLayers');
+    if (depthLayers % 4 != 0) {
+      throw ArgumentError.value(
+        depthLayers,
+        'depthLayers',
+        'must be divisible by 4',
+      );
     }
-    _extinction = Float32List(resolution * resolution * _layers);
+    _validateBounds(bounds);
+    _extinction = Float32List(resolution * resolution * depthLayers);
     _pixels = Uint8List(_extinction.length);
   }
 
-  static const _layers = 16;
   static const _maxDepth = 8.0;
-  final int resolution;
+  final int resolution, depthLayers;
   final Vector3 _min, _max;
   final _worldToAtlas = Matrix4.identity();
   final _textures = List<gpu.Texture?>.filled(3, null);
@@ -40,11 +48,37 @@ final class CoatOpacityMap {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  static void _validateBounds(Aabb3 bounds) {
+    if ((bounds.max - bounds.min).storage.any((v) => !v.isFinite || v <= 0)) {
+      throw ArgumentError('The coat shadow bounds must enclose a volume.');
+    }
+  }
+
+  /// Refits the next update without reallocating the atlas textures.
+  void setBounds(Aabb3 bounds) {
+    _validateBounds(bounds);
+    _min.setFrom(bounds.min);
+    _max.setFrom(bounds.max);
+    _ready = false;
+  }
+
   /// [lightTravel] points from the light toward the scene. The nodes must
   /// use strand geometry built with a positive opacity sample limit.
   /// [density] scales extinction to match the effective draw density.
   void update(
     Iterable<({Node node, double density})> sources,
+    Vector3 lightTravel,
+  ) => updateSamples([
+    for (final source in sources)
+      for (final primitive in source.node.mesh?.primitives ?? const [])
+        if (primitive.geometry case StrandGeometry(:final opacitySamples?))
+          (node: source.node, samples: opacitySamples, density: source.density),
+  ], lightTravel);
+
+  /// Updates the atlas from centerline samples without requiring a mesh draw.
+  void updateSamples(
+    Iterable<({Node node, StrandOpacitySamples samples, double density})>
+    sources,
     Vector3 lightTravel,
   ) {
     if (!lightTravel.length2.isFinite || lightTravel.length2 < 1e-12) {
@@ -76,19 +110,13 @@ final class CoatOpacityMap {
     for (final source in sources) {
       final density = source.density.clamp(0.0, 1.0);
       if (density == 0 || !density.isFinite) continue;
-      for (final primitive in source.node.mesh?.primitives ?? const []) {
-        final geometry = primitive.geometry;
-        if (geometry is! StrandGeometry) continue;
-        final samples = geometry.opacitySamples;
-        if (samples == null) continue;
-        _rasterize(source.node, samples, density, spans[0], spans[1]);
-      }
+      _rasterize(source.node, source.samples, density, spans[0], spans[1]);
     }
 
     final plane = resolution * resolution;
     for (var pixel = 0; pixel < plane; pixel++) {
       var depth = 0.0;
-      for (var layer = 0; layer < _layers; layer++) {
+      for (var layer = 0; layer < depthLayers; layer++) {
         final area = _extinction[layer * plane + pixel];
         final packed = (layer ~/ 4 * plane + pixel) * 4 + layer % 4;
         _pixels[packed] = ((depth + area * .5) * (255 / _maxDepth))
@@ -101,7 +129,7 @@ final class CoatOpacityMap {
     final texture = _textures[_slot] ??= gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
       resolution,
-      resolution * (_layers ~/ 4),
+      resolution * (depthLayers ~/ 4),
       format: gpu.PixelFormat.r8g8b8a8UNormInt,
     );
     texture.overwrite(ByteData.sublistView(_pixels));
@@ -109,14 +137,24 @@ final class CoatOpacityMap {
   }
 
   /// Updates the conventional .fmat parameters for [SampleCoatOpticalDepth]
-  /// in `coat_opacity.glsl`. Call following [update].
+  /// in `coat_opacity.glsl`. This convention uses the default 16 layers.
+  /// Use [sampling] for a custom layer count. Call following [update].
   void bindTo(PreprocessedMaterial material) {
-    if (!_ready) {
-      throw StateError('Update the coat opacity map before binding.');
+    if (depthLayers != 16) {
+      throw StateError('The conventional coat material expects 16 layers.');
     }
+    final (texture, transform) = sampling;
     material.parameters
-      ..setTexture('coat_opacity_map', _textures[_slot]!, sampler: _sampler)
-      ..setMat4('coat_world_to_atlas', _worldToAtlas);
+      ..setTexture('coat_opacity_map', texture, sampler: _sampler)
+      ..setMat4('coat_world_to_atlas', transform);
+  }
+
+  /// The current texture and world-to-atlas transform, for render passes.
+  (gpu.Texture, Matrix4) get sampling {
+    if (!_ready) {
+      throw StateError('Update the coat opacity map before sampling.');
+    }
+    return (_textures[_slot]!, Matrix4.copy(_worldToAtlas));
   }
 
   void _rasterize(
@@ -202,7 +240,7 @@ final class CoatOpacityMap {
               math
                   .max(
                     math.max(dx.abs(), dy.abs()) * resolution,
-                    dz.abs() * _layers,
+                    dz.abs() * depthLayers,
                   )
                   .ceil(),
             )
@@ -223,8 +261,8 @@ final class CoatOpacityMap {
   }
 
   void _deposit(double x, double y, double z, double extinction) {
-    final layer = (z * _layers).floor();
-    if (layer < 0 || layer >= _layers) return;
+    final layer = (z * depthLayers).floor();
+    if (layer < 0 || layer >= depthLayers) return;
     final x0 = x.floor(), y0 = y.floor();
     final fx = x - x0, fy = y - y0;
     for (var dy = 0; dy < 2; dy++) {

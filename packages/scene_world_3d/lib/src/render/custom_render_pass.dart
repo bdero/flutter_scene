@@ -686,6 +686,9 @@ class RenderPassContext {
   gpu.Texture? get sceneDepthLinear =>
       _context.blackboard.get<gpu.Texture>(kLinearDepthBlackboardKey);
 
+  /// Layer mask of the active view, for passes that draw their own geometry.
+  int get viewLayerMask => _viewLayerMask;
+
   /// The screen-space object velocity buffer produced when
   /// [RenderInput.velocity] (or TAA with object motion) ran this frame.
   /// Channels: RG dynamic object UV delta (`current_uv - prev_uv`), B mask
@@ -1004,12 +1007,29 @@ class RenderPassContext {
     required ByteData uniformData,
     required gpu.Texture sceneDepth,
     required MaterialBlendState blendState,
+    String uniformBlock = 'CoatVisibilityInfo',
+    gpu.Texture? secondaryTarget,
+    Map<String, gpu.Texture> textures = const {},
+    Map<String, gpu.SamplerOptions> samplers = const {},
+    gpu.BufferView? instances,
+    int instanceCount = 1,
+    bool clear = true,
   }) {
+    gpu.ColorAttachment attachment(gpu.Texture texture) => gpu.ColorAttachment(
+      texture: texture,
+      loadAction: clear ? gpu.LoadAction.clear : gpu.LoadAction.load,
+      clearValue: Vector4.zero(),
+    );
     final command = _context.beginCommandBuffer();
     final pass = command.createRenderPass(
-      gpu.RenderTarget.singleColor(
-        gpu.ColorAttachment(texture: target, clearValue: Vector4.zero()),
-      ),
+      secondaryTarget == null
+          ? gpu.RenderTarget.singleColor(attachment(target))
+          : gpu.RenderTarget(
+              colorAttachments: [
+                attachment(target),
+                attachment(secondaryTarget),
+              ],
+            ),
     );
     final info = _context.transientsBuffer.emplace(uniformData);
     pass
@@ -1019,20 +1039,29 @@ class RenderPassContext {
       ..setPrimitiveType(gpu.PrimitiveType.triangle)
       ..setCullMode(gpu.CullMode.none)
       ..setDepthWriteEnable(false)
-      ..setColorBlendEnable(true)
-      ..bindUniform(vertexShader.cachedUniformSlot('CoatVisibilityInfo'), info)
-      ..bindUniform(
-        fragmentShader.cachedUniformSlot('CoatVisibilityInfo'),
-        info,
-      )
+      ..bindUniform(vertexShader.cachedUniformSlot(uniformBlock), info)
+      ..bindUniform(fragmentShader.cachedUniformSlot(uniformBlock), info)
       ..bindTexture(
         fragmentShader.cachedUniformSlot('scene_depth'),
         sceneDepth,
         sampler: gpu.SamplerOptions(),
       );
-    applyMaterialBlendState(pass, blendState);
+    for (final entry in textures.entries) {
+      pass.bindTexture(
+        fragmentShader.cachedUniformSlot(entry.key),
+        entry.value,
+        sampler: samplers[entry.key] ?? _linearClamp,
+      );
+    }
+    for (var i = 0; i < (secondaryTarget == null ? 1 : 2); i++) {
+      pass.setColorBlendEnable(true, colorAttachmentIndex: i);
+      applyMaterialBlendState(pass, blendState, colorAttachmentIndex: i);
+    }
     bindVertexBufferCompat(pass, triangles, vertexCount);
-    drawCompat(pass, vertexCount);
+    if (instances != null) {
+      pass.bindVertexBuffer(instances, slot: 1);
+    }
+    drawCompat(pass, vertexCount, instanceCount: instanceCount);
     _context.finishCommandBuffer(command);
   }
 

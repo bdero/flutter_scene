@@ -235,6 +235,18 @@
     "type": "fragment",
     "file": "shaders/short_fur_composite.frag"
   },
+  "StrandVisibilityVertex": {
+    "type": "vertex",
+    "file": "shaders/strand_visibility.vert"
+  },
+  "StrandVisibilityFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility.frag"
+  },
+  "StrandVisibilityResolveFragment": {
+    "type": "fragment",
+    "file": "shaders/strand_visibility_resolve.frag"
+  },
   "ResolveFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_resolve.frag"

@@ -1717,6 +1717,44 @@ Choose tight world bounds around the intended receivers and update on pose
 and light changes. The single-light pass uses the same opacity model for all
 included strand nodes. Offline baked depth remains a lower-cost option.
 
+### Short-fur strand visibility
+
+`StrandVisibilityPass` draws rigid, sampled grooms into a two-target HDR
+visibility buffer. Put overlapping grooms in the same pass so they share the
+same coverage resolve. The pass reads opaque depth, accumulates optical
+thickness and depth-weighted lit pigment, and composites before the scene's
+post-processing. This keeps fractional strand coverage across overlaps
+without sorting the draw. Color ordering is an approximation.
+
+```dart
+final groom = StrandVisibilityGroom(
+  anchor: head,
+  offsets: offsets,
+  positions: points,
+  radii: radii,
+  pigment: linearRgb,
+  normals: scalpNormals,
+);
+final fur = StrandVisibilityPass(grooms: [groom])
+  ..lightDirection = Vector3(-0.4, 0.6, 0.7)
+  ..shadowBias = 0.006
+  ..shadowSoftness = 1.5;
+scene.addRenderPass(fur);
+```
+
+The directional key samples a layered coat opacity atlas with a spatial
+transmittance filter. `shadowBias` is in world units. `shadowSoftness` is in
+shadow texels, and `shadowStrength` scales optical depth. Set strength to
+zero for a visibility-only comparison. Use the same light direction as the
+character's opaque material. The atlas refits when the grooms move and does
+not need an update during a camera orbit. Cap visibility resolution and curve
+counts according to the target device.
+
+The current path follows the anchor transform, uses one directional key,
+and shadows the fibers. Its depth test reads opaque geometry. It does not
+write hair depth or velocity for downstream depth-of-field or temporal
+passes, and it does not cast shadows onto other meshes.
+
 ### Motion and coverage
 
 Native strand ribbons use a dedicated velocity vertex stage with the current

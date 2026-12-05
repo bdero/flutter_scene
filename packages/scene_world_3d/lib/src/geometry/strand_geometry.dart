@@ -284,6 +284,23 @@ class _SkinnedStrands extends SkinnedGeometry
 
 /// A distributed subset of the authored curves for coarse coat shadows.
 final class StrandOpacitySamples {
+  /// Samples already-validated rigid centerlines for an opacity atlas.
+  static StrandOpacitySamples sampleRigid(
+    Uint32List offsets,
+    Float32List positions,
+    Float32List radii, {
+    required StrandRadiusSpace radiusSpace,
+    required int limit,
+  }) => StrandOpacitySamples._(
+    offsets,
+    positions,
+    radii,
+    radiusSpace,
+    null,
+    null,
+    limit,
+  );
+
   StrandOpacitySamples._(
     Uint32List sourceOffsets,
     Float32List sourcePositions,

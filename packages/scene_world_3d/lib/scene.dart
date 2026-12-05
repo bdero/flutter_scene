@@ -270,6 +270,8 @@ export 'src/render/render_graph.dart' show RenderTargetFormat;
 export 'src/render/frame_transients.dart' show TransientWriter;
 export 'src/render/short_fur_pass.dart' show FurSegment, ShortFurPass;
 export 'src/render/coat_opacity_map.dart' show CoatOpacityMap;
+export 'src/render/strand_visibility_pass.dart'
+    show StrandVisibilityGroom, StrandVisibilityPass;
 export 'src/render/shadow_pass.dart' show SpotShadowInfo;
 export 'src/render/draw_recorder.dart'
     show BatchBreakReason, DrawPhase, DrawSkipReason;
