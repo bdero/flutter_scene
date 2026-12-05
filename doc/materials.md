@@ -1770,6 +1770,18 @@ atlas, reduces fill in dense regions, and returns some of the incident light
 as pigment-dependent scatter. It uses the key-aligned atlas and needs no
 additional density pass. Both lighting controls are opt-in.
 
+Assign a `StrandFiberMaterial` to `StrandVisibilityPass.fiberMaterial` to
+use the cylinder model for direct light. Override it for individual
+`StrandVisibilityGroom` groups to tune velvet underfur and glossy guard hairs
+independently. The same reflection, transmission and internal-reflection
+lobes are used by physical .fmat ribbons with `fiber_use_cylinder` enabled.
+Set the corresponding `fiber_roughness`, `fiber_radial_roughness`,
+`fiber_cuticle_tilt`, `fiber_ior`, `fiber_transmission` and
+`fiber_medulla_scatter` values on the ribbon material to match its profile.
+The two render paths retain their existing environment and coat visibility
+sampling. Weighted short fur also keeps a broad undercoat term based on the
+surface normal, so the tip highlights do not have to carry the coat's volume.
+
 For a pose-dependent coat, provide an alternate, same-topology
 `wetPositions` stream and optional per-point `wetMask` when constructing
 the groom. Drive `StrandVisibilityPass.wetness` between 0 and 1. The pass

@@ -2,11 +2,7 @@
 // geometry, pigment, and coat transmittance. This model shades each fiber with
 // its world-space tangent and the renderer's direct lights and environment.
 
-vec3 StrandUnit(vec3 direction, vec3 fallback) {
-  float squared_length = dot(direction, direction);
-  return squared_length > 0.00001
-      ? direction * inversesqrt(squared_length) : fallback;
-}
+#include <fiber_scattering.glsl>
 
 bool FiberLightingEnabled(MaterialInputs material) {
   vec3 tangent = GetWorldTangent().xyz;
@@ -17,72 +13,21 @@ vec3 FiberAxis() {
   return StrandUnit(GetWorldTangent().xyz, vec3(0.0, 1.0, 0.0));
 }
 
-vec3 FiberRadial(vec3 axis, vec3 view) {
-  vec3 guide = abs(axis.y) < 0.9 ? vec3(0.0, 1.0, 0.0)
-                                : vec3(1.0, 0.0, 0.0);
-  return StrandUnit(view - axis * dot(view, axis), normalize(cross(axis, guide)));
-}
-
-// This is a two-lobe cylinder approximation. Surface reflections pick up
-// the source color. Transmission is filtered by the authored fiber pigment.
-vec3 FiberTint(vec3 pigment) {
-  return pow(clamp(pigment, vec3(0.0), vec3(1.0)), vec3(0.55));
-}
-
-// These are circular-cylinder lobes with normalized azimuthal distributions.
-// A cosine distribution broadens reflection and internal reflection smoothly
-// as radial roughness increases, without singularities at grazing angles.
-float FiberAzimuth(float cosine, float concentration) {
-  return (1.0 + concentration * cosine) * (0.5 / 3.14159265);
-}
-
-float FiberLongitudinal(float angle, float shift, float width) {
-  float x = (angle - shift) / width;
-  return exp(-0.5 * x * x) * (0.39894228 / width);
-}
-
-// Approximate absorption from eumelanin and pheomelanin concentrations.
-vec3 FiberMelaninAbsorption(float concentration, float redness) {
-  float pigment = -log(max(1.0 - clamp(concentration, 0.0, 1.0), 0.0001));
-  vec3 eumelanin = vec3(0.506, 0.841, 1.653);
-  vec3 pheomelanin = vec3(0.343, 0.733, 1.924);
-  return pigment * mix(eumelanin, pheomelanin, clamp(redness, 0.0, 1.0));
-}
-
 vec3 FiberAbsorption(MaterialInputs material) {
   if (all(greaterThanEqual(material.fiber_absorption, vec3(0.0)))) {
     return material.fiber_absorption;
   }
-  return -log(clamp(material.base_color.rgb, vec3(0.001), vec3(1.0))) * 0.58;
+  return FiberPigmentAbsorption(material.base_color.rgb);
 }
 
 LightTerms CylinderFiberLight(MaterialInputs material, LightContext light) {
   vec3 axis = FiberAxis();
-  float cos_angle = clamp(dot(axis, light.light_vector), -1.0, 1.0);
-  float angle = asin(cos_angle) + asin(clamp(dot(axis, light.view), -1.0, 1.0));
-  float azimuth = dot(FiberRadial(axis, light.view),
-                      FiberRadial(axis, light.light_vector));
-  float longitudinal = clamp(material.fiber_roughness, 0.08, 0.95);
-  float radial = clamp(material.fiber_radial_roughness, 0.04, 1.0);
-  float cuticle = clamp(material.fiber_cuticle_tilt, -0.3, 0.3);
-  float ior = clamp(material.fiber_ior, 1.01, 2.5);
-  float f0 = (ior - 1.0) / (ior + 1.0);
-  f0 *= f0;
-  float grazing = 1.0 - sqrt(max(1.0 - cos_angle * cos_angle, 0.0));
-  float fresnel = f0 + (1.0 - f0) * pow(grazing, 5.0);
-  float passage = (1.0 - fresnel) * (1.0 - fresnel) *
-                  clamp(material.fiber_transmission, 0.0, 1.0);
   vec3 attenuation = exp(-2.0 * FiberAbsorption(material));
-  float reflection = FiberLongitudinal(angle, -2.0 * cuticle, longitudinal) *
-                     FiberAzimuth(azimuth, 1.0 - radial);
-  float transmission = FiberLongitudinal(angle, cuticle, longitudinal * 0.75) *
-                       FiberAzimuth(-azimuth, 1.0 - radial * 0.7);
-  float medulla = clamp(material.fiber_medulla_scatter, 0.0, 1.0);
-  float core_scatter = FiberLongitudinal(angle, 0.0, longitudinal * 2.0) *
-                       FiberAzimuth(-azimuth, 0.16);
-  transmission = mix(transmission, core_scatter, medulla);
-  float internal = FiberLongitudinal(angle, 4.0 * cuticle, longitudinal * 1.5) *
-                   FiberAzimuth(azimuth, (1.0 - radial) * 0.75);
+  vec3 lobes = EvaluateCylinderFiber(
+      axis, light.view, light.light_vector, attenuation,
+      material.fiber_roughness, material.fiber_radial_roughness,
+      material.fiber_cuticle_tilt, material.fiber_ior,
+      material.fiber_transmission, material.fiber_medulla_scatter);
 
   // The face gate in surface lighting is inappropriate for transmission
   // through a fiber. Keep the opaque shadow and light falloff instead.
@@ -92,11 +37,10 @@ LightTerms CylinderFiberLight(MaterialInputs material, LightContext light) {
   float depth = light.type < 0.5 ? max(material.fiber_coat_depth, 0.0) : 0.0;
   float visibility = exp(-depth);
   float spread = (1.0 - visibility) * exp(-0.24 * depth);
-  float across = sqrt(max(1.0 - cos_angle * cos_angle, 0.0));
+  float along_light = dot(axis, light.light_vector);
+  float across = sqrt(max(1.0 - along_light * along_light, 0.0));
   LightTerms terms;
-  terms.specular = irradiance * across * visibility *
-      (vec3(fresnel * reflection) + passage * attenuation *
-       (transmission + fresnel * attenuation * internal)) + light.area_specular;
+  terms.specular = irradiance * visibility * lobes + light.area_specular;
   terms.diffuse = irradiance * across * spread *
       clamp(material.fiber_coat_scatter, 0.0, 1.0) * attenuation * 0.22 +
       light.area_diffuse;

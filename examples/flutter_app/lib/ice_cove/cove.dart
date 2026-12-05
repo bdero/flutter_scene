@@ -55,14 +55,31 @@ class Cove {
     present(0);
   }
 
+  static const _sealFiber = StrandFiberMaterial(
+    longitudinalRoughness: .61,
+    radialRoughness: .64,
+    transmission: .69,
+    medullaScatter: .24,
+  );
+
+  static const _penguinFiber = StrandFiberMaterial(
+    longitudinalRoughness: .66,
+    radialRoughness: .73,
+    transmission: .58,
+    medullaScatter: .35,
+  );
+
   static Future<Cove> load() async {
     await Scene.initializeStaticResources();
     final sealFur = await loadFmatMaterial('assets/fur_strands.fmat');
     sealFur.parameters
       ..setFloat('use_vertex_pigment', 1)
-      ..setFloat('fiber_roughness', .61)
-      ..setFloat('fiber_transmission', .69)
-      ..setFloat('medulla_scatter', .24);
+      ..setFloat('fiber_roughness', _sealFiber.longitudinalRoughness)
+      ..setFloat('fiber_radial_roughness', _sealFiber.radialRoughness)
+      ..setFloat('fiber_transmission', _sealFiber.transmission)
+      ..setFloat('fiber_ior', _sealFiber.indexOfRefraction)
+      ..setFloat('fiber_cuticle_tilt', _sealFiber.cuticleTilt)
+      ..setFloat('medulla_scatter', _sealFiber.medullaScatter);
     final studio = await EnvironmentMap.fromEquirectImageAsset(
       assetPath: 'assets/fur_strands/studio.exr',
     );
@@ -297,7 +314,9 @@ class Cove {
       ..setFloat('cylinder_fibers', cylinderFibers ? 1 : 0)
       ..setFloat('stochastic_strands', stochasticCoverage ? 1 : 0);
     final key = scene.directionalLight;
+    final useCylinder = fiberShading && cylinderFibers;
     _pip.coat
+      ..fiberMaterial = useCylinder ? _penguinFiber : null
       ..lightDirection = -(key?.direction ?? -coatKeyAxis)
       ..keyIntensity = (key?.intensity ?? 0) * .43
       ..keyColor = key?.color ?? Vector3.all(1)
@@ -306,6 +325,7 @@ class Cove {
       ..ambientIntensity = scene.environmentIntensity * .42
       ..shadowStrength = coatLighting && key != null ? 1.65 : 0;
     _seal.coat
+      ..fiberMaterial = useCylinder ? _sealFiber : null
       ..lightDirection = -(key?.direction ?? -coatKeyAxis)
       ..keyIntensity = (key?.intensity ?? 0) * .38
       ..keyColor = key?.color ?? Vector3.all(1)

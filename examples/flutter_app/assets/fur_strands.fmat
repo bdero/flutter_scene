@@ -22,6 +22,9 @@ material {
     { type: float, name: coverage_scale, default: 1.0 },
     { type: float, name: cylinder_fibers, default: 0.0 },
     { type: float, name: fiber_roughness, default: 0.48 },
+    { type: float, name: fiber_radial_roughness, default: 0.64 },
+    { type: float, name: fiber_ior, default: 1.55 },
+    { type: float, name: fiber_cuticle_tilt, default: 0.07 },
     { type: float, name: fiber_transmission, default: 0.6 },
   ],
   attributes: [
@@ -93,7 +96,9 @@ fragment {
     material.fiber_transmission = material_params.fiber_transmission;
     material.fiber_cross_section = width;
     material.fiber_use_cylinder = material_params.cylinder_fibers > 0.5;
-    material.fiber_radial_roughness = 0.64;
+    material.fiber_radial_roughness = material_params.fiber_radial_roughness;
+    material.fiber_ior = material_params.fiber_ior;
+    material.fiber_cuticle_tilt = material_params.fiber_cuticle_tilt;
     material.fiber_coat_depth = depth.x * amount;
     material.fiber_coat_scatter = 0.50;
     material.fiber_medulla_scatter = material_params.medulla_scatter;

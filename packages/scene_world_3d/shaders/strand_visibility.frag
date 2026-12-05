@@ -1,6 +1,7 @@
 #include <strand_visibility_info.glsl>
 #include <coat_opacity.glsl>
 #include <diffuse_sh.glsl>
+#include <fiber_scattering.glsl>
 
 uniform sampler2D scene_depth;
 uniform sampler2D coat_opacity;
@@ -63,11 +64,6 @@ void main() {
   vec3 n = strand_normal * inversesqrt(max(dot(strand_normal, strand_normal), 1e-9));
   vec3 l = groom.light_key.xyz;
   vec3 v = normalize(eye_delta);
-  float tl = dot(t, l);
-  float key = mix(sqrt(max(1.0 - tl * tl, 0.0)), max(dot(n, l), 0.0), .46);
-  vec3 h = normalize(l + v + vec3(0.0, 0.00001, 0.0));
-  float th = dot(t, h);
-  float sheen = pow(max(1.0 - th * th, 0.0), mix(9.0, 27.0, moisture)) * max(dot(n, l) + .25, 0.0);
   float transmitted = FilteredCoatTransmittance(
       coat_opacity, groom.world_to_atlas, world_position, l,
       vec4(groom.resolution_population_layers.w, groom.fill_shadow_filter_bias.yzw));
@@ -76,7 +72,7 @@ void main() {
   vec3 wet_pigment = pigment * mix(vec3(1.0), vec3(.54, .62, .68), moisture);
   vec3 fill = StrandEnvironment(dot(n, n) > 0.25 ? n : v);
   vec3 key_light = groom.key_color_scattering.rgb * groom.light_key.w;
-  vec3 direct = key_light * key * transmitted;
+
   vec3 indirect = key_light * scattered;
   float scattering_strength = groom.key_color_scattering.w;
   if (scattering_strength > 0.0) {
@@ -91,8 +87,34 @@ void main() {
     indirect = mix(indirect, vec3(0.0), interaction) + incident * bounces;
     fill *= 1.0 - 0.65 * interaction;
   }
-  vec3 lit = wet_pigment * (fill + direct + indirect);
-  lit += vec3(.88, .95, 1.0) * mix(.034, .16, moisture) * sheen * transmitted * key_light;
+  float incidence = dot(n, l);
+  float facing = max(incidence, 0.0);
+  vec3 coat_light = key_light * transmitted;
+  vec3 lit = wet_pigment * (fill + indirect);
+  if (groom.fiber_options.z > 0.5) {
+    vec4 fiber = groom.fiber_parameters;
+    vec3 attenuation = exp(-2.0 * FiberPigmentAbsorption(wet_pigment));
+    vec3 lobes = EvaluateCylinderFiber(
+        t, v, l, attenuation,
+        mix(fiber.x, fiber.x * 0.55, moisture),
+        mix(fiber.y, fiber.y * 0.60, moisture),
+        fiber.z, fiber.w, groom.fiber_options.x,
+        groom.fiber_options.y * (1.0 - moisture));
+    // Estimate the broad undercoat return with a tangent-plane average of
+    // the projected fiber area. The resolved tip still uses its own axis.
+    float coat_across = sqrt(0.5 + 0.5 * incidence * incidence);
+    float coat_key = mix(coat_across, facing, .46);
+    lit += coat_light * (wet_pigment * coat_key + lobes);
+  } else {
+    float tl = dot(t, l);
+    float key = mix(sqrt(max(1.0 - tl * tl, 0.0)), facing, .46);
+    vec3 h = normalize(l + v + vec3(0.0, 0.00001, 0.0));
+    float th = dot(t, h);
+    float sheen = pow(max(1.0 - th * th, 0.0), mix(9.0, 27.0, moisture)) *
+        max(incidence + .25, 0.0);
+    lit += coat_light *
+        (wet_pigment * key + vec3(.88, .95, 1.0) * mix(.034, .16, moisture) * sheen);
+  }
 
   // Favor the front of the coat while keeping overlap order independent.
   float relative_depth = max(0.0, z - groom.forward_depth.w);

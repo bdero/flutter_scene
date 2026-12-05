@@ -8,6 +8,7 @@ import '../geometry/strand_geometry.dart';
 import '../geometry/vertex_layout.dart';
 import '../material/blend_state.dart';
 import '../material/preprocessed_material.dart';
+import '../material/strand_fiber_material.dart';
 import '../node.dart';
 import '../shaders.dart';
 import 'coat_opacity_map.dart';
@@ -21,6 +22,7 @@ import 'viewport_camera.dart';
 final class StrandVisibilityGroom {
   StrandVisibilityGroom({
     required this.anchor,
+    this.fiberMaterial,
     required Uint32List offsets,
     required Float32List positions,
     required Float32List radii,
@@ -144,6 +146,9 @@ final class StrandVisibilityGroom {
   /// Supplies the groom's world transform and visibility. It can be a
   /// meshless child of the character.
   final Node anchor;
+
+  /// Overrides the pass's fiber material for this groom group.
+  final StrandFiberMaterial? fiberMaterial;
   late final Aabb3 _bounds;
   late final double _population;
   late final StrandOpacitySamples _shadowSamples;
@@ -249,6 +254,11 @@ final class StrandVisibilityPass extends CustomRenderPass {
   }
 
   double _multipleScatteringStrength = 0;
+
+  /// Uses the cylinder scattering model shared with physical .fmat ribbons.
+  ///
+  /// With no material here or on the groom, the pass uses its original sheen.
+  StrandFiberMaterial? fiberMaterial;
 
   /// Extinction multiplier. Zero allows a visibility-only comparison.
   double shadowStrength = 1;
@@ -536,7 +546,8 @@ final class StrandVisibilityPass extends CustomRenderPass {
       final previousProjection = temporal?.previousViewProjection;
       temporal?.currentModels[groom.anchor] = pose.model;
       final canWet = groom._wetShadowSamples != null;
-      final data = Float32List(132)
+      final fiber = groom.fiberMaterial ?? fiberMaterial;
+      final data = Float32List(140)
         ..setRange(0, 16, (clip * pose.model).storage)
         ..setRange(16, 32, pose.model.storage)
         ..setRange(32, 48, worldToAtlas.storage)
@@ -573,6 +584,16 @@ final class StrandVisibilityPass extends CustomRenderPass {
         ..[126] = environment == null ? 0 : 1
         ..setRange(128, 131, keyColor.storage)
         ..[131] = multipleScatteringStrength;
+      if (fiber != null) {
+        data
+          ..[132] = fiber.longitudinalRoughness
+          ..[133] = fiber.radialRoughness
+          ..[134] = fiber.cuticleTilt
+          ..[135] = fiber.indexOfRefraction
+          ..[136] = fiber.transmission
+          ..[137] = fiber.medullaScatter
+          ..[138] = 1;
+      }
       context.drawTransientTriangles(
         target: color,
         secondaryTarget: optical,

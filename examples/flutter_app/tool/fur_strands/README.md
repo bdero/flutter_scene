@@ -254,3 +254,34 @@ The new Metal path captures the cool shadow gradient on the right cheek.
 Cycles blends the individual fibers more softly. Their lighting models
 evaluate the same source rig differently, including how light travels
 between strands and how much it spreads along a fiber.
+
+
+## Shared cylinder fiber shading on Metal
+
+![Matched slow turns of Nori with the original weighted-strand sheen and shared cylinder fiber shading](nori-shared-fiber-metal-turn.webp)
+
+`scene_world_3d` uses the same direct-light reflection, transmission and internal
+reflection lobes in weighted strand visibility and the physical .fmat cylinder
+mode. `StrandFiberMaterial` sets the profile on a weighted pass or an individual
+groom. The renderer retains the previous shading as the default for a pass with
+no fiber material. Both cove modes use the same Nori profile.
+
+The turn compares the two weighted-material paths with the same 98,313 curves,
+camera, directional key, environment, coat scattering, and 960 × 960 MSAA
+targets. The shared lobes change the highlights as the cheek turns. Averaging the broad
+undercoat response over the root tangent plane keeps the coat full and avoids
+the dark, stubbly result of shading the weighted pass with the cylinder lobes
+alone.
+
+| GPU active time per scene render | Median | 95th percentile |
+| --- | ---: | ---: |
+| Previous weighted strand shading | 9.27 ms | 9.96 ms |
+| Shared cylinder fiber shading | 9.92 ms | 10.62 ms |
+
+The median difference is 0.65 ms (+7.1%) on an Apple M1 Pro. Each path
+has 48 warmed frames at 24 matched camera angles, interleaved in opposite
+orders. The macOS debug capture uses Metal command-buffer start/end timestamps
+after completion. GPU active time is the union of the 12 command-buffer
+execution intervals submitted by each `Scene.render`. Screenshot compositing,
+readback, CPU submission time, and application presentation are outside this
+measurement. [Per-frame samples](nori-shared-fiber-metal-timing.csv).
