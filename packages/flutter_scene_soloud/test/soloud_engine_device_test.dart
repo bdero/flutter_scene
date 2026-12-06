@@ -769,7 +769,7 @@ void main() {
 
     test('silence and a paused bus read zeros', () async {
       final sfx = engine.createBus('paused');
-      final analyzer = sfx.createAnalyzer();
+      final analyzer = sfx.createAnalyzer(release: Duration.zero);
       await Future<void>.delayed(const Duration(milliseconds: 300));
       // A playing bus with nothing in it.
       expect(analyzer.peak, 0);
@@ -793,7 +793,7 @@ void main() {
 
     test('a low-pass on a bus takes the tone out of its data', () async {
       final sfx = engine.createBus('filteredData');
-      final analyzer = sfx.createAnalyzer(fft: false);
+      final analyzer = sfx.createAnalyzer(fft: false, release: Duration.zero);
       final clip = await loadTone('filteredData');
       final voice = engine.playMusic(clip, bus: sfx);
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -828,7 +828,7 @@ void main() {
     test('an analyzer comes back with the engine', () async {
       final clip = await loadTone('remount');
       final sfx = engine.createBus('remount');
-      final analyzer = sfx.createAnalyzer();
+      final analyzer = sfx.createAnalyzer(release: Duration.zero);
       root.remove(holder);
       expect(analyzer.peak, 0);
       root.add(holder);
@@ -872,7 +872,7 @@ void main() {
       () async {
         final sfx = engine.createBus('raw') as SoloudAudioBus;
         final clip = await loadTone('raw');
-        final analyzer = sfx.createAnalyzer();
+        final analyzer = sfx.createAnalyzer(release: Duration.zero);
         var voice = engine.playMusic(clip, bus: sfx);
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(analyzer.fft.reduce(math.max), greaterThan(0.9));
