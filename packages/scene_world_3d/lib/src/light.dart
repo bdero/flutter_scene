@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
@@ -1481,6 +1480,9 @@ DirectionalShadowState directionalShadowStateOf(DirectionalLight? light) {
 /// Bundles the image-based-lighting [EnvironmentMap] (and the scene's
 /// `environmentIntensity` multiplier) with the analytic lights and shadow
 /// resources, so material code has everything it needs in one place.
+///
+/// One [Lighting] describes one view of one frame; build a new one after
+/// changing its lights.
 /// {@category Lighting and environment}
 class Lighting {
   Lighting({
@@ -1796,15 +1798,4 @@ class Lighting {
   /// [Material.supportsTextGlyphs]). Set only around those calls.
   @internal
   bool drawsTextGlyphs = false;
-
-  /// Cached frame-constant `FragInfo` templates built lazily by
-  /// `EngineLightingUniforms.packInto` (with and without the primary
-  /// directional light). Assumes referenced light and field objects are not
-  /// mutated while this [Lighting] instance is reused within a pass.
-  @internal
-  Float32List? fragInfoTemplateWithSun;
-
-  /// See [fragInfoTemplateWithSun].
-  @internal
-  Float32List? fragInfoTemplateNoSun;
 }

@@ -25,7 +25,7 @@ void main() {
   });
 
   test(
-    'caches sun/no-sun templates and patches per-draw fields over dirty scratch',
+    'packs sun and no-sun draws and patches per-draw fields over dirty scratch',
     () {
       final envPlain = EnvironmentMap.empty();
       final envBox = EnvironmentMap.empty()
@@ -57,9 +57,6 @@ void main() {
         modelScaleY: 3.0,
         modelScaleZ: 4.0,
       );
-      final sunTemplate = lighting.fragInfoTemplateWithSun;
-      expect(sunTemplate, isNotNull);
-      expect(lighting.fragInfoTemplateNoSun, isNull);
       expect(scratch[EngineLightingUniforms.fadeIndex], 1.0);
       expect(scratch[48], closeTo(3.0, 1e-6)); // sun color.r * intensity
       expect(scratch[36], 1.0); // parallax center.x
@@ -81,25 +78,20 @@ void main() {
         modelScaleY: 1.0,
         modelScaleZ: 1.0,
       );
-      final noSunTemplate = lighting.fragInfoTemplateNoSun;
-      expect(noSunTemplate, isNotNull);
-      expect(identical(lighting.fragInfoTemplateWithSun, sunTemplate), isTrue);
       for (var i = 36; i <= 51; i++) {
         expect(scratch[i], 0.0, reason: 'slot $i must be zeroed');
       }
       expect(scratch[168], 1.0);
 
-      // Mid-pass transmissionFilterBandCount updates without invalidating templates.
+      // A mid-pass transmissionFilterBandCount change reaches the next pack.
       lighting.transmissionFilterBandCount = 5;
       EngineLightingUniforms.packInto(scratch, lighting, envPlain);
       expect(scratch[33], 5.0);
-      expect(identical(lighting.fragInfoTemplateWithSun, sunTemplate), isTrue);
-      expect(identical(lighting.fragInfoTemplateNoSun, noSunTemplate), isTrue);
     },
     skip: gpuSkip,
   );
 
-  test('multi-view Lighting instances keep independent templates', () {
+  test('interleaved Lighting instances pack their own views', () {
     final env = EnvironmentMap.empty();
     final view0 = Lighting(
       environmentMap: env,
@@ -116,17 +108,13 @@ void main() {
     final scratch = Float32List(EngineLightingUniforms.fragInfoFloatCount);
 
     EngineLightingUniforms.packInto(scratch, view0, env);
-    final t0 = view0.fragInfoTemplateNoSun;
     expect(scratch[18], 1.5);
 
     EngineLightingUniforms.packInto(scratch, view1, env);
-    final t1 = view1.fragInfoTemplateNoSun;
     expect(scratch[18], 2.5);
 
     EngineLightingUniforms.packInto(scratch, view0, env);
     expect(scratch[18], 1.5);
-    expect(identical(view0.fragInfoTemplateNoSun, t0), isTrue);
-    expect(identical(view1.fragInfoTemplateNoSun, t1), isTrue);
   }, skip: gpuSkip);
 
   test(

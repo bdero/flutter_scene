@@ -76,9 +76,25 @@ class EngineLightingUniforms {
     final scene = lighting.directionalLight;
     final includeSun =
         scene != null && (scene.channelMask & nodeChannelMask) != 0;
-    final template = includeSun
-        ? (lighting.fragInfoTemplateWithSun ??= _buildTemplate(lighting, scene))
-        : (lighting.fragInfoTemplateNoSun ??= _buildTemplate(lighting, null));
+    if (!identical(lighting, _templateLighting)) {
+      _templateLighting = lighting;
+      _sunTemplateBuilt = false;
+      _noSunTemplateBuilt = false;
+    }
+    final Float32List template;
+    if (includeSun) {
+      if (!_sunTemplateBuilt) {
+        _fillTemplate(_sunTemplate, lighting, scene);
+        _sunTemplateBuilt = true;
+      }
+      template = _sunTemplate;
+    } else {
+      if (!_noSunTemplateBuilt) {
+        _fillTemplate(_noSunTemplate, lighting, null);
+        _noSunTemplateBuilt = true;
+      }
+      template = _noSunTemplate;
+    }
     fragInfo.setAll(0, template);
 
     // Volatile mid-pass scene-color gates (mutated in ScenePass between
@@ -115,13 +131,30 @@ class EngineLightingUniforms {
     fragInfo[170] = modelScaleZ;
   }
 
-  /// Builds the pre-zeroed frame/view-constant `FragInfo` template for
-  /// [lighting] and optional primary directional [light].
-  static Float32List _buildTemplate(
+  // The `FragInfo` templates of the last [Lighting] packed, with and without
+  // its directional light, built on first use. Single entry, like the bind
+  // memos: interleaved Lightings rebuild it, which is slower but correct.
+  // TODO(per-view-uniforms): bind the view-constant part of `FragInfo` once
+  // per pass as its own block, as `FogInfo` and `ViewInfo` are, which
+  // retires these templates and most of the per-draw upload.
+  static Lighting? _templateLighting;
+  static final Float32List _sunTemplate = Float32List(fragInfoFloatCount);
+  static final Float32List _noSunTemplate = Float32List(fragInfoFloatCount);
+  static bool _sunTemplateBuilt = false;
+  static bool _noSunTemplateBuilt = false;
+
+  /// Fills [fragInfo] with the view-constant `FragInfo` fields of [lighting]
+  /// and its directional [light], zero elsewhere.
+  ///
+  /// Everything written here must stay constant for one [Lighting], since
+  /// the result is reused for every draw packed with it. State that changes
+  /// between draws belongs in [packInto].
+  static void _fillTemplate(
+    Float32List fragInfo,
     Lighting lighting,
     DirectionalLight? light,
   ) {
-    final fragInfo = Float32List(fragInfoFloatCount);
+    fragInfo.fillRange(0, fragInfoFloatCount, 0.0);
     // Default to fully drawn; a material with an active LOD cross-fade
     // overwrites this. Without it the zero-initialized slot would discard
     // every fragment.
@@ -361,7 +394,6 @@ class EngineLightingUniforms {
     }
     // transmission_info [32..35] is mutated mid-pass and patched per draw in
     // packInto; left zero in the template.
-    return fragInfo;
   }
 
   /// Binds the `ViewInfo` block `material_varyings.glsl` declares for
