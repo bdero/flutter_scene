@@ -30,13 +30,14 @@ import 'package:scene_core/src/base/foundation.dart';
 /// goes up with each new window, so a frame can tell whether the data
 /// changed since the one it last drew.
 ///
-/// The levels follow the sound window by window, which flickers when drawn.
-/// With an [attack] and a [release] the analyzer smooths them over time, so
-/// no code runs per frame for it:
+/// The levels rise at once and fall over a 100 ms [release] by default, so
+/// they jump with a beat and sink back instead of flickering, with no code
+/// per frame. An [attack] slows the rise too, and a zero [release] reads the
+/// raw windows:
 ///
 /// ```dart
 /// final analyzer = bus.createAnalyzer(
-///   release: const Duration(milliseconds: 150), // rises at once, falls slowly
+///   release: const Duration(milliseconds: 300), // a slower fall
 /// );
 /// ```
 ///
@@ -79,7 +80,7 @@ class AudioAnalyzer {
   double _peak = 0;
   double _rms = 0;
   Duration _attack = Duration.zero;
-  Duration _release = Duration.zero;
+  Duration _release = const Duration(milliseconds: 100);
   int _revision = 0;
   bool _silent = true;
   bool _disposed = false;
@@ -142,11 +143,9 @@ class AudioAnalyzer {
   }
 
   /// How long [peak], [rms] and the [fft] bins take to fall toward a quieter
-  /// window, as for [attack]. [Duration.zero], the default, follows a fall
-  /// at once.
-  ///
-  /// A release alone (150 ms, say) gives bars and meters that jump with a
-  /// beat and sink back. Throws [ArgumentError] when negative.
+  /// window, as for [attack]. The default, 100 ms, gives bars and meters
+  /// that jump with a beat and sink back. [Duration.zero] follows a fall at
+  /// once. Throws [ArgumentError] when negative.
   Duration get release => _release;
   set release(Duration value) {
     if (value.isNegative) {

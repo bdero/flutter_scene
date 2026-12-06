@@ -247,7 +247,7 @@ meter.scale = Vector3(analyzer.rms, 1, 1); // how loud the bus is
 analyzer.dispose(); // when nothing shows it any more
 ```
 
-- **Smoothing is the analyzer's.** Raw levels follow each window and flicker. `attack` and `release` set how long `peak`, `rms`, `fft` and `bands` take to rise and to fall, on the time between windows, so the look is the same at any frame rate: do not lerp the values in `update`. Both can be changed later (`analyzer.release = ...`). `wave` is never smoothed.
+- **Smoothing is the analyzer's.** Raw levels follow each window and flicker. `attack` and `release` set how long `peak`, `rms`, `fft` and `bands` take to rise and to fall, on the time between windows, so the look is the same at any frame rate: do not lerp the values in `update`. `release` is 100 ms by default and `Duration.zero` reads the raw windows. Both can be changed later (`analyzer.release = ...`). `wave` is never smoothed.
 - **`rms` or `peak`.** `rms` is the level of the whole window, which follows how loud the sound is: use it for a meter or a pulse. `peak` is the largest sample: use it to show clipping.
 - **The spectrum is on a decibel scale**, 0 at -100 dB and 1 at -30 dB or louder, so the strongest bins of a loud sound all read 1. `bands` leaves out bin 0, the constant offset.
 
@@ -325,7 +325,7 @@ No error says why a sound is silent. Check in this order:
 - **One analysis per SoLoud bus.** Analyzers of a bus with the same settings share it; one with another `windowSize` or `fft` throws while the first runs. It uses the bus's flutter_soloud visualization: leave `bus.bus.setVisualizationEnabled` alone meanwhile.
 - **flutter_soloud's FFT settings are one for every visualization.** Analyzers smooth their own data, so the engine sets `setFftSmoothing` to 0 while one exists, and back to flutter_soloud's default when the last is disposed: leave it alone meanwhile. `setFftDecibelRange` changes the scale of every analyzer's `fft`.
 - **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
-- **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`. Without an audio clock (`engine.hasAudioClock` false) the passes are played from the frame loop, so the cadence follows the frame rate. With SoLoud the clip must come from `loadClip`: a streamed one throws.
+- **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`. Without an audio clock (`engine.hasAudioClock` false) the passes are played from the frame loop, so the cadence follows the frame rate. With SoLoud a clip from `loadClip` repeats natively, and a streamed one plays as scheduled one-shots.
 - **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. `playRepeating` plays its passes from the frame loop. Oscillators and `loadClipFromUrl` are SoLoud's own.
 
 ## More depth

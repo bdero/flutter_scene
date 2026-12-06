@@ -127,7 +127,8 @@ abstract class AudioBus {
   /// waveform, the peak and the RMS level are analyzed, which costs less.
   ///
   /// [attack] and [release] smooth the levels over time (see
-  /// [AudioAnalyzer.attack]); they can be changed on the analyzer later.
+  /// [AudioAnalyzer.attack]), by default a rise at once and a 100 ms fall;
+  /// they can be changed on the analyzer later.
   ///
   /// The analysis runs until [AudioAnalyzer.dispose]. A backend without
   /// analysis returns an analyzer that reads silence. Throws
@@ -138,7 +139,7 @@ abstract class AudioBus {
     int windowSize = 1024,
     bool fft = true,
     Duration attack = Duration.zero,
-    Duration release = Duration.zero,
+    Duration release = const Duration(milliseconds: 100),
   }) {
     if (windowSize < 128 ||
         windowSize > 8192 ||

@@ -873,7 +873,9 @@ void main() {
     });
 
     test('published data is read until it goes stale', () async {
-      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000);
+      // Raw windows, unsmoothed.
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000)
+        ..release = Duration.zero;
       expect(analyzer.revision, 0);
       final wave = Float32List(256)..[10] = -0.75;
       final fft = Float32List(128)
@@ -937,7 +939,9 @@ void main() {
     });
 
     test('rms is the level of the whole window', () {
-      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000);
+      // Raw windows, unsmoothed.
+      final analyzer = TestAnalyzer(windowSize: 256, sampleRate: 48000)
+        ..release = Duration.zero;
       expect(analyzer.rms, 0);
       final fft = Float32List(128);
       // A square wave at 0.5 is at 0.5 all the time.
@@ -1061,7 +1065,7 @@ void main() {
       final bus = FakeBus('master', null);
       final analyzer = bus.createAnalyzer();
       expect(analyzer.attack, Duration.zero);
-      expect(analyzer.release, Duration.zero);
+      expect(analyzer.release, const Duration(milliseconds: 100));
       const negative = Duration(milliseconds: -1);
       expect(() => analyzer.attack = negative, throwsArgumentError);
       expect(() => analyzer.release = negative, throwsArgumentError);
