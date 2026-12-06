@@ -249,8 +249,9 @@ class FmodAudioBus extends AudioBus {
   // DSP parameter ramp, so fades step in onFrameCommit. An index insert is
   // addDSP at that index and moveEffect is setDSPIndex. An analyzer is an
   // FFT DSP on the ChannelGroup (WINDOWSIZE, SPECTRUMDATA read each frame
-  // and mapped to the contract's -100 to -30 dB scale), with the peak from
-  // setMeteringEnabled and getMeteringInfo.
+  // and mapped to the contract's -100 to -30 dB scale) beside a capture DSP
+  // whose read callback publishes the wave, from which the base analyzer
+  // derives peak and RMS and smooths everything.
   FmodAudioBus._(this._engine, this.name, this._parent);
 
   final FmodAudioEngine _engine;
