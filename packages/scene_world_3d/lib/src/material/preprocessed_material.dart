@@ -5,6 +5,7 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart' show Geometry;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_world_3d/src/render/render_pass_compat.dart'
     show supportsNativeMinMaxBlend;
 import 'package:scene_world_3d/src/hot_reload/hot_reloadable_fmat.dart';
@@ -17,6 +18,7 @@ import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/material_parameters.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart';
+import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/render/custom_render_pass.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
@@ -51,8 +53,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     required Map<String, Object?> metadata,
     Map<String, gpu.Shader>? vertexShaders,
     gpu.Shader? radianceCubeFragmentShader,
-  }) : _cubeFragmentShader = radianceCubeFragmentShader,
-       _shadingModel = _parseShadingModel(metadata['shading_model']),
+  }) : _shadingModel = _parseShadingModel(metadata['shading_model']),
        _blending = _parseBlending(metadata['blending']),
        _culling = _parseCulling(metadata['culling']),
        _depthWrite = metadata['depth_write'] == true,
@@ -75,6 +76,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
        _vertexShaders = vertexShaders,
        parameters = MaterialParameters.fromMetadata(fragmentShader, metadata) {
     setFragmentShader(fragmentShader);
+    setRadianceCubeFragmentShader(radianceCubeFragmentShader);
     _declaredDepthLayer = _parseDepthLayer(metadata['depth_layer']);
     depthLayer = _declaredDepthLayer;
     _declaredRenderOrder = _parseRenderOrder(metadata['render_order']);
@@ -200,14 +202,18 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     _reflectionBaseColor.setFrom(value);
   }
 
-  gpu.Shader? _shadowFragmentShader;
-  gpu.Shader? _cubeFragmentShader;
-  gpu.Shader? _cubeShadowFragmentShader;
+  static final ShaderKey _shadows = ShaderKey.of(const [
+    ShaderFeature3D.shadows,
+  ]);
+  static final ShaderKey _cube = ShaderKey.of(const [
+    ShaderFeature3D.radianceCube,
+  ]);
+  static final ShaderKey _text = ShaderKey.of(const [ShaderFeature3D.text]);
 
   /// Sets the fragment shader used when a shadow atlas is active.
   @internal
   void setShadowFragmentShader(gpu.Shader shader) {
-    _shadowFragmentShader = shader;
+    declareFragmentVariant(_shadows, shader: shader);
   }
 
   /// Sets the variants compiled for a cubemap prefiltered radiance, used when
@@ -215,14 +221,9 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   /// draw that also binds a shadow atlas.
   @internal
   void setRadianceCubeFragmentShaders(gpu.Shader shader, {gpu.Shader? shadow}) {
-    _cubeFragmentShader = shader;
-    _cubeShadowFragmentShader = shadow;
+    declareFragmentVariant(_cube, shader: shader);
+    declareFragmentVariant(_cube | _shadows, shader: shadow);
   }
-
-  gpu.Shader? _textShader;
-  gpu.Shader? _textShadowShader;
-  gpu.Shader? _textCubeShader;
-  gpu.Shader? _textCubeShadowShader;
 
   /// Sets the text variants (a `.fmat` declaring `text: true`), which shade
   /// glyph quads: [shader] and its twins for a bound shadow atlas and for
@@ -234,10 +235,10 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     gpu.Shader? cube,
     gpu.Shader? cubeShadow,
   }) {
-    _textShader = shader;
-    _textShadowShader = shadow;
-    _textCubeShader = cube;
-    _textCubeShadowShader = cubeShadow;
+    declareFragmentVariant(_text, shader: shader);
+    declareFragmentVariant(_text | _shadows, shader: shadow);
+    declareFragmentVariant(_text | _cube, shader: cube);
+    declareFragmentVariant(_text | _cube | _shadows, shader: cubeShadow);
   }
 
   /// Sets the text variant the sidecar [metadata] names (`text`) and its
@@ -262,9 +263,6 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
           : null,
     );
   }
-
-  @override
-  bool get supportsTextGlyphs => _textShader != null;
 
   Map<DepthSurfaceKind, gpu.Shader>? _depthSurfaceShaders;
 
@@ -451,10 +449,6 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     pass.bindUniform(slot, transientsBuffer.emplace(data));
   }
 
-  @override
-  gpu.Shader? get radianceCubeFragmentShader =>
-      _cubeFragmentShader ?? super.radianceCubeFragmentShader;
-
   /// Whether this material draws with its baked-lightmap variant, which reads
   /// the diffuse ambient from a lightmap instead of the environment's SH
   /// coefficients (and so declares no `sh_coefficients` sampler).
@@ -473,43 +467,6 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     gpu.Shader shader,
     TransientWriter transientsBuffer,
   ) {}
-
-  /// Here the unsuffixed shaders are the no-shadow twins only when a shadow
-  /// twin was attached. A material built without twins (every app `.fmat`)
-  /// draws one shader that always declares the shadow samplers.
-  @override
-  @internal
-  bool usesNoShadowVariant(Lighting lighting) {
-    if (lighting.shadowMap != null) return false;
-    final cube = usesRadianceCubeVariant(lighting);
-    if (lighting.drawsTextGlyphs && _textShader != null) {
-      return (cube ? _textCubeShadowShader : _textShadowShader) != null;
-    }
-    return (cube ? _cubeShadowFragmentShader : _shadowFragmentShader) != null;
-  }
-
-  @override
-  gpu.Shader fragmentShaderForLighting(Lighting lighting) {
-    final shadow = lighting.shadowMap != null;
-    final text = lighting.drawsTextGlyphs ? _textShader : null;
-    if (text != null) {
-      if (usesRadianceCubeVariant(lighting)) {
-        return shadow
-            ? (_textCubeShadowShader ?? _textCubeShader!)
-            : _textCubeShader!;
-      }
-      return shadow ? (_textShadowShader ?? text) : text;
-    }
-    // The layout variant wins over the shadow one: a shadow variant in the
-    // wrong layout would be handed a texture its sampler cannot read, while
-    // dropping the shadow variant only loses the shadow term.
-    if (usesRadianceCubeVariant(lighting)) {
-      return shadow
-          ? (_cubeShadowFragmentShader ?? _cubeFragmentShader!)
-          : _cubeFragmentShader!;
-    }
-    return shadow ? (_shadowFragmentShader ?? fragmentShader) : fragmentShader;
-  }
 
   static final Float32List _fragInfoScratch = Float32List(
     EngineLightingUniforms.fragInfoFloatCount,
@@ -796,7 +753,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     pass.setWindingOrder(gpu.WindingOrder.counterClockwise);
     final shader = fragmentShaderForLighting(lighting);
     // A text variant swaps SSAO for glyph data and never takes the lightmap.
-    final text = lighting.drawsTextGlyphs && _textShader != null;
+    final text = lighting.drawsTextGlyphs && supportsTextGlyphs;
     final lightmap = usesLightmapVariant && !text;
 
     if (shadingModel == FmatShadingModel.shadowCatcher) {

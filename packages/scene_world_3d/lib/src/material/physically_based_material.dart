@@ -8,6 +8,8 @@ import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/material/physical_material_variant.dart';
 import 'package:scene_world_3d/src/material/engine_lighting.dart';
 import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/fragment_variants.dart';
+import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/physical_material.dart';
 import 'package:scene_world_3d/src/material/texture_transform_cache.dart';
@@ -1306,35 +1308,41 @@ class PhysicallyBasedMaterial extends Material {
     );
   }
 
+  // The standard entry families, shared by every material on them.
+  static final FragmentVariants _standardFamily = _family('Standard', 0);
+  static final FragmentVariants _lightmapFamily = _family(
+    'StandardLightmap',
+    ShaderFeature3D.lightmap.bit,
+  );
+  static final FragmentVariants _parallaxFamily = _family(
+    'StandardParallax',
+    ShaderFeature3D.parallaxOcclusion.bit,
+  );
+
+  static FragmentVariants _family(String prefix, int material) =>
+      FragmentVariants.named(
+        withDebugViewTwins(standardFragmentVariants(prefix, material)),
+      );
+
   void _setStandardShaderNames({
     required bool lightmapped,
     required bool parallax,
   }) {
-    final prefix = parallax
-        ? 'StandardParallax'
-        : lightmapped
-        ? 'StandardLightmap'
-        : 'Standard';
-    setFragmentShaderName(
-      '${prefix}Fragment',
-      cubeName: '${prefix}CubeFragment',
-      noShadowName: '${prefix}NoShadowFragment',
-      noShadowCubeName: '${prefix}NoShadowCubeFragment',
-    );
-    setLeanFragmentShaderNames(
-      '${prefix}LeanFragment',
-      cubeName: '${prefix}LeanCubeFragment',
-      noShadowName: '${prefix}LeanNoShadowFragment',
-      noShadowCubeName: '${prefix}LeanNoShadowCubeFragment',
-    );
-    // Glyph quads carry no lightmap coordinates, so text has one set.
-    setTextFragmentShaderNames(
-      'StandardTextFragment',
-      cubeName: 'StandardTextCubeFragment',
-      noShadowName: 'StandardTextNoShadowFragment',
-      noShadowCubeName: 'StandardTextNoShadowCubeFragment',
+    setFragmentVariantFamily(
+      parallax
+          ? _parallaxFamily
+          : lightmapped
+          ? _lightmapFamily
+          : _standardFamily,
     );
   }
+
+  @override
+  int get materialShaderFeatureBits => _standardShaderNamesParallax
+      ? ShaderFeature3D.parallaxOcclusion.bit
+      : _standardShaderNamesLightmapped
+      ? ShaderFeature3D.lightmap.bit
+      : 0;
 
   @override
   EnvironmentMap drawEnvironment(Lighting lighting) =>

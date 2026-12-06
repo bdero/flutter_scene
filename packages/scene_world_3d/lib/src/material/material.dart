@@ -12,13 +12,16 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart'
     show debugViewsEntrySuffix, engineAssetPackage;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/geometry/geometry.dart';
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/material/blend_state.dart';
 import 'package:scene_world_3d/src/material/dfg_lut.dart';
 import 'package:scene_world_3d/src/material/dfg_lut_data.dart';
 
+import 'package:scene_core/src/shader_variants/shader_key.dart';
+import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/fragment_variants.dart';
+import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/material/instance_attributes.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart';
 import 'package:scene_world_3d/src/material/unlit_material.dart';
@@ -30,7 +33,6 @@ import 'package:scene_world_3d/src/shaders.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
-import 'package:scene_world_3d/src/engine_shader_libraries.dart';
 import 'package:scene_world_3d/src/material/material_blending.dart';
 
 int _sceneInputsRevision = 0;
@@ -511,8 +513,105 @@ abstract class Material {
     modelScaleZ = math.sqrt(s[8] * s[8] + s[9] * s[9] + s[10] * s[10]);
   }
 
-  gpu.Shader? _fragmentShader;
-  String? _fragmentShaderName;
+  // The variants this material declared for itself, by first-lane features,
+  // each a loaded shader or an entry name. Unused while it draws from a
+  // family.
+  final Map<int, Object> _declaredVariants = {};
+  int _mainVariantBits = 0;
+  final List<int> _namedTwinBits = [];
+  FragmentVariants? _ownVariants;
+  FragmentVariants? _variantFamily;
+
+  static final int _shadowsBit = ShaderFeature3D.shadows.bit;
+  static final int _cubeBit = ShaderFeature3D.radianceCube.bit;
+  static final int _textBit = ShaderFeature3D.text.bit;
+  static final int _debugViewsBit = ShaderFeature3D.debugViews.bit;
+
+  FragmentVariants? get _variants =>
+      _variantFamily ?? _ownVariants ?? _buildOwnVariants();
+
+  FragmentVariants? _buildOwnVariants() {
+    if (!_declaredVariants.containsKey(_mainVariantBits)) return null;
+    return _ownVariants = FragmentVariants([
+      // The main variant leads, which makes it [fragmentShader].
+      for (final bits in [
+        _mainVariantBits,
+        ..._declaredVariants.keys.where((bits) => bits != _mainVariantBits),
+      ])
+        ...switch (_declaredVariants[bits]!) {
+          final String name => [
+            FragmentVariant.named(ShaderKey.lanes(bits, 0), name),
+            // The twin built with the surface debug views, dropped when the
+            // bundle has none.
+            FragmentVariant.named(
+              ShaderKey.lanes(bits | _debugViewsBit, 0),
+              '$name$debugViewsEntrySuffix',
+            ),
+          ],
+          final shader => [
+            FragmentVariant.loaded(
+              ShaderKey.lanes(bits, 0),
+              shader as gpu.Shader,
+            ),
+          ],
+        },
+    ]);
+  }
+
+  /// Declares the fragment shader this material draws with for a draw needing
+  /// [features], as a loaded [shader] or the [name] of an entry in the
+  /// engine's shader libraries. Passing neither removes the variant.
+  ///
+  /// The variant declared first, or by [setFragmentShader] or
+  /// [setFragmentShaderName], is [fragmentShader]. [fragmentShaderForLighting]
+  /// picks among them for each draw.
+  @internal
+  @protected
+  void declareFragmentVariant(
+    ShaderKey features, {
+    gpu.Shader? shader,
+    String? name,
+  }) {
+    assert(shader == null || name == null);
+    assert(features.lane1 == 0);
+    final value = shader ?? name;
+    if (value == null) {
+      _declaredVariants.remove(features.lane0);
+    } else {
+      if (_declaredVariants.isEmpty) _mainVariantBits = features.lane0;
+      _declaredVariants[features.lane0] = value;
+    }
+    _ownVariants = null;
+  }
+
+  /// Draws with the variants of [family], which several materials share, in
+  /// place of any this material declared.
+  @internal
+  @protected
+  void setFragmentVariantFamily(FragmentVariants family) {
+    _variantFamily = family;
+  }
+
+  // Replaces the main variant, with [bits] as its features.
+  void _setMainVariant(int bits, Object value) {
+    _variantFamily = null;
+    _declaredVariants.remove(_mainVariantBits);
+    for (final twin in _namedTwinBits) {
+      _declaredVariants.remove(twin);
+    }
+    _namedTwinBits.clear();
+    _mainVariantBits = bits;
+    _declaredVariants[bits] = value;
+    _ownVariants = null;
+  }
+
+  // Removes the variants for cube radiance without text.
+  void _removeCubeVariants() {
+    _declaredVariants.removeWhere(
+      (bits, _) => (bits & (_cubeBit | _textBit)) == _cubeBit,
+    );
+    _ownVariants = null;
+  }
 
   /// The fragment shader used when rendering geometry with this material.
   ///
@@ -523,9 +622,7 @@ abstract class Material {
   /// draw. Throws if accessed before a shader has been assigned, or before
   /// the base shader bundle has loaded for a named shader.
   gpu.Shader get fragmentShader {
-    final resolved = _fragmentShader ??= _fragmentShaderName == null
-        ? null
-        : _baseShader(_fragmentShaderName!);
+    final resolved = _variants?.first;
     if (resolved == null) {
       throw Exception('Fragment shader has not been set');
     }
@@ -533,15 +630,7 @@ abstract class Material {
   }
 
   /// Assigns the fragment [shader] used when this material is drawn.
-  void setFragmentShader(gpu.Shader shader) {
-    _fragmentShader = shader;
-    _fragmentShaderName = null;
-    _noShadowFragmentShader = null;
-    _noShadowFragmentShaderName = null;
-    _noShadowRadianceCubeFragmentShader = null;
-    _noShadowRadianceCubeFragmentShaderName = null;
-    _leanShaders = null;
-  }
+  void setFragmentShader(gpu.Shader shader) => _setMainVariant(0, shader);
 
   /// Assigns the fragment shader by [name] from [baseShaderLibrary].
   ///
@@ -563,25 +652,27 @@ abstract class Material {
     String? noShadowName,
     String? noShadowCubeName,
   }) {
-    _fragmentShaderName = name;
-    _fragmentShader = null;
-    _radianceCubeFragmentShaderName = cubeName;
-    _radianceCubeFragmentShader = null;
-    _noShadowFragmentShaderName = noShadowName;
-    _noShadowFragmentShader = null;
-    _noShadowRadianceCubeFragmentShaderName = noShadowCubeName;
-    _noShadowRadianceCubeFragmentShader = null;
-    _leanShaders = null;
+    // An entry with a no-shadow twin is the one that samples the atlas.
+    _setMainVariant(noShadowName == null ? 0 : _shadowsBit, name);
+    _removeCubeVariants();
+    if (noShadowName != null) {
+      _declaredVariants[0] = noShadowName;
+      _namedTwinBits.add(0);
+    }
+    if (cubeName != null) {
+      final bits = _cubeBit | (noShadowCubeName == null ? 0 : _shadowsBit);
+      _declaredVariants[bits] = cubeName;
+      _namedTwinBits.add(bits);
+    }
+    if (noShadowCubeName != null) {
+      _declaredVariants[_cubeBit] = noShadowCubeName;
+      _namedTwinBits.add(_cubeBit);
+    }
   }
-
-  _LeanFragmentShaders? _leanShaders;
-  _TextFragmentShaders? _textShaders;
 
   /// Assigns the text variants of this material's shaders, by name from
   /// [baseShaderLibrary]: the same shading over glyph coverage, for glyph
-  /// quads. Each named twin must exist wherever the matching entry of
-  /// [setFragmentShaderName] does, so the variant predicates
-  /// ([usesRadianceCubeVariant], [usesNoShadowVariant]) hold for both.
+  /// quads.
   @internal
   void setTextFragmentShaderNames(
     String name, {
@@ -589,12 +680,20 @@ abstract class Material {
     String? noShadowName,
     String? noShadowCubeName,
   }) {
-    _textShaders = _TextFragmentShaders(
-      name,
-      cubeName,
-      noShadowName,
-      noShadowCubeName,
-    );
+    _declaredVariants.removeWhere((bits, _) => (bits & _textBit) != 0);
+    _declaredVariants[_textBit | (noShadowName == null ? 0 : _shadowsBit)] =
+        name;
+    if (noShadowName != null) _declaredVariants[_textBit] = noShadowName;
+    if (cubeName != null) {
+      _declaredVariants[_textBit |
+              _cubeBit |
+              (noShadowCubeName == null ? 0 : _shadowsBit)] =
+          cubeName;
+    }
+    if (noShadowCubeName != null) {
+      _declaredVariants[_textBit | _cubeBit] = noShadowCubeName;
+    }
+    _ownVariants = null;
   }
 
   /// Whether this material can shade glyph quads, carrying text variants of
@@ -604,76 +703,20 @@ abstract class Material {
   // TODO(text-shader-material): a way for a raw shader material to supply
   // text variants.
   @internal
-  bool get supportsTextGlyphs => _textShaders != null;
-
-  /// Assigns the `FLUTTER_SCENE_LEAN_LIGHTING` twins of the four entries
-  /// named by [setFragmentShaderName], by name from [baseShaderLibrary].
-  /// Call after [setFragmentShaderName], which clears them.
-  ///
-  /// The twins keep their full entries' binding interface, so every binding
-  /// decision stays the same; only the shader differs.
-  @internal
-  void setLeanFragmentShaderNames(
-    String name, {
-    required String cubeName,
-    required String noShadowName,
-    required String noShadowCubeName,
-  }) {
-    _leanShaders = _LeanFragmentShaders(
-      name,
-      cubeName,
-      noShadowName,
-      noShadowCubeName,
-    );
-  }
+  bool get supportsTextGlyphs =>
+      _variants?.relevant.has(ShaderFeature3D.text) ?? false;
 
   /// The environment this material lights a draw with: its own override, or
   /// the scene's.
   @internal
   EnvironmentMap drawEnvironment(Lighting lighting) => lighting.environmentMap;
 
-  /// Whether [fragmentShaderForLighting] picks a lean twin for [lighting]:
-  /// the material carries twins, every feature they compile out is off this
-  /// frame ([Lighting.allowsLeanShading]), and the draw's environment has no
-  /// parallax box. A bundle built without the twins keeps the full entries.
-  // TODO(lean-lighting-fallback): draw with the full entry until the lean
-  // pipeline is ready once Flutter GPU can build a pipeline off the calling
-  // thread and report when it is done. Today the backend pipeline is created
-  // inside the first draw that uses it, so there is nothing to wait on; a
-  // runtime tier switch costs that draw's frame unless warmUp compiled both
-  // tiers (Scene.warmUp's allShadingTiers).
-  // TODO(lean-lighting-pruning): leave the lean twins out of the bundle when
-  // `lighting_features` compiles out all six features, since the full entries
-  // are then identical.
-  @internal
-  bool usesLeanVariant(Lighting lighting) {
-    final lean = _leanShaders;
-    if (lean == null || !lean.available) return false;
-    // A warm-up override forces its tier past the per-draw checks too.
-    final override = shadingTierOverride;
-    if (override != null) return override;
-    if (!lighting.allowsLeanShading) return false;
-    final env = drawEnvironment(lighting);
-    return env.parallaxBoxCenter == null ||
-        env.parallaxBoxHalfExtents == null ||
-        compiledOutLightingFeatures.contains(
-          LightingFeature.parallaxReflection,
-        );
-  }
-
-  gpu.Shader? _radianceCubeFragmentShader;
-  String? _radianceCubeFragmentShaderName;
-  gpu.Shader? _noShadowFragmentShader;
-  String? _noShadowFragmentShaderName;
-  gpu.Shader? _noShadowRadianceCubeFragmentShader;
-  String? _noShadowRadianceCubeFragmentShaderName;
-
   /// Assigns the already-loaded variant built with
   /// `FLUTTER_SCENE_RADIANCE_CUBE`, the counterpart of [setFragmentShader]
   /// for a material that samples the environment.
   void setRadianceCubeFragmentShader(gpu.Shader? shader) {
-    _radianceCubeFragmentShader = shader;
-    _radianceCubeFragmentShaderName = null;
+    _removeCubeVariants();
+    if (shader != null) _declaredVariants[_cubeBit] = shader;
   }
 
   /// The variant compiled for a cubemap prefiltered radiance, or null when
@@ -684,10 +727,58 @@ abstract class Material {
   /// environment carries one shader per layout and picks by the environment
   /// bound for the draw.
   @internal
-  gpu.Shader? get radianceCubeFragmentShader =>
-      _radianceCubeFragmentShader ??= _radianceCubeFragmentShaderName == null
-      ? null
-      : _baseShader(_radianceCubeFragmentShaderName!);
+  gpu.Shader? get radianceCubeFragmentShader {
+    final variants = _variants;
+    if (variants == null) return null;
+    final cube = variants.firstFeatures.withFeature(
+      ShaderFeature3D.radianceCube,
+    );
+    return variants.exactly(cube) ??
+        variants.exactly(cube.withoutFeature(ShaderFeature3D.shadows)) ??
+        variants.exactly(cube.withFeature(ShaderFeature3D.shadows));
+  }
+
+  /// The material features every draw of this material needs, as first-lane
+  /// bits of [ShaderFeature3D].
+  @internal
+  @protected
+  int get materialShaderFeatureBits => 0;
+
+  /// The first-lane [ShaderFeature3D] bits a draw of this material under
+  /// [lighting] needs, which [fragmentShaderForLighting] resolves to a
+  /// variant.
+  // TODO(lean-lighting-fallback): draw with a broader variant until a leaner
+  // one's pipeline is ready once Flutter GPU can build a pipeline off the
+  // calling thread and report when it is done. Today the backend pipeline is
+  // created inside the first draw that uses it, so there is nothing to wait
+  // on; a runtime tier switch costs that draw's frame unless warmUp compiled
+  // both tiers (Scene.warmUp's allShadingTiers).
+  // TODO(lean-lighting-pruning): leave the lean twins out of the bundle when
+  // `lighting_features` compiles out all six features, since the full entries
+  // are then identical.
+  int _neededShaderFeatureBits(Lighting lighting, FragmentVariants variants) {
+    final env = drawEnvironment(lighting);
+    return neededShaderFeatureBits(
+      material: materialShaderFeatureBits,
+      shadows: lighting.shadowMap != null,
+      radianceCube: lighting.environmentMap.usesCubeRadianceLayout,
+      debugViews: lighting.surfaceDebugViews,
+      text:
+          lighting.drawsTextGlyphs && (variants.relevant.lane0 & _textBit) != 0,
+      lighting: lightingShaderFeatureBits(
+        frame: lighting.lightingShaderFeatureBits,
+        parallaxBox:
+            env.parallaxBoxCenter != null && env.parallaxBoxHalfExtents != null,
+        compiledOut: compiledOutLightingFeatures,
+      ),
+    );
+  }
+
+  ShaderVariant? _variantForLighting(Lighting lighting) {
+    final variants = _variants;
+    if (variants == null) return null;
+    return variants.resolve(_neededShaderFeatureBits(lighting, variants));
+  }
 
   /// Whether this material draws with its cubemap-radiance variant for
   /// [lighting], which is also what decides the radiance texture bound to it.
@@ -702,71 +793,45 @@ abstract class Material {
   /// samples whatever texture the unit still held, which is silent on
   /// backends that leave nothing there and garbage on the ones that do.
   @internal
-  bool usesRadianceCubeVariant(Lighting lighting) =>
-      lighting.environmentMap.usesCubeRadianceLayout &&
-      radianceCubeFragmentShader != null;
+  bool usesRadianceCubeVariant(Lighting lighting) {
+    final variant = _variantForLighting(lighting);
+    return variant != null && (variant.features.lane0 & _cubeBit) != 0;
+  }
 
-  /// The `FLUTTER_SCENE_SKIP_SHADOWS` twin of [fragmentShader], or null when
-  /// this material carries none and always draws with the full shader.
+  /// Whether [fragmentShaderForLighting] picks a variant built without
+  /// shadows for [lighting], which is also what decides whether the
+  /// `shadow_map` sampler (which that variant does not declare) gets bound.
+  /// Both decisions must come from here, like [usesRadianceCubeVariant].
   @internal
-  gpu.Shader? get noShadowFragmentShader =>
-      _noShadowFragmentShader ??= _noShadowFragmentShaderName == null
-      ? null
-      : _baseShader(_noShadowFragmentShaderName!);
-
-  /// The `FLUTTER_SCENE_SKIP_SHADOWS` twin of [radianceCubeFragmentShader],
-  /// or null when this material carries none.
-  @internal
-  gpu.Shader? get noShadowRadianceCubeFragmentShader =>
-      _noShadowRadianceCubeFragmentShader ??=
-          _noShadowRadianceCubeFragmentShaderName == null
-          ? null
-          : _baseShader(_noShadowRadianceCubeFragmentShaderName!);
-
-  /// Whether [fragmentShaderForLighting] picks a no-shadow twin for
-  /// [lighting], which is also what decides whether the `shadow_map` sampler
-  /// (which that twin does not declare) gets bound. Both decisions must come
-  /// from here, like [usesRadianceCubeVariant].
-  @internal
-  bool usesNoShadowVariant(Lighting lighting) =>
-      lighting.shadowMap == null &&
-      (usesRadianceCubeVariant(lighting)
-              ? noShadowRadianceCubeFragmentShader
-              : noShadowFragmentShader) !=
-          null;
+  bool usesNoShadowVariant(Lighting lighting) {
+    if (lighting.shadowMap != null) return false;
+    final variants = _variants;
+    if (variants == null || (variants.relevant.lane0 & _shadowsBit) == 0) {
+      return false;
+    }
+    final variant = variants.resolve(
+      _neededShaderFeatureBits(lighting, variants),
+    );
+    return (variant.features.lane0 & _shadowsBit) == 0;
+  }
 
   /// Selects this material's fragment shader for the frame lighting state.
   ///
-  /// The radiance-layout variant wins over the shadow one: a shadow variant
-  /// in the wrong layout would be handed a texture its sampler cannot read,
-  /// while dropping the no-shadow variant only costs dead shadow code.
-  ///
-  /// While a surface debug view may show ([Lighting.surfaceDebugViews]), a
-  /// shader from [baseShaderLibrary] gives way to its twin built with the
-  /// views, when the bundle has one.
+  /// The draw's needs are a key of [ShaderFeature3D]s, and the variant that
+  /// matches its layout features (text, the radiance layout) and carries the
+  /// optional ones it needs (shadows, each lighting feature, the surface
+  /// debug views) at the least cost wins. A layout mismatch would hand a
+  /// sampler a texture it cannot read, while an unused optional feature only
+  /// costs dead code.
   @internal
   gpu.Shader fragmentShaderForLighting(Lighting lighting) {
-    final shader = _fragmentShaderForLighting(lighting);
-    return lighting.surfaceDebugViews ? _debugViewsTwin(shader) : shader;
-  }
-
-  gpu.Shader _fragmentShaderForLighting(Lighting lighting) {
-    final noShadow = usesNoShadowVariant(lighting);
-    final cube = usesRadianceCubeVariant(lighting);
-    final text = lighting.drawsTextGlyphs ? _textShaders : null;
-    if (text != null) return text.select(cube: cube, noShadow: noShadow);
-    if (usesLeanVariant(lighting)) {
-      final lean = _leanShaders!;
-      return cube
-          ? (noShadow ? lean.noShadowCube! : lean.cube!)
-          : (noShadow ? lean.noShadow! : lean.base!);
+    final variants = _variants;
+    if (variants == null) {
+      throw Exception('Fragment shader has not been set');
     }
-    if (cube) {
-      return noShadow
-          ? noShadowRadianceCubeFragmentShader!
-          : radianceCubeFragmentShader!;
-    }
-    return noShadow ? noShadowFragmentShader! : fragmentShader;
+    return variants.shaderOf(
+      variants.resolve(_neededShaderFeatureBits(lighting, variants)),
+    );
   }
 
   /// The vertex shader this material supplies for a geometry's [variant]
@@ -1185,95 +1250,4 @@ abstract class Material {
     gpu.Shader shader,
     TransientWriter transientsBuffer,
   ) {}
-}
-
-// The entry each base library shader was resolved from, and its twin built
-// with the surface debug views (itself when the bundle has none).
-final Expando<String> _baseShaderNames = Expando('base shader name');
-final Expando<gpu.Shader> _debugViewsTwins = Expando('debug views twin');
-
-gpu.Shader? _baseShader(String name) {
-  final shader = engineShaderLibraryFor(name)?[name];
-  if (shader != null) _baseShaderNames[shader] = name;
-  return shader;
-}
-
-gpu.Shader _debugViewsTwin(gpu.Shader shader) {
-  final cached = _debugViewsTwins[shader];
-  if (cached != null) return cached;
-  final name = _baseShaderNames[shader];
-  final twin =
-      (name == null
-          ? null
-          : engineShaderLibraryFor(name)?['$name$debugViewsEntrySuffix']) ??
-      shader;
-  return _debugViewsTwins[shader] = twin;
-}
-
-// A material's text variants, resolved on first use. Only the name is
-// required; a material without cube or no-shadow entries never asks for
-// their twins.
-class _TextFragmentShaders {
-  _TextFragmentShaders(
-    this._name,
-    this._cubeName,
-    this._noShadowName,
-    this._noShadowCubeName,
-  );
-
-  final String _name;
-  final String? _cubeName;
-  final String? _noShadowName;
-  final String? _noShadowCubeName;
-
-  final Map<String, gpu.Shader> _resolved = {};
-
-  gpu.Shader select({required bool cube, required bool noShadow}) {
-    final name = cube
-        ? (noShadow ? _noShadowCubeName : _cubeName)
-        : (noShadow ? _noShadowName : _name);
-    if (name == null) {
-      throw StateError(
-        'No text variant for cube: $cube, noShadow: $noShadow (base $_name).',
-      );
-    }
-    final cached = _resolved[name];
-    if (cached != null) return cached;
-    final shader = _baseShader(name);
-    if (shader == null) {
-      throw StateError('Text shader "$name" is not in the base library.');
-    }
-    return _resolved[name] = shader;
-  }
-}
-
-// The lean twins of a material's four standard entries, resolved on first use.
-class _LeanFragmentShaders {
-  _LeanFragmentShaders(
-    this._name,
-    this._cubeName,
-    this._noShadowName,
-    this._noShadowCubeName,
-  );
-
-  final String _name;
-  final String _cubeName;
-  final String _noShadowName;
-  final String _noShadowCubeName;
-
-  gpu.Shader? _base;
-  gpu.Shader? _cube;
-  gpu.Shader? _noShadow;
-  gpu.Shader? _noShadowCube;
-
-  gpu.Shader? get base => _base ??= _baseShader(_name);
-  gpu.Shader? get cube => _cube ??= _baseShader(_cubeName);
-  gpu.Shader? get noShadow => _noShadow ??= _baseShader(_noShadowName);
-  gpu.Shader? get noShadowCube =>
-      _noShadowCube ??= _baseShader(_noShadowCubeName);
-
-  /// Whether the bundle carries all four. Asked only at draw time, after the
-  /// base bundle has loaded.
-  late final bool available =
-      base != null && cube != null && noShadow != null && noShadowCube != null;
 }
