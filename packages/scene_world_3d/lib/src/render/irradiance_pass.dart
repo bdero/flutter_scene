@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/foundation.dart';
+
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_world_3d/src/global_illumination.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -77,7 +79,24 @@ class IrradianceFieldState {
   /// Discards the accumulated field so it refills from scratch. Every probe
   /// blends at zero retention on the next update instead of lerping up from
   /// data that no longer describes its location.
-  void invalidate() => _resetPending = true;
+  ///
+  /// Also restarts the injection's jitter seed sequence, so a field refilled
+  /// after an invalidate is gathered from the same 64 samples per probe, in
+  /// the same order, as the field of a fresh start.
+  void invalidate() {
+    _resetPending = true;
+    _sampleFrame = 0;
+  }
+
+  /// The injection frame counter, the seed of the 64 samples per probe. It
+  /// restarts from zero whenever the field resets.
+  @visibleForTesting
+  int get sampleFrame => _sampleFrame;
+
+  /// Steps the injection frame counter and returns the new value, which the
+  /// inject shader takes as its jitter seed.
+  @visibleForTesting
+  int advanceSampleFrame() => _sampleFrame = (_sampleFrame + 1) % 4096;
 
   /// Recomputes the layout and placement for this frame, reallocating when
   /// the grid changed. Returns false when the field cannot run.
@@ -97,11 +116,13 @@ class IrradianceFieldState {
       _releaseTextures();
       _layout = layout;
       _resetPending = true;
+      _sampleFrame = 0;
     }
     // Respacing moves every probe, so the stored lighting no longer describes
     // any of their locations.
     if (_placement?.spacing != placement.spacing) {
       _resetPending = true;
+      _sampleFrame = 0;
     }
     _previousAnchor = _resetPending
         ? placement.anchor
@@ -322,7 +343,7 @@ class IrradianceInjectPass extends RenderGraphPass {
     // The blend advances the schedule after this pass, so both see the same
     // rows.
     final (startRow, endRow) = state.peekScheduleRows(state.probeUpdateBudget);
-    state._sampleFrame = (state._sampleFrame + 1) % 4096;
+    final sampleFrame = state.advanceSampleFrame();
 
     final spacing = placement.spacing;
     final anchor = placement.anchor;
@@ -357,7 +378,7 @@ class IrradianceInjectPass extends RenderGraphPass {
     info[28] = anchor.x;
     info[29] = anchor.y;
     info[30] = anchor.z;
-    info[31] = state._sampleFrame.toDouble();
+    info[31] = sampleFrame.toDouble();
     info[32] = counts.x;
     info[33] = counts.y;
     info[34] = counts.z;
