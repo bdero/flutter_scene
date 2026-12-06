@@ -402,7 +402,9 @@ void main() {
               if (hit_candidate) {
                 // Backface check on the coarse hit so rays grazing the back of thin
                 // foreground geometry continue marching toward the real surface behind it.
-                if (-dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
+                // The default march refines first instead: its coarse sample can land on
+                // a thin object's back face while the crossing is on its front face.
+                if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
                   prev_in_front = true;
                   continue;
                 }
