@@ -905,12 +905,12 @@ bool isIdentityMatrix4(Matrix4 transform) {
       s[15] == 1.0;
 }
 
-/// Shared 20-float identity instance record (4x4 identity + white color),
-/// backing both 64-byte transform and 80-byte transform+color views.
 // TODO(retained-instance-records): keep one scene-wide array of instance
 // records with a slot per drawable, rewritten only when the node's world
 // transform version changes, so every static draw skips the per-frame pack
 // and this identity special case goes away.
+/// Shared 20-float identity instance record (4x4 identity + white color),
+/// backing both 64-byte transform and 80-byte transform+color views.
 @visibleForTesting
 final Float32List kIdentityInstanceRecord = Float32List.fromList(<double>[
   1.0, 0.0, 0.0, 0.0, //
