@@ -945,7 +945,7 @@ void _ensureSharedIdentityInstanceBuffer() {
     kIdentityInstanceRecord,
     destinationOffsetInBytes: 0,
   );
-  buffer.flush();
+  buffer.flush(offsetInBytes: 0, lengthInBytes: _kIdentityDataBytes);
   _identityInstanceContext = context;
   _identityInstanceBuffer = buffer;
   _identityTransformView = gpu.BufferView(
