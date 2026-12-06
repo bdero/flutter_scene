@@ -9,6 +9,7 @@
 * BREAKING: `HeightFieldShape` takes `size` and `heightScale` in place of `scale`, so its raycasts and bounds match the footprint it collides with. `DebugDraw.shape` draws its grid.
 * `Scene.environmentTransform` may carry a mirror as well as a rotation; a document's `environmentMirrorZ` (also a switch in the editor's stage inspector) sets one.
 * A sky's sun light follows `Scene.environmentTransform`, so a rotated or mirrored sky lights and shadows from where it draws the sun.
+* A baked custom sky binds its uniforms to the shader variant it draws with, so it no longer bakes blank where the environment uses cube radiance.
 * BREAKING: Code scenes written for 0.24 render as their horizontal mirror until authored Z coordinates are negated (quaternions negate X and Y); `lookAt`-aimed nodes need no change. The [migration guide](https://github.com/bdero/flutter_scene/blob/master/doc/migrating_to_0_25.md) covers matrices, geometry, camera controller angles, and environments.
 * Every primitive geometry and `WidgetComponent` surface shows its texture unmirrored from the front. `PlaneGeometry` and `DiscGeometry` read mirrored before, and the rest now keep their reading in the right-handed world.
 * glTF animations play `STEP` and `CUBICSPLINE` samplers as authored instead of as linear, whether imported at runtime or preprocessed into a `.fscene` document, so steps hold each keyframe and cubic splines follow their tangents. Baked skinned pose bounds follow those curves too, so a cubic overshoot is no longer culled.
