@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
+import 'package:scene_world_3d/src/canvas/canvas_shader_features.dart';
 import 'package:scene_world_3d/src/canvas/canvas_gradient.dart';
 import 'package:scene_world_3d/src/canvas/coverage_atlas.dart';
 import 'package:scene_world_3d/src/canvas/path_atlas.dart';
@@ -323,13 +325,10 @@ final class CanvasEncoder {
   // Callers draw only once canvasShadersReady() holds.
   static gpu.ShaderLibrary get _library => loadedCanvasShaderLibrary!;
   static gpu.Shader get _vertexShader => _library['CanvasQuadVertex']!;
-  static gpu.Shader get _fragmentShader => _library['CanvasQuadFragment']!;
-  static gpu.Shader get _sceneFragmentShader =>
-      _library['CanvasQuadSceneFragment']!;
-  static gpu.Shader get _cutoutFragmentShader =>
-      _library['CanvasQuadCutoutFragment']!;
-  static gpu.Shader get _sceneCutoutFragmentShader =>
-      _library['CanvasQuadSceneCutoutFragment']!;
+  static final ShaderVariantSet _quadColorVariants = ShaderVariantSet(
+    canvasShaderFeatures,
+    canvasQuadColorVariants(),
+  );
   static gpu.Shader get _depthFragmentShader =>
       _library['CanvasQuadDepthFragment']!;
   static gpu.Shader get _shadowFragmentShader =>
@@ -474,12 +473,15 @@ final class CanvasEncoder {
         ? _shadowFragmentShader
         : linearDepth
         ? _depthFragmentShader
-        : switch ((world?.sceneReferred ?? false, cutout != null)) {
-            (false, false) => _fragmentShader,
-            (true, false) => _sceneFragmentShader,
-            (false, true) => _cutoutFragmentShader,
-            (true, true) => _sceneCutoutFragmentShader,
-          };
+        : _library[_quadColorVariants
+              .resolveLanes(
+                ((world?.sceneReferred ?? false)
+                        ? CanvasShaderFeature.sceneReferred.bit
+                        : 0) |
+                    (cutout != null ? CanvasShaderFeature.cutout.bit : 0),
+                0,
+              )
+              .name]!;
     if (cutout != null) {
       _cutoutScratch[0] = cutout;
       _cutoutScratch.setAll(1, world!.depthNormal.storage);

@@ -10,6 +10,7 @@ import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/fog.dart';
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/render/irradiance_field.dart';
 import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene_world_3d/src/shaders.dart'
@@ -1482,6 +1483,52 @@ bool usesColoredShadowTransmission({
 /// same frame with and without the lean tier.
 bool debugDisableLeanLighting = false;
 
+/// The first-lane [ShaderFeature3D] bits of the lighting features a frame
+/// uses, out of the ones `FLUTTER_SCENE_LEAN_LIGHTING` compiles out together.
+/// A feature the build compiled out ([compiledOut]) is never needed, since no
+/// variant has it.
+@internal
+int frameLightingShaderFeatureBits({
+  required bool irradianceField,
+  required int rectAreaLightCount,
+  required bool environmentBlending,
+  required bool ambientOcclusion,
+  required int pointShadowTileCount,
+  Set<LightingFeature> compiledOut = const {},
+}) {
+  var bits = 0;
+  if (irradianceField) bits |= ShaderFeature3D.irradianceField.bit;
+  if (rectAreaLightCount > 0) bits |= ShaderFeature3D.rectAreaLights.bit;
+  if (environmentBlending) bits |= ShaderFeature3D.environmentBlending.bit;
+  if (ambientOcclusion) bits |= ShaderFeature3D.ambientOcclusion.bit;
+  if (pointShadowTileCount > 0) bits |= ShaderFeature3D.pointShadows.bit;
+  if (bits == 0 || compiledOut.isEmpty) return bits;
+  for (final feature in compiledOut) {
+    bits &= ~(ShaderFeature3D.of(feature)?.bit ?? 0);
+  }
+  return bits;
+}
+
+/// The lighting feature bits one draw needs: the [frame]'s, plus box-corrected
+/// reflections when the draw's environment has a [parallaxBox].
+///
+/// [shadingTierOverride] and [debugDisableLeanLighting] replace the answer
+/// with none or all of them, which picks the lean or the full variants.
+@internal
+int lightingShaderFeatureBits({
+  required int frame,
+  required bool parallaxBox,
+  Set<LightingFeature> compiledOut = const {},
+}) {
+  final override = shadingTierOverride;
+  if (override != null) return override ? 0 : leanLightingFeatureBits;
+  if (debugDisableLeanLighting) return leanLightingFeatureBits;
+  return parallaxBox &&
+          !compiledOut.contains(LightingFeature.parallaxReflection)
+      ? frame | ShaderFeature3D.parallaxReflection.bit
+      : frame;
+}
+
 /// Whether a frame with these features may draw with the lean lit entries:
 /// every feature `FLUTTER_SCENE_LEAN_LIGHTING` compiles out must be off, or
 /// compiled out of the full entries too ([compiledOut]), in which case both
@@ -1494,17 +1541,20 @@ bool leanLightingAllowed({
   required bool ambientOcclusion,
   required int pointShadowTileCount,
   Set<LightingFeature> compiledOut = const {},
-}) {
-  bool on(LightingFeature feature, bool enabled) =>
-      enabled && !compiledOut.contains(feature);
-  return shadingTierOverride ??
-      (!debugDisableLeanLighting &&
-          !on(LightingFeature.irradianceField, irradianceField) &&
-          !on(LightingFeature.rectAreaLights, rectAreaLightCount > 0) &&
-          !on(LightingFeature.environmentBlending, environmentBlending) &&
-          !on(LightingFeature.ambientOcclusion, ambientOcclusion) &&
-          !on(LightingFeature.pointShadows, pointShadowTileCount > 0));
-}
+}) =>
+    lightingShaderFeatureBits(
+      frame: frameLightingShaderFeatureBits(
+        irradianceField: irradianceField,
+        rectAreaLightCount: rectAreaLightCount,
+        environmentBlending: environmentBlending,
+        ambientOcclusion: ambientOcclusion,
+        pointShadowTileCount: pointShadowTileCount,
+        compiledOut: compiledOut,
+      ),
+      parallaxBox: false,
+      compiledOut: compiledOut,
+    ) ==
+    0;
 
 final Set<LightingFeature> _warnedCompiledOut = {};
 
@@ -1636,12 +1686,12 @@ class Lighting {
   @internal
   final int rectAreaLightCount;
 
-  /// Whether every feature the lean lit entries compile out is off this frame
-  /// (see `FLUTTER_SCENE_LEAN_LIGHTING` in `material_lighting.glsl`), so a
-  /// draw may use them. The draw's environment must also carry no parallax
-  /// box (see [Material.usesLeanVariant]).
+  /// The first-lane [ShaderFeature3D] bits of the lighting features this
+  /// frame uses (see [frameLightingShaderFeatureBits]), which decides whether
+  /// a draw may use the lean lit variants. A parallax box is the draw's to
+  /// add, since a material can override the environment.
   @internal
-  bool get allowsLeanShading => leanLightingAllowed(
+  late final int lightingShaderFeatureBits = frameLightingShaderFeatureBits(
     irradianceField: irradianceField != null,
     rectAreaLightCount: rectAreaLightCount,
     environmentBlending: environmentMapB != null && environmentBlend > 0.0,

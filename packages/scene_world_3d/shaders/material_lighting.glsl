@@ -16,9 +16,9 @@
 // point-light shadows). Even unused, they size the register allocation, and
 // on mobile GPUs the full program spills. The engine selects the lean entries
 // only when every compiled-out feature is off for the draw (see
-// Lighting.allowsLeanShading). Every sampler and block stays declared, through
-// never-taken reads where the code that used it is gone, so both tiers keep
-// one binding interface.
+// Lighting.lightingShaderFeatureBits). Every sampler and block stays
+// declared, through never-taken reads where the code that used it is gone, so
+// both tiers keep one binding interface.
 
 // Each feature the lean tier drops has its own define, so a build can compile
 // out just the features a project never uses (the `lighting_features` hook
