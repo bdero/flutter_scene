@@ -202,11 +202,13 @@ void main() {
   test('a repeating voice keeps its exact spacing', () async {
     final click = await engine.loadClipFromBytes('click', _clickWav());
     final output = _captureMono(seconds: 1.4);
-    final burst = engine.playRepeating(
-      click,
-      every: const Duration(milliseconds: 100),
-      position: Vector3(0, 0, -1),
-    );
+    final burst =
+        engine.playRepeating(
+              click,
+              every: const Duration(milliseconds: 100),
+              position: Vector3(0, 0, -1),
+            )
+            as SoloudAudioVoice;
     final onsets = _onsets(await output, soloud.sampleRate);
 
     expect(onsets.length, greaterThanOrEqualTo(10));
@@ -229,10 +231,9 @@ void main() {
   test('stopRepeating lets the passes that sound finish', () async {
     // A second of tone every 400 ms: three passes sound together.
     final clip = await loadTone('repeating');
-    final burst = engine.playRepeating(
-      clip,
-      every: const Duration(milliseconds: 400),
-    );
+    final burst =
+        engine.playRepeating(clip, every: const Duration(milliseconds: 400))
+            as SoloudAudioVoice;
     await Future<void>.delayed(const Duration(milliseconds: 900));
     burst.stopRepeating();
 
@@ -289,16 +290,17 @@ void main() {
       },
     );
 
-    test('a streamed clip cannot repeat', () async {
+    test('a streamed clip repeats with scheduled one-shots', () async {
       serveAssets();
       final streamed = await engine.loadStreamedClip('theme.wav');
-      expect(
-        () => engine.playRepeating(
-          streamed,
-          every: const Duration(milliseconds: 200),
-        ),
-        throwsA(isA<sl.SoLoudNotImplementedException>()),
+      final burst = engine.playRepeating(
+        streamed,
+        every: const Duration(milliseconds: 200),
       );
+      expect(burst, isNot(isA<SoloudAudioVoice>()));
+      await _settle();
+      expect(burst.isPlaying, isTrue);
+      burst.stop();
     });
 
     test('a loop region repeats only its part of the clip', () async {
