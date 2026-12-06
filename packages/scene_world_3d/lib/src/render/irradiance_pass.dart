@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
-
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_world_3d/src/global_illumination.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -85,7 +84,15 @@ class IrradianceFieldState {
   /// the same order, as the field of a fresh start.
   void invalidate() {
     _resetPending = true;
+    _restartSequence();
+  }
+
+  /// Restarts the sequences a fresh field would begin with: the injection seed
+  /// and the row-update cursor of [scheduleRows]. The blend's ping-pong side
+  /// is left alone, since the next blend reads whichever side it last wrote.
+  void _restartSequence() {
     _sampleFrame = 0;
+    _updateCursor = 0;
   }
 
   /// The injection frame counter, the seed of the 64 samples per probe. It
@@ -112,24 +119,34 @@ class IrradianceFieldState {
       extents: extents,
       layout: layout,
     );
+    adoptPlacement(layout, placement);
+    _allocate(layout);
+    return _sampled != null;
+  }
+
+  /// The GPU-free part of [update]: adopts [layout] and [placement], and
+  /// resets the field when the layout or the probe spacing changed.
+  @visibleForTesting
+  void adoptPlacement(
+    IrradianceFieldLayout layout,
+    IrradianceGridPlacement placement,
+  ) {
     if (_layout != layout) {
       _releaseTextures();
       _layout = layout;
       _resetPending = true;
-      _sampleFrame = 0;
+      _restartSequence();
     }
     // Respacing moves every probe, so the stored lighting no longer describes
     // any of their locations.
     if (_placement?.spacing != placement.spacing) {
       _resetPending = true;
-      _sampleFrame = 0;
+      _restartSequence();
     }
     _previousAnchor = _resetPending
         ? placement.anchor
         : (_placement?.anchor ?? placement.anchor);
     _placement = placement;
-    _allocate(layout);
-    return _sampled != null;
   }
 
   /// The scene's tick delta, which the blend's retention follows, so a scene
