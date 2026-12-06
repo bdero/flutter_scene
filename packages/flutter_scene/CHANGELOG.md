@@ -83,6 +83,7 @@
 * On WebGL2 without float filtering, a linearly sampled 32-bit float texture samples nearest instead of reading zero.
 * Views drawn into a region of a shared target round the region's edges instead of its size, so they no longer spill a pixel past the target or overlap a neighbor.
 * WebGL2 reuses its present framebuffer and skips redundant vertex array and uniform buffer calls per draw.
+* Lit draws pack their lighting uniforms several times faster on the CPU, copying a per-view template instead of repacking every field.
 * WebGL2 resets blend and depth state at the start of each pass, frees its per-pass vertex array, reuses the MSAA resolve framebuffer, and no longer deletes the GL objects behind an external texture.
 * `Material.renderOrder` (`.fmat` `render_order:`) sorts a material's draws ahead of `Node.renderOrder`, so a whole class of translucent overlays (road paint, shadow decals, markers) is ordered in one place.
 * `.fscene` documents carry `Node.renderOrder` and `Material.renderOrder`, and the editor sets a node's order from the inspector and the `setNodeRenderOrder` command.
