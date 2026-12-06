@@ -112,6 +112,7 @@
 * `ScenePath`, `PolylinePath`, and `CatmullRomPath` support closed loops (`closed: true`) with seamless frame closure and `CatmullRomPath.alpha` parameterization; `TubeGeometry` and `ExtrudeGeometry` omit end caps on closed paths.
 * `raycastNode` and `raycastNodeAll` hit `InstancedMeshComponent` instances and report `SceneRaycastHit.instanceIndex`, accelerated by a lazy AABB BVH.
 * `InstancedMesh.updateInstanceRange` tracks revisioned dirty ranges and uploads only modified slices when the retained GPU buffer is idle.
+* Draws at the identity transform share one instance record instead of uploading their own each frame.
 * `HemisphereLight`, `HemisphereLightComponent`, and `Scene.hemisphereLight` fold two-color sky/ground ambient lighting into the diffuse spherical harmonics composite.
 * `ReflectionProbeComponent` adds `ReflectionProbeRefreshMode`, `timeSlice`, `affectDiffuse`, `layerMask`, `excludeNodes`, `near`, and `far` with persistent capture target reuse.
 * `PlanarReflectorComponent` adds roughness-blurred reflections (`prefilterRoughness`, `blurMipLevels`, `maxRoughness`, `excludeNodes`) and `.fmat` `GetPlanarReflection(float roughness)`.
