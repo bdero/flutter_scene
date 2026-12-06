@@ -299,7 +299,12 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       bus._dispose();
     }
     _updateVoiceLimit();
-    if (_soloud.isInitialized) _soloud.set3dAutoUpdate(true);
+    if (_soloud.isInitialized) {
+      _soloud.set3dAutoUpdate(true);
+      // The disposed buses keep their analyzers, so put the default back
+      // for the app's own visualizations here.
+      _soloud.setFftSmoothing(_defaultFftSmoothing);
+    }
   }
 
   void _startBuses() {
@@ -382,8 +387,8 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   ///   memory, and each voice decodes them while it plays.
   /// * M4A and MP4 stream only on Android, iOS and macOS. Elsewhere, the
   ///   web included, they are decoded when loaded, and so is AAC.
-  /// * [playRepeating] throws for a streamed clip: only a clip held decoded
-  ///   in memory can repeat.
+  /// * [playRepeating] repeats a streamed clip with scheduled one-shots,
+  ///   since only a clip held decoded in memory repeats natively.
   ///
   /// The same asset loaded with [loadClip] is a separate, decoded sound.
   @override
@@ -439,10 +444,11 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   /// This uses the `repeatEvery` argument of flutter_soloud's
   /// `playScheduled` and `play3dScheduled`, which throw for an [every] that
   /// is not positive, is shorter than one frame of the clip, or would make
-  /// more than 256 passes sound at once, and for a streamed [clip] (see
-  /// [loadStreamedClip]).
+  /// more than 256 passes sound at once. A streamed [clip] (see
+  /// [loadStreamedClip]) cannot repeat natively, so it gets the contract's
+  /// scheduled one-shots, still exact on SoLoud's audio clock.
   @override
-  SoloudAudioVoice playRepeating(
+  AudioVoice playRepeating(
     AudioClip clip, {
     required Duration every,
     Vector3? position,
@@ -452,6 +458,18 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     AudioAttenuation? attenuation,
     AudioPriority? priority,
   }) {
+    if (clip is SoloudAudioClip && clip.isStreaming) {
+      return super.playRepeating(
+        clip,
+        every: every,
+        position: position,
+        volume: volume,
+        pitch: pitch,
+        bus: bus,
+        attenuation: attenuation,
+        priority: priority,
+      );
+    }
     final voice = createVoice(clip) as SoloudAudioVoice
       ..volume = volume
       ..pitch = pitch
