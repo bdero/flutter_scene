@@ -128,7 +128,9 @@ class AudioAnalyzer {
   /// [Duration.zero], the default, follows a rise at once.
   ///
   /// The smoothing runs when a window arrives, on the time since the one
-  /// before, so it looks the same at any frame rate. [wave] is never
+  /// before, so it looks the same at any frame rate. The [fft] bins are
+  /// smoothed on their 0 to 1 scale, so a backend leaves its own native
+  /// smoothing off. [wave] is never
   /// smoothed, and silence from a paused bus still reads at once. Throws
   /// [ArgumentError] when negative.
   Duration get attack => _attack;

@@ -2,11 +2,11 @@
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
 * Requires flutter_scene 0.25.0, whose right-handed world this conversion assumes.
-* Requires flutter_soloud 5.5.1. It fixes doubled distance attenuation and the inverted Doppler shift, so existing scenes sound different (5.4.1). It exports the filter types the bus effects are built on, and keeps the spacing of sounds started in a row with the render-ahead ring (5.4.3). It activates and moves a filter at a position in its stack, and analyzes a bus after its filters and in time with the playhead (5.5.0). On the web it decodes a streamed clip while it plays instead of holding it decoded in memory, and seeking a streamed MP3 no longer decodes the file from its start (5.5.1).
+* Requires flutter_soloud 5.5.1, which fixes doubled distance attenuation and the inverted Doppler shift (existing scenes sound different) and streams clips on the web.
 * Positional one-shots get their distance attenuation from the first sample instead of none.
 * Clips loaded for the same asset share one decoded sound.
 * A new sound starts about one device period after it plays instead of at the next mix buffer: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`. The master bus starts with the engine, so the first sound gets the ring too. `renderAheadFrames` and `devicePeriodFrames` set other sizes, `renderAheadFrames: 0` turns the ring off, and `lowLatency` picks the device's performance profile (all also `.fscene` config keys).
-* `AudioEngine.playRepeating` repeats a clip at an exact period as one voice that SoLoud repeats by itself, and `AudioVoice.stopRepeating` lets its last passes ring out. `AudioEngine.hasAudioClock` is true.
+* `AudioEngine.playRepeating` repeats a clip at an exact period as one voice that SoLoud repeats by itself (a streamed clip gets scheduled one-shots), and `AudioVoice.stopRepeating` lets its last passes ring out. `AudioEngine.hasAudioClock` is true.
 * Every bus, the master included, is a native SoLoud bus, so a volume change is one call and a playing voice can move between buses.
 * 3D state is applied once per frame instead of once per setter call.
 * Inaudible positional one-shots are stopped to free their slot, and non-positional voices are never stolen.
