@@ -556,6 +556,7 @@ class TextGlyphMaterial extends Material {
   ) {
     surface
       ..lodFade = lodFade
+      ..receivesContactShadows = receivesContactShadows
       ..lightListOffset = lightListOffset
       ..lightListCount = lightListCount
       ..lightChannelMask = lightChannelMask
