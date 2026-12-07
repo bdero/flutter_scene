@@ -297,6 +297,7 @@ class ShadowCatcherMaterial extends Material {
       ..depthLayer = depthLayer
       ..renderOrder = renderOrder
       ..lodFade = lodFade
+      ..receivesContactShadows = receivesContactShadows
       ..lightListOffset = lightListOffset
       ..lightListCount = lightListCount;
     prepared.bind(pass, transientsBuffer, lighting);
