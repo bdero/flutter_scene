@@ -25,6 +25,7 @@
 * `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material, and `.fmat` `blending:` takes `multiply`, `screen`, and `subtract` too.
 * A `Material.blendState` draws the material in the translucent pass even when it is otherwise opaque, as `Material.blending` does, and wins over it.
 * On the OpenGL ES backend, images Flutter rendered are read back and uploaded instead of wrapped, since a wrapped image leaked about a texture of GPU memory every frame it was drawn (100 MB a second on a Galaxy A16).
+* `Texture2D.fromEncodedBytes` and `fromAsset` keep the mip chain the platform decoder built on the GPU for a mipmapped color or data JPEG, where the backend can wrap images, instead of reading the image back and downsampling it on the CPU. The readback waited behind the frames in flight, so scenes with many JPEG textures finish loading sooner. The GPU chain averages sRGB-encoded values rather than linear light; normal maps, PNGs, and capped chains read back as before.
 * `SpriteBlendMode`, `SpriteMaterial.blendMode`, and `Sprite(blendMode:)` are deprecated for `Material.blending`. Particle emitter documents save `blending` and still read `blendMode`.
 * Translucent draws that tie on render order and depth keep tree order, so coplanar ones no longer swap from frame to frame.
 * `buildTextures(parallaxHeights:)` packs a height image into a normal map's alpha at cook time.
