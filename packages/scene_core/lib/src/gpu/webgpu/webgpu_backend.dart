@@ -212,6 +212,22 @@ final class _WebGpuBackend extends GpuBackend {
   );
 
   @override
+  Texture? uploadHostImage(
+    HostImage image, {
+    int mipLevelCount = 1,
+    bool generateMipmaps = false,
+    MipContent content = MipContent.color,
+    bool enableRenderTargetUsage = true,
+  }) => _uploadHostImage(
+    context,
+    image,
+    mipLevelCount: mipLevelCount,
+    generateMipmaps: generateMipmaps,
+    content: content,
+    enableRenderTargetUsage: enableRenderTargetUsage,
+  );
+
+  @override
   Future<HostImage> presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,

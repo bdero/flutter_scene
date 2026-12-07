@@ -6,6 +6,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_parameters.dart';
 import 'package:scene_world_3d/src/material/preprocessed_material.dart';
 import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart' show TextureSource;
 
 /// A set of materials that one value is pushed to at once.
 ///
@@ -119,6 +120,20 @@ class MaterialGroup {
     for (final material in _materials) {
       if (material.parameters.hasSampler(name)) {
         material.parameters.setTexture(name, texture, sampler: sampler);
+      }
+    }
+  }
+
+  /// Binds a live [TextureSource] to sampler [name] on every member that
+  /// declares it.
+  void setTextureSource(
+    String name,
+    TextureSource source, {
+    gpu.SamplerOptions? sampler,
+  }) {
+    for (final material in _materials) {
+      if (material.parameters.hasSampler(name)) {
+        material.parameters.setTextureSource(name, source, sampler: sampler);
       }
     }
   }

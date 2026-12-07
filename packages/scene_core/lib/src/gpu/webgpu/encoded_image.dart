@@ -72,3 +72,53 @@ Future<Texture?> _createTextureFromEncodedImage(
     bitmap.close();
   }
 }
+
+/// Uploads a browser image source backing [image] (`ImageBitmap`, canvas, etc.)
+/// straight into a new RGBA8 straight-alpha WebGPU texture via
+/// `copyExternalImageToTexture`, avoiding a 2D canvas readback. Returns null
+/// when [image] has no known browser source.
+Texture? _uploadHostImage(
+  _WebGpuContext context,
+  HostImage image, {
+  int mipLevelCount = 1,
+  bool generateMipmaps = false,
+  MipContent content = MipContent.color,
+  bool enableRenderTargetUsage = true,
+}) {
+  final source = webHostImages.externalSourceOf(image);
+  if (source == null) return null;
+  final (width, height) = webHostImages.sizeOf(image);
+  if (width <= 0 || height <= 0) return null;
+  final maxLevels = Texture.fullMipCount(width, height);
+  final levels = mipLevelCount.clamp(1, maxLevels);
+  // WebGPU's copyExternalImageToTexture requires RENDER_ATTACHMENT in addition
+  // to COPY_DST on the destination texture.
+  final texture =
+      context.createTexture(
+            StorageMode.hostVisible,
+            width,
+            height,
+            mipLevelCount: levels,
+            enableRenderTargetUsage: true,
+          )
+          as _WebGpuTexture;
+  try {
+    context.flushPendingSubmits();
+    context.device.device.queue.copyExternalImageToTexture(
+      _obj({'source': source}),
+      _obj({
+        'texture': texture.texture,
+        'mipLevel': 0,
+        'premultipliedAlpha': false,
+      }),
+      _arr([width, height]),
+    );
+    if (generateMipmaps && levels > 1) {
+      context.mipGenerator.generate(texture, content);
+    }
+    return texture;
+  } catch (_) {
+    texture._release();
+    rethrow;
+  }
+}

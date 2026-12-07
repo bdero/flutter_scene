@@ -16,7 +16,13 @@ abstract class WebHostImages {
   const WebHostImages();
 
   /// The host's image for [bitmap], which the caller gives up.
-  Object fromImageBitmap(web.ImageBitmap bitmap);
+  ///
+  /// When [rememberSource] is true, the host may retain [bitmap] behind the
+  /// returned handle so [externalSourceOf] can upload it directly to the GPU
+  /// without a 2D canvas readback. Internal premultiplied presenter snapshots
+  /// leave [rememberSource] false so transparent textures never bypass
+  /// straight-alpha readback on WebGL2.
+  Object fromImageBitmap(web.ImageBitmap bitmap, {bool rememberSource = false});
 
   /// The host's image for a snapshot of [source], a canvas of [width] by
   /// [height]. With [transferOwnership] the host may take the canvas's
@@ -27,6 +33,13 @@ abstract class WebHostImages {
     required int height,
     required bool transferOwnership,
   });
+
+  /// The browser image source (`ImageBitmap`, `HTMLCanvasElement`,
+  /// `OffscreenCanvas`, `HTMLImageElement`, or `HTMLVideoElement`) backing
+  /// [image] when known, so the web GPU backends can upload it directly
+  /// without a 2D canvas readback, or null if [image] must be read back
+  /// through [read].
+  JSObject? externalSourceOf(Object image) => null;
 
   /// Another handle on [image], to be disposed separately.
   Object clone(Object image);
@@ -51,7 +64,10 @@ final class BrowserHostImages extends WebHostImages {
   const BrowserHostImages();
 
   @override
-  Object fromImageBitmap(web.ImageBitmap bitmap) => bitmap;
+  Object fromImageBitmap(
+    web.ImageBitmap bitmap, {
+    bool rememberSource = false,
+  }) => bitmap;
 
   @override
   Future<Object> fromTextureSource(
@@ -61,6 +77,9 @@ final class BrowserHostImages extends WebHostImages {
     required bool transferOwnership,
   }) async => await web.window.createImageBitmap(source as JSObject).toDart;
 
+  @override
+  JSObject? externalSourceOf(Object image) => _validBrowserImageSource(image);
+
   // A bitmap has no reference count, so a clone is the same bitmap and
   // closing either closes both. Hosts that need independent handles install
   // their own implementation.
@@ -68,13 +87,14 @@ final class BrowserHostImages extends WebHostImages {
   Object clone(Object image) => image;
 
   @override
-  void dispose(Object image) => (image as web.ImageBitmap).close();
+  void dispose(Object image) {
+    if (image.isA<web.ImageBitmap>()) {
+      (image as web.ImageBitmap).close();
+    }
+  }
 
   @override
-  (int, int) sizeOf(Object image) {
-    final bitmap = image as web.ImageBitmap;
-    return (bitmap.width, bitmap.height);
-  }
+  (int, int) sizeOf(Object image) => _browserImageSourceSize(image);
 
   // A 2D canvas hands back straight alpha, so the premultiplied form is
   // computed from it.
@@ -84,21 +104,18 @@ final class BrowserHostImages extends WebHostImages {
     required bool straightAlpha,
     required bool png,
   }) async {
-    final bitmap = image as web.ImageBitmap;
-    final canvas = web.OffscreenCanvas(bitmap.width, bitmap.height);
+    final (width, height) = sizeOf(image);
+    final canvas = web.OffscreenCanvas(width, height);
     final context =
         canvas.getContext('2d') as web.OffscreenCanvasRenderingContext2D?;
     if (context == null) return null;
-    context.drawImage(bitmap, 0, 0);
+    context.drawImage(image as web.CanvasImageSource, 0, 0);
     if (png) {
       final blob = await canvas.convertToBlob().toDart;
       final buffer = await blob.arrayBuffer().toDart;
       return ByteData.view(buffer.toDart);
     }
-    final pixels = context
-        .getImageData(0, 0, bitmap.width, bitmap.height)
-        .data
-        .toDart;
+    final pixels = context.getImageData(0, 0, width, height).data.toDart;
     final out = Uint8List.fromList(pixels);
     if (!straightAlpha) {
       for (var i = 0; i < out.length; i += 4) {
@@ -111,6 +128,76 @@ final class BrowserHostImages extends WebHostImages {
     return ByteData.sublistView(out);
   }
 }
+
+JSObject? _validBrowserImageSource(Object? image) {
+  if (image == null || !image.isA<JSObject>()) return null;
+  final jsObj = image as JSObject;
+  if (jsObj.isA<web.ImageBitmap>()) {
+    final bitmap = jsObj as web.ImageBitmap;
+    return bitmap.width > 0 && bitmap.height > 0 ? bitmap : null;
+  }
+  if (jsObj.isA<web.OffscreenCanvas>()) {
+    final canvas = jsObj as web.OffscreenCanvas;
+    return canvas.width > 0 && canvas.height > 0 ? canvas : null;
+  }
+  if (jsObj.isA<web.HTMLCanvasElement>()) {
+    final canvas = jsObj as web.HTMLCanvasElement;
+    return canvas.width > 0 && canvas.height > 0 ? canvas : null;
+  }
+  if (jsObj.isA<web.HTMLImageElement>()) {
+    final img = jsObj as web.HTMLImageElement;
+    return img.complete && img.naturalWidth > 0 && img.naturalHeight > 0
+        ? img
+        : null;
+  }
+  if (jsObj.isA<web.HTMLVideoElement>()) {
+    final video = jsObj as web.HTMLVideoElement;
+    return video.readyState >= web.HTMLMediaElement.HAVE_CURRENT_DATA &&
+            video.videoWidth > 0 &&
+            video.videoHeight > 0
+        ? video
+        : null;
+  }
+  return null;
+}
+
+(int, int) _browserImageSourceSize(Object image) {
+  if (image.isA<web.ImageBitmap>()) {
+    final bitmap = image as web.ImageBitmap;
+    return (bitmap.width, bitmap.height);
+  }
+  if (image.isA<web.OffscreenCanvas>()) {
+    final canvas = image as web.OffscreenCanvas;
+    return (canvas.width, canvas.height);
+  }
+  if (image.isA<web.HTMLCanvasElement>()) {
+    final canvas = image as web.HTMLCanvasElement;
+    return (canvas.width, canvas.height);
+  }
+  if (image.isA<web.HTMLImageElement>()) {
+    final img = image as web.HTMLImageElement;
+    return (img.naturalWidth, img.naturalHeight);
+  }
+  if (image.isA<web.HTMLVideoElement>()) {
+    final video = image as web.HTMLVideoElement;
+    return (video.videoWidth, video.videoHeight);
+  }
+  throw ArgumentError.value(
+    image,
+    'image',
+    'Unsupported browser host image type.',
+  );
+}
+
+/// Wraps a browser [bitmap] as a `HostImage` (`dart:ui` `Image` under Flutter
+/// Web, or [bitmap] itself on a plain web page), remembering [bitmap] so
+/// `LiveTexture` and `Texture2D.fromImage` upload it directly to the GPU
+/// without a 2D canvas readback.
+///
+/// For translucent bitmaps on WebGL2, create [bitmap] with
+/// `premultiplyAlpha: 'none'` so uploaded texels stay straight alpha.
+Object hostImageFromImageBitmap(web.ImageBitmap bitmap) =>
+    webHostImages.fromImageBitmap(bitmap, rememberSource: true);
 
 /// The active implementation. A host that draws something other than
 /// bitmaps replaces it at startup.

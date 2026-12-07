@@ -234,15 +234,16 @@ class Texture2D implements TextureSource {
   /// reading it back and uploading it again. The wrapper keeps the image's
   /// storage alive, so [image] may still be disposed. It is opt-in because the
   /// image's texture is premultiplied and the readback is straight alpha, which
-  /// only agree where alpha is 1. Backends that cannot wrap the image (the web)
-  /// read it back regardless.
+  /// only agree where alpha is 1. On the web, images backed by a browser bitmap
+  /// upload directly to the GPU; other images fall back to a readback.
   static Future<Texture2D> fromImage(
     gpu.HostImage image, {
     TextureContent content = TextureContent.color,
     TextureSampling sampling = const TextureSampling(),
     bool opaque = false,
   }) async {
-    if (opaque && !(sampling.mipmaps && mipChainsAreSampled)) {
+    final wantMips = sampling.mipmaps && mipChainsAreSampled;
+    if (opaque && !wantMips) {
       gpu.Texture? wrapped;
       try {
         wrapped = gpu.Texture.fromImage(gpu.gpuContext, image);
@@ -253,6 +254,23 @@ class Texture2D implements TextureSource {
         return Texture2D._(wrapped, sampling.toSamplerOptions());
       }
     }
+    final (width, height) = gpu.gpuHost.imageSize(image);
+    final mipLevels = wantMips
+        ? _cappedMipLevelCount(width, height, sampling.maxMipmapLevels)
+        : 1;
+    final direct = gpu.uploadHostImage(
+      image,
+      mipLevelCount: mipLevels,
+      generateMipmaps: wantMips,
+      content: switch (content) {
+        TextureContent.color => gpu.MipContent.color,
+        TextureContent.data => gpu.MipContent.data,
+        TextureContent.normal => gpu.MipContent.normal,
+      },
+    );
+    if (direct != null) {
+      return Texture2D._(direct, sampling.toSamplerOptions());
+    }
     final bytes = await gpu.gpuHost.readImage(
       image,
       format: gpu.HostImageFormat.rawStraightRgba,
@@ -261,8 +279,7 @@ class Texture2D implements TextureSource {
       throw Exception('Failed to read RGBA data from image.');
     }
     final pixels = bytes.buffer.asUint8List();
-    final (width, height) = gpu.gpuHost.imageSize(image);
-    final levels = sampling.mipmaps && mipChainsAreSampled
+    final levels = wantMips
         ? await generateMipChainAsync(pixels, width, height, content)
         : <MipLevel>[MipLevel(width, height, pixels)];
     return Texture2D._(
@@ -274,6 +291,16 @@ class Texture2D implements TextureSource {
       ),
       sampling.toSamplerOptions(),
     );
+  }
+
+  static int _cappedMipLevelCount(int width, int height, int? maxMipmapLevels) {
+    final maxLevels = gpu.Texture.fullMipCount(width, height);
+    if (maxMipmapLevels != null &&
+        maxMipmapLevels >= 1 &&
+        maxMipmapLevels < maxLevels) {
+      return maxMipmapLevels;
+    }
+    return maxLevels;
   }
 
   /// Decodes and uploads an encoded image (PNG, JPEG, and whatever else the

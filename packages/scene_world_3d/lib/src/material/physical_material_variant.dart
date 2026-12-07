@@ -607,12 +607,11 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
 
   void _setTexture(String name, PhysicalTexture texture) {
     final source = texture.source;
-    final sampled = source?.sampledTexture;
-    if (source == null || sampled == null) {
+    if (source == null) {
       parameters.clearTexture(name);
       return;
     }
-    parameters.setTexture(name, sampled, sampler: source.sampledSampler);
+    parameters.setTextureSource(name, source);
   }
 
   void _setTransform(String name, PhysicalTexture texture) {

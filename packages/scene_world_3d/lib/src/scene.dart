@@ -29,6 +29,7 @@ import 'package:scene_world_3d/src/render/region_copy.dart';
 import 'package:scene_world_3d/src/render/view_group.dart';
 import 'package:scene_core/src/base/view_presenter.dart';
 import 'package:scene_world_3d/src/external_render_target.dart';
+import 'package:scene_world_3d/src/live_texture.dart';
 import 'package:scene_world_3d/src/render/debug_view.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/canvas_world_encoding.dart'
@@ -1117,6 +1118,9 @@ base class Scene implements SceneGraph {
     _ssgiHistoryViewProjection = null;
     _probeCapturePool?.clear();
     _probeCapturePool = null;
+    _liveTextureMipPool?.clear();
+    _liveTextureMipPool = null;
+    _liveTextureMipIdleFrames = 0;
     for (final reflector in renderScene.planarReflectorComponents) {
       reflector.internalDistributeFrame(null);
     }
@@ -1141,6 +1145,7 @@ base class Scene implements SceneGraph {
     if (_ssgiHistoryColor != null) 'ssgi',
     if (_punctualLightBuffer.debugHoldsTextures) 'punctualLights',
     if (_probeCapturePool != null) 'probe',
+    if (_liveTextureMipPool != null) 'liveTextureMip',
     if (_planarCaptureResources.isNotEmpty) 'planar',
   };
 
@@ -1495,6 +1500,8 @@ base class Scene implements SceneGraph {
   // previous face's intermediate attachments, which is safe on one
   // submission queue (the GPU executes the faces in submission order).
   TransientTexturePool? _probeCapturePool;
+  TransientTexturePool? _liveTextureMipPool;
+  int _liveTextureMipIdleFrames = 0;
 
   // Cross-frame planar reflection capture targets, one per active reflection
   // group, keyed by the shared group id (or the reflector component for an
@@ -1790,6 +1797,7 @@ base class Scene implements SceneGraph {
       enableFroxels: punctualLightClustering,
     );
     final activeEnv = environment ?? Material.getDefaultEnvironmentMap();
+    _flushLiveTextureMipmaps(uniformTransients, countIdleFrame: false);
     return _captureEnvironmentAt(
       position: position,
       faceResolution: faceResolution,
@@ -2004,7 +2012,37 @@ base class Scene implements SceneGraph {
       punctualLighting: punctualLighting,
       spotShadowFrame: spotShadowFrame,
       pointShadowFrame: pointShadowFrame,
-      renderView: _renderViewToTexture,
+      renderView:
+          ({
+            required RenderView view,
+            required gpu.Texture outputColor,
+            required Size2D pixelSize,
+            required TransientTexturePool pool,
+            required EnvironmentMap environmentMap,
+            required TransientWriter transientsBuffer,
+            required DirectionalLightComponent? lightComponent,
+            required DirectionalShadowState sunShadow,
+            required PunctualLighting punctualLighting,
+            required SpotShadowFrame? spotShadowFrame,
+            required PointShadowFrame? pointShadowFrame,
+            bool captureLinearColor = false,
+          }) {
+            _flushLiveTextureMipmaps(transientsBuffer, countIdleFrame: false);
+            _renderViewToTexture(
+              view: view,
+              outputColor: outputColor,
+              pixelSize: pixelSize,
+              pool: pool,
+              environmentMap: environmentMap,
+              transientsBuffer: transientsBuffer,
+              lightComponent: lightComponent,
+              sunShadow: sunShadow,
+              punctualLighting: punctualLighting,
+              spotShadowFrame: spotShadowFrame,
+              pointShadowFrame: pointShadowFrame,
+              captureLinearColor: captureLinearColor,
+            );
+          },
     );
   }
 
@@ -3200,6 +3238,9 @@ base class Scene implements SceneGraph {
     // The frame draws from here on, so the joint matrices the tick computed
     // (here or in update()) upload now, not on frames held above.
     renderScene.flushJointUploads();
+    // Generate pending LiveTexture mipmaps before reflection probes, texture
+    // views, or main views can sample them.
+    _flushLiveTextureMipmaps(transientsBuffer);
     // Skinned once here for every pass that draws the frame, when the traced
     // feed needs the posed vertices.
     ComputeSkinning.instance.dispatch(
@@ -3437,6 +3478,38 @@ base class Scene implements SceneGraph {
       spotShadowFrame: spotShadowFrame,
       pointShadowFrame: pointShadowFrame,
     );
+  }
+
+  void _flushLiveTextureMipmaps(
+    TransientWriter transientsBuffer, {
+    bool countIdleFrame = true,
+  }) {
+    if (LiveTexture.hasPendingMipmaps) {
+      _liveTextureMipIdleFrames = 0;
+      final pool = _liveTextureMipPool ??= TransientTexturePool();
+      pool.beginFrame();
+      try {
+        LiveTexture.flushPendingMipmaps((texture) {
+          generateTextureMipmaps(
+            texture,
+            pool,
+            transientsBuffer,
+            debugPrefix: 'live_texture_mip',
+          );
+        });
+      } finally {
+        pool.pruneUnusedScoped();
+      }
+    } else if (countIdleFrame && _liveTextureMipPool != null) {
+      // Release staging targets after two idle frames (matching framesInFlight)
+      // so occasional updates do not pin GPU memory while steady updates reuse
+      // the pool without reallocation.
+      if (++_liveTextureMipIdleFrames >= 2) {
+        _liveTextureMipPool!.clear();
+        _liveTextureMipPool = null;
+        _liveTextureMipIdleFrames = 0;
+      }
+    }
   }
 
   // Renders the render-texture views (this scene's and the call's) before the

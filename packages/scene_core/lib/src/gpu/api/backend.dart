@@ -50,6 +50,23 @@ abstract base class GpuBackend {
     int? maxSize,
   });
 
+  /// Uploads [image] directly into a new RGBA8 straight-alpha GPU texture when
+  /// this backend can upload [image] without a CPU readback (browser
+  /// `ImageBitmap` / canvas on WebGL2 and WebGPU).
+  ///
+  /// Returns null when the backend has no direct path for [image]. When
+  /// [generateMipmaps] is true, builds the mip chain immediately on the GPU
+  /// with [content]; when false and [mipLevelCount] > 1, allocates the mip
+  /// chain for the caller to populate (for example at frame time via
+  /// `generateTextureMipmaps`).
+  Texture? uploadHostImage(
+    HostImage image, {
+    int mipLevelCount = 1,
+    bool generateMipmaps = false,
+    MipContent content = MipContent.color,
+    bool enableRenderTargetUsage = true,
+  }) => null;
+
   Future<HostImage> presentTextureAsImage(
     Texture texture, {
     bool transferOwnership = false,
@@ -539,6 +556,23 @@ Future<Texture?> createTextureFromEncodedImage(
   mipmaps: mipmaps,
   maxMipLevels: maxMipLevels,
   maxSize: maxSize,
+);
+
+/// Uploads [image] directly into a new RGBA8 straight-alpha GPU texture when
+/// the active backend supports direct host-image upload without CPU readback,
+/// or returns null otherwise.
+Texture? uploadHostImage(
+  HostImage image, {
+  int mipLevelCount = 1,
+  bool generateMipmaps = false,
+  MipContent content = MipContent.color,
+  bool enableRenderTargetUsage = true,
+}) => _backend.uploadHostImage(
+  image,
+  mipLevelCount: mipLevelCount,
+  generateMipmaps: generateMipmaps,
+  content: content,
+  enableRenderTargetUsage: enableRenderTargetUsage,
 );
 
 Future<HostImage> presentTextureAsImage(
