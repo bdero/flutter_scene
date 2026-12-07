@@ -267,6 +267,11 @@ class RenderItem {
   /// owning [InstancedMeshComponent].
   List<Matrix4>? instanceTransforms;
 
+  /// Monotonic revision of [instanceTransforms] copied from `InstancedMesh`,
+  /// so in-place instance mutations invalidate static shadow signatures even
+  /// when the list identity is unchanged.
+  int instanceRevision = 0;
+
   /// Per-instance linear RGBA multipliers matching [instanceTransforms].
   List<Vector4>? instanceColors;
 

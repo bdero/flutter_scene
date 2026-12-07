@@ -1128,6 +1128,7 @@ class SpotLight {
     this.innerConeAngle = 0.0,
     this.outerConeAngle = math.pi / 4.0,
     this.castsShadow = false,
+    this.cacheStaticShadows = true,
     this.shadowMapResolution = 1024,
     this.shadowNear = 0.1,
     this.shadowDepthBias = 0.0,
@@ -1135,6 +1136,7 @@ class SpotLight {
     this.shadowSoftness = 1.0,
     this.shadowFieldOfView,
     this.shadowCasterFaces = ShadowCasterFaces.front,
+    this.shadowRefreshMode = ShadowRefreshMode.everyFrame,
     this.cookiePattern = SpotCookiePattern.none,
     this.cookieScale = 1.0,
     this.cookieRotation = 0.0,
@@ -1182,6 +1184,12 @@ class SpotLight {
   /// room (shadow-casting spots are limited; the rest shade unshadowed).
   bool castsShadow;
 
+  /// Whether nodes marked `shadowStatic` are cached across frames.
+  ///
+  /// Disable this for a spot whose position, aim, or cone changes every frame.
+  /// A scene or cone with no `shadowStatic` casters allocates no tile.
+  bool cacheStaticShadows;
+
   /// Pixel resolution of this spot's (square) shadow map. It renders at this
   /// size unless the frame's shadows overflow the shared atlas, which halves
   /// every spot and point shadow until they fit.
@@ -1219,8 +1227,21 @@ class SpotLight {
   /// the general default.
   ShadowCasterFaces shadowCasterFaces;
 
-  // TODO(punctual-shadow-cache): expose shadowRefreshMode/invalidateShadow on
-  // SpotLight once punctual shadow tiles support cached on-demand reuse.
+  /// Controls whether this spot's shadow tile refreshes every frame or only on
+  /// demand.
+  ShadowRefreshMode shadowRefreshMode;
+
+  int _shadowRevision = 0;
+
+  /// Monotonic revision bumped by [invalidateShadow].
+  @internal
+  int get shadowRevision => _shadowRevision;
+
+  /// Marks this light's cached shadow tile stale so it re-renders on the next
+  /// frame when [shadowRefreshMode] is [ShadowRefreshMode.onDemand].
+  void invalidateShadow() {
+    _shadowRevision++;
+  }
 
   // TODO(light-cookie-texture): expose cookieTexture on SpotLight once a
   // sampler slot is budgeted under the 15-sampler cap.
@@ -1306,6 +1327,7 @@ class ProjectorLight extends SpotLight {
     super.innerConeAngle = 0.0,
     super.outerConeAngle = math.pi / 4.0,
     super.castsShadow = false,
+    super.cacheStaticShadows = true,
     super.shadowMapResolution = 1024,
     super.shadowNear = 0.1,
     super.shadowDepthBias = 0.0,
@@ -1313,6 +1335,7 @@ class ProjectorLight extends SpotLight {
     super.shadowSoftness = 1.0,
     super.shadowFieldOfView,
     super.shadowCasterFaces = ShadowCasterFaces.front,
+    super.shadowRefreshMode = ShadowRefreshMode.everyFrame,
     super.cookiePattern = SpotCookiePattern.window,
     super.cookieScale = 1.0,
     super.cookieRotation = 0.0,

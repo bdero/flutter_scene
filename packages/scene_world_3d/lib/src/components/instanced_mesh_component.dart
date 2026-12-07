@@ -107,6 +107,7 @@ class InstancedMeshComponent extends Component {
     item.shadowCastingMode = node.shadowCastingMode;
     item.lightChannelMask = lightChannelMask;
     item.instanceTransforms = instancedMesh.instances;
+    item.instanceRevision = instanceRevision;
     item.instanceColors = instancedMesh.colors;
     item.instanceAttributeData = instancedMesh.instanceAttributeData;
     item.instanceAttributeFloats = instancedMesh.instanceAttributeFloats;
