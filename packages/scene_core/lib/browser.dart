@@ -11,4 +11,3 @@ export 'src/browser/browser_host.dart'
     show BrowserSceneHost, installBrowserHost;
 export 'src/browser/canvas_presenter.dart' show CanvasPresenter;
 export 'src/browser/url_asset_source.dart' show UrlAssetSource;
-export 'src/gpu/web/host_images.dart' show hostImageFromImageBitmap;

@@ -16,13 +16,7 @@ abstract class WebHostImages {
   const WebHostImages();
 
   /// The host's image for [bitmap], which the caller gives up.
-  ///
-  /// When [rememberSource] is true, the host may retain [bitmap] behind the
-  /// returned handle so [externalSourceOf] can upload it directly to the GPU
-  /// without a 2D canvas readback. Internal premultiplied presenter snapshots
-  /// leave [rememberSource] false so transparent textures never bypass
-  /// straight-alpha readback on WebGL2.
-  Object fromImageBitmap(web.ImageBitmap bitmap, {bool rememberSource = false});
+  Object fromImageBitmap(web.ImageBitmap bitmap);
 
   /// The host's image for a snapshot of [source], a canvas of [width] by
   /// [height]. With [transferOwnership] the host may take the canvas's
@@ -64,10 +58,7 @@ final class BrowserHostImages extends WebHostImages {
   const BrowserHostImages();
 
   @override
-  Object fromImageBitmap(
-    web.ImageBitmap bitmap, {
-    bool rememberSource = false,
-  }) => bitmap;
+  Object fromImageBitmap(web.ImageBitmap bitmap) => bitmap;
 
   @override
   Future<Object> fromTextureSource(
@@ -188,16 +179,6 @@ JSObject? _validBrowserImageSource(Object? image) {
     'Unsupported browser host image type.',
   );
 }
-
-/// Wraps a browser [bitmap] as a `HostImage` (`dart:ui` `Image` under Flutter
-/// Web, or [bitmap] itself on a plain web page), remembering [bitmap] so
-/// `LiveTexture` and `Texture2D.fromImage` upload it directly to the GPU
-/// without a 2D canvas readback.
-///
-/// For translucent bitmaps on WebGL2, create [bitmap] with
-/// `premultiplyAlpha: 'none'` so uploaded texels stay straight alpha.
-Object hostImageFromImageBitmap(web.ImageBitmap bitmap) =>
-    webHostImages.fromImageBitmap(bitmap, rememberSource: true);
 
 /// The active implementation. A host that draws something other than
 /// bitmaps replaces it at startup.

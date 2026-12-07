@@ -1,5 +1,5 @@
-// Verifies LiveTexture, hostImageFromImageBitmap, and Texture2D.fromImage
-// direct browser-bitmap upload on both WebGL2 and WebGPU:
+// Verifies LiveTexture and Texture2D.fromImage direct browser-bitmap upload
+// on both WebGL2 and WebGPU, under both BrowserHostImages and FlutterWebImages:
 //
 //   flutter test --platform chrome test/gpu/live_texture_browser_test.dart
 //   flutter test --platform chrome --dart-define=flutter_scene.webgpu=true \
@@ -9,13 +9,20 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene/web.dart';
+import 'package:flutter_scene_core/src/flutter/web_interop_web.dart'
+    show installFlutterWebInterop;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/generated_assets/generated_asset_fetch_web.dart'
+    show generatedAssetUrlResolver;
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/web/host_images.dart' show webHostImages;
+import 'package:scene_core/src/gpu/web/host_images.dart'
+    show BrowserHostImages, WebHostImages, webHostImages;
 import 'package:web/web.dart' as web;
 
 Future<web.ImageBitmap> _solidBitmap(
@@ -48,24 +55,42 @@ Future<web.ImageBitmap> _solidBitmap(
       .toDart;
 }
 
-void main() {
-  setUpAll(() async {
-    await gpu.initializeGpuBackend();
-  });
+Future<ui.Image> _solidUiImage(
+  int width,
+  int height,
+  int r,
+  int g,
+  int b,
+  int a,
+) {
+  final bytes = Uint8List(width * height * 4);
+  for (var i = 0; i < bytes.length; i += 4) {
+    bytes[i] = r;
+    bytes[i + 1] = g;
+    bytes[i + 2] = b;
+    bytes[i + 3] = a;
+  }
+  final completer = Completer<ui.Image>();
+  ui.decodeImageFromPixels(
+    bytes,
+    width,
+    height,
+    ui.PixelFormat.rgba8888,
+    completer.complete,
+  );
+  return completer.future;
+}
 
+void _registerDirectUploadTests() {
   test(
     'LiveTexture uploads browser ImageBitmap directly with straight alpha and eager release',
     () async {
       // Translucent color: straight alpha (200, 100, 50, 128).
       // Premultiplied would be roughly (100, 50, 25, 128).
       final bitmap1 = await _solidBitmap(4, 4, 200, 100, 50, 128);
-      final hostImage1 = hostImageFromImageBitmap(bitmap1);
-      addTearDown(() {
-        gpu.gpuHost.disposeImage(hostImage1);
-        bitmap1.close();
-      });
+      addTearDown(() => bitmap1.close());
 
-      expect(webHostImages.externalSourceOf(hostImage1), equals(bitmap1));
+      expect(webHostImages.externalSourceOf(bitmap1), equals(bitmap1));
 
       final live = LiveTexture();
       addTearDown(live.dispose);
@@ -73,7 +98,7 @@ void main() {
       var notifications = 0;
       live.addListener(() => notifications++);
 
-      await live.update(hostImage1);
+      await live.update(bitmap1);
       final tex1 = live.sampledTexture;
       expect(tex1, isNotNull);
       expect(tex1!.isValid, isTrue);
@@ -93,13 +118,9 @@ void main() {
       // Push a second frame with a new size and verify the first texture is
       // released eagerly while caller's bitmap1 remains open.
       final bitmap2 = await _solidBitmap(8, 8, 40, 220, 80, 255);
-      final hostImage2 = hostImageFromImageBitmap(bitmap2);
-      addTearDown(() {
-        gpu.gpuHost.disposeImage(hostImage2);
-        bitmap2.close();
-      });
+      addTearDown(() => bitmap2.close());
 
-      await live.update(hostImage2);
+      await live.update(bitmap2);
       final tex2 = live.sampledTexture;
       expect(tex2, isNotNull);
       expect(identical(tex1, tex2), isFalse);
@@ -124,20 +145,19 @@ void main() {
   );
 
   test(
-    'Texture2D.fromImage uploads wrapped ImageBitmap directly with mips',
+    'Texture2D.fromImage uploads browser ImageBitmap directly with mips',
     () async {
       final bitmap = await _solidBitmap(8, 8, 200, 80, 40, 128);
-      final hostImage = hostImageFromImageBitmap(bitmap);
-      addTearDown(() {
-        gpu.gpuHost.disposeImage(hostImage);
-        bitmap.close();
-      });
+      addTearDown(() => bitmap.close());
+
+      expect(webHostImages.externalSourceOf(bitmap), equals(bitmap));
 
       final texture = await Texture2D.fromImage(
-        hostImage,
+        bitmap,
         sampling: const TextureSampling(mipmaps: true),
       );
       final gpuTex = texture.gpuTexture;
+      addTearDown(() => gpu.gpuHost.releaseTexture(gpuTex));
       expect(gpuTex.width, 8);
       expect(gpuTex.height, 8);
       expect(gpuTex.mipLevelCount, greaterThan(1));
@@ -149,4 +169,68 @@ void main() {
       expect(pixels[3], closeTo(128, 2));
     },
   );
+}
+
+void main() {
+  setUpAll(() async {
+    await gpu.initializeGpuBackend();
+  });
+
+  group('BrowserHostImages (plain web)', () {
+    late WebHostImages previousHostImages;
+
+    setUp(() {
+      previousHostImages = webHostImages;
+      webHostImages = const BrowserHostImages();
+    });
+
+    tearDown(() {
+      webHostImages = previousHostImages;
+    });
+
+    _registerDirectUploadTests();
+  });
+
+  group('FlutterWebImages (CanvasKit / Skwasm)', () {
+    late WebHostImages previousHostImages;
+    late String Function(String) previousUrlResolver;
+
+    setUp(() {
+      previousHostImages = webHostImages;
+      previousUrlResolver = generatedAssetUrlResolver;
+      installFlutterWebInterop();
+    });
+
+    tearDown(() {
+      webHostImages = previousHostImages;
+      generatedAssetUrlResolver = previousUrlResolver;
+    });
+
+    _registerDirectUploadTests();
+
+    test(
+      'LiveTexture still uploads dart:ui Image via readback under FlutterWebImages',
+      () async {
+        final uiImage = await _solidUiImage(4, 4, 60, 140, 220, 255);
+        addTearDown(uiImage.dispose);
+
+        expect(webHostImages.externalSourceOf(uiImage), isNull);
+
+        final live = LiveTexture();
+        addTearDown(live.dispose);
+
+        await live.update(uiImage);
+        final tex = live.sampledTexture;
+        expect(tex, isNotNull);
+        expect(live.width, 4);
+        expect(live.height, 4);
+
+        final pixels = await gpu.readTextureAsync(tex!);
+        expect(pixels[0], closeTo(60, 2));
+        expect(pixels[1], closeTo(140, 2));
+        expect(pixels[2], closeTo(220, 2));
+        expect(pixels[3], 255);
+      },
+    );
+  });
 }
