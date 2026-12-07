@@ -368,4 +368,81 @@ void main() {
       }
     }
   });
+
+  test(
+    'minHeight retains high-water height on both fast and general paths',
+    () {
+      const texWidth = 1024;
+
+      // Fast bitmask path (<= 30 lights): pads height to minHeight while
+      // preserving exact froxel lookups.
+      final singlePos = Vector3(0, 0, -10);
+      final fast = PunctualLightBuffer.computeFroxelData(
+        lights: [_pointLight(0, singlePos, 2.0)],
+        cameraPosition: Vector3.zero(),
+        forward: _forward,
+        right: _right,
+        up: _up,
+        projection: _perspective(1.0, 1.0),
+        maxPerFroxel: kMaxFroxelLights,
+        minHeight: 6,
+      );
+      expect(fast.height, 6);
+      expect(fast.data.length, texWidth * 6 * 4);
+      expect(
+        _lightsAt(fast.data, _froxelOf(singlePos, fast.zScale, fast.zBias)),
+        [0],
+      );
+
+      // General path (> 30 lights): clamps up to minHeight when below it, and
+      // still grows past minHeight when records require more rows.
+      final sparseMany = [
+        for (var i = 0; i < 32; i++) _pointLight(i, Vector3(0, 0, -10), 2.0),
+      ];
+      final generalPadded = PunctualLightBuffer.computeFroxelData(
+        lights: sparseMany,
+        cameraPosition: Vector3.zero(),
+        forward: _forward,
+        right: _right,
+        up: _up,
+        projection: _perspective(1.0, 1.0),
+        maxPerFroxel: kMaxFroxelLights,
+        minHeight: 6,
+      );
+      expect(generalPadded.height, 6);
+      expect(generalPadded.data.length, texWidth * 6 * 4);
+      expect(
+        _lightsAt(
+          generalPadded.data,
+          _froxelOf(singlePos, generalPadded.zScale, generalPadded.zBias),
+        ).length,
+        32,
+      );
+
+      final denseCluster = [
+        for (var i = 0; i < 64; i++)
+          _pointLight(
+            i,
+            Vector3(
+              ((i % 8) - 3.5) * 1.4,
+              (((i ~/ 8) % 4) - 1.5) * 1.4,
+              -4.0 - (i ~/ 32) * 4.0,
+            ),
+            3.0,
+          ),
+      ];
+      final grown = PunctualLightBuffer.computeFroxelData(
+        lights: denseCluster,
+        cameraPosition: Vector3.zero(),
+        forward: _forward,
+        right: _right,
+        up: _up,
+        projection: _perspective(1.0, 1.0),
+        maxPerFroxel: kMaxFroxelLights,
+        minHeight: 4,
+      );
+      expect(grown.height, greaterThan(4));
+      expect(grown.data.length, texWidth * grown.height * 4);
+    },
+  );
 }

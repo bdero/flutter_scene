@@ -443,6 +443,8 @@ class PunctualLightBuffer {
   // how many is a property of the scene, so this ring sizes itself to the
   // busiest frame instead of guessing a depth.
   final _TextureRing _froxelRing = _TextureRing(size: 8);
+  // Keep peak froxel height as light lists shrink so the ring stays reusable.
+  int _froxelMinHeight = 0;
 
   List<CullableLight> _cullables = const [];
   bool _froxelsEligible = false;
@@ -468,6 +470,7 @@ class PunctualLightBuffer {
     _indexRing.clear();
     _indexCapacity = 0;
     _froxelRing.clear();
+    _froxelMinHeight = 0;
     _cachedFroxels = null;
     _froxelCacheEpoch = -1;
   }
@@ -519,7 +522,9 @@ class PunctualLightBuffer {
       up: up,
       projection: projection,
       maxPerFroxel: kMaxFroxelLights,
+      minHeight: _froxelMinHeight,
     );
+    _froxelMinHeight = result.height;
     _overflowedItemCount += result.overflowedFroxels;
     final texture = _froxelRing.upload(
       _froxelTexWidth,
@@ -586,6 +591,7 @@ class PunctualLightBuffer {
     required Vector3 up,
     required ProjectionParams projection,
     required int maxPerFroxel,
+    int minHeight = 0,
   }) {
     const nx = froxelCountX, ny = froxelCountY, nz = froxelCountZ;
     const froxelCount = _froxelCount;
@@ -689,7 +695,10 @@ class PunctualLightBuffer {
       }
 
       final total = froxelCount + records.length;
-      final height = (total + _froxelTexWidth - 1) ~/ _froxelTexWidth;
+      final height = math.max(
+        minHeight,
+        (total + _froxelTexWidth - 1) ~/ _froxelTexWidth,
+      );
       final data = Float32List(_froxelTexWidth * height * 4);
       for (var i = 0; i < froxelCount; i++) {
         data[i * 4] = offsets[i].toDouble();
@@ -825,7 +834,10 @@ class PunctualLightBuffer {
     }
 
     final total = froxelCount + records.length;
-    final height = (total + _froxelTexWidth - 1) ~/ _froxelTexWidth;
+    final height = math.max(
+      minHeight,
+      (total + _froxelTexWidth - 1) ~/ _froxelTexWidth,
+    );
     final data = Float32List(_froxelTexWidth * height * 4);
     for (var i = 0; i < froxelCount; i++) {
       data[i * 4] = table[i].$1.toDouble();
