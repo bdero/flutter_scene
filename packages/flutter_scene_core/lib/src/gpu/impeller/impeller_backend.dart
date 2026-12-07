@@ -378,9 +378,16 @@ final class ImpellerDeviceBuffer extends DeviceBuffer {
         destinationOffsetInBytes: destinationOffsetInBytes,
       );
 
+  // TODO(flutter-gpu-flush): Flutter GPU forwards a -1 length as SIZE_MAX,
+  // which Impeller GLES rejects, leaving the buffer unuploaded
+  // (flutter/flutter#194152). Drop the mapping once the fix ships in stable.
   @override
-  void flush({int offsetInBytes = 0, int lengthInBytes = -1}) =>
-      raw.flush(offsetInBytes: offsetInBytes, lengthInBytes: lengthInBytes);
+  void flush({int offsetInBytes = 0, int lengthInBytes = -1}) => raw.flush(
+    offsetInBytes: offsetInBytes,
+    lengthInBytes: lengthInBytes < 0
+        ? sizeInBytes - offsetInBytes
+        : lengthInBytes,
+  );
 }
 
 /// A Flutter GPU texture.
