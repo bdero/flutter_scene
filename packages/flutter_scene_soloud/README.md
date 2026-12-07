@@ -86,7 +86,7 @@ meter.scale = Vector3(analyzer.rms, 1, 1); // how loud the bus is
 analyzer.dispose(); // when nothing shows it any more
 ```
 
-With an `attack` and a `release` an analyzer smooths its spectrum, its peak and its RMS level over time, with no code per frame. The analyzers smooth their own data, so the engine sets flutter_soloud's FFT smoothing (`SoLoud.setFftSmoothing`) to 0 while an analyzer exists, and back to flutter_soloud's default when the last one is disposed. That setting is one for every flutter_soloud visualization, so leave it alone meanwhile.
+With an `attack` and a `release` an analyzer smooths its spectrum, its peak and its RMS level over time, with no code per frame. The analyzers smooth their own data, so the engine turns flutter_soloud's FFT smoothing off for a bus while it has an analyzer (`Bus.setFftSmoothing(0)`), and puts back what the app had given that bus after. The shared smoothing (`SoLoud.setFftSmoothing`) and the app's other visualizations are left alone.
 
 The analyzers of one bus share its analysis; while one runs, another with a different window size throws. The analysis uses the bus's flutter_soloud visualization, so leave `SoloudAudioBus.bus.setVisualizationEnabled` alone while it runs.
 
