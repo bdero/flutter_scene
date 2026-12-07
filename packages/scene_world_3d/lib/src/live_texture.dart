@@ -25,9 +25,11 @@ import 'package:scene_world_3d/src/texture/texture2d.dart';
 /// `opaque` is false or mipmaps are enabled, pixels are read back as straight
 /// alpha so translucent content renders identically on every backend.
 ///
-/// On the web, browser image sources (`ImageBitmap`, canvases, or Flutter Web
-/// `ui.Image`s wrapped via `hostImageFromImageBitmap`) upload directly to the
-/// GPU without a 2D canvas readback.
+/// On the web, browser image sources (`ImageBitmap`, canvases, images, video)
+/// can be passed directly as a [gpu.HostImage] and upload straight to the GPU
+/// without a 2D canvas readback on both plain web pages and Flutter Web
+/// (CanvasKit and Skwasm). For translucent `ImageBitmap`s on WebGL2, create
+/// them with `premultiplyAlpha: 'none'` so uploaded texels stay straight alpha.
 ///
 /// When [sampling] requests mipmaps (`sampling.mipmaps == true`), a mip chain
 /// is allocated on upload and populated on the GPU at frame time before the
