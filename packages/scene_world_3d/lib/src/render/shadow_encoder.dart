@@ -22,6 +22,7 @@ import 'package:scene_world_3d/src/scene_encoder.dart'
     show cachedRenderPipeline, drawOrRejectPipeline, tryResolvePipeline;
 import 'package:scene_world_3d/src/shaders.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/material/material.dart' show Material;
 import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 
 /// Which shadow casters a [ShadowEncoder] draws, keyed off
@@ -51,6 +52,17 @@ bool shadowCasterAccepted(
   if ((item.lightChannelMask & casterChannelMask) == 0) return false;
   if (!item.visible) return false;
   return item.material.supportsShadowCasting;
+}
+
+/// Whether [material] emits depth into a standard shadow map (excluding
+/// shadow-disabled, non-shadow-casting translucent, and display-referred UI
+/// materials). Shared by [ShadowEncoder] and [SpotShadowCache].
+bool materialCastsDepthShadow(Material material) {
+  if (!material.supportsShadowCasting) return false;
+  if (!material.drawsOpaque && !material.castsShadowWhenTranslucent) {
+    return false;
+  }
+  return !material.displayReferred;
 }
 
 /// Records each opaque shadow caster's depth into a shadow-map render
@@ -167,15 +179,13 @@ class ShadowEncoder {
     if (!shadowCasterAccepted(item, _filter, _casterChannelMask)) return;
     if (_coloredTransmissionOnly) {
       if (item.material.drawsOpaque ||
-          item.material.shadowTransmissionColor == null) {
+          item.material.shadowTransmissionColor == null ||
+          item.material.displayReferred) {
         return;
       }
-    } else if (!item.material.drawsOpaque &&
-        !item.material.castsShadowWhenTranslucent) {
+    } else if (!materialCastsDepthShadow(item.material)) {
       return;
     }
-    // UI composited over the scene casts no shadow into it.
-    if (item.material.displayReferred) return;
     if (!alreadyCulled && item.frustumCulled) {
       final bounds = item.cullBounds;
       if (bounds != null) {

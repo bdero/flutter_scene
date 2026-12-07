@@ -1,9 +1,42 @@
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/light.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/render/shadow_cache.dart';
 import 'package:vector_math/vector_math.dart';
+
+final class _FakeTexture extends gpu.Texture {
+  _FakeTexture(this.label);
+
+  final String label;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _RecordingGpuHost extends gpu.GpuHost {
+  final List<gpu.Texture> releasedTextures = [];
+
+  @override
+  void releaseTexture(gpu.Texture texture) {
+    releasedTextures.add(texture);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeGpuBackend extends gpu.GpuBackend {
+  _FakeGpuBackend(this.host);
+
+  @override
+  final _RecordingGpuHost host;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 ShadowCascade cascade(Vector3 center, double radius, double split) =>
     ShadowCascade(
@@ -126,4 +159,45 @@ void main() {
     light.shadowCasterChannelMask = 0x0F;
     expect(plan(idealCascades()).refreshes.length, 2);
   });
+
+  test(
+    'resolution change, cascade shrink, and dispose eagerly release textures',
+    () {
+      final host = _RecordingGpuHost();
+      gpu.installGpuBackend(_FakeGpuBackend(host));
+
+      final p1 = plan(idealCascades());
+      final tile0 = _FakeTexture('c0');
+      final tile1 = _FakeTexture('c1');
+      final depth = _FakeTexture('depth');
+      p1.entries[0].tile = tile0;
+      p1.entries[1].tile = tile1;
+      cache.tileDepth = depth;
+
+      // Shrinking cascade count releases only the trimmed cascade tile.
+      final pShrink = plan([idealCascades().first]);
+      expect(host.releasedTextures, [tile1]);
+      expect(pShrink.entries.length, 1);
+
+      // Changing resolution releases remaining tiles and depth.
+      host.releasedTextures.clear();
+      light.shadowMapResolution = 1024;
+      final pResize = plan(idealCascades());
+      expect(host.releasedTextures, unorderedEquals([tile0, depth]));
+      expect(cache.tileDepth, isNull);
+
+      // Disposing releases every active tile and depth.
+      final next0 = _FakeTexture('next0');
+      final next1 = _FakeTexture('next1');
+      final nextDepth = _FakeTexture('nextDepth');
+      pResize.entries[0].tile = next0;
+      pResize.entries[1].tile = next1;
+      cache.tileDepth = nextDepth;
+
+      host.releasedTextures.clear();
+      cache.dispose();
+      expect(host.releasedTextures, unorderedEquals([next0, next1, nextDepth]));
+      expect(cache.tileDepth, isNull);
+    },
+  );
 }

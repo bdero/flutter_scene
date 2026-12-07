@@ -317,6 +317,7 @@ class _GroupShadows {
   // plan, the cascades it samples through, and the receiver culling planes.
   bool planned = false;
   ShadowCachePlan? cachePlan;
+  SpotShadowCachePlan? spotCachePlan;
   List<ShadowCascade> effectiveCascades = const [];
   List<List<Plane>>? receiverPlanes;
 }
@@ -1112,7 +1113,10 @@ base class Scene implements SceneGraph {
     _irradianceField.dispose();
     _punctualLightBuffer.releaseTextures();
     _autoExposureState = null;
+    _directionalShadowCache?.dispose();
     _directionalShadowCache = null;
+    _spotShadowCache?.dispose();
+    _spotShadowCache = null;
     _ssgiHistoryColor = null;
     _ssgiHistoryViewProjection = null;
     _probeCapturePool?.clear();
@@ -1138,6 +1142,7 @@ base class Scene implements SceneGraph {
     if (_irradianceField.layout != null) 'irradiance',
     if (_autoExposureState != null) 'autoExposure',
     if (_directionalShadowCache != null) 'shadowCache',
+    if (_spotShadowCache?.hasTextures == true) 'spotShadowCache',
     if (_ssgiHistoryColor != null) 'ssgi',
     if (_punctualLightBuffer.debugHoldsTextures) 'punctualLights',
     if (_probeCapturePool != null) 'probe',
@@ -2459,6 +2464,10 @@ base class Scene implements SceneGraph {
   // first frame any visible caster is `shadowStatic` and dropped when none
   // are (or the light stops casting). See DirectionalShadowCache.
   DirectionalShadowCache? _directionalShadowCache;
+
+  // Cross-frame cache for shadow-casting spot lights' static or on-demand
+  // shadow tiles. Created lazily and dropped when no spot caches a tile.
+  SpotShadowCache? _spotShadowCache;
 
   @override
   void add(Node child) {
@@ -4767,21 +4776,9 @@ base class Scene implements SceneGraph {
       for (final item in renderScene.items) {
         if (item.shadowStatic && item.castsShadows && item.visible) {
           hasStaticShadowCasters = true;
-          final t = item.worldTransform.storage;
           staticShadowSignature =
               0x3fffffff &
-              (staticShadowSignature * 31 +
-                  identityHashCode(item.geometry) +
-                  identityHashCode(item.instanceTransforms) +
-                  // Material identity matters to the depth pass (alpha-masked
-                  // casters render through the masked depth shader), so a
-                  // swapped material must invalidate cached static tiles.
-                  identityHashCode(item.material) +
-                  // A caster's channels decide which lights it casts into.
-                  item.lightChannelMask +
-                  t[12].hashCode * 3 +
-                  t[13].hashCode * 7 +
-                  t[14].hashCode * 13);
+              (staticShadowSignature * 31 + hashStaticShadowItem(item));
         }
       }
       _cachedStaticShadowSignature = staticShadowSignature;
@@ -4850,14 +4847,46 @@ base class Scene implements SceneGraph {
     );
 
     ShadowCachePlan? shadowCachePlan;
+    SpotShadowCachePlan? spotShadowCachePlan;
     var effectiveCascades = cascades;
     if (groupShadows != null && groupShadows.planned) {
       // A sibling view planned the group's tiles this frame. Its refreshes
       // are that view's to render, so this one carries none.
       final plan = groupShadows.cachePlan;
-      shadowCachePlan = plan == null
+      shadowCachePlan =
+          plan != null && plan.entries.every((e) => e.tile != null)
+          ? ShadowCachePlan(plan.cascades, const [], plan.entries, plan.cache)
+          : null;
+      final spotPlan = groupShadows.spotCachePlan;
+      spotShadowCachePlan = spotPlan == null
           ? null
-          : ShadowCachePlan(plan.cascades, const [], plan.entries, plan.cache);
+          : SpotShadowCachePlan(
+              tiles: [
+                for (final t in spotPlan.tiles)
+                  t.cached && t.entry?.tile != null && t.entry!.hasContent
+                      ? SpotShadowTilePlan(
+                          slot: t.slot,
+                          component: t.component,
+                          matrix: t.matrix,
+                          tileResolution: t.tileResolution,
+                          casterFaces: t.casterFaces,
+                          casterChannelMask: t.casterChannelMask,
+                          cached: true,
+                          onDemand: t.onDemand,
+                          entry: t.entry,
+                          renderTile: false,
+                        )
+                      : SpotShadowTilePlan.uncached(
+                          slot: t.slot,
+                          component: t.component,
+                          matrix: t.matrix,
+                          tileResolution: t.tileResolution,
+                          casterFaces: t.casterFaces,
+                          casterChannelMask: t.casterChannelMask,
+                        ),
+              ],
+              cache: spotPlan.cache,
+            );
       effectiveCascades = groupShadows.effectiveCascades;
     } else {
       final useShadowCache =
@@ -4879,12 +4908,47 @@ base class Scene implements SceneGraph {
           light == null ||
           (!onDemandShadows &&
               (!hasStaticShadowCasters || !light.cacheStaticShadows))) {
+        _directionalShadowCache?.dispose();
         _directionalShadowCache = null;
       }
       // Otherwise the sun is paused and keeps its static tiles to resume with.
+      // Environment captures, reflection probes, irradiance bakes, and warmUp
+      // render with temporary cameras/spot selections/extra nodes and must not
+      // evict or pollute the main view's persistent spot shadow cache.
+      if (!captureLinearColor && !_inWarmUp) {
+        var anySpotCanCache = false;
+        if (spotShadowFrame != null && shadowAtlas != null) {
+          for (final caster in spotShadowFrame.casters) {
+            final spotLight = caster.light;
+            if (spotLight.shadowRefreshMode == ShadowRefreshMode.onDemand ||
+                (hasStaticShadowCasters && spotLight.cacheStaticShadows)) {
+              anySpotCanCache = true;
+              break;
+            }
+          }
+        }
+        if (anySpotCanCache) {
+          final plan = (_spotShadowCache ??= SpotShadowCache()).plan(
+            spotShadows: spotShadowFrame!,
+            items: renderScene.items,
+            hasStaticShadowCasters: hasStaticShadowCasters,
+            staticSignature: staticShadowSignature,
+            tileResolutions: [
+              for (final tile in shadowAtlas!.spotTiles) tile.size,
+            ],
+          );
+          if (plan.hasCachedTiles) {
+            spotShadowCachePlan = plan;
+          }
+        } else if (_spotShadowCache != null) {
+          _spotShadowCache!.dispose();
+          _spotShadowCache = null;
+        }
+      }
       groupShadows
         ?..planned = true
         ..cachePlan = shadowCachePlan
+        ..spotCachePlan = spotShadowCachePlan
         ..effectiveCascades = effectiveCascades;
     }
 
@@ -5094,6 +5158,7 @@ base class Scene implements SceneGraph {
           spotShadows: spotShadowFrame,
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,
+          spotCachePlan: spotShadowCachePlan,
           directionalFilter:
               light?.shadowFilter ?? DirectionalShadowFilter.rotatedPoisson,
           directionalSoftness: light?.shadowSoftness ?? 0.0,

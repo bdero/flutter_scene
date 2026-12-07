@@ -129,6 +129,7 @@ class ShadowPass extends RenderGraphPass {
     PointShadowFrame? pointShadows,
     ByteData? shadowUniform,
     ShadowCachePlan? cachePlan,
+    SpotShadowCachePlan? spotCachePlan,
     SharedShadowAtlas? shared,
     DirectionalShadowFilter directionalFilter =
         DirectionalShadowFilter.rotatedPoisson,
@@ -148,6 +149,7 @@ class ShadowPass extends RenderGraphPass {
        _pointShadows = pointShadows,
        _shadowUniform = shadowUniform,
        _cachePlan = cachePlan,
+       _spotCachePlan = spotCachePlan,
        _shared = shared,
        _directionalFilter = directionalFilter,
        _directionalSoftness = directionalSoftness,
@@ -167,8 +169,9 @@ class ShadowPass extends RenderGraphPass {
     gpu.RenderPass pass,
     RenderGraphContext context,
     Matrix4 matrix,
-    gpu.Viewport tile,
-  ) {
+    gpu.Viewport tile, {
+    gpu.Texture? attachment,
+  }) {
     final camera = _canvasCamera;
     if (camera == null) return;
     encodeCanvasWorldShadow(
@@ -177,8 +180,8 @@ class ShadowPass extends RenderGraphPass {
       camera: camera,
       lightMatrix: matrix,
       tile: tile,
-      attachmentWidth: _layout.width,
-      attachmentHeight: _layout.height,
+      attachmentWidth: attachment?.width ?? _layout.width,
+      attachmentHeight: attachment?.height ?? _layout.height,
       uniforms: context.transientsBuffer,
     );
   }
@@ -201,6 +204,7 @@ class ShadowPass extends RenderGraphPass {
   final SpotShadowFrame? _spotShadows;
   final PointShadowFrame? _pointShadows;
   final ShadowCachePlan? _cachePlan;
+  final SpotShadowCachePlan? _spotCachePlan;
   final SharedShadowAtlas? _shared;
   final DirectionalShadowFilter _directionalFilter;
   final double _directionalSoftness;
@@ -274,6 +278,10 @@ class ShadowPass extends RenderGraphPass {
     final plan = _cachePlan;
     if (plan != null) {
       _renderStaticTiles(context, plan);
+    }
+    final spotPlan = _spotCachePlan;
+    if (spotPlan != null && _spotShadows != null) {
+      _renderSpotCacheTiles(context, spotPlan);
     }
 
     final layout = _layout;
@@ -425,12 +433,42 @@ class ShadowPass extends RenderGraphPass {
     final spots = _spotShadows;
     if (spots != null) {
       for (var s = 0; s < spots.matrices.length; s++) {
-        renderTile(
-          layout.spotTiles[s],
-          spots.matrices[s],
-          spots.casters[s].light.shadowCasterFaces,
-          casterChannelMask: spots.casterChannelMasks[s],
-        );
+        final atlasTile = layout.spotTiles[s];
+        final tilePlan = spotPlan != null && s < spotPlan.tiles.length
+            ? spotPlan.tiles[s]
+            : null;
+        if (tilePlan != null && tilePlan.cached) {
+          _encodeTileCopy(renderPass, atlasTile, tilePlan.entry!.tile!);
+          if (!tilePlan.onDemand) {
+            renderPass.setViewport(_viewport(atlasTile));
+            final encoder = ShadowEncoder(
+              renderPass,
+              context.transientsBuffer,
+              tilePlan.matrix,
+              _casterCameraPosition,
+              tilePlan.casterFaces,
+              filter: ShadowCasterFilter.dynamicOnly,
+              casterChannelMask: tilePlan.casterChannelMask,
+            );
+            for (final item in _renderScene.items) {
+              encoder.submit(item);
+            }
+            encoder.flush();
+            _encodeCanvasCasters(
+              renderPass,
+              context,
+              tilePlan.matrix,
+              _viewport(atlasTile),
+            );
+          }
+        } else {
+          renderTile(
+            atlasTile,
+            spots.matrices[s],
+            spots.casters[s].light.shadowCasterFaces,
+            casterChannelMask: spots.casterChannelMasks[s],
+          );
+        }
       }
     }
     final pointFrame = _pointShadows;
@@ -564,6 +602,76 @@ class ShadowPass extends RenderGraphPass {
     }
   }
 
+  /// Renders persistent spot shadow tiles scheduled by [spotPlan] before the
+  /// frame atlas pass opens.
+  void _renderSpotCacheTiles(
+    RenderGraphContext context,
+    SpotShadowCachePlan spotPlan,
+  ) {
+    for (final tilePlan in spotPlan.tiles) {
+      if (!tilePlan.cached) continue;
+      final entry = tilePlan.entry!;
+      if (!tilePlan.renderTile && entry.tile != null && entry.hasContent) {
+        continue;
+      }
+      final res = tilePlan.tileResolution;
+      final tile = entry.tile ??= gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        res,
+        res,
+        format: gpu.PixelFormat.r32Float,
+      );
+      final depth = spotPlan.cache.tileDepths[res] ??= gpu.gpuContext
+          .createTexture(
+            gpu.StorageMode.deviceTransient,
+            res,
+            res,
+            format: gpu.gpuContext.defaultDepthStencilFormat,
+            enableRenderTargetUsage: true,
+            enableShaderReadUsage: false,
+          );
+      final commandBuffer = context.beginCommandBuffer();
+      final renderPass = commandBuffer.createRenderPass(
+        gpu.RenderTarget.singleColor(
+          gpu.ColorAttachment(
+            texture: tile,
+            clearValue: Vector4(1.0, 1.0, 1.0, 1.0),
+          ),
+          depthStencilAttachment: gpu.DepthStencilAttachment(
+            texture: depth,
+            depthClearValue: 1.0,
+          ),
+        ),
+      );
+      final encoder = ShadowEncoder(
+        renderPass,
+        context.transientsBuffer,
+        tilePlan.matrix,
+        _casterCameraPosition,
+        tilePlan.casterFaces,
+        filter: tilePlan.onDemand
+            ? ShadowCasterFilter.all
+            : ShadowCasterFilter.staticOnly,
+        casterChannelMask: tilePlan.casterChannelMask,
+      );
+      final deferred = deferredPipelineBuilds;
+      _renderScene.cull(encoder.frustum, encoder.submitCulled);
+      encoder.flush();
+      if (tilePlan.onDemand) {
+        _encodeCanvasCasters(
+          renderPass,
+          context,
+          tilePlan.matrix,
+          gpu.Viewport(width: res, height: res),
+          attachment: tile,
+        );
+      }
+      context.finishCommandBuffer(commandBuffer);
+      tilePlan.renderTile = false;
+      entry.hasContent = deferredPipelineBuilds == deferred;
+    }
+  }
+
   static gpu.Viewport _viewport(ShadowAtlasTile tile) =>
       gpu.Viewport(x: tile.x, y: tile.y, width: tile.size, height: tile.size);
 
@@ -581,6 +689,7 @@ class ShadowPass extends RenderGraphPass {
     pass.bindPipeline(pipeline);
     pass.setColorBlendEnable(false);
     pass.setCullMode(gpu.CullMode.none);
+    pass.setPrimitiveType(gpu.PrimitiveType.triangle);
     pass.setDepthWriteEnable(true);
     pass.setDepthCompareOperation(gpu.CompareFunction.always);
     bindVertexBufferCompat(pass, _quadView, 6);
