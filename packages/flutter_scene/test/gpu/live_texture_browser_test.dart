@@ -1,0 +1,152 @@
+// Verifies LiveTexture, hostImageFromImageBitmap, and Texture2D.fromImage
+// direct browser-bitmap upload on both WebGL2 and WebGPU:
+//
+//   flutter test --platform chrome test/gpu/live_texture_browser_test.dart
+//   flutter test --platform chrome --dart-define=flutter_scene.webgpu=true \
+//     test/gpu/live_texture_browser_test.dart
+//
+// ignore_for_file: implementation_imports
+@TestOn('browser')
+library;
+
+import 'dart:js_interop';
+
+import 'package:flutter_scene/scene.dart';
+import 'package:flutter_scene/web.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/web/host_images.dart' show webHostImages;
+import 'package:web/web.dart' as web;
+
+Future<web.ImageBitmap> _solidBitmap(
+  int width,
+  int height,
+  int r,
+  int g,
+  int b,
+  int a,
+) async {
+  final canvas = web.OffscreenCanvas(width, height);
+  final ctx = canvas.getContext('2d')! as web.OffscreenCanvasRenderingContext2D;
+  final data = ctx.createImageData(width.toJS, height);
+  final buf = data.data.toDart;
+  for (var i = 0; i < buf.length; i += 4) {
+    buf[i] = r;
+    buf[i + 1] = g;
+    buf[i + 2] = b;
+    buf[i + 3] = a;
+  }
+  ctx.putImageData(data, 0, 0);
+  return web.window
+      .createImageBitmap(
+        canvas,
+        web.ImageBitmapOptions(
+          premultiplyAlpha: 'none',
+          colorSpaceConversion: 'none',
+        ),
+      )
+      .toDart;
+}
+
+void main() {
+  setUpAll(() async {
+    await gpu.initializeGpuBackend();
+  });
+
+  test(
+    'LiveTexture uploads browser ImageBitmap directly with straight alpha and eager release',
+    () async {
+      // Translucent color: straight alpha (200, 100, 50, 128).
+      // Premultiplied would be roughly (100, 50, 25, 128).
+      final bitmap1 = await _solidBitmap(4, 4, 200, 100, 50, 128);
+      final hostImage1 = hostImageFromImageBitmap(bitmap1);
+      addTearDown(() {
+        gpu.gpuHost.disposeImage(hostImage1);
+        bitmap1.close();
+      });
+
+      expect(webHostImages.externalSourceOf(hostImage1), equals(bitmap1));
+
+      final live = LiveTexture();
+      addTearDown(live.dispose);
+
+      var notifications = 0;
+      live.addListener(() => notifications++);
+
+      await live.update(hostImage1);
+      final tex1 = live.sampledTexture;
+      expect(tex1, isNotNull);
+      expect(tex1!.isValid, isTrue);
+      expect(live.width, 4);
+      expect(live.height, 4);
+      expect(live.updateCount, 1);
+      expect(notifications, 1);
+
+      final pixels1 = await gpu.readTextureAsync(tex1);
+      expect(pixels1.length, 4 * 4 * 4);
+      // Straight alpha check (allow +-2 for browser color/rounding tolerance).
+      expect(pixels1[0], closeTo(200, 2));
+      expect(pixels1[1], closeTo(100, 2));
+      expect(pixels1[2], closeTo(50, 2));
+      expect(pixels1[3], closeTo(128, 2));
+
+      // Push a second frame with a new size and verify the first texture is
+      // released eagerly while caller's bitmap1 remains open.
+      final bitmap2 = await _solidBitmap(8, 8, 40, 220, 80, 255);
+      final hostImage2 = hostImageFromImageBitmap(bitmap2);
+      addTearDown(() {
+        gpu.gpuHost.disposeImage(hostImage2);
+        bitmap2.close();
+      });
+
+      await live.update(hostImage2);
+      final tex2 = live.sampledTexture;
+      expect(tex2, isNotNull);
+      expect(identical(tex1, tex2), isFalse);
+      expect(tex1.isValid, isFalse);
+      expect(tex2!.isValid, isTrue);
+      expect(live.width, 8);
+      expect(live.height, 8);
+      expect(live.updateCount, 2);
+      expect(notifications, 2);
+      expect(bitmap1.width, 4);
+
+      final pixels2 = await gpu.readTextureAsync(tex2);
+      expect(pixels2[0], closeTo(40, 2));
+      expect(pixels2[1], closeTo(220, 2));
+      expect(pixels2[2], closeTo(80, 2));
+      expect(pixels2[3], 255);
+
+      live.dispose();
+      expect(tex2.isValid, isFalse);
+      expect(live.sampledTexture, isNull);
+    },
+  );
+
+  test(
+    'Texture2D.fromImage uploads wrapped ImageBitmap directly with mips',
+    () async {
+      final bitmap = await _solidBitmap(8, 8, 200, 80, 40, 128);
+      final hostImage = hostImageFromImageBitmap(bitmap);
+      addTearDown(() {
+        gpu.gpuHost.disposeImage(hostImage);
+        bitmap.close();
+      });
+
+      final texture = await Texture2D.fromImage(
+        hostImage,
+        sampling: const TextureSampling(mipmaps: true),
+      );
+      final gpuTex = texture.gpuTexture;
+      expect(gpuTex.width, 8);
+      expect(gpuTex.height, 8);
+      expect(gpuTex.mipLevelCount, greaterThan(1));
+
+      final pixels = await gpu.readTextureAsync(gpuTex);
+      expect(pixels[0], closeTo(200, 2));
+      expect(pixels[1], closeTo(80, 2));
+      expect(pixels[2], closeTo(40, 2));
+      expect(pixels[3], closeTo(128, 2));
+    },
+  );
+}

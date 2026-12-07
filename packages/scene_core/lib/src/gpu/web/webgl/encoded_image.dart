@@ -86,3 +86,56 @@ Future<Texture?> _createTextureFromEncodedImage(
     bitmap.close();
   }
 }
+
+/// Uploads a browser image source backing [image] (`ImageBitmap`, canvas, etc.)
+/// straight into a new RGBA8 straight-alpha WebGL2 texture via `texSubImage2D`,
+/// avoiding a 2D canvas readback. Returns null when [image] has no known
+/// browser source.
+Texture? _uploadHostImage(
+  HostImage image, {
+  int mipLevelCount = 1,
+  bool generateMipmaps = false,
+  MipContent content = MipContent.color,
+  bool enableRenderTargetUsage = true,
+}) {
+  final source = webHostImages.externalSourceOf(image);
+  if (source == null) return null;
+  final (width, height) = webHostImages.sizeOf(image);
+  if (width <= 0 || height <= 0) return null;
+  final context = webGlContext;
+  final gl = context._gl;
+  final maxLevels = Texture.fullMipCount(width, height);
+  final levels = mipLevelCount.clamp(1, maxLevels);
+  final texture = context.createTexture(
+    StorageMode.hostVisible,
+    width,
+    height,
+    mipLevelCount: levels,
+    enableRenderTargetUsage:
+        enableRenderTargetUsage || (generateMipmaps && levels > 1),
+  );
+  try {
+    context._bindTextureForSetup(
+      texture.webGl.glTarget,
+      texture.webGl._texture,
+    );
+    gl.texSubImage2D(
+      texture.webGl.glTarget,
+      0,
+      0,
+      0,
+      width.toJS,
+      height.toJS,
+      web.WebGL2RenderingContext.RGBA.toJS,
+      web.WebGL2RenderingContext.UNSIGNED_BYTE,
+      source,
+    );
+    if (generateMipmaps && levels > 1) {
+      context._mipGenerator.generate(texture, content);
+    }
+    return texture;
+  } catch (_) {
+    texture.webGl._release();
+    rethrow;
+  }
+}

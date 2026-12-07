@@ -380,6 +380,7 @@ class _AliasedSlot {
 
   final List<gpu.Texture?> ring;
   bool inUse = false;
+  int lastUsedEpoch = 0;
 }
 
 /// Recycles GPU textures used as transient render-graph attachments
@@ -400,6 +401,7 @@ class TransientTexturePool {
   final Map<TransientTextureDescriptor, List<_AliasedSlot>> _aliasedPools = {};
   final Map<gpu.Texture, _AliasedSlot> _activeScopedSlots = Map.identity();
   int _frame = 0;
+  int _epoch = 0;
 
   /// Textures every [TransientTexturePool] has created. For tests that check
   /// steady-state rendering allocates nothing.
@@ -416,6 +418,7 @@ class TransientTexturePool {
       }
     }
     _frame = (_frame + 1) % framesInFlight;
+    _epoch++;
   }
 
   gpu.Texture _allocate(TransientTextureDescriptor descriptor) {
@@ -470,6 +473,7 @@ class TransientTexturePool {
       slots.add(chosen);
     }
     chosen.inUse = true;
+    chosen.lastUsedEpoch = _epoch;
     final texture = chosen.ring[_frame] ??= _allocate(descriptor);
     _activeScopedSlots[texture] = chosen;
     return texture;
@@ -482,6 +486,37 @@ class TransientTexturePool {
     final slot = _activeScopedSlots.remove(texture);
     if (slot != null) {
       slot.inUse = false;
+    }
+  }
+
+  /// Releases scoped-alias slots that have not been acquired for at least
+  /// [maxIdleFrames] frames (defaults to [framesInFlight] so in-flight GPU
+  /// submissions stay safe). Prevents unbounded retention when callers resize
+  /// textures across frames.
+  @internal
+  void pruneUnusedScoped({int? maxIdleFrames}) {
+    final limit = maxIdleFrames ?? framesInFlight;
+    if (_aliasedPools.isEmpty) return;
+    List<TransientTextureDescriptor>? emptyKeys;
+    for (final entry in _aliasedPools.entries) {
+      final slots = entry.value;
+      for (var i = slots.length - 1; i >= 0; i--) {
+        final slot = slots[i];
+        if (!slot.inUse && _epoch - slot.lastUsedEpoch >= limit) {
+          for (final texture in slot.ring) {
+            if (texture != null) gpu.gpuHost.releaseTexture(texture);
+          }
+          slots.removeAt(i);
+        }
+      }
+      if (slots.isEmpty) {
+        (emptyKeys ??= []).add(entry.key);
+      }
+    }
+    if (emptyKeys != null) {
+      for (final key in emptyKeys) {
+        _aliasedPools.remove(key);
+      }
     }
   }
 

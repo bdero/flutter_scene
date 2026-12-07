@@ -10,6 +10,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart' show TextureSource;
 
 class _ParamSlot {
   _ParamSlot(this.type, this.offsetBytes, {this.sourceColor = false});
@@ -52,6 +53,7 @@ class _SamplerSlot {
   /// Declared `stage: vertex`, so it binds to the vertex shader only.
   final bool vertexStage;
   gpu.Texture? texture;
+  TextureSource? textureSource;
   gpu.SamplerOptions? sampler;
 }
 
@@ -195,7 +197,18 @@ class MaterialParameters {
   /// copies; textures appear as their live `gpu.Texture`). Sidecar defaults
   /// are not included. Used by the scene serializer to round-trip parameter
   /// overrides.
-  Map<String, Object> get assignedValues => Map.unmodifiable(_assigned);
+  Map<String, Object> get assignedValues {
+    final result = <String, Object>{};
+    _assigned.forEach((name, value) {
+      if (value is TextureSource) {
+        final texture = value.sampledTexture;
+        if (texture != null) result[name] = texture;
+      } else {
+        result[name] = value;
+      }
+    });
+    return Map.unmodifiable(result);
+  }
 
   /// The names of the scalar/vector parameters in this material.
   Iterable<String> get parameterNames => _layout.keys;
@@ -359,6 +372,7 @@ class MaterialParameters {
       final old = _samplers[entry.key];
       if (old != null && old.type == samplerSlot.type) {
         samplerSlot.texture = old.texture;
+        samplerSlot.textureSource = old.textureSource;
         samplerSlot.sampler = old.sampler;
       }
       newSamplers[entry.key] = samplerSlot;
@@ -398,6 +412,7 @@ class MaterialParameters {
       final source = other._samplers[entry.key];
       entry.value
         ..texture = source?.texture
+        ..textureSource = source?.textureSource
         ..sampler = source?.sampler;
     }
   }
@@ -472,6 +487,32 @@ class MaterialParameters {
     _overridden.add(name);
     _assigned[name] = texture;
     slot.texture = texture;
+    slot.textureSource = null;
+    slot.sampler = sampler;
+    notifyMaterialMutated();
+  }
+
+  /// Binds a live [TextureSource] (such as a [LiveTexture] or [RenderTexture])
+  /// to sampler [name], resolving [TextureSource.sampledTexture] and
+  /// [TextureSource.sampledSampler] on every [bind] so updated frames take
+  /// effect without re-binding the material.
+  void setTextureSource(
+    String name,
+    TextureSource source, {
+    gpu.SamplerOptions? sampler,
+  }) {
+    final slot = _samplers[name];
+    if (slot == null) {
+      throw ArgumentError('Unknown sampler parameter "$name".');
+    }
+    final current = source.sampledTexture;
+    if (current != null) {
+      _checkTextureType(name, slot.type, current);
+    }
+    _overridden.add(name);
+    _assigned[name] = source;
+    slot.texture = null;
+    slot.textureSource = source;
     slot.sampler = sampler;
     notifyMaterialMutated();
   }
@@ -486,6 +527,7 @@ class MaterialParameters {
     _overridden.remove(name);
     _assigned.remove(name);
     slot.texture = null;
+    slot.textureSource = null;
     slot.sampler = null;
   }
 
@@ -552,7 +594,7 @@ class MaterialParameters {
     if (slot == null) {
       throw ArgumentError('Unknown sampler parameter "$name".');
     }
-    return slot.texture;
+    return slot.textureSource?.sampledTexture ?? slot.texture;
   }
 
   /// Effective value of a declared parameter, boxed as [double], [int],
@@ -601,7 +643,13 @@ class MaterialParameters {
         setTexture(name, value);
         return;
       }
-      throw ArgumentError('Sampler parameter "$name" requires a gpu.Texture.');
+      if (value is TextureSource) {
+        setTextureSource(name, value);
+        return;
+      }
+      throw ArgumentError(
+        'Sampler parameter "$name" requires a gpu.Texture or TextureSource.',
+      );
     }
     throw ArgumentError('Unknown material parameter "$name".');
   }
@@ -641,11 +689,7 @@ class MaterialParameters {
     for (final entry in _samplers.entries) {
       final slot = entry.value;
       if (!slot.vertexStage) continue;
-      pass.bindTexture(
-        shader.cachedUniformSlot(entry.key),
-        slot.texture ?? _placeholder(slot.type, slot.defaultPlaceholder),
-        sampler: slot.sampler ?? _defaultSampler,
-      );
+      _bindSamplerSlot(pass, shader, entry.key, slot);
     }
   }
 
@@ -660,12 +704,29 @@ class MaterialParameters {
     for (final entry in _samplers.entries) {
       final slot = entry.value;
       if (slot.vertexStage) continue;
-      pass.bindTexture(
-        shader.cachedUniformSlot(entry.key),
-        slot.texture ?? _placeholder(slot.type, slot.defaultPlaceholder),
-        sampler: slot.sampler ?? _defaultSampler,
-      );
+      _bindSamplerSlot(pass, shader, entry.key, slot);
     }
+  }
+
+  void _bindSamplerSlot(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    String name,
+    _SamplerSlot slot,
+  ) {
+    final source = slot.textureSource;
+    final resolved = source != null ? source.sampledTexture : slot.texture;
+    if (source != null && resolved != null) {
+      _checkTextureType(name, slot.type, resolved);
+    }
+    final sampler = source != null
+        ? samplerOrPlaceholder(resolved, slot.sampler ?? source.sampledSampler)
+        : (slot.sampler ?? _defaultSampler);
+    pass.bindTexture(
+      shader.cachedUniformSlot(name),
+      resolved ?? _placeholder(slot.type, slot.defaultPlaceholder),
+      sampler: sampler,
+    );
   }
 
   _ParamSlot _slot(String name, FmatType? expected) {
