@@ -151,7 +151,6 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   // flutter_soloud's own defaults, used when an option is null.
   static const int _defaultBufferSize = 2048;
   static const bool _defaultLowLatency = true;
-  static const double _defaultFftSmoothing = 0.8;
 
   // The device period used with a mix buffer of [bufferSize] frames. A new
   // sound is heard about one period after it is played, and the device
@@ -193,12 +192,6 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
   ///
   /// * Do not call `init()` or `deinit()`: the engine and its clips would
   ///   stop working until the scene recreates them.
-  /// * Leave `setFftSmoothing` alone while an `AudioAnalyzer` exists. The
-  ///   analyzers smooth their own data (`AudioAnalyzer.attack` and
-  ///   `release`), so the engine sets flutter_soloud's smoothing to 0 while
-  ///   one exists, and back to flutter_soloud's default (a decay of 0.8 and
-  ///   no attack) when the last one is disposed. It is one setting for every
-  ///   flutter_soloud visualization, the app's own included.
   /// * Leave `set3dAutoUpdate` alone. The engine turns it off and calls
   ///   `update3dAudio()` once per frame, so a 3D setter called directly
   ///   takes effect at the next frame.
@@ -299,12 +292,7 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
       bus._dispose();
     }
     _updateVoiceLimit();
-    if (_soloud.isInitialized) {
-      _soloud.set3dAutoUpdate(true);
-      // The disposed buses keep their analyzers, so put the default back
-      // for the app's own visualizations here.
-      _soloud.setFftSmoothing(_defaultFftSmoothing);
-    }
+    if (_soloud.isInitialized) _soloud.set3dAutoUpdate(true);
   }
 
   void _startBuses() {
@@ -324,19 +312,6 @@ class SoloudAudioEngine extends AudioEngine with WidgetsBindingObserver {
     _soloud.setMaxActiveVoiceCount(
       (maxActiveVoices + running).clamp(1, _maxVoiceCount),
     );
-  }
-
-  // The analyzers smooth their data themselves, so a bus turns flutter_soloud's
-  // FFT smoothing off when its analysis starts, and the last analyzer to go
-  // puts the default back. Each call sets the attack too: left out it is 0,
-  // which is also its default.
-  // TODO(audio): the smoothing is one setting for every flutter_soloud
-  // visualization, with no getter. Once a bus can take its own, turn it off
-  // for the analyzed bus only.
-  void _restoreFftSmoothing() {
-    if (!_soloud.isInitialized) return;
-    if (_buses.any((bus) => bus._analyzers.isNotEmpty)) return;
-    _soloud.setFftSmoothing(_defaultFftSmoothing);
   }
 
   // SoLoud ignores a voice limit above this.
@@ -863,6 +838,7 @@ class SoloudAudioBus extends AudioBus {
 
   void _dispose() {
     _stopAnalysis();
+    _appSmoothing = null;
     final bus = _bus;
     _bus = null;
     // An inactive bus was invalidated by a re-init of SoLoud.
@@ -873,6 +849,9 @@ class SoloudAudioBus extends AudioBus {
   // settings of the first.
   final List<_SoloudAnalyzer> _analyzers = [];
   StreamSubscription<sl.AudioVisualizationData>? _analysis;
+  // The native bus whose FFT smoothing the analysis turned off, with the
+  // factors the app had given it (null for none), to put back after.
+  ({sl.Bus bus, double? smooth, double? attack})? _appSmoothing;
 
   /// Analyzes the bus with flutter_soloud's bus visualization: what leaves
   /// the bus, after its filters and its volume, in time with what is heard.
@@ -885,8 +864,10 @@ class SoloudAudioBus extends AudioBus {
   /// while an analyzer runs.
   ///
   /// Each analyzer smooths its own data, with its `attack` and `release`,
-  /// so flutter_soloud's FFT smoothing is off while an analyzer exists (see
-  /// [SoloudAudioEngine.system]).
+  /// so the FFT smoothing of [bus] is off while it has an analyzer
+  /// (`Bus.setFftSmoothing(0)`), and back to what the app had given it
+  /// after. flutter_soloud's shared smoothing (`SoLoud.setFftSmoothing`)
+  /// and the other visualizations stay as the app set them.
   @override
   AudioAnalyzer onCreateAnalyzer({required int windowSize, required bool fft}) {
     if (_analyzers.isNotEmpty) {
@@ -911,7 +892,16 @@ class SoloudAudioBus extends AudioBus {
   void _startAnalysis(sl.Bus bus) {
     if (_analyzers.isEmpty) return;
     final settings = _analyzers.first;
-    _engine._soloud.setFftSmoothing(0);
+    // The analyzers smooth the data themselves. A bus that plays again is
+    // the same native bus, whose factors are already kept.
+    if (!identical(_appSmoothing?.bus, bus)) {
+      _appSmoothing = (
+        bus: bus,
+        smooth: bus.fftSmoothing,
+        attack: bus.fftAttack,
+      );
+    }
+    bus.setFftSmoothing(0);
     bus.setVisualizationEnabled(
       true,
       windowSize: settings.windowSize,
@@ -946,8 +936,21 @@ class SoloudAudioBus extends AudioBus {
     unawaited(_analysis?.cancel());
     _analysis = null;
     final bus = _bus;
-    if (bus != null && bus.isActive) bus.setVisualizationEnabled(false);
-    _engine._restoreFftSmoothing();
+    if (bus != null && bus.isActive) {
+      bus.setVisualizationEnabled(false);
+      // The smoothing the app had on this bus, or the shared one again, for
+      // a visualization of the app's own.
+      final app = _appSmoothing;
+      if (app != null && identical(app.bus, bus)) {
+        final smooth = app.smooth;
+        if (smooth == null) {
+          bus.resetFftSmoothing();
+        } else {
+          bus.setFftSmoothing(smooth, attack: app.attack ?? 0);
+        }
+      }
+    }
+    _appSmoothing = null;
   }
 
   // Paused by the app with pause(), and by the engine while the app is in

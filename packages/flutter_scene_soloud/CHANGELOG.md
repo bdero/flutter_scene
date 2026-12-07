@@ -2,7 +2,7 @@
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
 * Requires flutter_scene 0.25.0, whose right-handed world this conversion assumes.
-* Requires flutter_soloud 5.5.1, which fixes doubled distance attenuation and the inverted Doppler shift (existing scenes sound different) and streams clips on the web.
+* Requires flutter_soloud 5.5.2, which fixes doubled distance attenuation and the inverted Doppler shift (existing scenes sound different) and streams clips on the web.
 * Positional one-shots get their distance attenuation from the first sample instead of none.
 * Clips loaded for the same asset share one decoded sound.
 * A new sound starts about one device period after it plays instead of at the next mix buffer: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`. The master bus starts with the engine, so the first sound gets the ring too. `renderAheadFrames` and `devicePeriodFrames` set other sizes, `renderAheadFrames: 0` turns the ring off, and `lowLatency` picks the device's performance profile (all also `.fscene` config keys).
@@ -22,7 +22,7 @@
 * `AudioEngine.clock`, `playheadTime`, and `outputLatency` report SoLoud's engine clock, and `playOneShot(at:)`, `AudioVoice.startAt`, `stopAt`, and `fadeAt` act at a time on it, to the sample.
 * Effects take a position: `addEffect(effect, index:)` and `moveEffect` put the effect's filter at that place in the bus's SoLoud filter stack, in front of the filter of the effect that follows it. Filters the app added itself through `bus.filters` keep their place. A moved filter keeps its parameter values and its running fades and oscillations.
 * `AudioBus.createAnalyzer` analyzes a bus through its flutter_soloud visualization: what leaves the bus, after its effects and volume, in time with what is heard, with a new window every device period. The analyzers of a bus share one native analysis, and they read silence at once when the bus is paused.
-* Analyzers smooth their own data with `AudioAnalyzer.attack` and `release`, so the engine sets flutter_soloud's FFT smoothing (`SoLoud.setFftSmoothing`) to 0 while an analyzer exists, and back to its default when the last one is disposed.
+* Analyzers smooth their own data with `AudioAnalyzer.attack` and `release`. Only an analyzed bus has flutter_soloud's FFT smoothing off: `SoLoud.setFftSmoothing` and the app's other visualizations are left alone.
 
 ## 0.2.0
 

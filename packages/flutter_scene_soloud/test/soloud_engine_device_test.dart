@@ -868,39 +868,73 @@ void main() {
     });
 
     test(
-      "flutter_soloud's own FFT smoothing is off while an analyzer exists",
+      "an analyzer turns flutter_soloud's FFT smoothing off for its bus only",
       () async {
+        // The app's own setting, which freezes every bin at zero: only a
+        // visualization that does not follow it moves.
+        soloud.setFftSmoothing(1, attack: 1);
+        addTearDown(() => soloud.setFftSmoothing(0.8));
         final sfx = engine.createBus('raw') as SoloudAudioBus;
+        final other = engine.createBus('other') as SoloudAudioBus;
         final clip = await loadTone('raw');
+
+        // What a visualization of the app's own reads from [bus] while the
+        // tone plays through [through].
+        Future<double> appReads(sl.Bus bus, SoloudAudioBus through) async {
+          bus.setVisualizationEnabled(
+            true,
+            windowSize: 1024,
+            kind: sl.VisualizationKind.fft,
+          );
+          Float32List? latest;
+          final events = bus.audioVisualizationEvents.listen(
+            (data) => latest = data.fftData,
+          );
+          final voice = engine.playMusic(clip, bus: through);
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          voice.stop();
+          await events.cancel();
+          bus.setVisualizationEnabled(false);
+          return latest!.reduce(math.max);
+        }
+
         final analyzer = sfx.createAnalyzer(release: Duration.zero);
-        var voice = engine.playMusic(clip, bus: sfx);
+        final voice = engine.playMusic(clip, bus: sfx);
         await Future<void>.delayed(const Duration(milliseconds: 300));
         expect(analyzer.fft.reduce(math.max), greaterThan(0.9));
         voice.stop();
-        // With flutter_soloud's default smoothing the bins of a tone that
-        // stopped take half a second to fall.
+        // Unsmoothed, the bins of a tone that stopped fall at once.
         await Future<void>.delayed(const Duration(milliseconds: 150));
         expect(analyzer.fft.reduce(math.max), lessThan(0.05));
-        analyzer.dispose();
 
-        // The default is back for a visualization of the app's own.
-        final bus = sfx.bus!;
-        bus.setVisualizationEnabled(
-          true,
-          windowSize: 1024,
-          kind: sl.VisualizationKind.waveAndFft,
-        );
-        Float32List? latest;
-        final events = bus.audioVisualizationEvents.listen(
-          (data) => latest = data.fftData,
-        );
-        voice = engine.playMusic(clip, bus: sfx);
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        voice.stop();
-        await Future<void>.delayed(const Duration(milliseconds: 150));
-        expect(latest!.reduce(math.max), greaterThan(0.5));
-        await events.cancel();
-        bus.setVisualizationEnabled(false);
+        // Another bus still follows the app's setting.
+        expect(await appReads(other.bus!, other), 0);
+        expect(sfx.bus!.fftSmoothing, 0);
+        analyzer.dispose();
+        // And so does the analyzed bus, once its analyzer is gone.
+        expect(sfx.bus!.fftSmoothing, isNull);
+        expect(await appReads(sfx.bus!, sfx), 0);
+      },
+    );
+
+    test(
+      "an analyzer gives the bus back the app's own FFT smoothing",
+      () async {
+        final sfx = engine.createBus('own') as SoloudAudioBus;
+        final clip = await loadTone('own');
+        // A first sound starts the native bus.
+        engine.playMusic(clip, bus: sfx).stop();
+        final bus = sfx.bus!..setFftSmoothing(0.6, attack: 0.2);
+
+        final first = sfx.createAnalyzer();
+        final second = sfx.createAnalyzer();
+        expect(bus.fftSmoothing, 0);
+        expect(bus.fftAttack, 0);
+        first.dispose();
+        expect(bus.fftSmoothing, 0, reason: 'an analyzer is left');
+        second.dispose();
+        expect(bus.fftSmoothing, 0.6);
+        expect(bus.fftAttack, 0.2);
       },
     );
   });
