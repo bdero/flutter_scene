@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_world_3d/src/render/irradiance_field.dart';
 import 'package:scene_world_3d/src/render/irradiance_pass.dart';
+import 'package:scene_world_3d/src/render/irradiance_trace.dart';
 import 'package:vector_math/vector_math.dart';
 
 List<int> _seeds(IrradianceFieldState state, int frames) => [
@@ -12,6 +13,19 @@ List<int> _seeds(IrradianceFieldState state, int frames) => [
 ];
 
 void main() {
+  test('invalidate restarts the traced feed\'s ray rotations', () {
+    List<List<double>> rotations(IrradianceTraceState state) => [
+      for (var i = 0; i < 2; i++) state.nextRayRotation().storage.toList(),
+    ];
+    final firstRun = rotations(IrradianceTraceState());
+
+    final state = IrradianceTraceState();
+    rotations(state);
+    rotations(state);
+    state.invalidate();
+    expect(rotations(state), firstRun);
+  });
+
   group('IrradianceFieldState sample seeds', () {
     test('a fresh field starts its seed sequence from one', () {
       final state = IrradianceFieldState();

@@ -154,5 +154,11 @@ void main() {
   // variance-adaptive blur and the change detector above both come free.
   float second_moment = min(
       mix(target_luma * target_luma, stored.a, retention), 65000.0);
+  // A reset writes the new sample exactly, so no stale history (even a NaN)
+  // survives through the progress step's rounding.
+  if (retention <= 0.0) {
+    blended = target;
+    second_moment = min(target_luma * target_luma, 65000.0);
+  }
   frag_color = vec4(blended, second_moment);
 }
