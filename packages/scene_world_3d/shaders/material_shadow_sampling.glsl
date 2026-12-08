@@ -222,7 +222,13 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
   highp float max_radius =
       max(frag_info.shadow_softness / box, frag_info.shadow_texel_size);
   highp float radius = max_radius;
+#ifdef FLUTTER_SCENE_NO_PCSS_SHADOWS
+  // Compiled out (LightingFeature.pcssShadows): the runtime never selects it,
+  // and a constant lets the compiler drop the blocker search and its kernel.
+  bool is_pcss = false;
+#else
   bool is_pcss = filter_index > 1.5 && filter_index < 2.5;
+#endif
   bool pcss_lit = false;
   if (is_pcss) {
     // Percentage-closer soft shadows: find the mean blocker depth inside the
@@ -280,12 +286,14 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
   if (pcss_lit) {
     shadow = 1.0;
     settled = true;
+#ifndef FLUTTER_SCENE_NO_VARIANCE_SHADOWS
   } else if (filter_index > 3.5) {
     // Variance Shadow Map: bilinear FP32 moment lookup + Chebyshev bound.
     highp vec2 moments = SampleVsmMomentsBilinear(uv, origin, extent);
     shadow = EvaluateVsmVisibility(
         moments, receiver_depth, frag_info.cloud_shadow_offset.z);
     settled = true;
+#endif
   } else if (filter_index < 1.5 || (filter_index > 2.5 && filter_index < 3.5)) {
     float probe =
         ShadowTap(vec2(0.0), ca, sa, radius, uv, origin, extent,
@@ -471,6 +479,7 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
 //
 // Cascades are unrolled with literal indices and a single return, so the
 // lookup emits no do/break loop.
+#ifndef FLUTTER_SCENE_NO_SHADOW_TRANSMISSION
 vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
   vec3 result = vec3(1.0);
   if (frag_info.cloud_shadow_offset.w >= 0.5 &&
@@ -548,6 +557,7 @@ vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
   }
   return result;
 }
+#endif  // !FLUTTER_SCENE_NO_SHADOW_TRANSMISSION
 #endif
 
 // Fast procedural world-space cloud shadow mask (0 extra texture samplers).

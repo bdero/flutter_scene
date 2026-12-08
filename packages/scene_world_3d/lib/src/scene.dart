@@ -55,6 +55,7 @@ import 'components/planar_reflector_component.dart';
 import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
+import 'generated_assets/lighting_features.dart' show LightingFeature;
 import 'light.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
 import 'canvas/canvas_layer.dart' show subpixelScrollOf;
@@ -243,7 +244,7 @@ ShadowAtlasLayout? planShadowAtlas(
     includeTransmissionTiles:
         cascaded &&
         includeTransmissionTiles &&
-        light.shadowFilter != DirectionalShadowFilter.vsm,
+        light.effectiveShadowFilter != DirectionalShadowFilter.vsm,
     spotResolutions: [
       for (final caster in spotShadowFrame?.casters ?? const [])
         caster.light.shadowMapResolution,
@@ -1547,7 +1548,11 @@ base class Scene implements SceneGraph {
       sunShadow,
       spotShadowFrame,
       pointShadowFrame,
-      includeTransmissionTiles: _sceneHasColoredShadowCasters(),
+      includeTransmissionTiles:
+          _sceneHasColoredShadowCasters() &&
+          !compiledOutLightingFeatures.contains(
+            LightingFeature.shadowTransmission,
+          ),
     );
     debugOnShadowAtlasPlanned?.call(layout);
     return layout;
@@ -4875,9 +4880,12 @@ base class Scene implements SceneGraph {
       }
     }
     final useColoredShadowTransmission =
-        hasColoredShadowCasters &&
         light != null &&
-        light.shadowFilter != DirectionalShadowFilter.vsm;
+        usesColoredShadowTransmission(
+          hasColoredCasters: hasColoredShadowCasters,
+          filter: light.shadowFilter,
+          compiledOut: compiledOutLightingFeatures,
+        );
 
     // Directional cascades, shadow-casting spots, and shadow-casting point
     // lights share one atlas (and so one sampler in the lit shader), each
@@ -5205,7 +5213,8 @@ base class Scene implements SceneGraph {
           cachePlan: shadowCachePlan,
           spotCachePlan: spotShadowCachePlan,
           directionalFilter:
-              light?.shadowFilter ?? DirectionalShadowFilter.rotatedPoisson,
+              light?.effectiveShadowFilter ??
+              DirectionalShadowFilter.rotatedPoisson,
           directionalSoftness: light?.shadowSoftness ?? 0.0,
           hasColoredShadowCasters: useColoredShadowTransmission,
           onDemandStaticOnly: onDemandShadows,

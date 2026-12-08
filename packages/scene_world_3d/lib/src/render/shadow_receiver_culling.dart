@@ -43,7 +43,8 @@ double shadowReceiverMargin(
   // The kernel radius floors at a texel; bilinear taps and texel rounding
   // add up to two more.
   final kernel = math.max(softness, texel) + 2.0 * texel;
-  final blockerSearch = light.shadowFilter == DirectionalShadowFilter.pcss
+  final blockerSearch =
+      light.effectiveShadowFilter == DirectionalShadowFilter.pcss
       ? math.tan(light.angularRadius.abs()) * 7.0 * boxSize + texel
       : 0.0;
   return normalOffset + kernel + blockerSearch;

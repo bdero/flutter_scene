@@ -62,6 +62,23 @@ void main() {
       );
     });
 
+    test('parses the shadow sampling features', () {
+      expect(
+        parseCompiledOutLightingFeatures({
+          'spot_shadows': false,
+          'pcss_shadows': false,
+          'variance_shadows': false,
+          'shadow_transmission': false,
+        }),
+        {
+          LightingFeature.spotShadows,
+          LightingFeature.pcssShadows,
+          LightingFeature.varianceShadows,
+          LightingFeature.shadowTransmission,
+        },
+      );
+    });
+
     test('describes a set the same way whatever its order', () {
       expect(describeCompiledOutLightingFeatures({}), '');
       expect(
@@ -113,6 +130,22 @@ void main() {
       '#include <lit.frag>\n',
     );
     expect(wrapper('LightingFeatureOffPointShadows'), contains('void main()'));
+  });
+
+  test('every feature define is honored by the lit shaders', () {
+    final source = [
+      for (final file in Directory('../scene_world_3d/shaders').listSync())
+        if (file is File &&
+            (file.path.endsWith('.glsl') || file.path.endsWith('.frag')))
+          file.readAsStringSync(),
+    ].join('\n');
+    for (final feature in LightingFeature.values) {
+      expect(
+        RegExp('(defined\\(|#ifn?def )${feature.define}\\b').hasMatch(source),
+        isTrue,
+        reason: '${feature.define} compiles nothing out',
+      );
+    }
   });
 
   test('materials define the features out of their shaded entries only', () {
