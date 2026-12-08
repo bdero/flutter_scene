@@ -69,7 +69,7 @@ class IrradianceTraceState {
   final _Ring _tileInfo = _Ring();
   final _Ring _directions = _Ring();
   int _frame = 0;
-  final math.Random _random = math.Random(1);
+  math.Random _random = math.Random(1);
 
   /// Whether this frame can feed the field by tracing with [settings], which
   /// starts loading the compute shaders the first time it is asked.
@@ -79,12 +79,18 @@ class IrradianceTraceState {
     return _readyShaders() != null;
   }
 
-  /// Drops the accumulated bounce and probe offsets, for when the field
-  /// resets.
+  /// Drops the accumulated bounce and probe offsets and restarts the ray
+  /// rotations, for when the field resets.
   void invalidate() {
     _bounceReady = false;
     _resetStates = true;
+    _random = math.Random(1);
   }
+
+  /// The random rotation of the next frame's ray directions. The sequence
+  /// restarts on [invalidate].
+  @visibleForTesting
+  Quaternion nextRayRotation() => Quaternion.random(_random);
 
   _Shaders? _readyShaders() {
     final shaders = _shaders;
@@ -316,7 +322,7 @@ class IrradianceTracePass extends RenderGraphPass {
         math.min(probeCount, rowEnd * layout.tilesPerRow) - firstProbe;
 
     final rotation = Matrix4.identity()
-      ..setRotation(Quaternion.random(trace._random).asRotationMatrix());
+      ..setRotation(trace.nextRayRotation().asRotationMatrix());
     final directions = trace._directions.upload(
       frame,
       _rayDirections(rotation),

@@ -79,17 +79,17 @@ class IrradianceFieldState {
   /// blends at zero retention on the next update instead of lerping up from
   /// data that no longer describes its location.
   ///
-  /// Also restarts the injection's jitter seed sequence, so a field refilled
-  /// after an invalidate is gathered from the same 64 samples per probe, in
-  /// the same order, as the field of a fresh start.
+  /// Also restarts the injection seeds, the row schedule, and (through the
+  /// traced feed's own invalidate) the ray rotations, so the field refills as
+  /// a fresh one would.
   void invalidate() {
     _resetPending = true;
     _restartSequence();
   }
 
-  /// Restarts the sequences a fresh field would begin with: the injection seed
-  /// and the row-update cursor of [scheduleRows]. The blend's ping-pong side
-  /// is left alone, since the next blend reads whichever side it last wrote.
+  /// Restarts the injection seed and the row cursor of [scheduleRows] as a
+  /// fresh field would. The blend's ping-pong side stays, since a reset
+  /// rewrites every probe.
   void _restartSequence() {
     _sampleFrame = 0;
     _updateCursor = 0;
@@ -124,8 +124,8 @@ class IrradianceFieldState {
     return _sampled != null;
   }
 
-  /// The GPU-free part of [update]: adopts [layout] and [placement], and
-  /// resets the field when the layout or the probe spacing changed.
+  /// Adopts [layout] and [placement] and resets the field when either
+  /// changed, the GPU-free part of [update].
   @visibleForTesting
   void adoptPlacement(
     IrradianceFieldLayout layout,
