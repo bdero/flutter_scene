@@ -311,13 +311,14 @@ final class _FakeGpuBackend extends gpu.GpuBackend {
   }
 
   @override
-  gpu.Texture? uploadHostImage(
+  Future<gpu.Texture?> uploadHostImage(
     gpu.HostImage image, {
     int mipLevelCount = 1,
     bool generateMipmaps = false,
     MipContent content = MipContent.color,
     bool enableRenderTargetUsage = true,
-  }) {
+    bool opaque = false,
+  }) async {
     uploadHostImageCalls++;
     lastUploadGenerateMipmaps = generateMipmaps;
     lastUploadMipLevelCount = mipLevelCount;

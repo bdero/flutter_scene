@@ -58,14 +58,16 @@ abstract base class GpuBackend {
   /// [generateMipmaps] is true, builds the mip chain immediately on the GPU
   /// with [content]; when false and [mipLevelCount] > 1, allocates the mip
   /// chain for the caller to populate (for example at frame time via
-  /// `generateTextureMipmaps`).
-  Texture? uploadHostImage(
+  /// `generateTextureMipmaps`). [opaque] says every pixel has alpha 1, which
+  /// lets a backend skip work that only matters for translucent pixels.
+  Future<Texture?> uploadHostImage(
     HostImage image, {
     int mipLevelCount = 1,
     bool generateMipmaps = false,
     MipContent content = MipContent.color,
     bool enableRenderTargetUsage = true,
-  }) => null;
+    bool opaque = false,
+  }) async => null;
 
   Future<HostImage> presentTextureAsImage(
     Texture texture, {
@@ -561,18 +563,20 @@ Future<Texture?> createTextureFromEncodedImage(
 /// Uploads [image] directly into a new RGBA8 straight-alpha GPU texture when
 /// the active backend supports direct host-image upload without CPU readback,
 /// or returns null otherwise.
-Texture? uploadHostImage(
+Future<Texture?> uploadHostImage(
   HostImage image, {
   int mipLevelCount = 1,
   bool generateMipmaps = false,
   MipContent content = MipContent.color,
   bool enableRenderTargetUsage = true,
+  bool opaque = false,
 }) => _backend.uploadHostImage(
   image,
   mipLevelCount: mipLevelCount,
   generateMipmaps: generateMipmaps,
   content: content,
   enableRenderTargetUsage: enableRenderTargetUsage,
+  opaque: opaque,
 );
 
 Future<HostImage> presentTextureAsImage(

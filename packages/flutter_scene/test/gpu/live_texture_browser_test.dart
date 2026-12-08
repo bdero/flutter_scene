@@ -31,8 +31,9 @@ Future<web.ImageBitmap> _solidBitmap(
   int r,
   int g,
   int b,
-  int a,
-) async {
+  int a, {
+  String premultiplyAlpha = 'none',
+}) async {
   final canvas = web.OffscreenCanvas(width, height);
   final ctx = canvas.getContext('2d')! as web.OffscreenCanvasRenderingContext2D;
   final data = ctx.createImageData(width.toJS, height);
@@ -48,7 +49,7 @@ Future<web.ImageBitmap> _solidBitmap(
       .createImageBitmap(
         canvas,
         web.ImageBitmapOptions(
-          premultiplyAlpha: 'none',
+          premultiplyAlpha: premultiplyAlpha,
           colorSpaceConversion: 'none',
         ),
       )
@@ -169,6 +170,64 @@ void _registerDirectUploadTests() {
       expect(pixels[3], closeTo(128, 2));
     },
   );
+
+  // A bitmap made with 'default' or 'premultiply' alpha still uploads straight,
+  // and the caller's bitmap stays open.
+  for (final mode in const ['default', 'premultiply']) {
+    test(
+      'LiveTexture uploads a $mode-alpha ImageBitmap as straight alpha',
+      () async {
+        final bitmap = await _solidBitmap(
+          4,
+          4,
+          200,
+          100,
+          50,
+          128,
+          premultiplyAlpha: mode,
+        );
+        addTearDown(() => bitmap.close());
+
+        final live = LiveTexture();
+        addTearDown(live.dispose);
+        await live.update(bitmap);
+
+        final pixels = await gpu.readTextureAsync(live.sampledTexture!);
+        expect(pixels[0], closeTo(200, 2));
+        expect(pixels[1], closeTo(100, 2));
+        expect(pixels[2], closeTo(50, 2));
+        expect(pixels[3], 128);
+        expect(bitmap.width, 4);
+      },
+    );
+
+    test(
+      'Texture2D.fromImage uploads a $mode-alpha ImageBitmap as straight alpha',
+      () async {
+        final bitmap = await _solidBitmap(
+          8,
+          8,
+          200,
+          80,
+          40,
+          128,
+          premultiplyAlpha: mode,
+        );
+        addTearDown(() => bitmap.close());
+
+        final texture = await Texture2D.fromImage(bitmap);
+        final gpuTex = texture.gpuTexture;
+        addTearDown(() => gpu.gpuHost.releaseTexture(gpuTex));
+
+        final pixels = await gpu.readTextureAsync(gpuTex);
+        expect(pixels[0], closeTo(200, 2));
+        expect(pixels[1], closeTo(80, 2));
+        expect(pixels[2], closeTo(40, 2));
+        expect(pixels[3], 128);
+        expect(bitmap.width, 8);
+      },
+    );
+  }
 }
 
 void main() {

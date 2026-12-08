@@ -4,7 +4,9 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 
 import '../asset_helpers.dart';
+
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+
 import '../render/mip_sampling_probe.dart';
 import 'data_texture.dart';
 import 'encoded_image.dart';
@@ -234,8 +236,10 @@ class Texture2D implements TextureSource {
   /// reading it back and uploading it again. The wrapper keeps the image's
   /// storage alive, so [image] may still be disposed. It is opt-in because the
   /// image's texture is premultiplied and the readback is straight alpha, which
-  /// only agree where alpha is 1. On the web, images backed by a browser bitmap
-  /// upload directly to the GPU; other images fall back to a readback.
+  /// only agree where alpha is 1. On the web, browser image sources
+  /// (`ImageBitmap`, canvases, images, video) upload directly to the GPU, and
+  /// other images fall back to a readback. Only a bitmap created with
+  /// `premultiplyAlpha: 'none'` keeps full color precision below alpha 64.
   static Future<Texture2D> fromImage(
     gpu.HostImage image, {
     TextureContent content = TextureContent.color,
@@ -258,7 +262,7 @@ class Texture2D implements TextureSource {
     final mipLevels = wantMips
         ? _cappedMipLevelCount(width, height, sampling.maxMipmapLevels)
         : 1;
-    final direct = gpu.uploadHostImage(
+    final direct = await gpu.uploadHostImage(
       image,
       mipLevelCount: mipLevels,
       generateMipmaps: wantMips,
@@ -267,6 +271,7 @@ class Texture2D implements TextureSource {
         TextureContent.data => gpu.MipContent.data,
         TextureContent.normal => gpu.MipContent.normal,
       },
+      opaque: opaque,
     );
     if (direct != null) {
       return Texture2D._(direct, sampling.toSamplerOptions());

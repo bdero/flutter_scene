@@ -91,17 +91,30 @@ Future<Texture?> _createTextureFromEncodedImage(
 /// straight into a new RGBA8 straight-alpha WebGL2 texture via `texSubImage2D`,
 /// avoiding a 2D canvas readback. Returns null when [image] has no known
 /// browser source.
-Texture? _uploadHostImage(
+Future<Texture?> _uploadHostImage(
   HostImage image, {
   int mipLevelCount = 1,
   bool generateMipmaps = false,
   MipContent content = MipContent.color,
   bool enableRenderTargetUsage = true,
-}) {
+  bool opaque = false,
+}) async {
   final source = webHostImages.externalSourceOf(image);
   if (source == null) return null;
   final (width, height) = webHostImages.sizeOf(image);
   if (width <= 0 || height <= 0) return null;
+  // WebGL ignores UNPACK_PREMULTIPLY_ALPHA_WEBGL for an ImageBitmap, whose own
+  // premultiplyAlpha decides, so a translucent one is re-created straight. The
+  // caller's bitmap stays open.
+  web.ImageBitmap? straight;
+  if (!opaque && source.isA<web.ImageBitmap>()) {
+    straight = await web.window
+        .createImageBitmap(
+          source as web.ImageBitmap,
+          web.ImageBitmapOptions(premultiplyAlpha: 'none'),
+        )
+        .toDart;
+  }
   final context = webGlContext;
   final gl = context._gl;
   final maxLevels = Texture.fullMipCount(width, height);
@@ -119,6 +132,10 @@ Texture? _uploadHostImage(
       texture.webGl.glTarget,
       texture.webGl._texture,
     );
+    gl.pixelStorei(
+      web.WebGL2RenderingContext.UNPACK_PREMULTIPLY_ALPHA_WEBGL,
+      0,
+    );
     gl.texSubImage2D(
       texture.webGl.glTarget,
       0,
@@ -128,7 +145,7 @@ Texture? _uploadHostImage(
       height.toJS,
       web.WebGL2RenderingContext.RGBA.toJS,
       web.WebGL2RenderingContext.UNSIGNED_BYTE,
-      source,
+      straight ?? source,
     );
     if (generateMipmaps && levels > 1) {
       context._mipGenerator.generate(texture, content);
@@ -137,5 +154,7 @@ Texture? _uploadHostImage(
   } catch (_) {
     texture.webGl._release();
     rethrow;
+  } finally {
+    straight?.close();
   }
 }
