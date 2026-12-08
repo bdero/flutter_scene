@@ -2765,6 +2765,9 @@ final Float32List _unskinnedFrameInfoScratch = Float32List(28);
 /// Packs and emplaces the unskinned `FrameInfo` uniform block (112 bytes) into
 /// [transientsBuffer] without binding it, so pass-level encoders can reuse one
 /// view across draws with matching camera and depth-offset parameters.
+// TODO(per-view-bindings): split FrameInfo's camera fields from the per-draw
+// depth bias and offsets and bind the view block once per pass, retiring the
+// encoder memos.
 @internal
 gpu.BufferView emplaceUnskinnedFrameInfo(
   TransientWriter transientsBuffer,

@@ -44,6 +44,7 @@
 * BREAKING: `SpotShadowInfo` drops the deprecated `firstTile`, `totalTiles`, and `tileResolution`, and `rects` is required.
 * `SpotLight` caches its `shadowStatic` casters across frames once the light holds still (`cacheStaticShadows`, on by default), and adds `shadowRefreshMode` and `invalidateShadow()`.
 * Shadow caches release their GPU tiles as soon as they are dropped instead of waiting for collection.
+* The depth prepass and shadow maps upload their per-pass uniforms once per pass instead of once per draw.
 * A GLB's images referenced by relative URI load through `resolveUri` on `Node.fromGlbBytes`, `Node.fromGlbAsset`, and `importGlb`, instead of falling back to the placeholder.
 * Depth of field samples depth with nearest filtering, so it no longer reads zero depth on devices that cannot filter 32-bit float textures.
 * On Vulkan, depth of field and custom passes keep the opaque scene's depth when a translucent surface writes depth ([flutter/flutter#193804](https://github.com/flutter/flutter/issues/193804)).
