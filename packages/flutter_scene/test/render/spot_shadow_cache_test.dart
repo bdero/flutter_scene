@@ -156,6 +156,21 @@ SpotShadowCachePlan _plan(
   );
 }
 
+/// Plans the frames a still spot waits before caching, expecting each to
+/// render uncached.
+void _settle(
+  SpotShadowCache cache,
+  List<SpotLightComponent> spots,
+  List<RenderItem> items,
+) {
+  for (var i = 0; i < SpotShadowCache.stillFramesBeforeCaching; i++) {
+    final plan = _plan(cache, spots, items);
+    for (final tile in plan.tiles) {
+      expect(tile.cached, isFalse);
+    }
+  }
+}
+
 void main() {
   test('SpotLight defaults and invalidateShadow() revision bumping', () {
     final spot = SpotLight();
@@ -192,6 +207,7 @@ void main() {
     final cache = SpotShadowCache();
     // Spot aims along -Y from (0, 6, 0); caster at (50, 0, 0) is well outside.
     final farStatic = [_caster(center: Vector3(50, 0, 0), shadowStatic: true)];
+    _settle(cache, [spot], farStatic);
 
     final plan = _plan(cache, [spot], farStatic);
     expect(plan.hasCachedTiles, isFalse);
@@ -217,6 +233,7 @@ void main() {
         shadowStatic: false,
       );
       final items = [staticItem, dynamicItem];
+      _settle(cache, [spot], items);
 
       final p1 = _plan(cache, [spot], items);
       expect(p1.tiles.single.cached, isTrue);
@@ -249,12 +266,14 @@ void main() {
       final cache = SpotShadowCache();
       final staticItem = _caster(center: Vector3(0, 1, 0), shadowStatic: true);
       final items = [staticItem];
+      _settle(cache, [spot], items);
 
       expect(_plan(cache, [spot], items).tiles.single.renderTile, isTrue);
       expect(_plan(cache, [spot], items).tiles.single.renderTile, isFalse);
 
-      // Matrix change (spot moves).
+      // Matrix change (spot moves): uncached until it holds still again.
       node.localTransform = Matrix4.translation(Vector3(0.5, 6, 0));
+      _settle(cache, [spot], items);
       expect(_plan(cache, [spot], items).tiles.single.renderTile, isTrue);
       expect(_plan(cache, [spot], items).tiles.single.renderTile, isFalse);
 
@@ -342,6 +361,7 @@ void main() {
       // Switching back to everyFrame invalidates so the tile re-renders
       // static-only instead of keeping frozen dynamic casters.
       spot.light.shadowRefreshMode = ShadowRefreshMode.everyFrame;
+      _settle(cache, [spot], [dynamicItem, staticItem]);
       final pEveryFrame = _plan(cache, [spot], [dynamicItem, staticItem]);
       expect(pEveryFrame.tiles.single.cached, isTrue);
       expect(pEveryFrame.tiles.single.onDemand, isFalse);
@@ -372,6 +392,7 @@ void main() {
         lightChannelMask: 0x02,
       );
       final items = [casterA, casterB];
+      _settle(cache, [spotA, spotB], items);
 
       final p1 = _plan(cache, [spotA, spotB], items);
       expect(p1.tiles[0].renderTile, isTrue);
@@ -537,7 +558,7 @@ void main() {
   );
 
   test(
-    'in-place instanced mesh mutation and joints texture change invalidate static spot cache',
+    'in-place instanced mesh mutation and skin swap invalidate static spot cache, joint texture rotation does not',
     () {
       final (_, spot) = _spotNode(position: Vector3(0, 6, 0));
       final cache = SpotShadowCache();
@@ -545,6 +566,7 @@ void main() {
       final instanced = _caster(center: Vector3(0, 1, 0), shadowStatic: true)
         ..instanceTransforms = sharedInstances
         ..instanceRevision = 1;
+      _settle(cache, [spot], [instanced]);
 
       final p1 = _plan(cache, [spot], [instanced]);
       expect(p1.tiles.single.cached, isTrue);
@@ -563,10 +585,85 @@ void main() {
       final p4 = _plan(cache, [spot], [instanced]);
       expect(p4.tiles.single.renderTile, isFalse);
 
-      // Attaching/swapping jointsTexture on a static item also invalidates.
+      // The joint texture rotates through a ring every frame, so swapping it
+      // alone keeps the tile.
       instanced.jointsTexture = _FakeTexture('joints');
-      final p5 = _plan(cache, [spot], [instanced]);
-      expect(p5.tiles.single.renderTile, isTrue);
+      expect(
+        _plan(cache, [spot], [instanced]).tiles.single.renderTile,
+        isFalse,
+      );
+      instanced.jointsTexture = _FakeTexture('joints_next');
+      expect(
+        _plan(cache, [spot], [instanced]).tiles.single.renderTile,
+        isFalse,
+      );
+
+      // Attaching or swapping the skin invalidates.
+      instanced.skin = Skin();
+      expect(_plan(cache, [spot], [instanced]).tiles.single.renderTile, isTrue);
+      expect(
+        _plan(cache, [spot], [instanced]).tiles.single.renderTile,
+        isFalse,
+      );
+    },
+  );
+
+  test('a spot moving every frame never scans or caches', () {
+    final (node, spot) = _spotNode(position: Vector3(0, 6, 0));
+    final cache = SpotShadowCache();
+    final items = [_caster(center: Vector3(0, 1, 0), shadowStatic: true)];
+
+    for (var frame = 0; frame < 12; frame++) {
+      node.localTransform = Matrix4.translation(Vector3(frame * 0.1, 6, 0));
+      final tile = _plan(cache, [spot], items).tiles.single;
+      expect(tile.cached, isFalse, reason: 'frame $frame');
+      expect(tile.renderTile, isFalse, reason: 'frame $frame');
+      expect(cache.entryFor(spot)!.hasEvaluatedStaticSignature, isFalse);
+    }
+  });
+
+  test('a spot moving every other frame never caches', () {
+    final (node, spot) = _spotNode(position: Vector3(0, 6, 0));
+    final cache = SpotShadowCache();
+    final items = [_caster(center: Vector3(0, 1, 0), shadowStatic: true)];
+
+    for (var frame = 0; frame < 12; frame++) {
+      node.localTransform = Matrix4.translation(
+        Vector3((frame ~/ 2) * 0.1, 6, 0),
+      );
+      final tile = _plan(cache, [spot], items).tiles.single;
+      expect(tile.cached, isFalse, reason: 'frame $frame');
+      expect(tile.renderTile, isFalse, reason: 'frame $frame');
+    }
+  });
+
+  test(
+    'a spot that stops caches on its second still frame and keeps its tile while moving',
+    () {
+      final (node, spot) = _spotNode(position: Vector3(0, 6, 0));
+      final cache = SpotShadowCache();
+      final items = [_caster(center: Vector3(0, 1, 0), shadowStatic: true)];
+      _settle(cache, [spot], items);
+      expect(_plan(cache, [spot], items).tiles.single.renderTile, isTrue);
+      final tile = _FakeTexture('kept');
+      cache.entryFor(spot)!.tile = tile;
+
+      for (var frame = 1; frame <= 3; frame++) {
+        node.localTransform = Matrix4.translation(Vector3(frame * 0.1, 6, 0));
+        expect(_plan(cache, [spot], items).tiles.single.cached, isFalse);
+        expect(cache.entryFor(spot)!.tile, same(tile));
+      }
+
+      // Stopped: the first still frame stays uncached, the second caches.
+      expect(_plan(cache, [spot], items).tiles.single.cached, isFalse);
+      final cachedPlan = _plan(cache, [spot], items).tiles.single;
+      expect(cachedPlan.cached, isTrue);
+      expect(cachedPlan.renderTile, isTrue);
+      expect(cache.entryFor(spot)!.tile, same(tile));
+
+      final reused = _plan(cache, [spot], items).tiles.single;
+      expect(reused.cached, isTrue);
+      expect(reused.renderTile, isFalse);
     },
   );
 
@@ -588,6 +685,7 @@ void main() {
       final cache = SpotShadowCache();
       final items = [_caster(center: Vector3(0, 1, 0), shadowStatic: true)];
 
+      _settle(cache, [spotA, spotB], items);
       _plan(cache, [spotA, spotB], items);
       final tileA = _FakeTexture('spotA_512');
       final tileB = _FakeTexture('spotB_256');

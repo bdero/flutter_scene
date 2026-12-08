@@ -38,6 +38,8 @@
 * A `Scene` disposed while waiting on the GPU no longer stays registered for pacing, and raising `maxGpuFramesInFlight` wakes it right away.
 * `RenderStats.timelineEvents` defaults to off in release builds, where the web still recorded every render pass as a browser performance mark.
 * BREAKING: `SpotShadowInfo` drops the deprecated `firstTile`, `totalTiles`, and `tileResolution`, and `rects` is required.
+* `SpotLight` caches its `shadowStatic` casters across frames once the light holds still (`cacheStaticShadows`, on by default), and adds `shadowRefreshMode` and `invalidateShadow()`.
+* Shadow caches release their GPU tiles as soon as they are dropped instead of waiting for collection.
 * A GLB's images referenced by relative URI load through `resolveUri` on `Node.fromGlbBytes`, `Node.fromGlbAsset`, and `importGlb`, instead of falling back to the placeholder.
 * Depth of field samples depth with nearest filtering, so it no longer reads zero depth on devices that cannot filter 32-bit float textures.
 * On Vulkan, depth of field and custom passes keep the opaque scene's depth when a translucent surface writes depth ([flutter/flutter#193804](https://github.com/flutter/flutter/issues/193804)).
