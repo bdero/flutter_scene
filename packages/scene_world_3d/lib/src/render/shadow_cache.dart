@@ -530,6 +530,8 @@ class SpotShadowCache {
 
   /// Records this frame's [matrix] for [entry] and returns whether the light
   /// has held still long enough to cache.
+  // TODO(punctual-shadow-cache): count frames, not plan() calls. Views that
+  // do not share a shadow group each plan, so they shorten the hold.
   static bool _holdsStill(
     SpotShadowCacheEntry entry,
     SpotLight light,
