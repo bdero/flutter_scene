@@ -454,13 +454,16 @@ abstract class Material {
   @internal
   double lodFade = 1.0;
 
-  /// Whether the sun's screen-space contact shadow
-  /// ([DirectionalLight.contactShadows]) darkens this material. Defaults to
-  /// true. Turn it off for thin, dense, alpha-tested geometry such as grass
-  /// cards: the contact march treats every depth sample in front of the ray
-  /// as a solid slab (its thickness window), so neighbouring cards, and the
-  /// card itself at a grazing sun, shadow sun-lit blades almost completely.
-  /// The cascaded shadow map still applies.
+  /// Whether screen-space contact shadows ([DirectionalLight.contactShadows])
+  /// darken this material. Defaults to true.
+  ///
+  /// Turn it off for thin, dense, alpha-tested cards such as grass, which the
+  /// contact march reads as solid slabs and so darkens almost completely in
+  /// full sun. The material still casts contact shadows, and shadow maps
+  /// still apply. Only lit materials read the term.
+  // TODO(contact-shadow-casters): a caster opt-out (a caster bit in the
+  // depth prepass) would also stop such cards darkening the ground beside
+  // them.
   bool receivesContactShadows = true;
 
   /// Whether this material cross-fades between levels of detail. An opaque
