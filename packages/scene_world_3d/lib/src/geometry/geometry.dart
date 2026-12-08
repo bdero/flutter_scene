@@ -2757,6 +2757,32 @@ final VertexLayoutDescriptor kUnskinnedSoADepthLayout = VertexLayoutDescriptor(
   buffers: const [_kPositionBuffer, _kInstanceModelTransformBuffer],
 );
 
+// Reused across every call: this runs for every draw of every pass, and
+// [TransientWriter.emplace] copies the bytes out immediately, so a shared
+// scratch is safe and avoids a per-draw allocation.
+final Float32List _unskinnedFrameInfoScratch = Float32List(28);
+
+/// Packs and emplaces the unskinned `FrameInfo` uniform block (112 bytes) into
+/// [transientsBuffer] without binding it, so pass-level encoders can reuse one
+/// view across draws with matching camera and depth-offset parameters.
+@internal
+gpu.BufferView emplaceUnskinnedFrameInfo(
+  TransientWriter transientsBuffer,
+  vm.Matrix4 cameraTransform,
+  vm.Vector3 cameraPosition, {
+  double depthBias = 0.0,
+}) {
+  final scratch = _unskinnedFrameInfoScratch
+    ..setAll(0, cameraTransform.storage)
+    ..[16] = cameraPosition.x
+    ..[17] = cameraPosition.y
+    ..[18] = cameraPosition.z
+    ..[19] = depthBias
+    ..setAll(20, currentDrawDepthOffset)
+    ..setAll(24, currentDrawDepthSlope);
+  return transientsBuffer.emplace(scratchBytesOf(scratch));
+}
+
 /// Emplaces and binds the unskinned `FrameInfo` uniform (camera transform
 /// plus camera position) onto [pass], resolving the slot against [shader].
 ///
@@ -2764,11 +2790,6 @@ final VertexLayoutDescriptor kUnskinnedSoADepthLayout = VertexLayoutDescriptor(
 /// passes, which drive the position-only shader but use the identical
 /// `FrameInfo` block; the slot is resolved against whichever shader the bound
 /// pipeline uses.
-// Reused across every call: this runs for every draw of every pass, and
-// [TransientWriter.emplace] copies the bytes out immediately, so a shared
-// scratch is safe and avoids a per-draw allocation.
-final Float32List _unskinnedFrameInfoScratch = Float32List(28);
-
 @internal
 void bindUnskinnedFrameInfo(
   gpu.RenderPass pass,
@@ -2778,18 +2799,14 @@ void bindUnskinnedFrameInfo(
   vm.Vector3 cameraPosition, {
   double depthBias = 0.0,
 }) {
-  final frameInfoSlot = shader.cachedUniformSlot('FrameInfo');
-  final scratch = _unskinnedFrameInfoScratch
-    ..setAll(0, cameraTransform.storage)
-    ..[16] = cameraPosition.x
-    ..[17] = cameraPosition.y
-    ..[18] = cameraPosition.z
-    ..[19] = depthBias
-    ..setAll(20, currentDrawDepthOffset)
-    ..setAll(24, currentDrawDepthSlope);
   pass.bindUniform(
-    frameInfoSlot,
-    transientsBuffer.emplace(scratchBytesOf(scratch)),
+    shader.cachedUniformSlot('FrameInfo'),
+    emplaceUnskinnedFrameInfo(
+      transientsBuffer,
+      cameraTransform,
+      cameraPosition,
+      depthBias: depthBias,
+    ),
   );
 }
 
