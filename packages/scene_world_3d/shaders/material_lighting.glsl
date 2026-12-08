@@ -752,10 +752,12 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   if (frag_info.has_directional_light > 0.5 && frag_info.casts_shadow > 0.5 &&
       facing > 0.0) {
     shadow = SampleShadow(v_position, GetWorldNormal());
+#ifndef FLUTTER_SCENE_NO_SHADOW_TRANSMISSION
     if (frag_info.cloud_shadow_offset.w > 0.5) {
       shadow_tint = SampleDirectionalShadowTransmission(
           v_position, GetWorldNormal());
     }
+#endif
   }
 #endif
 #ifndef FLUTTER_SCENE_NO_DIRECTIONAL_LIGHT
@@ -1286,7 +1288,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
         }
         // Spot shadow, when this spot has a slot in the shared atlas. Gate on
         // the geometric normal (the shadow is a geometric property).
-#ifndef FLUTTER_SCENE_SKIP_SHADOWS
+#if !defined(FLUTTER_SCENE_SKIP_SHADOWS) && \
+    !defined(FLUTTER_SCENE_NO_SPOT_SHADOWS)
         if (cone > 0.0 && l3.y > -0.5 &&
             frag_info.shadow_atlas_params.x > 0.5) {
           float spot_softness_scale = 1.0;

@@ -8,8 +8,10 @@ library;
 /// `lighting_features` hook user-define, and the engine and material bundles
 /// are built without it. The lit shaders get smaller, which shortens their
 /// first-draw compile on backends that compile at run time (several seconds
-/// for the full lit shader on ANGLE's Direct3D backend). A scene that enables a
-/// compiled-out feature draws without it.
+/// for the full lit shader on ANGLE's Direct3D backend). An unused path still
+/// counts toward the shader's register allocation, so compiling it out can
+/// also make every lit fragment cheaper on GPUs whose occupancy it limits. A
+/// scene that enables a compiled-out feature draws without it.
 enum LightingFeature {
   irradianceField('irradiance_field', 'FLUTTER_SCENE_NO_IRRADIANCE_FIELD'),
   rectAreaLights('rect_area_lights', 'FLUTTER_SCENE_NO_RECT_AREA_LIGHTS'),
@@ -25,7 +27,25 @@ enum LightingFeature {
     'ambient_occlusion',
     'FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION',
   ),
-  pointShadows('point_shadows', 'FLUTTER_SCENE_NO_POINT_SHADOWS');
+  pointShadows('point_shadows', 'FLUTTER_SCENE_NO_POINT_SHADOWS'),
+
+  /// Spot light shadows. Spots draw unshadowed without it.
+  spotShadows('spot_shadows', 'FLUTTER_SCENE_NO_SPOT_SHADOWS'),
+
+  /// The sun's `DirectionalShadowFilter.pcss` blocker search and wide
+  /// penumbra kernel. A light asking for PCSS draws with the default filter.
+  pcssShadows('pcss_shadows', 'FLUTTER_SCENE_NO_PCSS_SHADOWS'),
+
+  /// The sun's `DirectionalShadowFilter.vsm` moment lookup. A light asking for
+  /// VSM draws with the default filter.
+  varianceShadows('variance_shadows', 'FLUTTER_SCENE_NO_VARIANCE_SHADOWS'),
+
+  /// Colored shadows of translucent casters with a
+  /// `shadowTransmissionColor`. They cast no tint without it.
+  shadowTransmission(
+    'shadow_transmission',
+    'FLUTTER_SCENE_NO_SHADOW_TRANSMISSION',
+  );
 
   const LightingFeature(this.key, this.define);
 

@@ -432,6 +432,16 @@ class DirectionalLight {
   /// The percentage-closer filtering pattern used to sample the shadow map.
   DirectionalShadowFilter shadowFilter;
 
+  /// The filter the cascades draw with: [shadowFilter], unless this build
+  /// compiled its sampling out of the lit shaders (see
+  /// [effectiveDirectionalShadowFilter]).
+  @internal
+  DirectionalShadowFilter get effectiveShadowFilter =>
+      effectiveDirectionalShadowFilter(
+        shadowFilter,
+        compiledOutLightingFeatures,
+      );
+
   /// Controls whether cascade tiles refresh every frame or only on demand.
   ShadowRefreshMode shadowRefreshMode;
 
@@ -1418,6 +1428,46 @@ class ShadowCascade {
   final double radius;
 }
 
+/// The filter the sun's cascades draw with for a light asking for [filter]:
+/// a filter whose sampling the lit shaders were built without (see
+/// [LightingFeature.pcssShadows] and [LightingFeature.varianceShadows]) falls
+/// back to [DirectionalShadowFilter.rotatedPoisson], the default.
+@internal
+DirectionalShadowFilter effectiveDirectionalShadowFilter(
+  DirectionalShadowFilter filter,
+  Set<LightingFeature> compiledOut,
+) {
+  final feature = switch (filter) {
+    DirectionalShadowFilter.pcss => LightingFeature.pcssShadows,
+    DirectionalShadowFilter.vsm => LightingFeature.varianceShadows,
+    _ => null,
+  };
+  if (feature == null || !compiledOut.contains(feature)) return filter;
+  debugWarnCompiledOutLightingFeatures({feature}, compiledOut);
+  return DirectionalShadowFilter.rotatedPoisson;
+}
+
+/// Whether the sun's shadow carries the tint of colored translucent casters
+/// this frame: there are some ([hasColoredCasters]), the effective [filter]
+/// is not VSM (whose moments leave no room for the tint), and the lit shaders
+/// were built with [LightingFeature.shadowTransmission].
+@internal
+bool usesColoredShadowTransmission({
+  required bool hasColoredCasters,
+  required DirectionalShadowFilter filter,
+  Set<LightingFeature> compiledOut = const {},
+}) {
+  if (!hasColoredCasters) return false;
+  if (compiledOut.contains(LightingFeature.shadowTransmission)) {
+    debugWarnCompiledOutLightingFeatures({
+      LightingFeature.shadowTransmission,
+    }, compiledOut);
+    return false;
+  }
+  return effectiveDirectionalShadowFilter(filter, compiledOut) !=
+      DirectionalShadowFilter.vsm;
+}
+
 /// Forces the full lit entries everywhere, so parity tests can render the
 /// same frame with and without the lean tier.
 bool debugDisableLeanLighting = false;
@@ -1600,6 +1650,7 @@ class Lighting {
       LightingFeature.environmentBlending,
     if (ssaoMap != null || ssaoIndirectLight) LightingFeature.ambientOcclusion,
     if (pointShadowTileCount > 0) LightingFeature.pointShadows,
+    if (spotShadowCount > 0) LightingFeature.spotShadows,
     if (environmentMap.parallaxBoxCenter != null &&
         environmentMap.parallaxBoxHalfExtents != null)
       LightingFeature.parallaxReflection,
