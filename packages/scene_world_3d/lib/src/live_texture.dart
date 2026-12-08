@@ -60,6 +60,9 @@ class LiveTexture extends SceneNotifier implements TextureSource {
     addressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  // TODO(live-texture): Pending mips are only generated when a Scene renders,
+  // so a texture sampled outside one (a CanvasRenderer, a raw ShaderMaterial
+  // pass) samples an empty chain. Generate them on the first bind instead.
   static final List<WeakReference<LiveTexture>> _pendingMipmaps = [];
 
   /// Whether any live [LiveTexture] has ungenerated mipmaps waiting for the
@@ -192,6 +195,9 @@ class LiveTexture extends SceneNotifier implements TextureSource {
     //    WebGPU copyExternalImageToTexture), producing straight-alpha RGBA8.
     //    Mipmaps are populated at frame time by Scene via
     //    generateTextureMipmaps rather than eagerly here.
+    // TODO(live-texture): Frame-time mips are a bilinear box filter, wrong for
+    // a normal map. Take a TextureContent and build normal and data chains with
+    // the shim's content-aware mip generator.
     final direct = await gpu.uploadHostImage(
       image,
       mipLevelCount: mipLevels,
@@ -208,6 +214,9 @@ class LiveTexture extends SceneNotifier implements TextureSource {
       return;
     }
 
+    // TODO(live-texture): Native translucent and mipmapped updates read every
+    // frame back to the CPU. Draw the image into an owned texture on the GPU
+    // (unpremultiplying in the shader) instead.
     // 3. Fallback: read back straight-alpha RGBA8 pixels and upload level 0.
     //    Handles translucent native ui.Images (unpremultiplying to straight
     //    alpha), native mipmapped updates, GLES/software images, and Flutter
