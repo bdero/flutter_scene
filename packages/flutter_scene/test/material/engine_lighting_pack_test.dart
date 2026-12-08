@@ -166,4 +166,49 @@ void main() {
     },
     skip: gpuSkip,
   );
+
+  // ssao_lighting.w, the sun contact-shadow switch.
+  const contactShadowsIndex = 167;
+
+  test('an opted-out draw clears the contact-shadow flag without touching the '
+      'template the next draw copies', () {
+    final env = EnvironmentMap.empty();
+    final lighting = Lighting(
+      environmentMap: env,
+      directionalLight: DirectionalLight(direction: Vector3(0.0, -1.0, 0.0)),
+      ssaoContactShadows: true,
+    );
+    final scratch = Float32List(EngineLightingUniforms.fragInfoFloatCount);
+
+    EngineLightingUniforms.packInto(scratch, lighting, env);
+    expect(scratch[contactShadowsIndex], 1.0);
+
+    EngineLightingUniforms.packInto(
+      scratch,
+      lighting,
+      env,
+      receivesContactShadows: false,
+    );
+    expect(scratch[contactShadowsIndex], 0.0);
+
+    // Same Lighting, so the template is reused and the opt-out must not leak.
+    EngineLightingUniforms.packInto(scratch, lighting, env);
+    expect(scratch[contactShadowsIndex], 1.0);
+  }, skip: gpuSkip);
+
+  test('the opt-out never turns contact shadows on', () {
+    final env = EnvironmentMap.empty();
+    final lighting = Lighting(environmentMap: env);
+    final scratch = Float32List(EngineLightingUniforms.fragInfoFloatCount);
+
+    EngineLightingUniforms.packInto(scratch, lighting, env);
+    expect(scratch[contactShadowsIndex], 0.0);
+    EngineLightingUniforms.packInto(
+      scratch,
+      lighting,
+      env,
+      receivesContactShadows: false,
+    );
+    expect(scratch[contactShadowsIndex], 0.0);
+  }, skip: gpuSkip);
 }
