@@ -7,3 +7,4 @@
 * `dart run scene_world_3d:build --fetch-impellerc` (`buildWebAssets(fetchImpellerc: true)`) downloads a pinned, sha256-checked `impellerc` on a machine with no Flutter SDK.
 * Winding diagnostics (`WindingIssue`, `Scene.findInvertedMeshes`, `MeshData.findWindingIssues`) and `GeometryBuilder.addQuad` with `outwardHint`.
 * The material lint reports screen-space derivatives in functions that return or discard early.
+* `LiveTexture`, a push-updated texture source, and `MaterialParameters.setTextureSource`; browser image sources upload directly on the web.

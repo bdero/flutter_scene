@@ -25,6 +25,10 @@
 * `Material.blending` (`MaterialBlending`) draws a material additive, multiply, screen, or subtract instead of normal source over, on any material, and `.fmat` `blending:` takes `multiply`, `screen`, and `subtract` too.
 * A `Material.blendState` draws the material in the translucent pass even when it is otherwise opaque, as `Material.blending` does, and wins over it.
 * On the OpenGL ES backend, images Flutter rendered are read back and uploaded instead of wrapped, since a wrapped image leaked about a texture of GPU memory every frame it was drawn (100 MB a second on a Galaxy A16).
+* `LiveTexture` is a texture an app pushes frames into with `update`, so a material bound to it once shows each new frame. Its mips, when its sampling asks for them, are built on the GPU.
+* On the web, `LiveTexture.update` and `Texture2D.fromImage` upload an `ImageBitmap`, canvas, image, or video element straight to the GPU with no readback.
+* `MaterialParameters.setTextureSource` binds a `LiveTexture` or `RenderTexture` to an `.fmat` sampler and samples its newest frame at every draw.
+* Physically based materials using clearcoat, sheen, transmission, parallax, or a lightmap sample a `RenderTexture`'s newest frame instead of the one bound when the material was configured.
 * `SpriteBlendMode`, `SpriteMaterial.blendMode`, and `Sprite(blendMode:)` are deprecated for `Material.blending`. Particle emitter documents save `blending` and still read `blendMode`.
 * Translucent draws that tie on render order and depth keep tree order, so coplanar ones no longer swap from frame to frame.
 * `buildTextures(parallaxHeights:)` packs a height image into a normal map's alpha at cook time.
