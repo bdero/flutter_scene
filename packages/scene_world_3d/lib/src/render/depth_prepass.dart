@@ -17,7 +17,11 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart'
-    show Geometry, SkinnedGeometry, bindUnskinnedFrameInfo;
+    show
+        Geometry,
+        SkinnedGeometry,
+        UnskinnedGeometry,
+        emplaceUnskinnedFrameInfo;
 import 'package:scene_world_3d/src/material/material.dart'
     show Material, samplerOrPlaceholder;
 import 'package:scene_world_3d/src/render/draw_recorder.dart';
@@ -805,10 +809,12 @@ class _DepthPrepassEncoder {
     // (winding follows the node/instance parity, culling follows the material's
     // own mode), so the same faces the color pass draws contribute depth.
     _renderPass.setWindingOrder(gpu.WindingOrder.counterClockwise);
-    // The camera axes are constant across the pass. Pack them once and
-    // rebind per draw (clearBindings drops the binding between draws). The
-    // normal-writing path also needs the right/up axes to rotate the world
-    // normal into view space; the depth-only path uses just forward.
+    // The camera axes are constant across the pass. Pack them once; the
+    // encoded UBO is memoized, re-emplaced only when SSR fields change, and
+    // rebound when the UBO changes or on shader/pipeline switches (where
+    // clearBindings drops pass bindings). The normal-writing path also needs
+    // the right/up axes to rotate the world normal into view space; the
+    // depth-only path uses just forward.
     if (writeNormals) {
       _depthInfo = Float32List(28)
         ..[0] = _cameraForward.x
@@ -881,6 +887,28 @@ class _DepthPrepassEncoder {
   /// first draw. `clearBindings` leaves the pipeline in place, so
   /// consecutive objects that share one only bind it once.
   gpu.RenderPipeline? _boundPipeline;
+  // Memoized uniform views and bindings for the active pass. Pipeline
+  // switches call `clearBindings`, which clears `_bound*` while keeping the
+  // last emplaced views reusable when the next draw matches.
+  gpu.BufferView? _depthInfoView;
+  gpu.Shader? _boundDepthInfoShader;
+  Float32List? _lastDepthInfo;
+
+  gpu.BufferView? _lastFrameInfoView;
+  double _lastFrameInfoDepthBias = double.nan;
+  int _lastFrameInfoDepthKey = -1;
+  gpu.Shader? _boundFrameInfoShader;
+  gpu.BufferView? _boundFrameInfoView;
+
+  bool _depthInfoEqualsLast() {
+    final last = _lastDepthInfo;
+    if (last == null) return false;
+    for (var i = 0; i < _depthInfo.length; i++) {
+      if (_depthInfo[i] != last[i]) return false;
+    }
+    return true;
+  }
+
   final List<RenderItem> _records = [];
   // See SceneEncoder._batchPool: refilled per group, read-only downstream.
   final InstanceDataBatchPool _batchPool = InstanceDataBatchPool();
@@ -1027,6 +1055,9 @@ class _DepthPrepassEncoder {
       _renderPass.clearBindings();
       _renderPass.bindPipeline(pipeline);
       _boundPipeline = pipeline;
+      _boundDepthInfoShader = null;
+      _boundFrameInfoShader = null;
+      _boundFrameInfoView = null;
     }
     _renderPass.setPrimitiveType(geometry.primitiveType);
     activeDrawRecorder?.setContext(
@@ -1134,10 +1165,23 @@ class _DepthPrepassEncoder {
         }
       }
     }
-    _renderPass.bindUniform(
-      fragmentShader.cachedUniformSlot(_infoBlockName),
-      _transientsBuffer.emplace(scratchBytesOf(_depthInfo)),
-    );
+    final depthInfoChanged =
+        _depthInfoView == null || (_writeNormals && !_depthInfoEqualsLast());
+    if (depthInfoChanged) {
+      if (_writeNormals) {
+        (_lastDepthInfo ??= Float32List(
+          _depthInfo.length,
+        )).setAll(0, _depthInfo);
+      }
+      _depthInfoView = _transientsBuffer.emplace(scratchBytesOf(_depthInfo));
+    }
+    if (depthInfoChanged || !identical(_boundDepthInfoShader, fragmentShader)) {
+      _renderPass.bindUniform(
+        fragmentShader.cachedUniformSlot(_infoBlockName),
+        _depthInfoView!,
+      );
+      _boundDepthInfoShader = fragmentShader;
+    }
     if (surfaceShader != null) {
       item.material.bindDepthSurface(
         _renderPass,
@@ -1337,16 +1381,43 @@ class _DepthPrepassEncoder {
     final geometry = _drawGeometry!;
     final activeVertex = _drawVertex!;
     final materialVertex = _drawMaterialVertex;
-    if (_drawDepthPath) {
-      geometry.bindPositionStream(_renderPass);
-      bindUnskinnedFrameInfo(
-        _renderPass,
-        _transientsBuffer,
-        activeVertex,
-        _cameraTransform,
-        _cameraPosition,
-        depthBias: item.material.depthBias,
+    final depthBias = item.material.depthBias;
+    if (_drawDepthPath ||
+        (geometry is UnskinnedGeometry && geometry.morphTargets == null)) {
+      if (_drawDepthPath) {
+        geometry.bindPositionStream(_renderPass);
+      } else {
+        geometry.bindGeometryBuffers(_renderPass);
+      }
+      final depthKey = depthOffsetKey(
+        _raster,
+        item.material.depthLayer,
+        item.material.tieBreakRank,
       );
+      final gpu.BufferView frameInfoView;
+      if (_lastFrameInfoView != null &&
+          _lastFrameInfoDepthBias == depthBias &&
+          _lastFrameInfoDepthKey == depthKey) {
+        frameInfoView = _lastFrameInfoView!;
+      } else {
+        frameInfoView = _lastFrameInfoView = emplaceUnskinnedFrameInfo(
+          _transientsBuffer,
+          _cameraTransform,
+          _cameraPosition,
+          depthBias: depthBias,
+        );
+        _lastFrameInfoDepthBias = depthBias;
+        _lastFrameInfoDepthKey = depthKey;
+      }
+      if (!identical(_boundFrameInfoShader, activeVertex) ||
+          !identical(_boundFrameInfoView, frameInfoView)) {
+        _renderPass.bindUniform(
+          activeVertex.cachedUniformSlot('FrameInfo'),
+          frameInfoView,
+        );
+        _boundFrameInfoShader = activeVertex;
+        _boundFrameInfoView = frameInfoView;
+      }
     } else {
       geometry.bind(
         _renderPass,
@@ -1355,8 +1426,10 @@ class _DepthPrepassEncoder {
         _cameraTransform,
         _cameraPosition,
         shaderOverride: materialVertex,
-        depthBias: item.material.depthBias,
+        depthBias: depthBias,
       );
+      _boundFrameInfoShader = null;
+      _boundFrameInfoView = null;
     }
     // Feed the material's parameters to its vertex variant so the same
     // displacement runs here as in the color pass.

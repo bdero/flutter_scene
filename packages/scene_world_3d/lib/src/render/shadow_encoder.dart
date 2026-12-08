@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:scene_world_3d/src/render/depth_raster.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart'
-    show Geometry, bindUnskinnedFrameInfo;
+    show Geometry, UnskinnedGeometry, emplaceUnskinnedFrameInfo;
 import 'package:scene_world_3d/src/geometry/vertex_layout.dart'
     show VertexLayoutDescriptor;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -161,6 +161,11 @@ class ShadowEncoder {
   /// first draw. `clearBindings` leaves the pipeline in place, so
   /// consecutive casters that share one only bind it once.
   gpu.RenderPipeline? _boundPipeline;
+  // Shadow FrameInfo is pass-constant (fixed light-space matrix, camera
+  // position, and zero depth offset); emplace once and rebind only on shader
+  // or pipeline switches.
+  gpu.BufferView? _passFrameInfoView;
+  gpu.Shader? _boundFrameInfoShader;
   final List<RenderItem> _records = [];
   // See SceneEncoder._batchPool: refilled per group, read-only downstream.
   final InstanceDataBatchPool _batchPool = InstanceDataBatchPool();
@@ -350,6 +355,7 @@ class ShadowEncoder {
       _renderPass.clearBindings();
       _renderPass.bindPipeline(pipeline);
       _boundPipeline = pipeline;
+      _boundFrameInfoShader = null;
     }
     _renderPass.setPrimitiveType(geometry.primitiveType);
     activeDrawRecorder?.setContext(
@@ -553,16 +559,26 @@ class ShadowEncoder {
     final surfaceShader = _drawSurfaceShader;
     final masked = _drawMasked;
     final fragmentShader = _drawFragment!;
-    if (_drawDepthPath) {
-      geometry.bindPositionStream(_renderPass);
-      bindUnskinnedFrameInfo(
-        _renderPass,
+    if (_drawDepthPath ||
+        (geometry is UnskinnedGeometry && geometry.morphTargets == null)) {
+      if (_drawDepthPath) {
+        geometry.bindPositionStream(_renderPass);
+      } else {
+        geometry.bindGeometryBuffers(_renderPass);
+      }
+      final frameInfoView = _passFrameInfoView ??= emplaceUnskinnedFrameInfo(
         _transientsBuffer,
-        activeVertex,
         _lightSpaceMatrix,
         _cameraPosition,
         depthBias: 0.0,
       );
+      if (!identical(_boundFrameInfoShader, activeVertex)) {
+        _renderPass.bindUniform(
+          activeVertex.cachedUniformSlot('FrameInfo'),
+          frameInfoView,
+        );
+        _boundFrameInfoShader = activeVertex;
+      }
     } else {
       geometry.bind(
         _renderPass,
@@ -573,6 +589,7 @@ class ShadowEncoder {
         shaderOverride: materialVertex,
         depthBias: 0.0,
       );
+      _boundFrameInfoShader = null;
     }
     if (materialVertex != null) {
       item.material.bindVertexStage(

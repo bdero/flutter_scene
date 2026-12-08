@@ -1665,7 +1665,11 @@ base class SceneEncoder {
     gpu.Shader? materialVertex,
   ) {
     final depthBias = material.depthBias;
-    final depthKey = _depthOffsetKey(material);
+    final depthKey = depthOffsetKey(
+      _raster,
+      material.depthLayer,
+      material.tieBreakRank,
+    );
     setCurrentDrawDepthOffset(
       _raster,
       material.depthLayer,
@@ -1707,14 +1711,6 @@ base class SceneEncoder {
       _boundFrameInfoDepthBias = double.nan;
       _boundFrameInfoDepthKey = -1;
     }
-  }
-
-  // Identifies the depth offset [material] draws with under [_raster]: its
-  // layer, plus its tie-break rank when the tie-break applies to it.
-  int _depthOffsetKey(Material material) {
-    final layer = material.depthLayer;
-    final rank = _raster.tieBreak && layer == 0 ? material.tieBreakRank : 0;
-    return (layer + kMaxDepthLayer) * 4 + rank;
   }
 
   void _bindPackedInstances(Float32List packed, int slot) {

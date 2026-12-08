@@ -243,6 +243,16 @@ void setCurrentDrawDepthOffset(
   );
 }
 
+/// Identifies the depth offset a draw with [layer] and tie-break [rank] gets
+/// under [raster]: its layer, plus its tie-break rank when the tie-break
+/// applies to it.
+///
+/// Only comparable within a single [DepthRaster]; per-material `depthBias` is
+/// tracked separately.
+@internal
+int depthOffsetKey(DepthRaster raster, int layer, int rank) =>
+    (layer + kMaxDepthLayer) * 4 + (raster.tieBreak && layer == 0 ? rank : 0);
+
 /// How much window depth changes per pixel of screen distance per unit of
 /// the vertex stage's `DepthSlope`, for a view rasterizing with [projection]
 /// (its raster projection matrix) into a target [height] pixels tall: the
