@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart';
@@ -237,6 +238,8 @@ void _keepNearest(
   Map<int, CullableLight> lightsByIndex,
   int keep,
 ) {
+  // The caller sets the item's count to [keep], so zero keeps nothing.
+  if (keep == 0) return;
   if (_nearestIndex.length < keep) {
     _nearestDistance = Float64List(keep);
     _nearestCenter = Float64List(keep);
@@ -311,24 +314,16 @@ int _compareKeys(double d1, double c1, int i1, double d2, double c2, int i2) {
   return i1.compareTo(i2);
 }
 
-/// Remembers the last [assignLightsToItems] result and hands it back while
-/// its inputs are unchanged, so a frame whose lights and items did not change
-/// (a moving camera included: the assignment is view-independent) costs one
-/// comparison pass instead of a BVH scatter plus a nearest-light selection for
-/// every overflowing item (with about 500 ranged lights, re-sorting identical
-/// lists every frame took 41 % of the UI isolate's samples).
+/// Remembers the last [assignLightsToItems] result and returns it while
+/// nothing the assignment reads has changed, so a moving camera does not
+/// reassign lights.
 ///
-/// The inputs compared are everything the assignment reads: the [Bvh]
-/// (identity and [Bvh.revision] — its leaf bounds decide which items a
-/// ranged light reaches, and may lag the items' bounds until refit), the
-/// item list (identity and order) with each item's [RenderItem.worldBounds]
-/// (or, unbounded, its transform's translation) and
-/// [RenderItem.lightChannelMask], and every light's row index, influence
-/// bounds, position, and channel mask, plus `maxPerItem`. BVH membership
-/// ([RenderItem.frustumCulled]) is read only through the tree, which is
-/// rebuilt (a new object) when it changes. A hit leaves the
-/// items' [RenderItem.lightListOffset]/[RenderItem.lightListCount] as the
-/// last assignment wrote them; only the culler writes those fields.
+/// The key is the [Bvh] (identity and [Bvh.revision]), the item list
+/// (identity and order) with each item's world bounds (its translation when
+/// unbounded) and light channel mask, each light's row, influence bounds,
+/// position, and channel mask, and `maxPerItem`. On a hit the items keep the
+/// [RenderItem.lightListOffset] and [RenderItem.lightListCount] the last
+/// assignment wrote.
 class LightAssignmentCache {
   /// How many times [assign] actually ran the assignment.
   int get recomputeCount => _recomputeCount;
@@ -338,9 +333,12 @@ class LightAssignmentCache {
   Bvh? _bvh;
   int _bvhRevision = -1;
   int _maxPerItem = -1;
-  List<RenderItem> _items = const [];
+  // The key buffers only grow, so a scene that misses every frame does not
+  // allocate them per frame.
+  final List<RenderItem> _items = [];
   Float64List _itemKeys = Float64List(0);
   Float64List _lightKeys = Float64List(0);
+  int _lightCount = 0;
 
   static const int _floatsPerItem = 8;
   static const int _floatsPerLight = 12;
@@ -373,12 +371,15 @@ class LightAssignmentCache {
     _bvh = bvh;
     _bvhRevision = bvh.revision;
     _maxPerItem = maxPerItem;
-    _items = List<RenderItem>.of(items, growable: false);
-    _itemKeys = Float64List(items.length * _floatsPerItem);
+    _items
+      ..clear()
+      ..addAll(items);
+    _itemKeys = _atLeast(_itemKeys, items.length * _floatsPerItem);
     for (var i = 0; i < items.length; i++) {
       _writeItemKey(items[i], _itemKeys, i * _floatsPerItem);
     }
-    _lightKeys = Float64List(lights.length * _floatsPerLight);
+    _lightCount = lights.length;
+    _lightKeys = _atLeast(_lightKeys, lights.length * _floatsPerLight);
     for (var i = 0; i < lights.length; i++) {
       _writeLightKey(lights[i], _lightKeys, i * _floatsPerLight);
     }
@@ -389,8 +390,13 @@ class LightAssignmentCache {
   void clear() {
     _result = null;
     _bvh = null;
-    _items = const [];
+    _items.clear();
   }
+
+  static Float64List _atLeast(Float64List buffer, int length) =>
+      buffer.length >= length
+      ? buffer
+      : Float64List(math.max(length, buffer.length * 2));
 
   // Scratch for comparing one key without allocating.
   final Float64List _probe = Float64List(_floatsPerLight);
@@ -413,7 +419,7 @@ class LightAssignmentCache {
   }
 
   bool _sameLights(List<CullableLight> lights) {
-    if (lights.length * _floatsPerLight != _lightKeys.length) return false;
+    if (lights.length != _lightCount) return false;
     final keys = _lightKeys;
     final probe = _probe;
     for (var i = 0; i < lights.length; i++) {
