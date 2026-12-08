@@ -212,13 +212,14 @@ final class _WebGpuBackend extends GpuBackend {
   );
 
   @override
-  Texture? uploadHostImage(
+  Future<Texture?> uploadHostImage(
     HostImage image, {
     int mipLevelCount = 1,
     bool generateMipmaps = false,
     MipContent content = MipContent.color,
     bool enableRenderTargetUsage = true,
-  }) => _uploadHostImage(
+    bool opaque = false,
+  }) async => _uploadHostImage(
     context,
     image,
     mipLevelCount: mipLevelCount,

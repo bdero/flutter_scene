@@ -56,18 +56,20 @@ final class _WebGlBackend extends GpuBackend {
   );
 
   @override
-  Texture? uploadHostImage(
+  Future<Texture?> uploadHostImage(
     HostImage image, {
     int mipLevelCount = 1,
     bool generateMipmaps = false,
     MipContent content = MipContent.color,
     bool enableRenderTargetUsage = true,
+    bool opaque = false,
   }) => _uploadHostImage(
     image,
     mipLevelCount: mipLevelCount,
     generateMipmaps: generateMipmaps,
     content: content,
     enableRenderTargetUsage: enableRenderTargetUsage,
+    opaque: opaque,
   );
 
   @override

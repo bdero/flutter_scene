@@ -28,8 +28,8 @@ import 'package:scene_world_3d/src/texture/texture2d.dart';
 /// On the web, browser image sources (`ImageBitmap`, canvases, images, video)
 /// can be passed directly as a [gpu.HostImage] and upload straight to the GPU
 /// without a 2D canvas readback on both plain web pages and Flutter Web
-/// (CanvasKit and Skwasm). For translucent `ImageBitmap`s on WebGL2, create
-/// them with `premultiplyAlpha: 'none'` so uploaded texels stay straight alpha.
+/// (CanvasKit and Skwasm). Only a bitmap created with
+/// `premultiplyAlpha: 'none'` keeps full color precision below alpha 64.
 ///
 /// When [sampling] requests mipmaps (`sampling.mipmaps == true`), a mip chain
 /// is allocated on upload and populated on the GPU at frame time before the
@@ -192,13 +192,18 @@ class LiveTexture extends SceneNotifier implements TextureSource {
     //    WebGPU copyExternalImageToTexture), producing straight-alpha RGBA8.
     //    Mipmaps are populated at frame time by Scene via
     //    generateTextureMipmaps rather than eagerly here.
-    final direct = gpu.uploadHostImage(
+    final direct = await gpu.uploadHostImage(
       image,
       mipLevelCount: mipLevels,
       generateMipmaps: false,
       enableRenderTargetUsage: wantMips,
+      opaque: opaque,
     );
     if (direct != null) {
+      if (_disposed || generation != _updateGeneration) {
+        gpu.gpuHost.releaseTexture(direct);
+        return;
+      }
       _publish(direct, width, height, needsMipmaps: wantMips);
       return;
     }
