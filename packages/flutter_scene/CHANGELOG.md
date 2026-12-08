@@ -121,7 +121,7 @@
 * `raycastNode` and `raycastNodeAll` hit `InstancedMeshComponent` instances and report `SceneRaycastHit.instanceIndex`, accelerated by a lazy AABB BVH.
 * `InstancedMesh.updateInstanceRange` tracks revisioned dirty ranges and uploads only modified slices when the retained GPU buffer is idle.
 * Draws at the identity transform share one instance record instead of uploading their own each frame.
-* The per-object punctual light lists are remembered across frames and rebuilt only when a light, an item's bounds or channel mask, or the item BVH changes, so a moving camera no longer reassigns them. An item reached by more lights than it shades keeps its nearest ones without sorting every candidate. With about 500 ranged lights this cut the engine's CPU time per frame from about 85 ms to 16 ms on a desktop.
+* Per-object punctual light lists are reused across frames until a light, an item, or the item BVH changes, and an overflowing item keeps its nearest lights without a full sort.
 * `HemisphereLight`, `HemisphereLightComponent`, and `Scene.hemisphereLight` fold two-color sky/ground ambient lighting into the diffuse spherical harmonics composite.
 * `ReflectionProbeComponent` adds `ReflectionProbeRefreshMode`, `timeSlice`, `affectDiffuse`, `layerMask`, `excludeNodes`, `near`, and `far` with persistent capture target reuse.
 * `PlanarReflectorComponent` adds roughness-blurred reflections (`prefilterRoughness`, `blurMipLevels`, `maxRoughness`, `excludeNodes`) and `.fmat` `GetPlanarReflection(float roughness)`.

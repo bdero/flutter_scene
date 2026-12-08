@@ -343,7 +343,7 @@ void main() {
     var overflowing = 0;
     for (var round = 0; round < 300; round++) {
       final s = _randomScene(r);
-      final maxPerItem = const [1, 4, 16, 16, 16][r.nextInt(5)];
+      final maxPerItem = const [0, 1, 4, 16, 16, 16, 64][r.nextInt(7)];
       final expected = _reference(s, maxPerItem);
       overflowing += expected.overflow;
       final actual = _capture(

@@ -272,10 +272,6 @@ class PunctualLightBuffer {
   // across frames and recomputed only when a light or an item changed.
   final LightAssignmentCache _assignment = LightAssignmentCache();
 
-  /// How many builds actually recomputed the light-to-item assignment.
-  @internal
-  int get debugLightAssignmentRecomputes => _assignment.recomputeCount;
-
   // The index data uploaded for [_indexDataFor]; reused while the
   // assignment result is the same object.
   LightCullResult? _indexDataResult;
@@ -366,6 +362,8 @@ class PunctualLightBuffer {
       _lastParams = Float32List.fromList(packed.params);
     }
 
+    // TODO(froxel-skip-per-object): views that cluster never read these lists;
+    // build them on first request by a consumer that falls back.
     final cull = _assignment.assign(
       items: items,
       bvh: bvh,
