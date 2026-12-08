@@ -1797,7 +1797,6 @@ base class Scene implements SceneGraph {
       enableFroxels: punctualLightClustering,
     );
     final activeEnv = environment ?? Material.getDefaultEnvironmentMap();
-    _flushLiveTextureMipmaps(uniformTransients, countIdleFrame: false);
     return _captureEnvironmentAt(
       position: position,
       faceResolution: faceResolution,
@@ -2012,37 +2011,7 @@ base class Scene implements SceneGraph {
       punctualLighting: punctualLighting,
       spotShadowFrame: spotShadowFrame,
       pointShadowFrame: pointShadowFrame,
-      renderView:
-          ({
-            required RenderView view,
-            required gpu.Texture outputColor,
-            required Size2D pixelSize,
-            required TransientTexturePool pool,
-            required EnvironmentMap environmentMap,
-            required TransientWriter transientsBuffer,
-            required DirectionalLightComponent? lightComponent,
-            required DirectionalShadowState sunShadow,
-            required PunctualLighting punctualLighting,
-            required SpotShadowFrame? spotShadowFrame,
-            required PointShadowFrame? pointShadowFrame,
-            bool captureLinearColor = false,
-          }) {
-            _flushLiveTextureMipmaps(transientsBuffer, countIdleFrame: false);
-            _renderViewToTexture(
-              view: view,
-              outputColor: outputColor,
-              pixelSize: pixelSize,
-              pool: pool,
-              environmentMap: environmentMap,
-              transientsBuffer: transientsBuffer,
-              lightComponent: lightComponent,
-              sunShadow: sunShadow,
-              punctualLighting: punctualLighting,
-              spotShadowFrame: spotShadowFrame,
-              pointShadowFrame: pointShadowFrame,
-              captureLinearColor: captureLinearColor,
-            );
-          },
+      renderView: _renderViewToTexture,
     );
   }
 
@@ -4686,6 +4655,9 @@ base class Scene implements SceneGraph {
     // Optional nodes (and subtrees) skipped while encoding the scene pass.
     Set<Node>? excludeNodes,
   }) {
+    // Captures and bakes render outside the frame, so their pending
+    // LiveTexture mipmaps are generated here.
+    _flushLiveTextureMipmaps(transientsBuffer, countIdleFrame: false);
     // The entry points check first with their own names; this catches a bake
     // stepper taken before dispose.
     if (_disposed) {
