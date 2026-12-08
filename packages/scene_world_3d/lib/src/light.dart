@@ -105,10 +105,11 @@ enum ShadowRefreshMode {
   /// Re-render shadow tiles every frame (the default).
   everyFrame,
 
-  /// Render once into cached tiles, then reuse until the light's
-  /// `invalidateShadow()` method is called, its direction changes, or shadow
-  /// resolution/parameters change. Cascade coverage stays frozen until a
-  /// refresh is triggered. Ideal for static architectural lighting.
+  /// Render once into cached tiles, then reuse them until the light's
+  /// `invalidateShadow()` is called, the light moves or turns, or its shadow
+  /// resolution or parameters change. Dynamic casters freeze with the tiles,
+  /// and a directional light's cascade coverage stays put until a refresh.
+  /// Ideal for static architectural lighting.
   onDemand,
 }
 
@@ -1186,8 +1187,9 @@ class SpotLight {
 
   /// Whether nodes marked `shadowStatic` are cached across frames.
   ///
-  /// Disable this for a spot whose position, aim, or cone changes every frame.
-  /// A scene or cone with no `shadowStatic` casters allocates no tile.
+  /// A moving spot renders uncached and starts caching once it holds still
+  /// for two frames. A scene or cone with no `shadowStatic` casters allocates
+  /// no tile.
   bool cacheStaticShadows;
 
   /// Pixel resolution of this spot's (square) shadow map. It renders at this
@@ -1228,7 +1230,7 @@ class SpotLight {
   ShadowCasterFaces shadowCasterFaces;
 
   /// Controls whether this spot's shadow tile refreshes every frame or only on
-  /// demand.
+  /// demand. [ShadowRefreshMode.onDemand] freezes dynamic casters too.
   ShadowRefreshMode shadowRefreshMode;
 
   int _shadowRevision = 0;

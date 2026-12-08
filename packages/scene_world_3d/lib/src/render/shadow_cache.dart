@@ -281,8 +281,8 @@ int hashStaticShadowItem(RenderItem item) {
   h = 0x3fffffff & (h * 31 + identityHashCode(item.instanceTransforms));
   h = 0x3fffffff & (h * 31 + item.instanceRevision);
   h = 0x3fffffff & (h * 31 + (item.instanceTransforms?.length ?? 0));
+  // The skin, not its joint texture, which rotates through a ring every frame.
   h = 0x3fffffff & (h * 31 + identityHashCode(item.skin));
-  h = 0x3fffffff & (h * 31 + identityHashCode(item.jointsTexture));
   // Material identity matters to the depth pass (alpha-masked casters render
   // through the masked depth shader), so a swapped material invalidates tiles.
   h = 0x3fffffff & (h * 31 + identityHashCode(item.material));
@@ -359,6 +359,15 @@ class SpotShadowCacheEntry {
 
   /// Whether [tile] holds valid content for the current parameters.
   bool hasContent = false;
+
+  /// The light and matrix seen last frame, for the stillness hold.
+  SpotLight? observedLight;
+  final Matrix4 observedMatrix = Matrix4.zero();
+  bool hasObservedMatrix = false;
+
+  /// Consecutive frames the light's matrix matched the frame before, capped
+  /// at [SpotShadowCache.stillFramesBeforeCaching].
+  int stillFrames = 0;
 
   /// Releases [tile] and marks cached content invalid.
   void releaseTile() {
@@ -471,8 +480,9 @@ class SpotShadowCachePlan {
 /// Cross-frame shadow tile cache for shadow-casting [SpotLight]s.
 ///
 /// Keyed by [SpotLightComponent] identity so slot reordering never thrashes
-/// cached tiles. In [ShadowRefreshMode.everyFrame], caches `shadowStatic`
-/// casters into a persistent per-spot tile only when at least one static caster
+/// cached tiles. In [ShadowRefreshMode.everyFrame], once the spot has held
+/// still for [stillFramesBeforeCaching] frames, caches `shadowStatic` casters
+/// into a persistent per-spot tile only when at least one static caster
 /// intersects the spot's cone and channel mask, then replays the tile into the
 /// frame atlas and draws dynamic casters on top every frame. In
 /// [ShadowRefreshMode.onDemand], caches all casters into the tile and reuses it
@@ -483,12 +493,19 @@ class SpotShadowCache {
   /// testing whether a spot's shadow clip matrix is unchanged.
   static const double matrixTolerance = 1e-6;
 
+  /// Frames an `everyFrame` spot's matrix must hold still before its static
+  /// casters are scanned and cached. A moving spot renders uncached, as it
+  /// would with caching off, and two frames keep a light that moves every
+  /// other frame from paying for a cache it never reuses.
+  static const int stillFramesBeforeCaching = 2;
+
   final Map<SpotLightComponent, SpotShadowCacheEntry> _entries = Map.identity();
   final Aabb3 _cullScratchAabb = Aabb3();
 
   Int32List _slotStaticSigs = Int32List(kMaxSpotShadows);
   Uint8List _slotHasStatic = Uint8List(kMaxSpotShadows);
   Uint8List _slotNeedsStaticEval = Uint8List(kMaxSpotShadows);
+  Uint8List _slotHeldStill = Uint8List(kMaxSpotShadows);
 
   /// Transient depth attachments keyed by tile pixel edge size so spots with
   /// different shadow resolutions each keep pairing with their matching depth
@@ -509,6 +526,28 @@ class SpotShadowCache {
       if (entry.tile != null) return true;
     }
     return false;
+  }
+
+  /// Records this frame's [matrix] for [entry] and returns whether the light
+  /// has held still long enough to cache.
+  static bool _holdsStill(
+    SpotShadowCacheEntry entry,
+    SpotLight light,
+    Matrix4 matrix,
+  ) {
+    final still =
+        identical(entry.observedLight, light) &&
+        entry.hasObservedMatrix &&
+        _matricesClose(entry.observedMatrix, matrix, matrixTolerance);
+    if (!still) {
+      entry.stillFrames = 0;
+    } else if (entry.stillFrames < stillFramesBeforeCaching) {
+      entry.stillFrames++;
+    }
+    entry.observedLight = light;
+    entry.observedMatrix.setFrom(matrix);
+    entry.hasObservedMatrix = true;
+    return entry.stillFrames >= stillFramesBeforeCaching;
   }
 
   static bool _isEligible(SpotLight light) =>
@@ -614,6 +653,7 @@ class SpotShadowCache {
       _slotStaticSigs = Int32List(slotCount);
       _slotHasStatic = Uint8List(slotCount);
       _slotNeedsStaticEval = Uint8List(slotCount);
+      _slotHeldStill = Uint8List(slotCount);
     }
 
     final slotFrustums = List<Frustum?>.filled(slotCount, null);
@@ -623,6 +663,7 @@ class SpotShadowCache {
       _slotStaticSigs[s] = 0;
       _slotHasStatic[s] = 0;
       _slotNeedsStaticEval[s] = 0;
+      _slotHeldStill[s] = 0;
       final light = casters[s].light;
       if (light.shadowRefreshMode == ShadowRefreshMode.onDemand ||
           !light.cacheStaticShadows) {
@@ -630,12 +671,17 @@ class SpotShadowCache {
       }
       final channelMask = spotShadows.casterChannelMasks[s];
       if (!hasStaticShadowCasters || channelMask == 0) continue;
-      final existing = _entries[casters[s]];
+      final existing = _entries.putIfAbsent(
+        casters[s],
+        SpotShadowCacheEntry.new,
+      );
+      // A moving spot skips the scan as well as the cache.
+      if (!_holdsStill(existing, light, spotShadows.matrices[s])) continue;
+      _slotHeldStill[s] = 1;
       // O(1) fast path: when the global static signature, matrix, and channel
       // mask all match the last evaluation, static casters inside this spot's
       // cone cannot have changed.
       final fastPathHit =
-          existing != null &&
           identical(existing.light, light) &&
           existing.hasEvaluatedStaticSignature &&
           existing.hasMatrix &&
@@ -654,22 +700,16 @@ class SpotShadowCache {
       }
     }
 
-    var useScopedStatic = false;
     if (needStaticScan) {
-      var itemsGlobalStaticSig = 0;
-      var itemsHasAnyStatic = false;
       for (var i = 0; i < items.length; i++) {
         final item = items[i];
         if (!item.shadowStatic || !item.castsShadows || !item.visible) {
           continue;
         }
-        itemsHasAnyStatic = true;
-        final itemHash = hashStaticShadowItem(item);
-        itemsGlobalStaticSig =
-            0x3fffffff & (itemsGlobalStaticSig * 31 + itemHash);
         final itemChannels = item.lightChannelMask;
         if ((itemChannels & staticEvalChannelMask) == 0) continue;
         if (!materialCastsDepthShadow(item.material)) continue;
+        final itemHash = hashStaticShadowItem(item);
         for (var s = 0; s < slotCount; s++) {
           if (_slotNeedsStaticEval[s] == 0) continue;
           if ((itemChannels & spotShadows.casterChannelMasks[s]) == 0) continue;
@@ -679,11 +719,6 @@ class SpotShadowCache {
               0x3fffffff & (_slotStaticSigs[s] * 31 + itemHash);
         }
       }
-      // Scope by channel mask and spot cone when [items] produced the caller's
-      // global [staticSignature] (always true for Scene; synthetic callers
-      // passing arbitrary signature tokens keep compatibility).
-      useScopedStatic =
-          itemsHasAnyStatic && itemsGlobalStaticSig == staticSignature;
     }
 
     final tilePlans = <SpotShadowTilePlan>[];
@@ -776,6 +811,30 @@ class SpotShadowCache {
         continue;
       }
 
+      if (_slotHeldStill[s] == 0) {
+        // Moving, so every caster draws into the atlas. The tile stays for
+        // when the light stops, unless its resolution no longer fits.
+        // TODO(punctual-shadow-cache): release a tile that goes about 2 s
+        // without a cached render, so a light that never stops does not hold
+        // its memory.
+        final entry = _entries[component]!;
+        if (entry.tileResolution != 0 &&
+            entry.tileResolution != slotResolution) {
+          entry.releaseTile();
+        }
+        tilePlans.add(
+          SpotShadowTilePlan.uncached(
+            slot: s,
+            component: component,
+            matrix: matrix,
+            tileResolution: slotResolution,
+            casterFaces: casterFaces,
+            casterChannelMask: channelMask,
+          ),
+        );
+        continue;
+      }
+
       final bool hasStaticInCone;
       final int effectiveStaticSignature;
       if (_slotNeedsStaticEval[s] == 0) {
@@ -785,10 +844,8 @@ class SpotShadowCache {
         hasStaticInCone = existing.hasStaticCasters;
         effectiveStaticSignature = existing.renderedStaticSignature;
       } else {
-        hasStaticInCone = useScopedStatic ? (_slotHasStatic[s] != 0) : true;
-        effectiveStaticSignature = useScopedStatic
-            ? _slotStaticSigs[s]
-            : staticSignature;
+        hasStaticInCone = _slotHasStatic[s] != 0;
+        effectiveStaticSignature = _slotStaticSigs[s];
       }
 
       if (!hasStaticInCone) {
