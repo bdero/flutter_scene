@@ -71,6 +71,20 @@ class PerspectiveProjection extends CameraProjection {
       _matrix4Perspective(fovRadiansY, aspectRatio, near, far, jitter: jitter);
 }
 
+/// How an [OffAxisProjection] meets a view whose aspect ratio differs from its
+/// frustum's.
+/// {@category Scene graph}
+enum ProjectionFit {
+  /// Draws exactly the stated frustum, stretched to the view.
+  stretch,
+
+  /// Fills the view, trimming the frustum evenly on the axis that overflows.
+  cover,
+
+  /// Keeps the whole frustum in view, widening it on the axis with room.
+  contain,
+}
+
 /// A pinhole projection whose four frustum edges are given separately, so the
 /// view axis need not sit in the middle of the image.
 ///
@@ -82,11 +96,13 @@ class PerspectiveProjection extends CameraProjection {
 /// the view's right and up axes, so [tanLeft] and [tanDown] are negative for a
 /// frustum that contains its own axis. OpenXR's `XrFovf` carries the same four
 /// values as angles ([OffAxisProjection.fromAngles]); WebXR and ARKit hand
-/// over the finished matrix ([OffAxisProjection.fromMatrix]).
+/// over the finished matrix ([OffAxisProjection.fromMatrix]); camera APIs
+/// report pixel intrinsics ([OffAxisProjection.fromIntrinsics]).
 ///
-/// The aspect ratio a view renders at is ignored. The tangents already fix
-/// the frustum's shape, and a viewport that does not match them stretches the
-/// image, which is what a frustum stated by a runtime wants.
+/// By default the aspect ratio a view renders at is ignored. The tangents
+/// already fix the frustum's shape, and a viewport that does not match them
+/// stretches the image, which is what a frustum stated by a runtime wants.
+/// Set [fit] to keep the image undistorted instead.
 /// {@category Scene graph}
 class OffAxisProjection extends CameraProjection {
   /// Creates a projection from four signed edge tangents and a clip range.
@@ -97,7 +113,43 @@ class OffAxisProjection extends CameraProjection {
     required this.tanUp,
     this.near = 0.1,
     this.far = 1000.0,
+    this.fit = ProjectionFit.stretch,
   });
+
+  /// From pinhole intrinsics, in pixels of an [imageWidth] by [imageHeight]
+  /// camera image.
+  ///
+  /// [fx] and [fy] are the focal lengths, and ([cx], [cy]) is the principal
+  /// point measured from the image's top-left corner. Give them for the image
+  /// as shown, after any rotation to the screen. [fit] defaults to
+  /// [ProjectionFit.cover], which lines up with a preview that fills the view.
+  factory OffAxisProjection.fromIntrinsics({
+    required double fx,
+    required double fy,
+    required double cx,
+    required double cy,
+    required double imageWidth,
+    required double imageHeight,
+    double near = 0.1,
+    double far = 1000.0,
+    ProjectionFit fit = ProjectionFit.cover,
+  }) {
+    if (!(fx > 0 && fy > 0 && imageWidth > 0 && imageHeight > 0)) {
+      throw ArgumentError(
+        'OffAxisProjection.fromIntrinsics needs positive focal lengths and '
+        'image size.',
+      );
+    }
+    return OffAxisProjection(
+      tanLeft: -cx / fx,
+      tanRight: (imageWidth - cx) / fx,
+      tanDown: (cy - imageHeight) / fy,
+      tanUp: cy / fy,
+      near: near,
+      far: far,
+      fit: fit,
+    );
+  }
 
   /// From half-angles in radians measured from the view axis, [left] and
   /// [down] negative, the way OpenXR's `XrFovf` states them.
@@ -213,6 +265,42 @@ class OffAxisProjection extends CameraProjection {
   /// Distance to the far clipping plane, or [double.infinity].
   double far;
 
+  /// How the frustum meets a view of another shape.
+  ///
+  /// [ProjectionFit.cover] and [ProjectionFit.contain] adjust what is drawn,
+  /// leaving the edge tangents and the getters below as stated. They assume
+  /// square pixels, so the frustum's shape is the image's shape.
+  ProjectionFit fit;
+
+  /// The frustum a view of [aspectRatio] draws under [fit].
+  @internal
+  OffAxisProjection fittedTo(double aspectRatio) {
+    // The view's aspect ratio over the frustum's.
+    final scale = aspectRatio / this.aspectRatio;
+    if (fit == ProjectionFit.stretch || !(scale > 0 && scale.isFinite)) {
+      return this;
+    }
+    var (left, right, down, up) = (tanLeft, tanRight, tanDown, tanUp);
+    // Cover trims the axis that overflows, contain widens the one with room.
+    if ((scale < 1) == (fit == ProjectionFit.cover)) {
+      final middle = (left + right) * 0.5;
+      final half = (right - left) * 0.5 * scale;
+      (left, right) = (middle - half, middle + half);
+    } else {
+      final middle = (down + up) * 0.5;
+      final half = (up - down) * 0.5 / scale;
+      (down, up) = (middle - half, middle + half);
+    }
+    return OffAxisProjection(
+      tanLeft: left,
+      tanRight: right,
+      tanDown: down,
+      tanUp: up,
+      near: near,
+      far: far,
+    );
+  }
+
   /// The vertical angle of a symmetric lens covering the same height, for
   /// anything that sizes against the frame (level-of-detail selection).
   double get fovRadiansY => 2.0 * atan((tanUp - tanDown) * 0.5);
@@ -224,16 +312,18 @@ class OffAxisProjection extends CameraProjection {
   double get aspectRatio => (tanRight - tanLeft) / (tanUp - tanDown);
 
   @override
-  Matrix4 getProjectionMatrix(double aspectRatio, {Vector2? jitter}) =>
-      _matrix4OffAxis(
-        tanLeft,
-        tanRight,
-        tanDown,
-        tanUp,
-        near,
-        far,
-        jitter: jitter,
-      );
+  Matrix4 getProjectionMatrix(double aspectRatio, {Vector2? jitter}) {
+    final frustum = fittedTo(aspectRatio);
+    return _matrix4OffAxis(
+      frustum.tanLeft,
+      frustum.tanRight,
+      frustum.tanDown,
+      frustum.tanUp,
+      near,
+      far,
+      jitter: jitter,
+    );
+  }
 }
 
 /// A view onto a scene: a world-space eye [position] and orientation paired
@@ -861,7 +951,9 @@ Matrix4? buildRasterProjectionMatrix(
     );
   }
   if (projection.runtimeType == OffAxisProjection) {
-    final offAxis = projection as OffAxisProjection;
+    final offAxis = (projection as OffAxisProjection).fittedTo(
+      _aspectOf(viewportSize),
+    );
     return _matrix4OffAxis(
       offAxis.tanLeft,
       offAxis.tanRight,

@@ -161,8 +161,12 @@ Matrix4 finiteViewTransformOf(Camera camera, Size2D dimensions, double far) {
     }
   }
   if (inner.runtimeType == OffAxisProjection) {
-    final offAxis = inner as OffAxisProjection;
+    var offAxis = inner as OffAxisProjection;
     if (!offAxis.far.isFinite) {
+      final viewport = projection is ViewportBoundProjection
+          ? projection.viewportSize
+          : dimensions;
+      offAxis = offAxis.fittedTo(viewport.width / viewport.height);
       final finite = OffAxisProjection(
         tanLeft: offAxis.tanLeft,
         tanRight: offAxis.tanRight,

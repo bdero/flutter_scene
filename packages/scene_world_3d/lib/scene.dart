@@ -148,7 +148,8 @@ export 'src/camera.dart'
         OrthographicStretch,
         OrthographicWidth,
         PerspectiveCamera,
-        PerspectiveProjection;
+        PerspectiveProjection,
+        ProjectionFit;
 export 'src/components/camera_component.dart' show CameraComponent, NodeCamera;
 export 'src/components/component.dart' show Component;
 export 'src/components/directional_light_component.dart'
@@ -316,7 +317,8 @@ export 'src/render_texture.dart'
 export 'src/external_render_target.dart'
     show ExternalRenderTarget, FrameCompletion;
 export 'src/render_view.dart' show RenderView, RenderViewGroup;
-export 'src/math_extensions.dart' show QuaternionSlerp, Vector3Lerp;
+export 'src/math_extensions.dart'
+    show QuaternionSlerp, Vector3Lerp, smoothingWeight;
 export 'src/mesh.dart' show Mesh, MeshPrimitive;
 export 'src/render/planar_reflection.dart' show PlanarReflectionCamera;
 export 'src/mesh_draw.dart'

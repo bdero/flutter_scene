@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/math_extensions.dart';
 import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/raycast.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -240,7 +241,7 @@ class ThirdPersonControllerComponent extends Component {
       final desiredVelZ = desiredVel.y;
 
       final accelRate = isGrounded ? 15.0 : 4.0;
-      final t = 1.0 - math.exp(-accelRate * fixedDt);
+      final t = smoothingWeight(fixedDt, rate: accelRate);
       velocity.x += (desiredVelX - velocity.x) * t;
       velocity.z += (desiredVelZ - velocity.z) * t;
 
@@ -252,11 +253,11 @@ class ThirdPersonControllerComponent extends Component {
       while (angleDiff < -math.pi) {
         angleDiff += 2 * math.pi;
       }
-      final rotT = 1.0 - math.exp(-turnSpeed * fixedDt);
+      final rotT = smoothingWeight(fixedDt, rate: turnSpeed);
       _currentYaw += angleDiff * rotT;
     } else {
       final friction = isGrounded ? 12.0 : 2.0;
-      final t = 1.0 - math.exp(-friction * fixedDt);
+      final t = smoothingWeight(fixedDt, rate: friction);
       velocity.x += (0.0 - velocity.x) * t;
       velocity.z += (0.0 - velocity.z) * t;
     }

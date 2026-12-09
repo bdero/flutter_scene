@@ -66,17 +66,20 @@ class ProjectionParams {
           far: projection.far.isFinite ? projection.far : kInfiniteFarDepth,
         );
       case OffAxisProjection():
-        final width = projection.tanRight - projection.tanLeft;
-        final height = projection.tanUp - projection.tanDown;
+        final frustum = projection.fittedTo(
+          viewportSize.width / viewportSize.height,
+        );
+        final width = frustum.tanRight - frustum.tanLeft;
+        final height = frustum.tanUp - frustum.tanDown;
         return ProjectionParams(
           scaleX: width * 0.5,
           scaleY: height * 0.5,
           offsetX: width == 0.0
               ? 0.0
-              : -(projection.tanRight + projection.tanLeft) / width,
+              : -(frustum.tanRight + frustum.tanLeft) / width,
           offsetY: height == 0.0
               ? 0.0
-              : -(projection.tanUp + projection.tanDown) / height,
+              : -(frustum.tanUp + frustum.tanDown) / height,
           orthographic: false,
           near: projection.near,
           far: projection.far.isFinite ? projection.far : kInfiniteFarDepth,
