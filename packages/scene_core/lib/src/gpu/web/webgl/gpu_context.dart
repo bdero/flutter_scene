@@ -214,6 +214,13 @@ final class WebGlContext extends GpuContext {
     });
   }
 
+  /// Narrows a family to the compressed formats this backend uploads.
+  @override
+  bool supportsTextureFormat(PixelFormat format) {
+    if (format.isCompressed && !_isCompressedFormat(format)) return false;
+    return super.supportsTextureFormat(format);
+  }
+
   /// Texture unit reserved for creation and upload binds, above any unit
   /// [RenderPass.bindTexture] assigns. GL texture bindings are global per
   /// unit, so a texture created or uploaded between a pass's binds and its

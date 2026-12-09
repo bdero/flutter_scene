@@ -25,7 +25,7 @@ enum PixelFormat {
   d24UnormS8Uint,
   d32FloatS8UInt,
   // Block-compressed (sample-only) formats. Support varies by family; check
-  // GpuContext.supportsTextureCompression before allocating.
+  // GpuContext.supportsTextureFormat before allocating.
   bc1RGBAUNormInt,
   bc1RGBAUNormIntSRGB,
   bc3RGBAUNormInt,
@@ -69,6 +69,29 @@ enum PixelFormat {
         return false;
     }
   }
+
+  /// The block-compression family of this format, or null when it is
+  /// uncompressed.
+  TextureCompressionFamily? get compressionFamily => switch (this) {
+    PixelFormat.bc1RGBAUNormInt ||
+    PixelFormat.bc1RGBAUNormIntSRGB ||
+    PixelFormat.bc3RGBAUNormInt ||
+    PixelFormat.bc3RGBAUNormIntSRGB ||
+    PixelFormat.bc5RGUNormInt ||
+    PixelFormat.bc7RGBAUNormInt ||
+    PixelFormat.bc7RGBAUNormIntSRGB => TextureCompressionFamily.bc,
+    PixelFormat.etc2RGB8UNormInt ||
+    PixelFormat.etc2RGB8UNormIntSRGB ||
+    PixelFormat.etc2RGBA8UNormInt ||
+    PixelFormat.etc2RGBA8UNormIntSRGB => TextureCompressionFamily.etc2,
+    PixelFormat.astc4x4LDR ||
+    PixelFormat.astc4x4LDRSRGB ||
+    PixelFormat.astc8x8LDR ||
+    PixelFormat.astc8x8LDRSRGB => TextureCompressionFamily.astc,
+    PixelFormat.astc4x4HDR ||
+    PixelFormat.astc8x8HDR => TextureCompressionFamily.astcHdr,
+    _ => null,
+  };
 }
 
 /// Hardware families for block-compressed texture support.
