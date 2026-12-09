@@ -1,4 +1,5 @@
-// Checks the upload format per device and the levels the decode produces.
+// Checks the upload format per device and the levels the decode produces,
+// and the Texture2D entry points that load a KTX2 file.
 
 @TestOn('vm')
 library;
@@ -6,11 +7,17 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene_world_3d/src/texture/compressed_texture.dart';
 import 'package:scene_world_3d/src/texture/ktx2/dfd.dart';
+import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
 import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/gpu_available.dart';
 
 Uint8List _fixture(String name) =>
     File('../flutter_scene/test/fixtures/ktx2/$name').readAsBytesSync();
@@ -283,4 +290,68 @@ void main() {
       expect(decoded.levels.first.width, 32);
     });
   });
+
+  group('Texture2D.fromKtx2Bytes', () {
+    test('rejects bytes that are not KTX2', () {
+      expect(
+        Texture2D.fromKtx2Bytes(Uint8List(64)),
+        throwsA(isA<Ktx2FormatException>()),
+      );
+    });
+
+    TestWidgetsFlutterBinding.ensureInitialized();
+    if (!gpuAvailable()) {
+      // ignore: avoid_print
+      print('GPU unavailable - skipping the uploads.');
+      return;
+    }
+
+    test('uploads the stored levels that fit maxSize', () async {
+      final bytes = _fixture('uastc_srgb_mips_zstd_64.ktx2');
+      final texture = await Texture2D.fromKtx2Bytes(bytes, maxSize: 16);
+      expect(texture.gpuTexture.width, 16);
+      expect(texture.gpuTexture.height, 16);
+      final expected = decodeStandardKtx2ForUpload(
+        (bytes: bytes, content: TextureContent.color),
+        mips: uploadableMipChains,
+        support: currentCompressionSupport(),
+        maxSize: 16,
+      );
+      expect(texture.gpuTexture.mipLevelCount, expected.levels.length);
+    });
+
+    test('uploads only the base level without mipmaps', () async {
+      final texture = await Texture2D.fromKtx2Bytes(
+        _fixture('etc1s_srgb_mips_64.ktx2'),
+        sampling: const TextureSampling(mipmaps: false),
+      );
+      expect(texture.gpuTexture.width, 64);
+      expect(texture.gpuTexture.mipLevelCount, 1);
+    });
+
+    test('fromKtx2Asset reads the file from an AssetSource', () async {
+      final texture = await Texture2D.fromKtx2Asset(
+        'textures/stone.ktx2',
+        bundle: _FixtureSource({
+          'textures/stone.ktx2': _fixture('uastc_srgb_mips_zstd_64.ktx2'),
+        }),
+        maxSize: 32,
+      );
+      expect(texture.gpuTexture.width, 32);
+    });
+  });
+}
+
+/// An [AssetSource] over in-memory files.
+class _FixtureSource extends AssetSource {
+  _FixtureSource(this.files);
+
+  final Map<String, Uint8List> files;
+
+  @override
+  Future<ByteData> load(String key) async {
+    final bytes = files[key];
+    if (bytes == null) throw AssetNotFoundException(key);
+    return ByteData.sublistView(bytes);
+  }
 }
