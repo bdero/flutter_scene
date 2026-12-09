@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/math_extensions.dart';
 import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/raycast.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -205,7 +206,7 @@ class SpringArmComponent extends Component {
 
     // 1. Position lag smoothing (exponential)
     if (enablePositionLag && positionLagSpeed > 0.0) {
-      final t = 1.0 - math.exp(-positionLagSpeed * deltaSeconds);
+      final t = smoothingWeight(deltaSeconds, rate: positionLagSpeed);
       _smoothedPivotWorld =
           _smoothedPivotWorld + (rawPivot - _smoothedPivotWorld) * t;
     } else {
@@ -241,7 +242,7 @@ class SpringArmComponent extends Component {
     if (desiredLength < currentLength) {
       currentLength = desiredLength;
     } else {
-      final t = (1.0 - math.exp(-12.0 * deltaSeconds)).clamp(0.0, 1.0);
+      final t = smoothingWeight(deltaSeconds, rate: 12.0).clamp(0.0, 1.0);
       currentLength = currentLength + (desiredLength - currentLength) * t;
     }
 

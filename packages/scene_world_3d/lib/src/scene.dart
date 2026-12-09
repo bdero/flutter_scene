@@ -4531,7 +4531,9 @@ base class Scene implements SceneGraph {
       );
     }
     if (projection.runtimeType == OffAxisProjection) {
-      final offAxis = projection as OffAxisProjection;
+      final offAxis = (projection as OffAxisProjection).fittedTo(
+        size.width / size.height,
+      );
       return (
         near: offAxis.near,
         far: offAxis.far,

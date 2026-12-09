@@ -2,6 +2,17 @@ import 'dart:math';
 
 import 'package:vector_math/vector_math.dart';
 
+/// The fraction of the remaining distance to cover this frame when easing
+/// toward a target, giving the same motion at any frame rate.
+///
+/// Pass it to a `lerp` or `slerp` every frame, as in
+/// `a.lerp(b, smoothingWeight(deltaSeconds, rate: 15))`. A higher [rate]
+/// follows more tightly, covering about 63% of the distance in `1 / rate`
+/// seconds.
+/// {@category Scene graph}
+double smoothingWeight(double deltaSeconds, {required double rate}) =>
+    1.0 - exp(-rate * deltaSeconds);
+
 /// Per-component arithmetic helpers on [Vector3].
 /// {@category Scene graph}
 extension Vector3Lerp on Vector3 {
