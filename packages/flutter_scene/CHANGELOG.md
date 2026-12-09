@@ -51,6 +51,8 @@
 * `GltfTextureResolver` (`resolveTexture` on the runtime importers) supplies the texture for a glTF's external image, so an app can share one texture across models.
 * Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
 * KTX2 textures transcode to BC1 and BC3 several times faster on the CPU.
+* `Texture2D.fromKtx2Bytes` and `Texture2D.fromKtx2Asset` load a KTX2 file directly, and their `maxSize`, like `maxTextureSize` on glTF imports, caps a standard KTX2 texture by skipping its larger stored mip levels.
+* `package:flutter_scene/gpu.dart` exposes `supportsTextureCompression` and `TextureCompressionFamily`, to pick between compressed and encoded assets before loading.
 * A stopped `ClipAudioSource` skips its per-frame transform sync. Custom sources opt out through `AudioSource.needsTransformSync`.
 * BREAKING: Audio backends extend `AudioVoice`, `AudioBus`, and `AudioClip` instead of implementing them, so new contract members can arrive with defaults.
 * `AudioEngine.loadStreamedClip` loads a clip decoded while it plays (`AudioClip.isStreaming`), and `playMusic` plays one flat, looping, and at high priority, with an optional fade-in and loop region.
