@@ -55,6 +55,7 @@
 * Image loaders dispose their temporary codecs and decoded images once uploaded instead of leaving them to garbage collection.
 * KTX2 textures transcode to BC1 and BC3 several times faster on the CPU.
 * `Texture2D.fromEncodedBytes` and `fromAsset` load KTX2 files, and their `maxSize` and glTF `maxTextureSize` cap KTX2 textures by skipping stored mip levels.
+* KTX2 files that store ASTC 4x4 blocks (`ASTC_4x4_UNORM_BLOCK`, `ASTC_4x4_SRGB_BLOCK`) upload as stored where ASTC is supported.
 * `supportsTextureFormat` in `package:flutter_scene/gpu.dart` reports whether the device samples a `PixelFormat`.
 * A stopped `ClipAudioSource` skips its per-frame transform sync. Custom sources opt out through `AudioSource.needsTransformSync`.
 * BREAKING: Audio backends extend `AudioVoice`, `AudioBus`, and `AudioClip` instead of implementing them, so new contract members can arrive with defaults.
