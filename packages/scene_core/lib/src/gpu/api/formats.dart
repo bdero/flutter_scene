@@ -72,7 +72,19 @@ enum PixelFormat {
 }
 
 /// Hardware families for block-compressed texture support.
-enum TextureCompressionFamily { bc, etc2, astc, astcHdr }
+enum TextureCompressionFamily {
+  /// The BC formats (`bc1` through `bc7`), common on desktop GPUs.
+  bc,
+
+  /// The ETC2 formats, common on mobile GPUs.
+  etc2,
+
+  /// The low dynamic range ASTC formats, common on mobile and Apple GPUs.
+  astc,
+
+  /// The high dynamic range ASTC formats.
+  astcHdr,
+}
 
 enum BlendFactor {
   zero,

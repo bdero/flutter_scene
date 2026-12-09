@@ -199,6 +199,12 @@ GpuHost get gpuHost => _backend.host;
 /// Whether the active context creates 2D-array textures.
 bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
 
+/// Whether the active context samples block-compressed textures of [family],
+/// so an app can choose between compressed and encoded assets before loading
+/// either.
+bool supportsTextureCompression(TextureCompressionFamily family) =>
+    gpuContext.supportsTextureCompression(family);
+
 /// A [width] x [height] 2D-array texture of [layerCount] layers.
 Texture createTexture2DArray(
   StorageMode storageMode,

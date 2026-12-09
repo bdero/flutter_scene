@@ -7,6 +7,9 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_scene/gpu.dart'
+    as public_gpu
+    show TextureCompressionFamily, supportsTextureCompression;
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
@@ -327,6 +330,18 @@ void main() {
       );
       expect(texture.gpuTexture.width, 64);
       expect(texture.gpuTexture.mipLevelCount, 1);
+    });
+
+    test('UASTC uploads as ASTC exactly where ASTC is supported', () async {
+      final texture = await Texture2D.fromKtx2Bytes(
+        _fixture('uastc_srgb_mips_zstd_64.ktx2'),
+      );
+      expect(
+        texture.gpuTexture.format == gpu.PixelFormat.astc4x4LDR,
+        public_gpu.supportsTextureCompression(
+          public_gpu.TextureCompressionFamily.astc,
+        ),
+      );
     });
 
     test('fromKtx2Asset reads the file from an AssetSource', () async {
