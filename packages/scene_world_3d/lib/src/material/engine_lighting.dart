@@ -743,21 +743,20 @@ class EngineLightingUniforms {
   ///
   /// The catcher's generated `main()` never calls `EvaluateLighting`, so the
   /// radiance, BRDF, and SH samplers (and the fog block) are compiled out of
-  /// it; binding those slots would fail. Its shadow variant, selected exactly
-  /// when [Lighting.shadowMap] is set, is the only one that declares the
-  /// shadow atlas and the punctual textures (its no-shadow twin compiles the
-  /// spot loop out), so those bind only then.
+  /// it; binding those slots would fail. A no-shadow twin compiles the spot
+  /// loop out too, so [bindShadows] (false only for that twin) gates the
+  /// shadow atlas and the punctual textures.
   static void bindShadowCatcherTextures(
     gpu.RenderPass pass,
     gpu.Shader shader,
-    Lighting lighting,
-  ) {
-    final shadowMap = lighting.shadowMap;
-    if (shadowMap != null) {
+    Lighting lighting, {
+    required bool bindShadows,
+  }) {
+    if (bindShadows) {
       // fp32 atlas; PCF is explicit in the shader, so nearest is portable.
       pass.bindTexture(
         shader.cachedUniformSlot('shadow_map'),
-        shadowMap,
+        Material.whitePlaceholder(lighting.shadowMap),
         sampler: _nearestSampler,
       );
       pass.bindTexture(

@@ -474,6 +474,20 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     TransientWriter transientsBuffer,
   ) {}
 
+  /// Here the unsuffixed shaders are the no-shadow twins only when a shadow
+  /// twin was attached. A material built without twins (every app `.fmat`)
+  /// draws one shader that always declares the shadow samplers.
+  @override
+  @internal
+  bool usesNoShadowVariant(Lighting lighting) {
+    if (lighting.shadowMap != null) return false;
+    final cube = usesRadianceCubeVariant(lighting);
+    if (lighting.drawsTextGlyphs && _textShader != null) {
+      return (cube ? _textCubeShadowShader : _textShadowShader) != null;
+    }
+    return (cube ? _cubeShadowFragmentShader : _shadowFragmentShader) != null;
+  }
+
   @override
   gpu.Shader fragmentShaderForLighting(Lighting lighting) {
     final shadow = lighting.shadowMap != null;
@@ -795,7 +809,12 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       // occlusion chain, and (in its shadow variant) the punctual textures.
       // The radiance/BRDF/SH samplers and the fog block are compiled out of
       // it, and binding an absent slot fails, so it takes its own bind set.
-      EngineLightingUniforms.bindShadowCatcherTextures(pass, shader, lighting);
+      EngineLightingUniforms.bindShadowCatcherTextures(
+        pass,
+        shader,
+        lighting,
+        bindShadows: !usesNoShadowVariant(lighting),
+      );
     } else {
       final lit = shadingModel != FmatShadingModel.unlit;
       final env = environment ?? lighting.environmentMap;
@@ -838,7 +857,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
               _environmentLighting &&
               !_sceneInputs.contains(RenderInput.filteredSceneColor),
           bindEnvironment: _environmentLighting,
-          bindShadows: lighting.shadowMap != null,
+          bindShadows: !usesNoShadowVariant(lighting),
           bindDiffuseSh: !lightmap,
           cubeShader: usesRadianceCubeVariant(lighting),
         );
