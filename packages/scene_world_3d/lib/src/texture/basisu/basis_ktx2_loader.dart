@@ -132,6 +132,7 @@ Future<List<Texture2D?>> loadStandardKtx2Batch(
       mips: mips,
       support: support,
       maxSize: maxSize,
+      maxMipLevels: null,
     ));
   }
   final out = <Texture2D?>[];
@@ -186,6 +187,7 @@ List<StandardKtx2Decoded> _decodeBatch(
     bool mips,
     CompressionSupport support,
     int? maxSize,
+    int? maxMipLevels,
   })
   input,
 ) => [
@@ -195,18 +197,22 @@ List<StandardKtx2Decoded> _decodeBatch(
       mips: input.mips,
       support: input.support,
       maxSize: input.maxSize,
+      maxMipLevels: input.maxMipLevels,
     ),
 ];
 
-/// Decodes one standard KTX2 file for a device with [support]: its stored
-/// chain when [mips], else the base level, starting at the first stored level
-/// that fits [maxSize] ([ktx2FirstLevelWithin]). Pure Dart; returns errors
-/// rather than throwing.
+/// Decodes one standard KTX2 file for a device with [support], its stored
+/// chain when [mips], else one level, starting at the first stored level that
+/// fits [maxSize] ([ktx2FirstLevelWithin]) and keeping at most [maxMipLevels]
+/// levels. A file decoded to rgba8 whose stored levels stop above [maxSize] is
+/// downsampled until it fits; one uploaded compressed without [mips] keeps its
+/// smallest stored size. Pure Dart; returns errors rather than throwing.
 StandardKtx2Decoded decodeStandardKtx2ForUpload(
   StandardKtx2Request request, {
   required bool mips,
   required CompressionSupport support,
   int? maxSize,
+  int? maxMipLevels,
 }) {
   try {
     final texture = readKtx2(request.bytes);
@@ -217,7 +223,10 @@ StandardKtx2Decoded decodeStandardKtx2ForUpload(
       1,
       (texture.pixelHeight == 0 ? 1 : texture.pixelHeight) >> first,
     );
-    final maxLevels = mips ? engineMipLevelCount(width, height) : 1;
+    var maxLevels = mips ? engineMipLevelCount(width, height) : 1;
+    if (maxMipLevels != null && maxMipLevels >= 1) {
+      maxLevels = math.min(maxLevels, maxMipLevels);
+    }
     final upload = chooseStandardKtx2Upload(
       colorModel: format.colorModel,
       hasAlpha: format.hasAlpha,
@@ -269,49 +278,85 @@ StandardKtx2Decoded decodeStandardKtx2ForUpload(
         ],
       );
     }
-    final image = decodeStandardKtx2(texture, firstLevel: first);
+    final image = decodeStandardKtx2(
+      texture,
+      firstLevel: first,
+      levelCount: mips ? null : 1,
+    );
     var levels = image.levels;
-    if (!mips) {
-      levels = [levels.first];
-    } else if (levels.length == 1) {
-      // A base-only file still gets a generated chain, downsampled for the
-      // texture's content like every other engine texture. The file's own
-      // transfer function wins over the material role, a linear-tagged
-      // color texture averages directly rather than in linear-from-sRGB.
+    final base = levels.first;
+    final fits =
+        maxSize == null ||
+        maxSize < 1 ||
+        math.max(base.width, base.height) <= maxSize;
+    if (levels.length == 1 && (mips || !fits)) {
+      // A base-only file, or one whose stored levels stop above maxSize, gets
+      // a generated chain downsampled for the texture's content like every
+      // other engine texture. The file's own transfer function wins over the
+      // material role, a linear-tagged color texture averages directly rather
+      // than in linear-from-sRGB.
       var content = request.content;
       if (content == TextureContent.color && !image.srgb) {
         content = TextureContent.data;
       }
-      final base = levels.first;
-      levels = generateMipChain(base.pixels, base.width, base.height, content);
+      levels = _fromFirstFitting(
+        generateMipChain(base.pixels, base.width, base.height, content),
+        maxSize,
+      );
     }
+    levels = levels.sublist(0, math.min(levels.length, maxLevels));
     return (error: null, upload: StandardKtx2Upload.rgba8, levels: levels);
   } catch (e) {
-    return (error: '$e', upload: StandardKtx2Upload.rgba8, levels: const []);
+    final message = e is FormatException ? e.message : '$e';
+    return (error: message, upload: StandardKtx2Upload.rgba8, levels: const []);
   }
 }
 
+/// [chain] from its first level whose longest side fits [maxSize], or its
+/// last level when none does.
+List<MipLevel> _fromFirstFitting(List<MipLevel> chain, int? maxSize) {
+  if (maxSize == null || maxSize < 1) return chain;
+  var first = 0;
+  while (first < chain.length - 1 &&
+      math.max(chain[first].width, chain[first].height) > maxSize) {
+    first++;
+  }
+  return first == 0 ? chain : chain.sublist(first);
+}
+
 /// Uploads any KTX2 payload, the engine's own or standard, decoding on a
-/// background isolate (in time slices on the web). A standard file uploads
-/// its base level alone without [mipmaps] and starts at its first stored
-/// level that fits [maxSize]; the engine's own files upload as cooked.
-/// Throws when it cannot be decoded.
+/// background isolate (in time slices on the web). Without [mipmaps] one
+/// level is uploaded, [maxSize] starts at the first stored level that fits,
+/// and [maxMipLevels] caps the levels uploaded. Throws [Ktx2FormatException]
+/// when it cannot be decoded.
+// TODO(ktx2-batch): every call spawns its own decode isolate and rebuilds the
+// ETC1S tables; a persistent decode worker would share them across loads the
+// way an import batch does.
 Future<gpu.Texture> gpuTextureFromAnyKtx2Async(
   Uint8List bytes, {
   TextureContent content = TextureContent.color,
   bool mipmaps = true,
   int? maxSize,
+  int? maxMipLevels,
 }) async {
-  if (isInternalKtx2(readKtx2(bytes))) return gpuTextureFromKtx2Async(bytes);
+  if (isInternalKtx2(readKtx2(bytes))) {
+    return gpuTextureFromKtx2Async(
+      bytes,
+      mipmaps: mipmaps,
+      maxSize: maxSize,
+      maxMipLevels: maxMipLevels,
+    );
+  }
   final decoded = await computeOrSlice(_decodeBatch, (
     requests: [(bytes: bytes, content: content)],
     mips: mipmaps && uploadableMipChains,
     support: currentCompressionSupport(),
     maxSize: maxSize,
+    maxMipLevels: maxMipLevels,
   ));
   final result = decoded.single;
   if (result.error != null) {
-    throw Ktx2FormatException('Failed to decode KTX2 texture: ${result.error}');
+    throw Ktx2FormatException(result.error!);
   }
   return uploadStandardKtx2(result);
 }

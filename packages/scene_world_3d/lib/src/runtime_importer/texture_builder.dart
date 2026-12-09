@@ -163,7 +163,10 @@ Future<List<Texture2D>> buildTextures(
   for (int j = 0; j < internalIndices.length; j++) {
     try {
       results[internalIndices[j]] = Texture2D.fromGpuTexture(
-        await gpuTextureFromKtx2Async(internalPayloads[j]),
+        await gpuTextureFromKtx2Async(
+          internalPayloads[j],
+          maxSize: maxTextureSize,
+        ),
       );
     } catch (e) {
       warn('Failed to load glTF KTX2 texture: $e');

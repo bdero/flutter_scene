@@ -124,6 +124,20 @@ Uint8List encodeImageToKtx2Bytes(
 ({int width, int height}) mipSize(int width, int height, int level) =>
     (width: math.max(1, width >> level), height: math.max(1, height >> level));
 
+/// The first stored level of [texture] whose longest side fits [maxSize], or
+/// its last level when none does. 0 when [maxSize] is null.
+int ktx2FirstLevelWithin(Ktx2Texture texture, int? maxSize) {
+  if (maxSize == null || maxSize < 1) return 0;
+  final width = texture.pixelWidth;
+  final height = math.max(1, texture.pixelHeight);
+  var skip = 0;
+  while (skip < texture.levels.length - 1 &&
+      math.max(width >> skip, height >> skip) > maxSize) {
+    skip++;
+  }
+  return skip;
+}
+
 /// The number of mip levels Flutter GPU expects for a [width] x [height]
 /// texture. The engine stops one level short of 1x1, so a generated mip chain
 /// matches what `createTexture(mipLevelCount:)` accepts (this mirrors the web

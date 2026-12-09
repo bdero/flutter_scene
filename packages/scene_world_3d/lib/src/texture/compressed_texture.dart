@@ -56,14 +56,25 @@ typedef _Prepared = ({List<Uint8List> levels, int mode, int width, int height});
 /// Reads a flutter_scene KTX2 file from [bytes], transcodes it on a background
 /// isolate (in time slices on the web), and uploads the result. Use this from
 /// async load paths so large textures do not block the UI.
-Future<gpu.Texture> gpuTextureFromKtx2Async(Uint8List bytes) async {
+///
+/// Without [mipmaps] only one level is uploaded. [maxSize] starts at the first
+/// stored level whose longest side fits, and [maxMipLevels] caps the levels
+/// uploaded.
+Future<gpu.Texture> gpuTextureFromKtx2Async(
+  Uint8List bytes, {
+  bool mipmaps = true,
+  int? maxSize,
+  int? maxMipLevels,
+}) async {
   _logFamiliesOnce();
   final mode = _selectMode();
-  final mips = uploadableMipChains;
+  final mips = mipmaps && uploadableMipChains;
   final prepared = await computeOrSlice(_prepareFromBytes, (
     ktx2: bytes,
     mode: mode,
     mips: mips,
+    maxSize: maxSize,
+    maxMipLevels: maxMipLevels,
   ));
   return _upload(prepared);
 }
@@ -106,21 +117,48 @@ int _selectMode() {
 }
 
 /// Isolate entry point: parse and transcode. Pure Dart, no GPU.
-_Prepared _prepareFromBytes(({Uint8List ktx2, int mode, bool mips}) input) =>
-    _prepare(readKtx2(input.ktx2), input.mode, mips: input.mips);
+_Prepared _prepareFromBytes(
+  ({Uint8List ktx2, int mode, bool mips, int? maxSize, int? maxMipLevels})
+  input,
+) => _prepare(
+  readKtx2(input.ktx2),
+  input.mode,
+  mips: input.mips,
+  maxSize: input.maxSize,
+  maxMipLevels: input.maxMipLevels,
+);
 
 /// Transcodes the stored mip levels of [texture] to [mode]. Pure Dart, no GPU.
-/// When [mips] is false (the backend cannot sample hand-uploaded mip chains),
-/// only the base level is produced.
-_Prepared _prepare(Ktx2Texture texture, int mode, {required bool mips}) {
-  final width = texture.pixelWidth;
-  final height = math.max(1, texture.pixelHeight);
+/// When [mips] is false (mipmaps are off, or the backend cannot sample
+/// hand-uploaded mip chains), only one level is produced. [maxSize] starts at
+/// the first stored level that fits ([ktx2FirstLevelWithin]) and
+/// [maxMipLevels] caps the level count.
+_Prepared _prepare(
+  Ktx2Texture texture,
+  int mode, {
+  required bool mips,
+  int? maxSize,
+  int? maxMipLevels,
+}) {
+  final baseWidth = texture.pixelWidth;
+  final baseHeight = math.max(1, texture.pixelHeight);
+  // TODO(ktx2-cap-chainless): a file without a mip chain keeps its size under
+  // maxSize here. Cooked files always carry a chain; honoring the cap for one
+  // that does not means decoding to rgba8 and downsampling.
+  final first = ktx2FirstLevelWithin(texture, maxSize);
+  final (:width, :height) = mipSize(baseWidth, baseHeight, first);
   // The container may carry fewer levels than the allocator's chain (a
   // base-only file) or more (a chain reaching 1x1); clamp to what
   // `createTexture(mipLevelCount:)` accepts.
-  final levelCount = mips
-      ? math.min(texture.levels.length, engineMipLevelCount(width, height))
+  var levelCount = mips
+      ? math.min(
+          texture.levels.length - first,
+          engineMipLevelCount(width, height),
+        )
       : 1;
+  if (maxMipLevels != null && maxMipLevels >= 1) {
+    levelCount = math.min(levelCount, maxMipLevels);
+  }
   // A texture marked as carrying alpha upgrades to the family's alpha
   // format. ASTC needs no upgrade: its transcoder switches non-opaque blocks
   // to the RGBA color endpoint mode within the same 16-byte format.
@@ -133,14 +171,14 @@ _Prepared _prepare(Ktx2Texture texture, int mode, {required bool mips}) {
   }
   if (mode == _modeRgba8) {
     final levels = [
-      for (var level = 0; level < levelCount; level++)
+      for (var level = first; level < first + levelCount; level++)
         decodeKtx2Level(texture, level: level).rgba,
     ];
     return (levels: levels, mode: _modeRgba8, width: width, height: height);
   }
   final levels = <Uint8List>[];
-  for (var level = 0; level < levelCount; level++) {
-    final size = mipSize(width, height, level);
+  for (var level = first; level < first + levelCount; level++) {
+    final size = mipSize(baseWidth, baseHeight, level);
     final blocks = ktx2LevelBlocks(texture, level);
     final blockCount = ((size.width + 3) ~/ 4) * ((size.height + 3) ~/ 4);
     levels.add(switch (mode) {
