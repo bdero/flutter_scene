@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -115,7 +116,8 @@ const String kShadowUniformBlackboardKey = 'shadow_uniform';
 /// into the plan's persistent per-cascade tiles only when the plan asks, and
 /// each frame's cascade tile is composed by replaying the cached tile (color
 /// and fragment depth) and drawing just the dynamic casters on top. Without a
-/// plan every caster renders every frame.
+/// plan every caster renders every frame. A [spotCachePlan] and a
+/// [pointCachePlan] do the same for spot tiles and point light faces.
 class ShadowPass extends RenderGraphPass {
   ShadowPass({
     required RenderScene renderScene,
@@ -130,6 +132,7 @@ class ShadowPass extends RenderGraphPass {
     ByteData? shadowUniform,
     ShadowCachePlan? cachePlan,
     SpotShadowCachePlan? spotCachePlan,
+    PointShadowCachePlan? pointCachePlan,
     SharedShadowAtlas? shared,
     DirectionalShadowFilter directionalFilter =
         DirectionalShadowFilter.rotatedPoisson,
@@ -150,6 +153,7 @@ class ShadowPass extends RenderGraphPass {
        _shadowUniform = shadowUniform,
        _cachePlan = cachePlan,
        _spotCachePlan = spotCachePlan,
+       _pointCachePlan = pointCachePlan,
        _shared = shared,
        _directionalFilter = directionalFilter,
        _directionalSoftness = directionalSoftness,
@@ -205,6 +209,7 @@ class ShadowPass extends RenderGraphPass {
   final PointShadowFrame? _pointShadows;
   final ShadowCachePlan? _cachePlan;
   final SpotShadowCachePlan? _spotCachePlan;
+  final PointShadowCachePlan? _pointCachePlan;
   final SharedShadowAtlas? _shared;
   final DirectionalShadowFilter _directionalFilter;
   final double _directionalSoftness;
@@ -282,6 +287,10 @@ class ShadowPass extends RenderGraphPass {
     final spotPlan = _spotCachePlan;
     if (spotPlan != null && _spotShadows != null) {
       _renderSpotCacheTiles(context, spotPlan);
+    }
+    final pointPlan = _pointCachePlan;
+    if (pointPlan != null && _pointShadows != null) {
+      _renderPointCacheTiles(context, pointPlan);
     }
 
     final layout = _layout;
@@ -476,8 +485,24 @@ class ShadowPass extends RenderGraphPass {
       // Each caster's six 90-degree faces pack as 2x2 quadrants across two
       // tiles at half the tile edge, so a point light costs two atlas tiles
       // rather than six. The quadrant placement must stay in lockstep with the
-      // shader's face -> atlas mapping (SamplePointShadow).
+      // shader's face -> atlas mapping (SamplePointShadow). A cached light
+      // replays its static faces and draws only the dynamic casters on top.
       for (var s = 0; s < pointFrame.casters.length; s++) {
+        final tilePlan = pointPlan != null && s < pointPlan.tiles.length
+            ? pointPlan.tiles[s]
+            : null;
+        final cached = tilePlan != null && tilePlan.cached;
+        if (cached) {
+          final entry = tilePlan.entry!;
+          for (var t = 0; t < kPointShadowTilesPerLight; t++) {
+            final tile = layout.pointTiles[s * kPointShadowTilesPerLight + t];
+            _encodeCopy(
+              renderPass,
+              _pointCacheViewport(tile, t),
+              entry.tiles[t]!,
+            );
+          }
+        }
         for (var f = 0; f < kPointShadowFaces; f++) {
           final tile =
               layout.pointTiles[s * kPointShadowTilesPerLight + f ~/ 4];
@@ -496,9 +521,18 @@ class ShadowPass extends RenderGraphPass {
             pointFrame.faceMatrix(s, f),
             _casterCameraPosition,
             pointFrame.casters[s].light.shadowCasterFaces,
+            filter: cached
+                ? ShadowCasterFilter.dynamicOnly
+                : ShadowCasterFilter.all,
             casterChannelMask: pointFrame.casterChannelMasks[s],
           );
-          _renderScene.cull(encoder.frustum, encoder.submitCulled);
+          if (cached) {
+            for (final item in _renderScene.items) {
+              encoder.submit(item);
+            }
+          } else {
+            _renderScene.cull(encoder.frustum, encoder.submitCulled);
+          }
           encoder.flush();
           _encodeCanvasCasters(
             renderPass,
@@ -672,6 +706,97 @@ class ShadowPass extends RenderGraphPass {
     }
   }
 
+  /// Renders the static casters into the cached point light faces scheduled
+  /// by [pointPlan], before the frame atlas pass opens. Each of a light's two
+  /// tiles takes its own command buffer: faces 0-3 as 2x2 quadrants, faces
+  /// 4-5 side by side in a tile of half the height.
+  void _renderPointCacheTiles(
+    RenderGraphContext context,
+    PointShadowCachePlan pointPlan,
+  ) {
+    final frame = _pointShadows!;
+    for (final tilePlan in pointPlan.tiles) {
+      if (!tilePlan.cached) continue;
+      final entry = tilePlan.entry!;
+      if (!tilePlan.renderTile &&
+          entry.hasContent &&
+          entry.tiles.every((tile) => tile != null)) {
+        continue;
+      }
+      final s = tilePlan.slot;
+      final res = tilePlan.tileResolution;
+      final half = res ~/ 2;
+      final deferred = deferredPipelineBuilds;
+      for (var t = 0; t < kPointShadowTilesPerLight; t++) {
+        final height = t == 0 ? res : half;
+        final tile = entry.tiles[t] ??= gpu.gpuContext.createTexture(
+          gpu.StorageMode.devicePrivate,
+          res,
+          height,
+          format: gpu.PixelFormat.r32Float,
+        );
+        final depth = pointPlan.cache.tileDepths[(res, height)] ??= gpu
+            .gpuContext
+            .createTexture(
+              gpu.StorageMode.deviceTransient,
+              res,
+              height,
+              format: gpu.gpuContext.defaultDepthStencilFormat,
+              enableRenderTargetUsage: true,
+              enableShaderReadUsage: false,
+            );
+        final commandBuffer = context.beginCommandBuffer();
+        final renderPass = commandBuffer.createRenderPass(
+          gpu.RenderTarget.singleColor(
+            gpu.ColorAttachment(
+              texture: tile,
+              clearValue: Vector4(1.0, 1.0, 1.0, 1.0),
+            ),
+            depthStencilAttachment: gpu.DepthStencilAttachment(
+              texture: depth,
+              depthClearValue: 1.0,
+            ),
+          ),
+        );
+        for (var f = t * 4; f < math.min(t * 4 + 4, kPointShadowFaces); f++) {
+          final q = f % 4;
+          renderPass.setViewport(
+            gpu.Viewport(
+              x: (q & 1) * half,
+              y: (q >> 1) * half,
+              width: half,
+              height: half,
+            ),
+          );
+          final encoder = ShadowEncoder(
+            renderPass,
+            context.transientsBuffer,
+            frame.faceMatrix(s, f),
+            _casterCameraPosition,
+            frame.casters[s].light.shadowCasterFaces,
+            filter: ShadowCasterFilter.staticOnly,
+            casterChannelMask: frame.casterChannelMasks[s],
+          );
+          _renderScene.cull(encoder.frustum, encoder.submitCulled);
+          encoder.flush();
+        }
+        context.finishCommandBuffer(commandBuffer);
+      }
+      tilePlan.renderTile = false;
+      entry.hasContent = deferredPipelineBuilds == deferred;
+    }
+  }
+
+  /// Where cached tile [index] of a point light replays into its atlas
+  /// [tile]: the faces 4-5 tile covers only the upper half.
+  static gpu.Viewport _pointCacheViewport(ShadowAtlasTile tile, int index) =>
+      gpu.Viewport(
+        x: tile.x,
+        y: tile.y,
+        width: tile.size,
+        height: index == 0 ? tile.size : tile.size ~/ 2,
+      );
+
   static gpu.Viewport _viewport(ShadowAtlasTile tile) =>
       gpu.Viewport(x: tile.x, y: tile.y, width: tile.size, height: tile.size);
 
@@ -682,8 +807,15 @@ class ShadowPass extends RenderGraphPass {
     gpu.RenderPass pass,
     ShadowAtlasTile tile,
     gpu.Texture source,
+  ) => _encodeCopy(pass, _viewport(tile), source);
+
+  /// Replays [source] into [viewport] of the atlas, as [_encodeTileCopy].
+  void _encodeCopy(
+    gpu.RenderPass pass,
+    gpu.Viewport viewport,
+    gpu.Texture source,
   ) {
-    pass.setViewport(_viewport(tile));
+    pass.setViewport(viewport);
     pass.clearBindings();
     final pipeline = resolvePipeline(_copyVertexShader, _copyFragmentShader);
     pass.bindPipeline(pipeline);

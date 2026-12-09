@@ -1128,6 +1128,14 @@ class PointLightCodec extends DeclarativeComponentCodec<PointLightComponent> {
       get: (c) => c.light.castsShadow,
       set: (c, v) => c.light.castsShadow = v,
     ),
+    ComponentField.boolean(
+      'cacheStaticShadows',
+      defaultValue: true,
+      doc: 'Whether static shadow casters are cached between frames.',
+      group: 'Shadows',
+      get: (c) => c.light.cacheStaticShadows,
+      set: (c, v) => c.light.cacheStaticShadows = v,
+    ),
     ComponentField.integer(
       'shadowMapResolution',
       defaultValue: 512,
