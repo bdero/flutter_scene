@@ -21,6 +21,17 @@ import 'package:scene_world_3d/src/texture/supercompress/zstd.dart';
 const int _vkFormatRgba8Unorm = 37;
 const int _vkFormatRgba8Srgb = 43;
 
+// VK_FORMAT_ASTC_4x4_UNORM_BLOCK and VK_FORMAT_ASTC_4x4_SRGB_BLOCK.
+const int _vkFormatAstc4x4Unorm = 157;
+const int _vkFormatAstc4x4Srgb = 158;
+
+/// Whether [texture] stores ASTC 4x4 blocks encoded ahead of time rather than
+/// a Basis Universal payload. Those upload as stored where the device samples
+/// ASTC; there is no CPU decoder for them, so elsewhere they cannot load.
+bool isAstc4x4Ktx2(Ktx2Texture texture) =>
+    texture.vkFormat == _vkFormatAstc4x4Unorm ||
+    texture.vkFormat == _vkFormatAstc4x4Srgb;
+
 /// Whether [bytes] start with the KTX2 file identifier.
 bool looksLikeKtx2(Uint8List bytes) {
   if (bytes.length < ktx2Identifier.length) return false;
@@ -103,6 +114,36 @@ List<BlockLevel>? repackStandardKtx2ToAstc(
       width: size.width,
       height: size.height,
       blocks: transcodeUastcToAstc4x4(payload, blockCount),
+    ));
+  }
+  return levels;
+}
+
+/// The stored levels of an ASTC 4x4 [texture] ([isAstc4x4Ktx2]) with the
+/// container's supercompression undone, ready to upload without transcoding,
+/// or null when [texture] does not store ASTC 4x4. At most [maxLevels]
+/// levels, starting at the stored level [firstLevel] (a size cap skips the
+/// larger levels).
+List<BlockLevel>? readStandardKtx2Astc(
+  Ktx2Texture texture,
+  int maxLevels, {
+  int firstLevel = 0,
+}) {
+  if (!isAstc4x4Ktx2(texture)) return null;
+  final (:width, :height) = _checkStandard2d(texture);
+  final levels = <BlockLevel>[];
+  final count = math.min(texture.levels.length, firstLevel + maxLevels);
+  for (var level = firstLevel; level < count; level++) {
+    final size = mipSize(width, height, level);
+    final payload = _levelPayload(texture, level);
+    final byteLength = ((size.width + 3) >> 2) * ((size.height + 3) >> 2) * 16;
+    if (payload.length < byteLength) {
+      throw Ktx2FormatException('Truncated ASTC 4x4 level $level');
+    }
+    levels.add((
+      width: size.width,
+      height: size.height,
+      blocks: Uint8List.sublistView(payload, 0, byteLength),
     ));
   }
   return levels;
@@ -236,6 +277,11 @@ StandardKtx2Image decodeStandardKtx2(
           levels: levels,
           srgb: srgb || texture.vkFormat == _vkFormatRgba8Srgb,
           hasAlpha: true,
+        );
+      }
+      if (isAstc4x4Ktx2(texture)) {
+        throw Ktx2FormatException(
+          'ASTC 4x4 KTX2 needs a device that samples ASTC',
         );
       }
       throw Ktx2FormatException(
