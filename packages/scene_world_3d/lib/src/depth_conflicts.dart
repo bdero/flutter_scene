@@ -352,6 +352,7 @@ Future<DepthConflictReport> probeDepthConflicts({
     height,
     format: camera.raster.depthStencilFormat,
     enableRenderTargetUsage: true,
+    enableShaderReadUsage: false,
   );
 
   // Every image is drawn before any is read back, so they all see one

@@ -166,6 +166,7 @@
 * The material build warns when a shader takes a screen-space derivative (`dFdx`, `dFdy`, `fwidth`) in a function that returns or discards early, where Windows reads it as zero.
 * Froxel light textures keep their peak height as a view's lights thin out, so camera motion no longer reallocates them.
 * An app's lit `.fmat` material binds a placeholder shadow atlas when the scene casts no shadow, where it left the slot unbound (undefined on Vulkan).
+* `Scene.probeDepthConflicts` creates its transient depth buffer without shader read usage, which Vulkan forbids on a transient attachment.
 
 ## 0.24.6
 
