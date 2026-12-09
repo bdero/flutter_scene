@@ -8,9 +8,11 @@ import '../asset_helpers.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 import '../render/mip_sampling_probe.dart';
+import 'basisu/basis_ktx2.dart' show looksLikeKtx2;
 import 'basisu/basis_ktx2_loader.dart' show gpuTextureFromAnyKtx2Async;
 import 'data_texture.dart';
 import 'encoded_image.dart';
+import 'ktx2/ktx2.dart' show Ktx2FormatException;
 import 'mip_upload_web.dart' if (dart.library.io) 'mip_upload_native.dart';
 import 'mipmap.dart';
 import 'mipmap_async.dart';
@@ -131,7 +133,7 @@ class TextureSampling {
 
 /// A 2D image texture ready to bind to a material's texture slot.
 ///
-/// Create one from an asset ([fromAsset]), a KTX2 file ([fromKtx2Asset]), a
+/// Create one from an asset ([fromAsset], an encoded image or a KTX2 file), a
 /// decoded `dart:ui` image ([fromImage]), or raw RGBA pixels ([fromPixels]). A
 /// mip chain is generated at creation (a KTX2 file brings its own),
 /// downsampled correctly for the texture's [TextureContent] (sRGB color
@@ -311,19 +313,39 @@ class Texture2D implements TextureSource {
   }
 
   /// Decodes and uploads an encoded image (PNG, JPEG, and whatever else the
-  /// platform reads) from [bytes].
+  /// platform reads) or a KTX2 file from [bytes].
   ///
   /// Where the backend decodes for itself (the web, whose browser decodes off
   /// the main thread and whose mip chain is built on the GPU) the pixels never
   /// pass through Dart; elsewhere the platform codec decodes them. [maxSize]
   /// caps the longest side, scaling a larger image down as it decodes, so an
   /// app can bound texture memory without holding the full-size pixels.
+  ///
+  /// A KTX2 file (Basis Universal UASTC or ETC1S, plain RGBA8, or the engine's
+  /// own cooked format) transcodes on a background isolate to a block format
+  /// the device samples, or decodes to rgba8 where there is none. It uploads
+  /// its own mip chain, and [maxSize] starts it at the first stored level that
+  /// fits. A file without a chain is downsampled when it decodes to rgba8, and
+  /// keeps its size when it uploads compressed with mipmaps off. Throws
+  /// [Ktx2FormatException] when a KTX2 file cannot be decoded.
   static Future<Texture2D> fromEncodedBytes(
     Uint8List bytes, {
     TextureContent content = TextureContent.color,
     TextureSampling sampling = const TextureSampling(),
     int? maxSize,
   }) async {
+    if (looksLikeKtx2(bytes)) {
+      return Texture2D._(
+        await gpuTextureFromAnyKtx2Async(
+          bytes,
+          content: content,
+          mipmaps: sampling.mipmaps,
+          maxSize: maxSize,
+          maxMipLevels: sampling.maxMipmapLevels,
+        ),
+        sampling.toSamplerOptions(),
+      );
+    }
     final direct = await gpuTextureFromEncodedBytes(
       bytes,
       content: content,
@@ -340,7 +362,7 @@ class Texture2D implements TextureSource {
     }
   }
 
-  /// Loads, decodes, and uploads the image asset at [assetPath], as
+  /// Loads, decodes, and uploads the image or KTX2 asset at [assetPath], as
   /// [fromEncodedBytes] does.
   static Future<Texture2D> fromAsset(
     String assetPath, {
@@ -349,48 +371,6 @@ class Texture2D implements TextureSource {
     AssetSource? bundle,
     int? maxSize,
   }) async => fromEncodedBytes(
-    await bytesFromAsset(assetPath, bundle: bundle),
-    content: content,
-    sampling: sampling,
-    maxSize: maxSize,
-  );
-
-  /// Uploads a KTX2 file from [bytes]: a standard one (Basis Universal UASTC
-  /// or ETC1S, as glTF's `KHR_texture_basisu` carries, or plain RGBA8) or the
-  /// engine's own cooked format.
-  ///
-  /// A standard file is transcoded on a background isolate to a block format
-  /// the device samples (UASTC to ASTC, ETC1S to BC or ETC2) and decoded to
-  /// rgba8 where there is none. Its own mip chain is uploaded rather than
-  /// generated, or only its base level when [TextureSampling.mipmaps] is
-  /// off. [maxSize] caps the longest side by starting at the first stored
-  /// level that fits, so a file without a mip chain keeps its size.
-  ///
-  /// Throws a [Ktx2FormatException] when [bytes] cannot be decoded.
-  static Future<Texture2D> fromKtx2Bytes(
-    Uint8List bytes, {
-    TextureContent content = TextureContent.color,
-    TextureSampling sampling = const TextureSampling(),
-    int? maxSize,
-  }) async => Texture2D._(
-    await gpuTextureFromAnyKtx2Async(
-      bytes,
-      content: content,
-      mipmaps: sampling.mipmaps,
-      maxSize: maxSize,
-    ),
-    sampling.toSamplerOptions(),
-  );
-
-  /// Loads the KTX2 asset at [assetPath] and uploads it as [fromKtx2Bytes]
-  /// does.
-  static Future<Texture2D> fromKtx2Asset(
-    String assetPath, {
-    TextureContent content = TextureContent.color,
-    TextureSampling sampling = const TextureSampling(),
-    AssetSource? bundle,
-    int? maxSize,
-  }) async => fromKtx2Bytes(
     await bytesFromAsset(assetPath, bundle: bundle),
     content: content,
     sampling: sampling,
