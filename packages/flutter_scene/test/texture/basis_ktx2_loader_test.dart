@@ -1,5 +1,5 @@
 // Checks the upload format per device and the levels the decode produces,
-// and the Texture2D entry points that load a KTX2 file.
+// and Texture2D.fromEncodedBytes loading a KTX2 file.
 
 @TestOn('vm')
 library;
@@ -9,13 +9,14 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/gpu.dart'
     as public_gpu
-    show TextureCompressionFamily, supportsTextureCompression;
+    show supportsTextureFormat;
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
 import 'package:scene_world_3d/src/texture/compressed_texture.dart';
 import 'package:scene_world_3d/src/texture/ktx2/dfd.dart';
 import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene_world_3d/src/texture/ktx2_image.dart';
 import 'package:scene_world_3d/src/texture/mipmap.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -224,11 +225,14 @@ void main() {
       String name,
       int? maxSize, {
       required CompressionSupport support,
+      bool mips = true,
+      int? maxMipLevels,
     }) => decodeStandardKtx2ForUpload(
       (bytes: _fixture('$name.ktx2'), content: TextureContent.color),
-      mips: true,
+      mips: mips,
       support: support,
       maxSize: maxSize,
+      maxMipLevels: maxMipLevels,
     );
 
     /// [golden] past the square levels [skipped] (by width), at
@@ -287,17 +291,67 @@ void main() {
       }
     });
 
-    test('a base-only file larger than the cap loads at its stored size', () {
+    test('a base-only file starts its generated chain at the cap', () {
       final decoded = capped('etc1s_alpha_srgb_32', 8, support: _mobile);
       expect(decoded.error, isNull);
-      expect(decoded.levels.first.width, 32);
+      expect(decoded.upload, StandardKtx2Upload.rgba8);
+      expect([for (final l in decoded.levels) l.width], [8, 4, 2, 1]);
+    });
+
+    test('a non-square base-only file fits by its longest side', () {
+      final decoded = capped('uastc_linear_20x14', 8, support: _mobile);
+      expect(decoded.error, isNull);
+      expect(decoded.levels.first.width, 5);
+      expect(decoded.levels.first.height, 3);
+    });
+
+    test('without mips a base-only rgba8 decode downsamples to the cap', () {
+      final decoded = capped(
+        'etc1s_alpha_srgb_32',
+        8,
+        support: _none,
+        mips: false,
+      );
+      expect(decoded.upload, StandardKtx2Upload.rgba8);
+      expect(decoded.levels, hasLength(1));
+      expect(decoded.levels.single.width, 8);
+    });
+
+    test('without mips a base-only compressed upload keeps its size', () {
+      final decoded = capped(
+        'etc1s_alpha_srgb_32',
+        8,
+        support: _mobile,
+        mips: false,
+      );
+      expect(decoded.upload, StandardKtx2Upload.etc2Rgba);
+      expect(decoded.levels.single.width, 32);
+    });
+
+    test('maxMipLevels caps the stored and the generated chains', () {
+      final stored = capped(
+        'uastc_srgb_mips_zstd_64',
+        null,
+        support: _mobile,
+        maxMipLevels: 2,
+      );
+      expect(stored.upload, StandardKtx2Upload.astc4x4);
+      expect([for (final l in stored.levels) l.width], [64, 32]);
+      final generated = capped(
+        'etc1s_alpha_srgb_32',
+        null,
+        support: _mobile,
+        maxMipLevels: 3,
+      );
+      expect([for (final l in generated.levels) l.width], [32, 16, 8]);
     });
   });
 
-  group('Texture2D.fromKtx2Bytes', () {
-    test('rejects bytes that are not KTX2', () {
+  group('Texture2D.fromEncodedBytes with KTX2', () {
+    test('rejects a KTX2 identifier with a broken header', () {
+      final bytes = Uint8List(64)..setAll(0, ktx2Identifier);
       expect(
-        Texture2D.fromKtx2Bytes(Uint8List(64)),
+        Texture2D.fromEncodedBytes(bytes),
         throwsA(isA<Ktx2FormatException>()),
       );
     });
@@ -311,7 +365,7 @@ void main() {
 
     test('uploads the stored levels that fit maxSize', () async {
       final bytes = _fixture('uastc_srgb_mips_zstd_64.ktx2');
-      final texture = await Texture2D.fromKtx2Bytes(bytes, maxSize: 16);
+      final texture = await Texture2D.fromEncodedBytes(bytes, maxSize: 16);
       expect(texture.gpuTexture.width, 16);
       expect(texture.gpuTexture.height, 16);
       final expected = decodeStandardKtx2ForUpload(
@@ -323,8 +377,8 @@ void main() {
       expect(texture.gpuTexture.mipLevelCount, expected.levels.length);
     });
 
-    test('uploads only the base level without mipmaps', () async {
-      final texture = await Texture2D.fromKtx2Bytes(
+    test('uploads only one level without mipmaps', () async {
+      final texture = await Texture2D.fromEncodedBytes(
         _fixture('etc1s_srgb_mips_64.ktx2'),
         sampling: const TextureSampling(mipmaps: false),
       );
@@ -333,19 +387,41 @@ void main() {
     });
 
     test('UASTC uploads as ASTC exactly where ASTC is supported', () async {
-      final texture = await Texture2D.fromKtx2Bytes(
+      final texture = await Texture2D.fromEncodedBytes(
         _fixture('uastc_srgb_mips_zstd_64.ktx2'),
       );
       expect(
         texture.gpuTexture.format == gpu.PixelFormat.astc4x4LDR,
-        public_gpu.supportsTextureCompression(
-          public_gpu.TextureCompressionFamily.astc,
-        ),
+        public_gpu.supportsTextureFormat(gpu.PixelFormat.astc4x4LDR),
       );
     });
 
-    test('fromKtx2Asset reads the file from an AssetSource', () async {
-      final texture = await Texture2D.fromKtx2Asset(
+    test(
+      'a cooked file honors maxSize, mipmaps, and maxMipmapLevels',
+      () async {
+        final bytes = encodeImageToKtx2Bytes(
+          Uint8List(64 * 64 * 4),
+          64,
+          64,
+          generateMips: true,
+        );
+        final capped = await Texture2D.fromEncodedBytes(bytes, maxSize: 16);
+        expect(capped.gpuTexture.width, 16);
+        final single = await Texture2D.fromEncodedBytes(
+          bytes,
+          sampling: const TextureSampling(mipmaps: false),
+        );
+        expect(single.gpuTexture.mipLevelCount, 1);
+        final limited = await Texture2D.fromEncodedBytes(
+          bytes,
+          sampling: const TextureSampling(maxMipmapLevels: 2),
+        );
+        expect(limited.gpuTexture.mipLevelCount, lessThanOrEqualTo(2));
+      },
+    );
+
+    test('fromAsset reads a KTX2 file from an AssetSource', () async {
+      final texture = await Texture2D.fromAsset(
         'textures/stone.ktx2',
         bundle: _FixtureSource({
           'textures/stone.ktx2': _fixture('uastc_srgb_mips_zstd_64.ktx2'),
