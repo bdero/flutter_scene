@@ -292,16 +292,20 @@ StandardKtx2Decoded decodeStandardKtx2ForUpload(
 }
 
 /// Uploads any KTX2 payload, the engine's own or standard, decoding on a
-/// background isolate (in time slices on the web). Throws when it cannot be decoded.
+/// background isolate (in time slices on the web). A standard file uploads
+/// its base level alone without [mipmaps] and starts at its first stored
+/// level that fits [maxSize]; the engine's own files upload as cooked.
+/// Throws when it cannot be decoded.
 Future<gpu.Texture> gpuTextureFromAnyKtx2Async(
   Uint8List bytes, {
   TextureContent content = TextureContent.color,
+  bool mipmaps = true,
   int? maxSize,
 }) async {
   if (isInternalKtx2(readKtx2(bytes))) return gpuTextureFromKtx2Async(bytes);
   final decoded = await computeOrSlice(_decodeBatch, (
     requests: [(bytes: bytes, content: content)],
-    mips: uploadableMipChains,
+    mips: mipmaps && uploadableMipChains,
     support: currentCompressionSupport(),
     maxSize: maxSize,
   ));
@@ -310,30 +314,4 @@ Future<gpu.Texture> gpuTextureFromAnyKtx2Async(
     throw Ktx2FormatException('Failed to decode KTX2 texture: ${result.error}');
   }
   return uploadStandardKtx2(result);
-}
-
-/// Loads a single KTX2 payload, routing the engine's own cooked files through
-/// the internal transcode path and standard files through
-/// [loadStandardKtx2Batch].
-/// TODO(ktx2-public-loader): promote a public entry point once the API shape
-/// (sampling, content, batching) settles; this stays internal until then.
-Future<Texture2D?> loadKtx2Texture(
-  Uint8List bytes, {
-  TextureContent content = TextureContent.color,
-}) async {
-  final Ktx2Texture parsed;
-  try {
-    parsed = readKtx2(bytes);
-  } on Ktx2FormatException catch (e) {
-    debugPrint('Failed to parse KTX2 texture: $e');
-    return null;
-  }
-  if (isInternalKtx2(parsed)) {
-    final gpu.Texture texture = await gpuTextureFromKtx2Async(bytes);
-    return Texture2D.fromGpuTexture(texture);
-  }
-  final results = await loadStandardKtx2Batch([
-    (bytes: bytes, content: content),
-  ]);
-  return results.single;
 }
