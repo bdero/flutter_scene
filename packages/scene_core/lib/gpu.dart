@@ -33,8 +33,7 @@ export 'src/gpu/gpu.dart'
         supportsIndirectDispatch,
         supportsBufferReadback,
         supportsTextureReadback,
-        supportsTextureCompression,
-        TextureCompressionFamily,
+        supportsTextureFormat,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,

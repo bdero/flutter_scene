@@ -199,11 +199,14 @@ GpuHost get gpuHost => _backend.host;
 /// Whether the active context creates 2D-array textures.
 bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
 
-/// Whether the active context samples block-compressed textures of [family],
-/// so an app can choose between compressed and encoded assets before loading
-/// either.
-bool supportsTextureCompression(TextureCompressionFamily family) =>
-    gpuContext.supportsTextureCompression(family);
+/// Whether the active context samples textures of [format], so an app can
+/// choose between compressed and encoded assets before loading either.
+/// Block-compressed formats depend on the device; every other format reports
+/// true.
+///
+/// {@category Rendering}
+bool supportsTextureFormat(PixelFormat format) =>
+    gpuContext.supportsTextureFormat(format);
 
 /// A [width] x [height] 2D-array texture of [layerCount] layers.
 Texture createTexture2DArray(
@@ -287,6 +290,14 @@ abstract base class GpuContext {
     int layerCount = 1,
   });
   bool supportsTextureCompression(TextureCompressionFamily family);
+
+  /// Whether textures of [format] can be created and sampled. A compressed
+  /// format follows its family; a backend that uploads only part of a family
+  /// narrows it.
+  bool supportsTextureFormat(PixelFormat format) {
+    final family = format.compressionFamily;
+    return family == null || supportsTextureCompression(family);
+  }
 
   /// Creates a surface whose presented frames Flutter draws as a `HostImage`.
   GpuImageSurface createImageSurface(
