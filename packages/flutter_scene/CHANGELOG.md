@@ -171,7 +171,7 @@
 * Froxel light textures keep their peak height as a view's lights thin out, so camera motion no longer reallocates them.
 * An app's lit `.fmat` material binds a placeholder shadow atlas when the scene casts no shadow, where it left the slot unbound (undefined on Vulkan).
 * `Scene.probeDepthConflicts` creates its transient depth buffer without shader read usage, which Vulkan forbids on a transient attachment.
-* `lighting_features` also compiles out `spot_shadows`, `pcss_shadows`, `variance_shadows`, and `shadow_transmission`. Even unused, their paths stay in every lit shader that samples the sun's shadow, so a project that draws the sun with `rotatedPoisson`, `fixedPcf`, or `bilinearPcf` and has no colored translucent casters can drop them. A light asking for a compiled-out PCSS or VSM filter draws with the default filter, and colored casters cast no tint.
+* `lighting_features` also compiles out `spot_shadows`, `pcss_shadows`, `variance_shadows`, and `shadow_transmission`, and a light asking for a compiled-out filter draws with `rotatedPoisson`.
 
 ## 0.24.6
 
