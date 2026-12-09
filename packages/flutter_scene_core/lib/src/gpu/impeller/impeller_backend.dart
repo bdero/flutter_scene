@@ -337,8 +337,7 @@ final class ImpellerGpuContext extends GpuContext {
   }
 
   @override
-  CommandBuffer createCommandBuffer() =>
-      ImpellerCommandBuffer(raw.createCommandBuffer());
+  CommandBuffer createCommandBuffer() => ImpellerCommandBuffer(raw);
 
   @override
   RenderPipeline createRenderPipeline(
@@ -540,38 +539,83 @@ final class ImpellerRenderPipeline extends RenderPipeline {
   final Shader fragmentShader;
 }
 
+enum _OpenPass { none, render, blit }
+
 /// A Flutter GPU command buffer.
+///
+/// Engines before Flutter 3.53 keep every pass open until submit, and Metal
+/// and Vulkan reject a second open pass. There this submits the open pass and
+/// records the next one into a fresh buffer, matching newer engines, which end
+/// the open pass themselves.
 final class ImpellerCommandBuffer extends CommandBuffer {
-  ImpellerCommandBuffer(this.raw);
+  ImpellerCommandBuffer(this._context) : _raw = _context.createCommandBuffer();
 
-  final fg.CommandBuffer raw;
+  final fg.GpuContext _context;
+  fg.CommandBuffer _raw;
+  _OpenPass _open = _OpenPass.none;
+
+  /// The buffer the next pass records into.
+  fg.CommandBuffer get raw => _raw;
+
+  // TODO(flutter-gpu-pass-ending): drop the split once the engine floor is
+  // Flutter 3.53 (flutter/flutter#194167).
+  /// Whether the engine ends a pass when the next one is recorded, known after
+  /// the first render pass. Unknown counts as no, which costs a new engine at
+  /// most one extra submit.
+  static bool? _endsPasses;
+
+  void _split() {
+    _raw.submit();
+    _raw = _context.createCommandBuffer();
+    _open = _OpenPass.none;
+  }
 
   @override
-  RenderPass createRenderPass(RenderTarget renderTarget) =>
-      ImpellerRenderPass(raw.createRenderPass(_renderTarget(renderTarget)));
+  RenderPass createRenderPass(RenderTarget renderTarget) {
+    if (_open != _OpenPass.none && _endsPasses != true) _split();
+    final pass = _raw.createRenderPass(_renderTarget(renderTarget));
+    _endsPasses ??= _hasPassEnd(pass);
+    _open = _OpenPass.render;
+    return ImpellerRenderPass(pass);
+  }
+
+  static bool _hasPassEnd(fg.RenderPass pass) {
+    try {
+      return (pass as dynamic).end != null;
+    } on NoSuchMethodError {
+      return false;
+    }
+  }
 
   @override
-  void copyBufferToTexture(BufferView source, TextureRegion destination) =>
-      raw.copyBufferToTexture(
-        _view(source),
-        fg.TextureRegion(
-          destination.texture.raw,
-          x: destination.x,
-          y: destination.y,
-          width: destination.width,
-          height: destination.height,
-          mipLevel: destination.mipLevel,
-          slice: destination.slice,
-        ),
-      );
+  void copyBufferToTexture(BufferView source, TextureRegion destination) {
+    // Older engines batch consecutive copies into one blit pass.
+    if (_open == _OpenPass.render && _endsPasses != true) _split();
+    _open = _OpenPass.blit;
+    _raw.copyBufferToTexture(
+      _view(source),
+      fg.TextureRegion(
+        destination.texture.raw,
+        x: destination.x,
+        y: destination.y,
+        width: destination.width,
+        height: destination.height,
+        mipLevel: destination.mipLevel,
+        slice: destination.slice,
+      ),
+    );
+  }
 
+  /// Impeller submits to one queue in order, so the completion of the last
+  /// buffer covers any split before it.
   @override
   void submit({CompletionCallback? completionCallback}) {
+    _open = _OpenPass.none;
     if (completionCallback == null) {
-      raw.submit();
+      _raw.submit();
       return;
     }
-    raw.submit(
+    _raw.submit(
       completionCallback: (bool success) => completionCallback(
         success ? CompletionStatus.successful : CompletionStatus.error,
       ),
