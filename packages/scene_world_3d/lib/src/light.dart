@@ -1641,7 +1641,9 @@ class Lighting {
   );
 
   /// The [LightingFeature]s this frame uses. A parallax box on a material's
-  /// own environment override is not counted.
+  /// own environment override is not counted. Spot and point shadows are not
+  /// listed, since a build without them grants no shadow slots and warns
+  /// while collecting them (`collectSpotShadows`, `collectPointShadows`).
   @internal
   Set<LightingFeature> get usedLightingFeatures => {
     if (irradianceField != null) LightingFeature.irradianceField,
@@ -1649,8 +1651,6 @@ class Lighting {
     if (environmentMapB != null && environmentBlend > 0.0)
       LightingFeature.environmentBlending,
     if (ssaoMap != null || ssaoIndirectLight) LightingFeature.ambientOcclusion,
-    if (pointShadowTileCount > 0) LightingFeature.pointShadows,
-    if (spotShadowCount > 0) LightingFeature.spotShadows,
     if (environmentMap.parallaxBoxCenter != null &&
         environmentMap.parallaxBoxHalfExtents != null)
       LightingFeature.parallaxReflection,

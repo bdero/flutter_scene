@@ -1,6 +1,11 @@
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/point_light_component.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/light.dart'
+    show debugWarnCompiledOutLightingFeatures;
+import 'package:scene_world_3d/src/shaders.dart'
+    show compiledOutLightingFeatures;
 import 'package:scene_world_3d/src/render/shadow_caster_selection.dart';
 
 // TODO(point-shadow-cache): point faces re-render every caster every frame;
@@ -51,11 +56,23 @@ class PointShadowFrame {
 /// Selects up to [kMaxPointShadows] shadow-casting point lights from [points]
 /// (see [selectShadowCasters] for how [views] and [previous] pick them), or
 /// null when none cast a shadow.
+///
+/// A build whose lit shaders compiled point shadows out ([compiledOut],
+/// defaulting to the loaded bundle's set) grants no slots, so no face renders
+/// and every surface, shadow catchers included, draws the lights unshadowed.
 PointShadowFrame? collectPointShadows(
   List<PointLightComponent> points, {
   ShadowViewVolumes? views,
   Set<Object>? previous,
+  Set<LightingFeature>? compiledOut,
 }) {
+  final off = compiledOut ?? compiledOutLightingFeatures;
+  if (off.contains(LightingFeature.pointShadows)) {
+    if (points.any((point) => point.light.castsShadow)) {
+      debugWarnCompiledOutLightingFeatures({LightingFeature.pointShadows}, off);
+    }
+    return null;
+  }
   final selection = selectShadowCasters(
     points,
     budget: kMaxPointShadows,

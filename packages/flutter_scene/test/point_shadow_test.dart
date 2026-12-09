@@ -1,13 +1,15 @@
-// Covers collectPointShadows (selection, cap, slots), the point row's no-slot
-// default in the packed light parameters, and the lockstep between the CPU
-// per-face view projection and the shader's analytic face reconstruction
-// (dominant-axis selection, face-local uv, and the window-depth mapping).
+// Covers collectPointShadows (selection, cap, slots, and none when the build
+// compiled point shadows out), the point row's no-slot default in the packed
+// light parameters, and the lockstep between the CPU per-face view projection
+// and the shader's analytic face reconstruction (dominant-axis selection,
+// face-local uv, and the window-depth mapping).
 
 import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_world_3d/src/render/point_shadow.dart';
 import 'package:scene_world_3d/src/render/punctual_lights.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -154,5 +156,14 @@ void main() {
       expect((local.y / local.z).abs(), lessThanOrEqualTo(1.0 + 1e-6));
       expect(face, inInclusiveRange(0, 5));
     }
+  });
+
+  test('grants no slots when the build compiled point shadows out', () {
+    final lights = [_point(castsShadow: true), _point(castsShadow: true)];
+    expect(
+      collectPointShadows(lights, compiledOut: {LightingFeature.pointShadows}),
+      isNull,
+    );
+    expect(collectPointShadows(lights, compiledOut: const {}), isNotNull);
   });
 }

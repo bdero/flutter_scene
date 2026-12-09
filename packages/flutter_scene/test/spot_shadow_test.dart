@@ -1,9 +1,11 @@
 // Covers collectSpotShadows: only shadow-casting spots are selected, the count
-// is capped at kMaxSpotShadows, a matrix is computed per caster, and slotOf
-// reports each caster's slot (or -1 for a non-caster).
+// is capped at kMaxSpotShadows, a matrix is computed per caster, slotOf
+// reports each caster's slot (or -1 for a non-caster), and a build without
+// spot shadows grants no slots.
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_world_3d/src/render/spot_shadow.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -48,5 +50,14 @@ void main() {
     expect(frame.matrices, hasLength(kMaxSpotShadows));
     // The spots past the budget are not casters this frame.
     expect(frame.slotOf(spots.last), -1);
+  });
+
+  test('grants no slots when the build compiled spot shadows out', () {
+    final lights = [_spot(castsShadow: true), _spot(castsShadow: true)];
+    expect(
+      collectSpotShadows(lights, compiledOut: {LightingFeature.spotShadows}),
+      isNull,
+    );
+    expect(collectSpotShadows(lights, compiledOut: const {}), isNotNull);
   });
 }
