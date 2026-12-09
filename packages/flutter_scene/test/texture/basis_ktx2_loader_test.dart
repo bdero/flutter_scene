@@ -43,6 +43,7 @@ StandardKtx2Upload _choose({
   int storedLevels = 7,
   bool mips = true,
   CompressionSupport support = _appleSilicon,
+  bool astcBlocks = false,
 }) => chooseStandardKtx2Upload(
   colorModel: colorModel,
   hasAlpha: hasAlpha,
@@ -51,6 +52,7 @@ StandardKtx2Upload _choose({
   storedLevels: storedLevels,
   mips: mips,
   support: support,
+  astcBlocks: astcBlocks,
 );
 
 StandardKtx2Decoded _decode(
@@ -130,6 +132,32 @@ void main() {
       );
     });
 
+    test('stored ASTC 4x4 blocks upload as is, base-only included', () {
+      const astc = 162; // KHR_DF_MODEL_ASTC
+      for (final levels in [7, 1]) {
+        expect(
+          _choose(colorModel: astc, storedLevels: levels, astcBlocks: true),
+          StandardKtx2Upload.astc4x4,
+        );
+        expect(
+          _choose(
+            colorModel: astc,
+            storedLevels: levels,
+            astcBlocks: true,
+            support: _mobile,
+          ),
+          StandardKtx2Upload.astc4x4,
+        );
+      }
+      // No CPU ASTC decoder: rgba8 here means the decode reports an error.
+      for (final support in [_desktop, _none]) {
+        expect(
+          _choose(colorModel: astc, astcBlocks: true, support: support),
+          StandardKtx2Upload.rgba8,
+        );
+      }
+    });
+
     test('other color models decode to rgba8', () {
       expect(_choose(colorModel: 1), StandardKtx2Upload.rgba8);
     });
@@ -206,6 +234,39 @@ void main() {
       );
     });
 
+    test('a stored ASTC 4x4 file uploads its blocks without transcoding', () {
+      // astc_srgb_mips_zstd_64.ktx2 = the UASTC fixture's ASTC repack
+      // (uastc_srgb_mips_zstd_64.astc) stored as vkFormat ASTC_4x4_SRGB with
+      // Zstandard supercompression, so the upload matches the repack exactly.
+      final stored = _decode('astc_srgb_mips_zstd_64', support: _mobile);
+      final repacked = _decode('uastc_srgb_mips_zstd_64', support: _mobile);
+      expect(stored.upload, StandardKtx2Upload.astc4x4);
+      expect(
+        [for (final l in stored.levels) l.width],
+        [for (final l in repacked.levels) l.width],
+      );
+      expect(_concat(stored.levels), _concat(repacked.levels));
+      expect(
+        _concat(stored.levels),
+        _goldenPrefix('uastc_srgb_mips_zstd_64.astc', stored.levels),
+      );
+    });
+
+    test('a stored ASTC 4x4 file without ASTC support reports an error', () {
+      for (final support in [_desktop, _none]) {
+        final decoded = decodeStandardKtx2ForUpload(
+          (
+            bytes: _fixture('astc_srgb_mips_zstd_64.ktx2'),
+            content: TextureContent.color,
+          ),
+          mips: true,
+          support: support,
+        );
+        expect(decoded.error, contains('needs a device that samples ASTC'));
+        expect(decoded.levels, isEmpty);
+      }
+    });
+
     test('a truncated file reports an error instead of throwing', () {
       final bytes = _fixture('etc1s_srgb_mips_64.ktx2');
       final decoded = decodeStandardKtx2ForUpload(
@@ -248,6 +309,18 @@ void main() {
 
     test('UASTC skips the stored levels above the cap', () {
       final decoded = capped('uastc_srgb_mips_zstd_64', 16, support: _mobile);
+      expect(decoded.error, isNull);
+      expect(decoded.upload, StandardKtx2Upload.astc4x4);
+      expect([for (final l in decoded.levels) l.width], [16, 8, 4, 2]);
+      final rest = goldenFrom('uastc_srgb_mips_zstd_64.astc', [64, 32], 16);
+      expect(
+        _concat(decoded.levels),
+        Uint8List.sublistView(rest, 0, _concat(decoded.levels).length),
+      );
+    });
+
+    test('stored ASTC 4x4 skips the stored levels above the cap', () {
+      final decoded = capped('astc_srgb_mips_zstd_64', 16, support: _mobile);
       expect(decoded.error, isNull);
       expect(decoded.upload, StandardKtx2Upload.astc4x4);
       expect([for (final l in decoded.levels) l.width], [16, 8, 4, 2]);
@@ -345,6 +418,25 @@ void main() {
       );
       expect([for (final l in generated.levels) l.width], [32, 16, 8]);
     });
+
+    test('stored ASTC 4x4 honors maxMipLevels and mipmaps off', () {
+      final limited = capped(
+        'astc_srgb_mips_zstd_64',
+        null,
+        support: _mobile,
+        maxMipLevels: 2,
+      );
+      expect(limited.upload, StandardKtx2Upload.astc4x4);
+      expect([for (final l in limited.levels) l.width], [64, 32]);
+      final single = capped(
+        'astc_srgb_mips_zstd_64',
+        16,
+        support: _mobile,
+        mips: false,
+      );
+      expect(single.upload, StandardKtx2Upload.astc4x4);
+      expect([for (final l in single.levels) l.width], [16]);
+    });
   });
 
   group('Texture2D.fromEncodedBytes with KTX2', () {
@@ -394,6 +486,19 @@ void main() {
         texture.gpuTexture.format == gpu.PixelFormat.astc4x4LDR,
         public_gpu.supportsTextureFormat(gpu.PixelFormat.astc4x4LDR),
       );
+    });
+
+    test('stored ASTC 4x4 uploads only where ASTC is supported', () async {
+      final bytes = _fixture('astc_srgb_mips_zstd_64.ktx2');
+      if (public_gpu.supportsTextureFormat(gpu.PixelFormat.astc4x4LDR)) {
+        final texture = await Texture2D.fromEncodedBytes(bytes);
+        expect(texture.gpuTexture.format, gpu.PixelFormat.astc4x4LDR);
+      } else {
+        await expectLater(
+          Texture2D.fromEncodedBytes(bytes),
+          throwsA(isA<Ktx2FormatException>()),
+        );
+      }
     });
 
     test(
