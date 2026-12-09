@@ -101,6 +101,15 @@ abstract base class GpuBackend {
   /// never be submitted (for example after a pass throws).
   void discardCommandBuffer(CommandBuffer commandBuffer) {}
 
+  /// Whether one [CommandBuffer] may host multiple sequential [RenderPass]es
+  /// before [CommandBuffer.submit].
+  ///
+  /// WebGPU and WebGL2 end the previous pass when `createRenderPass` is called
+  /// again on the same buffer; Impeller's Metal backend keeps an active
+  /// `MTLRenderCommandEncoder` open until `submit()`, so opening a second pass
+  /// on the same buffer asserts or crashes on Metal.
+  bool get supportsMultiPassCommandBuffers => true;
+
   Surface createSurface({required int width, required int height});
 
   /// See the top-level [isPipelineReady]. True by default, for a backend that
@@ -198,6 +207,11 @@ GpuHost get gpuHost => _backend.host;
 
 /// Whether the active context creates 2D-array textures.
 bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
+
+/// Whether one [CommandBuffer] may host multiple sequential [RenderPass]es
+/// before [CommandBuffer.submit].
+bool get supportsMultiPassCommandBuffers =>
+    _backend.supportsMultiPassCommandBuffers;
 
 /// A [width] x [height] 2D-array texture of [layerCount] layers.
 Texture createTexture2DArray(

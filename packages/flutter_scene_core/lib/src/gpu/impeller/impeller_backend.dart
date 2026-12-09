@@ -1146,6 +1146,9 @@ final class _ImpellerBackend extends GpuBackend {
 
   bool? _supportsCompute;
 
+  @override
+  bool get supportsMultiPassCommandBuffers => false;
+
   /// False on engines older than Flutter 3.53 and on OpenGL ES.
   @override
   bool get supportsCompute {

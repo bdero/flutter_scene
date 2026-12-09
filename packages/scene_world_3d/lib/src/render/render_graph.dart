@@ -748,7 +748,10 @@ class RenderGraph {
       blackboard: observer == null
           ? _blackboard
           : _RecordingBlackboard(_blackboard, observer),
-      batchCommandBuffers: observer == null,
+      batchCommandBuffers:
+          observer == null &&
+          gpu.isGpuBackendInstalled &&
+          gpu.supportsMultiPassCommandBuffers,
     );
     final timeline = RenderStats.timelineEvents;
     final stopwatch = Stopwatch();
