@@ -340,9 +340,10 @@ Lights (all in `light.dart`, all fields mutable):
   `shadowStrength` to 0, which pauses the cascades and keeps the static cache and shader variants;
   a zero `intensity` still renders them, and toggling `castsShadow` pops and recompiles.
 - `PointLight({color, intensity = 1.0, range = 0.0, falloffExponent = 2.0, castsShadow = false,
-  shadowMapResolution = 512, shadowNear = 0.1, shadowDepthBias = 0.0, shadowNormalBias = 0.1,
-  shadowSoftness = 1.0, shadowCasterFaces = front})`. Shadows render six cube faces into the shared
-  atlas (a limited number of point casters per frame; the rest shade unshadowed).
+  cacheStaticShadows = true, shadowMapResolution = 512, shadowNear = 0.1, shadowDepthBias = 0.0,
+  shadowNormalBias = 0.1, shadowSoftness = 1.0, shadowCasterFaces = front})`. Shadows render six cube
+  faces into the shared atlas (a limited number of point casters per frame; the rest shade
+  unshadowed). A light that holds still caches its `shadowStatic` casters' faces across frames.
 - `SpotLight({color, intensity = 1.0, range = 0.0, falloffExponent = 2.0, direction /*(0,-1,0)*/,
   innerConeAngle = 0.0, outerConeAngle = pi/4, castsShadow = false, ...})`.
 - `RectAreaLight({color, intensity = 1.0, width = 1.0, height = 1.0, range = 0.0})`. Local XY plane,

@@ -8,8 +8,6 @@ import 'package:scene_world_3d/src/shaders.dart'
     show compiledOutLightingFeatures;
 import 'package:scene_world_3d/src/render/shadow_caster_selection.dart';
 
-// TODO(point-shadow-cache): point faces re-render every caster every frame;
-// route static casters through cached tiles like the directional cascades.
 /// The most point lights that can cast a shadow at once. Each costs six
 /// perspective depth passes and two tiles in the shared shadow atlas (the six
 /// cube faces pack four to a tile at half its edge), so the count is capped;

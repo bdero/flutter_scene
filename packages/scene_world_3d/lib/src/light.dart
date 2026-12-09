@@ -817,6 +817,7 @@ class PointLight {
     this.falloffExponent = 2.0,
     this.radius = 0.0,
     this.castsShadow = false,
+    this.cacheStaticShadows = true,
     this.shadowMapResolution = 512,
     this.shadowNear = 0.1,
     this.shadowDepthBias = 0.0,
@@ -862,6 +863,13 @@ class PointLight {
   /// shade unshadowed). Six faces cost six depth passes, so this is the most
   /// expensive shadow type per light.
   bool castsShadow;
+
+  /// Whether nodes marked `shadowStatic` are cached across frames.
+  ///
+  /// A moving light renders uncached and starts caching once it holds still
+  /// for two frames. A scene or [range] with no `shadowStatic` casters
+  /// allocates no tile.
+  bool cacheStaticShadows;
 
   /// Pixel resolution of each (square) cube face. The faces render at this
   /// size unless the frame's shadows overflow the shared atlas, which halves

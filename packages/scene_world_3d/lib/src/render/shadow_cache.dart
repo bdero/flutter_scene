@@ -4,8 +4,11 @@ import 'dart:typed_data';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
+import 'package:scene_world_3d/src/components/point_light_component.dart';
 import 'package:scene_world_3d/src/components/spot_light_component.dart';
 import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/render/point_shadow.dart'
+    show PointShadowFrame, kMaxPointShadows, kPointShadowTilesPerLight;
 import 'package:scene_world_3d/src/render/render_scene.dart' show RenderItem;
 import 'package:scene_world_3d/src/render/shadow_encoder.dart'
     show materialCastsDepthShadow;
@@ -940,5 +943,510 @@ class SpotShadowCache {
     _pruneUnusedTileDepths();
 
     return SpotShadowCachePlan(tiles: tilePlans, cache: this);
+  }
+}
+
+/// Cached face tiles and invalidation state for one [PointLightComponent].
+class PointShadowCacheEntry {
+  /// Persistent face tiles holding the `shadowStatic` casters, allocated
+  /// lazily by the shadow pass so planning stays GPU-free. Laid out like the
+  /// light's two atlas tiles: the first holds faces 0-3 as 2x2 quadrants, the
+  /// second faces 4-5 side by side in a tile of half the height.
+  final List<gpu.Texture?> tiles = List<gpu.Texture?>.filled(
+    kPointShadowTilesPerLight,
+    null,
+  );
+
+  /// World -> clip matrix of face 0 when the cached content was rendered. It
+  /// fixes the light's position, near plane, and range, so it stands for all
+  /// six faces.
+  final Matrix4 matrix = Matrix4.zero();
+
+  /// Whether [matrix] has been initialized from a frame.
+  bool hasMatrix = false;
+
+  /// Atlas tile edge in texels (twice the face resolution) when the cached
+  /// content was rendered.
+  int tileResolution = 0;
+
+  /// Caster-face mode when the cached content was rendered.
+  ShadowCasterFaces casterFaces = ShadowCasterFaces.front;
+
+  /// Shadow-caster channel mask when the cached content was rendered.
+  int casterChannelMask = 0xFF;
+
+  /// The [PointLight] whose shadow was rendered into this entry, so swapping
+  /// `component.light` forces a refresh.
+  PointLight? light;
+
+  /// Static-caster signature rendered into [tiles] (scoped to
+  /// [casterChannelMask] and the light's range).
+  int renderedStaticSignature = 0;
+
+  /// Global static-caster signature last evaluated for this entry, enabling an
+  /// O(1) fast path when the scene's global static caster set is unchanged.
+  int renderedGlobalStaticSignature = 0;
+
+  /// Whether static caster presence and signature have been evaluated for the
+  /// current matrix, [casterChannelMask], and [renderedGlobalStaticSignature].
+  bool hasEvaluatedStaticSignature = false;
+
+  /// Whether at least one static caster was in range during the last static
+  /// evaluation (false caches the negative answer with no tile allocated).
+  bool hasStaticCasters = false;
+
+  /// Whether [tiles] hold valid content for the current parameters.
+  bool hasContent = false;
+
+  /// The light and face 0 matrix seen last frame, for the stillness hold.
+  PointLight? observedLight;
+  final Matrix4 observedMatrix = Matrix4.zero();
+  bool hasObservedMatrix = false;
+
+  /// Consecutive frames the light's matrix matched the frame before, capped
+  /// at [PointShadowCache.stillFramesBeforeCaching].
+  int stillFrames = 0;
+
+  /// Releases [tiles] and marks cached content invalid.
+  void releaseTiles() {
+    for (var i = 0; i < tiles.length; i++) {
+      _releaseTexture(tiles[i]);
+      tiles[i] = null;
+    }
+    hasContent = false;
+  }
+}
+
+/// Per-slot execution plan for one point shadow caster in
+/// [PointShadowCachePlan].
+class PointShadowTilePlan {
+  PointShadowTilePlan({
+    required this.slot,
+    required this.component,
+    required this.tileResolution,
+    required this.cached,
+    required this.entry,
+    required this.renderTile,
+  });
+
+  /// Creates an uncached slot plan that renders all casters directly into the
+  /// frame's shadow atlas.
+  PointShadowTilePlan.uncached({
+    required int slot,
+    required PointLightComponent component,
+    required int tileResolution,
+  }) : this(
+         slot: slot,
+         component: component,
+         tileResolution: tileResolution,
+         cached: false,
+         entry: null,
+         renderTile: false,
+       );
+
+  /// Slot index within [PointShadowFrame.casters].
+  final int slot;
+
+  /// The point light component owning this slot.
+  final PointLightComponent component;
+
+  /// Pixel edge of this light's two atlas tiles.
+  final int tileResolution;
+
+  /// Whether this slot replays its cached faces into the frame atlas and
+  /// draws only the dynamic casters on top.
+  final bool cached;
+
+  /// Persistent cache entry for [component], or null when [cached] is false.
+  final PointShadowCacheEntry? entry;
+
+  /// Whether the shadow pass must render the static casters into
+  /// [PointShadowCacheEntry.tiles] this frame before copying them.
+  bool renderTile;
+}
+
+/// One frame's cached point-shadow execution plan across active point shadow
+/// slots.
+class PointShadowCachePlan {
+  PointShadowCachePlan({required this.tiles, required this.cache});
+
+  /// Per-slot plans parallel to [PointShadowFrame.casters].
+  final List<PointShadowTilePlan> tiles;
+
+  /// The owning [PointShadowCache] (holds the shared depth attachments via
+  /// [PointShadowCache.tileDepths]).
+  final PointShadowCache cache;
+
+  /// Number of slots refreshing their cached faces this frame.
+  int get refreshCount {
+    var count = 0;
+    for (final tile in tiles) {
+      if (tile.renderTile) count++;
+    }
+    return count;
+  }
+
+  /// Whether any slot uses cached faces this frame.
+  bool get hasCachedTiles {
+    for (final tile in tiles) {
+      if (tile.cached) return true;
+    }
+    return false;
+  }
+}
+
+/// Cross-frame cache of the static casters in shadow-casting [PointLight]s'
+/// cube faces.
+///
+/// Keyed by [PointLightComponent] identity so slot reordering never thrashes
+/// cached faces. Once a light has held still for [stillFramesBeforeCaching]
+/// frames, its `shadowStatic` casters render into two persistent tiles (laid
+/// out like its atlas tiles) only when at least one static caster is within
+/// its range and channel mask. Every frame then replays the tiles into the
+/// atlas and draws the dynamic casters on top, so a still light over a static
+/// scene renders no faces at all. The camera is not an input: the faces see
+/// the world from the light.
+class PointShadowCache {
+  /// Element-wise tolerance on the 16 elements of [Matrix4.storage] when
+  /// testing whether a light's face 0 matrix is unchanged.
+  static const double matrixTolerance = 1e-6;
+
+  /// Frames a light's matrix must hold still before its static casters are
+  /// scanned and cached, as for [SpotShadowCache.stillFramesBeforeCaching].
+  static const int stillFramesBeforeCaching = 2;
+
+  final Map<PointLightComponent, PointShadowCacheEntry> _entries =
+      Map.identity();
+  final Aabb3 _cullScratchAabb = Aabb3();
+
+  Int32List _slotStaticSigs = Int32List(kMaxPointShadows);
+  Uint8List _slotHasStatic = Uint8List(kMaxPointShadows);
+  Uint8List _slotNeedsStaticEval = Uint8List(kMaxPointShadows);
+  Uint8List _slotHeldStill = Uint8List(kMaxPointShadows);
+
+  /// Transient depth attachments keyed by `(width, height)`: a refresh
+  /// renders the faces 0-3 tile at its full edge and the faces 4-5 tile at
+  /// half its height, and each pairs with a matching depth attachment
+  /// (flutter/flutter#192538).
+  final Map<(int, int), gpu.Texture> tileDepths = {};
+
+  /// Number of component entries currently retained by the cache.
+  int get entryCount => _entries.length;
+
+  /// Returns the cached entry for [component], or null if none is retained.
+  PointShadowCacheEntry? entryFor(PointLightComponent component) =>
+      _entries[component];
+
+  /// Whether this cache currently holds any allocated GPU textures.
+  bool get hasTextures {
+    if (tileDepths.isNotEmpty) return true;
+    for (final entry in _entries.values) {
+      if (entry.tiles.any((tile) => tile != null)) return true;
+    }
+    return false;
+  }
+
+  /// Records this frame's face 0 [matrix] for [entry] and returns whether the
+  /// light has held still long enough to cache.
+  // TODO(punctual-shadow-cache): count frames, not plan() calls, as for
+  // SpotShadowCache.
+  static bool _holdsStill(
+    PointShadowCacheEntry entry,
+    PointLight light,
+    Matrix4 matrix,
+  ) {
+    final still =
+        identical(entry.observedLight, light) &&
+        entry.hasObservedMatrix &&
+        _matricesClose(entry.observedMatrix, matrix, matrixTolerance);
+    if (!still) {
+      entry.stillFrames = 0;
+    } else if (entry.stillFrames < stillFramesBeforeCaching) {
+      entry.stillFrames++;
+    }
+    entry.observedLight = light;
+    entry.observedMatrix.setFrom(matrix);
+    entry.hasObservedMatrix = true;
+    return entry.stillFrames >= stillFramesBeforeCaching;
+  }
+
+  bool _itemInRange(RenderItem item, Sphere range) {
+    if (!item.frustumCulled) return true;
+    final bounds = item.worldBounds;
+    if (bounds != null) return bounds.intersectsWithSphere(range);
+    final local = item.cullBounds;
+    if (local == null) return true;
+    _cullScratchAabb
+      ..copyFrom(local)
+      ..transform(item.worldTransform);
+    return _cullScratchAabb.intersectsWithSphere(range);
+  }
+
+  void _pruneUnusedTileDepths() {
+    if (tileDepths.isEmpty) return;
+    List<(int, int)>? unused;
+    for (final key in tileDepths.keys) {
+      var used = false;
+      for (final entry in _entries.values) {
+        if (entry.tileResolution == key.$1 &&
+            (entry.hasContent || entry.tiles.any((tile) => tile != null))) {
+          used = true;
+          break;
+        }
+      }
+      if (!used) (unused ??= []).add(key);
+    }
+    if (unused != null) {
+      for (final key in unused) {
+        _releaseTexture(tileDepths.remove(key));
+      }
+    }
+  }
+
+  /// Releases all owned GPU textures (every entry's [PointShadowCacheEntry.tiles]
+  /// and [tileDepths]) and clears all cached entries.
+  void dispose() {
+    for (final entry in _entries.values) {
+      entry.releaseTiles();
+    }
+    _entries.clear();
+    for (final depth in tileDepths.values) {
+      _releaseTexture(depth);
+    }
+    tileDepths.clear();
+  }
+
+  /// Evicts and releases cached entries for any light not in [activeCasters]
+  /// (or no longer caching).
+  void pruneToActive(List<PointLightComponent> activeCasters) {
+    List<PointLightComponent>? staleKeys;
+    for (final key in _entries.keys) {
+      var keep = false;
+      for (var i = 0; i < activeCasters.length; i++) {
+        if (identical(activeCasters[i], key) && key.light.cacheStaticShadows) {
+          keep = true;
+          break;
+        }
+      }
+      if (!keep) (staleKeys ??= []).add(key);
+    }
+    if (staleKeys != null) {
+      for (final key in staleKeys) {
+        _entries.remove(key)?.releaseTiles();
+      }
+    }
+    _pruneUnusedTileDepths();
+  }
+
+  /// Plans cached face refreshes for [pointShadows].
+  ///
+  /// [tileResolutions] supplies each slot's packed tile edge (the first of its
+  /// two tiles in [ShadowAtlasLayout.pointTiles]). When omitted,
+  /// [tileResolution] (if given) or twice each light's own
+  /// [PointLight.shadowMapResolution] is used. Planning stays GPU-free;
+  /// [ShadowPass] lazily allocates textures when executing.
+  PointShadowCachePlan plan({
+    required PointShadowFrame pointShadows,
+    required List<RenderItem> items,
+    required bool hasStaticShadowCasters,
+    required int staticSignature,
+    List<int>? tileResolutions,
+    int? tileResolution,
+  }) {
+    final casters = pointShadows.casters;
+    final slotCount = casters.length;
+
+    pruneToActive(casters);
+
+    if (slotCount > _slotStaticSigs.length) {
+      _slotStaticSigs = Int32List(slotCount);
+      _slotHasStatic = Uint8List(slotCount);
+      _slotNeedsStaticEval = Uint8List(slotCount);
+      _slotHeldStill = Uint8List(slotCount);
+    }
+
+    final faceMatrices = [
+      for (var s = 0; s < slotCount; s++) pointShadows.faceMatrix(s, 0),
+    ];
+    final slotRanges = List<Sphere?>.filled(slotCount, null);
+    var staticEvalChannelMask = 0;
+    var needStaticScan = false;
+    for (var s = 0; s < slotCount; s++) {
+      _slotStaticSigs[s] = 0;
+      _slotHasStatic[s] = 0;
+      _slotNeedsStaticEval[s] = 0;
+      _slotHeldStill[s] = 0;
+      final light = casters[s].light;
+      final channelMask = pointShadows.casterChannelMasks[s];
+      if (!light.cacheStaticShadows ||
+          !hasStaticShadowCasters ||
+          channelMask == 0) {
+        continue;
+      }
+      final existing = _entries.putIfAbsent(
+        casters[s],
+        PointShadowCacheEntry.new,
+      );
+      // A moving light skips the scan as well as the cache.
+      if (!_holdsStill(existing, light, faceMatrices[s])) continue;
+      _slotHeldStill[s] = 1;
+      final fastPathHit =
+          identical(existing.light, light) &&
+          existing.hasEvaluatedStaticSignature &&
+          existing.hasMatrix &&
+          existing.casterChannelMask == channelMask &&
+          existing.renderedGlobalStaticSignature == staticSignature &&
+          _matricesClose(existing.matrix, faceMatrices[s], matrixTolerance);
+      if (!fastPathHit) {
+        _slotNeedsStaticEval[s] = 1;
+        slotRanges[s] = Sphere.centerRadius(
+          casters[s].worldPosition,
+          light.shadowFar,
+        );
+        staticEvalChannelMask |= channelMask;
+        needStaticScan = true;
+      }
+    }
+
+    if (needStaticScan) {
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        if (!item.shadowStatic || !item.castsShadows || !item.visible) {
+          continue;
+        }
+        final itemChannels = item.lightChannelMask;
+        if ((itemChannels & staticEvalChannelMask) == 0) continue;
+        if (!materialCastsDepthShadow(item.material)) continue;
+        final itemHash = hashStaticShadowItem(item);
+        for (var s = 0; s < slotCount; s++) {
+          if (_slotNeedsStaticEval[s] == 0) continue;
+          if ((itemChannels & pointShadows.casterChannelMasks[s]) == 0) {
+            continue;
+          }
+          if (!_itemInRange(item, slotRanges[s]!)) continue;
+          _slotHasStatic[s] = 1;
+          _slotStaticSigs[s] =
+              0x3fffffff & (_slotStaticSigs[s] * 31 + itemHash);
+        }
+      }
+    }
+
+    final tilePlans = <PointShadowTilePlan>[];
+    for (var s = 0; s < slotCount; s++) {
+      final component = casters[s];
+      final light = component.light;
+      final matrix = faceMatrices[s];
+      final slotResolution =
+          (tileResolutions != null && s < tileResolutions.length)
+          ? tileResolutions[s]
+          : (tileResolution ?? light.shadowMapResolution * 2);
+      final casterFaces = light.shadowCasterFaces;
+      final channelMask = pointShadows.casterChannelMasks[s];
+      final uncached = PointShadowTilePlan.uncached(
+        slot: s,
+        component: component,
+        tileResolution: slotResolution,
+      );
+
+      if (!light.cacheStaticShadows) {
+        tilePlans.add(uncached);
+        continue;
+      }
+      if (!hasStaticShadowCasters || channelMask == 0) {
+        _entries.remove(component)?.releaseTiles();
+        tilePlans.add(uncached);
+        continue;
+      }
+
+      if (_slotHeldStill[s] == 0) {
+        // Moving, so every caster draws into the atlas. The tiles stay for
+        // when the light stops, unless their resolution no longer fits.
+        final entry = _entries[component]!;
+        if (entry.tileResolution != 0 &&
+            entry.tileResolution != slotResolution) {
+          entry.releaseTiles();
+        }
+        tilePlans.add(uncached);
+        continue;
+      }
+
+      final bool hasStaticInRange;
+      final int effectiveStaticSignature;
+      if (_slotNeedsStaticEval[s] == 0) {
+        final existing = _entries[component]!;
+        hasStaticInRange = existing.hasStaticCasters;
+        effectiveStaticSignature = existing.renderedStaticSignature;
+      } else {
+        hasStaticInRange = _slotHasStatic[s] != 0;
+        effectiveStaticSignature = _slotStaticSigs[s];
+      }
+
+      if (!hasStaticInRange) {
+        // Keep a tile-free negative-cache entry. The reference matrix moves
+        // only when a scan ran, so sub-tolerance drift cannot skip a rescan.
+        if (_slotNeedsStaticEval[s] != 0) {
+          final entry = _entries[component]!;
+          entry.releaseTiles();
+          entry.light = light;
+          entry.matrix.setFrom(matrix);
+          entry.hasMatrix = true;
+          entry.tileResolution = 0;
+          entry.casterFaces = casterFaces;
+          entry.casterChannelMask = channelMask;
+          entry.renderedStaticSignature = 0;
+          entry.renderedGlobalStaticSignature = staticSignature;
+          entry.hasEvaluatedStaticSignature = true;
+          entry.hasStaticCasters = false;
+        }
+        tilePlans.add(uncached);
+        continue;
+      }
+
+      final entry = _entries[component]!;
+      if (entry.tileResolution != 0 && entry.tileResolution != slotResolution) {
+        entry.releaseTiles();
+      }
+      final paramsMatch =
+          identical(entry.light, light) &&
+          entry.hasMatrix &&
+          entry.tileResolution == slotResolution &&
+          entry.casterFaces == casterFaces &&
+          entry.casterChannelMask == channelMask &&
+          _matricesClose(entry.matrix, matrix, matrixTolerance);
+      final renderTile =
+          !paramsMatch ||
+          !entry.hasContent ||
+          entry.renderedStaticSignature != effectiveStaticSignature;
+      if (renderTile) {
+        entry.renderedStaticSignature = effectiveStaticSignature;
+        entry.hasContent = true;
+      }
+      if (!paramsMatch) {
+        entry.light = light;
+        entry.matrix.setFrom(matrix);
+        entry.hasMatrix = true;
+        entry.tileResolution = slotResolution;
+        entry.casterFaces = casterFaces;
+        entry.casterChannelMask = channelMask;
+      }
+      entry.renderedGlobalStaticSignature = staticSignature;
+      entry.hasEvaluatedStaticSignature = true;
+      entry.hasStaticCasters = true;
+
+      tilePlans.add(
+        PointShadowTilePlan(
+          slot: s,
+          component: component,
+          tileResolution: slotResolution,
+          cached: true,
+          entry: entry,
+          renderTile: renderTile,
+        ),
+      );
+    }
+
+    _pruneUnusedTileDepths();
+
+    return PointShadowCachePlan(tiles: tilePlans, cache: this);
   }
 }

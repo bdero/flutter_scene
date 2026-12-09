@@ -324,6 +324,7 @@ class _GroupShadows {
   bool planned = false;
   ShadowCachePlan? cachePlan;
   SpotShadowCachePlan? spotCachePlan;
+  PointShadowCachePlan? pointCachePlan;
   List<ShadowCascade> effectiveCascades = const [];
   List<List<Plane>>? receiverPlanes;
 }
@@ -1123,6 +1124,8 @@ base class Scene implements SceneGraph {
     _directionalShadowCache = null;
     _spotShadowCache?.dispose();
     _spotShadowCache = null;
+    _pointShadowCache?.dispose();
+    _pointShadowCache = null;
     _ssgiHistoryColor = null;
     _ssgiHistoryViewProjection = null;
     _probeCapturePool?.clear();
@@ -1152,6 +1155,7 @@ base class Scene implements SceneGraph {
     if (_autoExposureState != null) 'autoExposure',
     if (_directionalShadowCache != null) 'shadowCache',
     if (_spotShadowCache?.hasTextures == true) 'spotShadowCache',
+    if (_pointShadowCache?.hasTextures == true) 'pointShadowCache',
     if (_ssgiHistoryColor != null) 'ssgi',
     if (_punctualLightBuffer.debugHoldsTextures) 'punctualLights',
     if (_probeCapturePool != null) 'probe',
@@ -2480,6 +2484,10 @@ base class Scene implements SceneGraph {
   // Cross-frame cache for shadow-casting spot lights' static or on-demand
   // shadow tiles. Created lazily and dropped when no spot caches a tile.
   SpotShadowCache? _spotShadowCache;
+
+  // Cross-frame cache for shadow-casting point lights' static faces. Created
+  // lazily and dropped when no point light caches its faces.
+  PointShadowCache? _pointShadowCache;
 
   @override
   void add(Node child) {
@@ -4903,6 +4911,7 @@ base class Scene implements SceneGraph {
 
     ShadowCachePlan? shadowCachePlan;
     SpotShadowCachePlan? spotShadowCachePlan;
+    PointShadowCachePlan? pointShadowCachePlan;
     var effectiveCascades = cascades;
     if (groupShadows != null && groupShadows.planned) {
       // A sibling view planned the group's tiles this frame. Its refreshes
@@ -4941,6 +4950,31 @@ base class Scene implements SceneGraph {
                         ),
               ],
               cache: spotPlan.cache,
+            );
+      final pointPlan = groupShadows.pointCachePlan;
+      pointShadowCachePlan = pointPlan == null
+          ? null
+          : PointShadowCachePlan(
+              tiles: [
+                for (final t in pointPlan.tiles)
+                  t.cached &&
+                          t.entry!.hasContent &&
+                          t.entry!.tiles.every((tile) => tile != null)
+                      ? PointShadowTilePlan(
+                          slot: t.slot,
+                          component: t.component,
+                          tileResolution: t.tileResolution,
+                          cached: true,
+                          entry: t.entry,
+                          renderTile: false,
+                        )
+                      : PointShadowTilePlan.uncached(
+                          slot: t.slot,
+                          component: t.component,
+                          tileResolution: t.tileResolution,
+                        ),
+              ],
+              cache: pointPlan.cache,
             );
       effectiveCascades = groupShadows.effectiveCascades;
     } else {
@@ -4999,11 +5033,45 @@ base class Scene implements SceneGraph {
           _spotShadowCache!.dispose();
           _spotShadowCache = null;
         }
+        var anyPointCanCache = false;
+        if (pointShadowFrame != null &&
+            shadowAtlas != null &&
+            hasStaticShadowCasters) {
+          for (final caster in pointShadowFrame.casters) {
+            if (caster.light.cacheStaticShadows) {
+              anyPointCanCache = true;
+              break;
+            }
+          }
+        }
+        if (anyPointCanCache) {
+          final plan = (_pointShadowCache ??= PointShadowCache()).plan(
+            pointShadows: pointShadowFrame!,
+            items: renderScene.items,
+            hasStaticShadowCasters: hasStaticShadowCasters,
+            staticSignature: staticShadowSignature,
+            tileResolutions: [
+              for (
+                var s = 0;
+                s < shadowAtlas!.pointTiles.length;
+                s += kPointShadowTilesPerLight
+              )
+                shadowAtlas.pointTiles[s].size,
+            ],
+          );
+          if (plan.hasCachedTiles) {
+            pointShadowCachePlan = plan;
+          }
+        } else if (_pointShadowCache != null) {
+          _pointShadowCache!.dispose();
+          _pointShadowCache = null;
+        }
       }
       groupShadows
         ?..planned = true
         ..cachePlan = shadowCachePlan
         ..spotCachePlan = spotShadowCachePlan
+        ..pointCachePlan = pointShadowCachePlan
         ..effectiveCascades = effectiveCascades;
     }
 
@@ -5214,6 +5282,7 @@ base class Scene implements SceneGraph {
           pointShadows: pointShadowFrame,
           cachePlan: shadowCachePlan,
           spotCachePlan: spotShadowCachePlan,
+          pointCachePlan: pointShadowCachePlan,
           directionalFilter:
               light?.effectiveShadowFilter ??
               DirectionalShadowFilter.rotatedPoisson,
