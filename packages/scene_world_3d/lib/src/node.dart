@@ -1271,9 +1271,8 @@ base class Node implements SceneGraph {
   ///
   /// [maxTextureSize], when given, caps the longest side of every texture. A
   /// larger image is scaled down as it decodes, keeping its aspect ratio, so
-  /// its full-size pixels are never held. A standard KTX2 image
-  /// (`KHR_texture_basisu`) starts at its first stored mip level that fits
-  /// instead, so one without a mip chain keeps its size.
+  /// its full-size pixels are never held. A KTX2 image (`KHR_texture_basisu`)
+  /// starts at its first stored mip level that fits instead.
   ///
   /// A GLB that references images or buffers by relative URI resolves them
   /// through [resolveTexture] and [resolveUri]; see [importGlb].

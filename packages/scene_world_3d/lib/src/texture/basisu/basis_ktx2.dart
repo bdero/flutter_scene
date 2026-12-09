@@ -154,23 +154,27 @@ Etc1sTranscoder _etc1sTranscoder(Ktx2Texture texture) {
   );
 }
 
-/// Decodes every stored mip level of a standard KTX2 [texture] to RGBA8,
-/// from the stored level [firstLevel] down (a size cap skips the larger
-/// levels). Pure data work, safe to run on a background isolate. Throws
-/// [Ktx2FormatException] or [FormatException] on malformed or unsupported
-/// content.
+/// Decodes the stored mip levels of a standard KTX2 [texture] to RGBA8, from
+/// the stored level [firstLevel] down (a size cap skips the larger levels),
+/// at most [levelCount] of them. Pure data work, safe to run on a background
+/// isolate. Throws [Ktx2FormatException] or [FormatException] on malformed or
+/// unsupported content.
 StandardKtx2Image decodeStandardKtx2(
   Ktx2Texture texture, {
   int firstLevel = 0,
+  int? levelCount,
 }) {
   final (:width, :height) = _checkStandard2d(texture);
   final format = readDataFormat(texture);
   final srgb = format.isSrgb;
+  final end = levelCount == null
+      ? texture.levels.length
+      : math.min(texture.levels.length, firstLevel + levelCount);
 
   switch (format.colorModel) {
     case kDfModelUastc:
       final levels = <MipLevel>[];
-      for (var level = firstLevel; level < texture.levels.length; level++) {
+      for (var level = firstLevel; level < end; level++) {
         final size = mipSize(width, height, level);
         final payload = _levelPayload(texture, level);
         levels.add(
@@ -189,7 +193,7 @@ StandardKtx2Image decodeStandardKtx2(
     case kDfModelEtc1s:
       final transcoder = _etc1sTranscoder(texture);
       final levels = <MipLevel>[];
-      for (var level = firstLevel; level < texture.levels.length; level++) {
+      for (var level = firstLevel; level < end; level++) {
         final size = mipSize(width, height, level);
         levels.add(
           MipLevel(
@@ -213,7 +217,7 @@ StandardKtx2Image decodeStandardKtx2(
       if (texture.vkFormat == _vkFormatRgba8Unorm ||
           texture.vkFormat == _vkFormatRgba8Srgb) {
         final levels = <MipLevel>[];
-        for (var level = firstLevel; level < texture.levels.length; level++) {
+        for (var level = firstLevel; level < end; level++) {
           final size = mipSize(width, height, level);
           final payload = _levelPayload(texture, level);
           final byteLength = size.width * size.height * 4;
@@ -239,21 +243,6 @@ StandardKtx2Image decodeStandardKtx2(
         '(vkFormat ${texture.vkFormat})',
       );
   }
-}
-
-/// The first stored level of [texture] whose longest side fits [maxSize], or
-/// its last level when none does, so a file without a mip chain keeps its
-/// size. 0 when [maxSize] is null.
-int ktx2FirstLevelWithin(Ktx2Texture texture, int? maxSize) {
-  if (maxSize == null || maxSize < 1) return 0;
-  final width = texture.pixelWidth;
-  final height = math.max(1, texture.pixelHeight);
-  var skip = 0;
-  while (skip < texture.levels.length - 1 &&
-      math.max(width >> skip, height >> skip) > maxSize) {
-    skip++;
-  }
-  return skip;
 }
 
 /// A level's bytes with the container's supercompression undone.
