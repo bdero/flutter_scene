@@ -72,6 +72,7 @@ enum PixelFormat {
 
   /// The block-compression family of this format, or null when it is
   /// uncompressed.
+  @internal
   TextureCompressionFamily? get compressionFamily => switch (this) {
     PixelFormat.bc1RGBAUNormInt ||
     PixelFormat.bc1RGBAUNormIntSRGB ||
