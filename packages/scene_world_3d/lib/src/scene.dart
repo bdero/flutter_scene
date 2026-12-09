@@ -55,7 +55,6 @@ import 'components/planar_reflector_component.dart';
 import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
-import 'generated_assets/lighting_features.dart' show LightingFeature;
 import 'light.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
 import 'canvas/canvas_layer.dart' show subpixelScrollOf;
@@ -227,14 +226,16 @@ enum AntiAliasingMode {
 /// light's cascades when [sunShadow] is active, then each casting spot and
 /// point light at its own `shadowMapResolution`. Pure, and [sunShadow] is
 /// decided once per frame, so every view and capture of a frame plans the
-/// same layout the punctual light rows were stamped with.
+/// same layout the punctual light rows were stamped with. Transmission tiles
+/// are added when [hasColoredShadowCasters] and the light draws them (see
+/// [usesColoredShadowTransmission]).
 @visibleForTesting
 ShadowAtlasLayout? planShadowAtlas(
   DirectionalLightComponent? lightComponent,
   DirectionalShadowState sunShadow,
   SpotShadowFrame? spotShadowFrame,
   PointShadowFrame? pointShadowFrame, {
-  bool includeTransmissionTiles = false,
+  bool hasColoredShadowCasters = false,
 }) {
   final light = lightComponent?.light;
   final cascaded = light != null && sunShadow == DirectionalShadowState.active;
@@ -243,8 +244,11 @@ ShadowAtlasLayout? planShadowAtlas(
     cascadeResolution: cascaded ? light.shadowMapResolution : 0,
     includeTransmissionTiles:
         cascaded &&
-        includeTransmissionTiles &&
-        light.effectiveShadowFilter != DirectionalShadowFilter.vsm,
+        usesColoredShadowTransmission(
+          hasColoredCasters: hasColoredShadowCasters,
+          filter: light.shadowFilter,
+          compiledOut: compiledOutLightingFeatures,
+        ),
     spotResolutions: [
       for (final caster in spotShadowFrame?.casters ?? const [])
         caster.light.shadowMapResolution,
@@ -1548,11 +1552,7 @@ base class Scene implements SceneGraph {
       sunShadow,
       spotShadowFrame,
       pointShadowFrame,
-      includeTransmissionTiles:
-          _sceneHasColoredShadowCasters() &&
-          !compiledOutLightingFeatures.contains(
-            LightingFeature.shadowTransmission,
-          ),
+      hasColoredShadowCasters: _sceneHasColoredShadowCasters(),
     );
     debugOnShadowAtlasPlanned?.call(layout);
     return layout;

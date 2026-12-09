@@ -3,6 +3,11 @@ import 'dart:math' as math;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/spot_light_component.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/light.dart'
+    show debugWarnCompiledOutLightingFeatures;
+import 'package:scene_world_3d/src/shaders.dart'
+    show compiledOutLightingFeatures;
 import 'package:scene_world_3d/src/render/shadow_caster_selection.dart';
 
 /// The most spot lights that can cast a shadow at once. Each takes a tile in
@@ -43,11 +48,23 @@ class SpotShadowFrame {
 /// Selects up to [kMaxSpotShadows] shadow-casting spots from [spots] (see
 /// [selectShadowCasters] for how [views] and [previous] pick them) and
 /// computes their world -> spot-clip matrices, or null when none cast a shadow.
+///
+/// A build whose lit shaders compiled spot shadows out ([compiledOut],
+/// defaulting to the loaded bundle's set) grants no slots, so no tile renders
+/// and every surface, shadow catchers included, draws the spots unshadowed.
 SpotShadowFrame? collectSpotShadows(
   List<SpotLightComponent> spots, {
   ShadowViewVolumes? views,
   Set<Object>? previous,
+  Set<LightingFeature>? compiledOut,
 }) {
+  final off = compiledOut ?? compiledOutLightingFeatures;
+  if (off.contains(LightingFeature.spotShadows)) {
+    if (spots.any((spot) => spot.light.castsShadow)) {
+      debugWarnCompiledOutLightingFeatures({LightingFeature.spotShadows}, off);
+    }
+    return null;
+  }
   final selection = selectShadowCasters(
     spots,
     budget: kMaxSpotShadows,
