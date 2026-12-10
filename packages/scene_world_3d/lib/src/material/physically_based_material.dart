@@ -20,6 +20,7 @@ import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 import 'package:scene_world_3d/src/material/parallax_shaders.dart';
 import 'package:scene_world_3d/src/material/parallax_silhouette.dart';
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 
 import 'package:vector_math/vector_math.dart';
@@ -87,39 +88,55 @@ class TextureTransform {
 extension type const PhysicallyBasedFeature._(String name)
     implements FmatFeature {
   /// [PhysicallyBasedMaterial.normalTexture].
-  static const normalMap = PhysicallyBasedFeature._('normal_map');
+  static const normalMap = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.normalMap,
+  );
 
   /// [PhysicallyBasedMaterial.specularTexture] and
   /// [PhysicallyBasedMaterial.specularColorTexture]. The scalar specular
   /// inputs need no feature.
-  static const specularMap = PhysicallyBasedFeature._('specular_map');
+  static const specularMap = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.specularMap,
+  );
 
   /// [PhysicallyBasedMaterial.clearcoat].
-  static const clearcoat = PhysicallyBasedFeature._('clearcoat');
+  static const clearcoat = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.clearcoat,
+  );
 
   /// [PhysicallyBasedMaterial.sheenColor].
-  static const sheen = PhysicallyBasedFeature._('sheen');
+  static const sheen = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.sheen,
+  );
 
   /// [PhysicallyBasedMaterial.transmission].
-  static const transmission = PhysicallyBasedFeature._('transmission');
+  static const transmission = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.transmission,
+  );
 
   /// [PhysicallyBasedMaterial.diffuseTransmission].
   static const diffuseTransmission = PhysicallyBasedFeature._(
-    'diffuse_transmission',
+    PhysicallyBasedFeatureName.diffuseTransmission,
   );
 
   /// [PhysicallyBasedMaterial.iridescence].
-  static const iridescence = PhysicallyBasedFeature._('iridescence');
+  static const iridescence = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.iridescence,
+  );
 
   /// [PhysicallyBasedMaterial.anisotropy].
-  static const anisotropy = PhysicallyBasedFeature._('anisotropy');
+  static const anisotropy = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.anisotropy,
+  );
 
   /// [PhysicallyBasedMaterial.lightmapTexture].
-  static const lightmap = PhysicallyBasedFeature._('lightmap');
+  static const lightmap = PhysicallyBasedFeature._(
+    PhysicallyBasedFeatureName.lightmap,
+  );
 
   /// [PhysicallyBasedMaterial.parallaxScale].
   static const parallaxOcclusion = PhysicallyBasedFeature._(
-    'parallax_occlusion',
+    PhysicallyBasedFeatureName.parallaxOcclusion,
   );
 
   /// Every feature.
@@ -272,20 +289,21 @@ class PhysicallyBasedMaterial extends Material {
   static FmatDefinition<PhysicallyBasedFeature> definitionFor(
     PhysicalMaterialDescriptor descriptor,
   ) => FmatDefinition.unrecorded(source, [
-    ...standard.features,
     ...descriptor.features,
-    if (descriptor.specularTexture.source != null ||
-        descriptor.specularColorTexture.source != null)
-      PhysicallyBasedFeature.specularMap,
-    if (descriptor.clearcoat > 0.0) PhysicallyBasedFeature.clearcoat,
-    if (_hasSheen(descriptor.sheenColor)) PhysicallyBasedFeature.sheen,
-    if (descriptor.transmission > 0.0) PhysicallyBasedFeature.transmission,
-    if (descriptor.diffuseTransmission > 0.0)
-      PhysicallyBasedFeature.diffuseTransmission,
-    if (descriptor.iridescence > 0.0) PhysicallyBasedFeature.iridescence,
-    if (descriptor.anisotropy != 0.0) PhysicallyBasedFeature.anisotropy,
-    if (descriptor.parallaxScale > 0.0)
-      PhysicallyBasedFeature.parallaxOcclusion,
+    ...PhysicallyBasedFeature.parseList(
+      importedPhysicallyBasedFeatures(
+        specularTextures:
+            descriptor.specularTexture.source != null ||
+            descriptor.specularColorTexture.source != null,
+        clearcoat: descriptor.clearcoat,
+        sheen: _hasSheen(descriptor.sheenColor),
+        transmission: descriptor.transmission,
+        diffuseTransmission: descriptor.diffuseTransmission,
+        iridescence: descriptor.iridescence,
+        anisotropy: descriptor.anisotropy,
+        parallaxScale: descriptor.parallaxScale,
+      ).join(','),
+    ),
   ]);
 
   /// The definition's features that neither [standard] nor a property value

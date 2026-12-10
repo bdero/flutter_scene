@@ -5,6 +5,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -21,6 +22,7 @@ import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
 import 'package:scene_world_3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_world_3d/src/fmat/framework_shaders.dart';
 import 'package:scene_world_3d/src/importer/build_cache.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_file_content.dart';
 import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
 import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
 import 'package:yaml/yaml.dart';
@@ -65,13 +67,21 @@ Future<void> linkShaderVariants({
     return;
   }
   final options = HookOptions.of(input);
+  final appRoot = _appRoot(input);
+  final packageRoots = await _packageRoots();
   final plan = planShaders3D(
     readRecordedCalls(input.recordedUses),
     compiledOutLighting: options.compiledOutLightingFeatures,
     compiledOutMaterial: options.compiledOutMaterialFeatures,
+    readFile: (path) {
+      final file = _assetFile(path, appRoot, packageRoots);
+      if (file == null || !file.existsSync()) return null;
+      // Editing the file changes the plan.
+      output.dependencies.add(file.uri);
+      return readSceneFileContent(path, file.readAsBytesSync());
+    },
   );
 
-  final appRoot = _appRoot(input);
   final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
   final appName = _packageName(pubspec);
   final tree = GeneratedAssetTree.open(appRoot, appName, options: options)
@@ -211,6 +221,39 @@ Future<void> linkShaderVariants({
     'app (${(bytes.length / 1024).round()} KB) in '
     '${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} s',
   );
+}
+
+// The file an app loads as [path]: beside the app's pubspec, or under the
+// package an asset key names.
+File? _assetFile(String path, Uri appRoot, Map<String, Uri> packageRoots) {
+  final segments = path.split('/');
+  if (segments.length > 2 && segments.first == 'packages') {
+    final root = packageRoots[segments[1]];
+    return root == null
+        ? null
+        : File.fromUri(root.resolve(segments.skip(2).join('/')));
+  }
+  return File.fromUri(appRoot.resolve(path));
+}
+
+// Each package's root, from the package config of the app being built.
+Future<Map<String, Uri>> _packageRoots() async {
+  try {
+    // Unsupported where a hook runs in process, as under a test.
+    final config = await Isolate.packageConfig;
+    if (config == null) return const {};
+    final packages =
+        (jsonDecode(File.fromUri(config).readAsStringSync()) as Map)['packages']
+            as List;
+    return {
+      for (final package in packages.cast<Map>())
+        package['name'] as String: Uri.directory(
+          config.resolve(package['rootUri'] as String).toFilePath(),
+        ),
+    };
+  } catch (_) {
+    return const {};
+  }
 }
 
 void _dropFromExistingTree(LinkInput input) {
