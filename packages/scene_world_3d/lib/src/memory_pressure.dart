@@ -39,14 +39,17 @@ bool releaseRenderTargetsOnMemoryPressure = true;
 /// Registers the platform memory-pressure listener, once per process.
 ///
 /// Called from [Scene.initializeStaticResources], so an app gets this without
-/// asking for it. Registered at initialization rather than at first render
-/// because loading is when an app is most likely to be pushed over a limit,
-/// and by then it should already be listening.
+/// asking for it, and again from each render until the host accepts it (a
+/// Flutter host cannot before its binding exists). Registered at
+/// initialization rather than at first render because loading is when an app
+/// is most likely to be pushed over a limit, and by then it should already be
+/// listening.
 @internal
 void listenForMemoryPressure() {
   if (isListeningForMemoryPressure || !isSceneHostInstalled) return;
-  isListeningForMemoryPressure = true;
-  sceneHost.addMemoryPressureListener(handleMemoryPressure);
+  isListeningForMemoryPressure = sceneHost.addMemoryPressureListener(
+    handleMemoryPressure,
+  );
 }
 
 /// Whether [listenForMemoryPressure] has registered with the host.
