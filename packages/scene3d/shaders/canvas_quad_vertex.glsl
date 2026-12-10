@@ -38,6 +38,13 @@ out float v_view_depth;
 // unbounded one.
 out vec4 v_uv_rect;
 
+#ifdef CANVAS_QUAD_MATERIAL
+// What a material reads beyond the above. See canvas_quad.glsl.
+out vec2 v_corner;
+out vec4 v_uv_span;
+out vec2 v_layer_position;
+#endif
+
 // Places the quad's corner, sets its varyings, and returns the layer-space
 // point it placed.
 vec2 CanvasQuadVertex() {
@@ -104,5 +111,10 @@ vec2 CanvasQuadVertex() {
   v_uv_rect = mod(floor(flags * 0.0625), 2.0) > 0.5
                   ? vec4(min(i_uv.xy, i_uv.zw), max(i_uv.xy, i_uv.zw))
                   : vec4(-1e9, -1e9, 1e9, 1e9);
+#ifdef CANVAS_QUAD_MATERIAL
+  v_corner = corner;
+  v_uv_span = i_uv;
+  v_layer_position = p;
+#endif
   return p;
 }

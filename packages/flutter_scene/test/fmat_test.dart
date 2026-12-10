@@ -999,7 +999,7 @@ material { name: "X" }
 fragment { void Surface(inout MaterialInputs material) {} }
 sky { vec3 Sky(vec3 d) { return vec3(0.0); } }
 '''),
-        _throwsFmat('not both'),
+        _throwsFmat('has one of'),
       );
     });
 

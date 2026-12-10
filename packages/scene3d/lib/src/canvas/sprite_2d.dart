@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene3d/src/canvas/canvas_layer.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material_blending.dart';
@@ -201,6 +202,9 @@ class Sprite2D extends CanvasDrawable {
   /// How the sprite combines with what its layer has drawn behind it.
   MaterialBlending blending;
 
+  /// The material the sprite draws with, or null for none. See [Material2D].
+  Material2D? material;
+
   /// How the sprite fills [size].
   SpriteDrawMode drawMode;
 
@@ -271,9 +275,9 @@ class Sprite2D extends CanvasDrawable {
 
   // What the records were last written from, compared field by field since
   // the vectors can change in place.
-  final List<Object?> _writtenRefs = List.filled(7, null);
+  final List<Object?> _writtenRefs = List.filled(8, null);
   final Float64List _writtenValues = Float64List(13);
-  final List<Object?> _currentRefs = List.filled(7, null);
+  final List<Object?> _currentRefs = List.filled(8, null);
   final Float64List _currentValues = Float64List(13);
   bool _written = false;
 
@@ -285,7 +289,8 @@ class Sprite2D extends CanvasDrawable {
       ..[3] = filter
       ..[4] = blending
       ..[5] = drawMode
-      ..[6] = border;
+      ..[6] = border
+      ..[7] = material;
     final size = this.size;
     values
       ..[0] = pivot.x
@@ -343,7 +348,12 @@ class Sprite2D extends CanvasDrawable {
     final a = color.w * modulate.w;
     final flags = straightAlpha ? kQuadFlagStraightAlpha : 0;
     // Normal blending is source over, so it shares runs with other content.
-    final runBlending = blending == MaterialBlending.normal ? null : blending;
+    // A material's own blending wins over the sprite's.
+    final runBlending =
+        material?.blending ??
+        (blending == MaterialBlending.normal ? null : blending);
+    final drawnWith = records.material;
+    records.material = material;
     layoutSpriteQuads(
       region: region,
       sourceSize: _sourceSize,
@@ -386,6 +396,7 @@ class Sprite2D extends CanvasDrawable {
         );
       },
     );
+    records.material = drawnWith;
   }
 }
 

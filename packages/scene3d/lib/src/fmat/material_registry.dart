@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show
+        CanvasMaterialOutput,
         kFrameworkVaryingSchemaVersion,
         radianceCubeEntryName,
         sidecarSamplesEnvironment;
@@ -243,6 +245,12 @@ final class FmatMaterialRegistry {
         '"$sourcePath" is a sky .fmat; load it with loadFmatSky instead.',
       );
     }
+    if (metadata['domain'] == 'canvas') {
+      throw StateError(
+        '"$sourcePath" is a canvas .fmat; load it with loadFmatMaterial2D '
+        'instead.',
+      );
+    }
     // Resolve the generated vertex-stage variants (a `vertex { }` material)
     // from the sidecar's variant -> entry-name map against the same bundle.
     final vertexShaders = _resolveVertexShaders(
@@ -299,6 +307,50 @@ final class FmatMaterialRegistry {
       shaderBundleAssetKey: index.shaderBundleAssetKey,
       entryName: resolution.entry.entryName,
     );
+    return material;
+  }
+
+  /// Loads the 2D material whose source is [sourcePath], a `.fmat` with a
+  /// `canvas { }` block, as a [Material2D].
+  Future<Material2D> loadMaterial2D(
+    String sourcePath, {
+    String? package,
+    String? bundleName,
+  }) async {
+    final resolution = resolve(
+      sourcePath,
+      package: package,
+      bundleName: bundleName,
+    );
+    final index = resolution.index;
+    final shaderLibrary = _shaderLibraries[index.shaderBundleAssetKey] ??=
+        await _loadShaderLibrary(index.shaderBundleAssetKey);
+    final metadataByMaterial = _sidecars[index.sidecarAssetKey] ??=
+        await _loadSidecar(index.sidecarAssetKey);
+    final metadata = (metadataByMaterial[resolution.entry.entryName] as Map)
+        .cast<String, Object?>();
+    final entries = metadata['canvas'];
+    if (metadata['domain'] != 'canvas' || entries is! Map) {
+      throw StateError(
+        '"$sourcePath" is not a canvas .fmat; load it with loadFmatMaterial '
+        'instead.',
+      );
+    }
+    final shaders = <CanvasMaterialOutput, gpu.Shader>{};
+    for (final output in CanvasMaterialOutput.values) {
+      final shader = shaderLibrary[entries[output.name] as String? ?? ''];
+      if (shader == null) {
+        throw StateError(
+          'Shader entry "${entries[output.name]}" was missing from '
+          '${index.shaderBundleAssetKey}.',
+        );
+      }
+      shaders[output] = shader;
+    }
+    final material = Material2D(shaders: shaders, metadata: metadata);
+    _fmatSourcePaths[material] = sourcePath;
+    // TODO(canvas-material-hot-reload): refresh a live material's shaders
+    // from a regenerated bundle, as a surface material's are.
     return material;
   }
 
@@ -453,6 +505,57 @@ Future<FmatMaterial> loadFmatMaterial(
   bundle: bundle,
   factory: factory,
 );
+
+/// Loads a generated 2D `.fmat` material, one with a `canvas { }` block, by
+/// its source path relative to the owning package's root.
+///
+/// Set the result on a `Sprite2D` or as a `DrawList2D`'s `material`. Pass
+/// [package] and/or [bundleName] to disambiguate when the same source path
+/// is provided by more than one bundle.
+/// {@category Materials}
+@RecordUse()
+Future<Material2D> loadFmatMaterial2D(
+  String sourcePath, {
+  String? package,
+  String? bundleName,
+  AssetSource? bundle,
+}) => _loadMaterial2D(
+  sourcePath,
+  package: package,
+  bundleName: bundleName,
+  bundle: bundle,
+);
+
+Future<Material2D> _loadMaterial2D(
+  String sourcePath, {
+  String? package,
+  String? bundleName,
+  AssetSource? bundle,
+}) async {
+  final registry = await _registryFor(bundle ?? defaultAssetSource);
+  return registry.loadMaterial2D(
+    sourcePath,
+    package: package,
+    bundleName: bundleName,
+  );
+}
+
+/// Loads a 2D material that draws with [definition], as [loadFmatMaterialOf]
+/// does a 3D one.
+@internal
+Future<Material2D> loadMaterial2DOf(
+  FmatDefinition definition, {
+  AssetSource? bundle,
+}) async {
+  final segments = definition.source.path.split('/');
+  final inPackage = segments.length > 2 && segments.first == 'packages';
+  final material = await _loadMaterial2D(
+    inPackage ? segments.skip(2).join('/') : definition.source.path,
+    package: inPackage ? segments[1] : null,
+    bundle: bundle,
+  );
+  return material..definition = definition;
+}
 
 /// Loads a material that draws with [definition]. A source path starting
 /// with `packages/<name>/` names a `.fmat` that package ships.

@@ -32,7 +32,15 @@ enum FmatDomain {
   /// the background. The engine supplies the world view direction and owns the
   /// draw; `shading_model`, `blending`, and `culling` do not apply.
   sky,
+
+  /// A 2D material: the author writes `void Canvas(inout CanvasInputs)`, run
+  /// on a 2D draw after the engine has sampled and tinted it and before it
+  /// applies coverage and writes the target.
+  canvas,
 }
+
+/// The most samplers a canvas material declares.
+const int kMaxCanvasMaterialSamplers = 4;
 
 /// The lighting contract a material opts into.
 enum FmatShadingModel {

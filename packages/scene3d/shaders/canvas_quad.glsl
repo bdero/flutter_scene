@@ -15,6 +15,15 @@ in float v_view_depth;
 // The uv rect a strict record samples within, before the half texel inset.
 in vec4 v_uv_rect;
 
+#ifdef CANVAS_QUAD_MATERIAL
+// For a material, after the varyings every quad shader reads so theirs keep
+// their locations: the corner in [0, 1] across the quad, the uv at its origin
+// corner (xy) and at the opposite one (zw), and the point in layer units.
+in vec2 v_corner;
+in vec4 v_uv_span;
+in vec2 v_layer_position;
+#endif
+
 #ifdef CANVAS_QUAD_CUTOUT
 uniform CutoutInfo {
   // x the alpha below which a sample is discarded. For the depth prepass, yz
@@ -25,30 +34,32 @@ uniform CutoutInfo {
 cutout_info;
 #endif
 
-// The quad's display-encoded color, premultiplied by alpha.
-vec4 CanvasQuadColor() {
-  // The base level unless the record asks for mipmapping, which is how
-  // Flutter samples images at FilterQuality none and low. Derivatives stay
-  // outside any branch.
-  vec2 size = vec2(textureSize(sprite_texture, 0));
-  vec2 texels = v_uv * size;
+// The mip level a record samples at: the base level unless it asks for
+// mipmapping, which is how Flutter samples images at FilterQuality none and
+// low. Call outside any branch, since it takes derivatives.
+float CanvasQuadLod() {
+  vec2 texels = v_uv * vec2(textureSize(sprite_texture, 0));
   vec2 dx = dFdx(texels);
   vec2 dy = dFdy(texels);
   float lod = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))), 0.0);
+  return lod * step(0.5, v_mode.z);
+}
+
+// The record's texel at [uv], display-encoded and premultiplied by alpha:
+// white for a solid record, coverage for a coverage atlas one.
+vec4 CanvasQuadTexelAt(vec2 uv, float lod) {
   // A strict record clamps half a texel inside its rect, so no sample
   // reaches a neighbor's texels.
-  vec2 half_texel = 0.5 / size;
-  vec2 uv = clamp(v_uv, v_uv_rect.xy + half_texel,
-                  max(v_uv_rect.zw - half_texel, v_uv_rect.xy + half_texel));
-  vec4 texel = textureLod(sprite_texture, uv, lod * step(0.5, v_mode.z));
+  vec2 half_texel = 0.5 / vec2(textureSize(sprite_texture, 0));
+  uv = clamp(uv, v_uv_rect.xy + half_texel,
+             max(v_uv_rect.zw - half_texel, v_uv_rect.xy + half_texel));
+  vec4 texel = textureLod(sprite_texture, uv, lod);
   // A coverage atlas texel holds winding-weighted area, which the fill
   // rule turns into coverage of white.
-  float fade = v_mode.w;
-  if (fade < -0.5) {
+  if (v_mode.w < -0.5) {
     float area = abs(texel.r);
-    texel = vec4(fade < -1.5 ? 1.0 - abs(mod(area, 2.0) - 1.0)
-                              : min(area, 1.0));
-    fade = 1.0;
+    texel = vec4(v_mode.w < -1.5 ? 1.0 - abs(mod(area, 2.0) - 1.0)
+                                  : min(area, 1.0));
   }
   texel.rgb *= mix(1.0, texel.a, step(0.5, v_mode.y) * step(v_mode.y, 1.5));
   if (v_mode.y > 1.5) {
@@ -58,8 +69,17 @@ vec4 CanvasQuadColor() {
     texel = vec4(vec3(0.0),
                  clamp(dot(rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0));
   }
-  texel = mix(texel, vec4(1.0), step(0.5, v_mode.x));
-  return texel * v_color * fade;
+  return mix(texel, vec4(1.0), step(0.5, v_mode.x));
+}
+
+// The coverage an edge ramp fades the record by, 1 elsewhere.
+float CanvasQuadFade() {
+  return v_mode.w < -0.5 ? 1.0 : v_mode.w;
+}
+
+// The quad's display-encoded color, premultiplied by alpha.
+vec4 CanvasQuadColor() {
+  return CanvasQuadTexelAt(v_uv, CanvasQuadLod()) * v_color * CanvasQuadFade();
 }
 
 #ifdef CANVAS_QUAD_CUTOUT

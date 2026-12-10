@@ -23,28 +23,44 @@ FmatDocument parseFmat(String source, {String? fileName}) {
     );
   }
   // Exactly one code block: `fragment` for a surface material, `sky` for a
-  // sky.
+  // sky, `canvas` for a 2D material.
   final fragment = blocks['fragment'];
   final sky = blocks['sky'];
-  if (fragment == null && sky == null) {
+  final canvas = blocks['canvas'];
+  final bodies = [fragment, sky, canvas].nonNulls.toList();
+  if (bodies.isEmpty) {
     throw FmatException(
-      'Missing required `fragment { ... }` or `sky { ... }` block.',
+      'Missing required `fragment { ... }`, `sky { ... }` or '
+      '`canvas { ... }` block.',
       fileName: fileName,
     );
   }
-  if (fragment != null && sky != null) {
+  if (bodies.length > 1) {
     throw FmatException(
-      'A `.fmat` has either a `fragment` block or a `sky` block, not both.',
+      'A `.fmat` has one of a `fragment`, a `sky` or a `canvas` block.',
       fileName: fileName,
-      line: sky.startLine,
+      line: bodies[1].startLine,
     );
   }
-  final domain = sky != null ? FmatDomain.sky : FmatDomain.surface;
-  final body = fragment ?? sky!;
+  final domain = sky != null
+      ? FmatDomain.sky
+      : canvas != null
+      ? FmatDomain.canvas
+      : FmatDomain.surface;
+  final body = bodies.single;
 
   // The optional `vertex { }` block customizes the vertex stage. It is only
   // meaningful for a surface material (a sky owns its own vertex shader).
   final vertex = blocks['vertex'];
+  if (vertex != null && domain == FmatDomain.canvas) {
+    // TODO(canvas-material-vertex): a vertex hook limited to an offset, uv
+    // and color in item space, run for the previous frame too.
+    throw FmatException(
+      'A `canvas` material cannot declare a `vertex { }` block yet.',
+      fileName: fileName,
+      line: vertex.startLine,
+    );
+  }
   if (vertex != null && domain == FmatDomain.sky) {
     throw FmatException(
       'A `sky` material cannot declare a `vertex { }` block; the engine owns '
@@ -592,6 +608,15 @@ FmatDocument _build(
     if (!knownKeys.contains(key)) {
       throw FmatException('Unknown material key `$key`.', fileName: fileName);
     }
+    // TODO(canvas-material-instance-attributes): per-item values that keep a
+    // run together, in a second per-instance stream.
+    if (domain == FmatDomain.canvas && !_canvasKeys.contains(key)) {
+      throw FmatException(
+        '`$key` does not apply to a `canvas` material, which takes '
+        '${_canvasKeys.map((k) => '`$k`').join(', ')}.',
+        fileName: fileName,
+      );
+    }
   }
 
   final name = tree['name'];
@@ -968,7 +993,30 @@ FmatDocument _build(
   // Loose check: the code block must define the expected entry function. We do
   // not fully parse GLSL; this catches the common omission with a clear
   // message.
-  if (domain == FmatDomain.sky) {
+  if (domain == FmatDomain.canvas) {
+    if (!RegExp(r'\bvoid\s+Canvas\s*\(').hasMatch(body.content)) {
+      throw FmatException(
+        'The `canvas` block must define '
+        '`void Canvas(inout CanvasInputs canvas)`.',
+        fileName: fileName,
+        line: body.startLine,
+      );
+    }
+    final samplers = parameters.where((p) => p.isSampler).toList();
+    if (samplers.length > kMaxCanvasMaterialSamplers) {
+      throw FmatException(
+        'A `canvas` material declares at most $kMaxCanvasMaterialSamplers '
+        'samplers.',
+        fileName: fileName,
+      );
+    }
+    if (samplers.any((p) => p.vertexStage)) {
+      throw FmatException(
+        'A `canvas` material has no vertex stage to sample in.',
+        fileName: fileName,
+      );
+    }
+  } else if (domain == FmatDomain.sky) {
     if (!RegExp(r'\bvec3\s+Sky\s*\(').hasMatch(body.content)) {
       throw FmatException(
         'The `sky` block must define `vec3 Sky(vec3 direction)`.',
@@ -1124,6 +1172,15 @@ FmatDocument _build(
     features: features,
   );
 }
+
+// The material keys a canvas material takes.
+const Set<String> _canvasKeys = {
+  'name',
+  'blending',
+  'blend_equation',
+  'parameters',
+  'features',
+};
 
 List<String> _buildFeatures(Object? raw, String? fileName) {
   if (raw == null) return const [];

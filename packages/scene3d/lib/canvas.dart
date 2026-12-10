@@ -8,6 +8,8 @@
 ///   [SpriteAtlas], whole, sliced or tiled, [Text2D] a text layout, and
 ///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
 ///   paths ([CanvasPath]), layers and text.
+/// - [Material2D] is a `.fmat` material a sprite or a [DrawList2D] draws
+///   with.
 /// - [ScenePick2D] finds the 2D content under a point.
 /// - [CanvasRenderer] renders a [DrawList2D] into an image for the host to
 ///   draw.
@@ -32,6 +34,13 @@ export 'package:scene3d/src/canvas/canvas_types.dart'
         TileMode2D;
 export 'package:scene3d/src/canvas/canvas_renderer.dart' show CanvasRenderer;
 export 'package:scene3d/src/canvas/debug_draw_2d.dart' show DebugDraw2D;
+export 'package:scene3d/src/canvas/material_2d.dart' show Material2D;
+export 'package:scene3d/src/fmat/material_registry.dart'
+    show loadFmatMaterial2D;
+export 'package:scene_core/src/fmat/fmat_definition.dart'
+    show FmatDefinition, FmatFeature, FmatSource;
+export 'package:scene3d/src/material/material_parameters.dart'
+    show MaterialParameters;
 export 'package:scene3d/src/canvas/draw_list_2d.dart' show DrawList2D, TextLane;
 export 'package:scene3d/src/canvas/draw_list_2d_component.dart'
     show DrawList2DComponent, Text2D;

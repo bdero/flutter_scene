@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:scene3d/src/canvas/canvas_gradient.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/text/curve_glyph_cache.dart';
@@ -180,6 +181,10 @@ final class CanvasRun {
   /// null for [blendMode].
   MaterialBlending? blending;
 
+  /// The material the run's quads draw with, or null for the plain quad
+  /// shader. Only quad records take one.
+  Material2D? material;
+
   /// Whether the run's records each carry their draw's depth and draw only
   /// where it is greater than the target's, so a draw covers each sample
   /// once however its triangles overlap. Needs a depth attachment.
@@ -217,6 +222,7 @@ final class CanvasRun {
     CanvasFilter filter,
     BlendMode2D blendMode,
     MaterialBlending? blending,
+    Material2D? material,
     bool preventOverdraw,
     bool hasScissor,
     double left,
@@ -225,6 +231,7 @@ final class CanvasRun {
     double bottom,
   ) {
     if (kind != this.kind) return false;
+    if (!identical(material, this.material)) return false;
     if (clipLevel != this.clipLevel || clipWrite != this.clipWrite) {
       return false;
     }
@@ -290,6 +297,10 @@ final class QuadRecordList {
   /// color: 0 draws, 1 raises the stencil by one where they cover samples
   /// at [clipLevel], and -1 lowers it there.
   int clipWrite = 0;
+
+  /// The material quad records added next draw with, or null for the plain
+  /// quad shader.
+  Material2D? material;
 
   /// Whether any run tests or writes the stencil, which needs a stencil
   /// attachment cleared to zero.
@@ -385,6 +396,7 @@ final class QuadRecordList {
               from.filter,
               from.blendMode,
               from.blending,
+              from.material,
               from.preventOverdraw,
               from.hasScissor,
               from.scissorLeft,
@@ -444,13 +456,16 @@ final class QuadRecordList {
     _length = 0;
     _slots = 0;
     for (var i = 0; i < _runCount; i++) {
-      _runs[i].texture = null;
+      _runs[i]
+        ..texture = null
+        ..material = null;
     }
     _runCount = 0;
     _needsDepth = false;
     _needsStencil = false;
     clipLevel = 0;
     clipWrite = 0;
+    material = null;
     _overdrawDepth = 0;
     _gradients.clear();
     _gradientSlots.clear();
@@ -503,9 +518,10 @@ final class QuadRecordList {
           if (py > bottom) bottom = py;
         }
       }
-      final (level, write) = (clipLevel, clipWrite);
+      final (level, write, drawnWith) = (clipLevel, clipWrite, material);
       clipLevel = from.clipLevel;
       clipWrite = from.clipWrite;
+      material = from.material;
       final run = _runFor(
         from.kind,
         from.texture,
@@ -522,6 +538,7 @@ final class QuadRecordList {
       );
       clipLevel = level;
       clipWrite = write;
+      material = drawnWith;
       final slots = switch (from.kind) {
         CanvasRecordKind.quad || CanvasRecordKind.textAtlas => 1,
         _ => 2,
@@ -1094,6 +1111,10 @@ final class QuadRecordList {
   }) {
     if (preventOverdraw) _needsDepth = true;
     if (clipLevel != 0 || clipWrite != 0) _needsStencil = true;
+    // Only quads, and never the ones that write a clip.
+    final material = kind == CanvasRecordKind.quad && clipWrite == 0
+        ? this.material
+        : null;
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(
@@ -1105,6 +1126,7 @@ final class QuadRecordList {
         filter,
         blendMode,
         blending,
+        material,
         preventOverdraw,
         hasScissor,
         left,
@@ -1128,6 +1150,7 @@ final class QuadRecordList {
       ..filter = filter
       ..blendMode = blendMode
       ..blending = blending
+      ..material = material
       ..preventOverdraw = preventOverdraw
       ..clipLevel = clipLevel
       ..clipWrite = clipWrite

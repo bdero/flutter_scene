@@ -142,6 +142,8 @@ int engineFragmentSamplerCount({
   if (domain == FmatDomain.sky) {
     return useEnvironment ? 1 : 0;
   }
+  // The draw's own texture.
+  if (domain == FmatDomain.canvas) return 1;
   var count = 0;
   final skipSsao =
       engineInputs.contains('filtered_scene_color') || !environmentLighting;
@@ -488,6 +490,13 @@ String emitFragmentGlsl(
     return _emitSkyGlsl(
       material,
       defines: defines,
+      fixedFeatures: fixedFeatures,
+    );
+  }
+  if (material.domain == FmatDomain.canvas) {
+    return emitCanvasGlsl(
+      material,
+      CanvasMaterialOutput.color,
       fixedFeatures: fixedFeatures,
     );
   }
@@ -1453,6 +1462,176 @@ String _emitVertexVariant(
   return sb.toString();
 }
 
+/// What a 2D draw with a canvas material writes, each its own bundle entry.
+///
+/// The first four are a layer's color: as drawn to the screen, decoded to
+/// linear light for a layer that takes part in the 3D scene's exposure, and
+/// each of those cut out for a layer that writes depth. The last three are
+/// the depth prepass, shadow and motion vector draws of a cut out layer
+/// standing in the 3D world.
+enum CanvasMaterialOutput {
+  color(''),
+  scene('Scene'),
+  cutout('Cutout'),
+  sceneCutout('SceneCutout'),
+  depth('Depth'),
+  shadow('Shadow'),
+  velocity('Velocity');
+
+  const CanvasMaterialOutput(this.suffix);
+
+  /// What the output adds to the material's name to make its entry name.
+  final String suffix;
+}
+
+/// The bundle entry name of [material]'s fragment shader for [output].
+String canvasMaterialEntryName(
+  FmatDocument material,
+  CanvasMaterialOutput output,
+) => '${material.name}${output.suffix}';
+
+/// Emits the fragment GLSL of a `canvas { }` material for quad records
+/// writing [output].
+///
+/// The engine's quad shader samples and tints the draw, the author's
+/// `Canvas()` changes the color, and the engine applies coverage and writes
+/// the output, so one body serves all of them. [fixedFeatures] is
+/// [emitFragmentGlsl]'s.
+// TODO(canvas-material-kinds): emit for shape, path and text records too.
+String emitCanvasGlsl(
+  FmatDocument material,
+  CanvasMaterialOutput output, {
+  Set<String>? fixedFeatures,
+}) {
+  final sb = StringBuffer()
+    ..writeln(
+      '// Generated from a .fmat canvas material by flutter_scene. '
+      'Do not edit.',
+    )
+    ..writeln('precision highp float;')
+    ..writeln()
+    ..writeln('#define CANVAS_QUAD_MATERIAL');
+  // The cut out outputs read the cutoff, and the world outputs the layer's
+  // normal and roughness beside it, from the block this declares.
+  if (output != CanvasMaterialOutput.color &&
+      output != CanvasMaterialOutput.scene) {
+    sb.writeln('#define CANVAS_QUAD_CUTOUT');
+  }
+  sb
+    ..writeln('#include <canvas_quad.glsl>')
+    ..writeln('#include <canvas_material.glsl>')
+    ..writeln();
+
+  final uniforms = material.uniformParameters.toList();
+  final samplers = material.fragmentSamplerParameters.toList();
+  if (uniforms.isNotEmpty) {
+    sb.writeln('uniform $kMaterialParamsBlock {');
+    for (final p in uniforms) {
+      sb.writeln('  highp ${p.type.glslType} ${p.name};');
+    }
+    sb
+      ..writeln('}')
+      ..writeln('$kMaterialParamsInstance;')
+      ..writeln();
+  }
+  _writeFeatureSymbols(sb, material, fixedFeatures);
+  // Bound to zero. Every declared resource is folded into a term multiplied
+  // by it, so none can be optimized out from under the runtime's binding.
+  sb
+    ..writeln('uniform $kFragmentKeepAliveBlock { vec4 keep_alive; }')
+    ..writeln('$kFragmentKeepAliveInstance;')
+    ..writeln();
+  for (final p in samplers) {
+    sb.writeln('uniform ${p.type.glslType} ${p.name};');
+  }
+  if (samplers.isNotEmpty) sb.writeln();
+  if (output == CanvasMaterialOutput.velocity) {
+    sb
+      ..writeln('uniform MotionJitter {')
+      ..writeln(
+        '  // zw last frame\'s jitter in normalized device coordinates.',
+      )
+      ..writeln('  vec4 jitter;')
+      ..writeln('}')
+      ..writeln('motion_jitter;')
+      ..writeln()
+      // After the quad's and the material's varyings, as the motion vertex
+      // stage writes them.
+      ..writeln('in vec4 v_previous_clip;')
+      ..writeln('in vec4 v_still_clip;')
+      ..writeln();
+  }
+  sb
+    ..writeln('out vec4 frag_color;')
+    ..writeln()
+    // Map compiler errors in the author's code back to the .fmat source line.
+    ..writeln('#line ${material.fragmentSourceLine}')
+    ..write(material.fragmentSource);
+  if (!material.fragmentSource.endsWith('\n')) sb.writeln();
+  sb.writeln();
+
+  final keepAlive = [
+    'canvas_material_info.time.x',
+    if (uniforms.isNotEmpty) _paramsKeepAliveScalar(uniforms.first),
+    for (final p in samplers) _samplerKeepAliveFetch(p),
+  ].join(' + ');
+  sb
+    ..writeln('// The draw\'s color after Canvas(), premultiplied by alpha.')
+    ..writeln('vec4 CanvasMaterialColor() {')
+    ..writeln('  CanvasInputs canvas = CanvasMaterialInputs();')
+    ..writeln('  Canvas(canvas);')
+    ..writeln('  vec4 color = canvas.color * canvas.coverage;')
+    ..writeln('  if ($kFragmentKeepAliveInstance.keep_alive.x != 0.0) {')
+    ..writeln(
+      '    color.r += $kFragmentKeepAliveInstance.keep_alive.x * '
+      '($keepAlive);',
+    )
+    ..writeln('  }')
+    ..writeln('  return color;')
+    ..writeln('}')
+    ..writeln()
+    ..writeln('void main() {');
+  switch (output) {
+    case CanvasMaterialOutput.color:
+      sb.writeln('  frag_color = CanvasMaterialColor();');
+    case CanvasMaterialOutput.scene:
+      sb.writeln('  frag_color = CanvasLinear(CanvasMaterialColor());');
+    case CanvasMaterialOutput.cutout:
+      sb.writeln('  frag_color = CanvasQuadCutout(CanvasMaterialColor());');
+    case CanvasMaterialOutput.sceneCutout:
+      sb.writeln(
+        '  frag_color = CanvasLinear(CanvasQuadCutout(CanvasMaterialColor()));',
+      );
+    case CanvasMaterialOutput.depth:
+      sb
+        ..writeln('  CanvasQuadCutout(CanvasMaterialColor());')
+        ..writeln('  frag_color = vec4(v_view_depth, cutout_info.cutout.yzw);');
+    case CanvasMaterialOutput.shadow:
+      sb
+        ..writeln('  CanvasQuadCutout(CanvasMaterialColor());')
+        ..writeln('  frag_color = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0);');
+    case CanvasMaterialOutput.velocity:
+      sb
+        ..writeln('  CanvasQuadCutout(CanvasMaterialColor());')
+        ..writeln(
+          '  vec2 previous = v_previous_clip.xy / '
+          'max(v_previous_clip.w, 1e-6) -',
+        )
+        ..writeln('                  motion_jitter.jitter.zw;')
+        ..writeln('  vec2 still =')
+        ..writeln(
+          '      v_still_clip.xy / max(v_still_clip.w, 1e-6) - '
+          'motion_jitter.jitter.zw;',
+        )
+        ..writeln('  frag_color = vec4((still.x - previous.x) * 0.5,')
+        ..writeln(
+          '                    -(still.y - previous.y) * 0.5, 1.0, 1.0);',
+        );
+  }
+  sb.writeln('}');
+  return sb.toString();
+}
+
 // Writes the symbol the shader reads each of [material]'s features through.
 // With [fixed], the ones in it are true and the rest false. Without, each
 // follows its hidden parameter.
@@ -1604,6 +1783,11 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
     if (material.sceneColorReach != null)
       'scene_color_reach': material.sceneColorReach,
     if (material.features.isNotEmpty) 'features': material.features,
+    if (material.domain == FmatDomain.canvas)
+      'canvas': <String, Object?>{
+        for (final output in CanvasMaterialOutput.values)
+          output.name: canvasMaterialEntryName(material, output),
+      },
     'uniform_block': kMaterialParamsBlock,
     // Always written, so a sidecar without it is from an older build.
     'attributes': [
