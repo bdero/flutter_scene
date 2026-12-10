@@ -1527,8 +1527,18 @@ enum CanvasMaterialKind {
   /// The sampler the engine binds for the kind.
   final String engineSampler;
 
-  /// The outputs the kind has an entry for. Only quads have entries for a
-  /// scene-referred or cut out layer's color. The other kinds' color entry
+  /// What a `.fmat` lists in `draws:` to have entries for the kind. Null for
+  /// quads, which every material has entries for, since a sprite, a tile
+  /// and a path drawn from an atlas are all quads.
+  FmatCanvasDraw? get draw => switch (this) {
+    quad => null,
+    shape => FmatCanvasDraw.shapes,
+    glyph || textAtlas => FmatCanvasDraw.text,
+    colorGlyph => FmatCanvasDraw.colorGlyphs,
+  };
+
+  /// The outputs the kind can have an entry for. Only quads have entries for
+  /// a scene-referred or cut out layer's color. The other kinds' color entry
   /// reads which it is from the draw.
   List<CanvasMaterialOutput> get outputs => this == quad
       ? CanvasMaterialOutput.values
@@ -1545,6 +1555,21 @@ enum CanvasMaterialKind {
 
   // Whether the kind's fragment reads the text contrast and gamma block.
   bool get _readsTextInfo => this == glyph || this == textAtlas;
+}
+
+/// The outputs of [kind] records that [material] has an entry for. Every
+/// one for quads. For the other kinds, none when its `draws:` leaves the
+/// kind out, and the depth, shadow and velocity ones only with
+/// `world_passes:`. A draw with no entry uses the engine's own shader.
+List<CanvasMaterialOutput> canvasMaterialOutputs(
+  FmatDocument material,
+  CanvasMaterialKind kind,
+) {
+  final draw = kind.draw;
+  if (draw == null) return kind.outputs;
+  if (!material.canvasDraws.contains(draw)) return const [];
+  if (material.canvasWorldPasses) return kind.outputs;
+  return const [CanvasMaterialOutput.color];
 }
 
 /// The uniform blocks and samplers the runtime binds for a canvas
@@ -1905,13 +1930,14 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
       'scene_color_reach': material.sceneColorReach,
     if (material.features.isNotEmpty) 'features': material.features,
     if (material.domain == FmatDomain.canvas)
-      // Entry names by record kind, then by output.
+      // Entry names by record kind, then by output, of the entries built.
       'canvas': <String, Object?>{
         for (final kind in CanvasMaterialKind.values)
-          kind.name: <String, Object?>{
-            for (final output in kind.outputs)
-              output.name: canvasMaterialEntryName(material, output, kind),
-          },
+          if (canvasMaterialOutputs(material, kind).isNotEmpty)
+            kind.name: <String, Object?>{
+              for (final output in canvasMaterialOutputs(material, kind))
+                output.name: canvasMaterialEntryName(material, output, kind),
+            },
       },
     'uniform_block': kMaterialParamsBlock,
     // Always written, so a sidecar without it is from an older build.

@@ -3,6 +3,8 @@
 // stays declared only by the engine's own keep-alive.
 material {
   name: "CorpusCanvasFlat",
+  draws: [shapes, text, color_glyphs],
+  world_passes: true,
   parameters: [
     { name: "fill", type: vec4, default: [0.2, 0.4, 0.9, 1.0] },
   ],

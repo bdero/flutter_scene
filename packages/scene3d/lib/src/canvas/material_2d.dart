@@ -15,6 +15,8 @@ import 'package:scene3d/src/material/material_parameters.dart';
 /// The block's `Canvas()` runs on a draw after the engine has worked out its
 /// color and before coverage is applied, so one material recolors, dissolves
 /// or distorts any draw it is set on, a sprite, a shape, a path or text.
+/// It draws sprites, images and tiles, plus what the `.fmat`'s `draws:`
+/// lists, and a draw it was not built for draws without it.
 /// Load one with `loadFmatMaterial2D`, set its parameters through
 /// [parameters], and give it to a `Sprite2D`, a `Text2D`, a
 /// `DrawList2DComponent` or a `DrawList2D`'s draws.
@@ -46,6 +48,7 @@ class Material2D implements HotReloadableFmat {
        },
        _features = _parseFeatures(metadata['features']),
        _blending = _parseBlending(metadata['blending']),
+       _name = metadata['name'] as String? ?? '',
        parameters = MaterialParameters.fromMetadata(
          shaders[CanvasMaterialKind.quad]![CanvasMaterialOutput.color]!,
          metadata,
@@ -56,6 +59,7 @@ class Material2D implements HotReloadableFmat {
   @visibleForTesting
   Material2D.withParameters(this.parameters, {List<String> features = const []})
     : _shaders = {},
+      _name = '',
       _features = features;
 
   /// Defines the selection of [source]'s [features] that 2D materials draw
@@ -76,15 +80,41 @@ class Material2D implements HotReloadableFmat {
 
   Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>> _shaders;
 
-  /// The shader this material draws [output] of [kind] records with.
+  final String _name;
+
+  /// The shader this material draws [output] of [kind] records with, or null
+  /// when its `.fmat` was not built for that, which then draws with the
+  /// engine's own shader.
   @internal
-  gpu.Shader shaderFor(
+  gpu.Shader? shaderFor(
     CanvasMaterialOutput output, [
     CanvasMaterialKind kind = CanvasMaterialKind.quad,
-  ]) => _shaders[kind]![kind.entryOutput(output)]!;
+  ]) {
+    final shader = _shaders[kind]?[kind.entryOutput(output)];
+    assert(shader != null || _reportUnbuilt(kind));
+    return shader;
+  }
+
+  final Set<CanvasMaterialKind> _reported = {};
+
+  // Says once, in a debug build, what the `.fmat` leaves out. Always true.
+  bool _reportUnbuilt(CanvasMaterialKind kind) {
+    final token = kind.draw?.token;
+    if (token == null || _shaders.isEmpty || !_reported.add(kind)) return true;
+    debugPrint(
+      _shaders[kind] == null
+          ? 'The 2D material "$_name" has no shaders for $token, so those '
+                'draw without it. Add `$token` to `draws:` in its .fmat.'
+          : 'The 2D material "$_name" has no depth, shadow or motion '
+                'shaders for $token, so a layer in the 3D world draws those '
+                'passes without it. If it changes alpha, add '
+                '`world_passes: true` to its .fmat.',
+    );
+    return true;
+  }
 
   @override
-  gpu.Shader get fragmentShader => shaderFor(CanvasMaterialOutput.color);
+  gpu.Shader get fragmentShader => shaderFor(CanvasMaterialOutput.color)!;
 
   /// The material's parameters, set by name. See [MaterialParameters].
   final MaterialParameters parameters;

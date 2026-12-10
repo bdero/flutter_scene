@@ -1,0 +1,17 @@
+// Corpus entry for the 2D canvas domain: a material built for text beside
+// quads, with a color entry for each text lane and none of their depth
+// passes.
+material {
+  name: "CorpusCanvasText",
+  draws: [text],
+  parameters: [
+    { name: "glow", type: vec4, default: [1.0, 0.9, 0.4, 1.0] },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    canvas.color = mix(canvas.color, material_params.glow * canvas.color.a,
+                       canvas.uv.y);
+  }
+}

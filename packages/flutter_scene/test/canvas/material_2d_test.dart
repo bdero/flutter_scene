@@ -29,6 +29,16 @@ canvas {
 }
 ''';
 
+const _quadEntries = {
+  'color': 'Dissolve',
+  'scene': 'DissolveScene',
+  'cutout': 'DissolveCutout',
+  'sceneCutout': 'DissolveSceneCutout',
+  'depth': 'DissolveDepth',
+  'shadow': 'DissolveShadow',
+  'velocity': 'DissolveVelocity',
+};
+
 Material2D _material({List<String> features = const []}) =>
     Material2D.withParameters(
       parameters.MaterialParameters.withLayout(
@@ -71,22 +81,35 @@ void _quad(QuadRecordList records, {int flags = 0}) => records.add(
 
 void main() {
   group('a canvas .fmat', () {
-    test('compiles to an entry for each kind of record and output', () {
+    test('compiles to entries for quads alone unless it lists more', () {
       final compiled = compileFmat(_dissolve);
       expect(compiled.material.domain, FmatDomain.canvas);
       expect(compiled.vertexGlsl, isEmpty);
       expect(compiled.sidecar['domain'], 'canvas');
-      expect(compiled.sidecar['canvas'], {
-        'quad': {
-          'color': 'Dissolve',
-          'scene': 'DissolveScene',
-          'cutout': 'DissolveCutout',
-          'sceneCutout': 'DissolveSceneCutout',
-          'depth': 'DissolveDepth',
-          'shadow': 'DissolveShadow',
-          'velocity': 'DissolveVelocity',
-        },
-        for (final kind in ['Shape', 'Glyph', 'TextAtlas', 'ColorGlyph'])
+      expect(compiled.sidecar['canvas'], {'quad': _quadEntries});
+      expect(compiled.sidecar['features'], ['outline']);
+      expect(compiled.sidecar['blending'], 'additive');
+    });
+
+    test('compiles to a color entry for each kind of draw it lists', () {
+      Object? entries(String keys) => compileFmat(
+        _dissolve.replaceFirst('{', '{\n$keys'),
+      ).sidecar['canvas'];
+      expect(entries('draws: [],'), {'quad': _quadEntries});
+      expect(entries('draws: [text],'), {
+        'quad': _quadEntries,
+        'glyph': {'color': 'DissolveGlyph'},
+        'textAtlas': {'color': 'DissolveTextAtlas'},
+      });
+      expect(entries('draws: [shapes, color_glyphs],'), {
+        'quad': _quadEntries,
+        'shape': {'color': 'DissolveShape'},
+        'colorGlyph': {'color': 'DissolveColorGlyph'},
+      });
+      // The depth, shadow and motion entries of what it lists.
+      expect(entries('draws: [shapes, text], world_passes: true,'), {
+        'quad': _quadEntries,
+        for (final kind in ['Shape', 'Glyph', 'TextAtlas'])
           '${kind[0].toLowerCase()}${kind.substring(1)}': {
             'color': 'Dissolve$kind',
             'depth': 'Dissolve${kind}Depth',
@@ -94,8 +117,25 @@ void main() {
             'velocity': 'Dissolve${kind}Velocity',
           },
       });
-      expect(compiled.sidecar['features'], ['outline']);
-      expect(compiled.sidecar['blending'], 'additive');
+    });
+
+    test('builds only the entries its metadata lists', () {
+      FmatDocument document(String keys) =>
+          parseFmat(_dissolve.replaceFirst('{', '{\n$keys'));
+      int count(FmatDocument material) => [
+        for (final kind in CanvasMaterialKind.values)
+          ...canvasMaterialOutputs(material, kind),
+      ].length;
+      expect(count(parseFmat(_dissolve)), 7);
+      expect(count(document('world_passes: true,')), 7);
+      expect(count(document('draws: [text],')), 9);
+      expect(count(document('draws: [shapes, text],')), 10);
+      expect(
+        count(
+          document('draws: [shapes, text, color_glyphs], world_passes: true,'),
+        ),
+        23,
+      );
     });
 
     test('runs the author\'s Canvas() between the engine\'s sampling and its '
@@ -211,6 +251,10 @@ canvas {
         material('  culling: none,'),
         material('  engine_inputs: [scene_color],'),
         material('  instance_attributes: [ { name: "a", type: float } ],'),
+        material('  draws: text,'),
+        material('  draws: [text, text],'),
+        material('  draws: [sprites],'),
+        material('  world_passes: 1,'),
         material(
           '',
           blocks: 'vertex { void Vertex(inout VertexInputs vertex) {} }',
@@ -224,6 +268,14 @@ canvas {
         '''
 material { name: "M" }
 canvas { void NotCanvas() {} }
+''',
+        '''
+material { name: "M", draws: [text] }
+fragment { void Surface(inout MaterialInputs material) {} }
+''',
+        '''
+material { name: "M", world_passes: true }
+fragment { void Surface(inout MaterialInputs material) {} }
 ''',
         '''
 material { name: "M" }

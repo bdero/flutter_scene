@@ -3,6 +3,8 @@
 // away, tinted by a parameter. The feature inverts which bands are kept.
 material {
   name: "SmokeCanvasBands",
+  draws: [shapes, text, color_glyphs],
+  world_passes: true,
   features: [inverted],
   parameters: [
     { name: "band_color", type: vec4, default: [1.0, 0.85, 0.2, 1.0] },

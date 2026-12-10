@@ -3,6 +3,8 @@
 // feature, a parameter and every input.
 material {
   name: "CorpusCanvasDissolve",
+  draws: [shapes, text, color_glyphs],
+  world_passes: true,
   blending: alpha,
   features: [outline],
   parameters: [

@@ -1,0 +1,11 @@
+// A 2D material with no `draws:`, so built for quads alone, for the smoke
+// probe that sets it on text and shapes, which then draw without it.
+material {
+  name: "SmokeCanvasSpritesOnly",
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    canvas.color = vec4(1.0, 0.0, 1.0, 1.0) * canvas.color.a;
+  }
+}

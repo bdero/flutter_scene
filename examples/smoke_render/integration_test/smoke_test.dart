@@ -4028,6 +4028,7 @@ void main() {
 
       // Each kind of draw on the overlay, then on a cut out scene-referred
       // layer in the 3D world that also writes depth and casts a shadow.
+      final bandedCounts = <String, int>{};
       for (final content in CanvasProbeContent.values) {
         for (final world in [false, true]) {
           final (:scene, :camera, :setMaterial, :material) =
@@ -4046,6 +4047,7 @@ void main() {
           final same = compare(plain, identity);
           final changed = compare(plain, banded);
           final where = '${content.name} ${world ? 'world' : 'overlay'}';
+          bandedCounts[where] = changed.differing;
           // ignore: avoid_print
           print(
             'SMOKE canvas_material_probe $where: '
@@ -4064,6 +4066,49 @@ void main() {
             greaterThan(kSmokeSize * kSmokeSize ~/ 400),
             reason: 'the material\'s bands did not draw ($where)',
           );
+        }
+      }
+
+      // A material built for quads alone paints a sprite and a path drawn
+      // from the atlas, and leaves text and analytic shapes drawing as they
+      // do with no material.
+      final spritesOnly = await loadSpritesOnlyCanvasMaterial();
+      for (final content in CanvasProbeContent.values) {
+        for (final world in [false, true]) {
+          final (:scene, :camera, :setMaterial, material: _) =
+              await buildCanvasMaterialProbe(world: world, content: content);
+          final plain = (await _captureView(tester, scene, camera: camera)).$1;
+          setMaterial(spritesOnly);
+          final drawn = (await _captureView(tester, scene, camera: camera)).$1;
+          final changed = compare(plain, drawn);
+          final where = '${content.name} ${world ? 'world' : 'overlay'}';
+          // ignore: avoid_print
+          print(
+            'SMOKE canvas_material_probe sprites only, $where: '
+            'differing=${changed.differing} max=${changed.max}',
+          );
+          switch (content) {
+            case CanvasProbeContent.sprite:
+              expect(
+                changed.differing,
+                greaterThan(kSmokeSize * kSmokeSize ~/ 400),
+                reason: 'the material did not paint the sprite ($where)',
+              );
+            case CanvasProbeContent.shapes:
+              // Only the path, where the full material changed half of
+              // every shape.
+              expect(
+                changed.differing,
+                inExclusiveRange(0, bandedCounts[where]! ~/ 2),
+                reason: 'the material painted more than the path ($where)',
+              );
+            case CanvasProbeContent.text:
+              expect(
+                changed.max,
+                lessThanOrEqualTo(2),
+                reason: 'a material with no text shaders changed text ($where)',
+              );
+          }
         }
       }
     },

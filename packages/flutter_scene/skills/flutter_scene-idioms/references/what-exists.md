@@ -491,7 +491,13 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
   `await loadFmatMaterial2D('shaders/x.fmat')`, set values through `material.parameters`, and
   assign `sprite.material`, `text2D.material`, `drawList2DComponent.material` or, inside `onDraw`,
   `list.material`. Parameters are per material, so two draws with different values take two
-  materials. It is not a 3D `Material`, and a `fragment` `.fmat` does not load as one.
+  materials. Every material draws sprites, images and tiles. For anything else its `material` block
+  lists `draws: [shapes, text, color_glyphs]` (any subset, `shapes` covers paths), and a draw it was
+  not built for draws without it, so a material meant for a `Text2D` needs `draws: [text]`. List
+  only what the material is set on, since each adds 40 to 100 KB of shader to a web build. `world_passes: true` adds depth
+  and shadow shaders for shapes and text on a cut out layer in the 3D world, needed only when
+  `Canvas()` changes alpha there. It is not a 3D `Material`, and a `fragment` `.fmat` does not load
+  as one.
 - `scene.pick2D(position, viewSize)` and `pick2DAll` (`ScenePick2D`) return `CanvasHit`s.
 - `DebugDraw2D.line`/`circle`/`box` draw for one frame over every layer.
 - `SceneCanvas` implements `dart:ui`'s `Canvas`: `begin(canvas, size)`, draw, `end()` runs
