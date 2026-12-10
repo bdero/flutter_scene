@@ -70,7 +70,7 @@ final class HookOptions {
   });
 
   /// Reads the options declared for the package [input] is building.
-  factory HookOptions.of(BuildInput input) => HookOptions(
+  factory HookOptions.of(HookInput input) => HookOptions(
     strictHashing: _flag(input, 'flutter_scene_strict_hashing', kStrictHashEnv),
     rebuildEverything: _flag(
       input,
@@ -92,7 +92,7 @@ final class HookOptions {
     ),
   );
 
-  static bool _flag(BuildInput input, String define, String environment) =>
+  static bool _flag(HookInput input, String define, String environment) =>
       input.userDefines[define] == true ||
       Platform.environment.containsKey(environment);
 

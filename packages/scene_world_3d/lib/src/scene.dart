@@ -157,6 +157,7 @@ import 'render/velocity_pass.dart';
 import 'render/taa_pass.dart';
 import 'render/irradiance_bake.dart';
 import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
 
 /// Defines a common interface for managing a scene graph, allowing the addition and removal of [Nodes].
 ///
@@ -794,7 +795,8 @@ base class Scene implements SceneGraph {
     _initializeStaticResources = _initializeGpuBackend()
         .then(
           (_) => Future.wait([
-            loadBaseShaderLibrary(),
+            // The app's own variants are extra and never fail the load.
+            loadBaseShaderLibrary().then((_) => loadExactShaderVariants()),
             Material.initializeStaticResources(),
             // The physical material shaders and the SMAA tables load on
             // first use or through preload, so a scene using neither never

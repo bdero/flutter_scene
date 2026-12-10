@@ -19,6 +19,7 @@ import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show DepthSurfaceKind;
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 import 'package:scene_world_3d/src/material/parallax_shaders.dart';
 import 'package:scene_world_3d/src/material/parallax_silhouette.dart';
+import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 
 import 'package:vector_math/vector_math.dart';
@@ -188,10 +189,8 @@ class PhysicallyBasedMaterial extends Material {
   bool get participatesInDebugViews => true;
 
   /// The source every [PhysicallyBasedMaterial] definition is made from.
-  // TODO(shader-variants-standard-fmat): the path names the source the
-  // standard and physical shaders are generated from once they share one.
   static const source = FmatSource<PhysicallyBasedFeature>(
-    'packages/scene_world_3d/assets/materials/physically_based.fmat',
+    physicallyBasedSourcePath,
   );
 
   /// The definition a material draws with when given none, the core
@@ -1634,6 +1633,7 @@ class PhysicallyBasedMaterial extends Material {
   static FragmentVariants _family(String prefix, int material) =>
       FragmentVariants.named(
         withDebugViewTwins(standardFragmentVariants(prefix, material)),
+        family: prefix,
       );
 
   void _setStandardShaderNames({

@@ -51,6 +51,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   image: ^4.5.0
+  record_use: ^1.0.0
   scene: ^0.5.0
   scene_core: 0.24.4
   test: ^1.25.15

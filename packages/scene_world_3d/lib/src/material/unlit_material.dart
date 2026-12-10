@@ -12,6 +12,7 @@ import 'package:scene_world_3d/src/material/physically_based_material.dart'
 import 'package:scene_world_3d/src/material/texture_transform_cache.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
+import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -34,11 +35,7 @@ class UnlitMaterial extends Material {
   bool get participatesInDebugViews => true;
 
   /// The source every [UnlitMaterial] definition is made from.
-  // TODO(shader-variants-standard-fmat): the path names the source the unlit
-  // shaders are generated from once they come from one.
-  static const source = FmatSource<UnlitFeature>(
-    'packages/scene_world_3d/assets/materials/unlit.fmat',
-  );
+  static const source = FmatSource<UnlitFeature>(unlitSourcePath);
 
   /// The definition a material draws with when given none.
   static final FmatDefinition<UnlitFeature> standard = FmatMaterial.define(

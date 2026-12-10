@@ -8,6 +8,7 @@ import 'package:scene_world_3d/src/engine_shader_libraries.dart';
 import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show loadedParallaxShaderLibrary;
 import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
 import 'package:scene_world_3d/src/shaders.dart' show loadedBaseShaderLibrary;
 
 /// A fragment shader a material draws with under some features, either an
@@ -23,6 +24,12 @@ final class FragmentVariant {
   final gpu.Shader? shader;
 }
 
+// Prints each fragment variant the first time a draw resolves to it, for
+// checking which shaders an app really draws with.
+const bool _logVariants = bool.fromEnvironment(
+  'flutter_scene.log_shader_variants',
+);
+
 /// A material's fragment variants and the shaders loaded for them.
 ///
 /// Named variants are looked up in the engine's libraries when first drawn
@@ -33,24 +40,35 @@ final class FragmentVariant {
 final class FragmentVariants {
   /// Throws an [ArgumentError] when two [variants] carry the same features.
   FragmentVariants(List<FragmentVariant> variants)
-    : _names = [for (final variant in variants) variant.name],
-      _features = [for (final variant in variants) variant.features],
-      _loaded = [for (final variant in variants) variant.shader] {
+    : _declaredNames = [for (final variant in variants) variant.name],
+      _declaredFeatures = [for (final variant in variants) variant.features],
+      _declaredLoaded = [for (final variant in variants) variant.shader],
+      _family = null {
     _reset();
   }
 
   /// Variants that are all entries of the engine's libraries.
-  FragmentVariants.named(List<ShaderVariant> variants)
-    : _names = [for (final variant in variants) variant.name],
-      _features = [for (final variant in variants) variant.features],
-      _loaded = List.filled(variants.length, null) {
+  ///
+  /// [family] is the entry name prefix they share. The variants a link hook
+  /// built for this app under that family join them once loaded.
+  FragmentVariants.named(List<ShaderVariant> variants, {String? family})
+    : _declaredNames = [for (final variant in variants) variant.name],
+      _declaredFeatures = [for (final variant in variants) variant.features],
+      _declaredLoaded = List.filled(variants.length, null),
+      _family = family {
     _reset();
   }
 
   // The variants as declared.
-  final List<String?> _names;
-  final List<ShaderKey> _features;
-  final List<gpu.Shader?> _loaded;
+  final List<String?> _declaredNames;
+  final List<ShaderKey> _declaredFeatures;
+  final List<gpu.Shader?> _declaredLoaded;
+  final String? _family;
+
+  // The declared variants and the app's own ones of [_family].
+  late List<String?> _names;
+  late List<ShaderKey> _features;
+  late List<gpu.Shader?> _loaded;
 
   // The variants not dropped, their shaders, and each one's declared index.
   late ShaderVariantSet _set;
@@ -61,10 +79,26 @@ final class FragmentVariants {
   gpu.ShaderLibrary? _base;
   gpu.ShaderLibrary? _parallax;
   gpu.ShaderLibrary? _canvas;
+  ExactShaderVariants? _exact;
 
-  late final bool _anyNamed = _names.any((name) => name != null);
+  late final bool _anyNamed = _declaredNames.any((name) => name != null);
 
   void _reset() {
+    _exact = loadedExactShaderVariants;
+    _names = [..._declaredNames];
+    _features = [..._declaredFeatures];
+    _loaded = [..._declaredLoaded];
+    final family = _family;
+    if (family != null) {
+      for (final variant
+          in _exact?.variantsOf(family) ?? const <ShaderVariant>[]) {
+        // A set holds one variant per key, and the declared one stays.
+        if (_features.contains(variant.features)) continue;
+        _names.add(variant.name);
+        _features.add(variant.features);
+        _loaded.add(null);
+      }
+    }
     _declared = [for (var i = 0; i < _features.length; i++) i];
     _rebuild();
     _base = loadedBaseShaderLibrary;
@@ -86,7 +120,8 @@ final class FragmentVariants {
     if (!_anyNamed) return;
     if (identical(_base, loadedBaseShaderLibrary) &&
         identical(_parallax, loadedParallaxShaderLibrary) &&
-        identical(_canvas, loadedCanvasShaderLibrary)) {
+        identical(_canvas, loadedCanvasShaderLibrary) &&
+        identical(_exact, loadedExactShaderVariants)) {
       return;
     }
     _reset();
@@ -95,18 +130,18 @@ final class FragmentVariants {
   /// Every feature some declared variant carries.
   late final ShaderKey relevant = () {
     var key = ShaderKey.empty;
-    for (final features in _features) {
+    for (final features in _declaredFeatures) {
       key |= features;
     }
     return key;
   }();
 
   /// The features of the first variant declared.
-  ShaderKey get firstFeatures => _features.first;
+  ShaderKey get firstFeatures => _declaredFeatures.first;
 
   /// The shader of the first variant declared, or null when the engine's
   /// libraries do not hold it.
-  gpu.Shader? get first => exactly(_features.first);
+  gpu.Shader? get first => exactly(_declaredFeatures.first);
 
   /// The shader of the variant carrying exactly [features], or null.
   gpu.Shader? exactly(ShaderKey features) {
@@ -123,7 +158,10 @@ final class FragmentVariants {
     _sync();
     while (true) {
       final variant = _set.resolveLanes(bits, 0);
-      if (_shaderAt(variant.index) != null) return variant;
+      if (_shaderAt(variant.index) != null) {
+        if (_logVariants) _log(bits, variant);
+        return variant;
+      }
       if (_declared.length == 1) {
         throw StateError('Fragment shader has not been set');
       }
@@ -140,6 +178,22 @@ final class FragmentVariants {
     if (cached != null) return cached;
     final name = _names[_declared[index]];
     if (name == null) return null;
-    return _shaders[index] = engineShaderLibraryFor(name)?[name];
+    final exact = _exact;
+    return _shaders[index] = exact != null && exact.holds(name)
+        ? exact.library[name]
+        : engineShaderLibraryFor(name)?[name];
+  }
+
+  // The variants already logged, by the bits that resolved to each.
+  final Map<int, String> _logged = {};
+
+  void _log(int bits, ShaderVariant variant) {
+    if (_logged[bits] == variant.name) return;
+    _logged[bits] = variant.name;
+    // ignore: avoid_print
+    print(
+      'flutter_scene: shader variant ${variant.name} draws '
+      '${shaderFeatures3D.describe(ShaderKey.lanes(bits, 0) & _set.relevant)}',
+    );
   }
 }
