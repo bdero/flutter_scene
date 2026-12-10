@@ -8,8 +8,8 @@
 ///   [SpriteAtlas], whole, sliced or tiled, [Text2D] a text layout, and
 ///   [DrawList2DComponent] an immediate [DrawList2D] of quads, shapes,
 ///   paths ([CanvasPath]), layers and text.
-/// - [Material2D] is a `.fmat` material a sprite or a [DrawList2D] draws
-///   with.
+/// - [Material2D] is a `.fmat` material any 2D draw takes, a sprite, a
+///   shape, a path or text.
 /// - [ScenePick2D] finds the 2D content under a point.
 /// - [CanvasRenderer] renders a [DrawList2D] into an image for the host to
 ///   draw.

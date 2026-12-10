@@ -481,6 +481,17 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
   `drawCircle`, `drawOval`, `drawLine`, `drawCanvasPath` (a `CanvasPath`, built with `moveTo`,
   `lineTo`, `quadraticBezierTo`, `close`), `drawTextureRect`, `drawAtlas`, and `CanvasGradient`
   fills. `drawPath(ui.Path)` exists but reads the path back from its metrics; prefer `CanvasPath`.
+- `Text2D(layout, {color, anchorX, anchorY})` draws a `TextLayout` (from
+  `package:scene_text/scene_text.dart`) crisp at any zoom.
+- `Material2D` runs custom GLSL on any 2D draw (sprite, shape, path, text). It is a `.fmat` whose
+  `canvas { void Canvas(inout CanvasInputs canvas) { ... } }` block changes `canvas.color`, the
+  premultiplied color the engine worked out. Inputs: `color`, `texel`, `tint`, `uv` (0 to 1 across
+  the record), `texture_uv`, `region`, `texel_size`, `coverage` (read only, applied after),
+  `position`, `frag_coord`, `time`, and `CanvasSample(uv)`. Load with
+  `await loadFmatMaterial2D('shaders/x.fmat')`, set values through `material.parameters`, and
+  assign `sprite.material`, `text2D.material`, `drawList2DComponent.material` or, inside `onDraw`,
+  `list.material`. Parameters are per material, so two draws with different values take two
+  materials. It is not a 3D `Material`, and a `fragment` `.fmat` does not load as one.
 - `scene.pick2D(position, viewSize)` and `pick2DAll` (`ScenePick2D`) return `CanvasHit`s.
 - `DebugDraw2D.line`/`circle`/`box` draw for one frame over every layer.
 - `SceneCanvas` implements `dart:ui`'s `Canvas`: `begin(canvas, size)`, draw, `end()` runs
