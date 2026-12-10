@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/material/environment.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/render/irradiance_field.dart';
 import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
 import 'package:scene_world_3d/src/shaders.dart'
     show compiledOutLightingFeatures;
 import 'package:scene_world_3d/src/render/punctual_lights.dart'
@@ -1512,16 +1513,17 @@ int frameLightingShaderFeatureBits({
 /// The lighting feature bits one draw needs: the [frame]'s, plus box-corrected
 /// reflections when the draw's environment has a [parallaxBox].
 ///
-/// [shadingTierOverride] and [debugDisableLeanLighting] replace the answer
-/// with none or all of them, which picks the lean or the full variants.
+/// [lightingFeatureBitsOverride] replaces the answer, and
+/// [debugDisableLeanLighting] replaces it with all of them, which picks the
+/// full variants.
 @internal
 int lightingShaderFeatureBits({
   required int frame,
   required bool parallaxBox,
   Set<LightingFeature> compiledOut = const {},
 }) {
-  final override = shadingTierOverride;
-  if (override != null) return override ? 0 : leanLightingFeatureBits;
+  final override = lightingFeatureBitsOverride;
+  if (override != null) return override;
   if (debugDisableLeanLighting) return leanLightingFeatureBits;
   return parallaxBox &&
           !compiledOut.contains(LightingFeature.parallaxReflection)
@@ -1579,12 +1581,29 @@ void debugWarnCompiledOutLightingFeatures(
   }
 }
 
-/// Forces every eligible draw onto the lean (true) or full (false) lit entries
-/// regardless of the frame's features, or null to decide per frame. Set only
-/// around a warm-up frame whose image is discarded, to compile a tier's
-/// pipelines before the scene needs them.
+/// Forces every eligible draw onto the lit variant for these lighting
+/// feature bits (none of them is the lean one) regardless of the frame's
+/// features, or null to decide per frame. Set only around a warm-up frame
+/// whose image is discarded, to compile a variant's pipelines before the
+/// scene needs them.
 @internal
-bool? shadingTierOverride;
+int? lightingFeatureBitsOverride;
+
+/// The lighting feature combinations this build has lit variants for, as
+/// first-lane bits: the lean one, then the app's own when it built any
+/// (`shader_variants: exact`), otherwise the full one.
+@internal
+List<int> builtLightingFeatureBitSets() => lightingFeatureBitSetsOf(
+  loadedExactShaderVariants?.featureBitSets(leanLightingFeatureBits),
+);
+
+/// [builtLightingFeatureBitSets] for an app whose own variants hold the
+/// lighting feature combinations [exact], or null when it built none.
+@internal
+List<int> lightingFeatureBitSetsOf(Iterable<int>? exact) {
+  final own = {...?exact}..remove(0);
+  return [0, if (own.isEmpty) leanLightingFeatureBits else ...own];
+}
 
 /// What the primary directional light's shadow does this frame.
 @internal

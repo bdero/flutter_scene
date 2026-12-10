@@ -455,6 +455,8 @@ final Set<(gpu.Shader, gpu.Shader, int)> _rejectedPipelines = {};
 Duration? _buildBudget;
 final Stopwatch _buildClock = Stopwatch();
 int _deferredBuilds = 0;
+// The distinct pipelines the slice put off building.
+final Set<(gpu.Shader, gpu.Shader, int)> _deferredKeys = {};
 bool _builtThisSlice = false;
 // The last slice deferred before building anything (its other work used the
 // budget), so this one builds at least one pipeline.
@@ -470,6 +472,7 @@ T withPipelineBuildBudget<T>(Duration budget, T Function() body) {
     ..reset()
     ..start();
   _deferredBuilds = 0;
+  _deferredKeys.clear();
   _builtThisSlice = false;
   try {
     return body();
@@ -484,6 +487,11 @@ T withPipelineBuildBudget<T>(Duration budget, T Function() body) {
 /// because [withUnreadyPipelinesHeld] held their pipeline.
 @internal
 int get deferredPipelineBuilds => _deferredBuilds;
+
+/// The distinct pipelines the last [withPipelineBuildBudget] put off
+/// building for lack of budget.
+@internal
+int get deferredPipelineCount => _deferredKeys.length;
 
 // While set, a guarded draw whose pipeline is still compiling is skipped
 // rather than waiting on it, so a warm-up starts every compile before it
@@ -542,6 +550,7 @@ bool _deferBuild((gpu.Shader, gpu.Shader, int) key) {
   if (_buildClock.elapsed < budget) return false;
   if (_starved && !_builtThisSlice) return false;
   _deferredBuilds++;
+  _deferredKeys.add(key);
   return true;
 }
 

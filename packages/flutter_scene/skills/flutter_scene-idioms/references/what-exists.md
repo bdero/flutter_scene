@@ -492,7 +492,10 @@ Nothing 2D draws until its shaders load; `await Scene.preload(canvas: true)` loa
 `Scene()` (no args; calls `initializeStaticResources()`, needs a live Flutter GPU context). Methods:
 `add`, `addAll`, `addMesh`, `remove`, `removeAll`, `update(dt)` (optional), `render(camera, canvas,
 {viewport, pixelRatio})`, `renderViews(views, canvas, {region, pixelRatio})`, `warmUp(views,
-{includeOffscreen})`, `raycast(ray, {maxDistance, layerMask, where, includeInvisible})`,
+{includeOffscreen, sliceBudget, allShadingTiers, extraNodes, onProgress})` (compiles pipelines
+offscreen before the first frame; `onProgress` gets a `WarmUpProgress` with `prepared`, `total`,
+`fraction`, `done`), `prepare(node, {views, sliceBudget, allShadingTiers, onProgress})` (the same
+for a node not yet added, so spawning it later does not hitch), `raycast(ray, {maxDistance, layerMask, where, includeInvisible})`,
 `raycastAll(...)`, `addRenderPass`/`removeRenderPass`, `captureRenderGraph({viewIndex, request,
 timeout})`, `captureEnvironment({required position, faceResolution = 128, equirectWidth = 512,
 layerMask})` -> `EnvironmentMap` (one-shot static capture; use `ReflectionProbeComponent` for a
@@ -519,7 +522,8 @@ antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, List<Plan
 Widgets:
 - `SceneView(Scene scene, {Camera? camera, SceneCameraBuilder? cameraBuilder, SceneViewsBuilder?
   viewsBuilder, autoTick = true, pixelRatio, onTick, loading, loadingBuilder, errorBuilder,
-  revealMinDuration, warmUp = false, children})`. `errorBuilder(context, error, retry)` replaces the
+  revealMinDuration, warmUp = false, warmUpAllShadingTiers, warmUpExtraNodes, onWarmUpProgress,
+  children})`. `errorBuilder(context, error, retry)` replaces the
   loading widget when the engine's static resources fail to load; `retry()` loads them again. App-owned scene; does not write scene properties. `camera`,
   `cameraBuilder`, `viewsBuilder` are mutually exclusive.
 - `SceneView.declarative({environment, environmentIntensity = 1.0, exposure = 1.0, toneMapping =

@@ -4,6 +4,9 @@
 * A material whose definition lists clearcoat, sheen, diffuse transmission, iridescence, anisotropy or a specular map keeps one shader whatever those values are, so raising one from zero no longer builds a pipeline mid-frame.
 * `FmatFeature`, `FmatSource` and `FmatDefinition` are the types a material type declares its features and definitions with.
 * `UnlitMaterial` and `ShadowCatcherMaterial` take a `definition` as well, defaulting to their own `standard`.
+* `Scene.prepare(node)` compiles the pipelines a node needs before it is added, so spawning it does not stall a frame.
+* `Scene.warmUp` reports progress through `onProgress` (`WarmUpProgress`), and `SceneView` through `onWarmUpProgress`.
+* `Scene.warmUp(allShadingTiers: true)` in an app that builds its own shader variants compiles those in place of the full shader.
 * A `.fmat` lists `features:` and reads each as the bool `feature_<name>`. `FmatMaterial.load(definition)` loads a material with a definition's features on, and `FmatMaterial.definition` switches them.
 * `shader_variants: exact` under `hooks: user_defines: scene_world_3d:` builds, in profile and release, the lit shader variants that carry only the lighting features the app's code and the scene files it loads by a constant path can reach. They go in the app's `flutter_scene_generated/` beside the generic ones, which still draw anything the build did not foresee.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.

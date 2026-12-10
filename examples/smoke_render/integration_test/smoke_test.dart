@@ -58,6 +58,19 @@ final Set<String> _onlyScenes = _onlyScene.isEmpty
     ? const {}
     : _onlyScene.split(',').toSet();
 
+// Material feature sets only the warm-up progress probe draws.
+final _warmUpSheen = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {PhysicallyBasedFeature.sheen},
+);
+final _warmUpCoat = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.clearcoat,
+    PhysicallyBasedFeature.iridescence,
+  },
+);
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final captures = <String, String>{};
@@ -3574,6 +3587,109 @@ void main() {
     // edges, so the ramp shows as many more partial pixels.
     expect(soft, greaterThan(hard * 1.3));
     expect(softHalf.abs(), lessThan(1.5));
+  });
+
+  // A sliced warm-up reports its progress between slices and ends on a done
+  // report with everything it found prepared. Runs alone with
+  // SMOKE_ONLY=warm_up_progress, where the pipeline cache starts empty.
+  testWidgets('a sliced warm-up reports its progress', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('warm_up_progress')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    final scene = Scene()
+      ..directionalLight = DirectionalLight(
+        direction: vm.Vector3(-0.4, -1.0, -0.6),
+        castsShadow: true,
+      );
+    scene
+      ..add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3.all(1)),
+            PhysicallyBasedMaterial(),
+          ),
+        ),
+      )
+      ..add(
+        Node(
+          mesh: Mesh(CuboidGeometry(vm.Vector3.all(0.5)), UnlitMaterial()),
+          localTransform: vm.Matrix4.translationValues(1.5, 0, 0),
+        ),
+      )
+      // Feature sets no other test draws, so their pipelines are new here
+      // whatever ran before.
+      ..add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3.all(0.5)),
+            PhysicallyBasedMaterial(definition: _warmUpSheen),
+          ),
+          localTransform: vm.Matrix4.translationValues(-1.5, 0, 0),
+        ),
+      )
+      ..add(
+        Node(
+          mesh: Mesh(
+            CuboidGeometry(vm.Vector3.all(0.5)),
+            PhysicallyBasedMaterial(definition: _warmUpCoat),
+          ),
+          localTransform: vm.Matrix4.translationValues(0, 1.5, 0),
+        ),
+      );
+    final views = [
+      RenderView(
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0, 2, 5),
+          target: vm.Vector3.zero(),
+        ),
+      ),
+    ];
+    final events = <WarmUpProgress>[];
+    await scene.warmUp(
+      views,
+      sliceBudget: const Duration(milliseconds: 1),
+      allShadingTiers: true,
+      onProgress: events.add,
+    );
+    // ignore: avoid_print
+    print('SMOKE warm_up_progress: ${events.join(' ')}');
+    expect(events, isNotEmpty);
+    expect(events.last.done, isTrue);
+    expect(events.last.prepared, events.last.total);
+    expect(events.last.fraction, 1.0);
+    for (final event in events) {
+      expect(event.prepared, lessThanOrEqualTo(event.total));
+    }
+    expect(events.where((event) => event.done), hasLength(1));
+    // At least the two materials' own pipelines. The extended shader they
+    // draw with has one lighting variant.
+    expect(events.last.total, greaterThanOrEqualTo(2));
+    expect(
+      events.any((event) => !event.done && event.prepared < event.total),
+      isTrue,
+      reason: 'no report came before the pipelines were ready',
+    );
+
+    // Everything is built, so a second warm-up finds nothing to do.
+    final again = <WarmUpProgress>[];
+    await scene.warmUp(
+      views,
+      sliceBudget: const Duration(milliseconds: 1),
+      allShadingTiers: true,
+      onProgress: again.add,
+    );
+    // ignore: avoid_print
+    print('SMOKE warm_up_progress again: ${again.join(' ')}');
+    expect(again.last.done, isTrue);
+    expect(again.last.total, 0);
+    scene.dispose();
   });
 
   // Debug drawing in the 2D world shows over the scene through the current

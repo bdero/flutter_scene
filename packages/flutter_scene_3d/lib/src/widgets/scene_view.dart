@@ -28,6 +28,7 @@ import 'package:flutter_scene_3d/src/components/widget_component.dart';
 import 'package:flutter/gestures.dart';
 import 'package:scene_world_3d/src/resource_group.dart';
 import 'package:scene_world_3d/src/scene.dart';
+import 'package:scene_world_3d/src/warm_up_progress.dart';
 import 'package:flutter_scene_3d/src/scene_pointer.dart';
 import 'package:flutter_scene_3d/src/widgets/scene_view_dom_canvas.dart';
 import 'package:flutter_scene_3d/src/widgets/scene_view_pacing.dart';
@@ -223,6 +224,7 @@ class SceneView extends StatefulWidget {
     this.warmUp = false,
     this.warmUpAllShadingTiers = false,
     this.warmUpExtraNodes = const [],
+    this.onWarmUpProgress,
     this.debugWidgetInput = false,
     this.webPresentation = ScenePresentation.flutterCanvas,
     this.children = const [],
@@ -277,6 +279,7 @@ class SceneView extends StatefulWidget {
     this.warmUp = false,
     this.warmUpAllShadingTiers = false,
     this.warmUpExtraNodes = const [],
+    this.onWarmUpProgress,
     this.debugWidgetInput = false,
     this.webPresentation = ScenePresentation.flutterCanvas,
     this.children = const [],
@@ -441,16 +444,20 @@ class SceneView extends StatefulWidget {
   /// scene before warm-up runs (loads tracked by [loading] are awaited first).
   final bool warmUp;
 
-  /// With [warmUp], also compile the lit shader tier the scene is not using
-  /// yet (see [Scene.warmUp]'s `allShadingTiers`), so turning ambient
-  /// occlusion or another tier-switching feature on or off later does not
-  /// stall a frame. Lengthens warm-up.
+  /// With [warmUp], also compile the lit shader variants the scene is not
+  /// using yet (see [Scene.warmUp]'s `allShadingTiers`), so turning ambient
+  /// occlusion or another feature that switches variants on or off later
+  /// does not stall a frame. Lengthens warm-up.
   final bool warmUpAllShadingTiers;
 
   /// With [warmUp], nodes the scene does not hold yet whose pipelines to
   /// compile too (see [Scene.warmUp]'s `extraNodes`), such as content the app
   /// adds after the reveal.
   final List<Node> warmUpExtraNodes;
+
+  /// With [warmUp], called with how far the warm-up has got, for a loading
+  /// screen that shows it (see [Scene.warmUp]'s `onProgress`).
+  final void Function(WarmUpProgress progress)? onWarmUpProgress;
 
   /// Resolves the camera for a single-view frame.
   ///
@@ -884,6 +891,7 @@ class _SceneViewState extends State<SceneView>
         sliceBudget: const Duration(milliseconds: 50),
         allShadingTiers: widget.warmUpAllShadingTiers,
         extraNodes: widget.warmUpExtraNodes,
+        onProgress: widget.onWarmUpProgress,
       );
       if (!mounted || generation != _revealGeneration) return;
     }

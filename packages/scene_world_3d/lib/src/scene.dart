@@ -114,6 +114,7 @@ import 'scene_encoder.dart'
         awaitPipelinesReady,
         beginDrawFailureFrame,
         deferredPipelineBuilds,
+        deferredPipelineCount,
         pipelineCacheSize,
         withPipelineBuildBudget,
         withUnreadyPipelinesHeld;
@@ -145,6 +146,7 @@ import 'render/svgf_pass.dart';
 import 'render/resolve_pass.dart';
 import 'render_texture.dart';
 import 'render_view.dart';
+import 'warm_up_progress.dart';
 import 'screen_distortion.dart';
 import 'shaders.dart';
 import 'sky_environment.dart';
@@ -2779,14 +2781,21 @@ base class Scene implements SceneGraph {
   /// Lit materials draw with a lean shader while the scene uses none of the
   /// features it leaves out (ambient occlusion, rect area lights, the
   /// irradiance field, environment cross-fades, parallax reflection boxes, and
-  /// point-light shadows), and with the full shader otherwise. Set
-  /// [allShadingTiers] to compile both now, so turning one of those features
-  /// on or off later does not stall a frame on its first draw. It roughly
-  /// doubles the lit pipelines warm-up compiles.
+  /// point-light shadows), and otherwise with one that has them. Set
+  /// [allShadingTiers] to compile every one the build has now, so turning one
+  /// of those features on or off later does not stall a frame on its first
+  /// draw. That is the lean shader and the full one, or, in an app that
+  /// builds its own shader variants (`shader_variants: exact`), the lean one
+  /// and each of the app's. It roughly doubles the lit pipelines warm-up
+  /// compiles.
+  ///
+  /// [onProgress] is called with how far the warm-up has got, and last with
+  /// [WarmUpProgress.done]. See [WarmUpProgress] for when it reports.
   ///
   /// [extraNodes] draw in the warm-up frames as if the scene held them, so
   /// content added later (a spawned prefab, an editor's new primitive)
-  /// compiles now. Each frame attaches them in front of the first view's
+  /// compiles now. [prepare] does this for one node while the scene is
+  /// already showing. Each frame attaches them in front of the first view's
   /// camera and detaches them before it ends, so they never show in a visible
   /// frame. Pass nodes no scene holds.
   /// {@category Assets and loading}
@@ -2796,12 +2805,31 @@ base class Scene implements SceneGraph {
     Duration? sliceBudget,
     bool allShadingTiers = false,
     List<Node> extraNodes = const [],
+    void Function(WarmUpProgress progress)? onProgress,
   }) async {
     _checkNotDisposed('warmUp');
     await initializeStaticResources();
     if (views.isEmpty || _disposed) {
+      onProgress?.call(const WarmUpProgress(prepared: 0, total: 0, done: true));
       return;
     }
+    final cacheSizeAtStart = pipelineCacheSize;
+    var total = 0;
+    void report({int compiling = 0, int waiting = 0, bool done = false}) {
+      if (onProgress == null) return;
+      final built = pipelineCacheSize - cacheSizeAtStart;
+      // A finished warm-up has everything it found. Until then the total
+      // never shrinks, though it can grow.
+      total = done ? built : math.max(total, built + waiting);
+      onProgress(
+        WarmUpProgress(
+          prepared: math.max(0, built - compiling),
+          total: total,
+          done: done,
+        ),
+      );
+    }
+
     // A frame held for on-demand shaders compiles nothing.
     await deferredResourcesSettled(views);
     // On GLES the engine compiles a pipeline on the raster thread and blocks
@@ -2835,12 +2863,13 @@ base class Scene implements SceneGraph {
             )..addAll(extraNodes));
       if (holder != null) add(holder);
       try {
-        // With allShadingTiers, the frame encodes once under each lit tier
-        // (one of them is the frame's own), so a later feature toggle that
-        // switches tiers finds its pipelines built.
-        for (final tier
-            in allShadingTiers ? const [true, false] : const [null]) {
-          shadingTierOverride = tier;
+        // With allShadingTiers, the frame encodes once under each lighting
+        // feature combination the build has a lit variant for (one of them
+        // is usually the frame's own), so a later feature toggle that
+        // switches variants finds its pipelines built.
+        for (final int? bits
+            in allShadingTiers ? builtLightingFeatureBitSets() : const [null]) {
+          lightingFeatureBitsOverride = bits;
           // A zero step, so warm-up frames never move the scene's clock
           // before the first real frame (render then skips its wall-clock
           // tick).
@@ -2860,7 +2889,7 @@ base class Scene implements SceneGraph {
           remove(holder);
           extraNodes.forEach(holder.remove);
         }
-        shadingTierOverride = null;
+        lightingFeatureBitsOverride = null;
         maxGpuFramesInFlight = framesInFlight;
         _warmUpIncludeOffscreen = false;
         _inWarmUp = false;
@@ -2878,6 +2907,7 @@ base class Scene implements SceneGraph {
           final paced = _pacedFrameCount;
           final held = withUnreadyPipelinesHeld(encode);
           if (held.isEmpty && _pacedFrameCount == paced) return;
+          report(compiling: held.length);
           await awaitPipelinesReady(held);
         }
         return;
@@ -2895,10 +2925,12 @@ base class Scene implements SceneGraph {
           () => withPipelineBuildBudget(sliceBudget, encode),
         );
         if (_pacedFrameCount == paced && deferredPipelineBuilds == 0) return;
+        report(compiling: held.length, waiting: deferredPipelineCount);
         if (held.isNotEmpty) await awaitPipelinesReady(held);
         await Future<void>.delayed(const Duration(milliseconds: 16));
       }
     } finally {
+      report(done: true);
       warmUpSurface.dispose();
       _warmUpTaaState?.dispose();
       _warmUpTaaState = null;
@@ -2909,6 +2941,51 @@ base class Scene implements SceneGraph {
     }
   }
 
+  /// Compiles the pipelines and uploads the resources [node] needs before it
+  /// joins the scene, so adding it later does not stall a frame.
+  ///
+  /// [node] is content no scene holds yet, a spawned prefab or a level
+  /// chunk. It draws in offscreen warm-up frames only and is detached again
+  /// before this returns, so it never shows. This is [warmUp] with the node
+  /// as its extra content: it warms the scene as it is now together with
+  /// [node], through [views] or else the views the scene last rendered.
+  /// Throws a [StateError] when there are neither, since the views decide
+  /// which pipelines compile.
+  ///
+  /// Compiles in slices of [sliceBudget] so the frames in between keep
+  /// drawing. [allShadingTiers] and [onProgress] are [warmUp]'s.
+  /// {@category Assets and loading}
+  Future<void> prepare(
+    Node node, {
+    List<RenderView>? views,
+    Duration sliceBudget = const Duration(milliseconds: 8),
+    bool allShadingTiers = false,
+    void Function(WarmUpProgress progress)? onProgress,
+  }) {
+    _checkNotDisposed('prepare');
+    if (node.parent != null) {
+      throw StateError(
+        'Scene.prepare takes a node that is not in a scene yet. Prepare it '
+        'before adding it.',
+      );
+    }
+    final warmUpViews = views ?? _lastRenderedViews;
+    if (warmUpViews == null || warmUpViews.isEmpty) {
+      throw StateError(
+        'Scene.prepare needs the views the node will be drawn through, and '
+        'this scene has not rendered yet. Pass views.',
+      );
+    }
+    return warmUp(
+      warmUpViews,
+      sliceBudget: sliceBudget,
+      allShadingTiers: allShadingTiers,
+      extraNodes: [node],
+      onProgress: onProgress,
+    );
+  }
+
+  List<RenderView>? _lastRenderedViews;
   bool _warmUpIncludeOffscreen = false;
   bool _inWarmUp = false;
   TaaHistoryState? _warmUpTaaState;
@@ -3017,6 +3094,8 @@ base class Scene implements SceneGraph {
   }) {
     final views = <RenderView>[for (final group in groups) ...group.views];
     renderScene.recordRenderedViews(views);
+    // Warm-up frames render the views they are given, not the scene's own.
+    if (!_inWarmUp && views.isNotEmpty) _lastRenderedViews = views;
     if (!isReadyToRender) {
       debugPrint('Flutter Scene is not ready to render. Skipping frame.');
       debugPrint(
