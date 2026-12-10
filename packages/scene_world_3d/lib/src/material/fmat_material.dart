@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'dart:typed_data';
 import 'package:meta/meta.dart' show RecordUse;
+import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
@@ -29,6 +30,8 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show radianceCubeEntryName, sidecarSamplesEnvironment;
 import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/fmat/material_registry.dart'
+    show FmatMaterialFactory, loadFmatMaterialOf;
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
 /// metadata (produced at build time by `buildMaterials`).
@@ -62,15 +65,36 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   /// );
   /// final body = PhysicallyBasedMaterial(definition: carBody)..clearcoat = 0.3;
   /// ```
-  // TODO(shader-variants-link-hook): read these calls in a link hook and
-  // build the shaders each definition needs.
-  // TODO(fmat-features): let a .fmat declare features, and construct a
-  // material from a definition of them.
   @RecordUse()
   static FmatDefinition<F> define<F extends FmatFeature>(
     FmatSource<F> source, {
     Set<F> features = const {},
   }) => FmatDefinition<F>.unrecorded(source, features);
+
+  /// Loads a material that draws with [definition], from the `.fmat` its
+  /// source names.
+  ///
+  /// ```dart
+  /// extension type const GlowFeature._(String name) implements FmatFeature {
+  ///   static const rim = GlowFeature._('rim');
+  /// }
+  /// const glowSource = FmatSource<GlowFeature>('shaders/glow.fmat');
+  /// final glow = FmatMaterial.define(
+  ///   glowSource,
+  ///   features: const {GlowFeature.rim},
+  /// );
+  ///
+  /// final material = await FmatMaterial.load(glow);
+  /// ```
+  ///
+  /// [factory] constructs a typed subclass, as for `loadFmatMaterial`.
+  // TODO(fmat-features): a constructor that takes a definition and loads in
+  // the background, as the built-in materials do.
+  static Future<FmatMaterial> load<F extends FmatFeature>(
+    FmatDefinition<F> definition, {
+    AssetSource? bundle,
+    FmatMaterialFactory? factory,
+  }) => loadFmatMaterialOf(definition, bundle: bundle, factory: factory);
 
   @override
   bool get participatesInDebugViews => true;
@@ -101,6 +125,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
        ),
        _sceneColorReach = _parseSceneColorReach(metadata['scene_color_reach']),
        _vertexShaders = vertexShaders,
+       _features = _parseFeatures(metadata['features']),
        parameters = MaterialParameters.fromMetadata(fragmentShader, metadata) {
     setFragmentShader(fragmentShader);
     setRadianceCubeFragmentShader(radianceCubeFragmentShader);
@@ -602,6 +627,50 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   /// The material's parameters, set by name. See [MaterialParameters].
   final MaterialParameters parameters;
 
+  /// The features this material's `.fmat` declares, in declared order.
+  List<String> get features => _features;
+  List<String> _features;
+
+  /// The definition this material draws with, or null for the one with none
+  /// of its `.fmat`'s features.
+  ///
+  /// Throws an [ArgumentError] when the definition names a feature the
+  /// `.fmat` does not declare.
+  // TODO(shader-variants-fmat-exact): draw with a variant built for the
+  // definition when the app ships one. Every definition draws with the one
+  // shader today, which reads each feature from a parameter.
+  FmatDefinition<FmatFeature>? get definition => _definition;
+  FmatDefinition<FmatFeature>? _definition;
+  set definition(FmatDefinition<FmatFeature>? value) {
+    if (value != null) {
+      for (final feature in value.features) {
+        if (_features.contains(feature.name)) continue;
+        throw ArgumentError(
+          '$value names the feature "${feature.name}", which the material '
+          'does not declare'
+          '${_features.isEmpty ? '' : ' (it declares ${_features.join(', ')})'}'
+          '. Add it to `features:` in the .fmat.',
+        );
+      }
+    }
+    _definition = value;
+    _applyFeatures();
+  }
+
+  void _applyFeatures() {
+    final on = {
+      for (final feature in _definition?.features ?? const <FmatFeature>{})
+        feature.name,
+    };
+    for (final feature in _features) {
+      parameters.setFeature(feature, on.contains(feature));
+    }
+  }
+
+  static List<String> _parseFeatures(Object? raw) => [
+    if (raw is List) ...raw.whereType<String>(),
+  ];
+
   bool _depthMasked = false;
   bool _depthMaskHashed = false;
   TextureSource? _depthMaskTexture;
@@ -764,6 +833,10 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     markMaterialSceneInputsChanged();
     setFragmentShader(fragmentShader);
     parameters.updateFromMetadata(fragmentShader, metadata);
+    // The rebuilt block holds the features' defaults again. A feature the
+    // edit removed is dropped from what the definition switches on.
+    _features = _parseFeatures(metadata['features']);
+    _applyFeatures();
   }
 
   /// Per-material image-based-lighting environment, overriding the scene-wide

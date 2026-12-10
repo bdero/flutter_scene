@@ -1,0 +1,34 @@
+// Corpus entry for material features: each is read as a bool in the fragment
+// and vertex stages, from a hidden parameter in the shader every definition
+// shares, and one of them gates a sampler.
+material {
+  name: "CorpusFeatures",
+  shading_model: lit,
+  features: [rim, pulse],
+  parameters: [
+    { name: "tint", type: vec4, default: [1.0, 0.5, 0.25, 1.0] },
+    { name: "detail", type: sampler2D, hint: default_white },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    if (feature_pulse) {
+      vertex.world_position.y += 0.1;
+    }
+  }
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec4 color = material_params.tint;
+    if (feature_rim) {
+      color.rgb *= texture(detail, GetUV0()).rgb;
+    }
+    if (feature_pulse) {
+      color.rgb *= 0.5;
+    }
+    material.base_color = color;
+    material.roughness = 0.6;
+  }
+}

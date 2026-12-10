@@ -586,6 +586,7 @@ FmatDocument _build(
     'depth_normal_surface',
     'vertex_displaces_position',
     'text',
+    'features',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -831,7 +832,17 @@ FmatDocument _build(
     renderOrder = renderOrderValue.toDouble();
   }
 
-  final parameters = _buildParameters(tree['parameters'], fileName);
+  final features = _buildFeatures(tree['features'], fileName);
+  final parameters = [
+    ..._buildParameters(tree['parameters'], fileName),
+    // Last, so adding a feature never moves a declared parameter.
+    for (final feature in features)
+      FmatParameter(
+        type: FmatType.float_,
+        name: featureParameterName(feature),
+        defaultValue: 0.0,
+      ),
+  ];
   final varyings = _buildVaryings(tree['varyings'], parameters, fileName);
   final attributes = _buildAttributes(
     tree['attributes'],
@@ -1110,7 +1121,39 @@ FmatDocument _build(
     depthNormalSurface: depthNormalSurface,
     vertexDisplacesPosition: vertexDisplacesPosition,
     text: text,
+    features: features,
   );
+}
+
+List<String> _buildFeatures(Object? raw, String? fileName) {
+  if (raw == null) return const [];
+  if (raw is! List) {
+    throw FmatException('`features` must be a list.', fileName: fileName);
+  }
+  final features = <String>[];
+  for (final entry in raw) {
+    if (entry is! _Ident) {
+      throw FmatException(
+        'Each feature must be a name, as in `features: [rim, pulse]`.',
+        fileName: fileName,
+      );
+    }
+    if (features.contains(entry.name)) {
+      throw FmatException(
+        'Feature `${entry.name}` is listed twice.',
+        fileName: fileName,
+        line: entry.line,
+      );
+    }
+    features.add(entry.name);
+  }
+  if (features.length > kMaxMaterialFeatures) {
+    throw FmatException(
+      'A material declares at most $kMaxMaterialFeatures features.',
+      fileName: fileName,
+    );
+  }
+  return features;
 }
 
 /// Vertex inputs the engine's instance-rate slot already carries, so a
@@ -1467,6 +1510,13 @@ List<FmatParameter> _buildParameters(Object? raw, String? fileName) {
       ),
     };
     _validateParamName(pname, fileName);
+    if (pname.startsWith(kFeatureParameterPrefix)) {
+      throw FmatException(
+        'Parameter names starting with `$kFeatureParameterPrefix` are '
+        'reserved for the material\'s features.',
+        fileName: fileName,
+      );
+    }
     if (!seen.add(pname)) {
       throw FmatException(
         'Duplicate parameter name `$pname`.',

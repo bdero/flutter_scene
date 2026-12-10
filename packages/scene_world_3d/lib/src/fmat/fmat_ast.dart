@@ -339,6 +339,21 @@ String _pascalCase(String name) => name
     .join();
 
 /// A fully parsed and validated `.fmat` material.
+/// The most features one material declares, which bounds the hidden
+/// parameters they add to its uniform block.
+const int kMaxMaterialFeatures = 16;
+
+/// The reserved name prefix of the hidden parameter behind each feature.
+const String kFeatureParameterPrefix = 'fmat_feature_';
+
+/// The hidden `float` parameter that carries [feature], 1 when the material's
+/// definition has it.
+String featureParameterName(String feature) =>
+    '$kFeatureParameterPrefix$feature';
+
+/// The symbol a material's shader reads [feature] through, a `bool`.
+String featureSymbol(String feature) => 'feature_$feature';
+
 class FmatDocument {
   FmatDocument({
     required this.name,
@@ -371,7 +386,14 @@ class FmatDocument {
     this.vertexDisplacesPosition = true,
     this.blendEquation,
     this.text = false,
+    this.features = const [],
   });
+
+  /// The features a definition of this material can be built with, in
+  /// declared order. Each adds a hidden parameter named by
+  /// [featureParameterName] to [parameters], and the shader reads it as
+  /// [featureSymbol].
+  final List<String> features;
 
   final String name;
 
