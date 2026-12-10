@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:scene_core/src/base/assets.dart';
+import 'package:scene_core/src/base/host.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/memory_pressure.dart';
 import 'package:scene_world_3d/src/render/render_graph.dart';
@@ -84,6 +86,27 @@ void main() {
       expect(isListeningForMemoryPressure, isTrue);
     });
 
+    test('a host that cannot register yet is asked again', () {
+      final previousHost = sceneHost;
+      final wasListening = isListeningForMemoryPressure;
+      addTearDown(() {
+        installSceneHost(previousHost);
+        isListeningForMemoryPressure = wasListening;
+      });
+      final host = _LateHost();
+      installSceneHost(host);
+      isListeningForMemoryPressure = false;
+
+      listenForMemoryPressure();
+      expect(isListeningForMemoryPressure, isFalse);
+
+      host.ready = true;
+      listenForMemoryPressure();
+      listenForMemoryPressure();
+      expect(isListeningForMemoryPressure, isTrue);
+      expect(host.registrations, 1);
+    });
+
     test('the platform notification reaches the observer', () async {
       listenForMemoryPressure();
       // With no textures allocated there is nothing to release; what is under
@@ -91,6 +114,29 @@ void main() {
       await expectLater(_sendMemoryPressure(), completes);
     });
   });
+}
+
+/// Refuses the listener until [ready], like a Flutter host before its binding.
+class _LateHost extends SceneHost {
+  bool ready = false;
+  int registrations = 0;
+
+  @override
+  AssetSource get assets => throw UnimplementedError();
+
+  @override
+  Future<Object> decodeImage(
+    Uint8List encoded, {
+    int? maxWidth,
+    int? maxSize,
+  }) => throw UnimplementedError();
+
+  @override
+  bool addMemoryPressureListener(void Function() listener) {
+    if (!ready) return false;
+    registrations++;
+    return true;
+  }
 }
 
 class _NullObserver implements RenderGraphObserver {

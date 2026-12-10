@@ -69,11 +69,18 @@ final class FlutterSceneHost extends SceneHost {
   void afterFrame(VoidCallback callback) =>
       SchedulerBinding.instance.addPostFrameCallback((_) => callback());
 
-  // Asset loading already went through the root bundle by the time the
-  // engine asks, so a widgets binding exists.
   @override
-  void addMemoryPressureListener(VoidCallback listener) =>
-      WidgetsBinding.instance.addObserver(_MemoryPressureObserver(listener));
+  bool addMemoryPressureListener(VoidCallback listener) {
+    // A Scene can be built before runApp, when there is no binding yet.
+    final WidgetsBinding binding;
+    try {
+      binding = WidgetsBinding.instance;
+    } catch (_) {
+      return false;
+    }
+    binding.addObserver(_MemoryPressureObserver(listener));
+    return true;
+  }
 
   @override
   Duration? get paintingFrameTimeStamp {

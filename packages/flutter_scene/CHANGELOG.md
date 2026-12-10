@@ -174,6 +174,7 @@
 * `Scene.probeDepthConflicts` creates its transient depth buffer without shader read usage, which Vulkan forbids on a transient attachment.
 * `lighting_features` also compiles out `spot_shadows`, `pcss_shadows`, `variance_shadows`, and `shadow_transmission`, and a light asking for a compiled-out filter draws with `rotatedPoisson`.
 * On Android, static initialization, warm-up, and environment prefiltering wait until the GPU can take work, so a scene built before the first frame or with the screen off no longer hangs on OpenGL ES.
+* A `Scene` built before the Flutter binding exists no longer throws, and releases render targets on memory pressure once the binding is up, where it turned that off for the isolate.
 
 ## 0.24.6
 

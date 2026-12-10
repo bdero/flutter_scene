@@ -51,7 +51,10 @@ abstract class SceneHost {
 
   /// Calls [listener] whenever the platform reports it is short of memory.
   /// A host with no such signal never calls it.
-  void addMemoryPressureListener(void Function() listener) {}
+  ///
+  /// Returns false when the host cannot register yet, such as before its
+  /// platform binding exists, and the engine asks again later.
+  bool addMemoryPressureListener(void Function() listener) => true;
 }
 
 SceneHost? _host;
