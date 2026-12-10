@@ -346,6 +346,24 @@ String _pascalCase(String name) => name
     .map((part) => part[0].toUpperCase() + part.substring(1))
     .join();
 
+/// What a `canvas` material can be built to draw beside sprites, images and
+/// tiles, each adding the engine's shaders for it to the material's entries.
+enum FmatCanvasDraw {
+  /// Analytic shapes, lines and filled paths.
+  shapes('shapes'),
+
+  /// Text, from glyph curves or a coverage atlas.
+  text('text'),
+
+  /// Color glyphs, such as emoji.
+  colorGlyphs('color_glyphs');
+
+  const FmatCanvasDraw(this.token);
+
+  /// The name in a `.fmat`'s `draws:` list.
+  final String token;
+}
+
 /// A fully parsed and validated `.fmat` material.
 /// The most features one material declares, which bounds the hidden
 /// parameters they add to its uniform block.
@@ -395,7 +413,19 @@ class FmatDocument {
     this.blendEquation,
     this.text = false,
     this.features = const [],
+    this.canvasDraws = const {},
+    this.canvasWorldPasses = false,
   });
+
+  /// What a `canvas` material is built to draw beside sprites, images and
+  /// tiles, from its `draws:` list. A draw of anything else draws without
+  /// the material.
+  final Set<FmatCanvasDraw> canvasDraws;
+
+  /// Whether a `canvas` material also has depth, shadow and motion vector
+  /// entries for its shapes and text on a cut out layer in the 3D world,
+  /// from `world_passes:`. Sprites always have them.
+  final bool canvasWorldPasses;
 
   /// The features a definition of this material can be built with, in
   /// declared order. Each adds a hidden parameter named by

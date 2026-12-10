@@ -1373,6 +1373,11 @@ Future<void> _loadCanvasMaterials() async {
     ..parameters.setVec4('band_color', vm.Vector4(0.3, 1.0, 0.5, 1.0));
 }
 
+/// A 2D material whose `.fmat` is built for quads alone, which paints what
+/// it draws magenta.
+Future<Material2D> loadSpritesOnlyCanvasMaterial() =>
+    loadFmatMaterial2D('assets/canvas_sprites_only.fmat');
+
 /// What [buildCanvasMaterialProbe] draws, one for each family of 2D draw
 /// record a material has shaders for.
 enum CanvasProbeContent {

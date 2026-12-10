@@ -15,6 +15,7 @@ export 'package:scene3d/src/fmat/fmat_emitter.dart'
         CanvasMaterialOutput,
         canvasMaterialBoundResources,
         canvasMaterialEntryName,
+        canvasMaterialOutputs,
         emitCanvasGlsl,
         emitFragmentGlsl,
         emitVertexGlsl,

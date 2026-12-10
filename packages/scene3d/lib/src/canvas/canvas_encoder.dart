@@ -355,6 +355,16 @@ final class CanvasEncoder {
         'Vertex']!;
   }
 
+  // The material [run] draws [output] with, null when it has none or its
+  // `.fmat` was not built for that, which draws as a run with none does.
+  static Material2D? _runMaterial(CanvasRun run, CanvasMaterialOutput output) {
+    final material = run.material;
+    if (material?.shaderFor(output, _materialKind(run.kind)) == null) {
+      return null;
+    }
+    return material;
+  }
+
   // The entries of a material that draw records of [kind].
   static CanvasMaterialKind _materialKind(CanvasRecordKind kind) =>
       switch (kind) {
@@ -586,7 +596,7 @@ final class CanvasEncoder {
         // Bindings outlive draws, and one pipeline must not receive another's
         // (binding a slot a shader lacks crashes Metal).
         if (boundKind != null) pass.clearBindings();
-        final material = run.material;
+        final material = _runMaterial(run, materialOutput);
         fragment = _bindKind(
           pass,
           run.kind,
@@ -607,7 +617,7 @@ final class CanvasEncoder {
           _bindMaterial(pass, material, fragment, uniforms);
         }
         boundKind = run.kind;
-        boundMaterial = material;
+        boundMaterial = run.material;
         boundTexture = null;
         boundFilter = null;
       }
@@ -828,7 +838,7 @@ final class CanvasEncoder {
     }
     if (material != null) {
       vertexShader = _materialVertexShader(kind);
-      fragmentShader = material.shaderFor(materialOutput, _materialKind(kind));
+      fragmentShader = material.shaderFor(materialOutput, _materialKind(kind))!;
     }
     pass.bindPipeline(
       resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
@@ -992,7 +1002,7 @@ final class CanvasEncoder {
       if (run.count == 0) continue;
       if (run.kind != boundKind || !identical(run.material, boundMaterial)) {
         if (boundKind != null) pass.clearBindings();
-        final material = run.material;
+        final material = _runMaterial(run, CanvasMaterialOutput.velocity);
         var (vertex, layout, block) = switch (run.kind) {
           CanvasRecordKind.quad || CanvasRecordKind.textAtlas => (
             _velocityVertexShader,
@@ -1018,7 +1028,7 @@ final class CanvasEncoder {
           fragment = material.shaderFor(
             CanvasMaterialOutput.velocity,
             _materialKind(run.kind),
-          );
+          )!;
         }
         pass.bindPipeline(
           resolvePipeline(vertex, fragment, vertexLayout: layout),
@@ -1052,7 +1062,7 @@ final class CanvasEncoder {
           _bindMaterial(pass, material, fragment, uniforms);
         }
         boundKind = run.kind;
-        boundMaterial = material;
+        boundMaterial = run.material;
         boundTexture = null;
         boundFilter = null;
       }

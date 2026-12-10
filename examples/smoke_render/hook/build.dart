@@ -22,6 +22,7 @@ void main(List<String> args) {
         'assets/lit_cutout.fmat',
         'assets/text_material.fmat',
         'assets/canvas_bands.fmat',
+        'assets/canvas_sprites_only.fmat',
         'assets/feature_glow.fmat',
       ],
       assetMode: dataAssetsLane

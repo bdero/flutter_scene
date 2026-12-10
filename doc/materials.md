@@ -1105,11 +1105,12 @@ You can call `buildMaterials` alongside `buildScenes` and
 
 # 2D materials: the `canvas` block
 
-A `.fmat` with a `canvas` block in place of `fragment` is a material for 2D draws, loaded as a `Material2D` with `loadFmatMaterial2D` and set on a `Sprite2D`, a `Text2D`, a `DrawList2DComponent`, or as a `DrawList2D`'s `material`. One material draws every kind of 2D draw, sprites and images, shapes, paths and text.
+A `.fmat` with a `canvas` block in place of `fragment` is a material for 2D draws, loaded as a `Material2D` with `loadFmatMaterial2D` and set on a `Sprite2D`, a `Text2D`, a `DrawList2DComponent`, or as a `DrawList2D`'s `material`. One `Canvas()` draws sprites, images and tiles, plus the shapes, paths and text the material lists in `draws:`.
 
 ```glsl
 material {
   name: "Outline",
+  draws: [text],
   parameters: [ { type: vec4, name: outline_color, default: [0.0, 0.0, 0.0, 1.0] } ],
 }
 
@@ -1135,11 +1136,13 @@ canvas {
 | `time` | The scene's time in seconds. |
 | `CanvasSample(vec2 uv)` | The draw's texture at a `uv` in the same 0 to 1 space, clamped to the part of the texture the draw shows. White for a draw with no texture. |
 
-- The `material` block takes `name`, `blending`, `blend_equation`, `parameters` and `features`. `blending: additive`, `multiply`, `screen` or `subtract` sets how its draws blend, and anything else leaves each draw its own blend mode.
+- The `material` block takes `name`, `draws`, `world_passes`, `blending`, `blend_equation`, `parameters` and `features`. `blending: additive`, `multiply`, `screen` or `subtract` sets how its draws blend, and anything else leaves each draw its own blend mode.
+- Every material draws sprites, images and tiles, about 35 KB of GLSL in a web build. `draws:` lists what else it is built for, any of `shapes` (lines and paths too), `text` and `color_glyphs` (emoji). Each adds the engine's shader for that draw, about 45 KB for shapes, 40 KB for text and 100 KB for color glyphs. A draw the material was not built for draws without it, and a debug build says so once.
+- `world_passes: true` also builds the depth, shadow and motion shaders those draws use on a cut out layer in the 3D world, which makes each four times the size. Without it those passes use the engine's shaders, which is right unless `Canvas()` changes alpha. Sprites always have them.
 - Up to 4 samplers. Parameters, features and definitions work as for a surface material, through `Material2D.define` and `Material2D.load`.
 - `uv` runs across each record the engine draws, not the whole item. A sliced or tiled sprite is several quads, text is a quad per glyph, and a filled path's triangles all read the middle (0.5, 0.5). Use `position` for an effect that spans one of those.
 - Because `coverage` is applied after `Canvas()` returns, a material cannot draw outside a shape's or a glyph's outline.
-- The engine writes the color for the screen, for a scene-referred layer, for a cut out layer, and that layer's depth, shadow and motion vectors, all from the one `Canvas()`.
+- The engine writes the color for the screen, for a scene-referred layer and for a cut out layer, and a sprite's depth, shadow and motion vectors on one, all from the one `Canvas()`.
 - There is no `vertex` block yet, and no per-draw values: two draws that need different parameter values take two materials.
 
 # Runtime: `FmatMaterial` and `MaterialParameters`

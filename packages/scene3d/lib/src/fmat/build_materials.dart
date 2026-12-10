@@ -22,6 +22,7 @@ import 'fmat_emitter.dart'
         CanvasMaterialOutput,
         canvasMaterialBoundResources,
         canvasMaterialEntryName,
+        canvasMaterialOutputs,
         depthSurfaceEntryName,
         emitCanvasGlsl,
         materialDepthSurfaceKinds;
@@ -809,7 +810,7 @@ Map<String, List<String>> materialBoundResources(
   if (material.domain == FmatDomain.canvas) {
     return {
       for (final kind in CanvasMaterialKind.values)
-        for (final output in kind.outputs)
+        for (final output in canvasMaterialOutputs(material, kind))
           canvasMaterialEntryName(material, output, kind):
               canvasMaterialBoundResources(material, kind),
     };
@@ -837,14 +838,12 @@ Map<String, String> emitFragmentShaderVariants(
   Set<LightingFeature> compiledOutLightingFeatures = const {},
 }) {
   final material = compiled.material;
-  // A 2D material is one entry per record kind and output, with none of a
-  // surface's axes.
-  // TODO(canvas-material-exact-kinds): build only the kinds an app draws a
-  // material with, once the draw calls are recorded.
+  // A 2D material is one entry per record kind and output its `draws:` and
+  // `world_passes:` ask for, with none of a surface's axes.
   if (material.domain == FmatDomain.canvas) {
     return {
       for (final kind in CanvasMaterialKind.values)
-        for (final output in kind.outputs)
+        for (final output in canvasMaterialOutputs(material, kind))
           canvasMaterialEntryName(material, output, kind):
               kind == CanvasMaterialKind.quad &&
                   output == CanvasMaterialOutput.color

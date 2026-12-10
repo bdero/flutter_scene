@@ -339,12 +339,15 @@ final class FmatMaterialRegistry {
     }
     final shaders =
         <CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>{};
+    // Only what the material's `draws:` and `world_passes:` built is listed.
     for (final kind in CanvasMaterialKind.values) {
       final names = entries[kind.name];
+      if (names is! Map) continue;
       final ofKind = shaders[kind] = {};
       for (final output in kind.outputs) {
-        final name = names is Map ? names[output.name] : null;
-        final shader = name is String ? shaderLibrary[name] : null;
+        final name = names[output.name];
+        if (name is! String) continue;
+        final shader = shaderLibrary[name];
         if (shader == null) {
           throw StateError(
             'The ${kind.name} ${output.name} shader of "$sourcePath" '
@@ -354,6 +357,12 @@ final class FmatMaterialRegistry {
         }
         ofKind[output] = shader;
       }
+    }
+    if (shaders[CanvasMaterialKind.quad]?[CanvasMaterialOutput.color] == null) {
+      throw StateError(
+        '"$sourcePath" lists no sprite shader in its generated metadata. '
+        'Rebuild the app.',
+      );
     }
     final material = Material2D(shaders: shaders, metadata: metadata);
     _fmatSourcePaths[material] = sourcePath;

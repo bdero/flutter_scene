@@ -603,6 +603,8 @@ FmatDocument _build(
     'vertex_displaces_position',
     'text',
     'features',
+    'draws',
+    'world_passes',
   };
   for (final key in tree.keys) {
     if (!knownKeys.contains(key)) {
@@ -858,6 +860,15 @@ FmatDocument _build(
   }
 
   final features = _buildFeatures(tree['features'], fileName);
+  final canvasDraws = _buildCanvasDraws(tree['draws'], domain, fileName);
+  final worldPassesValue = tree['world_passes'];
+  if (worldPassesValue != null &&
+      (worldPassesValue is! bool || domain != FmatDomain.canvas)) {
+    throw FmatException(
+      '`world_passes` must be a boolean, on a `canvas` material.',
+      fileName: fileName,
+    );
+  }
   final parameters = [
     ..._buildParameters(tree['parameters'], fileName),
     // Last, so adding a feature never moves a declared parameter.
@@ -1170,6 +1181,8 @@ FmatDocument _build(
     vertexDisplacesPosition: vertexDisplacesPosition,
     text: text,
     features: features,
+    canvasDraws: canvasDraws,
+    canvasWorldPasses: worldPassesValue as bool? ?? false,
   );
 }
 
@@ -1180,7 +1193,51 @@ const Set<String> _canvasKeys = {
   'blend_equation',
   'parameters',
   'features',
+  'draws',
+  'world_passes',
 };
+
+Set<FmatCanvasDraw> _buildCanvasDraws(
+  Object? raw,
+  FmatDomain domain,
+  String? fileName,
+) {
+  if (raw == null) return const {};
+  final names = FmatCanvasDraw.values.map((d) => '`${d.token}`').join(', ');
+  if (domain != FmatDomain.canvas) {
+    throw FmatException(
+      '`draws` applies to a `canvas` material only.',
+      fileName: fileName,
+    );
+  }
+  if (raw is! List) {
+    throw FmatException(
+      '`draws` must be a list of $names.',
+      fileName: fileName,
+    );
+  }
+  final draws = <FmatCanvasDraw>{};
+  for (final entry in raw) {
+    final draw = entry is _Ident
+        ? FmatCanvasDraw.values.where((d) => d.token == entry.name).firstOrNull
+        : null;
+    if (draw == null) {
+      throw FmatException(
+        'Each of `draws` must be one of $names.',
+        fileName: fileName,
+        line: entry is _Ident ? entry.line : null,
+      );
+    }
+    if (!draws.add(draw)) {
+      throw FmatException(
+        '`${draw.token}` is listed twice in `draws`.',
+        fileName: fileName,
+        line: (entry as _Ident).line,
+      );
+    }
+  }
+  return draws;
+}
 
 List<String> _buildFeatures(Object? raw, String? fileName) {
   if (raw == null) return const [];
