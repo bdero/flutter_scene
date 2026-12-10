@@ -500,7 +500,9 @@ class MeshCodec extends ComponentCodec {
 
   LocalId? _serializePbr(PhysicallyBasedMaterial m, SerializeContext context) {
     final physical = m.hasPhysicalConfiguration;
+    final unusedFeatures = m.unusedFeatureNames;
     final properties = <String, PropertyValue>{
+      if (unusedFeatures.isNotEmpty) 'features': StringValue(unusedFeatures),
       'baseColor': _color(m.baseColorFactor),
       'emissive': _color(m.emissiveFactor),
       'emissiveStrength': DoubleValue(m.emissiveStrength),

@@ -3,11 +3,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/material/physical_material_variant.dart';
 import 'package:scene_world_3d/src/material/engine_lighting.dart';
 import 'package:scene_world_3d/src/material/environment.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/fragment_variants.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/material/material.dart';
@@ -76,17 +78,95 @@ class TextureTransform {
       rotation == 0.0;
 }
 
+/// A feature a [PhysicallyBasedMaterial] definition can be built with.
+///
+/// Each one names the property that needs it. Setting that property on a
+/// material whose definition lacks the feature throws.
+/// {@category Materials}
+extension type const PhysicallyBasedFeature._(String name)
+    implements FmatFeature {
+  /// [PhysicallyBasedMaterial.normalTexture].
+  static const normalMap = PhysicallyBasedFeature._('normal_map');
+
+  /// [PhysicallyBasedMaterial.specularTexture] and
+  /// [PhysicallyBasedMaterial.specularColorTexture]. The scalar specular
+  /// inputs need no feature.
+  static const specularMap = PhysicallyBasedFeature._('specular_map');
+
+  /// [PhysicallyBasedMaterial.clearcoat].
+  static const clearcoat = PhysicallyBasedFeature._('clearcoat');
+
+  /// [PhysicallyBasedMaterial.sheenColor].
+  static const sheen = PhysicallyBasedFeature._('sheen');
+
+  /// [PhysicallyBasedMaterial.transmission].
+  static const transmission = PhysicallyBasedFeature._('transmission');
+
+  /// [PhysicallyBasedMaterial.diffuseTransmission].
+  static const diffuseTransmission = PhysicallyBasedFeature._(
+    'diffuse_transmission',
+  );
+
+  /// [PhysicallyBasedMaterial.iridescence].
+  static const iridescence = PhysicallyBasedFeature._('iridescence');
+
+  /// [PhysicallyBasedMaterial.anisotropy].
+  static const anisotropy = PhysicallyBasedFeature._('anisotropy');
+
+  /// [PhysicallyBasedMaterial.lightmapTexture].
+  static const lightmap = PhysicallyBasedFeature._('lightmap');
+
+  /// [PhysicallyBasedMaterial.parallaxScale].
+  static const parallaxOcclusion = PhysicallyBasedFeature._(
+    'parallax_occlusion',
+  );
+
+  /// Every feature.
+  static const List<PhysicallyBasedFeature> values = [
+    normalMap,
+    specularMap,
+    clearcoat,
+    sheen,
+    transmission,
+    diffuseTransmission,
+    iridescence,
+    anisotropy,
+    lightmap,
+    parallaxOcclusion,
+  ];
+
+  /// The features [names] lists, separated by commas. Unknown names are
+  /// skipped.
+  @internal
+  static Set<PhysicallyBasedFeature> parseList(String names) => {
+    for (final name in names.split(','))
+      for (final feature in values)
+        if (feature.name == name.trim()) feature,
+  };
+}
+
 /// A metallic-roughness physically based material with optional layered and
 /// transmissive features.
 ///
-/// The material selects and caches an internal shader variant from its active
-/// features. Basic opaque configurations use the standard shader, including
-/// a scalar [ior], [specular], and [specularColor] (folded into its dielectric
-/// reflectance), while specular textures, clearcoat, sheen, transmission,
-/// anisotropy, iridescence, and related properties activate physical variants
-/// without changing the public type.
-/// Importers normalize format-specific extensions into these scene-native
-/// properties.
+/// A material draws with the shaders of its [definition], a selection of
+/// [PhysicallyBasedFeature]s, and its properties only hold values. The
+/// default, [standard], covers the core metallic-roughness inputs. A
+/// material that uses more is given a definition that lists it.
+///
+/// ```dart
+/// final carBody = FmatMaterial.define(
+///   PhysicallyBasedMaterial.source,
+///   features: const {
+///     PhysicallyBasedFeature.normalMap,
+///     PhysicallyBasedFeature.clearcoat,
+///   },
+/// );
+/// final body = PhysicallyBasedMaterial(definition: carBody)..clearcoat = 0.3;
+/// ```
+///
+/// Setting a property whose feature the definition lacks throws. A scalar
+/// [ior], [specular], and [specularColor] need no feature. Importers give
+/// each material a definition from what its file uses.
 ///
 ///  * Albedo: [baseColorFactor], [baseColorTexture] (multiplied with the
 ///    optional per-vertex color, weighted by [vertexColorWeight]).
@@ -107,28 +187,216 @@ class PhysicallyBasedMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;
 
+  /// The source every [PhysicallyBasedMaterial] definition is made from.
+  // TODO(shader-variants-standard-fmat): the path names the source the
+  // standard and physical shaders are generated from once they share one.
+  static const source = FmatSource<PhysicallyBasedFeature>(
+    'packages/scene_world_3d/assets/materials/physically_based.fmat',
+  );
+
+  /// The definition a material draws with when given none, the core
+  /// metallic-roughness inputs with a normal map.
+  static final FmatDefinition<PhysicallyBasedFeature> standard =
+      FmatMaterial.define(
+        source,
+        features: const {PhysicallyBasedFeature.normalMap},
+      );
+
   /// Creates a PBR material with the given textures.
+  ///
+  /// [definition] fixes the features the material can use and defaults to
+  /// [standard].
   ///
   /// All textures are optional; missing textures are replaced with
   /// neutral placeholders at draw time. Per-channel scaling factors
   /// (e.g. [metallicFactor], [roughnessFactor]) default to neutral and
   /// can be tweaked after construction.
   PhysicallyBasedMaterial({
+    FmatDefinition<PhysicallyBasedFeature>? definition,
     TextureSource? baseColorTexture,
     TextureSource? metallicRoughnessTexture,
     TextureSource? normalTexture,
     TextureSource? emissiveTexture,
     TextureSource? occlusionTexture,
     this.environment,
-  }) : _baseColorTexture = baseColorTexture,
+  }) : _definition = definition ?? standard,
+       _baseColorTexture = baseColorTexture,
        _metallicRoughnessTexture = metallicRoughnessTexture,
        _normalTexture = normalTexture,
        _emissiveTexture = emissiveTexture,
        _occlusionTexture = occlusionTexture {
+    _definedFeatures = _featureBitsOf(_definition);
+    if (normalTexture != null) _requireFeature(_normalMapFeature);
+    _variantKey = _computeVariantKey();
     _setStandardShaderNames(lightmapped: false, parallax: false);
+    _requestPhysicalAssetsIfNeeded();
   }
 
-  /// Creates a material from normalized imported properties.
+  /// The definition this material draws with.
+  ///
+  /// Assigning another one changes the shaders the material draws with,
+  /// which costs a pipeline the first time each is drawn. Throws a
+  /// [StateError] when a property that is set needs a feature the new
+  /// definition lacks.
+  FmatDefinition<PhysicallyBasedFeature> get definition => _definition;
+  FmatDefinition<PhysicallyBasedFeature> _definition;
+  set definition(FmatDefinition<PhysicallyBasedFeature> value) {
+    if (identical(value, _definition)) return;
+    final defined = _featureBitsOf(value);
+    final missing = _usedFeatures() & ~defined;
+    if (missing != 0) {
+      throw StateError(
+        'PhysicallyBasedMaterial "$name" uses '
+        '${_describeFeatures(missing)}, which the definition being assigned '
+        'lacks.',
+      );
+    }
+    _definition = value;
+    _definedFeatures = defined;
+    _markMaterialDataDirty(variant: true);
+  }
+
+  /// Adds [features] to this material's definition, for content whose
+  /// features are only known at run time (a file, an animation track).
+  @internal
+  void ensureFeatures(Iterable<PhysicallyBasedFeature> features) {
+    if (features.every(_definition.has)) return;
+    definition = FmatDefinition.unrecorded(source, [
+      ..._definition.features,
+      ...features,
+    ]);
+  }
+
+  /// The definition holding [standard]'s features and every feature
+  /// [descriptor] uses or lists.
+  @internal
+  static FmatDefinition<PhysicallyBasedFeature> definitionFor(
+    PhysicalMaterialDescriptor descriptor,
+  ) => FmatDefinition.unrecorded(source, [
+    ...standard.features,
+    ...descriptor.features,
+    if (descriptor.specularTexture.source != null ||
+        descriptor.specularColorTexture.source != null)
+      PhysicallyBasedFeature.specularMap,
+    if (descriptor.clearcoat > 0.0) PhysicallyBasedFeature.clearcoat,
+    if (_hasSheen(descriptor.sheenColor)) PhysicallyBasedFeature.sheen,
+    if (descriptor.transmission > 0.0) PhysicallyBasedFeature.transmission,
+    if (descriptor.diffuseTransmission > 0.0)
+      PhysicallyBasedFeature.diffuseTransmission,
+    if (descriptor.iridescence > 0.0) PhysicallyBasedFeature.iridescence,
+    if (descriptor.anisotropy != 0.0) PhysicallyBasedFeature.anisotropy,
+    if (descriptor.parallaxScale > 0.0)
+      PhysicallyBasedFeature.parallaxOcclusion,
+  ]);
+
+  /// The definition's features that neither [standard] nor a property value
+  /// accounts for, as [PhysicallyBasedFeature.parseList] reads them. Empty
+  /// when there are none. Serialization keeps these, since nothing else in
+  /// the material implies them.
+  @internal
+  String get unusedFeatureNames {
+    final implied = _usedFeatures() | _featureBitsOf(standard);
+    return [
+      for (final feature in _definition.features)
+        if ((_featureBitByName[feature.name]! & implied) == 0) feature.name,
+    ].join(',');
+  }
+
+  static bool _hasSheen(Vector4 color) =>
+      color.x != 0.0 || color.y != 0.0 || color.z != 0.0;
+
+  // Each feature's bit, by name. The first nine are also [_variantKey]'s.
+  static const Map<String, int> _featureBitByName = {
+    'specular_map': _specularFeature,
+    'clearcoat': _clearcoatFeature,
+    'sheen': _sheenFeature,
+    'transmission': _transmissionFeature,
+    'diffuse_transmission': _diffuseTransmissionFeature,
+    'iridescence': _iridescenceFeature,
+    'anisotropy': _anisotropyFeature,
+    'lightmap': _lightmapFeature,
+    'parallax_occlusion': _parallaxFeature,
+    'normal_map': _normalMapFeature,
+  };
+
+  // Each feature's constant and the property that needs it, for messages.
+  static const Map<int, (String, String)> _featureLabels = {
+    _specularFeature: ('specularMap', 'specularTexture'),
+    _clearcoatFeature: ('clearcoat', 'clearcoat'),
+    _sheenFeature: ('sheen', 'sheenColor'),
+    _transmissionFeature: ('transmission', 'transmission'),
+    _diffuseTransmissionFeature: ('diffuseTransmission', 'diffuseTransmission'),
+    _iridescenceFeature: ('iridescence', 'iridescence'),
+    _anisotropyFeature: ('anisotropy', 'anisotropy'),
+    _lightmapFeature: ('lightmap', 'lightmapTexture'),
+    _parallaxFeature: ('parallaxOcclusion', 'parallaxScale'),
+    _normalMapFeature: ('normalMap', 'normalTexture'),
+  };
+
+  static final Expando<int> _definitionFeatureBits = Expando();
+
+  static int _featureBitsOf(FmatDefinition<PhysicallyBasedFeature> definition) {
+    final cached = _definitionFeatureBits[definition];
+    if (cached != null) return cached;
+    if (definition.source != source) {
+      throw ArgumentError(
+        '$definition is not a definition of PhysicallyBasedMaterial.source.',
+      );
+    }
+    var bits = 0;
+    for (final feature in definition.features) {
+      final bit = _featureBitByName[feature.name];
+      if (bit == null) {
+        throw ArgumentError(
+          'PhysicallyBasedMaterial has no feature named "${feature.name}".',
+        );
+      }
+      bits |= bit;
+    }
+    return _definitionFeatureBits[definition] = bits;
+  }
+
+  static String _describeFeatures(int bits) => [
+    for (final MapEntry(:key, :value) in _featureLabels.entries)
+      if ((bits & key) != 0) 'PhysicallyBasedFeature.${value.$1}',
+  ].join(', ');
+
+  // The features of [_definition], as [_featureBitByName] bits.
+  int _definedFeatures = 0;
+
+  // Throws when the definition lacks the feature [bit], which the property
+  // being set needs.
+  void _requireFeature(int bit) {
+    if ((_definedFeatures & bit) != 0) return;
+    final (feature, property) = _featureLabels[bit]!;
+    throw StateError(
+      'PhysicallyBasedMaterial.$property needs PhysicallyBasedFeature.$feature '
+      "in the material's definition. Pass a definition that lists it, "
+      'FmatMaterial.define(PhysicallyBasedMaterial.source, features: const '
+      '{PhysicallyBasedFeature.$feature}), as the constructor\'s definition.',
+    );
+  }
+
+  // The features the current property values need.
+  int _usedFeatures() {
+    var bits = 0;
+    if (normalTexture != null) bits |= _normalMapFeature;
+    if (specularTexture != null || specularColorTexture != null) {
+      bits |= _specularFeature;
+    }
+    if (clearcoat > 0.0) bits |= _clearcoatFeature;
+    if (_hasSheen(sheenColor)) bits |= _sheenFeature;
+    if (transmission > 0.0) bits |= _transmissionFeature;
+    if (diffuseTransmission > 0.0) bits |= _diffuseTransmissionFeature;
+    if (iridescence > 0.0) bits |= _iridescenceFeature;
+    if (anisotropy != 0.0) bits |= _anisotropyFeature;
+    if (lightmapTexture != null) bits |= _lightmapFeature;
+    if (parallaxScale > 0.0) bits |= _parallaxFeature;
+    return bits;
+  }
+
+  /// Creates a material from normalized imported properties, with the
+  /// definition [definitionFor] gives them.
   ///
   /// Waits for the physical shader bundle only when the descriptor uses an
   /// extension; a plain metallic-roughness material draws with the base
@@ -137,7 +405,9 @@ class PhysicallyBasedMaterial extends Material {
   static Future<PhysicallyBasedMaterial> fromDescriptor(
     PhysicalMaterialDescriptor descriptor,
   ) async {
-    final material = PhysicallyBasedMaterial();
+    final material = PhysicallyBasedMaterial(
+      definition: definitionFor(descriptor),
+    );
     material._applyDescriptor(descriptor);
     if (material._usesPhysicalVariant) {
       await initializeStaticResources();
@@ -263,10 +533,13 @@ class PhysicallyBasedMaterial extends Material {
   ///
   /// Accepts a [Texture2D] (usually with [TextureContent.normal]) or a
   /// `RenderTexture` (sampled live).
+  ///
+  /// Needs [PhysicallyBasedFeature.normalMap] in the [definition].
   TextureSource? get normalTexture => _normalTexture;
   TextureSource? _normalTexture;
   set normalTexture(TextureSource? value) {
     if (identical(_normalTexture, value)) return;
+    if (value != null) _requireFeature(_normalMapFeature);
     _normalTexture = value;
     // The parallax height rides it, so it can switch the parallax entries.
     _markMaterialDataDirty(variant: true);
@@ -315,11 +588,14 @@ class PhysicallyBasedMaterial extends Material {
   /// A build that sets `parallax_occlusion: false` under the
   /// `material_features` hook user-define leaves the shaders out, and this
   /// then does nothing.
+  ///
+  /// Needs [PhysicallyBasedFeature.parallaxOcclusion] in the [definition].
   double get parallaxScale => _parallaxScale;
   double _parallaxScale = 0.0;
   set parallaxScale(double value) {
     final clamped = math.max(value, 0.0);
     if (clamped == _parallaxScale) return;
+    if (clamped > 0.0) _requireFeature(_parallaxFeature);
     final variant = (clamped > 0.0) != (_parallaxScale > 0.0);
     _parallaxScale = clamped;
     _markMaterialDataDirty(variant: variant);
@@ -465,6 +741,8 @@ class PhysicallyBasedMaterial extends Material {
   /// transmissive materials.
   ///
   /// Accepts a [Texture2D] or a `RenderTexture` (sampled live).
+  ///
+  /// Needs [PhysicallyBasedFeature.lightmap] in the [definition].
   // TODO(lightmap-serialization): carry the slot through the `.fscene` codecs
   // (lib/src/fscene/realize/) and the editor's material copy, which round-trip
   // every other texture slot.
@@ -472,6 +750,7 @@ class PhysicallyBasedMaterial extends Material {
   TextureSource? _lightmapTexture;
   set lightmapTexture(TextureSource? value) {
     if (identical(_lightmapTexture, value)) return;
+    if (value != null) _requireFeature(_lightmapFeature);
     _lightmapTexture = value;
     _markMaterialDataDirty(variant: true);
   }
@@ -538,10 +817,13 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Dielectric specular weight texture.
+  ///
+  /// Needs [PhysicallyBasedFeature.specularMap] in the [definition].
   TextureSource? get specularTexture => _specularTexture;
   TextureSource? _specularTexture;
   set specularTexture(TextureSource? value) {
     if (identical(_specularTexture, value)) return;
+    if (value != null) _requireFeature(_specularFeature);
     _specularTexture = value;
     _markMaterialDataDirty(variant: true);
   }
@@ -571,10 +853,13 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Dielectric specular color texture.
+  ///
+  /// Needs [PhysicallyBasedFeature.specularMap] in the [definition].
   TextureSource? get specularColorTexture => _specularColorTexture;
   TextureSource? _specularColorTexture;
   set specularColorTexture(TextureSource? value) {
     if (identical(_specularColorTexture, value)) return;
+    if (value != null) _requireFeature(_specularFeature);
     _specularColorTexture = value;
     _markMaterialDataDirty(variant: true);
   }
@@ -638,9 +923,12 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Clearcoat layer weight.
+  ///
+  /// Needs [PhysicallyBasedFeature.clearcoat] in the [definition].
   double get clearcoat => _clearcoat;
   double _clearcoat = 0.0;
   set clearcoat(double value) {
+    if (value > 0.0) _requireFeature(_clearcoatFeature);
     _clearcoat = value.clamp(0.0, 1.0);
     _markMaterialDataDirty(variant: true);
   }
@@ -741,9 +1029,12 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Linear sheen color.
+  ///
+  /// Needs [PhysicallyBasedFeature.sheen] in the [definition].
   Vector4 get sheenColor => _sheenColor;
   Vector4 _sheenColor = Vector4.zero();
   set sheenColor(Vector4 value) {
+    if (_hasSheen(value)) _requireFeature(_sheenFeature);
     _sheenColor = value;
     _markMaterialDataDirty(variant: true);
   }
@@ -809,10 +1100,13 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Specular transmission weight.
+  ///
+  /// Needs [PhysicallyBasedFeature.transmission] in the [definition].
   double get transmission => _transmission;
   double _transmission = 0.0;
   set transmission(double value) {
     final next = value.clamp(0.0, 1.0);
+    if (next > 0.0) _requireFeature(_transmissionFeature);
     _transmission = next;
     _markMaterialDataDirty(variant: true);
   }
@@ -845,9 +1139,12 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Diffuse transmission weight.
+  ///
+  /// Needs [PhysicallyBasedFeature.diffuseTransmission] in the [definition].
   double get diffuseTransmission => _diffuseTransmission;
   double _diffuseTransmission = 0.0;
   set diffuseTransmission(double value) {
+    if (value > 0.0) _requireFeature(_diffuseTransmissionFeature);
     _diffuseTransmission = value.clamp(0.0, 1.0);
     _markMaterialDataDirty(variant: true);
   }
@@ -973,9 +1270,12 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Iridescence layer weight.
+  ///
+  /// Needs [PhysicallyBasedFeature.iridescence] in the [definition].
   double get iridescence => _iridescence;
   double _iridescence = 0.0;
   set iridescence(double value) {
+    if (value > 0.0) _requireFeature(_iridescenceFeature);
     _iridescence = value.clamp(0.0, 1.0);
     _markMaterialDataDirty(variant: true);
   }
@@ -1059,9 +1359,12 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   /// Anisotropic reflection strength.
+  ///
+  /// Needs [PhysicallyBasedFeature.anisotropy] in the [definition].
   double get anisotropy => _anisotropy;
   double _anisotropy = 0.0;
   set anisotropy(double value) {
+    if (value > 0.0) _requireFeature(_anisotropyFeature);
     _anisotropy = value.clamp(0.0, 1.0);
     _markMaterialDataDirty(variant: true);
   }
@@ -1087,6 +1390,18 @@ class PhysicallyBasedMaterial extends Material {
   // Also outside the mask: parallax picks its own standard entries, and its
   // own twins of the physical ones.
   static const int _parallaxFeature = 1 << 8;
+  // Not part of [_variantKey]: every shader samples the normal map.
+  // TODO(shader-variants-normal-map): build variants without it.
+  static const int _normalMapFeature = 1 << 9;
+  // The features one opaque physical shader carries together, so a
+  // definition that lists any draws with it whatever the values are.
+  static const int _extensionFeatures =
+      _specularFeature |
+      _clearcoatFeature |
+      _sheenFeature |
+      _diffuseTransmissionFeature |
+      _iridescenceFeature |
+      _anisotropyFeature;
 
   int _variantKey = 0;
   bool _materialDataDirty = true;
@@ -1135,21 +1450,18 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   int _computeVariantKey() {
-    var key = 0;
-    // Scalar ior, specular factor, and specular color fold into the
-    // standard shader's dielectric F0 (see dielectricSpecularF0), so only a
-    // specular texture needs the physical variant.
-    if (specularTexture != null || specularColorTexture != null) {
-      key |= _specularFeature;
-    }
-    if (clearcoat > 0.0) key |= _clearcoatFeature;
-    if (sheenColor.x != 0.0 || sheenColor.y != 0.0 || sheenColor.z != 0.0) {
-      key |= _sheenFeature;
-    }
+    // The extensions come from the definition, so changing a value never
+    // moves a material between the standard and physical shaders. Scalar
+    // ior, specular factor, and specular color fold into the standard
+    // shader's dielectric F0 (see dielectricSpecularF0), so only a specular
+    // texture is an extension.
+    var key = _definedFeatures & _extensionFeatures;
+    // Transmission, a lightmap and parallax each draw with shaders of their
+    // own layout, picked while the value that needs them is set.
+    // TODO(shader-variants-layout-features): pick these from the definition
+    // too, once each has a neutral binding for a material that leaves it
+    // unset.
     if (transmission > 0.0) key |= _transmissionFeature;
-    if (diffuseTransmission > 0.0) key |= _diffuseTransmissionFeature;
-    if (iridescence > 0.0) key |= _iridescenceFeature;
-    if (anisotropy != 0.0) key |= _anisotropyFeature;
     if (lightmapTexture != null) key |= _lightmapFeature;
     if (parallaxScale > 0.0 && normalTexture != null) key |= _parallaxFeature;
 
@@ -1259,7 +1571,7 @@ class PhysicallyBasedMaterial extends Material {
   /// Whether serialization must preserve physical extension state.
   @internal
   bool get hasPhysicalConfiguration =>
-      (_computeVariantKey() & ~(_lightmapFeature | _parallaxFeature)) != 0 ||
+      ((_usedFeatures() | _definedFeatures) & 0x7f) != 0 ||
       _hasScalarSpecularConfiguration ||
       clearcoatRoughness != 0.0 ||
       clearcoatNormalScale != Vector2.all(1.0) ||

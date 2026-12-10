@@ -318,11 +318,11 @@ Still silent.
 
 **Mistake.**
 ```dart
-final m = PhysicallyBasedMaterial()..vertexColorWeight = 0.0;
-m.clearcoat = 1.0;   // or sheen/transmission/anisotropy/ior != 1.5/any extension texture
+final m = PhysicallyBasedMaterial(definition: clearcoatDefinition)..vertexColorWeight = 0.0;
+// or a definition with sheen/transmission/anisotropy/iridescence/a specular map
 ```
 
-**Symptom.** Vertex colors snap back to full strength the moment an unrelated extension is enabled.
+**Symptom.** Vertex colors stay at full strength on a material whose definition lists an extension.
 On a vertex-colored import, an abrupt tint change with no plausible cause. (The same gap silently
 drops `specularAntiAliasingVariance` and `specularAntiAliasingThreshold` on the variant path.)
 

@@ -207,6 +207,21 @@ AnimatedPath? _materialPath(MeshPrimitive primitive, List<String> path) {
     return _textureTransformPath(get, set, property);
   }
   if (path case [final property]) {
+    // A track may raise a property from zero, so the material's definition
+    // takes on the feature when the track is bound.
+    // TODO(animated-material-features): have the importers list the features
+    // a file's animation tracks target, so the definition is complete at
+    // load and binding a track never changes it.
+    final feature = switch (property) {
+      'clearcoat' => PhysicallyBasedFeature.clearcoat,
+      'sheenColor' => PhysicallyBasedFeature.sheen,
+      'transmission' => PhysicallyBasedFeature.transmission,
+      'diffuseTransmission' => PhysicallyBasedFeature.diffuseTransmission,
+      'iridescence' => PhysicallyBasedFeature.iridescence,
+      'anisotropy' => PhysicallyBasedFeature.anisotropy,
+      _ => null,
+    };
+    if (feature != null) m.ensureFeatures([feature]);
     return switch (property) {
       'baseColorFactor' => _vector(
         () => m.baseColorFactor,

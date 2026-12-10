@@ -2185,6 +2185,12 @@ class EditorController extends ChangeNotifier {
   // capped at the slider's reach).
   static void _applyMaterialInto(Material from, Material into) {
     if (from is PhysicallyBasedMaterial && into is PhysicallyBasedMaterial) {
+      // The values on both sides have to fit the definition while they are
+      // copied, so it holds both feature sets until the copy is done.
+      into.definition = FmatMaterial.define(
+        PhysicallyBasedMaterial.source,
+        features: {...into.definition.features, ...from.definition.features},
+      );
       into
         ..baseColorFactor = from.baseColorFactor
         ..emissiveFactor = from.emissiveFactor
@@ -2216,7 +2222,8 @@ class EditorController extends ChangeNotifier {
         ..occlusionTextureTexCoord = from.occlusionTextureTexCoord
         ..emissiveTexture = from.emissiveTexture
         ..emissiveTextureTransform = from.emissiveTextureTransform
-        ..emissiveTextureTexCoord = from.emissiveTextureTexCoord;
+        ..emissiveTextureTexCoord = from.emissiveTextureTexCoord
+        ..definition = from.definition;
     } else if (from is UnlitMaterial && into is UnlitMaterial) {
       into
         ..baseColorFactor = from.baseColorFactor

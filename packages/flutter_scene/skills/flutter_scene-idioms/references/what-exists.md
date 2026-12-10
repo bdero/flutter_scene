@@ -255,8 +255,27 @@ Core: `baseColorFactor` (white), `vertexColorWeight` (1.0), `metallicFactor` (1.
 (opaque), `alphaCutoff` (0.5), `specularAntiAliasingVariance` (0.15), `specularAntiAliasingThreshold`
 (0.2).
 
-Advanced KHR_materials_* (setting any flips onto an internal physical-variant shader; each has a
-`<name>Texture`): `specular` (1.0), `specularColor`, `ior` (1.5), `clearcoat` (0.0),
+Features are declared, not switched on by a setter. A material draws with its `definition`, and the
+default `PhysicallyBasedMaterial.standard` covers the core inputs above plus `normalTexture`. A
+material that uses more gets a definition listing it, kept in a top-level or static `final` with a
+`const` set, and shared by every material that needs the same features:
+
+```dart
+final carBody = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {PhysicallyBasedFeature.normalMap, PhysicallyBasedFeature.clearcoat},
+);
+final body = PhysicallyBasedMaterial(definition: carBody)..clearcoat = 0.3;
+```
+
+Setting one of these without its feature throws a `StateError` that names the feature: `normalTexture`
+(`normalMap`), `specularTexture`/`specularColorTexture` (`specularMap`), `clearcoat`, `sheenColor`
+(`sheen`), `transmission`, `diffuseTransmission`, `iridescence`, `anisotropy`, `lightmapTexture`
+(`lightmap`), `parallaxScale` (`parallaxOcclusion`). Every other property is free. A loaded model's
+materials carry a definition from what the file uses; assign `material.definition` before setting a
+feature the file lacked.
+
+Advanced KHR_materials_* (each has a `<name>Texture`): `specular` (1.0), `specularColor`, `ior` (1.5), `clearcoat` (0.0),
 `clearcoatRoughness` (0.0), `clearcoatNormalScale`, `sheenColor` (zero), `sheenRoughness` (0.0),
 `transmission` (0.0), `diffuseTransmission`, `diffuseTransmissionColor`, `thickness` (0.0),
 `attenuationDistance` (inf), `attenuationColor`, `dispersion` (0.0), `iridescence` (0.0),

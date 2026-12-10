@@ -28,7 +28,8 @@ dependencies:
   # Offline glTF texture decoding (build hook), and runtime OpenEXR decoding
   # for HDR environment maps.
   image: ^4.5.0
-  meta: ^1.15.0
+  # 1.17 adds RecordUse, which marks the material definitions the build reads.
+  meta: ^1.17.0
   scene: ^0.5.0
   scene_core: 0.24.4
   # Fonts, outlines, shaping and layout for engine text.

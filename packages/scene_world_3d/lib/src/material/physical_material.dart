@@ -84,6 +84,7 @@ class PhysicalMaterialDescriptor {
     this.alphaMode = AlphaMode.opaque,
     this.alphaCutoff = 0.5,
     this.doubleSided = false,
+    this.features = const {},
   }) : baseColorTexture = baseColorTexture ?? PhysicalTexture(),
        baseColor = baseColor ?? Vector4.all(1.0),
        metallicRoughnessTexture = metallicRoughnessTexture ?? PhysicalTexture(),
@@ -117,6 +118,10 @@ class PhysicalMaterialDescriptor {
 
   /// Source material name.
   final String name;
+
+  /// Features the material's definition carries beyond those its values use,
+  /// for a property that starts unset and is animated or set later.
+  final Set<PhysicallyBasedFeature> features;
 
   /// Base-color texture input.
   final PhysicalTexture baseColorTexture;

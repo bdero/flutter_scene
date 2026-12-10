@@ -78,6 +78,8 @@ enum ShadowCatcherMode {
 /// (the `Scene` constructor starts it); the material draws with the engine's
 /// bundled catcher shader, which loads there.
 /// {@category Materials}
+// TODO(material-definitions): give this type a source, a standard definition
+// and a definition argument, as PhysicallyBasedMaterial has.
 class ShadowCatcherMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;

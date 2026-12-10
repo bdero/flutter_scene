@@ -1,5 +1,9 @@
 ## 0.25.0
 
+* BREAKING: A `PhysicallyBasedMaterial` draws with the shaders of its `definition`, a selection of `PhysicallyBasedFeature`s made with `FmatMaterial.define(PhysicallyBasedMaterial.source, features: const {...})`. Setting `clearcoat`, `sheenColor`, `transmission`, `diffuseTransmission`, `iridescence`, `anisotropy`, `specularTexture`, `specularColorTexture`, `lightmapTexture`, `parallaxScale` or `normalTexture` throws unless the definition lists its feature. The default, `PhysicallyBasedMaterial.standard`, has `normalMap`, and imported materials get a definition from their file. See the [migration guide](https://github.com/bdero/flutter_scene/blob/master/doc/migrating_to_0_25.md#material-features-are-declared).
+* A material whose definition lists clearcoat, sheen, diffuse transmission, iridescence, anisotropy or a specular map keeps one shader whatever those values are, so raising one from zero no longer builds a pipeline mid-frame.
+* `FmatFeature`, `FmatSource` and `FmatDefinition` are the types a material type declares its features and definitions with.
+* `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
 * Screen-space occlusion keeps reconstructed normals on one side of shallow depth steps, and no longer flips them under an orthographic camera, which darkened some faces.

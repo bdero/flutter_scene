@@ -721,6 +721,11 @@ class _ConfettiPiece {
   bool get done => fade >= 1.0;
 }
 
+final _confettiDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {PhysicallyBasedFeature.clearcoat},
+);
+
 /// Simulates confetti that bursts, flutters down like paper, lands flat,
 /// rests, and fades. Flying and resting pieces live in an opaque instanced
 /// mesh so they cast shadows; a fading piece moves to a blended one.
@@ -736,7 +741,7 @@ class ConfettiComponent extends Component {
     final geometry = CuboidGeometry(vm.Vector3(0.16, 0.012, 0.10));
     _opaque = InstancedMesh(
       geometry: geometry,
-      material: PhysicallyBasedMaterial()
+      material: PhysicallyBasedMaterial(definition: _confettiDefinition)
         ..metallicFactor = 0.0
         ..roughnessFactor = 0.55
         ..clearcoat = 0.35

@@ -54,6 +54,48 @@ const Color kSmokeClear = Color(0xFFFF00FF); // magenta
 /// test to capture the rendered frame.
 final GlobalKey smokeSceneKey = GlobalKey();
 
+// The definitions the scenes' physically based materials draw with, each
+// listing the features its materials use beyond the standard ones.
+final _layeredDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.clearcoat,
+    PhysicallyBasedFeature.sheen,
+    PhysicallyBasedFeature.anisotropy,
+    PhysicallyBasedFeature.iridescence,
+  },
+);
+final _glassDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.transmission,
+  },
+);
+final _lightmapDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.lightmap,
+  },
+);
+final _parallaxDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.parallaxOcclusion,
+  },
+);
+final _parallaxClearcoatDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.parallaxOcclusion,
+    PhysicallyBasedFeature.clearcoat,
+  },
+);
+
 /// A deterministic smoke scene: a builder that produces a [Scene] and the
 /// camera to view it from. No animation, no wall-clock input.
 class SmokeScene {
@@ -247,29 +289,31 @@ Future<void> loadSmokeMaterials() async {
   _rawPairLibrary = await gpu.loadShaderLibraryAsync(
     await gpu.resolveShaderBundleKey('smoke'),
   );
-  _layeredPhysicalMaterial = PhysicallyBasedMaterial()
-    ..baseColorFactor = vm.Vector4(0.45, 0.08, 0.03, 1.0)
-    ..metallicFactor = 0.1
-    ..roughnessFactor = 0.45
-    ..clearcoat = 0.9
-    ..clearcoatRoughness = 0.12
-    ..sheenColor = vm.Vector4(0.35, 0.08, 0.03, 1.0)
-    ..sheenRoughness = 0.35
-    ..anisotropy = 0.55
-    ..anisotropyRotation = 0.4
-    ..iridescence = 0.35
-    ..iridescenceThicknessMinimum = 180.0
-    ..iridescenceThicknessMaximum = 360.0;
-  _transmissionPhysicalMaterial = PhysicallyBasedMaterial()
-    ..baseColorFactor = vm.Vector4(0.72, 0.92, 1.0, 1.0)
-    ..metallicFactor = 0.0
-    ..roughnessFactor = 0.08
-    ..transmission = 0.78
-    ..ior = 1.45
-    ..thickness = 0.7
-    ..attenuationColor = vm.Vector4(0.55, 0.85, 1.0, 1.0)
-    ..attenuationDistance = 2.5
-    ..dispersion = 0.25;
+  _layeredPhysicalMaterial =
+      PhysicallyBasedMaterial(definition: _layeredDefinition)
+        ..baseColorFactor = vm.Vector4(0.45, 0.08, 0.03, 1.0)
+        ..metallicFactor = 0.1
+        ..roughnessFactor = 0.45
+        ..clearcoat = 0.9
+        ..clearcoatRoughness = 0.12
+        ..sheenColor = vm.Vector4(0.35, 0.08, 0.03, 1.0)
+        ..sheenRoughness = 0.35
+        ..anisotropy = 0.55
+        ..anisotropyRotation = 0.4
+        ..iridescence = 0.35
+        ..iridescenceThicknessMinimum = 180.0
+        ..iridescenceThicknessMaximum = 360.0;
+  _transmissionPhysicalMaterial =
+      PhysicallyBasedMaterial(definition: _glassDefinition)
+        ..baseColorFactor = vm.Vector4(0.72, 0.92, 1.0, 1.0)
+        ..metallicFactor = 0.0
+        ..roughnessFactor = 0.08
+        ..transmission = 0.78
+        ..ior = 1.45
+        ..thickness = 0.7
+        ..attenuationColor = vm.Vector4(0.55, 0.85, 1.0, 1.0)
+        ..attenuationDistance = 2.5
+        ..dispersion = 0.25;
 }
 
 /// The hand-written shader pair pre-loaded by [loadSmokeMaterials], so the
@@ -1392,7 +1436,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     // translucent depth patch, which must keep the opaque depth around it. It
     // sits inside the middle cuboid's silhouette, since glass over the clear
     // color refracts black.
-    final glass = PhysicallyBasedMaterial()
+    final glass = PhysicallyBasedMaterial(definition: _glassDefinition)
       ..baseColorFactor = vm.Vector4(0.9, 0.95, 1.0, 1.0)
       ..metallicFactor = 0.0
       ..roughnessFactor = 0.1
@@ -3516,12 +3560,13 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   SmokeScene('baked_lightmap', () {
     final scene = Scene();
     final geometry = _lightmapQuad();
-    PhysicallyBasedMaterial base() => PhysicallyBasedMaterial()
-      ..baseColorFactor = vm.Vector4(0.82, 0.82, 0.84, 1.0)
-      ..metallicFactor = 0.0
-      ..roughnessFactor = 0.85
-      ..vertexColorWeight = 0.0
-      ..doubleSided = true;
+    PhysicallyBasedMaterial base() =>
+        PhysicallyBasedMaterial(definition: _lightmapDefinition)
+          ..baseColorFactor = vm.Vector4(0.82, 0.82, 0.84, 1.0)
+          ..metallicFactor = 0.0
+          ..roughnessFactor = 0.85
+          ..vertexColorWeight = 0.0
+          ..doubleSided = true;
     void quad(double x, double size, PhysicallyBasedMaterial material) {
       scene.add(
         Node(mesh: Mesh(geometry, material))
@@ -3697,8 +3742,14 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       ),
     );
     final bricks = _brickTextures();
-    PhysicallyBasedMaterial material(double parallaxScale) =>
+    PhysicallyBasedMaterial material(
+      double parallaxScale, {
+      bool clearcoat = false,
+    }) =>
         PhysicallyBasedMaterial(
+            definition: clearcoat
+                ? _parallaxClearcoatDefinition
+                : _parallaxDefinition,
             baseColorTexture: bricks.color,
             normalTexture: bricks.normalHeight,
           )
@@ -3716,7 +3767,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     // World x runs right on screen from a camera on +z.
     plane(-1.1, material(0.04)..parallaxShadowStrength = 1.0);
     plane(0.0, material(0.0));
-    plane(1.1, material(0.04)..clearcoat = 0.5);
+    plane(1.1, material(0.04, clearcoat: true)..clearcoat = 0.5);
     return (
       scene: scene,
       camera: PerspectiveCamera(
@@ -3755,6 +3806,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
           mesh: Mesh(
             CuboidGeometry(vm.Vector3(1, 1, 1)),
             PhysicallyBasedMaterial(
+                definition: _parallaxDefinition,
                 baseColorTexture: bricks.color,
                 normalTexture: bricks.normalHeight,
               )

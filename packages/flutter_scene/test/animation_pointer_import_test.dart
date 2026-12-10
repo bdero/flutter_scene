@@ -499,6 +499,20 @@ void main() {
       expect(material.roughnessFactor, closeTo(0.25, 1e-6));
     });
 
+    test('a track on an extension factor adds its feature', () {
+      expect(material.definition, same(PhysicallyBasedMaterial.standard));
+      _poseAt(
+        root,
+        0.5,
+        _pathAnimation('primitives/0/material/clearcoat', [0], [1]),
+      );
+      expect(material.clearcoat, closeTo(0.5, 1e-6));
+      expect(material.definition.features, {
+        PhysicallyBasedFeature.normalMap,
+        PhysicallyBasedFeature.clearcoat,
+      });
+    });
+
     test('animate extension texture transforms', () {
       _poseAt(
         root,
