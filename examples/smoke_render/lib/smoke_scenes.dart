@@ -1366,22 +1366,58 @@ Future<void> _loadCanvasMaterials() async {
     ..parameters.setVec4('band_color', vm.Vector4(0.3, 1.0, 0.5, 1.0));
 }
 
-/// One sprite under a 2D camera and a material for it, for the probe that
-/// compares the sprite drawn with and without the material. Not part of
-/// [kSmokeScenes].
-Future<({Scene scene, Sprite2D sprite, Material2D material})>
-buildCanvasMaterialProbe() async {
+/// One sprite and a material for it, for the probe that compares the sprite
+/// drawn with and without the material. Not part of [kSmokeScenes].
+///
+/// With [world] the sprite is on a cut out, scene-referred layer standing
+/// over a ground plane under a shadow-casting light, seen through [camera],
+/// so the material also draws the layer's depth and shadow. Otherwise it is
+/// on the overlay under a 2D camera.
+Future<({Scene scene, Camera? camera, Sprite2D sprite, Material2D material})>
+buildCanvasMaterialProbe({bool world = false}) async {
   await Scene.preload(canvas: true);
   final material = await loadFmatMaterial2D('assets/canvas_bands.fmat');
   final scene = Scene()
     ..environment = EnvironmentMap.empty()
     ..toneMapping = ToneMappingMode.linear;
-  scene.add(Node2D()..addComponent(Camera2D()));
   final node = _sprite2D(x: 0.1, y: -0.05, size: 2.2, rotation: 0.3)
     ..modulate.setValues(0.9, 1, 0.8, 0.85);
-  scene.add(node);
+  Camera? camera;
+  if (world) {
+    scene.directionalLight = DirectionalLight(
+      direction: vm.Vector3(-0.4, -1.0, -0.6),
+      castsShadow: true,
+    );
+    scene.add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 8, depth: 8),
+          PhysicallyBasedMaterial()..roughnessFactor = 0.9,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(0, -1.3, 0)),
+    );
+    scene.add(
+      Node()
+        ..addComponent(
+          CanvasLayer(
+            space: CanvasSpace.world,
+            sceneReferred: true,
+            alphaMode: AlphaMode.mask,
+          ),
+        )
+        ..add(node),
+    );
+    camera = PerspectiveCamera(
+      position: vm.Vector3(1.5, 1.2, 4.5),
+      target: vm.Vector3.zero(),
+    );
+  } else {
+    scene.add(Node2D()..addComponent(Camera2D()));
+    scene.add(node);
+  }
   return (
     scene: scene,
+    camera: camera,
     sprite: node.getComponent<Sprite2D>()!,
     material: material,
   );

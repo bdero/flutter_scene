@@ -19,6 +19,7 @@ import 'fmat.dart';
 import 'fmat_emitter.dart'
     show
         CanvasMaterialOutput,
+        canvasMaterialBoundResources,
         canvasMaterialEntryName,
         depthSurfaceEntryName,
         emitCanvasGlsl,
@@ -804,6 +805,14 @@ Map<String, List<String>> materialBoundResources(
   FmatDocument material,
   Iterable<String> entries,
 ) {
+  if (material.domain == FmatDomain.canvas) {
+    return {
+      for (final output in CanvasMaterialOutput.values)
+        canvasMaterialEntryName(material, output): canvasMaterialBoundResources(
+          material,
+        ),
+    };
+  }
   final depthPasses = {
     for (final kind in DepthSurfaceKind.values)
       depthSurfaceEntryName(material, kind),
