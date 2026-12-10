@@ -523,6 +523,8 @@ Future<void> _buildMaterials({
     final manifest = <String, Object?>{};
     // Each material's own depth-pass entries, mapped to the material.
     final depthSurfaceOwners = <String, String>{};
+    // What the runtime binds for each entry it knows the bindings of.
+    final boundResources = <String, List<String>>{};
     for (final materialPath in materialPaths) {
       if (!materialPath.endsWith('.fmat')) {
         throw Exception('Material files must end with ".fmat": $materialPath');
@@ -559,6 +561,9 @@ Future<void> _buildMaterials({
         depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
             entryName;
       }
+      boundResources.addAll(
+        materialBoundResources(compiled.material, fragmentVariants.keys),
+      );
       for (final variant in fragmentVariants.entries) {
         final variantEntryName = variant.key;
         final fragFileName = '$variantEntryName.frag';
@@ -625,6 +630,7 @@ Future<void> _buildMaterials({
           manifest,
           generatedDir,
           depthSurfaceOwners,
+          boundResources,
         );
         break;
       } catch (error) {
@@ -758,6 +764,7 @@ void _lintMaterialBundle(
   Map<String, Object?> manifest,
   Directory generatedDir,
   Map<String, String> depthSurfaceOwners,
+  Map<String, List<String>> boundResources,
 ) {
   final glsl = <String, String>{
     for (final MapEntry(:key, :value) in manifest.entries)
@@ -767,6 +774,7 @@ void _lintMaterialBundle(
   final problems = lintShaderBundle(
     fb.ShaderBundle(bundleFile.readAsBytesSync()),
     glsl,
+    boundResources,
   );
   if (problems.isEmpty) return;
   final inDepthPasses = {
@@ -780,6 +788,33 @@ void _lintMaterialBundle(
     'flutter_scene: material shaders that may misbehave on some backends:\n'
     '${describeLintProblems(problems)}',
   );
+}
+
+/// The uniform blocks and samplers the runtime binds by name for each of
+/// [material]'s fragment [entries], for the bundle lint, which checks each
+/// is still declared under that name once compiled.
+///
+/// A surface material's own depth passes are left out, since they declare
+/// only what they read.
+// TODO(material-bound-resources): list the engine's lighting blocks and
+// samplers a surface entry is bound too.
+Map<String, List<String>> materialBoundResources(
+  FmatDocument material,
+  Iterable<String> entries,
+) {
+  final depthPasses = {
+    for (final kind in DepthSurfaceKind.values)
+      depthSurfaceEntryName(material, kind),
+  };
+  final bound = [
+    if (material.uniformParameters.isNotEmpty) kMaterialParamsBlock,
+    for (final p in material.fragmentSamplerParameters) p.name,
+  ];
+  return {
+    if (bound.isNotEmpty)
+      for (final entry in entries)
+        if (!depthPasses.contains(entry)) entry: bound,
+  };
 }
 
 /// Emits the fragment entries contributed by [compiled].

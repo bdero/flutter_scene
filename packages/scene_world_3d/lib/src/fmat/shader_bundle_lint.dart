@@ -21,14 +21,56 @@ import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 ///   function with early returns compiles to, reads as zero on Direct3D (see
 ///   [derivativesInsideLoops]). It is read from the OpenGL ES source, the
 ///   one translated for Direct3D.
+/// - A uniform block or sampler the runtime binds for an entry ([bound], by
+///   entry name) that the compiled entry does not declare under that name.
+///   Either nothing that reaches its output reads it, or the compiler
+///   renamed it because the name is reserved in some shading language (a
+///   sampler named `noise` comes out as `_noise`). Binding it by name then
+///   throws on the web and crashes Metal.
 Map<String, List<String>> lintShaderBundle(
   fb.ShaderBundle bundle, [
   Map<String, String> glsl = const {},
+  Map<String, List<String>> bound = const {},
 ]) {
   final problems = <String, List<String>>{};
   void add(String name, String problem) => (problems[name] ??= []).add(problem);
   for (final shader in bundle.shaders ?? const <fb.Shader>[]) {
     final name = shader.name ?? '?';
+    final expected = bound[name];
+    if (expected != null) {
+      final missing = <String>{};
+      for (final backend in [
+        shader.vulkan,
+        shader.openglEs,
+        shader.metalDesktop,
+        shader.metalIos,
+      ].nonNulls) {
+        final declared = {
+          for (final u
+              in backend.uniformStructs ?? const <fb.ShaderUniformStruct>[])
+            u.name,
+          for (final t
+              in backend.uniformTextures ?? const <fb.ShaderUniformTexture>[])
+            t.name,
+        };
+        for (final resource in expected) {
+          if (declared.contains(resource)) continue;
+          missing.add(
+            declared.contains('_$resource')
+                ? '$resource, which the compiler renamed _$resource because '
+                      'the name is reserved'
+                : resource,
+          );
+        }
+      }
+      if (missing.isNotEmpty) {
+        add(
+          name,
+          'compiles without resources the runtime binds by name '
+          '(${missing.join('; ')})',
+        );
+      }
+    }
     final vulkan = shader.vulkan;
     if (vulkan != null && vulkan.stage == fb.ShaderStage.kFragment) {
       final dead = [

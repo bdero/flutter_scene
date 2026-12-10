@@ -211,7 +211,11 @@ Future<void> _buildAndLint(
           '${_firstErrors('${result.stderr}\n${result.stdout}')}';
     } else {
       final bytes = bundle.readAsBytesSync();
-      final lint = lintShaderBundle(fb.ShaderBundle(bytes), glsl);
+      final lint = lintShaderBundle(
+        fb.ShaderBundle(bytes),
+        glsl,
+        materialBoundResources(material, fragments.keys),
+      );
       String? wgsl;
       if (lint.isEmpty && translator != null) {
         try {
