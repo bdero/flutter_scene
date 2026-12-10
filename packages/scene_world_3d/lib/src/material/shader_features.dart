@@ -217,6 +217,24 @@ int neededShaderFeatureBits({
   return bits | (text ? ShaderFeature3D.text.bit : material);
 }
 
+/// The defines the standard lit source (`flutter_scene_standard.frag`) is
+/// compiled with to make the variant that carries exactly [key].
+@internal
+List<String> standardVariantDefines(ShaderKey key) {
+  final defines = shaderFeatures3D.definesFor(
+    key,
+    relevant: ShaderKey.of(ShaderFeature3D.values),
+  );
+  if (!key.has(ShaderFeature3D.text)) return defines;
+  // A glyph quad's shader does not declare the occlusion sampler at all,
+  // where the define that compiles occlusion out keeps it declared.
+  return [
+    for (final define in defines)
+      if (define != ShaderFeature3D.ambientOcclusion.define) define,
+    'FLUTTER_SCENE_SKIP_SSAO',
+  ];
+}
+
 /// The variants of a lit engine entry family named [prefix] (`Standard`,
 /// `StandardLightmap` or `StandardParallax`), which carry [material], plus
 /// the text variants every family shares.

@@ -267,7 +267,6 @@ ShaderPlan3D planShaders3D(
   // With none of these features reachable the generic lean variants are
   // already exact, and with all of them the full ones are.
   if (reachableLean != 0 && reachableLean != lean) {
-    final all = ShaderKey.of(ShaderFeature3D.values);
     final shadowOptions = sceneFeatures.contains(ShaderFeature3D.shadows)
         ? const [true, false]
         : const [false];
@@ -289,10 +288,7 @@ ShaderPlan3D planShaders3D(
               entry: '${family}_${bits.toRadixString(16).padLeft(8, '0')}',
               family: family,
               features: key,
-              defines: [
-                ...shaderFeatures3D.definesFor(key, relevant: all),
-                ...unkeyedDefines,
-              ],
+              defines: [...standardVariantDefines(key), ...unkeyedDefines],
               include: _standardInclude,
             ),
           );
