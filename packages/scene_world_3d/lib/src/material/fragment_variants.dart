@@ -30,6 +30,30 @@ const bool _logVariants = bool.fromEnvironment(
   'flutter_scene.log_shader_variants',
 );
 
+// Throws when an app that built its own variants draws with a generic one
+// that carries features the draw does not need, for a test or a CI run that
+// wants to know its plan missed something.
+const bool _strictVariants = bool.fromEnvironment(
+  'flutter_scene.strict_shader_variants',
+);
+
+/// Whether a draw needing [need] that resolved to a generic variant carrying
+/// [drawn] fell back, drawing with features it does not need because the
+/// app's own variants hold none that fits. A generic variant that fits the
+/// draw exactly is no fallback.
+@internal
+bool isGenericVariantFallback({
+  required ShaderKey need,
+  required ShaderKey drawn,
+  required ShaderKey relevant,
+}) => drawn != (need & relevant);
+
+/// How many draws states (a family and the features a draw needed) fell back
+/// to a generic variant since the app started, in an app that built its own.
+@internal
+int get genericVariantFallbackCount => _fallbacks;
+int _fallbacks = 0;
+
 /// A material's fragment variants and the shaders loaded for them.
 ///
 /// Named variants are looked up in the engine's libraries when first drawn
@@ -159,7 +183,7 @@ final class FragmentVariants {
     while (true) {
       final variant = _set.resolveLanes(bits, 0);
       if (_shaderAt(variant.index) != null) {
-        if (_logVariants) _log(bits, variant);
+        _note(bits, variant);
         return variant;
       }
       if (_declared.length == 1) {
@@ -184,16 +208,41 @@ final class FragmentVariants {
         : engineShaderLibraryFor(name)?[name];
   }
 
-  // The variants already logged, by the bits that resolved to each.
-  final Map<int, String> _logged = {};
+  // The variant each needed set of bits last resolved to.
+  final Map<int, String> _noted = {};
 
-  void _log(int bits, ShaderVariant variant) {
-    if (_logged[bits] == variant.name) return;
-    _logged[bits] = variant.name;
-    // ignore: avoid_print
-    print(
-      'flutter_scene: shader variant ${variant.name} draws '
-      '${shaderFeatures3D.describe(ShaderKey.lanes(bits, 0) & _set.relevant)}',
-    );
+  // Counts, logs and in strict mode rejects a draw state the first time it
+  // resolves to [variant].
+  void _note(int bits, ShaderVariant variant) {
+    final exact = _exact;
+    final counts = exact != null && _family != null;
+    if (!counts && !_logVariants) return;
+    if (_noted[bits] == variant.name) return;
+    _noted[bits] = variant.name;
+    final need = ShaderKey.lanes(bits, 0) & _set.relevant;
+    final fallback =
+        counts &&
+        !exact.holds(variant.name) &&
+        isGenericVariantFallback(
+          need: need,
+          drawn: variant.features,
+          relevant: _set.relevant,
+        );
+    if (fallback) _fallbacks++;
+    if (fallback && _strictVariants) {
+      throw StateError(
+        'No shader variant built for this app fits a $_family draw needing '
+        '${shaderFeatures3D.describe(need)}, so it would draw with the '
+        'generic ${variant.name}.',
+      );
+    }
+    if (_logVariants) {
+      // ignore: avoid_print
+      print(
+        'flutter_scene: shader variant ${variant.name} draws '
+        '${shaderFeatures3D.describe(need)}'
+        '${fallback ? ', a generic fallback' : ''}',
+      );
+    }
   }
 }

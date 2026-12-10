@@ -4,6 +4,7 @@
 * A material whose definition lists clearcoat, sheen, diffuse transmission, iridescence, anisotropy or a specular map keeps one shader whatever those values are, so raising one from zero no longer builds a pipeline mid-frame.
 * `FmatFeature`, `FmatSource` and `FmatDefinition` are the types a material type declares its features and definitions with.
 * `UnlitMaterial` and `ShadowCatcherMaterial` take a `definition` as well, defaulting to their own `standard`.
+* `shader_variants: exact` under `hooks: user_defines: scene_world_3d:` builds, in profile and release, the lit shader variants that carry only the lighting features the app's code and the scene files it loads by a constant path can reach. They go in the app's `flutter_scene_generated/` beside the generic ones, which still draw anything the build did not foresee.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
