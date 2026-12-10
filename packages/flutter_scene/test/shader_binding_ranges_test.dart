@@ -14,12 +14,16 @@
 library;
 
 import 'dart:convert';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/generated_assets/standard_entries.dart';
 import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
 import 'package:scene_world_3d/src/fmat/fmat_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/engine_manifest.dart';
 
 /// impellerc's fragment-stage binding base (`SetBindingBaseOffset`).
 const kFragmentBindingBase = 64;
@@ -125,6 +129,30 @@ void main() async {
         '$name$suffix reflects no fragment resource below the binding base',
         () async {
           expect(await lowBindings(frag, debugViews: debugViews), isEmpty);
+        },
+        skip: skip,
+      );
+    }
+  }
+
+  // The standard lit entries, which the build writes from the feature
+  // registry in place of a source file each.
+  final standard = {
+    for (final bundle in ['base', 'parallax', 'canvas'])
+      ...standardManifestEntries(bundle),
+  };
+  test('the build writes standard lit entries to check', () {
+    expect(standard, hasLength(28));
+  });
+  for (final debugViews in [false, true]) {
+    final suffix = debugViews ? ' with debug views' : '';
+    for (final MapEntry(key: name, value: entry) in standard.entries) {
+      test(
+        '$name$suffix reflects no fragment resource below the binding base',
+        () async {
+          final file = File('${tmp.path}/$name.frag')
+            ..writeAsStringSync(engineEntrySource(entry! as Map));
+          expect(await lowBindings(file, debugViews: debugViews), isEmpty);
         },
         skip: skip,
       );

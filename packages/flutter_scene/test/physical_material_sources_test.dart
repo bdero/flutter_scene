@@ -14,6 +14,8 @@ import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show engineFragmentSamplerCount;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_manifest.dart';
+
 FmatCompilation _compile(String name) {
   final path = 'assets/materials/$name.fmat';
   return compileFmat(File(path).readAsStringSync(), fileName: path);
@@ -93,9 +95,7 @@ Future<Object?> _compileVertexReflection(
 
 void main() {
   test('materials guard their shadow sampler layout', () {
-    final manifest =
-        jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final manifest = engineManifest('base');
     final sampling = File(
       'shaders/material_shadow_sampling.glsl',
     ).readAsStringSync();
@@ -352,21 +352,21 @@ void main() {
     try {
       final impellerc = await findImpellerC();
       for (final entry in [
-        'flutter_scene_standard',
-        'flutter_scene_standard_cube',
-        'flutter_scene_standard_lightmap',
-        'flutter_scene_standard_lightmap_cube',
-        'flutter_scene_standard_no_shadow',
-        'flutter_scene_standard_no_shadow_cube',
-        'flutter_scene_standard_lightmap_no_shadow',
-        'flutter_scene_standard_lightmap_no_shadow_cube',
+        'StandardFragment',
+        'StandardCubeFragment',
+        'StandardLightmapFragment',
+        'StandardLightmapCubeFragment',
+        'StandardNoShadowFragment',
+        'StandardNoShadowCubeFragment',
+        'StandardLightmapNoShadowFragment',
+        'StandardLightmapNoShadowCubeFragment',
       ]) {
         final reflection =
             await _compileReflection(
                   impellerc,
                   temp,
                   entry,
-                  File('shaders/$entry.frag').readAsStringSync(),
+                  standardEntrySource(entry),
                 )
                 as Map<String, Object?>;
         final samplers = reflection['sampled_images']! as List<Object?>;
@@ -412,10 +412,13 @@ void main() {
         );
         final sources = {
           for (final entry in [
-            'flutter_scene_standard_text',
-            'flutter_scene_standard_text_cube',
-            'flutter_scene_standard_text_no_shadow',
-            'flutter_scene_standard_text_no_shadow_cube',
+            'StandardTextFragment',
+            'StandardTextCubeFragment',
+            'StandardTextNoShadowFragment',
+            'StandardTextNoShadowCubeFragment',
+          ])
+            entry: standardEntrySource(entry),
+          for (final entry in [
             'flutter_scene_unlit_text',
             'flutter_scene_text_depth',
             'flutter_scene_text_mask',
@@ -543,12 +546,12 @@ void main() {
         'flutter_scene_standard': File(
           'shaders/flutter_scene_standard.frag',
         ).readAsStringSync(),
-        'flutter_scene_standard_lightmap': File(
-          'shaders/flutter_scene_standard_lightmap.frag',
-        ).readAsStringSync(),
-        'flutter_scene_standard_lightmap_cube': File(
-          'shaders/flutter_scene_standard_lightmap_cube.frag',
-        ).readAsStringSync(),
+        'flutter_scene_standard_lightmap': standardEntrySource(
+          'StandardLightmapFragment',
+        ),
+        'flutter_scene_standard_lightmap_cube': standardEntrySource(
+          'StandardLightmapCubeFragment',
+        ),
       };
       for (final backend in _backends) {
         for (final entry in entries.entries) {
@@ -588,47 +591,31 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test('the base bundle ships the lightmap standard entries', () {
-    final manifest =
-        jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-            as Map<String, dynamic>;
-
-    expect(
-      manifest['StandardLightmapFragment']['file'],
-      'shaders/flutter_scene_standard_lightmap.frag',
-    );
-    expect(
-      manifest['StandardLightmapCubeFragment']['file'],
-      'shaders/flutter_scene_standard_lightmap_cube.frag',
-    );
+    final manifest = engineManifest('base');
     for (final entry in [
-      'flutter_scene_standard_lightmap',
-      'flutter_scene_standard_lightmap_cube',
+      'StandardLightmapFragment',
+      'StandardLightmapCubeFragment',
     ]) {
-      final source = File('shaders/$entry.frag').readAsStringSync();
+      expect(manifest, contains(entry));
+      final source = standardEntrySource(entry);
       expect(source, contains('#define FLUTTER_SCENE_LIGHTMAP'));
       expect(source, contains('#include <flutter_scene_standard.frag>'));
     }
   });
 
   test('the base bundle ships the no-shadow standard entries', () async {
-    final manifest =
-        jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-            as Map<String, dynamic>;
-
-    const entries = {
-      'StandardNoShadowFragment': 'flutter_scene_standard_no_shadow',
-      'StandardNoShadowCubeFragment': 'flutter_scene_standard_no_shadow_cube',
-      'StandardLightmapNoShadowFragment':
-          'flutter_scene_standard_lightmap_no_shadow',
-      'StandardLightmapNoShadowCubeFragment':
-          'flutter_scene_standard_lightmap_no_shadow_cube',
-    };
-    entries.forEach((entry, file) {
-      expect(manifest[entry]['file'], 'shaders/$file.frag');
-      final source = File('shaders/$file.frag').readAsStringSync();
+    final manifest = engineManifest('base');
+    for (final entry in [
+      'StandardNoShadowFragment',
+      'StandardNoShadowCubeFragment',
+      'StandardLightmapNoShadowFragment',
+      'StandardLightmapNoShadowCubeFragment',
+    ]) {
+      expect(manifest, contains(entry));
+      final source = standardEntrySource(entry);
       expect(source, contains('#define FLUTTER_SCENE_SKIP_SHADOWS'));
       expect(source, contains('#include <flutter_scene_standard.frag>'));
-    });
+    }
 
     // The twin exists to drop the shadow sampling; the full entry keeps it.
     final temp = Directory.systemTemp.createTempSync('standard_no_shadow');
@@ -647,9 +634,7 @@ void main() {
                 impellerc,
                 temp,
                 'StandardNoShadowFragment',
-                File(
-                  'shaders/flutter_scene_standard_no_shadow.frag',
-                ).readAsStringSync(),
+                standardEntrySource('StandardNoShadowFragment'),
               )
               as Map<String, Object?>;
       expect(_hasNamedResource(full, 'shadow_map'), isTrue);

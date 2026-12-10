@@ -14,6 +14,18 @@ import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_manifest.dart';
+
+// What the lean tier defines out of the full one.
+const _leanDefines = {
+  'FLUTTER_SCENE_NO_IRRADIANCE_FIELD',
+  'FLUTTER_SCENE_NO_RECT_AREA_LIGHTS',
+  'FLUTTER_SCENE_NO_ENVIRONMENT_BLEND',
+  'FLUTTER_SCENE_NO_PARALLAX_REFLECTION',
+  'FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION',
+  'FLUTTER_SCENE_NO_POINT_SHADOWS',
+};
+
 const _twins = {
   'StandardFragment': 'StandardLeanFragment',
   'StandardCubeFragment': 'StandardLeanCubeFragment',
@@ -61,30 +73,27 @@ void main() {
   });
 
   test('every standard entry has a lean twin', () {
-    final manifest =
-        jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-            as Map<String, dynamic>;
+    final manifest = engineManifest('base');
     _twins.forEach((full, lean) {
       expect(manifest, contains(full));
       expect(manifest, contains(lean), reason: '$full has no lean twin');
-      final source = File(
-        (manifest[lean] as Map<String, dynamic>)['file'] as String,
-      ).readAsStringSync();
-      final fullFile = (manifest[full] as Map<String, dynamic>)['file']
-          .toString()
-          .split('/')
-          .last;
-      expect(source, contains('#define FLUTTER_SCENE_LEAN_LIGHTING'));
-      expect(source, contains('#include <$fullFile>'));
+      // The lean twin is the full entry with each lean feature defined out.
+      final fullDefines = (manifest[full] as Map)['defines'] as List;
+      final leanDefines = (manifest[lean] as Map)['defines'] as List;
+      expect((manifest[lean] as Map)['file'], (manifest[full] as Map)['file']);
+      expect(
+        leanDefines.toSet().difference(fullDefines.toSet()),
+        _leanDefines,
+        reason: lean,
+      );
+      expect(leanDefines, containsAll(fullDefines), reason: lean);
     });
   });
 
   test(
     'lean twins keep their full entry binding interface on every backend',
     () async {
-      final manifest =
-          jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-              as Map<String, dynamic>;
+      final manifest = engineManifest('base');
       final impellerc = await findImpellerC();
       final temp = Directory.systemTemp.createTempSync('lean_lighting');
       try {
@@ -94,9 +103,7 @@ void main() {
           for (final name in [..._twins.keys, ..._twins.values])
             name: {
               'type': 'fragment',
-              'file': File(
-                (manifest[name] as Map<String, dynamic>)['file'] as String,
-              ).absolute.path,
+              'file': engineEntryFile(name, manifest[name] as Map, temp),
             },
         };
         final output = File.fromUri(temp.uri.resolve('twins.shaderbundle'));

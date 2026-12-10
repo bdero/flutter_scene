@@ -144,6 +144,80 @@ void main() {
     expect(wrapper('LightingFeatureOffPointShadows'), contains('void main()'));
   });
 
+  test('entries with defines of their own get a wrapper each over one '
+      'source', () {
+    final root = Directory.systemTemp.createTempSync('entry_defines_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final shaders = Directory('${root.path}/shaders')..createSync();
+    final wrappers = Directory('${root.path}/wrappers')..createSync();
+    File(
+      '${shaders.path}/lit.frag',
+    ).writeAsStringSync('#include <material_debug.glsl>\nvoid main() {}\n');
+    File('${shaders.path}/material_debug.glsl').writeAsStringSync('');
+    final manifest = {
+      'LitFragment': {
+        'type': 'fragment',
+        'file': 'shaders/lit.frag',
+        'defines': <String>[],
+      },
+      'LitCubeFragment': {
+        'type': 'fragment',
+        'file': 'shaders/lit.frag',
+        'defines': ['CUBE', 'OTHER'],
+      },
+    };
+
+    final wrapped = wrapEngineManifest(
+      manifest,
+      wrappers.uri,
+      shaders.uri,
+      debugViews: true,
+      lightingOff: {LightingFeature.pointShadows},
+      lightingMarkers: false,
+    );
+    String wrapper(String key) => File.fromUri(
+      wrappers.uri.resolve((wrapped[key] as Map)['file'] as String),
+    ).readAsStringSync();
+
+    expect(wrapped.keys, {
+      'LitFragment',
+      'LitFragmentDebugViews',
+      'LitCubeFragment',
+      'LitCubeFragmentDebugViews',
+    });
+    // Named after the entry, since the two share a source file.
+    expect((wrapped['LitFragment'] as Map)['file'], 'LitFragment_entry.frag');
+    expect(
+      (wrapped['LitCubeFragment'] as Map)['file'],
+      'LitCubeFragment_entry.frag',
+    );
+    // The compiler never sees the defines key.
+    for (final entry in wrapped.values) {
+      expect(entry as Map, isNot(contains('defines')));
+    }
+    expect(
+      wrapper('LitFragment'),
+      '#define FLUTTER_SCENE_NO_POINT_SHADOWS\n#include <lit.frag>\n',
+    );
+    expect(
+      wrapper('LitCubeFragment'),
+      '#define FLUTTER_SCENE_NO_POINT_SHADOWS\n'
+      '#define CUBE\n'
+      '#define OTHER\n'
+      '#include <lit.frag>\n',
+    );
+    expect(
+      wrapper('LitCubeFragmentDebugViews'),
+      '#define FLUTTER_SCENE_NO_POINT_SHADOWS\n'
+      '#define CUBE\n'
+      '#define OTHER\n'
+      '#define FLUTTER_SCENE_DEBUG_VIEWS\n'
+      '#include <lit.frag>\n',
+    );
+    // The caller's manifest is left as it was.
+    expect(manifest['LitCubeFragment'], contains('defines'));
+  });
+
   test('every feature define is honored by the lit shaders', () {
     final source = [
       for (final file in Directory('../scene_world_3d/shaders').listSync())

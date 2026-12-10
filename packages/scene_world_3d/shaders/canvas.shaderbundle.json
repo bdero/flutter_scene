@@ -87,22 +87,6 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_unlit_text.frag"
   },
-  "StandardTextFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_standard_text.frag"
-  },
-  "StandardTextCubeFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_standard_text_cube.frag"
-  },
-  "StandardTextNoShadowFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_standard_text_no_shadow.frag"
-  },
-  "StandardTextNoShadowCubeFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_standard_text_no_shadow_cube.frag"
-  },
   "TextEffectFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_text_effect.frag"
