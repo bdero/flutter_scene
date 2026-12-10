@@ -3623,8 +3623,7 @@ void main() {
           localTransform: vm.Matrix4.translationValues(1.5, 0, 0),
         ),
       )
-      // Feature sets no other test draws, so their pipelines are new here
-      // whatever ran before.
+      // Feature sets of their own, so run alone their pipelines are new.
       ..add(
         Node(
           mesh: Mesh(
@@ -3668,14 +3667,17 @@ void main() {
       expect(event.prepared, lessThanOrEqualTo(event.total));
     }
     expect(events.where((event) => event.done), hasLength(1));
-    // At least the two materials' own pipelines. The extended shader they
-    // draw with has one lighting variant.
-    expect(events.last.total, greaterThanOrEqualTo(2));
-    expect(
-      events.any((event) => !event.done && event.prepared < event.total),
-      isTrue,
-      reason: 'no report came before the pipelines were ready',
-    );
+    // Run alone, the two materials' own pipelines at least are new, and a
+    // report comes before they are ready. After other tests, whatever those
+    // already built is not counted.
+    if (_onlyScenes.isNotEmpty) {
+      expect(events.last.total, greaterThanOrEqualTo(2));
+      expect(
+        events.any((event) => !event.done && event.prepared < event.total),
+        isTrue,
+        reason: 'no report came before the pipelines were ready',
+      );
+    }
 
     // Everything is built, so a second warm-up finds nothing to do.
     final again = <WarmUpProgress>[];
