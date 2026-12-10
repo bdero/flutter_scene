@@ -1,8 +1,10 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// An engine [Component] that places a [PointLight] in the scene.
 ///
@@ -15,7 +17,14 @@ import 'package:scene_world_3d/src/node.dart';
 /// {@category Scene graph}
 class PointLightComponent extends Component {
   /// Creates a component that lights the scene with [light].
-  PointLightComponent(this.light);
+  PointLightComponent(this.light) {
+    markSceneEntryPoint(SceneEntryPoint.pointLight);
+  }
+
+  /// The unnamed constructor for content the engine reads from a file or
+  /// copies, which does not tell the build the app turns this on.
+  @internal
+  PointLightComponent.unmarked(this.light);
 
   /// The light this component contributes.
   PointLight light;
@@ -42,5 +51,5 @@ class PointLightComponent extends Component {
   /// Clones carry the light, sharing the light object like other clone
   /// payloads (geometry, materials).
   @override
-  Component? cloneFor(Node cloneOwner) => PointLightComponent(light);
+  Component? cloneFor(Node cloneOwner) => PointLightComponent.unmarked(light);
 }

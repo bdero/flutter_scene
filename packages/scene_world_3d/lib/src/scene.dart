@@ -156,6 +156,7 @@ import 'render/temporal_anti_aliasing.dart';
 import 'render/velocity_pass.dart';
 import 'render/taa_pass.dart';
 import 'render/irradiance_bake.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// Defines a common interface for managing a scene graph, allowing the addition and removal of [Nodes].
 ///
@@ -1316,12 +1317,13 @@ base class Scene implements SceneGraph {
   SunLight? get sunLight => _sunLight;
 
   set sunLight(SunLight? value) {
+    markSceneEntryPoint(SceneEntryPoint.directionalLight);
     // The binding owns the convenience light; when it is cleared, retire the
     // light it was driving so shadows stop.
     if (value == null &&
         _sunLight != null &&
         identical(directionalLight, _sunLight!.light)) {
-      directionalLight = null;
+      _setDirectionalLight(null);
     }
     _sunLight = value;
   }
@@ -1343,6 +1345,13 @@ base class Scene implements SceneGraph {
   DirectionalLight? get directionalLight => _directionalLightComponent?.light;
 
   set directionalLight(DirectionalLight? value) {
+    markSceneEntryPoint(SceneEntryPoint.directionalLight);
+    _setDirectionalLight(value);
+  }
+
+  // [directionalLight]'s setter for the engine's own use, which does not
+  // tell the build the app sets one.
+  void _setDirectionalLight(DirectionalLight? value) {
     final existing = _directionalLightComponent;
     if (existing != null) {
       root.removeComponent(existing);
@@ -1468,6 +1477,7 @@ base class Scene implements SceneGraph {
   /// {@category Rendering}
   String get debugViewId => debug.viewId;
   set debugViewId(String id) {
+    markSceneEntryPoint(SceneEntryPoint.debugViews);
     final entry = DebugViewRegistry.byId(id);
     if (entry == null) {
       throw ArgumentError.value(id, 'id', 'Not a registered debug view');
@@ -1502,7 +1512,10 @@ base class Scene implements SceneGraph {
   /// transition (drive `t` from an animation each frame).
   EnvironmentSettings get environmentSettings =>
       EnvironmentSettings.fromScene(this);
-  set environmentSettings(EnvironmentSettings value) => value.applyTo(this);
+  set environmentSettings(EnvironmentSettings value) {
+    markSceneEntryPoint(SceneEntryPoint.environmentSettings);
+    value.applyTo(this);
+  }
 
   /// The global base look that [environmentVolumes] blend over.
   ///
@@ -3184,7 +3197,7 @@ base class Scene implements SceneGraph {
     if (sun != null) {
       final resolved = sun.resolve(environmentTransform: environmentTransform);
       if (!identical(directionalLight, resolved)) {
-        directionalLight = resolved;
+        _setDirectionalLight(resolved);
       }
     }
 

@@ -1,9 +1,11 @@
 import 'dart:typed_data';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart'
     show AlphaMode, TextureTransform;
@@ -12,6 +14,11 @@ import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
 import 'package:vector_math/vector_math.dart';
+
+/// A feature an [UnlitMaterial] definition can be built with. There are none
+/// yet.
+/// {@category Materials}
+extension type const UnlitFeature._(String name) implements FmatFeature {}
 
 /// A material that draws geometry with a flat color or texture, ignoring
 /// scene lighting.
@@ -22,21 +29,45 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// Wraps the `UnlitFragment` shader from the base shader library.
 /// {@category Materials}
-// TODO(material-definitions): give this type a source, a standard definition
-// and a definition argument, as PhysicallyBasedMaterial has.
 class UnlitMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;
 
+  /// The source every [UnlitMaterial] definition is made from.
+  // TODO(shader-variants-standard-fmat): the path names the source the unlit
+  // shaders are generated from once they come from one.
+  static const source = FmatSource<UnlitFeature>(
+    'packages/scene_world_3d/assets/materials/unlit.fmat',
+  );
+
+  /// The definition a material draws with when given none.
+  static final FmatDefinition<UnlitFeature> standard = FmatMaterial.define(
+    source,
+  );
+
   /// Creates an [UnlitMaterial], optionally textured.
+  ///
+  /// [definition] fixes the features the material can use and defaults to
+  /// [standard].
   ///
   /// When [colorTexture] is null a 1×1 white placeholder is used so the
   /// final color reduces to [baseColorFactor].
-  UnlitMaterial({TextureSource? colorTexture})
-    : baseColorTexture = colorTexture {
+  UnlitMaterial({
+    FmatDefinition<UnlitFeature>? definition,
+    TextureSource? colorTexture,
+  }) : definition = definition ?? standard,
+       baseColorTexture = colorTexture {
+    if (this.definition.source != source) {
+      throw ArgumentError(
+        '${this.definition} is not a definition of UnlitMaterial.source.',
+      );
+    }
     setFragmentShaderName('UnlitFragment');
     setTextFragmentShaderNames('UnlitTextFragment');
   }
+
+  /// The definition this material draws with.
+  final FmatDefinition<UnlitFeature> definition;
 
   /// The raw slot source, for serialization (same value as [baseColorTexture]).
   @internal

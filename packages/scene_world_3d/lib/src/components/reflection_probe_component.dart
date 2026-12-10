@@ -10,6 +10,7 @@ import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/render/render_layers.dart';
 import 'package:scene_world_3d/src/render/sky_bake.dart'
     show ProbeCaptureTargets;
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// When a [ReflectionProbeComponent] captures the scene into its cubemap.
 /// {@category Lighting and environment}
@@ -66,7 +67,26 @@ class ReflectionProbeComponent extends Component {
            refreshMode ??
            (captureOnActivate
                ? ReflectionProbeRefreshMode.onActivate
-               : ReflectionProbeRefreshMode.onDemand);
+               : ReflectionProbeRefreshMode.onDemand) {
+    markSceneEntryPoint(SceneEntryPoint.reflectionProbe);
+  }
+
+  /// The unnamed constructor with every default, for content the engine reads
+  /// from a file, which does not tell the build the app turns this on.
+  @internal
+  ReflectionProbeComponent.unmarked()
+    : extents = Vector3.all(5.0),
+      blendDistance = 1.0,
+      priority = 10.0,
+      weight = 1.0,
+      faceResolution = 128,
+      captureOnActivate = true,
+      refreshMode = ReflectionProbeRefreshMode.onActivate,
+      timeSlice = true,
+      affectDiffuse = true,
+      layerMask = kRenderLayerAll,
+      near = 0.1,
+      far = 100.0;
 
   /// World-space half-size of the probe's box (influence volume and
   /// parallax proxy).
@@ -176,9 +196,7 @@ class ReflectionProbeComponent extends Component {
   /// parallax box from the probe's current placement.
   @internal
   void internalStoreCapture(EnvironmentMap capture) {
-    capture
-      ..parallaxBoxCenter = worldCenter
-      ..parallaxBoxHalfExtents = Vector3.copy(extents);
+    capture.setParallaxBoxUnmarked(worldCenter, Vector3.copy(extents));
     _environment = capture;
     _crossfadeSettings = EnvironmentSettings(environment: capture);
     _capturePending = false;

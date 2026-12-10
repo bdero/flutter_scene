@@ -456,7 +456,7 @@ class ResourceRealizer {
     }
     try {
       final material = fmatMaterialLoader == null
-          ? await loadFmatMaterial(asset.key, bundle: bundle)
+          ? await loadFmatMaterialUnrecorded(asset.key, bundle: bundle)
           : await fmatMaterialLoader!(asset);
       _withCommonProperties(
         material,

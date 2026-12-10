@@ -990,7 +990,7 @@ Future<SkySource?> _realizeSkySource(
         // fall back to the DataAssets registry for in-bundle skies.
         final sky =
             await fmatSkyLoader?.call(s.asset) ??
-            await loadFmatSky(s.asset.key, bundle: bundle);
+            await loadFmatSkyUnrecorded(s.asset.key, bundle: bundle);
         applyFmatParameterOverrides(sky.parameters, s.properties);
         return sky;
       } catch (e) {

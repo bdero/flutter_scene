@@ -587,7 +587,7 @@ class EnvironmentSettings {
       ..intensity = filmGrainIntensity;
 
     scene.ambientOcclusion
-      ..enabled = ambientOcclusionEnabled
+      ..setEnabledUnmarked(ambientOcclusionEnabled)
       ..method = ambientOcclusionMethod
       ..radius = ambientOcclusionRadius
       ..intensity = ambientOcclusionIntensity
@@ -621,7 +621,7 @@ class EnvironmentSettings {
       ..resolutionScale = screenSpaceReflectionsResolutionScale;
 
     scene.globalIllumination
-      ..enabled = globalIlluminationEnabled
+      ..setEnabledUnmarked(globalIlluminationEnabled)
       ..volumeMode = globalIlluminationVolumeMode
       ..resolution = globalIlluminationResolution.clone()
       ..extents = globalIlluminationExtents.clone()
@@ -638,7 +638,7 @@ class EnvironmentSettings {
       ..bakeOnly = globalIlluminationBakeOnly;
 
     scene.fog
-      ..enabled = fogEnabled
+      ..setEnabledUnmarked(fogEnabled)
       ..mode = fogMode
       ..color.setFrom(fogColor)
       ..skyColorInfluence = fogSkyColorInfluence

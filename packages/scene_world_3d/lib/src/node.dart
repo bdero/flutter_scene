@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show RecordUse;
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
@@ -26,6 +27,7 @@ import 'package:scene_world_3d/src/canvas/canvas_layer.dart'
     show CanvasDrawable, CanvasLayer;
 import 'package:vector_math/vector_math.dart';
 import 'package:vector_math/vector_math.dart' as vm;
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// Visits [items] in order while tolerating mutation by [visit].
 ///
@@ -183,6 +185,7 @@ base class Node implements SceneGraph {
   /// {@category Scene graph}
   DebugView? get debugView => _debugView;
   set debugView(DebugView? value) {
+    markSceneEntryPoint(SceneEntryPoint.debugViews);
     if (identical(_debugView, value)) return;
     if ((_debugView == null) != (value == null)) {
       _debugViewOverrideCount += value == null ? -1 : 1;
@@ -1282,6 +1285,7 @@ base class Node implements SceneGraph {
   /// final bytes = await defaultAssetSource.load('assets/dash.glb');
   /// final node = await Node.fromGlbBytes(bytes.buffer.asUint8List());
   /// ```
+  @RecordUse()
   static Future<Node> fromGlbBytes(
     Uint8List bytes, {
     GltfResourceResolver? resolveUri,
@@ -1299,6 +1303,9 @@ base class Node implements SceneGraph {
   }
 
   /// Convenience wrapper for [fromGlbBytes] that loads from the asset bundle.
+  // The build reads the calls to this, so the engine itself calls what it
+  // wraps.
+  @RecordUse()
   static Future<Node> fromGlbAsset(
     String assetPath, {
     GltfResourceResolver? resolveUri,
@@ -1342,6 +1349,7 @@ base class Node implements SceneGraph {
   ///   resolveUri: (uri) => fetchBytes('$baseUrl/$uri'),
   /// );
   /// ```
+  @RecordUse()
   static Future<Node> fromGltfBytes(
     Uint8List gltfJson, {
     required GltfResourceResolver resolveUri,

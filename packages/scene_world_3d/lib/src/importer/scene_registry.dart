@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show RecordUse;
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
 
@@ -635,6 +636,9 @@ String _sceneId(String sourcePath) {
 /// [registry] to realize app-defined component types, and [onReload] to
 /// re-apply per-instance customizations after a hot reload patches the
 /// returned scene in place.
+// The build reads the calls to this, so the engine itself calls what it
+// wraps.
+@RecordUse()
 Future<Node> loadScene(
   String sourcePath, {
   String? package,

@@ -3,6 +3,7 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/light.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// A [Component] that places a [HemisphereLight] in the scene graph.
 ///
@@ -12,7 +13,9 @@ import 'package:scene_world_3d/src/light.dart';
 /// {@category Lighting and environment}
 class HemisphereLightComponent extends Component {
   /// Creates a hemisphere light component wrapping [light].
-  HemisphereLightComponent(this.light, {this.useLightDirection = false});
+  HemisphereLightComponent(this.light, {this.useLightDirection = false}) {
+    markSceneEntryPoint(SceneEntryPoint.hemisphereLight);
+  }
 
   /// The hemisphere light settings.
   final HemisphereLight light;

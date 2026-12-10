@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show RecordUse;
 import 'dart:convert';
 
 import 'package:scene_core/src/base/foundation.dart';
@@ -419,7 +420,25 @@ void setFmatSourcePath(Object materialOrSky, String sourcePath) {
 }
 
 /// {@category Materials}
+@RecordUse()
 Future<FmatMaterial> loadFmatMaterial(
+  String sourcePath, {
+  String? package,
+  String? bundleName,
+  AssetSource? bundle,
+  FmatMaterialFactory? factory,
+}) => loadFmatMaterialUnrecorded(
+  sourcePath,
+  package: package,
+  bundleName: bundleName,
+  bundle: bundle,
+  factory: factory,
+);
+
+/// [loadFmatMaterial] for the engine's own loads, which the build does not
+/// read.
+@internal
+Future<FmatMaterial> loadFmatMaterialUnrecorded(
   String sourcePath, {
   String? package,
   String? bundleName,
@@ -443,7 +462,22 @@ Future<FmatMaterial> loadFmatMaterial(
 /// [bundleName] to disambiguate when the same source path is provided by more
 /// than one bundle.
 /// {@category Materials}
+@RecordUse()
 Future<PreprocessedSky> loadFmatSky(
+  String sourcePath, {
+  String? package,
+  String? bundleName,
+  AssetSource? bundle,
+}) => loadFmatSkyUnrecorded(
+  sourcePath,
+  package: package,
+  bundleName: bundleName,
+  bundle: bundle,
+);
+
+/// [loadFmatSky] for the engine's own loads, which the build does not read.
+@internal
+Future<PreprocessedSky> loadFmatSkyUnrecorded(
   String sourcePath, {
   String? package,
   String? bundleName,

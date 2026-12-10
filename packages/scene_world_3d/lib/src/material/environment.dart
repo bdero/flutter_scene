@@ -15,6 +15,7 @@ import 'package:scene_world_3d/src/render/sky_bake.dart';
 import 'package:scene_world_3d/src/skybox.dart';
 import 'package:scene_core/src/gpu/shared/half_float.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// A source of image-based lighting: diffuse irradiance plus prefiltered
 /// specular radiance, both derived from an equirectangular environment.
@@ -77,11 +78,29 @@ base class EnvironmentMap {
   /// sample toward the hit, so reflections track nearby surfaces instead of
   /// floating at infinity (parallax-corrected cubemaps). The capture is
   /// assumed to have been taken from the box center.
-  Vector3? parallaxBoxCenter;
+  Vector3? get parallaxBoxCenter => _parallaxBoxCenter;
+  Vector3? _parallaxBoxCenter;
+  set parallaxBoxCenter(Vector3? value) {
+    markSceneEntryPoint(SceneEntryPoint.parallaxBox);
+    _parallaxBoxCenter = value;
+  }
 
   /// World-space half extents of the parallax box proxy; see
   /// [parallaxBoxCenter].
-  Vector3? parallaxBoxHalfExtents;
+  Vector3? get parallaxBoxHalfExtents => _parallaxBoxHalfExtents;
+  Vector3? _parallaxBoxHalfExtents;
+  set parallaxBoxHalfExtents(Vector3? value) {
+    markSceneEntryPoint(SceneEntryPoint.parallaxBox);
+    _parallaxBoxHalfExtents = value;
+  }
+
+  /// Sets the parallax box for a capture the engine made itself, which does
+  /// not tell the build the app sets one.
+  @internal
+  void setParallaxBoxUnmarked(Vector3? center, Vector3? halfExtents) {
+    _parallaxBoxCenter = center;
+    _parallaxBoxHalfExtents = halfExtents;
+  }
 
   /// A black environment that contributes no image-based lighting.
   ///

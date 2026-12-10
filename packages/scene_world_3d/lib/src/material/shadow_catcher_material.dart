@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -28,6 +29,12 @@ enum ShadowCatcherMode {
   /// occlusion terms stay live (they are view-dependent).
   baked,
 }
+
+/// A feature a [ShadowCatcherMaterial] definition can be built with. There
+/// are none yet.
+/// {@category Materials}
+extension type const ShadowCatcherFeature._(String name)
+    implements FmatFeature {}
 
 /// An invisible ground surface that receives shadows and ambient occlusion.
 ///
@@ -78,14 +85,27 @@ enum ShadowCatcherMode {
 /// (the `Scene` constructor starts it); the material draws with the engine's
 /// bundled catcher shader, which loads there.
 /// {@category Materials}
-// TODO(material-definitions): give this type a source, a standard definition
-// and a definition argument, as PhysicallyBasedMaterial has.
 class ShadowCatcherMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;
 
-  /// Creates a shadow catcher. All parameters can be reassigned later.
+  /// The source every [ShadowCatcherMaterial] definition is made from.
+  static const source = FmatSource<ShadowCatcherFeature>(
+    'packages/scene_world_3d/assets/materials/shadow_catcher.fmat',
+  );
+
+  /// The definition a material draws with when given none.
+  static final FmatDefinition<ShadowCatcherFeature> standard =
+      FmatMaterial.define(source);
+
+  /// The definition this material draws with.
+  final FmatDefinition<ShadowCatcherFeature> definition;
+
+  /// Creates a shadow catcher. Every parameter but [definition], which fixes
+  /// the features the material can use and defaults to [standard], can be
+  /// reassigned later.
   ShadowCatcherMaterial({
+    FmatDefinition<ShadowCatcherFeature>? definition,
     Rgba shadowColor = Rgba.black,
     double shadowIntensity = 0.8,
     double aoStrength = 0.5,
@@ -93,13 +113,20 @@ class ShadowCatcherMaterial extends Material {
     double fadeStart = 0.0,
     double fadeEnd = 0.0,
     ShadowCatcherMode mode = ShadowCatcherMode.live,
-  }) : _shadowColor = shadowColor,
+  }) : definition = definition ?? standard,
+       _shadowColor = shadowColor,
        _shadowIntensity = shadowIntensity,
        _aoStrength = aoStrength,
        _softness = softness,
        _fadeStart = fadeStart,
        _fadeEnd = fadeEnd,
        _mode = mode {
+    if (this.definition.source != source) {
+      throw ArgumentError(
+        '${this.definition} is not a definition of '
+        'ShadowCatcherMaterial.source.',
+      );
+    }
     // The catcher's shader rides the physical bundle, so start it loading now.
     requestPhysicalMaterialResources();
   }

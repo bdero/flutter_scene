@@ -1,8 +1,10 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// An engine [Component] that places a [SpotLight] in the scene.
 ///
@@ -16,7 +18,14 @@ import 'package:scene_world_3d/src/node.dart';
 /// {@category Scene graph}
 class SpotLightComponent extends Component {
   /// Creates a component that lights the scene with [light].
-  SpotLightComponent(this.light);
+  SpotLightComponent(this.light) {
+    markSceneEntryPoint(SceneEntryPoint.spotLight);
+  }
+
+  /// The unnamed constructor for content the engine reads from a file or
+  /// copies, which does not tell the build the app turns this on.
+  @internal
+  SpotLightComponent.unmarked(this.light);
 
   /// The light this component contributes. Its [SpotLight.direction] is read
   /// in the owning node's local space; [worldDirection] is the world result.
@@ -50,5 +59,5 @@ class SpotLightComponent extends Component {
   /// Clones carry the light, sharing the light object like other clone
   /// payloads (geometry, materials).
   @override
-  Component? cloneFor(Node cloneOwner) => SpotLightComponent(light);
+  Component? cloneFor(Node cloneOwner) => SpotLightComponent.unmarked(light);
 }
