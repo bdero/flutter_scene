@@ -74,9 +74,9 @@ class _ExampleMaterializeState extends State<ExampleMaterialize> {
   // One shell material per imported primitive (each carries that primitive's
   // textures), and one wire/glass pass per mesh node (each carries that
   // node's world transform).
-  final List<PreprocessedMaterial> _shellMaterials = [];
-  final List<(PreprocessedMaterial, LineSegmentsGeometry)> _wirePasses = [];
-  final List<(Node, PreprocessedMaterial)> _glassPasses = [];
+  final List<FmatMaterial> _shellMaterials = [];
+  final List<(FmatMaterial, LineSegmentsGeometry)> _wirePasses = [];
+  final List<(Node, FmatMaterial)> _glassPasses = [];
 
   final Node _spin = Node(name: 'materialize_spin');
 
@@ -205,7 +205,7 @@ class _ExampleMaterializeState extends State<ExampleMaterialize> {
 
   /// Copies the imported material's textures and factors into the shell
   /// material's mirrored PBR parameters.
-  void _bindShellInputs(PreprocessedMaterial shell, Material imported) {
+  void _bindShellInputs(FmatMaterial shell, Material imported) {
     if (imported is! PhysicallyBasedMaterial) return;
     void bind(String name, TextureSource? source) {
       final texture = source?.sampledTexture;

@@ -305,7 +305,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
 
     test('an unlit surface material carries no RadianceLayoutInfo block', () {
       // The block is only written by the engine lighting path, and nothing
-      // binds it on an unlit material (see PreprocessedMaterial.bind). A
+      // binds it on an unlit material (see FmatMaterial.bind). A
       // fragment-stage uniform block no draw writes is reflected at set 0 /
       // binding 0, which collides with the vertex stage's FrameInfo: GLES
       // resolves uniforms per stage and ignores it, Vulkan builds one

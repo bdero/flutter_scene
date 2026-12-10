@@ -27,7 +27,7 @@ import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/parallax_silhouette.dart';
 import 'package:scene_world_3d/src/material/physical_material.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/unlit_material.dart';
 import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
 import 'package:scene_world_3d/src/texture/encoded_image.dart';
@@ -41,8 +41,7 @@ import 'package:scene_world_3d/src/texture/mipmap_async.dart';
 typedef TextureAssetLoader = Future<gpu.HostImage?> Function(AssetRef asset);
 
 /// Loads a compiled `.fmat` material from outside the active asset bundle.
-typedef FmatMaterialLoader =
-    Future<PreprocessedMaterial> Function(AssetRef asset);
+typedef FmatMaterialLoader = Future<FmatMaterial> Function(AssetRef asset);
 
 /// Turns a document's resources into live, GPU-backed [Geometry] and
 /// [Material] objects, memoizing each so a resource shared by many nodes is

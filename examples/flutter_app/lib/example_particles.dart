@@ -332,11 +332,11 @@ class ExampleParticlesState extends State<ExampleParticles> {
   late ParticleSystem _leafFallSystem;
   late ParticleSystem _moteSystem;
   late PhysicallyBasedMaterial _leafFallMaterial;
-  late PreprocessedMaterial _heatMaterial;
+  late FmatMaterial _heatMaterial;
   late Node _heatNode;
   late ParticleEmitterComponent _coreEmitter;
   late ParticleEmitterComponent _tongueEmitter;
-  late PreprocessedMaterial _grassMaterial;
+  late FmatMaterial _grassMaterial;
   late PreprocessedSky _skySource;
   late PhysicallyBasedMaterial _groundMaterial;
   late TextureSource _barkAlbedo;
@@ -355,9 +355,9 @@ class ExampleParticlesState extends State<ExampleParticles> {
   late Node _forestWoodNode;
   late Node _forestLeafNode;
   // The background trio, all sharing the horizon-bend material.
-  late PreprocessedMaterial _forestFloorMaterial;
-  late PreprocessedMaterial _forestBark;
-  late PreprocessedMaterial _forestLeaf;
+  late FmatMaterial _forestFloorMaterial;
+  late FmatMaterial _forestBark;
+  late FmatMaterial _forestLeaf;
   late _FirelightFlicker _flicker;
   late _FirelightFlicker _fillFlicker;
   late PointLight _firelight;
@@ -783,7 +783,7 @@ class ExampleParticlesState extends State<ExampleParticles> {
 
   // Binds one background mesh's textures onto its horizon-bend material.
   void _bindCurved(
-    PreprocessedMaterial material,
+    FmatMaterial material,
     TextureSource albedo,
     TextureSource? normal,
     TextureSource? metallicRoughness,

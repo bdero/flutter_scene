@@ -13,7 +13,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_scene/scene.dart'
-    show PreprocessedMaterial, PreprocessedSky, Scene;
+    show FmatMaterial, PreprocessedSky, Scene;
 import 'package:scene_world_3d/src/fmat/fmat_bytes_library.dart';
 import 'package:scene_world_3d/src/fmat/runtime_compile.dart';
 import 'package:scene_world_3d/src/render/debug_view.dart'
@@ -391,7 +391,7 @@ class EditorFmatLibrary {
   /// Loads (compiling on demand) the surface material for [asset], or null
   /// when the toolchain is unavailable or the source does not compile; the
   /// failure is recorded and surfaced through [onError].
-  Future<PreprocessedMaterial?> loadMaterial(AssetRef asset) async {
+  Future<FmatMaterial?> loadMaterial(AssetRef asset) async {
     final entry = await _ensure(asset);
     final library = entry?.library;
     if (entry == null || library == null) return null;

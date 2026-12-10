@@ -4,7 +4,7 @@ flutter_scene gives you two ways to write a custom material:
 
 1. **The `.fmat` declarative format (recommended).** You declare your
    parameters once and fill in a small `Surface()` function in GLSL. A build
-   hook compiles it, and `PreprocessedMaterial` wires it up at runtime: typed,
+   hook compiles it, and `FmatMaterial` wires it up at runtime: typed,
    name-addressed parameters with no std140 packing by hand, and the engine's
    physically based lighting for free if you want it. This is the path most
    materials should use.
@@ -1040,7 +1040,7 @@ You can call `buildMaterials` alongside `buildScenes` and
 
 ---
 
-# Runtime: `PreprocessedMaterial` and `MaterialParameters`
+# Runtime: `FmatMaterial` and `MaterialParameters`
 
 Load each material by its checked-in source path with `loadFmatMaterial`, as in
 the quick start. The registry resolves its generated bundle, sidecar, and entry
@@ -1072,18 +1072,18 @@ shader's `SRGBToLinear`), so authored colors look right. Setting an unknown name
 or a wrong type throws an `ArgumentError` with a message naming the parameter and
 its declared type.
 
-For a `lit` material, set `PreprocessedMaterial.environment` to override the
+For a `lit` material, set `FmatMaterial.environment` to override the
 scene-wide image-based-lighting environment for that material.
 
 ## Broadcasting a parameter to many materials, `MaterialGroup`
 
-A parameter lives per `PreprocessedMaterial` instance, so driving it across
+A parameter lives per `FmatMaterial` instance, so driving it across
 every affected object (every enemy caught in a blast radius, say) means
 setting it on each one yourself. `MaterialGroup` does the broadcast:
 
 ```dart
 final affected = MaterialGroup(enemiesInRadius.map((e) => e.pulseMaterial));
-// or, to grab every PreprocessedMaterial under a node:
+// or, to grab every FmatMaterial under a node:
 final affected = MaterialGroup.of(sceneRoot);
 
 // Once per frame.
@@ -1506,7 +1506,7 @@ participate; it carries no sidecar.)
 # Current state and what's next
 
 The `.fmat` format, its preprocessor, the `buildMaterials` hook,
-`PreprocessedMaterial`, the `vertex { }` stage (with custom varyings and
+`FmatMaterial`, the `vertex { }` stage (with custom varyings and
 attributes), and hot reload are implemented. Remaining and in-flight work:
 
 - **The `light()` hook** for a custom per-light BRDF (toon banding inside the
@@ -1567,7 +1567,7 @@ list before suspecting the platform.
 - `examples/smoke_render/assets/custom_material.fmat` and the
   `fmat_custom_material` scene in `examples/smoke_render/lib/smoke_scenes.dart`:
   a worked `.fmat` that customizes both the vertex stage and the fragment,
-  rendered through `PreprocessedMaterial`.
+  rendered through `FmatMaterial`.
 - `examples/flutter_app/lib/example_vertex_curve.dart` with
   `assets/vertex_ocean.fmat` and `assets/vertex_road.fmat`: the "Custom
   vertices" example (an animated curved ocean and a curved runner road),

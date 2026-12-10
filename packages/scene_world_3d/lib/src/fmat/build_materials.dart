@@ -187,7 +187,7 @@ const List<String> frameworkShaderFilesForTesting = _frameworkShaderFiles;
 
 /// Compiles `.fmat` custom-material files into a Flutter GPU shader bundle plus
 /// a parameter-metadata sidecar, for use with `ShaderMaterial` /
-/// `PreprocessedMaterial` at runtime.
+/// `FmatMaterial` at runtime.
 ///
 /// Call this from a consuming app's `hook/build.dart`, alongside
 /// `buildScenes` and `buildShaderBundleJson`:

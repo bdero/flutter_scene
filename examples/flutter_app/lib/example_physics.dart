@@ -735,7 +735,7 @@ class ExamplePhysicsState extends State<ExamplePhysics> {
   double _clothZ(int index) => _clothFirstZ - index * _clothSpacing;
 
   Future<void> _buildClothCorridor() async {
-    final PreprocessedMaterial fabric;
+    final FmatMaterial fabric;
     try {
       fabric = await loadFmatMaterial('assets/cloth_fabric.fmat');
     } catch (_) {
@@ -849,7 +849,7 @@ class ExamplePhysicsState extends State<ExamplePhysics> {
         '${(solver.lastStepMilliseconds * _clothSheets.length).toStringAsFixed(1)} ms';
   }
 
-  PreprocessedMaterial? _clothFabric;
+  FmatMaterial? _clothFabric;
   double _clothSeconds = 0.0;
 
   void _spawnCharacter() {

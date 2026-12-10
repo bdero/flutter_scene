@@ -23,7 +23,7 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 /// material-specific fields with engine lighting / IBL / shadow fields. This
 /// helper owns the lighting fields, which are identical for every lit material;
 /// callers add their own material fields (if any) to the same buffer. Both
-/// [PhysicallyBasedMaterial] and `PreprocessedMaterial` use it so the lighting
+/// [PhysicallyBasedMaterial] and `FmatMaterial` use it so the lighting
 /// packing lives in one place.
 class EngineLightingUniforms {
   /// The float count of the full `FragInfo` block (864 bytes / 216 floats).

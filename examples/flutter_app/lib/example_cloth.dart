@@ -142,7 +142,7 @@ class _ClothStageState extends State<_ClothStage> {
   final Scene scene = Scene();
   final Node _props = Node();
 
-  PreprocessedMaterial? _fabric;
+  FmatMaterial? _fabric;
   String? _failure;
 
   ClothSheet? _sheet;

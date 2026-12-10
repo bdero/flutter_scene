@@ -18,7 +18,7 @@ import 'parallax_shaders.dart' show bindParallaxInfo;
 import 'parallax_silhouette.dart';
 import 'physical_material.dart';
 import 'physically_based_material.dart' show AlphaMode, TextureTransform;
-import 'preprocessed_material.dart';
+import 'fmat_material.dart';
 import 'package:scene_world_3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
 
@@ -249,7 +249,7 @@ requirePhysicalBundleAssets() {
 
 /// A prepared internal shader variant for [PhysicallyBasedMaterial].
 @internal
-class PhysicalMaterialVariant extends PreprocessedMaterial {
+class PhysicalMaterialVariant extends FmatMaterial {
   PhysicalMaterialVariant._({
     required super.fragmentShader,
     required super.metadata,

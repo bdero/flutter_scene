@@ -15,12 +15,12 @@ import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
 import 'package:scene_world_3d/src/fmat/material_registry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/hot_reload/hot_reloadable_fmat.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/preprocessed_sky.dart';
 import 'package:scene_world_3d/src/scene_encoder.dart';
 
 /// A compiled `.fmat` shader bundle loaded from bytes, from which live
-/// [PreprocessedMaterial]s and [PreprocessedSky]s are built and refreshed.
+/// [FmatMaterial]s and [PreprocessedSky]s are built and refreshed.
 final class FmatBytesLibrary {
   FmatBytesLibrary._(this._library, this._metadata);
 
@@ -79,12 +79,12 @@ final class FmatBytesLibrary {
 
   /// Builds a surface material from bundle entry [entryName]. [sourcePath]
   /// stamps `.fmat` provenance so the scene serializer round-trips it.
-  PreprocessedMaterial createMaterial(String entryName, {String? sourcePath}) {
+  FmatMaterial createMaterial(String entryName, {String? sourcePath}) {
     final metadata = _metadataFor(entryName);
     if (metadata['domain'] == 'sky') {
       throw StateError('"$entryName" is a sky .fmat; use createSky.');
     }
-    final material = PreprocessedMaterial(
+    final material = FmatMaterial(
       fragmentShader: _shaderFor(entryName),
       metadata: metadata,
       vertexShaders: _vertexShaders(metadata),
@@ -158,7 +158,7 @@ final class FmatBytesLibrary {
       final cast = metadata.cast<String, Object?>();
       final vertexShaders = _vertexShaders(cast);
       instance.updateFromMetadata(shader, cast);
-      if (instance is PreprocessedMaterial) {
+      if (instance is FmatMaterial) {
         instance.updateVertexShaders(vertexShaders);
         instance.setDepthSurfaceShadersFromMetadata(cast, (e) => _library[e]);
       }

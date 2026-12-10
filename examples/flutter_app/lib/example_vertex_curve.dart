@@ -83,7 +83,7 @@ class _OceanDemoState extends State<_OceanDemo> {
   bool loaded = false;
   double curvature = 0.006;
   double amplitude = 0.35;
-  PreprocessedMaterial? _material;
+  FmatMaterial? _material;
 
   @override
   void initState() {
@@ -214,7 +214,7 @@ class _RunnerDemoState extends State<_RunnerDemo> {
   final Node _road = Node();
   bool loaded = false;
   double curvature = 0.008;
-  PreprocessedMaterial? _material;
+  FmatMaterial? _material;
 
   @override
   void initState() {

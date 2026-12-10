@@ -12,7 +12,7 @@ import 'package:scene_world_3d/src/hot_reload/hot_reload_coordinator.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_fetch.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/preprocessed_sky.dart';
 import 'package:scene_world_3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
@@ -23,7 +23,7 @@ const String _indexAssetPrefix = '/flutter_scene/fmat/';
 /// Constructs a typed material from one generated `.fmat` entry.
 /// {@category Materials}
 typedef FmatMaterialFactory =
-    PreprocessedMaterial Function({
+    FmatMaterial Function({
       required gpu.Shader fragmentShader,
       required Map<String, Object?> metadata,
       Map<String, gpu.Shader>? vertexShaders,
@@ -197,8 +197,8 @@ final class FmatMaterialRegistry {
     return matches.single;
   }
 
-  /// Loads the material whose source is [sourcePath] as a [PreprocessedMaterial].
-  Future<PreprocessedMaterial> loadMaterial(
+  /// Loads the material whose source is [sourcePath] as a [FmatMaterial].
+  Future<FmatMaterial> loadMaterial(
     String sourcePath, {
     String? package,
     String? bundleName,
@@ -250,7 +250,7 @@ final class FmatMaterialRegistry {
           metadata: metadata,
           vertexShaders: vertexShaders,
         ) ??
-        PreprocessedMaterial(
+        FmatMaterial(
           fragmentShader: shader,
           metadata: metadata,
           vertexShaders: vertexShaders,
@@ -419,7 +419,7 @@ void setFmatSourcePath(Object materialOrSky, String sourcePath) {
 }
 
 /// {@category Materials}
-Future<PreprocessedMaterial> loadFmatMaterial(
+Future<FmatMaterial> loadFmatMaterial(
   String sourcePath, {
   String? package,
   String? bundleName,
@@ -476,7 +476,7 @@ final class FmatMaterialResolution {
 /// draw against a cube environment picks a shader declaring the matching
 /// sampler type. Materials that do not sample the environment have none.
 void _applyRadianceCubeShader(
-  PreprocessedMaterial material,
+  FmatMaterial material,
   Map<String, Object?> metadata,
   String entryName,
   gpu.ShaderLibrary shaderLibrary,

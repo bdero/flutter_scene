@@ -224,7 +224,7 @@ GaussianSplats _splatCloud() {
 }
 
 /// Custom-material assets pre-loaded by [loadSmokeMaterials], so the
-/// synchronous [SmokeScene] setup closures can build a [PreprocessedMaterial].
+/// synchronous [SmokeScene] setup closures can build a [FmatMaterial].
 gpu.ShaderLibrary? _materialsLibrary;
 Map<String, Object?>? _materialsMetadata;
 PhysicallyBasedMaterial? _layeredPhysicalMaterial;
@@ -276,10 +276,10 @@ Future<void> loadSmokeMaterials() async {
 /// synchronous scene setup can build a [ShaderMaterial] from both stages.
 gpu.ShaderLibrary? _rawPairLibrary;
 
-/// Builds a `PreprocessedMaterial` for the named `.fmat`, resolving its
+/// Builds a `FmatMaterial` for the named `.fmat`, resolving its
 /// generated vertex variants from the sidecar's variant map (as
 /// `loadFmatMaterial` does), since these scenes build the material by hand.
-PreprocessedMaterial _fmatMaterial(String name) {
+FmatMaterial _fmatMaterial(String name) {
   final metadata = (_materialsMetadata![name] as Map).cast<String, Object?>();
   final vertexMeta = (metadata['vertex'] as Map?)?.cast<String, Object?>();
   final vertexShaders = vertexMeta == null
@@ -288,7 +288,7 @@ PreprocessedMaterial _fmatMaterial(String name) {
           for (final e in vertexMeta.entries)
             e.key: _materialsLibrary![e.value as String]!,
         };
-  return PreprocessedMaterial(
+  return FmatMaterial(
     fragmentShader: _materialsLibrary![name]!,
     radianceCubeFragmentShader: _materialsLibrary!['${name}Cube'],
     metadata: metadata,
@@ -297,7 +297,7 @@ PreprocessedMaterial _fmatMaterial(String name) {
 }
 
 /// The lit cutout card loaded by [_loadLitCutout].
-PreprocessedMaterial? _litCutoutMaterial;
+FmatMaterial? _litCutoutMaterial;
 
 /// Loads the lit cutout through the public loader, which wires its own
 /// depth-pass fragments the way an app's material gets them.
@@ -1233,7 +1233,7 @@ void _drawImage(Canvas canvas, Size size, ui.Image image) {
 /// Whether this web build renders through the WebGPU backend.
 const bool _webGpuBackend = bool.fromEnvironment('flutter_scene.webgpu');
 FontCollection? _sceneTextFonts;
-PreprocessedMaterial? _textBandsMaterial;
+FmatMaterial? _textBandsMaterial;
 
 /// Loads the synthetic font the scene_text scene draws and its custom text
 /// material.

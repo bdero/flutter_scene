@@ -1917,7 +1917,7 @@ class PhysicallyBasedMaterial extends Material {
     _bindSlot(pass, shader, 'normal_texture', normalTexture, normal: true);
     _bindSlot(pass, shader, 'occlusion_texture', occlusionTexture);
     // Image-based-lighting atlas, BRDF LUT, and shadow map. Shared with
-    // PreprocessedMaterial: the sampler choices (radiance repeat/clamp, LUT
+    // FmatMaterial: the sampler choices (radiance repeat/clamp, LUT
     // clamp/clamp, shadow nearest/clamp) and the white shadow placeholder
     // live in EngineLightingUniforms.
     EngineLightingUniforms.bindEngineTextures(

@@ -141,7 +141,7 @@ Map<String, String> _corpus(Uri repo) {
 
 /// [source] with the depth-pass feature its blending allows switched on, or
 /// null when it already has one or has no depth passes to force.
-String? _withDepthFeature(String source, FmatMaterial material) {
+String? _withDepthFeature(String source, FmatDocument material) {
   if (material.domain == FmatDomain.sky) return null;
   if (material.alphaToCoverage || material.effectsDepth) return null;
   final flag = material.blending == FmatBlending.opaque

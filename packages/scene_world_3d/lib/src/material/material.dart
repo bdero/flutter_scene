@@ -840,7 +840,7 @@ abstract class Material {
   /// or null to use the engine's standard vertex shader for the geometry.
   ///
   /// The base class supplies none, so drawing is unchanged. A `.fmat` with a
-  /// `vertex { }` block (see [PreprocessedMaterial]) returns the matching
+  /// `vertex { }` block (see [FmatMaterial]) returns the matching
   /// generated variant, which the encoder pairs with this material's fragment
   /// shader.
   @internal

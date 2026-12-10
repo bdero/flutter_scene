@@ -33,7 +33,7 @@ class FmatCompilation {
     required this.sidecar,
   });
 
-  final FmatMaterial material;
+  final FmatDocument material;
   final String glsl;
 
   /// The generated vertex shaders keyed by shader-bundle entry name, or empty

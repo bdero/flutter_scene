@@ -4,15 +4,15 @@
 // in a small JSON-like dialect, and a `fragment { ... }` block of verbatim
 // GLSL. This file extracts the two blocks (brace-matching while skipping
 // comments), lexes and parses the metadata dialect into a generic value tree,
-// then builds and validates an [FmatMaterial].
+// then builds and validates an [FmatDocument].
 
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show engineFragmentSamplerCount;
 
-/// Parses [source] into a validated [FmatMaterial]. Throws [FmatException] on
+/// Parses [source] into a validated [FmatDocument]. Throws [FmatException] on
 /// any syntax or validation error.
-FmatMaterial parseFmat(String source, {String? fileName}) {
+FmatDocument parseFmat(String source, {String? fileName}) {
   final blocks = _extractBlocks(source, fileName);
 
   final material = blocks['material'];
@@ -553,7 +553,7 @@ const _reservedNames = <String>{
   'main',
 };
 
-FmatMaterial _build(
+FmatDocument _build(
   Map<String, Object?> tree,
   FmatDomain domain,
   _Block body,
@@ -1079,7 +1079,7 @@ FmatMaterial _build(
     );
   }
 
-  return FmatMaterial(
+  return FmatDocument(
     name: name,
     domain: domain,
     useEnvironment: useEnvironment,
