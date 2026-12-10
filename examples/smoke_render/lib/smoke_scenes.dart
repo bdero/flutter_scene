@@ -11,11 +11,18 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/canvas/canvas_layer.dart';
 // ignore: implementation_imports
+import 'package:scene3d/src/canvas/draw_list_2d_component.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/canvas/material_2d.dart';
+// ignore: implementation_imports
 import 'package:scene3d/src/canvas/node_2d.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/canvas/quad_records.dart' show CanvasFilter;
 // ignore: implementation_imports
 import 'package:scene3d/src/canvas/sprite_2d.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/material_registry.dart'
+    show loadFmatMaterial2D;
 // ignore: implementation_imports
 import 'package:scene3d/src/components/text_component.dart';
 // ignore: implementation_imports
@@ -1332,6 +1339,52 @@ gpu_shim.Texture _quadrants() {
   );
   texture.overwrite(ByteData.sublistView(pixels));
   return _quadrantTexture = texture;
+}
+
+const _bandsSource = FmatSource<_BandsFeature>('assets/canvas_bands.fmat');
+
+extension type const _BandsFeature._(String name) implements FmatFeature {
+  static const inverted = _BandsFeature._('inverted');
+}
+
+final _invertedBands = Material2D.define(
+  _bandsSource,
+  features: const {_BandsFeature.inverted},
+);
+
+Material2D? _canvasBands;
+Material2D? _canvasBandsInverted;
+Material2D? _canvasBandsFine;
+
+/// Loads the 2D materials the canvas material scene draws with.
+Future<void> _loadCanvasMaterials() async {
+  await Scene.preload(canvas: true);
+  _canvasBands ??= await loadFmatMaterial2D('assets/canvas_bands.fmat');
+  _canvasBandsInverted ??= await Material2D.load(_invertedBands);
+  _canvasBandsFine ??= await loadFmatMaterial2D('assets/canvas_bands.fmat')
+    ..parameters.setFloat('bands', 9.0)
+    ..parameters.setVec4('band_color', vm.Vector4(0.3, 1.0, 0.5, 1.0));
+}
+
+/// One sprite under a 2D camera and a material for it, for the probe that
+/// compares the sprite drawn with and without the material. Not part of
+/// [kSmokeScenes].
+Future<({Scene scene, Sprite2D sprite, Material2D material})>
+buildCanvasMaterialProbe() async {
+  await Scene.preload(canvas: true);
+  final material = await loadFmatMaterial2D('assets/canvas_bands.fmat');
+  final scene = Scene()
+    ..environment = EnvironmentMap.empty()
+    ..toneMapping = ToneMappingMode.linear;
+  scene.add(Node2D()..addComponent(Camera2D()));
+  final node = _sprite2D(x: 0.1, y: -0.05, size: 2.2, rotation: 0.3)
+    ..modulate.setValues(0.9, 1, 0.8, 0.85);
+  scene.add(node);
+  return (
+    scene: scene,
+    sprite: node.getComponent<Sprite2D>()!,
+    material: material,
+  );
 }
 
 /// A sprite of the quadrant texture on a new 2D node.
@@ -3997,6 +4050,43 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: scene.camera!);
   }, preload: () => Scene.preload(canvas: true)),
+  // Sprites drawn with a 2D material from a .fmat. The top row is the plain
+  // sprite, the material, and the material with its feature on, which swaps
+  // the bands. The bottom row is a turned and tinted sprite with it, one
+  // whose own material has other parameter values, and a draw list rect.
+  SmokeScene('canvas_material', () {
+    final scene = Scene();
+    scene.add(_cuboid(vm.Vector4(0.85, 0.30, 0.20, 1.0), 0.1, 0.5));
+    scene.add(Node2D()..addComponent(Camera2D()));
+    Node2D sprite(double x, double y, Material2D? material) {
+      final node = _sprite2D(x: x, y: y, size: 1.0);
+      node.getComponent<Sprite2D>()!.material = material;
+      return node;
+    }
+
+    scene.add(sprite(-1.4, 0.8, null));
+    scene.add(sprite(0.0, 0.8, _canvasBands));
+    scene.add(sprite(1.4, 0.8, _canvasBandsInverted));
+    scene.add(
+      sprite(-1.4, -0.8, _canvasBands)
+        ..rotation2D = 0.5
+        ..modulate.setValues(0.6, 1, 1, 1),
+    );
+    scene.add(sprite(0.0, -0.8, _canvasBandsFine));
+    scene.add(
+      Node2D(position: vm.Vector2(1.4, -0.8))..addComponent(
+        DrawList2DComponent(
+          onDraw: (list) => list
+            ..material = _canvasBandsFine
+            ..drawRect(
+              const Rect2D.fromLTWH(-0.5, -0.5, 1, 1),
+              const Rgba.fromArgb32(0xFF3070E0),
+            ),
+        ),
+      ),
+    );
+    return (scene: scene, camera: scene.camera!);
+  }, preload: _loadCanvasMaterials),
 ];
 
 /// A near red square in front of a far green wall, for the anti-aliasing

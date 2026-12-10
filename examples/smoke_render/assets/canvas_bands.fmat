@@ -1,0 +1,24 @@
+// A 2D material for the smoke suite: keeps the sprite's own texels in
+// diagonal bands and swaps the bands between for the texel half a sprite
+// away, tinted by a parameter. The feature inverts which bands are kept.
+material {
+  name: "SmokeCanvasBands",
+  features: [inverted],
+  parameters: [
+    { name: "band_color", type: vec4, default: [1.0, 0.85, 0.2, 1.0] },
+    { name: "bands", type: float, default: 4.0 },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    float stripe = step(
+        0.5, fract((canvas.uv.x + canvas.uv.y) * material_params.bands));
+    if (feature_inverted) {
+      stripe = 1.0 - stripe;
+    }
+    vec4 across = CanvasSample(fract(canvas.uv + vec2(0.5)));
+    vec4 swapped = across * canvas.tint * material_params.band_color;
+    canvas.color = mix(canvas.color, swapped, stripe);
+  }
+}

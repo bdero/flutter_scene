@@ -24,6 +24,8 @@ import 'package:scene3d/src/text/glyph_atlas.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
+import 'package:scene3d/src/fmat/fmat_emitter.dart' show CanvasMaterialOutput;
 
 /// The fixed-function blend for [mode] over premultiplied color, or null
 /// when fixed-function blending cannot reproduce it exactly.
@@ -337,6 +339,38 @@ final class CanvasEncoder {
       _library['CanvasQuadVelocityVertex']!;
   static gpu.Shader get _velocityFragmentShader =>
       _library['CanvasQuadVelocityFragment']!;
+  // The quad vertex stages for a run drawn with a material, which reads more
+  // of the record.
+  static gpu.Shader get _materialVertexShader =>
+      _library['CanvasQuadMaterialVertex']!;
+  static gpu.Shader get _materialVelocityVertexShader =>
+      _library['CanvasQuadMaterialVelocityVertex']!;
+
+  static final ByteData _zeroKeepAlive = ByteData(16);
+  final Float32List _materialInfoScratch = Float32List(4);
+
+  // Binds what [material]'s [fragment] reads beyond a plain quad's: its
+  // parameters and samplers, the block its keep-alive reads, and the time.
+  void _bindMaterial(
+    gpu.RenderPass pass,
+    Material2D material,
+    gpu.Shader fragment,
+    TransientWriter uniforms,
+  ) {
+    material.parameters.bind(pass, fragment, uniforms);
+    pass.bindUniform(
+      fragment.cachedUniformSlot('FragmentKeepAlive'),
+      uniforms.emplace(_zeroKeepAlive),
+    );
+    // The clock surface materials read, wrapped to keep float precision.
+    _materialInfoScratch[0] =
+        DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
+    pass.bindUniform(
+      fragment.cachedUniformSlot('CanvasMaterialInfo'),
+      uniforms.emplace(scratchBytesOf(_materialInfoScratch)),
+    );
+  }
+
   static gpu.Shader get _shapeVertexShader => _library['CanvasShapeVertex']!;
   static gpu.Shader get _shapeFragmentShader =>
       _library['CanvasShapeFragment']!;
@@ -469,6 +503,18 @@ final class CanvasEncoder {
         : linearDepth
         ? _CanvasOutput.depth
         : _CanvasOutput.color;
+    // What a material's quads draw here, when a run has one.
+    final materialOutput = shadow
+        ? CanvasMaterialOutput.shadow
+        : linearDepth
+        ? CanvasMaterialOutput.depth
+        : (world?.sceneReferred ?? false)
+        ? (cutout != null
+              ? CanvasMaterialOutput.sceneCutout
+              : CanvasMaterialOutput.scene)
+        : (cutout != null
+              ? CanvasMaterialOutput.cutout
+              : CanvasMaterialOutput.color);
     final quadFragment = shadow
         ? _shadowFragmentShader
         : linearDepth
@@ -502,6 +548,7 @@ final class CanvasEncoder {
     final all = _upload(records);
 
     CanvasRecordKind? boundKind;
+    Material2D? boundMaterial;
     late gpu.Shader fragment;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
@@ -516,10 +563,11 @@ final class CanvasEncoder {
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
-      if (run.kind != boundKind) {
+      if (run.kind != boundKind || !identical(run.material, boundMaterial)) {
         // Bindings outlive draws, and one pipeline must not receive another's
         // (binding a slot a shader lacks crashes Metal).
         if (boundKind != null) pass.clearBindings();
+        final material = run.material;
         fragment = _bindKind(
           pass,
           run.kind,
@@ -528,13 +576,18 @@ final class CanvasEncoder {
           targetHeight,
           uniforms,
           records,
-          quadFragment: quadFragment,
+          quadFragment: material?.shaderFor(materialOutput) ?? quadFragment,
+          quadVertex: material == null ? null : _materialVertexShader,
           output: output,
           world: world,
           pixelSnap: pixelSnap,
           pixelGrid: pixelGrid,
         );
+        if (material != null) {
+          _bindMaterial(pass, material, fragment, uniforms);
+        }
         boundKind = run.kind;
+        boundMaterial = material;
         boundTexture = null;
         boundFilter = null;
       }
@@ -710,6 +763,7 @@ final class CanvasEncoder {
     TransientWriter uniforms,
     QuadRecordList records, {
     required gpu.Shader quadFragment,
+    gpu.Shader? quadVertex,
     required _CanvasOutput output,
     required CanvasWorldDraw? world,
     required bool pixelSnap,
@@ -717,7 +771,7 @@ final class CanvasEncoder {
   }) {
     var (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
-        _vertexShader,
+        quadVertex ?? _vertexShader,
         quadFragment,
         kCanvasQuadLayout,
         'CanvasInfo',
@@ -903,17 +957,21 @@ final class CanvasEncoder {
         ? kQuadRecordBytes
         : QuadRecordList.motionFloats * 4;
     CanvasRecordKind? boundKind;
+    Material2D? boundMaterial;
     late gpu.Shader fragment;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
     for (var i = 0; i < records.runCount; i++) {
       final run = records.run(i);
       if (run.count == 0) continue;
-      if (run.kind != boundKind) {
+      if (run.kind != boundKind || !identical(run.material, boundMaterial)) {
         if (boundKind != null) pass.clearBindings();
+        final material = run.material;
         final (vertex, layout, block) = switch (run.kind) {
           CanvasRecordKind.quad || CanvasRecordKind.textAtlas => (
-            _velocityVertexShader,
+            material == null
+                ? _velocityVertexShader
+                : _materialVelocityVertexShader,
             kCanvasQuadVelocityLayout,
             'CanvasInfo',
           ),
@@ -929,7 +987,8 @@ final class CanvasEncoder {
           ),
         };
         fragment = run.kind == CanvasRecordKind.quad
-            ? _velocityFragmentShader
+            ? material?.shaderFor(CanvasMaterialOutput.velocity) ??
+                  _velocityFragmentShader
             : _outputFragment(run.kind, _CanvasOutput.velocity);
         pass.bindPipeline(
           resolvePipeline(vertex, fragment, vertexLayout: layout),
@@ -959,7 +1018,11 @@ final class CanvasEncoder {
           fragment.cachedUniformSlot('MotionJitter'),
           uniforms.emplace(scratchBytesOf(_jitterScratch)),
         );
+        if (material != null) {
+          _bindMaterial(pass, material, fragment, uniforms);
+        }
         boundKind = run.kind;
+        boundMaterial = material;
         boundTexture = null;
         boundFilter = null;
       }

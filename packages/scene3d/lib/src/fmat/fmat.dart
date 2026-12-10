@@ -11,6 +11,9 @@ import 'package:scene3d/src/fmat/fmat_parser.dart';
 export 'package:scene3d/src/fmat/fmat_ast.dart';
 export 'package:scene3d/src/fmat/fmat_emitter.dart'
     show
+        CanvasMaterialOutput,
+        canvasMaterialEntryName,
+        emitCanvasGlsl,
         emitFragmentGlsl,
         emitVertexGlsl,
         forwardedInstanceAttributes,

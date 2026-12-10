@@ -21,6 +21,7 @@ void main(List<String> args) {
         'assets/decal.fmat',
         'assets/lit_cutout.fmat',
         'assets/text_material.fmat',
+        'assets/canvas_bands.fmat',
         'assets/feature_glow.fmat',
       ],
       assetMode: dataAssetsLane

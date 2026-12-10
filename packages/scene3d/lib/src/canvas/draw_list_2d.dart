@@ -9,6 +9,7 @@ import 'package:scene3d/src/canvas/canvas_layers.dart';
 import 'package:scene3d/src/canvas/canvas_path.dart';
 import 'package:scene3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
 import 'package:scene3d/src/canvas/coverage_atlas.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/canvas/polygons.dart';
 import 'package:scene3d/src/canvas/polygon_fill.dart';
 import 'package:scene3d/src/canvas/path_atlas.dart';
@@ -111,6 +112,8 @@ final class DrawList2D {
   BlendMode2D _blendMode = BlendMode2D.srcOver;
   final List<BlendMode2D> _savedBlendModes = [];
 
+  final List<Material2D?> _savedMaterials = [];
+
   /// Whether [mode] draws exactly with fixed-function blending, and so is
   /// accepted by [blendMode].
   static bool supportsBlendMode(BlendMode2D mode) =>
@@ -140,6 +143,8 @@ final class DrawList2D {
     _stack[13] = 1;
     _blendMode = BlendMode2D.srcOver;
     _savedBlendModes.clear();
+    material = null;
+    _savedMaterials.clear();
     _overdrawDepths = 0;
     _clips.clear();
     for (final layer in _layers) {
@@ -173,9 +178,10 @@ final class DrawList2D {
   bool get hasLostLayers => _renderedLayers.any((layer) => layer.target.lost);
   final List<_RenderedLayer> _previousLayers = [];
 
-  // Draws go to the innermost layer's records.
+  // Draws go to the innermost layer's records, with the current material.
   QuadRecordList get _target =>
-      _clipList ?? (_layers.isEmpty ? records : _layers.last.records);
+      (_clipList ?? (_layers.isEmpty ? records : _layers.last.records))
+        ..material = material;
 
   /// Whether a layer drew without its own pixels because the 2D shaders
   /// had not loaded yet, so a retained recording should be made again.
@@ -212,6 +218,7 @@ final class DrawList2D {
     _stack.setRange(o + _kStateFloats, o + 2 * _kStateFloats, _stack, o);
     _depth++;
     _savedBlendModes.add(_blendMode);
+    _savedMaterials.add(material);
   }
 
   /// Pops the state pushed by the matching [save] or [saveLayer], lifting
@@ -227,7 +234,11 @@ final class DrawList2D {
         : null;
     _depth--;
     _blendMode = _savedBlendModes.removeLast();
+    final saved = _savedMaterials.removeLast();
+    // A layer's pixels composite as they are.
+    material = null;
     if (layer != null) _compositeLayer(layer);
+    material = saved;
   }
 
   /// Restores until [saveCount] equals [count].
@@ -329,6 +340,8 @@ final class DrawList2D {
     final layers = _layers.length;
     final mode = _blendMode;
     _blendMode = BlendMode2D.srcOver;
+    final drawnWith = material;
+    material = null;
     // A clip writes into the list it was made in, which an inner layer
     // still open does not change.
     final saved = _clipList;
@@ -339,6 +352,7 @@ final class DrawList2D {
     _clipList = saved;
     assert(_layers.length == layers);
     _blendMode = mode;
+    material = drawnWith;
     _stack.setRange(o, o + _kStateFloats, current);
   }
 
@@ -404,6 +418,7 @@ final class DrawList2D {
       _Layer(_depth, list, layerBounds, opacity, blendMode, alphaFromLuminance),
     );
     _blendMode = BlendMode2D.srcOver;
+    material = null;
   }
 
   /// Pixels per layer unit that [saveLayer] layers render at, or null for
@@ -579,6 +594,12 @@ final class DrawList2D {
     ),
     [for (var r = 0; r < list.runCount; r++) _RunState.of(list.run(r))],
   );
+
+  /// The material subsequent draws are drawn with, or null for none. Saved
+  /// and restored with the rest of the state. See [Material2D].
+  // TODO(canvas-material-kinds): only draws made of quads (rects, images,
+  // atlases) take it. Shapes, paths and text draw without.
+  Material2D? material;
 
   /// The blend mode for subsequent draws. Throws for a mode
   /// [supportsBlendMode] rejects.

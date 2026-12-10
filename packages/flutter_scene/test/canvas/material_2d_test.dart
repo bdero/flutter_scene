@@ -1,0 +1,257 @@
+import 'dart:typed_data';
+
+import 'package:flutter_scene/canvas.dart';
+import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/canvas/quad_records.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/fmat.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/material/material_parameters.dart' as parameters;
+
+const _dissolve = '''
+material {
+  name: "Dissolve",
+  blending: additive,
+  features: [outline],
+  parameters: [
+    { name: "noise", type: sampler2D },
+    { name: "amount", type: float, default: 0.25 },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    float n = texture(noise, canvas.uv).r;
+    canvas.color *= step(material_params.amount, n);
+    if (feature_outline) canvas.color.rgb *= 0.5;
+  }
+}
+''';
+
+Material2D _material({List<String> features = const []}) =>
+    Material2D.withParameters(
+      parameters.MaterialParameters.withLayout(
+        blockName: 'MaterialParams',
+        blockSizeBytes: 16,
+        parameters: {
+          'amount': (type: FmatType.float_, offset: 0, sourceColor: false),
+          for (final (i, feature) in features.indexed)
+            'fmat_feature_$feature': (
+              type: FmatType.float_,
+              offset: 4 + 4 * i,
+              sourceColor: false,
+            ),
+        },
+      ),
+      features: features,
+    );
+
+void _quad(QuadRecordList records, {int flags = 0}) => records.add(
+  texture: null,
+  filter: CanvasFilter.linear,
+  blendMode: BlendMode2D.srcOver,
+  hasScissor: false,
+  axX: 1,
+  axY: 0,
+  ayX: 0,
+  ayY: 1,
+  originX: 0,
+  originY: 0,
+  u0: 0,
+  v0: 0,
+  u1: 1,
+  v1: 1,
+  r: 1,
+  g: 1,
+  b: 1,
+  a: 1,
+  flags: flags,
+);
+
+void main() {
+  group('a canvas .fmat', () {
+    test('compiles to one entry for each output a quad draws', () {
+      final compiled = compileFmat(_dissolve);
+      expect(compiled.material.domain, FmatDomain.canvas);
+      expect(compiled.vertexGlsl, isEmpty);
+      expect(compiled.sidecar['domain'], 'canvas');
+      expect(compiled.sidecar['canvas'], {
+        'color': 'Dissolve',
+        'scene': 'DissolveScene',
+        'cutout': 'DissolveCutout',
+        'sceneCutout': 'DissolveSceneCutout',
+        'depth': 'DissolveDepth',
+        'shadow': 'DissolveShadow',
+        'velocity': 'DissolveVelocity',
+      });
+      expect(compiled.sidecar['features'], ['outline']);
+      expect(compiled.sidecar['blending'], 'additive');
+    });
+
+    test('runs the author\'s Canvas() between the engine\'s sampling and its '
+        'output', () {
+      final document = parseFmat(_dissolve);
+      final color = emitCanvasGlsl(document, CanvasMaterialOutput.color);
+      expect(color, contains('#define CANVAS_QUAD_MATERIAL'));
+      expect(color, isNot(contains('#define CANVAS_QUAD_CUTOUT')));
+      expect(color, contains('#include <canvas_quad.glsl>'));
+      expect(color, contains('#include <canvas_material.glsl>'));
+      expect(color, contains('CanvasInputs canvas = CanvasMaterialInputs();'));
+      expect(color, contains('frag_color = CanvasMaterialColor();'));
+      // Everything it declares is kept alive under the zero-bound block.
+      expect(color, contains('canvas_material_info.time.x'));
+      expect(color, contains('texture(noise, vec2(0.0)).x'));
+      expect(
+        color,
+        contains(
+          '#define feature_outline '
+          '(material_params.fmat_feature_outline > 0.5)',
+        ),
+      );
+
+      expect(
+        emitCanvasGlsl(document, CanvasMaterialOutput.scene),
+        contains('frag_color = CanvasLinear(CanvasMaterialColor());'),
+      );
+      for (final output in [
+        CanvasMaterialOutput.cutout,
+        CanvasMaterialOutput.sceneCutout,
+        CanvasMaterialOutput.depth,
+        CanvasMaterialOutput.shadow,
+        CanvasMaterialOutput.velocity,
+      ]) {
+        final glsl = emitCanvasGlsl(document, output);
+        expect(glsl, contains('#define CANVAS_QUAD_CUTOUT'), reason: '$output');
+        expect(glsl, contains('CanvasQuadCutout(CanvasMaterialColor())'));
+      }
+      expect(
+        emitCanvasGlsl(document, CanvasMaterialOutput.velocity),
+        contains('in vec4 v_previous_clip;'),
+      );
+      expect(
+        emitCanvasGlsl(
+          document,
+          CanvasMaterialOutput.color,
+          fixedFeatures: const {},
+        ),
+        contains('#define feature_outline false'),
+      );
+    });
+
+    test('rejects what a 2D draw has no use for', () {
+      String material(String keys, {String blocks = ''}) =>
+          '''
+material {
+  name: "M",
+$keys
+}
+$blocks
+canvas {
+  void Canvas(inout CanvasInputs canvas) {}
+}
+''';
+      for (final source in [
+        material('  shading_model: unlit,'),
+        material('  culling: none,'),
+        material('  engine_inputs: [scene_color],'),
+        material('  instance_attributes: [ { name: "a", type: float } ],'),
+        material(
+          '',
+          blocks: 'vertex { void Vertex(inout VertexInputs vertex) {} }',
+        ),
+        material('''
+  parameters: [
+    { name: "a", type: sampler2D }, { name: "b", type: sampler2D },
+    { name: "c", type: sampler2D }, { name: "d", type: sampler2D },
+    { name: "e", type: sampler2D },
+  ],'''),
+        '''
+material { name: "M" }
+canvas { void NotCanvas() {} }
+''',
+        '''
+material { name: "M" }
+canvas { void Canvas(inout CanvasInputs canvas) {} }
+fragment { void Surface(inout MaterialInputs material) {} }
+''',
+      ]) {
+        expect(
+          () => parseFmat(source),
+          throwsA(isA<FmatException>()),
+          reason: source,
+        );
+      }
+    });
+  });
+
+  group('a material on quad records', () {
+    test('keeps its quads in one run and apart from the others', () {
+      final a = _material();
+      final b = _material();
+      final records = QuadRecordList();
+      _quad(records);
+      records.material = a;
+      _quad(records);
+      _quad(records);
+      records.material = b;
+      _quad(records);
+      records.material = null;
+      _quad(records);
+      expect(
+        [for (var i = 0; i < records.runCount; i++) records.run(i).material],
+        [null, a, b, null],
+      );
+      expect(
+        [for (var i = 0; i < records.runCount; i++) records.run(i).count],
+        [1, 2, 1, 1],
+      );
+
+      records.reset();
+      expect(records.material, isNull);
+      _quad(records);
+      expect(records.run(0).material, isNull);
+    });
+
+    test('never draws a clip', () {
+      final records = QuadRecordList()
+        ..material = _material()
+        ..clipWrite = 1;
+      _quad(records);
+      expect(records.run(0).material, isNull);
+    });
+  });
+
+  test('a draw list saves and restores its material, and a layer starts '
+      'without one', () {
+    final material = _material();
+    final list = DrawList2D()..material = material;
+    list.save();
+    list.material = null;
+    list.restore();
+    expect(list.material, same(material));
+
+    list.reset();
+    expect(list.material, isNull);
+  });
+
+  test('a definition switches a 2D material\'s features', () {
+    void define(Material2D material, Set<String> on) {
+      material.definition = on.isEmpty
+          ? null
+          : Material2D.define(
+              const FmatSource<FmatFeature>('shaders/dissolve.fmat'),
+              features: {for (final name in on) FmatFeature(name)},
+            );
+    }
+
+    final material = _material(features: ['outline', 'glow']);
+    define(material, {'glow'});
+    expect(material.definition!.features, {const FmatFeature('glow')});
+    expect(material.parameters.rawBlock.getFloat32(4, Endian.host), 0.0);
+    expect(material.parameters.rawBlock.getFloat32(8, Endian.host), 1.0);
+    define(material, {});
+    expect(material.parameters.rawBlock.getFloat32(8, Endian.host), 0.0);
+    expect(() => define(material, {'sparkle'}), throwsArgumentError);
+  });
+}

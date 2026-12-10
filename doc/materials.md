@@ -1103,6 +1103,44 @@ You can call `buildMaterials` alongside `buildScenes` and
 
 ---
 
+# 2D materials: the `canvas` block
+
+A `.fmat` with a `canvas` block in place of `fragment` is a material for 2D draws, loaded as a `Material2D` with `loadFmatMaterial2D` and set on a `Sprite2D` or as a `DrawList2D`'s `material`.
+
+```glsl
+material {
+  name: "Outline",
+  parameters: [ { type: vec4, name: outline_color, default: [0.0, 0.0, 0.0, 1.0] } ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    float beside = CanvasSample(canvas.uv + vec2(0.02, 0.0)).a;
+    canvas.color = mix(material_params.outline_color * beside, canvas.color,
+                       canvas.color.a);
+  }
+}
+```
+
+`Canvas()` receives the draw as the engine would have drawn it and changes `canvas.color`. Colors here are display-encoded and premultiplied by alpha.
+
+| Input | Meaning |
+| --- | --- |
+| `color` | In and out. The texel times the tint, what the draw shows with no material. |
+| `texel`, `tint` | The two halves of `color`, for a material that recolors. `texel` is white for a solid rect. |
+| `uv` | 0 to 1 across the quad, whatever part of a texture it shows. |
+| `texture_uv`, `region`, `texel_size` | Where `uv` falls in the texture, the rect of the texture the quad shows (min `xy`, max `zw`), and one texel in uv units. |
+| `coverage` | The engine's antialiasing of the quad's edge. Read only, and applied after `Canvas()` returns. |
+| `position`, `frag_coord` | The point in layer units and in target pixels. |
+| `time` | The scene's time in seconds. |
+| `CanvasSample(vec2 uv)` | The quad's texture at a `uv` in the same 0 to 1 space, clamped to the part of the texture the quad shows. |
+
+- The `material` block takes `name`, `blending`, `blend_equation`, `parameters` and `features`. `blending: additive`, `multiply`, `screen` or `subtract` sets how its draws blend, and anything else leaves each draw its own blend mode.
+- Up to 4 samplers. Parameters, features and definitions work as for a surface material, through `Material2D.define` and `Material2D.load`.
+- A sliced or tiled sprite is several quads, so `uv` runs across each of its quads.
+- The engine writes the color for the screen, for a scene-referred layer, for a cut out layer, and that layer's depth, shadow and motion vectors, all from the one `Canvas()`.
+- There is no `vertex` block yet, and no per-draw values: two draws that need different parameter values take two materials.
+
 # Runtime: `FmatMaterial` and `MaterialParameters`
 
 Load each material by its checked-in source path with `loadFmatMaterial`, as in

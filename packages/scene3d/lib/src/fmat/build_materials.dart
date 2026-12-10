@@ -17,7 +17,12 @@ import '../generated_assets/material_features.dart';
 import '../generated_assets/wgsl_sidecar.dart' show wgslSidecarPathFor;
 import 'fmat.dart';
 import 'fmat_emitter.dart'
-    show depthSurfaceEntryName, materialDepthSurfaceKinds;
+    show
+        CanvasMaterialOutput,
+        canvasMaterialEntryName,
+        depthSurfaceEntryName,
+        emitCanvasGlsl,
+        materialDepthSurfaceKinds;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
@@ -115,6 +120,7 @@ const _frameworkShaderFiles = <String>[
   'canvas_glyph.glsl',
   'canvas_glyph_vertex.glsl',
   'canvas_linear.glsl',
+  'canvas_material.glsl',
   'canvas_motion_vertex.glsl',
   'canvas_output.glsl',
   'canvas_quad.glsl',
@@ -821,6 +827,18 @@ Map<String, String> emitFragmentShaderVariants(
   Set<LightingFeature> compiledOutLightingFeatures = const {},
 }) {
   final material = compiled.material;
+  // A 2D material is one entry per output, with none of a surface's axes.
+  if (material.domain == FmatDomain.canvas) {
+    return {
+      for (final output in CanvasMaterialOutput.values)
+        canvasMaterialEntryName(
+          material,
+          output,
+        ): output == CanvasMaterialOutput.color
+            ? compiled.glsl
+            : emitCanvasGlsl(material, output),
+    };
+  }
   // The surface debug views and the compiled-out lighting features apply to
   // the shaded entries only; the depth surfaces never light anything.
   final base = fmatBundleDefines(
