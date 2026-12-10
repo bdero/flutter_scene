@@ -8,7 +8,9 @@ import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
 import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_file_content.dart';
 import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
 
 /// A reachable `FmatMaterial.define` call.
@@ -26,15 +28,29 @@ final class PlannedDefinition {
 
 /// A reachable call that loads content from a file or from bytes.
 final class PlannedLoad {
-  PlannedLoad({required this.function, required this.path});
+  PlannedLoad({
+    required this.function,
+    required this.path,
+    this.appliesStage = false,
+  });
 
   final String function;
 
-  /// The path the call names, or null when it is not a constant or the
-  /// content arrives as bytes.
+  /// The path the call names in the app, or null when it is not a constant,
+  /// names another package's file, or the content arrives as bytes.
   final String? path;
 
-  Map<String, Object?> toJson() => {'function': function, 'path': path};
+  /// Whether the call may apply the file's stage settings to a scene.
+  final bool appliesStage;
+
+  /// Whether the build read the file. Set by the plan.
+  bool read = false;
+
+  Map<String, Object?> toJson() => {
+    'function': function,
+    'path': path,
+    'read': read,
+  };
 }
 
 /// One shader to build: [defines] ahead of an include of [include].
@@ -108,16 +124,6 @@ final class ShaderPlan3D {
   };
 }
 
-// The physically based features one opaque physical shader carries together.
-const Set<String> _extensionFeatures = {
-  'specular_map',
-  'clearcoat',
-  'sheen',
-  'diffuse_transmission',
-  'iridescence',
-  'anisotropy',
-};
-
 // The load functions that name a file, and the ones that take bytes.
 const Map<(String?, String), bool> _loadFunctions = {
   (null, 'loadScene'): true,
@@ -138,10 +144,15 @@ const String _standardInclude = 'flutter_scene_standard.frag';
 ///
 /// [compiledOutLighting] and [compiledOutMaterial] are the features the build
 /// leaves out of every shader, which no variant brings back.
+///
+/// [readFile] gives the content of the scene file a load call names by a
+/// constant path, or null when it cannot. Content the plan cannot read may
+/// hold anything, so it makes every scene feature a file can carry reachable.
 ShaderPlan3D planShaders3D(
   List<RecordedCall> calls, {
   Set<LightingFeature> compiledOutLighting = const {},
   Set<MaterialFeature> compiledOutMaterial = const {},
+  SceneFileContent? Function(String path)? readFile,
 }) {
   final definitions = <PlannedDefinition>[];
   final entryPoints = <String>{};
@@ -167,7 +178,12 @@ ShaderPlan3D planShaders3D(
           function: call.scope == null
               ? call.name
               : '${call.scope}.${call.name}',
-          path: namesFile ? call.stringAt(0) : null,
+          // A file in another package is found another way.
+          // TODO(shader-variants-package-loads): read those too.
+          path: namesFile && call.named['package'] == null
+              ? call.stringAt(0)
+              : null,
+          appliesStage: call.named['applyStageTo'] != null,
         ),
       );
     }
@@ -177,6 +193,17 @@ ShaderPlan3D planShaders3D(
   var standard = false;
   var lightmap = false;
   var parallax = false;
+  void need(List<String> features) {
+    if (features.any(PhysicallyBasedFeatureName.extensions.contains)) {
+      // TODO(shader-variants-physical): build variants of the physical
+      // shaders too. They come from a .fmat, so they need the emitter.
+      return;
+    }
+    standard = true;
+    lightmap |= features.contains(PhysicallyBasedFeatureName.lightmap);
+    parallax |= features.contains(PhysicallyBasedFeatureName.parallaxOcclusion);
+  }
+
   for (final definition in definitions) {
     final source = definition.source;
     if (source != null && source != physicallyBasedSourcePath) continue;
@@ -189,22 +216,28 @@ ShaderPlan3D planShaders3D(
       standard = lightmap = parallax = true;
       continue;
     }
-    if (features.any(_extensionFeatures.contains)) {
-      // TODO(shader-variants-physical): build variants of the physical
-      // shaders too. They come from a .fmat, so they need the emitter.
+    need(features);
+  }
+  final unread = <String>[];
+  for (final load in loads) {
+    final path = load.path;
+    final content = path == null ? null : readFile?.call(path);
+    if (content == null) {
+      unread.add(path == null ? load.function : '${load.function}("$path")');
       continue;
     }
-    standard = true;
-    lightmap |= features.contains('lightmap');
-    parallax |= features.contains('parallax_occlusion');
+    load.read = true;
+    entryPoints.addAll(content.entryPoints);
+    content.physicallyBasedFeatures.forEach(need);
+    // A stage can switch any effect on.
+    // TODO(shader-variants-stage): read the stage's own settings.
+    if (load.appliesStage) entryPoints.add(SceneEntryPoint.environmentSettings);
   }
-  if (loads.isNotEmpty) {
-    // TODO(shader-variants-read-assets): read the files the loads name for
-    // their materials and lights, so only a load the build cannot read (a
-    // path made at run time, bytes) widens the plan this way.
+  if (unread.isNotEmpty) {
     notes.add(
-      'The app loads content the build does not read yet, so every scene '
-      'feature a file could hold counts as reachable.',
+      'The build cannot read the content of ${unread.join(', ')}, so every '
+      'scene feature a file could hold counts as reachable. Load by a '
+      'constant path to a file in the app to plan for what it holds.',
     );
     entryPoints.addAll(SceneEntryPoint.values);
     standard = parallax = true;
