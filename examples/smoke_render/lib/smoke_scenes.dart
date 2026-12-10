@@ -1365,6 +1365,7 @@ Material2D? _canvasBandsFine;
 /// Loads the 2D materials the canvas material scene draws with.
 Future<void> _loadCanvasMaterials() async {
   await Scene.preload(canvas: true);
+  await loadSceneText();
   _canvasBands ??= await loadFmatMaterial2D('assets/canvas_bands.fmat');
   _canvasBandsInverted ??= await Material2D.load(_invertedBands);
   _canvasBandsFine ??= await loadFmatMaterial2D('assets/canvas_bands.fmat')
@@ -4185,10 +4186,11 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: scene.camera!);
   }, preload: () => Scene.preload(canvas: true)),
-  // Sprites drawn with a 2D material from a .fmat. The top row is the plain
-  // sprite, the material, and the material with its feature on, which swaps
-  // the bands. The bottom row is a turned and tinted sprite with it, one
-  // whose own material has other parameter values, and a draw list rect.
+  // 2D draws with a material from a .fmat. The top row is the plain sprite,
+  // the material, and the material with its feature on, which swaps the
+  // bands. The bottom row is a turned and tinted sprite with it, text with
+  // one that has other parameter values, and a draw list's rect, circle and
+  // stroked round rect with that one.
   SmokeScene('canvas_material', () {
     final scene = Scene();
     scene.add(_cuboid(vm.Vector4(0.85, 0.30, 0.20, 1.0), 0.1, 0.5));
@@ -4207,17 +4209,39 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         ..rotation2D = 0.5
         ..modulate.setValues(0.6, 1, 1, 1),
     );
-    scene.add(sprite(0.0, -0.8, _canvasBandsFine));
+    // Text from glyph curves, then a rect (a quad), a circle and a stroked
+    // round rect (shapes) in one list, each drawn with a material.
+    scene.add(
+      Node2D(position: vm.Vector2(0.0, -0.8))..addComponent(
+        Text2D(
+          TextLayout(_sceneTextFonts!, [
+            StyledText('AV', const TextRunStyle(size: 90, color: 0xFFFFFFFF)),
+          ]),
+        )..material = _canvasBandsFine,
+      ),
+    );
     scene.add(
       Node2D(position: vm.Vector2(1.4, -0.8))..addComponent(
         DrawList2DComponent(
           onDraw: (list) => list
-            ..material = _canvasBandsFine
             ..drawRect(
-              const Rect2D.fromLTWH(-0.5, -0.5, 1, 1),
+              const Rect2D.fromLTWH(-50, -50, 100, 100),
               const Rgba.fromArgb32(0xFF3070E0),
+            )
+            ..drawCircle(
+              vm.Vector2(-15, -15),
+              30,
+              const Rgba.fromArgb32(0xFFE03020),
+            )
+            ..drawRRect(
+              RRect2D.fromRectAndRadius(
+                const Rect2D.fromLTWH(-5, -5, 50, 50),
+                12,
+              ),
+              const Rgba.fromArgb32(0xFFFFFFFF),
+              strokeWidth: 8,
             ),
-        ),
+        )..material = _canvasBandsFine,
       ),
     );
     return (scene: scene, camera: scene.camera!);
