@@ -41,6 +41,10 @@ final gpu.BufferView _fullscreenQuadView = gpu.BufferView(
   lengthInBytes: 6 * 2 * 4,
 );
 
+// TODO(gles-surfaceless-draw): A synchronous bake still hangs on Android
+// OpenGL ES before Flutter 3.53 when called while the app has no surface.
+// Gone with the 3.53 floor; until then callers off a frame should await
+// awaitGpuReady first.
 // TODO(bdero): Filtered importance sampling: sample a mip chain of the source
 // (mapping each GGX sample's cone solid angle to a mip LOD) so a sample
 // integrates an area instead of a point. That removes the residual sampling
@@ -262,10 +266,33 @@ RadiancePrefilterFill prefilterEquirectRadianceProgressive(
   // frame that samples the atlas while it is still filling then reads a sharp
   // environment rather than the clear color, which is the difference between
   // specular that is too crisp for a frame or two and specular that is black.
+  // While the GPU cannot take work yet, the fill seeds once it can.
+  final seeded = gpuReadyForWorkOutsideFrame;
+  if (seeded) {
+    _seedBands(sourceEquirect, fill.texture, mipLayout, sourceIsLinear);
+  }
+  unawaited(
+    _fillBands(
+      fill,
+      sourceEquirect,
+      mipLayout: mipLayout,
+      sourceIsLinear: sourceIsLinear,
+      seeded: seeded,
+    ),
+  );
+  return fill;
+}
+
+void _seedBands(
+  gpu.Texture sourceEquirect,
+  gpu.Texture atlas,
+  bool mipLayout,
+  bool sourceIsLinear,
+) {
   for (var band = 0; band < kPrefilterBandCount; band++) {
     _prefilterBand(
       sourceEquirect,
-      fill.texture,
+      atlas,
       band,
       mipLayout,
       sourceIsLinear,
@@ -275,16 +302,6 @@ RadiancePrefilterFill prefilterEquirectRadianceProgressive(
       forceMirror: true,
     );
   }
-  // Band 0 is the mirror, so its seed is already the final value.
-  unawaited(
-    _fillBands(
-      fill,
-      sourceEquirect,
-      mipLayout: mipLayout,
-      sourceIsLinear: sourceIsLinear,
-    ),
-  );
-  return fill;
 }
 
 Future<void> _fillBands(
@@ -292,7 +309,16 @@ Future<void> _fillBands(
   gpu.Texture sourceEquirect, {
   required bool mipLayout,
   required bool sourceIsLinear,
+  required bool seeded,
 }) async {
+  if (!seeded) {
+    await awaitGpuReady();
+    if (fill._cancelled) {
+      return;
+    }
+    _seedBands(sourceEquirect, fill.texture, mipLayout, sourceIsLinear);
+  }
+  // Band 0 is the mirror, so its seed is already the final value.
   for (var band = 1; band < kPrefilterBandCount; band++) {
     await fill._pacer.awaitFrame();
     if (fill._cancelled) {
@@ -346,24 +372,44 @@ RadiancePrefilterFill prefilterEquirectRadianceToCubeProgressive(
   // every direction at once, so seeding one face would leave five directions
   // reading the clear color; and the roughness a shader asks for picks a mip,
   // so seeding one band would leave the rest unwritten.
+  // While the GPU cannot take work yet, the fill seeds once it can.
+  final seeded = gpuReadyForWorkOutsideFrame;
+  if (seeded) {
+    _seedCubeBands(sourceEquirect, fill.texture, sourceIsLinear);
+  }
+  unawaited(_fillCubeBands(fill, sourceEquirect, sourceIsLinear, seeded));
+  return fill;
+}
+
+void _seedCubeBands(
+  gpu.Texture sourceEquirect,
+  gpu.Texture cube,
+  bool sourceIsLinear,
+) {
   for (var band = 0; band < kPrefilterBandCount; band++) {
     _prefilterCubeBand(
       sourceEquirect,
-      fill.texture,
+      cube,
       band,
       sourceIsLinear,
       forceMirror: true,
     );
   }
-  unawaited(_fillCubeBands(fill, sourceEquirect, sourceIsLinear));
-  return fill;
 }
 
 Future<void> _fillCubeBands(
   RadiancePrefilterFill fill,
   gpu.Texture sourceEquirect,
   bool sourceIsLinear,
+  bool seeded,
 ) async {
+  if (!seeded) {
+    await awaitGpuReady();
+    if (fill._cancelled) {
+      return;
+    }
+    _seedCubeBands(sourceEquirect, fill.texture, sourceIsLinear);
+  }
   // Band major, not face major: a band is a mip level across all six faces, so
   // finishing a band leaves the cube consistent in every direction at that
   // roughness. Face-major would sharpen one direction at a time.

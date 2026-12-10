@@ -336,6 +336,10 @@ void _projectSh(gpu.Texture equirect, gpu.Texture sh) {
   rendererSubmissions.submit(commandBuffer);
 }
 
+// TODO(gles-surfaceless-draw): A synchronous bake still hangs on Android
+// OpenGL ES before Flutter 3.53 when called while the app has no surface.
+// Gone with the 3.53 floor; until then callers off a frame should await
+// awaitGpuReady first.
 /// Renders [source] into six cube faces, assembles an equirectangular radiance
 /// image, and produces both the prefiltered roughness-band atlas (specular,
 /// see [prefilterEquirectRadiance]) and the 9-texel diffuse SH coefficient
