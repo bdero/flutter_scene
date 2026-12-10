@@ -11,6 +11,9 @@ import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/material/fragment_variants.dart'
+    show isGenericVariantFallback;
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/material/shader_features.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
@@ -241,9 +244,26 @@ void main() {
     expect(set.resolveLanes(0, 0).name, 'StandardLeanNoShadowFragment');
 
     // A feature the plan did not foresee, which only the full variants carry.
+    final unforeseen = shadows | ShaderFeature3D.irradianceField.bit;
+    final full = set.resolveLanes(unforeseen, 0);
+    expect(full.name, 'StandardFragment');
+
+    // That one is a fallback, and a lean variant that fits its draw is not.
     expect(
-      set.resolveLanes(shadows | ShaderFeature3D.irradianceField.bit, 0).name,
-      'StandardFragment',
+      isGenericVariantFallback(
+        need: ShaderKey.lanes(unforeseen, 0),
+        drawn: full.features,
+        relevant: set.relevant,
+      ),
+      isTrue,
+    );
+    expect(
+      isGenericVariantFallback(
+        need: ShaderKey.lanes(shadows, 0),
+        drawn: set.resolveLanes(shadows, 0).features,
+        relevant: set.relevant,
+      ),
+      isFalse,
     );
   });
 
