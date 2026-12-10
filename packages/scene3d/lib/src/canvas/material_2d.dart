@@ -3,7 +3,8 @@ import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/fmat/fmat_emitter.dart' show CanvasMaterialOutput;
+import 'package:scene3d/src/fmat/fmat_emitter.dart'
+    show CanvasMaterialKind, CanvasMaterialOutput;
 import 'package:scene3d/src/fmat/material_registry.dart' show loadMaterial2DOf;
 import 'package:scene3d/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:scene3d/src/material/material_blending.dart';
@@ -11,11 +12,12 @@ import 'package:scene3d/src/material/material_parameters.dart';
 
 /// A material for 2D draws, written as a `.fmat` with a `canvas { }` block.
 ///
-/// The block's `Canvas()` runs on a draw after the engine has sampled and
-/// tinted it and before coverage is applied, so one material recolors,
-/// dissolves or distorts any draw it is set on. Load one with
-/// `loadFmatMaterial2D`, set its parameters through [parameters], and give it
-/// to a `Sprite2D` or a `DrawList2D` draw.
+/// The block's `Canvas()` runs on a draw after the engine has worked out its
+/// color and before coverage is applied, so one material recolors, dissolves
+/// or distorts any draw it is set on, a sprite, a shape, a path or text.
+/// Load one with `loadFmatMaterial2D`, set its parameters through
+/// [parameters], and give it to a `Sprite2D`, a `Text2D`, a
+/// `DrawList2DComponent` or a `DrawList2D`'s draws.
 ///
 /// ```dart
 /// final dissolve = await loadFmatMaterial2D('shaders/dissolve.fmat');
@@ -27,25 +29,25 @@ import 'package:scene3d/src/material/material_parameters.dart';
 /// starts another. A material's parameters are read when a frame is drawn,
 /// so two draws that need different values take two materials.
 ///
-/// Only draws made of quads take a material so far, sprites, images, rects
-/// and atlases. Shapes, paths and text draw without it.
 /// {@category 2D}
-// TODO(canvas-material-kinds): build entries for the shape, path and text
-// record kinds too.
 // TODO(canvas-material-instance-attributes): per-item values in a second
 // per-instance stream, so they do not need a material each.
 class Material2D implements HotReloadableFmat {
   /// Creates a material from the compiled entries of one `.fmat`, by the
-  /// output each draws, and its sidecar [metadata]. `loadFmatMaterial2D` does
-  /// this from an app's generated assets.
+  /// kind of record and the output each draws, and its sidecar [metadata].
+  /// `loadFmatMaterial2D` does this from an app's generated assets.
   Material2D({
-    required Map<CanvasMaterialOutput, gpu.Shader> shaders,
+    required Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>
+    shaders,
     required Map<String, Object?> metadata,
-  }) : _shaders = Map.of(shaders),
+  }) : _shaders = {
+         for (final MapEntry(:key, :value) in shaders.entries)
+           key: Map.of(value),
+       },
        _features = _parseFeatures(metadata['features']),
        _blending = _parseBlending(metadata['blending']),
        parameters = MaterialParameters.fromMetadata(
-         shaders[CanvasMaterialOutput.color]!,
+         shaders[CanvasMaterialKind.quad]![CanvasMaterialOutput.color]!,
          metadata,
        );
 
@@ -72,11 +74,14 @@ class Material2D implements HotReloadableFmat {
     AssetSource? bundle,
   }) => loadMaterial2DOf(definition, bundle: bundle);
 
-  Map<CanvasMaterialOutput, gpu.Shader> _shaders;
+  Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>> _shaders;
 
-  /// The shader this material draws [output] with.
+  /// The shader this material draws [output] of [kind] records with.
   @internal
-  gpu.Shader shaderFor(CanvasMaterialOutput output) => _shaders[output]!;
+  gpu.Shader shaderFor(
+    CanvasMaterialOutput output, [
+    CanvasMaterialKind kind = CanvasMaterialKind.quad,
+  ]) => _shaders[kind]![kind.entryOutput(output)]!;
 
   @override
   gpu.Shader get fragmentShader => shaderFor(CanvasMaterialOutput.color);
@@ -126,8 +131,12 @@ class Material2D implements HotReloadableFmat {
 
   /// Replaces the shaders after a hot reload rebuilt them.
   @internal
-  void updateShaders(Map<CanvasMaterialOutput, gpu.Shader> shaders) {
-    _shaders = Map.of(shaders);
+  void updateShaders(
+    Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>> shaders,
+  ) {
+    _shaders = {
+      for (final MapEntry(:key, :value) in shaders.entries) key: Map.of(value),
+    };
   }
 
   @override
@@ -135,7 +144,8 @@ class Material2D implements HotReloadableFmat {
     gpu.Shader fragmentShader,
     Map<String, Object?> metadata,
   ) {
-    _shaders[CanvasMaterialOutput.color] = fragmentShader;
+    (_shaders[CanvasMaterialKind.quad] ??= {})[CanvasMaterialOutput.color] =
+        fragmentShader;
     _blending = _parseBlending(metadata['blending']);
     parameters.updateFromMetadata(fragmentShader, metadata);
     _features = _parseFeatures(metadata['features']);

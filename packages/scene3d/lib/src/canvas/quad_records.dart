@@ -181,8 +181,8 @@ final class CanvasRun {
   /// null for [blendMode].
   MaterialBlending? blending;
 
-  /// The material the run's quads draw with, or null for the plain quad
-  /// shader. Only quad records take one.
+  /// The material the run's records draw with, or null for the engine's
+  /// shader for their kind.
   Material2D? material;
 
   /// Whether the run's records each carry their draw's depth and draw only
@@ -298,8 +298,8 @@ final class QuadRecordList {
   /// at [clipLevel], and -1 lowers it there.
   int clipWrite = 0;
 
-  /// The material quad records added next draw with, or null for the plain
-  /// quad shader.
+  /// The material records added next draw with, or null for the engine's
+  /// shaders.
   Material2D? material;
 
   /// Whether any run tests or writes the stencil, which needs a stencil
@@ -1111,10 +1111,10 @@ final class QuadRecordList {
   }) {
     if (preventOverdraw) _needsDepth = true;
     if (clipLevel != 0 || clipWrite != 0) _needsStencil = true;
-    // Only quads, and never the ones that write a clip.
-    final material = kind == CanvasRecordKind.quad && clipWrite == 0
-        ? this.material
-        : null;
+    // Never the records that write a clip.
+    final material = clipWrite == 0 ? this.material : null;
+    // A material's own blending wins over the draw's.
+    blending = material?.blending ?? blending;
     if (_runCount > 0) {
       final last = _runs[_runCount - 1];
       if (last._sameState(

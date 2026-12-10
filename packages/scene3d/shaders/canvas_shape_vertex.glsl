@@ -59,6 +59,11 @@ out vec4 v_gradient_points; // as i_gradient_points, relative to the center
 // Planar view depth, read only by the depth prepass output.
 out float v_view_depth;
 
+#ifdef CANVAS_MATERIAL
+// What a material reads beyond the above. See canvas_shape.glsl.
+out vec4 v_material;
+#endif
+
 // Places the shape's corner, sets its varyings, and returns the layer-space
 // point it placed (xy) and that point in the record's local frame (zw), so
 // the point is origin + axes * zw.
@@ -165,5 +170,13 @@ vec4 CanvasShapeVertex() {
                                          step(1.5, i_gradient.x)));
   v_cutout = shape_info.cutout.x;
   v_view_depth = dot(shape_info.depth_row, vec4(layer, 0.0, 1.0));
+#ifdef CANVAS_MATERIAL
+  // A gradient triangle has no bounds of its own.
+  // TODO(canvas-material-instance-attributes): pass the item's rect, so a
+  // path's triangles share one uv across the path.
+  v_material = vec4(
+      triangle ? vec2(0.5) : local / max(2.0 * half_size, vec2(1e-12)) + 0.5,
+      layer);
+#endif
   return vec4(layer, shape_point);
 }

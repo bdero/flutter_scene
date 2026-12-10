@@ -20,8 +20,14 @@ in float v_cutout;
 // Planar view depth, read only by the depth prepass output.
 in float v_view_depth;
 
-// The glyph's display-encoded color, premultiplied by alpha.
-vec4 CanvasColorGlyphColor() {
+#ifdef CANVAS_MATERIAL
+// For a material. See canvas_glyph.glsl.
+in vec4 v_material;
+#endif
+
+// The paint program's display-encoded color before the tint, premultiplied
+// by alpha. Call outside any branch, since it takes derivatives.
+vec4 CanvasColorGlyphPaint() {
   // Derivatives first, in uniform control flow (see the glyph shader).
   vec3 pixel = vec3(gl_FragCoord.xy, 1.0);
   vec3 h = vec3(dot(v_pixel_to_em0, pixel), dot(v_pixel_to_em1, pixel),
@@ -31,6 +37,10 @@ vec4 CanvasColorGlyphColor() {
   vec2 dy = dFdy(em);
   vec2 box = max(sqrt(dx * dx + dy * dy), vec2(1.0e-6));
   return PaintColorGlyph(int(v_glyph.x + 0.5), em, box,
-                         ColorGlyphForeground(v_glyph)) *
-         v_color;
+                         ColorGlyphForeground(v_glyph));
+}
+
+// The glyph's display-encoded color, premultiplied by alpha.
+vec4 CanvasColorGlyphColor() {
+  return CanvasColorGlyphPaint() * v_color;
 }

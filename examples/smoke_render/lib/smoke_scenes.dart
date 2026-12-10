@@ -9,7 +9,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
+import 'package:scene3d/src/canvas/canvas_gradient.dart';
+// ignore: implementation_imports
 import 'package:scene3d/src/canvas/canvas_layer.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/canvas/canvas_path.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/canvas/draw_list_2d_component.dart';
 // ignore: implementation_imports
@@ -1366,22 +1372,115 @@ Future<void> _loadCanvasMaterials() async {
     ..parameters.setVec4('band_color', vm.Vector4(0.3, 1.0, 0.5, 1.0));
 }
 
-/// One sprite and a material for it, for the probe that compares the sprite
+/// What [buildCanvasMaterialProbe] draws, one for each family of 2D draw
+/// record a material has shaders for.
+enum CanvasProbeContent {
+  /// A textured sprite.
+  sprite,
+
+  /// Analytic shapes, a line, a gradient and filled paths.
+  shapes,
+
+  /// Text from glyph curves, with a color glyph run.
+  text,
+}
+
+/// One 2D drawable and a material for it, for the probe that compares it
 /// drawn with and without the material. Not part of [kSmokeScenes].
 ///
-/// With [world] the sprite is on a cut out, scene-referred layer standing
+/// With [world] the drawable is on a cut out, scene-referred layer standing
 /// over a ground plane under a shadow-casting light, seen through [camera],
 /// so the material also draws the layer's depth and shadow. Otherwise it is
 /// on the overlay under a 2D camera.
-Future<({Scene scene, Camera? camera, Sprite2D sprite, Material2D material})>
-buildCanvasMaterialProbe({bool world = false}) async {
+Future<
+  ({
+    Scene scene,
+    Camera? camera,
+    void Function(Material2D? material) setMaterial,
+    Material2D material,
+  })
+>
+buildCanvasMaterialProbe({
+  bool world = false,
+  CanvasProbeContent content = CanvasProbeContent.sprite,
+}) async {
   await Scene.preload(canvas: true);
+  if (content == CanvasProbeContent.text) await loadSceneText();
   final material = await loadFmatMaterial2D('assets/canvas_bands.fmat');
   final scene = Scene()
     ..environment = EnvironmentMap.empty()
     ..toneMapping = ToneMappingMode.linear;
-  final node = _sprite2D(x: 0.1, y: -0.05, size: 2.2, rotation: 0.3)
-    ..modulate.setValues(0.9, 1, 0.8, 0.85);
+  final Node2D node;
+  final void Function(Material2D?) setMaterial;
+  switch (content) {
+    case CanvasProbeContent.sprite:
+      node = _sprite2D(x: 0.1, y: -0.05, size: 2.2, rotation: 0.3)
+        ..modulate.setValues(0.9, 1, 0.8, 0.85);
+      final sprite = node.getComponent<Sprite2D>()!;
+      setMaterial = (value) => sprite.material = value;
+    case CanvasProbeContent.shapes:
+      final gradient = CanvasGradient.linear(
+        vm.Vector2(-110, 20),
+        vm.Vector2(-20, 110),
+        const [Rgba.fromArgb32(0xFFFFFFFF), Rgba.fromArgb32(0xFF2050E0)],
+      );
+      final star = CanvasPath()
+        ..moveTo(65, 15)
+        ..lineTo(80, 55)
+        ..lineTo(120, 60)
+        ..lineTo(88, 82)
+        ..lineTo(100, 120)
+        ..lineTo(65, 96)
+        ..lineTo(30, 120)
+        ..lineTo(42, 82)
+        ..lineTo(10, 60)
+        ..lineTo(50, 55)
+        ..close();
+      final drawn = DrawList2DComponent(
+        onDraw: (list) => list
+          ..drawCircle(
+            vm.Vector2(-65, -65),
+            45,
+            const Rgba.fromArgb32(0xFFE03020),
+          )
+          ..drawRRect(
+            RRect2D.fromRectAndRadius(
+              const Rect2D.fromLTRB(15, -110, 115, -20),
+              18,
+            ),
+            const Rgba.fromArgb32(0xFF20C040),
+            strokeWidth: 10,
+          )
+          ..drawLine(
+            vm.Vector2(-120, 0),
+            vm.Vector2(120, 0),
+            const Rgba.fromArgb32(0xFFFFFFFF),
+            width: 6,
+          )
+          ..drawRect(
+            const Rect2D.fromLTRB(-110, 20, -20, 110),
+            const Rgba.fromArgb32(0xFFFFFFFF),
+            gradient: gradient,
+            antiAlias: true,
+          )
+          ..drawCanvasPath(star, const Rgba.fromArgb32(0xFFE0C020)),
+      );
+      node = Node2D(position: vm.Vector2(0.05, 0), rotation: 0.2)
+        ..addComponent(drawn);
+      setMaterial = (value) => drawn.material = value;
+    case CanvasProbeContent.text:
+      final text = Text2D(
+        TextLayout(_sceneTextFonts!, [
+          StyledText('AVA', const TextRunStyle(size: 110, color: 0xFFFFFFFF)),
+          StyledText(
+            'A',
+            const TextRunStyle(family: 'Color', size: 110, color: 0xFF20C060),
+          ),
+        ]),
+      );
+      node = Node2D(rotation: 0.1)..addComponent(text);
+      setMaterial = (value) => text.material = value;
+  }
   Camera? camera;
   if (world) {
     scene.directionalLight = DirectionalLight(
@@ -1418,7 +1517,7 @@ buildCanvasMaterialProbe({bool world = false}) async {
   return (
     scene: scene,
     camera: camera,
-    sprite: node.getComponent<Sprite2D>()!,
+    setMaterial: setMaterial,
     material: material,
   );
 }

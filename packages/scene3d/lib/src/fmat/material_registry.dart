@@ -7,6 +7,7 @@ import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show
+        CanvasMaterialKind,
         CanvasMaterialOutput,
         kFrameworkVaryingSchemaVersion,
         radianceCubeEntryName,
@@ -336,16 +337,23 @@ final class FmatMaterialRegistry {
         'instead.',
       );
     }
-    final shaders = <CanvasMaterialOutput, gpu.Shader>{};
-    for (final output in CanvasMaterialOutput.values) {
-      final shader = shaderLibrary[entries[output.name] as String? ?? ''];
-      if (shader == null) {
-        throw StateError(
-          'Shader entry "${entries[output.name]}" was missing from '
-          '${index.shaderBundleAssetKey}.',
-        );
+    final shaders =
+        <CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>{};
+    for (final kind in CanvasMaterialKind.values) {
+      final names = entries[kind.name];
+      final ofKind = shaders[kind] = {};
+      for (final output in kind.outputs) {
+        final name = names is Map ? names[output.name] : null;
+        final shader = name is String ? shaderLibrary[name] : null;
+        if (shader == null) {
+          throw StateError(
+            'The ${kind.name} ${output.name} shader of "$sourcePath" '
+            '(entry "$name") was missing from '
+            '${index.shaderBundleAssetKey}. Rebuild the app.',
+          );
+        }
+        ofKind[output] = shader;
       }
-      shaders[output] = shader;
     }
     final material = Material2D(shaders: shaders, metadata: metadata);
     _fmatSourcePaths[material] = sourcePath;

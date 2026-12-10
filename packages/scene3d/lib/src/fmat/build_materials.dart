@@ -18,6 +18,7 @@ import '../generated_assets/wgsl_sidecar.dart' show wgslSidecarPathFor;
 import 'fmat.dart';
 import 'fmat_emitter.dart'
     show
+        CanvasMaterialKind,
         CanvasMaterialOutput,
         canvasMaterialBoundResources,
         canvasMaterialEntryName,
@@ -807,10 +808,10 @@ Map<String, List<String>> materialBoundResources(
 ) {
   if (material.domain == FmatDomain.canvas) {
     return {
-      for (final output in CanvasMaterialOutput.values)
-        canvasMaterialEntryName(material, output): canvasMaterialBoundResources(
-          material,
-        ),
+      for (final kind in CanvasMaterialKind.values)
+        for (final output in kind.outputs)
+          canvasMaterialEntryName(material, output, kind):
+              canvasMaterialBoundResources(material, kind),
     };
   }
   final depthPasses = {
@@ -836,16 +837,19 @@ Map<String, String> emitFragmentShaderVariants(
   Set<LightingFeature> compiledOutLightingFeatures = const {},
 }) {
   final material = compiled.material;
-  // A 2D material is one entry per output, with none of a surface's axes.
+  // A 2D material is one entry per record kind and output, with none of a
+  // surface's axes.
+  // TODO(canvas-material-exact-kinds): build only the kinds an app draws a
+  // material with, once the draw calls are recorded.
   if (material.domain == FmatDomain.canvas) {
     return {
-      for (final output in CanvasMaterialOutput.values)
-        canvasMaterialEntryName(
-          material,
-          output,
-        ): output == CanvasMaterialOutput.color
-            ? compiled.glsl
-            : emitCanvasGlsl(material, output),
+      for (final kind in CanvasMaterialKind.values)
+        for (final output in kind.outputs)
+          canvasMaterialEntryName(material, output, kind):
+              kind == CanvasMaterialKind.quad &&
+                  output == CanvasMaterialOutput.color
+              ? compiled.glsl
+              : emitCanvasGlsl(material, output, kind: kind),
     };
   }
   // The surface debug views and the compiled-out lighting features apply to

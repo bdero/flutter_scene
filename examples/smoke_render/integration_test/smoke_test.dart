@@ -3997,71 +3997,77 @@ void main() {
   // material path does around the author's code: the wider vertex stage, the
   // texel, the tint and the coverage. With its bands on it must not. Runs
   // alone with SMOKE_ONLY=canvas_material_probe.
-  testWidgets('a 2D material draws its sprite as the plain shader does', (
-    tester,
-  ) async {
-    if (_onlyScenes.isNotEmpty &&
-        !_onlyScenes.contains('canvas_material_probe')) {
-      return;
-    }
-    await tester.pumpWidget(
-      const MaterialApp(
-        debugShowCheckedModeBanner: false,
-        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
-      ),
-    );
-    await tester.pump();
-    ({int differing, int max}) compare(ByteData a, ByteData b) {
-      var differing = 0;
-      var max = 0;
-      for (var i = 0; i < a.lengthInBytes; i += 4) {
-        var worst = 0;
-        for (var c = 0; c < 4; c++) {
-          final d = (a.getUint8(i + c) - b.getUint8(i + c)).abs();
-          if (d > worst) worst = d;
-        }
-        if (worst > max) max = worst;
-        if (worst > 2) differing++;
+  testWidgets(
+    'a 2D material draws each kind of draw as the plain shader does',
+    (tester) async {
+      if (_onlyScenes.isNotEmpty &&
+          !_onlyScenes.contains('canvas_material_probe')) {
+        return;
       }
-      return (differing: differing, max: max);
-    }
-
-    // On the overlay, then on a cut out scene-referred layer in the 3D world
-    // that also writes depth and casts a shadow.
-    for (final world in [false, true]) {
-      final (:scene, :camera, :sprite, :material) =
-          await buildCanvasMaterialProbe(world: world);
-      Future<ByteData> capture() async =>
-          (await _captureView(tester, scene, camera: camera)).$1;
-
-      final plain = await capture();
-      // No bands, so Canvas() returns the color it was given.
-      material.parameters.setFloat('bands', 0.0);
-      sprite.material = material;
-      final identity = await capture();
-      material.parameters.setFloat('bands', 4.0);
-      final banded = await capture();
-
-      final same = compare(plain, identity);
-      final changed = compare(plain, banded);
-      // ignore: avoid_print
-      print(
-        'SMOKE canvas_material_probe ${world ? 'world' : 'overlay'}: '
-        'identity differing=${same.differing} max=${same.max}, '
-        'banded differing=${changed.differing}',
+      await tester.pumpWidget(
+        const MaterialApp(
+          debugShowCheckedModeBanner: false,
+          home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+        ),
       );
-      expect(
-        same.max,
-        lessThanOrEqualTo(2),
-        reason: 'the material changed a sprite it should have left alone',
-      );
-      expect(
-        changed.differing,
-        greaterThan(kSmokeSize * kSmokeSize ~/ 100),
-        reason: 'the material\'s bands did not draw',
-      );
-    }
-  });
+      await tester.pump();
+      ({int differing, int max}) compare(ByteData a, ByteData b) {
+        var differing = 0;
+        var max = 0;
+        for (var i = 0; i < a.lengthInBytes; i += 4) {
+          var worst = 0;
+          for (var c = 0; c < 4; c++) {
+            final d = (a.getUint8(i + c) - b.getUint8(i + c)).abs();
+            if (d > worst) worst = d;
+          }
+          if (worst > max) max = worst;
+          if (worst > 2) differing++;
+        }
+        return (differing: differing, max: max);
+      }
+
+      // Each kind of draw on the overlay, then on a cut out scene-referred
+      // layer in the 3D world that also writes depth and casts a shadow.
+      for (final content in CanvasProbeContent.values) {
+        for (final world in [false, true]) {
+          final (:scene, :camera, :setMaterial, :material) =
+              await buildCanvasMaterialProbe(world: world, content: content);
+          Future<ByteData> capture() async =>
+              (await _captureView(tester, scene, camera: camera)).$1;
+
+          final plain = await capture();
+          // No bands, so Canvas() returns the color it was given.
+          material.parameters.setFloat('bands', 0.0);
+          setMaterial(material);
+          final identity = await capture();
+          material.parameters.setFloat('bands', 4.0);
+          final banded = await capture();
+
+          final same = compare(plain, identity);
+          final changed = compare(plain, banded);
+          final where = '${content.name} ${world ? 'world' : 'overlay'}';
+          // ignore: avoid_print
+          print(
+            'SMOKE canvas_material_probe $where: '
+            'identity differing=${same.differing} max=${same.max}, '
+            'banded differing=${changed.differing}',
+          );
+          expect(
+            same.max,
+            lessThanOrEqualTo(2),
+            reason:
+                'the material changed a draw it should have left alone '
+                '($where)',
+          );
+          expect(
+            changed.differing,
+            greaterThan(kSmokeSize * kSmokeSize ~/ 400),
+            reason: 'the material\'s bands did not draw ($where)',
+          );
+        }
+      }
+    },
+  );
 
   // Debug drawing in the 2D world shows over the scene through the current
   // Camera2D while drawn each frame, then clears. Runs alone with

@@ -15,7 +15,7 @@ in float v_view_depth;
 // The uv rect a strict record samples within, before the half texel inset.
 in vec4 v_uv_rect;
 
-#ifdef CANVAS_QUAD_MATERIAL
+#ifdef CANVAS_MATERIAL
 // For a material, after the varyings every quad shader reads so theirs keep
 // their locations: the corner in [0, 1] across the quad, the uv at its origin
 // corner (xy) and at the opposite one (zw), and the point in layer units.

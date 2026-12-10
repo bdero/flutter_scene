@@ -15,14 +15,14 @@ material {
   blending: additive,
   features: [outline],
   parameters: [
-    { name: "noise", type: sampler2D },
+    { name: "noise_map", type: sampler2D },
     { name: "amount", type: float, default: 0.25 },
   ],
 }
 
 canvas {
   void Canvas(inout CanvasInputs canvas) {
-    float n = texture(noise, canvas.uv).r;
+    float n = texture(noise_map, canvas.uv).r;
     canvas.color *= step(material_params.amount, n);
     if (feature_outline) canvas.color.rgb *= 0.5;
   }
@@ -71,19 +71,28 @@ void _quad(QuadRecordList records, {int flags = 0}) => records.add(
 
 void main() {
   group('a canvas .fmat', () {
-    test('compiles to one entry for each output a quad draws', () {
+    test('compiles to an entry for each kind of record and output', () {
       final compiled = compileFmat(_dissolve);
       expect(compiled.material.domain, FmatDomain.canvas);
       expect(compiled.vertexGlsl, isEmpty);
       expect(compiled.sidecar['domain'], 'canvas');
       expect(compiled.sidecar['canvas'], {
-        'color': 'Dissolve',
-        'scene': 'DissolveScene',
-        'cutout': 'DissolveCutout',
-        'sceneCutout': 'DissolveSceneCutout',
-        'depth': 'DissolveDepth',
-        'shadow': 'DissolveShadow',
-        'velocity': 'DissolveVelocity',
+        'quad': {
+          'color': 'Dissolve',
+          'scene': 'DissolveScene',
+          'cutout': 'DissolveCutout',
+          'sceneCutout': 'DissolveSceneCutout',
+          'depth': 'DissolveDepth',
+          'shadow': 'DissolveShadow',
+          'velocity': 'DissolveVelocity',
+        },
+        for (final kind in ['Shape', 'Glyph', 'TextAtlas', 'ColorGlyph'])
+          '${kind[0].toLowerCase()}${kind.substring(1)}': {
+            'color': 'Dissolve$kind',
+            'depth': 'Dissolve${kind}Depth',
+            'shadow': 'Dissolve${kind}Shadow',
+            'velocity': 'Dissolve${kind}Velocity',
+          },
       });
       expect(compiled.sidecar['features'], ['outline']);
       expect(compiled.sidecar['blending'], 'additive');
@@ -93,15 +102,16 @@ void main() {
         'output', () {
       final document = parseFmat(_dissolve);
       final color = emitCanvasGlsl(document, CanvasMaterialOutput.color);
-      expect(color, contains('#define CANVAS_QUAD_MATERIAL'));
+      expect(color, contains('#define CANVAS_MATERIAL\n'));
+      expect(color, contains('#define CANVAS_MATERIAL_QUAD'));
       expect(color, isNot(contains('#define CANVAS_QUAD_CUTOUT')));
       expect(color, contains('#include <canvas_quad.glsl>'));
       expect(color, contains('#include <canvas_material.glsl>'));
       expect(color, contains('CanvasInputs canvas = CanvasMaterialInputs();'));
       expect(color, contains('frag_color = CanvasMaterialColor();'));
       // Everything it declares is kept alive under the zero-bound block.
-      expect(color, contains('canvas_material_info.time.x'));
-      expect(color, contains('texture(noise, vec2(0.0)).x'));
+      expect(color, contains('CanvasMaterialKeepAlive()'));
+      expect(color, contains('texture(noise_map, vec2(0.0)).x'));
       expect(
         color,
         contains(
@@ -137,6 +147,51 @@ void main() {
         ),
         contains('#define feature_outline false'),
       );
+    });
+
+    test('draws the other kinds of record from the same body', () {
+      final document = parseFmat(_dissolve);
+      for (final (kind, include) in [
+        (CanvasMaterialKind.shape, 'canvas_shape.glsl'),
+        (CanvasMaterialKind.glyph, 'canvas_glyph.glsl'),
+        (CanvasMaterialKind.textAtlas, 'canvas_text_atlas.glsl'),
+        (CanvasMaterialKind.colorGlyph, 'canvas_color_glyph.glsl'),
+      ]) {
+        expect(kind.outputs, [
+          CanvasMaterialOutput.color,
+          CanvasMaterialOutput.depth,
+          CanvasMaterialOutput.shadow,
+          CanvasMaterialOutput.velocity,
+        ]);
+        // A scene-referred or cut out layer's color is the color entry.
+        expect(
+          canvasMaterialEntryName(
+            document,
+            CanvasMaterialOutput.sceneCutout,
+            kind,
+          ),
+          canvasMaterialEntryName(document, CanvasMaterialOutput.color, kind),
+        );
+        final color = emitCanvasGlsl(
+          document,
+          CanvasMaterialOutput.color,
+          kind: kind,
+        );
+        expect(color, contains('#include <$include>'), reason: '$kind');
+        expect(color, contains('CanvasLinearIf('));
+        expect(color, contains('float n = texture(noise_map, canvas.uv).r;'));
+        final shadow = emitCanvasGlsl(
+          document,
+          CanvasMaterialOutput.shadow,
+          kind: kind,
+        );
+        expect(
+          shadow,
+          contains('#define CANVAS_KIND_COLOR CanvasMaterialColor'),
+        );
+        expect(shadow, contains('#define CANVAS_OUTPUT_SHADOW'));
+        expect(shadow, isNot(contains('out vec4 frag_color;')));
+      }
     });
 
     test('rejects what a 2D draw has no use for', () {
