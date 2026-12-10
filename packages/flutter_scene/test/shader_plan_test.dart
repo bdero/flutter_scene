@@ -189,6 +189,31 @@ void main() {
     expect(plan.variants, isEmpty);
   });
 
+  test('a compiled-out feature no key names is defined out of every '
+      'variant', () {
+    final plan = planShaders3D(
+      [_standard, _entry(SceneEntryPoint.ambientOcclusion)],
+      compiledOutLighting: {
+        LightingFeature.spotShadows,
+        LightingFeature.shadowTransmission,
+      },
+    );
+    expect(plan.variants, isNotEmpty);
+    for (final variant in plan.variants) {
+      expect(
+        variant.defines,
+        containsAll([
+          LightingFeature.spotShadows.define,
+          LightingFeature.shadowTransmission.define,
+        ]),
+      );
+      expect(
+        variant.defines,
+        isNot(contains(LightingFeature.pcssShadows.define)),
+      );
+    }
+  });
+
   test('what the build cannot see widens the plan and is noted', () {
     final dynamicDefinition = planShaders3D([
       _define(physicallyBasedSourcePath, features: notConstant),

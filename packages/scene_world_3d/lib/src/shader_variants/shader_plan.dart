@@ -249,9 +249,15 @@ ShaderPlan3D planShaders3D(
   final sceneFeatures = sceneFeaturesReachableFrom(entryPoints);
   var lean = 0;
   var reachableLean = 0;
+  // What the build compiled out that no key names, so every variant is
+  // built without it as the generic ones are.
+  final unkeyedDefines = <String>[];
   for (final feature in LightingFeature.values) {
-    if (compiledOutLighting.contains(feature)) continue;
     final keyed = ShaderFeature3D.of(feature);
+    if (compiledOutLighting.contains(feature)) {
+      if (keyed == null) unkeyedDefines.add(feature.define);
+      continue;
+    }
     if (keyed == null) continue;
     lean |= keyed.bit;
     if (sceneFeatures.contains(keyed)) reachableLean |= keyed.bit;
@@ -283,7 +289,10 @@ ShaderPlan3D planShaders3D(
               entry: '${family}_${bits.toRadixString(16).padLeft(8, '0')}',
               family: family,
               features: key,
-              defines: shaderFeatures3D.definesFor(key, relevant: all),
+              defines: [
+                ...shaderFeatures3D.definesFor(key, relevant: all),
+                ...unkeyedDefines,
+              ],
               include: _standardInclude,
             ),
           );
