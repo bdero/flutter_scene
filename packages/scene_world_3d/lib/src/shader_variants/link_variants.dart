@@ -133,7 +133,7 @@ Future<void> linkShaderVariants({
     drop();
     return;
   }
-  _writeReport(input, plan);
+  _writeReport(input, plan, appName, target);
   if (plan.variants.isEmpty) {
     stdout.writeln(
       'scene_world_3d: the generic shader variants already fit this app, so '
@@ -374,15 +374,26 @@ Future<Uint8List> _compile(
   return compiled.length == 1 ? compiled.single : mergeShaderBundles(compiled);
 }
 
-// Writes the plan beside the hook's other intermediates, for tools and for
-// anyone asking why a variant was or was not built.
-void _writeReport(LinkInput input, ShaderPlan3D plan) {
+/// Where a link hook leaves each build's plan, under a workspace's
+/// `.dart_tool/hooks_runner/shared/scene_world_3d/link/<build>/`.
+const String shaderPlanReportPath = 'shader_variants/shader_plan.json';
+
+// Writes the plan beside the hook's other intermediates, for the report
+// command and for anyone asking why a variant was or was not built.
+void _writeReport(
+  LinkInput input,
+  ShaderPlan3D plan,
+  String appName,
+  String target,
+) {
   File.fromUri(
     hookIntermediateDirectory(
       input,
       'shader_variants',
     ).resolve('shader_plan.json'),
   ).writeAsStringSync(
-    const JsonEncoder.withIndent('  ').convert(plan.toJson()),
+    const JsonEncoder.withIndent(
+      '  ',
+    ).convert({'app': appName, 'target': target, ...plan.toJson()}),
   );
 }

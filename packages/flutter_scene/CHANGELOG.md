@@ -9,6 +9,7 @@
 * `Scene.warmUp(allShadingTiers: true)` in an app that builds its own shader variants compiles those in place of the full shader.
 * A `.fmat` lists `features:` and reads each as the bool `feature_<name>`. `FmatMaterial.load(definition)` loads a material with a definition's features on, and `FmatMaterial.definition` switches them.
 * `shader_variants: exact` under `hooks: user_defines: scene_world_3d:` builds, in profile and release, the lit shader variants that carry only the lighting features the app's code and the scene files it loads by a constant path can reach. They go in the app's `flutter_scene_generated/` beside the generic ones, which still draw anything the build did not foresee.
+* `dart run flutter_scene:shaders` prints the last build's shader plan (the definitions and scene features it found, the content it read, the variants it built), and `--check` fails when the build could not see part of what the app draws.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
