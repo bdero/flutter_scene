@@ -152,24 +152,29 @@ highp vec2 SampleVsmMomentsBilinear(highp vec2 uv, highp vec2 origin,
   return mix(mix(m00, m10, f.x), mix(m01, m11, f.x), f.y);
 }
 
+// The rotated Poisson kernel's tap positions. A constant array reads as one
+// indexed load; an if-ladder keeps every compare live across the kernel loop,
+// which some GLES compilers pay for in registers in every lit shader.
+const vec2 kPoissonShadowTaps[16] = vec2[16](
+    vec2(-0.94201624, -0.39906216),
+    vec2(0.94558609, -0.76890725),
+    vec2(-0.09418410, -0.92938870),
+    vec2(0.34495938, 0.29387760),
+    vec2(-0.91588581, 0.45771432),
+    vec2(-0.81544232, -0.87912464),
+    vec2(-0.38277543, 0.27676845),
+    vec2(0.97484398, 0.75648379),
+    vec2(0.44323325, -0.97511554),
+    vec2(0.53742981, -0.47373420),
+    vec2(-0.26496911, -0.41893023),
+    vec2(0.79197514, 0.19090188),
+    vec2(-0.24188840, 0.99706507),
+    vec2(-0.81409955, 0.91437590),
+    vec2(0.19984126, 0.78641367),
+    vec2(0.14383161, -0.14100790));
+
 vec2 PoissonShadowTap(int i) {
-  if (i == 0) return vec2(-0.94201624, -0.39906216);
-  if (i == 1) return vec2(0.94558609, -0.76890725);
-  if (i == 2) return vec2(-0.09418410, -0.92938870);
-  if (i == 3) return vec2(0.34495938, 0.29387760);
-  if (i == 4) return vec2(-0.91588581, 0.45771432);
-  if (i == 5) return vec2(-0.81544232, -0.87912464);
-  if (i == 6) return vec2(-0.38277543, 0.27676845);
-  if (i == 7) return vec2(0.97484398, 0.75648379);
-  if (i == 8) return vec2(0.44323325, -0.97511554);
-  if (i == 9) return vec2(0.53742981, -0.47373420);
-  if (i == 10) return vec2(-0.26496911, -0.41893023);
-  if (i == 11) return vec2(0.79197514, 0.19090188);
-  if (i == 12) return vec2(-0.24188840, 0.99706507);
-  if (i == 13) return vec2(-0.81409955, 0.91437590);
-  if (i == 14) return vec2(0.19984126, 0.78641367);
-  if (i == 15) return vec2(0.14383161, -0.14100790);
-  return vec2(0.0);
+  return i < 16 ? kPoissonShadowTaps[i] : vec2(0.0);
 }
 
 vec2 FixedShadowTap(int i) {
@@ -274,9 +279,6 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
 
   // The Poisson positions are selected when fixed_filter is 0, the stable grid
   // positions when it is 1. The latter preserves the same 17-tap pattern.
-  //
-  // TODO(flutter_scene): use file-scope const arrays once impellerc/SPIRV-Cross
-  // emits valid ES 1.00 array constructors for them.
   float shadow = 0.0;
   // Most fragments are fully lit or fully shadowed. Probe the kernel's center
   // and corners first and run the full kernel only where they disagree (the
