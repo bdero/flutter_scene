@@ -32,6 +32,12 @@ final class ExactShaderVariants {
   /// Whether [entry] names one of these variants.
   bool holds(String entry) => _names.contains(entry);
 
+  /// The distinct first-lane bits the variants hold out of [mask].
+  Set<int> featureBitSets(int mask) => {
+    for (final variants in _byFamily.values)
+      for (final (_, features) in variants) features.lane0 & mask,
+  };
+
   /// The variants of [family], each a fresh [ShaderVariant], since one
   /// belongs to a single set.
   List<ShaderVariant> variantsOf(String family) => [

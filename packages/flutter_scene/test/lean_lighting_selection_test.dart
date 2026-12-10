@@ -3,7 +3,11 @@
 
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/light.dart'
-    show debugDisableLeanLighting, leanLightingAllowed, shadingTierOverride;
+    show
+        debugDisableLeanLighting,
+        leanLightingAllowed,
+        lightingFeatureBitsOverride;
+import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 bool _allowed({
@@ -59,11 +63,13 @@ void main() {
     expect(_allowed(), isFalse);
   });
 
-  test('a warm-up override forces either tier', () {
-    addTearDown(() => shadingTierOverride = null);
-    shadingTierOverride = true;
+  test('a warm-up override forces a lighting feature set', () {
+    addTearDown(() => lightingFeatureBitsOverride = null);
+    lightingFeatureBitsOverride = 0;
     expect(_allowed(ambientOcclusion: true), isTrue);
-    shadingTierOverride = false;
+    lightingFeatureBitsOverride = leanLightingFeatureBits;
+    expect(_allowed(), isFalse);
+    lightingFeatureBitsOverride = ShaderFeature3D.ambientOcclusion.bit;
     expect(_allowed(), isFalse);
   });
 }

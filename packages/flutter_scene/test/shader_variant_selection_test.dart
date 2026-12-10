@@ -14,7 +14,7 @@ import 'package:scene_world_3d/src/light.dart'
         debugDisableLeanLighting,
         frameLightingShaderFeatureBits,
         lightingShaderFeatureBits,
-        shadingTierOverride;
+        lightingFeatureBitsOverride;
 import 'package:scene_world_3d/src/material/shader_features.dart';
 
 /// One draw's state, as the rules read it.
@@ -46,7 +46,7 @@ final class _Draw {
       'text=$text cube=$cube shadowMap=$shadowMap debug=$debugViews '
       'features=${[for (final f in features) f.key]} box=$parallaxBox '
       'compiledOut=${[for (final f in compiledOut) f.key]} '
-      'tier=$shadingTierOverride forceFull=$debugDisableLeanLighting';
+      'bits=$lightingFeatureBitsOverride forceFull=$debugDisableLeanLighting';
 }
 
 const _frameFeatures = [
@@ -109,8 +109,8 @@ Iterable<_Draw> _draws() sync* {
 bool _oldAllowsLean(_Draw draw) {
   bool on(LightingFeature feature) =>
       draw.uses(feature) && !draw.compiledOut.contains(feature);
-  final override = shadingTierOverride;
-  if (override != null) return override;
+  final override = lightingFeatureBitsOverride;
+  if (override != null) return override == 0;
   if (debugDisableLeanLighting) return false;
   if (_frameFeatures.any(on)) return false;
   return !draw.parallaxBox ||
@@ -196,17 +196,17 @@ ShaderVariantSet _available(
 /// Runs [body] under each way the lean tier can be forced, and unforced.
 void _underEachOverride(void Function() body) {
   addTearDown(() {
-    shadingTierOverride = null;
+    lightingFeatureBitsOverride = null;
     debugDisableLeanLighting = false;
   });
-  for (final tier in [null, true, false]) {
+  for (final tier in [null, 0, leanLightingFeatureBits]) {
     for (final forceFull in [false, true]) {
-      shadingTierOverride = tier;
+      lightingFeatureBitsOverride = tier;
       debugDisableLeanLighting = forceFull;
       body();
     }
   }
-  shadingTierOverride = null;
+  lightingFeatureBitsOverride = null;
   debugDisableLeanLighting = false;
 }
 
