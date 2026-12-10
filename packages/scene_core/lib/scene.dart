@@ -4,6 +4,8 @@ library;
 export 'src/base/assets.dart' show AssetNotFoundException, AssetSource;
 export 'src/base/geometry.dart' show Rect2D, Rgba, SamplingQuality, Size2D;
 export 'src/base/view_presenter.dart' show ViewPresenter;
+export 'src/fmat/fmat_definition.dart'
+    show FmatDefinition, FmatFeature, FmatSource;
 export 'src/base/listenable.dart'
     show
         SceneListenable,
