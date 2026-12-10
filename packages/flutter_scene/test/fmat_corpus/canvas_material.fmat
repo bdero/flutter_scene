@@ -6,7 +6,7 @@ material {
   blending: alpha,
   features: [outline],
   parameters: [
-    { name: "noise", type: sampler2D, hint: default_white },
+    { name: "noise_map", type: sampler2D, hint: default_white },
     { name: "edge_color", type: vec4, default: [1.0, 0.6, 0.1, 1.0] },
     { name: "amount", type: float, default: 0.25 },
   ],
@@ -14,7 +14,7 @@ material {
 
 canvas {
   void Canvas(inout CanvasInputs canvas) {
-    float n = texture(noise, canvas.uv).r;
+    float n = texture(noise_map, canvas.uv).r;
     float edge = smoothstep(material_params.amount,
                             material_params.amount + 0.05, n);
     vec4 color = mix(material_params.edge_color * canvas.color.a,

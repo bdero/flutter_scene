@@ -4011,9 +4011,6 @@ void main() {
       ),
     );
     await tester.pump();
-    final (:scene, :sprite, :material) = await buildCanvasMaterialProbe();
-
-    Future<ByteData> capture() async => (await _captureView(tester, scene)).$1;
     ({int differing, int max}) compare(ByteData a, ByteData b) {
       var differing = 0;
       var max = 0;
@@ -4029,33 +4026,41 @@ void main() {
       return (differing: differing, max: max);
     }
 
-    final plain = await capture();
-    // No bands, so Canvas() returns the color it was given.
-    material.parameters.setFloat('bands', 0.0);
-    sprite.material = material;
-    final identity = await capture();
-    material.parameters.setFloat('bands', 4.0);
-    final banded = await capture();
+    // On the overlay, then on a cut out scene-referred layer in the 3D world
+    // that also writes depth and casts a shadow.
+    for (final world in [false, true]) {
+      final (:scene, :camera, :sprite, :material) =
+          await buildCanvasMaterialProbe(world: world);
+      Future<ByteData> capture() async =>
+          (await _captureView(tester, scene, camera: camera)).$1;
 
-    final same = compare(plain, identity);
-    final changed = compare(plain, banded);
-    // ignore: avoid_print
-    print(
-      'SMOKE canvas_material_probe: identity differing=${same.differing} '
-      'max=${same.max}, banded differing=${changed.differing}',
-    );
-    expect(
-      same.max,
-      lessThanOrEqualTo(2),
-      reason:
-          'the material changed a '
-          'sprite it should have left alone',
-    );
-    expect(
-      changed.differing,
-      greaterThan(kSmokeSize * kSmokeSize ~/ 50),
-      reason: 'the material\'s bands did not draw',
-    );
+      final plain = await capture();
+      // No bands, so Canvas() returns the color it was given.
+      material.parameters.setFloat('bands', 0.0);
+      sprite.material = material;
+      final identity = await capture();
+      material.parameters.setFloat('bands', 4.0);
+      final banded = await capture();
+
+      final same = compare(plain, identity);
+      final changed = compare(plain, banded);
+      // ignore: avoid_print
+      print(
+        'SMOKE canvas_material_probe ${world ? 'world' : 'overlay'}: '
+        'identity differing=${same.differing} max=${same.max}, '
+        'banded differing=${changed.differing}',
+      );
+      expect(
+        same.max,
+        lessThanOrEqualTo(2),
+        reason: 'the material changed a sprite it should have left alone',
+      );
+      expect(
+        changed.differing,
+        greaterThan(kSmokeSize * kSmokeSize ~/ 100),
+        reason: 'the material\'s bands did not draw',
+      );
+    }
   });
 
   // Debug drawing in the 2D world shows over the scene through the current

@@ -1484,6 +1484,16 @@ enum CanvasMaterialOutput {
   final String suffix;
 }
 
+/// The uniform blocks and samplers the runtime binds for a canvas
+/// [material]'s fragment, whatever it draws, for the bundle lint.
+List<String> canvasMaterialBoundResources(FmatDocument material) => [
+  'sprite_texture',
+  'CanvasMaterialInfo',
+  kFragmentKeepAliveBlock,
+  if (material.uniformParameters.isNotEmpty) kMaterialParamsBlock,
+  for (final p in material.fragmentSamplerParameters) p.name,
+];
+
 /// The bundle entry name of [material]'s fragment shader for [output].
 String canvasMaterialEntryName(
   FmatDocument material,
@@ -1581,9 +1591,11 @@ String emitCanvasGlsl(
     ..writeln('  CanvasInputs canvas = CanvasMaterialInputs();')
     ..writeln('  Canvas(canvas);')
     ..writeln('  vec4 color = canvas.color * canvas.coverage;')
+    // Into alpha, the one channel every output reads: the depth, shadow and
+    // motion vector draws only test it against the cutoff.
     ..writeln('  if ($kFragmentKeepAliveInstance.keep_alive.x != 0.0) {')
     ..writeln(
-      '    color.r += $kFragmentKeepAliveInstance.keep_alive.x * '
+      '    color.a += $kFragmentKeepAliveInstance.keep_alive.x * '
       '($keepAlive);',
     )
     ..writeln('  }')
