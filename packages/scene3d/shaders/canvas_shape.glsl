@@ -25,6 +25,13 @@ in vec4 v_gradient_points;
 // Planar view depth, read only by the depth prepass output.
 in float v_view_depth;
 
+#ifdef CANVAS_MATERIAL
+// For a material, after the varyings every shape shader reads so theirs keep
+// their locations: xy 0 to 1 across the shape's bounds, zw the point in
+// layer units.
+in vec4 v_material;
+#endif
+
 // One ramp of straight-alpha colors a row (GradientRamps).
 uniform sampler2D gradient_ramp;
 
@@ -269,8 +276,10 @@ float gammaCorrectedAlpha(float alpha, vec3 foreground_rgb) {
   return mix(alpha_dark, alpha_light, luma);
 }
 
-// The shape's display-encoded color, premultiplied by alpha.
-vec4 CanvasShapeColor() {
+// The shape's display-encoded color before its edge, straight alpha, and
+// the coverage its edge, stroke and antialiasing leave of it. Call outside
+// any branch, since it takes derivatives.
+void CanvasShapeParts(out vec4 fill, out float coverage) {
   vec2 p = v_position;
   vec2 size = v_shape.zw;
   float type = v_shape.x;
@@ -396,14 +405,13 @@ vec4 CanvasShapeColor() {
   ramp.a *= mix(1.0, reached, step(2.5, kind));
   vec4 color = kind > 0.5 ? vec4(ramp.rgb, ramp.a * v_color.a) : v_color;
 
-  // One return below. Early returns compile to a loop the function breaks
-  // out of, and Direct3D reads derivatives inside such a loop as zero, which
-  // would harden every edge antialiased from the ones above.
-  vec4 shaded;
+  // No early return. One compiles to a loop the function breaks out of, and
+  // Direct3D reads derivatives inside such a loop as zero, which would
+  // harden every edge antialiased from the ones above.
   if (type > 6.5) {
     // Whole pixels, multisampling smoothing the edges as it does for solid
     // path triangles.
-    shaded = vec4(color.rgb * color.a, color.a);
+    coverage = 1.0;
   } else if (type > 5.5) {
     // A superellipse quadrant shades only the pixels assigned it, with no
     // gamma correction (complex_rse.frag).
@@ -411,8 +419,7 @@ vec4 CanvasShapeColor() {
       discard;
     }
     float fade = pixel_size * 0.5;
-    float quadrant_alpha = color.a * (1.0 - smoothstep(-fade, fade, sdf));
-    shaded = vec4(color.rgb * quadrant_alpha, quadrant_alpha);
+    coverage = 1.0 - smoothstep(-fade, fade, sdf);
   } else if (type > 4.5) {
     // The engine's analytic circle where it draws no distance fields
     // (impeller/entity/shaders/circle.frag): half a pixel of smoothstep
@@ -428,7 +435,7 @@ vec4 CanvasShapeColor() {
         max(-(dist - (size.x - half_width)), dist - (size.x + half_width));
     float circle_sdf = mix(filled, stroked, step(0.5, v_stroke.z));
     float fade = local_toward * 0.5;
-    float coverage = 1.0 - smoothstep(-fade, fade, circle_sdf);
+    coverage = 1.0 - smoothstep(-fade, fade, circle_sdf);
     // Nothing past the tessellated ring or disc the engine shades it on: a
     // pixel of padding past the stroke (at least a pixel wide) or the edge.
     float pixel = v_radii.x;
@@ -436,8 +443,6 @@ vec4 CanvasShapeColor() {
                       abs(dist - size.x) - 0.5 * max(v_stroke.x, pixel),
                       step(0.5, v_stroke.z));
     coverage *= step(reach, pixel);
-    float circle_alpha = color.a * coverage;
-    shaded = vec4(color.rgb * circle_alpha, circle_alpha);
   } else {
     // SDFAlpha with one pixel of antialiasing.
     float fade_size = pixel_size * 0.5;
@@ -446,8 +451,16 @@ vec4 CanvasShapeColor() {
     if (alpha < 1.0) {
       alpha = gammaCorrectedAlpha(alpha, color.rgb);
     }
-    float a = color.a * alpha;
-    shaded = vec4(color.rgb * a, a);
+    coverage = alpha;
   }
-  return shaded;
+  fill = color;
+}
+
+// The shape's display-encoded color, premultiplied by alpha.
+vec4 CanvasShapeColor() {
+  vec4 fill;
+  float coverage;
+  CanvasShapeParts(fill, coverage);
+  float a = fill.a * coverage;
+  return vec4(fill.rgb * a, a);
 }

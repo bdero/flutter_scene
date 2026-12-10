@@ -2,6 +2,7 @@ import 'package:scene_core/src/base/foundation.dart' show internal, protected;
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene3d/src/canvas/canvas_layer.dart';
 import 'package:scene3d/src/canvas/draw_list_2d.dart';
+import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/canvas/quad_records.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart';
@@ -43,6 +44,17 @@ class DrawList2DComponent extends CanvasDrawable {
     _stale = true;
   }
 
+  /// The material the list's draws start with, or null for none. A draw
+  /// callback that sets [DrawList2D.material] itself overrides it from
+  /// there on. See [Material2D].
+  Material2D? get material => _material;
+  Material2D? _material;
+  set material(Material2D? value) {
+    if (identical(value, _material)) return;
+    _material = value;
+    _stale = true;
+  }
+
   final DrawList2D _list = DrawList2D()..atlasText = false;
   bool _stale = true;
 
@@ -77,7 +89,8 @@ class DrawList2DComponent extends CanvasDrawable {
         ..reset()
         ..layerPixelRatio = isSceneHostInstalled
             ? sceneHost.devicePixelRatio
-            : null;
+            : null
+        ..material = _material;
       draw(_list);
       // A layer drawn before the 2D shaders loaded records again.
       _stale = _list.provisional;

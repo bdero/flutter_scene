@@ -25,7 +25,8 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
-import 'package:scene3d/src/fmat/fmat_emitter.dart' show CanvasMaterialOutput;
+import 'package:scene3d/src/fmat/fmat_emitter.dart'
+    show CanvasMaterialKind, CanvasMaterialOutput;
 
 /// The fixed-function blend for [mode] over premultiplied color, or null
 /// when fixed-function blending cannot reproduce it exactly.
@@ -339,12 +340,30 @@ final class CanvasEncoder {
       _library['CanvasQuadVelocityVertex']!;
   static gpu.Shader get _velocityFragmentShader =>
       _library['CanvasQuadVelocityFragment']!;
-  // The quad vertex stages for a run drawn with a material, which reads more
-  // of the record.
-  static gpu.Shader get _materialVertexShader =>
-      _library['CanvasQuadMaterialVertex']!;
-  static gpu.Shader get _materialVelocityVertexShader =>
-      _library['CanvasQuadMaterialVelocityVertex']!;
+  // The vertex stage for a run of [kind] drawn with a material, which reads
+  // more of the record. Atlas text is quads.
+  static gpu.Shader _materialVertexShader(
+    CanvasRecordKind kind, {
+    bool velocity = false,
+  }) {
+    final name = switch (kind) {
+      CanvasRecordKind.quad || CanvasRecordKind.textAtlas => 'Quad',
+      CanvasRecordKind.shape => 'Shape',
+      CanvasRecordKind.glyph || CanvasRecordKind.colorGlyph => 'Glyph',
+    };
+    return _library['Canvas${name}Material${velocity ? 'Velocity' : ''}'
+        'Vertex']!;
+  }
+
+  // The entries of a material that draw records of [kind].
+  static CanvasMaterialKind _materialKind(CanvasRecordKind kind) =>
+      switch (kind) {
+        CanvasRecordKind.quad => CanvasMaterialKind.quad,
+        CanvasRecordKind.shape => CanvasMaterialKind.shape,
+        CanvasRecordKind.glyph => CanvasMaterialKind.glyph,
+        CanvasRecordKind.textAtlas => CanvasMaterialKind.textAtlas,
+        CanvasRecordKind.colorGlyph => CanvasMaterialKind.colorGlyph,
+      };
 
   static final ByteData _zeroKeepAlive = ByteData(16);
   final Float32List _materialInfoScratch = Float32List(4);
@@ -503,7 +522,7 @@ final class CanvasEncoder {
         : linearDepth
         ? _CanvasOutput.depth
         : _CanvasOutput.color;
-    // What a material's quads draw here, when a run has one.
+    // What a material's records draw here, when a run has one.
     final materialOutput = shadow
         ? CanvasMaterialOutput.shadow
         : linearDepth
@@ -576,8 +595,9 @@ final class CanvasEncoder {
           targetHeight,
           uniforms,
           records,
-          quadFragment: material?.shaderFor(materialOutput) ?? quadFragment,
-          quadVertex: material == null ? null : _materialVertexShader,
+          quadFragment: quadFragment,
+          material: material,
+          materialOutput: materialOutput,
           output: output,
           world: world,
           pixelSnap: pixelSnap,
@@ -753,7 +773,8 @@ final class CanvasEncoder {
 
   // Binds the pipeline, unit quad and view uniform for records of [kind],
   // quads through [quadFragment] when drawing color, and returns the
-  // fragment shader bound.
+  // fragment shader bound. With [material], its entry for [materialOutput]
+  // draws the records instead.
   gpu.Shader _bindKind(
     gpu.RenderPass pass,
     CanvasRecordKind kind,
@@ -763,7 +784,8 @@ final class CanvasEncoder {
     TransientWriter uniforms,
     QuadRecordList records, {
     required gpu.Shader quadFragment,
-    gpu.Shader? quadVertex,
+    required Material2D? material,
+    required CanvasMaterialOutput materialOutput,
     required _CanvasOutput output,
     required CanvasWorldDraw? world,
     required bool pixelSnap,
@@ -771,7 +793,7 @@ final class CanvasEncoder {
   }) {
     var (vertexShader, fragmentShader, layout, block) = switch (kind) {
       CanvasRecordKind.quad => (
-        quadVertex ?? _vertexShader,
+        _vertexShader,
         quadFragment,
         kCanvasQuadLayout,
         'CanvasInfo',
@@ -803,6 +825,10 @@ final class CanvasEncoder {
     };
     if (output != _CanvasOutput.color && kind != CanvasRecordKind.quad) {
       fragmentShader = _outputFragment(kind, output);
+    }
+    if (material != null) {
+      vertexShader = _materialVertexShader(kind);
+      fragmentShader = material.shaderFor(materialOutput, _materialKind(kind));
     }
     pass.bindPipeline(
       resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
@@ -967,11 +993,9 @@ final class CanvasEncoder {
       if (run.kind != boundKind || !identical(run.material, boundMaterial)) {
         if (boundKind != null) pass.clearBindings();
         final material = run.material;
-        final (vertex, layout, block) = switch (run.kind) {
+        var (vertex, layout, block) = switch (run.kind) {
           CanvasRecordKind.quad || CanvasRecordKind.textAtlas => (
-            material == null
-                ? _velocityVertexShader
-                : _materialVelocityVertexShader,
+            _velocityVertexShader,
             kCanvasQuadVelocityLayout,
             'CanvasInfo',
           ),
@@ -987,9 +1011,15 @@ final class CanvasEncoder {
           ),
         };
         fragment = run.kind == CanvasRecordKind.quad
-            ? material?.shaderFor(CanvasMaterialOutput.velocity) ??
-                  _velocityFragmentShader
+            ? _velocityFragmentShader
             : _outputFragment(run.kind, _CanvasOutput.velocity);
+        if (material != null) {
+          vertex = _materialVertexShader(run.kind, velocity: true);
+          fragment = material.shaderFor(
+            CanvasMaterialOutput.velocity,
+            _materialKind(run.kind),
+          );
+        }
         pass.bindPipeline(
           resolvePipeline(vertex, fragment, vertexLayout: layout),
         );

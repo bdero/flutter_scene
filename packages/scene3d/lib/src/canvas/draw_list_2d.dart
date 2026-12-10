@@ -597,8 +597,6 @@ final class DrawList2D {
 
   /// The material subsequent draws are drawn with, or null for none. Saved
   /// and restored with the rest of the state. See [Material2D].
-  // TODO(canvas-material-kinds): only draws made of quads (rects, images,
-  // atlases) take it. Shapes, paths and text draw without.
   Material2D? material;
 
   /// The blend mode for subsequent draws. Throws for a mode

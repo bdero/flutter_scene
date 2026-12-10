@@ -24,8 +24,20 @@ in float v_view_depth;
 // locations.
 in vec4 v_uv_rect;
 
+#ifdef CANVAS_MATERIAL
+// For a material, as the quad vertex stage writes them. See canvas_quad.glsl.
+in vec2 v_corner;
+in vec4 v_uv_span;
+in vec2 v_layer_position;
+#endif
+
+// How much of the pixel the glyph covers, corrected for its color.
+float CanvasTextAtlasCoverage() {
+  float coverage = texture(glyph_coverage, v_uv).r;
+  return TextPreblend(coverage, v_color, text_info.params.xy);
+}
+
 // The glyph's display-encoded color, premultiplied by alpha.
 vec4 CanvasTextAtlasColor() {
-  float coverage = texture(glyph_coverage, v_uv).r;
-  return v_color * TextPreblend(coverage, v_color, text_info.params.xy);
+  return v_color * CanvasTextAtlasCoverage();
 }

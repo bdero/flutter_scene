@@ -36,8 +36,16 @@ in float v_cutout;
 // Planar view depth, read only by the depth prepass output.
 in float v_view_depth;
 
-// The glyph's display-encoded color, premultiplied by alpha.
-vec4 CanvasGlyphColor() {
+#ifdef CANVAS_MATERIAL
+// For a material, after the varyings every glyph shader reads so theirs
+// keep their locations: xy 0 to 1 across the glyph's quad, zw the point in
+// layer units.
+in vec4 v_material;
+#endif
+
+// How much of the pixel the glyph covers, corrected for its color. Call
+// outside any branch, since it takes derivatives.
+float CanvasGlyphCoverage() {
   // The footprint's extent along each font axis, its root mean square over
   // the screen axes so rotation neither blurs nor sharpens. Derivatives come
   // first, in uniform control flow.
@@ -59,5 +67,10 @@ vec4 CanvasGlyphColor() {
   float coverage = Coverage(em, box, glyph);
   // TODO(text-stem-darkening): darken stems of small scene-referred text
   // (in 3D and linear layers), which this display-referred gamma does not.
-  return v_color * TextPreblend(coverage, v_color, text_info.params.xy);
+  return TextPreblend(coverage, v_color, text_info.params.xy);
+}
+
+// The glyph's display-encoded color, premultiplied by alpha.
+vec4 CanvasGlyphColor() {
+  return v_color * CanvasGlyphCoverage();
 }

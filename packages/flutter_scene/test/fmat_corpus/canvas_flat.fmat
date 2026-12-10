@@ -1,0 +1,15 @@
+// Corpus entry for the 2D canvas domain: a material that replaces the color
+// outright and reads nothing of the draw, so each record kind's texture
+// stays declared only by the engine's own keep-alive.
+material {
+  name: "CorpusCanvasFlat",
+  parameters: [
+    { name: "fill", type: vec4, default: [0.2, 0.4, 0.9, 1.0] },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    canvas.color = material_params.fill;
+  }
+}

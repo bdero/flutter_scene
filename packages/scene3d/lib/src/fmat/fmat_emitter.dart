@@ -1484,35 +1484,107 @@ enum CanvasMaterialOutput {
   final String suffix;
 }
 
+/// The kinds of 2D draw record a canvas material draws, each with bundle
+/// entries of its own from the one `Canvas()` body.
+enum CanvasMaterialKind {
+  /// Sprites, images, tiles and paths drawn from an atlas.
+  quad('', 'QUAD', 'canvas_quad.glsl', 'sprite_texture'),
+
+  /// Analytic shapes, lines and filled path triangles.
+  shape('Shape', 'SHAPE', 'canvas_shape.glsl', 'gradient_ramp'),
+
+  /// Text drawn from glyph curves.
+  glyph('Glyph', 'GLYPH', 'canvas_glyph.glsl', 'glyph_data'),
+
+  /// Text drawn from a coverage atlas.
+  textAtlas(
+    'TextAtlas',
+    'TEXT_ATLAS',
+    'canvas_text_atlas.glsl',
+    'glyph_coverage',
+  ),
+
+  /// Color glyphs.
+  colorGlyph(
+    'ColorGlyph',
+    'COLOR_GLYPH',
+    'canvas_color_glyph.glsl',
+    'glyph_data',
+  );
+
+  const CanvasMaterialKind(
+    this.infix,
+    this._define,
+    this._include,
+    this.engineSampler,
+  );
+
+  /// What the kind adds to the material's name in its entry names.
+  final String infix;
+  final String _define;
+  final String _include;
+
+  /// The sampler the engine binds for the kind.
+  final String engineSampler;
+
+  /// The outputs the kind has an entry for. Only quads have entries for a
+  /// scene-referred or cut out layer's color. The other kinds' color entry
+  /// reads which it is from the draw.
+  List<CanvasMaterialOutput> get outputs => this == quad
+      ? CanvasMaterialOutput.values
+      : const [
+          CanvasMaterialOutput.color,
+          CanvasMaterialOutput.depth,
+          CanvasMaterialOutput.shadow,
+          CanvasMaterialOutput.velocity,
+        ];
+
+  /// The output whose entry draws [output] for this kind.
+  CanvasMaterialOutput entryOutput(CanvasMaterialOutput output) =>
+      outputs.contains(output) ? output : CanvasMaterialOutput.color;
+
+  // Whether the kind's fragment reads the text contrast and gamma block.
+  bool get _readsTextInfo => this == glyph || this == textAtlas;
+}
+
 /// The uniform blocks and samplers the runtime binds for a canvas
-/// [material]'s fragment, whatever it draws, for the bundle lint.
-List<String> canvasMaterialBoundResources(FmatDocument material) => [
-  'sprite_texture',
+/// [material]'s fragment drawing [kind], whatever it writes, for the bundle
+/// lint.
+List<String> canvasMaterialBoundResources(
+  FmatDocument material, [
+  CanvasMaterialKind kind = CanvasMaterialKind.quad,
+]) => [
+  kind.engineSampler,
+  if (kind._readsTextInfo) 'TextInfo',
   'CanvasMaterialInfo',
   kFragmentKeepAliveBlock,
   if (material.uniformParameters.isNotEmpty) kMaterialParamsBlock,
   for (final p in material.fragmentSamplerParameters) p.name,
 ];
 
-/// The bundle entry name of [material]'s fragment shader for [output].
+/// The bundle entry name of [material]'s fragment shader for [kind] records
+/// writing [output].
 String canvasMaterialEntryName(
   FmatDocument material,
-  CanvasMaterialOutput output,
-) => '${material.name}${output.suffix}';
+  CanvasMaterialOutput output, [
+  CanvasMaterialKind kind = CanvasMaterialKind.quad,
+]) => '${material.name}${kind.infix}${kind.entryOutput(output).suffix}';
 
-/// Emits the fragment GLSL of a `canvas { }` material for quad records
-/// writing [output].
+/// Emits the fragment GLSL of a `canvas { }` material for [kind] records
+/// writing [output], one of the kind's [CanvasMaterialKind.outputs].
 ///
-/// The engine's quad shader samples and tints the draw, the author's
-/// `Canvas()` changes the color, and the engine applies coverage and writes
-/// the output, so one body serves all of them. [fixedFeatures] is
-/// [emitFragmentGlsl]'s.
-// TODO(canvas-material-kinds): emit for shape, path and text records too.
+/// The engine's shader for the kind works out the draw's color and
+/// coverage, the author's `Canvas()` changes the color, and the engine
+/// applies the coverage and writes the output, so one body serves every
+/// kind and output. [fixedFeatures] is [emitFragmentGlsl]'s.
 String emitCanvasGlsl(
   FmatDocument material,
   CanvasMaterialOutput output, {
+  CanvasMaterialKind kind = CanvasMaterialKind.quad,
   Set<String>? fixedFeatures,
 }) {
+  assert(kind.outputs.contains(output));
+  final quad = kind == CanvasMaterialKind.quad;
   final sb = StringBuffer()
     ..writeln(
       '// Generated from a .fmat canvas material by flutter_scene. '
@@ -1520,15 +1592,19 @@ String emitCanvasGlsl(
     )
     ..writeln('precision highp float;')
     ..writeln()
-    ..writeln('#define CANVAS_QUAD_MATERIAL');
+    ..writeln('#define CANVAS_MATERIAL')
+    ..writeln('#define CANVAS_MATERIAL_${kind._define}');
   // The cut out outputs read the cutoff, and the world outputs the layer's
   // normal and roughness beside it, from the block this declares.
-  if (output != CanvasMaterialOutput.color &&
+  if (quad &&
+      output != CanvasMaterialOutput.color &&
       output != CanvasMaterialOutput.scene) {
     sb.writeln('#define CANVAS_QUAD_CUTOUT');
   }
+  sb.writeln('#include <${kind._include}>');
+  // The quad include ends with it.
+  if (!quad) sb.writeln('#include <canvas_linear.glsl>');
   sb
-    ..writeln('#include <canvas_quad.glsl>')
     ..writeln('#include <canvas_material.glsl>')
     ..writeln();
 
@@ -1555,7 +1631,7 @@ String emitCanvasGlsl(
     sb.writeln('uniform ${p.type.glslType} ${p.name};');
   }
   if (samplers.isNotEmpty) sb.writeln();
-  if (output == CanvasMaterialOutput.velocity) {
+  if (quad && output == CanvasMaterialOutput.velocity) {
     sb
       ..writeln('uniform MotionJitter {')
       ..writeln(
@@ -1571,9 +1647,13 @@ String emitCanvasGlsl(
       ..writeln('in vec4 v_still_clip;')
       ..writeln();
   }
+  // The other kinds' depth, shadow and motion outputs declare theirs.
+  if (quad || output == CanvasMaterialOutput.color) {
+    sb
+      ..writeln('out vec4 frag_color;')
+      ..writeln();
+  }
   sb
-    ..writeln('out vec4 frag_color;')
-    ..writeln()
     // Map compiler errors in the author's code back to the .fmat source line.
     ..writeln('#line ${material.fragmentSourceLine}')
     ..write(material.fragmentSource);
@@ -1581,7 +1661,7 @@ String emitCanvasGlsl(
   sb.writeln();
 
   final keepAlive = [
-    'canvas_material_info.time.x',
+    'CanvasMaterialKeepAlive()',
     if (uniforms.isNotEmpty) _paramsKeepAliveScalar(uniforms.first),
     for (final p in samplers) _samplerKeepAliveFetch(p),
   ].join(' + ');
@@ -1601,8 +1681,37 @@ String emitCanvasGlsl(
     ..writeln('  }')
     ..writeln('  return color;')
     ..writeln('}')
-    ..writeln()
-    ..writeln('void main() {');
+    ..writeln();
+  if (!quad) {
+    // Whether a layer is scene-referred or cut out reaches these kinds with
+    // the draw.
+    final (cutoff, scene) = kind == CanvasMaterialKind.textAtlas
+        ? ('text_info.params.w', 'text_info.params.z')
+        : ('v_cutout', 'v_scene');
+    switch (output) {
+      case CanvasMaterialOutput.color:
+        sb
+          ..writeln('void main() {')
+          ..writeln(
+            '  frag_color = CanvasLinearIf(\n'
+            '      CanvasCutoutIf(CanvasMaterialColor(), $cutoff), $scene);',
+          )
+          ..writeln('}');
+      case CanvasMaterialOutput.depth ||
+          CanvasMaterialOutput.shadow ||
+          CanvasMaterialOutput.velocity:
+        sb
+          ..writeln('#define CANVAS_KIND_COLOR CanvasMaterialColor')
+          ..writeln('#define CANVAS_OUTPUT_${output.name.toUpperCase()}')
+          ..writeln('#include <canvas_output.glsl>');
+      case CanvasMaterialOutput.scene ||
+          CanvasMaterialOutput.cutout ||
+          CanvasMaterialOutput.sceneCutout:
+        throw ArgumentError.value(output, 'output', 'Only quads have one');
+    }
+    return sb.toString();
+  }
+  sb.writeln('void main() {');
   switch (output) {
     case CanvasMaterialOutput.color:
       sb.writeln('  frag_color = CanvasMaterialColor();');
@@ -1796,9 +1905,13 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
       'scene_color_reach': material.sceneColorReach,
     if (material.features.isNotEmpty) 'features': material.features,
     if (material.domain == FmatDomain.canvas)
+      // Entry names by record kind, then by output.
       'canvas': <String, Object?>{
-        for (final output in CanvasMaterialOutput.values)
-          output.name: canvasMaterialEntryName(material, output),
+        for (final kind in CanvasMaterialKind.values)
+          kind.name: <String, Object?>{
+            for (final output in kind.outputs)
+              output.name: canvasMaterialEntryName(material, output, kind),
+          },
       },
     'uniform_block': kMaterialParamsBlock,
     // Always written, so a sidecar without it is from an older build.
