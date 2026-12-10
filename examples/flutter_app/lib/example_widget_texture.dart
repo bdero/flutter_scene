@@ -39,7 +39,7 @@ class _ExampleWidgetTextureState extends State<ExampleWidgetTexture> {
   bool _looking = false;
   bool _recursive = false;
 
-  PreprocessedMaterial? _material;
+  FmatMaterial? _material;
   WidgetComponent? _component;
   double _elapsedSeconds = 0.0;
   final EnvironmentSelector _environmentSelector = EnvironmentSelector();

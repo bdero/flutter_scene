@@ -66,7 +66,7 @@ Float32List clothColors(
 
 /// Feeds the scene's key light to the fabric material, whose sheen and
 /// transmission are direct-light terms the engine BRDF has no hook for.
-void applyFabricLight(PreprocessedMaterial fabric) {
+void applyFabricLight(FmatMaterial fabric) {
   final azimuth = exampleSettings.lightAzimuthDegrees * math.pi / 180.0;
   final elevation = exampleSettings.lightElevationDegrees * math.pi / 180.0;
   final horizontal = math.cos(elevation);

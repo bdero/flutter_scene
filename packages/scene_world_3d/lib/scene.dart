@@ -85,7 +85,8 @@ export 'src/material/material_parameters.dart' show MaterialParameters;
 export 'src/material/parallax_silhouette.dart' show ParallaxSilhouette;
 export 'src/material/physically_based_material.dart'
     show AlphaMode, PhysicallyBasedMaterial, TextureTransform;
-export 'src/material/preprocessed_material.dart' show PreprocessedMaterial;
+export 'src/material/fmat_material.dart'
+    show FmatMaterial, PreprocessedMaterial;
 export 'src/material/preprocessed_sky.dart' show PreprocessedSky;
 export 'src/material/shader_material.dart'
     show ShaderInstanceAttribute, ShaderInstanceAttributeType, ShaderMaterial;

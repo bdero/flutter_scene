@@ -299,8 +299,8 @@ display encode are applied later by the resolve pass). Same contract for `Shader
 
 ### .fmat (declarative, recommended over ShaderMaterial)
 
-`loadFmatMaterial(sourcePath) -> PreprocessedMaterial`, `loadFmatSky(...) -> PreprocessedSky`.
-`PreprocessedMaterial`: `parameters` (`MaterialParameters`), `shadingModel`, `environment`.
+`loadFmatMaterial(sourcePath) -> FmatMaterial`, `loadFmatSky(...) -> PreprocessedSky`.
+`FmatMaterial`: `parameters` (`MaterialParameters`), `shadingModel`, `environment`.
 `MaterialParameters` (typed, reflection-backed, throws on wrong type/name): `setFloat`, `setInt`,
 `setVec2/3/4`, `setMat4`, `setColor(name, Color)`, `setTexture(name, gpu.Texture, {sampler})`,
 `operator []=`, `parameterNames`, `samplerNames`, `hasUniformBlock`.

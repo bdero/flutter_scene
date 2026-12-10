@@ -21,7 +21,7 @@ import 'package:scene_world_3d/src/scene_encoder.dart';
 
 /// Coordinates in-place asset hot reload (debug only).
 ///
-/// `loadFmatMaterial` registers the live [PreprocessedMaterial]s it hands out;
+/// `loadFmatMaterial` registers the live [FmatMaterial]s it hands out;
 /// a `SceneView` calls [onReassemble] on hot reload, and this:
 ///
 ///  * reinitializes any changed `.shaderbundle` in place (so an edit to a

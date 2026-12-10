@@ -14,7 +14,7 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 ///
 /// Wraps the compiled sky fragment as a [ShaderSkySource] and exposes typed,
 /// name-addressed [parameters] from the sidecar, set the same way as a
-/// `PreprocessedMaterial`'s:
+/// `FmatMaterial`'s:
 ///
 /// ```dart
 /// final sky = await loadFmatSky('assets/gradient_sky.fmat');
@@ -66,7 +66,7 @@ class PreprocessedSky extends ShaderSkySource implements HotReloadableFmat {
     // Parameters (the MaterialParams block plus any declared samplers) carry
     // the sky's inputs; the raw uniform-block path is unused here.
     parameters.bind(pass, shader, transientsBuffer);
-    // Zero keep-alive, mirroring PreprocessedMaterial; the generated sky
+    // Zero keep-alive, mirroring FmatMaterial; the generated sky
     // references every declared parameter resource through it so none can be
     // optimized out. Environment skies always declare the block (it keeps
     // the radiance samplers live even when the author never samples them).

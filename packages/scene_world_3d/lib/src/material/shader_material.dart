@@ -126,7 +126,7 @@ class ShaderInstanceAttribute {
 ///
 /// TODO(fmat-codegen): generate this packing from the shader's
 /// reflection at build time so callers don't write it by hand, the
-/// way `PreprocessedMaterial` packs a `.fmat`.
+/// way `FmatMaterial` packs a `.fmat`.
 /// {@category Materials}
 class ShaderMaterial extends Material {
   /// Creates a [ShaderMaterial] wrapping [fragmentShader].

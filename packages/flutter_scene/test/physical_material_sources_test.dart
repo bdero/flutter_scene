@@ -722,7 +722,7 @@ void main() {
 
   test('transmissive physical materials keep back-face culling', () {
     final source = File(
-      'lib/src/material/preprocessed_material.dart',
+      'lib/src/material/fmat_material.dart',
     ).readAsStringSync();
 
     expect(source, contains('pass.setCullMode(renderCullMode);'));

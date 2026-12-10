@@ -45,7 +45,7 @@ class _ExampleDicomState extends State<ExampleDicom> {
   final Scene scene = Scene();
   final Node _volumeNode = Node();
 
-  PreprocessedMaterial? _material;
+  FmatMaterial? _material;
   VolumeAtlas? _atlas;
   vm.Vector3 _nodeScale = vm.Vector3(1, 1, 1);
   vm.Matrix4 _invNodeTransform = vm.Matrix4.identity();

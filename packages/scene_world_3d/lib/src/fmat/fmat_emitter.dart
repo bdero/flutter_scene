@@ -1,4 +1,4 @@
-// Emits standard GLSL and a metadata sidecar from a parsed [FmatMaterial].
+// Emits standard GLSL and a metadata sidecar from a parsed [FmatDocument].
 //
 // The emitted fragment shader composes the engine framework includes, a
 // generated `MaterialParams` uniform block plus sampler declarations, the
@@ -60,13 +60,13 @@ const Map<String, String> _vertexVariantEntrySuffix = <String, String>{
 
 /// The shader-bundle entry name for [material]'s [variant] vertex shader (one
 /// of the keys in [kVertexVariants]).
-String vertexVariantEntryName(FmatMaterial material, String variant) =>
+String vertexVariantEntryName(FmatDocument material, String variant) =>
     '${material.name}${_vertexVariantEntrySuffix[variant]}';
 
 /// Writes the custom-varying declarations for [material] into [sb], as `in`
 /// (fragment stage) or `out` (vertex stage). They are matched across stages by
 /// name, like the engine's standard `v_*` varyings.
-void _writeVaryings(StringBuffer sb, FmatMaterial material, String direction) {
+void _writeVaryings(StringBuffer sb, FmatDocument material, String direction) {
   if (material.varyings.isEmpty) return;
   sb.writeln('// Custom interpolants (vertex Vertex() -> fragment Surface()).');
   for (final v in material.varyings) {
@@ -80,7 +80,7 @@ void _writeVaryings(StringBuffer sb, FmatMaterial material, String direction) {
 /// the vertex stage alone pays no varying slots. The whole-word check errs
 /// toward forwarding when unsure, which costs a slot rather than a compile
 /// error.
-List<FmatInstanceAttribute> forwardedInstanceAttributes(FmatMaterial material) {
+List<FmatInstanceAttribute> forwardedInstanceAttributes(FmatDocument material) {
   if (material.instanceAttributes.isEmpty) return const [];
   return [
     for (final a in material.instanceAttributes)
@@ -94,7 +94,7 @@ List<FmatInstanceAttribute> forwardedInstanceAttributes(FmatMaterial material) {
 /// Writes the fragment stage's instance-attribute interpolants and accessors
 /// into [sb]. `Surface()` reads each attribute through `GetInstance<Name>()`,
 /// matching how it reads every other engine input.
-void _writeInstanceAccessors(StringBuffer sb, FmatMaterial material) {
+void _writeInstanceAccessors(StringBuffer sb, FmatDocument material) {
   final forwarded = forwardedInstanceAttributes(material);
   if (forwarded.isEmpty) return;
   sb.writeln('// Per-instance attributes forwarded by the vertex stage.');
@@ -183,7 +183,7 @@ int engineFragmentSamplerCount({
 /// an entry per radiance layout. A shadow catcher never samples the
 /// environment (its generated `main()` skips `EvaluateLighting`, so the
 /// radiance samplers are compiled out), so it ships no cube twin.
-bool materialSamplesEnvironment(FmatMaterial material) =>
+bool materialSamplesEnvironment(FmatDocument material) =>
     switch (material.shadingModel) {
       FmatShadingModel.unlit ||
       FmatShadingModel.shadowCatcher => material.useEnvironment,
@@ -205,7 +205,7 @@ String radianceCubeEntryName(String entryName) => '${entryName}Cube';
 /// TODO(lightmap-fmat): let a user `.fmat` opt into the axis (a declared
 /// feature, so a material that wants a bake pays the entries and the rest do
 /// not), which needs a runtime path to set the slot on a
-/// `PreprocessedMaterial`.
+/// `FmatMaterial`.
 const String kLightmapDefine = 'FLUTTER_SCENE_LIGHTMAP';
 
 /// Compiles the surface debug views into a material's shaded entries (see
@@ -223,7 +223,7 @@ const String kParallaxOcclusionDefine = 'FLUTTER_SCENE_PARALLAX_OCCLUSION';
 /// The bundle entry name of [entryName]'s parallax occlusion twin.
 String parallaxEntryName(String entryName) => '${entryName}Parallax';
 
-/// Compiles a material's text variant (see `FmatMaterial.text`), which
+/// Compiles a material's text variant (see `FmatDocument.text`), which
 /// shades glyph quads: `text.glsl` is included, `Surface()` can test for it,
 /// and the output is multiplied by glyph coverage.
 const String kTextDefine = 'FLUTTER_SCENE_TEXT';
@@ -429,7 +429,7 @@ List<_FunctionDefinition> _functionDefinitions(String code) {
 /// Whether [material] ships its own depth-pass fragments for every depth pass:
 /// an opaque cutout (`alpha_to_coverage` or `alpha_hash`) or `effects_depth`
 /// material whose shader reads no engine scene inputs.
-bool materialHasDepthSurface(FmatMaterial material) =>
+bool materialHasDepthSurface(FmatDocument material) =>
     (material.alphaToCoverage ||
         material.alphaHash ||
         material.effectsDepth ||
@@ -442,7 +442,7 @@ bool materialHasDepthSurface(FmatMaterial material) =>
 /// engine scene inputs) emit `linearDepthNormal` so the depth+normal prepass
 /// carries their per-pixel bump normals, roughness, metallic, and base color
 /// for SSR and SSGI.
-List<DepthSurfaceKind> materialDepthSurfaceKinds(FmatMaterial material) {
+List<DepthSurfaceKind> materialDepthSurfaceKinds(FmatDocument material) {
   if (materialHasDepthSurface(material)) {
     return DepthSurfaceKind.values;
   }
@@ -466,11 +466,11 @@ bool _fragmentReadsEngineEnvironment(String fragmentSource) =>
     _engineEnvAccessPattern.hasMatch(fragmentSource);
 
 /// The bundle entry name of [material]'s depth-pass fragment for [kind].
-String depthSurfaceEntryName(FmatMaterial material, DepthSurfaceKind kind) =>
+String depthSurfaceEntryName(FmatDocument material, DepthSurfaceKind kind) =>
     '${material.name}${kind.suffix}';
 
 String emitFragmentGlsl(
-  FmatMaterial material, {
+  FmatDocument material, {
   Iterable<String> defines = const [],
   DepthSurfaceKind? depthSurface,
   bool text = false,
@@ -556,7 +556,7 @@ String emitFragmentGlsl(
       !material.useEnvironment) {
     // An unlit material that never samples the engine environment must not
     // carry texture.glsl's RadianceLayoutInfo block. Nothing binds it (see
-    // PreprocessedMaterial.bind), and a fragment-stage uniform block that no
+    // FmatMaterial.bind), and a fragment-stage uniform block that no
     // draw writes is reflected at set 0 / binding 0, where it collides with
     // the vertex stage's FrameInfo. GLES resolves uniforms per stage and
     // ignores the clash; Vulkan builds one descriptor set layout for both
@@ -872,7 +872,7 @@ String emitFragmentGlsl(
 /// alpha to coverage would drop it on a single sample.
 void _writeDepthSurfaceMain(
   StringBuffer sb,
-  FmatMaterial material,
+  FmatDocument material,
   List<FmatParameter> uniforms,
   List<FmatParameter> samplers,
   DepthSurfaceKind kind,
@@ -1098,7 +1098,7 @@ const Map<String, String> _engineInputSamplers = <String, String>{
 /// binds survives. Callers emit it under a branch on the zero-bound block, so
 /// the fetches never run.
 String? _fragmentKeepAliveTerm(
-  FmatMaterial material,
+  FmatDocument material,
   List<FmatParameter> uniforms,
   List<FmatParameter> samplers, {
   bool includeMinMaxSceneColor = false,
@@ -1147,7 +1147,7 @@ String _samplerKeepAliveFetch(FmatParameter p) => switch (p.type) {
 /// Whether [material]'s `vertex { }` stage reads vertex attributes that the
 /// position-only depth body zeroes out (`color`, `normal`, `tangent`, `uv`,
 /// `uv1`), requiring depth and shadow passes to bind the full vertex stream.
-bool materialVertexUsesFullAttributes(FmatMaterial material) {
+bool materialVertexUsesFullAttributes(FmatDocument material) {
   final src = material.vertexSource;
   if (src == null) return false;
   return _fullVertexAttrPattern.hasMatch(src);
@@ -1162,7 +1162,7 @@ final RegExp _fullVertexAttrPattern = RegExp(
 /// Defaults to true whenever a `vertex { }` block is present so depth and
 /// shadow passes never detach from displaced geometry. Authors with
 /// varying-only vertex hooks can opt out via `vertex_displaces_position: false`.
-bool materialVertexDisplacesPosition(FmatMaterial material) =>
+bool materialVertexDisplacesPosition(FmatDocument material) =>
     material.hasVertexStage && material.vertexDisplacesPosition;
 
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
@@ -1173,7 +1173,7 @@ bool materialVertexDisplacesPosition(FmatMaterial material) =>
 /// readable in both stages), splices the author's `Vertex()` after the
 /// `VertexInputs` struct, and `#include`s the engine body for its mesh type,
 /// which builds the struct, calls `Vertex()`, and writes the stage outputs.
-Map<String, String> emitVertexGlsl(FmatMaterial material) {
+Map<String, String> emitVertexGlsl(FmatDocument material) {
   if (!material.hasVertexStage) return const <String, String>{};
   final result = <String, String>{};
   kVertexVariants.forEach((variant, bodyInclude) {
@@ -1203,7 +1203,7 @@ String _zeroLiteral(FmatType type) =>
 /// zero-initialized globals so the author's `Vertex()` still compiles.
 void _writeAttributes(
   StringBuffer sb,
-  FmatMaterial material, {
+  FmatDocument material, {
   required bool isDepth,
 }) {
   if (material.attributes.isEmpty) return;
@@ -1233,7 +1233,7 @@ void _writeAttributes(
 /// run the color variant for such a material, so its displacement still casts.
 void _writeInstanceAttributes(
   StringBuffer sb,
-  FmatMaterial material, {
+  FmatDocument material, {
   required bool fetchesInstanceAttributes,
 }) {
   if (material.instanceAttributes.isEmpty) return;
@@ -1283,7 +1283,7 @@ const int _kSkinnedBodyUniformBytes = 176 + 512 + 16;
 
 /// The std140 declared size of [material]'s `MaterialParams` block, as
 /// impellerc counts it against the stage's uniform budget.
-int materialParamsDeclaredSize(FmatMaterial material) {
+int materialParamsDeclaredSize(FmatDocument material) {
   var offset = 0;
   for (final p in material.uniformParameters) {
     final (align, size) = switch (p.type) {
@@ -1308,7 +1308,7 @@ int materialParamsDeclaredSize(FmatMaterial material) {
 // TODO(vulkan-vertex-barrier): remove with the palette path once the minimum
 // Flutter makes texture uploads visible to the vertex stage on Vulkan
 // (flutter/flutter#193371, fixed by flutter/flutter#197569).
-int skinnedVariantJointPaletteCapacity(FmatMaterial material) {
+int skinnedVariantJointPaletteCapacity(FmatDocument material) {
   final free =
       _kMaxStageUniformBytes -
       _kSkinnedBodyUniformBytes -
@@ -1321,7 +1321,7 @@ int skinnedVariantJointPaletteCapacity(FmatMaterial material) {
 }
 
 String _emitVertexVariant(
-  FmatMaterial material,
+  FmatDocument material,
   String bodyInclude, {
   required bool isDepth,
   required bool fetchesInstanceAttributes,
@@ -1442,7 +1442,7 @@ String _emitVertexVariant(
 /// `v_ray`; the generated `main()` calls the author's `Sky()` and outputs
 /// linear HDR radiance with premultiplied alpha.
 String _emitSkyGlsl(
-  FmatMaterial material, {
+  FmatDocument material, {
   required Iterable<String> defines,
 }) {
   final sb = StringBuffer();
@@ -1540,7 +1540,7 @@ String _emitSkyGlsl(
 }
 
 /// Builds the JSON-serializable metadata sidecar for [material].
-Map<String, Object?> buildSidecar(FmatMaterial material) {
+Map<String, Object?> buildSidecar(FmatDocument material) {
   return <String, Object?>{
     'name': material.name,
     'framework_varying_schema': kFrameworkVaryingSchemaVersion,

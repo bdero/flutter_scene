@@ -44,11 +44,11 @@ import 'package:scene_world_3d/src/material/material_blending.dart';
 /// outputs its `base_color` directly. The render state (blending, culling)
 /// comes from the material's metadata.
 /// {@category Materials}
-class PreprocessedMaterial extends Material implements HotReloadableFmat {
+class FmatMaterial extends Material implements HotReloadableFmat {
   @override
   bool get participatesInDebugViews => true;
 
-  PreprocessedMaterial({
+  FmatMaterial({
     required gpu.Shader fragmentShader,
     required Map<String, Object?> metadata,
     Map<String, gpu.Shader>? vertexShaders,
@@ -1116,3 +1116,8 @@ FmatCulling _parseCulling(Object? value) => switch (value) {
   'none' => FmatCulling.none,
   _ => FmatCulling.back,
 };
+
+/// The earlier name of [FmatMaterial].
+/// {@category Materials}
+@Deprecated('Use FmatMaterial.')
+typedef PreprocessedMaterial = FmatMaterial;

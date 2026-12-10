@@ -339,8 +339,8 @@ String _pascalCase(String name) => name
     .join();
 
 /// A fully parsed and validated `.fmat` material.
-class FmatMaterial {
-  FmatMaterial({
+class FmatDocument {
+  FmatDocument({
     required this.name,
     this.domain = FmatDomain.surface,
     this.useEnvironment = false,

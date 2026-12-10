@@ -31,7 +31,7 @@ class _ExamplePlanarMirrorState extends State<ExamplePlanarMirror> {
   Object? _loadError;
 
   final Node _shapes = Node();
-  PreprocessedMaterial? _mirrorMaterial;
+  FmatMaterial? _mirrorMaterial;
   PlanarReflectorComponent? _reflector;
 
   double reflectivity = 1.0;

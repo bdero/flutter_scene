@@ -7,7 +7,7 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/preprocessed_material.dart'
+import 'package:scene_world_3d/src/material/fmat_material.dart'
     show resolveDeclaredBlendState;
 import 'package:flutter_test/flutter_test.dart';
 

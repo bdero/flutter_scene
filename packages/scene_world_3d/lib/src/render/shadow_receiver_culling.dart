@@ -30,7 +30,7 @@ Frustum shadowReceiverFrustum(Matrix4 viewProjection, Size2D pixelSize) {
 ///
 /// [maxSoftness] is the largest penumbra radius any receiver samples with,
 /// which a material may raise above the light's own (see
-/// `PreprocessedMaterial.adjustEngineLighting`).
+/// `FmatMaterial.adjustEngineLighting`).
 double shadowReceiverMargin(
   DirectionalLight light,
   double boxSize,

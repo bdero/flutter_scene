@@ -2,7 +2,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 /// An `.fmat`-backed runtime object (a surface material or a sky) that can
 /// refresh itself in place from a regenerated shader and sidecar during hot
-/// reload. Implemented by `PreprocessedMaterial` and `PreprocessedSky`; the
+/// reload. Implemented by `FmatMaterial` and `PreprocessedSky`; the
 /// `HotReloadCoordinator` tracks instances through this interface.
 abstract interface class HotReloadableFmat {
   /// The current fragment shader. Its Dart identity is preserved across a

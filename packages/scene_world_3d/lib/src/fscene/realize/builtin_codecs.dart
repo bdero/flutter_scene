@@ -10,7 +10,7 @@ import 'package:scene_world_3d/src/geometry/mesh_geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/unlit_material.dart';
 import 'package:scene_world_3d/src/components/camera_component.dart';
 import 'package:scene_world_3d/src/components/component.dart';
@@ -411,7 +411,7 @@ class MeshCodec extends ComponentCodec {
     LocalId? id;
     if (live is MeshGeometry) {
       id = _serializeMeshGeometry(live, dest);
-    } else if (live is PreprocessedMaterial) {
+    } else if (live is FmatMaterial) {
       id = _serializeFmat(live, context);
     } else if (live is PhysicallyBasedMaterial) {
       id = _serializePbr(live, context);
@@ -466,7 +466,7 @@ class MeshCodec extends ComponentCodec {
         .id;
   }
 
-  LocalId? _serializeFmat(PreprocessedMaterial m, SerializeContext context) {
+  LocalId? _serializeFmat(FmatMaterial m, SerializeContext context) {
     final sourcePath = fmatSourcePathOf(m);
     if (sourcePath == null) {
       debugPrint(

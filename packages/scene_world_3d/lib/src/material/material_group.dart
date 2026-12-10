@@ -4,7 +4,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show FmatType;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/material/material_parameters.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/node.dart';
 
 /// A set of materials that one value is pushed to at once.
@@ -16,30 +16,30 @@ import 'package:scene_world_3d/src/node.dart';
 /// {@category Materials}
 class MaterialGroup {
   /// Groups [materials], or none, to be [add]ed later.
-  MaterialGroup([Iterable<PreprocessedMaterial> materials = const []])
+  MaterialGroup([Iterable<FmatMaterial> materials = const []])
     : _materials = {...materials};
 
-  /// Every [PreprocessedMaterial] reachable from [root]'s subtree.
+  /// Every [FmatMaterial] reachable from [root]'s subtree.
   factory MaterialGroup.of(Node root) {
-    final materials = <PreprocessedMaterial>{};
+    final materials = <FmatMaterial>{};
     for (final node in root.meshNodes) {
       final mesh = node.mesh;
       if (mesh == null) continue;
       for (final primitive in mesh.primitives) {
         final material = primitive.material;
-        if (material is PreprocessedMaterial) materials.add(material);
+        if (material is FmatMaterial) materials.add(material);
       }
     }
     return MaterialGroup(materials);
   }
 
-  final Set<PreprocessedMaterial> _materials;
+  final Set<FmatMaterial> _materials;
 
   /// Adds [material] to the group.
-  void add(PreprocessedMaterial material) => _materials.add(material);
+  void add(FmatMaterial material) => _materials.add(material);
 
   /// Removes [material] from the group. Returns whether it was present.
-  bool remove(PreprocessedMaterial material) => _materials.remove(material);
+  bool remove(FmatMaterial material) => _materials.remove(material);
 
   /// Removes every material from the group.
   void clear() => _materials.clear();

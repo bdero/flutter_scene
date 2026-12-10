@@ -1236,7 +1236,7 @@ class EditorController extends ChangeNotifier {
       final material = primitive.material;
       // An fmat material previews through its typed parameters, keyed by the
       // sidecar-declared parameter name.
-      if (material is PreprocessedMaterial) {
+      if (material is FmatMaterial) {
         _previewFmatParameter(material, key, raw, color);
         continue;
       }
@@ -1485,7 +1485,7 @@ class EditorController extends ChangeNotifier {
   }
 
   static void _previewFmatParameter(
-    PreprocessedMaterial material,
+    FmatMaterial material,
     String key,
     Object raw,
     Vector4? color,
@@ -1686,7 +1686,7 @@ class EditorController extends ChangeNotifier {
   }
 
   // Whether any changed fmat material resource cannot be reconciled onto its
-  // live material in place: the live side is not a PreprocessedMaterial (an
+  // live material in place: the live side is not a FmatMaterial (an
   // earlier load failed and degraded to unlit) or was built from a different
   // `.fmat` source.
   bool _fmatMaterialsNeedRealize(Set<LocalId> ids) {
@@ -1706,7 +1706,7 @@ class EditorController extends ChangeNotifier {
             continue;
           }
           final material = primitive.material;
-          if (material is! PreprocessedMaterial ||
+          if (material is! FmatMaterial ||
               fmatSourcePathOf(material) != fmatIds[origin.resourceId]) {
             return true;
           }
@@ -2222,7 +2222,7 @@ class EditorController extends ChangeNotifier {
         ..baseColorFactor = from.baseColorFactor
         ..doubleSided = from.doubleSided
         ..baseColorTexture = from.baseColorTexture;
-    } else if (from is PreprocessedMaterial && into is PreprocessedMaterial) {
+    } else if (from is FmatMaterial && into is FmatMaterial) {
       // Both instances were built from the same compiled `.fmat` entry (the
       // asset-change case re-realizes instead), so the layouts agree and the
       // fresh instance's parameter state (document overrides over sidecar
@@ -2504,13 +2504,13 @@ class EditorController extends ChangeNotifier {
   // Loads an fmat material for the realizer: compiles the `.fmat` source on
   // demand (engaging the watcher for live hot swaps), falling back to cooked
   // build output when the toolchain or source is unavailable.
-  Future<PreprocessedMaterial> _loadFmatMaterial(AssetRef asset) async {
+  Future<FmatMaterial> _loadFmatMaterial(AssetRef asset) async {
     final compiled = await fmatLibrary.loadMaterial(asset);
     if (compiled != null) return compiled;
     return _loadDiskFmatMaterial(asset);
   }
 
-  Future<PreprocessedMaterial> _loadDiskFmatMaterial(AssetRef asset) async {
+  Future<FmatMaterial> _loadDiskFmatMaterial(AssetRef asset) async {
     final outputDirectory = _findMaterialOutputDirectory();
     if (outputDirectory == null) {
       // TODO(fmat-editor): Compile source materials when cooked output is absent.

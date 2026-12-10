@@ -9,7 +9,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/physical_material_variant.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 
@@ -357,7 +357,7 @@ class ShadowCatcherMaterial extends Material {
 /// The shader-backed half of [ShadowCatcherMaterial], prepared lazily at
 /// first draw from the engine's physical bundle (which carries the catcher
 /// entries).
-class _ShadowCatcherVariant extends PreprocessedMaterial {
+class _ShadowCatcherVariant extends FmatMaterial {
   factory _ShadowCatcherVariant(ShadowCatcherMaterial owner) {
     const entry = 'ShadowCatcher';
     final assets = requirePhysicalBundleAssets();

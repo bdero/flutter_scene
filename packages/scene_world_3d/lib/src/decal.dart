@@ -5,7 +5,7 @@ import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show FmatType;
 import 'package:scene_world_3d/src/geometry/geometry.dart';
 import 'package:scene_world_3d/src/geometry/primitives.dart';
 import 'package:scene_world_3d/src/material/material_parameters.dart';
-import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/mesh.dart';
 import 'package:scene_world_3d/src/node.dart';
 
@@ -41,7 +41,7 @@ const String kDecalFadeParameter = 'decal_fade';
 /// {@category Rendering}
 base class DecalNode extends Node {
   /// Creates a decal drawn with [material], unplaced until [project] runs.
-  DecalNode({required PreprocessedMaterial material, super.name})
+  DecalNode({required FmatMaterial material, super.name})
     : _material = material {
     mesh = Mesh(unitBoxGeometry(), material);
     // The box is a projection volume, not geometry: it must not cast its own
@@ -59,12 +59,12 @@ base class DecalNode extends Node {
   static Geometry unitBoxGeometry() =>
       _unitBox ??= CuboidGeometry(Vector3(1, 1, 1));
 
-  PreprocessedMaterial _material;
+  FmatMaterial _material;
 
   /// The projecting material. Its `decal_inverse` mat4 and `decal_fade` float
   /// parameters are written by this node.
-  PreprocessedMaterial get material => _material;
-  set material(PreprocessedMaterial value) {
+  FmatMaterial get material => _material;
+  set material(FmatMaterial value) {
     if (identical(value, _material)) return;
     _material = value;
     mesh?.primitives.first.material = value;
