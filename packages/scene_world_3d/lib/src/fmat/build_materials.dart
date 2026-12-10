@@ -17,22 +17,13 @@ import '../generated_assets/material_features.dart';
 import '../generated_assets/wgsl_sidecar.dart' show wgslSidecarPathFor;
 import 'fmat.dart';
 import 'fmat_emitter.dart'
-    show
-        depthSurfaceEntryName,
-        kDebugViewsDefine,
-        kLightmapDefine,
-        kParallaxOcclusionDefine,
-        parallaxEntryName,
-        kRadianceCubeDefine,
-        materialDepthSurfaceKinds,
-        lightmapEntryName,
-        materialSamplesEnvironment,
-        radianceCubeEntryName,
-        textEntryName;
+    show depthSurfaceEntryName, kDebugViewsDefine, materialDepthSurfaceKinds;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';
+import '../material/shader_features.dart' show ShaderFeature3D;
+import '../shader_variants/fmat_variants.dart';
 import 'target_shader_bundle.dart';
 
 /// Controls where [buildMaterials] puts generated `.fmat` shader assets.
@@ -806,10 +797,7 @@ Map<String, List<String>> materialBoundResources(
     for (final kind in DepthSurfaceKind.values)
       depthSurfaceEntryName(material, kind),
   };
-  final bound = [
-    if (material.uniformParameters.isNotEmpty) kMaterialParamsBlock,
-    for (final p in material.fragmentSamplerParameters) p.name,
-  ];
+  final bound = fmatBoundResources(material);
   return {
     if (bound.isNotEmpty)
       for (final entry in entries)
@@ -828,7 +816,6 @@ Map<String, String> emitFragmentShaderVariants(
   Set<LightingFeature> compiledOutLightingFeatures = const {},
 }) {
   final material = compiled.material;
-  final entryName = material.name;
   // The surface debug views and the compiled-out lighting features apply to
   // the shaded entries only; the depth surfaces never light anything.
   final base = [
@@ -836,39 +823,6 @@ Map<String, String> emitFragmentShaderVariants(
     for (final f in LightingFeature.values)
       if (compiledOutLightingFeatures.contains(f)) f.define,
   ];
-  // The outermost axis, so a Lightmap entry still gets its Shadow and Cube
-  // twins. Only materials expected to carry a bake generate it; it doubles
-  // the entries of the ones that do. Custom ambient never reads a bake, so
-  // `environment_lighting: false` gets no twin.
-  final byLightmap = <String, List<String>>{
-    entryName: base,
-    if (generateLightmapVariant && material.environmentLighting)
-      lightmapEntryName(entryName): [...base, kLightmapDefine],
-    // No lightmap twin: baked surfaces with parallax are rare.
-    // TODO(parallax-lightmap): add the Lightmap axis to the Parallax entries
-    // if a baked parallax surface comes up.
-    if (generateParallaxVariant)
-      parallaxEntryName(entryName): [...base, kParallaxOcclusionDefine],
-  };
-  // A text variant takes the shadow and radiance axes but never a lightmap,
-  // since glyph quads carry no lightmap coordinates.
-  final text = material.text && generateTextVariant;
-  if (text) byLightmap[textEntryName(entryName)] = base;
-  final textEntries = <String>{};
-  // The unsuffixed entry is the no-shadow fast path. The Shadow entry keeps
-  // the complete sampler layout used when the scene binds a shadow atlas.
-  final byShadow = <String, List<String>>{};
-  byLightmap.forEach((name, defines) {
-    final isText = text && name == textEntryName(entryName);
-    if (generateShadowVariant) {
-      byShadow[name] = [...defines, 'FLUTTER_SCENE_SKIP_SHADOWS'];
-      byShadow['${name}Shadow'] = defines;
-      if (isText) textEntries.addAll([name, '${name}Shadow']);
-    } else {
-      byShadow[name] = defines;
-      if (isText) textEntries.add(name);
-    }
-  });
   // Cutouts emit all depth passes; opaque lit/physical materials emit
   // linearDepthNormal so SSR/SSGI read per-pixel surface properties.
   final depthSurfaces = <String, String>{
@@ -878,33 +832,34 @@ Map<String, String> emitFragmentShaderVariants(
         depthSurface: kind,
       ),
   };
-  String emit(String name, List<String> defines) {
-    final text = textEntries.contains(name);
-    return defines.isEmpty && !text
-        ? compiled.glsl
-        : emitFragmentGlsl(material, defines: defines, text: text);
-  }
-
-  if (!materialSamplesEnvironment(material)) {
-    return <String, String>{
-      ...depthSurfaces,
-      for (final entry in byShadow.entries)
-        entry.key: emit(entry.key, entry.value),
-    };
-  }
-  // Backends build the prefiltered radiance in one of two layouts and each
-  // entry declares only its own sampler, so every entry gets a Cube twin that
-  // the runtime picks from the bound environment.
-  final variants = <String, String>{...depthSurfaces};
-  byShadow.forEach((name, defines) {
-    variants[name] = emit(name, defines);
-    variants[radianceCubeEntryName(name)] = emitFragmentGlsl(
-      material,
-      defines: [...defines, kRadianceCubeDefine],
-      text: textEntries.contains(name),
-    );
-  });
-  return variants;
+  // Every shaded entry is the material's source under the defines its key
+  // gives. A lightmap entry is for materials expected to carry a bake, and
+  // custom ambient never reads one, so `environment_lighting: false` gets
+  // none. A text entry takes the shadow and radiance axes but never a
+  // lightmap, since glyph quads carry no lightmap coordinates.
+  // TODO(parallax-lightmap): add the Lightmap axis to the Parallax entries
+  // if a baked parallax surface comes up.
+  final variants = fmatFragmentVariants(
+    material,
+    shadowTwins: generateShadowVariant,
+    lightmapTwin: generateLightmapVariant && material.environmentLighting,
+    parallaxTwin: generateParallaxVariant,
+    textTwin: material.text && generateTextVariant,
+  );
+  return <String, String>{
+    ...depthSurfaces,
+    for (final variant in variants)
+      variant.name: () {
+        final text = variant.features.has(ShaderFeature3D.text);
+        final defines = {
+          ...base,
+          ...fmatVariantDefines(material, variant.features),
+        };
+        return defines.isEmpty && !text
+            ? compiled.glsl
+            : emitFragmentGlsl(material, defines: defines, text: text);
+      }(),
+  };
 }
 
 // Registers the bundle/sidecar/index outputs and declares the source

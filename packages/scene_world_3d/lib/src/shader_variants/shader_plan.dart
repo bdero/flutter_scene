@@ -4,10 +4,18 @@ library;
 
 import 'package:scene_core/src/shader_variants/analysis/recorded_calls.dart';
 import 'package:scene_core/src/shader_variants/shader_key.dart';
+import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
+    show
+        kDebugViewsDefine,
+        lightmapEntryName,
+        materialSamplesEnvironment,
+        parallaxEntryName;
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
 import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
 import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 import 'package:scene_world_3d/src/shader_variants/scene_file_content.dart';
@@ -53,26 +61,49 @@ final class PlannedLoad {
   };
 }
 
-/// One shader to build: [defines] ahead of an include of [include].
+/// One shader to build.
 final class PlannedVariant {
   PlannedVariant({
     required this.entry,
     required this.family,
     required this.features,
     required this.defines,
-    required this.include,
+    required this.source,
+    this.beside,
+    this.bound = const [],
   });
+
+  /// A variant of an engine shader file: [defines] ahead of an include of
+  /// [include].
+  PlannedVariant.including({
+    required this.entry,
+    required this.family,
+    required this.features,
+    required this.defines,
+    required String include,
+  }) : source =
+           '${[for (final define in defines) '#define $define\n'].join()}'
+           '#include <$include>\n',
+       beside = null,
+       bound = const [];
 
   final String entry;
   final String family;
   final ShaderKey features;
+
+  /// The defines [source] is built under.
   final List<String> defines;
-  final String include;
 
   /// The GLSL source of the variant.
-  String get source =>
-      '${[for (final define in defines) '#define $define\n'].join()}'
-      '#include <$include>\n';
+  final String source;
+
+  /// The id of the material bundle holding the generic variants this one
+  /// stands in for, or null for a variant of the engine's base shaders.
+  final String? beside;
+
+  /// The uniform blocks and samplers the runtime binds by name, which the
+  /// compiled variant has to declare under those names.
+  final List<String> bound;
 
   ShaderVariantIndexEntry toIndexEntry() => ShaderVariantIndexEntry(
     entry: entry,
@@ -80,6 +111,7 @@ final class PlannedVariant {
     features: [
       for (final feature in shaderFeatures3D.featuresOf(features)) feature.name,
     ],
+    beside: beside,
   );
 }
 
@@ -145,14 +177,22 @@ const String _standardInclude = 'flutter_scene_standard.frag';
 /// [compiledOutLighting] and [compiledOutMaterial] are the features the build
 /// leaves out of every shader, which no variant brings back.
 ///
+/// [debugViews] is whether the build compiles the surface debug views into
+/// the `.fmat` materials' shaders, which their variants then carry too.
+///
 /// [readFile] gives the content of the scene file a load call names by a
 /// constant path, or null when it cannot. Content the plan cannot read may
 /// hold anything, so it makes every scene feature a file can carry reachable.
+///
+/// [readMaterial] gives the text of a `.fmat` source by its path, or null
+/// when it cannot, and no variants of that material are planned then.
 ShaderPlan3D planShaders3D(
   List<RecordedCall> calls, {
   Set<LightingFeature> compiledOutLighting = const {},
   Set<MaterialFeature> compiledOutMaterial = const {},
+  bool debugViews = false,
   SceneFileContent? Function(String path)? readFile,
+  String? Function(String path)? readMaterial,
 }) {
   final definitions = <PlannedDefinition>[];
   final entryPoints = <String>{};
@@ -189,19 +229,32 @@ ShaderPlan3D planShaders3D(
     }
   }
 
-  // Which standard families the app's materials draw with.
+  // Which standard families the app's materials draw with, and which of the
+  // physical shaders. A definition listing an extension draws with the
+  // opaque physical shader whatever its values are, and one listing
+  // transmission with the transmissive one while the value is set.
   var standard = false;
   var lightmap = false;
   var parallax = false;
+  var opaque = false;
+  var opaqueLightmap = false;
+  var opaqueParallax = false;
+  var transmissive = false;
   void need(List<String> features) {
+    final baked = features.contains(PhysicallyBasedFeatureName.lightmap);
+    final marched = features.contains(
+      PhysicallyBasedFeatureName.parallaxOcclusion,
+    );
+    transmissive |= features.contains(PhysicallyBasedFeatureName.transmission);
     if (features.any(PhysicallyBasedFeatureName.extensions.contains)) {
-      // TODO(shader-variants-physical): build variants of the physical
-      // shaders too. They come from a .fmat, so they need the emitter.
+      opaque = true;
+      opaqueLightmap |= baked;
+      opaqueParallax |= marched;
       return;
     }
     standard = true;
-    lightmap |= features.contains(PhysicallyBasedFeatureName.lightmap);
-    parallax |= features.contains(PhysicallyBasedFeatureName.parallaxOcclusion);
+    lightmap |= baked;
+    parallax |= marched;
   }
 
   for (final definition in definitions) {
@@ -214,6 +267,7 @@ ShaderPlan3D planShaders3D(
         'be planned. Write the source and features as constants.',
       );
       standard = lightmap = parallax = true;
+      opaque = opaqueLightmap = opaqueParallax = transmissive = true;
       continue;
     }
     need(features);
@@ -241,9 +295,10 @@ ShaderPlan3D planShaders3D(
     );
     entryPoints.addAll(SceneEntryPoint.values);
     standard = parallax = true;
+    opaque = opaqueParallax = transmissive = true;
   }
   if (compiledOutMaterial.contains(MaterialFeature.parallaxOcclusion)) {
-    parallax = false;
+    parallax = opaqueParallax = false;
   }
 
   final sceneFeatures = sceneFeaturesReachableFrom(entryPoints);
@@ -284,8 +339,8 @@ ShaderPlan3D planShaders3D(
               (cube ? ShaderFeature3D.radianceCube.bit : 0);
           final key = ShaderKey.lanes(bits, 0);
           variants.add(
-            PlannedVariant(
-              entry: '${family}_${bits.toRadixString(16).padLeft(8, '0')}',
+            PlannedVariant.including(
+              entry: _entryName(family, bits),
               family: family,
               features: key,
               defines: [...standardVariantDefines(key), ...unkeyedDefines],
@@ -297,6 +352,97 @@ ShaderPlan3D planShaders3D(
     }
   }
 
+  // The physical shaders have no lean generic variants, so one is built for
+  // them whenever the app cannot reach every lighting feature they carry.
+  // TODO(shader-variants-text): build text variants too. Glyph quads draw
+  // with the generic ones.
+  // TODO(shader-variants-shadow-catcher): plan the shadow catcher's too.
+  final unreadMaterials = <String>[];
+  for (final (path, material, families) in [
+    (
+      physicalOpaqueSourcePath,
+      0,
+      [
+        if (opaque) (lightmapTwin: false, parallaxTwin: false),
+        if (opaqueLightmap) (lightmapTwin: true, parallaxTwin: false),
+        if (opaqueParallax) (lightmapTwin: false, parallaxTwin: true),
+      ],
+    ),
+    (
+      physicalTransmissionSourcePath,
+      ShaderFeature3D.transmission.bit,
+      [if (transmissive) (lightmapTwin: false, parallaxTwin: false)],
+    ),
+  ]) {
+    if (families.isEmpty) continue;
+    final source = readMaterial?.call(path);
+    if (source == null) {
+      unreadMaterials.add(path);
+      continue;
+    }
+    final document = compileFmat(source, fileName: path).material;
+    final carried =
+        lean &
+        fmatLightingFeatureBits(
+          lit: true,
+          skipsOcclusion: fmatSkipsOcclusion(document),
+        );
+    final wanted = reachableLean & carried;
+    if (wanted == carried) continue;
+    for (final (:lightmapTwin, :parallaxTwin) in families) {
+      final family = lightmapTwin
+          ? lightmapEntryName(document.name)
+          : parallaxTwin
+          ? parallaxEntryName(document.name)
+          : document.name;
+      final layout =
+          material |
+          (lightmapTwin ? ShaderFeature3D.lightmap.bit : 0) |
+          (parallaxTwin ? ShaderFeature3D.parallaxOcclusion.bit : 0);
+      for (final shadows
+          in sceneFeatures.contains(ShaderFeature3D.shadows)
+              ? const [true, false]
+              : const [false]) {
+        for (final cube
+            in materialSamplesEnvironment(document)
+                ? const [false, true]
+                : const [false]) {
+          final bits =
+              layout |
+              wanted |
+              (shadows ? ShaderFeature3D.shadows.bit : 0) |
+              (cube ? ShaderFeature3D.radianceCube.bit : 0);
+          final key = ShaderKey.lanes(bits, 0);
+          // The defines every entry of the material bundle is built under,
+          // then the key's.
+          final defines = <String>{
+            if (debugViews) kDebugViewsDefine,
+            for (final feature in LightingFeature.values)
+              if (compiledOutLighting.contains(feature)) feature.define,
+            ...fmatVariantDefines(document, key),
+          }.toList();
+          variants.add(
+            PlannedVariant(
+              entry: _entryName(family, bits),
+              family: family,
+              features: key,
+              defines: defines,
+              source: emitFragmentGlsl(document, defines: defines),
+              beside: physicalMaterialBundleId,
+              bound: fmatBoundResources(document),
+            ),
+          );
+        }
+      }
+    }
+  }
+  if (unreadMaterials.isNotEmpty) {
+    notes.add(
+      'The build cannot read ${unreadMaterials.join(', ')}, so the materials '
+      'drawn with them use the generic variants.',
+    );
+  }
+
   return ShaderPlan3D(
     definitions: definitions,
     entryPoints: entryPoints.toList()..sort(),
@@ -306,3 +452,6 @@ ShaderPlan3D planShaders3D(
     notes: notes,
   );
 }
+
+String _entryName(String family, int bits) =>
+    '${family}_${bits.toRadixString(16).padLeft(8, '0')}';

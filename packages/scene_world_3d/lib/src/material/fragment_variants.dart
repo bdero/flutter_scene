@@ -9,7 +9,8 @@ import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show loadedParallaxShaderLibrary;
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
-import 'package:scene_world_3d/src/shaders.dart' show loadedBaseShaderLibrary;
+import 'package:scene_world_3d/src/shaders.dart'
+    show compiledOutLightingFeatures, loadedBaseShaderLibrary;
 
 /// A fragment shader a material draws with under some features, either an
 /// entry of the engine's shader libraries or a loaded shader.
@@ -48,6 +49,15 @@ bool isGenericVariantFallback({
   required ShaderKey relevant,
 }) => drawn != (need & relevant);
 
+// The first-lane bits of the features the loaded build compiled out.
+int _compiledOutBits() {
+  var bits = 0;
+  for (final feature in compiledOutLightingFeatures) {
+    bits |= ShaderFeature3D.of(feature)?.bit ?? 0;
+  }
+  return bits;
+}
+
 /// How many draws states (a family and the features a draw needed) fell back
 /// to a generic variant since the app started, in an app that built its own.
 @internal
@@ -62,12 +72,15 @@ int _fallbacks = 0;
 /// draws with the nearest variant it has.
 @internal
 final class FragmentVariants {
+  /// [family] names the shader family the variants belong to. The variants a
+  /// link hook built for this app under that name join them once loaded.
+  ///
   /// Throws an [ArgumentError] when two [variants] carry the same features.
-  FragmentVariants(List<FragmentVariant> variants)
+  FragmentVariants(List<FragmentVariant> variants, {String? family})
     : _declaredNames = [for (final variant in variants) variant.name],
       _declaredFeatures = [for (final variant in variants) variant.features],
       _declaredLoaded = [for (final variant in variants) variant.shader],
-      _family = null {
+      _family = family {
     _reset();
   }
 
@@ -105,7 +118,10 @@ final class FragmentVariants {
   gpu.ShaderLibrary? _canvas;
   ExactShaderVariants? _exact;
 
-  late final bool _anyNamed = _declaredNames.any((name) => name != null);
+  // Whether a library loading or being replaced can change the variants: a
+  // named one comes from a library, and a family gains the app's own.
+  late final bool _followsLibraries =
+      _family != null || _declaredNames.any((name) => name != null);
 
   void _reset() {
     _exact = loadedExactShaderVariants;
@@ -133,7 +149,7 @@ final class FragmentVariants {
   void _rebuild() {
     _set = ShaderVariantSet(shaderFeatures3D, [
       for (final i in _declared)
-        ShaderVariant(_names[i] ?? '#$i', _features[i]),
+        ShaderVariant(_names[i] ?? '${_family ?? ''}#$i', _features[i]),
     ]);
     _shaders = [for (final i in _declared) _loaded[i]];
   }
@@ -141,7 +157,7 @@ final class FragmentVariants {
   // Starts over when a library the named variants come from has loaded or
   // been replaced since they were looked up.
   void _sync() {
-    if (!_anyNamed) return;
+    if (!_followsLibraries) return;
     if (identical(_base, loadedBaseShaderLibrary) &&
         identical(_parallax, loadedParallaxShaderLibrary) &&
         identical(_canvas, loadedCanvasShaderLibrary) &&
@@ -220,12 +236,19 @@ final class FragmentVariants {
     if (_noted[bits] == variant.name) return;
     _noted[bits] = variant.name;
     final need = ShaderKey.lanes(bits, 0) & _set.relevant;
+    // No variants are built for glyph quads, and a feature the build
+    // compiled out of every shader is in a generic key without being drawn.
+    // TODO(shader-variants-text): build text variants and count these too.
     final fallback =
         counts &&
         !exact.holds(variant.name) &&
+        !need.has(ShaderFeature3D.text) &&
         isGenericVariantFallback(
           need: need,
-          drawn: variant.features,
+          drawn: ShaderKey.lanes(
+            variant.features.lane0 & ~_compiledOutBits(),
+            variant.features.lane1,
+          ),
           relevant: _set.relevant,
         );
     if (fallback) _fallbacks++;

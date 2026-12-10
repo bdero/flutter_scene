@@ -19,6 +19,7 @@ import 'parallax_silhouette.dart';
 import 'physical_material.dart';
 import 'physically_based_material.dart' show AlphaMode, TextureTransform;
 import 'fmat_material.dart';
+import 'shader_features.dart' show ShaderFeature3D;
 import 'package:scene_world_3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
 
@@ -256,7 +257,10 @@ class PhysicalMaterialVariant extends FmatMaterial {
     required this.transmissive,
     required this.lightmapped,
     required this.parallax,
-  });
+    required String family,
+  }) {
+    fragmentVariantFamilyName = family;
+  }
 
   /// Whether this variant samples the captured scene color.
   final bool transmissive;
@@ -269,6 +273,17 @@ class PhysicalMaterialVariant extends FmatMaterial {
 
   @override
   bool get usesLightmapVariant => lightmapped;
+
+  // What the entries this variant draws with were built for, so its keys
+  // and its draws' needs both say so.
+  @override
+  int get materialShaderFeatureBits =>
+      (transmissive ? ShaderFeature3D.transmission.bit : 0) |
+      (parallax
+          ? ShaderFeature3D.parallaxOcclusion.bit
+          : lightmapped
+          ? ShaderFeature3D.lightmap.bit
+          : 0);
 
   /// Creates a prepared variant from already-loaded static resources.
   ///
@@ -313,6 +328,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
             transmissive: transmissive,
             lightmapped: lightmapped,
             parallax: parallax,
+            family: entry,
           )
           ..setShadowFragmentShader(require('${entry}Shadow'))
           ..setRadianceCubeFragmentShaders(

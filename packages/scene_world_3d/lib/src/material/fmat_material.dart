@@ -22,6 +22,7 @@ import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/material/material_parameters.dart';
 import 'package:scene_world_3d/src/material/physically_based_material.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
 import 'package:scene_world_3d/src/render/custom_render_pass.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/texture/texture2d.dart';
@@ -126,6 +127,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
        _sceneColorReach = _parseSceneColorReach(metadata['scene_color_reach']),
        _vertexShaders = vertexShaders,
        _features = _parseFeatures(metadata['features']),
+       _skipsOcclusion = sidecarSkipsOcclusion(metadata),
        parameters = MaterialParameters.fromMetadata(fragmentShader, metadata) {
     setFragmentShader(fragmentShader);
     setRadianceCubeFragmentShader(radianceCubeFragmentShader);
@@ -254,18 +256,79 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     _reflectionBaseColor.setFrom(value);
   }
 
-  static final ShaderKey _shadows = ShaderKey.of(const [
-    ShaderFeature3D.shadows,
-  ]);
-  static final ShaderKey _cube = ShaderKey.of(const [
-    ShaderFeature3D.radianceCube,
-  ]);
-  static final ShaderKey _text = ShaderKey.of(const [ShaderFeature3D.text]);
+  // The loaded shaders, by what each was built for. A lit material built
+  // without a no-shadow twin samples the shadow atlas in every one.
+  gpu.Shader? _mainShader;
+  gpu.Shader? _shadowShader;
+  gpu.Shader? _cubeShader;
+  gpu.Shader? _cubeShadowShader;
+  gpu.Shader? _textShader;
+  gpu.Shader? _textShadowShader;
+  gpu.Shader? _textCubeShader;
+  gpu.Shader? _textCubeShadowShader;
+  bool _skipsOcclusion = false;
+
+  // Declares the loaded shaders as variants, each under the features its
+  // shader carries (see fmatFragmentVariants, which the build names them by).
+  void _declareFragmentVariants() {
+    final main = _mainShader;
+    if (main == null) return;
+    final lit = shadingModel != FmatShadingModel.unlit;
+    final shadows = ShaderFeature3D.shadows.bit;
+    final cube = ShaderFeature3D.radianceCube.bit;
+    final surface =
+        materialShaderFeatureBits |
+        fmatLightingFeatureBits(lit: lit, skipsOcclusion: _skipsOcclusion);
+    final text =
+        ShaderFeature3D.text.bit |
+        fmatLightingFeatureBits(lit: lit, skipsOcclusion: true);
+    final variants = <(ShaderKey, gpu.Shader)>[];
+    void declare(int bits, gpu.Shader? plain, gpu.Shader? shadowed) {
+      // Without a twin for the shadow atlas, the plain shader is the one
+      // that samples it.
+      final plainBits = lit && shadowed == null ? bits | shadows : bits;
+      if (plain != null) variants.add((ShaderKey.lanes(plainBits, 0), plain));
+      if (shadowed != null) {
+        variants.add((ShaderKey.lanes(bits | shadows, 0), shadowed));
+      }
+    }
+
+    declare(surface, main, _shadowShader);
+    // A cube shader follows the plain one when it has no twin of its own.
+    if (_cubeShader case final shader?) {
+      final twinned = _cubeShadowShader != null || _shadowShader != null;
+      final bits = surface | cube;
+      variants.add((
+        ShaderKey.lanes(lit && !twinned ? bits | shadows : bits, 0),
+        shader,
+      ));
+    }
+    if (_cubeShadowShader case final shader?) {
+      variants.add((ShaderKey.lanes(surface | cube | shadows, 0), shader));
+    }
+    declare(text, _textShader, _textShadowShader);
+    declare(text | cube, _textCubeShader, _textCubeShadowShader);
+    setFragmentVariants(variants);
+  }
+
+  @override
+  void setFragmentShader(gpu.Shader shader) {
+    _mainShader = shader;
+    _declareFragmentVariants();
+  }
+
+  @override
+  void setRadianceCubeFragmentShader(gpu.Shader? shader) {
+    _cubeShader = shader;
+    _cubeShadowShader = null;
+    _declareFragmentVariants();
+  }
 
   /// Sets the fragment shader used when a shadow atlas is active.
   @internal
   void setShadowFragmentShader(gpu.Shader shader) {
-    declareFragmentVariant(_shadows, shader: shader);
+    _shadowShader = shader;
+    _declareFragmentVariants();
   }
 
   /// Sets the variants compiled for a cubemap prefiltered radiance, used when
@@ -273,8 +336,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   /// draw that also binds a shadow atlas.
   @internal
   void setRadianceCubeFragmentShaders(gpu.Shader shader, {gpu.Shader? shadow}) {
-    declareFragmentVariant(_cube, shader: shader);
-    declareFragmentVariant(_cube | _shadows, shader: shadow);
+    _cubeShader = shader;
+    _cubeShadowShader = shadow;
+    _declareFragmentVariants();
   }
 
   /// Sets the text variants (a `.fmat` declaring `text: true`), which shade
@@ -287,10 +351,11 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     gpu.Shader? cube,
     gpu.Shader? cubeShadow,
   }) {
-    declareFragmentVariant(_text, shader: shader);
-    declareFragmentVariant(_text | _shadows, shader: shadow);
-    declareFragmentVariant(_text | _cube, shader: cube);
-    declareFragmentVariant(_text | _cube | _shadows, shader: cubeShadow);
+    _textShader = shader;
+    _textShadowShader = shadow;
+    _textCubeShader = cube;
+    _textCubeShadowShader = cubeShadow;
+    _declareFragmentVariants();
   }
 
   /// Sets the text variant the sidecar [metadata] names (`text`) and its
@@ -831,6 +896,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
       blendState = declaredBlendState;
     }
     markMaterialSceneInputsChanged();
+    _skipsOcclusion = sidecarSkipsOcclusion(metadata);
     setFragmentShader(fragmentShader);
     parameters.updateFromMetadata(fragmentShader, metadata);
     // The rebuilt block holds the features' defaults again. A feature the

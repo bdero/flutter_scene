@@ -13,6 +13,8 @@ import 'package:hooks/hooks.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/shader_variants/analysis/read_recorded_calls.dart';
+import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_world_3d/src/fmat/shader_bundle_lint.dart';
 import 'package:scene_world_3d/src/fmat/target_shader_bundle.dart';
 import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
     show engineGlesLanguageVersion;
@@ -69,17 +71,26 @@ Future<void> linkShaderVariants({
   final options = HookOptions.of(input);
   final appRoot = _appRoot(input);
   final packageRoots = await _packageRoots();
-  final plan = planShaders3D(
+  File? assetFile(String path) {
+    final file = _assetFile(path, input, appRoot, packageRoots);
+    if (file == null || !file.existsSync()) return null;
+    // Editing the file changes the plan.
+    output.dependencies.add(file.uri);
+    return file;
+  }
+
+  final planned = planShaders3D(
     readRecordedCalls(input.recordedUses),
     compiledOutLighting: options.compiledOutLightingFeatures,
     compiledOutMaterial: options.compiledOutMaterialFeatures,
+    debugViews: options.debugViews,
     readFile: (path) {
-      final file = _assetFile(path, appRoot, packageRoots);
-      if (file == null || !file.existsSync()) return null;
-      // Editing the file changes the plan.
-      output.dependencies.add(file.uri);
-      return readSceneFileContent(path, file.readAsBytesSync());
+      final file = assetFile(path);
+      return file == null
+          ? null
+          : readSceneFileContent(path, file.readAsBytesSync());
     },
+    readMaterial: (path) => assetFile(path)?.readAsStringSync(),
   );
 
   final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
@@ -124,7 +135,40 @@ Future<void> linkShaderVariants({
       ..save();
   }
 
-  final genericStamp = _genericStamp(input, appRoot, target);
+  final genericStamp = _builtStamp(
+    input,
+    appRoot,
+    target,
+    GeneratedAssetFamily.shaderBundle,
+    'base',
+  );
+  // A variant standing in for a material bundle's entries is only right
+  // beside that build of the bundle, so one whose bundle this build does not
+  // hold is left out.
+  final materialStamps = <String, String>{};
+  for (final id in {for (final variant in planned.variants) ?variant.beside}) {
+    final stamp = _builtStamp(
+      input,
+      appRoot,
+      target,
+      GeneratedAssetFamily.material,
+      '$id#shaderbundle',
+    );
+    if (stamp != null) materialStamps[id] = stamp;
+  }
+  final plan = ShaderPlan3D(
+    definitions: planned.definitions,
+    entryPoints: planned.entryPoints,
+    sceneFeatures: planned.sceneFeatures,
+    loads: planned.loads,
+    variants: [
+      for (final variant in planned.variants)
+        if (variant.beside == null ||
+            materialStamps.containsKey(variant.beside))
+          variant,
+    ],
+    notes: planned.notes,
+  );
   if (genericStamp == null) {
     stderr.writeln(
       'scene_world_3d: no engine shader bundle is built for this target, so '
@@ -146,6 +190,7 @@ Future<void> linkShaderVariants({
   final stamp =
       '${await shaderBundleStamp(input, 'shader variants')} '
       'generic=$genericStamp '
+      '${[for (final MapEntry(:key, :value) in materialStamps.entries) '$key=$value '].join()}'
       'plan=${shortHash([for (final v in plan.variants) '${v.entry}\n${v.source}'].join())}';
   void record() {
     tree
@@ -193,31 +238,62 @@ Future<void> linkShaderVariants({
 
   final watch = Stopwatch()..start();
   final untrimmed = await _compile(input, output, plan.variants);
+  // A variant that compiled into a shape some backend mishandles stays out
+  // of the index, so nothing draws with it.
+  final problems = lintShaderBundle(
+    fb.ShaderBundle(untrimmed),
+    {for (final variant in plan.variants) variant.entry: variant.source},
+    {
+      for (final variant in plan.variants)
+        if (variant.bound.isNotEmpty) variant.entry: variant.bound,
+    },
+  );
+  if (problems.isNotEmpty) {
+    stderr.writeln(
+      'scene_world_3d: shader variants that may misbehave on some backends '
+      'are left out, and their draws use the generic ones:\n'
+      '${describeLintProblems(problems)}',
+    );
+  }
+  final sound = [
+    for (final variant in plan.variants)
+      if (!problems.containsKey(variant.entry)) variant,
+  ];
   final bytes = trimShaderBundle(
     untrimmed,
     shaderBundleBackendsForBuild(input),
   );
-  writeGeneratedBytes(bundleUri, bytes);
+  String? wgsl;
   if (writeWgsl) {
-    writeGeneratedString(
-      wgslUri,
-      await buildWgslSidecar(
+    try {
+      wgsl = await buildWgslSidecar(
         untrimmed,
         await TintProcessTranslator.resolve(input),
         shippedBundleHash: sidecarBundleHash(bytes),
-      ),
-    );
+      );
+    } catch (error) {
+      // The variants are extra, so they never fail a build.
+      stderr.writeln(
+        'scene_world_3d: the shader variants did not translate for WebGPU, '
+        'so this app draws with the generic ones. $error',
+      );
+      drop();
+      return;
+    }
   }
+  writeGeneratedBytes(bundleUri, bytes);
+  if (wgsl != null) writeGeneratedString(wgslUri, wgsl);
   writeGeneratedString(
     indexUri,
     ShaderVariantIndex(
       genericStamp: genericStamp,
-      variants: [for (final variant in plan.variants) variant.toIndexEntry()],
+      materialStamps: materialStamps,
+      variants: [for (final variant in sound) variant.toIndexEntry()],
     ).encode(),
   );
   record();
   stdout.writeln(
-    'scene_world_3d: built ${plan.variants.length} shader variants for this '
+    'scene_world_3d: built ${sound.length} shader variants for this '
     'app (${(bytes.length / 1024).round()} KB) in '
     '${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} s',
   );
@@ -225,10 +301,19 @@ Future<void> linkShaderVariants({
 
 // The file an app loads as [path]: beside the app's pubspec, or under the
 // package an asset key names.
-File? _assetFile(String path, Uri appRoot, Map<String, Uri> packageRoots) {
+File? _assetFile(
+  String path,
+  LinkInput input,
+  Uri appRoot,
+  Map<String, Uri> packageRoots,
+) {
   final segments = path.split('/');
   if (segments.length > 2 && segments.first == 'packages') {
-    final root = packageRoots[segments[1]];
+    // This package's own files need no package config, which a hook run in
+    // process has none of.
+    final root = segments[1] == input.packageName
+        ? input.packageRoot
+        : packageRoots[segments[1]];
     return root == null
         ? null
         : File.fromUri(root.resolve(segments.skip(2).join('/')));
@@ -303,9 +388,16 @@ String _packageName(File pubspec) {
   return name;
 }
 
-// The stamp of the generic engine bundle the app loads on [target]: the copy
-// in its own tree when it builds one, else this package's.
-String? _genericStamp(LinkInput input, Uri appRoot, String target) {
+// The stamp of the engine's generated [family] entry [id] the app loads on
+// [target]: the copy in its own tree when it builds one, else this
+// package's.
+String? _builtStamp(
+  LinkInput input,
+  Uri appRoot,
+  String target,
+  GeneratedAssetFamily family,
+  String id,
+) {
   for (final root in [appRoot, input.packageRoot]) {
     final file = File.fromUri(
       root.resolve('$generatedAssetsDirectory/$generatedManifestFileName'),
@@ -317,11 +409,7 @@ String? _genericStamp(LinkInput input, Uri appRoot, String target) {
     } on FormatException {
       continue;
     }
-    final entry = manifest?.find(
-      GeneratedAssetFamily.shaderBundle,
-      'base',
-      target: target,
-    );
+    final entry = manifest?.find(family, id, target: target);
     if (entry != null && entry.owner == engineAssetPackage) return entry.stamp;
   }
   return null;

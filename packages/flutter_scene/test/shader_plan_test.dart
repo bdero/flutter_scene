@@ -145,7 +145,8 @@ void main() {
         physicallyBasedSourcePath,
         features: const ['normal_map', 'parallax_occlusion'],
       ),
-      // Draws with the physical shaders, which are not planned yet.
+      // Draws with the physical shaders, which are planned from their own
+      // sources (shader_plan_physical_test.dart).
       _define(physicallyBasedSourcePath, features: const ['clearcoat']),
       _define(unlitSourcePath),
       _entry(SceneEntryPoint.ambientOcclusion),
@@ -220,7 +221,10 @@ void main() {
       _entry(SceneEntryPoint.ambientOcclusion),
     ]);
     expect(dynamicDefinition.definitions.single.features, isNull);
-    expect(dynamicDefinition.notes, hasLength(1));
+    // It may draw with the physical shaders too, whose sources this plan
+    // was given no way to read.
+    expect(dynamicDefinition.notes, hasLength(2));
+    expect(dynamicDefinition.notes.last, contains(physicalOpaqueSourcePath));
     expect(
       {for (final v in dynamicDefinition.variants) v.family},
       {'Standard', 'StandardLightmap', 'StandardParallax'},
@@ -240,7 +244,7 @@ void main() {
       [for (final load in loads.loads) (load.function, load.path)],
       [('loadScene', 'assets/car.glb'), ('Node.fromGlbBytes', null)],
     );
-    expect(loads.notes, hasLength(1));
+    expect(loads.notes, hasLength(2));
     expect(loads.variants, isEmpty);
   });
 
