@@ -1,3 +1,4 @@
+import 'package:meta/meta.dart' show RecordUse;
 import 'dart:typed_data';
 
 import 'package:scene_core/src/base/assets.dart';
@@ -24,6 +25,7 @@ Node loadFsceneString(String source, {FsceneComponentRegistry? registry}) =>
 ///
 /// Mirrors `loadModel`: returns a root node to add to a scene. Pass a custom
 /// [registry] to realize app-defined component types.
+@RecordUse()
 Future<Node> loadFsceneAsset(
   String assetPath, {
   FsceneComponentRegistry? registry,
@@ -53,6 +55,7 @@ Node loadFscenebBytes(Uint8List bytes, {FsceneComponentRegistry? registry}) =>
 ///
 /// The container is parsed on a background isolate ([readFscenebAsync]), so a
 /// large scene does not stall the caller's frames while it inflates.
+@RecordUse()
 Future<Node> loadFscenebBytesAsync(
   Uint8List bytes, {
   FsceneComponentRegistry? registry,
@@ -68,6 +71,7 @@ Future<Node> loadFscenebBytesAsync(
 ///
 /// Mirrors `loadModel`: returns a root node to add to a scene. Pass a custom
 /// [registry] to realize app-defined component types.
+@RecordUse()
 Future<Node> loadFscenebAsset(
   String assetPath, {
   FsceneComponentRegistry? registry,
@@ -75,8 +79,12 @@ Future<Node> loadFscenebAsset(
 }) async {
   final resolvedBundle = bundle ?? defaultAssetSource;
   final data = await resolvedBundle.load(assetPath);
-  return loadFscenebBytesAsync(
-    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+  // Not loadFscenebBytesAsync, whose calls the build reads as content it
+  // cannot see.
+  return realizeSceneAsync(
+    await readFscenebAsync(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    ),
     registry: registry,
     bundle: bundle,
   );

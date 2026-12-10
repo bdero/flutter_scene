@@ -569,16 +569,16 @@ Component? _buildLightComponent(GltfPunctualLight light) {
   final intensity = gltfLightIntensity(light);
   switch (light.type) {
     case 'directional':
-      return DirectionalLightComponent.aimed(
+      return DirectionalLightComponent.unmarked(
         DirectionalLight(
           color: light.color.clone(),
           intensity: intensity,
           castsShadow: false,
         ),
-        Vector3(0.0, 0.0, -1.0),
+        localDirection: Vector3(0.0, 0.0, -1.0),
       );
     case 'point':
-      return PointLightComponent(
+      return PointLightComponent.unmarked(
         PointLight(
           color: light.color.clone(),
           intensity: intensity,
@@ -586,7 +586,7 @@ Component? _buildLightComponent(GltfPunctualLight light) {
         ),
       );
     case 'spot':
-      return SpotLightComponent(
+      return SpotLightComponent.unmarked(
         SpotLight(
           direction: Vector3(0.0, 0.0, -1.0),
           color: light.color.clone(),

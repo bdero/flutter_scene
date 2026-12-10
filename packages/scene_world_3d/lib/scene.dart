@@ -96,9 +96,9 @@ export 'src/material/shader_material.dart'
     show ShaderInstanceAttribute, ShaderInstanceAttributeType, ShaderMaterial;
 export 'src/material/shader_stage.dart' show MeshVariant, ShaderStage;
 export 'src/material/shadow_catcher_material.dart'
-    show ShadowCatcherMaterial, ShadowCatcherMode;
+    show ShadowCatcherFeature, ShadowCatcherMaterial, ShadowCatcherMode;
 export 'src/material/sprite_material.dart' show SpriteBlendMode, SpriteMaterial;
-export 'src/material/unlit_material.dart' show UnlitMaterial;
+export 'src/material/unlit_material.dart' show UnlitFeature, UnlitMaterial;
 export 'src/fmat/material_registry.dart'
     show
         FmatMaterialFactory,

@@ -1,7 +1,9 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/render/irradiance_bake.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// A [Component] that places the scene's irradiance volume on its node.
 ///
@@ -25,7 +27,17 @@ class IrradianceVolumeComponent extends Component {
     this.visibility,
     this.bake,
   }) : extents = extents ?? Vector3.all(10.0),
-       resolution = resolution ?? Vector3(16, 8, 16);
+       resolution = resolution ?? Vector3(16, 8, 16) {
+    markSceneEntryPoint(SceneEntryPoint.globalIllumination);
+  }
+
+  /// The unnamed constructor with every default, for content the engine reads
+  /// from a file, which does not tell the build the app turns this on.
+  @internal
+  IrradianceVolumeComponent.unmarked()
+    : extents = Vector3.all(10.0),
+      resolution = Vector3(16, 8, 16),
+      priority = 0.0;
 
   /// Box half-size in world units, centered on the node's world position.
   Vector3 extents;

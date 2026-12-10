@@ -1,9 +1,11 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'dart:math' as math;
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/render/engine_compute_shaders.dart';
 import 'package:scene_world_3d/src/render/render_quality.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// Global illumination settings for a [Scene].
 ///
@@ -33,7 +35,17 @@ class GlobalIlluminationSettings {
   /// normals on, the same way [AmbientOcclusionSettings.enabled] forces the
   /// prepass, because the screen-space gather reads both. The traced feed
   /// needs neither.
-  bool enabled = false;
+  bool get enabled => _enabled;
+  bool _enabled = false;
+  set enabled(bool value) {
+    markSceneEntryPoint(SceneEntryPoint.globalIllumination);
+    _enabled = value;
+  }
+
+  /// Sets [enabled] for settings the engine applies itself, which does not
+  /// tell the build the app turns this on.
+  @internal
+  void setEnabledUnmarked(bool value) => _enabled = value;
 
   /// How the field's world-space volume is placed. See
   /// [IrradianceVolumeMode].

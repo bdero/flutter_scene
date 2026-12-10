@@ -202,7 +202,7 @@ class EnvironmentVolumeCodec
         tagResourceOrigin(settings, props.context.document, envId);
       }
     }
-    return EnvironmentVolumeComponent(settings: settings);
+    return EnvironmentVolumeComponent.unmarked(settings: settings);
   }
 }
 
@@ -1055,8 +1055,8 @@ class DirectionalLightCodec
     final aim = props.value('localDirection');
     final light = DirectionalLight();
     return aim is Vec3Value
-        ? DirectionalLightComponent.aimed(light, aim.value)
-        : DirectionalLightComponent(light);
+        ? DirectionalLightComponent.unmarked(light, localDirection: aim.value)
+        : DirectionalLightComponent.unmarked(light);
   }
 }
 
@@ -1199,7 +1199,7 @@ class PointLightCodec extends DeclarativeComponentCodec<PointLightComponent> {
 
   @override
   PointLightComponent create(PropertyReader props) =>
-      PointLightComponent(PointLight());
+      PointLightComponent.unmarked(PointLight());
 }
 
 /// Codec for [SpotLightComponent].
@@ -1372,7 +1372,7 @@ class SpotLightCodec extends DeclarativeComponentCodec<SpotLightComponent> {
 
   @override
   SpotLightComponent create(PropertyReader props) =>
-      SpotLightComponent(SpotLight());
+      SpotLightComponent.unmarked(SpotLight());
 }
 
 /// Codec for [CameraComponent], perspective or orthographic; the node transform
@@ -1972,7 +1972,7 @@ class ReflectionProbeCodec
 
   @override
   ReflectionProbeComponent create(PropertyReader props) =>
-      ReflectionProbeComponent();
+      ReflectionProbeComponent.unmarked();
 }
 
 /// Codec for [RectAreaLightComponent].
@@ -2049,7 +2049,7 @@ class RectAreaLightCodec
 
   @override
   RectAreaLightComponent create(PropertyReader props) =>
-      RectAreaLightComponent(RectAreaLight());
+      RectAreaLightComponent.unmarked(RectAreaLight());
 }
 
 /// Codec for [IrradianceVolumeComponent].
@@ -2098,5 +2098,5 @@ class IrradianceVolumeCodec
 
   @override
   IrradianceVolumeComponent create(PropertyReader props) =>
-      IrradianceVolumeComponent();
+      IrradianceVolumeComponent.unmarked();
 }

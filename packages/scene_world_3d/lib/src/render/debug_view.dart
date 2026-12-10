@@ -9,6 +9,7 @@ import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// Whether the engine's own shaders were built with the surface debug views
 /// (flutter_scene's `debug_views` hook user-define), as twins of their entries
@@ -417,7 +418,12 @@ enum DebugOverlay {
 /// {@category Rendering}
 class SceneDebugSettings {
   /// The surface view for every node that does not override it.
-  DebugView view = DebugView.none;
+  DebugView get view => _view;
+  DebugView _view = DebugView.none;
+  set view(DebugView value) {
+    markSceneEntryPoint(SceneEntryPoint.debugViews);
+    _view = value;
+  }
 
   /// Where the view starts, as a fraction of the viewport width. Pixels at or
   /// right of it show the view, pixels left of it the lit result, so a

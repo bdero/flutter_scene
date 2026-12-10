@@ -1,8 +1,10 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'dart:math' as math;
 
 import 'package:scene_core/src/base/geometry.dart';
 
 import 'package:vector_math/vector_math.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// How fog density grows with distance from the camera.
 ///
@@ -28,7 +30,17 @@ enum FogMode { none, linear, exponential, exponentialSquared }
 class Fog {
   /// Whether fog is applied. False (the default) leaves the scene unfogged even
   /// if a [mode] is set.
-  bool enabled = false;
+  bool get enabled => _enabled;
+  bool _enabled = false;
+  set enabled(bool value) {
+    markSceneEntryPoint(SceneEntryPoint.fog);
+    _enabled = value;
+  }
+
+  /// Sets [enabled] for settings the engine applies itself, which does not
+  /// tell the build the app turns this on.
+  @internal
+  void setEnabledUnmarked(bool value) => _enabled = value;
 
   /// The distance-to-density curve. [FogMode.none] disables fog regardless of
   /// [enabled].

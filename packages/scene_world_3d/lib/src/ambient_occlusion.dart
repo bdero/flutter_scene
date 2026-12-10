@@ -1,3 +1,6 @@
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+
 /// Screen-space ambient occlusion settings for a [Scene].
 ///
 /// Reachable through `Scene.ambientOcclusion`. Ambient occlusion darkens
@@ -17,7 +20,17 @@
 class AmbientOcclusionSettings {
   /// Whether ambient occlusion runs. Off by default. When false the scene
   /// adds no ambient-occlusion passes and the lighting is unaffected.
-  bool enabled = false;
+  bool get enabled => _enabled;
+  bool _enabled = false;
+  set enabled(bool value) {
+    markSceneEntryPoint(SceneEntryPoint.ambientOcclusion);
+    _enabled = value;
+  }
+
+  /// Sets [enabled] for settings the engine applies itself, which does not
+  /// tell the build the app turns this on.
+  @internal
+  void setEnabledUnmarked(bool value) => _enabled = value;
 
   /// Which occlusion estimator runs. See [AmbientOcclusionMethod].
   AmbientOcclusionMethod method = AmbientOcclusionMethod.obscurance;

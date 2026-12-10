@@ -4,6 +4,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/light.dart';
 import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// An engine [Component] that places a [DirectionalLight] in the scene.
 ///
@@ -25,14 +26,26 @@ class DirectionalLightComponent extends Component {
         'Aim the owning node or use DirectionalLightComponent.aimed.',
       ),
       _usesLightDirection = false,
-      _localDirection = null;
+      _localDirection = null {
+    markSceneEntryPoint(SceneEntryPoint.directionalLight);
+  }
 
   /// Creates a component that travels along [localDirection].
   ///
   /// The owning node's rotation transforms this direction into world space.
   DirectionalLightComponent.aimed(this.light, Vector3 localDirection)
     : _usesLightDirection = false,
-      _localDirection = localDirection.clone();
+      _localDirection = localDirection.clone() {
+    markSceneEntryPoint(SceneEntryPoint.directionalLight);
+  }
+
+  /// The unnamed constructor, or [DirectionalLightComponent.aimed] when given
+  /// a [localDirection], for content the engine reads from a file, which does
+  /// not tell the build the app turns this on.
+  @internal
+  DirectionalLightComponent.unmarked(this.light, {Vector3? localDirection})
+    : _usesLightDirection = false,
+      _localDirection = localDirection?.clone();
 
   DirectionalLightComponent._copy(
     this.light, {

@@ -1,9 +1,11 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'dart:math' as math;
 
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/environment_settings.dart';
+import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 
 /// The region shape of an [EnvironmentVolumeComponent].
 /// {@category Lighting and environment}
@@ -38,7 +40,20 @@ class EnvironmentVolumeComponent extends Component {
     this.blendDistance = 1.0,
     this.priority = 0.0,
     this.weight = 1.0,
-  }) : extents = extents ?? Vector3.all(5.0);
+  }) : extents = extents ?? Vector3.all(5.0) {
+    markSceneEntryPoint(SceneEntryPoint.environmentSettings);
+  }
+
+  /// The unnamed constructor with every default, for content the engine reads
+  /// from a file, which does not tell the build the app turns this on.
+  @internal
+  EnvironmentVolumeComponent.unmarked({required this.settings})
+    : shape = EnvironmentVolumeShape.box,
+      extents = Vector3.all(5.0),
+      radius = 5.0,
+      blendDistance = 1.0,
+      priority = 0.0,
+      weight = 1.0;
 
   /// The look this volume blends toward where it is in effect.
   EnvironmentSettings settings;
