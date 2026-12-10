@@ -708,7 +708,7 @@ class ShadowPass extends RenderGraphPass {
 
   /// Renders the static casters into the cached point light faces scheduled
   /// by [pointPlan], before the frame atlas pass opens. Each of a light's two
-  /// tiles takes its own command buffer: faces 0-3 as 2x2 quadrants, faces
+  /// tiles takes its own render pass, faces 0-3 as 2x2 quadrants and faces
   /// 4-5 side by side in a tile of half the height.
   void _renderPointCacheTiles(
     RenderGraphContext context,

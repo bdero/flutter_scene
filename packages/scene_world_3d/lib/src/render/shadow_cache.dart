@@ -1106,6 +1106,9 @@ class PointShadowCachePlan {
 /// atlas and draws the dynamic casters on top, so a still light over a static
 /// scene renders no faces at all. The camera is not an input: the faces see
 /// the world from the light.
+// TODO(punctual-shadow-cache): fold SpotShadowCache and PointShadowCache into
+// one cache over N tiles per light and a per-light caster volume, before
+// point lights gain onDemand.
 class PointShadowCache {
   /// Element-wise tolerance on the 16 elements of [Matrix4.storage] when
   /// testing whether a light's face 0 matrix is unchanged.
@@ -1361,6 +1364,9 @@ class PointShadowCache {
       if (_slotHeldStill[s] == 0) {
         // Moving, so every caster draws into the atlas. The tiles stay for
         // when the light stops, unless their resolution no longer fits.
+        // TODO(punctual-shadow-cache): release tiles that go about 2 s
+        // without a cached render, so a light that never stops does not hold
+        // its memory.
         final entry = _entries[component]!;
         if (entry.tileResolution != 0 &&
             entry.tileResolution != slotResolution) {

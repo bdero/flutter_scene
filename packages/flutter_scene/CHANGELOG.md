@@ -45,7 +45,7 @@
 * `RenderStats.timelineEvents` defaults to off in release builds, where the web still recorded every render pass as a browser performance mark.
 * BREAKING: `SpotShadowInfo` drops the deprecated `firstTile`, `totalTiles`, and `tileResolution`, and `rects` is required.
 * `SpotLight` caches its `shadowStatic` casters across frames once the light holds still (`cacheStaticShadows`, on by default), and adds `shadowRefreshMode` and `invalidateShadow()`.
-* `PointLight` caches its `shadowStatic` casters' cube faces across frames once the light holds still (`cacheStaticShadows`, on by default), so a still light over a static scene renders no faces and a moving camera never re-renders them. Dynamic casters still draw every frame.
+* `PointLight` caches its `shadowStatic` casters' cube faces across frames once the light holds still (`cacheStaticShadows`, on by default).
 * Shadow caches release their GPU tiles as soon as they are dropped instead of waiting for collection.
 * The depth prepass and shadow maps upload their per-pass uniforms once per pass instead of once per draw.
 * A GLB's images referenced by relative URI load through `resolveUri` on `Node.fromGlbBytes`, `Node.fromGlbAsset`, and `importGlb`, instead of falling back to the placeholder.
