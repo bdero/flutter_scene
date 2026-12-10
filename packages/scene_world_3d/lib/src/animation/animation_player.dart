@@ -132,14 +132,22 @@ class AnimationPlayer {
   /// blended result to the bound nodes.
   ///
   /// Resets each animated node to its bind pose, advances every clip by
-  /// the delta, normalizes weights when their sum exceeds `1`, and then
-  /// writes the resulting `(translation, rotation, scale)` decomposition
-  /// back to [Node.localTransform].
+  /// the delta, blends the clips into the pose, and then writes the
+  /// resulting `(translation, rotation, scale)` decomposition back to
+  /// [Node.localTransform].
+  ///
+  /// Weights are normalized per target, where a target is one property of
+  /// one node (its translation, rotation, scale, morph weights, or a path
+  /// property). When the clips driving a target have weights summing to
+  /// more than `1`, each of their contributions to that target is scaled by
+  /// `1 / sum`. Clips that drive different targets never dilute each other,
+  /// so independent clips (a blinking lamp and a turning wheel) each play
+  /// at their own weight, while clips that drive the same target (a walk
+  /// and a run on one rig) cross-fade.
   void update(double deltaSeconds) {
     // Reset the animated pose state.
     for (final transforms in _targetTransforms.values) {
       transforms.animatedPose = transforms.bindPose.clone();
-      transforms.rotationBlendWeight = 1;
       final bindWeights = transforms.bindMorphWeights;
       if (bindWeights != null) {
         transforms.animatedMorphWeights!.setAll(0, bindWeights);
@@ -147,39 +155,26 @@ class AnimationPlayer {
       for (final state in transforms.paths.values) {
         state.animated.setAll(0, state.bind);
       }
+      transforms._clearClipWeights();
     }
 
-    // Compute a weight multiplier for normalizing the animation.
-    double totalWeight = 0.0;
+    // Sum the weights of the clips driving each target.
     for (final clip in _clips.values) {
-      totalWeight += clip.weight;
+      clip._addClipWeightsTo(_targetTransforms);
     }
-    double weightMultiplier = totalWeight > 1.0 ? 1.0 / totalWeight : 1.0;
 
     // Seed each node's rotation blend with the weight its clips leave to the
     // bind pose, so clips that fully cover a rotation don't blend toward it.
-    for (final clip in _clips.values) {
-      final weight = clip.weight * weightMultiplier;
-      for (final binding in clip._bindings) {
-        if (binding.channel.bindTarget.property == AnimationProperty.rotation) {
-          final transforms = _targetTransforms[binding.node];
-          if (transforms == null) continue;
-          transforms.rotationBlendWeight =
-              transforms.rotationBlendWeight! - weight;
-        }
-      }
-    }
     for (final transforms in _targetTransforms.values) {
-      transforms.rotationBlendWeight = max(
-        0.0,
-        transforms.rotationBlendWeight!,
-      );
+      final rotationWeight =
+          transforms._clipWeights[AnimationProperty.rotation.index];
+      transforms.rotationBlendWeight = 1 - min(1.0, rotationWeight);
     }
 
     // Update and apply all clips to the animation pose state.
     for (final clip in _clips.values) {
       clip.advance(deltaSeconds);
-      clip.applyToBindings(_targetTransforms, weightMultiplier);
+      clip.applyToBindings(_targetTransforms);
     }
 
     // Apply the animated pose to the bound joints, keeping the

@@ -8,9 +8,11 @@
 /// the target subtree.
 ///
 /// An internal [AnimationPlayer] on each animated node blends multiple
-/// concurrent clips by their [AnimationClip.weight], normalizing weights
-/// when their sum exceeds `1`. Each frame [AnimationPlayer.update]
-/// recomputes node transforms from a stored bind pose.
+/// concurrent clips by their [AnimationClip.weight]. Clips that drive the
+/// same property of the same node have their weights normalized when the
+/// sum exceeds `1`; clips on different properties play independently.
+/// Each frame [AnimationPlayer.update] recomputes node transforms from a
+/// stored bind pose.
 library;
 
 import 'dart:math';

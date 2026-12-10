@@ -27,8 +27,9 @@ class _ChannelBinding {
 /// blends across multiple subtrees.
 ///
 /// Multiple clips on the same node are blended by an internal
-/// [AnimationPlayer] that normalizes their weights when the sum exceeds
-/// `1`.
+/// [AnimationPlayer]. Where several clips drive the same property of the
+/// same node and their weights sum to more than `1`, the player normalizes
+/// them; clips that drive different properties play at their own weights.
 /// {@category Animation}
 class AnimationClip {
   Animation _animation;
@@ -54,7 +55,7 @@ class AnimationClip {
   double _weight = 1;
 
   /// Blend weight in `[0, 1]`, used by [AnimationPlayer] to mix this
-  /// clip with other concurrently playing clips on the same node.
+  /// clip with other clips that drive the same node properties.
   ///
   /// Assignments are clamped to the valid range.
   double get weight => _weight;
@@ -224,22 +225,35 @@ class AnimationClip {
   /// Evaluates each bound channel at [playbackTime] and accumulates the
   /// result into [transformDecomps].
   ///
-  /// Called once per frame by [AnimationPlayer.update]. [weightMultiplier]
-  /// is the player-wide normalization applied when concurrent clips'
-  /// weights sum to more than `1`.
+  /// Called once per frame by [AnimationPlayer.update]. Each channel blends
+  /// at [weight], scaled down when the clips driving the same target have
+  /// weights summing to more than `1` (see [AnimationPlayer.update]), and
+  /// then by [weightMultiplier].
   void applyToBindings(
-    Map<Node, AnimationTransforms> transformDecomps,
-    double weightMultiplier,
-  ) {
+    Map<Node, AnimationTransforms> transformDecomps, [
+    double weightMultiplier = 1,
+  ]) {
     for (var binding in _bindings) {
       final transforms = transformDecomps[binding.node];
       if (transforms == null) {
         continue;
       }
+      final target = binding.channel.bindTarget;
       binding.channel.resolver.apply(
         transforms,
         _playbackTime,
-        _weight * weightMultiplier,
+        _weight * transforms._normalizerFor(target) * weightMultiplier,
+      );
+    }
+  }
+
+  // Adds this clip's weight to every target it drives, for the player's
+  // per-target normalization.
+  void _addClipWeightsTo(Map<Node, AnimationTransforms> transformDecomps) {
+    for (final binding in _bindings) {
+      transformDecomps[binding.node]?._addClipWeight(
+        binding.channel.bindTarget,
+        _weight,
       );
     }
   }

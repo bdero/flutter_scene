@@ -654,8 +654,8 @@ class SceneAnimationSpec {
   /// Whether the clip wraps at the end instead of pausing.
   final bool loop;
 
-  /// Blend weight in `[0, 1]`; overlapping clips are weight-blended and
-  /// normalized by the engine when the sum exceeds one.
+  /// Blend weight in `[0, 1]`; clips driving the same node property are
+  /// weight-blended and normalized by the engine when their sum exceeds one.
   final double weight;
 
   /// Playback rate multiplier (negative plays in reverse).

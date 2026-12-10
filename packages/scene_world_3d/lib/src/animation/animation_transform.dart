@@ -85,8 +85,43 @@ class AnimationTransforms {
   /// The path properties bound channels drive, by path.
   final Map<String, AnimatedPathState> paths = {};
 
+  // The summed weight of the clips driving each transform and weights
+  // property this frame, indexed by [AnimationProperty.index]. Path
+  // properties keep theirs on [AnimatedPathState].
+  final Float64List _clipWeights = Float64List(AnimationProperty.values.length);
+
   /// Creates an [AnimationTransforms] anchored at the supplied bind pose.
   AnimationTransforms({required this.bindPose});
+
+  void _clearClipWeights() {
+    _clipWeights.fillRange(0, _clipWeights.length, 0);
+    for (final state in paths.values) {
+      state._clipWeight = 0;
+    }
+  }
+
+  void _addClipWeight(BindKey target, double weight) {
+    final path = target.path;
+    if (path != null) {
+      final state = paths[path];
+      if (state != null) state._clipWeight += weight;
+      return;
+    }
+    _clipWeights[target.property.index] += weight;
+  }
+
+  double _clipWeightOf(BindKey target) {
+    final path = target.path;
+    if (path != null) return paths[path]?._clipWeight ?? 0;
+    return _clipWeights[target.property.index];
+  }
+
+  /// The factor that scales the weight of every clip driving [target], so
+  /// that clips blending one property sum to at most `1`.
+  double _normalizerFor(BindKey target) {
+    final total = _clipWeightOf(target);
+    return total > 1 ? 1 / total : 1;
+  }
 }
 
 /// Animation state for one [AnimatedPath] held by an [AnimationPlayer],
@@ -113,6 +148,9 @@ class AnimatedPathState {
   final Float32List animated;
 
   final Float32List _written;
+
+  // The summed weight of the clips driving this path this frame.
+  double _clipWeight = 0;
 
   /// Writes [animated] to the property when it changed since the last write,
   /// so a held value doesn't dirty a material every frame.
