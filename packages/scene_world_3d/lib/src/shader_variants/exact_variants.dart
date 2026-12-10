@@ -61,12 +61,14 @@ void resetExactShaderVariantsForTesting([ExactShaderVariants? variants]) {
 }
 
 /// Builds the loaded form of [index] over [library], for [load] and tests.
-/// A variant naming a feature this build does not know is skipped.
+/// A variant naming a feature this build does not know is skipped, and so
+/// is one built beside a material bundle in [staleMaterialBundles].
 @internal
 ExactShaderVariants exactShaderVariantsFrom(
   ShaderVariantIndex index,
-  gpu.ShaderLibrary library,
-) {
+  gpu.ShaderLibrary library, {
+  Set<String> staleMaterialBundles = const {},
+}) {
   final byName = {
     for (final feature in ShaderFeature3D.values) feature.name: feature,
   };
@@ -74,6 +76,7 @@ ExactShaderVariants exactShaderVariantsFrom(
   final names = <String>{};
   variants:
   for (final variant in index.variants) {
+    if (staleMaterialBundles.contains(variant.beside)) continue;
     var key = ShaderKey.empty;
     for (final name in variant.features) {
       final feature = byName[name];
@@ -128,10 +131,31 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
       }
       return;
     }
+    // The same goes for a variant standing in for a material bundle's
+    // entries, checked against that bundle.
+    final stale = <String>{
+      for (final variant in index.variants)
+        if (variant.beside case final id?)
+          if (assets
+                  .lookup(
+                    GeneratedAssetFamily.material,
+                    '$id#shaderbundle',
+                    package: engineAssetPackage,
+                  )
+                  .firstOrNull
+                  ?.entry
+                  .stamp !=
+              index.materialStamps[id])
+            id,
+    };
     final library = await gpu.loadShaderLibraryAsync(bundleKey);
     if (library == null) return;
     markEngineShaderLibrary(library);
-    _loaded = exactShaderVariantsFrom(index, library);
+    _loaded = exactShaderVariantsFrom(
+      index,
+      library,
+      staleMaterialBundles: stale,
+    );
   } catch (error) {
     debugPrint(
       'flutter_scene: the shader variants built for this app did not load, '

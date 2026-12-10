@@ -24,20 +24,25 @@ void _write(Directory root, String path, String contents) => (File.fromUri(
   root.uri.resolve(path),
 )..parent.createSync(recursive: true)).writeAsStringSync(contents);
 
-// A usage report with a standard physically based definition and [entries].
-String _report(List<String> entries) {
+// A usage report with a physically based definition listing [features] and
+// the entry points [entries].
+String _report(
+  List<String> entries, {
+  List<String> features = const ['normal_map'],
+}) {
   final constants = [
-    {'type': 'string', 'value': 'normal_map'},
     {
       'type': 'string',
       'value': 'packages/scene_world_3d/assets/materials/physically_based.fmat',
     },
+    for (final feature in features) {'type': 'string', 'value': feature},
     {
       'type': 'set',
-      'value': [0],
+      'value': [for (var i = 0; i < features.length; i++) 1 + i],
     },
     for (final entry in entries) {'type': 'string', 'value': entry},
   ];
+  final firstEntry = features.length + 2;
   return jsonEncode({
     'constants': constants,
     'definitions': [
@@ -75,8 +80,8 @@ String _report(List<String> entries) {
           'uses': [
             {
               'loading_unit_index': 0,
-              'named': {'features': 2},
-              'positional': [1],
+              'named': {'features': features.length + 1},
+              'positional': [0],
               'type': 'with_arguments',
             },
           ],
@@ -88,7 +93,7 @@ String _report(List<String> entries) {
               for (var i = 0; i < entries.length; i++)
                 {
                   'loading_unit_index': 0,
-                  'positional': [3 + i],
+                  'positional': [firstEntry + i],
                   'type': 'with_arguments',
                 },
             ],
@@ -163,8 +168,12 @@ void main() {
     }
   });
 
-  LinkInput input(Object? mode, List<String> entries) {
-    _write(build, 'recorded_uses.json', _report(entries));
+  LinkInput input(
+    Object? mode,
+    List<String> entries, {
+    List<String> features = const ['normal_map'],
+  }) {
+    _write(build, 'recorded_uses.json', _report(entries, features: features));
     final builder = LinkInputBuilder()
       ..setupShared(
         packageRoot: engine.uri,
@@ -303,6 +312,106 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
+
+  test('a physical material gets variants of its own shader, recorded beside '
+      'the bundle that holds the generic ones', () async {
+    // The engine's source, and the bundle its build hook would have left.
+    const source = 'assets/materials/physical_opaque.fmat';
+    _write(
+      engine,
+      source,
+      File('../scene_world_3d/$source').readAsStringSync(),
+    );
+    final tree = GeneratedAssetTree.open(engine.uri, 'scene_world_3d');
+    final physical = tree.fileUri(
+      GeneratedAssetFamily.material,
+      nameId: 'physical',
+      extension: '.shaderbundle',
+      target: 'metalDesktop',
+    );
+    File.fromUri(physical)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('generic');
+    tree
+      ..recordFile(
+        family: GeneratedAssetFamily.material,
+        id: 'physical#shaderbundle',
+        uri: physical,
+        stamp: 'physical one',
+        target: 'metalDesktop',
+      )
+      ..save();
+
+    final output = LinkOutputBuilder();
+    await linkShaderVariants(
+      input: input(
+        'exact',
+        const ['ambient_occlusion'],
+        features: const ['normal_map', 'clearcoat'],
+      ),
+      output: output,
+    );
+    final entries = variantEntries();
+    final index = ShaderVariantIndex.decode(
+      fileOf(
+        entries.firstWhere(
+          (e) => e.family == GeneratedAssetFamily.shaderVariants,
+        ),
+      ).readAsStringSync(),
+    )!;
+    // The stamp the tree recorded for the physical bundle.
+    expect(index.materialStamps, {
+      'physical': GeneratedAssetManifest.decode(
+        File.fromUri(
+          engine.uri.resolve(
+            '$generatedAssetsDirectory/$generatedManifestFileName',
+          ),
+        ).readAsStringSync(),
+      )!.entries.firstWhere((e) => e.id == 'physical#shaderbundle').stamp,
+    });
+    expect(
+      [for (final v in index.variants) (v.entry, v.family, v.beside)],
+      [
+        ('PhysicalOpaque_00000400', 'PhysicalOpaque', 'physical'),
+        ('PhysicalOpaque_00000410', 'PhysicalOpaque', 'physical'),
+      ],
+    );
+    final shaders = fb.ShaderBundle(
+      fileOf(
+        entries.firstWhere(
+          (e) => e.family == GeneratedAssetFamily.shaderBundle,
+        ),
+      ).readAsBytesSync(),
+    ).shaders!;
+    expect(
+      {for (final shader in shaders) shader.name},
+      {'PhysicalOpaque_00000400', 'PhysicalOpaque_00000410'},
+    );
+    // The source is an input, so editing it reruns the hook.
+    expect(
+      output.json['dependencies'],
+      contains(engine.uri.resolve(source).toFilePath()),
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test('a physical variant is left out when the bundle it stands beside was '
+      'not built', () async {
+    const source = 'assets/materials/physical_opaque.fmat';
+    _write(
+      engine,
+      source,
+      File('../scene_world_3d/$source').readAsStringSync(),
+    );
+    await linkShaderVariants(
+      input: input(
+        'exact',
+        const ['ambient_occlusion'],
+        features: const ['normal_map', 'clearcoat'],
+      ),
+      output: LinkOutputBuilder(),
+    );
+    expect(variantEntries(), isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 5)));
 
   test('a second run with the same plan compiles nothing, a smaller plan '
       'replaces the bundle, and generic clears it', () async {

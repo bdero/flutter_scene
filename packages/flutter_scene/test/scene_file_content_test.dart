@@ -130,7 +130,9 @@ void main() {
       standard,
       load('models/car.gltf'),
     ], readFile: read);
-    expect(plan.notes, isEmpty);
+    // The file's clearcoat material draws with the physical shader, whose
+    // source this plan was given no way to read.
+    expect(plan.notes.single, contains(physicalOpaqueSourcePath));
     expect(plan.loads.single.read, isTrue);
     expect(plan.entryPoints, [
       SceneEntryPoint.pointLight,
@@ -158,7 +160,8 @@ void main() {
     ]) {
       final unread = planShaders3D([standard, call], readFile: read);
       expect(unread.loads.single.read, isFalse);
-      expect(unread.notes, hasLength(1));
+      // The unread file, and the physical sources it may draw with.
+      expect(unread.notes, hasLength(2));
       expect(unread.entryPoints, SceneEntryPoint.values.toList()..sort());
     }
   });

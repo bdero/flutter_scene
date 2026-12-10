@@ -530,9 +530,24 @@ abstract class Material {
   FragmentVariants? get _variants =>
       _variantFamily ?? _ownVariants ?? _buildOwnVariants();
 
+  /// The family the variants this material declared belong to, which the
+  /// variants a link hook built for this app under that name join. Null for
+  /// a material no hook builds variants of.
+  @internal
+  @protected
+  String? get fragmentVariantFamilyName => _variantFamilyName;
+  String? _variantFamilyName;
+  @internal
+  @protected
+  set fragmentVariantFamilyName(String? value) {
+    if (value == _variantFamilyName) return;
+    _variantFamilyName = value;
+    _ownVariants = null;
+  }
+
   FragmentVariants? _buildOwnVariants() {
     if (!_declaredVariants.containsKey(_mainVariantBits)) return null;
-    return _ownVariants = FragmentVariants([
+    return _ownVariants = FragmentVariants(family: _variantFamilyName, [
       // The main variant leads, which makes it [fragmentShader].
       for (final bits in [
         _mainVariantBits,
@@ -580,6 +595,23 @@ abstract class Material {
     } else {
       if (_declaredVariants.isEmpty) _mainVariantBits = features.lane0;
       _declaredVariants[features.lane0] = value;
+    }
+    _ownVariants = null;
+  }
+
+  /// Replaces every variant this material declared with [variants], each a
+  /// loaded shader and the features it carries. The first is
+  /// [fragmentShader].
+  @internal
+  @protected
+  void setFragmentVariants(List<(ShaderKey, gpu.Shader)> variants) {
+    _variantFamily = null;
+    _declaredVariants.clear();
+    _namedTwinBits.clear();
+    _mainVariantBits = variants.first.$1.lane0;
+    for (final (features, shader) in variants) {
+      assert(features.lane1 == 0);
+      _declaredVariants[features.lane0] = shader;
     }
     _ownVariants = null;
   }
