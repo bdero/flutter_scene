@@ -78,9 +78,10 @@ bool get _gatesGpuWork => !kIsWeb && hostPlatform == HostPlatform.android;
 /// the raster thread cannot do while it has no GL context: before the app has
 /// a surface, or while the screen is off. Nothing wakes either thread again
 /// (flutter/flutter#193890). That backend holds an empty command buffer's
-/// completion until the raster thread can issue GL calls, so on Android this
-/// waits for one with no timeout, however long the app goes without a
-/// surface. Elsewhere it completes at once.
+/// completion until the raster thread next issues GL calls, so on Android
+/// this submits one, and again with backoff since nothing may make the raster
+/// thread issue any before the first frame, and waits with no timeout however
+/// long the app goes without a surface. Elsewhere it completes at once.
 ///
 /// It cannot help a device whose engine drops the context after every frame,
 /// where any new pipeline hangs.
@@ -91,32 +92,59 @@ Future<void> awaitGpuReady() {
   if (!_gatesGpuWork) {
     return Future<void>.value();
   }
+  return _pendingGpuReady ??= _waitForGpu().whenComplete(
+    () => _pendingGpuReady = null,
+  );
+}
+
+Future<void>? _pendingGpuReady;
+
+Future<void> _waitForGpu() {
   final completer = Completer<void>();
-  Timer? notice;
+  Timer? retry;
   void done() {
-    notice?.cancel();
+    retry?.cancel();
     _gpuSeenReady = true;
     if (!completer.isCompleted) {
       completer.complete();
     }
   }
 
-  try {
-    gpu.gpuContext.createCommandBuffer().submit(
-      completionCallback: (_) => done(),
-    );
-  } catch (_) {
-    // No context to wait for.
-    done();
+  void submit() {
+    try {
+      gpu.gpuContext.createCommandBuffer().submit(
+        completionCallback: (_) => done(),
+      );
+    } catch (_) {
+      // No context to wait for.
+      done();
+    }
   }
+
+  var delay = const Duration(milliseconds: 50);
+  var waited = Duration.zero;
+  var warned = false;
+  void scheduleRetry() {
+    retry = Zone.root.createTimer(delay, () {
+      if (completer.isCompleted) return;
+      waited += delay;
+      if (!warned && waited >= const Duration(seconds: 5)) {
+        warned = true;
+        debugPrint(
+          'flutter_scene: waiting for the GPU, which is unavailable until the '
+          'app has a surface.',
+        );
+      }
+      submit();
+      if (completer.isCompleted) return;
+      if (delay < const Duration(seconds: 1)) delay *= 2;
+      scheduleRetry();
+    });
+  }
+
+  submit();
   if (!completer.isCompleted) {
-    notice = Zone.root.createTimer(
-      const Duration(seconds: 5),
-      () => debugPrint(
-        'flutter_scene: waiting for the GPU, which is unavailable until the '
-        'app has a surface.',
-      ),
-    );
+    scheduleRetry();
   }
   return completer.future;
 }
