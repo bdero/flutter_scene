@@ -469,14 +469,27 @@ bool _fragmentReadsEngineEnvironment(String fragmentSource) =>
 String depthSurfaceEntryName(FmatDocument material, DepthSurfaceKind kind) =>
     '${material.name}${kind.suffix}';
 
+/// Emits the fragment GLSL of [material], with each of [defines] defined
+/// ahead of it. [depthSurface] asks for one of its depth passes and [text]
+/// for the variant that shades glyph quads.
+///
+/// With [fixedFeatures], the material's features in it are compiled in and
+/// its others out, for a variant built for one definition. Without, each
+/// feature follows the hidden parameter the runtime sets from the material's
+/// definition, so one shader draws every definition.
 String emitFragmentGlsl(
   FmatDocument material, {
   Iterable<String> defines = const [],
   DepthSurfaceKind? depthSurface,
   bool text = false,
+  Set<String>? fixedFeatures,
 }) {
   if (material.domain == FmatDomain.sky) {
-    return _emitSkyGlsl(material, defines: defines);
+    return _emitSkyGlsl(
+      material,
+      defines: defines,
+      fixedFeatures: fixedFeatures,
+    );
   }
   final sb = StringBuffer();
   final lit = material.shadingModel != FmatShadingModel.unlit;
@@ -638,6 +651,7 @@ String emitFragmentGlsl(
     sb.writeln('$kMaterialParamsInstance;');
     sb.writeln();
   }
+  _writeFeatureSymbols(sb, material, fixedFeatures);
   if (uniforms.isNotEmpty ||
       samplers.isNotEmpty ||
       material.engineInputs.isNotEmpty ||
@@ -1352,6 +1366,9 @@ String _emitVertexVariant(
     sb.writeln('}');
     sb.writeln('$kMaterialParamsInstance;');
     sb.writeln();
+    // The vertex shaders are shared by every definition, so they always read
+    // the parameter.
+    _writeFeatureSymbols(sb, material, null);
     // The body include folds this into the zero-bound keep-alive so the block
     // survives even when Vertex() reads no parameter; the runtime binds it to
     // both stages unconditionally, and binding an optimized-out block crashes
@@ -1436,6 +1453,24 @@ String _emitVertexVariant(
   return sb.toString();
 }
 
+// Writes the symbol the shader reads each of [material]'s features through.
+// With [fixed], the ones in it are true and the rest false. Without, each
+// follows its hidden parameter.
+void _writeFeatureSymbols(
+  StringBuffer sb,
+  FmatDocument material,
+  Set<String>? fixed,
+) {
+  if (material.features.isEmpty) return;
+  for (final feature in material.features) {
+    final value = fixed == null
+        ? '($kMaterialParamsInstance.${featureParameterName(feature)} > 0.5)'
+        : '${fixed.contains(feature)}';
+    sb.writeln('#define ${featureSymbol(feature)} $value');
+  }
+  sb.writeln();
+}
+
 /// Emits the full-screen sky fragment GLSL for a `sky { }` material.
 ///
 /// The engine's sky vertex shader supplies the world view direction as
@@ -1444,6 +1479,7 @@ String _emitVertexVariant(
 String _emitSkyGlsl(
   FmatDocument material, {
   required Iterable<String> defines,
+  Set<String>? fixedFeatures,
 }) {
   final sb = StringBuffer();
   sb.writeln('// Generated from a .fmat sky by flutter_scene. Do not edit.');
@@ -1473,6 +1509,7 @@ String _emitSkyGlsl(
     sb.writeln('$kMaterialParamsInstance;');
     sb.writeln();
   }
+  _writeFeatureSymbols(sb, material, fixedFeatures);
   if (uniforms.isNotEmpty || samplers.isNotEmpty || material.useEnvironment) {
     // Same keep-alive as the surface fragment shader; see
     // _fragmentKeepAliveTerm.
@@ -1566,6 +1603,7 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
       'engine_inputs': material.engineInputs,
     if (material.sceneColorReach != null)
       'scene_color_reach': material.sceneColorReach,
+    if (material.features.isNotEmpty) 'features': material.features,
     'uniform_block': kMaterialParamsBlock,
     // Always written, so a sidecar without it is from an older build.
     'attributes': [

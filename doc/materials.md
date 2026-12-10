@@ -124,9 +124,53 @@ into one bundle; each becomes an entry keyed by its `name`.
 | `depth_layer` | whole number, `-8` to `8` | `0` | Which surface wins where this material's geometry and another's share a plane: a higher layer draws over a lower one at any distance, so an overlay that lies on a surface (a sign, road paint, a decal quad) gets `1`. `Material.depthLayer` overrides it per instance. |
 | `render_order` | number | `0` | Where this material's draws go within their pass, lowest first, ahead of `Node.renderOrder` and the depth sort. Pins which translucent layer blends over which (lane paint, then shadow decals, then markers). The order spans the whole pass, so give surfaces that sit behind everything else negative orders. `Material.renderOrder` overrides it per instance. |
 | `parameters` | list of objects | `[]` | The material's parameters (see below). |
+| `features` | list of names | `[]` | Switches a definition of the material can be built with, up to 16 (see [Features](#features)). |
 | `engine_inputs` | list of `scene_color`, `scene_depth`, `planar_reflection` | `[]` | Per-frame engine textures the shader samples (see below). Surface materials, `lit` or `unlit` (`planar_reflection` is lit only). |
 | `scene_color_reach` | number | unbounded | How far past its own surface the shader samples, in local units. Lets readers whose screen rects are disjoint share one scene-color capture. Requires `engine_inputs`. |
 | `text` | boolean | `false` | Also build a text variant, so a text component can shade its glyphs with the material. The variant runs the same `Surface()` with `FLUTTER_SCENE_TEXT` defined (test it with `#ifdef` to read glyph-only inputs), multiplies the output by glyph coverage, and leaves out SSAO to stay in the sampler budget. On glyph quads `GetUV0()` spans the whole text's box and `GetUV1()` each glyph, and the vertex color carries the run's color. Not yet with a `vertex` block, `varyings`, `attributes` or `instance_attributes`. |
+
+## Features
+
+A feature is a switch on a material, a rim glow, a second detail layer, a wind sway. List them under `features`, and read each in `Surface()` or `Vertex()` as the bool `feature_<name>`.
+
+```glsl
+material {
+  name: "Glow",
+  features: [rim, pulse],
+  parameters: [ { type: vec4, name: tint } ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+    if (feature_rim) {
+      material.base_color.rgb *= 2.0;
+    }
+  }
+}
+```
+
+In Dart, declare the same names once beside the source, then define the selections your app draws with. A misspelled feature does not compile.
+
+```dart
+extension type const GlowFeature._(String name) implements FmatFeature {
+  static const rim = GlowFeature._('rim');
+  static const pulse = GlowFeature._('pulse');
+}
+const glowSource = FmatSource<GlowFeature>('shaders/glow.fmat');
+
+final rimGlow = FmatMaterial.define(
+  glowSource,
+  features: const {GlowFeature.rim},
+);
+
+final material = await FmatMaterial.load(rimGlow);
+```
+
+- Keep each definition in a top-level or static `final`, with its features written as a `const` set. That is what lets the build see which selections an app uses.
+- A material loaded with `loadFmatMaterial` has no feature on. Assigning `material.definition` switches to another selection.
+- A feature costs one hidden `float` in the material's uniform block. Use a feature for what changes the shader's work, and a parameter for a value.
+- A package's material names its source as `packages/<name>/<path>`.
 
 ## Engine inputs (`engine_inputs`)
 

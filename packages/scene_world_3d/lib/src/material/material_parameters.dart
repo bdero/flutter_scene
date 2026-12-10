@@ -211,7 +211,24 @@ class MaterialParameters {
   }
 
   /// The names of the scalar/vector parameters in this material.
-  Iterable<String> get parameterNames => _layout.keys;
+  ///
+  /// The hidden parameters behind the material's features are left out. A
+  /// definition sets those.
+  Iterable<String> get parameterNames =>
+      _layout.keys.where((name) => !name.startsWith(kFeatureParameterPrefix));
+
+  /// Switches [feature] of the material's `.fmat` on or off, for the shaders
+  /// that read it from its hidden parameter. Does nothing when the material
+  /// declares no such feature.
+  @internal
+  void setFeature(String feature, bool on) {
+    final slot = _layout[featureParameterName(feature)];
+    if (slot == null || slot.type != FmatType.float_) return;
+    final value = on ? 1.0 : 0.0;
+    if (_block.getFloat32(slot.offsetBytes, Endian.host) == value) return;
+    _block.setFloat32(slot.offsetBytes, value, Endian.host);
+    notifyMaterialMutated();
+  }
 
   /// The names of the sampler parameters in this material.
   Iterable<String> get samplerNames => _samplers.keys;

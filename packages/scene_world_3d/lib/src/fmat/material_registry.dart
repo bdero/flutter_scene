@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show
         kFrameworkVaryingSchemaVersion,
@@ -434,6 +435,25 @@ Future<FmatMaterial> loadFmatMaterial(
   bundle: bundle,
   factory: factory,
 );
+
+/// Loads a material that draws with [definition]. A source path starting
+/// with `packages/<name>/` names a `.fmat` that package ships.
+@internal
+Future<FmatMaterial> loadFmatMaterialOf(
+  FmatDefinition definition, {
+  AssetSource? bundle,
+  FmatMaterialFactory? factory,
+}) async {
+  final segments = definition.source.path.split('/');
+  final inPackage = segments.length > 2 && segments.first == 'packages';
+  final material = await loadFmatMaterialUnrecorded(
+    inPackage ? segments.skip(2).join('/') : definition.source.path,
+    package: inPackage ? segments[1] : null,
+    bundle: bundle,
+    factory: factory,
+  );
+  return material..definition = definition;
+}
 
 /// [loadFmatMaterial] for the engine's own loads, which the build does not
 /// read.
