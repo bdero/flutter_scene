@@ -24,17 +24,180 @@ class _FakeTextureSource implements TextureSource {
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
+// A material whose definition is the standard one plus [features].
+PhysicallyBasedMaterial _material(
+  Set<PhysicallyBasedFeature> features, {
+  TextureSource? normalTexture,
+}) => PhysicallyBasedMaterial(
+  definition: FmatMaterial.define(
+    PhysicallyBasedMaterial.source,
+    features: {PhysicallyBasedFeature.normalMap, ...features},
+  ),
+  normalTexture: normalTexture,
+);
+
 void main() {
+  test('a material draws with the standard definition unless given one', () {
+    expect(
+      PhysicallyBasedMaterial().definition,
+      same(PhysicallyBasedMaterial.standard),
+    );
+    expect(PhysicallyBasedMaterial.standard.features, {
+      PhysicallyBasedFeature.normalMap,
+    });
+    final glossy = FmatMaterial.define(
+      PhysicallyBasedMaterial.source,
+      features: const {PhysicallyBasedFeature.clearcoat},
+    );
+    expect(PhysicallyBasedMaterial(definition: glossy).definition, glossy);
+    // The same source and features are the same definition.
+    expect(
+      FmatMaterial.define(
+        PhysicallyBasedMaterial.source,
+        features: {PhysicallyBasedFeature.clearcoat},
+      ),
+      same(glossy),
+    );
+  });
+
+  test('a property throws when the definition lacks its feature', () {
+    final texture = _FakeTextureSource();
+    final material = PhysicallyBasedMaterial();
+    final setters = <String, void Function()>{
+      'specularMap': () => material.specularTexture = texture,
+      'clearcoat': () => material.clearcoat = 0.5,
+      'sheen': () => material.sheenColor = Vector4(0.1, 0.0, 0.0, 1.0),
+      'transmission': () => material.transmission = 0.5,
+      'diffuseTransmission': () => material.diffuseTransmission = 0.5,
+      'iridescence': () => material.iridescence = 0.5,
+      'anisotropy': () => material.anisotropy = 0.5,
+      'lightmap': () => material.lightmapTexture = texture,
+      'parallaxOcclusion': () => material.parallaxScale = 0.05,
+    };
+    for (final MapEntry(key: feature, value: set) in setters.entries) {
+      expect(
+        set,
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('PhysicallyBasedFeature.$feature'),
+          ),
+        ),
+        reason: feature,
+      );
+    }
+    expect(material.variantKey, 0);
+
+    // The value that leaves a feature unused needs nothing.
+    material
+      ..clearcoat = 0.0
+      ..sheenColor = Vector4(0.0, 0.0, 0.0, 1.0)
+      ..transmission = 0.0
+      ..lightmapTexture = null
+      ..parallaxScale = 0.0;
+
+    // The standard definition has a normal map, and one without it does not.
+    material.normalTexture = texture;
+    final flat = PhysicallyBasedMaterial(
+      definition: FmatMaterial.define(PhysicallyBasedMaterial.source),
+    );
+    expect(() => flat.normalTexture = texture, throwsStateError);
+    expect(
+      () => PhysicallyBasedMaterial(
+        definition: flat.definition,
+        normalTexture: texture,
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('a definition must be one of the material type and its features', () {
+    expect(
+      () => PhysicallyBasedMaterial(
+        definition: FmatMaterial.define(
+          const FmatSource<PhysicallyBasedFeature>('shaders/other.fmat'),
+        ),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => PhysicallyBasedMaterial(
+        definition: FmatMaterial.define(
+          PhysicallyBasedMaterial.source,
+          features: {'glitter' as PhysicallyBasedFeature},
+        ),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('an extension in the definition picks the shader, not its value', () {
+    final material = _material({PhysicallyBasedFeature.clearcoat});
+    expect(material.variantKey & 0x7f, isNot(0));
+    final key = material.variantKey;
+    material.clearcoat = 0.8;
+    expect(material.variantKey, key);
+    material.clearcoat = 0.0;
+    expect(material.variantKey, key);
+  });
+
+  test('assigning a definition checks the properties already set', () {
+    final glossy = FmatMaterial.define(
+      PhysicallyBasedMaterial.source,
+      features: const {PhysicallyBasedFeature.clearcoat},
+    );
+    final material = PhysicallyBasedMaterial(definition: glossy)
+      ..clearcoat = 0.5;
+    expect(
+      () => material.definition = PhysicallyBasedMaterial.standard,
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('PhysicallyBasedFeature.clearcoat'),
+        ),
+      ),
+    );
+    expect(material.definition, same(glossy));
+
+    material
+      ..clearcoat = 0.0
+      ..definition = PhysicallyBasedMaterial.standard;
+    expect(material.variantKey & 0x7f, 0);
+    expect(() => material.clearcoat = 0.5, throwsStateError);
+  });
+
+  test('serialization keeps the features no value implies', () {
+    expect(PhysicallyBasedMaterial().unusedFeatureNames, isEmpty);
+    final material = _material({
+      PhysicallyBasedFeature.clearcoat,
+      PhysicallyBasedFeature.sheen,
+    })..clearcoat = 0.5;
+    expect(material.unusedFeatureNames, 'sheen');
+    expect(material.hasPhysicalConfiguration, isTrue);
+    expect(PhysicallyBasedFeature.parseList('sheen, clearcoat,unknown'), {
+      PhysicallyBasedFeature.sheen,
+      PhysicallyBasedFeature.clearcoat,
+    });
+  });
+
   test('one material exposes core and layered physical properties', () {
-    final material = PhysicallyBasedMaterial()
-      ..baseColorFactor = Vector4(0.2, 0.3, 0.4, 1.0)
-      ..metallicFactor = 0.25
-      ..roughnessFactor = 0.6
-      ..clearcoat = 0.8
-      ..clearcoatRoughness = 0.15
-      ..sheenColor = Vector4(0.1, 0.2, 0.3, 1.0)
-      ..anisotropy = 0.5
-      ..iridescence = 0.4;
+    final material =
+        _material({
+            PhysicallyBasedFeature.clearcoat,
+            PhysicallyBasedFeature.sheen,
+            PhysicallyBasedFeature.anisotropy,
+            PhysicallyBasedFeature.iridescence,
+          })
+          ..baseColorFactor = Vector4(0.2, 0.3, 0.4, 1.0)
+          ..metallicFactor = 0.25
+          ..roughnessFactor = 0.6
+          ..clearcoat = 0.8
+          ..clearcoatRoughness = 0.15
+          ..sheenColor = Vector4(0.1, 0.2, 0.3, 1.0)
+          ..anisotropy = 0.5
+          ..iridescence = 0.4;
 
     expect(material.baseColorFactor, Vector4(0.2, 0.3, 0.4, 1.0));
     expect(material.metallicFactor, 0.25);
@@ -66,9 +229,9 @@ void main() {
   });
 
   test('only the 0 and nonzero edge of parallaxScale switches variants', () {
-    final material = PhysicallyBasedMaterial(
-      normalTexture: _FakeTextureSource(),
-    );
+    final material = _material({
+      PhysicallyBasedFeature.parallaxOcclusion,
+    }, normalTexture: _FakeTextureSource());
     final bit = PhysicallyBasedMaterial.parallaxVariantBit;
     expect(material.variantKey & bit, 0);
     material.parallaxScale = 0.05;
@@ -79,7 +242,8 @@ void main() {
     expect(material.variantKey & bit, 0);
 
     // The height rides the normal texture, so without one there is none.
-    final flat = PhysicallyBasedMaterial()..parallaxScale = 0.05;
+    final flat = _material({PhysicallyBasedFeature.parallaxOcclusion})
+      ..parallaxScale = 0.05;
     expect(flat.variantKey & bit, 0);
 
     // Parallax picks its own entries without the physical path.
@@ -90,9 +254,9 @@ void main() {
 
   test('a silhouette takes over the alpha mask once parallax draws', () {
     addTearDown(resetParallaxShaderLibraryForTesting);
-    final material = PhysicallyBasedMaterial(
-      normalTexture: _FakeTextureSource(),
-    )..alphaMode = AlphaMode.mask;
+    final material = _material({
+      PhysicallyBasedFeature.parallaxOcclusion,
+    }, normalTexture: _FakeTextureSource())..alphaMode = AlphaMode.mask;
     expect(material.depthAlphaMasked, isTrue);
     material
       ..parallaxScale = 0.05
@@ -120,7 +284,8 @@ void main() {
 
   test('transmission updates opacity and cached render requirements', () {
     final revision = material_internal.materialSceneInputsRevision;
-    final material = PhysicallyBasedMaterial()..transmission = 0.75;
+    final material = _material({PhysicallyBasedFeature.transmission})
+      ..transmission = 0.75;
 
     expect(material.isOpaque(), isFalse);
     expect(material.sceneInputs, hasLength(2));
@@ -139,7 +304,7 @@ void main() {
   });
 
   test('smooth transmission declares only the sharp scene color', () {
-    final material = PhysicallyBasedMaterial()
+    final material = _material({PhysicallyBasedFeature.transmission})
       ..transmission = 1
       ..roughnessFactor = 0.0;
     expect(material.sceneInputs, {RenderInput.opaqueSceneColor});
@@ -158,7 +323,7 @@ void main() {
   });
 
   test('transmission reports a conservative scene-color sample footprint', () {
-    final material = PhysicallyBasedMaterial()
+    final material = _material({PhysicallyBasedFeature.transmission})
       ..transmission = 1
       ..thickness = 0.7
       ..roughnessFactor = 0.08
@@ -185,7 +350,7 @@ void main() {
       scale: Vector2(2.0, 3.0),
       rotation: 0.75,
     );
-    final material = PhysicallyBasedMaterial()
+    final material = _material({PhysicallyBasedFeature.lightmap})
       ..lightmapTexture = texture
       ..lightmapTextureTransform = transform
       ..lightmapTextureTexCoord = 0
@@ -203,7 +368,7 @@ void main() {
   });
 
   test('binding a lightmap flips the variant key without going physical', () {
-    final material = PhysicallyBasedMaterial();
+    final material = _material({PhysicallyBasedFeature.lightmap});
     final bit = PhysicallyBasedMaterial.lightmapVariantBit;
 
     expect(material.variantKey & bit, 0);
@@ -262,12 +427,11 @@ void main() {
     expect(material.hasPhysicalConfiguration, isTrue);
 
     // A specular texture is what needs the physical variant.
-    material.specularTexture = _FakeTextureSource();
-    expect(material.variantKey & 0x7f, isNot(0));
-    material.specularTexture = null;
-    expect(material.variantKey & 0x7f, 0);
-    material.specularColorTexture = _FakeTextureSource();
-    expect(material.variantKey & 0x7f, isNot(0));
+    final textured = _material({PhysicallyBasedFeature.specularMap});
+    expect(textured.variantKey & 0x7f, isNot(0));
+    textured
+      ..specularTexture = _FakeTextureSource()
+      ..specularColorTexture = _FakeTextureSource();
   });
 
   test('the folded dielectric F0 matches the physical formula', () {

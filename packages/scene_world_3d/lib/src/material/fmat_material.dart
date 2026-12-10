@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
 import 'dart:typed_data';
+import 'package:meta/meta.dart' show RecordUse;
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart' show Geometry;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -45,6 +47,31 @@ import 'package:scene_world_3d/src/material/material_blending.dart';
 /// comes from the material's metadata.
 /// {@category Materials}
 class FmatMaterial extends Material implements HotReloadableFmat {
+  /// Defines the selection of [source]'s [features] that materials draw with.
+  ///
+  /// This call is the declaration the build reads to compile the shaders an
+  /// app uses, so write [features] as a `const` set of the material type's
+  /// feature constants and keep the result in a top-level or static `final`.
+  /// A set built at run time still works, drawing with shaders general
+  /// enough for any selection.
+  ///
+  /// ```dart
+  /// final carBody = FmatMaterial.define(
+  ///   PhysicallyBasedMaterial.source,
+  ///   features: const {PhysicallyBasedFeature.clearcoat},
+  /// );
+  /// final body = PhysicallyBasedMaterial(definition: carBody)..clearcoat = 0.3;
+  /// ```
+  // TODO(shader-variants-link-hook): read these calls in a link hook and
+  // build the shaders each definition needs.
+  // TODO(fmat-features): let a .fmat declare features, and construct a
+  // material from a definition of them.
+  @RecordUse()
+  static FmatDefinition<F> define<F extends FmatFeature>(
+    FmatSource<F> source, {
+    Set<F> features = const {},
+  }) => FmatDefinition<F>.unrecorded(source, features);
+
   @override
   bool get participatesInDebugViews => true;
 

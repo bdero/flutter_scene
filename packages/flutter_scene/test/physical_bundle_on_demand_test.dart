@@ -34,6 +34,11 @@ class _StubGeometry extends Geometry {
 const String _webFetch =
     'The web fetches generated assets over HTTP, bypassing the test asset bundle, and a widget test never completes the request.';
 
+final _clearcoat = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {PhysicallyBasedFeature.clearcoat},
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -61,8 +66,16 @@ void main() {
     expect(material.awaitsDeferredResources, isFalse);
   });
 
-  test('an extension asks for the bundle as soon as it is set', () async {
-    final material = PhysicallyBasedMaterial()..clearcoat = 0.8;
+  test('a definition with an extension asks for the bundle, whether made '
+      'with it or given it', () async {
+    final plain = PhysicallyBasedMaterial();
+    expect(physicalMaterialResourcesPending, isFalse);
+    plain.definition = _clearcoat;
+    expect(physicalMaterialResourcesPending, isTrue);
+    // ignore: invalid_use_of_internal_member
+    expect(plain.awaitsDeferredResources, isTrue);
+
+    final material = PhysicallyBasedMaterial(definition: _clearcoat);
     expect(physicalMaterialResourcesPending, isTrue);
     // ignore: invalid_use_of_internal_member
     expect(material.awaitsDeferredResources, isTrue);
@@ -111,7 +124,7 @@ void main() {
     // Materials keep asking every frame; none of that reloads or re-reports.
     requestPhysicalMaterialResources();
     expect(physicalMaterialResourcesPending, isFalse);
-    PhysicallyBasedMaterial().clearcoat = 1.0;
+    PhysicallyBasedMaterial(definition: _clearcoat).clearcoat = 1.0;
     expect(physicalMaterialResourcesPending, isFalse);
     await pumpEventQueue();
     expect(reported, hasLength(1));

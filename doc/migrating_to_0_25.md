@@ -135,6 +135,48 @@ The classes in `package:flutter_scene/gpu.dart` are the engine's own on every pl
 
 The engine's build switches under `hooks: user_defines:` move from `flutter_scene:` to `scene_world_3d:`, the package whose hook compiles the shaders. A build that still sets one under the old name fails and says so.
 
+## Material features are declared
+
+A `PhysicallyBasedMaterial` now draws with the shaders of its definition, a list of the features it can use, and its properties only hold values. In 0.24 setting `clearcoat` on a material swapped its shader on the spot, which could stall a frame in the middle of play. In 0.25 the same line throws unless the material's definition lists the feature.
+
+```dart
+// 0.24
+final body = PhysicallyBasedMaterial()..clearcoat = 0.3;
+
+// 0.25
+final carBody = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.clearcoat,
+  },
+);
+final body = PhysicallyBasedMaterial(definition: carBody)..clearcoat = 0.3;
+```
+
+Keep each definition in a top-level or static `final` and write its features as a `const` set. Any number of materials can share one.
+
+| Property | Feature |
+| --- | --- |
+| `normalTexture` | `normalMap` |
+| `specularTexture`, `specularColorTexture` | `specularMap` |
+| `clearcoat` | `clearcoat` |
+| `sheenColor` | `sheen` |
+| `transmission` | `transmission` |
+| `diffuseTransmission` | `diffuseTransmission` |
+| `iridescence` | `iridescence` |
+| `anisotropy` | `anisotropy` |
+| `lightmapTexture` | `lightmap` |
+| `parallaxScale` | `parallaxOcclusion` |
+
+- A material made without a definition uses `PhysicallyBasedMaterial.standard`, which has `normalMap`. If you only set base color, metallic, roughness, emissive, occlusion and a normal map, you change nothing.
+- The other properties of a feature (`clearcoatRoughness`, `sheenRoughness`, `thickness` and the rest) need nothing. Neither do `ior`, `specular` and `specularColor`.
+- Setting a property back to its unused value (`clearcoat = 0`, a null texture) never throws.
+- Materials from `loadScene`, a `.glb` or a `.fscene` get a definition from what the file uses. To set a feature the file did not use, assign `material.definition` first.
+- `material.definition = other` moves a material to another definition. It throws if a property that is set needs a feature the new one lacks.
+
+`PreprocessedMaterial` is now `FmatMaterial`. The old name still works and is deprecated.
+
 ## Companion packages
 
 Upgrade these packages along with flutter_scene 0.25.

@@ -22,6 +22,8 @@ import 'package:vector_math/vector_math.dart';
 ///
 /// Wraps the `UnlitFragment` shader from the base shader library.
 /// {@category Materials}
+// TODO(material-definitions): give this type a source, a standard definition
+// and a definition argument, as PhysicallyBasedMaterial has.
 class UnlitMaterial extends Material {
   @override
   bool get participatesInDebugViews => true;

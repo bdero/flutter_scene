@@ -1179,7 +1179,12 @@ class ResourceRealizer {
   };
 
   PhysicallyBasedMaterial _pbr(Map<String, PropertyValue> p) {
-    final m = PhysicallyBasedMaterial();
+    final m = PhysicallyBasedMaterial()
+      ..ensureFeatures([
+        ..._pbrFeatures(p),
+        if (readDouble(p, 'parallaxScale', 0.0) > 0.0)
+          PhysicallyBasedFeature.parallaxOcclusion,
+      ]);
     final base = readColor(p, 'baseColor');
     if (base != null) m.baseColorFactor = base;
     final emissive = readColor(p, 'emissive');
@@ -1250,10 +1255,15 @@ class ResourceRealizer {
     return m;
   }
 
+  // The definition features a material resource lists.
+  Set<PhysicallyBasedFeature> _pbrFeatures(Map<String, PropertyValue> p) =>
+      PhysicallyBasedFeature.parseList(readString(p, 'features', ''));
+
   PhysicalMaterialDescriptor _physicalDescriptor(MaterialResource resource) {
     final p = resource.properties;
     return PhysicalMaterialDescriptor(
       name: resource.name,
+      features: _pbrFeatures(p),
       baseColorTexture: _physicalTexture(p, 'baseColorTexture'),
       baseColor: readColor(p, 'baseColor'),
       metallicRoughnessTexture: _physicalTexture(p, 'metallicRoughnessTexture'),

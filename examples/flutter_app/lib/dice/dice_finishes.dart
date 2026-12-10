@@ -287,6 +287,37 @@ class DieTextures {
   }
 }
 
+// The definitions of the finishes that use more than the standard features.
+final _glassDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.transmission,
+  },
+);
+final _opalDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.transmission,
+    PhysicallyBasedFeature.iridescence,
+  },
+);
+final _woodDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.clearcoat,
+  },
+);
+final _steelDefinition = FmatMaterial.define(
+  PhysicallyBasedMaterial.source,
+  features: const {
+    PhysicallyBasedFeature.normalMap,
+    PhysicallyBasedFeature.anisotropy,
+  },
+);
+
 /// Builds the material for die [index] in [finish]. Glass finishes refract
 /// the scene behind them when [refractive]; without a backdrop in the scene
 /// there is nothing to refract, so they fall back to plain alpha blending
@@ -299,7 +330,17 @@ PhysicallyBasedMaterial buildDieMaterial(
   double thickness = 0.7,
 }) {
   final color = dieColors[index % dieColors.length];
-  final material = PhysicallyBasedMaterial()..metallicFactor = 0.0;
+  final material = PhysicallyBasedMaterial(
+    definition: switch (finish) {
+      DiceFinish.glass ||
+      DiceFinish.frosted ||
+      DiceFinish.clock => _glassDefinition,
+      DiceFinish.iridescent => _opalDefinition,
+      DiceFinish.wood => _woodDefinition,
+      DiceFinish.steel => _steelDefinition,
+      _ => null,
+    },
+  )..metallicFactor = 0.0;
   switch (finish) {
     case DiceFinish.classic:
       material
