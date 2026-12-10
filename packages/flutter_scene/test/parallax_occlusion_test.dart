@@ -22,6 +22,8 @@ import 'package:scene_world_3d/src/texture/build_textures.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'support/engine_manifest.dart';
+
 // The parallax occlusion identifiers, as opposed to the box-projected
 // reflection ones (ParallaxCorrectReflection and the parallax box).
 final RegExp _occlusionIdentifier = RegExp(
@@ -31,9 +33,7 @@ final RegExp _occlusionIdentifier = RegExp(
 );
 
 Map<String, Object?> _parallaxManifest() =>
-    (jsonDecode(File('shaders/parallax.shaderbundle.json').readAsStringSync())
-            as Map)
-        .cast<String, Object?>();
+    engineManifest('parallax').cast<String, Object?>();
 
 // The lines of [source] outside every `#ifdef` (or `#if defined`) block on a
 // FLUTTER_SCENE_PARALLAX_* define, keeping the `#else` side of such a block.
@@ -149,10 +149,7 @@ void main() {
   test('the parallax bundle twins the standard entries and the silhouette '
       'depth shaders', () {
     final manifest = _parallaxManifest();
-    final base =
-        (jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-                as Map)
-            .cast<String, Object?>();
+    final base = engineManifest('base').cast<String, Object?>();
     final lit = manifest.keys.where((k) => !isParallaxSilhouetteEntry(k));
     final silhouette = manifest.keys.where(isParallaxSilhouetteEntry);
     expect(lit, hasLength(8));
@@ -167,12 +164,13 @@ void main() {
     for (final name in lit) {
       final twin = name.replaceFirst('Parallax', '');
       expect(base.keys, contains(twin), reason: name);
-      final wrapper = File(
-        (manifest[name]! as Map)['file'] as String,
-      ).readAsStringSync();
-      final twinFile = ((base[twin]! as Map)['file'] as String).split('/').last;
-      expect(wrapper, contains('#define FLUTTER_SCENE_PARALLAX_OCCLUSION\n'));
-      expect(wrapper, contains('#include <$twinFile>'), reason: name);
+      final entry = manifest[name]! as Map;
+      final twinEntry = base[twin]! as Map;
+      expect(entry['file'], twinEntry['file'], reason: name);
+      expect(entry['defines'], [
+        'FLUTTER_SCENE_PARALLAX_OCCLUSION',
+        ...twinEntry['defines'] as List,
+      ], reason: name);
     }
     for (final name in silhouette) {
       final wrapper = File(
@@ -221,10 +219,7 @@ void main() {
       final impellerc = await findImpellerC();
       final temp = Directory.systemTemp.createTempSync('parallax_entries');
       addTearDown(() => temp.deleteSync(recursive: true));
-      final base =
-          (jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-                  as Map)
-              .cast<String, Object?>();
+      final base = engineManifest('base').cast<String, Object?>();
       Future<int> samplers(String file, String backend, String name) async {
         final reflection = File.fromUri(temp.uri.resolve('$name.json'));
         final result = await Process.run(impellerc.toFilePath(), [
@@ -248,7 +243,7 @@ void main() {
       }
 
       for (final MapEntry(:key, :value) in _parallaxManifest().entries) {
-        final file = (value! as Map)['file'] as String;
+        final file = engineEntryFile(key, value! as Map, temp);
         for (final backend in ['--opengl-es', '--metal-desktop', '--vulkan']) {
           final count = await samplers(file, backend, key);
           expect(count, lessThanOrEqualTo(15), reason: '$key $backend');
@@ -258,7 +253,7 @@ void main() {
           // The height rides the normal texture, so the lit twins declare
           // exactly the samplers their base entries do.
           final twin = key.replaceFirst('Parallax', '');
-          final twinFile = (base[twin]! as Map)['file'] as String;
+          final twinFile = engineEntryFile(twin, base[twin]! as Map, temp);
           expect(
             count,
             await samplers(twinFile, backend, twin),

@@ -1,7 +1,6 @@
 @TestOn('vm')
 library;
 
-import 'dart:convert';
 import 'dart:io';
 
 // ignore: implementation_imports
@@ -18,9 +17,9 @@ import 'package:scene_world_3d/src/material/parallax_shaders.dart'
     show isParallaxEntryName;
 import 'package:flutter_test/flutter_test.dart';
 
-Map<String, dynamic> _manifest(String bundle) =>
-    jsonDecode(File('shaders/$bundle.shaderbundle.json').readAsStringSync())
-        as Map<String, dynamic>;
+import '../support/engine_manifest.dart';
+
+Map<String, dynamic> _manifest(String bundle) => engineManifest(bundle);
 
 void main() {
   test('text and 2D entries live in the canvas bundle only', () {

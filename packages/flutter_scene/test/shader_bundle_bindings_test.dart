@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_manifest.dart';
+
 /// Resource index impellerc reports for a sampler the SPIR-V optimizer pruned.
 ///
 /// A shader that declares a sampler and then stops reading it keeps the
@@ -46,12 +48,9 @@ Future<Map<String, Object?>> _reflect(
 
 void main() {
   test('every bundled shader keeps all of its declared samplers', () async {
+    // With the standard lit entries the build writes itself.
     final manifest = <String, dynamic>{
-      for (final bundle in ['base', 'canvas'])
-        ...jsonDecode(
-              File('shaders/$bundle.shaderbundle.json').readAsStringSync(),
-            )
-            as Map<String, dynamic>,
+      for (final bundle in ['base', 'canvas']) ...engineManifest(bundle),
     };
     final impellerc = await findImpellerC();
     final temp = Directory.systemTemp.createTempSync('bundle_bindings');
@@ -63,7 +62,7 @@ void main() {
           impellerc,
           temp,
           entry.key,
-          spec['file'] as String,
+          engineEntryFile(entry.key, spec, temp),
           spec['type'] == 'vertex' ? 'vert' : 'frag',
         );
         final samplers =

@@ -70,6 +70,7 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'generated_tree.dart';
 import 'lighting_features.dart';
 import 'material_features.dart';
+import 'standard_entries.dart';
 import 'wgsl_sidecar.dart' show bundleComputeUnreflected, wgslSidecarPathFor;
 
 /// The package flutter_scene's engine assets are recorded as belonging to.
@@ -313,6 +314,8 @@ Future<void> _buildEngineShaderBundle({
       '${sourceFingerprint(file, strict: options.strictHashing)}',
     );
   }
+  // The entries the build writes from the feature registry are inputs too.
+  stampBuffer.write(' generated=${jsonEncode(standardManifestEntries(id))}');
   final stamp = stampBuffer.toString();
 
   final tree = GeneratedAssetTree.open(
@@ -377,8 +380,11 @@ Future<void> _buildEngineShaderBundle({
   // The compiler resolves a manifest entry's `file` against its working
   // directory, which it only reads: flutter_scene's own root, or the directory
   // of the debug-view wrappers.
-  var manifest = (jsonDecode(manifestFile.readAsStringSync()) as Map)
-      .cast<String, Object?>();
+  var manifest = withStandardEntries(
+    (jsonDecode(manifestFile.readAsStringSync()) as Map)
+        .cast<String, Object?>(),
+    id,
+  );
   if (keepEntry != null) {
     manifest = {
       for (final MapEntry(:key, :value) in manifest.entries)
@@ -386,7 +392,14 @@ Future<void> _buildEngineShaderBundle({
     };
   }
   var entryRoot = sourceRoot;
-  if (debugViews || lightingOff.isNotEmpty || markers.isNotEmpty) {
+  // An entry with defines of its own needs a wrapper to carry them.
+  final hasDefines = manifest.values.any(
+    (entry) => entry is Map && entry[manifestDefinesKey] != null,
+  );
+  if (debugViews ||
+      lightingOff.isNotEmpty ||
+      markers.isNotEmpty ||
+      hasDefines) {
     entryRoot = hookIntermediateDirectory(buildInput, 'engine_entries_$id');
     manifest = wrapEngineManifest(
       manifest,
@@ -446,6 +459,10 @@ bool _computeUnreflected(Uri bundle) {
 /// include path, since the compiler takes no defines per bundle. A wrapper
 /// keeps a different name from its original, or the include would find the
 /// wrapper itself.
+///
+/// An entry may list defines of its own under [manifestDefinesKey], which
+/// its wrappers define ahead of the include. Several entries then share one
+/// original, so their wrappers are named after the entry.
 Map<String, Object?> wrapEngineManifest(
   Map<String, Object?> manifest,
   Uri directory,
@@ -461,15 +478,20 @@ Map<String, Object?> wrapEngineManifest(
   ].join();
   final wrapped = <String, Object?>{};
   for (final MapEntry(:key, :value) in manifest.entries) {
-    final entry = (value as Map).cast<String, Object?>();
+    final entry = {...(value as Map).cast<String, Object?>()};
     final original = (entry['file'] as String).split('/').last;
     final dot = original.lastIndexOf('.');
+    final own = entry.remove(manifestDefinesKey);
+    final ownDefines = [
+      if (own is List)
+        for (final define in own) '#define $define\n',
+    ].join();
+    final stem = own == null ? original.substring(0, dot) : key;
     String wrap(String suffix, String defines) {
-      final name =
-          '${original.substring(0, dot)}$suffix${original.substring(dot)}';
+      final name = '$stem$suffix${original.substring(dot)}';
       File.fromUri(
         directory.resolve(name),
-      ).writeAsStringSync('$prefix$defines#include <$original>\n');
+      ).writeAsStringSync('$prefix$ownDefines$defines#include <$original>\n');
       return name;
     }
 

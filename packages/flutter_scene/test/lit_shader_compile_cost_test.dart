@@ -31,6 +31,8 @@ import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/engine_manifest.dart';
+
 const _litEntries = [
   'StandardFragment',
   'StandardNoShadowFragment',
@@ -143,9 +145,7 @@ void main()
     // Each entry's generated OpenGL ES source, compiled once for the group.
     Future<Map<String, String>>? compiled;
     Future<Map<String, String>> compile() async {
-      final manifest =
-          jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())
-              as Map<String, dynamic>;
+      final manifest = engineManifest('base');
       final impellerc = await findImpellerC();
       final temp = Directory.systemTemp.createTempSync('lit_compile_cost');
       try {
@@ -153,9 +153,7 @@ void main()
           for (final name in _litEntries)
             name: {
               'type': 'fragment',
-              'file': File(
-                (manifest[name] as Map<String, dynamic>)['file'] as String,
-              ).absolute.path,
+              'file': engineEntryFile(name, manifest[name] as Map, temp),
             },
         };
         final output = File.fromUri(temp.uri.resolve('lit.shaderbundle'));
