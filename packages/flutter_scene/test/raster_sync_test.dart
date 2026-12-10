@@ -1,6 +1,7 @@
 // ignore_for_file: implementation_imports
 import 'dart:async';
 
+import 'package:scene_core/src/base/foundation.dart' as base;
 import 'package:scene_core/src/gpu/raster_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -68,5 +69,19 @@ void main() {
     // The rendezvous submits an empty command buffer, which throws with no
     // context. A caller still has to make progress rather than hang.
     await awaitRasterThread(timeout: timeout);
+  });
+
+  test('awaitGpuReady completes without a GPU context', () async {
+    // Nothing can hang a draw without a context, so there is nothing to wait
+    // for.
+    await awaitGpuReady();
+  });
+
+  test('awaitGpuReady gates nothing off Android', () async {
+    final resolver = base.hostPlatformResolver;
+    addTearDown(() => base.hostPlatformResolver = resolver);
+    base.hostPlatformResolver = () => base.HostPlatform.macOS;
+    expect(gpuReadyForWorkOutsideFrame, isTrue);
+    await awaitGpuReady();
   });
 }

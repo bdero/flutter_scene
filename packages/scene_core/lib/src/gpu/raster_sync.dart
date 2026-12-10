@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
@@ -64,6 +65,68 @@ Future<void> awaitRasterThread({
   return completer.future;
 }
 
+/// Whether [awaitGpuReady] has completed on Android, so the raster thread has
+/// held a GL context at least once.
+bool _gpuSeenReady = false;
+
+bool get _gatesGpuWork => !kIsWeb && hostPlatform == HostPlatform.android;
+
+/// Waits until GPU work recorded outside a frame can run.
+///
+/// Before Flutter 3.53, a draw that builds a pipeline on Android's OpenGL ES
+/// backend blocks the UI thread until the raster thread has built it, which
+/// the raster thread cannot do while it has no GL context: before the app has
+/// a surface, or while the screen is off. Nothing wakes either thread again
+/// (flutter/flutter#193890). That backend holds an empty command buffer's
+/// completion until the raster thread can issue GL calls, so on Android this
+/// waits for one with no timeout, however long the app goes without a
+/// surface. Elsewhere it completes at once.
+///
+/// It cannot help a device whose engine drops the context after every frame,
+/// where any new pipeline hangs.
+// TODO(gles-surfaceless-draw): Remove once the minimum Flutter includes
+// flutter/flutter#194882 (3.53), which records draws without blocking on the
+// raster thread.
+Future<void> awaitGpuReady() {
+  if (!_gatesGpuWork) {
+    return Future<void>.value();
+  }
+  final completer = Completer<void>();
+  Timer? notice;
+  void done() {
+    notice?.cancel();
+    _gpuSeenReady = true;
+    if (!completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  try {
+    gpu.gpuContext.createCommandBuffer().submit(
+      completionCallback: (_) => done(),
+    );
+  } catch (_) {
+    // No context to wait for.
+    done();
+  }
+  if (!completer.isCompleted) {
+    notice = Zone.root.createTimer(
+      const Duration(seconds: 5),
+      () => debugPrint(
+        'flutter_scene: waiting for the GPU, which is unavailable until the '
+        'app has a surface.',
+      ),
+    );
+  }
+  return completer.future;
+}
+
+/// Whether GPU work recorded outside a frame can run now without first
+/// awaiting [awaitGpuReady]. Always true outside Android.
+bool get gpuReadyForWorkOutsideFrame =>
+    !_gatesGpuWork ||
+    (_gpuSeenReady && isSceneHostInstalled && sceneHost.framesEnabled);
+
 /// Paces a producer against presented frames.
 ///
 /// One pacer per producer (one radiance fill), because the degradation below
@@ -95,6 +158,7 @@ class FramePacer {
     Duration timeout = const Duration(seconds: 2),
   }) async {
     if (_framesStalled || !isSceneHostInstalled || !sceneHost.framesEnabled) {
+      await awaitGpuReady();
       return awaitRasterThread(timeout: timeout);
     }
     var timedOut = false;

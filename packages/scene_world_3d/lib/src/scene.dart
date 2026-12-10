@@ -780,6 +780,9 @@ base class Scene implements SceneGraph {
             // pays for them.
           ]),
         )
+        // The probe and environment builds draw outside a frame, which must
+        // wait until the GPU can take them.
+        .then((_) => awaitGpuReady())
         // Needs the shader library, so it runs after the load and before
         // rendering unblocks (environment radiance builds consult it).
         .then((_) => probePlatformMipSampling())
@@ -2752,6 +2755,7 @@ base class Scene implements SceneGraph {
     // (`flutter::gpu::RenderPass::GetOrCreatePipeline`), so a raster thread
     // parked in `eglSwapBuffers` would freeze Dart for the whole swap. Await
     // it first so the compiles find it idle.
+    await awaitGpuReady();
     await awaitRasterThread();
     if (_disposed) return;
     // Encode real frames into a scratch surface that is never presented, so
