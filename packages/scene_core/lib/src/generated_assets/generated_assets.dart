@@ -150,7 +150,10 @@ enum GeneratedAssetFamily {
   shaderBundle('shaderbundle'),
 
   /// A bundle's WGSL sidecar, for the WebGPU web backend.
-  wgsl('wgsl');
+  wgsl('wgsl'),
+
+  /// The index of the shader variants a link hook built for one app.
+  shaderVariants('shadervariants');
 
   const GeneratedAssetFamily(this.prefix);
 

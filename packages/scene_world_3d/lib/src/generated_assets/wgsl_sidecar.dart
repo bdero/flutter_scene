@@ -59,7 +59,7 @@ bool bundleComputeUnreflected(Uint8List bundle) {
 }
 
 /// Whether [input]'s package asked for WGSL sidecars.
-bool webGpuShadersRequested(BuildInput input) =>
+bool webGpuShadersRequested(HookInput input) =>
     input.userDefines[kWebGpuUserDefine] == true ||
     Platform.environment.containsKey(kWebGpuEnv);
 
@@ -296,7 +296,7 @@ final class TintProcessTranslator implements WgslBatchTranslator {
 
   /// Resolves the binary for [input] (override or pinned download) and reads
   /// its revision.
-  static Future<TintProcessTranslator> resolve(BuildInput input) async {
+  static Future<TintProcessTranslator> resolve(HookInput input) async {
     final binary = await resolveTintBinary(input);
     final version = await Process.run(binary, ['--version']);
     if (version.exitCode != 0) {

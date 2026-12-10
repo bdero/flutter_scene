@@ -13,6 +13,7 @@ import 'package:scene_world_3d/src/material/physical_material_variant.dart';
 import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/vertex_attributes.dart';
 import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 
 /// How a [ShadowCatcherMaterial] evaluates its shadow term each frame.
 /// {@category Materials}
@@ -91,7 +92,7 @@ class ShadowCatcherMaterial extends Material {
 
   /// The source every [ShadowCatcherMaterial] definition is made from.
   static const source = FmatSource<ShadowCatcherFeature>(
-    'packages/scene_world_3d/assets/materials/shadow_catcher.fmat',
+    shadowCatcherSourcePath,
   );
 
   /// The definition a material draws with when given none.

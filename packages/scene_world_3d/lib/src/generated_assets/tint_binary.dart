@@ -67,7 +67,7 @@ String? tintHostKey([Abi? abi]) => switch (abi ?? Abi.current()) {
 };
 
 /// Resolves the binary path for [input], downloading it if needed.
-Future<String> resolveTintBinary(BuildInput input) async {
+Future<String> resolveTintBinary(HookInput input) async {
   final define = input.userDefines[kTintUserDefine];
   final override = define is String ? define : Platform.environment[kTintEnv];
   if (override != null && override.isNotEmpty) {

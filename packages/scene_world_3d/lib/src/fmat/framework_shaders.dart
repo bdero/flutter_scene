@@ -14,7 +14,7 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 /// sibling `shaders/`. An isolate with no package resolver (a hook that
 /// `flutter test` calls in process) reads the package config nearest
 /// [buildInput]'s package root instead.
-Future<Uri> engineShaderIncludeDirectory(BuildInput buildInput) async {
+Future<Uri> engineShaderIncludeDirectory(HookInput buildInput) async {
   final root = await _resolvedRoot() ?? _configuredRoot(buildInput.packageRoot);
   if (root == null) {
     throw Exception(

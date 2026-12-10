@@ -167,7 +167,7 @@ Future<void> buildTargetShaderBundle({
   // Compiled beside the shipped name, never trimmed in place, so a failed
   // compile leaves the last good bundle and the trim never reads its own output.
   final compiled = Uri.file('${output.path}.untrimmed');
-  await _compileShaderBundle(
+  await compileShaderBundleManifest(
     buildInput: buildInput,
     buildOutput: buildOutput,
     manifest: manifest,
@@ -281,7 +281,7 @@ Future<void> buildTargetShaderBundle({
 /// would rewrite one another's inputs (on Windows, failing outright while the
 /// other build's compiler has the file mapped). The invoker serializes runs
 /// that share an output directory.
-Uri hookIntermediateDirectory(BuildInput buildInput, String name) {
+Uri hookIntermediateDirectory(HookInput buildInput, String name) {
   final directory = Directory.fromUri(
     buildInput.outputDirectory.resolve('$name/'),
   )..createSync(recursive: true);
@@ -289,7 +289,7 @@ Uri hookIntermediateDirectory(BuildInput buildInput, String name) {
 }
 
 /// Where [buildTargetShaderBundle] writes the trimmed [bundleName] bundle.
-Uri shaderBundleIntermediate(BuildInput buildInput, String bundleName) =>
+Uri shaderBundleIntermediate(HookInput buildInput, String bundleName) =>
     hookIntermediateDirectory(
       buildInput,
       'shaderbundles',
@@ -300,9 +300,9 @@ Uri shaderBundleIntermediate(BuildInput buildInput, String bundleName) =>
 ///
 /// The compile flutter_gpu_shaders' `buildShaderBundleJson` does, which can
 /// only write under the package root.
-Future<void> _compileShaderBundle({
-  required BuildInput buildInput,
-  required BuildOutputBuilder buildOutput,
+Future<void> compileShaderBundleManifest({
+  required HookInput buildInput,
+  required HookOutputBuilder buildOutput,
   required Map<String, Object?> manifest,
   required Uri entryRoot,
   required Uri manifestDirectory,
@@ -377,7 +377,7 @@ Future<bool> _impellercWritesDepfile(Uri impellerc) async {
 /// target takes the GLES-only set, the one the web, their only reader, loads.
 /// Every check for an expected sidecar goes through here, so a build that
 /// never writes one does not count it missing and recompile.
-bool wgslSidecarsForBuild(BuildInput buildInput) {
+bool wgslSidecarsForBuild(HookInput buildInput) {
   if (!webGpuShadersRequested(buildInput)) return false;
   final backends = shaderBundleBackendsForBuild(buildInput);
   return backends.length == 1 &&
@@ -405,7 +405,7 @@ bool wgslSidecarsForBuild(BuildInput buildInput) {
 /// the invoker naming the target platform (or final artifact) on data-asset-only
 /// inputs, or flutter_tools not making the redundant native data pass. Revisit
 /// if a Flutter release adds such a field.
-Set<ShaderBundleBackend> shaderBundleBackendsForBuild(BuildInput buildInput) =>
+Set<ShaderBundleBackend> shaderBundleBackendsForBuild(HookInput buildInput) =>
     buildInput.config.buildCodeAssets
     ? shaderBundleBackendsForOS(_targetOSName(buildInput) ?? _unnamedTargetOS)
     : shaderBundleBackendsForOS(null);
@@ -432,7 +432,7 @@ const String _unnamedTargetOS = 'unnamed';
 /// string is all backend selection needs. Nothing here may throw on a shape it
 /// did not expect, since not throwing on an unfamiliar config is the whole
 /// point.
-String? _targetOSName(BuildInput buildInput) {
+String? _targetOSName(HookInput buildInput) {
   final extensions = buildInput.config.json['extensions'];
   final code = extensions is Map ? extensions['code_assets'] : null;
   final os = code is Map ? code['target_os'] : null;
@@ -447,7 +447,7 @@ String? _targetOSName(BuildInput buildInput) {
 /// the engine that consumes it, so switching Flutter versions must recompile
 /// even when every shader source is untouched. [what] names the bundle. The
 /// WGSL switch is in it too, so turning `flutter_scene_webgpu` on recompiles.
-Future<String> shaderBundleStamp(BuildInput buildInput, String what) async =>
+Future<String> shaderBundleStamp(HookInput buildInput, String what) async =>
     'rev=$buildCacheRevision $what target=${shaderBundleTargetKey(buildInput)} '
     '${await engineIdentity()}'
     '${wgslSidecarsForBuild(buildInput) ? ' wgsl=$kTintReleaseTag' : ''}';
@@ -455,8 +455,22 @@ Future<String> shaderBundleStamp(BuildInput buildInput, String what) async =>
 /// Stable build-cache key for the selected shader backends. Recorded on every
 /// output that is only valid for them, and matched against
 /// `currentShaderTarget` at runtime.
-String shaderBundleTargetKey(BuildInput buildInput) =>
+String shaderBundleTargetKey(HookInput buildInput) =>
     shaderTargetKey(shaderBundleBackendsForBuild(buildInput));
+
+/// The shaders of every bundle in [bundles] as one bundle, with every backend
+/// each holds. For compiling one bundle's entries in several compiler runs.
+Uint8List mergeShaderBundles(List<Uint8List> bundles) {
+  final parsed = [for (final bytes in bundles) fb.ShaderBundle(bytes)];
+  return fb.ShaderBundleObjectBuilder(
+    formatVersion: parsed.first.formatVersion,
+    shaders: [
+      for (final bundle in parsed)
+        for (final shader in bundle.shaders ?? const <fb.Shader>[])
+          _copyShader(shader, ShaderBundleBackend.values.toSet()),
+    ],
+  ).toBytes('IPSB');
+}
 
 /// Rebuilds [bytes] with only [backends].
 Uint8List trimShaderBundle(Uint8List bytes, Set<ShaderBundleBackend> backends) {

@@ -30,6 +30,8 @@ dependencies:
   image: ^4.5.0
   # 1.17 adds RecordUse, which marks the material definitions the build reads.
   meta: ^1.17.0
+  # The type of the usage report its link hook receives. Build-time only.
+  record_use: ^1.0.0
   scene: ^0.5.0
   scene_core: 0.24.4
   # Fonts, outlines, shaping and layout for engine text.
