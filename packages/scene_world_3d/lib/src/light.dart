@@ -442,6 +442,13 @@ class DirectionalLight {
         compiledOutLightingFeatures,
       );
 
+  /// The cascade count used for both atlas planning and camera fitting.
+  @internal
+  int get effectiveShadowCascadeCount => effectiveDirectionalShadowCascadeCount(
+    shadowCascadeCount,
+    compiledOutLightingFeatures,
+  );
+
   /// Controls whether cascade tiles refresh every frame or only on demand.
   ShadowRefreshMode shadowRefreshMode;
 
@@ -560,7 +567,7 @@ class DirectionalLight {
       Size2D(aspectRatio, 1.0),
     );
     final orthographic = projection.orthographic;
-    final count = shadowCascadeCount.clamp(1, 4);
+    final count = effectiveShadowCascadeCount;
     final near = projection.near;
     final far = orthographic
         ? math.min(shadowMaxDistance, projection.far)
@@ -1436,9 +1443,28 @@ class ShadowCascade {
   final double radius;
 }
 
+/// Clamp the request before planning the atlas so that a build without
+/// cascade selection fits one tile to the full range instead of sampling
+/// only the nearest of several tiles.
+@internal
+int effectiveDirectionalShadowCascadeCount(
+  int count,
+  Set<LightingFeature> compiledOut,
+) {
+  final clamped = count.clamp(1, 4);
+  if (clamped == 1 || !compiledOut.contains(LightingFeature.shadowCascades)) {
+    return clamped;
+  }
+  debugWarnCompiledOutLightingFeatures({
+    LightingFeature.shadowCascades,
+  }, compiledOut);
+  return 1;
+}
+
 /// The filter the sun's cascades draw with for a light asking for [filter]:
 /// a filter whose sampling the lit shaders were built without (see
-/// [LightingFeature.pcssShadows] and [LightingFeature.varianceShadows]) falls
+/// [LightingFeature.pcssShadows], [LightingFeature.bilinearShadows], and
+/// [LightingFeature.varianceShadows]) falls
 /// back to [DirectionalShadowFilter.rotatedPoisson], the default.
 @internal
 DirectionalShadowFilter effectiveDirectionalShadowFilter(
@@ -1447,6 +1473,7 @@ DirectionalShadowFilter effectiveDirectionalShadowFilter(
 ) {
   final feature = switch (filter) {
     DirectionalShadowFilter.pcss => LightingFeature.pcssShadows,
+    DirectionalShadowFilter.bilinearPcf => LightingFeature.bilinearShadows,
     DirectionalShadowFilter.vsm => LightingFeature.varianceShadows,
     _ => null,
   };
