@@ -152,7 +152,12 @@ final Expando<Future<GeneratedAssetIndex>> _cache =
 /// is an empty index there and every lookup falls straight through.
 Future<GeneratedAssetIndex> loadGeneratedAssetIndex([AssetSource? bundle]) {
   final assetBundle = bundle ?? defaultAssetSource;
-  return _cache[assetBundle] ??= _load(assetBundle);
+  return _cache[assetBundle] ??= _load(assetBundle).then((index) {
+    // A bundle that cannot list its keys yet, such as before the Flutter
+    // binding exists, is asked again next time.
+    if (index == null) _cache[assetBundle] = null;
+    return index ?? GeneratedAssetIndex.empty;
+  });
 }
 
 /// Drops the cached manifests so the next lookup re-reads them.
@@ -164,12 +169,13 @@ void clearGeneratedAssetIndexCache([AssetSource? bundle]) {
   _cache[bundle ?? defaultAssetSource] = null;
 }
 
-Future<GeneratedAssetIndex> _load(AssetSource bundle) async {
+/// Null when [bundle] cannot list its keys.
+Future<GeneratedAssetIndex?> _load(AssetSource bundle) async {
   List<String> keys;
   try {
     keys = (await bundle.listKeys()) ?? const <String>[];
   } catch (_) {
-    return GeneratedAssetIndex.empty;
+    return null;
   }
   final sources = <GeneratedAssetSource>[];
   for (final key in keys.where((key) => key.endsWith(_manifestSuffix))) {
