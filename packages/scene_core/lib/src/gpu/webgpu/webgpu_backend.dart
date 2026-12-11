@@ -110,8 +110,10 @@ final class _WebGpuBackend extends GpuBackend {
       );
     }
     final context = _WebGpuContext(gpuDevice);
+    // Work on a lost device is a no-op, so frames go blank rather than throw,
+    // as on the other backends.
+    // TODO(webgpu-device-loss): recreate the device and its resources.
     gpuDevice.addLostListener((reason, message) {
-      context._presenter?.dispose();
       if (kDebugMode) {
         debugPrint(
           'flutter_scene (WebGPU): device lost '
