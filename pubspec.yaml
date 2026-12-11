@@ -45,6 +45,8 @@ hooks:
   user_defines:
     scene_world_3d:
       debug_views: true
+      # Exercise the optional scalar clearcoat shader in the GPU tests.
+      clearcoat_specialization: true
     smoke_render:
       flutter_scene_debug_views: true
     example_app:

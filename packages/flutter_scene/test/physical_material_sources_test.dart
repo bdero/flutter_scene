@@ -105,6 +105,13 @@ Future<Object?> _compileVertexReflection(
 }
 
 void main() {
+  test('the clearcoat specialization costs bundle space only on opt-in', () {
+    const path = 'assets/materials/physical_clearcoat.fmat';
+    expect(physicalMaterialSources(), isNot(contains(path)));
+    final enabled = physicalMaterialSources(clearcoatSpecialization: true);
+    expect(enabled, unorderedEquals([...physicalMaterialSources(), path]));
+  });
+
   test('materials guard their shadow sampler layout', () {
     final manifest =
         jsonDecode(File('shaders/base.shaderbundle.json').readAsStringSync())

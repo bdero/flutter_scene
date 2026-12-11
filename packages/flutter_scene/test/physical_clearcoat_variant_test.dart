@@ -226,6 +226,16 @@ void main() {
 
   test('the lean shader draws what the full one does', () async {
     await _settle();
+    // The repository opts in. A full-vs-full comparison would prove nothing.
+    final descriptor = PhysicalMaterialDescriptor(clearcoat: 1);
+    expect(
+      PhysicalMaterialVariant.fromDescriptor(descriptor).clearcoatOnly,
+      isTrue,
+    );
+    expect(
+      PhysicalMaterialVariant.useClearcoatShader(descriptor, parallax: true),
+      isFalse,
+    );
     // The coat is visible, or the comparisons below say nothing.
     expect(
       _meanDifference(

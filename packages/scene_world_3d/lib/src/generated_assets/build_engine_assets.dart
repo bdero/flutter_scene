@@ -137,6 +137,7 @@ Future<void> buildEngineAssets({
   buildOutput: buildOutput,
   options: HookOptions(
     debugViews: debugViews ?? HookOptions.of(buildInput).debugViews,
+    clearcoatSpecialization: HookOptions.of(buildInput).clearcoatSpecialization,
     compiledOutLightingFeatures: HookOptions.of(
       buildInput,
     ).compiledOutLightingFeatures,
@@ -215,6 +216,7 @@ Future<void> _build({
       // Engine-compiled like the base bundle, so its name separates engines
       // too.
       fileVariant: identity,
+      clearcoatSpecialization: options.clearcoatSpecialization,
       debugViews: debugViews,
       compiledOutLightingFeatures: lightingOff,
       compiledOutMaterialFeatures: materialOff,

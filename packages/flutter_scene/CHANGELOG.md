@@ -1,6 +1,6 @@
 ## 0.25.0
 
-* Materials with a scalar clearcoat and no other active physical extension use a smaller shader. The shader still accepts base color, metallic-roughness and normal maps.
+* Set `clearcoat_specialization: true` under `hooks.user_defines.scene_world_3d` for a smaller shader on materials with a scalar clearcoat and no other active physical extension. It saves three texture samplers per draw and adds variants to the physical bundle. The default build keeps using the full shader.
 
 * `OffAxisProjection.fromIntrinsics` builds a lens from a camera's pixel intrinsics, and `OffAxisProjection.fit` (`ProjectionFit`) covers or contains a view of another shape instead of stretching.
 * `smoothingWeight(deltaSeconds, rate:)` gives the frame-rate independent `lerp`/`slerp` weight for easing toward a target.

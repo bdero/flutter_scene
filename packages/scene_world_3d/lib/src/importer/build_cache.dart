@@ -65,6 +65,7 @@ final class HookOptions {
     this.strictHashing = false,
     this.rebuildEverything = false,
     this.debugViews = false,
+    this.clearcoatSpecialization = false,
     this.compiledOutLightingFeatures = const {},
     this.compiledOutMaterialFeatures = const {},
   });
@@ -82,6 +83,9 @@ final class HookOptions {
     debugViews:
         input.userDefines['debug_views'] == true ||
         input.userDefines['flutter_scene_debug_views'] == true,
+    clearcoatSpecialization:
+        input.userDefines['clearcoat_specialization'] == true ||
+        input.userDefines['flutter_scene_clearcoat_specialization'] == true,
     compiledOutLightingFeatures: parseCompiledOutLightingFeatures(
       input.userDefines['lighting_features'] ??
           input.userDefines['flutter_scene_lighting_features'],
@@ -104,6 +108,9 @@ final class HookOptions {
 
   /// Compile the surface debug views into the engine's shaders and materials.
   final bool debugViews;
+
+  /// Include the additional shaders for scalar clearcoat materials.
+  final bool clearcoatSpecialization;
 
   /// The lighting features compiled out of the engine's lit shaders and the
   /// materials, from `lighting_features` (the engine's own hook) or

@@ -272,6 +272,16 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
   /// Whether this variant marches parallax occlusion.
   final bool parallax;
 
+  /// A bundle without the specialization uses the full physical material.
+  /// Consult the loaded sidecar so both engine and app-built bundles work.
+  static bool useClearcoatShader(
+    PhysicalMaterialDescriptor d, {
+    required bool parallax,
+  }) =>
+      !parallax &&
+      isClearcoatOnly(d) &&
+      (_physicalAssets?.metadata.containsKey('PhysicalClearcoat') ?? false);
+
   /// Whether [d] can draw with the lean `PhysicalClearcoat` shader: a
   /// scalar clearcoat, with no other physical extension and no texture that
   /// shader has no slot for.
@@ -314,7 +324,7 @@ class PhysicalMaterialVariant extends PreprocessedMaterial {
   }) {
     final transmissive = descriptor.transmission > 0.0;
     // Only the opaque material ships the parallax entries.
-    final clearcoatOnly = !parallax && isClearcoatOnly(descriptor);
+    final clearcoatOnly = useClearcoatShader(descriptor, parallax: parallax);
     final name = transmissive
         ? 'PhysicalTransmission'
         : clearcoatOnly

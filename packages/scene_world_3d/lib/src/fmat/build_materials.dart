@@ -251,6 +251,16 @@ Future<void> buildMaterials({
   ).compiledOutLightingFeatures,
 );
 
+/// The physical bundle's source list. Each specialized material adds entries
+/// for shadows, cube radiance, lightmaps and glyphs, so opt in explicitly.
+List<String> physicalMaterialSources({bool clearcoatSpecialization = false}) =>
+    [
+      'assets/materials/physical_opaque.fmat',
+      if (clearcoatSpecialization) 'assets/materials/physical_clearcoat.fmat',
+      'assets/materials/physical_transmission.fmat',
+      'assets/materials/shadow_catcher.fmat',
+    ];
+
 /// Builds flutter_scene's bundled physical material shaders.
 ///
 /// [sourceRoot] is flutter_scene's own package root, which the `.fmat` sources
@@ -268,15 +278,13 @@ Future<void> buildBundledPhysicalMaterials({
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
   Set<MaterialFeature> compiledOutMaterialFeatures = const {},
+  bool clearcoatSpecialization = false,
 }) => _buildMaterials(
   buildInput: buildInput,
   buildOutput: buildOutput,
-  materials: const [
-    'assets/materials/physical_opaque.fmat',
-    'assets/materials/physical_clearcoat.fmat',
-    'assets/materials/physical_transmission.fmat',
-    'assets/materials/shadow_catcher.fmat',
-  ],
+  materials: physicalMaterialSources(
+    clearcoatSpecialization: clearcoatSpecialization,
+  ),
   bundleName: 'physical',
   discoveryRoot: 'assets/',
   assetMode: assetMode,
@@ -295,9 +303,11 @@ Future<void> buildBundledPhysicalMaterials({
       : const {'PhysicalOpaque'},
   // Text twins are drawn only with the canvas bundle's glyph shaders.
   textVariants: !compiledOutMaterialFeatures.contains(MaterialFeature.canvas),
-  materialDefines: const {
-    'PhysicalClearcoat': ['FLUTTER_SCENE_CLEARCOAT'],
-  },
+  materialDefines: clearcoatSpecialization
+      ? const {
+          'PhysicalClearcoat': ['FLUTTER_SCENE_CLEARCOAT'],
+        }
+      : const {},
   sourceRoot: sourceRoot,
   owner: owner,
   pruneGeneratedTree: pruneGeneratedTree,
@@ -401,7 +411,8 @@ Future<void> _buildMaterials({
   final variant =
       '${fileVariant ?? await engineIdentity()}'
       '${debugViews ? debugViewsVariantSuffix : ''}'
-      '${lightingFeaturesVariantSuffix(compiledOutLightingFeatures)}';
+      '${lightingFeaturesVariantSuffix(compiledOutLightingFeatures)}'
+      '${materialDefines.isEmpty ? '' : ' defines=${jsonEncode(materialDefines)}'}';
   final shippedBundleFile = tree == null
       ? bundleFile
       : File.fromUri(
@@ -457,7 +468,7 @@ Future<void> _buildMaterials({
       '${describeCompiledOutLightingFeatures(compiledOutLightingFeatures)} '
       'lightmaps=${(lightmapVariantMaterials.toList()..sort()).join(',')} '
       'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')} '
-      'text=$textVariants',
+      'text=$textVariants defines=${jsonEncode(materialDefines)}',
     ),
   );
   for (final materialPath in materialPaths) {
