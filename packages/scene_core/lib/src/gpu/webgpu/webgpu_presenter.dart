@@ -94,6 +94,8 @@ final class WebGpuPresenter {
       // Firefox (Gecko) clears a GPUCanvasContext's configuration on
       // OffscreenCanvas.transferToImageBitmap(). Detect that once and
       // reconfigure before subsequent frames instead of throwing each frame.
+      // TODO(webgpu-firefox-transfer): the spec keeps the configuration across
+      // a transfer; drop this once Firefox does.
       _configure();
       final texture = _context.getCurrentTexture();
       _reconfigureAfterTransfer = true;
