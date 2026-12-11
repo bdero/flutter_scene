@@ -36,6 +36,14 @@ enum LightingFeature {
   /// penumbra kernel. A light asking for PCSS draws with the default filter.
   pcssShadows('pcss_shadows', 'FLUTTER_SCENE_NO_PCSS_SHADOWS'),
 
+  /// The sun's `DirectionalShadowFilter.bilinearPcf` kernel. A light asking for
+  /// it draws with the default filter. PCSS keeps its own bilinear taps.
+  bilinearShadows('bilinear_shadows', 'FLUTTER_SCENE_NO_BILINEAR_SHADOWS'),
+
+  /// Multiple directional shadow cascades. Without them a single cascade
+  /// covers the light's whole shadow distance.
+  shadowCascades('shadow_cascades', 'FLUTTER_SCENE_NO_SHADOW_CASCADES'),
+
   /// The sun's `DirectionalShadowFilter.vsm` moment lookup. A light asking for
   /// VSM draws with the default filter.
   varianceShadows('variance_shadows', 'FLUTTER_SCENE_NO_VARIANCE_SHADOWS'),

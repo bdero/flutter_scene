@@ -67,12 +67,16 @@ void main() {
         parseCompiledOutLightingFeatures({
           'spot_shadows': false,
           'pcss_shadows': false,
+          'bilinear_shadows': false,
+          'shadow_cascades': false,
           'variance_shadows': false,
           'shadow_transmission': false,
         }),
         {
           LightingFeature.spotShadows,
           LightingFeature.pcssShadows,
+          LightingFeature.bilinearShadows,
+          LightingFeature.shadowCascades,
           LightingFeature.varianceShadows,
           LightingFeature.shadowTransmission,
         },

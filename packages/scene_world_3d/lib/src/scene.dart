@@ -240,7 +240,7 @@ ShadowAtlasLayout? planShadowAtlas(
   final light = lightComponent?.light;
   final cascaded = light != null && sunShadow == DirectionalShadowState.active;
   return ShadowAtlasLayout.plan(
-    cascadeCount: cascaded ? light.shadowCascadeCount.clamp(1, 4) : 0,
+    cascadeCount: cascaded ? light.effectiveShadowCascadeCount : 0,
     cascadeResolution: cascaded ? light.shadowMapResolution : 0,
     includeTransmissionTiles:
         cascaded &&
