@@ -301,6 +301,16 @@ final class _WebGpuBackend extends GpuBackend {
   Surface createSurface({required int width, required int height}) =>
       _WebGpuSurface(WebGpuPresenter(context.device), width, height);
 
+  @override
+  bool isPipelineReady(RenderPipeline pipeline) =>
+      (pipeline as _WebGpuRenderPipeline).isReady;
+
+  @override
+  int get pipelineBuildsInDraw => _context?._buildsInDraw ?? 0;
+
+  @override
+  int get pipelineBuildsOffFrame => _context?._buildsOffFrame ?? 0;
+
   /// False until the device is acquired, and when the build's shader bundles
   /// cannot describe compute (see [engineComputeSidecarLeftOut]).
   @override

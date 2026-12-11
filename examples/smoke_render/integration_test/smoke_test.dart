@@ -3651,6 +3651,8 @@ void main() {
       ),
     ];
     final events = <WarmUpProgress>[];
+    final inDrawBefore = gpu_shim.pipelineBuildsInDraw;
+    final offFrameBefore = gpu_shim.pipelineBuildsOffFrame;
     await scene.warmUp(
       views,
       sliceBudget: const Duration(milliseconds: 1),
@@ -3659,6 +3661,13 @@ void main() {
     );
     // ignore: avoid_print
     print('SMOKE warm_up_progress: ${events.join(' ')}');
+    final inDrawWarm = gpu_shim.pipelineBuildsInDraw;
+    // ignore: avoid_print
+    print(
+      'SMOKE warm_up_progress builds: '
+      'offFrame=${gpu_shim.pipelineBuildsOffFrame - offFrameBefore} '
+      'inDraw=${inDrawWarm - inDrawBefore}',
+    );
     expect(events, isNotEmpty);
     expect(events.last.done, isTrue);
     expect(events.last.prepared, events.last.total);
@@ -3678,6 +3687,40 @@ void main() {
         reason: 'no report came before the pipelines were ready',
       );
     }
+
+    // The frames that show the scene then find every pipeline built. Only a
+    // backend that counts builds inside a draw (WebGPU) can fail this.
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: kSmokeClear,
+          body: SizedBox.expand(
+            child: SceneView(scene, camera: views.first.camera),
+          ),
+        ),
+      ),
+    );
+    for (var frame = 0; frame < 4; frame++) {
+      await _pumpSettled(tester, scene, const Duration(milliseconds: 50));
+    }
+    // ignore: avoid_print
+    print(
+      'SMOKE warm_up_progress shown: '
+      'inDraw=${gpu_shim.pipelineBuildsInDraw - inDrawWarm}',
+    );
+    expect(
+      gpu_shim.pipelineBuildsInDraw,
+      inDrawWarm,
+      reason: 'a frame after the warm-up built a pipeline inside a draw',
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
 
     // Everything is built, so a second warm-up finds nothing to do.
     final again = <WarmUpProgress>[];
