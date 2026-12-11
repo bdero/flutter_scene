@@ -61,4 +61,20 @@ void main() {
     expect(text, isNot(contains('Not seen by the build')));
     expect(shaderPlanNotes(const {}), isEmpty);
   });
+  test('the sets of scene features an app declared are listed', () {
+    expect(
+      describeShaderPlan(plan),
+      isNot(contains('Scene feature sets the app declared')),
+    );
+    final text = describeShaderPlan({
+      ...plan,
+      'declared_scene_features': [
+        ['shadows', 'ambientOcclusion'],
+        <String>[],
+      ],
+    });
+    expect(text, contains('Scene feature sets the app declared (2)'));
+    expect(text, contains('  shadows, ambientOcclusion\n'));
+    expect(text, contains('  none\n'));
+  });
 }

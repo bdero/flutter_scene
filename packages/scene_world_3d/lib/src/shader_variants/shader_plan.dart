@@ -14,6 +14,7 @@ import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/generated_assets/material_features.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene_world_3d/src/scene_features.dart' show sceneFeatureBits;
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
 import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
@@ -157,6 +158,7 @@ final class ShaderPlan3D {
     required this.loads,
     required this.variants,
     required this.notes,
+    this.declaredSceneFeatures = const [],
   });
 
   final List<PlannedDefinition> definitions;
@@ -166,6 +168,11 @@ final class ShaderPlan3D {
 
   /// The scene shader features a draw in this app may need.
   final Set<ShaderFeature3D> sceneFeatures;
+
+  /// The sets of scene features the app declared with
+  /// `SceneFeatures.define`, which the variants are built for in place of
+  /// [sceneFeatures]. Empty when it declared none the build could read.
+  final List<List<String>> declaredSceneFeatures;
 
   final List<PlannedLoad> loads;
 
@@ -181,6 +188,8 @@ final class ShaderPlan3D {
     'entry_points': entryPoints,
     'scene_features': [for (final feature in sceneFeatures) feature.name]
       ..sort(),
+    if (declaredSceneFeatures.isNotEmpty)
+      'declared_scene_features': declaredSceneFeatures,
     'loads': [for (final load in loads) load.toJson()],
     'variants': [
       for (final variant in variants) variant.toIndexEntry().toJson(),
@@ -231,6 +240,9 @@ ShaderPlan3D planShaders3D(
   BuiltMaterialSource? Function(String path)? locateMaterial,
 }) {
   final definitions = <PlannedDefinition>[];
+  // The scene feature sets the app declared, null for one whose set is not
+  // a constant.
+  final declaredSets = <List<String>?>[];
   final loadedMaterials = <String?>[];
   final entryPoints = <String>{};
   final loads = <PlannedLoad>[];
@@ -242,6 +254,13 @@ ShaderPlan3D planShaders3D(
           source: call.stringAt(0),
           features: call.stringsNamed('features', fallback: const []),
         ),
+      );
+    } else if (call.scope == 'SceneFeatures' && call.name == 'define') {
+      final features = call.positional.isEmpty ? null : call.positional.first;
+      declaredSets.add(
+        features is List && features.every((feature) => feature is String)
+            ? features.cast<String>()
+            : null,
       );
     } else if (call.scope == null && call.name == 'loadFmatMaterial') {
       // A material loaded by its path draws with none of its features until
@@ -380,42 +399,80 @@ ShaderPlan3D planShaders3D(
       if (reachable) reachableLean |= keyed.bit;
     }
   }
-  final shadowOptions = sceneFeatures.contains(ShaderFeature3D.shadows)
-      ? const [true, false]
-      : const [false];
+  // The lighting each variant is built for: what the app declared, one set
+  // for each kind of scene it shows, or else everything it can reach.
+  final lightingSets =
+      <({int lean, int paths, bool shadows, List<bool> shadowOptions})>[];
+  void addLightingSet(int bits) {
+    final shadows = bits & ShaderFeature3D.shadows.bit != 0;
+    lightingSets.add((
+      lean: bits & lean,
+      paths: bits & paths,
+      shadows: shadows,
+      // A scene that can cast may also have nothing casting this frame.
+      shadowOptions: shadows ? const [true, false] : const [false],
+    ));
+  }
+
+  if (declaredSets.contains(null)) {
+    notes.add(
+      'A SceneFeatures.define is given a set built at run time, so the '
+      'declared sets are not used and the plan covers every feature the app '
+      'can reach. Write each set as a constant.',
+    );
+  }
+  if (declaredSets.isEmpty || declaredSets.contains(null)) {
+    addLightingSet(
+      reachableLean |
+          reachablePaths |
+          (sceneFeatures.contains(ShaderFeature3D.shadows)
+              ? ShaderFeature3D.shadows.bit
+              : 0),
+    );
+  } else {
+    for (final declared in declaredSets) {
+      addLightingSet(sceneFeatureBits(declared!));
+    }
+  }
 
   final variants = <PlannedVariant>[];
+  final entries = <String>{};
   for (final (family, material) in [
     if (standard) ('Standard', 0),
     if (lightmap) ('StandardLightmap', ShaderFeature3D.lightmap.bit),
     if (parallax) ('StandardParallax', ShaderFeature3D.parallaxOcclusion.bit),
   ]) {
-    for (final shadows in shadowOptions) {
-      final lighting = reachableLean | (shadows ? reachablePaths : 0);
-      // The generic lean variant has none of the six and the full one all of
-      // them, each with every part of shadow sampling, so either may be
-      // this variant already.
-      final everyPath = shadows ? paths : 0;
-      if (lighting == everyPath || lighting == (lean | everyPath)) continue;
-      for (final cube in const [false, true]) {
-        final bits =
-            material |
-            lighting |
-            (shadows ? ShaderFeature3D.shadows.bit : 0) |
-            (cube ? ShaderFeature3D.radianceCube.bit : 0);
-        final key = ShaderKey.lanes(bits, 0);
-        variants.add(
-          PlannedVariant.including(
-            entry: _entryName(family, bits),
-            family: family,
-            features: key,
-            defines: <String>{
-              ...standardVariantDefines(key),
-              ...compiledOutDefines,
-            }.toList(),
-            include: _standardInclude,
-          ),
-        );
+    for (final set in lightingSets) {
+      for (final shadows in set.shadowOptions) {
+        final lighting = set.lean | (shadows ? set.paths : 0);
+        // The generic lean variant has none of the six and the full one all
+        // of them, each with every part of shadow sampling, so either may
+        // be this variant already.
+        final everyPath = shadows ? paths : 0;
+        if (lighting == everyPath || lighting == (lean | everyPath)) continue;
+        for (final cube in const [false, true]) {
+          final bits =
+              material |
+              lighting |
+              (shadows ? ShaderFeature3D.shadows.bit : 0) |
+              (cube ? ShaderFeature3D.radianceCube.bit : 0);
+          final entry = _entryName(family, bits);
+          // Two declared sets can ask for the same variant.
+          if (!entries.add(entry)) continue;
+          final key = ShaderKey.lanes(bits, 0);
+          variants.add(
+            PlannedVariant.including(
+              entry: entry,
+              family: family,
+              features: key,
+              defines: <String>{
+                ...standardVariantDefines(key),
+                ...compiledOutDefines,
+              }.toList(),
+              include: _standardInclude,
+            ),
+          );
+        }
       }
     }
   }
@@ -455,7 +512,6 @@ ShaderPlan3D planShaders3D(
           lit: true,
           skipsOcclusion: fmatSkipsOcclusion(document),
         );
-    final wanted = reachableLean & carried;
     for (final (:lightmapTwin, :parallaxTwin) in families) {
       final family = lightmapTwin
           ? lightmapEntryName(document.name)
@@ -466,8 +522,11 @@ ShaderPlan3D planShaders3D(
           material |
           (lightmapTwin ? ShaderFeature3D.lightmap.bit : 0) |
           (parallaxTwin ? ShaderFeature3D.parallaxOcclusion.bit : 0);
-      for (final shadows in shadowOptions) {
-        final lighting = wanted | (shadows ? reachablePaths : 0);
+      for (final (set, shadows) in [
+        for (final set in lightingSets)
+          for (final shadows in set.shadowOptions) (set, shadows),
+      ]) {
+        final lighting = (set.lean & carried) | (shadows ? set.paths : 0);
         // The generic entry with or without shadows is this one already.
         if (lighting == (carried | (shadows ? paths : 0))) continue;
         for (final cube
@@ -479,6 +538,8 @@ ShaderPlan3D planShaders3D(
               lighting |
               (shadows ? ShaderFeature3D.shadows.bit : 0) |
               (cube ? ShaderFeature3D.radianceCube.bit : 0);
+          final entry = _entryName(family, bits);
+          if (!entries.add(entry)) continue;
           final key = ShaderKey.lanes(bits, 0);
           // The defines every entry of the material bundle is built under,
           // then the key's.
@@ -490,7 +551,7 @@ ShaderPlan3D planShaders3D(
           }.toList();
           variants.add(
             PlannedVariant(
-              entry: _entryName(family, bits),
+              entry: entry,
               family: family,
               features: key,
               defines: defines,
@@ -559,9 +620,12 @@ ShaderPlan3D planShaders3D(
           lit: lit,
           skipsOcclusion: fmatSkipsOcclusion(document),
         );
-    final wanted = reachableLean & carried;
-    for (final shadows in lit ? shadowOptions : const [false]) {
-      final lighting = wanted | (shadows ? reachablePaths : 0);
+    for (final (set, shadows) in [
+      for (final set in lightingSets)
+        for (final shadows in lit ? set.shadowOptions : const [false])
+          (set, shadows),
+    ]) {
+      final lighting = (set.lean & carried) | (shadows ? set.paths : 0);
       // The bundle's one lit entry samples the shadow atlas, and with no
       // feature to fix and every lighting feature reachable that entry is
       // already this variant.
@@ -579,6 +643,8 @@ ShaderPlan3D planShaders3D(
             lighting |
             (shadows ? ShaderFeature3D.shadows.bit : 0) |
             (cube ? ShaderFeature3D.radianceCube.bit : 0);
+        final entry = _entryName('${document.name}_d$ordinal', bits);
+        if (!entries.add(entry)) continue;
         final key = ShaderKey.lanes(bits, 0);
         final defines = <String>{
           ...built.defines,
@@ -586,7 +652,7 @@ ShaderPlan3D planShaders3D(
         }.toList();
         variants.add(
           PlannedVariant(
-            entry: _entryName('${document.name}_d$ordinal', bits),
+            entry: entry,
             family: family,
             features: key,
             defines: defines,
@@ -617,6 +683,9 @@ ShaderPlan3D planShaders3D(
     loads: loads,
     variants: variants,
     notes: notes,
+    declaredSceneFeatures: declaredSets.contains(null)
+        ? const []
+        : [for (final declared in declaredSets) declared!],
   );
 }
 

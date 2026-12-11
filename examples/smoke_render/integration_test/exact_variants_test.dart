@@ -66,11 +66,19 @@ final _striped = FmatMaterial.define(
 const String _stripedFamily = 'smoke_render/assets/feature_glow[stripes]';
 const String _plainFamily = 'smoke_render/assets/feature_glow[]';
 
+// The sun keeps its default filter and nothing tints its shadow, which the
+// build cannot tell from the code, so the scene says what it uses.
+final _features = SceneFeatures.define(const {
+  SceneFeature.shadows,
+  SceneFeature.ambientOcclusion,
+});
+
 // A sun that casts shadows and ambient occlusion over one material of each
 // lit shader: standard, opaque physical, transmissive, and the app's own
 // `.fmat` under two definitions.
 Scene _scene(FmatMaterial striped, FmatMaterial plain) {
   final scene = Scene()
+    ..features = _features
     ..antiAliasingMode = AntiAliasingMode.none
     ..directionalLight = DirectionalLight(
       direction: vm.Vector3(-0.4, -1.0, -0.6),

@@ -328,6 +328,7 @@ export 'src/render_texture.dart'
 export 'src/external_render_target.dart'
     show ExternalRenderTarget, FrameCompletion;
 export 'src/render_view.dart' show RenderView, RenderViewGroup;
+export 'src/scene_features.dart' show SceneFeature, SceneFeatures;
 export 'src/warm_up_progress.dart' show WarmUpProgress;
 export 'src/math_extensions.dart'
     show QuaternionSlerp, Vector3Lerp, smoothingWeight;

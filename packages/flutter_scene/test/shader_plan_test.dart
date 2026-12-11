@@ -16,6 +16,8 @@ import 'package:scene_world_3d/src/material/fragment_variants.dart'
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/material/shader_features.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/scene_features.dart';
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
@@ -46,6 +48,14 @@ RecordedCall _load(String? scope, String name, Object? path) => RecordedCall(
   scope: scope,
   name: name,
   positional: [path],
+  named: const {},
+);
+
+RecordedCall _declare(Object? features) => RecordedCall(
+  library: 'package:scene_world_3d/src/scene_features.dart',
+  scope: 'SceneFeatures',
+  name: 'define',
+  positional: [features],
   named: const {},
 );
 
@@ -353,6 +363,124 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  group('declared scene features', () {
+    test('are what the variants are built for, in place of everything the '
+        'app can reach', () {
+      final plan = planShaders3D([
+        _standard,
+        _entry(SceneEntryPoint.directionalLight),
+        _entry(SceneEntryPoint.spotLight),
+        _declare(const ['shadows', 'ambientOcclusion']),
+      ]);
+      expect(plan.notes, isEmpty);
+      expect(plan.declaredSceneFeatures, [
+        ['shadows', 'ambientOcclusion'],
+      ]);
+      // A sun with the default filter: no spot shadows, soft filters or
+      // tint, though the app can reach all of them.
+      expect(
+        [for (final variant in plan.variants) variant.entry],
+        [
+          'Standard_00000420',
+          'Standard_00000430',
+          'Standard_00000400',
+          'Standard_00000410',
+        ],
+      );
+      expect(
+        plan.variants.first.defines,
+        containsAll([
+          LightingFeature.spotShadows.define,
+          LightingFeature.pcssShadows.define,
+          LightingFeature.varianceShadows.define,
+          LightingFeature.shadowTransmission.define,
+          LightingFeature.pointShadows.define,
+        ]),
+      );
+    });
+
+    test('get a variant each, and one two of them share is built once', () {
+      final plan = planShaders3D([
+        _standard,
+        _declare(const ['shadows', 'ambientOcclusion']),
+        _declare(const ['pcssShadows', 'ambientOcclusion']),
+      ]);
+      final pcss = ShaderFeature3D.pcssShadows.bit;
+      expect(
+        {
+          for (final variant in plan.variants)
+            if (!variant.features.has(ShaderFeature3D.radianceCube))
+              variant.features.lane0,
+        },
+        {
+          // Each set's variant that samples the atlas, and the one without
+          // it that both share. A soft filter is a kind of shadow.
+          ShaderFeature3D.shadows.bit | ShaderFeature3D.ambientOcclusion.bit,
+          ShaderFeature3D.shadows.bit |
+              ShaderFeature3D.ambientOcclusion.bit |
+              pcss,
+          ShaderFeature3D.ambientOcclusion.bit,
+        },
+      );
+      expect(plan.variants, hasLength(6));
+    });
+
+    test('leave out what the build compiled out, and a set equal to a '
+        'generic variant adds nothing', () {
+      final plan = planShaders3D(
+        [
+          _standard,
+          _declare(const ['shadows', 'ambientOcclusion', 'spotShadows']),
+        ],
+        compiledOutLighting: {
+          LightingFeature.ambientOcclusion,
+          LightingFeature.pcssShadows,
+          LightingFeature.varianceShadows,
+          LightingFeature.shadowTransmission,
+        },
+      );
+      // Spot shadows are every shadow path this build has left, and none of
+      // the six, which is the lean generic variant.
+      expect(plan.variants, isEmpty);
+    });
+
+    test('built at run time are noted and not used', () {
+      final plan = planShaders3D([
+        _standard,
+        _entry(SceneEntryPoint.ambientOcclusion),
+        _declare(const ['shadows']),
+        _declare(notConstant),
+      ]);
+      expect(plan.notes.single, contains('SceneFeatures.define'));
+      expect(plan.declaredSceneFeatures, isEmpty);
+      // What the app can reach: ambient occlusion and no shadows.
+      expect(
+        {for (final variant in plan.variants) variant.features.lane0},
+        {
+          ShaderFeature3D.ambientOcclusion.bit,
+          ShaderFeature3D.ambientOcclusion.bit |
+              ShaderFeature3D.radianceCube.bit,
+        },
+      );
+    });
+
+    test('map to the features a frame may need', () {
+      final declared = SceneFeatures.define(const {
+        SceneFeature.spotShadows,
+        SceneFeature.irradianceField,
+      });
+      expect(
+        declared.bits,
+        ShaderFeature3D.shadows.bit |
+            ShaderFeature3D.spotShadows.bit |
+            ShaderFeature3D.irradianceField.bit,
+      );
+      expect(SceneFeatures.define(const {}).bits, 0);
+      // Only lighting is an app's to declare.
+      expect(sceneFeatureBits(const ['text', 'radianceCube', 'nonsense']), 0);
+    });
   });
 
   test('the index round-trips and rejects what it does not know', () {

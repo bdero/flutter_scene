@@ -58,6 +58,24 @@ Three habits keep the plan narrow.
 - **Load by a constant path to a file in the app.** A path made at run time, bytes, or a file fetched over the network could hold anything, so every feature a file can carry then counts as reachable.
 - **Leave out what you never use.** A light class the app never constructs costs nothing.
 
+### Saying what your scenes use
+
+Some features are values, not calls. Any directional light could use any shadow filter, so an app with a sun keeps the PCSS and VSM filters and the colored shadow tint in its variants even if it never turns them on. Declare what a scene uses and the build compiles for exactly that.
+
+```dart
+final outdoors = SceneFeatures.define(const {
+  SceneFeature.shadows,
+  SceneFeature.ambientOcclusion,
+});
+
+final scene = Scene()..features = outdoors;
+```
+
+- Write the set as a `const` literal, and keep the result in a top-level or static `final` that a scene is given.
+- Declare one set for each kind of scene the app shows. Each gets its own variants, and the build stops inferring.
+- `SceneFeature` has the names `lighting_features` takes, and `shadows` for any light that casts. A kind of shadow (`spotShadows`, `pcssShadows` and the rest) includes `shadows`.
+- Assigning `Scene.features` changes nothing about how the scene draws. A frame that uses a feature its scene did not declare draws with a broader shader, and a debug build says which feature.
+
 ### Your own `.fmat` materials
 
 An app's or a package's own lit or unlit `.fmat` gets variants too, one family for each definition of it. Each is compiled with that definition's `features:` fixed, so a feature that is off is gone from the shader, and with only the lighting the app can reach. See [Features](materials.md#features) for definitions.
