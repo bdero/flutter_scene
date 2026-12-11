@@ -319,6 +319,9 @@ display encode are applied later by the resolve pass). Same contract for `Shader
 ### .fmat (declarative, recommended over ShaderMaterial)
 
 `loadFmatMaterial(sourcePath) -> FmatMaterial`, `loadFmatSky(...) -> PreprocessedSky`.
+`FmatMaterial(definition)` (from `FmatMaterial.define(source, features: const {...})`) is usable
+at once and loads in the background: set parameters right away, read them only after
+`await material.whenLoaded`. `FmatMaterial.load(definition)` awaits a loaded one.
 `FmatMaterial`: `parameters` (`MaterialParameters`), `shadingModel`, `environment`.
 `MaterialParameters` (typed, reflection-backed, throws on wrong type/name): `setFloat`, `setInt`,
 `setVec2/3/4`, `setMat4`, `setColor(name, Color)`, `setTexture(name, gpu.Texture, {sampler})`,
