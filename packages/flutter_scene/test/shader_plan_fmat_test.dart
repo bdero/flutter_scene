@@ -203,6 +203,17 @@ void main() {
     expect(plan.variants.first.source, contains('#define feature_rim false'));
   });
 
+  test('a definition may name its source without the extension', () {
+    final plan = _plan([
+      _define('shaders/glow', const ['rim']),
+    ]);
+    expect(plan.notes, isEmpty);
+    expect(
+      {for (final v in plan.variants) v.family},
+      {'app/shaders/glow[rim]'},
+    );
+  });
+
   test('a material with no features and nothing to leave out gets none', () {
     // With no light and no effect reachable the one lit entry still carries
     // them all, so a variant is built.

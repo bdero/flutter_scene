@@ -112,6 +112,14 @@ class MaterialParameters {
     return true;
   }
 
+  /// Runs [action] now, or when the layout arrives for a material that has
+  /// not loaded, so it can ask what the material declares before it sets
+  /// anything. A later action or set under the same [key] replaces it.
+  @internal
+  void whenLayoutKnown(String key, void Function() action) {
+    if (!_defer(key, action)) action();
+  }
+
   void _applyPendingSets() {
     final pending = _pendingSets;
     if (pending == null) return;
@@ -738,7 +746,18 @@ class MaterialParameters {
   /// Dynamic, type-checked assignment. Dispatches on the parameter's declared
   /// type and throws if [value]'s runtime type does not match.
   void operator []=(String name, Object value) {
-    if (_defer(name, () => this[name] = value)) return;
+    if (isPending) {
+      // The value as it is now, as the typed setters keep it.
+      final kept = switch (value) {
+        final Vector2 v => v.clone(),
+        final Vector3 v => v.clone(),
+        final Vector4 v => v.clone(),
+        final Matrix4 v => v.clone(),
+        _ => value,
+      };
+      _defer(name, () => this[name] = kept);
+      return;
+    }
     final slot = _layout[name];
     if (slot != null) {
       _setDynamic(name, slot.type, value);

@@ -533,10 +533,12 @@ void main() {
       {for (final shader in shaders) shader.name},
       {'CorpusFeatures_d0_00000400', 'CorpusFeatures_d0_00000410'},
     );
-    // The source is an input, so editing it reruns the hook.
+    // The source is an input, so editing it reruns the hook, and so is the
+    // bundle the variants stand beside, which another material's edit
+    // rebuilds.
     expect(
       output.json['dependencies'],
-      contains(app.uri.resolve(source).toFilePath()),
+      containsAll([app.uri.resolve(source).toFilePath(), bundle.toFilePath()]),
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
 

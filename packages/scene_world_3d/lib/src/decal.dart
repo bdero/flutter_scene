@@ -147,6 +147,9 @@ base class DecalNode extends Node {
   }
 
   void _writeParameters() {
+    // A material still loading cannot say whether it takes these, so the
+    // write waits for a frame after it has.
+    if (_material.parameters.isPending) return;
     _writtenTransformVersion = worldTransformVersion;
     // A degenerate box (a zero size or depth) has no inverse; leave it
     // unprojected rather than throwing mid-frame.

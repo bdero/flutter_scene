@@ -17,7 +17,7 @@ fragment {
     }
     material.base_color = color;
     material.metallic = 0.0;
-    material.roughness = 0.55;
+    material.roughness = 0.5;
     if (feature_rim) {
       material.emissive = vec3(0.3, 0.1, 0.0);
     }

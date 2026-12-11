@@ -82,8 +82,8 @@ Two build flags help while tuning.
 
 ### Limits
 
-- Variants are built in profile and release only. A debug build draws with the generic set.
-- A variant is used only beside the build of the generic shaders it was made from. After a source or engine change a debug build ignores the old ones, and the next profile or release build replaces them.
+- Variants are built and drawn in profile and release only. A debug build draws with the generic set, which is what lets a `.fmat` hot reload.
+- A variant is used only beside the build of the shaders it was made from. One left over from an earlier build is ignored until the next profile or release build replaces it.
 - Text drawn in 3D, shadow catchers, and `.fmat` materials named by a scene file draw with the generic set.
 - Each variant adds roughly 100 KB of shader source per graphics backend before compression. Real apps need a handful.
 

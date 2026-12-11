@@ -97,6 +97,10 @@ ExactShaderVariants exactShaderVariantsFrom(
 @internal
 Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
   if (_loaded != null) return;
+  // A debug build draws with the generic variants. Ones a profile or release
+  // build left in the app's tree match until a `.fmat` is edited and hot
+  // reloaded, and would then go on drawing the code from before the edit.
+  if (kDebugMode) return;
   try {
     final assets = await loadGeneratedAssetIndex(bundle);
     final indexKey = assets.resolveFirstKey(
@@ -123,13 +127,6 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
       package: engineAssetPackage,
     );
     if (generic.isEmpty || generic.first.entry.stamp != index.genericStamp) {
-      if (kDebugMode) {
-        debugPrint(
-          'flutter_scene: the shader variants built for this app are from '
-          'another build of its shaders, so it draws with the generic ones. '
-          'A profile or release build rebuilds them.',
-        );
-      }
       return;
     }
     // The same goes for a variant standing in for a material bundle's
