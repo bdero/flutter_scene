@@ -383,8 +383,9 @@ class _ObjectMaskEncoder {
     // a transform matrix.
     if (dataSlot != null) {
       bindSingleInstanceData(_renderPass, item.worldTransform, slot: dataSlot);
-    } else if (geometry.instancedVertexLayout != null &&
-        geometry.bindsModelTransformInstance) {
+    } else if (depthVertex != null ||
+        (geometry.instancedVertexLayout != null &&
+            geometry.bindsModelTransformInstance)) {
       bindSingleInstanceTransform(_renderPass, item.worldTransform);
     }
     _renderPass.setWindingOrder(

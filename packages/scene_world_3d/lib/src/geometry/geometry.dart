@@ -116,6 +116,18 @@ class _GeometryBufferBlock {
   int usedInBytes = 0;
 }
 
+/// The space a [Geometry]'s vertex positions are authored in.
+/// {@category Geometry}
+enum VertexSpace {
+  /// Relative to the owning node, placed by its world transform.
+  model,
+
+  /// Already in world space. Every pass draws the geometry without the
+  /// node's transform, and instance transforms place each instance in world
+  /// space.
+  world,
+}
+
 /// Vertex (and optional index) data along with the vertex shader used to
 /// transform it.
 ///
@@ -194,6 +206,27 @@ abstract class Geometry {
   vm.Aabb3? _localBounds;
   vm.Sphere? _localBoundingSphere;
   int _localBoundsVersion = 0;
+
+  VertexSpace _vertexSpace = VertexSpace.model;
+
+  /// The space this geometry's vertex positions are in. Defaults to
+  /// [VertexSpace.model].
+  ///
+  /// With [VertexSpace.world], the engine hands every pass (color, depth,
+  /// shadow, velocity, selection mask, and wireframe) the instance transform
+  /// alone in place of the node's transform times it, so a vertex shader
+  /// that applies the model transform it is given draws world-space
+  /// positions in place. [localBounds] are then world-space bounds, and the
+  /// geometry gets no motion vectors from moving its node. Skinned geometry
+  /// supports only [VertexSpace.model].
+  VertexSpace get vertexSpace => _vertexSpace;
+
+  set vertexSpace(VertexSpace value) {
+    if (value == _vertexSpace) return;
+    _vertexSpace = value;
+    // Render items refresh their transform and bounds on a bounds change.
+    _localBoundsVersion++;
+  }
 
   /// A counter that increments each time [setLocalBounds] changes the
   /// bounds.
@@ -1578,11 +1611,14 @@ abstract class Geometry {
   /// clears it when [shader] is null.
   ///
   /// Those passes bind only the first vertex stream, at slot 0, and the
-  /// engine's instance-rate model transform at slot 1. [positionStream]
-  /// describes that first stream as [shader] reads it; the engine appends the
-  /// instance slot. Without a depth shader, a geometry with a declared
-  /// [setVertexLayout] draws depth through its full vertex shader and every
-  /// stream, which also works but fetches more per vertex.
+  /// engine's instance-rate model transform at slot 1, even when the color
+  /// layout takes the transform another way (`bindsModelTransform: false`).
+  /// [positionStream] describes that first stream as [shader] reads it; the
+  /// engine appends the instance slot. For [VertexSpace.world] geometry that
+  /// transform is the instance transform alone, so [shader] applies it the
+  /// same way in either space. Without a depth shader, a geometry with a
+  /// declared [setVertexLayout] draws depth through its full vertex shader
+  /// and every stream, which also works but fetches more per vertex.
   /// {@category Geometry}
   void setDepthOnlyVertex(
     gpu.Shader? shader, {
@@ -1899,6 +1935,17 @@ class UnskinnedGeometry extends Geometry {
 /// {@category Geometry}
 class SkinnedGeometry extends Geometry {
   static final Float32List _identityTransform = vm.Matrix4.identity().storage;
+
+  // Joint matrices place skinned vertices, so the node transform cannot be
+  // dropped without also dropping the skeleton.
+  @override
+  set vertexSpace(VertexSpace value) {
+    if (value != VertexSpace.model) {
+      throw UnsupportedError(
+        'SkinnedGeometry supports only VertexSpace.model.',
+      );
+    }
+  }
 
   // The skinned FrameInfo, shared by every draw since emplace copies it out.
   static final Float32List _skinnedFrameInfoScratch = Float32List(44)

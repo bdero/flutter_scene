@@ -504,11 +504,12 @@ class ShadowEncoder {
     }
 
     _bindDraw(item.worldTransform);
-    // Skip the model-transform instance buffer for geometry that supplies its
-    // own per-instance buffer (see the color encoder), or it clobbers the
-    // stream slot.
-    if (geometry.instancedVertexLayout != null &&
-        geometry.bindsModelTransformInstance) {
+    // The position-only layout always carries the transform at slot 1. A
+    // full-vertex draw skips it for geometry that supplies its own
+    // per-instance buffer (see the color encoder), or it clobbers that slot.
+    if (depthVertex != null ||
+        (geometry.instancedVertexLayout != null &&
+            geometry.bindsModelTransformInstance)) {
       if (depthVertex == null) {
         bindSingleInstanceData(
           _renderPass,

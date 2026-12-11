@@ -18,5 +18,9 @@
     "PackedVertexDepth": {
         "type": "vertex",
         "file": "shaders/packed_vertex_depth.vert"
+    },
+    "PackedVertexWorld": {
+        "type": "vertex",
+        "file": "shaders/packed_vertex_world.vert"
     }
 }

@@ -1,5 +1,7 @@
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:vector_math/vector_math.dart' show Matrix4;
 import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart' show VertexSpace;
 import 'package:scene_world_3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene_world_3d/src/material/material.dart';
 import 'package:scene_world_3d/src/mesh.dart';
@@ -92,6 +94,8 @@ class MeshComponent extends Component {
 
   // One render item per mesh primitive. Empty while the component is not
   // mounted.
+  static final Matrix4 _identity = Matrix4.identity();
+
   final List<RenderItem> _renderItems = [];
   final List<int> _boundsVersions = [];
   int _worldTransformVersion = -1;
@@ -281,10 +285,15 @@ class MeshComponent extends Component {
           (skin != null && jointsTexture != null);
       item.isMoving = isMoving;
       item.previousWorldTransform.setFrom(item.worldTransform);
-      if (transformChanged) {
-        item.worldTransform.setFrom(worldTransform);
+      // World-space vertices draw without the node's transform.
+      final worldSpace = item.geometry.vertexSpace == VertexSpace.world;
+      final itemTransform = worldSpace ? _identity : worldTransform;
+      final boundsVersion = item.geometry.localBoundsVersion;
+      final geometryBoundsChanged = _boundsVersions[index] != boundsVersion;
+      if (transformChanged || geometryBoundsChanged) {
+        item.worldTransform.setFrom(itemTransform);
       }
-      item.refreshWinding(windingFlipped);
+      item.refreshWinding(!worldSpace && windingFlipped);
       item.shadowStatic = node.shadowStatic;
       item.shadowCastingMode = effectiveShadowMode;
       item.primitiveCastsShadow = primitive.castsShadow;
@@ -306,11 +315,9 @@ class MeshComponent extends Component {
       item.morphWeights = morphWeights;
       // Grow the bounds before this frame culls against them.
       if (morphWeights != null) item.geometry.coverMorphWeights(morphWeights);
-      if (transformChanged) item.geometry.coverWorldTransform(worldTransform);
+      if (transformChanged) item.geometry.coverWorldTransform(itemTransform);
       if (staticShadowChanged) renderScene?.markStaticShadowDirty();
 
-      final boundsVersion = item.geometry.localBoundsVersion;
-      final geometryBoundsChanged = _boundsVersions[index] != boundsVersion;
       _boundsVersions[index] = boundsVersion;
       final wasBounded = item.worldBounds != null;
       final boundsChanged =
