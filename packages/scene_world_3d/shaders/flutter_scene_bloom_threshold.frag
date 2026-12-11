@@ -48,9 +48,6 @@ vec3 Threshold(vec2 uv) {
   // to 0; min(NaN, x) returns x on most GPUs, which would bloom a NaN pixel at
   // full strength across the screen.
   vec3 color = min(max(s.rgb, vec3(0.0)), vec3(65504.0));
-  if (threshold_info.apply_threshold < 0.5) {
-    return color;
-  }
   float brightness = max(color.r, max(color.g, color.b));
   if (threshold_info.highlight > 0.0) {
     float compression = 1.0 / (1.0 + brightness / threshold_info.highlight);
@@ -72,18 +69,33 @@ vec3 Threshold(vec2 uv) {
 // most this many aligned 2x2 groups.
 const int kMaxGroups = kMaxTaps / 2 + 1;
 
-void main() {
-  vec2 size = threshold_info.source_size;
-  // This texel's box, in source texels.
-  vec2 lo = v_uv * size - 0.5 * threshold_info.footprint;
+// The intermediate target is an integer multiple of the first mip. Each
+// complete 2x2 block is one bilinear tap. For an odd scale the final row
+// and column have half the weight and sample on their last texel centers.
+// Only the plain second stage is linear: even with firefly suppression off,
+// averaging before the knee or highlight compression loses isolated glints.
+vec3 ReduceBox(vec2 origin, vec2 size, vec2 footprint) {
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < kMaxTaps; y += 2) {
+    if (float(y) >= footprint.y) break;
+    float h = min(2.0, footprint.y - float(y));
+    for (int x = 0; x < kMaxTaps; x += 2) {
+      if (float(x) >= footprint.x) break;
+      float w = min(2.0, footprint.x - float(x));
+      vec2 center = origin + vec2(float(x), float(y)) + 0.5 * vec2(w, h);
+      sum += texture(source, center / size).rgb * (w * h);
+    }
+  }
+  return sum / (footprint.x * footprint.y);
+}
+
+vec3 ThresholdBox(vec2 lo, vec2 size) {
   vec2 hi = lo + threshold_info.footprint;
   // The aligned 2x2 groups the box touches. Groups align to even source
   // texels, so neighboring bloom texels group a shared texel the same way.
   vec2 first_group = floor(floor(lo) * 0.5);
   ivec2 groups = ivec2(floor((ceil(hi) - 1.0) * 0.5) - first_group) + 1;
-  float scale = threshold_info.apply_threshold > 0.5
-      ? threshold_info.firefly_scale
-      : 0.0;
+  float scale = threshold_info.firefly_scale;
   vec3 sum = vec3(0.0);
   for (int gy = 0; gy < kMaxGroups; gy++) {
     if (gy >= groups.y) {
@@ -123,6 +135,17 @@ void main() {
       }
     }
   }
-  frag_color = vec4(
-      sum / (threshold_info.footprint.x * threshold_info.footprint.y), 1.0);
+  return sum / (threshold_info.footprint.x * threshold_info.footprint.y);
+}
+
+void main() {
+  vec2 size = threshold_info.source_size;
+  vec2 footprint = threshold_info.footprint;
+  vec2 lo = v_uv * size - 0.5 * footprint;
+  if (threshold_info.apply_threshold < 0.5) {
+    // Snap interpolation roundoff back to the integer source boundary.
+    frag_color = vec4(ReduceBox(floor(lo + 0.5), size, footprint), 1.0);
+  } else {
+    frag_color = vec4(ThresholdBox(lo, size), 1.0);
+  }
 }
