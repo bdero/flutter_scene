@@ -423,6 +423,21 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   gpu.Shader? _textCubeShadowShader;
   bool _skipsOcclusion = false;
 
+  @override
+  @internal
+  Iterable<gpu.Shader> get reloadedShaders => [
+    ?_mainShader,
+    ?_shadowShader,
+    ?_cubeShader,
+    ?_cubeShadowShader,
+    ?_textShader,
+    ?_textShadowShader,
+    ?_textCubeShader,
+    ?_textCubeShadowShader,
+    ...?_vertexShaders?.values,
+    ...?_depthSurfaceShaders?.values,
+  ];
+
   // Declares the loaded shaders as variants, each under the features its
   // shader carries (see fmatFragmentVariants, which the build names them by).
   void _declareFragmentVariants() {

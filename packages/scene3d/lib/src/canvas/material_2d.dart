@@ -7,6 +7,7 @@ import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show CanvasMaterialKind, CanvasMaterialOutput;
 import 'package:scene3d/src/fmat/material_registry.dart' show loadMaterial2DOf;
 import 'package:scene3d/src/hot_reload/hot_reloadable_fmat.dart';
+import 'package:scene3d/src/material/material.dart' show notifyMaterialMutated;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/material/material_parameters.dart';
 
@@ -116,6 +117,71 @@ class Material2D implements HotReloadableFmat {
   @override
   gpu.Shader get fragmentShader => shaderFor(CanvasMaterialOutput.color)!;
 
+  @override
+  @internal
+  Iterable<gpu.Shader> get reloadedShaders => [
+    for (final ofKind in _shaders.values) ...ofKind.values,
+  ];
+
+  /// The shaders a material's sidecar [metadata] lists, by the kind of record
+  /// and the output each draws, looked up by entry name with [lookup]. Only
+  /// what the `.fmat`'s `draws:` and `world_passes:` built is listed.
+  ///
+  /// Throws a [StateError] naming [source] when [metadata] is not a 2D
+  /// material's, an entry it lists is missing, or it lists no sprite shader.
+  @internal
+  static Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>
+  shadersFromMetadata(
+    Map<String, Object?> metadata,
+    gpu.Shader? Function(String entry) lookup, {
+    required String source,
+  }) {
+    final entries = metadata['canvas'];
+    if (metadata['domain'] != 'canvas' || entries is! Map) {
+      throw StateError(
+        '"$source" is not a canvas .fmat; load it with loadFmatMaterial '
+        'instead.',
+      );
+    }
+    final shaders =
+        <CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>{};
+    for (final kind in CanvasMaterialKind.values) {
+      final names = entries[kind.name];
+      if (names is! Map) continue;
+      final ofKind = shaders[kind] = {};
+      for (final output in kind.outputs) {
+        final name = names[output.name];
+        if (name is! String) continue;
+        final shader = lookup(name);
+        if (shader == null) {
+          throw StateError(
+            'The ${kind.name} ${output.name} shader of "$source" (entry '
+            '"$name") was missing from its shader bundle. Rebuild the app.',
+          );
+        }
+        ofKind[output] = shader;
+      }
+    }
+    if (shaders[CanvasMaterialKind.quad]?[CanvasMaterialOutput.color] == null) {
+      throw StateError(
+        '"$source" lists no sprite shader in its generated metadata. '
+        'Rebuild the app.',
+      );
+    }
+    return shaders;
+  }
+
+  // Looks an entry up in the bundle the material was loaded from, which a
+  // hot reload recompiles in place.
+  gpu.Shader? Function(String entry)? _lookup;
+
+  /// Has a hot reload read the material's shaders again through [lookup], so
+  /// an edit to `draws:` or `world_passes:` takes effect.
+  @internal
+  void followShaderBundle(gpu.Shader? Function(String entry) lookup) {
+    _lookup = lookup;
+  }
+
   /// The material's parameters, set by name. See [MaterialParameters].
   final MaterialParameters parameters;
 
@@ -174,12 +240,24 @@ class Material2D implements HotReloadableFmat {
     gpu.Shader fragmentShader,
     Map<String, Object?> metadata,
   ) {
-    (_shaders[CanvasMaterialKind.quad] ??= {})[CanvasMaterialOutput.color] =
-        fragmentShader;
+    final lookup = _lookup;
+    var color = fragmentShader;
+    if (lookup == null) {
+      (_shaders[CanvasMaterialKind.quad] ??= {})[CanvasMaterialOutput.color] =
+          fragmentShader;
+    } else {
+      // An edit can add or drop kinds and outputs. Throws, leaving the
+      // material as it was, while the bundle and the sidecar disagree.
+      _shaders = shadersFromMetadata(metadata, lookup, source: _name);
+      _reported.clear();
+      color = _shaders[CanvasMaterialKind.quad]![CanvasMaterialOutput.color]!;
+    }
     _blending = _parseBlending(metadata['blending']);
-    parameters.updateFromMetadata(fragmentShader, metadata);
+    parameters.updateFromMetadata(color, metadata);
     _features = _parseFeatures(metadata['features']);
     _applyFeatures();
+    // A retained layer redraws only when something it drew changed.
+    notifyMaterialMutated();
   }
 
   static List<String> _parseFeatures(Object? raw) => [

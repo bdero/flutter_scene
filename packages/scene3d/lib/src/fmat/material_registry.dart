@@ -7,8 +7,6 @@ import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show
-        CanvasMaterialKind,
-        CanvasMaterialOutput,
         kFrameworkVaryingSchemaVersion,
         radianceCubeEntryName,
         sidecarSamplesEnvironment;
@@ -330,44 +328,22 @@ final class FmatMaterialRegistry {
         await _loadSidecar(index.sidecarAssetKey);
     final metadata = (metadataByMaterial[resolution.entry.entryName] as Map)
         .cast<String, Object?>();
-    final entries = metadata['canvas'];
-    if (metadata['domain'] != 'canvas' || entries is! Map) {
-      throw StateError(
-        '"$sourcePath" is not a canvas .fmat; load it with loadFmatMaterial '
-        'instead.',
-      );
-    }
-    final shaders =
-        <CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>>{};
-    // Only what the material's `draws:` and `world_passes:` built is listed.
-    for (final kind in CanvasMaterialKind.values) {
-      final names = entries[kind.name];
-      if (names is! Map) continue;
-      final ofKind = shaders[kind] = {};
-      for (final output in kind.outputs) {
-        final name = names[output.name];
-        if (name is! String) continue;
-        final shader = shaderLibrary[name];
-        if (shader == null) {
-          throw StateError(
-            'The ${kind.name} ${output.name} shader of "$sourcePath" '
-            '(entry "$name") was missing from '
-            '${index.shaderBundleAssetKey}. Rebuild the app.',
-          );
-        }
-        ofKind[output] = shader;
-      }
-    }
-    if (shaders[CanvasMaterialKind.quad]?[CanvasMaterialOutput.color] == null) {
-      throw StateError(
-        '"$sourcePath" lists no sprite shader in its generated metadata. '
-        'Rebuild the app.',
-      );
-    }
-    final material = Material2D(shaders: shaders, metadata: metadata);
+    final material = Material2D(
+      shaders: Material2D.shadersFromMetadata(
+        metadata,
+        (entry) => shaderLibrary[entry],
+        source: sourcePath,
+      ),
+      metadata: metadata,
+    )..followShaderBundle((entry) => shaderLibrary[entry]);
     _fmatSourcePaths[material] = sourcePath;
-    // TODO(canvas-material-hot-reload): refresh a live material's shaders
-    // from a regenerated bundle, as a surface material's are.
+    // A `.fmat` edit refreshes this material in place. Debug-only.
+    HotReloadCoordinator.instance.registerFmat(
+      material,
+      sidecarAssetKey: index.sidecarAssetKey,
+      shaderBundleAssetKey: index.shaderBundleAssetKey,
+      entryName: resolution.entry.entryName,
+    );
     return material;
   }
 

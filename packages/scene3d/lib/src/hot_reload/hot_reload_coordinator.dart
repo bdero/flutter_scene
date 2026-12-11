@@ -491,7 +491,7 @@ class HotReloadCoordinator {
         for (final r in _materials) {
           if (r.shaderBundleAssetKey != key) continue;
           final m = r.material.target;
-          if (m != null) affected.add(m.fragmentShader);
+          if (m != null) affected.addAll(m.reloadedShaders);
         }
         evictPipelinesForShaders(affected);
         debugPrint('flutter_scene: hot-reloaded shader bundle "$key"');

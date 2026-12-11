@@ -1628,7 +1628,7 @@ and depth test (`depth_test`).
 
 # Hot reload
 
-A `.fmat` material loaded with `loadFmatMaterial` hot reloads in place. Render the scene through a `SceneView`; on hot reload it asks
+A `.fmat` material loaded with `loadFmatMaterial`, `FmatMaterial(definition)` or `loadFmatMaterial2D` hot reloads in place. Render the scene through a `SceneView`; on hot reload it asks
 the framework's hot-reload coordinator to refresh any `.fmat` whose source
 changed. Every part of a `.fmat` reloads with no app-side code and no restart:
 
