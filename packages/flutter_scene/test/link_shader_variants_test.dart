@@ -286,10 +286,10 @@ void main() {
         // The ones that sample the shadow atlas carry the sun's shadow
         // paths and leave spot shadows out.
         [
-          'Standard_0001c420',
-          'Standard_0001c430',
-          'Standard_00000400',
-          'Standard_00000410',
+          'Standard_0003c420',
+          'Standard_0003c430',
+          'Standard_00020400',
+          'Standard_00020410',
         ],
       );
 
@@ -605,9 +605,19 @@ void main() {
     expect(index.variants, hasLength(2));
     expect(bundle.lengthSync(), lessThan(size));
 
-    // The generic variants already fit an app with no scene feature.
+    // The generic variants already fit an app that can reach everything.
     await linkShaderVariants(
-      input: input('exact', const []),
+      input: input('exact', const [
+        'directional_light',
+        'point_light',
+        'spot_light',
+        'area_light',
+        'ambient_occlusion',
+        'global_illumination',
+        'environment_settings',
+        'reflection_probe',
+        'parallax_box',
+      ]),
       output: LinkOutputBuilder(),
     );
     expect(variantEntries(), isEmpty);

@@ -67,17 +67,23 @@ Set<ShaderFeature3D> sceneFeaturesReachableFrom(Iterable<String> entryPoints) {
           ..add(ShaderFeature3D.ambientOcclusion)
           ..add(ShaderFeature3D.pcssShadows)
           ..add(ShaderFeature3D.varianceShadows)
-          ..add(ShaderFeature3D.shadowTransmission);
+          ..add(ShaderFeature3D.shadowTransmission)
+          // A directional light past the first shades in the punctual loop.
+          ..add(ShaderFeature3D.punctualLights);
       case SceneEntryPoint.pointLight:
         features
+          ..add(ShaderFeature3D.punctualLights)
           ..add(ShaderFeature3D.shadows)
           ..add(ShaderFeature3D.pointShadows);
       case SceneEntryPoint.spotLight:
         features
+          ..add(ShaderFeature3D.punctualLights)
           ..add(ShaderFeature3D.shadows)
           ..add(ShaderFeature3D.spotShadows);
       case SceneEntryPoint.areaLight:
-        features.add(ShaderFeature3D.rectAreaLights);
+        features
+          ..add(ShaderFeature3D.punctualLights)
+          ..add(ShaderFeature3D.rectAreaLights);
       case SceneEntryPoint.ambientOcclusion:
         features.add(ShaderFeature3D.ambientOcclusion);
       case SceneEntryPoint.globalIllumination:

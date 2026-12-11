@@ -419,6 +419,18 @@ void main() {
       ShaderFeature3D.varianceShadows.bit,
     );
     expect(frame(tint: true), ShaderFeature3D.shadowTransmission.bit);
+    // A light in the punctual data, shadowed or not.
+    expect(
+      frameLightingShaderFeatureBits(
+        irradianceField: false,
+        rectAreaLightCount: 0,
+        environmentBlending: false,
+        ambientOcclusion: false,
+        pointShadowTileCount: 0,
+        punctualLightCount: 3,
+      ),
+      ShaderFeature3D.punctualLights.bit,
+    );
     // Compiled out of every variant, so none is asked for it.
     expect(frame(spots: 2, off: {LightingFeature.spotShadows}), 0);
 
@@ -435,9 +447,14 @@ void main() {
     expect(need(shadows: false), 0);
 
     // Every generic variant that samples the atlas has every part, and one
-    // that does not has none.
+    // that does not has none. All of them loop over the punctual lights.
     for (final variant in standardFragmentVariants('Standard', 0)) {
       final bits = variant.features.lane0;
+      expect(
+        variant.features.has(ShaderFeature3D.punctualLights),
+        isTrue,
+        reason: variant.name,
+      );
       expect(
         bits & shadowPathFeatureBits,
         variant.features.has(ShaderFeature3D.shadows)

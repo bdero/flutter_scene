@@ -27,6 +27,10 @@ fragment {
 // An entry that samples the shadow atlas holds every part of doing so.
 final int _shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
 final int _cube = ShaderFeature3D.radianceCube.bit;
+
+// What a lit generic entry carries beside its layout and shadows: the six a
+// lean variant leaves out, and the loop over the punctual lights.
+final int _lit = leanLightingFeatureBits | baseLightingFeatureBits;
 final int _occlusion = ShaderFeature3D.ambientOcclusion.bit;
 final int _text = ShaderFeature3D.text.bit;
 
@@ -51,10 +55,7 @@ void main() {
   test('a lit material built without shadow twins samples the atlas in '
       'every entry', () {
     final entries = _entries(_material('shading_model: lit,'));
-    expect(entries, {
-      'M': leanLightingFeatureBits | _shadows,
-      'MCube': leanLightingFeatureBits | _shadows | _cube,
-    });
+    expect(entries, {'M': _lit | _shadows, 'MCube': _lit | _shadows | _cube});
   });
 
   test('shadow twins split each entry, and each family has its own', () {
@@ -65,7 +66,7 @@ void main() {
       parallaxTwin: true,
       textTwin: true,
     );
-    final full = leanLightingFeatureBits;
+    final full = _lit;
     final lightmap = ShaderFeature3D.lightmap.bit;
     final parallax = ShaderFeature3D.parallaxOcclusion.bit;
     // Glyph quads take no screen-space occlusion.
@@ -107,9 +108,7 @@ void main() {
       'shading_model: lit, environment_lighting: false,',
     );
     expect(fmatSkipsOcclusion(custom), isTrue);
-    expect(_entries(custom), {
-      'M': (leanLightingFeatureBits ^ _occlusion) | _shadows,
-    });
+    expect(_entries(custom), {'M': (_lit ^ _occlusion) | _shadows});
     expect(
       sidecarSkipsOcclusion(const {'environment_lighting': false}),
       isTrue,
@@ -154,7 +153,12 @@ void main() {
     expect(
       fmatVariantDefines(
         material,
-        ShaderKey.lanes(_occlusion | ShaderFeature3D.pointShadows.bit, 0),
+        ShaderKey.lanes(
+          _occlusion |
+              ShaderFeature3D.pointShadows.bit |
+              ShaderFeature3D.punctualLights.bit,
+          0,
+        ),
       ),
       [
         'FLUTTER_SCENE_SKIP_SHADOWS',
@@ -163,6 +167,14 @@ void main() {
         'FLUTTER_SCENE_NO_ENVIRONMENT_BLEND',
         'FLUTTER_SCENE_NO_PARALLAX_REFLECTION',
       ],
+    );
+    // Without the loop over the punctual lights.
+    expect(
+      fmatVariantDefines(material, ShaderKey.lanes(_occlusion, 0)),
+      containsAll([
+        'FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS',
+        'FLUTTER_SCENE_NO_POINT_SHADOWS',
+      ]),
     );
     // Nothing to define out of a shader that lights nothing.
     expect(

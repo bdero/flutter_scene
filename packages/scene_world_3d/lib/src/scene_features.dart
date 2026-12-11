@@ -8,6 +8,11 @@ import 'package:scene_world_3d/src/material/shader_features.dart';
 /// and [shadows] for any light that casts.
 /// {@category Rendering}
 extension type const SceneFeature._(String name) implements Object {
+  /// A point, spot or area light, or a directional light beyond the scene's
+  /// first. [rectAreaLights], [pointShadows] and [spotShadows] each include
+  /// it.
+  static const punctualLights = SceneFeature._('punctualLights');
+
   /// A light that casts shadows. [pointShadows], [spotShadows],
   /// [pcssShadows], [varianceShadows] and [shadowTransmission] each include
   /// it.
@@ -108,6 +113,12 @@ int sceneFeatureBits(Iterable<String> names) {
   }
   final casting = shadowPathFeatureBits | ShaderFeature3D.pointShadows.bit;
   if (bits & casting != 0) bits |= ShaderFeature3D.shadows.bit;
+  // These run inside the loop over the punctual lights.
+  final punctual =
+      ShaderFeature3D.rectAreaLights.bit |
+      ShaderFeature3D.pointShadows.bit |
+      ShaderFeature3D.spotShadows.bit;
+  if (bits & punctual != 0) bits |= ShaderFeature3D.punctualLights.bit;
   // What an app declares is lighting. The rest of a key is not its to say.
   return bits & (lightingFeatureBitsMask | ShaderFeature3D.shadows.bit);
 }

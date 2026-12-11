@@ -906,6 +906,19 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   // The loop runs before the image-based and sun terms so none of their
   // values stay live across it. Otherwise small register files spill them on
   // every fragment, including ones no punctual light reaches.
+#ifdef FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS
+  // Compiled out, for a scene whose only light is its first directional one.
+  // Keeps punctual_lights and punctual_index declared (the engine binds
+  // them); never taken.
+  if (frag_info.punctual_dims.x > 1e30) {
+    highp vec3 kept = FetchPunctualTexel(0, 0).rgb * FetchPunctualIndex(0);
+#ifdef FLUTTER_SCENE_LIGHTING_HOOKS
+    direct_diffuse += kept;
+#else
+    direct += kept;
+#endif
+  }
+#else
   vec2 punctual_slice = PunctualLightSlice();
   int punctual_offset = int(punctual_slice.x + 0.5);
   int punctual_count = int(punctual_slice.y + 0.5);
@@ -1354,6 +1367,7 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif
     }
   }
+#endif  // FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS
 
 
   // The IBL environment can be rotated; transform the lookup directions.

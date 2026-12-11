@@ -401,13 +401,24 @@ ShaderPlan3D planShaders3D(
   }
   // The lighting each variant is built for: what the app declared, one set
   // for each kind of scene it shows, or else everything it can reach.
+  // The base is what every lit generic variant has, lean ones included.
+  final base = baseLightingFeatureBits;
   final lightingSets =
-      <({int lean, int paths, bool shadows, List<bool> shadowOptions})>[];
+      <
+        ({
+          int lean,
+          int paths,
+          int base,
+          bool shadows,
+          List<bool> shadowOptions,
+        })
+      >[];
   void addLightingSet(int bits) {
     final shadows = bits & ShaderFeature3D.shadows.bit != 0;
     lightingSets.add((
       lean: bits & lean,
       paths: bits & paths,
+      base: bits & base,
       shadows: shadows,
       // A scene that can cast may also have nothing casting this frame.
       shadowOptions: shadows ? const [true, false] : const [false],
@@ -425,6 +436,7 @@ ShaderPlan3D planShaders3D(
     addLightingSet(
       reachableLean |
           reachablePaths |
+          (sceneFeatures.contains(ShaderFeature3D.punctualLights) ? base : 0) |
           (sceneFeatures.contains(ShaderFeature3D.shadows)
               ? ShaderFeature3D.shadows.bit
               : 0),
@@ -444,12 +456,12 @@ ShaderPlan3D planShaders3D(
   ]) {
     for (final set in lightingSets) {
       for (final shadows in set.shadowOptions) {
-        final lighting = set.lean | (shadows ? set.paths : 0);
+        final lighting = set.lean | set.base | (shadows ? set.paths : 0);
         // The generic lean variant has none of the six and the full one all
-        // of them, each with every part of shadow sampling, so either may
-        // be this variant already.
-        final everyPath = shadows ? paths : 0;
-        if (lighting == everyPath || lighting == (lean | everyPath)) continue;
+        // of them, each with the base and every part of shadow sampling, so
+        // either may be this variant already.
+        final rest = base | (shadows ? paths : 0);
+        if (lighting == rest || lighting == (lean | rest)) continue;
         for (final cube in const [false, true]) {
           final bits =
               material |
@@ -526,9 +538,10 @@ ShaderPlan3D planShaders3D(
         for (final set in lightingSets)
           for (final shadows in set.shadowOptions) (set, shadows),
       ]) {
-        final lighting = (set.lean & carried) | (shadows ? set.paths : 0);
+        final lighting =
+            (set.lean & carried) | set.base | (shadows ? set.paths : 0);
         // The generic entry with or without shadows is this one already.
-        if (lighting == (carried | (shadows ? paths : 0))) continue;
+        if (lighting == (carried | base | (shadows ? paths : 0))) continue;
         for (final cube
             in materialSamplesEnvironment(document)
                 ? const [false, true]
@@ -625,14 +638,16 @@ ShaderPlan3D planShaders3D(
         for (final shadows in lit ? set.shadowOptions : const [false])
           (set, shadows),
     ]) {
-      final lighting = (set.lean & carried) | (shadows ? set.paths : 0);
+      final lighting = lit
+          ? (set.lean & carried) | set.base | (shadows ? set.paths : 0)
+          : 0;
       // The bundle's one lit entry samples the shadow atlas, and with no
       // feature to fix and every lighting feature reachable that entry is
       // already this variant.
       final generic = lit ? shadows : true;
       if (generic &&
           document.features.isEmpty &&
-          lighting == (carried | (shadows ? paths : 0))) {
+          lighting == (lit ? carried | base | (shadows ? paths : 0) : 0)) {
         continue;
       }
       for (final cube
