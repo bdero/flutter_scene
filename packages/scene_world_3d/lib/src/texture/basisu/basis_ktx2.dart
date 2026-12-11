@@ -25,6 +25,8 @@ const int _vkFormatRgba8Srgb = 43;
 const int _vkFormatAstc4x4Unorm = 157;
 const int _vkFormatAstc4x4Srgb = 158;
 
+// TODO(ktx2-stored-blocks): upload other stored block formats (larger ASTC
+// blocks, BC7, ETC2) the same way once the engine has their pixel formats.
 /// Whether [texture] stores ASTC 4x4 blocks encoded ahead of time rather than
 /// a Basis Universal payload. Those upload as stored where the device samples
 /// ASTC; there is no CPU decoder for them, so elsewhere they cannot load.
