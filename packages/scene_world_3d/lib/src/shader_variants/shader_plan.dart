@@ -353,52 +353,69 @@ ShaderPlan3D planShaders3D(
   }
 
   final sceneFeatures = sceneFeaturesReachableFrom(entryPoints);
+  // The lighting features this build has that a variant can leave out, and
+  // the ones of them the app can reach. The first six are what a lean
+  // generic variant leaves out, and the paths are the parts of shadow
+  // sampling, which exist only in a variant that samples the shadow atlas.
   var lean = 0;
   var reachableLean = 0;
-  // What the build compiled out that no key names, so every variant is
-  // built without it as the generic ones are.
-  final unkeyedDefines = <String>[];
+  var paths = 0;
+  var reachablePaths = 0;
+  // What the build compiled out, which every variant is built without as
+  // the generic ones are.
+  final compiledOutDefines = <String>[];
   for (final feature in LightingFeature.values) {
-    final keyed = ShaderFeature3D.of(feature);
     if (compiledOutLighting.contains(feature)) {
-      if (keyed == null) unkeyedDefines.add(feature.define);
+      compiledOutDefines.add(feature.define);
       continue;
     }
+    final keyed = ShaderFeature3D.of(feature);
     if (keyed == null) continue;
-    lean |= keyed.bit;
-    if (sceneFeatures.contains(keyed)) reachableLean |= keyed.bit;
+    final reachable = sceneFeatures.contains(keyed);
+    if (keyed.bit & shadowPathFeatureBits != 0) {
+      paths |= keyed.bit;
+      if (reachable) reachablePaths |= keyed.bit;
+    } else {
+      lean |= keyed.bit;
+      if (reachable) reachableLean |= keyed.bit;
+    }
   }
+  final shadowOptions = sceneFeatures.contains(ShaderFeature3D.shadows)
+      ? const [true, false]
+      : const [false];
 
   final variants = <PlannedVariant>[];
-  // With none of these features reachable the generic lean variants are
-  // already exact, and with all of them the full ones are.
-  if (reachableLean != 0 && reachableLean != lean) {
-    final shadowOptions = sceneFeatures.contains(ShaderFeature3D.shadows)
-        ? const [true, false]
-        : const [false];
-    for (final (family, material) in [
-      if (standard) ('Standard', 0),
-      if (lightmap) ('StandardLightmap', ShaderFeature3D.lightmap.bit),
-      if (parallax) ('StandardParallax', ShaderFeature3D.parallaxOcclusion.bit),
-    ]) {
-      for (final shadows in shadowOptions) {
-        for (final cube in const [false, true]) {
-          final bits =
-              material |
-              reachableLean |
-              (shadows ? ShaderFeature3D.shadows.bit : 0) |
-              (cube ? ShaderFeature3D.radianceCube.bit : 0);
-          final key = ShaderKey.lanes(bits, 0);
-          variants.add(
-            PlannedVariant.including(
-              entry: _entryName(family, bits),
-              family: family,
-              features: key,
-              defines: [...standardVariantDefines(key), ...unkeyedDefines],
-              include: _standardInclude,
-            ),
-          );
-        }
+  for (final (family, material) in [
+    if (standard) ('Standard', 0),
+    if (lightmap) ('StandardLightmap', ShaderFeature3D.lightmap.bit),
+    if (parallax) ('StandardParallax', ShaderFeature3D.parallaxOcclusion.bit),
+  ]) {
+    for (final shadows in shadowOptions) {
+      final lighting = reachableLean | (shadows ? reachablePaths : 0);
+      // The generic lean variant has none of the six and the full one all of
+      // them, each with every part of shadow sampling, so either may be
+      // this variant already.
+      final everyPath = shadows ? paths : 0;
+      if (lighting == everyPath || lighting == (lean | everyPath)) continue;
+      for (final cube in const [false, true]) {
+        final bits =
+            material |
+            lighting |
+            (shadows ? ShaderFeature3D.shadows.bit : 0) |
+            (cube ? ShaderFeature3D.radianceCube.bit : 0);
+        final key = ShaderKey.lanes(bits, 0);
+        variants.add(
+          PlannedVariant.including(
+            entry: _entryName(family, bits),
+            family: family,
+            features: key,
+            defines: <String>{
+              ...standardVariantDefines(key),
+              ...compiledOutDefines,
+            }.toList(),
+            include: _standardInclude,
+          ),
+        );
       }
     }
   }
@@ -439,7 +456,6 @@ ShaderPlan3D planShaders3D(
           skipsOcclusion: fmatSkipsOcclusion(document),
         );
     final wanted = reachableLean & carried;
-    if (wanted == carried) continue;
     for (final (:lightmapTwin, :parallaxTwin) in families) {
       final family = lightmapTwin
           ? lightmapEntryName(document.name)
@@ -450,17 +466,17 @@ ShaderPlan3D planShaders3D(
           material |
           (lightmapTwin ? ShaderFeature3D.lightmap.bit : 0) |
           (parallaxTwin ? ShaderFeature3D.parallaxOcclusion.bit : 0);
-      for (final shadows
-          in sceneFeatures.contains(ShaderFeature3D.shadows)
-              ? const [true, false]
-              : const [false]) {
+      for (final shadows in shadowOptions) {
+        final lighting = wanted | (shadows ? reachablePaths : 0);
+        // The generic entry with or without shadows is this one already.
+        if (lighting == (carried | (shadows ? paths : 0))) continue;
         for (final cube
             in materialSamplesEnvironment(document)
                 ? const [false, true]
                 : const [false]) {
           final bits =
               layout |
-              wanted |
+              lighting |
               (shadows ? ShaderFeature3D.shadows.bit : 0) |
               (cube ? ShaderFeature3D.radianceCube.bit : 0);
           final key = ShaderKey.lanes(bits, 0);
@@ -544,21 +560,23 @@ ShaderPlan3D planShaders3D(
           skipsOcclusion: fmatSkipsOcclusion(document),
         );
     final wanted = reachableLean & carried;
-    for (final shadows
-        in lit && sceneFeatures.contains(ShaderFeature3D.shadows)
-            ? const [true, false]
-            : const [false]) {
+    for (final shadows in lit ? shadowOptions : const [false]) {
+      final lighting = wanted | (shadows ? reachablePaths : 0);
       // The bundle's one lit entry samples the shadow atlas, and with no
       // feature to fix and every lighting feature reachable that entry is
       // already this variant.
       final generic = lit ? shadows : true;
-      if (generic && document.features.isEmpty && wanted == carried) continue;
+      if (generic &&
+          document.features.isEmpty &&
+          lighting == (carried | (shadows ? paths : 0))) {
+        continue;
+      }
       for (final cube
           in materialSamplesEnvironment(document)
               ? const [false, true]
               : const [false]) {
         final bits =
-            wanted |
+            lighting |
             (shadows ? ShaderFeature3D.shadows.bit : 0) |
             (cube ? ShaderFeature3D.radianceCube.bit : 0);
         final key = ShaderKey.lanes(bits, 0);

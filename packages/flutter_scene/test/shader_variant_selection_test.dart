@@ -11,6 +11,7 @@ import 'package:scene_world_3d/src/canvas/canvas_shader_features.dart';
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/light.dart'
     show
+        DirectionalShadowFilter,
         debugDisableLeanLighting,
         frameLightingShaderFeatureBits,
         lightingShaderFeatureBits,
@@ -381,5 +382,69 @@ void main() {
       pick(sceneReferred: true, cutout: true),
       'CanvasQuadSceneCutoutFragment',
     );
+  });
+  test('a frame needs a part of shadow sampling only while it samples the '
+      'atlas for it', () {
+    int frame({
+      int spots = 0,
+      DirectionalShadowFilter? filter,
+      bool tint = false,
+      Set<LightingFeature> off = const {},
+    }) => frameLightingShaderFeatureBits(
+      irradianceField: false,
+      rectAreaLightCount: 0,
+      environmentBlending: false,
+      ambientOcclusion: false,
+      pointShadowTileCount: 0,
+      spotShadowCount: spots,
+      sunFilter: filter,
+      coloredShadowTransmission: tint,
+      compiledOut: off,
+    );
+    final spot = ShaderFeature3D.spotShadows.bit;
+    final pcss = ShaderFeature3D.pcssShadows.bit;
+    expect(frame(), 0);
+    expect(frame(spots: 2), spot);
+    // The filters every variant that samples the atlas has.
+    for (final filter in [
+      DirectionalShadowFilter.rotatedPoisson,
+      DirectionalShadowFilter.fixedPcf,
+      DirectionalShadowFilter.bilinearPcf,
+    ]) {
+      expect(frame(filter: filter), 0, reason: filter.name);
+    }
+    expect(frame(filter: DirectionalShadowFilter.pcss), pcss);
+    expect(
+      frame(filter: DirectionalShadowFilter.vsm),
+      ShaderFeature3D.varianceShadows.bit,
+    );
+    expect(frame(tint: true), ShaderFeature3D.shadowTransmission.bit);
+    // Compiled out of every variant, so none is asked for it.
+    expect(frame(spots: 2, off: {LightingFeature.spotShadows}), 0);
+
+    int need({required bool shadows}) => neededShaderFeatureBits(
+      material: 0,
+      shadows: shadows,
+      radianceCube: false,
+      debugViews: false,
+      text: false,
+      lighting: frame(spots: 2, filter: DirectionalShadowFilter.pcss),
+    );
+    expect(need(shadows: true), ShaderFeature3D.shadows.bit | spot | pcss);
+    // A draw with no atlas bound runs none of its sampling.
+    expect(need(shadows: false), 0);
+
+    // Every generic variant that samples the atlas has every part, and one
+    // that does not has none.
+    for (final variant in standardFragmentVariants('Standard', 0)) {
+      final bits = variant.features.lane0;
+      expect(
+        bits & shadowPathFeatureBits,
+        variant.features.has(ShaderFeature3D.shadows)
+            ? shadowPathFeatureBits
+            : 0,
+        reason: variant.name,
+      );
+    }
   });
 }

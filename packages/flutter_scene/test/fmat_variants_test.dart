@@ -24,7 +24,8 @@ fragment {
 }
 ''').material;
 
-final int _shadows = ShaderFeature3D.shadows.bit;
+// An entry that samples the shadow atlas holds every part of doing so.
+final int _shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
 final int _cube = ShaderFeature3D.radianceCube.bit;
 final int _occlusion = ShaderFeature3D.ambientOcclusion.bit;
 final int _text = ShaderFeature3D.text.bit;

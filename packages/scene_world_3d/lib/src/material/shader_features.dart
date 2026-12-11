@@ -111,6 +111,41 @@ enum ShaderFeature3D implements ShaderFeature {
     ShaderFeatureGroup.scene,
     ShaderFeatureKind.optional,
     define: 'FLUTTER_SCENE_DEBUG_VIEWS',
+  ),
+
+  // The four below are parts of shadow sampling, so only a variant that
+  // carries [shadows] carries any of them (see [shadowPathFeatureBits]).
+
+  /// Spot-light shadows.
+  spotShadows(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_SPOT_SHADOWS',
+    defineWhenOff: true,
+  ),
+
+  /// The sun's percentage-closer soft shadow filter.
+  pcssShadows(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PCSS_SHADOWS',
+    defineWhenOff: true,
+  ),
+
+  /// The sun's variance shadow map filter.
+  varianceShadows(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_VARIANCE_SHADOWS',
+    defineWhenOff: true,
+  ),
+
+  /// The tint of colored translucent casters in the sun's shadow.
+  shadowTransmission(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_SHADOW_TRANSMISSION',
+    defineWhenOff: true,
   );
 
   const ShaderFeature3D(
@@ -158,8 +193,8 @@ enum ShaderFeature3D implements ShaderFeature {
 
   /// The feature a build can compile out with the same effect, or null for
   /// one a build compiles out of every variant and no key names.
-  // TODO(shader-variants-shadow-features): key the spot shadow, PCSS, VSM
-  // and shadow transmission paths too, so a variant can leave them out.
+  // TODO(shader-variants-filter-features): key the bilinear shadow filter and
+  // the advanced occlusion layouts too, so a variant can leave them out.
   static ShaderFeature3D? of(LightingFeature feature) => switch (feature) {
     LightingFeature.irradianceField => irradianceField,
     LightingFeature.rectAreaLights => rectAreaLights,
@@ -167,10 +202,10 @@ enum ShaderFeature3D implements ShaderFeature {
     LightingFeature.parallaxReflection => parallaxReflection,
     LightingFeature.ambientOcclusion => ambientOcclusion,
     LightingFeature.pointShadows => pointShadows,
-    LightingFeature.spotShadows ||
-    LightingFeature.pcssShadows ||
-    LightingFeature.varianceShadows ||
-    LightingFeature.shadowTransmission ||
+    LightingFeature.spotShadows => spotShadows,
+    LightingFeature.pcssShadows => pcssShadows,
+    LightingFeature.varianceShadows => varianceShadows,
+    LightingFeature.shadowTransmission => shadowTransmission,
     LightingFeature.bilinearShadows ||
     LightingFeature.advancedAmbientOcclusion => null,
   };
@@ -194,6 +229,23 @@ final int leanLightingFeatureBits =
     ShaderFeature3D.ambientOcclusion.bit |
     ShaderFeature3D.pointShadows.bit;
 
+/// The parts of shadow sampling a variant can be built without, as
+/// first-lane bits. A shader that samples no shadow atlas holds none of
+/// them, so only a key with [ShaderFeature3D.shadows] carries any, and a
+/// draw needs one only while it samples the atlas.
+@internal
+final int shadowPathFeatureBits =
+    ShaderFeature3D.spotShadows.bit |
+    ShaderFeature3D.pcssShadows.bit |
+    ShaderFeature3D.varianceShadows.bit |
+    ShaderFeature3D.shadowTransmission.bit;
+
+/// Every lighting feature a build or a variant can leave out, as first-lane
+/// bits.
+@internal
+final int lightingFeatureBitsMask =
+    leanLightingFeatureBits | shadowPathFeatureBits;
+
 ShaderKey _key(int bits) => ShaderKey.lanes(bits, 0);
 
 /// The first-lane feature bits a draw needs.
@@ -211,7 +263,12 @@ int neededShaderFeatureBits({
   required int lighting,
 }) {
   var bits = lighting;
-  if (shadows) bits |= ShaderFeature3D.shadows.bit;
+  if (shadows) {
+    bits |= ShaderFeature3D.shadows.bit;
+  } else {
+    // With no atlas to sample, no part of its sampling runs.
+    bits &= ~shadowPathFeatureBits;
+  }
   if (radianceCube) bits |= ShaderFeature3D.radianceCube.bit;
   if (debugViews) bits |= ShaderFeature3D.debugViews.bit;
   return bits | (text ? ShaderFeature3D.text.bit : material);
@@ -221,10 +278,13 @@ int neededShaderFeatureBits({
 /// compiled with to make the variant that carries exactly [key].
 @internal
 List<String> standardVariantDefines(ShaderKey key) {
-  final defines = shaderFeatures3D.definesFor(
-    key,
-    relevant: ShaderKey.of(ShaderFeature3D.values),
-  );
+  // A variant that samples no shadow atlas has none of its parts to leave
+  // out.
+  var relevant = ShaderKey.of(ShaderFeature3D.values);
+  if (!key.has(ShaderFeature3D.shadows)) {
+    relevant = relevant.without(ShaderKey.lanes(shadowPathFeatureBits, 0));
+  }
+  final defines = shaderFeatures3D.definesFor(key, relevant: relevant);
   if (!key.has(ShaderFeature3D.text)) return defines;
   // A glyph quad's shader does not declare the occlusion sampler at all,
   // where the define that compiles occlusion out keeps it declared.
@@ -243,7 +303,8 @@ List<String> standardVariantDefines(ShaderKey key) {
 /// for both radiance layouts.
 @internal
 List<ShaderVariant> standardFragmentVariants(String prefix, int material) {
-  final shadows = ShaderFeature3D.shadows.bit;
+  // An entry that samples the shadow atlas holds every part of doing so.
+  final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
   final cube = ShaderFeature3D.radianceCube.bit;
   final full = leanLightingFeatureBits;
   // Text skips screen-space occlusion (FLUTTER_SCENE_SKIP_SSAO).

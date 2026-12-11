@@ -56,7 +56,7 @@ final int _shadows = ShaderFeature3D.shadows.bit;
 final int _occlusion = ShaderFeature3D.ambientOcclusion.bit;
 
 // What a lit app material's one entry carries.
-final int _generic = leanLightingFeatureBits | _shadows;
+final int _generic = leanLightingFeatureBits | _shadows | shadowPathFeatureBits;
 
 List<String> _names(int bits) => [
   for (final feature in shaderFeatures3D.featuresOf(ShaderKey.lanes(bits, 0)))
@@ -119,6 +119,52 @@ void main() {
     _loadExact({'Glow_all': _generic, 'Glow_occlusion': _occlusion});
     final variants = material(family: 'app/shaders/glow[]');
     expect('${variants.shaderOf(variants.resolve(_occlusion))}', 'own');
+  });
+
+  test("the app's variant wins a tie, and a generic one counts as a "
+      'fallback only when none of the app\'s could have drawn', () {
+    final pcss = ShaderFeature3D.pcssShadows.bit;
+    final spot = ShaderFeature3D.spotShadows.bit;
+    final sun =
+        pcss |
+        ShaderFeature3D.varianceShadows.bit |
+        ShaderFeature3D.shadowTransmission.bit;
+    // Built for a sun's shadows and ambient occlusion, beside a shader that
+    // samples every kind of shadow and nothing else.
+    _loadExact({'Glow_sun': _shadows | _occlusion | sun});
+    final variants = FragmentVariants([
+      FragmentVariant.loaded(
+        ShaderKey.lanes(_shadows | shadowPathFeatureBits, 0),
+        _FakeShader('own'),
+      ),
+    ], family: _family);
+    final fallbacks = genericVariantFallbackCount;
+
+    // Three features too many either way.
+    expect(variants.resolve(_shadows | pcss).name, 'Glow_sun');
+    expect(genericVariantFallbackCount, fallbacks);
+
+    // A spot light's shadow, which only the generic shader samples.
+    expect('${variants.shaderOf(variants.resolve(_shadows | spot))}', 'own');
+    expect(genericVariantFallbackCount, fallbacks + 1);
+  });
+
+  test('a generic variant that carries less than the app\'s is no '
+      'fallback', () {
+    final sun =
+        ShaderFeature3D.pcssShadows.bit |
+        ShaderFeature3D.varianceShadows.bit |
+        ShaderFeature3D.shadowTransmission.bit;
+    _loadExact({'Glow_sun': _shadows | _occlusion | sun});
+    final variants = FragmentVariants([
+      FragmentVariant.loaded(
+        ShaderKey.lanes(_shadows | ShaderFeature3D.pcssShadows.bit, 0),
+        _FakeShader('own'),
+      ),
+    ], family: _family);
+    final fallbacks = genericVariantFallbackCount;
+    expect('${variants.shaderOf(variants.resolve(_shadows))}', 'own');
+    expect(genericVariantFallbackCount, fallbacks);
   });
 
   test('a loaded material asks for the family of its source and its '

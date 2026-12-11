@@ -72,7 +72,8 @@ List<ShaderVariant> fmatFragmentVariants(
     lit: lit,
     skipsOcclusion: fmatSkipsOcclusion(material),
   );
-  final shadows = ShaderFeature3D.shadows.bit;
+  // An entry that samples the shadow atlas holds every part of doing so.
+  final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
   final name = material.name;
   final variants = <ShaderVariant>[];
   void add(String entry, int bits) {
@@ -133,6 +134,8 @@ List<String> fmatVariantDefines(FmatDocument material, ShaderKey key) {
           skipsOcclusion:
               key.has(ShaderFeature3D.text) || fmatSkipsOcclusion(material),
         );
+    // The parts of shadow sampling exist only where the atlas is sampled.
+    if (key.has(ShaderFeature3D.shadows)) relevant |= shadowPathFeatureBits;
   }
   return shaderFeatures3D.definesFor(
     key,

@@ -1488,6 +1488,11 @@ bool debugDisableLeanLighting = false;
 /// uses, out of the ones `FLUTTER_SCENE_LEAN_LIGHTING` compiles out together.
 /// A feature the build compiled out ([compiledOut]) is never needed, since no
 /// variant has it.
+///
+/// [spotShadowCount], [sunFilter] (the sun's effective filter, null with no
+/// sun) and [coloredShadowTransmission] add the parts of shadow sampling the
+/// frame uses, which the lean variants keep and a variant built for an app
+/// may leave out.
 @internal
 int frameLightingShaderFeatureBits({
   required bool irradianceField,
@@ -1495,6 +1500,9 @@ int frameLightingShaderFeatureBits({
   required bool environmentBlending,
   required bool ambientOcclusion,
   required int pointShadowTileCount,
+  int spotShadowCount = 0,
+  DirectionalShadowFilter? sunFilter,
+  bool coloredShadowTransmission = false,
   Set<LightingFeature> compiledOut = const {},
 }) {
   var bits = 0;
@@ -1503,6 +1511,16 @@ int frameLightingShaderFeatureBits({
   if (environmentBlending) bits |= ShaderFeature3D.environmentBlending.bit;
   if (ambientOcclusion) bits |= ShaderFeature3D.ambientOcclusion.bit;
   if (pointShadowTileCount > 0) bits |= ShaderFeature3D.pointShadows.bit;
+  if (spotShadowCount > 0) bits |= ShaderFeature3D.spotShadows.bit;
+  if (sunFilter == DirectionalShadowFilter.pcss) {
+    bits |= ShaderFeature3D.pcssShadows.bit;
+  }
+  if (sunFilter == DirectionalShadowFilter.vsm) {
+    bits |= ShaderFeature3D.varianceShadows.bit;
+  }
+  if (coloredShadowTransmission) {
+    bits |= ShaderFeature3D.shadowTransmission.bit;
+  }
   if (bits == 0 || compiledOut.isEmpty) return bits;
   for (final feature in compiledOut) {
     bits &= ~(ShaderFeature3D.of(feature)?.bit ?? 0);
@@ -1524,7 +1542,7 @@ int lightingShaderFeatureBits({
 }) {
   final override = lightingFeatureBitsOverride;
   if (override != null) return override;
-  if (debugDisableLeanLighting) return leanLightingFeatureBits;
+  if (debugDisableLeanLighting) return lightingFeatureBitsMask;
   return parallaxBox &&
           !compiledOut.contains(LightingFeature.parallaxReflection)
       ? frame | ShaderFeature3D.parallaxReflection.bit
@@ -1593,6 +1611,9 @@ int? lightingFeatureBitsOverride;
 /// first-lane bits: the lean one, then the app's own when it built any
 /// (`shader_variants: exact`), otherwise the full one.
 @internal
+// The parts of shadow sampling are left out of these. A warm-up frame's
+// bits stand in for the frame's, and with or without a part needed a draw
+// picks the same variant among those that have it.
 List<int> builtLightingFeatureBitSets() => lightingFeatureBitSetsOf(
   loadedExactShaderVariants?.featureBitSets(leanLightingFeatureBits),
 );
@@ -1716,6 +1737,9 @@ class Lighting {
     environmentBlending: environmentMapB != null && environmentBlend > 0.0,
     ambientOcclusion: ssaoMap != null || ssaoIndirectLight,
     pointShadowTileCount: pointShadowTileCount,
+    spotShadowCount: spotShadowCount,
+    sunFilter: directionalLight?.effectiveShadowFilter,
+    coloredShadowTransmission: hasColoredShadowTransmission,
     compiledOut: compiledOutLightingFeatures,
   );
 

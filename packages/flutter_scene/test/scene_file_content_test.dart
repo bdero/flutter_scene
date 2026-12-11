@@ -141,6 +141,7 @@ void main() {
     expect(plan.sceneFeatures, {
       ShaderFeature3D.shadows,
       ShaderFeature3D.pointShadows,
+      ShaderFeature3D.spotShadows,
     });
     // Point shadows alone out of the six, with and without the atlas.
     expect(plan.variants, hasLength(4));

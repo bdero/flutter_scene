@@ -149,7 +149,13 @@ final class FragmentVariants {
         _loaded.add(null);
       }
     }
-    _declared = [for (var i = 0; i < _features.length; i++) i];
+    // The app's own lead, so one wins a tie with a generic variant that
+    // carries as many features the draw does not need.
+    final declared = _declaredFeatures.length;
+    _declared = [
+      for (var i = declared; i < _features.length; i++) i,
+      for (var i = 0; i < declared; i++) i,
+    ];
     _rebuild();
     _base = loadedBaseShaderLibrary;
     _parallax = loadedParallaxShaderLibrary;
@@ -234,6 +240,20 @@ final class FragmentVariants {
         : engineShaderLibraryFor(name)?[name];
   }
 
+  // Whether one of the app's own variants has the layout a draw needing
+  // [need] has and every other feature it needs.
+  bool _ownVariantDraws(ShaderKey need, ExactShaderVariants exact) {
+    final layout = shaderFeatures3D.layoutMask & _set.relevant;
+    for (final variant in _set.variants) {
+      if (!exact.holds(variant.name)) continue;
+      final features = variant.features;
+      if ((features & layout) == (need & layout) && features.covers(need)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // The variant each needed set of bits last resolved to.
   final Map<int, String> _noted = {};
 
@@ -249,6 +269,9 @@ final class FragmentVariants {
     // No variants are built for glyph quads, and a feature the build
     // compiled out of every shader is in a generic key without being drawn.
     // TODO(shader-variants-text): build text variants and count these too.
+    // A generic variant with features the draw does not need is a fallback
+    // when none of the app's own could have drawn it. When one could and
+    // the generic one won, it carries no more than that one would have.
     final fallback =
         counts &&
         !exact.holds(variant.name) &&
@@ -260,7 +283,8 @@ final class FragmentVariants {
             variant.features.lane1,
           ),
           relevant: _set.relevant,
-        );
+        ) &&
+        !_ownVariantDraws(need, exact);
     if (fallback) _fallbacks++;
     if (fallback && _strictVariants) {
       throw StateError(
