@@ -177,6 +177,7 @@
 * A `Scene` built before the Flutter binding exists no longer throws, and releases render targets on memory pressure once the binding is up, where it turned that off for the isolate.
 * The rotated Poisson shadow filter reads its taps from a constant array, easing register pressure in shadowed lit shaders on some GLES GPUs.
 * The WebGPU backend keeps presenting in Firefox, which clears the canvas configuration on every frame handoff.
+* The WebGPU backend notices device loss, logs it once in debug, and retries initialization when the device dies during startup.
 
 ## 0.24.6
 

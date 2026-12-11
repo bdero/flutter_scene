@@ -70,12 +70,6 @@ final class WebGpuPresenter {
   }
 
   void _resize(int width, int height) {
-    if (device.isLost) {
-      throw StateError(
-        'Cannot present a WebGPU frame after the GPUDevice was lost'
-        '${device.lostReason == null ? '' : ' (${device.lostReason})'}.',
-      );
-    }
     if (_canvas.width != width || _canvas.height != height) {
       _canvas.width = width;
       _canvas.height = height;

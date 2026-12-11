@@ -24,7 +24,7 @@ void main() {
   }
 
   test(
-    'destroying a WebGpuDevice marks it lost, notifies listeners, and blocks further presents',
+    'destroying a WebGpuDevice marks it lost, notifies listeners, and presents blank frames',
     () async {
       final probe = await WebGpuDevice.request(allowFallbackAdapter: true);
       final device = probe.device;
@@ -72,10 +72,10 @@ void main() {
         expect(removedCalls, 0);
         expect(activeCalls, 1);
 
-        expect(
-          () => presenter.clearToImageSync(4, 4, r: 0, g: 0, b: 0, a: 1),
-          throwsStateError,
-        );
+        // A lost device's work is a no-op, so a present still returns a frame.
+        final after = presenter.clearToImageSync(4, 4, r: 0, g: 0, b: 0, a: 1);
+        expect(gpu.gpuHost.imageSize(after), (4, 4));
+        gpu.gpuHost.disposeImage(after);
 
         var postLossCalls = 0;
         device.addLostListener((_, _) => postLossCalls++);
