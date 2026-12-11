@@ -185,6 +185,7 @@
 * Generated assets looked up before the Flutter binding exists are found once it does, where the engine shader bundle stayed missing for the isolate.
 * `Scene.captureRenderGraph` cancels its timeout once a frame takes the capture, so a widget test no longer ends with a pending timer.
 * Once loaded, `Scene.initializeStaticResources` returns a new completed future, so a widget test can await it from `tester.runAsync` after an earlier test started the load.
+* A reflection probe captured during a sliced warm-up captures again once its pipelines are built, where it kept a capture missing the draws the warm-up skipped.
 
 ## 0.24.6
 

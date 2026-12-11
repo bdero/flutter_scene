@@ -3432,6 +3432,9 @@ base class Scene implements SceneGraph {
           probe.refreshMode == ReflectionProbeRefreshMode.everyFrame &&
           probe.timeSlice &&
           probe.environment != null;
+      // A sliced warm-up skips draws still waiting on pipelines, so a face
+      // that missed any renders again rather than being stored.
+      final deferred = deferredPipelineBuilds;
       if (useTimeSlice) {
         final faceIndex = probe.internalTimeSliceFaceIndex;
         _captureEnvironmentFace(
@@ -3451,6 +3454,7 @@ base class Scene implements SceneGraph {
           spotShadowFrame: spotShadowFrame,
           pointShadowFrame: pointShadowFrame,
         );
+        if (deferredPipelineBuilds > deferred) continue;
         if (faceIndex + 1 >= cubeFaceBases.length) {
           probe.internalTimeSliceFaceIndex = 0;
           probe.internalStoreCapture(
@@ -3487,6 +3491,8 @@ base class Scene implements SceneGraph {
           pointShadowFrame: pointShadowFrame,
         );
       }
+      // The probe stays pending, so it captures again next frame.
+      if (deferredPipelineBuilds > deferred) continue;
       probe.internalStoreCapture(
         buildEnvironmentFromFaces(
           targets.faces,
