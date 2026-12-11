@@ -19,6 +19,7 @@ import 'package:scene3d/src/scene.dart';
 import 'package:scene3d/src/animation.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:scene3d/src/render/debug_view.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render/render_scene.dart';
@@ -121,6 +122,7 @@ base class Node implements SceneGraph {
   set visible(bool value) {
     if (_visible == value) return;
     _visible = value;
+    markPrePassDirty();
     _renderScene?.notifySceneMutated();
   }
 
@@ -131,7 +133,14 @@ base class Node implements SceneGraph {
   /// per-node property, so different nodes can use different colors. Setting it
   /// does not affect the node's normal rendering.
   /// {@category Rendering}
-  Vector4? highlightColor;
+  Vector4? get highlightColor => _highlightColor;
+  set highlightColor(Vector4? value) {
+    if (_highlightColor == value) return;
+    _highlightColor = value;
+    markPrePassDirty();
+  }
+
+  Vector4? _highlightColor;
 
   /// Whether this node and its descendants should be tested against the
   /// camera frustum each frame. When `true` (the default), subtrees
@@ -143,7 +152,14 @@ base class Node implements SceneGraph {
   /// Subtrees that report no bound (skinned content, geometry without
   /// computable bounds) are treated as always visible regardless of
   /// this flag.
-  bool frustumCulled = true;
+  bool get frustumCulled => _frustumCulled;
+  set frustumCulled(bool value) {
+    if (_frustumCulled == value) return;
+    _frustumCulled = value;
+    markPrePassDirty();
+  }
+
+  bool _frustumCulled = true;
 
   /// The render layers this node occupies, a 32-bit bitmask. A
   /// [RenderView] renders this node's mesh only when its
@@ -151,7 +167,14 @@ base class Node implements SceneGraph {
   /// (`layers & layerMask != 0`). Defaults to [kRenderLayerDefault]
   /// (layer 0). Each node carries its own layers; the value is not
   /// inherited by children.
-  int layers = kRenderLayerDefault;
+  int get layers => _layers;
+  set layers(int value) {
+    if (_layers == value) return;
+    _layers = value;
+    markPrePassDirty();
+  }
+
+  int _layers = kRenderLayerDefault;
 
   /// Where this node's meshes draw within their pass, lowest first. Draws
   /// sort by [Material.renderOrder] first and by this next, ahead of
@@ -161,7 +184,14 @@ base class Node implements SceneGraph {
   /// (a thing seen through glass, or parts of one object). The default 0
   /// leaves ordering to the renderer. Not inherited by children; to order a
   /// whole class of surfaces at once, set [Material.renderOrder] instead.
-  double renderOrder = 0.0;
+  double get renderOrder => _renderOrder;
+  set renderOrder(double value) {
+    if (_renderOrder == value) return;
+    _renderOrder = value;
+    markPrePassDirty();
+  }
+
+  double _renderOrder = 0.0;
 
   // TODO(fscene): serialize this mask (NodeSpec field + json + diff).
   /// The light channels this node's meshes occupy, an 8-bit bitmask. A light
@@ -176,7 +206,14 @@ base class Node implements SceneGraph {
   /// value, so a node can be lit without casting into that light's shadow map
   /// and the other way around.
   /// {@category Scene graph}
-  int lightChannelMask = 0xFF;
+  int get lightChannelMask => _lightChannelMask;
+  set lightChannelMask(int value) {
+    if (_lightChannelMask == value) return;
+    _lightChannelMask = value;
+    markPrePassDirty();
+  }
+
+  int _lightChannelMask = 0xFF;
 
   /// A surface debug view for this subtree, overriding the scene's
   /// `Scene.debug.view`. Null (the default) inherits from the nearest
@@ -191,6 +228,8 @@ base class Node implements SceneGraph {
       _debugViewOverrideCount += value == null ? -1 : 1;
     }
     _debugView = value;
+    // Resolved per item down the whole subtree, so every node is walked.
+    PrePassEpoch.bump();
   }
 
   DebugView? _debugView;
@@ -224,7 +263,14 @@ base class Node implements SceneGraph {
   /// mesh-bearing node. Materials with a `vertex { }` displacement stage
   /// should stay dynamic, since their cached shadows would not follow a
   /// camera-dependent displacement.
-  bool shadowStatic = false;
+  bool get shadowStatic => _shadowStatic;
+  set shadowStatic(bool value) {
+    if (_shadowStatic == value) return;
+    _shadowStatic = value;
+    markPrePassDirty();
+  }
+
+  bool _shadowStatic = false;
 
   /// How this node's meshes cast shadows. Defaults to [ShadowCastingMode.on].
   ///
@@ -235,7 +281,14 @@ base class Node implements SceneGraph {
   /// `MeshPrimitive.castsShadow`, and is not inherited by children; set it on
   /// each mesh-bearing node.
   /// {@category Scene graph}
-  ShadowCastingMode shadowCastingMode = ShadowCastingMode.on;
+  ShadowCastingMode get shadowCastingMode => _shadowCastingMode;
+  set shadowCastingMode(ShadowCastingMode value) {
+    if (_shadowCastingMode == value) return;
+    _shadowCastingMode = value;
+    markPrePassDirty();
+  }
+
+  ShadowCastingMode _shadowCastingMode = ShadowCastingMode.on;
 
   /// Whether this node's meshes receive shadows. Defaults to true.
   ///
@@ -434,7 +487,14 @@ base class Node implements SceneGraph {
 
   /// The skin attached to this node, used for skeletal animation. Set by
   /// importers (both the scene importer and the runtime glTF/GLB loader).
-  Skin? skin;
+  Skin? get skin => _skin;
+  set skin(Skin? value) {
+    if (_skin == value) return;
+    _skin = value;
+    markPrePassDirty();
+  }
+
+  Skin? _skin;
 
   // This node instance's morph target weights, lazily seeded from the mesh's
   // defaults on first access. Per instance so clones sharing one morphed
@@ -775,6 +835,53 @@ base class Node implements SceneGraph {
   int _treeIndex = 0;
   static int _nextTreeIndex = 0;
 
+  /// Whether the pre-pass may skip subtrees that settled on an earlier frame
+  /// and have not changed since. Tests turn it off to compare against the
+  /// full walk.
+  @visibleForTesting
+  static bool debugPrePassSkipping = true;
+
+  /// How many nodes [scenePrePass] has walked, counted in debug builds only.
+  @visibleForTesting
+  static int get debugPrePassVisits => _debugPrePassVisits;
+  static int _debugPrePassVisits = 0;
+
+  // Pre-pass skipping. A subtree whose root is settled was fully walked on an
+  // earlier frame, ended in a state a repeat walk would not change, and no
+  // setter has touched it since; [scenePrePass] steps over it and only
+  // advances the tree index. Invariant: an unsettled node has unsettled
+  // ancestors, so [markPrePassDirty] stops at the first one.
+  bool _prePassSettled = false;
+  // Touched since the walk of this node began (read when it ends).
+  bool _prePassDirty = true;
+  // The next walk must visit every descendant too: their world transforms,
+  // tree indices or ancestors changed.
+  bool _prePassWalkAll = true;
+  bool _prePassAncestorsVisible = true;
+  int _prePassSubtreeSize = 0;
+  // Attached components other than a plain [MeshComponent], which may do
+  // per-frame work in their tick and keep this node walked every frame.
+  int _prePassTickingComponents = 0;
+  // On a walk root: [PrePassEpoch.value] when its last walk began.
+  int _prePassSeenEpoch = -1;
+  // Whether the walk is inside this node's children right now.
+  bool _prePassInChildren = false;
+
+  /// Marks this node to be walked by the next [scenePrePass], with its
+  /// ancestors. Called by the setters of everything the pre-pass reads;
+  /// call it after changing such state some other way.
+  @internal
+  void markPrePassDirty() {
+    _prePassDirty = true;
+    _prePassSettled = false;
+    // A node new to this parent was never settled, so its ancestors are
+    // marked whatever this node's own state.
+    for (Node? node = _parent; node != null && node._prePassSettled;) {
+      node._prePassSettled = false;
+      node = node._parent;
+    }
+  }
+
   /// This node's place in its scene's pre-order walk, refreshed each frame
   /// by [scenePrePass]. Draws that otherwise sort equal keep this order, so
   /// they never swap from frame to frame.
@@ -868,6 +975,8 @@ base class Node implements SceneGraph {
       throw Exception('Component is already attached to a node');
     }
     _components.add(component);
+    if (component.runtimeType != MeshComponent) _prePassTickingComponents++;
+    markPrePassDirty();
     if (component is MeshComponent) {
       _meshComponents.add(component);
       markBoundsDirty();
@@ -897,6 +1006,8 @@ base class Node implements SceneGraph {
     }
     component.detachFrom();
     _components.remove(component);
+    if (component.runtimeType != MeshComponent) _prePassTickingComponents--;
+    markPrePassDirty();
     if (component is MeshComponent) {
       _meshComponents.remove(component);
       markBoundsDirty();
@@ -1195,6 +1306,13 @@ base class Node implements SceneGraph {
   /// manually only after mutating the [localTransform] matrix in place.
   void markTransformDirty() {
     _markWorldTransformDirty();
+    // Every descendant's world transform moved with this one.
+    _prePassWalkAll = true;
+    markPrePassDirty();
+    // Moved by a descendant's component while the walk is below this node:
+    // the full walk would show the move to every descendant after the
+    // current one this frame, so the rest of this walk skips nothing.
+    if (_prePassInChildren) PrePassEpoch.skipping = false;
     markBoundsDirty();
     _renderScene?.notifySceneMutated();
   }
@@ -1271,7 +1389,10 @@ base class Node implements SceneGraph {
   /// To enumerate animations parsed from a model, use [parsedAnimations] or
   /// [findAnimationByName].
   AnimationClip createAnimationClip(Animation animation) {
-    _animationPlayer ??= AnimationPlayer();
+    if (_animationPlayer == null) {
+      _animationPlayer = AnimationPlayer();
+      markPrePassDirty();
+    }
     return _animationPlayer!.createAnimationClip(animation, this);
   }
 
@@ -1418,6 +1539,10 @@ base class Node implements SceneGraph {
     children.add(child);
     child._parent = this;
     child._markWorldTransformDirty();
+    // A new place in the tree: new tree indices and ancestors for the whole
+    // subtree. Marking the child also reaches this node and its ancestors.
+    child._prePassWalkAll = true;
+    child.markPrePassDirty();
     final renderScene = _renderScene;
     if (renderScene != null) {
       child._mount(renderScene);
@@ -1446,6 +1571,9 @@ base class Node implements SceneGraph {
     children.remove(child);
     child._parent = null;
     child._markWorldTransformDirty();
+    child._prePassWalkAll = true;
+    child.markPrePassDirty();
+    markPrePassDirty();
     if (child._renderScene != null) {
       child._unmount();
     }
@@ -1733,7 +1861,36 @@ base class Node implements SceneGraph {
   /// tick. [ancestorsVisible] is whether every ancestor of this node is
   /// visible, and defaults to `true` for the root.
   void scenePrePass(double deltaSeconds, [bool ancestorsVisible = true]) {
-    if (_isSceneRoot) _nextTreeIndex = 0;
+    final walkRoot = _isSceneRoot || _parent == null;
+    if (walkRoot) {
+      _nextTreeIndex = 0;
+      // A shared input changed since the last walk (or a debug view needs
+      // its per-item copy): this walk visits every node.
+      PrePassEpoch.skipping =
+          debugPrePassSkipping &&
+          _prePassSeenEpoch == PrePassEpoch.value &&
+          debugViewOverrideCount == 0;
+      _prePassSeenEpoch = PrePassEpoch.value;
+    }
+    if (PrePassEpoch.skipping &&
+        _prePassSettled &&
+        !_prePassWalkAll &&
+        _prePassAncestorsVisible == ancestorsVisible &&
+        _treeIndex == _nextTreeIndex) {
+      // Same place in the tree as last frame and nothing changed: every
+      // tree index, visibility flag and render item below is current.
+      _nextTreeIndex += _prePassSubtreeSize;
+      if (walkRoot) PrePassEpoch.skipping = false;
+      return;
+    }
+    assert(() {
+      _debugPrePassVisits++;
+      return true;
+    }());
+    _prePassDirty = false;
+    // Keeps the invariant while the walk is below this node: a change to a
+    // descendant stops marking at this node, which re-reads its children.
+    _prePassSettled = false;
     _treeIndex = _nextTreeIndex++;
     // Components tick whenever the node is mounted, independent of visibility.
     // These loops stay closure-free while nothing mutates the lists; a
@@ -1752,10 +1909,11 @@ base class Node implements SceneGraph {
     // this frame.
     _effectiveVisible = ancestorsVisible && visible;
 
+    var settled = _prePassTickingComponents == 0 && _animationPlayer == null;
     if (_effectiveVisible) {
       _animationPlayer?.update(deltaSeconds);
       for (final meshComponent in _meshComponents) {
-        meshComponent.refreshRenderItems();
+        if (!meshComponent.refreshRenderItems()) settled = false;
       }
       for (final instancedMeshComponent in _instancedMeshComponents) {
         instancedMeshComponent.refreshRenderItem();
@@ -1769,6 +1927,15 @@ base class Node implements SceneGraph {
         instancedMeshComponent.hideRenderItem();
       }
     }
+    // Read after the ticks, so a component that moved this node reaches its
+    // descendants this frame.
+    if (_prePassWalkAll) {
+      _prePassWalkAll = false;
+      for (final child in children) {
+        child._prePassWalkAll = true;
+      }
+    }
+    _prePassInChildren = true;
     for (var i = 0; i < children.length; i++) {
       final child = children[i];
       child.scenePrePass(deltaSeconds, _effectiveVisible);
@@ -1776,6 +1943,14 @@ base class Node implements SceneGraph {
       _prePassChildrenFrom(i, child, deltaSeconds);
       break;
     }
+    _prePassInChildren = false;
+    for (var i = 0; settled && i < children.length; i++) {
+      settled = children[i]._prePassSettled;
+    }
+    _prePassSubtreeSize = _nextTreeIndex - _treeIndex;
+    _prePassAncestorsVisible = ancestorsVisible;
+    _prePassSettled = settled && !_prePassDirty && !_prePassWalkAll;
+    if (walkRoot) PrePassEpoch.skipping = false;
   }
 
   /// Refreshes render items and visibility flags across this subtree without

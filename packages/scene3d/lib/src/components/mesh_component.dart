@@ -6,6 +6,7 @@ import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 
 /// An engine [Component] that draws a [Mesh].
@@ -30,6 +31,7 @@ class MeshComponent extends Component {
   Mesh get mesh => _mesh;
   set mesh(Mesh value) {
     if (identical(_mesh, value)) return;
+    if (isAttached) node.markPrePassDirty();
     if (_canRetainRenderItems(value)) {
       _mesh = value;
       _refreshRetainedMaterials();
@@ -97,6 +99,7 @@ class MeshComponent extends Component {
   static final Matrix4 _identity = Matrix4.identity();
 
   final List<RenderItem> _renderItems = [];
+  late final bool _plain = runtimeType == MeshComponent;
   final List<int> _boundsVersions = [];
   int _worldTransformVersion = -1;
 
@@ -179,9 +182,12 @@ class MeshComponent extends Component {
   /// Refreshes this component's render items from the owning node's
   /// current world transform, skin, and cull state. Called once per frame
   /// by the scene pre-pass while the node is visible.
+  ///
+  /// Returns whether the items are settled: a repeat call with nothing
+  /// changed would leave them as they are, so the pre-pass may skip the node.
   @internal
-  void refreshRenderItems() {
-    if (_renderItems.isEmpty) return;
+  bool refreshRenderItems() {
+    if (_renderItems.isEmpty) return true;
     _applyPrimitiveAssignments();
     // The debug view override is a plain per-frame copy; it never touches the
     // shadow or bounds state below, and the walk is skipped while no node
@@ -221,14 +227,21 @@ class MeshComponent extends Component {
           _boundsVersions[index] == item.geometry.localBoundsVersion;
     }
     if (staticStateUnchanged) {
+      var settled = true;
       // Still since the last refresh, so last frame's motion is spent;
       // otherwise a node that stops keeps reporting its final step.
       for (final item in _renderItems) {
+        // Settled items stop re-reading their geometry's bounds version, so
+        // a bounds change must reach them through the pre-pass epoch. Only a
+        // plain component's node can settle; subclasses (particles, trails)
+        // rebuild their geometry every frame and are walked every frame.
+        if (_plain) item.geometry.prePassWatched = true;
+        if (item.material is VaryingDrawsNothing) settled = false;
         if (!item.isMoving) continue;
         item.isMoving = false;
         item.previousWorldTransform.setFrom(item.worldTransform);
       }
-      return;
+      return settled;
     }
     final worldTransform = node.globalTransform;
     final transformChanged = worldTransformVersion != _worldTransformVersion;
@@ -338,6 +351,7 @@ class MeshComponent extends Component {
       }
     }
     _worldTransformVersion = worldTransformVersion;
+    return false;
   }
 
   /// Keeps this component's render items out of the render passes.

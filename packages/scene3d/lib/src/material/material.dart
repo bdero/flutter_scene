@@ -1039,7 +1039,8 @@ abstract class Material {
   ///
   /// Refreshed per frame by the scene pre-pass, so a material can toggle it
   /// live. The base material always draws; the shadow catcher returns true at
-  /// `shadowIntensity == 0` as a true early-out.
+  /// `shadowIntensity == 0` as a true early-out. An override that is not
+  /// constant must also implement `VaryingDrawsNothing`.
   @internal
   bool get drawsNothing => false;
 
