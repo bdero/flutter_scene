@@ -78,6 +78,7 @@ void main() {
       sun,
       priority: 5,
       cacheStaticShadows: false,
+      staticShadowSlack: 1.6,
       shadowFilter: DirectionalShadowFilter.fixedPcf,
       shadowMaxDistance: 80.0,
       shadowCascadeCount: 2,
@@ -89,6 +90,7 @@ void main() {
     expect(light.priority, 5);
     expect(light.shadowStrength, 0.4);
     expect(light.cacheStaticShadows, isFalse);
+    expect(light.staticShadowSlack, 1.6);
     expect(light.shadowFilter, DirectionalShadowFilter.fixedPcf);
     expect(light.shadowMaxDistance, 80.0);
     expect(light.shadowCascadeCount, 2);

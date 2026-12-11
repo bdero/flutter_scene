@@ -206,6 +206,46 @@ void main() {
   );
 
   test(
+    'one cached cascade skips the copy until a dynamic caster appears',
+    () async {
+      await Scene.initializeStaticResources();
+      final sun = DirectionalLight(
+        castsShadow: true,
+        shadowCascadeCount: 1,
+        shadowMapResolution: 128,
+      );
+      final probe = _ShadowProbe();
+      final scene = _boxScene(sun, staticCaster: true)..addRenderPass(probe);
+      addTearDown(scene.dispose);
+
+      int draws() {
+        probe.sawShadowMap = probe.sawShadowInfo = false;
+        _render(scene);
+        expect(probe.sawShadowMap, isTrue);
+        expect(probe.sawShadowInfo, isTrue);
+        return scene.renderStats.latest!.views.single.passes
+            .singleWhere((pass) => pass.name == 'ShadowPass')
+            .counters
+            .draws;
+      }
+
+      expect(draws(), greaterThan(0));
+      expect(draws(), 0);
+      final dynamicCaster = Node(
+        mesh: Mesh(CuboidGeometry(Vector3.all(1)), PhysicallyBasedMaterial()),
+      );
+      scene.add(dynamicCaster);
+      expect(draws(), greaterThan(0));
+      dynamicCaster.visible = false;
+      expect(draws(), 0);
+      sun.shadowCascadeCount = 2;
+      draws();
+      expect(draws(), greaterThan(0));
+    },
+    skip: noGpu,
+  );
+
+  test(
     'the static shadow cache survives a fade through 0 but not castsShadow',
     () async {
       await Scene.initializeStaticResources();

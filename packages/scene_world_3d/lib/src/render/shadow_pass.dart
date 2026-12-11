@@ -116,8 +116,10 @@ const String kShadowUniformBlackboardKey = 'shadow_uniform';
 /// into the plan's persistent per-cascade tiles only when the plan asks, and
 /// each frame's cascade tile is composed by replaying the cached tile (color
 /// and fragment depth) and drawing just the dynamic casters on top. Without a
-/// plan every caster renders every frame. A [spotCachePlan] and a
-/// [pointCachePlan] do the same for spot tiles and point light faces.
+/// plan every caster renders every frame. A single cached tile with no other
+/// casters or post-processing serves as the atlas directly.
+/// A [spotCachePlan] and a [pointCachePlan] cache spot tiles and point
+/// light faces respectively.
 class ShadowPass extends RenderGraphPass {
   ShadowPass({
     required RenderScene renderScene,
@@ -294,6 +296,22 @@ class ShadowPass extends RenderGraphPass {
     }
 
     final layout = _layout;
+    // A cached tile that fills the whole atlas, with nothing to draw on top,
+    // is the atlas, so it is published without a copy.
+    final cached = plan != null && plan.entries.length == 1
+        ? plan.entries.single.tile
+        : null;
+    if (cached != null &&
+        cached.width == layout.width &&
+        cached.height == layout.height &&
+        _spotShadows == null &&
+        _pointShadows == null &&
+        !_hasColoredShadowCasters &&
+        _directionalFilter != DirectionalShadowFilter.vsm &&
+        (_onDemandStaticOnly || !_hasDynamicCasters())) {
+      _publishAtlas(context, cached, deferredBefore);
+      return;
+    }
     // Always keep opaque shadow depth in fp32 (never fp16): the far cascade's
     // orthographic depth range spans hundreds of world units, and fp16's
     // ~11-bit mantissa quantizes window-space depth into steps coarser than
@@ -550,6 +568,16 @@ class ShadowPass extends RenderGraphPass {
             _cascades.isNotEmpty
         ? _buildVsmMomentsAtlas(context, color, layout)
         : color;
+    _publishAtlas(context, publishedAtlas, deferredBefore);
+  }
+
+  void _publishAtlas(
+    RenderGraphContext context,
+    gpu.Texture publishedAtlas,
+    int deferredBefore,
+  ) {
+    final shared = _shared;
+    final layout = _layout;
     context.blackboard.set(kShadowMapBlackboardKey, publishedAtlas);
     context.blackboard.set(kShadowAtlasLayoutBlackboardKey, layout);
     final spotFrame = _spotShadows;
@@ -564,7 +592,7 @@ class ShadowPass extends RenderGraphPass {
       );
       context.blackboard.set(kSpotShadowInfoBlackboardKey, spotInfo);
     }
-    // The pooled texture stays intact for the rest of the frame: its pool is
+    // A pooled texture stays intact for the rest of the frame: its pool is
     // this view's, which renders nothing else until its next frame, and the
     // GPU runs the frame's command buffers in submission order.
     // An atlas missing deferred draws is not shared, so every later view
@@ -799,6 +827,24 @@ class ShadowPass extends RenderGraphPass {
 
   static gpu.Viewport _viewport(ShadowAtlasTile tile) =>
       gpu.Viewport(x: tile.x, y: tile.y, width: tile.size, height: tile.size);
+
+  /// Whether anything casts the directional light's shadow from outside its
+  /// cached static tiles.
+  bool _hasDynamicCasters() {
+    if (_canvasCamera != null && _renderScene.canvas.hasShadowCasters) {
+      return true;
+    }
+    for (final item in _renderScene.items) {
+      if (shadowCasterAccepted(
+        item,
+        ShadowCasterFilter.dynamicOnly,
+        _casterChannelMask,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Replays a cascade's cached static content into its atlas [tile],
   /// writing the stored depth to both the color channel and the fragment
