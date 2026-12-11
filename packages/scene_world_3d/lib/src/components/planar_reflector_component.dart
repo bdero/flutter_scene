@@ -4,6 +4,8 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/components/component.dart';
 import 'package:scene_world_3d/src/components/mesh_component.dart';
 import 'package:scene_world_3d/src/node.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart'
+    show MipmapFilter;
 import 'package:scene_world_3d/src/render/planar_reflection.dart';
 import 'package:scene_world_3d/src/render/render_layers.dart';
 
@@ -55,6 +57,8 @@ class PlanarReflectorComponent extends Component {
     this.blurMipLevels = 5,
     this.maxRoughness = 1.0,
     this.excludeNodes,
+    this.enableMsaa = false,
+    this.mipmapFilter = MipmapFilter.tent13,
   }) : localNormal = localNormal ?? Vector3(0, 1, 0),
        assert(
          resolutionScale > 0.0 && resolutionScale.isFinite,
@@ -106,6 +110,16 @@ class PlanarReflectorComponent extends Component {
   /// Optional nodes (and their subtrees) excluded from this reflector's
   /// capture pass.
   Set<Node>? excludeNodes;
+
+  /// Enables 4x MSAA on the mirrored capture pass to reduce edge and specular
+  /// shimmer in reflections. Defaults to false. Backends without offscreen
+  /// MSAA capture one sample.
+  bool enableMsaa;
+
+  /// Downsample filter used to generate blur mip levels when
+  /// [prefilterRoughness] is true. Defaults to [MipmapFilter.tent13]; use
+  /// [MipmapFilter.tent13Karis] to suppress bright HDR specular outliers.
+  MipmapFilter mipmapFilter;
 
   /// The mirror plane in world space, derived from the node's transform:
   /// through the node's origin, facing [localNormal] under the node's

@@ -1,6 +1,7 @@
-// A sharp planar mirror driven by a PlanarReflectorComponent. The component
-// renders the mirrored scene capture each frame and routes it here; the
-// engine input below declares the sampler and GetPlanarReflection().
+// A planar mirror driven by a PlanarReflectorComponent. The component renders
+// the mirrored scene capture each frame and routes it here; the engine input
+// below declares the sampler and GetPlanarReflection(). blur_roughness reads
+// the reflector's prefiltered mips, and 0 keeps it sharp.
 material {
   name: "PlanarMirror",
   shading_model: lit,
@@ -9,12 +10,14 @@ material {
     { type: vec4, name: base_color, hint: source_color,
       default: [0.85, 0.88, 0.95, 1.0] },
     { type: float, name: reflectivity, hint: range(0, 1, 0.01), default: 1.0 },
+    { type: float, name: blur_roughness, hint: range(0, 1, 0.01),
+      default: 0.0 },
   ],
 }
 
 fragment {
   void Surface(inout MaterialInputs material) {
-    vec4 reflection = GetPlanarReflection();
+    vec4 reflection = GetPlanarReflection(material_params.blur_roughness);
     material.base_color = material_params.base_color;
     material.metallic = 1.0;
     // With a live capture the mirror term rides emissive and the surface

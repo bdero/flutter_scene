@@ -569,6 +569,22 @@ base class Scene implements SceneGraph {
 
   AntiAliasingMode _antiAliasingMode = AntiAliasingMode.auto;
   bool _warnedUnsupportedAntiAliasing = false;
+  bool _warnedUnsupportedCaptureMsaa = false;
+  bool _warnedMsaaLoadSceneDepth = false;
+
+  // Whether a capture pass that asks for MSAA gets it. Falls back to a single
+  // sample, warning once, where the backend cannot multisample offscreen.
+  bool _resolveCaptureMsaa(bool requested, String requester) {
+    if (!requested || _offscreenMsaaSupported) return requested;
+    if (!_warnedUnsupportedCaptureMsaa) {
+      _warnedUnsupportedCaptureMsaa = true;
+      debugPrint(
+        '$requester: enableMsaa is not supported by the active GPU backend; '
+        'capturing without MSAA instead.',
+      );
+    }
+    return false;
+  }
 
   // Latches the "nothing was drawn" diagnostic so a one-frame layout transient
   // does not spam. Reset whenever a frame draws, so a later regression prints
@@ -1695,7 +1711,10 @@ base class Scene implements SceneGraph {
             environmentIntensity: environmentIntensity,
             environmentTransform: environmentTransform,
             skybox: skybox,
-            enableMsaa: false,
+            enableMsaa: _resolveCaptureMsaa(
+              lead.enableMsaa,
+              'PlanarReflectorComponent',
+            ),
             directionalLight: light,
             directionalLightDirection: lightDirection,
             hemisphereSh: renderScene.activeHemisphereSh(
@@ -1724,6 +1743,7 @@ base class Scene implements SceneGraph {
           layerMask: lead.layerMask,
           dimensions: captureSize,
           mipCount: mipCount,
+          mipmapFilter: lead.mipmapFilter,
         ),
       );
     });
@@ -5176,6 +5196,7 @@ base class Scene implements SceneGraph {
             Vector4? clearColor,
             required SubSceneDepthMode depthMode,
             required bool includeSkybox,
+            required bool enableMsaa,
           }) {
             final subBlackboard = Blackboard();
             final shadowMap = graphContext.blackboard.get<gpu.Texture>(
@@ -5204,7 +5225,22 @@ base class Scene implements SceneGraph {
                     kPrepassDepthStencilBlackboardKey,
                   )
                 : null;
+            final msaa = _resolveCaptureMsaa(
+              enableMsaa,
+              'RenderPassContext.drawLitScene',
+            );
+            // Prepass depth is single-sampled, so an MSAA pass cannot load it.
+            if (msaa &&
+                depthMode == SubSceneDepthMode.loadSceneDepth &&
+                !_warnedMsaaLoadSceneDepth) {
+              _warnedMsaaLoadSceneDepth = true;
+              debugPrint(
+                'RenderPassContext.drawLitScene: loadSceneDepth is ignored '
+                'with enableMsaa; clearing depth instead.',
+              );
+            }
             final canLoadDepth =
+                !msaa &&
                 prepassDepth != null &&
                 prepassDepth.width == target.width &&
                 prepassDepth.height == target.height &&
@@ -5219,7 +5255,7 @@ base class Scene implements SceneGraph {
               environmentIntensity: environmentIntensity,
               environmentTransform: environmentTransform,
               skybox: includeSkybox ? skybox : null,
-              enableMsaa: false,
+              enableMsaa: msaa,
               directionalLight: light,
               directionalLightDirection: lightDirection,
               hemisphereSh: renderScene.activeHemisphereSh(

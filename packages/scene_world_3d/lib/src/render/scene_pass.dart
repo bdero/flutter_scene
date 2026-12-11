@@ -296,6 +296,10 @@ class ScenePass extends RenderGraphPass {
   @visibleForTesting
   int get debugLayerMask => _layerMask;
 
+  /// Whether this pass renders with 4x MSAA.
+  @visibleForTesting
+  bool get debugEnableMsaa => _enableMsaa;
+
   @override
   void execute(RenderGraphContext context) {
     final width = _dimensions.width.toInt();
@@ -312,6 +316,7 @@ class ScenePass extends RenderGraphPass {
         : capture || _displayReferredLayer
         ? 'depth_stored'
         : 'depth_transient';
+    final colorFormat = _outputTarget?.format ?? _hdrFormat;
     final hdrColor =
         _outputTarget ??
         context.texturePool.acquire(
@@ -355,7 +360,7 @@ class ScenePass extends RenderGraphPass {
                   TransientTextureDescriptor.color(
                     width: width,
                     height: height,
-                    format: _hdrFormat,
+                    format: colorFormat,
                     debugName: 'sub_alternate_scene_color',
                     attachmentKey: attachmentKey,
                   ),
@@ -364,7 +369,7 @@ class ScenePass extends RenderGraphPass {
                   TransientTextureDescriptor.color(
                     width: width,
                     height: height,
-                    format: _hdrFormat,
+                    format: colorFormat,
                     debugName: 'alternate_scene_color',
                     attachmentKey: attachmentKey,
                   ),
@@ -378,7 +383,7 @@ class ScenePass extends RenderGraphPass {
         TransientTextureDescriptor(
           width: width,
           height: height,
-          format: _hdrFormat,
+          format: colorFormat,
           sampleCount: 4,
           storageMode: gpu.StorageMode.deviceTransient,
           enableShaderReadUsage: false,

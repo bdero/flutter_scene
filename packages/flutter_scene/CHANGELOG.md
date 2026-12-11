@@ -179,6 +179,8 @@
 * The rotated Poisson shadow filter reads its taps from a constant array, easing register pressure in shadowed lit shaders on some GLES GPUs.
 * The WebGPU backend keeps presenting in Firefox, which clears the canvas configuration on every frame handoff.
 * The WebGPU backend notices device loss, logs it once in debug, and retries initialization when the device dies during startup.
+* `PlanarReflectorComponent.enableMsaa` and `RenderPassContext.drawLitScene(enableMsaa:)` capture with 4x MSAA, falling back to one sample where the backend lacks offscreen MSAA.
+* `MipmapFilter` (`box`, `tent13`, `tent13Karis`) picks the downsample for `RenderPassContext.generateMipmaps` and `PlanarReflectorComponent.mipmapFilter`; `tent13Karis` tames HDR fireflies in the first mip.
 
 ## 0.24.6
 

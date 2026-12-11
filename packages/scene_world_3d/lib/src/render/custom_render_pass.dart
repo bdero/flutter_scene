@@ -132,22 +132,52 @@ ByteData packPostCameraPrevInfo({
   return ByteData.sublistView(f);
 }
 
-/// Populates mip levels `1..texture.mipLevelCount - 1` of [texture] by
-/// bilinear downsampling through pooled single-mip staging targets so no pass
-/// ever reads and writes the same texture simultaneously or triggers implicit
-/// LOD > 0 sampling against uninitialized mip levels.
+/// Downsample filter used when generating texture mipmaps.
+/// {@category Rendering}
+enum MipmapFilter {
+  /// Standard 2x2 bilinear box filter.
+  box,
+
+  /// Wide 13-tap overlapping tent filter.
+  tent13,
+
+  /// Wide 13-tap overlapping tent filter with Karis inverse-luminance
+  /// weighting on the first mip transition (`0 -> 1`) to suppress bright
+  /// HDR outliers, followed by unweighted [tent13] on deeper mips.
+  tent13Karis,
+}
+
+/// Populates mip levels `1..levels - 1` of [texture] through pooled single-mip
+/// staging targets so no pass ever reads and writes the same texture
+/// simultaneously or triggers implicit LOD > 0 sampling against uninitialized
+/// mip levels.
+///
+/// When [baseSource] is provided, it must be a single-mip texture matching
+/// level 0 of [texture], letting callers skip the initial level-0 staging copy.
 @internal
 void generateTextureMipmaps(
   gpu.Texture texture,
   TransientTexturePool pool,
   TransientWriter transientsBuffer, {
+  MipmapFilter filter = MipmapFilter.box,
+  gpu.Texture? baseSource,
+  int? mipCount,
   String debugPrefix = 'mipgen',
 }) {
-  final mipCount = texture.mipLevelCount;
-  if (mipCount <= 1) return;
+  final levels = math.min(
+    mipCount ?? texture.mipLevelCount,
+    texture.mipLevelCount,
+  );
+  if (levels <= 1) return;
   final vertexShader = baseShaderLibrary['FullscreenVertex']!;
   final copyShader = baseShaderLibrary['CopyFragment']!;
   final copyPipeline = resolvePipeline(vertexShader, copyShader);
+  final gpu.Shader? downsampleShader = filter == MipmapFilter.box
+      ? null
+      : baseShaderLibrary['BloomDownsampleFragment']!;
+  final gpu.RenderPipeline? downsamplePipeline = downsampleShader == null
+      ? null
+      : resolvePipeline(vertexShader, downsampleShader);
   final linearClamp = RenderPassContext._linearClamp;
 
   final cmd = gpu.gpuContext.createCommandBuffer();
@@ -170,22 +200,61 @@ void generateTextureMipmaps(
     drawCompat(pass, 6);
   }
 
+  void encodeTent13(
+    gpu.Texture src,
+    gpu.Texture dst,
+    int srcW,
+    int srcH, {
+    required bool karisWeight,
+  }) {
+    final pass = cmd.createRenderPass(
+      gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: dst)),
+    );
+    pass.bindPipeline(downsamplePipeline!);
+    pass.setColorBlendEnable(false);
+    pass.setCullMode(gpu.CullMode.none);
+    pass.setPrimitiveType(gpu.PrimitiveType.triangle);
+    bindVertexBufferCompat(pass, RenderPassContext._quadView, 6);
+    final info = Float32List(4)
+      ..[0] = 1.0 / srcW
+      ..[1] = 1.0 / srcH
+      ..[2] = 0.0
+      ..[3] = karisWeight ? 1.0 : 0.0;
+    pass.bindUniform(
+      downsampleShader!.cachedUniformSlot('BloomFilterInfo'),
+      transientsBuffer.emplace(ByteData.sublistView(info)),
+    );
+    pass.bindTexture(
+      downsampleShader.cachedUniformSlot('source'),
+      src,
+      sampler: linearClamp,
+    );
+    drawCompat(pass, 6);
+  }
+
   var srcWidth = math.max(1, texture.width);
   var srcHeight = math.max(1, texture.height);
-  // Copy base mip 0 at 1:1 into a single-mip staging target so level 1's
-  // half-res downsample never computes implicit LOD 1 against uninitialized
-  // mip levels of [texture].
-  var srcTexture = pool.acquireScoped(
-    TransientTextureDescriptor.color(
-      width: srcWidth,
-      height: srcHeight,
-      format: texture.format,
-      debugName: '${debugPrefix}_stage_0',
-    ),
-  );
-  encodeCopy(texture, srcTexture);
+  var ownsSrcTexture = false;
+  late gpu.Texture srcTexture;
+  if (baseSource != null) {
+    srcTexture = baseSource;
+  } else {
+    // Copy base mip 0 at 1:1 into a single-mip staging target so level 1's
+    // downsample never computes implicit LOD 1 against uninitialized mip
+    // levels of [texture].
+    srcTexture = pool.acquireScoped(
+      TransientTextureDescriptor.color(
+        width: srcWidth,
+        height: srcHeight,
+        format: texture.format,
+        debugName: '${debugPrefix}_stage_0',
+      ),
+    );
+    ownsSrcTexture = true;
+    encodeCopy(texture, srcTexture);
+  }
 
-  for (var level = 1; level < mipCount; level++) {
+  for (var level = 1; level < levels; level++) {
     final dstWidth = math.max(1, srcWidth >> 1);
     final dstHeight = math.max(1, srcHeight >> 1);
     final staged = pool.acquireScoped(
@@ -196,15 +265,30 @@ void generateTextureMipmaps(
         debugName: '${debugPrefix}_stage_$level',
       ),
     );
-    encodeCopy(srcTexture, staged);
-    pool.releaseScoped(srcTexture);
+    if (filter == MipmapFilter.box) {
+      encodeCopy(srcTexture, staged);
+    } else {
+      encodeTent13(
+        srcTexture,
+        staged,
+        srcWidth,
+        srcHeight,
+        karisWeight: filter == MipmapFilter.tent13Karis && level == 1,
+      );
+    }
+    if (ownsSrcTexture) {
+      pool.releaseScoped(srcTexture);
+    }
     encodeCopy(staged, texture, mipLevel: level);
 
     srcTexture = staged;
+    ownsSrcTexture = true;
     srcWidth = dstWidth;
     srcHeight = dstHeight;
   }
-  pool.releaseScoped(srcTexture);
+  if (ownsSrcTexture) {
+    pool.releaseScoped(srcTexture);
+  }
   rendererSubmissions.submit(cmd);
 }
 
@@ -450,6 +534,7 @@ typedef SubSceneRenderer =
       Vector4? clearColor,
       required SubSceneDepthMode depthMode,
       required bool includeSkybox,
+      required bool enableMsaa,
     });
 
 /// A named anchor point in the built-in render pipeline where a
@@ -878,14 +963,19 @@ class RenderPassContext {
     );
   }
 
-  /// Generates mip levels `1..texture.mipLevelCount - 1` of [texture] via
-  /// bilinear downsampling. No-op when `texture.mipLevelCount <= 1`.
-  void generateMipmaps(gpu.Texture texture) {
+  /// Generates mip levels `1..texture.mipLevelCount - 1` of [texture] using
+  /// [filter] (default [MipmapFilter.box]). No-op when
+  /// `texture.mipLevelCount <= 1`.
+  void generateMipmaps(
+    gpu.Texture texture, {
+    MipmapFilter filter = MipmapFilter.box,
+  }) {
     _context.flushCommandBuffer();
     generateTextureMipmaps(
       texture,
       _context.texturePool,
       _context.transientsBuffer,
+      filter: filter,
       debugPrefix: 'custom_mip_${_passKey}_${_drawCounter++}',
     );
   }
@@ -951,8 +1041,11 @@ class RenderPassContext {
   ///
   /// Filter geometry with [layerMask] (defaults to the active view's layer
   /// mask) and [excludeNodes], override [camera], pick a transparent or custom
-  /// [clearColor] (default transparent black), choose [depthMode], and toggle
-  /// [includeSkybox] (default false).
+  /// [clearColor] (default transparent black), choose [depthMode], toggle
+  /// [includeSkybox] (default false), and render with 4x MSAA via
+  /// [enableMsaa] (default false). [SubSceneDepthMode.loadSceneDepth] is
+  /// ignored with [enableMsaa], since scene depth is single-sampled, and
+  /// depth clears instead. Backends without offscreen MSAA render one sample.
   gpu.Texture drawLitScene({
     gpu.Texture? target,
     int? layerMask,
@@ -961,6 +1054,7 @@ class RenderPassContext {
     Vector4? clearColor,
     SubSceneDepthMode depthMode = SubSceneDepthMode.clear,
     bool includeSkybox = false,
+    bool enableMsaa = false,
   }) {
     final renderer = _subSceneRenderer;
     if (renderer == null) {
@@ -986,6 +1080,7 @@ class RenderPassContext {
       clearColor: clearColor ?? Vector4.zero(),
       depthMode: depthMode,
       includeSkybox: includeSkybox,
+      enableMsaa: enableMsaa,
     );
     return resolvedTarget;
   }
