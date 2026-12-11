@@ -12,6 +12,7 @@
 * BREAKING: `FmatMaterial`'s unnamed constructor takes a definition. Building one from a loaded shader and sidecar is `FmatMaterial.loaded(...)`, which a subclass forwards to with `super.loaded()`.
 * `shader_variants: exact` under `hooks: user_defines: scene_world_3d:` builds, in profile and release, the lit shader variants that carry only the lighting features the app's code and the scene files it loads by a constant path can reach. They go in the app's `flutter_scene_generated/` beside the generic ones, which still draw anything the build did not foresee.
 * With `shader_variants: exact`, an app's or a package's own lit or unlit `.fmat` gets a variant for each `FmatMaterial.define` of it and each `loadFmatMaterial` by a constant path, with that definition's `features:` compiled in and the rest out.
+* With `shader_variants: exact`, a variant that samples shadows leaves out spot light shadows when the app has no spot light, and the sun's PCSS and VSM filters and colored shadow tint when it has no directional light.
 * `dart run flutter_scene:shaders` prints the last build's shader plan (the definitions and scene features it found, the content it read, the variants it built), and `--check` fails when the build could not see part of what the app draws.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.

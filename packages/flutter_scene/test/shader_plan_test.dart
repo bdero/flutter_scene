@@ -95,9 +95,14 @@ void main() {
       _entry(SceneEntryPoint.directionalLight),
     ]);
     expect(plan.entryPoints, [SceneEntryPoint.directionalLight]);
+    // Its filter and its casters' tint are values, so every sun path of
+    // shadow sampling may be in use. Spot shadows are not.
     expect(plan.sceneFeatures, {
       ShaderFeature3D.shadows,
       ShaderFeature3D.ambientOcclusion,
+      ShaderFeature3D.pcssShadows,
+      ShaderFeature3D.varianceShadows,
+      ShaderFeature3D.shadowTransmission,
     });
     // With and without shadows, for both radiance layouts.
     expect(plan.variants, hasLength(4));
@@ -115,6 +120,7 @@ void main() {
       'FLUTTER_SCENE_NO_ENVIRONMENT_BLEND',
       'FLUTTER_SCENE_NO_PARALLAX_REFLECTION',
       'FLUTTER_SCENE_NO_POINT_SHADOWS',
+      'FLUTTER_SCENE_NO_SPOT_SHADOWS',
     ]);
     expect(
       shadowed.source,
@@ -123,6 +129,7 @@ void main() {
       '#define FLUTTER_SCENE_NO_ENVIRONMENT_BLEND\n'
       '#define FLUTTER_SCENE_NO_PARALLAX_REFLECTION\n'
       '#define FLUTTER_SCENE_NO_POINT_SHADOWS\n'
+      '#define FLUTTER_SCENE_NO_SPOT_SHADOWS\n'
       '#include <flutter_scene_standard.frag>\n',
     );
     final cubeUnshadowed = plan.variants.firstWhere(
@@ -132,6 +139,12 @@ void main() {
     );
     expect(cubeUnshadowed.defines, contains('FLUTTER_SCENE_RADIANCE_CUBE'));
     expect(cubeUnshadowed.defines, contains('FLUTTER_SCENE_SKIP_SHADOWS'));
+    // With no atlas to sample there is no part of sampling it to leave out.
+    expect(
+      cubeUnshadowed.defines,
+      isNot(contains('FLUTTER_SCENE_NO_SPOT_SHADOWS')),
+    );
+    expect(cubeUnshadowed.features.lane0 & shadowPathFeatureBits, 0);
   });
 
   test('each family a definition can draw with gets its variants', () {
@@ -186,11 +199,36 @@ void main() {
       [_standard, _entry(SceneEntryPoint.directionalLight)],
       compiledOutLighting: {LightingFeature.ambientOcclusion},
     );
-    // Shadows only, which the generic variants already split on.
-    expect(plan.variants, isEmpty);
+    // None of the six is left, so only the variants that sample the shadow
+    // atlas differ from the generic ones, in leaving out spot shadows.
+    expect(plan.variants, hasLength(2));
+    for (final variant in plan.variants) {
+      expect(variant.features.has(ShaderFeature3D.shadows), isTrue);
+      expect(variant.features.has(ShaderFeature3D.ambientOcclusion), isFalse);
+      expect(variant.features.has(ShaderFeature3D.spotShadows), isFalse);
+      expect(variant.features.has(ShaderFeature3D.pcssShadows), isTrue);
+      expect(
+        variant.defines,
+        containsAll([
+          LightingFeature.ambientOcclusion.define,
+          LightingFeature.spotShadows.define,
+        ]),
+      );
+    }
+
+    // With every sun path compiled out too, and no spot light, the generic
+    // variants are what is left.
+    final bare = planShaders3D(
+      [_standard, _entry(SceneEntryPoint.directionalLight)],
+      compiledOutLighting: {
+        LightingFeature.ambientOcclusion,
+        LightingFeature.spotShadows,
+      },
+    );
+    expect(bare.variants, isEmpty);
   });
 
-  test('a compiled-out feature no key names is defined out of every '
+  test('a compiled-out part of shadow sampling is defined out of every '
       'variant', () {
     final plan = planShaders3D(
       [_standard, _entry(SceneEntryPoint.ambientOcclusion)],
@@ -262,15 +300,36 @@ void main() {
     final shadows = ShaderFeature3D.shadows.bit;
     final occlusion = ShaderFeature3D.ambientOcclusion.bit;
 
-    // The frame the plan foresaw.
+    // The frame the plan foresaw. The variant carries the sun's shadow
+    // paths, any of which the light may use, and not spot shadows.
+    final sun =
+        ShaderFeature3D.pcssShadows.bit |
+        ShaderFeature3D.varianceShadows.bit |
+        ShaderFeature3D.shadowTransmission.bit;
     final planned = set.resolveLanes(shadows | occlusion, 0);
     expect(planned.name, startsWith('Standard_'));
-    expect(planned.features, ShaderKey.lanes(shadows | occlusion, 0));
+    expect(planned.features, ShaderKey.lanes(shadows | occlusion | sun, 0));
     expect(set.resolveLanes(occlusion, 0).name, startsWith('Standard_'));
+    expect(
+      set
+          .resolveLanes(
+            shadows | occlusion | ShaderFeature3D.pcssShadows.bit,
+            0,
+          )
+          .name,
+      planned.name,
+    );
 
-    // Nothing on, which the lean variants draw with less.
+    // Nothing on, which the lean variants draw with no more.
     expect(set.resolveLanes(shadows, 0).name, 'StandardLeanFragment');
     expect(set.resolveLanes(0, 0).name, 'StandardLeanNoShadowFragment');
+
+    // A spot light's shadow, which the plan did not foresee and only the
+    // generic variants sample.
+    expect(
+      set.resolveLanes(shadows | ShaderFeature3D.spotShadows.bit, 0).name,
+      'StandardLeanFragment',
+    );
 
     // A feature the plan did not foresee, which only the full variants carry.
     final unforeseen = shadows | ShaderFeature3D.irradianceField.bit;
@@ -288,8 +347,8 @@ void main() {
     );
     expect(
       isGenericVariantFallback(
-        need: ShaderKey.lanes(shadows, 0),
-        drawn: set.resolveLanes(shadows, 0).features,
+        need: ShaderKey.empty,
+        drawn: set.resolveLanes(0, 0).features,
         relevant: set.relevant,
       ),
       isFalse,

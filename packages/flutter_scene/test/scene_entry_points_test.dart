@@ -22,6 +22,12 @@ void main() {
     expect(sceneFeaturesReachableFrom(const []), isEmpty);
     expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.spotLight]), {
       ShaderFeature3D.shadows,
+      ShaderFeature3D.spotShadows,
+    });
+    // A point light casts through its own tiles, with no spot or sun path.
+    expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.pointLight]), {
+      ShaderFeature3D.shadows,
+      ShaderFeature3D.pointShadows,
     });
     expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.areaLight]), {
       ShaderFeature3D.rectAreaLights,

@@ -283,9 +283,11 @@ void main() {
       );
       expect(
         [for (final v in index.variants) v.entry],
+        // The ones that sample the shadow atlas carry the sun's shadow
+        // paths and leave spot shadows out.
         [
-          'Standard_00000420',
-          'Standard_00000430',
+          'Standard_0001c420',
+          'Standard_0001c430',
           'Standard_00000400',
           'Standard_00000410',
         ],

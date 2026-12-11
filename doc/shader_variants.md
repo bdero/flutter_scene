@@ -16,7 +16,7 @@ Switching from the lean to the full variant happens on its own when a feature is
 
 ## Variants built for your app
 
-Set `shader_variants: exact` and a profile or release build works out which features the app can turn on, then compiles variants with only those.
+Set `shader_variants: exact` and a profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant that samples shadows also leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
 
 ```yaml
 # pubspec.yaml
@@ -49,7 +49,7 @@ The build looks at the code the compiler kept, so it follows only what the app c
 | `FmatMaterial.define(source, features: const {...})` | Which materials exist and which of their features are on |
 | `loadFmatMaterial('assets/glow.fmat')` | That material, with none of its features |
 | `loadScene`, `Node.fromGlbAsset`, `loadFsceneAsset`, `loadFscenebAsset` with a constant path | The file's materials, lights and probes, by reading the file |
-| Constructs a directional, point, spot or area light | That shadows, contact shadows or area lights may be on |
+| Constructs a directional, point, spot or area light | That shadows of that kind of light, contact shadows or area lights may be on |
 | Enables ambient occlusion or global illumination, uses environment settings, a reflection probe or a parallax box | That the matching feature may be on |
 
 Three habits keep the plan narrow.

@@ -68,6 +68,13 @@ final int _occlusion = ShaderFeature3D.ambientOcclusion.bit;
 final int _cube = ShaderFeature3D.radianceCube.bit;
 final int _shadows = ShaderFeature3D.shadows.bit;
 
+// The parts of shadow sampling a directional light may use, which a variant
+// that samples the atlas for one carries.
+final int _sun =
+    ShaderFeature3D.pcssShadows.bit |
+    ShaderFeature3D.varianceShadows.bit |
+    ShaderFeature3D.shadowTransmission.bit;
+
 void main() {
   test('an extension draws with the opaque physical shader, built for the '
       'lighting the app can reach', () {
@@ -138,14 +145,20 @@ void main() {
       {
         _occlusion,
         _occlusion | _cube,
-        _occlusion | _shadows,
-        _occlusion | _shadows | _cube,
+        _occlusion | _shadows | _sun,
+        _occlusion | _shadows | _sun | _cube,
       },
     );
     final shadowed = plan.variants.firstWhere(
-      (v) => v.features.lane0 == (_occlusion | _shadows),
+      (v) => v.features.lane0 == (_occlusion | _shadows | _sun),
     );
     expect(shadowed.defines, isNot(contains('FLUTTER_SCENE_SKIP_SHADOWS')));
+    // Spot shadows are left out, and the sun's paths stay.
+    expect(shadowed.defines, contains(LightingFeature.spotShadows.define));
+    expect(
+      shadowed.defines,
+      isNot(contains(LightingFeature.pcssShadows.define)),
+    );
   });
 
   test('a lightmap and parallax occlusion each add a family', () {
@@ -253,7 +266,17 @@ void main() {
     expect(set.resolveLanes(0, 0).name, 'PhysicalOpaque_00000400');
     expect(
       set.resolveLanes(_occlusion | _shadows | _cube, 0).name,
-      'PhysicalOpaque_00000430',
+      'PhysicalOpaque_0001c430',
+    );
+    // A spot light's shadow, which the plan did not foresee either.
+    expect(
+      set
+          .resolveLanes(
+            _occlusion | _shadows | ShaderFeature3D.spotShadows.bit,
+            0,
+          )
+          .name,
+      'PhysicalOpaqueShadow',
     );
     // The plan did not foresee an irradiance field.
     expect(

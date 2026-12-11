@@ -429,7 +429,8 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     final main = _mainShader;
     if (main == null) return;
     final lit = shadingModel != FmatShadingModel.unlit;
-    final shadows = ShaderFeature3D.shadows.bit;
+    // A shader that samples the shadow atlas holds every part of doing so.
+    final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
     final cube = ShaderFeature3D.radianceCube.bit;
     final surface =
         materialShaderFeatureBits |
