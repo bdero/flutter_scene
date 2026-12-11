@@ -166,9 +166,7 @@ class GpuSubmissionTracker {
     // hook; defer only sealing/stamping to the outer submission (N+1) so
     // blocks already staged for the outer helper stay pinned until both
     // submissions complete.
-    for (final listener in _beforeUpload) {
-      listener();
-    }
+    _uploadStaged();
     if (_flushingDepth > 0) {
       _deferredBeforeSubmit = true;
     } else {
@@ -178,6 +176,14 @@ class GpuSubmissionTracker {
     _lastId = id;
     _pending.add(id);
     return id;
+  }
+
+  // A backend may submit a pass before the logical command buffer ends.
+  // Upload now, but keep every block pinned until the final submission.
+  void _uploadStaged() {
+    for (final listener in _beforeUpload) {
+      listener();
+    }
   }
 
   void _notifyBeforeSubmit(int id) {
@@ -208,7 +214,13 @@ class GpuSubmissionTracker {
 }
 
 /// The tracker for every command buffer the renderer submits.
-final GpuSubmissionTracker rendererSubmissions = GpuSubmissionTracker();
+final GpuSubmissionTracker rendererSubmissions = _rendererTracker();
+
+GpuSubmissionTracker _rendererTracker() {
+  final tracker = GpuSubmissionTracker();
+  gpu.beforeCommandBufferSplit = tracker._uploadStaged;
+  return tracker;
+}
 
 /// A marker for an upload that submits on its own (a texture overwrite),
 /// for [uploadHasLanded]. The renderer's next submission completes only

@@ -565,6 +565,7 @@ final class ImpellerCommandBuffer extends CommandBuffer {
   static bool? _endsPasses;
 
   void _split() {
+    beforeCommandBufferSplit?.call();
     _raw.submit();
     _raw = _context.createCommandBuffer();
     _open = _OpenPass.none;

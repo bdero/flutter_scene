@@ -385,6 +385,11 @@ abstract base class RenderPipeline {
   Shader get fragmentShader;
 }
 
+/// Called before a backend submits part of a logical command buffer early.
+/// Staged writes must reach the device before that pass can read them. The
+/// logical submit still owns completion and the lifetime of its buffers.
+void Function()? beforeCommandBufferSplit;
+
 abstract base class CommandBuffer {
   RenderPass createRenderPass(RenderTarget renderTarget);
 
