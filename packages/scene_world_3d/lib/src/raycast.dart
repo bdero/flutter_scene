@@ -108,6 +108,9 @@ SceneRaycastHit? raycastNode(
 
 /// Casts [ray] through [root]'s subtree and returns every hit, sorted
 /// nearest-first. Parameters as in [raycastNode].
+///
+/// A ray through an edge or vertex shared by several triangles of one
+/// primitive reports that surface crossing once.
 /// {@category Picking and input}
 List<SceneRaycastHit> raycastNodeAll(
   Node root,
@@ -124,7 +127,27 @@ List<SceneRaycastHit> raycastNodeAll(
     hits.add(hit);
   });
   hits.sort((a, b) => a.distance.compareTo(b.distance));
-  return hits;
+  final unique = <SceneRaycastHit>[];
+  for (final hit in hits) {
+    if (!_repeatsCrossing(unique, hit)) unique.add(hit);
+  }
+  return unique;
+}
+
+/// Whether [hit] is a crossing of a surface [kept] (sorted by distance)
+/// already holds, reached through another triangle on a shared edge.
+bool _repeatsCrossing(List<SceneRaycastHit> kept, SceneRaycastHit hit) {
+  final tolerance = 1e-5 * (1.0 + hit.distance);
+  for (var i = kept.length - 1; i >= 0; i--) {
+    final other = kept[i];
+    if (hit.distance - other.distance > tolerance) return false;
+    if (identical(other.node, hit.node) &&
+        other.primitiveIndex == hit.primitiveIndex &&
+        other.instanceIndex == hit.instanceIndex) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void _walk(
