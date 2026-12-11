@@ -900,8 +900,13 @@ void main() {
   });
 
   test('cascade cross-fade collapses to the hard hand-off at zero', () {
-    // The cascade sampling lives in the shared shadow-sampling include so the
-    // shadow catcher can use it without the lighting framework.
+    // Both passes use the same cascade blend function.
+    final directional = File(
+      'shaders/directional_shadow.glsl',
+    ).readAsStringSync();
+    final occlusion = File(
+      'shaders/flutter_scene_ssao.frag',
+    ).readAsStringSync();
     final lighting = File(
       'shaders/material_shadow_sampling.glsl',
     ).readAsStringSync();
@@ -917,8 +922,11 @@ void main() {
     // A zero band selects the constant 1.0, so the first containing cascade
     // takes the whole weight and the rest are skipped; the leftover weight
     // reads as lit. Together these make zero overlap exactly today's path.
-    expect(lighting, contains('return band > 0.0 ? ramp.x * ramp.y : 1.0;'));
-    expect(lighting, contains('min(CascadeBlendWeight(uv, margin, band),'));
+    expect(directional, contains('return band > 0.0 ? ramp.x * ramp.y : 1.0;'));
+    for (final pass in [lighting, occlusion]) {
+      expect(pass, contains('#include <directional_shadow.glsl>'));
+      expect(pass, contains('min(CascadeBlendWeight(uv, margin, band),'));
+    }
     expect(lighting, contains('float shadow = shadow_sum + (1.0 - weight);'));
     // The weight guard replaces the old `found` flag, so a full cascade ends
     // the walk instead of a second lookup. The walk is a loop over the
@@ -927,7 +935,7 @@ void main() {
     expect(lighting, contains('if (weight < 1.0) {'));
     // An early return inside the blend would emit a loop here (see the
     // Direct3D note on SampleShadow), so the helper must stay a select.
-    expect(lighting, isNot(contains('if (band <= 0.0) return')));
+    expect(directional, isNot(contains('if (band <= 0.0) return')));
   });
 
   test('directional shadows fade out by view depth before their distance', () {
