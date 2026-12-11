@@ -334,7 +334,7 @@ class BloomPass extends RenderGraphPass {
 
   // Thresholds [source] into the first mip. A source too large for the tap
   // budget thresholds into an integer multiple of the mip first, which a
-  // one-tap-per-texel box pass then reduces exactly.
+  // bilinear box pass then reduces in groups of up to four texels.
   gpu.Texture? _drawPrefilter(
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer,
