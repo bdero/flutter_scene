@@ -8,6 +8,9 @@ import 'package:scene_world_3d/src/render/render_pass_compat.dart';
 
 import 'package:scene_world_3d/src/ambient_occlusion.dart';
 import 'package:scene_world_3d/src/render/depth_prepass.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/light.dart'
+    show debugWarnCompiledOutLightingFeatures;
 import 'package:scene_world_3d/src/render/projection_params.dart';
 import 'package:scene_world_3d/src/render/scene_pass.dart'
     show kSceneColorBlackboardKey;
@@ -55,6 +58,17 @@ bool _ambientOcclusionPacksDepth(AmbientOcclusionSettings settings) =>
     !ambientOcclusionCarriesBentNormals(settings) &&
     !ambientOcclusionCarriesIndirectLight(settings);
 
+// The producer and consumer must agree on the layout. With only basic AO,
+// the blur packs depth into ba and the lit shader upsamples against it.
+bool _advancedOcclusionAvailable(Set<LightingFeature>? compiledOut) {
+  final off = compiledOut ?? compiledOutLightingFeatures;
+  if (!off.contains(LightingFeature.advancedAmbientOcclusion)) return true;
+  debugWarnCompiledOutLightingFeatures(const {
+    LightingFeature.advancedAmbientOcclusion,
+  }, off);
+  return false;
+}
+
 /// The render size of the ambient-occlusion chain for a full-resolution
 /// target of [dimensions], halved (floored, minimum 1) when
 /// [AmbientOcclusionSettings.halfResolution] is set.
@@ -65,20 +79,28 @@ bool _ambientOcclusionPacksDepth(AmbientOcclusionSettings settings) =>
 /// Whether the occlusion chain computes bent normals and packs them into the
 /// occlusion texture's gba channels. Requires the ground-truth method's
 /// horizon mode; the bitmask and obscurance estimators have no bent normal.
-bool ambientOcclusionCarriesBentNormals(AmbientOcclusionSettings settings) =>
+bool ambientOcclusionCarriesBentNormals(
+  AmbientOcclusionSettings settings, {
+  Set<LightingFeature>? compiledOut,
+}) =>
     settings.enabled &&
     settings.method == AmbientOcclusionMethod.groundTruth &&
     !settings.visibilityBitmask &&
-    settings.bentNormals;
+    settings.bentNormals &&
+    _advancedOcclusionAvailable(compiledOut);
 
 /// Whether the occlusion chain gathers screen-space indirect light, which
 /// switches its targets to half-float with radiance in rgb and visibility
 /// in a. Requires the ground-truth method's visibility bitmask.
-bool ambientOcclusionCarriesIndirectLight(AmbientOcclusionSettings settings) =>
+bool ambientOcclusionCarriesIndirectLight(
+  AmbientOcclusionSettings settings, {
+  Set<LightingFeature>? compiledOut,
+}) =>
     settings.enabled &&
     settings.method == AmbientOcclusionMethod.groundTruth &&
     settings.visibilityBitmask &&
-    settings.indirectLight > 0.0;
+    settings.indirectLight > 0.0 &&
+    _advancedOcclusionAvailable(compiledOut);
 
 Size2D ambientOcclusionTargetSize(
   Size2D dimensions,

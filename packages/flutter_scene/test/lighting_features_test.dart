@@ -62,6 +62,16 @@ void main() {
       );
     });
 
+    test('advanced occlusion can be omitted independently of basic AO', () {
+      expect(
+        parseCompiledOutLightingFeatures({
+          'ambient_occlusion': true,
+          'advanced_ambient_occlusion': false,
+        }),
+        {LightingFeature.advancedAmbientOcclusion},
+      );
+    });
+
     test('parses the shadow sampling features', () {
       expect(
         parseCompiledOutLightingFeatures({
