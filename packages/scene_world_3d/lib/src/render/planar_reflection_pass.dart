@@ -1,40 +1,15 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/render/render_pass_compat.dart';
-import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene_world_3d/src/render/custom_render_pass.dart'
+    show MipmapFilter, generateTextureMipmaps;
 import 'package:scene_world_3d/src/render/render_graph.dart';
 import 'package:scene_world_3d/src/render/scene_color_blit_pass.dart';
 import 'package:scene_world_3d/src/render/scene_pass.dart';
 import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene_world_3d/src/render/shadow_pass.dart';
-import 'package:scene_world_3d/src/render/uniform_slots.dart';
-import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
-import 'package:scene_world_3d/src/shaders.dart';
-
-final gpu.DeviceBuffer _planarMipQuad = gpu.gpuContext
-    .createDeviceBufferWithCopy(
-      ByteData.sublistView(
-        Float32List.fromList(<double>[
-          -1.0, -1.0, 1.0, -1.0, -1.0, 1.0, //
-          -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, //
-        ]),
-      ),
-    );
-final gpu.BufferView _planarMipQuadView = gpu.BufferView(
-  _planarMipQuad,
-  offsetInBytes: 0,
-  lengthInBytes: 6 * 2 * 4,
-);
-final gpu.SamplerOptions _planarMipLinearClamp = gpu.SamplerOptions(
-  minFilter: gpu.MinMagFilter.linear,
-  magFilter: gpu.MinMagFilter.linear,
-  widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-);
 
 /// Computes the usable mip count for a planar reflection capture of [width] x
 /// [height] capped by [requestedLevels] (clamped to `2..6`).
@@ -72,13 +47,15 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
     required int layerMask,
     required Size2D dimensions,
     int mipCount = 1,
+    MipmapFilter mipmapFilter = MipmapFilter.tent13,
   }) : _scenePass = scenePass,
        _output = output,
        _pool = pool,
        _groupKey = groupKey,
        _layerMask = layerMask,
        _dimensions = dimensions,
-       _mipCount = mipCount;
+       _mipCount = mipCount,
+       _mipmapFilter = mipmapFilter;
 
   final ScenePass _scenePass;
   final gpu.Texture _output;
@@ -87,10 +64,15 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
   final int _layerMask;
   final Size2D _dimensions;
   final int _mipCount;
+  final MipmapFilter _mipmapFilter;
 
   /// Number of mip levels populated on [output] (`1` for a sharp mirror).
   @visibleForTesting
   int get mipCount => _mipCount;
+
+  /// Downsample filter used when generating roughness blur mip levels.
+  @visibleForTesting
+  MipmapFilter get mipmapFilter => _mipmapFilter;
 
   /// The reflection group this capture serves (a shared group id, or the
   /// reflector component for an ungrouped one).
@@ -146,87 +128,19 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
     );
     _scenePass.execute(inner);
     SceneColorBlitPass(output: _output).execute(inner);
+    inner.flushCommandBuffer();
     if (_mipCount > 1) {
-      _buildBlurMipChain(inner);
-    }
-  }
-
-  // Runs a 13-tap filtered downsample chain through transient targets and
-  // copies each level into the corresponding mip of [_output], keeping every
-  // pass free of same-texture read/write hazards.
-  void _buildBlurMipChain(RenderGraphContext inner) {
-    final vertexShader = baseShaderLibrary['FullscreenVertex']!;
-    final downsampleShader = baseShaderLibrary['BloomDownsampleFragment']!;
-    final copyShader = baseShaderLibrary['CopyFragment']!;
-    final downsamplePipeline = resolvePipeline(vertexShader, downsampleShader);
-    final copyPipeline = resolvePipeline(vertexShader, copyShader);
-
-    var srcTexture = inner.blackboard.require<gpu.Texture>(
-      kSceneColorBlackboardKey,
-    );
-    var srcWidth = math.max(1, _dimensions.width.toInt());
-    var srcHeight = math.max(1, _dimensions.height.toInt());
-
-    for (var level = 1; level < _mipCount; level++) {
-      final dstWidth = math.max(1, srcWidth >> 1);
-      final dstHeight = math.max(1, srcHeight >> 1);
-      final filtered = _pool.acquire(
-        TransientTextureDescriptor.color(
-          width: dstWidth,
-          height: dstHeight,
-          format: gpu.PixelFormat.r16g16b16a16Float,
-          debugName: 'planar_mip_$level',
+      generateTextureMipmaps(
+        _output,
+        _pool,
+        inner.transientsBuffer,
+        filter: _mipmapFilter,
+        baseSource: inner.blackboard.require<gpu.Texture>(
+          kSceneColorBlackboardKey,
         ),
+        mipCount: _mipCount,
+        debugPrefix: 'planar_mip',
       );
-
-      final downCmd = gpu.gpuContext.createCommandBuffer();
-      final downPass = downCmd.createRenderPass(
-        gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: filtered)),
-      );
-      downPass.bindPipeline(downsamplePipeline);
-      downPass.setColorBlendEnable(false);
-      downPass.setCullMode(gpu.CullMode.none);
-      downPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-      bindVertexBufferCompat(downPass, _planarMipQuadView, 6);
-      final info = Float32List(4)
-        ..[0] = 1.0 / srcWidth
-        ..[1] = 1.0 / srcHeight
-        ..[2] = 0.0
-        ..[3] = 0.0;
-      downPass.bindUniform(
-        downsampleShader.cachedUniformSlot('BloomFilterInfo'),
-        inner.transientsBuffer.emplace(ByteData.sublistView(info)),
-      );
-      downPass.bindTexture(
-        downsampleShader.cachedUniformSlot('source'),
-        srcTexture,
-        sampler: _planarMipLinearClamp,
-      );
-      drawCompat(downPass, 6);
-      rendererSubmissions.submit(downCmd);
-
-      final copyCmd = gpu.gpuContext.createCommandBuffer();
-      final copyPass = copyCmd.createRenderPass(
-        gpu.RenderTarget.singleColor(
-          gpu.ColorAttachment(texture: _output, mipLevel: level),
-        ),
-      );
-      copyPass.bindPipeline(copyPipeline);
-      copyPass.setColorBlendEnable(false);
-      copyPass.setCullMode(gpu.CullMode.none);
-      copyPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-      bindVertexBufferCompat(copyPass, _planarMipQuadView, 6);
-      copyPass.bindTexture(
-        copyShader.cachedUniformSlot('source_texture'),
-        filtered,
-        sampler: _planarMipLinearClamp,
-      );
-      drawCompat(copyPass, 6);
-      rendererSubmissions.submit(copyCmd);
-
-      srcTexture = filtered;
-      srcWidth = dstWidth;
-      srcHeight = dstHeight;
     }
   }
 }

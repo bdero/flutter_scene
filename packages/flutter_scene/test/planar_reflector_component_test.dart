@@ -46,6 +46,20 @@ void main() {
       expect(plane.normal.length, closeTo(1.0, 1e-6));
       expect(plane.normal.z, closeTo(1.0, 1e-6));
     });
+
+    test('enableMsaa and mipmapFilter defaults and overrides', () {
+      final defaults = PlanarReflectorComponent();
+      expect(defaults.enableMsaa, isFalse);
+      expect(defaults.mipmapFilter, MipmapFilter.tent13);
+
+      final custom = PlanarReflectorComponent(
+        enableMsaa: true,
+        prefilterRoughness: true,
+        mipmapFilter: MipmapFilter.tent13Karis,
+      );
+      expect(custom.enableMsaa, isTrue);
+      expect(custom.mipmapFilter, MipmapFilter.tent13Karis);
+    });
   });
 
   if (!gpuAvailable()) {
@@ -294,6 +308,33 @@ void main() {
     final passes = scene.debugLastPlanarCapturePasses;
     scene.captureEnvironment(position: Vector3(0, 1, 0), faceResolution: 16);
     expect(identical(scene.debugLastPlanarCapturePasses, passes), isTrue);
+  });
+
+  test('enableMsaa and mipmapFilter reach the capture pass', () async {
+    await Scene.initializeStaticResources();
+    final scene = Scene();
+    final mirror =
+        Node(mesh: Mesh(PlaneGeometry(width: 4, depth: 4), UnlitMaterial()))
+          ..addComponent(
+            PlanarReflectorComponent(
+              enableMsaa: true,
+              prefilterRoughness: true,
+              blurMipLevels: 4,
+              mipmapFilter: MipmapFilter.tent13Karis,
+            ),
+          );
+    scene.add(mirror);
+    scene.add(
+      Node(mesh: Mesh(CuboidGeometry(Vector3.all(1)), UnlitMaterial()))
+        ..position = Vector3(0, 1, 0),
+    );
+
+    renderFrame(scene);
+    expect(scene.debugLastPlanarCapturePasses, hasLength(1));
+    final pass = scene.debugLastPlanarCapturePasses.single;
+    expect(pass.scenePass.debugEnableMsaa, isTrue);
+    expect(pass.mipmapFilter, MipmapFilter.tent13Karis);
+    expect(pass.mipCount, greaterThan(1));
   });
 }
 

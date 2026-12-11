@@ -2007,7 +2007,8 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
   // arrangement is asymmetric in both floor axes, so a handedness or
   // orientation error in the capture puts the wrong color on the wrong side
   // or stands the reflection upright. One reflection group at a pinned
-  // capture scale.
+  // capture scale, captured with MSAA and lightly blurred through the
+  // Karis-weighted mip chain, so the emissive edges stay smooth.
   SmokeScene('planar_mirror', () {
     final scene = Scene();
     // The mirror surface goes fully rough under a live capture, so ambient
@@ -2026,10 +2027,18 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
         mesh: Mesh(
           PlaneGeometry(width: 4.6, depth: 4.6),
           _fmatMaterial('PlanarMirror')
-            ..parameters.setFloat('reflectivity', 1.0),
+            ..parameters.setFloat('reflectivity', 1.0)
+            ..parameters.setFloat('blur_roughness', 0.2),
         ),
       )..addComponent(
-        PlanarReflectorComponent(resolutionScale: 0.5, reflectionGroupId: 0),
+        PlanarReflectorComponent(
+          resolutionScale: 0.5,
+          reflectionGroupId: 0,
+          enableMsaa: true,
+          prefilterRoughness: true,
+          blurMipLevels: 4,
+          mipmapFilter: MipmapFilter.tent13Karis,
+        ),
       ),
     );
     PhysicallyBasedMaterial subject(vm.Vector4 color) =>

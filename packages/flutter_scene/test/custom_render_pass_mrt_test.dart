@@ -116,17 +116,28 @@ void main() {
       expect(floats[27], 1.0);
     });
 
-    test('RenderInput includes velocity and SubSceneDepthMode values', () {
-      expect(RenderInput.values, contains(RenderInput.velocity));
-      expect(
-        SubSceneDepthMode.values,
-        containsAll([
-          SubSceneDepthMode.clear,
-          SubSceneDepthMode.loadSceneDepth,
-          SubSceneDepthMode.none,
-        ]),
-      );
-    });
+    test(
+      'RenderInput includes velocity, SubSceneDepthMode, and MipmapFilter',
+      () {
+        expect(RenderInput.values, contains(RenderInput.velocity));
+        expect(
+          SubSceneDepthMode.values,
+          containsAll([
+            SubSceneDepthMode.clear,
+            SubSceneDepthMode.loadSceneDepth,
+            SubSceneDepthMode.none,
+          ]),
+        );
+        expect(
+          MipmapFilter.values,
+          containsAll([
+            MipmapFilter.box,
+            MipmapFilter.tent13,
+            MipmapFilter.tent13Karis,
+          ]),
+        );
+      },
+    );
   });
 
   group('RenderTexture mipmap configuration', () {
