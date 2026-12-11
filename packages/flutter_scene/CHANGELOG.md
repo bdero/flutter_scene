@@ -184,6 +184,7 @@
 * `Scene.raycastAll` and `raycastNodeAll` report one hit where a ray crosses an edge shared by two triangles of a primitive, where it reported one per triangle.
 * Generated assets looked up before the Flutter binding exists are found once it does, where the engine shader bundle stayed missing for the isolate.
 * `Scene.captureRenderGraph` cancels its timeout once a frame takes the capture, so a widget test no longer ends with a pending timer.
+* Once loaded, `Scene.initializeStaticResources` returns a new completed future, so a widget test can await it from `tester.runAsync` after an earlier test started the load.
 
 ## 0.24.6
 

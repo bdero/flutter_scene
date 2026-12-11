@@ -784,6 +784,9 @@ base class Scene implements SceneGraph {
   /// builder.
   static Future<void> initializeStaticResources() {
     listenForMemoryPressure();
+    // A completed future still notifies through the zone that created it, so
+    // once loaded each caller gets one of its own.
+    if (_readyToRender) return Future<void>.value();
     if (_initializeStaticResources != null) {
       return _initializeStaticResources!;
     }
