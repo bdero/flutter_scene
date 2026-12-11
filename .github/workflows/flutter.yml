@@ -397,3 +397,28 @@ jobs:
           flutter test --platform chrome
           ${{ matrix.compiler == 'dart2wasm' && '--wasm' || '' }}
           --dart-define=flutter_scene.webgpu=true test/gpu/webgpu/
+
+  shader_variants:
+    name: Shader variants built for an app match the generic ones
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The SDK cache turns over daily, so runs stay on a recent master.
+      - name: Pick the Flutter cache day
+        run: echo "FLUTTER_CACHE_DAY=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ env.FLUTTER_CHANNEL }}
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-${{ env.FLUTTER_CACHE_DAY }}
+          pub-cache: true
+          pub-cache-key: flutter-pub-:os:-:arch:-${{ hashFiles('**/pubspec.yaml') }}
+      - name: Resolve workspace dependencies
+        run: flutter pub get
+      - name: Opt in to shader variants for the smoke app
+        run: tools/shader_variants/opt_in.sh
+      - name: Build the fixture and run it in Chrome
+        env:
+          CHROME_EXTRA_FLAGS: --use-angle=swiftshader --enable-unsafe-swiftshader --no-sandbox
+        run: tools/shader_variants/run_web.sh
