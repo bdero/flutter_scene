@@ -18,9 +18,12 @@ import 'webgpu_interop.dart';
 
 /// Owns the `OffscreenCanvas` frames are handed to Flutter through.
 final class WebGpuPresenter {
-  WebGpuPresenter(this.device, {void Function(GPUCommandBuffer)? submitBuffer})
-    : _submitBuffer = submitBuffer,
-      _canvas = web.OffscreenCanvas(1, 1) {
+  WebGpuPresenter(
+    this.device, {
+    void Function(GPUCommandBuffer)? submitBuffer,
+    web.OffscreenCanvas? canvas,
+  }) : _submitBuffer = submitBuffer,
+       _canvas = canvas ?? web.OffscreenCanvas(1, 1) {
     final context = _canvas.getContext('webgpu');
     if (context == null) {
       throw StateError('OffscreenCanvas has no webgpu context.');
@@ -33,6 +36,8 @@ final class WebGpuPresenter {
   final web.OffscreenCanvas _canvas;
   late final GPUCanvasContext _context;
   bool _configured = false;
+  bool _transferredSinceConfigure = false;
+  bool _reconfigureAfterTransfer = false;
 
   GPURenderPassColorAttachment? _blitAttachment;
   GPURenderPassDescriptor? _blitDescriptor;
@@ -49,12 +54,7 @@ final class WebGpuPresenter {
   /// The canvas texture format frames are rendered in.
   String get format => device.preferredCanvasFormat;
 
-  void _resize(int width, int height) {
-    if (_configured && _canvas.width == width && _canvas.height == height) {
-      return;
-    }
-    _canvas.width = width;
-    _canvas.height = height;
+  void _configure() {
     // Premultiplied, matching the linear-premultiplied contract the resolve
     // pass hands to Flutter.
     _context.configure(
@@ -66,6 +66,39 @@ final class WebGpuPresenter {
       ),
     );
     _configured = true;
+    _transferredSinceConfigure = false;
+  }
+
+  void _resize(int width, int height) {
+    if (_canvas.width != width || _canvas.height != height) {
+      _canvas.width = width;
+      _canvas.height = height;
+      _configured = false;
+    }
+    if (!_configured) {
+      _configure();
+    }
+  }
+
+  static bool _isInvalidStateError(Object error) =>
+      error.isA<web.DOMException>() &&
+      (error as web.DOMException).name == 'InvalidStateError';
+
+  GPUTexture _acquireCurrentTexture() {
+    try {
+      return _context.getCurrentTexture();
+    } catch (error) {
+      if (!_transferredSinceConfigure || !_isInvalidStateError(error)) {
+        rethrow;
+      }
+      // Firefox (Gecko) clears a GPUCanvasContext's configuration on
+      // OffscreenCanvas.transferToImageBitmap(). Detect that once and
+      // reconfigure before subsequent frames instead of throwing each frame.
+      _configure();
+      final texture = _context.getCurrentTexture();
+      _reconfigureAfterTransfer = true;
+      return texture;
+    }
   }
 
   /// Clears a [width] by [height] frame to the given color and returns it as
@@ -79,7 +112,7 @@ final class WebGpuPresenter {
     required double a,
   }) {
     _resize(width, height);
-    final target = _context.getCurrentTexture();
+    final target = _acquireCurrentTexture();
     final encoder = device.device.createCommandEncoder();
     encoder
         .beginRenderPass(
@@ -200,7 +233,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
   }) {
     _resize(width, height);
     final targetFormat = srgb ? '$format-srgb' : format;
-    final target = _context.getCurrentTexture().createView(
+    final target = _acquireCurrentTexture().createView(
       _viewDescriptor(targetFormat),
     );
     final group = _blitGroupFor(source);
@@ -228,10 +261,19 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       ..draw(3)
       ..end();
     _submit(encoder.finish());
-    return _canvas.transferToImageBitmap();
+    return _transferBitmapSync();
   }
 
-  HostImage _transferSync() => _wrapSync(_canvas.transferToImageBitmap());
+  web.ImageBitmap _transferBitmapSync() {
+    final bitmap = _canvas.transferToImageBitmap();
+    _transferredSinceConfigure = true;
+    if (_reconfigureAfterTransfer) {
+      _configured = false;
+    }
+    return bitmap;
+  }
+
+  HostImage _transferSync() => _wrapSync(_transferBitmapSync());
 
   HostImage _wrapSync(web.ImageBitmap bitmap) =>
       webHostImages.fromImageBitmap(bitmap);
@@ -240,6 +282,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
       fields.jsify()! as JSObject;
 
   void dispose() {
-    if (_configured) _context.unconfigure();
+    if (_configured) {
+      _context.unconfigure();
+      _configured = false;
+    }
+    _transferredSinceConfigure = false;
   }
 }
