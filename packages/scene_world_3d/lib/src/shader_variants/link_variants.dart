@@ -71,6 +71,9 @@ Future<void> linkShaderVariants({
   final options = HookOptions.of(input);
   final appRoot = _appRoot(input);
   final packageRoots = await _packageRoots();
+  final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
+  final appName = _packageName(pubspec);
+  final target = shaderBundleTargetKey(input);
   File? assetFile(String path) {
     final file = _assetFile(path, input, appRoot, packageRoots);
     if (file == null || !file.existsSync()) return null;
@@ -91,13 +94,29 @@ Future<void> linkShaderVariants({
           : readSceneFileContent(path, file.readAsBytesSync());
     },
     readMaterial: (path) => assetFile(path)?.readAsStringSync(),
+    locateMaterial: (path) {
+      final text = assetFile(path)?.readAsStringSync();
+      if (text == null) return null;
+      final segments = path.split('/');
+      final inPackage = segments.length > 2 && segments.first == 'packages';
+      final package = inPackage ? segments[1] : appName;
+      final ownerRoot = inPackage
+          ? (package == input.packageName
+                ? input.packageRoot
+                : packageRoots[package])
+          : appRoot;
+      return _builtMaterial(
+        text: text,
+        package: package,
+        path: inPackage ? segments.skip(2).join('/') : path,
+        roots: [appRoot, ?ownerRoot],
+        target: target,
+      );
+    },
   );
 
-  final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
-  final appName = _packageName(pubspec);
   final tree = GeneratedAssetTree.open(appRoot, appName, options: options)
     ..requireAssetEntry();
-  final target = shaderBundleTargetKey(input);
   final identity = await engineIdentity();
   final bundleUri = tree.fileUri(
     GeneratedAssetFamily.shaderBundle,
@@ -115,9 +134,11 @@ Future<void> linkShaderVariants({
   );
   final writeWgsl = wgslSidecarsForBuild(input);
   final wgslUri = Uri.file(wgslSidecarPathFor(bundleUri.toFilePath()));
-  // The hook's cache does not know about files written outside its output
-  // directory, so they are inputs too, and one that goes missing reruns it.
-  output.dependencies.addAll([pubspec.uri, bundleUri, indexUri]);
+  // The files written into the app's tree are not listed. A dependency that
+  // changes during a build makes the tool run the whole build again, which
+  // every change of plan would then cost. As for the build hooks' outputs,
+  // one deleted by hand comes back when an input next changes.
+  output.dependencies.add(pubspec.uri);
 
   void drop() {
     tree
@@ -146,15 +167,22 @@ Future<void> linkShaderVariants({
   // beside that build of the bundle, so one whose bundle this build does not
   // hold is left out.
   final materialStamps = <String, String>{};
-  for (final id in {for (final variant in planned.variants) ?variant.beside}) {
+  for (final variant in planned.variants) {
+    final key = materialBundleKey(variant.beside, variant.besidePackage);
+    if (key == null || materialStamps.containsKey(key)) continue;
+    final owner = variant.besidePackage;
     final stamp = _builtStamp(
       input,
       appRoot,
       target,
       GeneratedAssetFamily.material,
-      '$id#shaderbundle',
+      '${variant.beside}#shaderbundle',
+      owner: owner ?? engineAssetPackage,
+      ownerRoot: owner == null
+          ? null
+          : (owner == appName ? appRoot : packageRoots[owner]),
     );
-    if (stamp != null) materialStamps[id] = stamp;
+    if (stamp != null) materialStamps[key] = stamp;
   }
   final plan = ShaderPlan3D(
     definitions: planned.definitions,
@@ -164,7 +192,9 @@ Future<void> linkShaderVariants({
     variants: [
       for (final variant in planned.variants)
         if (variant.beside == null ||
-            materialStamps.containsKey(variant.beside))
+            materialStamps.containsKey(
+              materialBundleKey(variant.beside, variant.besidePackage),
+            ))
           variant,
     ],
     notes: planned.notes,
@@ -388,29 +418,84 @@ String _packageName(File pubspec) {
   return name;
 }
 
-// The stamp of the engine's generated [family] entry [id] the app loads on
-// [target]: the copy in its own tree when it builds one, else this
-// package's.
+// The stamp of [owner]'s generated [family] entry [id] the app loads on
+// [target]: the copy in its own tree when it builds one, else the one in
+// [ownerRoot], which is this package's when not given.
 String? _builtStamp(
   LinkInput input,
   Uri appRoot,
   String target,
   GeneratedAssetFamily family,
-  String id,
-) {
-  for (final root in [appRoot, input.packageRoot]) {
-    final file = File.fromUri(
-      root.resolve('$generatedAssetsDirectory/$generatedManifestFileName'),
-    );
-    if (!file.existsSync()) continue;
-    final GeneratedAssetManifest? manifest;
-    try {
-      manifest = GeneratedAssetManifest.decode(file.readAsStringSync());
-    } on FormatException {
-      continue;
+  String id, {
+  String owner = engineAssetPackage,
+  Uri? ownerRoot,
+}) {
+  for (final root in [appRoot, ownerRoot ?? input.packageRoot]) {
+    final entry = _manifestAt(root)?.find(family, id, target: target);
+    if (entry != null && entry.owner == owner) return entry.stamp;
+  }
+  return null;
+}
+
+GeneratedAssetManifest? _manifestAt(Uri root) {
+  final file = File.fromUri(
+    root.resolve('$generatedAssetsDirectory/$generatedManifestFileName'),
+  );
+  if (!file.existsSync()) return null;
+  try {
+    return GeneratedAssetManifest.decode(file.readAsStringSync());
+  } on FormatException {
+    return null;
+  }
+}
+
+// The bundle [package]'s material at [path] was built into for [target],
+// from the first of [roots] whose generated tree holds it, or null when none
+// does or its build recorded no defines.
+BuiltMaterialSource? _builtMaterial({
+  required String text,
+  required String package,
+  required String path,
+  required List<Uri> roots,
+  required String target,
+}) {
+  String id(String source) => source.endsWith('.fmat')
+      ? source.substring(0, source.length - '.fmat'.length)
+      : source;
+  for (final root in roots) {
+    final manifest = _manifestAt(root);
+    if (manifest == null) continue;
+    for (final entry in manifest.ofFamily(GeneratedAssetFamily.material)) {
+      // The bundle's index, not one of the files beside it.
+      if (entry.id.contains('#')) continue;
+      if (entry.owner != package || entry.target != target) continue;
+      final Object? index;
+      try {
+        index = jsonDecode(
+          File.fromUri(
+            root.resolve('$generatedAssetsDirectory/${entry.file}'),
+          ).readAsStringSync(),
+        );
+      } on Object {
+        continue;
+      }
+      if (index is! Map) continue;
+      final materials = index['materials'];
+      final defines = index['defines'];
+      if (materials is! Map || defines is! List) continue;
+      for (final material in materials.values) {
+        if (material is! Map) continue;
+        final source = material['source'];
+        if (source is! String || id(source) != id(path)) continue;
+        return BuiltMaterialSource(
+          text: text,
+          package: package,
+          path: path,
+          bundle: entry.id,
+          defines: [...defines.whereType<String>()],
+        );
+      }
     }
-    final entry = manifest?.find(family, id, target: target);
-    if (entry != null && entry.owner == engineAssetPackage) return entry.stamp;
   }
   return null;
 }

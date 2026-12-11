@@ -61,6 +61,33 @@ final class PlannedLoad {
   };
 }
 
+/// A `.fmat` an app or a package ships, with what the build of its material
+/// bundle recorded.
+final class BuiltMaterialSource {
+  BuiltMaterialSource({
+    required this.text,
+    required this.package,
+    required this.path,
+    required this.bundle,
+    required this.defines,
+  });
+
+  /// The `.fmat` text.
+  final String text;
+
+  /// The package that owns the bundle.
+  final String package;
+
+  /// The source's path in [package].
+  final String path;
+
+  /// The id of the bundle holding the material's generic entries.
+  final String bundle;
+
+  /// The defines every shaded entry of the bundle was built under.
+  final List<String> defines;
+}
+
 /// One shader to build.
 final class PlannedVariant {
   PlannedVariant({
@@ -70,6 +97,7 @@ final class PlannedVariant {
     required this.defines,
     required this.source,
     this.beside,
+    this.besidePackage,
     this.bound = const [],
   });
 
@@ -85,6 +113,7 @@ final class PlannedVariant {
            '${[for (final define in defines) '#define $define\n'].join()}'
            '#include <$include>\n',
        beside = null,
+       besidePackage = null,
        bound = const [];
 
   final String entry;
@@ -101,6 +130,9 @@ final class PlannedVariant {
   /// stands in for, or null for a variant of the engine's base shaders.
   final String? beside;
 
+  /// The package that owns the [beside] bundle, or null for the engine's.
+  final String? besidePackage;
+
   /// The uniform blocks and samplers the runtime binds by name, which the
   /// compiled variant has to declare under those names.
   final List<String> bound;
@@ -112,6 +144,7 @@ final class PlannedVariant {
       for (final feature in shaderFeatures3D.featuresOf(features)) feature.name,
     ],
     beside: beside,
+    besidePackage: besidePackage,
   );
 }
 
@@ -184,8 +217,10 @@ const String _standardInclude = 'flutter_scene_standard.frag';
 /// constant path, or null when it cannot. Content the plan cannot read may
 /// hold anything, so it makes every scene feature a file can carry reachable.
 ///
-/// [readMaterial] gives the text of a `.fmat` source by its path, or null
-/// when it cannot, and no variants of that material are planned then.
+/// [readMaterial] gives the text of one of the engine's `.fmat` sources by
+/// its path, and [locateMaterial] an app's or a package's own with the bundle
+/// it was built into. Either gives null when it cannot, and no variants of
+/// that material are planned then.
 ShaderPlan3D planShaders3D(
   List<RecordedCall> calls, {
   Set<LightingFeature> compiledOutLighting = const {},
@@ -193,8 +228,10 @@ ShaderPlan3D planShaders3D(
   bool debugViews = false,
   SceneFileContent? Function(String path)? readFile,
   String? Function(String path)? readMaterial,
+  BuiltMaterialSource? Function(String path)? locateMaterial,
 }) {
   final definitions = <PlannedDefinition>[];
+  final loadedMaterials = <String?>[];
   final entryPoints = <String>{};
   final loads = <PlannedLoad>[];
   final notes = <String>[];
@@ -206,6 +243,10 @@ ShaderPlan3D planShaders3D(
           features: call.stringsNamed('features', fallback: const []),
         ),
       );
+    } else if (call.scope == null && call.name == 'loadFmatMaterial') {
+      // A material loaded by its path draws with none of its features until
+      // it is given a definition, which is a define call of its own.
+      loadedMaterials.add(_loadedMaterialSource(call));
     } else if (call.scope == null && call.name == 'markSceneEntryPoint') {
       final entryPoint = call.stringAt(0);
       // A marker the build cannot read could be any of them.
@@ -257,6 +298,16 @@ ShaderPlan3D planShaders3D(
     parallax |= marched;
   }
 
+  for (final source in loadedMaterials) {
+    if (source == null) {
+      notes.add(
+        'A material is loaded by a path made at run time, so its shaders '
+        'cannot be planned. Write the path and package as constants.',
+      );
+      continue;
+    }
+    definitions.add(PlannedDefinition(source: source, features: const []));
+  }
   for (final definition in definitions) {
     final source = definition.source;
     if (source != null && source != physicallyBasedSourcePath) continue;
@@ -436,6 +487,101 @@ ShaderPlan3D planShaders3D(
       }
     }
   }
+  // An app's or a package's own surface materials, one family for each
+  // definition, with its features compiled in and the rest out.
+  // TODO(shader-variants-scene-fmat): plan the `.fmat` materials a scene
+  // file names too. They draw with the generic entries.
+  final planned = <String>{};
+  for (final definition in definitions) {
+    final source = definition.source;
+    final features = definition.features;
+    if (source == null || _engineSources.contains(source)) continue;
+    if (features == null) {
+      notes.add(
+        'A definition of $source has features built at run time, so it gets '
+        'no variants. Write the set as a constant.',
+      );
+      continue;
+    }
+    final built = locateMaterial?.call(source);
+    if (built == null) {
+      if (!unreadMaterials.contains(source)) unreadMaterials.add(source);
+      continue;
+    }
+    final FmatDocument document;
+    try {
+      document = compileFmat(built.text, fileName: source).material;
+    } on FmatException {
+      // The build of its bundle reports the error.
+      continue;
+    }
+    if (document.domain != FmatDomain.surface) continue;
+    final undeclared = [
+      for (final feature in features)
+        if (!document.features.contains(feature)) feature,
+    ];
+    if (undeclared.isNotEmpty) {
+      notes.add(
+        'A definition of $source names ${undeclared.join(', ')}, which the '
+        'material does not declare, so it gets no variants. Add it to '
+        '`features:` in the .fmat.',
+      );
+      continue;
+    }
+    final family = fmatVariantFamily(built.package, built.path, features);
+    if (!planned.add(family)) continue;
+    // Two materials can share a name, so the entries are told apart by the
+    // family's place in the plan.
+    final ordinal = planned.length - 1;
+    final lit = document.shadingModel != FmatShadingModel.unlit;
+    final carried =
+        lean &
+        fmatLightingFeatureBits(
+          lit: lit,
+          skipsOcclusion: fmatSkipsOcclusion(document),
+        );
+    final wanted = reachableLean & carried;
+    for (final shadows
+        in lit && sceneFeatures.contains(ShaderFeature3D.shadows)
+            ? const [true, false]
+            : const [false]) {
+      // The bundle's one lit entry samples the shadow atlas, and with no
+      // feature to fix and every lighting feature reachable that entry is
+      // already this variant.
+      final generic = lit ? shadows : true;
+      if (generic && document.features.isEmpty && wanted == carried) continue;
+      for (final cube
+          in materialSamplesEnvironment(document)
+              ? const [false, true]
+              : const [false]) {
+        final bits =
+            wanted |
+            (shadows ? ShaderFeature3D.shadows.bit : 0) |
+            (cube ? ShaderFeature3D.radianceCube.bit : 0);
+        final key = ShaderKey.lanes(bits, 0);
+        final defines = <String>{
+          ...built.defines,
+          ...fmatVariantDefines(document, key),
+        }.toList();
+        variants.add(
+          PlannedVariant(
+            entry: _entryName('${document.name}_d$ordinal', bits),
+            family: family,
+            features: key,
+            defines: defines,
+            source: emitFragmentGlsl(
+              document,
+              defines: defines,
+              fixedFeatures: features.toSet(),
+            ),
+            beside: built.bundle,
+            besidePackage: built.package,
+            bound: fmatBoundResources(document),
+          ),
+        );
+      }
+    }
+  }
   if (unreadMaterials.isNotEmpty) {
     notes.add(
       'The build cannot read ${unreadMaterials.join(', ')}, so the materials '
@@ -451,6 +597,28 @@ ShaderPlan3D planShaders3D(
     variants: variants,
     notes: notes,
   );
+}
+
+// The engine's own material sources, which are planned by name above.
+const Set<String> _engineSources = {
+  physicallyBasedSourcePath,
+  unlitSourcePath,
+  shadowCatcherSourcePath,
+  physicalOpaqueSourcePath,
+  physicalTransmissionSourcePath,
+};
+
+// The source a `loadFmatMaterial` call names, as a definition would write
+// it, or null when its path or package is not a constant.
+String? _loadedMaterialSource(RecordedCall call) {
+  final path = call.stringAt(0);
+  if (path == null) return null;
+  final file = path.endsWith('.fmat') ? path : '$path.fmat';
+  if (!call.named.containsKey('package') || call.named['package'] == null) {
+    return file;
+  }
+  final package = call.named['package'];
+  return package is String ? 'packages/$package/$file' : null;
 }
 
 String _entryName(String family, int bits) =>

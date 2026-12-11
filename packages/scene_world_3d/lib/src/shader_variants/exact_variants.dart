@@ -62,7 +62,8 @@ void resetExactShaderVariantsForTesting([ExactShaderVariants? variants]) {
 
 /// Builds the loaded form of [index] over [library], for [load] and tests.
 /// A variant naming a feature this build does not know is skipped, and so
-/// is one built beside a material bundle in [staleMaterialBundles].
+/// is one built beside a material bundle whose key is in
+/// [staleMaterialBundles].
 @internal
 ExactShaderVariants exactShaderVariantsFrom(
   ShaderVariantIndex index,
@@ -76,7 +77,7 @@ ExactShaderVariants exactShaderVariantsFrom(
   final names = <String>{};
   variants:
   for (final variant in index.variants) {
-    if (staleMaterialBundles.contains(variant.beside)) continue;
+    if (staleMaterialBundles.contains(variant.besideKey)) continue;
     var key = ShaderKey.empty;
     for (final name in variant.features) {
       final feature = byName[name];
@@ -135,18 +136,18 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
     // entries, checked against that bundle.
     final stale = <String>{
       for (final variant in index.variants)
-        if (variant.beside case final id?)
+        if (variant.besideKey case final key?)
           if (assets
                   .lookup(
                     GeneratedAssetFamily.material,
-                    '$id#shaderbundle',
-                    package: engineAssetPackage,
+                    '${variant.beside}#shaderbundle',
+                    package: variant.besidePackage ?? engineAssetPackage,
                   )
                   .firstOrNull
                   ?.entry
                   .stamp !=
-              index.materialStamps[id])
-            id,
+              index.materialStamps[key])
+            key,
     };
     final library = await gpu.loadShaderLibraryAsync(bundleKey);
     if (library == null) return;
