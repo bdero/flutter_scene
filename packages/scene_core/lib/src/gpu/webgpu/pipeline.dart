@@ -470,6 +470,27 @@ final class _PipelineVariant {
   String? error;
 }
 
+/// Runs pipeline builds a few at a time. A burst of them all at once stalls
+/// the page while the browser compiles.
+final class _BuildQueue {
+  static const int _limit = 4;
+
+  int _running = 0;
+  final List<Future<void> Function()> _waiting = [];
+
+  void run(Future<void> Function() build) {
+    if (_running >= _limit) {
+      _waiting.add(build);
+      return;
+    }
+    _running++;
+    build().whenComplete(() {
+      _running--;
+      if (_waiting.isNotEmpty) run(_waiting.removeAt(0));
+    });
+  }
+}
+
 /// Thrown from a draw whose pipeline WebGPU refuses, before anything is
 /// encoded, so the renderer skips the draw (and, if it keeps failing, the
 /// pipeline) instead of losing the whole command buffer to it.
@@ -529,6 +550,19 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
   final int vertexSlotCount;
 
   final Map<_VariantKey, _PipelineVariant> _variants = {};
+
+  // The variants building off the frame for draws that were put off, and
+  // the ones whose build off the frame failed, which then build inside the
+  // draw so the error surfaces the usual way.
+  final Set<_VariantKey> _building = {};
+  final Set<_VariantKey> _failedOffFrame = {};
+
+  // Counts shader reloads, so a build started before one is dropped.
+  int _epoch = 0;
+
+  /// Whether no build a draw put off is still running.
+  bool get isReady => _building.isEmpty;
+
   int _vertexGeneration = -1;
   int _fragmentGeneration = -1;
 
@@ -610,6 +644,9 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
 
     _interfaceMismatch = _checkVaryings();
     _variants.clear();
+    _building.clear();
+    _failedOffFrame.clear();
+    _epoch++;
     _mruVariant = null;
     _mruTarget = null;
     _vertexGeneration = vertexShader.generation;
@@ -647,10 +684,19 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
       signature,
       float32Blendable: _context.float32Blendable,
     );
-    final variant = _variants[key] ??= _build(key, [
-      for (var i = 0; i < _sampled.length; i++)
-        sampleSlotFromCode(signature.codeAt(i)),
-    ]);
+    var variant = _variants[key];
+    if (variant == null) {
+      final slots = [
+        for (var i = 0; i < _sampled.length; i++)
+          sampleSlotFromCode(signature.codeAt(i)),
+      ];
+      if (deferUnbuiltPipelines && !_failedOffFrame.contains(key)) {
+        _buildOffFrame(key, slots);
+        throw const PipelinePending();
+      }
+      _context._buildsInDraw++;
+      variant = _variants[key] = _build(key, slots);
+    }
     if (mruEligible) {
       _mruTarget = target;
       _mruRaster = state.raster;
@@ -713,34 +759,61 @@ final class _WebGpuRenderPipeline extends RenderPipeline {
     return null;
   }
 
+  JSObject _descriptor(_VariantKey key, _BindingLayout bindings) => _obj({
+    'label': '${vertexShader.name} + ${fragmentShader.name}',
+    'layout': bindings.pipelineLayout,
+    'vertex': {
+      'module': vertexShader.module,
+      'entryPoint': vertexShader.entryPoint,
+      'buffers': _vertexBuffers,
+    },
+    'fragment': {
+      'module': fragmentShader.module,
+      'entryPoint': fragmentShader.entryPoint,
+      'targets': key.colorTargets,
+    },
+    'primitive': key.primitive,
+    if (key.depthStencil case final depthStencil?) 'depthStencil': depthStencil,
+    'multisample': {'count': key.target.samples},
+  });
+
   _PipelineVariant _build(_VariantKey key, List<GpuSampleSlot> slots) {
     final device = _context.device.device;
     device.pushErrorScope('validation');
     final bindings = _context._bindingLayoutFor(_layoutEntries(slots));
-    final pipeline = device.createRenderPipeline(
-      _obj({
-        'label': '${vertexShader.name} + ${fragmentShader.name}',
-        'layout': bindings.pipelineLayout,
-        'vertex': {
-          'module': vertexShader.module,
-          'entryPoint': vertexShader.entryPoint,
-          'buffers': _vertexBuffers,
-        },
-        'fragment': {
-          'module': fragmentShader.module,
-          'entryPoint': fragmentShader.entryPoint,
-          'targets': key.colorTargets,
-        },
-        'primitive': key.primitive,
-        if (key.depthStencil case final depthStencil?)
-          'depthStencil': depthStencil,
-        'multisample': {'count': key.target.samples},
-      }),
-    );
+    final pipeline = device.createRenderPipeline(_descriptor(key, bindings));
     final validation = device.popErrorScope().toDart.then(
       (error) => error?.message,
     );
     return _PipelineVariant(pipeline, bindings, validation);
+  }
+
+  // Builds the variant for [key] without stalling a frame. It joins
+  // [_variants] once built, unless a draw that could not wait built it
+  // first.
+  void _buildOffFrame(_VariantKey key, List<GpuSampleSlot> slots) {
+    if (!_building.add(key)) return;
+    final epoch = _epoch;
+    final bindings = _context._bindingLayoutFor(_layoutEntries(slots));
+    final descriptor = _descriptor(key, bindings);
+    _context._offFrameBuilds.run(() async {
+      // A reload since dropped this build.
+      if (epoch != _epoch) return;
+      try {
+        final pipeline = await _context.device.device
+            .createRenderPipelineAsync(descriptor)
+            .toDart;
+        _context._buildsOffFrame++;
+        if (epoch != _epoch) return;
+        _variants[key] ??= _PipelineVariant(pipeline, bindings, Future.value());
+      } catch (_) {
+        // The promise rejects with what a validation scope would report.
+        // Building again inside a draw reports it through that scope.
+        if (epoch == _epoch) _failedOffFrame.add(key);
+      } finally {
+        if (epoch == _epoch) _building.remove(key);
+      }
+    });
   }
 
   /// Bind group layout entries for both stages. Everything sits in group 0

@@ -328,6 +328,132 @@ void main() {
     expect(await pixel(resolve, 1, 2), [0, 255, 0, 255]);
   });
 
+  group('a draw that may be put off', () {
+    const red = [255, 0, 0, 255];
+    const green = [0, 255, 0, 255];
+
+    /// Clears a target to green and draws a red quad with [drawn], expecting
+    /// [draw] of the draw call, all before returning. The result reads the
+    /// target's color.
+    Future<List<int>> Function() frame(
+      gpu.RenderPipeline drawn,
+      Matcher draw, {
+      required bool defer,
+      bool tinted = true,
+    }) {
+      final color = target();
+      final host = gpu.gpuContext.createHostBuffer();
+      final commands = gpu.gpuContext.createCommandBuffer();
+      final pass =
+          commands.createRenderPass(
+              gpu.RenderTarget.singleColor(
+                gpu.ColorAttachment(
+                  texture: color,
+                  clearValue: vm.Vector4(0, 1, 0, 1),
+                ),
+              ),
+            )
+            ..bindPipeline(drawn)
+            ..setPrimitiveType(gpu.PrimitiveType.triangleStrip)
+            ..bindVertexBuffer(corners)
+            ..bindUniform(
+              vertex.getUniformSlot('Quad'),
+              host.emplace(_floats([-1, -1, 1, 1, 0.5, 0, 0, 0])),
+            );
+      if (tinted) {
+        pass
+          ..bindUniform(
+            fragment.getUniformSlot('Tint'),
+            host.emplace(_floats([1, 0, 0, 1])),
+          )
+          ..bindTexture(fragment.getUniformSlot('albedo'), white);
+      }
+      gpu.deferUnbuiltPipelines = defer;
+      try {
+        expect(() => pass.draw(4), draw);
+      } finally {
+        gpu.deferUnbuiltPipelines = false;
+      }
+      commands.submit();
+      return () => pixel(color, 1, 1);
+    }
+
+    Future<void> ready(gpu.RenderPipeline pipeline) async {
+      for (var i = 0; i < 500 && !gpu.isPipelineReady(pipeline); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 4));
+      }
+      expect(gpu.isPipelineReady(pipeline), isTrue);
+    }
+
+    final pending = throwsA(isA<gpu.PipelinePending>());
+
+    test('builds its pipeline off the frame, then draws', () async {
+      // A pipeline of its own, so no other test has built its variants.
+      final fresh = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+      expect(gpu.isPipelineReady(fresh), isTrue);
+      final first = frame(fresh, pending, defer: true);
+      expect(gpu.isPipelineReady(fresh), isFalse);
+      // Asking again while it builds starts nothing new.
+      final second = frame(fresh, pending, defer: true);
+      expect(await first(), green);
+      expect(await second(), green);
+      await ready(fresh);
+      expect(await frame(fresh, returnsNormally, defer: true)(), red);
+      expect(await frame(fresh, returnsNormally, defer: false)(), red);
+    });
+
+    test('a draw that cannot wait builds it at once', () async {
+      final fresh = gpu.gpuContext.createRenderPipeline(vertex, fragment);
+      final first = frame(fresh, pending, defer: true);
+      expect(gpu.isPipelineReady(fresh), isFalse);
+      final second = frame(fresh, returnsNormally, defer: false);
+      expect(await first(), green);
+      expect(await second(), red);
+      // The build off the frame still finishes, and its result is dropped.
+      await ready(fresh);
+      expect(await frame(fresh, returnsNormally, defer: true)(), red);
+    });
+
+    test('more builds than run at once all finish', () async {
+      final pipelines = [
+        for (var i = 0; i < 12; i++)
+          gpu.gpuContext.createRenderPipeline(vertex, fragment),
+      ];
+      final frames = [
+        for (final pipeline in pipelines) frame(pipeline, pending, defer: true),
+      ];
+      expect(pipelines.every((p) => !gpu.isPipelineReady(p)), isTrue);
+      for (final read in frames) {
+        expect(await read(), green);
+      }
+      for (final pipeline in pipelines) {
+        await ready(pipeline);
+        expect(await frame(pipeline, returnsNormally, defer: true)(), red);
+      }
+    });
+
+    test('a pipeline that fails off the frame is refused the usual '
+        'way', () async {
+      final invalid = gpu.gpuContext.createRenderPipeline(
+        vertex,
+        library['UintFragment']!,
+      );
+      await frame(invalid, pending, defer: true, tinted: false)();
+      await ready(invalid);
+      // It builds inside the draw now, where validation reports it, and
+      // later frames refuse it.
+      await frame(invalid, returnsNormally, defer: true, tinted: false)();
+      final refused = throwsA(
+        isA<Exception>().having(
+          (e) => e,
+          'not pending',
+          isNot(isA<gpu.PipelinePending>()),
+        ),
+      );
+      await frame(invalid, refused, defer: true, tinted: false)();
+    });
+  });
+
   test('a refused draw throws and spares the rest of the frame', () async {
     /// Draws a red quad, then [refused] over it, and reads the result.
     Future<List<int>> frame(gpu.RenderPipeline refused, Matcher draw) async {

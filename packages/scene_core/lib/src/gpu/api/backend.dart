@@ -105,9 +105,13 @@ abstract base class GpuBackend {
 
   /// See the top-level [isPipelineReady]. True by default, for a backend that
   /// cannot tell.
-  // TODO(webgpu-async-pipelines): report createRenderPipelineAsync's
-  // completion once the WebGPU backend builds pipelines with it.
   bool isPipelineReady(RenderPipeline pipeline) => true;
+
+  /// See the top-level [pipelineBuildsInDraw].
+  int get pipelineBuildsInDraw => 0;
+
+  /// See the top-level [pipelineBuildsOffFrame].
+  int get pipelineBuildsOffFrame => 0;
 
   /// Whether this backend runs compute shaders. A backend without compute
   /// leaves the compute members below throwing.
@@ -652,9 +656,36 @@ void discardCommandBuffer(CommandBuffer commandBuffer) =>
 
 /// Whether [pipeline] is built, so its first draw will not wait on a shader
 /// compile. On WebGL2 with `KHR_parallel_shader_compile` this polls the
-/// program's link; elsewhere it is always true.
+/// program's link, and on WebGPU it is false while a build a draw put off
+/// (see [deferUnbuiltPipelines]) is running. Elsewhere it is always true.
 bool isPipelineReady(RenderPipeline pipeline) =>
     _backend.isPipelineReady(pipeline);
+
+/// How many pipelines the backend has built inside a draw, each of which
+/// stalled its frame for the build. Zero on a backend that cannot tell.
+int get pipelineBuildsInDraw => _backend.pipelineBuildsInDraw;
+
+/// How many pipelines the backend has built off the frame for draws that
+/// were put off (see [deferUnbuiltPipelines]).
+int get pipelineBuildsOffFrame => _backend.pipelineBuildsOffFrame;
+
+/// While true, a draw whose pipeline the backend has yet to build may start
+/// the build off the frame and throw [PipelinePending] in place of drawing.
+///
+/// Set only around a draw the caller can skip and draw again in a later
+/// frame. A backend that cannot build a pipeline off the frame ignores it and
+/// builds inside the draw as usual. Until the build finishes,
+/// [isPipelineReady] is false for the pipeline.
+bool deferUnbuiltPipelines = false;
+
+/// Thrown from a draw the backend put off because its pipeline is still
+/// building (see [deferUnbuiltPipelines]), before anything is encoded.
+final class PipelinePending implements Exception {
+  const PipelinePending();
+
+  @override
+  String toString() => 'The pipeline for this draw is still building.';
+}
 
 /// Whether the active backend runs compute shaders. WebGL2 never does. WebGPU
 /// does once [initializeGpuBackend] completes, unless the build's shader

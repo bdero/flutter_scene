@@ -7,6 +7,9 @@ final class _WebGpuContext extends GpuContext {
   final WebGpuDevice device;
 
   late final _SamplerCache samplers = _SamplerCache(device);
+  final _BuildQueue _offFrameBuilds = _BuildQueue();
+  int _buildsInDraw = 0;
+  int _buildsOffFrame = 0;
   late final _MipGenerator mipGenerator = _MipGenerator(this);
   late final WebGpuPresenter presenter = WebGpuPresenter(
     device,

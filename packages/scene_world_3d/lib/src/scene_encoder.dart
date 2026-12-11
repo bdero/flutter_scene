@@ -505,7 +505,9 @@ final Set<gpu.RenderPipeline> _heldPipelines = {};
 /// [awaitPipelinesReady].
 ///
 /// Only guarded draws ([cachedRenderPipeline], [tryResolvePipeline]) are
-/// held; a pass that binds [resolvePipeline] directly still waits.
+/// held; a pass that binds [resolvePipeline] directly still waits. A backend
+/// that builds a pipeline at its first draw holds the ones drawn through
+/// [drawOrRejectPipeline], which it puts off while the build runs.
 @internal
 Set<gpu.RenderPipeline> withUnreadyPipelinesHeld(void Function() body) {
   _holdingUnready = true;
@@ -743,12 +745,23 @@ void drawOrRejectPipeline(
   int instanceCount = 1,
   Material? material,
 }) {
+  // While a warm-up holds unready pipelines, the backend may put this draw
+  // off to build its pipeline without stalling the frame.
+  final deferrable = _holdingUnready && pipeline != null;
+  if (deferrable) gpu.deferUnbuiltPipelines = true;
   try {
     geometry.draw(pass, instanceCount: instanceCount);
+  } on gpu.PipelinePending {
+    if (pipeline == null) rethrow;
+    _heldPipelines.add(pipeline);
+    _deferredBuilds++;
+    return;
   } on Exception catch (error) {
     if (pipeline == null) rethrow;
     _recordFailedDraw(pipeline, geometry, material, error);
     return;
+  } finally {
+    if (deferrable) gpu.deferUnbuiltPipelines = false;
   }
   if (_failingPipelines.isNotEmpty && pipeline != null) {
     _failingPipelines.remove(pipeline);
