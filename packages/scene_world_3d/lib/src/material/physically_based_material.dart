@@ -1366,8 +1366,11 @@ class PhysicallyBasedMaterial extends Material {
     final descriptor = _toDescriptor();
     final prepared = _preparedVariant;
     final parallax = _usesParallaxVariant;
+    final clearcoatOnly =
+        !parallax && PhysicalMaterialVariant.isClearcoatOnly(descriptor);
     if (prepared == null ||
         prepared.transmissive != _usesTransmissionVariant ||
+        prepared.clearcoatOnly != clearcoatOnly ||
         prepared.lightmapped != lightmapped ||
         prepared.parallax != parallax) {
       _preparedVariant = PhysicalMaterialVariant.fromDescriptor(

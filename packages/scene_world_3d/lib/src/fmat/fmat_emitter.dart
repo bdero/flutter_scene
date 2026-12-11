@@ -492,7 +492,10 @@ String emitFragmentGlsl(
     sb.writeln('#define $define');
   }
   if (text) sb.writeln('#define $kTextDefine');
-  if (material.shadingModel == FmatShadingModel.physical) {
+  // The bundled scalar clearcoat specialization only needs the coat fields.
+  // Standalone and depth compiles of the same source use all physical inputs.
+  if (material.shadingModel == FmatShadingModel.physical &&
+      !defines.contains('FLUTTER_SCENE_CLEARCOAT')) {
     sb.writeln('#define FLUTTER_SCENE_PHYSICAL_MATERIAL');
   }
   if (material.shadingModel == FmatShadingModel.shadowCatcher) {

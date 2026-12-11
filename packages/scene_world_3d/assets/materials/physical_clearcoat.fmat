@@ -1,0 +1,92 @@
+material {
+  name: "PhysicalClearcoat",
+  shading_model: physical,
+  blending: opaque,
+  culling: back,
+  // Text components keep the extensions on glyphs.
+  text: true,
+  parameters: [
+    { type: vec4, name: base_color_factor, default: [1, 1, 1, 1] },
+    { type: float, name: metallic_factor, default: 1 },
+    { type: float, name: roughness_factor, default: 1 },
+    { type: float, name: normal_scale, default: 1 },
+    { type: int, name: alpha_mode, default: 0 },
+    { type: float, name: alpha_cutoff, default: 0.5 },
+    { type: vec3, name: emissive_factor, default: [0, 0, 0] },
+    { type: float, name: emissive_strength, default: 1 },
+    { type: float, name: clearcoat, default: 0 },
+    { type: float, name: clearcoat_roughness, default: 0 },
+    { type: int, name: has_base_color_map, default: 0 },
+    { type: int, name: has_metallic_roughness_map, default: 0 },
+    { type: int, name: has_normal_map, default: 0 },
+    { type: vec4, name: base_color_uv_transform, default: [0, 0, 1, 1] },
+    { type: float, name: base_color_uv_rotation, default: 0 },
+    { type: int, name: base_color_uv_set, default: 0 },
+    { type: vec4, name: metallic_roughness_uv_transform, default: [0, 0, 1, 1] },
+    { type: float, name: metallic_roughness_uv_rotation, default: 0 },
+    { type: int, name: metallic_roughness_uv_set, default: 0 },
+    { type: vec4, name: normal_uv_transform, default: [0, 0, 1, 1] },
+    { type: float, name: normal_uv_rotation, default: 0 },
+    { type: int, name: normal_uv_set, default: 0 },
+    { type: sampler2d, name: base_color_texture, hint: default_white },
+    { type: sampler2d, name: metallic_roughness_texture, hint: default_white },
+    { type: sampler2d, name: normal_texture, hint: default_normal },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec4 base = vec4(1.0);
+    if (material_params.has_base_color_map > 0) {
+      vec2 base_uv = ApplyMaterialUvTransform(
+          GetUV(material_params.base_color_uv_set),
+          material_params.base_color_uv_transform,
+          material_params.base_color_uv_rotation);
+      base = texture(base_color_texture, base_uv);
+    }
+    vec4 vertex_color = GetVertexColor();
+    vec3 color = SRGBToLinear(base.rgb) * vertex_color.rgb *
+                 material_params.base_color_factor.rgb;
+    float alpha = base.a * vertex_color.a *
+                  material_params.base_color_factor.a;
+    // MASK and HASH render opaque; the main pass's coverage pre-draw cuts them.
+    if (material_params.alpha_mode == 1 || material_params.alpha_mode == 3) {
+      alpha = 1.0;
+    }
+    material.base_color = vec4(color, alpha);
+
+    float metallic = material_params.metallic_factor;
+    float roughness = material_params.roughness_factor;
+    if (material_params.has_metallic_roughness_map > 0) {
+      vec2 mr_uv = ApplyMaterialUvTransform(
+          GetUV(material_params.metallic_roughness_uv_set),
+          material_params.metallic_roughness_uv_transform,
+          material_params.metallic_roughness_uv_rotation);
+      vec4 mr = texture(metallic_roughness_texture, mr_uv);
+      metallic *= mr.b;
+      roughness *= mr.g;
+    }
+    material.metallic = clamp(metallic, 0.0, 1.0);
+    material.roughness = clamp(roughness, kMinRoughness, 1.0);
+
+    vec3 geom_normal = GetWorldNormal();
+    if (material_params.has_normal_map > 0) {
+      vec2 normal_uv = ApplyMaterialUvTransform(
+          GetUV(material_params.normal_uv_set),
+          material_params.normal_uv_transform,
+          material_params.normal_uv_rotation);
+      material.normal = PerturbNormal(normal_texture, geom_normal,
+                                      v_viewvector, normal_uv,
+                                      material_params.normal_scale);
+    } else {
+      material.normal = geom_normal;
+    }
+
+    material.emissive = material_params.emissive_factor *
+                        material_params.emissive_strength;
+    material.clearcoat = material_params.clearcoat;
+    material.clearcoat_roughness = material_params.clearcoat_roughness;
+    material.clearcoat_normal = geom_normal;
+    PrepareMaterial(material);
+  }
+}

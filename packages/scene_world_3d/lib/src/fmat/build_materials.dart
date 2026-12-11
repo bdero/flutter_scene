@@ -273,6 +273,7 @@ Future<void> buildBundledPhysicalMaterials({
   buildOutput: buildOutput,
   materials: const [
     'assets/materials/physical_opaque.fmat',
+    'assets/materials/physical_clearcoat.fmat',
     'assets/materials/physical_transmission.fmat',
     'assets/materials/shadow_catcher.fmat',
   ],
@@ -284,7 +285,7 @@ Future<void> buildBundledPhysicalMaterials({
   // refractive glass, which nothing bakes, and the axis doubles their entries.
   // TODO(lightmap-transmission): generate the axis for PhysicalTransmission
   // too if a transmissive lightmapped surface ever comes up.
-  lightmapVariantMaterials: const {'PhysicalOpaque'},
+  lightmapVariantMaterials: const {'PhysicalOpaque', 'PhysicalClearcoat'},
   // Parallax occlusion goes on opaque surfaces (bricks, tiles, cobbles).
   // TODO(parallax-transmission): generate the axis for PhysicalTransmission
   // if parallax on refractive surfaces ever comes up.
@@ -294,6 +295,9 @@ Future<void> buildBundledPhysicalMaterials({
       : const {'PhysicalOpaque'},
   // Text twins are drawn only with the canvas bundle's glyph shaders.
   textVariants: !compiledOutMaterialFeatures.contains(MaterialFeature.canvas),
+  materialDefines: const {
+    'PhysicalClearcoat': ['FLUTTER_SCENE_CLEARCOAT'],
+  },
   sourceRoot: sourceRoot,
   owner: owner,
   pruneGeneratedTree: pruneGeneratedTree,
@@ -313,6 +317,7 @@ Future<void> _buildMaterials({
   Set<String> lightmapVariantMaterials = const {},
   Set<String> parallaxVariantMaterials = const {},
   bool textVariants = true,
+  Map<String, List<String>> materialDefines = const {},
   Uri? sourceRoot,
   String? owner,
   bool pruneGeneratedTree = true,
@@ -554,6 +559,7 @@ Future<void> _buildMaterials({
         generateTextVariant: textVariants,
         debugViews: debugViews,
         compiledOutLightingFeatures: compiledOutLightingFeatures,
+        extraDefines: materialDefines[entryName] ?? const [],
       );
       for (final kind in materialDepthSurfaceKinds(compiled.material)) {
         depthSurfaceOwners[depthSurfaceEntryName(compiled.material, kind)] =
@@ -791,12 +797,14 @@ Map<String, String> emitFragmentShaderVariants(
   bool generateTextVariant = true,
   bool debugViews = false,
   Set<LightingFeature> compiledOutLightingFeatures = const {},
+  List<String> extraDefines = const [],
 }) {
   final material = compiled.material;
   final entryName = material.name;
   // The surface debug views and the compiled-out lighting features apply to
   // the shaded entries only; the depth surfaces never light anything.
   final base = [
+    ...extraDefines,
     if (debugViews) kDebugViewsDefine,
     for (final f in LightingFeature.values)
       if (compiledOutLightingFeatures.contains(f)) f.define,

@@ -41,6 +41,19 @@ const _physicalOpaqueText = {
   'PhysicalOpaqueTextShadowCube',
 };
 
+/// The text entries of the lean clearcoat material (`text: true`).
+const _physicalClearcoatText = {
+  'PhysicalClearcoatText',
+  'PhysicalClearcoatTextShadow',
+  'PhysicalClearcoatTextCube',
+  'PhysicalClearcoatTextShadowCube',
+};
+
+List<String> _extraDefinesForMaterial(String name) =>
+    name == 'PhysicalClearcoat' || name == 'physical_clearcoat'
+    ? const ['FLUTTER_SCENE_CLEARCOAT']
+    : const [];
+
 Future<Object?> _compileReflection(
   Uri impellerc,
   Directory temp,
@@ -151,6 +164,48 @@ void main() {
       );
       expect(_hasNamedResource(base, 'shadow_map'), isFalse);
       expect(_hasNamedResource(shadow, 'shadow_map'), isTrue);
+
+      final clearcoatVariants = emitFragmentShaderVariants(
+        _compile('physical_clearcoat'),
+        generateShadowVariant: true,
+        extraDefines: _extraDefinesForMaterial('physical_clearcoat'),
+      );
+      expect(
+        clearcoatVariants.keys,
+        unorderedEquals({
+          'PhysicalClearcoat',
+          'PhysicalClearcoatShadow',
+          'PhysicalClearcoatCube',
+          'PhysicalClearcoatShadowCube',
+          ..._physicalClearcoatText,
+        }),
+      );
+      for (final source in clearcoatVariants.values) {
+        expect(source, contains('#define FLUTTER_SCENE_CLEARCOAT'));
+        expect(
+          source,
+          isNot(contains('#define FLUTTER_SCENE_PHYSICAL_MATERIAL')),
+        );
+      }
+      final clearcoatBase = await _compileReflection(
+        impellerc,
+        temp,
+        'PhysicalClearcoat',
+        clearcoatVariants['PhysicalClearcoat']!,
+      );
+      final clearcoatShadow = await _compileReflection(
+        impellerc,
+        temp,
+        'PhysicalClearcoatShadow',
+        clearcoatVariants['PhysicalClearcoatShadow']!,
+      );
+      expect(_hasNamedResource(clearcoatBase, 'shadow_map'), isFalse);
+      expect(_hasNamedResource(clearcoatShadow, 'shadow_map'), isTrue);
+      // Scalar coats drop the full material's three feature-map samplers.
+      int count(Object? reflection) =>
+          ((reflection as Map)['sampled_images'] as List).length;
+      expect(count(clearcoatBase), count(base) - 3);
+      expect(count(clearcoatShadow), count(shadow) - 3);
     } finally {
       temp.deleteSync(recursive: true);
     }
@@ -202,6 +257,7 @@ void main() {
         final variants = emitFragmentShaderVariants(
           compiled,
           generateShadowVariant: true,
+          extraDefines: _extraDefinesForMaterial(m.name),
         );
         var actual = 0;
         for (final variant in variants.entries) {
@@ -237,14 +293,17 @@ void main() {
       var worst = 0;
       for (final name in [
         'physical_opaque',
+        'physical_clearcoat',
         'physical_transmission',
         'shadow_catcher',
       ]) {
         final variants = emitFragmentShaderVariants(
           _compile(name),
           generateShadowVariant: true,
-          generateLightmapVariant: name == 'physical_opaque',
+          generateLightmapVariant:
+              name == 'physical_opaque' || name == 'physical_clearcoat',
           generateParallaxVariant: name == 'physical_opaque',
+          extraDefines: _extraDefinesForMaterial(name),
         );
         for (final variant in variants.entries) {
           final reflection =
@@ -410,6 +469,11 @@ void main() {
           _compile('physical_opaque'),
           generateShadowVariant: true,
         );
+        final clearcoat = emitFragmentShaderVariants(
+          _compile('physical_clearcoat'),
+          generateShadowVariant: true,
+          extraDefines: _extraDefinesForMaterial('physical_clearcoat'),
+        );
         final sources = {
           for (final entry in [
             'flutter_scene_standard_text',
@@ -427,6 +491,7 @@ void main() {
             entry: File('shaders/$entry.frag').readAsStringSync(),
           // The physical extensions on glyphs, the fullest text layout.
           for (final entry in _physicalOpaqueText) entry: physical[entry]!,
+          for (final entry in _physicalClearcoatText) entry: clearcoat[entry]!,
         };
         for (final MapEntry(key: entry, value: source) in sources.entries) {
           final reflection =
@@ -538,8 +603,15 @@ void main() {
         generateShadowVariant: true,
         generateLightmapVariant: true,
       );
+      final clearcoatVariants = emitFragmentShaderVariants(
+        _compile('physical_clearcoat'),
+        generateShadowVariant: true,
+        generateLightmapVariant: true,
+        extraDefines: _extraDefinesForMaterial('physical_clearcoat'),
+      );
       final entries = <String, String>{
         ...variants,
+        ...clearcoatVariants,
         'flutter_scene_standard': File(
           'shaders/flutter_scene_standard.frag',
         ).readAsStringSync(),

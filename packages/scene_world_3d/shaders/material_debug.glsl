@@ -322,14 +322,17 @@ vec3 DebugUvRange(vec3 base) {
 }
 
 vec3 DebugPhysical(MaterialInputs material, float channel) {
-#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+#if defined(FLUTTER_SCENE_PHYSICAL_MATERIAL) || defined(FLUTTER_SCENE_CLEARCOAT)
   if (channel == DEBUG_CHANNEL_CLEARCOAT) {
     return DebugScalar(material.clearcoat);
   } else if (channel == DEBUG_CHANNEL_CLEARCOAT_ROUGHNESS) {
     return DebugScalar(material.clearcoat_roughness);
   } else if (channel == DEBUG_CHANNEL_CLEARCOAT_NORMAL) {
     return DebugDirection(material.clearcoat_normal);
-  } else if (channel == DEBUG_CHANNEL_SHEEN_COLOR) {
+  }
+#endif
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+  if (channel == DEBUG_CHANNEL_SHEEN_COLOR) {
     return DebugColor(material.sheen_color);
   } else if (channel == DEBUG_CHANNEL_SHEEN_ROUGHNESS) {
     return DebugScalar(material.sheen_roughness);
