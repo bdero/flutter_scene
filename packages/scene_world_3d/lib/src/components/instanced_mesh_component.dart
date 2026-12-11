@@ -1,6 +1,8 @@
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:vector_math/vector_math.dart' show Matrix4;
 import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene_world_3d/src/geometry/geometry.dart' show VertexSpace;
 import 'package:scene_world_3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene_world_3d/src/instanced_mesh.dart';
 import 'package:scene_world_3d/src/render/render_scene.dart';
@@ -13,6 +15,8 @@ import 'package:scene_world_3d/src/render/render_scene.dart';
 /// that one item.
 /// {@category Scene graph}
 class InstancedMeshComponent extends Component {
+  static final Matrix4 _identity = Matrix4.identity();
+
   /// Creates a component that draws [instancedMesh].
   InstancedMeshComponent(this.instancedMesh);
 
@@ -99,10 +103,14 @@ class InstancedMeshComponent extends Component {
         (item.shadowStatic || node.shadowStatic) &&
         (item.castsShadows || node.shadowCastingMode != ShadowCastingMode.off);
     item.visible = visible;
-    if (worldTransformVersion != _worldTransformVersion) {
-      item.worldTransform.setFrom(worldTransform);
+    // World-space vertices draw without the node's transform, so instance
+    // transforms place them directly.
+    final worldSpace = instancedMesh.geometry.vertexSpace == VertexSpace.world;
+    if (worldTransformVersion != _worldTransformVersion ||
+        geometryBoundsVersion != _geometryBoundsVersion) {
+      item.worldTransform.setFrom(worldSpace ? _identity : worldTransform);
     }
-    item.refreshWinding(node.windingFlipped);
+    item.refreshWinding(!worldSpace && node.windingFlipped);
     item.shadowStatic = node.shadowStatic;
     item.shadowCastingMode = node.shadowCastingMode;
     item.lightChannelMask = lightChannelMask;

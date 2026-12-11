@@ -238,8 +238,10 @@ class _WireframeEncoder {
     }
 
     bindDraw(item.worldTransform);
-    if (geometry.instancedVertexLayout != null &&
-        geometry.bindsModelTransformInstance) {
+    // The position-only layout always carries the transform at slot 1.
+    if (depthVertex != null ||
+        (geometry.instancedVertexLayout != null &&
+            geometry.bindsModelTransformInstance)) {
       bindSingleInstanceTransform(_pass, item.worldTransform);
     }
     drawIndexedCompat(_pass, edges.count);

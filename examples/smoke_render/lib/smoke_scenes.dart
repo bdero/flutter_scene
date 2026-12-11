@@ -881,8 +881,17 @@ UnlitMaterial _depthBiasMaterial(vm.Vector4 color, {double depthBias = 0}) =>
 /// exercise a custom `.fmat` material compiled by the build hook.
 /// A cube of half extent [half] in the packed format `packed_vertex.vert`
 /// reads: float positions in one stream and, in another, one code per vertex,
-/// the face index plus eight times [palette].
-UnskinnedGeometry _packedBox(double half, int palette) {
+/// the face index plus eight times [palette]. A [worldCenter] bakes the cube
+/// there in world space ([VertexSpace.world]), and [bindsModelTransform] false
+/// drops the instance record from its color layout, as `packed_vertex_world.vert`
+/// reads it.
+UnskinnedGeometry _packedBox(
+  double half,
+  int palette, {
+  vm.Vector3? worldCenter,
+  bool bindsModelTransform = true,
+}) {
+  final center = worldCenter ?? vm.Vector3.zero();
   final positions = Float32List(24 * 3);
   final codes = Float32List(24);
   final indices = Uint16List(36);
@@ -900,10 +909,10 @@ UnskinnedGeometry _packedBox(double half, int palette) {
         (1.0, 1.0),
         (-1.0, 1.0),
       ]) {
-        final p = [0.0, 0.0, 0.0]
-          ..[axis] = sign * half
-          ..[u] = a * half
-          ..[w] = b * half;
+        final p = [center.x, center.y, center.z]
+          ..[axis] += sign * half
+          ..[u] += a * half
+          ..[w] += b * half;
         positions.setAll(v * 3, p);
         codes[v++] = (face + palette * 8).toDouble();
       }
@@ -913,11 +922,12 @@ UnskinnedGeometry _packedBox(double half, int palette) {
       }
     }
   }
-  return UnskinnedGeometry()
+  final geometry = UnskinnedGeometry()
+    ..vertexSpace = worldCenter == null ? VertexSpace.model : VertexSpace.world
     ..setVertexLayout(
-      const VertexLayoutDescriptor(
+      VertexLayoutDescriptor(
         buffers: [
-          VertexBufferDescriptor(
+          const VertexBufferDescriptor(
             strideInBytes: 12,
             attributes: [
               VertexAttributeDescriptor(
@@ -926,7 +936,7 @@ UnskinnedGeometry _packedBox(double half, int palette) {
               ),
             ],
           ),
-          VertexBufferDescriptor(
+          const VertexBufferDescriptor(
             strideInBytes: 4,
             attributes: [
               VertexAttributeDescriptor(
@@ -937,44 +947,50 @@ UnskinnedGeometry _packedBox(double half, int palette) {
           ),
           // The engine's 80-byte instance record: the model transform columns
           // and the instance color.
-          VertexBufferDescriptor(
-            strideInBytes: 80,
-            stepMode: gpu.VertexStepMode.instance,
-            attributes: [
-              VertexAttributeDescriptor(
-                name: 'model_transform_0',
-                format: gpu.VertexFormat.float32x4,
-              ),
-              VertexAttributeDescriptor(
-                name: 'model_transform_1',
-                format: gpu.VertexFormat.float32x4,
-                offsetInBytes: 16,
-              ),
-              VertexAttributeDescriptor(
-                name: 'model_transform_2',
-                format: gpu.VertexFormat.float32x4,
-                offsetInBytes: 32,
-              ),
-              VertexAttributeDescriptor(
-                name: 'model_transform_3',
-                format: gpu.VertexFormat.float32x4,
-                offsetInBytes: 48,
-              ),
-              VertexAttributeDescriptor(
-                name: 'instance_color',
-                format: gpu.VertexFormat.float32x4,
-                offsetInBytes: 64,
-              ),
-            ],
-          ),
+          if (bindsModelTransform)
+            const VertexBufferDescriptor(
+              strideInBytes: 80,
+              stepMode: gpu.VertexStepMode.instance,
+              attributes: [
+                VertexAttributeDescriptor(
+                  name: 'model_transform_0',
+                  format: gpu.VertexFormat.float32x4,
+                ),
+                VertexAttributeDescriptor(
+                  name: 'model_transform_1',
+                  format: gpu.VertexFormat.float32x4,
+                  offsetInBytes: 16,
+                ),
+                VertexAttributeDescriptor(
+                  name: 'model_transform_2',
+                  format: gpu.VertexFormat.float32x4,
+                  offsetInBytes: 32,
+                ),
+                VertexAttributeDescriptor(
+                  name: 'model_transform_3',
+                  format: gpu.VertexFormat.float32x4,
+                  offsetInBytes: 48,
+                ),
+                VertexAttributeDescriptor(
+                  name: 'instance_color',
+                  format: gpu.VertexFormat.float32x4,
+                  offsetInBytes: 64,
+                ),
+              ],
+            ),
         ],
       ),
+      bindsModelTransform: bindsModelTransform,
     )
     ..uploadVertexStreams([positions, codes], 24, indices: indices)
     ..setLocalBounds(
-      vm.Aabb3.minMax(vm.Vector3.all(-half), vm.Vector3.all(half)),
-      vm.Sphere.centerRadius(vm.Vector3.zero(), half * math.sqrt(3)),
+      vm.Aabb3.minMax(
+        center - vm.Vector3.all(half),
+        center + vm.Vector3.all(half),
+      ),
+      vm.Sphere.centerRadius(center, half * math.sqrt(3)),
     );
+  return geometry;
 }
 
 /// The two eyes of a headset-like pair around [head], as camera nodes the way
@@ -3357,13 +3373,16 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
   }, preload: loadSmokeMaterials),
 
-  // A caller-defined vertex format: two boxes in a 16-byte packed vertex
-  // (a float position stream plus one packed code per vertex) drawn by the
-  // engine's lit material, casting onto a mesh with no texture coordinates
-  // or colors. The left box declares a position-only depth vertex; the right
-  // one leaves depth to its full vertex shader. A backend that misreads the
-  // second stream draws black or garbled boxes, and a broken depth path
-  // drops a shadow.
+  // A caller-defined vertex format: boxes in a 16-byte packed vertex (a float
+  // position stream plus one packed code per vertex) drawn by the engine's
+  // lit material, casting onto a mesh with no texture coordinates or colors.
+  // The orange box is baked in world space with no transform in its color
+  // layout and casts through a position-only depth vertex; the blue one
+  // leaves depth to its full vertex shader; the two small green ones are
+  // instances of a world-space box. Every world-space node carries a
+  // transform that would throw its boxes out of frame if applied. A backend
+  // that misreads the second stream draws black or garbled boxes, and a
+  // broken depth path drops or misplaces a shadow.
   SmokeScene('packed_vertex_format', () {
     // Dim ambient, so both shadows read against the ground.
     final scene = Scene()..environmentIntensity = 0.3;
@@ -3396,33 +3415,58 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     final library = _rawPairLibrary!;
     final depthVertex = library['PackedVertexDepth']!;
-    for (final (x, z, palette, declaresDepth) in [
-      (0.75, -0.65, 0, true),
-      (-0.75, 0.65, 1, false),
-    ]) {
-      final geometry = _packedBox(0.3, palette)
-        ..setVertexShader(library['PackedVertex']!);
-      if (declaresDepth) {
-        geometry.setDepthOnlyVertex(
-          depthVertex,
-          positionStream: const VertexBufferDescriptor(
-            strideInBytes: 12,
-            attributes: [
-              VertexAttributeDescriptor(
-                name: 'position',
-                format: gpu.VertexFormat.float32x3,
-              ),
-            ],
+    const positionStream = VertexBufferDescriptor(
+      strideInBytes: 12,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'position',
+          format: gpu.VertexFormat.float32x3,
+        ),
+      ],
+    );
+    final ignoredTransform =
+        vm.Matrix4.translation(vm.Vector3(0, 4.0, 0)) *
+        vm.Matrix4.rotationY(1.2);
+    final worldBox =
+        _packedBox(
+            0.3,
+            0,
+            worldCenter: vm.Vector3(0.75, 0.3, -0.65),
+            bindsModelTransform: false,
+          )
+          ..setVertexShader(library['PackedVertexWorld']!)
+          ..setDepthOnlyVertex(depthVertex, positionStream: positionStream);
+    scene.add(
+      Node(mesh: Mesh(worldBox, lit))..localTransform = ignoredTransform,
+    );
+    scene.add(
+      Node(
+          mesh: Mesh(
+            _packedBox(0.3, 1)..setVertexShader(library['PackedVertex']!),
+            lit,
           ),
-        );
-      }
-      scene.add(
-        Node(mesh: Mesh(geometry, lit))
-          ..localTransform =
-              vm.Matrix4.translation(vm.Vector3(x, 0.3, z)) *
-              vm.Matrix4.rotationY(0.5),
+        )
+        ..localTransform =
+            vm.Matrix4.translation(vm.Vector3(-0.75, 0.3, 0.65)) *
+            vm.Matrix4.rotationY(0.5),
+    );
+    final instanced = InstancedMesh(
+      geometry: _packedBox(0.15, 2, worldCenter: vm.Vector3.zero())
+        ..setVertexShader(library['PackedVertex']!)
+        ..setDepthOnlyVertex(depthVertex, positionStream: positionStream),
+      material: lit,
+    );
+    for (final (x, z) in [(0.9, 0.55), (-0.9, -0.55)]) {
+      instanced.addInstance(
+        vm.Matrix4.translation(vm.Vector3(x, 0.15, z)) *
+            vm.Matrix4.rotationY(0.5),
       );
     }
+    scene.add(
+      Node()
+        ..localTransform = ignoredTransform
+        ..addComponent(InstancedMeshComponent(instanced)),
+    );
     return (scene: scene, camera: _shadowCamera());
   }, preload: loadSmokeMaterials),
 

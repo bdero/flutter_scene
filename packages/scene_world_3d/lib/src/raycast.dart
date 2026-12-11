@@ -16,7 +16,8 @@ import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_world_3d/src/components/instanced_mesh_component.dart';
 import 'package:scene_world_3d/src/components/mesh_component.dart';
-import 'package:scene_world_3d/src/geometry/geometry.dart' show SkinnedGeometry;
+import 'package:scene_world_3d/src/geometry/geometry.dart'
+    show SkinnedGeometry, VertexSpace;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/importer/constants.dart';
 import 'package:scene_world_3d/src/instanced_mesh.dart';
@@ -195,6 +196,8 @@ void _walk(
   }
 }
 
+final Matrix4 _identity = Matrix4.identity();
+
 void _testNodeMesh(
   Node node,
   List<MeshPrimitive> primitives,
@@ -216,11 +219,15 @@ void _testNodeMesh(
   final localOrigin = toLocal.transform3(ray.origin.clone());
   final localTip = toLocal.transform3(ray.origin + worldDirection);
   final localRay = Ray.originDirection(localOrigin, localTip - localOrigin);
+  final worldRay = Ray.originDirection(ray.origin, worldDirection);
 
   for (var p = 0; p < primitives.length; p++) {
     final primitive = primitives[p];
     if (!primitive.visible && !includeInvisible) continue;
     final geometry = primitive.geometry;
+    // World-space vertices skip the node transform, as they do when drawn.
+    final worldSpace = geometry.vertexSpace == VertexSpace.world;
+    final primitiveRay = worldSpace ? worldRay : localRay;
     if (geometry.primitiveType != gpu.PrimitiveType.triangle) continue;
     final data = geometry.cpuMeshData;
     if (data.vertexCount == 0) continue;
@@ -245,7 +252,8 @@ void _testNodeMesh(
     final bounds = geometry is SkinnedGeometry && node.skin == null
         ? geometry.bindPoseBounds
         : geometry.localBounds;
-    if (bounds != null && !_rayIntersectsAabb(localRay, bounds, maxDistance)) {
+    if (bounds != null &&
+        !_rayIntersectsAabb(primitiveRay, bounds, maxDistance)) {
       continue;
     }
 
@@ -261,8 +269,8 @@ void _testNodeMesh(
       indexType: data.indexType,
       indexCount: data.indexCount,
       vertexCount: data.vertexCount,
-      localRay: localRay,
-      worldTransform: worldTransform,
+      localRay: primitiveRay,
+      worldTransform: worldSpace ? _identity : worldTransform,
       worldOrigin: ray.origin,
       worldDirection: worldDirection,
       maxDistance: maxDistance,
@@ -296,7 +304,9 @@ void _testInstancedMesh(
     }
   }
 
-  final nodeWorld = node.globalTransform;
+  final nodeWorld = geometry.vertexSpace == VertexSpace.world
+      ? _identity
+      : node.globalTransform;
   final toNodeLocal = Matrix4.zero();
   if (toNodeLocal.copyInverse(nodeWorld) == 0.0) return;
 
