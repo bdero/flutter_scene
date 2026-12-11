@@ -183,6 +183,7 @@
 * `MipmapFilter` (`box`, `tent13`, `tent13Karis`) picks the downsample for `RenderPassContext.generateMipmaps` and `PlanarReflectorComponent.mipmapFilter`; `tent13Karis` tames HDR fireflies in the first mip.
 * `Scene.raycastAll` and `raycastNodeAll` report one hit where a ray crosses an edge shared by two triangles of a primitive, where it reported one per triangle.
 * Generated assets looked up before the Flutter binding exists are found once it does, where the engine shader bundle stayed missing for the isolate.
+* `Scene.captureRenderGraph` cancels its timeout once a frame takes the capture, so a widget test no longer ends with a pending timer.
 
 ## 0.24.6
 
