@@ -46,6 +46,8 @@ gpu.Texture _shSource(double red) {
 }
 
 void main() {
+  // Loading the engine's assets needs a binding.
+  TestWidgetsFlutterBinding.ensureInitialized();
   if (!gpuAvailable()) {
     test(
       'sh composite (skipped: no GPU device)',

@@ -284,6 +284,8 @@ lib/foo.frag:7:3: error: use of undeclared identifier 'bar'
 
   test('maps the base library shaders back to their names', () async {
     if (!gpuAvailable()) return;
+    // Listing the bundle's assets needs a binding.
+    TestWidgetsFlutterBinding.ensureInitialized();
     await loadBaseShaderLibrary();
     final library = baseShaderLibrary;
     final info = await ShaderReflection.loadBundleInfo(library);

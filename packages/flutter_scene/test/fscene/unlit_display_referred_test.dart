@@ -14,9 +14,12 @@ import 'package:vector_math/vector_math.dart';
 import '../support/gpu_available.dart';
 
 MaterialResource _serializedMaterial(Material material) {
+  // serializeScene writes the root's children, not the root itself.
   final root = Node()
-    ..addComponent(
-      MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+    ..add(
+      Node()..addComponent(
+        MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+      ),
     );
   return serializeScene(
     root,
@@ -24,6 +27,8 @@ MaterialResource _serializedMaterial(Material material) {
 }
 
 void main() {
+  // Loading the engine's assets needs a binding.
+  TestWidgetsFlutterBinding.ensureInitialized();
   if (!gpuAvailable()) {
     test(
       'unlit display-referred round trip',

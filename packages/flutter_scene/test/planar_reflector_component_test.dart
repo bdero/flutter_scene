@@ -132,7 +132,7 @@ void main() {
       expect(scene.debugLastPlanarCapturePasses, hasLength(1));
       final pass = scene.debugLastPlanarCapturePasses.single;
       // Half resolution of the 64x64 view by default.
-      expect(pass.dimensions, const ui.Size(32, 32));
+      expect(pass.dimensions, const Size2D(32, 32));
       expect(pass.layerMask, kRenderLayerAll);
       // The recursion guard: the capture's own scene pass suppresses planar
       // sampling, so a capture never renders another capture.

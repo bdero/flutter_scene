@@ -98,9 +98,12 @@ fragment { void Surface(inout MaterialInputs material) {} }
     expect(ResourceRealizer(source).material(resource.id).renderOrder, -4);
 
     final material = UnlitMaterial()..renderOrder = 3;
+    // serializeScene writes the root's children, not the root itself.
     final root = Node()
-      ..addComponent(
-        MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+      ..add(
+        Node()..addComponent(
+          MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+        ),
       );
     final restored = serializeScene(
       root,

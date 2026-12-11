@@ -13,6 +13,9 @@ import 'support/gpu_available.dart';
 /// fill into one long stall.
 void main() {
   const timeout = Duration(milliseconds: 40);
+  // Checked here, outside any test's fake clock, so the GPU wait it starts is
+  // not left behind for awaitGpuReady below.
+  final hasGpu = gpuAvailable();
 
   test('stops waiting for frames once one has timed out', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,7 +58,7 @@ void main() {
 
   testWidgets('leaves no pending timer in a widget test that ends before '
       'the engine answers', (tester) async {
-    if (!gpuAvailable()) {
+    if (!hasGpu) {
       markTestSkipped('Requires a GPU device.');
       return;
     }
