@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:scene3d/src/material/engine_lighting.dart';
@@ -43,6 +44,13 @@ class PreprocessedSky extends ShaderSkySource implements HotReloadableFmat {
 
   // 16 zero bytes (a std140 vec4) for the FragmentKeepAlive block.
   static final ByteData _zeroKeepAlive = ByteData(16);
+
+  @override
+  @internal
+  Iterable<gpu.Shader> get reloadedShaders => [
+    fragmentShader,
+    ?radianceCubeFragmentShader,
+  ];
 
   @override
   void updateFromMetadata(

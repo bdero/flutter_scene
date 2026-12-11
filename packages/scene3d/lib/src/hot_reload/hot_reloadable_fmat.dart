@@ -9,6 +9,10 @@ abstract interface class HotReloadableFmat {
   /// shader-library reinitialize, so reflection offsets stay valid.
   gpu.Shader get fragmentShader;
 
+  /// Every shader this object draws with that a reload recompiles, so the
+  /// pipelines built from the old code are dropped.
+  Iterable<gpu.Shader> get reloadedShaders;
+
   /// Re-reads render state and parameters from a regenerated [fragmentShader]
   /// and sidecar [metadata] in place, preserving explicitly-set parameter
   /// values.

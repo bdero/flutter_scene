@@ -3,7 +3,15 @@ import 'dart:typed_data';
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
+import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
+// ignore: implementation_imports
 import 'package:scene3d/src/canvas/quad_records.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/material/material.dart'
+    show
+        MaterialMutationListener,
+        addMaterialMutationListener,
+        removeMaterialMutationListener;
 // ignore: implementation_imports
 import 'package:scene3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
@@ -38,6 +46,36 @@ const _quadEntries = {
   'shadow': 'DissolveShadow',
   'velocity': 'DissolveVelocity',
 };
+
+final class _FakeSlot extends gpu.UniformSlot {
+  @override
+  int? get sizeInBytes => 16;
+
+  @override
+  int? getMemberOffsetInBytes(String memberName) => 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeShader extends gpu.Shader {
+  _FakeShader(this.entry);
+
+  final String entry;
+
+  @override
+  gpu.UniformSlot getUniformSlot(String uniformName) => _FakeSlot();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _CountingListener implements MaterialMutationListener {
+  int count = 0;
+
+  @override
+  void onMaterialMutated() => count++;
+}
 
 Material2D _material({List<String> features = const []}) =>
     Material2D.withParameters(
@@ -360,5 +398,74 @@ fragment { void Surface(inout MaterialInputs material) {} }
     define(material, {});
     expect(material.parameters.rawBlock.getFloat32(8, Endian.host), 0.0);
     expect(() => define(material, {'sparkle'}), throwsArgumentError);
+  });
+  test('a hot reload reads again the shaders the edited .fmat lists', () {
+    // The bundle after the edit, which a reload recompiles in place.
+    final bundle = {
+      for (final entry in ['Dissolve', 'DissolveShape', 'DissolveShapeDepth'])
+        entry: _FakeShader(entry),
+    };
+    Map<String, Object?> sidecar(Map<String, Map<String, String>> canvas) => {
+      'name': 'Dissolve',
+      'domain': 'canvas',
+      'canvas': canvas,
+      'parameters': [
+        {'name': 'amount', 'type': 'float', 'default': 0.25},
+      ],
+    };
+
+    final before = sidecar({
+      'quad': {'color': 'Dissolve'},
+    });
+    final material = Material2D(
+      shaders: Material2D.shadersFromMetadata(
+        before,
+        (entry) => bundle[entry],
+        source: 'shaders/dissolve.fmat',
+      ),
+      metadata: before,
+    )..followShaderBundle((entry) => bundle[entry]);
+    material.parameters.setFloat('amount', 0.75);
+    expect(
+      material.shaderFor(CanvasMaterialOutput.color, CanvasMaterialKind.shape),
+      isNull,
+    );
+    expect(material.reloadedShaders, [bundle['Dissolve']]);
+
+    final listener = _CountingListener();
+    addMaterialMutationListener(listener);
+    addTearDown(() => removeMaterialMutationListener(listener));
+    // The edit added `draws: [shapes]` and `world_passes: true`.
+    material.updateFromMetadata(
+      material.fragmentShader,
+      sidecar({
+        'quad': {'color': 'Dissolve'},
+        'shape': {'color': 'DissolveShape', 'depth': 'DissolveShapeDepth'},
+      }),
+    );
+    expect(
+      material.shaderFor(CanvasMaterialOutput.color, CanvasMaterialKind.shape),
+      same(bundle['DissolveShape']),
+    );
+    expect(
+      material.shaderFor(CanvasMaterialOutput.depth, CanvasMaterialKind.shape),
+      same(bundle['DissolveShapeDepth']),
+    );
+    expect(material.reloadedShaders, hasLength(3));
+    expect(material.parameters.getFloat('amount'), 0.75);
+    expect(listener.count, greaterThan(0));
+
+    // A sidecar ahead of its bundle leaves the material as it was.
+    expect(
+      () => material.updateFromMetadata(
+        material.fragmentShader,
+        sidecar({
+          'quad': {'color': 'Dissolve'},
+          'glyph': {'color': 'DissolveGlyph'},
+        }),
+      ),
+      throwsStateError,
+    );
+    expect(material.reloadedShaders, hasLength(3));
   });
 }
