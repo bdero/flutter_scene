@@ -51,6 +51,23 @@ vec3 ViewPositionBase(ivec2 coord) {
   return ViewPositionFromUv(uv, z, AO_INFO.proj.xy, AO_INFO.proj_offset.xyz);
 }
 
+// Measure discontinuities in projected texels. A fixed fraction of view
+// depth blends distinct surfaces at high resolution or with a narrow lens.
+// Keep a central difference on a slope, even a steep one, when both sides
+// agree. At the image border a single large jump is not a usable tangent.
+vec3 SurfaceTangent(vec3 before, vec3 after, int index, int count,
+                    vec3 axis, highp float span) {
+  float a = abs(before.z);
+  float b = abs(after.z);
+  if (count == 1) return axis;
+  if (index == 0) return b <= 2.0 * span ? after : axis;
+  if (index == count - 1) return a <= 2.0 * span ? before : axis;
+  if (max(a, b) <= 2.0 * min(a, b) + 0.5 * span) {
+    return (before + after) * 0.5;
+  }
+  return a < b ? before : after;
+}
+
 // Reconstructs the view-space geometric normal from linear depth.
 // Uses smooth central differences on continuous surfaces, avoiding the
 // alternating one-sided derivative switching that produces screen-space
@@ -65,32 +82,19 @@ vec3 ReconstructNormal(vec2 uv, vec3 center) {
   vec3 top = ViewPositionBase(p - ivec2(0, 1));
   vec3 bottom = ViewPositionBase(p + ivec2(0, 1));
 
-  float dl = abs(center_sample.z - left.z);
-  float dr = abs(right.z - center_sample.z);
-  vec3 dx;
-  if (p.x == 0) {
-    dx = right - center_sample;
-  } else if (p.x == size.x - 1) {
-    dx = center_sample - left;
-  } else if (abs(dl - dr) < 0.02 * max(center_sample.z, 0.1)) {
-    dx = (right - left) * 0.5;
-  } else {
-    dx = dl < dr ? (center_sample - left) : (right - center_sample);
-  }
-
-  float dt = abs(center_sample.z - top.z);
-  float db = abs(bottom.z - center_sample.z);
-  vec3 dy;
-  if (p.y == 0) {
-    dy = bottom - center_sample;
-  } else if (p.y == size.y - 1) {
-    dy = center_sample - top;
-  } else if (abs(dt - db) < 0.02 * max(center_sample.z, 0.1)) {
-    dy = (bottom - top) * 0.5;
-  } else {
-    dy = dt < db ? (center_sample - top) : (bottom - center_sample);
-  }
+  // One step in the base depth grid, including the UV scale used when an
+  // odd-sized prepass is subsampled. Orthographic texels do not grow with z.
+  highp float depth_k =
+      ViewProjectionDepthFactor(center_sample.z, AO_INFO.proj_offset.xyz);
+  highp vec2 span =
+      abs(2.0 * AO_INFO.proj.xy * depth_k * AO_INFO.depth_uv.xy / vec2(size));
+  vec3 dx = SurfaceTangent(center_sample - left, right - center_sample,
+                           p.x, size.x, vec3(1.0, 0.0, 0.0), span.x);
+  vec3 dy = SurfaceTangent(center_sample - top, bottom - center_sample,
+                           p.y, size.y, vec3(0.0, -1.0, 0.0), span.y);
 
   vec3 normal = normalize(cross(dx, dy));
-  return dot(normal, center) > 0.0 ? -normal : normal;
+  // Orthographic view rays are parallel even away from the optical axis.
+  vec3 to_eye = AO_INFO.proj_offset.z > 0.5 ? vec3(0.0, 0.0, -1.0) : -center;
+  return dot(normal, to_eye) < 0.0 ? -normal : normal;
 }

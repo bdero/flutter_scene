@@ -1,6 +1,7 @@
 ## 0.25.0
 
 * Impeller uploads staged buffer writes before an early command buffer split, so the first render pass sees current data even on engines that submit between passes.
+* Screen-space occlusion reconstructs depth normals using the projected texel size, keeping nearby surfaces apart at silhouettes and the image border.
 * `OffAxisProjection.fromIntrinsics` builds a lens from a camera's pixel intrinsics, and `OffAxisProjection.fit` (`ProjectionFit`) covers or contains a view of another shape instead of stretching.
 * `smoothingWeight(deltaSeconds, rate:)` gives the frame-rate independent `lerp`/`slerp` weight for easing toward a target.
 * BREAKING: World space is right-handed (`+X` right, `+Y` up, `+Z` toward the viewer, `-Z` forward), matching glTF and `vector_math`. A camera on `+Z` looking at the origin now puts world `+X` on the right of the screen, and `Camera.right` and `Camera.horizontalRight` follow `forward.cross(up)`.
