@@ -29,6 +29,20 @@ String describeShaderPlan(Map<String, Object?> plan) {
     ..writeln('Scene features the app can turn on (${sceneFeatures.length})');
   if (sceneFeatures.isNotEmpty) out.writeln('  ${sceneFeatures.join(', ')}');
 
+  final declared = plan['declared_scene_features'];
+  if (declared is List && declared.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln(
+        'Scene feature sets the app declared (${declared.length}), which '
+        'the variants are built for',
+      );
+    for (final features in declared) {
+      final names = _strings(features);
+      out.writeln('  ${names.isEmpty ? 'none' : names.join(', ')}');
+    }
+  }
+
   final loads = _maps(plan['loads']);
   if (loads.isNotEmpty) {
     out

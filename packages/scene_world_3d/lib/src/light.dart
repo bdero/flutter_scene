@@ -4,6 +4,7 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_world_3d/src/render/projection_params.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
@@ -1480,6 +1481,30 @@ bool usesColoredShadowTransmission({
       DirectionalShadowFilter.vsm;
 }
 
+/// The feature bits the scene being drawn declared (`Scene.features`), or
+/// null when it declared none.
+@internal
+int? declaredSceneFeatureBits;
+
+final Set<int> _warnedUndeclared = {};
+
+// Says once, in a debug build, when a frame uses a lighting feature its
+// scene's declaration leaves out. Always true.
+bool _debugCheckDeclared(int used) {
+  final declared = declaredSceneFeatureBits;
+  if (declared == null) return true;
+  final outside = used & ~declared;
+  if (outside == 0 || !_warnedUndeclared.add(outside)) return true;
+  debugPrint(
+    'flutter_scene: a frame uses '
+    '${shaderFeatures3D.describe(ShaderKey.lanes(outside, 0))}, which its '
+    'Scene.features does not list, so its lit draws use broader shader '
+    'variants than the ones built for it. Add it to the SceneFeatures.define '
+    'the scene is given.',
+  );
+  return true;
+}
+
 /// Forces the full lit entries everywhere, so parity tests can render the
 /// same frame with and without the lean tier.
 bool debugDisableLeanLighting = false;
@@ -1731,17 +1756,27 @@ class Lighting {
   /// a draw may use the lean lit variants. A parallax box is the draw's to
   /// add, since a material can override the environment.
   @internal
-  late final int lightingShaderFeatureBits = frameLightingShaderFeatureBits(
-    irradianceField: irradianceField != null,
-    rectAreaLightCount: rectAreaLightCount,
-    environmentBlending: environmentMapB != null && environmentBlend > 0.0,
-    ambientOcclusion: ssaoMap != null || ssaoIndirectLight,
-    pointShadowTileCount: pointShadowTileCount,
-    spotShadowCount: spotShadowCount,
-    sunFilter: directionalLight?.effectiveShadowFilter,
-    coloredShadowTransmission: hasColoredShadowTransmission,
-    compiledOut: compiledOutLightingFeatures,
-  );
+  late final int lightingShaderFeatureBits = () {
+    final bits = frameLightingShaderFeatureBits(
+      irradianceField: irradianceField != null,
+      rectAreaLightCount: rectAreaLightCount,
+      environmentBlending: environmentMapB != null && environmentBlend > 0.0,
+      ambientOcclusion: ssaoMap != null || ssaoIndirectLight,
+      pointShadowTileCount: pointShadowTileCount,
+      spotShadowCount: spotShadowCount,
+      sunFilter: directionalLight?.effectiveShadowFilter,
+      coloredShadowTransmission: hasColoredShadowTransmission,
+      compiledOut: compiledOutLightingFeatures,
+    );
+    assert(
+      _debugCheckDeclared(
+        shadowMap == null
+            ? bits & ~shadowPathFeatureBits
+            : bits | ShaderFeature3D.shadows.bit,
+      ),
+    );
+    return bits;
+  }();
 
   /// The [LightingFeature]s this frame uses. A parallax box on a material's
   /// own environment override is not counted. Spot and point shadows are not

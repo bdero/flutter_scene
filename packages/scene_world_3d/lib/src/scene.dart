@@ -56,6 +56,7 @@ import 'components/reflection_probe_component.dart';
 import 'fog.dart';
 import 'god_rays.dart';
 import 'light.dart';
+import 'scene_features.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
 import 'canvas/canvas_layer.dart' show subpixelScrollOf;
 import 'canvas/canvas_shaders.dart'
@@ -1461,6 +1462,15 @@ base class Scene implements SceneGraph {
   /// an [exposure] of 1 with colors set through `setBaseColor`, or keep the
   /// curve and mark just those surfaces `UnlitMaterial.displayReferred`.
   ToneMappingMode toneMapping = ToneMappingMode.pbrNeutral;
+
+  /// The lighting features this scene turns on, as the app declared them
+  /// with [SceneFeatures.define], or null for none declared.
+  ///
+  /// It changes nothing about how the scene draws. With
+  /// `shader_variants: exact` the build compiles a shader variant for each
+  /// declared set, and a debug build says when a frame uses a feature this
+  /// one leaves out, which then draws with a broader shader.
+  SceneFeatures? features;
 
   /// AgX reference white. Only used by [ToneMappingMode.agx].
   double agxWhite = 16.29;
@@ -3154,6 +3164,7 @@ base class Scene implements SceneGraph {
     final holdFrame = pacingFrame && _canPresentHeldFrame(views, drawArea, dpr);
 
     _tickFrame();
+    declaredSceneFeatureBits = features?.bits;
     _beginCanvasFrame();
 
     // A material waiting on the physical shaders would draw with the wrong
@@ -3838,6 +3849,7 @@ base class Scene implements SceneGraph {
     final environmentMap = _resolveFrameEnvironment();
     final transientsBuffer = _beginFrameTransients();
     _tickFrame();
+    declaredSceneFeatureBits = features?.bits;
     _beginCanvasFrame();
 
     if (_awaitingPhysicalResources || _awaitingStageInterfaces) {

@@ -200,6 +200,7 @@ Future<void> linkShaderVariants({
           variant,
     ],
     notes: planned.notes,
+    declaredSceneFeatures: planned.declaredSceneFeatures,
   );
   if (genericStamp == null) {
     stderr.writeln(
