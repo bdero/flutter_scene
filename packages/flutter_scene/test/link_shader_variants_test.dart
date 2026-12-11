@@ -24,17 +24,16 @@ void _write(Directory root, String path, String contents) => (File.fromUri(
   root.uri.resolve(path),
 )..parent.createSync(recursive: true)).writeAsStringSync(contents);
 
-// A usage report with a physically based definition listing [features] and
-// the entry points [entries].
+// A usage report with a definition of [source] listing [features] and the
+// entry points [entries].
 String _report(
   List<String> entries, {
   List<String> features = const ['normal_map'],
+  String source =
+      'packages/scene_world_3d/assets/materials/physically_based.fmat',
 }) {
   final constants = [
-    {
-      'type': 'string',
-      'value': 'packages/scene_world_3d/assets/materials/physically_based.fmat',
-    },
+    {'type': 'string', 'value': source},
     for (final feature in features) {'type': 'string', 'value': feature},
     {
       'type': 'set',
@@ -172,8 +171,15 @@ void main() {
     Object? mode,
     List<String> entries, {
     List<String> features = const ['normal_map'],
+    String? source,
   }) {
-    _write(build, 'recorded_uses.json', _report(entries, features: features));
+    _write(
+      build,
+      'recorded_uses.json',
+      source == null
+          ? _report(entries, features: features)
+          : _report(entries, features: features, source: source),
+    );
     final builder = LinkInputBuilder()
       ..setupShared(
         packageRoot: engine.uri,
@@ -304,10 +310,11 @@ void main() {
         expect(shader.vulkan, isNull);
       }
 
-      // Its outputs are inputs, so a deleted one reruns the hook.
+      // Its outputs are not inputs, since a dependency written during a
+      // build makes the tool run that build twice.
       final dependencies = output.json['dependencies'] as List;
       for (final entry in entries) {
-        expect(dependencies, contains(fileOf(entry).uri.toFilePath()));
+        expect(dependencies, isNot(contains(fileOf(entry).uri.toFilePath())));
       }
     },
     timeout: const Timeout(Duration(minutes: 5)),
@@ -412,6 +419,151 @@ void main() {
     );
     expect(variantEntries(), isEmpty);
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test("an app's own material gets variants for its definition, recorded "
+      'beside the bundle the app built', () async {
+    const source = 'shaders/glow.fmat';
+    _write(
+      app,
+      source,
+      File(
+        '../flutter_scene/test/fmat_corpus/features.fmat',
+      ).readAsStringSync(),
+    );
+    // What the app's build hook would have left in its tree.
+    final tree = GeneratedAssetTree.open(app.uri, 'app');
+    final index = tree.fileUri(
+      GeneratedAssetFamily.material,
+      nameId: 'materials',
+      extension: '.index.json',
+      target: 'metalDesktop',
+    );
+    final bundle = tree.fileUri(
+      GeneratedAssetFamily.material,
+      nameId: 'materials',
+      extension: '.shaderbundle',
+      target: 'metalDesktop',
+    );
+    File.fromUri(index)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'package': 'app',
+          'bundleName': 'materials',
+          'defines': <String>[],
+          'materials': {
+            'CorpusFeatures': {'entryName': 'CorpusFeatures', 'source': source},
+          },
+        }),
+      );
+    File.fromUri(bundle).writeAsStringSync('generic');
+    tree
+      ..recordFile(
+        family: GeneratedAssetFamily.material,
+        id: 'materials',
+        uri: index,
+        stamp: 'materials one',
+        owner: 'app',
+        target: 'metalDesktop',
+      )
+      ..recordFile(
+        family: GeneratedAssetFamily.material,
+        id: 'materials#shaderbundle',
+        uri: bundle,
+        stamp: 'materials one',
+        owner: 'app',
+        target: 'metalDesktop',
+      )
+      ..save();
+
+    final output = LinkOutputBuilder();
+    await linkShaderVariants(
+      input: input(
+        'exact',
+        const ['ambient_occlusion'],
+        features: const ['rim'],
+        source: source,
+      ),
+      output: output,
+    );
+    final entries = variantEntries();
+    final variants = ShaderVariantIndex.decode(
+      fileOf(
+        entries.firstWhere(
+          (e) => e.family == GeneratedAssetFamily.shaderVariants,
+        ),
+      ).readAsStringSync(),
+    )!;
+    expect(variants.materialStamps, {
+      'app/materials': manifest().entries
+          .firstWhere((e) => e.id == 'materials#shaderbundle')
+          .stamp,
+    });
+    expect(
+      [
+        for (final v in variants.variants)
+          (v.entry, v.family, v.beside, v.besidePackage),
+      ],
+      [
+        (
+          'CorpusFeatures_d0_00000400',
+          'app/shaders/glow[rim]',
+          'materials',
+          'app',
+        ),
+        (
+          'CorpusFeatures_d0_00000410',
+          'app/shaders/glow[rim]',
+          'materials',
+          'app',
+        ),
+      ],
+    );
+    // Both compiled and passed the lint, with the parameter block and the
+    // sampler the runtime binds still declared.
+    final shaders = fb.ShaderBundle(
+      fileOf(
+        entries.firstWhere(
+          (e) => e.family == GeneratedAssetFamily.shaderBundle,
+        ),
+      ).readAsBytesSync(),
+    ).shaders!;
+    expect(
+      {for (final shader in shaders) shader.name},
+      {'CorpusFeatures_d0_00000400', 'CorpusFeatures_d0_00000410'},
+    );
+    // The source is an input, so editing it reruns the hook.
+    expect(
+      output.json['dependencies'],
+      contains(app.uri.resolve(source).toFilePath()),
+    );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test(
+    "an app's material whose bundle recorded no defines gets no variants",
+    () async {
+      const source = 'shaders/glow.fmat';
+      _write(
+        app,
+        source,
+        File(
+          '../flutter_scene/test/fmat_corpus/features.fmat',
+        ).readAsStringSync(),
+      );
+      await linkShaderVariants(
+        input: input(
+          'exact',
+          const ['ambient_occlusion'],
+          features: const ['rim'],
+          source: source,
+        ),
+        output: LinkOutputBuilder(),
+      );
+      expect(variantEntries(), isEmpty);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 
   test('a second run with the same plan compiles nothing, a smaller plan '
       'replaces the bundle, and generic clears it', () async {

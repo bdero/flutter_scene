@@ -17,7 +17,7 @@ import '../generated_assets/material_features.dart';
 import '../generated_assets/wgsl_sidecar.dart' show wgslSidecarPathFor;
 import 'fmat.dart';
 import 'fmat_emitter.dart'
-    show depthSurfaceEntryName, kDebugViewsDefine, materialDepthSurfaceKinds;
+    show depthSurfaceEntryName, materialDepthSurfaceKinds;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
@@ -443,7 +443,7 @@ Future<void> _buildMaterials({
       '${describeCompiledOutLightingFeatures(compiledOutLightingFeatures)} '
       'lightmaps=${(lightmapVariantMaterials.toList()..sort()).join(',')} '
       'parallax=${(parallaxVariantMaterials.toList()..sort()).join(',')} '
-      'text=$textVariants',
+      'text=$textVariants index=defines',
     ),
   );
   for (final materialPath in materialPaths) {
@@ -744,6 +744,10 @@ Future<void> _buildMaterials({
     packageRoot: materialRoot,
     materialPaths: materialPaths,
     frameworkShaders: frameworkShaders,
+    sharedDefines: fmatBundleDefines(
+      debugViews: debugViews,
+      compiledOutLighting: compiledOutLightingFeatures,
+    ),
   );
 }
 
@@ -818,11 +822,10 @@ Map<String, String> emitFragmentShaderVariants(
   final material = compiled.material;
   // The surface debug views and the compiled-out lighting features apply to
   // the shaded entries only; the depth surfaces never light anything.
-  final base = [
-    if (debugViews) kDebugViewsDefine,
-    for (final f in LightingFeature.values)
-      if (compiledOutLightingFeatures.contains(f)) f.define,
-  ];
+  final base = fmatBundleDefines(
+    debugViews: debugViews,
+    compiledOutLighting: compiledOutLightingFeatures,
+  );
   // Cutouts emit all depth passes; opaque lit/physical materials emit
   // linearDepthNormal so SSR/SSGI read per-pixel surface properties.
   final depthSurfaces = <String, String>{
@@ -884,6 +887,7 @@ void _registerOutputs({
   required Uri packageRoot,
   required List<String> materialPaths,
   required Uri frameworkShaders,
+  List<String> sharedDefines = const [],
 }) {
   final shaderBundleAssetName = fmatDataAssetName(
     bundleName,
@@ -910,6 +914,9 @@ void _registerOutputs({
       if (wgslFile != null && wgslFile.existsSync())
         'wgslFileName': wgslFile.uri.pathSegments.last,
       'sidecarFileName': sidecarFile.uri.pathSegments.last,
+      // What a variant built later for one of these materials is compiled
+      // under too, so it matches the entries here.
+      'defines': sharedDefines,
       'materials': {
         for (final key in sidecars.keys)
           key: {'entryName': key, 'source': materialSources[key]},

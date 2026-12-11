@@ -1,0 +1,26 @@
+// Drawn by the shader variants fixture under two definitions, so the build
+// compiles a variant for each with the features fixed.
+material {
+  name: "FeatureGlow",
+  shading_model: lit,
+  features: [rim, stripes],
+  parameters: [
+    { type: vec4, name: tint, hint: source_color, default: [0.2, 0.5, 0.9, 1.0] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    vec4 color = material_params.tint;
+    if (feature_stripes) {
+      color.rgb *= 0.4 + 0.6 * step(0.5, fract(GetUV0().x * 6.0));
+    }
+    material.base_color = color;
+    material.metallic = 0.0;
+    material.roughness = 0.55;
+    if (feature_rim) {
+      material.emissive = vec3(0.3, 0.1, 0.0);
+    }
+    PrepareMaterial(material);
+  }
+}

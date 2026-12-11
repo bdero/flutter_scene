@@ -9,6 +9,7 @@ import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
+import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/material/shader_features.dart';
 
 /// Whether [material]'s shaders leave screen-space occlusion out whatever
@@ -24,6 +25,18 @@ bool sidecarSkipsOcclusion(Map<String, Object?> metadata) =>
           'filtered_scene_color',
         )) ||
     metadata['environment_lighting'] == false;
+
+/// The defines every shaded entry of one material bundle is built under,
+/// whatever its key: the surface debug views when the build has them, and
+/// each lighting feature it compiles out.
+List<String> fmatBundleDefines({
+  required bool debugViews,
+  required Set<LightingFeature> compiledOutLighting,
+}) => [
+  if (debugViews) kDebugViewsDefine,
+  for (final feature in LightingFeature.values)
+    if (compiledOutLighting.contains(feature)) feature.define,
+];
 
 /// The first-lane lighting feature bits a generic entry of a material
 /// carries: every one a build can leave out for a [lit] material, less
@@ -133,3 +146,20 @@ List<String> fmatBoundResources(FmatDocument material) => [
   if (material.uniformParameters.isNotEmpty) kMaterialParamsBlock,
   for (final parameter in material.fragmentSamplerParameters) parameter.name,
 ];
+
+/// The family the variants built for one definition of an app's or a
+/// package's `.fmat` belong to: the [package] that owns the material, its
+/// [source] path in that package, and the definition's [features].
+///
+/// The build names the variants by it and a loaded material asks for it, so
+/// a material only ever joins variants compiled for its own features.
+String fmatVariantFamily(
+  String package,
+  String source,
+  Iterable<String> features,
+) {
+  final id = source.endsWith('.fmat')
+      ? source.substring(0, source.length - '.fmat'.length)
+      : source;
+  return '$package/$id[${(features.toList()..sort()).join(',')}]';
+}

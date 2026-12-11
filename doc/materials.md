@@ -170,6 +170,7 @@ final material = await FmatMaterial.load(rimGlow);
 - Keep each definition in a top-level or static `final`, with its features written as a `const` set. That is what lets the build see which selections an app uses.
 - A material loaded with `loadFmatMaterial` has no feature on. Assigning `material.definition` switches to another selection.
 - A feature costs one hidden `float` in the material's uniform block. Use a feature for what changes the shader's work, and a parameter for a value.
+- Every definition draws with one shader that reads each feature from that `float`. With `shader_variants: exact` under `hooks: user_defines: scene_world_3d:`, a profile or release build also compiles a shader for each definition it finds, with the features fixed, and the material draws with that one.
 - A package's material names its source as `packages/<name>/<path>`.
 
 ## Engine inputs (`engine_inputs`)

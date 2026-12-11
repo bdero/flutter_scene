@@ -50,9 +50,26 @@ final _glass = FmatMaterial.define(
   },
 );
 
+extension type const _GlowFeature._(String name) implements FmatFeature {
+  static const stripes = _GlowFeature._('stripes');
+}
+
+const _glowSource = FmatSource<_GlowFeature>('assets/feature_glow.fmat');
+
+final _striped = FmatMaterial.define(
+  _glowSource,
+  features: const {_GlowFeature.stripes},
+);
+
+// The families the build names the app material's variants by, one for the
+// definition above and one for a load with no definition.
+const String _stripedFamily = 'smoke_render/assets/feature_glow[stripes]';
+const String _plainFamily = 'smoke_render/assets/feature_glow[]';
+
 // A sun that casts shadows and ambient occlusion over one material of each
-// lit shader: standard, opaque physical and transmissive.
-Scene _scene() {
+// lit shader: standard, opaque physical, transmissive, and the app's own
+// `.fmat` under two definitions.
+Scene _scene(FmatMaterial striped, FmatMaterial plain) {
   final scene = Scene()
     ..antiAliasingMode = AntiAliasingMode.none
     ..directionalLight = DirectionalLight(
@@ -60,12 +77,14 @@ Scene _scene() {
       castsShadow: true,
     );
   scene.ambientOcclusion.enabled = true;
-  Node cube(double x, double size, PhysicallyBasedMaterial material) => Node(
+  Node cube(double x, double size, Material material, {double z = 0.4}) => Node(
     mesh: Mesh(CuboidGeometry(vm.Vector3.all(size)), material),
-    localTransform: vm.Matrix4.translationValues(x, 0, x == 0 ? 0 : 0.4),
+    localTransform: vm.Matrix4.translationValues(x, 0, x == 0 ? 0 : z),
   );
   return scene
     ..add(cube(0, 1, PhysicallyBasedMaterial()..roughnessFactor = 0.4))
+    ..add(cube(-0.8, 0.6, striped, z: 1.6))
+    ..add(cube(0.8, 0.6, plain, z: 1.6))
     ..add(
       cube(
         -1.4,
@@ -104,7 +123,10 @@ void main() {
   testWidgets('the variants built for this app draw what the generic ones '
       'do', (tester) async {
     await Scene.preload();
-    final scene = _scene();
+    final scene = _scene(
+      await FmatMaterial.load(_striped),
+      await loadFmatMaterial('assets/feature_glow.fmat'),
+    );
     final camera = PerspectiveCamera(
       position: vm.Vector3(2, 2, 4),
       target: vm.Vector3.zero(),
@@ -161,6 +183,15 @@ void main() {
       print('SMOKE exact_variants: none built, nothing to compare');
       return;
     }
+
+    // The app's own material has variants for each way it is drawn here.
+    final ownVariants = [
+      exact.variantsOf(_stripedFamily).length,
+      exact.variantsOf(_plainFamily).length,
+    ];
+    // ignore: avoid_print
+    print('SMOKE exact_variants: app material variants=$ownVariants');
+    expect(ownVariants, everyElement(greaterThan(0)));
 
     final first = await capture();
     final second = await capture();

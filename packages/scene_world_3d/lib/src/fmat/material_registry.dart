@@ -273,6 +273,10 @@ final class FmatMaterialRegistry {
       (entry) => shaderLibrary[entry],
     );
     _fmatSourcePaths[material] = sourcePath;
+    material.setVariantSource(
+      index.package,
+      resolution.entry.source ?? sourcePath,
+    );
     // Track for in-place hot reload: a `.fmat` edit refreshes this material
     // from its regenerated sidecar without rebuilding the scene. Debug-only.
     HotReloadCoordinator.instance.registerFmat(

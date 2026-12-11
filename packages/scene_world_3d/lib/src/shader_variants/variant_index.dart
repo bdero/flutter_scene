@@ -4,6 +4,12 @@ library;
 
 import 'dart:convert';
 
+/// The key of the material bundle [id] owned by [package] (null for the
+/// engine's own) in [ShaderVariantIndex.materialStamps], or null without an
+/// id.
+String? materialBundleKey(String? id, String? package) =>
+    id == null ? null : (package == null ? id : '$package/$id');
+
 /// One built variant.
 final class ShaderVariantIndexEntry {
   ShaderVariantIndexEntry({
@@ -11,6 +17,7 @@ final class ShaderVariantIndexEntry {
     required this.family,
     required this.features,
     this.beside,
+    this.besidePackage,
   });
 
   /// The variant's entry name in the bundle.
@@ -27,11 +34,19 @@ final class ShaderVariantIndexEntry {
   /// stands in for, or null for a variant of the engine's base shaders.
   final String? beside;
 
+  /// The package that owns the [beside] bundle, or null for the engine's.
+  final String? besidePackage;
+
+  /// What [ShaderVariantIndex.materialStamps] holds the [beside] bundle's
+  /// stamp under, or null without one.
+  String? get besideKey => materialBundleKey(beside, besidePackage);
+
   Map<String, Object?> toJson() => {
     'entry': entry,
     'family': family,
     'features': features,
     'beside': ?beside,
+    'beside_package': ?besidePackage,
   };
 }
 
@@ -50,9 +65,9 @@ final class ShaderVariantIndex {
   /// ignored.
   final String genericStamp;
 
-  /// The build stamp of each material bundle a variant was built beside
-  /// (see [ShaderVariantIndexEntry.beside]), by its id. A variant whose
-  /// bundle has another stamp in the running app is ignored.
+  /// The build stamp of each material bundle a variant was built beside, by
+  /// its [ShaderVariantIndexEntry.besideKey]. A variant whose bundle has
+  /// another stamp in the running app is ignored.
   final Map<String, String> materialStamps;
 
   final List<ShaderVariantIndexEntry> variants;
@@ -90,6 +105,9 @@ final class ShaderVariantIndex {
             features: [...features.whereType<String>()],
             beside: variant['beside'] is String
                 ? variant['beside'] as String
+                : null,
+            besidePackage: variant['beside_package'] is String
+                ? variant['beside_package'] as String
                 : null,
           ),
         );

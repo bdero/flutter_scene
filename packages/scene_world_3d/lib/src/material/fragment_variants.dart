@@ -130,10 +130,20 @@ final class FragmentVariants {
     _loaded = [..._declaredLoaded];
     final family = _family;
     if (family != null) {
+      final exact = _exact;
       for (final variant
-          in _exact?.variantsOf(family) ?? const <ShaderVariant>[]) {
-        // A set holds one variant per key, and the declared one stays.
-        if (_features.contains(variant.features)) continue;
+          in exact?.variantsOf(family) ?? const <ShaderVariant>[]) {
+        // A set holds one variant per key. The app's own is the same shader
+        // with what the family never uses left out, so it takes the place
+        // of a declared one, as long as its bundle holds it.
+        final declared = _features.indexOf(variant.features);
+        if (declared >= 0) {
+          final shader = exact!.library[variant.name];
+          if (shader == null) continue;
+          _names[declared] = variant.name;
+          _loaded[declared] = shader;
+          continue;
+        }
         _names.add(variant.name);
         _features.add(variant.features);
         _loaded.add(null);

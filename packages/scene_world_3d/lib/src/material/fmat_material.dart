@@ -701,9 +701,6 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   ///
   /// Throws an [ArgumentError] when the definition names a feature the
   /// `.fmat` does not declare.
-  // TODO(shader-variants-fmat-exact): draw with a variant built for the
-  // definition when the app ships one. Every definition draws with the one
-  // shader today, which reads each feature from a parameter.
   FmatDefinition<FmatFeature>? get definition => _definition;
   FmatDefinition<FmatFeature>? _definition;
   set definition(FmatDefinition<FmatFeature>? value) {
@@ -720,6 +717,32 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     }
     _definition = value;
     _applyFeatures();
+    _updateVariantFamily();
+  }
+
+  // The package and source path the build names this material's variants
+  // by. Null for a material no build plans variants of.
+  String? _variantPackage;
+  String? _variantSource;
+
+  /// Names the `.fmat` this material was loaded from, [source] being its
+  /// path in [package], so the variants a link hook built for its definition
+  /// join the ones it loaded with.
+  @internal
+  void setVariantSource(String package, String source) {
+    _variantPackage = package;
+    _variantSource = source;
+    _updateVariantFamily();
+  }
+
+  void _updateVariantFamily() {
+    final package = _variantPackage;
+    final source = _variantSource;
+    if (package == null || source == null) return;
+    fragmentVariantFamilyName = fmatVariantFamily(package, source, [
+      for (final feature in _definition?.features ?? const <FmatFeature>{})
+        feature.name,
+    ]);
   }
 
   void _applyFeatures() {

@@ -37,7 +37,11 @@ SERVER=$!
   --enable-logging=stderr --v=0 ${CHROME_EXTRA_FLAGS:-} \
   "http://localhost:$PORT" >"$LOG" 2>&1 &
 BROWSER=$!
-trap 'kill "$BROWSER" "$SERVER" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+# Chrome writes to its profile until it has gone, so wait before removing it,
+# and never let the cleanup decide the result.
+trap 'kill "$BROWSER" "$SERVER" 2>/dev/null || true
+  wait "$BROWSER" "$SERVER" 2>/dev/null || true
+  rm -rf "${WORK:?}" 2>/dev/null || true' EXIT
 
 result=timeout
 for _ in $(seq 1 100); do
