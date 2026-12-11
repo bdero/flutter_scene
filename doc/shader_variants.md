@@ -16,7 +16,7 @@ Switching from the lean to the full variant happens on its own when a feature is
 
 ## Variants built for your app
 
-Set `shader_variants: exact` and a profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant that samples shadows also leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
+Set `shader_variants: exact` and a profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant leaves out the loop over point, spot and area lights when the app has none, and one that samples shadows leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
 
 ```yaml
 # pubspec.yaml
@@ -60,7 +60,7 @@ Three habits keep the plan narrow.
 
 ### Saying what your scenes use
 
-Some features are values, not calls. Any directional light could use any shadow filter, so an app with a sun keeps the PCSS and VSM filters and the colored shadow tint in its variants even if it never turns them on. Declare what a scene uses and the build compiles for exactly that.
+Some features are values, not calls. Any directional light could use any shadow filter, and a second one would shade with the point and spot lights, so an app with a sun keeps the PCSS and VSM filters, the colored shadow tint and the loop over punctual lights in its variants even if it never uses them. Declare what a scene uses and the build compiles for exactly that.
 
 ```dart
 final outdoors = SceneFeatures.define(const {
@@ -73,7 +73,7 @@ final scene = Scene()..features = outdoors;
 
 - Write the set as a `const` literal, and keep the result in a top-level or static `final` that a scene is given.
 - Declare one set for each kind of scene the app shows. Each gets its own variants, and the build stops inferring.
-- `SceneFeature` has the names `lighting_features` takes, and `shadows` for any light that casts. A kind of shadow (`spotShadows`, `pcssShadows` and the rest) includes `shadows`.
+- `SceneFeature` has the names `lighting_features` takes, `shadows` for any light that casts, and `punctualLights` for a point, spot or area light or a directional light past the first. A kind of shadow (`spotShadows`, `pcssShadows` and the rest) includes `shadows`, and what a punctual light does (`rectAreaLights`, `spotShadows`, `pointShadows`) includes `punctualLights`.
 - Assigning `Scene.features` changes nothing about how the scene draws. A frame that uses a feature its scene did not declare draws with a broader shader, and a debug build says which feature.
 
 ### Your own `.fmat` materials
@@ -102,6 +102,7 @@ Two build flags help while tuning.
 
 - Variants are built and drawn in profile and release only. A debug build draws with the generic set, which is what lets a `.fmat` hot reload.
 - A variant is used only beside the build of the shaders it was made from. One left over from an earlier build is ignored until the next profile or release build replaces it.
+- The variants are written once and reused while what they were built from is unchanged. If you delete files under `flutter_scene_generated/` by hand, run `flutter clean` too, so the build makes them again.
 - Text drawn in 3D, shadow catchers, and `.fmat` materials named by a scene file draw with the generic set.
 - Each variant adds roughly 100 KB of shader source per graphics backend before compression. Real apps need a handful.
 

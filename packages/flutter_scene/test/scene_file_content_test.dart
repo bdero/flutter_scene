@@ -139,6 +139,7 @@ void main() {
       SceneEntryPoint.spotLight,
     ]);
     expect(plan.sceneFeatures, {
+      ShaderFeature3D.punctualLights,
       ShaderFeature3D.shadows,
       ShaderFeature3D.pointShadows,
       ShaderFeature3D.spotShadows,

@@ -1528,9 +1528,11 @@ int frameLightingShaderFeatureBits({
   int spotShadowCount = 0,
   DirectionalShadowFilter? sunFilter,
   bool coloredShadowTransmission = false,
+  int punctualLightCount = 0,
   Set<LightingFeature> compiledOut = const {},
 }) {
   var bits = 0;
+  if (punctualLightCount > 0) bits |= ShaderFeature3D.punctualLights.bit;
   if (irradianceField) bits |= ShaderFeature3D.irradianceField.bit;
   if (rectAreaLightCount > 0) bits |= ShaderFeature3D.rectAreaLights.bit;
   if (environmentBlending) bits |= ShaderFeature3D.environmentBlending.bit;
@@ -1565,8 +1567,10 @@ int lightingShaderFeatureBits({
   required bool parallaxBox,
   Set<LightingFeature> compiledOut = const {},
 }) {
+  // A warm-up frame stands in for the six a lean variant leaves out. What
+  // else the frame uses is as the frame has it.
   final override = lightingFeatureBitsOverride;
-  if (override != null) return override;
+  if (override != null) return override | (frame & ~leanLightingFeatureBits);
   if (debugDisableLeanLighting) return lightingFeatureBitsMask;
   return parallaxBox &&
           !compiledOut.contains(LightingFeature.parallaxReflection)
@@ -1766,6 +1770,7 @@ class Lighting {
       spotShadowCount: spotShadowCount,
       sunFilter: directionalLight?.effectiveShadowFilter,
       coloredShadowTransmission: hasColoredShadowTransmission,
+      punctualLightCount: punctualParamsCount,
       compiledOut: compiledOutLightingFeatures,
     );
     assert(

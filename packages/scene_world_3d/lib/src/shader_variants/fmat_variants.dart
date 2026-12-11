@@ -46,9 +46,10 @@ List<String> fmatBundleDefines({
 /// engine's own entries. No draw needs it, so it never decides a choice.
 int fmatLightingFeatureBits({required bool lit, required bool skipsOcclusion}) {
   if (!lit) return 0;
-  return skipsOcclusion
+  final lean = skipsOcclusion
       ? leanLightingFeatureBits ^ ShaderFeature3D.ambientOcclusion.bit
       : leanLightingFeatureBits;
+  return lean | baseLightingFeatureBits;
 }
 
 /// The generic fragment entries [material] is built into, each with the

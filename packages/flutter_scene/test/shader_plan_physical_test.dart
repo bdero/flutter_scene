@@ -75,6 +75,10 @@ final int _sun =
     ShaderFeature3D.varianceShadows.bit |
     ShaderFeature3D.shadowTransmission.bit;
 
+// The loop over the punctual lights, which a second directional light
+// shades in, so a directional light reaches it.
+final int _punctual = ShaderFeature3D.punctualLights.bit;
+
 void main() {
   test('an extension draws with the opaque physical shader, built for the '
       'lighting the app can reach', () {
@@ -119,11 +123,15 @@ void main() {
       {for (final v in plan.variants) v.entry: v.features.lane0},
       {'PhysicalOpaque_00000000': 0, 'PhysicalOpaque_00000010': _cube},
     );
-    // The standard shader's lean variants are already exact.
+    // The standard shader's lean variants still loop over the punctual
+    // lights, which an app with no light leaves out.
     final standard = _plan([
       _define(const ['normal_map']),
     ]);
-    expect(standard.variants, isEmpty);
+    expect(
+      [for (final v in standard.variants) v.entry],
+      ['Standard_00000000', 'Standard_00000010'],
+    );
   });
 
   test('an app that reaches every lighting feature draws with the generic '
@@ -143,14 +151,14 @@ void main() {
     expect(
       {for (final v in plan.variants) v.features.lane0},
       {
-        _occlusion,
-        _occlusion | _cube,
-        _occlusion | _shadows | _sun,
-        _occlusion | _shadows | _sun | _cube,
+        _occlusion | _punctual,
+        _occlusion | _punctual | _cube,
+        _occlusion | _punctual | _shadows | _sun,
+        _occlusion | _punctual | _shadows | _sun | _cube,
       },
     );
     final shadowed = plan.variants.firstWhere(
-      (v) => v.features.lane0 == (_occlusion | _shadows | _sun),
+      (v) => v.features.lane0 == (_occlusion | _punctual | _shadows | _sun),
     );
     expect(shadowed.defines, isNot(contains('FLUTTER_SCENE_SKIP_SHADOWS')));
     // Spot shadows are left out, and the sun's paths stay.
@@ -263,10 +271,10 @@ void main() {
       for (final variant in plan.variants)
         ShaderVariant(variant.entry, variant.features),
     ]);
-    expect(set.resolveLanes(0, 0).name, 'PhysicalOpaque_00000400');
+    expect(set.resolveLanes(0, 0).name, 'PhysicalOpaque_00020400');
     expect(
       set.resolveLanes(_occlusion | _shadows | _cube, 0).name,
-      'PhysicalOpaque_0001c430',
+      'PhysicalOpaque_0003c430',
     );
     // A spot light's shadow, which the plan did not foresee either.
     expect(

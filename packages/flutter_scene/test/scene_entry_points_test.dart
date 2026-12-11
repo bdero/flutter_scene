@@ -20,18 +20,27 @@ void main() {
 
   test('an entry point reaches only what it can turn on', () {
     expect(sceneFeaturesReachableFrom(const []), isEmpty);
+    // Each shades in the loop over the punctual lights.
     expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.spotLight]), {
+      ShaderFeature3D.punctualLights,
       ShaderFeature3D.shadows,
       ShaderFeature3D.spotShadows,
     });
     // A point light casts through its own tiles, with no spot or sun path.
     expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.pointLight]), {
+      ShaderFeature3D.punctualLights,
       ShaderFeature3D.shadows,
       ShaderFeature3D.pointShadows,
     });
     expect(sceneFeaturesReachableFrom(const [SceneEntryPoint.areaLight]), {
+      ShaderFeature3D.punctualLights,
       ShaderFeature3D.rectAreaLights,
     });
+    // An effect with no light reaches no loop.
+    expect(
+      sceneFeaturesReachableFrom(const [SceneEntryPoint.ambientOcclusion]),
+      {ShaderFeature3D.ambientOcclusion},
+    );
     // Entry points with no shader feature yet, and names from a newer build.
     expect(
       sceneFeaturesReachableFrom(const [

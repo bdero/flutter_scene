@@ -89,11 +89,24 @@ void main() {
     );
   });
 
-  test('an app with no scene feature needs nothing beyond the lean '
-      'variants', () {
+  test('an app with no light gets the lean shader without the loop over '
+      'punctual lights', () {
     final plan = planShaders3D([_standard]);
     expect(plan.sceneFeatures, isEmpty);
-    expect(plan.variants, isEmpty);
+    // Nothing casts, so only the variants that sample no shadow atlas, for
+    // both radiance layouts.
+    expect(
+      [for (final variant in plan.variants) variant.entry],
+      ['Standard_00000000', 'Standard_00000010'],
+    );
+    expect(
+      plan.variants.first.defines,
+      containsAll([
+        'FLUTTER_SCENE_SKIP_SHADOWS',
+        'FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS',
+        'FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION',
+      ]),
+    );
     expect(plan.notes, isEmpty);
     expect(plan.definitions.single.features, ['normal_map']);
   });
@@ -113,6 +126,8 @@ void main() {
       ShaderFeature3D.pcssShadows,
       ShaderFeature3D.varianceShadows,
       ShaderFeature3D.shadowTransmission,
+      // A second directional light would shade in the punctual loop.
+      ShaderFeature3D.punctualLights,
     });
     // With and without shadows, for both radiance layouts.
     expect(plan.variants, hasLength(4));
@@ -316,9 +331,13 @@ void main() {
         ShaderFeature3D.pcssShadows.bit |
         ShaderFeature3D.varianceShadows.bit |
         ShaderFeature3D.shadowTransmission.bit;
+    final punctual = ShaderFeature3D.punctualLights.bit;
     final planned = set.resolveLanes(shadows | occlusion, 0);
     expect(planned.name, startsWith('Standard_'));
-    expect(planned.features, ShaderKey.lanes(shadows | occlusion | sun, 0));
+    expect(
+      planned.features,
+      ShaderKey.lanes(shadows | occlusion | sun | punctual, 0),
+    );
     expect(set.resolveLanes(occlusion, 0).name, startsWith('Standard_'));
     expect(
       set
@@ -357,8 +376,8 @@ void main() {
     );
     expect(
       isGenericVariantFallback(
-        need: ShaderKey.empty,
-        drawn: set.resolveLanes(0, 0).features,
+        need: ShaderKey.lanes(punctual, 0),
+        drawn: set.resolveLanes(punctual, 0).features,
         relevant: set.relevant,
       ),
       isFalse,
@@ -473,8 +492,10 @@ void main() {
       });
       expect(
         declared.bits,
+        // A spot light's shadow is a shadow, cast by a punctual light.
         ShaderFeature3D.shadows.bit |
             ShaderFeature3D.spotShadows.bit |
+            ShaderFeature3D.punctualLights.bit |
             ShaderFeature3D.irradianceField.bit,
       );
       expect(SceneFeatures.define(const {}).bits, 0);

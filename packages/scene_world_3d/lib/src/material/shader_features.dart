@@ -146,6 +146,15 @@ enum ShaderFeature3D implements ShaderFeature {
     ShaderFeatureKind.optional,
     define: 'FLUTTER_SCENE_NO_SHADOW_TRANSMISSION',
     defineWhenOff: true,
+  ),
+
+  /// The loop over point, spot and area lights and directional lights past
+  /// the first, which rect area lights and spot and point shadows run in.
+  punctualLights(
+    ShaderFeatureGroup.scene,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS',
+    defineWhenOff: true,
   );
 
   const ShaderFeature3D(
@@ -240,11 +249,16 @@ final int shadowPathFeatureBits =
     ShaderFeature3D.varianceShadows.bit |
     ShaderFeature3D.shadowTransmission.bit;
 
+/// The lighting every lit generic variant has, lean ones included, that a
+/// variant built for an app can leave out, as first-lane bits.
+@internal
+final int baseLightingFeatureBits = ShaderFeature3D.punctualLights.bit;
+
 /// Every lighting feature a build or a variant can leave out, as first-lane
 /// bits.
 @internal
 final int lightingFeatureBitsMask =
-    leanLightingFeatureBits | shadowPathFeatureBits;
+    leanLightingFeatureBits | shadowPathFeatureBits | baseLightingFeatureBits;
 
 ShaderKey _key(int bits) => ShaderKey.lanes(bits, 0);
 
@@ -307,9 +321,13 @@ List<ShaderVariant> standardFragmentVariants(String prefix, int material) {
   final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
   final cube = ShaderFeature3D.radianceCube.bit;
   final full = leanLightingFeatureBits;
+  // Every entry, lean or not, loops over the punctual lights.
+  material |= baseLightingFeatureBits;
   // Text skips screen-space occlusion (FLUTTER_SCENE_SKIP_SSAO).
   final text =
-      ShaderFeature3D.text.bit | (full ^ ShaderFeature3D.ambientOcclusion.bit);
+      ShaderFeature3D.text.bit |
+      baseLightingFeatureBits |
+      (full ^ ShaderFeature3D.ambientOcclusion.bit);
   return [
     ShaderVariant('${prefix}Fragment', _key(material | full | shadows)),
     ShaderVariant(
