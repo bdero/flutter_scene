@@ -25,6 +25,9 @@ class _FakeGeometry implements Geometry {
   int get localBoundsVersion => 0;
 
   @override
+  VertexSpace get vertexSpace => VertexSpace.model;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
