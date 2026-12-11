@@ -200,11 +200,15 @@ final class FmatMaterialRegistry {
   }
 
   /// Loads the material whose source is [sourcePath] as a [FmatMaterial].
+  ///
+  /// With [into], a material made from a definition, the load fills that
+  /// material in place of making one.
   Future<FmatMaterial> loadMaterial(
     String sourcePath, {
     String? package,
     String? bundleName,
     FmatMaterialFactory? factory,
+    FmatMaterial? into,
   }) async {
     final resolution = resolve(
       sourcePath,
@@ -246,17 +250,27 @@ final class FmatMaterialRegistry {
       shaderLibrary,
       index.shaderBundleAssetKey,
     );
-    final material =
-        factory?.call(
-          fragmentShader: shader,
-          metadata: metadata,
-          vertexShaders: vertexShaders,
-        ) ??
-        FmatMaterial(
+    final FmatMaterial material;
+    if (into != null) {
+      material = into
+        ..adoptLoaded(
           fragmentShader: shader,
           metadata: metadata,
           vertexShaders: vertexShaders,
         );
+    } else {
+      material =
+          factory?.call(
+            fragmentShader: shader,
+            metadata: metadata,
+            vertexShaders: vertexShaders,
+          ) ??
+          FmatMaterial.loaded(
+            fragmentShader: shader,
+            metadata: metadata,
+            vertexShaders: vertexShaders,
+          );
+    }
     _applyRadianceCubeShader(
       material,
       metadata,
@@ -457,6 +471,24 @@ Future<FmatMaterial> loadFmatMaterialOf(
     factory: factory,
   );
   return material..definition = definition;
+}
+
+/// Loads the `.fmat` [definition] names into [material], which was made
+/// from it and has been waiting for its shaders.
+@internal
+Future<void> loadFmatMaterialInto(
+  FmatMaterial material,
+  FmatDefinition definition, {
+  AssetSource? bundle,
+}) async {
+  final segments = definition.source.path.split('/');
+  final inPackage = segments.length > 2 && segments.first == 'packages';
+  final registry = await _registryFor(bundle ?? defaultAssetSource);
+  await registry.loadMaterial(
+    inPackage ? segments.skip(2).join('/') : definition.source.path,
+    package: inPackage ? segments[1] : null,
+    into: material,
+  );
 }
 
 /// [loadFmatMaterial] for the engine's own loads, which the build does not

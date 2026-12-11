@@ -66,6 +66,8 @@ import 'canvas/canvas_shaders.dart'
         initializeCanvasShaderLibrary;
 import 'material/environment.dart';
 import 'material/material.dart';
+import 'material/fmat_material.dart'
+    show fmatMaterialLoadsPending, fmatMaterialLoadsSettled;
 import 'material/physical_material_variant.dart'
     show
         initializePhysicalMaterialResources,
@@ -481,7 +483,8 @@ base class Scene implements SceneGraph {
   bool get _awaitingPhysicalResources =>
       (physicalMaterialResourcesPending ||
           parallaxShaderLibraryPending ||
-          canvasShaderLibraryPending) &&
+          canvasShaderLibraryPending ||
+          fmatMaterialLoadsPending) &&
       renderScene.anyMaterial(_awaitsDeferredResources);
 
   // Whether one of this scene's materials is waiting on the shader reflection
@@ -504,6 +507,9 @@ base class Scene implements SceneGraph {
         ? parallaxShaderLibraryLoad
         : null;
     final canvas = _awaitingPhysicalResources ? canvasShaderLibraryLoad : null;
+    final materials = _awaitingPhysicalResources
+        ? fmatMaterialLoadsSettled
+        : null;
     final interfaces = _awaitingStageInterfaces ? stageInterfacesLoad : null;
     final wantsSmaa =
         effectiveAntiAliasingMode == AntiAliasingMode.smaa ||
@@ -522,6 +528,7 @@ base class Scene implements SceneGraph {
       ?physical,
       ?parallax,
       ?canvas,
+      ?materials,
       ?interfaces,
       ?smaa,
       ?compute,
@@ -3156,6 +3163,7 @@ base class Scene implements SceneGraph {
     if (_awaitingPhysicalResources || _awaitingStageInterfaces) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
       if (presenter != null) {
         _presentHeldFrame(views, presenter, drawArea);
@@ -3835,6 +3843,7 @@ base class Scene implements SceneGraph {
     if (_awaitingPhysicalResources || _awaitingStageInterfaces) {
       _repaintWhenLoaded(physicalMaterialResourcesLoad);
       _repaintWhenLoaded(parallaxShaderLibraryLoad);
+      _repaintWhenLoaded(fmatMaterialLoadsSettled);
       _repaintWhenLoaded(stageInterfacesLoad);
       renderStats.endFrame(pipelineCacheSize: pipelineCacheSize);
       rendererSubmissions.endFrame();

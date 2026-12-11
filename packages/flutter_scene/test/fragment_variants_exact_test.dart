@@ -123,7 +123,7 @@ void main() {
 
   test('a loaded material asks for the family of its source and its '
       "definition's features", () {
-    final material = FmatMaterial(
+    final material = FmatMaterial.loaded(
       fragmentShader: _FakeShader('own'),
       metadata: const {
         'shading_model': 'lit',

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'dart:typed_data';
@@ -32,7 +33,7 @@ import 'package:scene_world_3d/src/fmat/fmat_emitter.dart'
     show radianceCubeEntryName, sidecarSamplesEnvironment;
 import 'package:scene_world_3d/src/material/material_blending.dart';
 import 'package:scene_world_3d/src/fmat/material_registry.dart'
-    show FmatMaterialFactory, loadFmatMaterialOf;
+    show FmatMaterialFactory, loadFmatMaterialInto, loadFmatMaterialOf;
 
 /// A material driven by a `.fmat` custom-material shader and its sidecar
 /// metadata (produced at build time by `buildMaterials`).
@@ -89,8 +90,6 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   /// ```
   ///
   /// [factory] constructs a typed subclass, as for `loadFmatMaterial`.
-  // TODO(fmat-features): a constructor that takes a definition and loads in
-  // the background, as the built-in materials do.
   static Future<FmatMaterial> load<F extends FmatFeature>(
     FmatDefinition<F> definition, {
     AssetSource? bundle,
@@ -100,11 +99,42 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   @override
   bool get participatesInDebugViews => true;
 
-  FmatMaterial({
+  /// A material that draws with [definition], loading the `.fmat` its source
+  /// names in the background.
+  ///
+  /// It can go on a mesh and take parameter values at once. Values set
+  /// before the load lands are kept and applied when it does, and reading
+  /// one before then throws. A scene holds its previous frame while one of
+  /// its materials is loading. [whenLoaded] completes when this one has.
+  ///
+  /// ```dart
+  /// final material = FmatMaterial(glow)
+  ///   ..parameters.setColor('tint', const Rgba(1, 0.5, 0.2, 1));
+  /// ```
+  FmatMaterial(FmatDefinition<FmatFeature> definition, {AssetSource? bundle})
+    : this._(metadata: const {}, pendingDefinition: definition, bundle: bundle);
+
+  /// A material over an already loaded [fragmentShader] and its sidecar
+  /// [metadata], as a loader builds one.
+  FmatMaterial.loaded({
     required gpu.Shader fragmentShader,
     required Map<String, Object?> metadata,
     Map<String, gpu.Shader>? vertexShaders,
     gpu.Shader? radianceCubeFragmentShader,
+  }) : this._(
+         fragmentShader: fragmentShader,
+         metadata: metadata,
+         vertexShaders: vertexShaders,
+         radianceCubeFragmentShader: radianceCubeFragmentShader,
+       );
+
+  FmatMaterial._({
+    gpu.Shader? fragmentShader,
+    required Map<String, Object?> metadata,
+    Map<String, gpu.Shader>? vertexShaders,
+    gpu.Shader? radianceCubeFragmentShader,
+    FmatDefinition<FmatFeature>? pendingDefinition,
+    AssetSource? bundle,
   }) : _shadingModel = _parseShadingModel(metadata['shading_model']),
        _blending = _parseBlending(metadata['blending']),
        _culling = _parseCulling(metadata['culling']),
@@ -128,9 +158,13 @@ class FmatMaterial extends Material implements HotReloadableFmat {
        _vertexShaders = vertexShaders,
        _features = _parseFeatures(metadata['features']),
        _skipsOcclusion = sidecarSkipsOcclusion(metadata),
-       parameters = MaterialParameters.fromMetadata(fragmentShader, metadata) {
-    setFragmentShader(fragmentShader);
-    setRadianceCubeFragmentShader(radianceCubeFragmentShader);
+       parameters = fragmentShader == null
+           ? MaterialParameters.pending()
+           : MaterialParameters.fromMetadata(fragmentShader, metadata) {
+    if (fragmentShader != null) {
+      setFragmentShader(fragmentShader);
+      setRadianceCubeFragmentShader(radianceCubeFragmentShader);
+    }
     _declaredDepthLayer = _parseDepthLayer(metadata['depth_layer']);
     depthLayer = _declaredDepthLayer;
     _declaredRenderOrder = _parseRenderOrder(metadata['render_order']);
@@ -142,6 +176,96 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     blendState = _declaredBlendState;
     _rebuildEffectiveSceneInputs();
     blending = _materialBlending(_blending);
+    if (pendingDefinition != null) {
+      _definition = pendingDefinition;
+      _startLoad(pendingDefinition, bundle);
+    }
+  }
+
+  // Whether the `.fmat` of a material made from a definition is still
+  // loading.
+  bool _loading = false;
+  Future<void>? _whenLoaded;
+
+  /// Completes when this material's `.fmat` has loaded, at once for a
+  /// material that was loaded when it was made.
+  ///
+  /// Completes with the error when the load fails, which is also reported.
+  /// The material then draws nothing.
+  Future<void> get whenLoaded => _whenLoaded ?? Future<void>.value();
+
+  /// Whether this material has its shaders. False while a material made
+  /// from a definition is loading, and after a load that failed.
+  bool get isLoaded => _mainShader != null;
+
+  @override
+  @internal
+  bool get awaitsDeferredResources => _loading;
+
+  @override
+  @internal
+  bool get drawsNothing => _mainShader == null;
+
+  void _startLoad(FmatDefinition<FmatFeature> definition, AssetSource? bundle) {
+    _loading = true;
+    _materialLoadsInFlight++;
+    final done = Completer<void>();
+    // Reported below, so a load nobody awaits is not an unhandled error.
+    _whenLoaded = done.future..ignore();
+    void settle() {
+      _loading = false;
+      if (--_materialLoadsInFlight > 0) return;
+      _materialLoadsSettled?.complete();
+      _materialLoadsSettled = null;
+    }
+
+    loadFmatMaterialInto(this, definition, bundle: bundle).then<void>(
+      (_) {
+        settle();
+        done.complete();
+      },
+      onError: (Object error, StackTrace stack) {
+        settle();
+        reportEngineError(
+          error,
+          stack,
+          context:
+              'while loading the material ${definition.source.path}, which '
+              'draws nothing',
+        );
+        done.completeError(error, stack);
+      },
+    );
+  }
+
+  /// Gives a material made from a definition what its load found, keeping
+  /// the parameter values and render state set on it in the meantime.
+  ///
+  /// Throws an [ArgumentError] when the definition names a feature the
+  /// `.fmat` does not declare.
+  @internal
+  void adoptLoaded({
+    required gpu.Shader fragmentShader,
+    required Map<String, Object?> metadata,
+    Map<String, gpu.Shader>? vertexShaders,
+  }) {
+    _checkFeatures(_definition, _parseFeatures(metadata['features']));
+    // What was set while loading outranks what the `.fmat` declares.
+    final setBlending = blending != _materialBlending(_blending)
+        ? blending
+        : null;
+    final setDepthLayer = depthLayer != _declaredDepthLayer ? depthLayer : null;
+    final setRenderOrder = renderOrder != _declaredRenderOrder
+        ? renderOrder
+        : null;
+    final setBlendState = blendState != _declaredBlendState;
+    final wasBlendState = blendState;
+    _vertexShaders = vertexShaders;
+    updateFromMetadata(fragmentShader, metadata);
+    if (setBlending != null) blending = setBlending;
+    if (setDepthLayer != null) depthLayer = setDepthLayer;
+    if (setRenderOrder != null) renderOrder = setRenderOrder;
+    if (setBlendState) blendState = wasBlendState;
   }
 
   late Set<RenderInput> _effectiveSceneInputs;
@@ -704,17 +828,8 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   FmatDefinition<FmatFeature>? get definition => _definition;
   FmatDefinition<FmatFeature>? _definition;
   set definition(FmatDefinition<FmatFeature>? value) {
-    if (value != null) {
-      for (final feature in value.features) {
-        if (_features.contains(feature.name)) continue;
-        throw ArgumentError(
-          '$value names the feature "${feature.name}", which the material '
-          'does not declare'
-          '${_features.isEmpty ? '' : ' (it declares ${_features.join(', ')})'}'
-          '. Add it to `features:` in the .fmat.',
-        );
-      }
-    }
+    // While loading the features are not known, and the load checks them.
+    if (!_loading) _checkFeatures(value, _features);
     _definition = value;
     _applyFeatures();
     _updateVariantFamily();
@@ -743,6 +858,22 @@ class FmatMaterial extends Material implements HotReloadableFmat {
       for (final feature in _definition?.features ?? const <FmatFeature>{})
         feature.name,
     ]);
+  }
+
+  static void _checkFeatures(
+    FmatDefinition<FmatFeature>? definition,
+    List<String> declared,
+  ) {
+    if (definition == null) return;
+    for (final feature in definition.features) {
+      if (declared.contains(feature.name)) continue;
+      throw ArgumentError(
+        '$definition names the feature "${feature.name}", which the material '
+        'does not declare'
+        '${declared.isEmpty ? '' : ' (it declares ${declared.join(', ')})'}'
+        '. Add it to `features:` in the .fmat.',
+      );
+    }
   }
 
   void _applyFeatures() {
@@ -1305,6 +1436,20 @@ FmatCulling _parseCulling(Object? value) => switch (value) {
   'none' => FmatCulling.none,
   _ => FmatCulling.back,
 };
+
+int _materialLoadsInFlight = 0;
+Completer<void>? _materialLoadsSettled;
+
+/// Whether a material made from a definition is still loading its `.fmat`.
+@internal
+bool get fmatMaterialLoadsPending => _materialLoadsInFlight > 0;
+
+/// Completes when every such load in flight has settled, successfully or
+/// not, or null when none is in flight. Never completes with an error.
+@internal
+Future<void>? get fmatMaterialLoadsSettled => _materialLoadsInFlight == 0
+    ? null
+    : (_materialLoadsSettled ??= Completer<void>()).future;
 
 /// The earlier name of [FmatMaterial].
 /// {@category Materials}

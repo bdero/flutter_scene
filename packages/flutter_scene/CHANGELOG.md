@@ -8,7 +8,8 @@
 * `Scene.warmUp` reports progress through `onProgress` (`WarmUpProgress`), and `SceneView` through `onWarmUpProgress`.
 * `Scene.warmUp(allShadingTiers: true)` in an app that builds its own shader variants compiles those in place of the full shader.
 * On the WebGPU web backend, `Scene.warmUp` builds pipelines off the frame, a few at a time, in place of stalling inside the first draw of each.
-* A `.fmat` lists `features:` and reads each as the bool `feature_<name>`. `FmatMaterial.load(definition)` loads a material with a definition's features on, and `FmatMaterial.definition` switches them.
+* A `.fmat` lists `features:` and reads each as the bool `feature_<name>`. `FmatMaterial(definition)` makes a material with a definition's features on that loads in the background (`whenLoaded`, `isLoaded`), `FmatMaterial.load(definition)` awaits one, and `FmatMaterial.definition` switches them.
+* BREAKING: `FmatMaterial`'s unnamed constructor takes a definition. Building one from a loaded shader and sidecar is `FmatMaterial.loaded(...)`, which a subclass forwards to with `super.loaded()`.
 * `shader_variants: exact` under `hooks: user_defines: scene_world_3d:` builds, in profile and release, the lit shader variants that carry only the lighting features the app's code and the scene files it loads by a constant path can reach. They go in the app's `flutter_scene_generated/` beside the generic ones, which still draw anything the build did not foresee.
 * With `shader_variants: exact`, an app's or a package's own lit or unlit `.fmat` gets a variant for each `FmatMaterial.define` of it and each `loadFmatMaterial` by a constant path, with that definition's `features:` compiled in and the rest out.
 * `dart run flutter_scene:shaders` prints the last build's shader plan (the definitions and scene features it found, the content it read, the variants it built), and `--check` fails when the build could not see part of what the app draws.

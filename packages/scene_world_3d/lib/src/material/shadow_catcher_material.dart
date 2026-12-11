@@ -418,7 +418,8 @@ class _ShadowCatcherVariant extends FmatMaterial {
     required super.fragmentShader,
     required super.metadata,
     required super.vertexShaders,
-  }) : _owner = owner;
+  }) : _owner = owner,
+       super.loaded();
 
   final ShadowCatcherMaterial _owner;
 

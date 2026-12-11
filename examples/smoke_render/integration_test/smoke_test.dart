@@ -58,6 +58,17 @@ final Set<String> _onlyScenes = _onlyScene.isEmpty
     ? const {}
     : _onlyScene.split(',').toSet();
 
+// The app material the background load probe draws, with one of its
+// features on.
+extension type const _GlowFeature._(String name) implements FmatFeature {
+  static const stripes = _GlowFeature._('stripes');
+}
+
+final _glowStripes = FmatMaterial.define(
+  const FmatSource<_GlowFeature>('assets/feature_glow.fmat'),
+  features: const {_GlowFeature.stripes},
+);
+
 // Material feature sets only the warm-up progress probe draws.
 final _warmUpSheen = FmatMaterial.define(
   PhysicallyBasedMaterial.source,
@@ -3735,6 +3746,87 @@ void main() {
     expect(again.last.done, isTrue);
     expect(again.last.total, 0);
     scene.dispose();
+  });
+
+  // A `.fmat` material made from a definition is usable at once and loads
+  // in the background. Once loaded it must draw as one awaited from the same
+  // definition does, with the value set on it while it was loading. Runs
+  // alone with SMOKE_ONLY=deferred_fmat_material.
+  testWidgets('a material made from a definition loads in the background', (
+    tester,
+  ) async {
+    if (_onlyScenes.isNotEmpty &&
+        !_onlyScenes.contains('deferred_fmat_material')) {
+      return;
+    }
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(2, 2, 4),
+      target: vm.Vector3.zero(),
+    );
+    Scene sceneWith(FmatMaterial material) => Scene()
+      ..directionalLight = DirectionalLight(
+        direction: vm.Vector3(-0.4, -1.0, -0.6),
+      )
+      ..add(Node(mesh: Mesh(CuboidGeometry(vm.Vector3.all(1.5)), material)));
+    int differing(ByteData a, ByteData b) {
+      var count = 0;
+      for (var i = 0; i < a.lengthInBytes; i += 4) {
+        for (var c = 0; c < 4; c++) {
+          if ((a.getUint8(i + c) - b.getUint8(i + c)).abs() > 2) {
+            count++;
+            break;
+          }
+        }
+      }
+      return count;
+    }
+
+    final tint = const Color(0xFFE03020).toRgba();
+    final deferred = FmatMaterial(_glowStripes)
+      ..parameters.setColor('tint', tint);
+    final loadedWhenMade = deferred.isLoaded;
+    final deferredScene = sceneWith(deferred);
+    // The first frames find it still loading and hold.
+    await _captureView(tester, deferredScene, camera: camera);
+    await deferred.whenLoaded;
+    final drawn = (await _captureView(
+      tester,
+      deferredScene,
+      camera: camera,
+    )).$1;
+
+    final awaited = await FmatMaterial.load(_glowStripes);
+    final awaitedScene = sceneWith(awaited);
+    final untinted = (await _captureView(
+      tester,
+      awaitedScene,
+      camera: camera,
+    )).$1;
+    awaited.parameters.setColor('tint', tint);
+    final expected = (await _captureView(
+      tester,
+      awaitedScene,
+      camera: camera,
+    )).$1;
+
+    final same = differing(drawn, expected);
+    final tinted = differing(drawn, untinted);
+    // ignore: avoid_print
+    print(
+      'SMOKE deferred_fmat_material: loadedWhenMade=$loadedWhenMade '
+      'against awaited differing=$same, against untinted differing=$tinted',
+    );
+    expect(loadedWhenMade, isFalse);
+    expect(deferred.isLoaded, isTrue);
+    expect(deferred.parameters.getColor('tint').r, closeTo(tint.r, 0.01));
+    expect(same, 0, reason: 'it drew unlike the awaited material');
+    expect(
+      tinted,
+      greaterThan(kSmokeSize * kSmokeSize ~/ 100),
+      reason: 'the tint set while it was loading did not apply',
+    );
+    deferredScene.dispose();
+    awaitedScene.dispose();
   });
 
   // Debug drawing in the 2D world shows over the scene through the current

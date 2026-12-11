@@ -332,7 +332,7 @@ FmatMaterial _fmatMaterial(String name) {
           for (final e in vertexMeta.entries)
             e.key: _materialsLibrary![e.value as String]!,
         };
-  return FmatMaterial(
+  return FmatMaterial.loaded(
     fragmentShader: _materialsLibrary![name]!,
     radianceCubeFragmentShader: _materialsLibrary!['${name}Cube'],
     metadata: metadata,

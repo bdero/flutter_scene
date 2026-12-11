@@ -84,7 +84,7 @@ final class FmatBytesLibrary {
     if (metadata['domain'] == 'sky') {
       throw StateError('"$entryName" is a sky .fmat; use createSky.');
     }
-    final material = FmatMaterial(
+    final material = FmatMaterial.loaded(
       fragmentShader: _shaderFor(entryName),
       metadata: metadata,
       vertexShaders: _vertexShaders(metadata),
