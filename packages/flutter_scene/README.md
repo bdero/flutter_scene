@@ -319,6 +319,21 @@ Flutter Scene is pre-1.0 and evolving quickly. Minor releases can carry breaking
 * Per-frame scene inputs for custom shaders, including scene depth, world position, and shadow data, plus a depth-aware and shadow-aware custom post-pass API.
 * Barycentric wireframe helpers and a noise library with matched CPU and GPU implementations.
 
+#### Optional clearcoat shader
+
+For scenes with many lacquered or painted surfaces, you can enable a specialized shader in the workspace root `pubspec.yaml`.
+
+```yaml
+hooks:
+  user_defines:
+    scene_world_3d:
+      clearcoat_specialization: true
+```
+
+The shader uses three fewer texture samplers when a scalar clearcoat is the only physical extension. Base color, metallic-roughness and normal maps still work. Materials with coat textures, other physical extensions or parallax continue to use the full shader.
+
+This option is off by default. Enabling it adds up to twelve shader entries to the physical bundle and increases build time and download size. The size depends on the target backends and build flags. If your own hook calls `buildEngineAssets`, use `flutter_scene_clearcoat_specialization: true` under the app's name.
+
 ### Assets and animation
 
 * glTF (`.glb` and multi-buffer `.gltf`) import at runtime, or pre-converted at build time into the engine's `.fsceneb` format through build hooks, loaded by source path. Sparse accessors, `KHR_materials_variants` with instant switching, and `KHR_texture_basisu`.

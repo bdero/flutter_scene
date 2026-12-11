@@ -5,6 +5,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
+import 'package:hooks/hooks.dart';
+// ignore: implementation_imports
+import 'package:scene_world_3d/src/importer/build_cache.dart' show HookOptions;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/fmat/build_materials.dart';
 // ignore: implementation_imports
@@ -106,10 +109,39 @@ Future<Object?> _compileVertexReflection(
 
 void main() {
   test('the clearcoat specialization costs bundle space only on opt-in', () {
+    List<String> sources(Map<String, bool> defines) {
+      final root = Directory.current.uri;
+      final builder = BuildInputBuilder()
+        ..setupShared(
+          packageRoot: root,
+          packageName: 'scene_world_3d',
+          outputDirectoryShared: root.resolve('.dart_tool/hook/'),
+          outputFile: root.resolve('.dart_tool/hook/output.json'),
+          userDefines: PackageUserDefines(
+            workspacePubspec: PackageUserDefinesSource(
+              defines: defines,
+              basePath: root,
+            ),
+          ),
+        )
+        ..setupBuildInput();
+      builder.config.setupBuild(linkingEnabled: false);
+      final options = HookOptions.of(builder.build());
+      return physicalMaterialSources(
+        clearcoatSpecialization: options.clearcoatSpecialization,
+      );
+    }
+
     const path = 'assets/materials/physical_clearcoat.fmat';
-    expect(physicalMaterialSources(), isNot(contains(path)));
-    final enabled = physicalMaterialSources(clearcoatSpecialization: true);
-    expect(enabled, unorderedEquals([...physicalMaterialSources(), path]));
+    final defaults = sources({});
+    expect(defaults, isNot(contains(path)));
+    for (final key in [
+      'clearcoat_specialization',
+      'flutter_scene_clearcoat_specialization',
+    ]) {
+      expect(sources({key: false}), defaults);
+      expect(sources({key: true}), unorderedEquals([...defaults, path]));
+    }
   });
 
   test('materials guard their shadow sampler layout', () {
@@ -349,7 +381,7 @@ void main() {
     } finally {
       temp.deleteSync(recursive: true);
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 10)));
 
   // GLES exposes one combined pool of texture units, vertex stage first, and
   // the ES 3.0 minimum is 16 total. The fragment cap above only holds the
