@@ -1159,6 +1159,8 @@ base class Scene implements SceneGraph {
     debugLastPlanarCapturePasses = const [];
     final pending = _pendingGraphCapture;
     _pendingGraphCapture = null;
+    _graphCaptureTimeout?.cancel();
+    _graphCaptureTimeout = null;
     pending?.completer.completeError(
       StateError('The scene was disposed before a frame was captured'),
     );
@@ -2170,6 +2172,10 @@ base class Scene implements SceneGraph {
   })?
   _pendingGraphCapture;
 
+  // Fails [_pendingGraphCapture] if no frame takes it. Cancelled once one does,
+  // so a test's fake clock is not left holding it.
+  Timer? _graphCaptureTimeout;
+
   /// Captures the next rendered frame of screen view [viewIndex]: the pass
   /// list with CPU timings, the blackboard data flow, and (per [request])
   /// GPU copies of the textures each pass wrote. Resolves after that frame's
@@ -2207,9 +2213,11 @@ base class Scene implements SceneGraph {
       completer: completer,
     );
     _pendingGraphCapture = armed;
-    Timer(timeout, () {
+    _graphCaptureTimeout?.cancel();
+    _graphCaptureTimeout = Timer(timeout, () {
       if (!identical(_pendingGraphCapture, armed)) return;
       _pendingGraphCapture = null;
+      _graphCaptureTimeout = null;
       completer.completeError(
         StateError(
           'Render graph capture timed out; no frame rendered view '
@@ -4357,6 +4365,8 @@ base class Scene implements SceneGraph {
     RenderGraphCapturer? capturer;
     if (captureThisView) {
       _pendingGraphCapture = null;
+      _graphCaptureTimeout?.cancel();
+      _graphCaptureTimeout = null;
       capturer = RenderGraphCapturer(request: pendingCapture.request);
     }
     final gpu.Texture swapchainColor = activeSurface
