@@ -30,6 +30,9 @@ in float v_view_depth;
 // their locations: xy 0 to 1 across the shape's bounds, zw the point in
 // layer units.
 in vec4 v_material;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item.glsl>
+#endif
 #endif
 
 // One ramp of straight-alpha colors a row (GradientRamps).

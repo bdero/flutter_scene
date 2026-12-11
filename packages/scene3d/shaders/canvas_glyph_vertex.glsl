@@ -58,6 +58,9 @@ out float v_view_depth;
 #ifdef CANVAS_MATERIAL
 // What a material reads beyond the above. See canvas_glyph.glsl.
 out vec4 v_material;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item_vertex.glsl>
+#endif
 #endif
 
 // Places the glyph's corner, sets its varyings, and returns the layer-space
@@ -119,9 +122,12 @@ vec4 CanvasGlyphVertex() {
   v_pixel_to_em2 = cross(c0, c1);
   v_view_depth = dot(glyph_info.depth_row, vec4(position, 0.0, 1.0));
 #ifdef CANVAS_MATERIAL
-  // TODO(canvas-material-instance-attributes): pass the item's rect, so a
-  // run's glyphs share one uv across the text.
+  // TODO(canvas-material-item-rect): pass the item's rect, so a run's
+  // glyphs share one uv across the text.
   v_material = vec4(corner, position);
+#ifdef CANVAS_MATERIAL_ITEM
+  CanvasItemVertex();
+#endif
 #endif
   return vec4(position, em);
 }

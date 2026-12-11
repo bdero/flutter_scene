@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:scene3d/src/canvas/canvas_gradient.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show kCanvasItemFloats;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/text/curve_glyph_cache.dart';
@@ -348,6 +349,72 @@ final class QuadRecordList {
     motion = next;
   }
 
+  /// The per-item values records added next carry for [material],
+  /// [kCanvasItemFloats] long, or null for zeros. Read only when the
+  /// material declares `instance_attributes`.
+  Float32List? itemValues;
+
+  /// Each slot's per-item values, [kCanvasItemFloats] a slot. Meaningful
+  /// only while [hasItems].
+  Float32List get items => _items;
+  Float32List _items = Float32List(0);
+
+  /// Whether some record so far draws with a material that reads per-item
+  /// values, so [items] holds a slot's worth for every slot.
+  bool get hasItems => _hasItems;
+  bool _hasItems = false;
+
+  // Starts keeping item values, with zeros for the slots so far.
+  void _beginItems() {
+    _hasItems = true;
+    _reserveItems(0);
+    _items.fillRange(0, _slots * kCanvasItemFloats, 0);
+  }
+
+  void _reserveItems(int slots) {
+    final needed = (_slots + slots) * kCanvasItemFloats;
+    if (_items.length >= needed) return;
+    final next = Float32List(math.max(needed, _items.length * 2));
+    next.setRange(0, _items.length, _items);
+    _items = next;
+  }
+
+  // Records the item values of the record about to take [slots] slots.
+  void _noteItems(int slots) {
+    final reads = material?.readsInstanceAttributes ?? false;
+    if (!_hasItems) {
+      if (!reads) return;
+      _beginItems();
+    }
+    _reserveItems(slots);
+    final values = reads ? itemValues : null;
+    for (var i = 0; i < slots; i++) {
+      final o = (_slots + i) * kCanvasItemFloats;
+      if (values == null) {
+        _items.fillRange(o, o + kCanvasItemFloats, 0);
+      } else {
+        _items.setRange(o, o + kCanvasItemFloats, values);
+      }
+    }
+  }
+
+  // Carries the item values of [source]'s [slots] slots from [sourceSlot]
+  // to the slots about to be taken here.
+  void _copyItems(QuadRecordList source, int sourceSlot, int slots) {
+    if (!_hasItems) {
+      if (!source._hasItems) return;
+      _beginItems();
+    }
+    _reserveItems(slots);
+    final o = _slots * kCanvasItemFloats;
+    final end = o + slots * kCanvasItemFloats;
+    if (source._hasItems) {
+      _items.setRange(o, end, source._items, sourceSlot * kCanvasItemFloats);
+    } else {
+      _items.fillRange(o, end, 0);
+    }
+  }
+
   /// Bumped on every change, so a consumer holding an upload can tell
   /// whether it is stale.
   int get version => _version;
@@ -430,6 +497,16 @@ final class QuadRecordList {
       (slot + other._slots) * kQuadRecordFloats,
       other._data,
     );
+    if (other._hasItems && !_hasItems) _beginItems();
+    if (_hasItems) {
+      final from = slot * kCanvasItemFloats;
+      final to = (slot + other._slots) * kCanvasItemFloats;
+      if (other._hasItems) {
+        _items.setRange(from, to, other._items);
+      } else {
+        _items.fillRange(from, to, 0);
+      }
+    }
     _version++;
   }
 
@@ -466,6 +543,8 @@ final class QuadRecordList {
     clipLevel = 0;
     clipWrite = 0;
     material = null;
+    itemValues = null;
+    _hasItems = false;
     _overdrawDepth = 0;
     _gradients.clear();
     _gradientSlots.clear();
@@ -608,6 +687,7 @@ final class QuadRecordList {
             dst[w + 10] *= mb * ma;
             dst[w + 11] *= ma;
         }
+        _copyItems(source, from.start + r * slots, slots);
         _slots += slots;
         _length++;
         run.count++;
@@ -691,6 +771,7 @@ final class QuadRecordList {
     d[o + 13] = g * a;
     d[o + 14] = b * a;
     d[o + 15] = a;
+    _noteItems(1);
     _length++;
     _slots++;
     run.count++;
@@ -821,6 +902,7 @@ final class QuadRecordList {
       d[o + 30] = g.x1;
       d[o + 31] = g.kind == 1 ? g.y1 : 0;
     }
+    _noteItems(2);
     _length++;
     _slots += 2;
     run.count++;
@@ -915,6 +997,7 @@ final class QuadRecordList {
     d[o + 29] = geometry.y0;
     d[o + 30] = geometry.x1;
     d[o + 31] = geometry.kind == 1 ? geometry.y1 : 0;
+    _noteItems(2);
     _length++;
     _slots += 2;
     run.count++;
@@ -1002,6 +1085,7 @@ final class QuadRecordList {
     d[o + 18] = foregroundRgb.toDouble();
     d[o + 19] = foregroundAlpha;
     d.fillRange(o + 20, o + 32, 0);
+    _noteItems(2);
     _length++;
     _slots += 2;
     run.count++;

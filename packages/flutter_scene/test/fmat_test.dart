@@ -1606,7 +1606,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
 material { name: "X", instance_attributes: [ { type: float, name: a } ] }
 sky { vec3 Sky(vec3 direction) { return vec3(0.0); } }
 '''),
-        _throwsFmat('only supported in surface materials'),
+        _throwsFmat('only supported in surface and canvas materials'),
       );
     });
 

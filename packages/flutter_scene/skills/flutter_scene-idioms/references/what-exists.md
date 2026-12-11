@@ -490,8 +490,12 @@ values with `toRect2D()`, `toRRect2D()`, `toEdgeInsets2D()`, `toRgba()`, `toVect
   `position`, `frag_coord`, `time`, and `CanvasSample(uv)`. Load with
   `await loadFmatMaterial2D('shaders/x.fmat')`, set values through `material.parameters`, and
   assign `sprite.material`, `text2D.material`, `drawList2DComponent.material` or, inside `onDraw`,
-  `list.material`. Parameters are per material, so two draws with different values take two
-  materials. Every material draws sprites, images and tiles. For anything else its `material` block
+  `list.material`. Parameters are per material, so two draws with different parameter values take
+  two materials and two batches. For a value that differs per draw, declare it under
+  `instance_attributes: [ { type: float, name: amount } ]` (float or vec2/3/4, 8 floats an item),
+  read it as `GetInstanceAmount()`, and set it with `sprite.setInstanceAttribute('amount', v)`
+  (also on `Text2D`, `DrawList2DComponent` and `DrawList2D`); those draws keep one batch.
+  Every material draws sprites, images and tiles. For anything else its `material` block
   lists `draws: [shapes, text, color_glyphs]` (any subset, `shapes` covers paths), and a draw it was
   not built for draws without it, so a material meant for a `Text2D` needs `draws: [text]`. List
   only what the material is set on, since each adds 40 to 100 KB of shader to a web build. `world_passes: true` adds depth

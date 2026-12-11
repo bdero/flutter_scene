@@ -24,6 +24,7 @@ import 'package:scene3d/src/text/curve_glyph_cache.dart';
 import 'package:scene3d/src/text/glyph_atlas.dart';
 import 'package:scene_text/scene_text.dart';
 import 'package:scene3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show kCanvasItemFloats;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:vector_math/vector_math.dart' show Vector2;
 
@@ -114,6 +115,11 @@ final class DrawList2D {
 
   final List<Material2D?> _savedMaterials = [];
 
+  // The per-item values draws carry for the current material, or null for
+  // zeros, and the ones saved with each state.
+  Float32List? _itemValues;
+  final List<Float32List?> _savedItemValues = [];
+
   /// Whether [mode] draws exactly with fixed-function blending, and so is
   /// accepted by [blendMode].
   static bool supportsBlendMode(BlendMode2D mode) =>
@@ -143,8 +149,10 @@ final class DrawList2D {
     _stack[13] = 1;
     _blendMode = BlendMode2D.srcOver;
     _savedBlendModes.clear();
-    material = null;
+    _material = null;
     _savedMaterials.clear();
+    _itemValues = null;
+    _savedItemValues.clear();
     _overdrawDepths = 0;
     _clips.clear();
     for (final layer in _layers) {
@@ -181,7 +189,8 @@ final class DrawList2D {
   // Draws go to the innermost layer's records, with the current material.
   QuadRecordList get _target =>
       (_clipList ?? (_layers.isEmpty ? records : _layers.last.records))
-        ..material = material;
+        ..material = _material
+        ..itemValues = _itemValues;
 
   /// Whether a layer drew without its own pixels because the 2D shaders
   /// had not loaded yet, so a retained recording should be made again.
@@ -218,7 +227,10 @@ final class DrawList2D {
     _stack.setRange(o + _kStateFloats, o + 2 * _kStateFloats, _stack, o);
     _depth++;
     _savedBlendModes.add(_blendMode);
-    _savedMaterials.add(material);
+    _savedMaterials.add(_material);
+    // A copy, since a later set writes in place.
+    final values = _itemValues;
+    _savedItemValues.add(values == null ? null : Float32List.fromList(values));
   }
 
   /// Pops the state pushed by the matching [save] or [saveLayer], lifting
@@ -236,9 +248,10 @@ final class DrawList2D {
     _blendMode = _savedBlendModes.removeLast();
     final saved = _savedMaterials.removeLast();
     // A layer's pixels composite as they are.
-    material = null;
+    _material = null;
     if (layer != null) _compositeLayer(layer);
-    material = saved;
+    _material = saved;
+    _itemValues = _savedItemValues.removeLast();
   }
 
   /// Restores until [saveCount] equals [count].
@@ -340,8 +353,8 @@ final class DrawList2D {
     final layers = _layers.length;
     final mode = _blendMode;
     _blendMode = BlendMode2D.srcOver;
-    final drawnWith = material;
-    material = null;
+    final drawnWith = _material;
+    _material = null;
     // A clip writes into the list it was made in, which an inner layer
     // still open does not change.
     final saved = _clipList;
@@ -352,7 +365,7 @@ final class DrawList2D {
     _clipList = saved;
     assert(_layers.length == layers);
     _blendMode = mode;
-    material = drawnWith;
+    _material = drawnWith;
     _stack.setRange(o, o + _kStateFloats, current);
   }
 
@@ -593,11 +606,63 @@ final class DrawList2D {
       Float32List.sublistView(list.data, 0, list.slotCount * kQuadRecordFloats),
     ),
     [for (var r = 0; r < list.runCount; r++) _RunState.of(list.run(r))],
+    list.hasItems
+        ? Float32List.fromList(
+            Float32List.sublistView(
+              list.items,
+              0,
+              list.slotCount * kCanvasItemFloats,
+            ),
+          )
+        : null,
   );
 
   /// The material subsequent draws are drawn with, or null for none. Saved
   /// and restored with the rest of the state. See [Material2D].
-  Material2D? material;
+  ///
+  /// Setting another material starts its per-item values at zero (see
+  /// [setInstanceAttribute]).
+  Material2D? get material => _material;
+  Material2D? _material;
+  set material(Material2D? value) {
+    if (identical(value, _material)) return;
+    _material = value;
+    _itemValues = null;
+  }
+
+  /// Sets the value subsequent draws carry for [name], one of the per-item
+  /// values the current [material]'s `.fmat` declares under
+  /// `instance_attributes`. [value] is a `num` for a `float`, or the
+  /// matching `Vector2`, `Vector3` or `Vector4`.
+  ///
+  /// Draws with different values still batch into one draw call, where
+  /// different [Material2D.parameters] would need a material each. Saved
+  /// and restored with the rest of the state. A value never set is zero.
+  ///
+  /// Throws a [StateError] with no material set, and an [ArgumentError]
+  /// when the material declares no such value or [value] is not of its
+  /// type.
+  void setInstanceAttribute(String name, Object value) {
+    final material = _material;
+    if (material == null) {
+      throw StateError(
+        'Set DrawList2D.material before the instance attributes its draws '
+        'carry.',
+      );
+    }
+    material.writeInstanceAttribute(
+      _itemValues ??= Float32List(kCanvasItemFloats),
+      name,
+      value,
+    );
+  }
+
+  /// Starts the current material's per-item values from [values], an item's
+  /// [kCanvasItemFloats] floats, or from zeros for null.
+  @internal
+  void copyInstanceAttributes(Float32List? values) {
+    _itemValues = values == null ? null : Float32List.fromList(values);
+  }
 
   /// The blend mode for subsequent draws. Throws for a mode
   /// [supportsBlendMode] rejects.
@@ -2619,19 +2684,30 @@ final class _RenderedLayer {
 // A copy of a layer's records and run state, to tell whether a later
 // layer draws the same.
 final class _LayerSnapshot {
-  _LayerSnapshot(this.data, this.runs);
+  _LayerSnapshot(this.data, this.runs, this.items);
 
   final Float32List data;
   final List<_RunState> runs;
 
+  // The records' per-item values, or null when no material read any.
+  final Float32List? items;
+
   bool matches(QuadRecordList list) {
     if (list.slotCount * kQuadRecordFloats != data.length ||
-        list.runCount != runs.length) {
+        list.runCount != runs.length ||
+        list.hasItems != (this.items != null)) {
       return false;
     }
     final d = list.data;
     for (var i = 0; i < data.length; i++) {
       if (d[i] != data[i]) return false;
+    }
+    final items = this.items;
+    if (items != null) {
+      final values = list.items;
+      for (var i = 0; i < items.length; i++) {
+        if (values[i] != items[i]) return false;
+      }
     }
     for (var r = 0; r < runs.length; r++) {
       if (!runs[r].matches(list.run(r))) return false;

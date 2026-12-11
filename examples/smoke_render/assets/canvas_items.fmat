@@ -1,0 +1,27 @@
+// The smoke suite's banded 2D material with its band count and color read
+// from each item as well as from its parameters, so the probe can draw the
+// same picture either way.
+material {
+  name: "SmokeCanvasItems",
+  draws: [shapes, text, color_glyphs],
+  world_passes: true,
+  parameters: [
+    { name: "band_color", type: vec4, default: [0.0, 0.0, 0.0, 0.0] },
+    { name: "bands", type: float, default: 0.0 },
+  ],
+  instance_attributes: [
+    { type: float, name: item_bands },
+    { type: vec4, name: item_color },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    float bands = material_params.bands + GetInstanceItemBands();
+    vec4 band_color = material_params.band_color + GetInstanceItemColor();
+    float stripe = step(0.5, fract((canvas.uv.x + canvas.uv.y) * bands));
+    vec4 across = CanvasSample(fract(canvas.uv + vec2(0.5)));
+    vec4 swapped = across * canvas.tint * band_color;
+    canvas.color = mix(canvas.color, swapped, stripe);
+  }
+}

@@ -25,6 +25,7 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show kCanvasItemFloats;
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show CanvasMaterialKind, CanvasMaterialOutput;
 
@@ -278,6 +279,38 @@ final VertexLayoutDescriptor _glyphVelocityLayout = _velocityLayout(
   2,
 );
 
+/// A record kind's layout for a material that reads per-item values:
+/// [layout], then a last slot with each record's values, [slots] slots
+/// apart.
+VertexLayoutDescriptor _itemLayout(VertexLayoutDescriptor layout, int slots) =>
+    VertexLayoutDescriptor(
+      buffers: [
+        ...layout.buffers,
+        VertexBufferDescriptor(
+          strideInBytes: slots * kCanvasItemFloats * 4,
+          stepMode: gpu.VertexStepMode.instance,
+          attributes: const [
+            VertexAttributeDescriptor(
+              name: 'i_item0',
+              format: gpu.VertexFormat.float32x4,
+            ),
+            VertexAttributeDescriptor(
+              name: 'i_item1',
+              format: gpu.VertexFormat.float32x4,
+              offsetInBytes: 16,
+            ),
+          ],
+        ),
+      ],
+    );
+
+// The item layout of each layout above, made when first drawn with.
+final Map<VertexLayoutDescriptor, VertexLayoutDescriptor> _itemLayouts =
+    Map.identity();
+
+VertexLayoutDescriptor _withItems(VertexLayoutDescriptor layout, int slots) =>
+    _itemLayouts[layout] ??= _itemLayout(layout, slots);
+
 /// What [CanvasEncoder.encode] writes.
 enum _CanvasOutput { color, depth, shadow, velocity }
 
@@ -345,14 +378,15 @@ final class CanvasEncoder {
   static gpu.Shader _materialVertexShader(
     CanvasRecordKind kind, {
     bool velocity = false,
+    bool items = false,
   }) {
     final name = switch (kind) {
       CanvasRecordKind.quad || CanvasRecordKind.textAtlas => 'Quad',
       CanvasRecordKind.shape => 'Shape',
       CanvasRecordKind.glyph || CanvasRecordKind.colorGlyph => 'Glyph',
     };
-    return _library['Canvas${name}Material${velocity ? 'Velocity' : ''}'
-        'Vertex']!;
+    return _library['Canvas${name}Material${items ? 'Item' : ''}'
+        '${velocity ? 'Velocity' : ''}Vertex']!;
   }
 
   // The material [run] draws [output] with, null when it has none or its
@@ -578,6 +612,7 @@ final class CanvasEncoder {
 
     CanvasRecordKind? boundKind;
     Material2D? boundMaterial;
+    var boundItems = false;
     late gpu.Shader fragment;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
@@ -618,6 +653,7 @@ final class CanvasEncoder {
         }
         boundKind = run.kind;
         boundMaterial = run.material;
+        boundItems = material?.readsInstanceAttributes ?? false;
         boundTexture = null;
         boundFilter = null;
       }
@@ -696,6 +732,7 @@ final class CanvasEncoder {
         ),
         slot: 1,
       );
+      if (boundItems) _bindItems(pass, records, run, slot: 2);
       // In a world layer the depth is the scene's, so a blended run that
       // overlaps itself instead marks the stencil where it draws, failing a
       // second pass at a sample, then clears its marks in a draw that keeps
@@ -837,8 +874,10 @@ final class CanvasEncoder {
       fragmentShader = _outputFragment(kind, output);
     }
     if (material != null) {
-      vertexShader = _materialVertexShader(kind);
+      final items = material.readsInstanceAttributes;
+      vertexShader = _materialVertexShader(kind, items: items);
       fragmentShader = material.shaderFor(materialOutput, _materialKind(kind))!;
+      if (items) layout = _withItems(layout, _slotsOf(kind));
     }
     pass.bindPipeline(
       resolvePipeline(vertexShader, fragmentShader, vertexLayout: layout),
@@ -994,6 +1033,7 @@ final class CanvasEncoder {
         : QuadRecordList.motionFloats * 4;
     CanvasRecordKind? boundKind;
     Material2D? boundMaterial;
+    var boundItems = false;
     late gpu.Shader fragment;
     gpu.Texture? boundTexture;
     CanvasFilter? boundFilter;
@@ -1024,11 +1064,19 @@ final class CanvasEncoder {
             ? _velocityFragmentShader
             : _outputFragment(run.kind, _CanvasOutput.velocity);
         if (material != null) {
-          vertex = _materialVertexShader(run.kind, velocity: true);
+          boundItems = material.readsInstanceAttributes;
+          vertex = _materialVertexShader(
+            run.kind,
+            velocity: true,
+            items: boundItems,
+          );
           fragment = material.shaderFor(
             CanvasMaterialOutput.velocity,
             _materialKind(run.kind),
           )!;
+          if (boundItems) layout = _withItems(layout, _slotsOf(run.kind));
+        } else {
+          boundItems = false;
         }
         pass.bindPipeline(
           resolvePipeline(vertex, fragment, vertexLayout: layout),
@@ -1092,8 +1140,60 @@ final class CanvasEncoder {
         ),
         slot: 2,
       );
+      if (boundItems) _bindItems(pass, records, run, slot: 3);
       drawCompat(pass, 6, instanceCount: run.count);
     }
+  }
+
+  // The record slots one record of [kind] takes.
+  static int _slotsOf(CanvasRecordKind kind) =>
+      kind == CanvasRecordKind.quad || kind == CanvasRecordKind.textAtlas
+      ? 1
+      : 2;
+
+  // Binds the per-item values of [run]'s records at [slot], for a material
+  // that reads them.
+  static void _bindItems(
+    gpu.RenderPass pass,
+    QuadRecordList records,
+    CanvasRun run, {
+    required int slot,
+  }) {
+    final items = _uploadItems(records);
+    const slotBytes = kCanvasItemFloats * 4;
+    pass.bindVertexBuffer(
+      gpu.BufferView(
+        items.buffer,
+        offsetInBytes: items.offsetInBytes + run.start * slotBytes,
+        lengthInBytes: run.count * _slotsOf(run.kind) * slotBytes,
+      ),
+      slot: slot,
+    );
+  }
+
+  static final Expando<_RecordUpload> _itemUploads = Expando('canvas items');
+
+  // [records]' per-item values on the GPU, this frame's upload when it
+  // already made one.
+  static gpu.BufferView _uploadItems(QuadRecordList records) {
+    assert(records.hasItems);
+    final frame = records.builtFrame;
+    final upload = _itemUploads[records];
+    if (upload != null &&
+        upload.version == records.version &&
+        frame != 0 &&
+        upload.frame == frame) {
+      return upload.view;
+    }
+    final view = instanceTransients.emplaceTyped(
+      Float32List.sublistView(
+        records.items,
+        0,
+        records.slotCount * kCanvasItemFloats,
+      ),
+    );
+    _itemUploads[records] = _RecordUpload(records.version, frame, view);
+    return view;
   }
 
   static final Expando<_RecordUpload> _uploads = Expando('canvas upload');

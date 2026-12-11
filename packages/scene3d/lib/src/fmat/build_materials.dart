@@ -122,6 +122,8 @@ const _frameworkShaderFiles = <String>[
   'canvas_color_glyph.glsl',
   'canvas_glyph.glsl',
   'canvas_glyph_vertex.glsl',
+  'canvas_item.glsl',
+  'canvas_item_vertex.glsl',
   'canvas_linear.glsl',
   'canvas_material.glsl',
   'canvas_motion_vertex.glsl',

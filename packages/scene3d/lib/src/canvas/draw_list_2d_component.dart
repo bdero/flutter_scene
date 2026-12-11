@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:scene_core/src/base/foundation.dart' show internal, protected;
 import 'package:scene_core/src/base/host.dart';
 import 'package:scene3d/src/canvas/canvas_layer.dart';
 import 'package:scene3d/src/canvas/draw_list_2d.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show kCanvasItemFloats;
 import 'package:scene_text/scene_text.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/geometry.dart';
@@ -52,6 +55,27 @@ class DrawList2DComponent extends CanvasDrawable {
   set material(Material2D? value) {
     if (identical(value, _material)) return;
     _material = value;
+    _itemValues = null;
+    _stale = true;
+  }
+
+  // The per-item values the list's draws start with for [material].
+  Float32List? _itemValues;
+
+  /// Sets the value the list's draws start with for [name], one of the
+  /// per-item values [material]'s `.fmat` declares under
+  /// `instance_attributes`. See [DrawList2D.setInstanceAttribute], which a
+  /// draw callback overrides it with.
+  void setInstanceAttribute(String name, Object value) {
+    final material = _material;
+    if (material == null) {
+      throw StateError('Set a material before its instance attributes.');
+    }
+    material.writeInstanceAttribute(
+      _itemValues ??= Float32List(kCanvasItemFloats),
+      name,
+      value,
+    );
     _stale = true;
   }
 
@@ -90,7 +114,8 @@ class DrawList2DComponent extends CanvasDrawable {
         ..layerPixelRatio = isSceneHostInstalled
             ? sceneHost.devicePixelRatio
             : null
-        ..material = _material;
+        ..material = _material
+        ..copyInstanceAttributes(_itemValues);
       draw(_list);
       // A layer drawn before the 2D shaders loaded records again.
       _stale = _list.provisional;

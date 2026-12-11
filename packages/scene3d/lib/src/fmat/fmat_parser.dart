@@ -610,8 +610,6 @@ FmatDocument _build(
     if (!knownKeys.contains(key)) {
       throw FmatException('Unknown material key `$key`.', fileName: fileName);
     }
-    // TODO(canvas-material-instance-attributes): per-item values that keep a
-    // run together, in a second per-instance stream.
     if (domain == FmatDomain.canvas && !_canvasKeys.contains(key)) {
       throw FmatException(
         '`$key` does not apply to a `canvas` material, which takes '
@@ -886,13 +884,19 @@ FmatDocument _build(
     varyings,
     fileName,
   );
-  final instanceAttributes = _buildInstanceAttributes(
+  var instanceAttributes = _buildInstanceAttributes(
     tree['instance_attributes'],
     parameters,
     varyings,
     attributes,
     fileName,
   );
+  if (domain == FmatDomain.canvas) {
+    instanceAttributes = _packCanvasItemAttributes(
+      instanceAttributes,
+      fileName,
+    );
+  }
 
   // `requires` lists engine-provided resources the shader uses. The only
   // supported entry is `environment` (the prefiltered-radiance atlas), and
@@ -1132,16 +1136,20 @@ FmatDocument _build(
     );
   }
 
-  if (instanceAttributes.isNotEmpty && domain != FmatDomain.surface) {
+  if (instanceAttributes.isNotEmpty && domain == FmatDomain.sky) {
     throw FmatException(
-      '`instance_attributes` is only supported in surface materials.',
+      '`instance_attributes` is only supported in surface and canvas '
+      'materials.',
       fileName: fileName,
     );
   }
 
-  // A per-instance attribute reaches the shader only through the generated
-  // vertex variants, which exist only for a material with a vertex stage.
-  if (instanceAttributes.isNotEmpty && vertex == null) {
+  // A surface's per-instance attribute reaches the shader only through the
+  // generated vertex variants, which exist only for a material with a vertex
+  // stage. A canvas material's ride the engine's own vertex stages.
+  if (instanceAttributes.isNotEmpty &&
+      domain == FmatDomain.surface &&
+      vertex == null) {
     throw FmatException(
       'A material with `instance_attributes` must declare a `vertex { }` '
       'block; the attributes are bound to its generated vertex variants.',
@@ -1195,7 +1203,41 @@ const Set<String> _canvasKeys = {
   'features',
   'draws',
   'world_passes',
+  'instance_attributes',
 };
+
+// Places a canvas material's per-item values in its item record, each
+// within one of the record's vec4s, in declared order.
+List<FmatInstanceAttribute> _packCanvasItemAttributes(
+  List<FmatInstanceAttribute> attributes,
+  String? fileName,
+) {
+  final packed = <FmatInstanceAttribute>[];
+  var offset = 0;
+  for (final attribute in attributes) {
+    final floats = attribute.packedFloats;
+    // One that would straddle two vec4s starts the next.
+    if (offset % 4 + floats > 4) offset += 4 - offset % 4;
+    if (offset + floats > kCanvasItemFloats) {
+      throw FmatException(
+        'The `instance_attributes` of a `canvas` material fit in '
+        '$kCanvasItemFloats floats, each within a vec4, and '
+        '`${attribute.name}` does not fit. Reorder them, or move a value '
+        'every item shares into `parameters`.',
+        fileName: fileName,
+      );
+    }
+    packed.add(
+      FmatInstanceAttribute(
+        type: attribute.type,
+        name: attribute.name,
+        byteOffset: offset * 4,
+      ),
+    );
+    offset += floats;
+  }
+  return packed;
+}
 
 Set<FmatCanvasDraw> _buildCanvasDraws(
   Object? raw,

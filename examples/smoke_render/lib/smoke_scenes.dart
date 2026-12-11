@@ -1403,27 +1403,32 @@ Future<
     Scene scene,
     Camera? camera,
     void Function(Material2D? material) setMaterial,
+    void Function(String name, Object value) setInstanceAttribute,
     Material2D material,
   })
 >
 buildCanvasMaterialProbe({
   bool world = false,
   CanvasProbeContent content = CanvasProbeContent.sprite,
+  String materialAsset = 'assets/canvas_bands.fmat',
 }) async {
   await Scene.preload(canvas: true);
   if (content == CanvasProbeContent.text) await loadSceneText();
-  final material = await loadFmatMaterial2D('assets/canvas_bands.fmat');
+  final material = await loadFmatMaterial2D(materialAsset);
   final scene = Scene()
     ..environment = EnvironmentMap.empty()
     ..toneMapping = ToneMappingMode.linear;
   final Node2D node;
   final void Function(Material2D?) setMaterial;
+  // Sets one of the drawable's per-item values for its material.
+  final void Function(String, Object) setInstanceAttribute;
   switch (content) {
     case CanvasProbeContent.sprite:
       node = _sprite2D(x: 0.1, y: -0.05, size: 2.2, rotation: 0.3)
         ..modulate.setValues(0.9, 1, 0.8, 0.85);
       final sprite = node.getComponent<Sprite2D>()!;
       setMaterial = (value) => sprite.material = value;
+      setInstanceAttribute = sprite.setInstanceAttribute;
     case CanvasProbeContent.shapes:
       final gradient = CanvasGradient.linear(
         vm.Vector2(-110, 20),
@@ -1474,6 +1479,7 @@ buildCanvasMaterialProbe({
       node = Node2D(position: vm.Vector2(0.05, 0), rotation: 0.2)
         ..addComponent(drawn);
       setMaterial = (value) => drawn.material = value;
+      setInstanceAttribute = drawn.setInstanceAttribute;
     case CanvasProbeContent.text:
       final text = Text2D(
         TextLayout(_sceneTextFonts!, [
@@ -1486,6 +1492,7 @@ buildCanvasMaterialProbe({
       );
       node = Node2D(rotation: 0.1)..addComponent(text);
       setMaterial = (value) => text.material = value;
+      setInstanceAttribute = text.setInstanceAttribute;
   }
   Camera? camera;
   if (world) {
@@ -1524,11 +1531,50 @@ buildCanvasMaterialProbe({
     scene: scene,
     camera: camera,
     setMaterial: setMaterial,
+    setInstanceAttribute: setInstanceAttribute,
     material: material,
   );
 }
 
 /// A sprite of the quadrant texture on a new 2D node.
+/// A plain sprite, then three with the banded material at 2, 4 and 6 bands,
+/// for the probe of a 2D material's per-item values. Not part of
+/// [kSmokeScenes].
+///
+/// With [byItem] the three share one material and each carries its band
+/// count as a per-item value, so they batch into one draw. Otherwise each
+/// has a material of its own with the count as a parameter.
+Future<Scene> buildCanvasItemBatchProbe({required bool byItem}) async {
+  await Scene.preload(canvas: true);
+  final scene = Scene()
+    ..environment = EnvironmentMap.empty()
+    ..toneMapping = ToneMappingMode.linear
+    ..add(Node2D()..addComponent(Camera2D()))
+    // Ahead of the others in the records, so their values do not start at
+    // the first slot.
+    ..add(_sprite2D(x: -1.5, y: 0.9, size: 0.8));
+  final color = vm.Vector4(1.0, 0.85, 0.2, 1.0);
+  final shared = byItem
+      ? await loadFmatMaterial2D('assets/canvas_items.fmat')
+      : null;
+  for (final (i, bands) in const [2.0, 4.0, 6.0].indexed) {
+    final node = _sprite2D(x: -1.2 + 1.2 * i, y: -0.2, size: 1.0);
+    final sprite = node.getComponent<Sprite2D>()!;
+    if (shared != null) {
+      sprite
+        ..material = shared
+        ..setInstanceAttribute('item_bands', bands)
+        ..setInstanceAttribute('item_color', color);
+    } else {
+      sprite.material = await loadFmatMaterial2D('assets/canvas_items.fmat')
+        ..parameters.setFloat('bands', bands)
+        ..parameters.setVec4('band_color', color);
+    }
+    scene.add(node);
+  }
+  return scene;
+}
+
 Node2D _sprite2D({
   required double x,
   required double y,

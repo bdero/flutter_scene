@@ -62,6 +62,9 @@ out float v_view_depth;
 #ifdef CANVAS_MATERIAL
 // What a material reads beyond the above. See canvas_shape.glsl.
 out vec4 v_material;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item_vertex.glsl>
+#endif
 #endif
 
 // Places the shape's corner, sets its varyings, and returns the layer-space
@@ -172,11 +175,14 @@ vec4 CanvasShapeVertex() {
   v_view_depth = dot(shape_info.depth_row, vec4(layer, 0.0, 1.0));
 #ifdef CANVAS_MATERIAL
   // A gradient triangle has no bounds of its own.
-  // TODO(canvas-material-instance-attributes): pass the item's rect, so a
-  // path's triangles share one uv across the path.
+  // TODO(canvas-material-item-rect): pass the item's rect, so a path's
+  // triangles share one uv across the path.
   v_material = vec4(
       triangle ? vec2(0.5) : local / max(2.0 * half_size, vec2(1e-12)) + 0.5,
       layer);
+#ifdef CANVAS_MATERIAL_ITEM
+  CanvasItemVertex();
+#endif
 #endif
   return vec4(layer, shape_point);
 }

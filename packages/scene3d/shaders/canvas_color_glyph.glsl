@@ -23,6 +23,9 @@ in float v_view_depth;
 #ifdef CANVAS_MATERIAL
 // For a material. See canvas_glyph.glsl.
 in vec4 v_material;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item.glsl>
+#endif
 #endif
 
 // The paint program's display-encoded color before the tint, premultiplied
