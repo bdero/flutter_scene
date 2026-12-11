@@ -103,6 +103,19 @@ void main() {
       expect(mesh.colors[0], Vector4(0.1, 0.2, 0.3, 1));
     });
 
+    test('reads back copies of an instance transform and color', () {
+      final placed = Matrix4.translation(Vector3(1, 2, 3));
+      final mesh = _instancedMesh()
+        ..addInstance(placed, color: Vector4(0.2, 0.4, 0.6, 0.8));
+      expect(mesh.instanceTransformAt(0), placed);
+      expect(mesh.instanceColorAt(0), Vector4(0.2, 0.4, 0.6, 0.8));
+
+      mesh.instanceTransformAt(0).setIdentity();
+      mesh.instanceColorAt(0).setZero();
+      expect(mesh.instances[0], placed);
+      expect(mesh.colors[0], Vector4(0.2, 0.4, 0.6, 0.8));
+    });
+
     test('setInstanceTransform replaces an instance transform', () {
       final mesh = _instancedMesh();
       mesh.addInstance(Matrix4.identity());
