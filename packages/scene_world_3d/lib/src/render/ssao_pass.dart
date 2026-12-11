@@ -7,11 +7,16 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/render/render_pass_compat.dart';
 
 import 'package:scene_world_3d/src/ambient_occlusion.dart';
+import 'package:scene_world_3d/src/light.dart'
+    show DirectionalLight, ShadowCascade;
 import 'package:scene_world_3d/src/render/depth_prepass.dart';
 import 'package:scene_world_3d/src/render/projection_params.dart';
 import 'package:scene_world_3d/src/render/scene_pass.dart'
     show kSceneColorBlackboardKey;
 import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
+import 'package:scene_world_3d/src/render/shadow_pass.dart'
+    show kShadowAtlasLayoutBlackboardKey, kShadowMapBlackboardKey;
 import 'package:scene_world_3d/src/render/svgf_pass.dart';
 import 'package:scene_world_3d/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
@@ -142,6 +147,10 @@ class SsaoPass extends RenderGraphPass {
     gpu.Texture? sceneRadiance,
     Matrix4? ssgiReprojection,
     int temporalNoiseFrame = 0,
+    Matrix4? viewToWorld,
+    DirectionalLight? directionalLight,
+    Vector3? directionalLightDirection,
+    List<ShadowCascade> cascades = const [],
   }) : _dimensions = dimensions,
        _settings = settings,
        _projection = projection,
@@ -149,7 +158,11 @@ class SsaoPass extends RenderGraphPass {
        _contactDistance = contactDistance,
        _sceneRadiance = sceneRadiance,
        _ssgiReprojection = ssgiReprojection,
-       _temporalNoiseFrame = temporalNoiseFrame;
+       _temporalNoiseFrame = temporalNoiseFrame,
+       _viewToWorld = viewToWorld,
+       _directionalLight = directionalLight,
+       _directionalLightDirection = directionalLightDirection,
+       _cascades = cascades;
 
   final Size2D _dimensions;
   final AmbientOcclusionSettings _settings;
@@ -171,6 +184,13 @@ class SsaoPass extends RenderGraphPass {
   // Shifts the sampling noise per frame so TAA accumulates more directions.
   // 0 keeps it fixed.
   final int _temporalNoiseFrame;
+
+  // The light whose shadow this pass evaluates in screen space, its cascades,
+  // and the camera-to-world transform, or null to evaluate none.
+  final Matrix4? _viewToWorld;
+  final DirectionalLight? _directionalLight;
+  final Vector3? _directionalLightDirection;
+  final List<ShadowCascade> _cascades;
 
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
@@ -349,9 +369,10 @@ class SsaoPass extends RenderGraphPass {
 
     // The ground-truth path appends the mat4 reprojection for the
     // indirect-light history sample and a trailing params4 vector for normal
-    // availability; both end with the projection offset and depth UV map.
+    // availability; both end with the projection offset and depth UV map, and
+    // the obscurance path then adds the sun's shadow block.
     final offsetIndex = groundTruth ? 40 : 24;
-    final info = Float32List(offsetIndex + (groundTruth ? 12 : 8))
+    final info = Float32List(offsetIndex + (groundTruth ? 12 : 108))
       ..[0] = aoWidth.toDouble()
       ..[1] = aoHeight.toDouble()
       ..[2] = 1.0 / aoWidth
@@ -412,6 +433,48 @@ class SsaoPass extends RenderGraphPass {
       // placeholder whenever the matrix is absent, so the sample is moot.
       (_ssgiReprojection ?? Matrix4.identity()).copyIntoArray(info, 24);
     }
+    gpu.Texture? shadowMap;
+    final light = _directionalLight;
+    final viewToWorld = _viewToWorld;
+    if (!groundTruth &&
+        light != null &&
+        viewToWorld != null &&
+        _cascades.isNotEmpty) {
+      shadowMap = context.blackboard.get<gpu.Texture>(kShadowMapBlackboardKey);
+      final atlas = context.blackboard.get<ShadowAtlasLayout>(
+        kShadowAtlasLayoutBlackboardKey,
+      );
+      if (shadowMap != null) {
+        final toSun = -(_directionalLightDirection ?? light.direction)
+            .normalized();
+        final count = math.min(_cascades.length, 4);
+        final res = atlas != null && atlas.cascadeResolution > 0
+            ? atlas.cascadeResolution
+            : light.shadowMapResolution;
+        final extent = atlas?.cascadeUvExtent ?? Vector2(1.0, 1.0);
+        info
+          ..[32] = toSun.x
+          ..[33] = toSun.y
+          ..[34] = toSun.z
+          ..[35] = count.toDouble()
+          ..[36] = light.shadowDepthBias
+          ..[37] = light.shadowNormalBias
+          ..[38] = light.shadowSoftness
+          ..[39] = light.shadowFadeRange
+          ..[40] = res > 0 ? 1.0 / res : 0.0
+          ..[41] = extent.x
+          ..[42] = extent.y
+          ..[43] = (atlas?.cascadeColumns ?? 1).toDouble()
+          ..[48] = _cascades[count - 1].splitDistance
+          ..[49] = light.shadowStrength
+          ..[50] = light.cascadeOverlap;
+        viewToWorld.copyIntoArray(info, 52);
+        for (var c = 0; c < count; c++) {
+          info[44 + c] = _cascades[c].boxSize;
+          _cascades[c].lightSpaceMatrix.copyIntoArray(info, 68 + c * 16);
+        }
+      }
+    }
     renderPass.bindUniform(
       fragmentShader.cachedUniformSlot(groundTruth ? 'GtaoInfo' : 'SsaoInfo'),
       context.transientsBuffer.emplace(ByteData.sublistView(info)),
@@ -436,6 +499,13 @@ class SsaoPass extends RenderGraphPass {
       baseDepth,
       sampler: _nearestClamp,
     );
+    if (!groundTruth) {
+      renderPass.bindTexture(
+        fragmentShader.cachedUniformSlot('shadow_map'),
+        shadowMap ?? Material.getWhitePlaceholderTexture(),
+        sampler: _nearestClamp,
+      );
+    }
     if (groundTruth) {
       renderPass.bindTexture(
         fragmentShader.cachedUniformSlot('scene_radiance'),
@@ -470,6 +540,7 @@ class SsaoBlurPass extends RenderGraphPass {
     ProjectionParams? projection,
     Vector2? currentJitterNdc,
     Vector2? previousJitterNdc,
+    bool carriesSunShadow = false,
   }) : _dimensions = dimensions,
        _settings = settings,
        _orthographic = orthographic,
@@ -477,10 +548,15 @@ class SsaoBlurPass extends RenderGraphPass {
        _currentToPreviousViewProjection = currentToPreviousViewProjection,
        _projection = projection,
        _currentJitterNdc = currentJitterNdc,
-       _previousJitterNdc = previousJitterNdc;
+       _previousJitterNdc = previousJitterNdc,
+       _carriesSunShadow = carriesSunShadow;
 
   final Size2D _dimensions;
   final AmbientOcclusionSettings _settings;
+
+  // Whether b carries the sun's shadow-map shadow, for the final pass to merge
+  // into g.
+  final bool _carriesSunShadow;
 
   // Whether the depth is from an orthographic camera, where planes are
   // linear in depth rather than in its reciprocal.
@@ -593,7 +669,8 @@ class SsaoBlurPass extends RenderGraphPass {
         ..[6] = ambientOcclusionCarriesBentNormals(_settings) ? 1.0 : 0.0
         ..[7] = _ambientOcclusionPacksDepth(_settings) ? 1.0 : 0.0
         ..[8] = _orthographic ? 1.0 : 0.0
-        ..[9] = ambientOcclusionCarriesIndirectLight(_settings) ? 1.0 : 0.0;
+        ..[9] = ambientOcclusionCarriesIndirectLight(_settings) ? 1.0 : 0.0
+        ..[10] = _carriesSunShadow ? 1.0 : 0.0;
       renderPass.bindUniform(
         _fragmentShader.cachedUniformSlot('BlurInfo'),
         context.transientsBuffer.emplace(ByteData.sublistView(info)),

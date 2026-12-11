@@ -70,6 +70,8 @@ class EngineLightingUniforms {
     double modelScaleY = 1.0,
     double modelScaleZ = 1.0,
     bool receivesContactShadows = true,
+    bool receivesShadows = true,
+    bool usesScreenSpaceShadows = false,
   }) {
     // A node outside the light's channels gets no direct sun and no cast
     // shadow; the image-based ambient is untouched, so the shadow-ambient
@@ -130,9 +132,17 @@ class EngineLightingUniforms {
     fragInfo[168] = modelScaleX;
     fragInfo[169] = modelScaleY;
     fragInfo[170] = modelScaleZ;
-    // A material that opts out of the sun contact shadow clears the
-    // template's ssao_contact_shadows flag for its own draw only.
-    if (!receivesContactShadows) fragInfo[167] = 0.0;
+    // Whether this draw reads the sun visibility in the occlusion texture.
+    // With the screen-space shadow in it, the draw skips the shadow map's
+    // sun cascades (casts_shadow), so the two never both apply.
+    if (usesScreenSpaceShadows) {
+      fragInfo[128] = 0.0;
+      fragInfo[167] = 1.0;
+    } else if (lighting.screenSpaceDirectionalShadows ||
+        !receivesContactShadows ||
+        !receivesShadows) {
+      fragInfo[167] = 0.0;
+    }
   }
 
   // The `FragInfo` templates of the last [Lighting] packed, with and without
@@ -249,7 +259,8 @@ class EngineLightingUniforms {
     // ssao_lighting at [164..167]: x is the fraction of screen-space
     // occlusion applied to analytic direct lights, y the multi-bounce
     // amount, z whether the occlusion texture's ba carry a packed bent
-    // normal, w whether its g channel carries the sun contact shadow.
+    // normal, w whether its g channel carries the sun's contact or
+    // screen-space shadow.
     fragInfo[164] = lighting.ssaoDirectLightAffect.clamp(0.0, 1.0);
     fragInfo[165] = lighting.ssaoMultiBounce.clamp(0.0, 1.0);
     fragInfo[166] = lighting.ssaoBentNormals ? 1.0 : 0.0;

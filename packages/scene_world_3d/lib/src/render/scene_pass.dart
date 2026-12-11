@@ -108,6 +108,7 @@ class ScenePass extends RenderGraphPass {
     bool ssaoBentNormals = false,
     bool ssaoContactShadows = false,
     bool ssaoIndirectLight = false,
+    bool screenSpaceDirectionalShadows = false,
     IrradianceFieldBinding? irradianceField,
     int layerMask = kRenderLayerAll,
     Fog? fog,
@@ -178,6 +179,7 @@ class ScenePass extends RenderGraphPass {
        _ssaoBentNormals = ssaoBentNormals,
        _ssaoContactShadows = ssaoContactShadows,
        _ssaoIndirectLight = ssaoIndirectLight,
+       _screenSpaceDirectionalShadows = screenSpaceDirectionalShadows,
        _irradianceField = irradianceField,
        _fog = fog,
        _cullingPlanes = cullingPlanes,
@@ -222,6 +224,7 @@ class ScenePass extends RenderGraphPass {
   final bool _ssaoBentNormals;
   final bool _ssaoContactShadows;
   final bool _ssaoIndirectLight;
+  final bool _screenSpaceDirectionalShadows;
   final IrradianceFieldBinding? _irradianceField;
   final Fog? _fog;
 
@@ -516,6 +519,8 @@ class ScenePass extends RenderGraphPass {
       ssaoBentNormals: ssaoMap != null && _ssaoBentNormals,
       ssaoContactShadows: ssaoMap != null && _ssaoContactShadows,
       ssaoIndirectLight: ssaoMap != null && _ssaoIndirectLight,
+      screenSpaceDirectionalShadows:
+          ssaoMap != null && _screenSpaceDirectionalShadows,
       viewportSize: _dimensions,
       fog: _fog,
       sceneDepthLinear: _bindSceneDepth

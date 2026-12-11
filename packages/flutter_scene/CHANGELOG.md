@@ -1,6 +1,7 @@
 ## 0.25.0
 
 * Impeller uploads staged buffer writes before an early command buffer split, so the first render pass sees current data even on engines that submit between passes.
+* `DirectionalLight.screenSpaceShadows` lets opaque surfaces reuse sun visibility from the occlusion pass. `Material.receivesShadows` lets materials skip shadow sampling while still casting shadows.
 * Screen-space occlusion reconstructs depth normals using the projected texel size, keeping nearby surfaces apart at silhouettes and the image border.
 * `OffAxisProjection.fromIntrinsics` builds a lens from a camera's pixel intrinsics, and `OffAxisProjection.fit` (`ProjectionFit`) covers or contains a view of another shape instead of stretching.
 * `smoothingWeight(deltaSeconds, rate:)` gives the frame-rate independent `lerp`/`slerp` weight for easing toward a target.

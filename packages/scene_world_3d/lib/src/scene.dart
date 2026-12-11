@@ -54,6 +54,7 @@ import 'components/irradiance_volume_component.dart';
 import 'components/planar_reflector_component.dart';
 import 'components/reflection_probe_component.dart';
 import 'fog.dart';
+import 'generated_assets/lighting_features.dart' show LightingFeature;
 import 'god_rays.dart';
 import 'light.dart';
 import 'canvas/canvas_encoder.dart' show CanvasEncoder;
@@ -5463,6 +5464,19 @@ base class Scene implements SceneGraph {
         light != null &&
         light.contactShadows &&
         (lightDirection ?? light.direction).length2 > 0.0;
+    final wantScreenSpaceShadows =
+        !compiledOutLightingFeatures.contains(
+          LightingFeature.ambientOcclusion,
+        ) &&
+        (!ambientOcclusion.enabled ||
+            (ambientOcclusion.method == AmbientOcclusionMethod.obscurance &&
+                !wantAoSvgf)) &&
+        light != null &&
+        light.screenSpaceShadows &&
+        light.effectiveShadowFilter != DirectionalShadowFilter.vsm &&
+        !useColoredShadowTransmission &&
+        effectiveCascades.isNotEmpty &&
+        projectionValid;
     final wantDepthPrepass =
         bindSceneDepth ||
         wantCustomNormals ||
@@ -5471,6 +5485,7 @@ base class Scene implements SceneGraph {
         enableTaa ||
         ambientOcclusion.enabled ||
         wantContactShadows ||
+        wantScreenSpaceShadows ||
         wantCustomDepth;
     final aoSvgfState = wantAoSvgf
         ? (_aoSvgfStateFor(view, viewIndex)..prepareForFrame(_svgfRenderFrame))
@@ -5509,10 +5524,13 @@ base class Scene implements SceneGraph {
     }
     IrradianceFieldBinding? irradianceBinding;
     if (projectionValid) {
-      // The occlusion chain also carries the sun contact-shadow term, so it
-      // runs (with occlusion sampling zeroed) when only contact shadows ask
-      // for it.
-      final wantAo = ambientOcclusion.enabled || wantContactShadows;
+      // The occlusion chain also carries the sun contact-shadow term and
+      // optional screen-space directional shadows, so it runs (with occlusion
+      // sampling zeroed) when either asks for it.
+      final wantAo =
+          ambientOcclusion.enabled ||
+          wantContactShadows ||
+          wantScreenSpaceShadows;
       final cameraForward = camera.forward;
       final cameraRight = cameraForward.cross(camera.up)..normalize();
       final cameraUp = cameraRight.cross(cameraForward)..normalize();
@@ -5607,14 +5625,10 @@ base class Scene implements SceneGraph {
             toLight.dot(cameraForward),
           );
         }
-        Matrix4? ssgiReprojection;
-        if (wantIndirectLight) {
-          // Maps the gather's view-space positions (the camera basis above,
-          // forward along +z) to the history frame's clip space. On the
-          // first frame the current view-projection stands in, which lands
-          // every tap back on its own screen position.
+        Matrix4? viewToWorld;
+        if (wantIndirectLight || wantScreenSpaceShadows) {
           final position = camera.position;
-          final viewToWorld = Matrix4(
+          viewToWorld = Matrix4(
             cameraRight.x,
             cameraRight.y,
             cameraRight.z,
@@ -5632,10 +5646,17 @@ base class Scene implements SceneGraph {
             position.z,
             1.0,
           );
+        }
+        Matrix4? ssgiReprojection;
+        if (wantIndirectLight) {
+          // Maps the gather's view-space positions (the camera basis above,
+          // forward along +z) to the history frame's clip space. On the
+          // first frame the current view-projection stands in, which lands
+          // every tap back on its own screen position.
           ssgiReprojection =
               (_ssgiHistoryViewProjection ??
                   camera.getViewTransform(pixelSize)) *
-              viewToWorld;
+              viewToWorld!;
         }
         graph.addPass(
           SsaoPass(
@@ -5650,6 +5671,12 @@ base class Scene implements SceneGraph {
             ssgiReprojection: ssgiReprojection,
             temporalNoiseFrame:
                 taaState?.frameIndex ?? aoSvgfState?.frameIndex ?? 0,
+            viewToWorld: viewToWorld,
+            directionalLight: wantScreenSpaceShadows ? light : null,
+            directionalLightDirection: wantScreenSpaceShadows
+                ? (lightDirection ?? light.direction)
+                : null,
+            cascades: wantScreenSpaceShadows ? effectiveCascades : const [],
           ),
         );
         graph.addPass(
@@ -5662,6 +5689,7 @@ base class Scene implements SceneGraph {
             projection: projection,
             currentJitterNdc: currentJitterNdc,
             previousJitterNdc: prevJitterNdc,
+            carriesSunShadow: wantScreenSpaceShadows,
           ),
         );
       }
@@ -5715,6 +5743,7 @@ base class Scene implements SceneGraph {
         ssaoBentNormals: ambientOcclusionCarriesBentNormals(ambientOcclusion),
         ssaoContactShadows: wantContactShadows && projectionValid,
         ssaoIndirectLight: wantIndirectLight && projectionValid,
+        screenSpaceDirectionalShadows: wantScreenSpaceShadows,
         irradianceField: irradianceBinding,
         layerMask: view.layerMask,
         fog: fog,

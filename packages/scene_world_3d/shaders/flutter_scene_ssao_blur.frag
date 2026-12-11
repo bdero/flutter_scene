@@ -25,7 +25,9 @@ uniform BlurInfo {
   // the depth into ba for the material's upsample.
   vec4 axis;
   // x: 1 for an orthographic camera. y: 1 when rgb carries indirect light and
-  // a the visibility. zw: unused.
+  // a the visibility. z: 1 when b carries the sun's shadow-map shadow, which
+  // is already filtered, so it passes through and the final pass merges it
+  // into g. w: unused.
   vec4 params;
 }
 blur;
@@ -94,7 +96,13 @@ void main() {
   }
 
   vec4 result = ao_sum / max(weight_sum, kEpsilon);
+  if (blur.params.z > 0.5) {
+    result.b = texture(ao_texture, v_uv).b;
+  }
   if (blur.texel.w > 0.5) {
+    if (blur.params.z > 0.5) {
+      result.g = min(result.g, result.b);
+    }
     if (blur.axis.z > 0.5) {
       // Filtering octahedral coordinates off-lattice skews the direction
       // slightly; a decode/encode round trip snaps it back to unit length.

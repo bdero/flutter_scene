@@ -474,13 +474,20 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
     TransientWriter transientsBuffer,
   ) {}
 
+  @override
+  @internal
+  bool usesScreenSpaceShadows(Lighting lighting) =>
+      super.usesScreenSpaceShadows(lighting) &&
+      _environmentLighting &&
+      !_sceneInputs.contains(RenderInput.filteredSceneColor);
+
   /// Here the unsuffixed shaders are the no-shadow twins only when a shadow
   /// twin was attached. A material built without twins (every app `.fmat`)
   /// draws one shader that always declares the shadow samplers.
   @override
   @internal
   bool usesNoShadowVariant(Lighting lighting) {
-    if (lighting.shadowMap != null) return false;
+    if (samplesShadows(lighting)) return false;
     final cube = usesRadianceCubeVariant(lighting);
     if (lighting.drawsTextGlyphs && _textShader != null) {
       return (cube ? _textCubeShadowShader : _textShadowShader) != null;
@@ -490,7 +497,7 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
 
   @override
   gpu.Shader fragmentShaderForLighting(Lighting lighting) {
-    final shadow = lighting.shadowMap != null;
+    final shadow = samplesShadows(lighting);
     final text = lighting.drawsTextGlyphs ? _textShader : null;
     if (text != null) {
       if (usesRadianceCubeVariant(lighting)) {
@@ -526,6 +533,8 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
       lighting,
       env,
       nodeChannelMask: lightChannelMask,
+      receivesShadows: receivesShadows,
+      usesScreenSpaceShadows: usesScreenSpaceShadows(lighting),
       modelScaleX: modelScaleX,
       modelScaleY: modelScaleY,
       modelScaleZ: modelScaleZ,

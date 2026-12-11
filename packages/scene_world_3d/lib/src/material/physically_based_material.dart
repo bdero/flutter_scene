@@ -1727,6 +1727,9 @@ class PhysicallyBasedMaterial extends Material {
     if (lighting.drawsTextGlyphs && !(variant?.supportsTextGlyphs ?? false)) {
       return null;
     }
+    variant
+      ?..receivesShadows = receivesShadows
+      ..receivesContactShadows = receivesContactShadows;
     return variant;
   }
 
@@ -1793,6 +1796,7 @@ class PhysicallyBasedMaterial extends Material {
         ..lightListOffset = lightListOffset
         ..lightListCount = lightListCount
         ..lightChannelMask = lightChannelMask
+        ..receivesShadows = receivesShadows
         ..modelScaleX = modelScaleX
         ..modelScaleY = modelScaleY
         ..modelScaleZ = modelScaleZ
@@ -1833,6 +1837,8 @@ class PhysicallyBasedMaterial extends Material {
       lighting,
       env,
       nodeChannelMask: lightChannelMask,
+      receivesShadows: receivesShadows,
+      usesScreenSpaceShadows: usesScreenSpaceShadows(lighting),
       modelScaleX: modelScaleX,
       modelScaleY: modelScaleY,
       modelScaleZ: modelScaleZ,

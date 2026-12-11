@@ -279,6 +279,7 @@ class DirectionalLight {
     this.shadowCasterFaces = ShadowCasterFaces.front,
     this.contactShadows = false,
     this.contactShadowDistance = 0.3,
+    this.screenSpaceShadows = false,
     this.angularRadius = 0.005,
     this.cloudShadowStrength = 0.0,
     this.cloudShadowScale = 0.05,
@@ -334,6 +335,23 @@ class DirectionalLight {
   /// no rebuild or compile. Ease this, not [intensity], to fade shadows out.
   /// {@category Lighting and environment}
   double shadowStrength;
+
+  /// Whether opaque surfaces evaluate this light's directional shadows in a
+  /// screen-space pass from the camera depth prepass instead of sampling the
+  /// shadow map inside every lit fragment shader.
+  ///
+  /// Shadow sampling is often the costliest part of a lit pixel on a mobile
+  /// GPU. Here it runs once per pixel of the occlusion target, at half
+  /// resolution when `AmbientOcclusionSettings.halfResolution` is set, instead
+  /// of once per shaded fragment. Translucent surfaces still sample the shadow
+  /// map, since the prepass does not hold them.
+  ///
+  /// The occlusion texture carries the result, so the light falls back to the
+  /// forward shadow with `AmbientOcclusionMethod.groundTruth`,
+  /// `AmbientOcclusionSettings.temporalDenoise`,
+  /// [DirectionalShadowFilter.vsm], or colored shadow transmission. The other
+  /// filters all draw as [DirectionalShadowFilter.bilinearPcf].
+  bool screenSpaceShadows;
 
   /// Whether nodes marked `shadowStatic` are cached across frames.
   ///
@@ -1604,6 +1622,7 @@ class Lighting {
     this.ssaoBentNormals = false,
     this.ssaoContactShadows = false,
     this.ssaoIndirectLight = false,
+    this.screenSpaceDirectionalShadows = false,
     this.viewportSize = Size2D.zero,
     this.fog,
     this.sceneDepthLinear,
@@ -1797,6 +1816,10 @@ class Lighting {
   /// Whether [ssaoMap] carries gathered indirect radiance in rgb with the
   /// visibility in a (instead of visibility in r).
   final bool ssaoIndirectLight;
+
+  /// Whether opaque materials receive directional shadows from [ssaoMap]'s
+  /// green channel instead of sampling [shadowMap] in the forward shader.
+  final bool screenSpaceDirectionalShadows;
 
   /// The color-pass render-target size, which maps `gl_FragCoord` into the
   /// occlusion texture's UV and into the screen UV a material samples its

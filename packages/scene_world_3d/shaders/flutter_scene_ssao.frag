@@ -3,9 +3,10 @@
 //
 // Reconstructs each pixel's view-space position and face normal from depth,
 // then averages normalized angular obscurance over a world-space sampling
-// radius. The output is a single occlusion factor in the red channel: 1 is
-// unoccluded, 0 is fully occluded. A bilateral blur pass cleans up the
-// per-pixel noise afterwards.
+// radius. The output is an occlusion factor in the red channel (1 is
+// unoccluded, 0 is fully occluded), the sun's contact shadow in the green, and
+// its screen-space shadow in the blue. A bilateral blur pass cleans up the
+// per-pixel noise afterwards and merges the two shadows.
 //
 // The depth hierarchy and sampling follow McGuire et al., "Scalable Ambient
 // Obscurance" (2012),
@@ -19,6 +20,8 @@ uniform sampler2D linear_depth;
 uniform sampler2D depth_mip1;
 uniform sampler2D depth_mip2;
 uniform sampler2D depth_mip3;
+// The directional shadow atlas, read only for the sun's screen-space shadow.
+uniform highp sampler2D shadow_map;
 
 uniform SsaoInfo {
   // x, y: occlusion target size in pixels. z, w: its reciprocal.
@@ -45,6 +48,23 @@ uniform SsaoInfo {
   // scale, zw offset). Identity unless the base level subsamples a
   // full-resolution prepass.
   vec4 depth_uv;
+  // The sun's screen-space shadow. xyz: the world-space direction toward the
+  // sun. w: its cascade count, 0 when the shadow is off.
+  highp vec4 shadow_dir;
+  // x: depth bias. y: normal bias. z: softness. w: fade range.
+  highp vec4 shadow_params;
+  // x: one texel of a cascade tile. yz: a tile's atlas UV extent. w: the
+  // number of tiles in an atlas row.
+  highp vec4 shadow_atlas;
+  // The world size of each cascade's box.
+  highp vec4 shadow_boxes;
+  // x: the view depth where shadows end. y: the light's shadow strength.
+  // z: its cascade overlap. w: unused.
+  highp vec4 shadow_limit;
+  // The camera basis and position.
+  highp mat4 view_to_world;
+  // World space to each cascade's clip space.
+  highp mat4 shadow_matrices[4];
 }
 ssao;
 
@@ -64,6 +84,119 @@ const float kNumericEpsilon = 0.0001;
 #define AO_INFO ssao
 #include <ssao_geometry.glsl>
 #include <contact_shadow.glsl>
+
+#define SHADOW_TEXEL_SIZE ssao.shadow_atlas.x
+#include <directional_shadow.glsl>
+
+// Samples one cascade's tile, 1 lit. Matches the lit shaders' bilinearPcf
+// filter (SampleCascade): five taps settle a fully lit or fully shadowed
+// receiver, and four bilinear ones shape the penumbra. Unrotated, so the
+// result holds still on a surface as the camera moves.
+float SampleSunCascade(int cascade, int count, highp vec3 proj, highp float box,
+                       highp vec2 slope) {
+  highp vec2 uv = proj.xy * 0.5 + 0.5;
+  // A cascade's depth range is 7 times its box (see SampleCascade).
+  highp float receiver_depth = proj.z - ssao.shadow_params.x / (7.0 * box);
+  highp vec2 extent = ssao.shadow_atlas.yz;
+  highp float columns = ssao.shadow_atlas.w;
+  highp float tile = float(cascade);
+  highp vec2 origin =
+      vec2(mod(tile, columns), floor((tile + 0.5) / columns)) * extent;
+  highp float radius = max(ssao.shadow_params.z / box, SHADOW_TEXEL_SIZE);
+
+  float probe = ShadowTap(vec2(0.0), 1.0, 0.0, radius, uv, origin, extent,
+                          receiver_depth, slope) +
+                ShadowTap(vec2(-1.0, -1.0), 1.0, 0.0, radius, uv, origin,
+                          extent, receiver_depth, slope) +
+                ShadowTap(vec2(1.0, -1.0), 1.0, 0.0, radius, uv, origin,
+                          extent, receiver_depth, slope) +
+                ShadowTap(vec2(-1.0, 1.0), 1.0, 0.0, radius, uv, origin,
+                          extent, receiver_depth, slope) +
+                ShadowTap(vec2(1.0, 1.0), 1.0, 0.0, radius, uv, origin, extent,
+                          receiver_depth, slope);
+  float shadow = probe * 0.2;
+  if (probe > 0.5 && probe < 4.5) {
+    shadow = 0.25 * (ShadowTapBilinear(vec2(-0.7071, -0.7071), radius, uv,
+                                       origin, extent, receiver_depth, slope) +
+                     ShadowTapBilinear(vec2(0.7071, -0.7071), radius, uv,
+                                       origin, extent, receiver_depth, slope) +
+                     ShadowTapBilinear(vec2(-0.7071, 0.7071), radius, uv,
+                                       origin, extent, receiver_depth, slope) +
+                     ShadowTapBilinear(vec2(0.7071, 0.7071), radius, uv,
+                                       origin, extent, receiver_depth, slope));
+  }
+  // Only the last cascade has a real outer edge, so only it fades to lit.
+  if (cascade == count - 1 && ssao.shadow_params.w > 0.0) {
+    highp float fade = ssao.shadow_params.w / box;
+    vec2 edge = smoothstep(vec2(0.0), vec2(fade), uv) *
+                smoothstep(vec2(0.0), vec2(fade), vec2(1.0) - uv);
+    shadow = mix(1.0, shadow, edge.x * edge.y);
+  }
+  return shadow;
+}
+
+// The sun's cascaded shadow at a view-space position, 1 lit. Selects and
+// blends cascades as the lit shaders do (SampleShadow).
+float SampleSunShadow(highp vec3 view_position, vec3 view_normal) {
+  vec3 normal = normalize(mat3(ssao.view_to_world) * view_normal);
+  vec3 to_sun = ssao.shadow_dir.xyz;
+  // A surface facing away from the sun is in shadow, like the shadow it casts
+  // behind itself, so filtering across its silhouette brings in no light.
+  float shadow = 0.0;
+  if (dot(normal, to_sun) > 0.0) {
+    highp vec3 position = OffsetShadowReceiver(
+        (ssao.view_to_world * vec4(view_position, 1.0)).xyz, normal, to_sun,
+        ssao.shadow_params.y);
+    int count = int(ssao.shadow_dir.w + 0.5);
+    float band = ssao.shadow_limit.z * 0.5;
+    float weight = 0.0;
+    for (int i = 0; i < 4; i++) {
+      if (i < count && weight < 1.0) {
+        // Literal indices, since some GLES drivers misread a dynamically
+        // indexed uniform array.
+        highp mat4 to_cascade;
+        highp float box;
+        if (i == 0) {
+          to_cascade = ssao.shadow_matrices[0];
+          box = ssao.shadow_boxes.x;
+        } else if (i == 1) {
+          to_cascade = ssao.shadow_matrices[1];
+          box = ssao.shadow_boxes.y;
+        } else if (i == 2) {
+          to_cascade = ssao.shadow_matrices[2];
+          box = ssao.shadow_boxes.z;
+        } else {
+          to_cascade = ssao.shadow_matrices[3];
+          box = ssao.shadow_boxes.w;
+        }
+        highp vec4 clip = to_cascade * vec4(position, 1.0);
+        highp vec3 proj = clip.xyz / clip.w;
+        highp vec2 uv = proj.xy * 0.5 + 0.5;
+        highp float margin =
+            max(ssao.shadow_params.z / box, SHADOW_TEXEL_SIZE);
+        if (!(uv.x < margin || uv.x > 1.0 - margin || uv.y < margin ||
+              uv.y > 1.0 - margin || proj.z < 0.0 || proj.z > 1.0)) {
+          float take = min(CascadeBlendWeight(uv, margin, band), 1.0 - weight);
+          if (take > 0.0) {
+            shadow += take * SampleSunCascade(
+                                 i, count, proj, box,
+                                 ReceiverPlaneDepthSlope(to_cascade, normal));
+            weight += take;
+          }
+        }
+      }
+    }
+    // Weight no cascade covered reads as lit.
+    shadow += 1.0 - weight;
+  }
+  highp float limit = ssao.shadow_limit.x;
+  float fade = 0.0;
+  if (limit > 0.0) {
+    highp float width = max(ssao.shadow_params.w, limit * 0.1);
+    fade = smoothstep(limit - width, limit, view_position.z);
+  }
+  return mix(1.0, shadow, (1.0 - fade) * clamp(ssao.shadow_limit.y, 0.0, 1.0));
+}
 
 float SampleObscurance(vec3 normal, vec3 delta, float falloff_scale,
                        float horizon) {
@@ -110,6 +243,10 @@ void main() {
   float noise = fract(InterleavedGradientNoise(gl_FragCoord.xy) + temporal.x);
   float rotation = noise * 2.0 * kPi;
 
+  float sun_visibility = 1.0;
+  if (ssao.shadow_dir.w > 0.5) {
+    sun_visibility = SampleSunShadow(origin, normal);
+  }
   float contact_visibility = 1.0;
   if (ssao.contact.w > 0.0) {
     contact_visibility = MarchContactShadow(
@@ -196,5 +333,5 @@ void main() {
   obscurance = min(intensity * 2.0 * obscurance, 0.98);
   float ao = pow(clamp(1.0 - obscurance, 0.0, 1.0), power);
 
-  frag_color = vec4(ao, contact_visibility, ao, 1.0);
+  frag_color = vec4(ao, contact_visibility, sun_visibility, 1.0);
 }
