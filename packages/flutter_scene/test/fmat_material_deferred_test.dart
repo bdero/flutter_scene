@@ -13,6 +13,7 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show FmatType;
 import 'package:scene_world_3d/src/material/fmat_material.dart';
 import 'package:scene_world_3d/src/material/material_blending.dart';
+import 'package:scene_world_3d/src/material/material_group.dart';
 import 'package:scene_world_3d/src/material/material_parameters.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -111,6 +112,44 @@ void main() {
       expect(reported, isEmpty);
     });
 
+    test('keep a value set by name as it was when set', () {
+      final tint = Vector4(0.1, 0.2, 0.3, 1.0);
+      final parameters = MaterialParameters.pending()..['tint'] = tint;
+      tint.setZero();
+      parameters.updateFromLayout(
+        blockName: 'MaterialParams',
+        blockSizeBytes: 32,
+        parameters: const {
+          'tint': (type: FmatType.vec4, offset: 16, sourceColor: false),
+        },
+      );
+      expect(parameters.getVec4('tint').x, closeTo(0.1, 1e-6));
+    });
+
+    test('run what asks about the layout once it is known', () {
+      final parameters = MaterialParameters.pending();
+      var ran = 0;
+      parameters.whenLayoutKnown('gain', () {
+        ran++;
+        if (parameters.hasParameterOfType('gain', FmatType.float_)) {
+          parameters.setFloat('gain', 3.0);
+        }
+      });
+      expect(ran, 0);
+      parameters.updateFromLayout(
+        blockName: 'MaterialParams',
+        blockSizeBytes: 32,
+        parameters: const {
+          'gain': (type: FmatType.float_, offset: 0, sourceColor: false),
+        },
+      );
+      expect(ran, 1);
+      expect(parameters.getFloat('gain'), 3.0);
+      // With a layout it runs at once.
+      parameters.whenLayoutKnown('gain', () => ran++);
+      expect(ran, 2);
+    });
+
     test('a set the layout rejects is reported and the rest still apply', () {
       final parameters = MaterialParameters.pending()
         ..setFloat('missing', 1.0)
@@ -153,6 +192,30 @@ void main() {
       expect(material.blending, MaterialBlending.additive);
       // Never set, so the `.fmat`'s value applies.
       expect(material.depthLayer, 1);
+
+      await material.whenLoaded.then<void>((_) {}, onError: (Object _) {});
+    });
+
+    test('keeps render state assigned while loading even at its default, '
+        'and a group write to it', () async {
+      final material = FmatMaterial(_definition(), bundle: _NoAssets())
+        ..depthLayer = 0
+        ..blending = MaterialBlending.normal;
+      final tint = Vector4(0.5, 0.25, 0.0, 1.0);
+      MaterialGroup([material])
+        ..setFloat('gain', 4.0)
+        ..setVec4('tint', tint)
+        // No member declares this, which a group skips without a report.
+        ..setFloat('missing', 1.0);
+      tint.setZero();
+
+      material.adoptLoaded(fragmentShader: _FakeShader(), metadata: _metadata);
+      // The `.fmat` declares layer 1, and the explicit 0 stands.
+      expect(material.depthLayer, 0);
+      expect(material.blending, MaterialBlending.normal);
+      expect(material.parameters.getFloat('gain'), 4.0);
+      expect(material.parameters.getVec4('tint').x, closeTo(0.5, 1e-6));
+      expect(reported, isEmpty);
 
       await material.whenLoaded.then<void>((_) {}, onError: (Object _) {});
     });

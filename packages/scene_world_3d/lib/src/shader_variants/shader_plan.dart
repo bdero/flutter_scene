@@ -503,7 +503,10 @@ ShaderPlan3D planShaders3D(
       );
       continue;
     }
-    final built = locateMaterial?.call(source);
+    // The loader takes a path with or without its extension.
+    final built = locateMaterial?.call(
+      source.endsWith('.fmat') ? source : '$source.fmat',
+    );
     if (built == null) {
       if (!unreadMaterials.contains(source)) unreadMaterials.add(source);
       continue;

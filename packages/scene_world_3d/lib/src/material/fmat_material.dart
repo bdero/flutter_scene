@@ -214,6 +214,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     _whenLoaded = done.future..ignore();
     void settle() {
       _loading = false;
+      // A scene holding its frame for this material draws again, whatever
+      // other loads are still in flight.
+      notifyMaterialMutated();
       if (--_materialLoadsInFlight > 0) return;
       _materialLoadsSettled?.complete();
       _materialLoadsSettled = null;
@@ -251,21 +254,49 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   }) {
     _checkFeatures(_definition, _parseFeatures(metadata['features']));
     // What was set while loading outranks what the `.fmat` declares.
-    final setBlending = blending != _materialBlending(_blending)
-        ? blending
-        : null;
-    final setDepthLayer = depthLayer != _declaredDepthLayer ? depthLayer : null;
-    final setRenderOrder = renderOrder != _declaredRenderOrder
-        ? renderOrder
-        : null;
-    final setBlendState = blendState != _declaredBlendState;
+    final set = _setWhileLoading;
+    final wasBlending = blending;
+    final wasDepthLayer = depthLayer;
+    final wasRenderOrder = renderOrder;
     final wasBlendState = blendState;
     _vertexShaders = vertexShaders;
     updateFromMetadata(fragmentShader, metadata);
-    if (setBlending != null) blending = setBlending;
-    if (setDepthLayer != null) depthLayer = setDepthLayer;
-    if (setRenderOrder != null) renderOrder = setRenderOrder;
-    if (setBlendState) blendState = wasBlendState;
+    _setWhileLoading = 0;
+    if (set & _setBlending != 0) super.blending = wasBlending;
+    if (set & _setDepthLayer != 0) super.depthLayer = wasDepthLayer;
+    if (set & _setRenderOrder != 0) super.renderOrder = wasRenderOrder;
+    if (set & _setBlendState != 0) super.blendState = wasBlendState;
+  }
+
+  // Which render state was assigned while the material was loading.
+  static const int _setBlending = 1;
+  static const int _setDepthLayer = 2;
+  static const int _setRenderOrder = 4;
+  static const int _setBlendState = 8;
+  int _setWhileLoading = 0;
+
+  @override
+  set blending(MaterialBlending value) {
+    if (_loading) _setWhileLoading |= _setBlending;
+    super.blending = value;
+  }
+
+  @override
+  set depthLayer(int value) {
+    if (_loading) _setWhileLoading |= _setDepthLayer;
+    super.depthLayer = value;
+  }
+
+  @override
+  set renderOrder(double value) {
+    if (_loading) _setWhileLoading |= _setRenderOrder;
+    super.renderOrder = value;
+  }
+
+  @override
+  set blendState(MaterialBlendState? value) {
+    if (_loading) _setWhileLoading |= _setBlendState;
+    super.blendState = value;
   }
 
   late Set<RenderInput> _effectiveSceneInputs;

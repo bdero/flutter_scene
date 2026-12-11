@@ -554,8 +554,9 @@ class HotReloadCoordinator {
             '(culling: ${meta['culling']}, blending: ${meta['blending']})',
           );
         } catch (_) {
-          // A transient bundle/metadata mismatch mid-reload; the next reload
-          // (with consistent assets) refreshes it.
+          // A transient bundle/metadata mismatch mid-reload. Forgetting the
+          // sidecar's hash has the next reload read it again.
+          _sidecarHashes.remove(key);
         }
       }
     }

@@ -158,6 +158,7 @@ Future<void> linkShaderVariants({
 
   final genericStamp = _builtStamp(
     input,
+    output,
     appRoot,
     target,
     GeneratedAssetFamily.shaderBundle,
@@ -173,6 +174,7 @@ Future<void> linkShaderVariants({
     final owner = variant.besidePackage;
     final stamp = _builtStamp(
       input,
+      output,
       appRoot,
       target,
       GeneratedAssetFamily.material,
@@ -421,8 +423,14 @@ String _packageName(File pubspec) {
 // The stamp of [owner]'s generated [family] entry [id] the app loads on
 // [target]: the copy in its own tree when it builds one, else the one in
 // [ownerRoot], which is this package's when not given.
+//
+// The entry's file becomes a dependency of the hook, so a build hook that
+// rebuilds it (an edit to another material of the same bundle, say) has the
+// variants built beside it rebuilt too. A build hook wrote it before this
+// hook started, so it never changes under this run.
 String? _builtStamp(
   LinkInput input,
+  LinkOutputBuilder output,
   Uri appRoot,
   String target,
   GeneratedAssetFamily family,
@@ -432,7 +440,11 @@ String? _builtStamp(
 }) {
   for (final root in [appRoot, ownerRoot ?? input.packageRoot]) {
     final entry = _manifestAt(root)?.find(family, id, target: target);
-    if (entry != null && entry.owner == owner) return entry.stamp;
+    if (entry == null || entry.owner != owner) continue;
+    output.dependencies.add(
+      root.resolve('$generatedAssetsDirectory/${entry.file}'),
+    );
+    return entry.stamp;
   }
   return null;
 }

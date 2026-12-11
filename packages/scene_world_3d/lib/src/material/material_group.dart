@@ -47,79 +47,98 @@ class MaterialGroup {
   /// The number of materials in the group.
   int get length => _materials.length;
 
-  /// Sets a float parameter named [name] on every member that declares it.
-  void setFloat(String name, double value) {
+  // Calls [set] on every member whose parameters pass [declares]. A member
+  // that has not loaded is asked once it has.
+  void _setWhere(
+    String name,
+    bool Function(MaterialParameters parameters) declares,
+    void Function(MaterialParameters parameters) set,
+  ) {
     for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.float_)) {
-        material.parameters.setFloat(name, value);
-      }
+      final parameters = material.parameters;
+      parameters.whenLayoutKnown(name, () {
+        if (declares(parameters)) set(parameters);
+      });
     }
   }
 
-  /// Sets an int parameter named [name] on every member that declares it.
-  void setInt(String name, int value) {
+  // Whether a member is still loading, and so keeps a value for later.
+  bool get _anyPending {
     for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.int_)) {
-        material.parameters.setInt(name, value);
-      }
+      if (material.parameters.isPending) return true;
     }
+    return false;
   }
+
+  /// Sets a float parameter named [name] on every member that declares it.
+  void setFloat(String name, double value) => _setWhere(
+    name,
+    (p) => p.hasParameterOfType(name, FmatType.float_),
+    (p) => p.setFloat(name, value),
+  );
+
+  /// Sets an int parameter named [name] on every member that declares it.
+  void setInt(String name, int value) => _setWhere(
+    name,
+    (p) => p.hasParameterOfType(name, FmatType.int_),
+    (p) => p.setInt(name, value),
+  );
 
   /// Sets a vec2 parameter named [name] on every member that declares it.
   void setVec2(String name, Vector2 value) {
-    for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.vec2)) {
-        material.parameters.setVec2(name, value);
-      }
-    }
+    final kept = _anyPending ? value.clone() : value;
+    _setWhere(
+      name,
+      (p) => p.hasParameterOfType(name, FmatType.vec2),
+      (p) => p.setVec2(name, kept),
+    );
   }
 
   /// Sets a vec3 parameter named [name] on every member that declares it.
   void setVec3(String name, Vector3 value) {
-    for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.vec3)) {
-        material.parameters.setVec3(name, value);
-      }
-    }
+    final kept = _anyPending ? value.clone() : value;
+    _setWhere(
+      name,
+      (p) => p.hasParameterOfType(name, FmatType.vec3),
+      (p) => p.setVec3(name, kept),
+    );
   }
 
   /// Sets a vec4 parameter named [name] on every member that declares it.
   void setVec4(String name, Vector4 value) {
-    for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.vec4)) {
-        material.parameters.setVec4(name, value);
-      }
-    }
+    final kept = _anyPending ? value.clone() : value;
+    _setWhere(
+      name,
+      (p) => p.hasParameterOfType(name, FmatType.vec4),
+      (p) => p.setVec4(name, kept),
+    );
   }
 
   /// Sets a mat4 parameter named [name] on every member that declares it.
   void setMat4(String name, Matrix4 value) {
-    for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.mat4)) {
-        material.parameters.setMat4(name, value);
-      }
-    }
+    final kept = _anyPending ? value.clone() : value;
+    _setWhere(
+      name,
+      (p) => p.hasParameterOfType(name, FmatType.mat4),
+      (p) => p.setMat4(name, kept),
+    );
   }
 
   /// Sets a color parameter named [name] on every member that declares it.
-  void setColor(String name, Rgba color) {
-    for (final material in _materials) {
-      if (material.parameters.hasParameterOfType(name, FmatType.vec4)) {
-        material.parameters.setColor(name, color);
-      }
-    }
-  }
+  void setColor(String name, Rgba color) => _setWhere(
+    name,
+    (p) => p.hasParameterOfType(name, FmatType.vec4),
+    (p) => p.setColor(name, color),
+  );
 
   /// Sets a sampler parameter named [name] on every member that declares it.
   void setTexture(
     String name,
     gpu.Texture texture, {
     gpu.SamplerOptions? sampler,
-  }) {
-    for (final material in _materials) {
-      if (material.parameters.hasSampler(name)) {
-        material.parameters.setTexture(name, texture, sampler: sampler);
-      }
-    }
-  }
+  }) => _setWhere(
+    name,
+    (p) => p.hasSampler(name),
+    (p) => p.setTexture(name, texture, sampler: sampler),
+  );
 }

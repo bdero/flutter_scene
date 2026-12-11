@@ -424,6 +424,12 @@ class InstancedMesh implements MeshDrawSource {
 
   InstanceAttributeSchema _requireSchema(String? name) {
     final schema = _syncAttributeStorage();
+    if (schema == null && material.awaitsDeferredResources) {
+      throw StateError(
+        'This mesh\'s material is still loading, so its instance attributes '
+        'are not known yet. Await FmatMaterial.whenLoaded first.',
+      );
+    }
     if (schema == null) {
       throw ArgumentError(
         name == null
