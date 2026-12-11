@@ -16,6 +16,7 @@ import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
 import 'package:scene_world_3d/src/importer/scene_registry.dart';
 import 'package:scene_world_3d/src/texture/texture_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/src/base/assets.dart';
 
 const String _manifestKey =
     '$generatedAssetsDirectory/$generatedManifestFileName';
@@ -42,6 +43,26 @@ final class _TreeBundle extends CachingAssetBundle {
       return ByteData.sublistView(utf8.encode(contents));
     }
     throw StateError('Unknown asset: $key');
+  }
+}
+
+/// Cannot list its keys until [ready], like a bundle before the binding.
+final class _LateListingSource extends AssetSource {
+  _LateListingSource(this.manifest);
+
+  final String manifest;
+  bool ready = false;
+
+  @override
+  Future<List<String>?> listKeys() async {
+    if (!ready) throw StateError('Binding has not yet been initialized.');
+    return const [_manifestKey];
+  }
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == _manifestKey) return ByteData.sublistView(utf8.encode(manifest));
+    throw AssetNotFoundException(key);
   }
 }
 
@@ -192,5 +213,21 @@ void main() {
     final index = await loadGeneratedAssetIndex(bundle.assetSource);
     expect(index.isEmpty, isTrue);
     expect(index.resolveKey(GeneratedAssetFamily.scene, 'anything'), isNull);
+  });
+
+  test('a source that cannot list its keys yet is asked again', () async {
+    final source = _LateListingSource(
+      _manifest([
+        _entry(GeneratedAssetFamily.scene, 'assets/level', '.fsceneb'),
+      ]),
+    );
+    addTearDown(() => clearGeneratedAssetIndexCache(source));
+    expect((await loadGeneratedAssetIndex(source)).isEmpty, isTrue);
+    source.ready = true;
+    final index = await loadGeneratedAssetIndex(source);
+    expect(
+      index.resolveKey(GeneratedAssetFamily.scene, 'assets/level'),
+      _treeKey(GeneratedAssetFamily.scene, 'assets/level', '.fsceneb'),
+    );
   });
 }
