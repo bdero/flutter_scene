@@ -6,6 +6,7 @@ import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene3d/src/canvas/canvas_layer.dart';
 import 'package:scene3d/src/canvas/material_2d.dart';
 import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show kCanvasItemFloats;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:vector_math/vector_math.dart';
@@ -203,7 +204,42 @@ class Sprite2D extends CanvasDrawable {
   MaterialBlending blending;
 
   /// The material the sprite draws with, or null for none. See [Material2D].
-  Material2D? material;
+  ///
+  /// Setting another material starts its per-item values at zero (see
+  /// [setInstanceAttribute]).
+  Material2D? get material => _material;
+  Material2D? _material;
+  set material(Material2D? value) {
+    if (identical(value, _material)) return;
+    _material = value;
+    _itemValues = null;
+  }
+
+  // The per-item values the sprite's quads carry for [material], or null
+  // for zeros.
+  Float32List? _itemValues;
+
+  /// Sets this sprite's value for [name], one of the per-item values
+  /// [material]'s `.fmat` declares under `instance_attributes`. [value] is a
+  /// `num` for a `float`, or the matching [Vector2], `Vector3` or [Vector4].
+  ///
+  /// Sprites that share a material and differ only in these values still
+  /// draw in one batch. A value never set is zero.
+  ///
+  /// Throws a [StateError] with no material set, and an [ArgumentError]
+  /// when the material declares no such value or [value] is not of its
+  /// type.
+  void setInstanceAttribute(String name, Object value) {
+    final material = _material;
+    if (material == null) {
+      throw StateError('Set Sprite2D.material before its instance attributes.');
+    }
+    material.writeInstanceAttribute(
+      _itemValues ??= Float32List(kCanvasItemFloats),
+      name,
+      value,
+    );
+  }
 
   /// How the sprite fills [size].
   SpriteDrawMode drawMode;
@@ -276,9 +312,9 @@ class Sprite2D extends CanvasDrawable {
   // What the records were last written from, compared field by field since
   // the vectors can change in place.
   final List<Object?> _writtenRefs = List.filled(8, null);
-  final Float64List _writtenValues = Float64List(13);
+  final Float64List _writtenValues = Float64List(13 + kCanvasItemFloats);
   final List<Object?> _currentRefs = List.filled(8, null);
-  final Float64List _currentValues = Float64List(13);
+  final Float64List _currentValues = Float64List(13 + kCanvasItemFloats);
   bool _written = false;
 
   void _snapshot(List<Object?> refs, Float64List values) {
@@ -306,6 +342,10 @@ class Sprite2D extends CanvasDrawable {
       ..[10] = flipX ? 1 : 0
       ..[11] = flipY ? 1 : 0
       ..[12] = size == null ? 0 : 1;
+    final items = _itemValues;
+    for (var i = 0; i < kCanvasItemFloats; i++) {
+      values[13 + i] = items == null ? 0 : items[i];
+    }
   }
 
   @override
@@ -353,7 +393,10 @@ class Sprite2D extends CanvasDrawable {
         material?.blending ??
         (blending == MaterialBlending.normal ? null : blending);
     final drawnWith = records.material;
-    records.material = material;
+    final drawnValues = records.itemValues;
+    records
+      ..material = material
+      ..itemValues = _itemValues;
     layoutSpriteQuads(
       region: region,
       sourceSize: _sourceSize,
@@ -396,7 +439,9 @@ class Sprite2D extends CanvasDrawable {
         );
       },
     );
-    records.material = drawnWith;
+    records
+      ..material = drawnWith
+      ..itemValues = drawnValues;
   }
 }
 

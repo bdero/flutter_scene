@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math.dart' show Vector2, Vector4;
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 // ignore: implementation_imports
@@ -288,7 +289,8 @@ canvas {
         material('  shading_model: unlit,'),
         material('  culling: none,'),
         material('  engine_inputs: [scene_color],'),
-        material('  instance_attributes: [ { name: "a", type: float } ],'),
+        // A matrix has no place in an item's values.
+        material('  instance_attributes: [ { name: "a", type: mat4 } ],'),
         material('  draws: text,'),
         material('  draws: [text, text],'),
         material('  draws: [sprites],'),
@@ -467,5 +469,186 @@ fragment { void Surface(inout MaterialInputs material) {} }
       throwsStateError,
     );
     expect(material.reloadedShaders, hasLength(3));
+  });
+  group('per-item values', () {
+    String source(String attributes) =>
+        '''
+material {
+  name: "Flash",
+  instance_attributes: [
+$attributes
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    canvas.color = mix(canvas.color, GetInstanceFlash(), GetInstanceAmount());
+  }
+}
+''';
+    const fitting = '''
+    { type: float, name: amount },
+    { type: vec2, name: offset },
+    { type: vec4, name: flash },''';
+
+    Material2D material() => Material2D(
+      shaders: {
+        CanvasMaterialKind.quad: {
+          CanvasMaterialOutput.color: _FakeShader('Flash'),
+        },
+      },
+      metadata: compileFmat(source(fitting)).sidecar,
+    );
+
+    test('pack into two vec4s, each within one, and read through '
+        'accessors', () {
+      final compiled = compileFmat(source(fitting));
+      expect(compiled.sidecar['instance_attributes'], [
+        {'name': 'amount', 'type': 'float', 'offset': 0},
+        {'name': 'offset', 'type': 'vec2', 'offset': 4},
+        // It does not fit beside the other two, so it starts the second.
+        {'name': 'flash', 'type': 'vec4', 'offset': 16},
+      ]);
+      expect(compiled.glsl, contains('#define CANVAS_MATERIAL_ITEM'));
+      expect(
+        compiled.glsl,
+        contains('float GetInstanceAmount() { return v_item0.x; }'),
+      );
+      expect(
+        compiled.glsl,
+        contains('vec2 GetInstanceOffset() { return v_item0.yz; }'),
+      );
+      expect(
+        compiled.glsl,
+        contains('vec4 GetInstanceFlash() { return v_item1.xyzw; }'),
+      );
+      // A material with none draws through the plain material stages.
+      expect(
+        compileFmat(_dissolve).glsl,
+        isNot(contains('CANVAS_MATERIAL_ITEM')),
+      );
+    });
+
+    test('a value that does not fit is rejected with what to do', () {
+      expect(
+        () => compileFmat(
+          source('''
+    { type: float, name: amount },
+    { type: vec4, name: flash },
+    { type: vec2, name: offset },'''),
+        ),
+        throwsA(
+          isA<FmatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('`offset` does not fit'), contains('8 floats')),
+          ),
+        ),
+      );
+    });
+
+    test('a record keeps the values its draw carried, and the ones before '
+        'the first such draw read zero', () {
+      final flash = material();
+      final values = Float32List(8);
+      flash
+        ..writeInstanceAttribute(values, 'amount', 0.5)
+        ..writeInstanceAttribute(values, 'flash', Vector4(1, 2, 3, 4));
+      expect(values, [0.5, 0, 0, 0, 1, 2, 3, 4]);
+      expect(
+        () => flash.writeInstanceAttribute(values, 'amount', Vector2.zero()),
+        throwsArgumentError,
+      );
+      expect(
+        () => flash.writeInstanceAttribute(values, 'glow', 1.0),
+        throwsArgumentError,
+      );
+
+      final records = QuadRecordList();
+      _quad(records);
+      expect(records.hasItems, isFalse);
+      records
+        ..material = flash
+        ..itemValues = values;
+      _quad(records);
+      values[0] = 0.75;
+      _quad(records);
+      records.itemValues = null;
+      _quad(records);
+      expect(records.hasItems, isTrue);
+      // The sprites differ only in their values, so they share a run.
+      expect(records.runCount, 2);
+      expect(records.run(1).count, 3);
+      expect(Float32List.sublistView(records.items, 0, 32), [
+        ...List.filled(8, 0.0),
+        0.5,
+        0,
+        0,
+        0,
+        1,
+        2,
+        3,
+        4,
+        0.75,
+        0,
+        0,
+        0,
+        1,
+        2,
+        3,
+        4,
+        ...List.filled(8, 0.0),
+      ]);
+
+      // Appended into another list, each record's values go with it.
+      final layer = QuadRecordList();
+      _quad(layer);
+      layer.appendTransformed(records, a: 1, b: 0, c: 0, d: 1, tx: 5, ty: 0);
+      expect(layer.hasItems, isTrue);
+      expect(layer.slotCount, 5);
+      expect(Float32List.sublistView(layer.items, 16, 24), [
+        0.5,
+        0,
+        0,
+        0,
+        1,
+        2,
+        3,
+        4,
+      ]);
+
+      // A reused list starts with none.
+      records.reset();
+      _quad(records);
+      expect(records.hasItems, isFalse);
+    });
+
+    test('a draw list saves and restores them with its material', () {
+      final flash = material();
+      final list = DrawList2D();
+      expect(() => list.setInstanceAttribute('amount', 1.0), throwsStateError);
+      list
+        ..material = flash
+        ..setInstanceAttribute('amount', 0.25)
+        ..drawRect(const Rect2D.fromLTRB(0, 0, 1, 1), const Rgba(1, 1, 1))
+        ..save()
+        ..setInstanceAttribute('amount', 0.5)
+        ..drawRect(const Rect2D.fromLTRB(0, 0, 1, 1), const Rgba(1, 1, 1))
+        ..restore()
+        ..drawRect(const Rect2D.fromLTRB(0, 0, 1, 1), const Rgba(1, 1, 1));
+      final records = list.records;
+      expect(records.runCount, 1);
+      final amounts = [
+        for (var slot = 0; slot < records.slotCount; slot++)
+          records.items[slot * 8],
+      ];
+      expect(amounts.toSet(), {0.25, 0.5});
+      expect(amounts.first, 0.25);
+      expect(amounts.last, 0.25);
+      // Another material starts from zeros.
+      list.material = material();
+      list.drawRect(const Rect2D.fromLTRB(0, 0, 1, 1), const Rgba(1, 1, 1));
+      expect(records.items[(records.slotCount - 1) * 8], 0);
+    });
   });
 }

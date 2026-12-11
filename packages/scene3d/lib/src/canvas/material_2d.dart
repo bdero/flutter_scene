@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart' show RecordUse;
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/fmat/fmat_ast.dart'
+    show FmatType, kCanvasItemFloats;
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
     show CanvasMaterialKind, CanvasMaterialOutput;
 import 'package:scene3d/src/fmat/material_registry.dart' show loadMaterial2DOf;
@@ -10,6 +14,7 @@ import 'package:scene3d/src/hot_reload/hot_reloadable_fmat.dart';
 import 'package:scene3d/src/material/material.dart' show notifyMaterialMutated;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/material/material_parameters.dart';
+import 'package:vector_math/vector_math.dart' show Vector2, Vector3, Vector4;
 
 /// A material for 2D draws, written as a `.fmat` with a `canvas { }` block.
 ///
@@ -33,8 +38,8 @@ import 'package:scene3d/src/material/material_parameters.dart';
 /// so two draws that need different values take two materials.
 ///
 /// {@category 2D}
-// TODO(canvas-material-instance-attributes): per-item values in a second
-// per-instance stream, so they do not need a material each.
+// TODO(canvas-material-constructor): a constructor that takes a definition
+// and loads in the background, as FmatMaterial has.
 class Material2D implements HotReloadableFmat {
   /// Creates a material from the compiled entries of one `.fmat`, by the
   /// kind of record and the output each draws, and its sidecar [metadata].
@@ -49,6 +54,7 @@ class Material2D implements HotReloadableFmat {
        },
        _features = _parseFeatures(metadata['features']),
        _blending = _parseBlending(metadata['blending']),
+       _instanceAttributes = _parseInstanceAttributes(metadata),
        _name = metadata['name'] as String? ?? '',
        parameters = MaterialParameters.fromMetadata(
          shaders[CanvasMaterialKind.quad]![CanvasMaterialOutput.color]!,
@@ -61,6 +67,7 @@ class Material2D implements HotReloadableFmat {
   Material2D.withParameters(this.parameters, {List<String> features = const []})
     : _shaders = {},
       _name = '',
+      _instanceAttributes = const {},
       _features = features;
 
   /// Defines the selection of [source]'s [features] that 2D materials draw
@@ -80,6 +87,76 @@ class Material2D implements HotReloadableFmat {
   }) => loadMaterial2DOf(definition, bundle: bundle);
 
   Map<CanvasMaterialKind, Map<CanvasMaterialOutput, gpu.Shader>> _shaders;
+
+  // The per-item values the `.fmat` declares, each with its type and its
+  // float offset in an item's values.
+  Map<String, ({FmatType type, int offset})> _instanceAttributes;
+
+  static Map<String, ({FmatType type, int offset})> _parseInstanceAttributes(
+    Map<String, Object?> metadata,
+  ) {
+    final raw = metadata['instance_attributes'];
+    if (raw is! List) return const {};
+    final attributes = <String, ({FmatType type, int offset})>{};
+    for (final entry in raw) {
+      if (entry case {
+        'name': final String name,
+        'type': final String token,
+        'offset': final int bytes,
+      }) {
+        final type = FmatType.fromToken(token);
+        if (type == null) continue;
+        final offset = bytes ~/ 4;
+        if (offset + type.componentCount > kCanvasItemFloats) continue;
+        attributes[name] = (type: type, offset: offset);
+      }
+    }
+    return attributes;
+  }
+
+  /// The names of the per-item values the `.fmat` declares under
+  /// `instance_attributes`, which a sprite, a text or a draw list sets with
+  /// `setInstanceAttribute`. Items with different values still draw in one
+  /// batch.
+  Iterable<String> get instanceAttributeNames => _instanceAttributes.keys;
+
+  /// Whether draws with this material carry per-item values.
+  @internal
+  bool get readsInstanceAttributes => _instanceAttributes.isNotEmpty;
+
+  /// Writes [value] for the per-item value [name] into [values], an item's
+  /// [kCanvasItemFloats] floats.
+  ///
+  /// Throws an [ArgumentError] when the material declares no such value or
+  /// [value] is not of its type: a `num` for a `float`, or the matching
+  /// [Vector2], [Vector3] or [Vector4].
+  @internal
+  void writeInstanceAttribute(Float32List values, String name, Object value) {
+    final attribute = _instanceAttributes[name];
+    if (attribute == null) {
+      throw ArgumentError(
+        'The 2D material "$_name" declares no instance attribute "$name"'
+        '${_instanceAttributes.isEmpty ? '' : ' (it declares ${_instanceAttributes.keys.join(', ')})'}'
+        '.',
+      );
+    }
+    final offset = attribute.offset;
+    switch ((attribute.type, value)) {
+      case (FmatType.float_, final num v):
+        values[offset] = v.toDouble();
+      case (FmatType.vec2, final Vector2 v):
+        values.setAll(offset, v.storage);
+      case (FmatType.vec3, final Vector3 v):
+        values.setAll(offset, v.storage);
+      case (FmatType.vec4, final Vector4 v):
+        values.setAll(offset, v.storage);
+      default:
+        throw ArgumentError(
+          'Instance attribute "$name" is ${attribute.type.glslType}; cannot '
+          'assign a ${value.runtimeType}.',
+        );
+    }
+  }
 
   final String _name;
 
@@ -253,6 +330,7 @@ class Material2D implements HotReloadableFmat {
       color = _shaders[CanvasMaterialKind.quad]![CanvasMaterialOutput.color]!;
     }
     _blending = _parseBlending(metadata['blending']);
+    _instanceAttributes = _parseInstanceAttributes(metadata);
     parameters.updateFromMetadata(color, metadata);
     _features = _parseFeatures(metadata['features']);
     _applyFeatures();

@@ -43,6 +43,9 @@ out vec4 v_uv_rect;
 out vec2 v_corner;
 out vec4 v_uv_span;
 out vec2 v_layer_position;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item_vertex.glsl>
+#endif
 #endif
 
 // Places the quad's corner, sets its varyings, and returns the layer-space
@@ -115,6 +118,9 @@ vec2 CanvasQuadVertex() {
   v_corner = corner;
   v_uv_span = i_uv;
   v_layer_position = p;
+#ifdef CANVAS_MATERIAL_ITEM
+  CanvasItemVertex();
+#endif
 #endif
   return p;
 }

@@ -55,6 +55,30 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_canvas_glyph_material_velocity.vert"
   },
+  "CanvasQuadMaterialItemVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_quad_material_item.vert"
+  },
+  "CanvasQuadMaterialItemVelocityVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_quad_material_item_velocity.vert"
+  },
+  "CanvasShapeMaterialItemVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_shape_material_item.vert"
+  },
+  "CanvasShapeMaterialItemVelocityVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_shape_material_item_velocity.vert"
+  },
+  "CanvasGlyphMaterialItemVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_glyph_material_item.vert"
+  },
+  "CanvasGlyphMaterialItemVelocityVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_canvas_glyph_material_item_velocity.vert"
+  },
   "CanvasQuadVelocityFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_canvas_quad_velocity.frag"

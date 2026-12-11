@@ -3992,6 +3992,140 @@ void main() {
     awaitedScene.dispose();
   });
 
+  // A 2D material's per-item values reach every kind of draw. The banded
+  // material reads its band count and color from the item as well as from
+  // its parameters, so set either way it must draw the same picture, and
+  // with neither set it draws as no material does. Sprites that differ only
+  // in their values each get their own. Runs alone with
+  // SMOKE_ONLY=canvas_item_values.
+  testWidgets('a 2D material reads its per-item values in every kind of '
+      'draw', (tester) async {
+    if (_onlyScenes.isNotEmpty && !_onlyScenes.contains('canvas_item_values')) {
+      return;
+    }
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    ({int differing, int max}) compare(ByteData a, ByteData b) {
+      var differing = 0;
+      var max = 0;
+      for (var i = 0; i < a.lengthInBytes; i += 4) {
+        var worst = 0;
+        for (var c = 0; c < 4; c++) {
+          final d = (a.getUint8(i + c) - b.getUint8(i + c)).abs();
+          if (d > worst) worst = d;
+        }
+        if (worst > max) max = worst;
+        if (worst > 2) differing++;
+      }
+      return (differing: differing, max: max);
+    }
+
+    const asset = 'assets/canvas_items.fmat';
+    final color = vm.Vector4(1.0, 0.85, 0.2, 1.0);
+    for (final content in CanvasProbeContent.values) {
+      for (final world in [false, true]) {
+        final where = '${content.name} ${world ? 'world' : 'overlay'}';
+        // The bands from the material's parameters.
+        final byParameter = await buildCanvasMaterialProbe(
+          world: world,
+          content: content,
+          materialAsset: asset,
+        );
+        final plain = (await _captureView(
+          tester,
+          byParameter.scene,
+          camera: byParameter.camera,
+        )).$1;
+        byParameter.material.parameters
+          ..setFloat('bands', 4.0)
+          ..setVec4('band_color', color);
+        byParameter.setMaterial(byParameter.material);
+        final expected = (await _captureView(
+          tester,
+          byParameter.scene,
+          camera: byParameter.camera,
+        )).$1;
+
+        // The same bands from the item's values.
+        final byItem = await buildCanvasMaterialProbe(
+          world: world,
+          content: content,
+          materialAsset: asset,
+        );
+        byItem.setMaterial(byItem.material);
+        final unset = (await _captureView(
+          tester,
+          byItem.scene,
+          camera: byItem.camera,
+        )).$1;
+        byItem
+          ..setInstanceAttribute('item_bands', 4.0)
+          ..setInstanceAttribute('item_color', color);
+        final drawn = (await _captureView(
+          tester,
+          byItem.scene,
+          camera: byItem.camera,
+        )).$1;
+
+        final zeros = compare(plain, unset);
+        final same = compare(expected, drawn);
+        final banded = compare(plain, drawn);
+        // ignore: avoid_print
+        print(
+          'SMOKE canvas_item_values $where: '
+          'unset differing=${zeros.differing} max=${zeros.max}, '
+          'against parameters differing=${same.differing} max=${same.max}, '
+          'banded differing=${banded.differing}',
+        );
+        expect(
+          zeros.max,
+          lessThanOrEqualTo(2),
+          reason: 'values never set did not read as zero ($where)',
+        );
+        expect(
+          same.differing,
+          lessThanOrEqualTo(kSmokeSize * kSmokeSize ~/ 4000),
+          reason:
+              'the item\'s values drew unlike the same values as '
+              'parameters ($where)',
+        );
+        expect(
+          banded.differing,
+          greaterThan(kSmokeSize * kSmokeSize ~/ 400),
+          reason: 'the item\'s values did not reach the shader ($where)',
+        );
+        byParameter.scene.dispose();
+        byItem.scene.dispose();
+      }
+    }
+
+    // Three sprites in one draw, each with its own band count, against
+    // three materials with the count as a parameter.
+    final batched = await buildCanvasItemBatchProbe(byItem: true);
+    final separate = await buildCanvasItemBatchProbe(byItem: false);
+    final each = compare(
+      (await _captureView(tester, separate)).$1,
+      (await _captureView(tester, batched)).$1,
+    );
+    // ignore: avoid_print
+    print(
+      'SMOKE canvas_item_values batch: '
+      'differing=${each.differing} max=${each.max}',
+    );
+    expect(
+      each.differing,
+      lessThanOrEqualTo(kSmokeSize * kSmokeSize ~/ 4000),
+      reason: 'sprites sharing a draw did not each get their own values',
+    );
+    batched.dispose();
+    separate.dispose();
+  });
+
   // A 2D material whose Canvas() leaves the color alone must draw its sprite
   // exactly as the plain quad shader does, which checks everything the
   // material path does around the author's code: the wider vertex stage, the
@@ -4031,8 +4165,16 @@ void main() {
       final bandedCounts = <String, int>{};
       for (final content in CanvasProbeContent.values) {
         for (final world in [false, true]) {
-          final (:scene, :camera, :setMaterial, :material) =
-              await buildCanvasMaterialProbe(world: world, content: content);
+          final (
+            :scene,
+            :camera,
+            :setMaterial,
+            setInstanceAttribute: _,
+            :material,
+          ) = await buildCanvasMaterialProbe(
+            world: world,
+            content: content,
+          );
           Future<ByteData> capture() async =>
               (await _captureView(tester, scene, camera: camera)).$1;
 
@@ -4075,8 +4217,16 @@ void main() {
       final spritesOnly = await loadSpritesOnlyCanvasMaterial();
       for (final content in CanvasProbeContent.values) {
         for (final world in [false, true]) {
-          final (:scene, :camera, :setMaterial, material: _) =
-              await buildCanvasMaterialProbe(world: world, content: content);
+          final (
+            :scene,
+            :camera,
+            :setMaterial,
+            setInstanceAttribute: _,
+            material: _,
+          ) = await buildCanvasMaterialProbe(
+            world: world,
+            content: content,
+          );
           final plain = (await _captureView(tester, scene, camera: camera)).$1;
           setMaterial(spritesOnly);
           final drawn = (await _captureView(tester, scene, camera: camera)).$1;

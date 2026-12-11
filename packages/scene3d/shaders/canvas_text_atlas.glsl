@@ -29,6 +29,9 @@ in vec4 v_uv_rect;
 in vec2 v_corner;
 in vec4 v_uv_span;
 in vec2 v_layer_position;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item.glsl>
+#endif
 #endif
 
 // How much of the pixel the glyph covers, corrected for its color.

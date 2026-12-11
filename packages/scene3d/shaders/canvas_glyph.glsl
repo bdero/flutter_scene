@@ -41,6 +41,9 @@ in float v_view_depth;
 // keep their locations: xy 0 to 1 across the glyph's quad, zw the point in
 // layer units.
 in vec4 v_material;
+#ifdef CANVAS_MATERIAL_ITEM
+#include <canvas_item.glsl>
+#endif
 #endif
 
 // How much of the pixel the glyph covers, corrected for its color. Call

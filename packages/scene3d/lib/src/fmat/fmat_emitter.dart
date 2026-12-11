@@ -1619,6 +1619,10 @@ String emitCanvasGlsl(
     ..writeln()
     ..writeln('#define CANVAS_MATERIAL')
     ..writeln('#define CANVAS_MATERIAL_${kind._define}');
+  // The fragment declares the item varyings only when the material reads
+  // per-item values, which then draws through the item vertex stages.
+  final items = material.instanceAttributes;
+  if (items.isNotEmpty) sb.writeln('#define CANVAS_MATERIAL_ITEM');
   // The cut out outputs read the cutoff, and the world outputs the layer's
   // normal and roughness beside it, from the block this declares.
   if (quad &&
@@ -1646,6 +1650,16 @@ String emitCanvasGlsl(
       ..writeln();
   }
   _writeFeatureSymbols(sb, material, fixedFeatures);
+  // Each per-item value, read from its place in the item's two vec4s.
+  for (final item in items) {
+    final at = item.byteOffset ~/ 4;
+    final swizzle = 'xyzw'.substring(at % 4, at % 4 + item.components);
+    sb.writeln(
+      '${item.type.glslType} ${item.accessorName}() { '
+      'return v_item${at ~/ 4}.$swizzle; }',
+    );
+  }
+  if (items.isNotEmpty) sb.writeln();
   // Bound to zero. Every declared resource is folded into a term multiplied
   // by it, so none can be optimized out from under the runtime's binding.
   sb
@@ -1689,6 +1703,9 @@ String emitCanvasGlsl(
     'CanvasMaterialKeepAlive()',
     if (uniforms.isNotEmpty) _paramsKeepAliveScalar(uniforms.first),
     for (final p in samplers) _samplerKeepAliveFetch(p),
+    // Both item varyings, so the vertex inputs behind them stay live
+    // whichever the author reads.
+    if (items.isNotEmpty) ...['v_item0.x', 'v_item1.x'],
   ].join(' + ');
   sb
     ..writeln('// The draw\'s color after Canvas(), premultiplied by alpha.')

@@ -1,0 +1,26 @@
+// Corpus entry for a canvas material's per-item values: a float, a vec2 and
+// a vec4 read in Canvas(), built for every kind of draw and the world
+// passes. A shape drawn for motion vectors then carries 16 varyings, all
+// that some backends allow.
+material {
+  name: "CorpusCanvasItems",
+  draws: [shapes, text, color_glyphs],
+  world_passes: true,
+  parameters: [
+    { name: "strength", type: float, default: 1.0 },
+  ],
+  instance_attributes: [
+    { type: float, name: amount },
+    { type: vec2, name: offset },
+    { type: vec4, name: flash },
+  ],
+}
+
+canvas {
+  void Canvas(inout CanvasInputs canvas) {
+    vec4 flash = GetInstanceFlash() * canvas.color.a;
+    float amount = GetInstanceAmount() * material_params.strength;
+    canvas.color = mix(canvas.color, flash, amount);
+    canvas.color *= step(GetInstanceOffset().x, canvas.uv.x + 1.0);
+  }
+}

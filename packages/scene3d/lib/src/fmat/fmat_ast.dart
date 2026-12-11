@@ -301,6 +301,15 @@ class FmatAttribute {
 /// attributes append after it, so this is the first custom attribute's offset.
 const int kInstanceRecordBaseBytes = 80;
 
+/// The floats of per-item values a canvas material's draws carry, two vec4s
+/// in an instance stream of their own.
+///
+/// Each crosses to the fragment stage as a varying, and a shape drawn for
+/// motion vectors already uses 14 of the 16 some backends allow.
+// TODO(canvas-material-item-budget): more per item needs another route to
+// the fragment stage, a data texture row an item say.
+const int kCanvasItemFloats = 8;
+
 /// A custom per-instance attribute the instance-rate vertex buffer supplies,
 /// declared in the material's `instance_attributes` list.
 ///
