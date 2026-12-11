@@ -258,7 +258,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
     required this.lightmapped,
     required this.parallax,
     required String family,
-  }) {
+  }) : super.loaded() {
     fragmentVariantFamilyName = family;
   }
 

@@ -83,6 +83,58 @@ class MaterialParameters {
     this._samplers,
   );
 
+  /// Parameters of a material whose `.fmat` has not loaded, with no layout
+  /// yet. A value set in the meantime is kept and applied, in the order the
+  /// names were first set, when [updateFromMetadata] brings the layout. A
+  /// value read in the meantime throws a [StateError].
+  @internal
+  MaterialParameters.pending()
+    : _blockName = 'MaterialParams',
+      _block = ByteData(0),
+      _layout = {},
+      _samplers = {},
+      _pendingSets = {};
+
+  // The sets made before the layout arrived, by parameter name. Null once it
+  // has.
+  Map<String, void Function()>? _pendingSets;
+
+  /// Whether the material's `.fmat` has not loaded, so there is no layout to
+  /// read from yet.
+  bool get isPending => _pendingSets != null;
+
+  // Keeps [apply] for when the layout arrives. False when it already has, and
+  // the caller sets the value now.
+  bool _defer(String name, void Function() apply) {
+    final pending = _pendingSets;
+    if (pending == null) return false;
+    pending[name] = apply;
+    return true;
+  }
+
+  void _applyPendingSets() {
+    final pending = _pendingSets;
+    if (pending == null) return;
+    _pendingSets = null;
+    for (final apply in pending.values) {
+      try {
+        apply();
+      } catch (error, stack) {
+        // The set happened long ago, so there is no caller to throw to.
+        reportEngineError(
+          error,
+          stack,
+          context: 'while applying a parameter set before its material loaded',
+        );
+      }
+    }
+  }
+
+  static StateError _notLoaded() => StateError(
+    'The material has not loaded, so its parameters cannot be read yet. '
+    'Await FmatMaterial.whenLoaded first.',
+  );
+
   static final gpu.SamplerOptions _defaultSampler = gpu.SamplerOptions();
 
   /// Builds parameters from a shader's reflection plus a `.fmat` sidecar entry.
@@ -302,6 +354,7 @@ class MaterialParameters {
       newDefaults,
       _samplerSlotsFromMetadata(metadata),
     );
+    _applyPendingSets();
   }
 
   /// Test hook mirroring [updateFromMetadata] but with an explicit reflected
@@ -329,6 +382,7 @@ class MaterialParameters {
       for (final e in samplers.entries)
         e.key: _SamplerSlot(e.value, samplerTypes[e.key] ?? FmatType.sampler2d),
     });
+    _applyPendingSets();
   }
 
   /// The sampler slots a sidecar entry declares, unbound. A sidecar written
@@ -435,6 +489,7 @@ class MaterialParameters {
   }
 
   void setFloat(String name, double value) {
+    if (_defer(name, () => setFloat(name, value))) return;
     _overridden.add(name);
     _assigned[name] = value;
     _block.setFloat32(
@@ -446,6 +501,7 @@ class MaterialParameters {
   }
 
   void setInt(String name, int value) {
+    if (_defer(name, () => setInt(name, value))) return;
     _overridden.add(name);
     _assigned[name] = value;
     _block.setInt32(_slot(name, FmatType.int_).offsetBytes, value, Endian.host);
@@ -453,24 +509,44 @@ class MaterialParameters {
   }
 
   void setVec2(String name, Vector2 value) {
+    if (isPending) {
+      final copy = value.clone();
+      _defer(name, () => setVec2(name, copy));
+      return;
+    }
     _overridden.add(name);
     _assigned[name] = value.clone();
     _writeFloats(_slot(name, FmatType.vec2).offsetBytes, value.storage);
   }
 
   void setVec3(String name, Vector3 value) {
+    if (isPending) {
+      final copy = value.clone();
+      _defer(name, () => setVec3(name, copy));
+      return;
+    }
     _overridden.add(name);
     _assigned[name] = value.clone();
     _writeFloats(_slot(name, FmatType.vec3).offsetBytes, value.storage);
   }
 
   void setVec4(String name, Vector4 value) {
+    if (isPending) {
+      final copy = value.clone();
+      _defer(name, () => setVec4(name, copy));
+      return;
+    }
     _overridden.add(name);
     _assigned[name] = value.clone();
     _writeFloats(_slot(name, FmatType.vec4).offsetBytes, value.storage);
   }
 
   void setMat4(String name, Matrix4 value) {
+    if (isPending) {
+      final copy = value.clone();
+      _defer(name, () => setMat4(name, copy));
+      return;
+    }
     _overridden.add(name);
     _assigned[name] = value.clone();
     _writeFloats(_slot(name, FmatType.mat4).offsetBytes, value.storage);
@@ -481,6 +557,7 @@ class MaterialParameters {
   /// (sRGB-decoded, matching the shader's `SRGBToLinear`); alpha is written
   /// as-is.
   void setColor(String name, Rgba color) {
+    if (_defer(name, () => setColor(name, color))) return;
     _overridden.add(name);
     _assigned[name] = color;
     final slot = _slot(name, FmatType.vec4);
@@ -496,6 +573,9 @@ class MaterialParameters {
     gpu.Texture texture, {
     gpu.SamplerOptions? sampler,
   }) {
+    if (_defer(name, () => setTexture(name, texture, sampler: sampler))) {
+      return;
+    }
     final slot = _samplers[name];
     if (slot == null) {
       throw ArgumentError('Unknown sampler parameter "$name".');
@@ -518,6 +598,9 @@ class MaterialParameters {
     TextureSource source, {
     gpu.SamplerOptions? sampler,
   }) {
+    if (_defer(name, () => setTextureSource(name, source, sampler: sampler))) {
+      return;
+    }
     final slot = _samplers[name];
     if (slot == null) {
       throw ArgumentError('Unknown sampler parameter "$name".');
@@ -537,6 +620,10 @@ class MaterialParameters {
   /// Restores a sampler to its declared placeholder.
   @internal
   void clearTexture(String name) {
+    if (isPending) {
+      _pendingSets!.remove(name);
+      return;
+    }
     final slot = _samplers[name];
     if (slot == null) {
       throw ArgumentError('Unknown sampler parameter "$name".');
@@ -607,6 +694,7 @@ class MaterialParameters {
   /// that placeholder is never surfaced here. Throws on an unknown sampler
   /// name.
   gpu.Texture? getTexture(String name) {
+    if (isPending) throw _notLoaded();
     final slot = _samplers[name];
     if (slot == null) {
       throw ArgumentError('Unknown sampler parameter "$name".');
@@ -650,6 +738,7 @@ class MaterialParameters {
   /// Dynamic, type-checked assignment. Dispatches on the parameter's declared
   /// type and throws if [value]'s runtime type does not match.
   void operator []=(String name, Object value) {
+    if (_defer(name, () => this[name] = value)) return;
     final slot = _layout[name];
     if (slot != null) {
       _setDynamic(name, slot.type, value);
@@ -747,6 +836,7 @@ class MaterialParameters {
   }
 
   _ParamSlot _slot(String name, FmatType? expected) {
+    if (isPending) throw _notLoaded();
     final slot = _layout[name];
     if (slot == null) {
       throw ArgumentError('Unknown material parameter "$name".');

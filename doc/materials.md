@@ -164,8 +164,11 @@ final rimGlow = FmatMaterial.define(
   features: const {GlowFeature.rim},
 );
 
-final material = await FmatMaterial.load(rimGlow);
+final material = FmatMaterial(rimGlow)
+  ..parameters.setColor('tint', const Rgba(1, 0.5, 0.2, 1));
 ```
+
+- `FmatMaterial(definition)` is usable at once and loads its `.fmat` in the background. A scene holds its previous frame while one of its materials is loading, values set in the meantime apply when it lands, and reading a value before then throws. `await material.whenLoaded` waits for it, and `await FmatMaterial.load(definition)` gives a material that is already loaded.
 
 - Keep each definition in a top-level or static `final`, with its features written as a `const` set. That is what lets the build see which selections an app uses.
 - A material loaded with `loadFmatMaterial` has no feature on. Assigning `material.definition` switches to another selection.

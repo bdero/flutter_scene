@@ -124,7 +124,8 @@ void main() {
       'do', (tester) async {
     await Scene.preload();
     final scene = _scene(
-      await FmatMaterial.load(_striped),
+      // Loads in the background, and joins its variants when it lands.
+      FmatMaterial(_striped),
       await loadFmatMaterial('assets/feature_glow.fmat'),
     );
     final camera = PerspectiveCamera(

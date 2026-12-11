@@ -175,7 +175,7 @@ Keep each definition in a top-level or static `final` and write its features as 
 - Materials from `loadScene`, a `.glb` or a `.fscene` get a definition from what the file uses. To set a feature the file did not use, assign `material.definition` first.
 - `material.definition = other` moves a material to another definition. It throws if a property that is set needs a feature the new one lacks.
 
-`PreprocessedMaterial` is now `FmatMaterial`. The old name still works and is deprecated.
+`PreprocessedMaterial` is now `FmatMaterial`. The old name still works and is deprecated. Its unnamed constructor now takes a definition and loads in the background, so code that built one from a loaded shader and sidecar calls `FmatMaterial.loaded(fragmentShader: ..., metadata: ...)`, and a subclass forwards to `super.loaded()`.
 
 ## Companion packages
 
