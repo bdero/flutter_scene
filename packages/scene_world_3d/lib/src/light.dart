@@ -1686,6 +1686,8 @@ class Lighting {
     if (environmentMapB != null && environmentBlend > 0.0)
       LightingFeature.environmentBlending,
     if (ssaoMap != null || ssaoIndirectLight) LightingFeature.ambientOcclusion,
+    if (specularOcclusionMode > 0 || ssaoBentNormals || ssaoIndirectLight)
+      LightingFeature.advancedAmbientOcclusion,
     if (environmentMap.parallaxBoxCenter != null &&
         environmentMap.parallaxBoxHalfExtents != null)
       LightingFeature.parallaxReflection,
