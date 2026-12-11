@@ -60,7 +60,10 @@ void main() {
     final mesh = node.getComponent<MeshComponent>();
     expect(mesh, isNotNull);
     final material = mesh!.mesh.primitives.single.material as UnlitMaterial;
-    expect(identical(material.baseColorTexture, texture), isTrue);
+    expect(
+      identical(material.baseColorTexture?.sampledTexture, texture),
+      isTrue,
+    );
     expect(material.isOpaque(), isFalse);
 
     // The quad is raycastable with the expected world size (2 tall, 4 wide

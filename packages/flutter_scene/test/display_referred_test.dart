@@ -48,6 +48,8 @@ void main() {
   testWidgets('the scene scan finds a visible display-referred surface', (
     tester,
   ) async {
+    // The scan runs inside a render, which waits for the static resources.
+    await tester.runAsync(Scene.initializeStaticResources);
     final material = UnlitMaterial()..alphaMode = AlphaMode.opaque;
     final scene = Scene();
     scene.add(Node(mesh: Mesh(CuboidGeometry(vm.Vector3(1, 1, 1)), material)));

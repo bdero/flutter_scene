@@ -36,12 +36,12 @@ void main() {
   test('scene defaults', () {
     final scene = Scene();
     expect(scene.renderScale, 1.0);
-    expect(scene.filterQuality, ui.FilterQuality.medium);
+    expect(scene.filterQuality, SamplingQuality.medium);
     expect(() => scene.renderScale = 0.0, throwsAssertionError);
   });
 
   testWidgets('renderScale drives the swapchain resolution', (tester) async {
-    await Scene.initializeStaticResources();
+    await tester.runAsync(Scene.initializeStaticResources);
 
     final scene = Scene();
     scene.renderScale = 0.5;
@@ -65,7 +65,7 @@ void main() {
   testWidgets('per-view renderScale overrides the scene default', (
     tester,
   ) async {
-    await Scene.initializeStaticResources();
+    await tester.runAsync(Scene.initializeStaticResources);
 
     final scene = Scene();
     scene.renderScale = 0.5;

@@ -34,6 +34,10 @@ class _FakePass extends RenderGraphPass {
 }
 
 void main() {
+  // Checked here, outside any test's fake clock, so the static load it starts
+  // can be awaited from runAsync.
+  final hasGpu = gpuAvailable();
+
   test('draws record the encoder context and pending uniforms', () {
     final graph = RenderGraph()
       ..addPass(
@@ -177,8 +181,8 @@ void main() {
   });
 
   testWidgets('captures a rendered scene\'s draws', (tester) async {
-    if (!gpuAvailable()) return;
-    await Scene.initializeStaticResources();
+    if (!hasGpu) return;
+    await tester.runAsync(Scene.initializeStaticResources);
     Scene.debugAllowRenderGraphCapture = true;
     final scene = Scene();
     scene.add(
@@ -226,7 +230,7 @@ void main() {
     final decoded = draw.uniformBlocks
         .firstWhere((b) => b.nameFor(draw) == 'FrameInfo')
         .decode(draw)!;
-    expect(decoded.map((v) => v.name), contains('mvp'));
+    expect(decoded.map((v) => v.name), contains('camera_transform'));
     expect(jsonEncode(draw.toJson()), contains('UnlitFragment'));
 
     // The frame's stats saw the same draws.
@@ -235,8 +239,8 @@ void main() {
     expect(frame.views.single.passes.map((p) => p.name), contains('ScenePass'));
 
     // Serializing with images reads thumbnails back as PNG, and the loaded
-    // capture keeps the resolved names.
-    final json = await result.toJson();
+    // capture keeps the resolved names. The readback finishes in real time.
+    final json = (await tester.runAsync(result.toJson))!;
     final loaded = RenderGraphCaptureResult.fromJson(json);
     expect(loaded.resources.any((r) => r.thumbnailPng != null), isTrue);
     final loadedDraw = loaded.passes
@@ -249,6 +253,9 @@ void main() {
       (b) => b.resolvedName == 'FrameInfo',
     );
     expect(loadedBlock.nameFor(loadedDraw), 'FrameInfo');
-    expect(loadedBlock.resolvedValues!.map((v) => v.name), contains('mvp'));
+    expect(
+      loadedBlock.resolvedValues!.map((v) => v.name),
+      contains('camera_transform'),
+    );
   });
 }

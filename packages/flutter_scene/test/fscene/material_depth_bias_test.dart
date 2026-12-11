@@ -10,6 +10,8 @@ import 'package:vector_math/vector_math.dart';
 import '../support/gpu_available.dart';
 
 void main() {
+  // Loading the engine's assets needs a binding.
+  TestWidgetsFlutterBinding.ensureInitialized();
   if (!gpuAvailable()) {
     test(
       'material depth bias round trip',
@@ -33,9 +35,12 @@ void main() {
     expect(realized.depthBias, 0.00001);
 
     final material = PhysicallyBasedMaterial()..depthBias = 0.00002;
+    // serializeScene writes the root's children, not the root itself.
     final root = Node()
-      ..addComponent(
-        MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+      ..add(
+        Node()..addComponent(
+          MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+        ),
       );
     final serialized = serializeScene(root);
     final restored = serialized.resources.values

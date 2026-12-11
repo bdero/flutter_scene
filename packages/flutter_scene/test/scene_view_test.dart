@@ -37,6 +37,10 @@ Widget _sized(Widget child) => Directionality(
 );
 
 void main() {
+  // Checked here, outside any test's fake clock, so the static load it starts
+  // finishes in real time and later tests can await it from runAsync.
+  final hasGpu = gpuAvailable();
+
   testWidgets('allows at most one of camera, cameraBuilder, or viewsBuilder', (
     tester,
   ) async {
@@ -501,7 +505,7 @@ void main() {
     tester,
   ) async {
     // Static resources never finish loading under a web `flutter test`.
-    if (!gpuAvailable()) {
+    if (!hasGpu) {
       markTestSkipped('No GPU rendering');
       return;
     }
@@ -531,8 +535,13 @@ void main() {
     retry!();
     await tester.pump();
     expect(find.text('loading'), findsOneWidget);
-    await tester.runAsync(Scene.initializeStaticResources);
-    for (var i = 0; i < 10 && !_revealed(tester); i++) {
+    // The retry started the load inside the test's fake clock, so awaiting it
+    // from runAsync would wait on microtasks only a pump drains. Let its I/O
+    // finish in real time and pump between.
+    for (var i = 0; i < 40 && !_revealed(tester); i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
       await tester.pump(const Duration(milliseconds: 16));
     }
     expect(Scene.isReadyToRender, isTrue);
@@ -544,7 +553,7 @@ void main() {
     tester,
   ) async {
     // Static resources never finish loading under a web `flutter test`.
-    if (!gpuAvailable()) {
+    if (!hasGpu) {
       markTestSkipped('No GPU rendering');
       return;
     }
