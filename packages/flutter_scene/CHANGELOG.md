@@ -4,6 +4,7 @@
 * Screen-space occlusion reconstructs depth normals using the projected texel size, keeping nearby surfaces apart at silhouettes and the image border.
 * Screen-space occlusion keeps reconstructed normals on one side of shallow depth steps, and no longer flips them under an orthographic camera, which darkened some faces.
 * A single cached directional shadow tile can now serve as the whole shadow atlas without a per-frame copy. `DirectionalLight.staticShadowSlack` adjusts how far the camera can move before static shadows redraw, trading resolution for coverage.
+* A single cached directional shadow cascade with no dynamic casters is sampled directly, skipping the per-frame atlas copy.
 * `OffAxisProjection.fromIntrinsics` builds a lens from a camera's pixel intrinsics, and `OffAxisProjection.fit` (`ProjectionFit`) covers or contains a view of another shape instead of stretching.
 * `smoothingWeight(deltaSeconds, rate:)` gives the frame-rate independent `lerp`/`slerp` weight for easing toward a target.
 * BREAKING: World space is right-handed (`+X` right, `+Y` up, `+Z` toward the viewer, `-Z` forward), matching glTF and `vector_math`. A camera on `+Z` looking at the origin now puts world `+X` on the right of the screen, and `Camera.right` and `Camera.horizontalRight` follow `forward.cross(up)`.

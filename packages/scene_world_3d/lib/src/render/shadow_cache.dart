@@ -89,14 +89,21 @@ class ShadowCachePlan {
 /// Static casters ([RenderItem.shadowStatic]) render into persistent per
 /// cascade tiles that are reused while they still cover the view; the shadow
 /// pass composites them into each frame's atlas and draws only the dynamic
-/// casters on top. Tiles are fit with `DirectionalLight.staticShadowSlack`
-/// extra radius so the camera can move and turn inside the slack before a
-/// cascade must re-render. Stale tiles (a static caster appeared or vanished,
-/// or the light turned by up to [maxDirectionLagDegrees]) refresh at most
+/// casters on top. Tiles are fit with [slackFactor] extra radius so the
+/// camera can move and turn inside the slack before a cascade must
+/// re-render. Stale tiles (a static caster appeared or vanished, or the light
+/// turned by up to [maxDirectionLagDegrees]) refresh at most
 /// [maxAmortizedRefreshes] per frame, nearest cascade first, so streaming
 /// worlds and a stepped sun never pay for every cascade at once. A stale tile
 /// keeps sampling through the matrix it was rendered with until it refreshes.
 class DirectionalShadowCache {
+  /// How much larger than the ideal bounding sphere each tile is rendered.
+  /// Costs ~13% effective resolution; buys re-render-free camera movement
+  /// within the slack.
+  // TODO(directional-shadow-cache-scrolling): scroll cached cascades with the
+  // camera, rendering only the exposed edge, instead of a fixed slack.
+  static const double slackFactor = 1.15;
+
   /// Upper bound on stale-but-usable tile refreshes per frame.
   static const int maxAmortizedRefreshes = 1;
 
@@ -110,7 +117,6 @@ class DirectionalShadowCache {
 
   final List<ShadowCascadeCacheEntry> _entries = [];
   int _resolution = 0;
-  double _slack = 0.0;
   ShadowCasterFaces _casterFaces = ShadowCasterFaces.front;
   int _casterChannelMask = 0xFF;
   int _renderedShadowRevision = -1;
@@ -157,12 +163,7 @@ class DirectionalShadowCache {
     final onDemand = light.shadowRefreshMode == ShadowRefreshMode.onDemand;
     final revisionChanged =
         onDemand && light.shadowRevision != _renderedShadowRevision;
-    // A larger slack cannot extend the coverage of an existing tile.
-    final slack = light.staticShadowSlack.isFinite
-        ? math.max(1.05, light.staticShadowSlack)
-        : 1.15;
     final paramsChanged =
-        slack != _slack ||
         resolution != _resolution ||
         light.shadowCasterFaces != _casterFaces ||
         light.shadowCasterChannelMask != _casterChannelMask ||
@@ -194,7 +195,6 @@ class DirectionalShadowCache {
         _entries.add(ShadowCascadeCacheEntry());
       }
       _resolution = resolution;
-      _slack = slack;
       _casterFaces = light.shadowCasterFaces;
       _casterChannelMask = light.shadowCasterChannelMask;
       _refreshMode = light.shadowRefreshMode;
@@ -220,7 +220,8 @@ class DirectionalShadowCache {
           : (entry.hasContent &&
                 directionCos >= _minDirectionLagCos &&
                 (ideal.radius - entry.radius).abs() <= entry.radius * 1e-3 &&
-                (center - entry.center).length <= entry.radius * (slack - 1.0));
+                (center - entry.center).length <=
+                    entry.radius * (slackFactor - 1.0));
       final stale =
           !onDemand &&
           (entry.renderedSignature != staticSignature ||
@@ -240,9 +241,13 @@ class DirectionalShadowCache {
       if (refresh) {
         entry.center.setFrom(center);
         entry.radius = ideal.radius;
-        entry.boxSize = ideal.radius * slack * 2.0;
+        entry.boxSize = ideal.radius * slackFactor * 2.0;
         entry.matrix.setFrom(
-          light.cascadeLightSpaceMatrix(dir, center, ideal.radius * slack),
+          light.cascadeLightSpaceMatrix(
+            dir,
+            center,
+            ideal.radius * slackFactor,
+          ),
         );
         entry.renderedSignature = staticSignature;
         entry.direction.setFrom(dir);

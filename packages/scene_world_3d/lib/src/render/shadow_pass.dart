@@ -117,9 +117,8 @@ const String kShadowUniformBlackboardKey = 'shadow_uniform';
 /// each frame's cascade tile is composed by replaying the cached tile (color
 /// and fragment depth) and drawing just the dynamic casters on top. Without a
 /// plan every caster renders every frame. A single cached tile with no other
-/// casters or post-processing serves as the atlas directly.
-/// A [spotCachePlan] and a [pointCachePlan] cache spot tiles and point
-/// light faces respectively.
+/// casters or post-processing serves as the atlas directly. A [spotCachePlan]
+/// and a [pointCachePlan] do the same for spot tiles and point light faces.
 class ShadowPass extends RenderGraphPass {
   ShadowPass({
     required RenderScene renderScene,
@@ -592,9 +591,10 @@ class ShadowPass extends RenderGraphPass {
       );
       context.blackboard.set(kSpotShadowInfoBlackboardKey, spotInfo);
     }
-    // A pooled texture stays intact for the rest of the frame: its pool is
-    // this view's, which renders nothing else until its next frame, and the
-    // GPU runs the frame's command buffers in submission order.
+    // A pooled atlas is this view's for the rest of the frame, since its pool
+    // renders nothing else until the view's next frame. A cached tile
+    // published directly is rewritten only by a later plan of the same cache.
+    // Either way the GPU runs the frame's command buffers in submission order.
     // An atlas missing deferred draws is not shared, so every later view
     // renders its own and counts its own deferred draws.
     if (shared != null && deferredPipelineBuilds == deferredBefore) {

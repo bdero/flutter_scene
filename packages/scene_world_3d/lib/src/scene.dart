@@ -5028,6 +5028,10 @@ base class Scene implements SceneGraph {
           (onDemandShadows ||
               (hasStaticShadowCasters && light.cacheStaticShadows));
       if (useShadowCache) {
+        // TODO(directional-shadow-cache-per-view): key the directional cache
+        // per view or group and keep captures out of it, as the spot and point
+        // caches do; interleaved views re-plan the shared tile and its aliased
+        // matrices.
         shadowCachePlan = (_directionalShadowCache ??= DirectionalShadowCache())
             .plan(
               light: light,
