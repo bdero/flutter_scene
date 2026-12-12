@@ -291,6 +291,7 @@ final class _FakeGpuBackend extends gpu.GpuBackend {
   final _FakeGpuHost fakeHost = _FakeGpuHost();
 
   int uploadHostImageCalls = 0;
+  int textureFromImageCalls = 0;
   bool? lastUploadGenerateMipmaps;
   int? lastUploadMipLevelCount;
 
@@ -303,6 +304,7 @@ final class _FakeGpuBackend extends gpu.GpuBackend {
 
   @override
   gpu.Texture textureFromImage(gpu.GpuContext gpuContext, gpu.HostImage image) {
+    textureFromImageCalls++;
     final wrapped = fakeHost.imageToTexture(image);
     if (wrapped == null) {
       throw Exception('Cannot wrap image');
@@ -949,4 +951,49 @@ void main() {
       expect(backend.fakeHost.readImageCalls, 0);
     });
   });
+
+  // Impeller's GLES backend leaks every frame once an image has been wrapped,
+  // so the host turns wrapping off there (GpuCapabilities.imageToTexture).
+  // Texture2D must ask the host rather than wrap through Texture.fromImage.
+  group(
+    'Texture2D.fromImage wraps a host image only where the host allows',
+    () {
+      test(
+        'an opaque unmipped image is read back where wrapping is off',
+        () async {
+          backend.fakeHost.canWrapImage = false;
+          final img = _FakeImage(8, 8);
+
+          final texture = await Texture2D.fromImage(
+            img,
+            sampling: const TextureSampling(mipmaps: false),
+            opaque: true,
+          );
+
+          final fakeTex = texture.gpuTexture as _FakeTexture;
+          expect(fakeTex.fromZeroCopyWrap, isFalse);
+          expect(backend.textureFromImageCalls, 0);
+          expect(backend.fakeHost.readImageCalls, 1);
+        },
+      );
+
+      test(
+        'an opaque unmipped image is wrapped where wrapping is on',
+        () async {
+          final img = _FakeImage(8, 8);
+
+          final texture = await Texture2D.fromImage(
+            img,
+            sampling: const TextureSampling(mipmaps: false),
+            opaque: true,
+          );
+
+          final fakeTex = texture.gpuTexture as _FakeTexture;
+          expect(fakeTex.fromZeroCopyWrap, isTrue);
+          expect(backend.fakeHost.imageToTextureCalls, 1);
+          expect(backend.fakeHost.readImageCalls, 0);
+        },
+      );
+    },
+  );
 }
