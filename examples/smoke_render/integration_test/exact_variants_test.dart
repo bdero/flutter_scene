@@ -202,12 +202,24 @@ void main() {
     print('SMOKE exact_variants: app material variants=$ownVariants');
     expect(ownVariants, everyElement(greaterThan(0)));
 
-    final first = await capture();
+    // A slow GPU links a pipeline over several frames and the draws that
+    // need it wait, so a frame counts once two captures in a row agree.
+    Future<ByteData> settled() async {
+      var last = await capture();
+      for (var i = 0; i < 20; i++) {
+        final next = await capture();
+        if (_compare(last, next).differing == 0) return next;
+        last = next;
+      }
+      return last;
+    }
+
+    final first = await settled();
     final second = await capture();
     final fallbacks = genericVariantFallbackCount;
     final pipelines = pipelineCacheSize;
     resetExactShaderVariantsForTesting();
-    final generic = await capture();
+    final generic = await settled();
     // The generic shaders are other shaders, so drawing with them built new
     // pipelines. Without this the comparison could be a frame with itself.
     final genericPipelines = pipelineCacheSize - pipelines;
@@ -226,6 +238,8 @@ void main() {
     // Every draw found a variant built for it.
     expect(fallbacks, 0);
     expect(genericPipelines, greaterThan(0));
+    // The frame held still, so a difference below is the shaders'.
+    expect(repeat.differing, 0);
     // The same code under fewer defines, so a few pixels a level apart at
     // most, from the compiler ordering the arithmetic differently.
     expect(against.max, lessThanOrEqualTo(2));
