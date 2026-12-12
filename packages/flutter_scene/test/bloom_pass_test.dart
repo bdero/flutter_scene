@@ -102,8 +102,7 @@ void main() {
     () {
       expect(BloomSettings().fireflySuppression, isTrue);
       final source = _thresholdSource();
-      // Firefly suppression can be turned off independently. The knee still
-      // needs individual samples (e.g. one hot texel in a dark 2x2 block).
+      // The plain stage reads no firefly weight; thresholding taps each texel.
       final main = source.substring(source.indexOf('void main()'));
       final box = main.indexOf('if (threshold_info.apply_threshold < 0.5)');
       final reduction = main.indexOf('ReduceBox(');

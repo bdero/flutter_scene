@@ -65,15 +65,11 @@ vec3 Threshold(vec2 uv) {
   return color * contribution;
 }
 
-// Source texel groups per axis: a box of up to kMaxTaps texels straddles at
-// most this many aligned 2x2 groups.
-const int kMaxGroups = kMaxTaps / 2 + 1;
-
 // The intermediate target is an integer multiple of the first mip. Each
 // complete 2x2 block is one bilinear tap. For an odd scale the final row
 // and column have half the weight and sample on their last texel centers.
-// Only the plain second stage is linear: even with firefly suppression off,
-// averaging before the knee or highlight compression loses isolated glints.
+// The thresholded stage stays per texel, since averaging before the knee or
+// highlight compression loses isolated glints.
 vec3 ReduceBox(vec2 origin, vec2 size, vec2 footprint) {
   vec3 sum = vec3(0.0);
   for (int y = 0; y < kMaxTaps; y += 2) {
@@ -88,6 +84,10 @@ vec3 ReduceBox(vec2 origin, vec2 size, vec2 footprint) {
   }
   return sum / (footprint.x * footprint.y);
 }
+
+// Source texel groups per axis: a box of up to kMaxTaps texels straddles at
+// most this many aligned 2x2 groups.
+const int kMaxGroups = kMaxTaps / 2 + 1;
 
 vec3 ThresholdBox(vec2 lo, vec2 size) {
   vec2 hi = lo + threshold_info.footprint;

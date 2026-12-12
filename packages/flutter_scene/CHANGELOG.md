@@ -1,5 +1,6 @@
 ## 0.25.0
 
+* Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
 * Screen-space occlusion reconstructs depth normals using the projected texel size, keeping nearby surfaces apart at silhouettes and the image border.
 * Screen-space occlusion keeps reconstructed normals on one side of shallow depth steps, and no longer flips them under an orthographic camera, which darkened some faces.
