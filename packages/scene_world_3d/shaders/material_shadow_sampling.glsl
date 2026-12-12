@@ -86,12 +86,17 @@ vec2 PoissonShadowTap(int i) {
   return i < 16 ? kPoissonShadowTaps[i] : vec2(0.0);
 }
 
+// The stable grid's tap positions, a table for the same reason.
+const vec2 kFixedShadowTaps[17] = vec2[17](
+    vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(1.0, -1.0),
+    vec2(-0.5, -0.5), vec2(0.0, -0.5), vec2(0.5, -0.5),
+    vec2(-1.0, 0.0), vec2(-0.5, 0.0), vec2(0.0, 0.0), vec2(0.5, 0.0),
+    vec2(1.0, 0.0),
+    vec2(-0.5, 0.5), vec2(0.0, 0.5), vec2(0.5, 0.5),
+    vec2(-1.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+
 vec2 FixedShadowTap(int i) {
-  if (i < 3) return vec2(float(i) - 1.0, -1.0);
-  if (i < 6) return vec2(float(i - 3) * 0.5 - 0.5, -0.5);
-  if (i < 11) return vec2(float(i - 6) * 0.5 - 1.0, 0.0);
-  if (i < 14) return vec2(float(i - 11) * 0.5 - 0.5, 0.5);
-  return vec2(float(i - 14) - 1.0, 1.0);
+  return i < 17 ? kFixedShadowTaps[i] : vec2(0.0);
 }
 
 // Samples one cascade's tile of the shadow atlas. `proj` is the normal-biased
