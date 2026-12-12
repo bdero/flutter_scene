@@ -18,6 +18,8 @@ import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/link_variants.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/shader_variants/plan_report.dart';
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
 
 void _write(Directory root, String path, String contents) => (File.fromUri(
@@ -542,6 +544,133 @@ void main() {
       output.json['dependencies'],
       containsAll([app.uri.resolve(source).toFilePath(), bundle.toFilePath()]),
     );
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test("a variant the lint rejects is left out and the build's report says "
+      'why, on a run that reuses its outputs too', () async {
+    const source = 'shaders/early.fmat';
+    // A derivative after an early return reads as zero on Direct3D.
+    _write(app, source, '''
+material {
+  name: "EarlyReturn",
+  shading_model: lit,
+  parameters: [
+    { name: "tint", type: vec4, default: [1.0, 1.0, 1.0, 1.0] },
+  ],
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = material_params.tint;
+    if (GetUV0().x > 0.5) {
+      PrepareMaterial(material);
+      return;
+    }
+    material.roughness = clamp(length(dFdx(GetUV0())) * 100.0, 0.05, 1.0);
+    PrepareMaterial(material);
+  }
+}
+''');
+    final tree = GeneratedAssetTree.open(app.uri, 'app');
+    final index = tree.fileUri(
+      GeneratedAssetFamily.material,
+      nameId: 'materials',
+      extension: '.index.json',
+      target: 'metalDesktop',
+    );
+    final bundle = tree.fileUri(
+      GeneratedAssetFamily.material,
+      nameId: 'materials',
+      extension: '.shaderbundle',
+      target: 'metalDesktop',
+    );
+    File.fromUri(index)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode({
+          'schema': 2,
+          'package': 'app',
+          'bundleName': 'materials',
+          'defines': <String>[],
+          'materials': {
+            'EarlyReturn': {'entryName': 'EarlyReturn', 'source': source},
+          },
+        }),
+      );
+    File.fromUri(bundle).writeAsStringSync('generic');
+    tree
+      ..recordFile(
+        family: GeneratedAssetFamily.material,
+        id: 'materials',
+        uri: index,
+        stamp: 'materials one',
+        owner: 'app',
+        target: 'metalDesktop',
+      )
+      ..recordFile(
+        family: GeneratedAssetFamily.material,
+        id: 'materials#shaderbundle',
+        uri: bundle,
+        stamp: 'materials one',
+        owner: 'app',
+        target: 'metalDesktop',
+      )
+      ..save();
+
+    Map<String, Object?> report() =>
+        (jsonDecode(
+                  build
+                      .listSync(recursive: true)
+                      .whereType<File>()
+                      .singleWhere((f) => f.path.endsWith('shader_plan.json'))
+                      .readAsStringSync(),
+                )
+                as Map)
+            .cast<String, Object?>();
+
+    for (final run in ['first', 'reused']) {
+      await linkShaderVariants(
+        input: input(
+          'exact',
+          const ['ambient_occlusion'],
+          features: const [],
+          source: source,
+        ),
+        output: LinkOutputBuilder(),
+      );
+      final shipped = ShaderVariantIndex.decode(
+        fileOf(
+          variantEntries().firstWhere(
+            (e) => e.family == GeneratedAssetFamily.shaderVariants,
+          ),
+        ).readAsStringSync(),
+      )!;
+      expect(
+        [
+          for (final v in shipped.variants)
+            if (v.entry.startsWith('EarlyReturn')) v.entry,
+        ],
+        isEmpty,
+        reason: run,
+      );
+      final leftOut = shaderPlanLeftOut(report());
+      expect(leftOut, isNotEmpty, reason: run);
+      expect(
+        leftOut.keys,
+        everyElement(startsWith('EarlyReturn_')),
+        reason: run,
+      );
+      expect(
+        leftOut.values,
+        everyElement(contains(contains('screen-space derivative'))),
+        reason: run,
+      );
+      expect(
+        describeShaderPlan(report()),
+        contains('Variants left out (${leftOut.length})'),
+        reason: run,
+      );
+    }
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test(
