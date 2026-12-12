@@ -393,12 +393,7 @@ float CascadeBlendWeight(highp vec2 uv, highp float margin, highp float band) {
 // so no uniform array is indexed with a dynamic index (misread for indices past
 // the first by some GLES drivers).
 float SampleShadow(highp vec3 world_pos, vec3 n) {
-#ifdef FLUTTER_SCENE_NO_SHADOW_CASCADES
-  // The runtime fits one tile to the whole shadow distance.
-  const int count = 1;
-#else
   int count = int(frag_info.shadow_cascade_count);
-#endif
   // Select and sample with the same displaced position. Selecting with the
   // original point could choose a tile that normal bias moves outside, making
   // every PCF tap clamp to one edge texel and producing a visible band.
@@ -430,11 +425,7 @@ float SampleShadow(highp vec3 world_pos, vec3 n) {
       // the loop has a single exit.
       if (weight < 1.0) {
         highp vec4 pos = vec4(biased_world_pos, 1.0);
-#ifdef FLUTTER_SCENE_NO_SHADOW_CASCADES
-        highp mat4 light_matrix = frag_info.light_space_matrix[0];
-        highp vec4 light_clip = light_matrix * pos;
-        highp float box = frag_info.cascade_box_sizes[0];
-#elif defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)
+#if defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)
         highp mat4 light_matrix = frag_info.light_space_matrix[i];
         highp vec4 light_clip = light_matrix * pos;
         highp float box = frag_info.cascade_box_sizes[i];
@@ -519,7 +510,6 @@ vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
         found_idx = 0;
       }
     }
-#ifndef FLUTTER_SCENE_NO_SHADOW_CASCADES
     if (!found && count > 1) {
       highp vec4 lc = frag_info.light_space_matrix[1] * pos;
       highp vec3 proj = lc.xyz / lc.w;
@@ -556,7 +546,6 @@ vec3 SampleDirectionalShadowTransmission(highp vec3 world_pos, vec3 n) {
         found_idx = 3;
       }
     }
-#endif
     if (found) {
       highp float fc = float(found_idx + count);
       highp vec2 origin =

@@ -77,7 +77,6 @@
 * The `flutter_scene-audio` agent skill covers game audio, from low-latency playback to buses, effects, and timing.
 * God rays no longer misread the sun's shadow past a cascade's depth range or bleed across shadow atlas tiles.
 * God rays move the cascade transforms out of the raymarch loop, about 9% faster at the default step count.
-* Set `advanced_ambient_occlusion: false` under `lighting_features` to omit bent normals, dedicated specular occlusion and screen-space indirect light while keeping diffuse AO, multi-bounce tint and contact shadows.
 * Ambient occlusion on a very small view no longer reads and writes the same depth mip in one pass.
 * Ambient occlusion's depth mip chain is single channel, using a quarter of the memory and bandwidth.
 * Half-resolution passes size their targets the same way on odd viewports, so they share pooled textures.
@@ -179,6 +178,7 @@
 * An app's lit `.fmat` material binds a placeholder shadow atlas when the scene casts no shadow, where it left the slot unbound (undefined on Vulkan).
 * `Scene.probeDepthConflicts` creates its transient depth buffer without shader read usage, which Vulkan forbids on a transient attachment.
 * `lighting_features` also compiles out `spot_shadows`, `pcss_shadows`, `variance_shadows`, and `shadow_transmission`, and a light asking for a compiled-out filter draws with `rotatedPoisson`.
+* `lighting_features` also compiles out `bilinear_shadows` and `advanced_ambient_occlusion` (bent normals, bent-cone specular occlusion, screen-space indirect light).
 * On Android, static initialization, warm-up, and environment prefiltering wait until the GPU can take work, so a scene built before the first frame or with the screen off no longer hangs on OpenGL ES.
 * A `Scene` built before the Flutter binding exists no longer throws, and releases render targets on memory pressure once the binding is up, where it turned that off for the isolate.
 * The rotated Poisson shadow filter reads its taps from a constant array, easing register pressure in shadowed lit shaders on some GLES GPUs.

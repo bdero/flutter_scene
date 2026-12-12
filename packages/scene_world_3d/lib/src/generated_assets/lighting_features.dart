@@ -27,13 +27,6 @@ enum LightingFeature {
     'ambient_occlusion',
     'FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION',
   ),
-
-  /// Bent normals, dedicated specular occlusion and screen-space indirect
-  /// light. Diffuse AO, multi-bounce tint and contact shadows stay available.
-  advancedAmbientOcclusion(
-    'advanced_ambient_occlusion',
-    'FLUTTER_SCENE_NO_ADVANCED_SSAO',
-  ),
   pointShadows('point_shadows', 'FLUTTER_SCENE_NO_POINT_SHADOWS'),
 
   /// Spot light shadows. Spots draw unshadowed without it.
@@ -42,14 +35,6 @@ enum LightingFeature {
   /// The sun's `DirectionalShadowFilter.pcss` blocker search and wide
   /// penumbra kernel. A light asking for PCSS draws with the default filter.
   pcssShadows('pcss_shadows', 'FLUTTER_SCENE_NO_PCSS_SHADOWS'),
-
-  /// The sun's `DirectionalShadowFilter.bilinearPcf` kernel. A light asking for
-  /// it draws with the default filter. PCSS keeps its own bilinear taps.
-  bilinearShadows('bilinear_shadows', 'FLUTTER_SCENE_NO_BILINEAR_SHADOWS'),
-
-  /// Multiple directional shadow cascades. Without them a single cascade
-  /// covers the light's whole shadow distance.
-  shadowCascades('shadow_cascades', 'FLUTTER_SCENE_NO_SHADOW_CASCADES'),
 
   /// The sun's `DirectionalShadowFilter.vsm` moment lookup. A light asking for
   /// VSM draws with the default filter.
@@ -60,6 +45,18 @@ enum LightingFeature {
   shadowTransmission(
     'shadow_transmission',
     'FLUTTER_SCENE_NO_SHADOW_TRANSMISSION',
+  ),
+
+  /// The sun's `DirectionalShadowFilter.bilinearPcf` kernel. A light asking for
+  /// it draws with the default filter. PCSS keeps its own bilinear taps.
+  bilinearShadows('bilinear_shadows', 'FLUTTER_SCENE_NO_BILINEAR_SHADOWS'),
+
+  /// Bent normals, bent-cone specular occlusion and screen-space indirect
+  /// light. Diffuse AO, multi-bounce tint, contact shadows and the simple
+  /// specular occlusion stay. A scene asking for them draws without them.
+  advancedAmbientOcclusion(
+    'advanced_ambient_occlusion',
+    'FLUTTER_SCENE_NO_ADVANCED_SSAO',
   );
 
   const LightingFeature(this.key, this.define);

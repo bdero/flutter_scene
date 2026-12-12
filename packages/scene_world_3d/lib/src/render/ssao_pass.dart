@@ -51,15 +51,20 @@ const gpu.PixelFormat _aoIntermediateFormat = gpu.PixelFormat.r16g16b16a16Float;
 // history sees most of the cycle, so the converged result stays steady.
 const int _kTemporalNoiseCycle = 16;
 
-// Whether the final occlusion texture packs each texel's view depth into
-// its ba channels, which the lit material uses to upsample it against its
-// own depth. The bent normal and indirect-light layouts use those channels.
-bool _ambientOcclusionPacksDepth(AmbientOcclusionSettings settings) =>
-    !ambientOcclusionCarriesBentNormals(settings) &&
-    !ambientOcclusionCarriesIndirectLight(settings);
+/// Whether the final occlusion texture packs each texel's view depth into
+/// its ba channels, which the lit material uses to upsample it against its
+/// own depth. The bent normal and indirect-light layouts use those channels.
+@internal
+bool ambientOcclusionPacksDepth(
+  AmbientOcclusionSettings settings, {
+  Set<LightingFeature>? compiledOut,
+}) =>
+    !ambientOcclusionCarriesBentNormals(settings, compiledOut: compiledOut) &&
+    !ambientOcclusionCarriesIndirectLight(settings, compiledOut: compiledOut);
 
-// The producer and consumer must agree on the layout. With only basic AO,
-// the blur packs depth into ba and the lit shader upsamples against it.
+// The pass picks the layout and the lit uniforms name it, so a material
+// built without advanced AO still reads the visibility of whatever layout
+// the engine wrote. Without the feature, the pass writes the depth layout.
 bool _advancedOcclusionAvailable(Set<LightingFeature>? compiledOut) {
   final off = compiledOut ?? compiledOutLightingFeatures;
   if (!off.contains(LightingFeature.advancedAmbientOcclusion)) return true;
@@ -613,7 +618,7 @@ class SsaoBlurPass extends RenderGraphPass {
         ..[4] = axisX
         ..[5] = axisY
         ..[6] = ambientOcclusionCarriesBentNormals(_settings) ? 1.0 : 0.0
-        ..[7] = _ambientOcclusionPacksDepth(_settings) ? 1.0 : 0.0
+        ..[7] = ambientOcclusionPacksDepth(_settings) ? 1.0 : 0.0
         ..[8] = _orthographic ? 1.0 : 0.0
         ..[9] = ambientOcclusionCarriesIndirectLight(_settings) ? 1.0 : 0.0;
       renderPass.bindUniform(

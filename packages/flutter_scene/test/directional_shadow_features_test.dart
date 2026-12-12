@@ -6,7 +6,6 @@ import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
 import 'package:scene_world_3d/src/light.dart'
     show
         DirectionalShadowFilter,
-        effectiveDirectionalShadowCascadeCount,
         effectiveDirectionalShadowFilter,
         usesColoredShadowTransmission;
 import 'package:flutter_test/flutter_test.dart';
@@ -56,18 +55,6 @@ void main() {
         filter == DirectionalShadowFilter.bilinearPcf
             ? DirectionalShadowFilter.rotatedPoisson
             : filter,
-      );
-    }
-  });
-
-  test('the cascade count is clamped, and one without cascade selection', () {
-    for (final (asked, drawn) in [(0, 1), (1, 1), (3, 3), (4, 4), (9, 4)]) {
-      expect(effectiveDirectionalShadowCascadeCount(asked, const {}), drawn);
-      expect(
-        effectiveDirectionalShadowCascadeCount(asked, {
-          LightingFeature.shadowCascades,
-        }),
-        1,
       );
     }
   });
