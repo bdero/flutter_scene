@@ -75,27 +75,45 @@ const double _typeTubeArea = 5.0;
 class PunctualLighting {
   const PunctualLighting({
     required this.paramsTexture,
-    required this.indexTexture,
+    required gpu.Texture? indexTexture,
     required this.paramsCount,
-    required this.indexWidth,
-    required this.indexHeight,
+    required int indexWidth,
+    required int indexHeight,
     this.spotShadowCount = 0,
     this.pointShadowTileCount = 0,
     this.rectAreaLightCount = 0,
     this.internalBuffer,
-  });
+  }) : _indexTexture = indexTexture,
+       _indexWidth = indexWidth,
+       _indexHeight = indexHeight,
+       _perObjectBuildId = null;
 
   /// An empty result (no punctual lights this frame).
   const PunctualLighting.empty()
     : paramsTexture = null,
-      indexTexture = null,
+      _indexTexture = null,
       paramsCount = 0,
-      indexWidth = 0,
-      indexHeight = 0,
+      _indexWidth = 0,
+      _indexHeight = 0,
       spotShadowCount = 0,
       pointShadowTileCount = 0,
       rectAreaLightCount = 0,
-      internalBuffer = null;
+      internalBuffer = null,
+      _perObjectBuildId = null;
+
+  PunctualLighting._lazyPerObject({
+    required this.paramsTexture,
+    required this.paramsCount,
+    this.spotShadowCount = 0,
+    this.pointShadowTileCount = 0,
+    this.rectAreaLightCount = 0,
+    required PunctualLightBuffer buffer,
+    required int buildId,
+  }) : internalBuffer = buffer,
+       _indexTexture = null,
+       _indexWidth = 0,
+       _indexHeight = 0,
+       _perObjectBuildId = buildId;
 
   /// The buffer that built this result, for per-view froxel builds
   /// ([PunctualLightBuffer.buildFroxels]); null when froxel clustering is
@@ -107,10 +125,25 @@ class PunctualLighting {
   /// there are none.
   final gpu.Texture? paramsTexture;
 
+  final gpu.Texture? _indexTexture;
+  final int _indexWidth;
+  final int _indexHeight;
+  final int? _perObjectBuildId;
+
+  _PerObjectIndex? _resolvePerObject() {
+    final buildId = _perObjectBuildId;
+    if (buildId == null) return null;
+    return internalBuffer!._ensurePerObjectIndex(buildId);
+  }
+
   /// The flattened per-object light-index buffer (each item's
   /// `[lightListOffset, +lightListCount)` slice indexes into [paramsTexture]),
   /// or null when no item is reached by any light.
-  final gpu.Texture? indexTexture;
+  ///
+  /// When froxel clustering is active this is built lazily on first access,
+  /// so views that cluster never pay for per-object culling or upload.
+  gpu.Texture? get indexTexture =>
+      _resolvePerObject()?.texture ?? _indexTexture;
 
   /// Number of light rows in [paramsTexture].
   final int paramsCount;
@@ -119,8 +152,8 @@ class PunctualLighting {
   final int rectAreaLightCount;
 
   /// Dimensions of [indexTexture], for the shader's fetch-coordinate math.
-  final int indexWidth;
-  final int indexHeight;
+  int get indexWidth => _resolvePerObject()?.width ?? _indexWidth;
+  int get indexHeight => _resolvePerObject()?.height ?? _indexHeight;
 
   /// Number of shadow-casting spots this frame (their tiles, matrices, and
   /// shadow parameters ride in the params texture). Zero disables spot shadow
@@ -131,6 +164,8 @@ class PunctualLighting {
   /// caster). Zero disables point shadow sampling.
   final int pointShadowTileCount;
 }
+
+typedef _PerObjectIndex = ({gpu.Texture? texture, int width, int height});
 
 // A ring of exactly-sized host-visible RGBA32F textures, so a frame in flight is
 // never overwritten. Reallocates when the requested size changes (mirrors the
@@ -277,6 +312,15 @@ class PunctualLightBuffer {
   LightCullResult? _indexDataResult;
   Float32List? _indexData;
 
+  // Deferred per-object fallback inputs for the current froxel-eligible frame.
+  // Built at most once per build() if a view or bake pass actually asks for
+  // the per-object index buffer.
+  int _perObjectBuildId = 0;
+  int _perObjectResolvedBuildId = -1;
+  _PerObjectIndex _perObjectResolved = (texture: null, width: 0, height: 0);
+  List<RenderItem>? _pendingItems;
+  Bvh? _pendingBvh;
+
   bool _warnedOverflow = false;
 
   /// How many items (per-object mode) or froxels (clustered mode) dropped
@@ -310,6 +354,14 @@ class PunctualLightBuffer {
   }) {
     // One build per frame, so this is where the rings roll over.
     _froxelRing.beginFrame();
+    _perObjectBuildId++;
+    _perObjectResolvedBuildId = -1;
+    _perObjectResolved = const (texture: null, width: 0, height: 0);
+    _pendingItems = null;
+    _pendingBvh = null;
+    if (_assignment.clearIfBvhChanged(bvh)) {
+      _indexDataResult = null;
+    }
     final packed = _packLights(
       directionals,
       points,
@@ -362,18 +414,87 @@ class PunctualLightBuffer {
       _lastParams = Float32List.fromList(packed.params);
     }
 
-    // TODO(froxel-skip-per-object): views that cluster never read these lists;
-    // build them on first request by a consumer that falls back.
+    final paramsTexture = _paramsRing.upload(
+      _texelsPerLight,
+      count,
+      packed.params,
+    );
+
+    final totalAreaLights =
+        areas.length + sphereAreas.length + tubeAreas.length;
+
+    if (_froxelsEligible) {
+      // Views that cluster never read per-object lists; defer assignment and
+      // index-texture upload until a consumer actually falls back.
+      _overflowedItemCount = 0;
+      _pendingItems = items;
+      _pendingBvh = bvh;
+      return PunctualLighting._lazyPerObject(
+        paramsTexture: paramsTexture,
+        paramsCount: count,
+        spotShadowCount: spotTileCount,
+        pointShadowTileCount: pointTileCount,
+        rectAreaLightCount: totalAreaLights,
+        buffer: this,
+        buildId: _perObjectBuildId,
+      );
+    }
+
+    final perObject = _buildPerObjectIndex(
+      items: items,
+      bvh: bvh,
+      recordOverflow: true,
+    );
+    return PunctualLighting(
+      paramsTexture: paramsTexture,
+      indexTexture: perObject.texture,
+      paramsCount: count,
+      indexWidth: perObject.width,
+      indexHeight: perObject.height,
+      spotShadowCount: spotTileCount,
+      pointShadowTileCount: pointTileCount,
+      rectAreaLightCount: totalAreaLights,
+      internalBuffer: null,
+    );
+  }
+
+  _PerObjectIndex _ensurePerObjectIndex(int buildId) {
+    if (buildId != _perObjectBuildId) {
+      return const (texture: null, width: 0, height: 0);
+    }
+    if (_perObjectResolvedBuildId == buildId) {
+      return _perObjectResolved;
+    }
+    final items = _pendingItems;
+    final bvh = _pendingBvh;
+    _pendingItems = null;
+    _pendingBvh = null;
+    if (items == null || bvh == null) {
+      return const (texture: null, width: 0, height: 0);
+    }
+    _perObjectResolved = _buildPerObjectIndex(
+      items: items,
+      bvh: bvh,
+      recordOverflow: false,
+    );
+    _perObjectResolvedBuildId = buildId;
+    return _perObjectResolved;
+  }
+
+  _PerObjectIndex _buildPerObjectIndex({
+    required List<RenderItem> items,
+    required Bvh bvh,
+    required bool recordOverflow,
+  }) {
     final cull = _assignment.assign(
       items: items,
       bvh: bvh,
-      lights: packed.cullables,
+      lights: _cullables,
       maxPerItem: kMaxPunctualLights,
     );
-    // With froxels eligible the per-object lists only serve degenerate
-    // projections, so their overflow does not represent what the frame shades; the
-    // per-view froxel builds add their own overflow instead.
-    _overflowedItemCount = _froxelsEligible ? 0 : cull.overflowedItemCount;
+    if (recordOverflow) {
+      _overflowedItemCount = cull.overflowedItemCount;
+    }
 
     assert(() {
       if (cull.overflowed && !_warnedOverflow) {
@@ -386,28 +507,9 @@ class PunctualLightBuffer {
       return true;
     }());
 
-    final paramsTexture = _paramsRing.upload(
-      _texelsPerLight,
-      count,
-      packed.params,
-    );
-
-    final totalAreaLights =
-        areas.length + sphereAreas.length + tubeAreas.length;
     final indexLength = cull.indices.length;
     if (indexLength == 0) {
-      // Every item was culled out (lights exist but reach nothing this frame).
-      return PunctualLighting(
-        paramsTexture: paramsTexture,
-        indexTexture: null,
-        paramsCount: count,
-        indexWidth: 0,
-        indexHeight: 0,
-        spotShadowCount: spotTileCount,
-        pointShadowTileCount: pointTileCount,
-        rectAreaLightCount: totalAreaLights,
-        internalBuffer: _froxelsEligible ? this : null,
-      );
+      return const (texture: null, width: 0, height: 0);
     }
 
     // Keep capacity as light lists shrink so their textures stay reusable.
@@ -430,18 +532,7 @@ class PunctualLightBuffer {
       _indexDataResult = cull;
     }
     final indexTexture = _indexRing.upload(indexWidth, indexHeight, indexData);
-
-    return PunctualLighting(
-      paramsTexture: paramsTexture,
-      indexTexture: indexTexture,
-      paramsCount: count,
-      indexWidth: indexWidth,
-      indexHeight: indexHeight,
-      spotShadowCount: spotTileCount,
-      pointShadowTileCount: pointTileCount,
-      rectAreaLightCount: totalAreaLights,
-      internalBuffer: _froxelsEligible ? this : null,
-    );
+    return (texture: indexTexture, width: indexWidth, height: indexHeight);
   }
 
   // Froxel grid shape and depth window. 16 x 9 tiles x 16 exponential depth
@@ -485,6 +576,10 @@ class PunctualLightBuffer {
     _assignment.clear();
     _indexDataResult = null;
     _indexData = null;
+    _pendingItems = null;
+    _pendingBvh = null;
+    _perObjectResolvedBuildId = -1;
+    _perObjectResolved = const (texture: null, width: 0, height: 0);
     _paramsRing.clear();
     _indexRing.clear();
     _indexCapacity = 0;
@@ -498,6 +593,14 @@ class PunctualLightBuffer {
   @internal
   bool get debugHoldsTextures =>
       !_paramsRing.isEmpty || !_indexRing.isEmpty || !_froxelRing.isEmpty;
+
+  /// Whether the per-object light-index ring holds a texture.
+  @internal
+  bool get debugHoldsIndexTextures => !_indexRing.isEmpty;
+
+  /// How many times the per-object light assignment has actually run.
+  @internal
+  int get debugPerObjectAssignmentCount => _assignment.recomputeCount;
 
   final Vector3 _cachePosition = Vector3.zero();
   final Vector3 _cacheForward = Vector3.zero();
