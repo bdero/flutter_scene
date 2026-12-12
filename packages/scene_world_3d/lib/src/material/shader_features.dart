@@ -5,6 +5,7 @@ import 'package:scene_core/src/shader_variants/shader_feature.dart';
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
 
 /// The switches the 3D renderer's material shaders are built with or without.
 ///
@@ -155,6 +156,57 @@ enum ShaderFeature3D implements ShaderFeature {
     ShaderFeatureKind.optional,
     define: 'FLUTTER_SCENE_NO_PUNCTUAL_LIGHTS',
     defineWhenOff: true,
+  ),
+
+  // The physical extensions below exist only in physical shaders, so only a
+  // physical key carries any (see [physicalExtensionFeatureBits]).
+
+  /// Specular and specular color textures.
+  specularMap(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_SPECULAR_MAP',
+    defineWhenOff: true,
+  ),
+
+  /// A clearcoat layer.
+  clearcoat(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_CLEARCOAT',
+    defineWhenOff: true,
+  ),
+
+  /// A sheen lobe.
+  sheen(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_SHEEN',
+    defineWhenOff: true,
+  ),
+
+  /// Light transmitted diffusely through the surface.
+  diffuseTransmission(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_DIFFUSE_TRANSMISSION',
+    defineWhenOff: true,
+  ),
+
+  /// A thin-film interference layer.
+  iridescence(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_IRIDESCENCE',
+    defineWhenOff: true,
+  ),
+
+  /// An anisotropic specular lobe.
+  anisotropy(
+    ShaderFeatureGroup.material,
+    ShaderFeatureKind.optional,
+    define: 'FLUTTER_SCENE_NO_PHYSICAL_ANISOTROPY',
+    defineWhenOff: true,
   );
 
   const ShaderFeature3D(
@@ -218,6 +270,19 @@ enum ShaderFeature3D implements ShaderFeature {
     LightingFeature.bilinearShadows ||
     LightingFeature.advancedAmbientOcclusion => null,
   };
+
+  /// The physical extension the `PhysicallyBasedFeature` named [name] turns
+  /// on, or null for one that is not an extension.
+  static ShaderFeature3D? ofPhysicallyBasedFeature(String name) =>
+      switch (name) {
+        PhysicallyBasedFeatureName.specularMap => specularMap,
+        PhysicallyBasedFeatureName.clearcoat => clearcoat,
+        PhysicallyBasedFeatureName.sheen => sheen,
+        PhysicallyBasedFeatureName.diffuseTransmission => diffuseTransmission,
+        PhysicallyBasedFeatureName.iridescence => iridescence,
+        PhysicallyBasedFeatureName.anisotropy => anisotropy,
+        _ => null,
+      };
 }
 
 /// The 3D renderer's shader features.
@@ -260,6 +325,28 @@ final int baseLightingFeatureBits = ShaderFeature3D.punctualLights.bit;
 final int lightingFeatureBitsMask =
     leanLightingFeatureBits | shadowPathFeatureBits | baseLightingFeatureBits;
 
+/// The physical extensions, as first-lane bits. Every generic physical
+/// shader carries all of them, and a variant built for one definition the
+/// ones it lists.
+@internal
+final int physicalExtensionFeatureBits =
+    ShaderFeature3D.specularMap.bit |
+    ShaderFeature3D.clearcoat.bit |
+    ShaderFeature3D.sheen.bit |
+    ShaderFeature3D.diffuseTransmission.bit |
+    ShaderFeature3D.iridescence.bit |
+    ShaderFeature3D.anisotropy.bit;
+
+/// The physical extension bits of the `PhysicallyBasedFeature`s [names].
+@internal
+int physicalExtensionBitsOf(Iterable<String> names) {
+  var bits = 0;
+  for (final name in names) {
+    bits |= ShaderFeature3D.ofPhysicallyBasedFeature(name)?.bit ?? 0;
+  }
+  return bits;
+}
+
 ShaderKey _key(int bits) => ShaderKey.lanes(bits, 0);
 
 /// The first-lane feature bits a draw needs.
@@ -294,7 +381,10 @@ int neededShaderFeatureBits({
 List<String> standardVariantDefines(ShaderKey key) {
   // A variant that samples no shadow atlas has none of its parts to leave
   // out.
-  var relevant = ShaderKey.of(ShaderFeature3D.values);
+  // The standard source has no physical extensions to leave out.
+  var relevant = ShaderKey.of(
+    ShaderFeature3D.values,
+  ).without(ShaderKey.lanes(physicalExtensionFeatureBits, 0));
   if (!key.has(ShaderFeature3D.shadows)) {
     relevant = relevant.without(ShaderKey.lanes(shadowPathFeatureBits, 0));
   }

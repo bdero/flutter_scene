@@ -290,31 +290,43 @@ ShaderPlan3D planShaders3D(
   }
 
   // Which standard families the app's materials draw with, and which of the
-  // physical shaders. A definition listing an extension draws with the
-  // opaque physical shader whatever its values are, and one listing
-  // transmission with the transmissive one while the value is set.
+  // physical shaders with which sets of extensions. A definition listing an
+  // extension draws with the opaque physical shader whatever its values are,
+  // and one listing transmission with the transmissive one while the value
+  // is set. Either is built with the extensions the definition lists.
   var standard = false;
   var lightmap = false;
   var parallax = false;
-  var opaque = false;
-  var opaqueLightmap = false;
-  var opaqueParallax = false;
-  var transmissive = false;
+  final opaque = <int>{};
+  final opaqueLightmap = <int>{};
+  final opaqueParallax = <int>{};
+  final transmissive = <int>{};
   void need(List<String> features) {
     final baked = features.contains(PhysicallyBasedFeatureName.lightmap);
     final marched = features.contains(
       PhysicallyBasedFeatureName.parallaxOcclusion,
     );
-    transmissive |= features.contains(PhysicallyBasedFeatureName.transmission);
+    final extensions = physicalExtensionBitsOf(features);
+    if (features.contains(PhysicallyBasedFeatureName.transmission)) {
+      transmissive.add(extensions);
+    }
     if (features.any(PhysicallyBasedFeatureName.extensions.contains)) {
-      opaque = true;
-      opaqueLightmap |= baked;
-      opaqueParallax |= marched;
+      opaque.add(extensions);
+      if (baked) opaqueLightmap.add(extensions);
+      if (marched) opaqueParallax.add(extensions);
       return;
     }
     standard = true;
     lightmap |= baked;
     parallax |= marched;
+  }
+
+  // A definition the build cannot read may list any extension.
+  void needAnyPhysical({bool lightmapped = true}) {
+    opaque.add(physicalExtensionFeatureBits);
+    if (lightmapped) opaqueLightmap.add(physicalExtensionFeatureBits);
+    opaqueParallax.add(physicalExtensionFeatureBits);
+    transmissive.add(physicalExtensionFeatureBits);
   }
 
   for (final source in loadedMaterials) {
@@ -337,7 +349,7 @@ ShaderPlan3D planShaders3D(
         'be planned. Write the source and features as constants.',
       );
       standard = lightmap = parallax = true;
-      opaque = opaqueLightmap = opaqueParallax = transmissive = true;
+      needAnyPhysical();
       continue;
     }
     need(features);
@@ -365,10 +377,12 @@ ShaderPlan3D planShaders3D(
     );
     entryPoints.addAll(SceneEntryPoint.values);
     standard = parallax = true;
-    opaque = opaqueParallax = transmissive = true;
+    // A file never carries a lightmap.
+    needAnyPhysical(lightmapped: false);
   }
   if (compiledOutMaterial.contains(MaterialFeature.parallaxOcclusion)) {
-    parallax = opaqueParallax = false;
+    parallax = false;
+    opaqueParallax.clear();
   }
 
   final sceneFeatures = sceneFeaturesReachableFrom(entryPoints);
@@ -490,7 +504,8 @@ ShaderPlan3D planShaders3D(
   }
 
   // The physical shaders have no lean generic variants, so one is built for
-  // them whenever the app cannot reach every lighting feature they carry.
+  // them whenever the app cannot reach every lighting feature they carry or
+  // a definition leaves an extension out.
   // TODO(shader-variants-text): build text variants too. Glyph quads draw
   // with the generic ones.
   // TODO(shader-variants-shadow-catcher): plan the shadow catcher's too.
@@ -500,15 +515,21 @@ ShaderPlan3D planShaders3D(
       physicalOpaqueSourcePath,
       0,
       [
-        if (opaque) (lightmapTwin: false, parallaxTwin: false),
-        if (opaqueLightmap) (lightmapTwin: true, parallaxTwin: false),
-        if (opaqueParallax) (lightmapTwin: false, parallaxTwin: true),
+        for (final extensions in opaque)
+          (lightmapTwin: false, parallaxTwin: false, extensions: extensions),
+        for (final extensions in opaqueLightmap)
+          (lightmapTwin: true, parallaxTwin: false, extensions: extensions),
+        for (final extensions in opaqueParallax)
+          (lightmapTwin: false, parallaxTwin: true, extensions: extensions),
       ],
     ),
     (
       physicalTransmissionSourcePath,
       ShaderFeature3D.transmission.bit,
-      [if (transmissive) (lightmapTwin: false, parallaxTwin: false)],
+      [
+        for (final extensions in transmissive)
+          (lightmapTwin: false, parallaxTwin: false, extensions: extensions),
+      ],
     ),
   ]) {
     if (families.isEmpty) continue;
@@ -524,7 +545,7 @@ ShaderPlan3D planShaders3D(
           lit: true,
           skipsOcclusion: fmatSkipsOcclusion(document),
         );
-    for (final (:lightmapTwin, :parallaxTwin) in families) {
+    for (final (:lightmapTwin, :parallaxTwin, :extensions) in families) {
       final family = lightmapTwin
           ? lightmapEntryName(document.name)
           : parallaxTwin
@@ -532,6 +553,7 @@ ShaderPlan3D planShaders3D(
           : document.name;
       final layout =
           material |
+          extensions |
           (lightmapTwin ? ShaderFeature3D.lightmap.bit : 0) |
           (parallaxTwin ? ShaderFeature3D.parallaxOcclusion.bit : 0);
       for (final (set, shadows) in [
@@ -541,7 +563,10 @@ ShaderPlan3D planShaders3D(
         final lighting =
             (set.lean & carried) | set.base | (shadows ? set.paths : 0);
         // The generic entry with or without shadows is this one already.
-        if (lighting == (carried | base | (shadows ? paths : 0))) continue;
+        if (extensions == physicalExtensionFeatureBits &&
+            lighting == (carried | base | (shadows ? paths : 0))) {
+          continue;
+        }
         for (final cube
             in materialSamplesEnvironment(document)
                 ? const [false, true]
@@ -654,8 +679,10 @@ ShaderPlan3D planShaders3D(
           in materialSamplesEnvironment(document)
               ? const [false, true]
               : const [false]) {
+        // A physical source may read any extension, so it keeps them all.
         final bits =
             lighting |
+            fmatExtensionFeatureBits(document) |
             (shadows ? ShaderFeature3D.shadows.bit : 0) |
             (cube ? ShaderFeature3D.radianceCube.bit : 0);
         final entry = _entryName('${document.name}_d$ordinal', bits);

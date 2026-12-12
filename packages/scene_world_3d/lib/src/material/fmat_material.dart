@@ -432,8 +432,13 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     // A shader that samples the shadow atlas holds every part of doing so.
     final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
     final cube = ShaderFeature3D.radianceCube.bit;
+    // A physical shader loaded here carries every extension, whichever
+    // ones the material needs.
     final surface =
-        materialShaderFeatureBits |
+        (materialShaderFeatureBits & ~physicalExtensionFeatureBits) |
+        (shadingModel == FmatShadingModel.physical
+            ? physicalExtensionFeatureBits
+            : 0) |
         fmatLightingFeatureBits(lit: lit, skipsOcclusion: _skipsOcclusion);
     final text =
         ShaderFeature3D.text.bit |
@@ -730,6 +735,15 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   /// tells [bind] which engine resources those entries declare.
   @protected
   bool get usesLightmapVariant => false;
+
+  // A physical material's own source may read any extension, so its draws
+  // need every one.
+  @internal
+  @protected
+  @override
+  int get materialShaderFeatureBits => shadingModel == FmatShadingModel.physical
+      ? physicalExtensionFeatureBits
+      : 0;
 
   /// Binds the lightmap sampler and its `LightmapInfo` block, called only when
   /// [usesLightmapVariant] is true. See
