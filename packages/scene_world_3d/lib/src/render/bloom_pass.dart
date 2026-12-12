@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'dart:typed_data';
+
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 
@@ -395,6 +396,13 @@ class BloomPass extends RenderGraphPass {
     Size2D targetSize, {
     required bool threshold,
   }) {
+    // The plain stage pairs texels with bilinear taps, exact only for an
+    // integer footprint.
+    assert(
+      threshold ||
+          (source.width % targetSize.width == 0 &&
+              source.height % targetSize.height == 0),
+    );
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
