@@ -81,7 +81,7 @@ void main() {
     // Effective boxes carry the slack.
     expect(
       p.cascades[0].boxSize,
-      closeTo(6.0 * light.staticShadowSlack * 2.0, 1e-9),
+      closeTo(6.0 * DirectionalShadowCache.slackFactor * 2.0, 1e-9),
     );
   });
 
@@ -98,46 +98,6 @@ void main() {
     // 10% of the small cascade's radius, under the 15% slack.
     final p = plan(idealCascades(offset: Vector3(0.6, 0, 0)));
     expect(p.refreshes, isEmpty);
-  });
-
-  test('a wider slack keeps the cached tiles over a longer drift', () {
-    light.staticShadowSlack = 2.0;
-    final first = plan(idealCascades());
-    expect(first.cascades[0].boxSize, closeTo(6.0 * 2.0 * 2.0, 1e-9));
-    // 90% of the near cascade's radius, under the doubled tile's slack.
-    expect(plan(idealCascades(offset: Vector3(5.4, 0, 0))).refreshes, isEmpty);
-  });
-
-  test('a slack below the minimum still leaves the tiles room', () {
-    light.staticShadowSlack = 0.5;
-    expect(
-      plan(idealCascades()).cascades[0].boxSize,
-      closeTo(6.0 * 1.05 * 2.0, 1e-9),
-    );
-  });
-
-  test('changing slack refits existing tiles, including on demand', () {
-    for (final mode in ShadowRefreshMode.values) {
-      light
-        ..shadowRefreshMode = mode
-        ..staticShadowSlack = 1.15;
-      plan(idealCascades());
-      light.staticShadowSlack = 2.0;
-      final wider = plan(idealCascades(offset: Vector3(5, 0, 0)));
-      expect(wider.refreshes, hasLength(2));
-      expect(wider.cascades.first.boxSize, closeTo(24.0, 1e-9));
-      light.staticShadowSlack = 1.1;
-      expect(plan(idealCascades()).refreshes, hasLength(2));
-    }
-  });
-
-  test('non-finite slack falls back to the default without churn', () {
-    expect(light.staticShadowSlack, 1.15);
-    plan(idealCascades());
-    for (final bad in [double.nan, double.infinity, double.negativeInfinity]) {
-      light.staticShadowSlack = bad;
-      expect(plan(idealCascades()).refreshes, isEmpty);
-    }
   });
 
   test('drift past the slack re-renders the cascade that no longer fits', () {

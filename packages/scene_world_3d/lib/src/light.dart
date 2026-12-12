@@ -262,7 +262,6 @@ class DirectionalLight {
     this.castsShadow = false,
     this.shadowStrength = 1.0,
     this.cacheStaticShadows = true,
-    this.staticShadowSlack = 1.15,
     this.shadowFadeRange = 2.0,
     this.shadowSoftness = 0.08,
     this.shadowCascadeCount = 4,
@@ -344,13 +343,6 @@ class DirectionalLight {
   /// occasional steps (a stepped sun) can keep it on; each step refreshes the
   /// cached cascades one per frame, so far cascades lag the turn briefly.
   bool cacheStaticShadows;
-
-  /// How much wider than its cascade each cached static shadow tile is, as a
-  /// factor. Defaults to 1.15 and clamps to a minimum of 1.05. Non-finite
-  /// values use the default. A wider tile lets the camera travel further
-  /// before the static casters render again, at the cost of spreading the same
-  /// shadow-map resolution over more of the world.
-  double staticShadowSlack;
 
   /// World-space width over which shadowing fades back to lit before the
   /// shadow distance, so its limit is soft rather than a hard cutoff. The

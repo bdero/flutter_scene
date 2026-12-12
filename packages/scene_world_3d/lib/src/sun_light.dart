@@ -42,7 +42,6 @@ class SunLight {
     this.color,
     this.intensity,
     this.cacheStaticShadows = true,
-    this.staticShadowSlack = 1.15,
     this.shadowSoftness = 0.08,
     this.shadowMaxDistance = 150.0,
     this.shadowCascadeCount = 4,
@@ -87,9 +86,6 @@ class SunLight {
   /// Whether static shadow casters are cached; see
   /// [DirectionalLight.cacheStaticShadows].
   bool cacheStaticShadows;
-
-  /// Extra coverage of static shadow tiles, see [DirectionalLight.staticShadowSlack].
-  double staticShadowSlack;
 
   /// World-space penumbra radius; see [DirectionalLight.shadowSoftness].
   double shadowSoftness;
@@ -165,7 +161,6 @@ class SunLight {
     light.intensity = (intensity ?? source.sunLightIntensity) * intensityScale;
     light.priority = priority;
     light.cacheStaticShadows = cacheStaticShadows;
-    light.staticShadowSlack = staticShadowSlack;
     light.shadowSoftness = shadowSoftness;
     light.shadowMaxDistance = shadowMaxDistance;
     light.shadowCascadeCount = shadowCascadeCount;
