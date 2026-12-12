@@ -116,6 +116,26 @@ void main() {
       expect(mesh.colors[0], Vector4(0.2, 0.4, 0.6, 0.8));
     });
 
+    test('reading an instance does not dirty the mesh', () {
+      final mesh = _instancedMesh()..addInstance(Matrix4.identity());
+      final revision = mesh.revision;
+      mesh.instanceTransformAt(0);
+      mesh.instanceColorAt(0);
+      expect(mesh.revision, revision);
+    });
+
+    test('reads an instance into a caller target', () {
+      final placed = Matrix4.translation(Vector3(1, 2, 3));
+      final mesh = _instancedMesh()
+        ..addInstance(placed, color: Vector4(0.2, 0.4, 0.6, 0.8));
+      final transform = Matrix4.identity();
+      final color = Vector4.zero();
+      expect(mesh.instanceTransformAt(0, transform), same(transform));
+      expect(mesh.instanceColorAt(0, color), same(color));
+      expect(transform, placed);
+      expect(color, Vector4(0.2, 0.4, 0.6, 0.8));
+    });
+
     test('setInstanceTransform replaces an instance transform', () {
       final mesh = _instancedMesh();
       mesh.addInstance(Matrix4.identity());
