@@ -213,6 +213,7 @@
 * A depth-only vertex shader set with `Geometry.setDepthOnlyVertex` now gets its model transform in the shadow, depth, selection, and wireframe passes even when the color layout passes `bindsModelTransform: false`.
 * `Node.receivesShadows` turns off shadow sampling for a node's meshes while they still cast, saved in `.fscene` and settable in the editor.
 * `Node.clone` copies `shadowCastingMode` and `receivesShadows`.
+* `Texture2D.fromImage(opaque: true)` no longer wraps the image where the host declines, which leaked GPU memory every frame on the OpenGL ES backend.
 
 ## 0.24.6
 
