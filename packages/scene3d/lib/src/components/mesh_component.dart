@@ -56,8 +56,9 @@ class MeshComponent extends Component {
     return true;
   }
 
-  // A primitive's geometry and material are plain fields that cannot reach the
-  // items drawing them, so the pre-pass compares the two each frame.
+  // A primitive's geometry and material (and the primitive list) cannot reach
+  // the items drawing them, so the pre-pass compares them each walk; edits
+  // reach a settled node through [PrePassEpoch].
   void _applyPrimitiveAssignments() {
     final primitives = _mesh.primitives;
     var itemsMatch = _renderItems.length == primitives.length;
@@ -228,6 +229,8 @@ class MeshComponent extends Component {
     }
     if (staticStateUnchanged) {
       var settled = true;
+      // Likewise its primitive list, edited in place without a setter.
+      if (_plain) _mesh.markPrePassWatched();
       // Still since the last refresh, so last frame's motion is spent;
       // otherwise a node that stops keeps reporting its final step.
       for (final item in _renderItems) {

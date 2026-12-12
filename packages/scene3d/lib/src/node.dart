@@ -1505,7 +1505,17 @@ base class Node implements SceneGraph {
 
   /// This list allows the node to act as a parent in the scene graph hierarchy. Transformations
   /// applied to this node, such as translation, rotation, and scaling, will also affect all child nodes.
-  final List<Node> children = [];
+  ///
+  /// Attach and detach children with [add] and [remove]; reordering the list
+  /// in place is fine, and the scene pre-pass sees it on the next frame.
+  late final List<Node> children = PrePassList<Node>(
+    _childList,
+    markPrePassDirty,
+  );
+
+  // The backing list of [children], for the engine's own loops and for edits
+  // that tell the pre-pass themselves.
+  final List<Node> _childList = [];
 
   /// Registers this node as the root node of the scene graph.
   ///
@@ -1536,7 +1546,7 @@ base class Node implements SceneGraph {
     if (child._parent != null) {
       throw Exception('Child already has a parent');
     }
-    children.add(child);
+    _childList.add(child);
     child._parent = this;
     child._markWorldTransformDirty();
     // A new place in the tree: new tree indices and ancestors for the whole
@@ -1568,7 +1578,7 @@ base class Node implements SceneGraph {
     if (child._parent != this) {
       throw Exception('Child is not attached to this node');
     }
-    children.remove(child);
+    _childList.remove(child);
     child._parent = null;
     child._markWorldTransformDirty();
     child._prePassWalkAll = true;
@@ -1929,6 +1939,8 @@ base class Node implements SceneGraph {
     }
     // Read after the ticks, so a component that moved this node reaches its
     // descendants this frame.
+    // The backing list: the same nodes without the edit-reporting wrapper.
+    final children = _childList;
     if (_prePassWalkAll) {
       _prePassWalkAll = false;
       for (final child in children) {
@@ -1993,7 +2005,7 @@ base class Node implements SceneGraph {
 
   void _prePassChildrenFrom(int index, Node visited, double dt) {
     _visitMutable(
-      children,
+      _childList,
       (child) => child.scenePrePass(dt, _effectiveVisible),
       index: index,
       justVisited: visited,
