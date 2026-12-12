@@ -138,6 +138,7 @@ Node _realizeWith(
         ..layers = spec.layers
         ..visible = spec.visible
         ..shadowCastingMode = shadowCastingModeFromName(spec.shadowCastingMode)
+        ..receivesShadows = spec.receivesShadows
         ..renderOrder = spec.renderOrder,
       spec.id,
     );
@@ -288,6 +289,7 @@ NodeSpec _serializeNode(
     instance: lazyInstance,
     visible: node.visible,
     shadowCastingMode: node.shadowCastingMode.name,
+    receivesShadows: node.receivesShadows,
     renderOrder: node.renderOrder,
   );
   document.addNode(spec);

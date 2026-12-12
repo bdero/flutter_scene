@@ -209,6 +209,8 @@
 * A reflection probe captured during a sliced warm-up captures again once its pipelines are built, where it kept a capture missing the draws the warm-up skipped.
 * `Geometry.vertexSpace` (`VertexSpace.model`, `VertexSpace.world`) declares world-space vertices; every pass, raycasts, and culling then skip the node transform while instance transforms still apply.
 * A depth-only vertex shader set with `Geometry.setDepthOnlyVertex` now gets its model transform in the shadow, depth, selection, and wireframe passes even when the color layout passes `bindsModelTransform: false`.
+* `Node.receivesShadows` turns off shadow sampling for a node's meshes while they still cast, saved in `.fscene` and settable in the editor.
+* `Node.clone` copies `shadowCastingMode` and `receivesShadows`.
 
 ## 0.24.6
 

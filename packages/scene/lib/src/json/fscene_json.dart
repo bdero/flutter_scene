@@ -1426,6 +1426,7 @@ Map<String, dynamic> _encodeNode(NodeSpec n, String Function(LocalId) idKey) {
     if (n.instance != null) 'instance': _encodeInstance(n.instance!, idKey),
     if (!n.visible) 'visible': false,
     if (n.shadowCastingMode != 'on') 'shadowCasting': n.shadowCastingMode,
+    if (!n.receivesShadows) 'receivesShadows': false,
     if (n.renderOrder != 0) 'renderOrder': n.renderOrder,
     ...n.unknown,
   };
@@ -1763,6 +1764,7 @@ const Set<String> _nodeKeys = {
   'instance',
   'visible',
   'shadowCasting',
+  'receivesShadows',
   'renderOrder',
 };
 
@@ -1786,6 +1788,7 @@ NodeSpec _decodeNode(LocalId id, Map<String, dynamic> json) => NodeSpec(
       : null,
   visible: json['visible'] as bool? ?? true,
   shadowCastingMode: json['shadowCasting'] as String? ?? 'on',
+  receivesShadows: json['receivesShadows'] as bool? ?? true,
   renderOrder: (json['renderOrder'] as num? ?? 0).toDouble(),
 );
 

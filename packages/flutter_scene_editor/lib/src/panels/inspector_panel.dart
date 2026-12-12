@@ -113,6 +113,9 @@ class _NodeInspector extends StatelessWidget {
     final uniformShadowCasting = nodes.every(
       (n) => n.shadowCastingMode == node.shadowCastingMode,
     );
+    final uniformReceivesShadows = nodes.every(
+      (n) => n.receivesShadows == node.receivesShadows,
+    );
     final uniformRenderOrder = nodes.every(
       (n) => n.renderOrder == node.renderOrder,
     );
@@ -182,6 +185,17 @@ class _NodeInspector extends StatelessWidget {
               onChanged: (v) {
                 for (final n in nodes) {
                   controller.setNodeShadowCastingRouted(n.id, v);
+                }
+              },
+            ),
+          if (sharedTypes.contains('mesh'))
+            _BoolRow(
+              label: 'Receives shadows',
+              value: node.receivesShadows,
+              mixed: !uniformReceivesShadows,
+              onChanged: (v) {
+                for (final n in nodes) {
+                  controller.setNodeReceivesShadowsRouted(n.id, v);
                 }
               },
             ),

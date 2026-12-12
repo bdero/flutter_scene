@@ -266,18 +266,21 @@ ShaderKey _key(int bits) => ShaderKey.lanes(bits, 0);
 ///
 /// [material] is what the material itself needs and [lighting] what
 /// `lightingShaderFeatureBits` gives for the draw. A [text] draw shades glyph
-/// quads, which take none of the material's own features.
+/// quads, which take none of the material's own features. [shadows] is
+/// whether the frame has a shadow atlas, and the draw samples it only when
+/// its node also [receivesShadows].
 @internal
 int neededShaderFeatureBits({
   required int material,
   required bool shadows,
+  bool receivesShadows = true,
   required bool radianceCube,
   required bool debugViews,
   required bool text,
   required int lighting,
 }) {
   var bits = lighting;
-  if (shadows) {
+  if (shadows && receivesShadows) {
     bits |= ShaderFeature3D.shadows.bit;
   } else {
     // With no atlas to sample, no part of its sampling runs.

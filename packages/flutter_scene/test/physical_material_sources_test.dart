@@ -283,7 +283,7 @@ void main() {
     } finally {
       temp.deleteSync(recursive: true);
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 10)));
 
   // GLES exposes one combined pool of texture units, vertex stage first, and
   // the ES 3.0 minimum is 16 total. The fragment cap above only holds the

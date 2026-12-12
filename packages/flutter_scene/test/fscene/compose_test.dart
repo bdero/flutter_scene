@@ -221,6 +221,33 @@ void main() {
     expect(wheel.shadowCastingMode, 'off');
   });
 
+  test('expansion keeps and overrides shadow receiving', () {
+    final prefab = _prefab();
+    final body = prefab.rootNodes.single..receivesShadows = false;
+    final wheelId = body.children.single;
+
+    final host = SceneDocument();
+    host.createNode(root: true).instance = PrefabInstanceSpec(
+      source: const AssetRef('p'),
+      overrides: [
+        PropertyOverride(
+          target: wheelId,
+          path: 'receivesShadows',
+          value: const BoolValue(false),
+        ),
+      ],
+    );
+    expect(
+      prefabOverrideAspect('receivesShadows'),
+      PrefabOverrideAspect.receivesShadows,
+    );
+
+    final composed = composeScene(host, resolve: _resolveTo(prefab));
+    final node = composed.rootNodes.single;
+    expect(node.receivesShadows, isFalse);
+    expect(composed.node(node.children.single)!.receivesShadows, isFalse);
+  });
+
   test('expansion keeps each animation channel\'s interpolation', () {
     final prefab = _prefab();
     final wheel = prefab.rootNodes.single.children.single;

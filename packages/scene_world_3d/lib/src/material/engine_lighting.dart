@@ -61,6 +61,10 @@ class EngineLightingUniforms {
   /// misses the directional light's own channels the light is packed away for
   /// this draw, which is what suppresses the primary directional per object
   /// (the punctual lights are already filtered by the culler).
+  ///
+  /// [receivesShadows] false (a node that does not receive shadows) clears
+  /// the cascade, spot and point shadow gates and the sun contact shadow for
+  /// this draw, so a shader that still declares them skips the sampling.
   static void packInto(
     Float32List fragInfo,
     Lighting lighting,
@@ -70,6 +74,7 @@ class EngineLightingUniforms {
     double modelScaleY = 1.0,
     double modelScaleZ = 1.0,
     bool receivesContactShadows = true,
+    bool receivesShadows = true,
   }) {
     // A node outside the light's channels gets no direct sun and no cast
     // shadow; the image-based ambient is untouched, so the shadow-ambient
@@ -133,6 +138,17 @@ class EngineLightingUniforms {
     // A material that opts out of the sun contact shadow clears the
     // template's ssao_contact_shadows flag for its own draw only.
     if (!receivesContactShadows) fragInfo[167] = 0.0;
+    if (!receivesShadows) clearShadowReceiving(fragInfo);
+  }
+
+  /// Clears every shadow gate in a packed [fragInfo], for a draw whose node
+  /// receives no shadows: casts_shadow [128] (the sun's cascades),
+  /// shadow_atlas_params.x [12] (the spot and point tiles), and the sun's
+  /// contact shadow [167], which goes too since it is the sun's shadow.
+  static void clearShadowReceiving(Float32List fragInfo) {
+    fragInfo[12] = 0.0;
+    fragInfo[128] = 0.0;
+    fragInfo[167] = 0.0;
   }
 
   // The `FragInfo` templates of the last [Lighting] packed, with and without
