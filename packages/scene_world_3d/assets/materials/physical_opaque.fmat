@@ -76,8 +76,10 @@ fragment {
       material.occlusion = 1.0 -
           (1.0 - sampled.r) * material_params.occlusion_strength;
     }
+#ifdef FLUTTER_SCENE_PHYSICAL_SPECULAR_MAP
     if (feature == 3) material.specular_weight *= sampled.a;
     if (feature == 4) material.specular_color *= SRGBToLinear(sampled.rgb);
+#endif
     if (feature == 5) material.clearcoat *= sampled.r;
     if (feature == 6) material.clearcoat_roughness *= sampled.g;
     if (feature == 8) material.sheen_color *= SRGBToLinear(sampled.rgb);
