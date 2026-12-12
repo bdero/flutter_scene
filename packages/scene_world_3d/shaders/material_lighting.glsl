@@ -686,12 +686,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     // each backend.
     // Both terms estimate the same visibility. Multiplying them counts the
     // same blocked hemisphere twice and over-darkens surfaces with baked AO.
-#ifdef FLUTTER_SCENE_NO_ADVANCED_SSAO
-    // The occlusion pass always packs visibility, contact shadow and depth.
-    ssao_sample = SampleOcclusionBilateral(screen_uv, occlusion_view_depth,
-                                           occlusion_depth_slope);
-    raw_screen_space_ao = ssao_sample.r;
-#else
+    // The uniforms name the layout the pass produced, so a build without
+    // advanced AO still reads an advanced layout's visibility correctly.
     if (frag_info.ssao_lighting.z < 0.5 && frag_info.camera_up.w < 0.5) {
       ssao_sample = SampleOcclusionBilateral(screen_uv, occlusion_view_depth,
                                              occlusion_depth_slope);
@@ -707,6 +703,8 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
     // visibility in a; otherwise visibility rides in r.
     raw_screen_space_ao =
         frag_info.camera_up.w > 0.5 ? ssao_sample.a : ssao_sample.r;
+    occlusion = min(occlusion, raw_screen_space_ao);
+#ifndef FLUTTER_SCENE_NO_ADVANCED_SSAO
     if (frag_info.ssao_lighting.z > 0.5 && frag_info.camera_up.w < 0.5) {
       // The packed view-space bent normal, rotated into world space with the
       // camera basis the depth prepass rendered from.
@@ -718,7 +716,6 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
       ao_bent_valid = 1.0;
     }
 #endif
-    occlusion = min(occlusion, raw_screen_space_ao);
     // Occluded creases keep albedo-tinted bounce light instead of darkening
     // to gray.
     diffuse_occlusion = mix(
@@ -1570,11 +1567,9 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   // reflections, so derive a dedicated specular occlusion when it is
   // enabled; otherwise the specular lobe uses the same occlusion (the
   // historical behavior).
-#ifdef FLUTTER_SCENE_NO_ADVANCED_SSAO
-  float specular_occlusion = occlusion;
-#else
   float specular_occlusion;
-#ifndef FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION
+#if !defined(FLUTTER_SCENE_NO_SCREEN_SPACE_OCCLUSION) && \
+    !defined(FLUTTER_SCENE_NO_ADVANCED_SSAO)
   if (frag_info.ssao_params.y > 1.5 && ao_bent_valid > 0.5) {
     specular_occlusion = ComputeBentConeOcclusion(
         ao_bent_normal, reflect(-camera_normal, normal), occlusion, roughness);
@@ -1586,7 +1581,6 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   } else {
     specular_occlusion = occlusion;
   }
-#endif
 #ifdef FLUTTER_SCENE_HOOK_AMBIENT
   // A non-negative value from Ambient() replaces the engine's choice.
   if (ambient_context.specular_occlusion >= 0.0) {
