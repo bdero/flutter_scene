@@ -153,6 +153,19 @@ void main() {
         expect(events, ['upload', 'inner-submitted:3', 'seal:3']);
       },
     );
+
+    test('a command buffer split uploads without sealing', () {
+      final tracker = rendererSubmissions;
+      final events = <String>[];
+      tracker.addBeforeUploadListener(() => events.add('upload'));
+      tracker.addBeforeSubmitListener((id) => events.add('seal:$id'));
+      final before = tracker.latestSubmission;
+
+      gpu.beforeCommandBufferSplit!();
+
+      expect(events, ['upload']);
+      expect(tracker.latestSubmission, before);
+    });
   });
 
   group('TransientArena.planEmplacement', () {

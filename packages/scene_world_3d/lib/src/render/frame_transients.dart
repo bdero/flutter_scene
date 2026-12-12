@@ -179,7 +179,7 @@ class GpuSubmissionTracker {
   }
 
   // A backend may submit a pass before the logical command buffer ends.
-  // Upload now, but keep every block pinned until the final submission.
+  // Upload now, but keep every block pinned until the next submission.
   void _uploadStaged() {
     for (final listener in _beforeUpload) {
       listener();
@@ -216,6 +216,8 @@ class GpuSubmissionTracker {
 /// The tracker for every command buffer the renderer submits.
 final GpuSubmissionTracker rendererSubmissions = _rendererTracker();
 
+// TODO(flutter-gpu-pass-ending): drop the split hook once the engine floor is
+// Flutter 3.53.
 GpuSubmissionTracker _rendererTracker() {
   final tracker = GpuSubmissionTracker();
   gpu.beforeCommandBufferSplit = tracker._uploadStaged;
