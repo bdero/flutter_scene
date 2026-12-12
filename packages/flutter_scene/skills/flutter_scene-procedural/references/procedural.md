@@ -446,6 +446,8 @@ class InstancedMesh {
   int get instanceCount;
 
   int addInstance(vm.Matrix4 transform, {vm.Vector4? color}); // matrix is CLONED; returns index
+  vm.Matrix4 instanceTransformAt(int index, [vm.Matrix4? out]); // copy, into out when given
+  vm.Vector4 instanceColorAt(int index, [vm.Vector4? out]);     // copy, into out when given
   void setInstanceTransform(int index, vm.Matrix4 transform);
   void updateInstanceTransforms(
     void Function(List<vm.Matrix4> transforms) update, {

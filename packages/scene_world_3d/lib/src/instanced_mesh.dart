@@ -174,11 +174,15 @@ class InstancedMesh implements MeshDrawSource {
   /// The number of instances.
   int get instanceCount => _instances.length;
 
-  /// Returns a copy of the transform for the instance at [index].
-  Matrix4 instanceTransformAt(int index) => _instances[index].clone();
+  /// Copies the transform of the instance at [index] into [out] (allocated
+  /// when null) and returns it.
+  Matrix4 instanceTransformAt(int index, [Matrix4? out]) =>
+      (out ?? Matrix4.zero())..setFrom(_instances[index]);
 
-  /// Returns a copy of the linear RGBA color multiplier for the instance at [index].
-  Vector4 instanceColorAt(int index) => _colors[index].clone();
+  /// Copies the linear RGBA color multiplier of the instance at [index] into
+  /// [out] (allocated when null) and returns it.
+  Vector4 instanceColorAt(int index, [Vector4? out]) =>
+      (out ?? Vector4.zero())..setFrom(_colors[index]);
 
   /// Adds an instance placed by [transform] and returns its index.
   ///

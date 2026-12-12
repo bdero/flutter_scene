@@ -212,7 +212,8 @@ not hand-pack; use `fromArrays`/`fromMeshData`/`GeometryBuilder`.
 
 `InstancedMesh({required geometry, required material, cullInstances = false,
 sortTransparentInstances = true})`: `instanceCount`, `addInstance(Matrix4, {Vector4? color}) -> int`
-(clones the matrix), `setInstanceTransform(i, m)`, `updateInstanceTransforms(update,
+(clones the matrix), `instanceTransformAt(i, [out])`, `instanceColorAt(i, [out])` (copies),
+`setInstanceTransform(i, m)`, `updateInstanceTransforms(update,
 {recomputeWinding = true})`, `setInstanceColor(i, color)`, `removeInstanceAt(i)`, `clearInstances()`.
 Attach via `InstancedMeshComponent`.
 
