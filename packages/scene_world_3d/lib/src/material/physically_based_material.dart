@@ -2069,9 +2069,13 @@ class PhysicallyBasedMaterial extends Material {
   }
 
   @override
-  gpu.Shader fragmentShaderForLighting(Lighting lighting) =>
-      _variantFor(lighting)?.fragmentShaderForLighting(lighting) ??
-      super.fragmentShaderForLighting(lighting);
+  gpu.Shader fragmentShaderForLighting(Lighting lighting) {
+    final variant = _variantFor(lighting);
+    if (variant == null) return super.fragmentShaderForLighting(lighting);
+    // The variant's shadow need comes from the drawing node.
+    variant.drawReceivesShadows = drawReceivesShadows;
+    return variant.fragmentShaderForLighting(lighting);
+  }
 
   // The filtered pyramid is only sampled when the lod fraction is nonzero
   // (a rough surface behind a refractive index), so smooth glass declares
@@ -2131,6 +2135,7 @@ class PhysicallyBasedMaterial extends Material {
         ..lightListOffset = lightListOffset
         ..lightListCount = lightListCount
         ..lightChannelMask = lightChannelMask
+        ..drawReceivesShadows = drawReceivesShadows
         ..modelScaleX = modelScaleX
         ..modelScaleY = modelScaleY
         ..modelScaleZ = modelScaleZ
@@ -2175,6 +2180,7 @@ class PhysicallyBasedMaterial extends Material {
       modelScaleY: modelScaleY,
       modelScaleZ: modelScaleZ,
       receivesContactShadows: receivesContactShadows,
+      receivesShadows: drawReceivesShadows,
     );
     fragInfo[0] = baseColorFactor.r;
     fragInfo[1] = baseColorFactor.g;

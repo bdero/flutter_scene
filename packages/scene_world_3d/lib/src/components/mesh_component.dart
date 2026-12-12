@@ -215,6 +215,7 @@ class MeshComponent extends Component {
           item.lightChannelMask == node.lightChannelMask &&
           item.shadowStatic == node.shadowStatic &&
           item.shadowCastingMode == node.shadowCastingMode &&
+          item.receivesShadows == node.receivesShadows &&
           item.primitiveCastsShadow == primitive.castsShadow &&
           item.highlightColor == node.highlightColor &&
           _boundsVersions[index] == item.geometry.localBoundsVersion;
@@ -296,6 +297,7 @@ class MeshComponent extends Component {
       item.refreshWinding(!worldSpace && windingFlipped);
       item.shadowStatic = node.shadowStatic;
       item.shadowCastingMode = effectiveShadowMode;
+      item.receivesShadows = node.receivesShadows;
       item.primitiveCastsShadow = primitive.castsShadow;
       item.highlightColor = highlightColor;
       if (skin != null) {

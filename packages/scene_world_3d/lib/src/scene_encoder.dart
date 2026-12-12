@@ -124,6 +124,8 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
   @override
   int get lightChannelMask => item.lightChannelMask;
   @override
+  bool get receivesShadows => item.receivesShadows;
+  @override
   Object? get jointsTexture => item.jointsTexture;
   @override
   Object? get morphWeights => item.morphWeights;
@@ -904,10 +906,11 @@ base class SceneEncoder {
   // the view off, emplaced once per encoder on first use.
   final Float32List _debugViewScratch = Float32List(DebugViewFrame.floatCount);
   gpu.BufferView? _debugViewInactive;
-  // Which material the inactive block is bound for, so a run of draws with
-  // one material binds it once.
+  // Which material and shader the inactive block is bound for, so a run of
+  // draws with one material binds it once. The shader can change within the
+  // run, since a node that receives no shadows draws a no-shadow variant.
   Material? _debugViewBoundMaterial;
-  bool _debugViewBoundFallback = false;
+  gpu.Shader? _debugViewBoundShader;
   static final gpu.Shader _debugFallbackShader =
       baseShaderLibrary['DebugSurfaceFragment']!;
   static final gpu.Shader _coverageShader =
@@ -1014,6 +1017,7 @@ base class SceneEncoder {
   int _boundMaterialLightOffset = -1;
   int _boundMaterialLightCount = -1;
   int _boundMaterialLightChannelMask = -1;
+  bool? _boundMaterialReceivesShadows;
   double _boundMaterialModelScaleX = double.nan;
   double _boundMaterialModelScaleY = double.nan;
   double _boundMaterialModelScaleZ = double.nan;
@@ -1076,6 +1080,9 @@ base class SceneEncoder {
     Material material,
     double fade,
   ) {
+    // Whether the node receives shadows decides whether the draw needs the
+    // shadow features, so it must reach the material before the shader pick.
+    material.drawReceivesShadows = item.receivesShadows;
     // A material with a `vertex { }` block supplies its own vertex shader for
     // this geometry's mesh type; otherwise the engine's standard one is used.
     // A material that cannot show the active debug view draws through the
@@ -1401,6 +1408,7 @@ base class SceneEncoder {
     _boundMaterialLightOffset = -1;
     _boundMaterialLightCount = -1;
     _boundMaterialLightChannelMask = -1;
+    _boundMaterialReceivesShadows = null;
     _boundMaterialModelScaleX = double.nan;
     _boundMaterialModelScaleY = double.nan;
     _boundMaterialModelScaleZ = double.nan;
@@ -1539,7 +1547,7 @@ base class SceneEncoder {
     final view = _effectiveDebugView(item);
     if (!view.isActive) {
       if (identical(_debugViewBoundMaterial, material) &&
-          _debugViewBoundFallback == fallback) {
+          identical(_debugViewBoundShader, shader)) {
         return;
       }
       _renderPass.bindUniform(
@@ -1549,7 +1557,7 @@ base class SceneEncoder {
         ),
       );
       _debugViewBoundMaterial = material;
-      _debugViewBoundFallback = fallback;
+      _debugViewBoundShader = shader;
       return;
     }
     _debugView!.pack(
@@ -1577,6 +1585,7 @@ base class SceneEncoder {
     final lightOffset = material.lightListOffset;
     final lightCount = material.lightListCount;
     final lightChannelMask = material.lightChannelMask;
+    final receivesShadows = material.drawReceivesShadows;
     final modelScaleX = material.modelScaleX;
     final modelScaleY = material.modelScaleY;
     final modelScaleZ = material.modelScaleZ;
@@ -1588,6 +1597,7 @@ base class SceneEncoder {
         _boundMaterialLightOffset == lightOffset &&
         _boundMaterialLightCount == lightCount &&
         _boundMaterialLightChannelMask == lightChannelMask &&
+        _boundMaterialReceivesShadows == receivesShadows &&
         _boundMaterialModelScaleX == modelScaleX &&
         _boundMaterialModelScaleY == modelScaleY &&
         _boundMaterialModelScaleZ == modelScaleZ) {
@@ -1627,6 +1637,7 @@ base class SceneEncoder {
     _boundMaterialLightOffset = lightOffset;
     _boundMaterialLightCount = lightCount;
     _boundMaterialLightChannelMask = lightChannelMask;
+    _boundMaterialReceivesShadows = receivesShadows;
     _boundMaterialModelScaleX = modelScaleX;
     _boundMaterialModelScaleY = modelScaleY;
     _boundMaterialModelScaleZ = modelScaleZ;
@@ -2302,6 +2313,9 @@ base class SceneEncoder {
         b.item.lightChannelMask,
       );
       if (byChannels != 0) return byChannels;
+      if (a.item.receivesShadows != b.item.receivesShadows) {
+        return a.item.receivesShadows ? -1 : 1;
+      }
       final byFade = a.fade.compareTo(b.fade);
       if (byFade != 0) return byFade;
       return _opaqueDepth(a).compareTo(_opaqueDepth(b));
@@ -2315,6 +2329,7 @@ base class SceneEncoder {
       record.material.lightListOffset = item.lightListOffset;
       record.material.lightListCount = item.lightListCount;
       record.material.lightChannelMask = item.lightChannelMask;
+      record.material.drawReceivesShadows = item.receivesShadows;
       record.material.setModelScaleFromTransform(item.worldTransform);
       item.applyJointsTexture(record.geometry);
       item.applyMorphWeights(record.geometry);
@@ -2828,6 +2843,7 @@ base class SceneEncoder {
       record.material.lightListOffset = record.lightListOffset;
       record.material.lightListCount = record.lightListCount;
       record.material.lightChannelMask = record.item.lightChannelMask;
+      record.material.drawReceivesShadows = record.item.receivesShadows;
       record.material.setModelScaleFromTransform(record.item.worldTransform);
       record.item.applyJointsTexture(record.geometry);
       record.item.applyMorphWeights(record.geometry);
@@ -2926,6 +2942,7 @@ base class SceneEncoder {
     _boundMaterialLightOffset = -1;
     _boundMaterialLightCount = -1;
     _boundMaterialLightChannelMask = -1;
+    _boundMaterialReceivesShadows = null;
     _boundMaterialModelScaleX = double.nan;
     _boundMaterialModelScaleY = double.nan;
     _boundMaterialModelScaleZ = double.nan;
@@ -2998,6 +3015,7 @@ base class SceneEncoder {
       record.material.lightListOffset = record.lightListOffset;
       record.material.lightListCount = record.lightListCount;
       record.material.lightChannelMask = record.item.lightChannelMask;
+      record.material.drawReceivesShadows = record.item.receivesShadows;
       record.material.setModelScaleFromTransform(record.item.worldTransform);
       record.item.applyJointsTexture(record.geometry);
       record.item.applyMorphWeights(record.geometry);

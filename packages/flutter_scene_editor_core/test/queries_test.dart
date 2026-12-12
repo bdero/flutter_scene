@@ -215,6 +215,7 @@ void main() {
     session.document.node(id)!
       ..layers = 5
       ..shadowCastingMode = 'shadowsOnly'
+      ..receivesShadows = false
       ..visible = false;
 
     final node =
@@ -224,6 +225,7 @@ void main() {
             as Map;
     expect(node['layers'], 5);
     expect(node['shadowCastingMode'], 'shadowsOnly');
+    expect(node['receivesShadows'], isFalse);
     expect(node['visible'], isFalse);
   });
 
@@ -237,6 +239,7 @@ void main() {
             as Map;
     expect(node['layers'], 1);
     expect(node['shadowCastingMode'], 'on');
+    expect(node['receivesShadows'], isTrue);
     expect(node['visible'], isTrue);
   });
 

@@ -231,10 +231,23 @@ base class Node implements SceneGraph {
   /// [ShadowCastingMode.off] excludes them from every shadow map (they still
   /// draw); [ShadowCastingMode.shadowsOnly] does the reverse, casting while
   /// staying out of the color image. This does not affect whether the meshes
-  /// receive shadows. Ands with each `MeshPrimitive.castsShadow`, and is not
-  /// inherited by children; set it on each mesh-bearing node.
+  /// receive shadows (see [receivesShadows]). Ands with each
+  /// `MeshPrimitive.castsShadow`, and is not inherited by children; set it on
+  /// each mesh-bearing node.
   /// {@category Scene graph}
   ShadowCastingMode shadowCastingMode = ShadowCastingMode.on;
+
+  /// Whether this node's meshes receive shadows. Defaults to true.
+  ///
+  /// When false they skip all shadow sampling (the directional light's
+  /// cascades and its contact shadow, plus spot and point light shadows)
+  /// while still casting. Built-in materials then draw with their no-shadow
+  /// shaders, so a surface that never sits in shadow costs less to shade,
+  /// and a shadow catcher shows no shadow. The sun's cloud shadow and a
+  /// material's own parallax self-shadowing still apply. Not inherited by
+  /// children; set it on each mesh-bearing node.
+  /// {@category Scene graph}
+  bool receivesShadows = true;
 
   /// Whether this node's meshes cast shadows.
   ///
@@ -1605,6 +1618,10 @@ base class Node implements SceneGraph {
     );
     result.isJoint = isJoint;
     result.isImportRoot = isImportRoot;
+    // TODO(node-clone): copy the other per-node render settings (visible,
+    // layers, lightChannelMask, renderOrder, shadowStatic) too.
+    result.shadowCastingMode = shadowCastingMode;
+    result.receivesShadows = receivesShadows;
     result._localTransformTrs = _localTransformTrs?.clone();
     result._morphWeights = _morphWeights == null
         ? null

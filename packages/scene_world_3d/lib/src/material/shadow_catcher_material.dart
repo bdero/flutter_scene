@@ -269,11 +269,17 @@ class ShadowCatcherMaterial extends Material {
 
   _ShadowCatcherVariant? _variant;
 
+  // The receive state the parameters were last synced for, since a draw
+  // that receives no shadows must not read the baked cache either.
+  bool _paramsReceiveShadows = true;
+
   _ShadowCatcherVariant get _prepared {
     final variant = _variant ??= _ShadowCatcherVariant(this);
-    if (_paramsDirty) {
+    variant.drawReceivesShadows = drawReceivesShadows;
+    if (_paramsDirty || _paramsReceiveShadows != drawReceivesShadows) {
       variant.applyParameters(this);
       _paramsDirty = false;
+      _paramsReceiveShadows = drawReceivesShadows;
     }
     return variant;
   }
@@ -350,6 +356,9 @@ class ShadowCatcherMaterial extends Material {
   /// one block binding per program shared by both stages, so a vertex-stage
   /// rebind with re-synced ordinary parameters would revert the fragment's
   /// mode mid-draw.
+  ///
+  /// The bake always captures the shadow; whether a draw shows it is decided
+  /// per draw, so the caller sets [drawReceivesShadows] true first.
   @internal
   void bindForBake(
     gpu.RenderPass pass,
@@ -445,10 +454,15 @@ class _ShadowCatcherVariant extends FmatMaterial {
       ..setFloat('fade_start', owner.fadeStart)
       ..setFloat('fade_end', owner.fadeEnd)
       // Sample the cache only once a bake produced one; until then (and in
-      // live mode) the atlas is sampled per fragment.
+      // live mode) the atlas is sampled per fragment. A draw that receives
+      // no shadows samples live too, where its cleared gates read lit.
       ..setInt(
         'catcher_mode',
-        owner.mode == ShadowCatcherMode.baked && baked != null ? 1 : 0,
+        owner.mode == ShadowCatcherMode.baked &&
+                baked != null &&
+                owner.drawReceivesShadows
+            ? 1
+            : 0,
       )
       ..setVec4('baked_region', owner._bakedRegion);
     if (baked != null) {

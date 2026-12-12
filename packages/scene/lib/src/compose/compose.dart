@@ -244,9 +244,15 @@ void _expandInstance(
       // places the prefab in the host, outside the prefab root's own local
       // transform. Keep the instance name and layers. An unnamed instance
       // inherits the prefab root's name, and one at the default render order
-      // inherits the root's, which orders the meshes the root contributes.
+      // or shadow receiving inherits the root's, which applies to the meshes
+      // the root contributes.
+      // TODO(prefab-root-merge): inherit the root's shadowCastingMode the
+      // same way.
       if (instance.name.isEmpty) instance.name = node.name;
       if (instance.renderOrder == 0) instance.renderOrder = node.renderOrder;
+      if (instance.receivesShadows) {
+        instance.receivesShadows = node.receivesShadows;
+      }
       final rootTransform = node.transform.toMatrix4();
       if (!rootTransform.isIdentity()) {
         instance.transform = MatrixTransform(
@@ -395,9 +401,9 @@ void _applyDelta(
 ///
 /// The grammar for [PropertyOverride.path] is the same as the override grammar
 /// used during composition: `name`, `layers`, `visible`, `shadowCasting`,
-/// `renderOrder`, `transform.matrix`, `transform.trs.t`, `transform.trs.r`,
-/// `transform.trs.s`, and `components.<type>.<prop>`, including nested
-/// map/list segments.
+/// `receivesShadows`, `renderOrder`, `transform.matrix`, `transform.trs.t`,
+/// `transform.trs.r`, `transform.trs.s`, and `components.<type>.<prop>`,
+/// including nested map/list segments.
 /// {@category Composition}
 void applyPrefabOverride(SceneDocument document, PropertyOverride override) {
   final node = document.node(override.target);
@@ -428,6 +434,9 @@ enum PrefabOverrideAspect {
   /// `shadowCasting`.
   shadowCasting,
 
+  /// `receivesShadows`.
+  receivesShadows,
+
   /// `renderOrder`.
   renderOrder,
 
@@ -453,6 +462,8 @@ PrefabOverrideAspect prefabOverrideAspect(String path) {
       return PrefabOverrideAspect.layers;
     case 'shadowCasting':
       return PrefabOverrideAspect.shadowCasting;
+    case 'receivesShadows':
+      return PrefabOverrideAspect.receivesShadows;
     case 'renderOrder':
       return PrefabOverrideAspect.renderOrder;
   }
@@ -483,6 +494,10 @@ void _setProperty(NodeSpec node, String path, PropertyValue value) {
     }
     if (parts[0] == 'shadowCasting' && value is StringValue) {
       node.shadowCastingMode = value.value;
+      return;
+    }
+    if (parts[0] == 'receivesShadows' && value is BoolValue) {
+      node.receivesShadows = value.value;
       return;
     }
     if (parts[0] == 'renderOrder') {
@@ -612,6 +627,7 @@ NodeSpec _remapNode(
   instance: keepInstance ? node.instance : null,
   visible: node.visible,
   shadowCastingMode: node.shadowCastingMode,
+  receivesShadows: node.receivesShadows,
   renderOrder: node.renderOrder,
 );
 
