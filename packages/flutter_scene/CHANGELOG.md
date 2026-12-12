@@ -209,6 +209,7 @@
 * A reflection probe captured during a sliced warm-up captures again once its pipelines are built, where it kept a capture missing the draws the warm-up skipped.
 * `Geometry.vertexSpace` (`VertexSpace.model`, `VertexSpace.world`) declares world-space vertices; every pass, raycasts, and culling then skip the node transform while instance transforms still apply.
 * A depth-only vertex shader set with `Geometry.setDepthOnlyVertex` now gets its model transform in the shadow, depth, selection, and wireframe passes even when the color layout passes `bindsModelTransform: false`.
+* `Texture2D.fromImage(opaque: true)` without mips asks the host before wrapping the image, so on the OpenGL ES backend it reads the image back like the other paths and no longer leaks a texture of GPU memory every frame it is drawn.
 
 ## 0.24.6
 

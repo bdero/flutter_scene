@@ -237,7 +237,8 @@ class Texture2D implements TextureSource {
   ///
   /// Set [opaque] when every pixel of [image] is fully opaque. A texture that
   /// then needs no mip chain wraps the image's own GPU texture instead of
-  /// reading it back and uploading it again. The wrapper keeps the image's
+  /// reading it back and uploading it again, where the host wraps images
+  /// (`GpuCapabilities.imageToTexture`). The wrapper keeps the image's
   /// storage alive, so [image] may still be disposed. It is opt-in because the
   /// image's texture is premultiplied and the readback is straight alpha, which
   /// only agree where alpha is 1. On the web, browser image sources
@@ -252,12 +253,9 @@ class Texture2D implements TextureSource {
   }) async {
     final wantMips = sampling.mipmaps && mipChainsAreSampled;
     if (opaque && !wantMips) {
-      gpu.Texture? wrapped;
-      try {
-        wrapped = gpu.Texture.fromImage(gpu.gpuContext, image);
-      } on Object {
-        wrapped = null;
-      }
+      // The host declines where wrapping is unsafe, such as Impeller's GLES
+      // backend, which leaks every frame once an image has been wrapped.
+      final wrapped = gpu.gpuHost.imageToTexture(image);
       if (wrapped != null) {
         return Texture2D._(wrapped, sampling.toSamplerOptions());
       }
