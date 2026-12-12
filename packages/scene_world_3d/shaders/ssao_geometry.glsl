@@ -51,28 +51,29 @@ vec3 ViewPositionBase(ivec2 coord) {
   return ViewPositionFromUv(uv, z, AO_INFO.proj.xy, AO_INFO.proj_offset.xyz);
 }
 
-// Measure discontinuities in projected texels. A fixed fraction of view
-// depth blends distinct surfaces at high resolution or with a narrow lens.
-// Keep a central difference on a slope, even a steep one, when both sides
-// agree. At the image border a single large jump is not a usable tangent.
+// The tangent along one screen axis from the steps to the previous and next
+// texel. A step over twice the other, beyond half a texel's footprint [span],
+// crosses a discontinuity, so the smaller step wins. Border texels take their
+// inward step.
 vec3 SurfaceTangent(vec3 before, vec3 after, int index, int count,
                     vec3 axis, highp float span) {
   float a = abs(before.z);
   float b = abs(after.z);
-  if (count == 1) return axis;
-  if (index == 0) return b <= 2.0 * span ? after : axis;
-  if (index == count - 1) return a <= 2.0 * span ? before : axis;
-  if (max(a, b) <= 2.0 * min(a, b) + 0.5 * span) {
-    return (before + after) * 0.5;
-  }
-  return a < b ? before : after;
+  vec3 tangent = max(a, b) <= 2.0 * min(a, b) + 0.5 * span
+      ? (before + after) * 0.5
+      : (a < b ? before : after);
+  tangent = index == 0 ? after : tangent;
+  tangent = index == count - 1 ? before : tangent;
+  return count == 1 ? axis : tangent;
 }
 
-// Reconstructs the view-space geometric normal from linear depth.
-// Uses smooth central differences on continuous surfaces, avoiding the
-// alternating one-sided derivative switching that produces screen-space
-// grid and rectangular self-occlusion artifacts. Falls back to the smaller
-// one-sided derivative only across true geometric silhouette edges.
+// Reconstructs the view-space geometric normal from linear depth, with
+// central differences on continuous surfaces (avoiding the screen-space grid
+// that alternating one-sided steps produce) and the smaller step across a
+// depth discontinuity.
+// TODO(depth-normals): read prepass normals when the prepass has them, and
+// predict each side from two taps in a screen-affine depth (1/z, or z for
+// orthographic) so silhouettes and steps on slopes pick the right side.
 vec3 ReconstructNormal(vec2 uv, vec3 center) {
   ivec2 size = textureSize(linear_depth, 0);
   ivec2 p = clamp(ivec2(uv * vec2(size)), ivec2(0), size - ivec2(1));

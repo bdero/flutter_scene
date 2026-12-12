@@ -10,8 +10,7 @@ void main() {
   test(
     'both depth normal consumers compile with their projection uniforms',
     () async {
-      // The two methods supply different AO_INFO blocks. In particular the
-      // shared normal reconstruction needs the base depth UV map in both.
+      // Every backend compiles on any host, Metal included.
       final compiler = await findImpellerC();
       final temp = Directory.systemTemp.createTempSync('depth_normals');
       addTearDown(() => temp.deleteSync(recursive: true));
