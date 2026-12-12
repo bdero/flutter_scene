@@ -127,6 +127,7 @@ const _frameworkShaderFiles = <String>[
   'depth_bias.glsl',
   'depth_mask.glsl',
   'diffuse_sh.glsl',
+  'directional_shadow.glsl',
   'filtered_scene_color.glsl',
   'flutter_scene_joint_palette.glsl',
   'flutter_scene_morph.glsl',
