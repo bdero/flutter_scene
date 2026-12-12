@@ -539,4 +539,29 @@ void main() {
     }
     expect(cache.recomputeCount, 4);
   });
+
+  test(
+    'clearIfBvhChanged keeps hits on the same BVH and drops replaced ones',
+    () {
+      final r = math.Random(5);
+      final s = _randomScene(r, lightCount: 16, channels: false);
+      final cache = LightAssignmentCache();
+
+      cache.assign(items: s.items, bvh: s.bvh, lights: s.lights, maxPerItem: 8);
+      expect(cache.recomputeCount, 1);
+
+      // Same BVH instance keeps the cached assignment intact.
+      expect(cache.clearIfBvhChanged(s.bvh), isFalse);
+      cache.assign(items: s.items, bvh: s.bvh, lights: s.lights, maxPerItem: 8);
+      expect(cache.recomputeCount, 1);
+
+      // Replacing the BVH drops the cached items and BVH so a later lookup must
+      // recompute instead of hitting the dropped entry.
+      final nextBvh = Bvh.build(const []);
+      expect(cache.clearIfBvhChanged(nextBvh), isTrue);
+      expect(cache.clearIfBvhChanged(nextBvh), isFalse);
+      cache.assign(items: s.items, bvh: s.bvh, lights: s.lights, maxPerItem: 8);
+      expect(cache.recomputeCount, 2);
+    },
+  );
 }
