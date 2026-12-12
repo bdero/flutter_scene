@@ -9,6 +9,31 @@
 // requires the FragInfo block, the IBL samplers, and pbr.glsl/texture.glsl to
 // be declared before it is included.
 
+// The physical extensions a physical shader carries. A generic entry carries
+// every one, and a variant built for one definition defines
+// FLUTTER_SCENE_NO_PHYSICAL_<EXTENSION> for each the definition leaves out.
+// The fields stay in MaterialInputs either way, so any Surface() compiles.
+#ifdef FLUTTER_SCENE_PHYSICAL_MATERIAL
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_SPECULAR_MAP
+#define FLUTTER_SCENE_PHYSICAL_SPECULAR_MAP
+#endif
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_CLEARCOAT
+#define FLUTTER_SCENE_PHYSICAL_CLEARCOAT
+#endif
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_SHEEN
+#define FLUTTER_SCENE_PHYSICAL_SHEEN
+#endif
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_DIFFUSE_TRANSMISSION
+#define FLUTTER_SCENE_PHYSICAL_DIFFUSE_TRANSMISSION
+#endif
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_IRIDESCENCE
+#define FLUTTER_SCENE_PHYSICAL_IRIDESCENCE
+#endif
+#ifndef FLUTTER_SCENE_NO_PHYSICAL_ANISOTROPY
+#define FLUTTER_SCENE_PHYSICAL_ANISOTROPY
+#endif
+#endif
+
 // Applies offset/scale plus a cosine/sine rotation pair to texture coordinates.
 // The rotation turns UVs counter-clockwise, as KHR_texture_transform's prose
 // and example specify (its GLSL snippet, read column-major, has the opposite

@@ -19,7 +19,8 @@ import 'parallax_silhouette.dart';
 import 'physical_material.dart';
 import 'physically_based_material.dart' show AlphaMode, TextureTransform;
 import 'fmat_material.dart';
-import 'shader_features.dart' show ShaderFeature3D;
+import 'shader_features.dart'
+    show ShaderFeature3D, physicalExtensionFeatureBits;
 import 'package:scene_world_3d/src/material/shader_interface.dart'
     show markEngineShaderLibrary;
 
@@ -274,10 +275,22 @@ class PhysicalMaterialVariant extends FmatMaterial {
   @override
   bool get usesLightmapVariant => lightmapped;
 
+  /// The physical extensions the material's definition lists, as
+  /// [ShaderFeature3D] bits, which its draws need. Every one until set. A
+  /// value of an extension the definition lacks is zero, so a variant built
+  /// without it draws the same.
+  int get extensionBits => _extensionBits;
+  int _extensionBits = physicalExtensionFeatureBits;
+  set extensionBits(int value) {
+    _extensionBits = value & physicalExtensionFeatureBits;
+  }
+
   // What the entries this variant draws with were built for, so its keys
-  // and its draws' needs both say so.
+  // and its draws' needs both say so. The generic entries carry every
+  // extension whatever this says.
   @override
   int get materialShaderFeatureBits =>
+      _extensionBits |
       (transmissive ? ShaderFeature3D.transmission.bit : 0) |
       (parallax
           ? ShaderFeature3D.parallaxOcclusion.bit
