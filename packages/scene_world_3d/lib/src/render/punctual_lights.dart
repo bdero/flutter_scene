@@ -323,6 +323,10 @@ class PunctualLightBuffer {
     if (count == 0) {
       _overflowedItemCount = 0;
       _cullables = const [];
+      if (!_froxelLightKeys.matches(const [])) {
+        _buildEpoch++;
+        _froxelLightKeys.record(const []);
+      }
       return const PunctualLighting.empty();
     }
 
@@ -351,15 +355,13 @@ class PunctualLightBuffer {
     final pointTileCount =
         (pointShadows?.casters.length ?? 0) * kPointShadowTilesPerLight;
 
-    // Bump the froxel epoch only when the packed light data actually changed
-    // (compared after the spot-shadow stamping above), so a static view with
-    // static lights reuses last frame's froxel texture.
-    final lastParams = _lastParams;
-    if (lastParams == null ||
-        lastParams.length != packed.params.length ||
-        !_floatsEqual(lastParams, packed.params)) {
+    // Bump the froxel epoch only when inputs to computeFroxelData changed
+    // (row index, channel mask, influence bounds, or world position), so
+    // radiance-only or shadow-only updates reuse last frame's froxel texture
+    // on a static camera.
+    if (!_froxelLightKeys.matches(packed.cullables)) {
       _buildEpoch++;
-      _lastParams = Float32List.fromList(packed.params);
+      _froxelLightKeys.record(packed.cullables);
     }
 
     // TODO(froxel-skip-per-object): views that cluster never read these lists;
@@ -465,13 +467,12 @@ class PunctualLightBuffer {
   List<CullableLight> _cullables = const [];
   bool _froxelsEligible = false;
 
-  // The lights-changed epoch (bumped per build) plus the camera the cached
-  // froxels were built for; a static view reuses last frame's froxel texture
-  // instead of refroxelizing (the Dart-side cost is per camera move, not per
-  // frame).
+  // The spatial lights-changed epoch plus the camera the cached froxels were
+  // built for; a static view reuses last frame's froxel texture across
+  // radiance-only or shadow-only light updates instead of refroxelizing.
   int _buildEpoch = 0;
   int _froxelCacheEpoch = -1;
-  Float32List? _lastParams;
+  final CullableLightKeyCache _froxelLightKeys = CullableLightKeyCache();
 
   static bool _floatsEqual(Float32List a, Float32List b) {
     for (var i = 0; i < a.length; i++) {
@@ -492,6 +493,7 @@ class PunctualLightBuffer {
     _froxelMinHeight = 0;
     _cachedFroxels = null;
     _froxelCacheEpoch = -1;
+    _froxelLightKeys.clear();
   }
 
   /// Whether any ring holds a texture.
