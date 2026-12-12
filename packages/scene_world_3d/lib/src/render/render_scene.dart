@@ -153,6 +153,10 @@ class RenderItem {
   /// Mirrors the owning node's `shadowCastingMode`, refreshed each frame.
   ShadowCastingMode shadowCastingMode = ShadowCastingMode.on;
 
+  /// Mirrors the owning node's `receivesShadows`, refreshed each frame. The
+  /// encoder hands it to the material before picking its shader.
+  bool receivesShadows = true;
+
   /// Mirrors the owning `MeshPrimitive.castsShadow`, refreshed each frame.
   /// Kept apart from [shadowCastingMode] rather than folded into it: a
   /// primitive opting out must stop the casting without also pulling a

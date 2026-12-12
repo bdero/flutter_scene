@@ -149,6 +149,9 @@ enum ChangeSlot {
   /// A node's shadow casting mode.
   shadowCastingMode('shadowCastingMode'),
 
+  /// Whether a node's meshes receive shadows.
+  receivesShadows('receivesShadows'),
+
   /// A node's render order.
   renderOrder('renderOrder'),
 
@@ -291,6 +294,8 @@ class Transaction {
       case ChangeSlot.shadowCastingMode:
         mutator.node(targetId)?.shadowCastingMode =
             (value as StringChange).value;
+      case ChangeSlot.receivesShadows:
+        mutator.node(targetId)?.receivesShadows = (value as BoolChange).value;
       case ChangeSlot.renderOrder:
         mutator.node(targetId)?.renderOrder = (value as DoubleChange).value;
       case ChangeSlot.transform:

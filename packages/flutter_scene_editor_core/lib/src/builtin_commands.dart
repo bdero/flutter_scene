@@ -319,6 +319,37 @@ final setNodeShadowCasting = CommandEntry(
   },
 );
 
+final setNodeReceivesShadows = CommandEntry(
+  name: 'setNodeReceivesShadows',
+  doc:
+      'Set whether a node\'s meshes receive shadows. Off skips shadow '
+      'sampling for them while they still cast.',
+  category: 'Node',
+  paramSchema: const [
+    ParamSpec(name: 'nodeId', type: ParamType.nodeRef, label: 'Node'),
+    ParamSpec(
+      name: 'receivesShadows',
+      type: ParamType.boolean,
+      label: 'Receives shadows',
+    ),
+  ],
+  execute: (ctx, params) {
+    final id = requireNodeId(params, 'nodeId');
+    final node = _requireNode(ctx, id);
+    return Transaction(
+      name: 'Set shadow receiving',
+      records: [
+        ChangeRecord(
+          targetId: id,
+          slot: ChangeSlot.receivesShadows,
+          oldValue: BoolChange(node.receivesShadows),
+          newValue: BoolChange(requireBool(params, 'receivesShadows')),
+        ),
+      ],
+    );
+  },
+);
+
 final setNodeRenderOrder = CommandEntry(
   name: 'setNodeRenderOrder',
   doc:
@@ -3682,6 +3713,7 @@ final List<CommandEntry> builtinCommands = [
   setNodeName,
   setNodeVisible,
   setNodeShadowCasting,
+  setNodeReceivesShadows,
   setNodeRenderOrder,
   setNodeLayers,
   setNodeTransform,

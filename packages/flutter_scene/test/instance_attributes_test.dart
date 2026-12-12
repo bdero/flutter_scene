@@ -95,6 +95,8 @@ class _OpaqueCandidate implements OpaqueBatchRecord {
   @override
   int get lightChannelMask => 0xFF;
   @override
+  bool get receivesShadows => true;
+  @override
   Object? get jointsTexture => null;
   @override
   Float32List? get morphWeights => null;

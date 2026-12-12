@@ -54,6 +54,9 @@ enum BatchBreakReason {
   differentLights,
   differentLightChannels,
 
+  /// One item receives shadows and the next does not.
+  differentShadowReceiving,
+
   /// The next item is skinned or morphed.
   nextSkinnedOrMorphed,
 

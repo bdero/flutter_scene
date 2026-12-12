@@ -76,6 +76,7 @@ Future<SceneDiff> reloadScene(
         ..layers = spec.layers
         ..visible = spec.visible
         ..shadowCastingMode = shadowCastingModeFromName(spec.shadowCastingMode)
+        ..receivesShadows = spec.receivesShadows
         ..renderOrder = spec.renderOrder,
       id,
     );
@@ -107,6 +108,8 @@ Future<SceneDiff> reloadScene(
     if (change.layers) node.layers = spec.layers;
     if (change.visible) node.visible = spec.visible;
     if (change.renderOrder) node.renderOrder = spec.renderOrder;
+    // TODO(fscene-reload): diffScene reports neither shadowCastingMode nor
+    // receivesShadows, so a reload keeps both; add NodeChange flags for them.
     if (change.reparented) {
       node.detach();
       parentFor(change.id).add(node);

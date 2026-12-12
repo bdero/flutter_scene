@@ -491,6 +491,21 @@ abstract class Material {
   @internal
   int lightChannelMask = 0xFF;
 
+  /// The owning render item's `Node.receivesShadows`, set by the encoder
+  /// before it picks this material's shader and before [bind]. False leaves
+  /// shadows out of the draw's needed shader features, so it draws with a
+  /// variant built without them where there is one, and packs the shadow
+  /// terms away for a shader that still samples them.
+  @internal
+  bool drawReceivesShadows = true;
+
+  /// Whether a draw lit by [lighting] samples shadows, which takes a frame
+  /// that renders them and a drawing node that receives them. The same rule
+  /// leaves shadows out of the draw's needed shader features.
+  @internal
+  bool samplesShadows(Lighting lighting) =>
+      lighting.shadowMap != null && drawReceivesShadows;
+
   /// The draw's model scale (world-space lengths of the model transform's
   /// basis vectors), set by the encoder right before [bind] and packed into
   /// `FragInfo.model_scale`. Scales local-space lengths like the transmission
@@ -793,6 +808,7 @@ abstract class Material {
     return neededShaderFeatureBits(
       material: materialShaderFeatureBits,
       shadows: lighting.shadowMap != null,
+      receivesShadows: drawReceivesShadows,
       radianceCube: lighting.environmentMap.usesCubeRadianceLayout,
       debugViews: lighting.surfaceDebugViews,
       text:
@@ -831,12 +847,13 @@ abstract class Material {
   }
 
   /// Whether [fragmentShaderForLighting] picks a variant built without
-  /// shadows for [lighting], which is also what decides whether the
-  /// `shadow_map` sampler (which that variant does not declare) gets bound.
-  /// Both decisions must come from here, like [usesRadianceCubeVariant].
+  /// shadows for [lighting] (no shadows this frame, or a node that does not
+  /// receive them), which is also what decides whether the `shadow_map`
+  /// sampler (which that variant does not declare) gets bound. Both
+  /// decisions must come from here, like [usesRadianceCubeVariant].
   @internal
   bool usesNoShadowVariant(Lighting lighting) {
-    if (lighting.shadowMap != null) return false;
+    if (samplesShadows(lighting)) return false;
     final variants = _variants;
     if (variants == null || (variants.relevant.lane0 & _shadowsBit) == 0) {
       return false;

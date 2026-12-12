@@ -934,6 +934,19 @@ class EditorController extends ChangeNotifier {
     return run('setNodeShadowCasting', {'nodeId': id.toToken(), 'mode': mode});
   }
 
+  /// Sets whether node [id]'s meshes receive shadows (an override when [id]
+  /// is prefab content).
+  Future<void> setNodeReceivesShadowsRouted(LocalId id, bool receives) {
+    if (!isEditableNode(id)) return Future.value();
+    if (isPrefabMember(id)) {
+      return _override(memberOrigin(id)!, 'receivesShadows', receives);
+    }
+    return run('setNodeReceivesShadows', {
+      'nodeId': id.toToken(),
+      'receivesShadows': receives,
+    });
+  }
+
   /// Sets where node [id]'s meshes draw within their pass (an override when
   /// [id] is prefab content).
   Future<void> setNodeRenderOrderRouted(LocalId id, double order) {
@@ -1527,6 +1540,7 @@ class EditorController extends ChangeNotifier {
     ChangeSlot.visible,
     ChangeSlot.layers,
     ChangeSlot.shadowCastingMode,
+    ChangeSlot.receivesShadows,
     ChangeSlot.renderOrder,
     ChangeSlot.name,
   };
@@ -1758,6 +1772,7 @@ class EditorController extends ChangeNotifier {
         ..layers = spec.layers
         ..visible = spec.visible
         ..shadowCastingMode = shadowCastingModeFromName(spec.shadowCastingMode)
+        ..receivesShadows = spec.receivesShadows
         ..renderOrder = spec.renderOrder,
       id,
     );
@@ -1866,6 +1881,7 @@ class EditorController extends ChangeNotifier {
           ..shadowCastingMode = shadowCastingModeFromName(
             spec.shadowCastingMode,
           )
+          ..receivesShadows = spec.receivesShadows
           ..renderOrder = spec.renderOrder,
         spec.id,
       );
@@ -2147,6 +2163,9 @@ class EditorController extends ChangeNotifier {
           spec.shadowCastingMode,
         );
         return true;
+      case PrefabOverrideAspect.receivesShadows:
+        live.receivesShadows = spec.receivesShadows;
+        return true;
       case PrefabOverrideAspect.renderOrder:
         live.renderOrder = spec.renderOrder;
         return true;
@@ -2379,6 +2398,9 @@ class EditorController extends ChangeNotifier {
             docNode.shadowCastingMode,
           );
           composedNode?.shadowCastingMode = docNode.shadowCastingMode;
+        case ChangeSlot.receivesShadows:
+          live?.receivesShadows = docNode.receivesShadows;
+          composedNode?.receivesShadows = docNode.receivesShadows;
         case ChangeSlot.renderOrder:
           live?.renderOrder = docNode.renderOrder;
           composedNode?.renderOrder = docNode.renderOrder;

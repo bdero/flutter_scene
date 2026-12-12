@@ -210,6 +210,7 @@ class ShadowCatcherBakePass extends RenderGraphPass {
       );
       item.applyJointsTexture(geometry);
       final materialVertex = material.vertexShaderForGeometry(geometry);
+      material.drawReceivesShadows = true;
       final fragmentShader = material.fragmentShaderForLighting(lighting);
       final attributes = material.vertexAttributesFor(materialVertex);
       geometry.useVertexAttributes(attributes);

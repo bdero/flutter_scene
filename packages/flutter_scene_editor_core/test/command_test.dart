@@ -90,6 +90,20 @@ void main() {
       );
     });
 
+    test('setNodeReceivesShadows sets the flag and undo restores it', () {
+      final h = _harness();
+      _run(h, 'createNode', {'name': 'Ground'});
+      final id = h.doc.roots.single;
+      _run(h, 'setNodeReceivesShadows', {
+        'nodeId': id.toToken(),
+        'receivesShadows': false,
+      });
+      expect(h.doc.node(id)!.receivesShadows, isFalse);
+
+      h.history.undo();
+      expect(h.doc.node(id)!.receivesShadows, isTrue);
+    });
+
     test('createNode under a parent links into children', () {
       final h = _harness();
       _run(h, 'createNode', {'name': 'Parent'});

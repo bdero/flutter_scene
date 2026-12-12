@@ -545,8 +545,10 @@ class TextGlyphMaterial extends Material {
       surface.sceneColorSampleFilterLodFraction;
 
   @override
-  gpu.Shader fragmentShaderForLighting(Lighting lighting) =>
-      _asText(lighting, () => surface.fragmentShaderForLighting(lighting));
+  gpu.Shader fragmentShaderForLighting(Lighting lighting) {
+    surface.drawReceivesShadows = drawReceivesShadows;
+    return _asText(lighting, () => surface.fragmentShaderForLighting(lighting));
+  }
 
   @override
   void bind(
@@ -560,6 +562,7 @@ class TextGlyphMaterial extends Material {
       ..lightListOffset = lightListOffset
       ..lightListCount = lightListCount
       ..lightChannelMask = lightChannelMask
+      ..drawReceivesShadows = drawReceivesShadows
       ..modelScaleX = modelScaleX
       ..modelScaleY = modelScaleY
       ..modelScaleZ = modelScaleZ;

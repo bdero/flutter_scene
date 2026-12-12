@@ -13,6 +13,7 @@ abstract interface class OpaqueBatchRecord {
   int get lightListOffset;
   int get lightListCount;
   int get lightChannelMask;
+  bool get receivesShadows;
   Object? get jointsTexture;
   Object? get morphWeights;
 
@@ -65,6 +66,7 @@ bool _canBatchOpaque(
           (first.lightListOffset == next.lightListOffset &&
               first.lightListCount == next.lightListCount)) &&
       first.lightChannelMask == next.lightChannelMask &&
+      first.receivesShadows == next.receivesShadows &&
       next.jointsTexture == null &&
       next.morphWeights == null &&
       !next.hasDrawSelector;
@@ -106,6 +108,9 @@ BatchBreakReason opaqueBatchBreakReason(
   }
   if (first.lightChannelMask != next.lightChannelMask) {
     return BatchBreakReason.differentLightChannels;
+  }
+  if (first.receivesShadows != next.receivesShadows) {
+    return BatchBreakReason.differentShadowReceiving;
   }
   if (next.jointsTexture != null || next.morphWeights != null) {
     return BatchBreakReason.nextSkinnedOrMorphed;

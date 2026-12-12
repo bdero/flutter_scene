@@ -52,6 +52,7 @@ class _OpaqueCandidate implements OpaqueBatchRecord {
     this.lightListOffset = 0,
     this.lightListCount = 0,
     this.lightChannelMask = 0xFF,
+    this.receivesShadows = true,
     this.jointsTexture,
     this.morphWeights,
   });
@@ -70,6 +71,8 @@ class _OpaqueCandidate implements OpaqueBatchRecord {
   final int lightListCount;
   @override
   final int lightChannelMask;
+  @override
+  final bool receivesShadows;
   @override
   final Object? jointsTexture;
   @override
@@ -186,6 +189,7 @@ void main() {
         int lightListOffset = 0,
         int lightListCount = 0,
         int lightChannelMask = 0xFF,
+        bool receivesShadows = true,
         Object? jointsTexture,
         Object? morphWeights,
       }) => _OpaqueCandidate(
@@ -196,6 +200,7 @@ void main() {
         lightListOffset: lightListOffset,
         lightListCount: lightListCount,
         lightChannelMask: lightChannelMask,
+        receivesShadows: receivesShadows,
         jointsTexture: jointsTexture,
         morphWeights: morphWeights,
       );
@@ -230,6 +235,16 @@ void main() {
       expect(
         opaqueBatchEnd([candidate(), candidate(lightChannelMask: 0x01)], 0),
         1,
+      );
+      // So do shadow receiving's per-draw gates, for a material without a
+      // no-shadow variant to split the pipeline.
+      expect(
+        opaqueBatchEnd([candidate(), candidate(receivesShadows: false)], 0),
+        1,
+      );
+      expect(
+        opaqueBatchBreakReason(candidate(), candidate(receivesShadows: false)),
+        BatchBreakReason.differentShadowReceiving,
       );
       expect(
         opaqueBatchEnd([candidate(), candidate(jointsTexture: Object())], 0),
