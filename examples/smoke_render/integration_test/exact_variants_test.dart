@@ -73,6 +73,14 @@ final _features = SceneFeatures.define(const {
   SceneFeature.ambientOcclusion,
 });
 
+// The coated scenes below lit only by the environment, and by point, spot
+// and area lights.
+final _environmentFeatures = SceneFeatures.define(const <SceneFeature>{});
+final _localLightFeatures = SceneFeatures.define(const {
+  SceneFeature.rectAreaLights,
+  SceneFeature.spotShadows,
+});
+
 // A sun that casts shadows and ambient occlusion over one material of each
 // lit shader: standard, opaque physical, transmissive, and the app's own
 // `.fmat` under two definitions.
@@ -220,6 +228,8 @@ void main() {
     final pipelines = pipelineCacheSize;
     resetExactShaderVariantsForTesting();
     final generic = await settled();
+    // The next test draws with them again.
+    resetExactShaderVariantsForTesting(exact);
     // The generic shaders are other shaders, so drawing with them built new
     // pipelines. Without this the comparison could be a frame with itself.
     final genericPipelines = pipelineCacheSize - pipelines;
@@ -245,6 +255,236 @@ void main() {
     expect(against.max, lessThanOrEqualTo(2));
     expect(against.differing, lessThan(_size * _size ~/ 100));
   });
+
+  testWidgets('a clearcoat variant built without the other extensions draws '
+      'what the generic physical shader does', (tester) async {
+    await Scene.preload();
+    final exact = loadedExactShaderVariants;
+    if (exact == null) {
+      expect(_expectVariants, isFalse);
+      return;
+    }
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 1.4, 3.2),
+      target: vm.Vector3(0, 0.1, 0),
+    );
+    final scenes = {
+      for (final lighting in _CoatLighting.values)
+        lighting: _coatedScene(lighting),
+    };
+
+    // A slow GPU links a pipeline over several frames, so a frame counts
+    // once two in a row agree.
+    Future<ByteData> settled(Scene scene) async {
+      var last = await _renderTarget(tester, scene, camera);
+      for (var i = 0; i < 20; i++) {
+        final next = await _renderTarget(tester, scene, camera);
+        if (_compare(last, next).differing == 0) return next;
+        last = next;
+      }
+      return last;
+    }
+
+    final fallbacksBefore = genericVariantFallbackCount;
+    final own = {
+      for (final MapEntry(:key, :value) in scenes.entries)
+        key: await settled(value),
+    };
+    final fallbacks = genericVariantFallbackCount - fallbacksBefore;
+    resetExactShaderVariantsForTesting();
+    final generic = {
+      for (final MapEntry(:key, :value) in scenes.entries)
+        key: await settled(value),
+    };
+    resetExactShaderVariantsForTesting(exact);
+    for (final scene in scenes.values) {
+      scene.dispose();
+    }
+
+    // ignore: avoid_print
+    print('SMOKE exact_variants coat: fallbacks=$fallbacks');
+    expect(fallbacks, 0);
+    // Each lighting draws its own frame, so no capture is a stale one.
+    for (final lighting in _CoatLighting.values.skip(1)) {
+      final previous = _CoatLighting.values[lighting.index - 1];
+      final apart = _compare(own[previous]!, own[lighting]!).differing;
+      // ignore: avoid_print
+      print(
+        'SMOKE exact_variants coat ${previous.name} vs ${lighting.name}: '
+        'differing=$apart',
+      );
+      expect(apart, greaterThan(_size * _size ~/ 20));
+    }
+    for (final lighting in _CoatLighting.values) {
+      final against = _compare(own[lighting]!, generic[lighting]!);
+      // ignore: avoid_print
+      print(
+        'SMOKE exact_variants coat ${lighting.name}: lit=${against.lit} '
+        'differing=${against.differing} max=${against.max}',
+      );
+      expect(against.lit, greaterThan(_size * _size ~/ 8));
+      expect(against.max, lessThanOrEqualTo(2));
+      expect(against.differing, lessThan(_size * _size ~/ 100));
+    }
+  });
+}
+
+// How a coated scene is lit.
+enum _CoatLighting { sun, environment, localLights, sunAndSpot }
+
+// Coated spheres on a coated floor, one at a non-default ior, so every
+// clearcoat lobe and the base F0 meet each kind of light.
+Scene _coatedScene(_CoatLighting lighting) {
+  final scene = Scene()..antiAliasingMode = AntiAliasingMode.none;
+  PhysicallyBasedMaterial coated(
+    vm.Vector4 color, {
+    double metallic = 0,
+    double roughness = 0.6,
+    double clearcoat = 1,
+    double clearcoatRoughness = 0.1,
+    double ior = 1.5,
+  }) => PhysicallyBasedMaterial(definition: _coated)
+    ..baseColorFactor = color
+    ..metallicFactor = metallic
+    ..roughnessFactor = roughness
+    ..clearcoat = clearcoat
+    ..clearcoatRoughness = clearcoatRoughness
+    ..ior = ior;
+  Node sphere(double x, Material material) => Node(
+    mesh: Mesh(SphereGeometry(radius: 0.45), material),
+    localTransform: vm.Matrix4.translationValues(x, 0, 0),
+  );
+  scene
+    ..add(sphere(-1.0, coated(vm.Vector4(0.8, 0.1, 0.1, 1))))
+    ..add(
+      sphere(
+        0,
+        coated(
+          vm.Vector4(1, 0.8, 0.4, 1),
+          metallic: 1,
+          roughness: 0.35,
+          clearcoat: 0.5,
+          clearcoatRoughness: 0.4,
+        ),
+      ),
+    )
+    ..add(
+      sphere(
+        1.0,
+        coated(vm.Vector4(0.1, 0.3, 0.8, 1), roughness: 0.9, ior: 1.45),
+      ),
+    )
+    ..add(
+      Node(
+        mesh: Mesh(
+          PlaneGeometry(width: 6, depth: 6),
+          coated(vm.Vector4(0.6, 0.6, 0.6, 1), clearcoat: 0.3),
+        ),
+        localTransform: vm.Matrix4.translationValues(0, -0.45, 0),
+      ),
+    );
+  final sun = DirectionalLight(
+    direction: vm.Vector3(-0.4, -1.0, -0.6),
+    castsShadow: true,
+  );
+  Node spot() => Node()
+    ..localTransform = vm.Matrix4.translationValues(1.2, 1.8, 1.2)
+    ..addComponent(
+      SpotLightComponent(
+        SpotLight(
+          intensity: 6,
+          range: 8,
+          direction: vm.Vector3(-0.6, -1, -0.6),
+          outerConeAngle: 0.7,
+          castsShadow: true,
+          shadowMapResolution: 512,
+        ),
+      ),
+    );
+  switch (lighting) {
+    case _CoatLighting.sun:
+      scene
+        ..features = _features
+        ..directionalLight = sun;
+      scene.ambientOcclusion.enabled = true;
+    case _CoatLighting.environment:
+      scene.features = _environmentFeatures;
+    case _CoatLighting.localLights:
+      scene
+        ..features = _localLightFeatures
+        ..add(spot())
+        ..add(
+          Node()
+            ..localTransform = vm.Matrix4.translationValues(-1.4, 0.8, 0.8)
+            ..addComponent(
+              PointLightComponent(PointLight(intensity: 3, range: 6)),
+            ),
+        )
+        ..add(
+          Node()
+            ..addComponent(
+              RectAreaLightComponent(
+                RectAreaLight(
+                  color: vm.Vector3(1, 0.7, 0.4),
+                  intensity: 6,
+                  width: 1.6,
+                  height: 0.8,
+                ),
+              ),
+            )
+            ..lookAtFrom(vm.Vector3(-1.2, 1.4, 1.6), vm.Vector3.zero()),
+        )
+        ..add(
+          Node()
+            ..localTransform = vm.Matrix4.translationValues(0.4, 1.2, 1.2)
+            ..addComponent(
+              SphereAreaLightComponent(
+                SphereAreaLight(intensity: 3, radius: 0.2, range: 6),
+              ),
+            ),
+        )
+        ..add(
+          Node()
+            ..localTransform = vm.Matrix4.translationValues(0, 1.0, -0.8)
+            ..addComponent(
+              TubeAreaLightComponent(
+                TubeAreaLight(intensity: 3, length: 1.6, radius: 0.05),
+              ),
+            ),
+        );
+    case _CoatLighting.sunAndSpot:
+      scene
+        ..features = _localLightFeatures
+        ..directionalLight = sun
+        ..add(spot());
+  }
+  return scene;
+}
+
+// Renders [scene] and reads the frame back from the texture it rendered
+// into, which no picture or compositor step has touched.
+Future<ByteData> _renderTarget(
+  WidgetTester tester,
+  Scene scene,
+  Camera camera,
+) async {
+  gpu.Texture? presented;
+  for (var i = 0; i < 200; i++) {
+    scene.renderToPresenter(
+      camera,
+      (texture) => presented = texture,
+      viewport: Rect2D.fromLTWH(0, 0, _size.toDouble(), _size.toDouble()),
+      pixelRatio: 1.0,
+    );
+    if (presented != null) break;
+    // Held for GPU pacing or for shaders still loading.
+    await tester.pump(const Duration(milliseconds: 16));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+  final image = presented!.asHostImage() as ui.Image;
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  image.dispose();
+  return bytes!;
 }
 
 ({int differing, int max, int lit}) _compare(ByteData a, ByteData b) {
