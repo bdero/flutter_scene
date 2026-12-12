@@ -314,6 +314,68 @@ int _compareKeys(double d1, double c1, int i1, double d2, double c2, int i2) {
   return i1.compareTo(i2);
 }
 
+/// Remembers a [List<CullableLight>]'s spatial and channel fields in a flat
+/// growable buffer so callers can detect culling or froxel input changes
+/// without per-frame allocations.
+class CullableLightKeyCache {
+  static const int _floatsPerLight = 12;
+
+  Float64List _keys = Float64List(0);
+  final Float64List _probe = Float64List(_floatsPerLight);
+  int _count = -1;
+
+  /// Whether [lights] has the same length, row indices, channel masks,
+  /// influence bounds, and world positions as the last [record] call.
+  bool matches(List<CullableLight> lights) {
+    if (lights.length != _count) return false;
+    final keys = _keys;
+    final probe = _probe;
+    for (var i = 0; i < lights.length; i++) {
+      _write(lights[i], probe, 0);
+      final base = i * _floatsPerLight;
+      for (var k = 0; k < _floatsPerLight; k++) {
+        // NaN never equals itself, so a NaN bound always invalidates.
+        if (probe[k] != keys[base + k]) return false;
+      }
+    }
+    return true;
+  }
+
+  /// Stores [lights] for subsequent [matches] calls.
+  void record(List<CullableLight> lights) {
+    _count = lights.length;
+    final needed = lights.length * _floatsPerLight;
+    if (_keys.length < needed) {
+      _keys = Float64List(math.max(needed, _keys.length * 2));
+    }
+    for (var i = 0; i < lights.length; i++) {
+      _write(lights[i], _keys, i * _floatsPerLight);
+    }
+  }
+
+  /// Forgets the last recorded lights so the next [matches] returns false.
+  void clear() {
+    _count = -1;
+  }
+
+  static void _write(CullableLight light, Float64List out, int o) {
+    final bounds = light.bounds;
+    final position = light.worldPosition;
+    out[o] = light.index.toDouble();
+    out[o + 1] = light.channelMask.toDouble();
+    out[o + 2] = (bounds != null ? 1.0 : 0.0) + (position != null ? 2.0 : 0.0);
+    out[o + 3] = bounds?.min.x ?? 0.0;
+    out[o + 4] = bounds?.min.y ?? 0.0;
+    out[o + 5] = bounds?.min.z ?? 0.0;
+    out[o + 6] = bounds?.max.x ?? 0.0;
+    out[o + 7] = bounds?.max.y ?? 0.0;
+    out[o + 8] = bounds?.max.z ?? 0.0;
+    out[o + 9] = position?.x ?? 0.0;
+    out[o + 10] = position?.y ?? 0.0;
+    out[o + 11] = position?.z ?? 0.0;
+  }
+}
+
 /// Remembers the last [assignLightsToItems] result and returns it while
 /// nothing the assignment reads has changed, so a moving camera does not
 /// reassign lights.
@@ -337,11 +399,9 @@ class LightAssignmentCache {
   // allocate them per frame.
   final List<RenderItem> _items = [];
   Float64List _itemKeys = Float64List(0);
-  Float64List _lightKeys = Float64List(0);
-  int _lightCount = 0;
+  final CullableLightKeyCache _lightKeys = CullableLightKeyCache();
 
   static const int _floatsPerItem = 8;
-  static const int _floatsPerLight = 12;
 
   /// [assignLightsToItems], skipped when nothing it reads changed since the
   /// previous call.
@@ -356,7 +416,7 @@ class LightAssignmentCache {
         identical(bvh, _bvh) &&
         bvh.revision == _bvhRevision &&
         maxPerItem == _maxPerItem &&
-        _sameLights(lights) &&
+        _lightKeys.matches(lights) &&
         _sameItems(items)) {
       return cached;
     }
@@ -378,11 +438,7 @@ class LightAssignmentCache {
     for (var i = 0; i < items.length; i++) {
       _writeItemKey(items[i], _itemKeys, i * _floatsPerItem);
     }
-    _lightCount = lights.length;
-    _lightKeys = _atLeast(_lightKeys, lights.length * _floatsPerLight);
-    for (var i = 0; i < lights.length; i++) {
-      _writeLightKey(lights[i], _lightKeys, i * _floatsPerLight);
-    }
+    _lightKeys.record(lights);
     return result;
   }
 
@@ -391,6 +447,7 @@ class LightAssignmentCache {
     _result = null;
     _bvh = null;
     _items.clear();
+    _lightKeys.clear();
   }
 
   static Float64List _atLeast(Float64List buffer, int length) =>
@@ -398,8 +455,8 @@ class LightAssignmentCache {
       ? buffer
       : Float64List(math.max(length, buffer.length * 2));
 
-  // Scratch for comparing one key without allocating.
-  final Float64List _probe = Float64List(_floatsPerLight);
+  // Scratch for comparing one item key without allocating.
+  final Float64List _probe = Float64List(_floatsPerItem);
 
   bool _sameItems(List<RenderItem> items) {
     if (items.length != _items.length) return false;
@@ -412,20 +469,6 @@ class LightAssignmentCache {
       final base = i * _floatsPerItem;
       for (var k = 0; k < _floatsPerItem; k++) {
         // NaN never equals itself, so a NaN bound always recomputes.
-        if (probe[k] != keys[base + k]) return false;
-      }
-    }
-    return true;
-  }
-
-  bool _sameLights(List<CullableLight> lights) {
-    if (lights.length != _lightCount) return false;
-    final keys = _lightKeys;
-    final probe = _probe;
-    for (var i = 0; i < lights.length; i++) {
-      _writeLightKey(lights[i], probe, 0);
-      final base = i * _floatsPerLight;
-      for (var k = 0; k < _floatsPerLight; k++) {
         if (probe[k] != keys[base + k]) return false;
       }
     }
@@ -452,23 +495,6 @@ class LightAssignmentCache {
       out[o + 6] = 0.0;
       out[o + 7] = 0.0;
     }
-  }
-
-  static void _writeLightKey(CullableLight light, Float64List out, int o) {
-    final bounds = light.bounds;
-    final position = light.worldPosition;
-    out[o] = light.index.toDouble();
-    out[o + 1] = light.channelMask.toDouble();
-    out[o + 2] = (bounds != null ? 1.0 : 0.0) + (position != null ? 2.0 : 0.0);
-    out[o + 3] = bounds?.min.x ?? 0.0;
-    out[o + 4] = bounds?.min.y ?? 0.0;
-    out[o + 5] = bounds?.min.z ?? 0.0;
-    out[o + 6] = bounds?.max.x ?? 0.0;
-    out[o + 7] = bounds?.max.y ?? 0.0;
-    out[o + 8] = bounds?.max.z ?? 0.0;
-    out[o + 9] = position?.x ?? 0.0;
-    out[o + 10] = position?.y ?? 0.0;
-    out[o + 11] = position?.z ?? 0.0;
   }
 }
 
