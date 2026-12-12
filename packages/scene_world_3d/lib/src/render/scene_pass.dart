@@ -45,6 +45,16 @@ import 'package:scene_world_3d/src/render/uniform_slots.dart';
 /// reads whatever the last pass produced.
 const String kSceneColorBlackboardKey = 'scene_color';
 
+const String kSceneDiffuseEnvironmentKey = 'scene_diffuse_environment';
+
+/// The diffuse lighting inputs shared by opaque materials and strand passes.
+typedef SceneDiffuseEnvironment = ({
+  gpu.Texture coefficients,
+  Matrix3? transform,
+  double intensity,
+  double blend,
+});
+
 const int _maxTransmissionFilterBands = 8;
 bool _reportedSceneColorPassCap = false;
 
@@ -462,6 +472,14 @@ class ScenePass extends RenderGraphPass {
         hemisphereSh: scaledHemi,
         environmentScale: envScale,
       );
+    }
+    if (!_isSubScene) {
+      context.blackboard.set(kSceneDiffuseEnvironmentKey, (
+        coefficients: shComposite ?? effectiveEnvMap.diffuseShTexture,
+        transform: _environmentTransform,
+        intensity: effectiveEnvIntensity,
+        blend: envB == null ? 0.0 : _environmentBlend,
+      ));
     }
     final camera = _camera;
     final cameraForward = camera.forward.normalized();

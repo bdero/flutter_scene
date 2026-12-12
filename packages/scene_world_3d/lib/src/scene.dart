@@ -154,6 +154,7 @@ import 'surface.dart';
 import 'tone_mapping.dart';
 import 'render/temporal_anti_aliasing.dart';
 import 'render/velocity_pass.dart';
+import 'render/strand_visibility_pass.dart';
 import 'render/taa_pass.dart';
 import 'render/irradiance_bake.dart';
 
@@ -2337,6 +2338,13 @@ base class Scene implements SceneGraph {
   /// [AntiAliasingMode.taa].
   final TemporalAntiAliasingSettings temporalAntiAliasing =
       TemporalAntiAliasingSettings();
+
+  /// Discards TAA history and restarts the jitter sequence after a camera cut.
+  void resetTemporalAntiAliasingHistory() {
+    for (final state in _liveTaaStates) {
+      state.reset();
+    }
+  }
 
   /// SMAA quality settings. Active when [antiAliasingMode] is
   /// [AntiAliasingMode.smaa].
@@ -5914,6 +5922,17 @@ base class Scene implements SceneGraph {
 
     // Custom HDR passes right after the scene is drawn.
     final customPrevVp = taaState?.previousViewTransform ?? viewPreviousVp;
+    final strandTaa =
+        taaState != null &&
+            temporalAntiAliasing.strandHistory &&
+            gpu.gpuHost.capabilities.multipleColorAttachments &&
+            (taaState.hasStrandHistory ||
+                _renderPasses.any(
+                  (pass) => pass.enabled && pass is StrandVisibilityPass,
+                ))
+        ? taaState.createStrandFrame()
+        : null;
+    if (strandTaa != null) graph.addPass(strandTaa);
     _addHdrCustomPasses(
       graph,
       RenderStage.afterScene,
@@ -6018,6 +6037,7 @@ base class Scene implements SceneGraph {
           dimensions: pixelSize,
           settings: temporalAntiAliasing,
           state: taaState,
+          strandFrame: strandTaa,
           currentToPreviousViewProjection: currentToPrev,
           cameraPosition: camera.position,
           projection: projection,

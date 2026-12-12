@@ -495,6 +495,12 @@ String emitFragmentGlsl(
   if (material.shadingModel == FmatShadingModel.physical) {
     sb.writeln('#define FLUTTER_SCENE_PHYSICAL_MATERIAL');
   }
+  if (material.strandRibbons) {
+    sb.writeln('#define FLUTTER_SCENE_STRAND_RIBBONS');
+  }
+  if (material.fiberLighting) {
+    sb.writeln('#define FLUTTER_SCENE_FIBER_LIGHTING');
+  }
   if (material.shadingModel == FmatShadingModel.shadowCatcher) {
     sb.writeln('#define FLUTTER_SCENE_SHADOW_CATCHER');
   }
@@ -520,6 +526,10 @@ String emitFragmentGlsl(
   if (lit &&
       material.shadingModel != FmatShadingModel.shadowCatcher &&
       !surfaceOnly) {
+    if (material.fiberLighting) {
+      sb.writeln('#define FLUTTER_SCENE_HOOK_LIGHT');
+      sb.writeln('#define FLUTTER_SCENE_HOOK_COMPOSITE');
+    }
     for (final hook in lightingHooksIn(material.fragmentSource)) {
       sb.writeln('#define ${_lightingHookDefines[hook]}');
     }
@@ -595,7 +605,8 @@ String emitFragmentGlsl(
   if (alphaToCoverage && depthSurface == null) {
     sb.writeln('#include <material_coverage.glsl>');
   }
-  if (material.alphaHash) {
+  if (material.alphaHash ||
+      (material.alphaToCoverage && material.strandRibbons)) {
     sb.writeln('#include <alpha_hash.glsl>');
   }
   if (surfaceOnly) {
@@ -612,6 +623,9 @@ String emitFragmentGlsl(
   } else if (lit) {
     sb.writeln('#include <material_engine_lighting.glsl>');
     sb.writeln('#include <material_lighting.glsl>');
+    if (material.fiberLighting) {
+      sb.writeln('#include <material_fiber_lighting.glsl>');
+    }
   } else if (material.engineInputs.isNotEmpty || minMaxEmulation) {
     // An unlit material with engine inputs (or min/max blend emulation) takes
     // the FragInfo block and the scene-input accessors without any of the
@@ -836,7 +850,20 @@ String emitFragmentGlsl(
   }
   if (alphaToCoverage) {
     // Coverage carries the alpha; the covered samples take the full color.
-    sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
+    if (material.strandRibbons) {
+      sb.writeln('  if (material.strand_stochastic_coverage) {');
+      sb.writeln('    ApplyAlphaHash(material.base_color.a, v_position);');
+      sb.writeln(
+        '#if defined(IMPELLER_TARGET_METAL) || defined(IMPELLER_TARGET_VULKAN)',
+      );
+      sb.writeln('    gl_SampleMask[0] = 15;');
+      sb.writeln('#endif');
+      sb.writeln('  } else {');
+      sb.writeln('    ApplyAlphaToCoverage(material.base_color.a);');
+      sb.writeln('  }');
+    } else {
+      sb.writeln('  ApplyAlphaToCoverage(material.base_color.a);');
+    }
     sb.writeln('  material.base_color.a = 1.0;');
   } else if (material.alphaHash) {
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
@@ -945,6 +972,12 @@ void _writeDepthSurfaceMain(
   }
   if (material.alphaHash) {
     sb.writeln('  ApplyAlphaHash(material.base_color.a, v_position);');
+  } else if (material.alphaToCoverage && material.strandRibbons) {
+    sb.writeln('  if (material.strand_stochastic_coverage) {');
+    sb.writeln('    ApplyAlphaHash(material.base_color.a, v_position);');
+    sb.writeln('  } else if (material.base_color.a < 0.5) {');
+    sb.writeln('    discard;');
+    sb.writeln('  }');
   } else if (material.alphaToCoverage || material.effectsDepth) {
     sb.writeln('  if (material.base_color.a < 0.5) {');
     sb.writeln('    discard;');
@@ -1148,6 +1181,7 @@ String _samplerKeepAliveFetch(FmatParameter p) => switch (p.type) {
 /// position-only depth body zeroes out (`color`, `normal`, `tangent`, `uv`,
 /// `uv1`), requiring depth and shadow passes to bind the full vertex stream.
 bool materialVertexUsesFullAttributes(FmatMaterial material) {
+  if (material.strandRibbons) return true;
   final src = material.vertexSource;
   if (src == null) return false;
   return _fullVertexAttrPattern.hasMatch(src);
@@ -1163,7 +1197,8 @@ final RegExp _fullVertexAttrPattern = RegExp(
 /// shadow passes never detach from displaced geometry. Authors with
 /// varying-only vertex hooks can opt out via `vertex_displaces_position: false`.
 bool materialVertexDisplacesPosition(FmatMaterial material) =>
-    material.hasVertexStage && material.vertexDisplacesPosition;
+    material.strandRibbons ||
+    (material.hasVertexStage && material.vertexDisplacesPosition);
 
 /// Emits the vertex-shader GLSL for each variant of [material], keyed by the
 /// shader-bundle entry name. Empty when the material has no `vertex { }` block
@@ -1312,7 +1347,8 @@ int skinnedVariantJointPaletteCapacity(FmatMaterial material) {
   final free =
       _kMaxStageUniformBytes -
       _kSkinnedBodyUniformBytes -
-      materialParamsDeclaredSize(material);
+      materialParamsDeclaredSize(material) -
+      (material.strandRibbons ? 16 : 0);
   final capacity = free ~/ 48;
   if (capacity > kDefaultJointPaletteCapacity) {
     return kDefaultJointPaletteCapacity;
@@ -1331,6 +1367,9 @@ String _emitVertexVariant(
   sb.writeln(
     '// Generated from a .fmat material by flutter_scene. Do not edit.',
   );
+  if (material.strandRibbons) {
+    sb.writeln('#define FLUTTER_SCENE_STRAND_RIBBONS');
+  }
   if (jointPaletteCapacity != null &&
       jointPaletteCapacity != kDefaultJointPaletteCapacity) {
     // The material's own blocks share the stage's uniform budget with the
@@ -1425,9 +1464,16 @@ String _emitVertexVariant(
   }
 
   // Map compiler errors in the author's code back to the .fmat source line.
-  sb.writeln('#line ${material.vertexSourceLine}');
-  sb.write(material.vertexSource);
-  if (!material.vertexSource!.endsWith('\n')) sb.writeln();
+  if (material.vertexSource case final source?) {
+    sb.writeln('#line ${material.vertexSourceLine}');
+    sb.write(source);
+    if (!source.endsWith('\n')) sb.writeln();
+  } else {
+    sb.writeln('void Vertex(inout VertexInputs vertex) {}');
+  }
+  if (material.strandRibbons) {
+    sb.writeln('#include <strand_ribbon.glsl>');
+  }
   sb.writeln();
 
   // The engine body for this mesh type builds VertexInputs, calls Vertex(),

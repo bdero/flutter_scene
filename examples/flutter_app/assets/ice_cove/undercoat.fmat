@@ -1,0 +1,100 @@
+material {
+  name: "CoveLoftedDown",
+  shading_model: unlit,
+  alpha_to_coverage: true,
+  culling: back,
+  parameters: [
+    { type: sampler2d, name: coat_opacity_map, hint: default_black },
+    { type: mat4, name: coat_world_to_atlas },
+    { type: float, name: dynamic_coat, default: 0.0 },
+    { type: vec3, name: coat_key_axis, default: [-0.67, 0.78, 1.03] },
+    { type: vec3, name: coat_rim_axis, default: [0.40, 0.52, -1.0] },
+    { type: float, name: rim_mix, default: 0.0 },
+    { type: float, name: shadow_strength, default: 1.0 },
+  ],
+  attributes: [
+    { type: vec3, name: coat_root },
+  ],
+  varyings: [
+    { type: vec3, name: view_direction },
+    { type: vec3, name: root_position },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    view_direction = vertex.camera_position - vertex.world_position;
+    root_position = coat_root;
+  }
+}
+
+fragment {
+  #include <coat_opacity.glsl>
+
+  float CoatHash(vec2 coordinate) {
+    vec3 hash = fract(vec3(coordinate.xyx) * 0.1031);
+    hash += dot(hash, hash.yzx + 33.33);
+    return fract((hash.x + hash.y) * hash.z);
+  }
+
+  float CoatNoise(vec2 coordinate) {
+    vec2 cell = floor(coordinate);
+    vec2 f = fract(coordinate);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(CoatHash(cell), CoatHash(cell + vec2(1.0, 0.0)), f.x),
+      mix(CoatHash(cell + vec2(0.0, 1.0)), CoatHash(cell + vec2(1.0)), f.x),
+      f.y);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec4 pigment = GetVertexColor();
+    vec3 root = root_position;
+    vec2 chart = vec2(root.x + root.z * 0.77, root.y + root.z * 0.47);
+    vec2 crossChart = vec2(root.z - root.x * 0.69, root.y - root.x * 0.36);
+
+    float bends = CoatNoise(crossChart * vec2(18.0, 12.0));
+    vec2 grooves = (chart + vec2((bends - .5) * .043, 0.0)) *
+                   vec2(64.0, 25.0);
+    float tuft = CoatNoise(grooves);
+    vec2 cells = chart * vec2(179.0, 106.0) + vec2(tuft * 1.9, 0.0);
+    float footprint = max(fwidth(cells.x), fwidth(cells.y));
+    float fine = mix(CoatNoise(cells), .5, smoothstep(.59, 1.86, footprint));
+
+    vec2 opticalDepth = GetUV1();
+    if (material_params.dynamic_coat > 0.5) {
+      opticalDepth.x = SampleCoatOpticalDepth(
+          coat_opacity_map, material_params.coat_world_to_atlas, GetWorldPosition());
+    }
+    opticalDepth *= material_params.shadow_strength;
+    float keyVisibility = exp(-opticalDepth.x * .95);
+    float diffuseFill = exp(-opticalDepth.x * .24);
+    float rimVisibility = exp(-opticalDepth.y * .45);
+    float keyTransport = .32 * diffuseFill + .68 * keyVisibility;
+
+    vec3 n = normalize(GetWorldNormal());
+    vec3 v = normalize(view_direction);
+    vec3 key = normalize(material_params.coat_key_axis);
+    vec3 back = normalize(material_params.coat_rim_axis);
+    float facing = max(dot(n, v), 0.0);
+    float wrap = max((dot(n, key) + .72) / 1.72, 0.0);
+    float rim = pow(1.0 - facing, 3.2);
+    float backLight = smoothstep(-.4, .83, dot(n, back));
+
+    // The matte body of the coat has lower contrast than the visible wisps.
+    // Small cavities and strands share the same rest-pose pigment.
+    float valley = mix(.93, 1.04, smoothstep(.55, .74, pigment.a));
+    float nap = .98 + .16 * (tuft - .5) + .14 * (fine - .5);
+    float diffuse = mix(.39, .26, material_params.rim_mix);
+    vec3 lit = pigment.rgb * (diffuse * mix(.83, 1., diffuseFill) +
+                             wrap * vec3(.90, .85, .81) * keyTransport);
+    lit *= nap * valley;
+    lit += pigment.rgb * (.04 + .03 * wrap +
+                          .16 * wrap * (diffuseFill - keyVisibility));
+    vec3 scattered = mix(vec3(.32, .44, .51), pigment.rgb, .52);
+    lit += scattered * rim * (.24 + .76 * backLight) *
+           (.26 + material_params.rim_mix * .56) * mix(.37, 1., rimVisibility);
+    float alpha = mix(.44 + fine * .28, 1.0, smoothstep(0.01, .19, facing));
+    material.base_color = vec4(lit, alpha);
+  }
+}

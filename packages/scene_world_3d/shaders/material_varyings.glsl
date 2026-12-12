@@ -60,6 +60,13 @@ highp vec2 GetUV1() { return v_texture_coords_1; }
 
 highp vec2 GetUV(int channel) { return channel == 1 ? GetUV1() : GetUV0(); }
 
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+float GetStrandCoverage() {
+  float width = abs(2.0 * GetUV0().x - 1.0);
+  return smoothstep(0.0, 0.26, 1.0 - width) * v_texture_coords_1.y;
+}
+#endif
+
 // Interpolated per-vertex color (white if the mesh has none).
 vec4 GetVertexColor() { return v_color; }
 

@@ -1,0 +1,89 @@
+material {
+  name: "IceCoveLagoon",
+  shading_model: physical,
+  parameters: [
+    { type: float, name: phase, default: 0.0 },
+    { type: float, name: ripple_strength, default: 0.42 },
+  ],
+}
+
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vec2 p = vertex.world_position.xz;
+    float phase = material_params.phase;
+    float pond = length((p - vec2(-.30, .59)) / vec2(1.94, 1.11));
+    float sea = length((p + vec2(0., .34)) / vec2(3.40, 2.45));
+    float distanceFromBank = sea > .90 ?
+        smoothstep(1.01, 1.28, sea) : 1.0 - smoothstep(.70, .97, pond);
+    float crosswave = sin(dot(p, vec2(3.4, 5.2)) - 2.0 * phase) +
+                      .58 * sin(dot(p, vec2(-5.3, 3.1)) + 3.0 * phase);
+    float broad = sin(dot(p, vec2(1.8, 2.9)) - phase);
+    vertex.world_position.y += distanceFromBank * (.023 * crosswave + .018 * broad);
+  }
+}
+
+fragment {
+  float Pond(vec2 point) {
+    vec2 polar = (point - vec2(-.30, .59)) / vec2(1.94, 1.11);
+    float angle = atan(polar.y, polar.x);
+    return 1.0 + .058 * cos(3.0 * angle - .60) +
+           .025 * sin(5.0 * angle + .35) - length(polar);
+  }
+
+  void Surface(inout MaterialInputs material) {
+    vec2 point = GetWorldPosition().xz;
+    float phase = material_params.phase;
+    vec2 seaPolar = (point + vec2(0.0, .34)) / vec2(3.40, 2.45);
+    float sea = length(seaPolar);
+    float seaAngle = atan(seaPolar.y, seaPolar.x);
+    bool exterior = sea > .90;
+    float shore = exterior ? sea - 1.0 - .038 * cos(3.0 * seaAngle + .39)
+                                    - .025 * sin(5.0 * seaAngle) : Pond(point);
+    float depth = smoothstep(.025, .57, shore);
+    float a = dot(point, vec2(3.4, 5.2)) - 2.0 * phase;
+    float b = dot(point, vec2(-5.3, 3.1)) + 3.0 * phase;
+    float c = dot(point, vec2(7.7, 9.4)) - 4.0 * phase;
+    float broad = dot(point, vec2(1.8, 2.9)) - phase;
+    float wind = sin(dot(point, vec2(.93, 1.52)) - phase);
+    float shear = .71 * sin(a * .46 + b * .31 + wind) + .24 * sin(b - broad);
+    vec2 rippleOffset = point - vec2(-1.36, -.16);
+    float r = length(rippleOffset);
+    float rings = r * 25.0 - 6.0 * phase;
+    float ringWeight = exp(-1.65 * r) * material_params.ripple_strength;
+    vec2 rippleAxis = rippleOffset / max(r, .01);
+    float distanceCalm = smoothstep(1.1, 3.30, sea);
+    vec2 slope = (.062 * cos(a + shear) * vec2(.55, .84) +
+                  .042 * cos(b + .36 * wind) * vec2(-.86, .51) +
+                  .014 * cos(c + shear) * vec2(.64, .77) +
+                  .035 * cos(broad) * vec2(.53, .85));
+    slope *= mix(.83 + .17 * wind, .17, distanceCalm);
+    slope += .25 * cos(rings) * ringWeight * rippleAxis;
+    material.normal = normalize(vec3(slope.x, 1.0, slope.y));
+
+    float causticField = sin(point.x * 26.0 + 1.7 * sin(b) + sin(a)) +
+                         sin(point.y * 19.0 + 2.0 * sin(a) + sin(c));
+    float caustic = smoothstep(1.28, 1.95, causticField) * (1.0 - .92 * depth);
+    float drift = .023 * sin(a + shear) + .012 * sin(b - broad);
+    float foam = 1.0 - smoothstep(.010, .037, abs(shore - .051 - drift));
+    foam *= smoothstep(-.25, .71, .55 * sin(a + b) + .45 * sin(c - broad));
+    float crest = smoothstep(.72, 1.0, .80 * sin(a + shear) + .20 * sin(b));
+    vec3 n = material.normal;
+    vec3 v = normalize(GetViewDirection());
+    vec3 skyRay = reflect(-v, n);
+    float horizon = pow(1.0 - clamp(abs(skyRay.y), 0.0, 1.0), 6.0);
+    float sunBand = exp(-7.0 * pow(skyRay.x + .50, 2.0)) * horizon;
+    float fresnel = .033 + .967 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    vec3 water = mix(vec3(.20, .52, .55), vec3(.022, .124, .205), depth);
+    if (exterior) {
+      water = mix(water, vec3(.025, .097, .161), smoothstep(.26, .94, shore));
+    }
+    vec3 sky = mix(vec3(.19, .40, .59), vec3(.67, .55, .44), sunBand * .65);
+    material.base_color = vec4(water, 1.0);
+    material.metallic = .04;
+    material.roughness = .16 + .22 * distanceCalm + .17 * foam - .04 * crest;
+    material.specular = 1.06;
+    material.emissive = sky * fresnel * (.42 + .48 * horizon) +
+        vec3(.52, .83, .91) * (caustic * .09 + foam * .16 +
+        ringWeight * .092 * smoothstep(.47, 1.0, sin(rings)));
+  }
+}

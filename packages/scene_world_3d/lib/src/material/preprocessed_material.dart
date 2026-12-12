@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/base/geometry.dart' show Size2D;
 import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart' show Geometry;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
@@ -684,12 +685,56 @@ class PreprocessedMaterial extends Material implements HotReloadableFmat {
   // 16 zero bytes (a std140 vec4) for the VertexKeepAlive block below.
   static final ByteData _zeroKeepAlive = ByteData(16);
 
+  @internal
+  bool get usesStrandRibbons =>
+      _vertexShaders?.values.any(
+        (shader) =>
+            shader.cachedUniformSlot('StrandViewInfo').sizeInBytes != null,
+      ) ??
+      false;
+
+  /// Smallest rasterized width in pixels for a `strand_ribbons` material.
+  /// The shader reduces alpha in proportion to any width increase.
+  /// Set this to zero to use the authored width at every depth.
+  double get strandMinimumPixelWidth => _strandMinimumPixelWidth;
+  double _strandMinimumPixelWidth = 1.35;
+  set strandMinimumPixelWidth(double value) {
+    final width = value.isFinite ? value.clamp(0, 4).toDouble() : 0.0;
+    if (width == _strandMinimumPixelWidth) return;
+    _strandMinimumPixelWidth = width;
+    notifyMaterialMutated();
+  }
+
   @override
   void bindVertexStage(
     gpu.RenderPass pass,
     gpu.Shader vertexShader,
     TransientWriter transientsBuffer,
   ) {
+    bindVertexStageForView(pass, vertexShader, transientsBuffer);
+  }
+
+  /// Binds the material vertex stage with the screen view's raster dimensions.
+  @internal
+  void bindVertexStageForView(
+    gpu.RenderPass pass,
+    gpu.Shader vertexShader,
+    TransientWriter transientsBuffer, {
+    Size2D? viewport,
+  }) {
+    final strandView = vertexShader.cachedUniformSlot('StrandViewInfo');
+    if (strandView.sizeInBytes != null) {
+      final values = Float32List(4);
+      if (viewport != null) {
+        values[0] = viewport.width;
+        values[1] = viewport.height;
+        values[2] = _strandMinimumPixelWidth;
+      }
+      pass.bindUniform(
+        strandView,
+        transientsBuffer.emplace(ByteData.sublistView(values)),
+      );
+    }
     // The generated vertex variant declares the same MaterialParams block as
     // the fragment shader, so a parameter reads the same value in both stages.
     // The variant's keep-alive references the block (see

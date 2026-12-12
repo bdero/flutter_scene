@@ -352,9 +352,67 @@ lighting plus the scene's directional light, with shadows). For an `unlit`
 material, compute whatever you want and write it into `base_color`; the engine
 outputs it premultiplied.
 
-> The per-light `light()` hook (a custom BRDF inside the engine light loop) is
-> not implemented yet; today, `lit` uses the engine BRDF and `unlit` gives you
-> full control.
+## Fiber lighting
+
+Set `fiber_lighting: true` on a physical surface material to shade hair or fur
+with the renderer's two-lobe fiber approximation. Provide normalized tangents
+that run along the fiber from root to tip. The vertex pipeline transforms the
+tangents to world space, including skinning when the mesh is skinned.
+
+```glsl
+material {
+  name: "Down",
+  shading_model: physical,
+  fiber_lighting: true,
+  culling: none,
+}
+
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = GetVertexColor();
+    material.fiber_roughness = 0.48;
+    material.fiber_transmission = 0.6;
+  }
+}
+```
+
+Set `fiber_enabled` to false to use surface lighting. `fiber_cross_section`
+optionally specifies a signed position across the strand in [-1, 1], and
+`fiber_visibility` scales the environment highlights in [0, 1]. Both default
+to the center of the fiber and full visibility, respectively. Meshes with
+missing or degenerate tangents use the surface-lighting fallback.
+
+The renderer supplies the `Light()` and `Composite()` hooks for this option.
+The material still supplies geometry, coverage, pigment, and coat
+transmittance. For an example that supplies all four, see Little Ice Cove.
+
+
+## Strand ribbons
+
+Create a `StrandGeometry.fromArrays` with flattened xyz centerline points,
+one radius per point, and inclusive-start offsets plus a final point-count
+offset. Optional streams carry normals, tangents, RGBA pigment, custom
+attributes, a root-to-tip coordinate, or four skin joint indices and weights
+per point. Radii default to object units. Use `StrandRadiusSpace.world` when
+the groom already specifies world-space width. Attach it through
+`Mesh` like any other geometry. A skinned groom uses its node's `Skin`.
+
+Set `strand_ribbons: true` in the material block. The vertex pipeline skins
+and transforms the strand centerline and then expands its corners toward the
+active camera. This also supplies a vertex stage when the material has no
+`vertex { }` block. In `Surface()`, use `GetStrandCoverage()` as alpha with
+`alpha_to_coverage: true`. `PreprocessedMaterial.strandMinimumPixelWidth`
+sets the minimum color-pass ribbon width in pixels. The renderer projects
+each point using the current raster dimensions and reduces its alpha when
+it expands the ribbon to preserve coverage.
+
+Optional `StrandLod` levels reduce the submitted index range at increasing
+distances. Each lower level keeps a stable subset of the previous level.
+The distances are measured from the node origin. A primitive's explicit draw
+selector takes precedence.
+
+The current path rasterizes indexed ribbons. Supply a coat-lighting estimate
+separately when the material needs one.
 
 ---
 
@@ -1509,9 +1567,6 @@ The `.fmat` format, its preprocessor, the `buildMaterials` hook,
 `PreprocessedMaterial`, the `vertex { }` stage (with custom varyings and
 attributes), and hot reload are implemented. Remaining and in-flight work:
 
-- **The `light()` hook** for a custom per-light BRDF (toon banding inside the
-  engine light loop) is not implemented; use `unlit` for fully custom shading
-  for now.
 - **Typed codegen.** A future step will generate a typed Dart class per `.fmat`
   (compile-time-checked setters); today you use the name-based
   `MaterialParameters` API.
@@ -1577,3 +1632,194 @@ list before suspecting the platform.
 - `packages/scene_world_3d/shaders/flutter_scene_standard.frag` and
   `material_lighting.glsl`: the engine's PBR shader and the lighting framework a
   `lit` material composes against.
+
+## Groom rendering
+
+Add the experimental `scene_groom` package and import
+`package:scene_groom/scene_groom.dart` for asset and animation APIs.
+`scene_world_3d` provides the strand geometry, materials, and render passes
+through the existing Scene API. See the [package README](../packages/scene_groom/README.md)
+for how to convert Alembic and USD into a `GroomArchive` and connect it to
+the renderer. `GroomGuideField` builds followers from nearby guides in a
+surface frame, with per-group length, clump, and masks. Use
+`GroomAsset.buildLodComponent` for full strands, reduced strands, and cards.
+
+`GroomAsset` packages centerlines with optional `GroomMetadata` for stable
+strand IDs, groups, guide IDs, and root UVs. `bindRoots` converts authored
+triangle and barycentric attachments into four-influence skin weights.
+`GroomPoseCache` samples fixed-topology animation, and `GroomGuideSimulation`
+updates a small set of pinned guides with length constraints and sphere
+colliders. Pass the guide pose through `deformFromGuides` to reconstruct
+followers. These APIs produce posed centerlines on the CPU.
+
+Use `GroomAsset.decimate` to prepare a lower-detail asset with separate
+strides for curve count and point count. `buildCards` generates UV-mapped
+guide strips for a two-sided cutout card material. Set up distance variants
+through `LodComponent` using viewport size, hysteresis, and material-supported
+cross-fading. Set `adjustableDensity: true` on `StrandGeometry` for
+`indexCountForStrands` when the same geometry needs adjustable draw density.
+
+### Textured hair cards
+
+Sample each authored Bézier or NURBS guide from root to tip and supply
+`HairCardSample` positions and widths in model units. A `HairCardGuide`
+assigns a rectangle in the baked atlas. Supply an across direction to
+control the card's roll, an optional shading normal for clump lighting, and
+an explicit V coordinate when the atlas uses its own curve parameterization.
+Otherwise V follows distance along the curve. UV1 contains local card UVs.
+
+```dart
+final guides = [
+  HairCardGuide(
+    atlas: (u0: 0.0, v0: 0.0, u1: 0.5, v1: 1.0),
+    samples: [
+      HairCardSample(position: Vector3(0, 0, 0), width: 0.030),
+      HairCardSample(position: Vector3(0, 0.08, 0.02), width: 0.023),
+      HairCardSample(position: Vector3(0.01, 0.15, 0.04), width: 0.004),
+    ],
+  ),
+];
+final geometry = MeshGeometry.fromMeshData(buildHairCardMeshData(guides));
+final material = await loadHairCardMaterial(atlas: clumpAtlas);
+scene.antiAliasingMode = AntiAliasingMode.msaa;
+scene.add(Node(mesh: Mesh(geometry, material)));
+```
+
+Bake pigment into the atlas's sRGB channels and coverage into its alpha
+channel. The optional linear RG flow texture changes the direction of
+anisotropic highlights within each card. Use the same UV layout and leave
+padding around atlas tiles for texture filtering. Cards work with mesh LODs
+and can share a character with native strands.
+
+### Fiber material
+
+Set `fiber_use_cylinder` in a `fiber_lighting: true` material to use
+lobe approximations for surface reflection, transmission, and internal
+reflection. Set `fiber_roughness` along the strand, `fiber_radial_roughness`
+across it, `fiber_ior`, and `fiber_cuticle_tilt` in radians. Negative
+`fiber_absorption` derives it from the base color. Use explicit RGB absorption
+or an artist's melanin parameterization for pigmented hair. Optional
+`fiber_medulla_scatter` broadens transmission by approximating the scattering
+core of mammalian fur. This model is an approximation for rasterized strands.
+
+### Dynamic coat opacity
+
+Build geometry with an `opacitySampleLimit`. Update `CoatOpacityMap` with
+its posed nodes, draw densities, and the directional light's travel
+direction. This accumulates projected optical depth in a bounded atlas with
+16 depth layers. It samples a sparse subset on the CPU and accounts for
+node and skin poses. Use these material parameters to bind the map:
+
+```glsl
+parameters: [
+  { type: sampler2d, name: coat_opacity_map, hint: default_black },
+  { type: mat4, name: coat_world_to_atlas },
+],
+```
+
+Include `<coat_opacity.glsl>` in the fragment block and call
+`SampleCoatOpticalDepth(coat_opacity_map, material_params.coat_world_to_atlas,
+GetWorldPosition())`. Apply its exponential attenuation on a substrate
+receiver or assign the depth to `fiber_coat_depth` in the strand material.
+`fiber_coat_scatter` adds approximate fill through the coat for that key.
+Choose tight world bounds around the intended receivers and update on pose
+and light changes. The single-light pass uses the same opacity model for all
+included strand nodes. Offline baked depth remains a lower-cost option.
+
+### Short-fur strand visibility
+
+`StrandVisibilityPass` draws rigid, sampled grooms into a two-target HDR
+visibility buffer. Put overlapping grooms in the same pass so they share the
+same coverage resolve. The pass reads opaque depth, accumulates optical
+thickness and depth-weighted lit pigment, and composites before the scene's
+post-processing. This keeps fractional strand coverage across overlaps
+without sorting the draw. Color ordering is an approximation.
+
+```dart
+final groom = StrandVisibilityGroom(
+  anchor: head,
+  offsets: offsets,
+  positions: points,
+  radii: radii,
+  pigment: linearRgb,
+  normals: scalpNormals,
+);
+final fur = StrandVisibilityPass(grooms: [groom])
+  ..lightDirection = Vector3(-0.4, 0.6, 0.7)
+  ..useEnvironmentLighting = true
+  ..multipleScatteringStrength = 0.85
+  ..shadowBias = 0.006
+  ..shadowSoftness = 1.5;
+scene.addRenderPass(fur);
+```
+
+The directional key samples a layered coat opacity atlas with a spatial
+transmittance filter. `shadowBias` is in world units. `shadowSoftness` is in
+shadow texels, and `shadowStrength` scales optical depth. Set strength to
+zero for a visibility-only comparison. Use the same light direction as the
+character's opaque material. The atlas refits when the grooms move and does
+not need an update during a camera orbit. Cap visibility resolution and curve
+counts according to the target device.
+
+Set `useEnvironmentLighting` to replace scalar ambient fill with the scene's
+rotated, intensity-scaled diffuse irradiance at each strand's root normal.
+Supply the directional key's linear RGB tint with `keyColor`. Set
+`multipleScatteringStrength` to approximate light bouncing between nearby
+fibers. It estimates local density from a short interval in the same coat
+atlas, reduces fill in dense regions, and returns some of the incident light
+as pigment-dependent scatter. It uses the key-aligned atlas and needs no
+additional density pass. Both lighting controls are opt-in.
+
+Assign a `StrandFiberMaterial` to `StrandVisibilityPass.fiberMaterial` to
+use the cylinder model for direct light. Override it for individual
+`StrandVisibilityGroom` groups to tune velvet underfur and glossy guard hairs
+independently. The same reflection, transmission and internal-reflection
+lobes are used by physical .fmat ribbons with `fiber_use_cylinder` enabled.
+Set the corresponding `fiber_roughness`, `fiber_radial_roughness`,
+`fiber_cuticle_tilt`, `fiber_ior`, `fiber_transmission` and
+`fiber_medulla_scatter` values on the ribbon material to match its profile.
+The two render paths retain their existing environment and coat visibility
+sampling. Weighted short fur also keeps a broad undercoat term based on the
+surface normal, so the tip highlights do not have to carry the coat's volume.
+
+Set `StrandVisibilityPass.frontLayerThickness` to a positive world-space
+distance to try a two-layer resolve. A depth prepass finds the nearest
+visible fiber at each pixel. The pass splits optical thickness across two
+weighted layers with a smooth transition and composites the front over the
+rear. The split preserves total transmittance and improves ordering between
+the two layers. With TAA, front fibers supply motion and depth. The resolve
+rejects history where the rear layer dominates. The default thickness of
+zero uses the single-layer resolve.
+
+For a pose-dependent coat, provide an alternate, same-topology
+`wetPositions` stream and optional per-point `wetMask` when constructing
+the groom. Drive `StrandVisibilityPass.wetness` between 0 and 1. The pass
+blends the centerlines and opacity samples and uses the same wetness in
+fiber shading. Other grooms in the pass use their dry centerlines.
+
+Call `bindCoatShadowReceivers` before the frame to share the atlas
+with opaque .fmat materials. The receiver declares `coat_opacity_map`,
+`coat_world_to_atlas`, `coat_shadow_axis`, and `coat_shadow_info`.
+Use `FilteredCoatTransmittance` from `coat_opacity.glsl` in the receiver's
+`Surface()` and assign the result to `material.directional_visibility`.
+That field attenuates the directional light while leaving the indirect
+lighting available. The weighted pass uses one directional key and clips
+against opaque depth.
+
+With `AntiAliasingMode.taa`, the pass publishes coverage-weighted linear
+strand depth and unjittered motion from the previous camera, rigid anchor, and wet pose.
+The temporal resolve uses these where strand coverage is significant,
+checks prior strand depth and coverage, and continues to use opaque inputs
+elsewhere. Separate passes share the closest usable metadata at overlaps.
+Use `scene.temporalAntiAliasing.strandHistory = false` for standard TAA.
+Call `scene.resetTemporalAntiAliasingHistory()` after a camera cut. The
+history depth is a weighted approximation in pixels where fibers overlap.
+
+### Motion and coverage
+
+Native strand ribbons use a dedicated velocity vertex stage with the current
+and previous pose, including skinned curves. The scene's existing TAA
+reprojection consumes those vectors and validates the history against
+depth and nearby colors. For comparison with alpha-to-coverage, set
+`strand_stochastic_coverage` on a `strand_ribbons: true` alpha-to-coverage
+material to use scale-adaptive hashed alpha. Both modes use bounded memory.

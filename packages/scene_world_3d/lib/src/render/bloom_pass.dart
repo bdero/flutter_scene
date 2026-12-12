@@ -184,10 +184,8 @@ class BloomPass extends RenderGraphPass {
       height = halfResolutionDimension(height);
     }
 
-    final commandBuffer = context.beginCommandBuffer();
     final prefilterIntermediate = _drawPrefilter(
       context,
-      commandBuffer,
       scene,
       down[0],
       sizes[0],
@@ -197,7 +195,6 @@ class BloomPass extends RenderGraphPass {
     for (var i = 1; i < down.length; i++) {
       _drawDownsample(
         context,
-        commandBuffer,
         source: down[i - 1],
         sourceSize: sizes[i - 1],
         target: down[i],
@@ -230,7 +227,6 @@ class BloomPass extends RenderGraphPass {
       );
       _drawUpsample(
         context,
-        commandBuffer,
         source: up[i + 1]!,
         sourceSize: sizes[i + 1],
         base: down[i],
@@ -268,7 +264,6 @@ class BloomPass extends RenderGraphPass {
       // sum, as the upsample does, so a shorter chain keeps the flare bright.
       _drawLensFlare(
         context,
-        commandBuffer,
         sourceScale: (_kMipCount - 2).toDouble(),
         source: up[2]!,
         base: result,
@@ -280,7 +275,6 @@ class BloomPass extends RenderGraphPass {
       result = composite;
     }
 
-    context.finishCommandBuffer(commandBuffer);
     if (prefilterIntermediate != null) {
       context.texturePool.releaseScoped(prefilterIntermediate);
     }
@@ -289,8 +283,7 @@ class BloomPass extends RenderGraphPass {
   }
 
   void _drawLensFlare(
-    RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    RenderGraphContext context, {
     required double sourceScale,
     required gpu.Texture source,
     required gpu.Texture base,
@@ -298,6 +291,7 @@ class BloomPass extends RenderGraphPass {
     required Size2D targetSize,
   }) {
     final flare = _settings.lensFlare;
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -330,6 +324,7 @@ class BloomPass extends RenderGraphPass {
       sampler: _linearClamp,
     );
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   // Thresholds [source] into the first mip. A source too large for the tap
@@ -337,7 +332,6 @@ class BloomPass extends RenderGraphPass {
   // one-tap-per-texel box pass then reduces exactly.
   gpu.Texture? _drawPrefilter(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
     Size2D targetSize,
@@ -349,14 +343,7 @@ class BloomPass extends RenderGraphPass {
       ),
     );
     if (scale == 1) {
-      _drawThreshold(
-        context,
-        commandBuffer,
-        source,
-        target,
-        targetSize,
-        threshold: true,
-      );
+      _drawThreshold(context, source, target, targetSize, threshold: true);
       return null;
     }
     final size = targetSize * scale.toDouble();
@@ -368,33 +355,19 @@ class BloomPass extends RenderGraphPass {
         debugName: 'bloom_prefilter',
       ),
     );
-    _drawThreshold(
-      context,
-      commandBuffer,
-      source,
-      intermediate,
-      size,
-      threshold: true,
-    );
-    _drawThreshold(
-      context,
-      commandBuffer,
-      intermediate,
-      target,
-      targetSize,
-      threshold: false,
-    );
+    _drawThreshold(context, source, intermediate, size, threshold: true);
+    _drawThreshold(context, intermediate, target, targetSize, threshold: false);
     return intermediate;
   }
 
   void _drawThreshold(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
     Size2D targetSize, {
     required bool threshold,
   }) {
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -423,15 +396,16 @@ class BloomPass extends RenderGraphPass {
       sampler: _linearClamp,
     );
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   void _drawDownsample(
-    RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    RenderGraphContext context, {
     required gpu.Texture source,
     required Size2D sourceSize,
     required gpu.Texture target,
   }) {
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -453,6 +427,7 @@ class BloomPass extends RenderGraphPass {
       sampler: _linearClamp,
     );
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   // Tent-blurs [source] (the smaller mip) and adds [base] (the downsample one
@@ -460,14 +435,14 @@ class BloomPass extends RenderGraphPass {
   // target. No loaded attachment, so backends that re-clear a reload cannot
   // drop the accumulation.
   void _drawUpsample(
-    RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    RenderGraphContext context, {
     required gpu.Texture source,
     required Size2D sourceSize,
     required gpu.Texture base,
     required gpu.Texture target,
     required ({double source, double base}) weights,
   }) {
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -495,6 +470,7 @@ class BloomPass extends RenderGraphPass {
       sampler: _linearClamp,
     );
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
   }
 
   static final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(

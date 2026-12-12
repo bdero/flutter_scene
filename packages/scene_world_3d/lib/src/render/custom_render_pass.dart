@@ -11,6 +11,7 @@ import 'package:vector_math/vector_math.dart';
 
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/light.dart';
+import '../geometry/vertex_layout.dart';
 import 'package:scene_world_3d/src/node.dart';
 import 'package:scene_world_3d/src/render/depth_prepass.dart';
 import 'package:scene_world_3d/src/render/object_filter.dart';
@@ -30,6 +31,8 @@ import 'package:scene_world_3d/src/render/frame_transients.dart';
 import 'package:scene_world_3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
+
+import 'strand_taa_frame.dart';
 
 /// Packs the `PostShadowInfo` std140 block a depth-aware custom pass reads
 /// (exposed as [RenderPassContext.shadowInfo]) from the frame's [cascades],
@@ -667,6 +670,17 @@ abstract class CustomRenderPass {
   void execute(RenderPassContext context);
 }
 
+@internal
+typedef TransientTriangleDraw = ({
+  gpu.Shader vertexShader,
+  VertexLayoutDescriptor layout,
+  gpu.BufferView triangles,
+  int vertexCount,
+  ByteData uniforms,
+  gpu.BufferView? instances,
+  int instanceCount,
+});
+
 /// The frame context handed to [CustomRenderPass.execute].
 ///
 /// A friendlier facade over the internal render graph. It exposes the
@@ -770,6 +784,13 @@ class RenderPassContext {
   gpu.Texture? get sceneDepthLinear =>
       _context.blackboard.get<gpu.Texture>(kLinearDepthBlackboardKey);
 
+  @internal
+  SceneDiffuseEnvironment? get sceneDiffuseEnvironment => _context.blackboard
+      .get<SceneDiffuseEnvironment>(kSceneDiffuseEnvironmentKey);
+
+  /// Layer mask of the active view, for passes that draw their own geometry.
+  int get viewLayerMask => _viewLayerMask;
+
   /// The screen-space object velocity buffer produced when
   /// [RenderInput.velocity] (or TAA with object motion) ran this frame.
   /// Channels: RG dynamic object UV delta (`current_uv - prev_uv`), B mask
@@ -781,6 +802,13 @@ class RenderPassContext {
   /// The unjittered view-projection matrix from the previous frame for this
   /// view, or null on the first frame.
   Matrix4? get previousViewProjection => _previousViewProjection;
+
+  /// Current NDC jitter shared with the opaque depth prepass.
+  Vector2? get currentJitterNdc => _currentJitterNdc;
+
+  @internal
+  StrandTaaFrame? get strandTaaFrame =>
+      _context.blackboard.get<StrandTaaFrame>(StrandTaaFrame.key);
 
   /// Packed `PostCameraPrevInfo` std140 uniform block for
   /// `shaders/motion_vectors.glsl`. On the first frame, falls back to the
@@ -934,6 +962,20 @@ class RenderPassContext {
     );
   }
 
+  /// A pooled depth attachment for a single intermediate render pass.
+  @internal
+  gpu.Texture createTransientDepthTarget(
+    gpu.Texture colorTarget, {
+    required gpu.PixelFormat format,
+  }) => _context.texturePool.acquire(
+    TransientTextureDescriptor.depth(
+      width: colorTarget.width,
+      height: colorTarget.height,
+      format: format,
+      debugName: 'custom_target_${_passKey}_depth',
+    ),
+  );
+
   /// Acquires a persistent per-view ping-pong history pair keyed by [name].
   ///
   /// Read last frame's output from [RenderHistoryTarget.previous] (guarded by
@@ -1085,12 +1127,156 @@ class RenderPassContext {
     return resolvedTarget;
   }
 
+  /// Draws packed triangles into an intermediate single-sample target.
+  /// The color chain is left available to a following composite.
+  @internal
+  void drawTransientTriangles({
+    required gpu.Texture target,
+    required gpu.Shader vertexShader,
+    required gpu.Shader fragmentShader,
+    required VertexLayoutDescriptor layout,
+    required gpu.BufferView triangles,
+    required int vertexCount,
+    required ByteData uniformData,
+    required gpu.Texture sceneDepth,
+    required MaterialBlendState blendState,
+    String uniformBlock = 'CoatVisibilityInfo',
+    gpu.Texture? secondaryTarget,
+    gpu.Texture? tertiaryTarget,
+    List<gpu.Texture> additionalTargets = const [],
+    Map<String, gpu.Texture> textures = const {},
+    Map<String, gpu.SamplerOptions> samplers = const {},
+    gpu.BufferView? instances,
+    int instanceCount = 1,
+    bool clear = true,
+  }) {
+    _drawTransientTriangleBatch(
+      targets: [
+        target,
+        if (secondaryTarget != null) secondaryTarget,
+        if (tertiaryTarget != null) tertiaryTarget,
+        ...additionalTargets,
+      ],
+      fragmentShader: fragmentShader,
+      uniformBlock: uniformBlock,
+      sceneDepth: sceneDepth,
+      blendState: blendState,
+      textures: textures,
+      samplers: samplers,
+      clear: clear,
+      draws: [
+        (
+          vertexShader: vertexShader,
+          layout: layout,
+          triangles: triangles,
+          vertexCount: vertexCount,
+          uniforms: uniformData,
+          instances: instances,
+          instanceCount: instanceCount,
+        ),
+      ],
+    );
+  }
+
+  /// Draws all groups of a depth prepass into the same encoder.
+  @internal
+  void drawTransientDepthBatch({
+    required gpu.Texture target,
+    required gpu.DepthStencilAttachment depthAttachment,
+    required gpu.CompareFunction depthCompare,
+    required gpu.Shader fragmentShader,
+    required gpu.Texture sceneDepth,
+    required String uniformBlock,
+    required Iterable<TransientTriangleDraw> draws,
+  }) {
+    _drawTransientTriangleBatch(
+      targets: [target],
+      fragmentShader: fragmentShader,
+      sceneDepth: sceneDepth,
+      uniformBlock: uniformBlock,
+      depthAttachment: depthAttachment,
+      depthCompare: depthCompare,
+      draws: draws,
+    );
+  }
+
+  void _drawTransientTriangleBatch({
+    required List<gpu.Texture> targets,
+    required gpu.Shader fragmentShader,
+    required gpu.Texture sceneDepth,
+    required String uniformBlock,
+    required Iterable<TransientTriangleDraw> draws,
+    MaterialBlendState? blendState,
+    gpu.DepthStencilAttachment? depthAttachment,
+    gpu.CompareFunction depthCompare = gpu.CompareFunction.always,
+    Map<String, gpu.Texture> textures = const {},
+    Map<String, gpu.SamplerOptions> samplers = const {},
+    bool clear = true,
+  }) {
+    final command = _context.beginCommandBuffer();
+    final pass = command.createRenderPass(
+      gpu.RenderTarget(
+        colorAttachments: [
+          for (final texture in targets)
+            gpu.ColorAttachment(
+              texture: texture,
+              loadAction: clear ? gpu.LoadAction.clear : gpu.LoadAction.load,
+              clearValue: Vector4.zero(),
+            ),
+        ],
+        depthStencilAttachment: depthAttachment,
+      ),
+    );
+    for (final draw in draws) {
+      final info = _context.transientsBuffer.emplace(draw.uniforms);
+      pass
+        ..bindPipeline(
+          resolvePipeline(
+            draw.vertexShader,
+            fragmentShader,
+            vertexLayout: draw.layout,
+          ),
+        )
+        ..setPrimitiveType(gpu.PrimitiveType.triangle)
+        ..setCullMode(gpu.CullMode.none)
+        ..setDepthWriteEnable(depthAttachment != null)
+        ..setDepthCompareOperation(depthCompare)
+        ..bindUniform(draw.vertexShader.cachedUniformSlot(uniformBlock), info)
+        ..bindUniform(fragmentShader.cachedUniformSlot(uniformBlock), info)
+        ..bindTexture(
+          fragmentShader.cachedUniformSlot('scene_depth'),
+          sceneDepth,
+          sampler: gpu.SamplerOptions(),
+        );
+      for (final entry in textures.entries) {
+        pass.bindTexture(
+          fragmentShader.cachedUniformSlot(entry.key),
+          entry.value,
+          sampler: samplers[entry.key] ?? _linearClamp,
+        );
+      }
+      for (var i = 0; i < targets.length; i++) {
+        pass.setColorBlendEnable(blendState != null, colorAttachmentIndex: i);
+        if (blendState != null) {
+          applyMaterialBlendState(pass, blendState, colorAttachmentIndex: i);
+        }
+      }
+      bindVertexBufferCompat(pass, draw.triangles, draw.vertexCount);
+      if (draw.instances case final instances?) {
+        pass.bindVertexBuffer(instances, slot: 1);
+      }
+      drawCompat(pass, draw.vertexCount, instanceCount: draw.instanceCount);
+    }
+    _context.finishCommandBuffer(command);
+  }
+
   /// Runs [fragmentShader] as a full-screen pass.
   ///
   /// When both [target] and [targets] are omitted, advances this stage's color
   /// chain by binding the current color as `sampler2D input_color` (sampled at
   /// `v_uv`), rendering into the chain's next buffer, and publishing it for
-  /// downstream passes.
+  /// downstream passes. [chainAttachments] adds equal-sized MRT outputs
+  /// alongside the color chain.
   ///
   /// Pass [target] to render into an intermediate or history texture (such as
   /// one from [createTransientTarget] or [getHistoryTarget]), or pass
@@ -1115,6 +1301,7 @@ class RenderPassContext {
     bool frameInfo = false,
     gpu.Texture? target,
     List<gpu.Texture>? targets,
+    List<gpu.Texture> chainAttachments = const [],
     List<Vector4>? clearColors,
     int mipLevel = 0,
     MaterialBlendState? blendState,
@@ -1127,32 +1314,25 @@ class RenderPassContext {
       );
     }
     final isChainPass = target == null && targets == null;
-    final List<gpu.Texture> destinations;
-    if (isChainPass) {
-      destinations = [_destination!];
-    } else if (target != null) {
-      destinations = [target];
-    } else {
-      if (targets!.isEmpty || targets.length > 4) {
-        throw RangeError.range(
-          targets.length,
-          1,
-          4,
-          'targets',
-          'MRT supports between 1 and 4 color attachments.',
-        );
-      }
-      final refW = targets.first.width;
-      final refH = targets.first.height;
-      for (var i = 1; i < targets.length; i++) {
-        if (targets[i].width != refW || targets[i].height != refH) {
-          throw ArgumentError(
-            'All MRT targets must share dimensions '
-            '(${refW}x$refH != ${targets[i].width}x${targets[i].height}).',
-          );
-        }
-      }
-      destinations = targets;
+    if (!isChainPass && chainAttachments.isNotEmpty) {
+      throw ArgumentError('chainAttachments requires the current color chain.');
+    }
+    final destinations = isChainPass
+        ? [_destination!, ...chainAttachments]
+        : target != null
+        ? [target]
+        : targets!;
+    if (destinations.isEmpty || destinations.length > 4) {
+      throw ArgumentError('MRT supports between 1 and 4 color attachments.');
+    }
+    final first = destinations.first;
+    if (destinations
+        .skip(1)
+        .any(
+          (texture) =>
+              texture.width != first.width || texture.height != first.height,
+        )) {
+      throw ArgumentError('All MRT targets must share dimensions.');
     }
 
     final shouldBindInputColor = bindInputColor ?? isChainPass;

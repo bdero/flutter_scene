@@ -4,6 +4,7 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_world_3d/src/camera.dart';
 import 'package:scene_world_3d/src/geometry/geometry.dart' show SkinnedGeometry;
 import 'package:scene_world_3d/src/geometry/joint_palette.dart';
+import 'package:scene_world_3d/src/geometry/strand_geometry.dart';
 import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_world_3d/src/importer/constants.dart'
@@ -25,6 +26,9 @@ import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene_world_3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_world_3d/src/material/vertex_attributes.dart';
+import 'package:scene_world_3d/src/material/preprocessed_material.dart';
+import 'package:scene_world_3d/src/mesh_draw.dart';
+import 'mesh_draw_selection.dart';
 import 'package:scene_world_3d/src/render/uniform_slots.dart';
 
 /// Render-graph blackboard key for the screen-space velocity buffer.
@@ -60,6 +64,49 @@ final VertexLayoutDescriptor _kSkinnedVelocityLayout = VertexLayoutDescriptor(
     ),
   ],
 );
+
+const _strandVelocityAttributes = {
+  'position',
+  'texture_coords',
+  'texture_coords_1',
+  'tangent',
+  'joints',
+  'weights',
+};
+typedef _StrandVelocityBinding = ({
+  VertexLayoutDescriptor layout,
+  List<int> streams,
+});
+
+final _strandVelocityBindings = Expando<_StrandVelocityBinding>();
+
+_StrandVelocityBinding _strandVelocityBinding(VertexLayoutDescriptor base) =>
+    _strandVelocityBindings[base] ??= _buildStrandVelocityBinding(base);
+
+_StrandVelocityBinding _buildStrandVelocityBinding(
+  VertexLayoutDescriptor base,
+) {
+  final buffers = <VertexBufferDescriptor>[];
+  final streams = <int>[];
+  for (final (slot, buffer) in base.buffers.indexed) {
+    if (buffer.stepMode != gpu.VertexStepMode.vertex) continue;
+    final attributes = buffer.attributes
+        .where(
+          (attribute) => _strandVelocityAttributes.contains(attribute.name),
+        )
+        .toList();
+    // Metal requires every declared stream to supply a shader attribute.
+    if (attributes.isEmpty) continue;
+    buffers.add(
+      VertexBufferDescriptor(
+        strideInBytes: buffer.strideInBytes,
+        attributes: attributes,
+      ),
+    );
+    streams.add(slot);
+  }
+  return (layout: VertexLayoutDescriptor(buffers: buffers), streams: streams);
+}
 
 /// Renders screen-space motion vectors for dynamic and deforming geometry.
 ///
@@ -109,6 +156,10 @@ class VelocityPass extends RenderGraphPass {
       baseShaderLibrary['VelocityUnskinnedVertex']!;
   static final gpu.Shader _skinnedVertexShader =
       baseShaderLibrary['VelocitySkinnedVertex']!;
+  static final gpu.Shader _strandRigidShader =
+      baseShaderLibrary['StrandVelocityRigidVertex']!;
+  static final gpu.Shader _strandSkinnedShader =
+      baseShaderLibrary['StrandVelocitySkinnedVertex']!;
   static final gpu.Shader _fragmentShader =
       baseShaderLibrary['VelocityFragment']!;
 
@@ -223,6 +274,17 @@ class VelocityPass extends RenderGraphPass {
       ByteData.sublistView(frameInfoData),
     );
 
+    final previousEye = Matrix4.inverted(
+      _previousViewProjection,
+    ).transform(Vector4(0, 0, 1, 0));
+    final strandInfo = Float32List(44);
+    if (previousEye.w.abs() > 1e-6) {
+      for (var axis = 0; axis < 3; axis++) {
+        strandInfo[40 + axis] = previousEye[axis] / previousEye.w;
+      }
+    } else {
+      strandInfo.setRange(40, 43, frameInfoData, 36);
+    }
     final skinnedModelInfo = Float32List(40);
     final unskinnedModelInfo = Float32List(8);
 
@@ -246,6 +308,102 @@ class VelocityPass extends RenderGraphPass {
           item.geometry is SkinnedGeometry &&
           item.jointsTexture != null &&
           _skinnedMotion;
+
+      final geometry = item.geometry;
+      final material = item.material;
+      if (geometry is StrandGeometry &&
+          material is PreprocessedMaterial &&
+          material.usesStrandRibbons) {
+        if (geometry is SkinnedGeometry && !isSkinned) {
+          index++;
+          continue;
+        }
+        final vertexShader = isSkinned
+            ? _strandSkinnedShader
+            : _strandRigidShader;
+        final binding = _strandVelocityBinding(geometry.instancedVertexLayout!);
+        final pipeline = resolvePipeline(
+          vertexShader,
+          _fragmentShader,
+          vertexLayout: binding.layout,
+        );
+        if (!identical(boundPipeline, pipeline)) {
+          renderPass.clearBindings();
+          renderPass.bindPipeline(pipeline);
+          renderPass.bindUniform(
+            vertexShader.cachedUniformSlot('VelocityFrameInfo'),
+            frameInfoView,
+          );
+          renderPass.bindUniform(
+            _fragmentShader.cachedUniformSlot('VelocityFrameInfo'),
+            frameInfoView,
+          );
+          boundPipeline = pipeline;
+        }
+        renderPass
+          ..setPrimitiveType(geometry.primitiveType)
+          ..setCullMode(material.renderCullMode)
+          ..setWindingOrder(
+            item.windingFlipped
+                ? gpu.WindingOrder.clockwise
+                : gpu.WindingOrder.counterClockwise,
+          );
+        setCurrentDrawDepthOffset(
+          raster,
+          material.depthLayer,
+          material.tieBreakRank,
+        );
+        strandInfo.setRange(0, 16, item.worldTransform.storage);
+        strandInfo.setRange(16, 32, item.previousWorldTransform.storage);
+        strandInfo.setRange(32, 36, currentDrawDepthOffset);
+        strandInfo[36] = material.depthBias;
+        strandInfo[37] = item.jointsTextureWidth.toDouble();
+        renderPass.bindUniform(
+          vertexShader.cachedUniformSlot('StrandVelocityModelInfo'),
+          context.transientsBuffer.emplace(ByteData.sublistView(strandInfo)),
+        );
+        beginMeshDraw(
+          item,
+          geometry,
+          MeshDrawPass.depth,
+          camera?.position ?? Vector3.zero(),
+          true,
+        );
+        try {
+          geometry
+            ..useVertexAttributes(VertexAttributeSchema.none)
+            ..bindVertexStreams(renderPass, binding.streams);
+          if (isSkinned) {
+            final skin = item.skin;
+            if (skin != null && jointPaletteCapacity(vertexShader) > 0) {
+              (geometry as SkinnedGeometry).bindVelocityPalettes(
+                renderPass,
+                context.transientsBuffer,
+                vertexShader,
+                skin,
+              );
+            } else {
+              skin?.flushJointsUpload();
+              renderPass.bindTexture(
+                vertexShader.cachedUniformSlot('current_joints_texture'),
+                item.jointsTexture!,
+                sampler: _nearestClamp,
+              );
+              renderPass.bindTexture(
+                vertexShader.cachedUniformSlot('previous_joints_texture'),
+                item.previousJointsTexture ?? item.jointsTexture!,
+                sampler: _nearestClamp,
+              );
+            }
+          }
+          geometry.draw(renderPass);
+        } finally {
+          endMeshDraw(geometry);
+        }
+        renderPass.setCullMode(gpu.CullMode.backFace);
+        index++;
+        continue;
+      }
 
       if (isSkinned) {
         final pipeline = resolvePipeline(

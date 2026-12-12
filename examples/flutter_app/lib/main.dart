@@ -32,6 +32,9 @@ import 'example_cloth.dart';
 import 'example_configurator.dart';
 import 'example_dice_shadows.dart';
 import 'example_dicom.dart';
+import 'example_fur_strands.dart';
+import 'example_groom_binding.dart';
+import 'example_ice_cove.dart';
 import 'example_kit.dart';
 import 'example_lights.dart';
 import 'example_spot_shadow.dart';
@@ -82,6 +85,11 @@ void main() {
 /// (see [resetExampleSettings]), so tuning one scene never leaks into
 /// another.
 final Map<String, ExampleSettings Function()> settingsDefaults = {
+  'Little Ice Cove': iceCoveSettings,
+  // The groom comparison uses only the shared HDR map in both renderers.
+  'Fur Strands': () => ExampleSettings()
+    ..directionalLightEnabled = false
+    ..toneMapping = ToneMappingMode.linear,
   // The campfire's night look: a soft blue moonlight key from the south,
   // ambient occlusion grounding the logs, rocks, and grass, and a warm
   // saturated grade that leans into the firelight.
@@ -294,6 +302,9 @@ class _MyAppState extends State<MyApp> {
       'Planar Mirror': (context) => const ExamplePlanarMirror(),
       'Spot Shadow': (context) => const ExampleSpotShadow(),
       'Cloth': (context) => const ExampleCloth(),
+      'Fur Strands': (context) => const ExampleFurStrands(),
+      'Groom Binding': (context) => const ExampleGroomBinding(),
+      'Little Ice Cove': (context) => const ExampleIceCove(),
       'Gameplay Kit': (context) => const ExampleKit(),
       'Particles': (context) => const ExampleParticles(),
       'Explosions': (context) => const ExampleExplosion(),

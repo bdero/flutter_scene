@@ -7,6 +7,7 @@
 /// steady frame allocates nothing here beyond what Flutter GPU itself does.
 library;
 
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -950,12 +951,11 @@ final class _ImpellerGpuHost extends GpuHost {
   // ask for the running backend rather than inferring it from compute.
   bool get _wrapsImages => _backend.supportsCompute;
 
-  // Impeller's GLES backend aborts on a pipeline with more than one color
-  // attachment. Inferred from compute as above, so engines too old to report
-  // compute take the single-target paths on every backend.
-  // TODO(gles-multiple-targets): ask for the running backend once Flutter
-  // GPU reports it, and drop this once Impeller's GLES backend takes several.
-  bool get _drawsSeveralColorTargets => _backend.supportsCompute;
+  // The Apple Impeller backends use Metal and can draw to several attachments
+  // even on engines older than the Flutter GPU compute-capability getter.
+  // Compute still distinguishes Vulkan from GLES on the other native targets.
+  bool get _drawsSeveralColorTargets =>
+      Platform.isMacOS || Platform.isIOS || _backend.supportsCompute;
 
   /// Hands [texture] to Flutter as a `ui.Image`, without a copy.
   @override

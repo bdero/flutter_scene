@@ -1486,6 +1486,23 @@ abstract class Geometry {
     if (_indices != null) _bindIndices(pass);
   }
 
+  /// Binds the selected built-in vertex streams to consecutive slots in
+  /// [streams] order, along with this geometry's index buffer.
+  @internal
+  void bindVertexStreams(gpu.RenderPass pass, List<int> streams) {
+    _requireVertices();
+    assert(_checkDeclaredLayout());
+    for (final (slot, stream) in streams.indexed) {
+      bindVertexBufferCompat(
+        pass,
+        _vertexStreams[stream],
+        _vertexCount,
+        slot: slot,
+      );
+    }
+    if (_indices != null) _bindIndices(pass);
+  }
+
   /// Binds only this geometry's position stream (slot 0) and its index
   /// buffer onto [pass].
   ///
@@ -2050,6 +2067,13 @@ class SkinnedGeometry extends Geometry {
   void bindGeometryBuffers(gpu.RenderPass pass) {
     _partitionedDraw = null;
     super.bindGeometryBuffers(pass);
+  }
+
+  @internal
+  @override
+  void bindVertexStreams(gpu.RenderPass pass, List<int> streams) {
+    _partitionedDraw = null;
+    super.bindVertexStreams(pass, streams);
   }
 
   @internal

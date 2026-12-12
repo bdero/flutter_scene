@@ -192,7 +192,6 @@ class SsaoPass extends RenderGraphPass {
   // source texel (2x, 2y) or, with [rotatedGrid], the rotated-grid subsample.
   gpu.Texture _downsampleDepth(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     int width,
     int height, {
@@ -210,6 +209,7 @@ class SsaoPass extends RenderGraphPass {
     final target = scoped
         ? context.texturePool.acquireScoped(descriptor)
         : context.texturePool.acquire(descriptor);
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
@@ -227,6 +227,7 @@ class SsaoPass extends RenderGraphPass {
       context.transientsBuffer.emplace(ByteData.sublistView(info)),
     );
     drawCompat(renderPass, 6);
+    context.finishCommandBuffer(commandBuffer);
     return target;
   }
 
@@ -252,8 +253,6 @@ class SsaoPass extends RenderGraphPass {
         ? gpu.PixelFormat.r32g32b32a32Float
         : _depthFormat;
 
-    final commandBuffer = context.beginCommandBuffer();
-
     // The base depth for the occlusion pass must match the pass resolution
     // (aoWidth x aoHeight) 1:1. When the depth prepass runs at full resolution
     // (e.g. for TAA, SSR, or irradiance fields), downsample it to the pass size so
@@ -265,7 +264,6 @@ class SsaoPass extends RenderGraphPass {
     final baseDepth = subsampled
         ? _downsampleDepth(
             context,
-            commandBuffer,
             linearDepth,
             aoWidth,
             aoHeight,
@@ -293,7 +291,6 @@ class SsaoPass extends RenderGraphPass {
     if (_settings.depthMipChain) {
       mip1 = _downsampleDepth(
         context,
-        commandBuffer,
         baseDepth,
         halfResolutionDimension(aoWidth),
         halfResolutionDimension(aoHeight),
@@ -303,7 +300,6 @@ class SsaoPass extends RenderGraphPass {
       );
       mip2 = _downsampleDepth(
         context,
-        commandBuffer,
         mip1,
         math.max(1, aoWidth ~/ 4),
         math.max(1, aoHeight ~/ 4),
@@ -313,7 +309,6 @@ class SsaoPass extends RenderGraphPass {
       );
       mip3 = _downsampleDepth(
         context,
-        commandBuffer,
         mip2,
         math.max(1, aoWidth ~/ 8),
         math.max(1, aoHeight ~/ 8),
@@ -334,6 +329,7 @@ class SsaoPass extends RenderGraphPass {
 
     final fragmentShader = groundTruth ? _groundTruthShader : _obscuranceShader;
 
+    final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: occlusion)),
     );

@@ -18,6 +18,7 @@ import 'package:scene_world_3d/src/fmat/material_registry.dart'
 import 'package:scene_world_3d/src/material/blend_state.dart';
 import 'package:scene_world_3d/src/material/instance_attributes.dart';
 import 'package:scene_world_3d/src/material/material.dart';
+import 'package:scene_world_3d/src/material/preprocessed_material.dart';
 import 'package:scene_world_3d/src/material/engine_lighting.dart';
 import 'package:scene_world_3d/src/material/shader_interface.dart';
 import 'package:scene_world_3d/src/render/projection_params.dart';
@@ -1596,7 +1597,20 @@ base class SceneEncoder {
     _boundMaterialFaceCull = faceCull;
     _boundWindingOrder = null;
     if (materialVertex != null) {
-      material.bindVertexStage(_renderPass, materialVertex, _transientsBuffer);
+      if (material is PreprocessedMaterial) {
+        material.bindVertexStageForView(
+          _renderPass,
+          materialVertex,
+          _transientsBuffer,
+          viewport: _lighting.viewportSize,
+        );
+      } else {
+        material.bindVertexStage(
+          _renderPass,
+          materialVertex,
+          _transientsBuffer,
+        );
+      }
     }
     _boundMaterialFallback = fallback;
     _boundMaterial = material;

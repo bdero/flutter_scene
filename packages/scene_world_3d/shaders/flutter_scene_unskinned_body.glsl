@@ -80,6 +80,9 @@ void main() {
   vertex.camera_position = frame_info.camera_position;
   vertex.model_transform = model_transform;
   Vertex(vertex);
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  ExpandStrandRibbon(vertex, frame_info.camera_transform, mat3(model_transform));
+#endif
 
   v_position = vertex.world_position;
   vec3 draw_position = ApplyDepthBias(

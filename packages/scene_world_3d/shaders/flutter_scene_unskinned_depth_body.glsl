@@ -59,6 +59,9 @@ void main() {
   vertex.camera_position = frame_info.camera_position;
   vertex.model_transform = model_transform;
   Vertex(vertex);
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  ExpandStrandRibbon(vertex, frame_info.camera_transform, mat3(model_transform));
+#endif
 
   v_position = vertex.world_position;
   vec3 draw_position = ApplyDepthBias(
@@ -71,7 +74,11 @@ void main() {
   v_viewvector = frame_info.camera_position - vertex.world_position;
   v_normal = vec3(0.0);
   v_texture_coords = vec2(0.0);
+#ifdef FLUTTER_SCENE_STRAND_RIBBONS
+  v_texture_coords_1 = vertex.uv1;
+#else
   v_texture_coords_1 = vec2(0.0);
+#endif
   v_color = vec4(0.0);
   v_tangent = vec4(0.0);
 

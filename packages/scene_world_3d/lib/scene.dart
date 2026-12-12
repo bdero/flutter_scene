@@ -8,6 +8,10 @@ export 'src/geometry/billboard_geometry.dart'
 export 'src/geometry/geometry.dart'
     show Geometry, GeometryBufferArena, SkinnedGeometry, UnskinnedGeometry;
 export 'src/geometry/line_segments_geometry.dart' show LineSegmentsGeometry;
+export 'src/geometry/hair_card_geometry.dart'
+    show HairCardGuide, HairCardSample, buildHairCardMeshData;
+export 'src/geometry/strand_geometry.dart'
+    show StrandGeometry, StrandLod, StrandRadiusSpace;
 export 'src/geometry/vertex_layout.dart'
     show
         VertexAttributeDescriptor,
@@ -74,6 +78,7 @@ export 'src/material/equirect_image.dart'
 export 'src/material/exr_decoder.dart' show ExrFormatException, decodeOpenExr;
 export 'src/material/hdr_decoder.dart'
     show DecodedHdr, HdrFormatException, decodeRadianceHdr;
+export 'src/material/hair_card_material.dart' show loadHairCardMaterial;
 export 'src/material/material.dart' show Material;
 export 'src/material/material_group.dart' show MaterialGroup;
 export 'src/material/material_parameters.dart' show MaterialParameters;
@@ -260,6 +265,11 @@ export 'src/render/custom_render_pass.dart'
         SubSceneDepthMode;
 export 'src/render/render_graph.dart' show RenderTargetFormat;
 export 'src/render/frame_transients.dart' show TransientWriter;
+export 'src/material/strand_fiber_material.dart' show StrandFiberMaterial;
+export 'src/render/short_fur_pass.dart' show FurSegment, ShortFurPass;
+export 'src/render/coat_opacity_map.dart' show CoatOpacityMap;
+export 'src/render/strand_visibility_pass.dart'
+    show StrandVisibilityGroom, StrandVisibilityPass;
 export 'src/render/shadow_pass.dart' show SpotShadowInfo;
 export 'src/render/draw_recorder.dart'
     show BatchBreakReason, DrawPhase, DrawSkipReason;
