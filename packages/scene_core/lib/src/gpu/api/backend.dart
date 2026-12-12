@@ -387,7 +387,11 @@ abstract base class RenderPipeline {
 
 /// Called before a backend submits part of a logical command buffer early.
 /// Staged writes must reach the device before that pass can read them. The
-/// logical submit still owns completion and the lifetime of its buffers.
+/// logical submit still owns completion and the lifetime of its buffers. The
+/// renderer's submission tracker installs it.
+///
+/// TODO(flutter-gpu-pass-ending): drop with the split once the engine floor
+/// is Flutter 3.53.
 void Function()? beforeCommandBufferSplit;
 
 abstract base class CommandBuffer {
