@@ -2,9 +2,7 @@
 
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
-* Screen-space occlusion reconstructs depth normals using the projected texel size, keeping nearby surfaces apart at silhouettes and the image border.
 * Screen-space occlusion keeps reconstructed normals on one side of shallow depth steps, and no longer flips them under an orthographic camera, which darkened some faces.
-* A single cached directional shadow tile can now serve as the whole shadow atlas without a per-frame copy. `DirectionalLight.staticShadowSlack` adjusts how far the camera can move before static shadows redraw, trading resolution for coverage.
 * A single cached directional shadow cascade with no dynamic casters is sampled directly, skipping the per-frame atlas copy.
 * `OffAxisProjection.fromIntrinsics` builds a lens from a camera's pixel intrinsics, and `OffAxisProjection.fit` (`ProjectionFit`) covers or contains a view of another shape instead of stretching.
 * `smoothingWeight(deltaSeconds, rate:)` gives the frame-rate independent `lerp`/`slerp` weight for easing toward a target.
