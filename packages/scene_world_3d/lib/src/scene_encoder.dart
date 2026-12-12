@@ -2312,8 +2312,10 @@ base class SceneEncoder {
     while (index < _opaqueRecords.length) {
       final record = _opaqueRecords[index];
       final item = record.item;
-      record.material.lightListOffset = item.lightListOffset;
-      record.material.lightListCount = item.lightListCount;
+      record.material.lightListOffset = froxelLighting
+          ? 0
+          : item.lightListOffset;
+      record.material.lightListCount = froxelLighting ? 0 : item.lightListCount;
       record.material.lightChannelMask = item.lightChannelMask;
       record.material.setModelScaleFromTransform(item.worldTransform);
       item.applyJointsTexture(record.geometry);
@@ -2796,6 +2798,7 @@ base class SceneEncoder {
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
+    final froxelLighting = _lighting.froxels != null;
     while (_translucentCursor < end) {
       final record = _translucentRecords[_translucentCursor++];
       // A canvas drawn in between leaves its own blend bound.
@@ -2825,8 +2828,12 @@ base class SceneEncoder {
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),
       );
-      record.material.lightListOffset = record.lightListOffset;
-      record.material.lightListCount = record.lightListCount;
+      record.material.lightListOffset = froxelLighting
+          ? 0
+          : record.lightListOffset;
+      record.material.lightListCount = froxelLighting
+          ? 0
+          : record.lightListCount;
       record.material.lightChannelMask = record.item.lightChannelMask;
       record.material.setModelScaleFromTransform(record.item.worldTransform);
       record.item.applyJointsTexture(record.geometry);
@@ -2970,6 +2977,7 @@ base class SceneEncoder {
     var activeEmulateMinMax = false;
     var activeNoSnapshotPreserve = false;
     final hasOpaqueSnapshot = _lighting.opaqueSceneColor != null;
+    final froxelLighting = _lighting.froxels != null;
     for (final record in _displayReferredRecords) {
       // A canvas drawn in between leaves its own blend bound.
       if (_drawInterleavedBehind(record.depth)) blendStale = true;
@@ -2995,8 +3003,12 @@ base class SceneEncoder {
       _renderPass.setDepthCompareOperation(
         _raster.compare(record.material.depthCompare),
       );
-      record.material.lightListOffset = record.lightListOffset;
-      record.material.lightListCount = record.lightListCount;
+      record.material.lightListOffset = froxelLighting
+          ? 0
+          : record.lightListOffset;
+      record.material.lightListCount = froxelLighting
+          ? 0
+          : record.lightListCount;
       record.material.lightChannelMask = record.item.lightChannelMask;
       record.material.setModelScaleFromTransform(record.item.worldTransform);
       record.item.applyJointsTexture(record.geometry);

@@ -393,6 +393,16 @@ class LightAssignmentCache {
     _items.clear();
   }
 
+  /// Drops the remembered assignment when [bvh] is a different instance from
+  /// the one it was built against, so deferred callers do not retain removed
+  /// items or an obsolete BVH across structural scene changes.
+  bool clearIfBvhChanged(Bvh bvh) {
+    final cached = _bvh;
+    if (cached == null || identical(bvh, cached)) return false;
+    clear();
+    return true;
+  }
+
   static Float64List _atLeast(Float64List buffer, int length) =>
       buffer.length >= length
       ? buffer
