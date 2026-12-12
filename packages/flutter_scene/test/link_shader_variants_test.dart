@@ -381,8 +381,8 @@ void main() {
     expect(
       [for (final v in index.variants) (v.entry, v.family, v.beside)],
       [
-        ('PhysicalOpaque_00000400', 'PhysicalOpaque', 'physical'),
-        ('PhysicalOpaque_00000410', 'PhysicalOpaque', 'physical'),
+        ('PhysicalOpaque_00080400', 'PhysicalOpaque', 'physical'),
+        ('PhysicalOpaque_00080410', 'PhysicalOpaque', 'physical'),
       ],
     );
     final shaders = fb.ShaderBundle(
@@ -394,7 +394,7 @@ void main() {
     ).shaders!;
     expect(
       {for (final shader in shaders) shader.name},
-      {'PhysicalOpaque_00000400', 'PhysicalOpaque_00000410'},
+      {'PhysicalOpaque_00080400', 'PhysicalOpaque_00080410'},
     );
     // The source is an input, so editing it reruns the hook.
     expect(

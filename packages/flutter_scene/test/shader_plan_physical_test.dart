@@ -23,6 +23,8 @@ import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
 // ignore: implementation_imports
+import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
+// ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
@@ -79,6 +81,8 @@ final int _sun =
 // shades in, so a directional light reaches it.
 final int _punctual = ShaderFeature3D.punctualLights.bit;
 
+final int _clearcoat = ShaderFeature3D.clearcoat.bit;
+
 void main() {
   test('an extension draws with the opaque physical shader, built for the '
       'lighting the app can reach', () {
@@ -91,12 +95,26 @@ void main() {
     expect(
       {for (final v in plan.variants) v.entry: v.features.lane0},
       {
-        'PhysicalOpaque_00000400': _occlusion,
-        'PhysicalOpaque_00000410': _occlusion | _cube,
+        'PhysicalOpaque_00080400': _clearcoat | _occlusion,
+        'PhysicalOpaque_00080410': _clearcoat | _occlusion | _cube,
       },
     );
     for (final variant in plan.variants) {
       expect(variant.beside, physicalMaterialBundleId);
+      // The other extensions are left out.
+      expect(
+        variant.defines,
+        isNot(contains(ShaderFeature3D.clearcoat.define)),
+      );
+      for (final feature in [
+        ShaderFeature3D.specularMap,
+        ShaderFeature3D.sheen,
+        ShaderFeature3D.diffuseTransmission,
+        ShaderFeature3D.iridescence,
+        ShaderFeature3D.anisotropy,
+      ]) {
+        expect(variant.defines, contains(feature.define));
+      }
       expect(variant.defines, contains('FLUTTER_SCENE_NO_IRRADIANCE_FIELD'));
       expect(
         variant.defines,
@@ -119,9 +137,13 @@ void main() {
     final plan = _plan([
       _define(const ['sheen']),
     ]);
+    final sheen = ShaderFeature3D.sheen.bit;
     expect(
       {for (final v in plan.variants) v.entry: v.features.lane0},
-      {'PhysicalOpaque_00000000': 0, 'PhysicalOpaque_00000010': _cube},
+      {
+        'PhysicalOpaque_00100000': sheen,
+        'PhysicalOpaque_00100010': sheen | _cube,
+      },
     );
     // The standard shader's lean variants still loop over the punctual
     // lights, which an app with no light leaves out.
@@ -134,13 +156,54 @@ void main() {
     );
   });
 
-  test('an app that reaches every lighting feature draws with the generic '
-      'ones', () {
+  test('an app that reaches every lighting feature and lists every extension '
+      'draws with the generic ones', () {
+    final plan = _plan([
+      _define(PhysicallyBasedFeatureName.extensions.toList()),
+      for (final entryPoint in SceneEntryPoint.values) _entry(entryPoint),
+    ]);
+    expect(plan.variants.where((v) => v.beside != null), isEmpty);
+  });
+
+  test('a definition that leaves an extension out gets its own variants with '
+      'every lighting feature', () {
     final plan = _plan([
       _define(const ['clearcoat']),
       for (final entryPoint in SceneEntryPoint.values) _entry(entryPoint),
     ]);
-    expect(plan.variants.where((v) => v.beside != null), isEmpty);
+    final physical = plan.variants.where((v) => v.beside != null).toList();
+    expect(physical, isNotEmpty);
+    for (final variant in physical) {
+      expect(variant.features.lane0 & physicalExtensionFeatureBits, _clearcoat);
+      expect(
+        variant.defines.where((d) => d.startsWith('FLUTTER_SCENE_NO_PHYSICAL')),
+        hasLength(5),
+      );
+    }
+    // Two definitions with different extensions are two sets of variants.
+    final both = _plan([
+      _define(const ['clearcoat']),
+      _define(const ['sheen']),
+    ]);
+    expect(
+      {for (final v in both.variants) v.features.lane0 & ~_cube},
+      {_clearcoat, ShaderFeature3D.sheen.bit},
+    );
+  });
+
+  test('transmission is built with the extensions its definition lists', () {
+    final plan = _plan([
+      _define(const ['transmission']),
+      _define(const ['transmission', 'clearcoat']),
+    ]);
+    expect(
+      {
+        for (final v in plan.variants)
+          if (v.family == 'PhysicalTransmission')
+            v.features.lane0 & physicalExtensionFeatureBits,
+      },
+      {0, _clearcoat},
+    );
   });
 
   test('a light adds the variants that sample the shadow atlas', () {
@@ -151,14 +214,16 @@ void main() {
     expect(
       {for (final v in plan.variants) v.features.lane0},
       {
-        _occlusion | _punctual,
-        _occlusion | _punctual | _cube,
-        _occlusion | _punctual | _shadows | _sun,
-        _occlusion | _punctual | _shadows | _sun | _cube,
+        _clearcoat | _occlusion | _punctual,
+        _clearcoat | _occlusion | _punctual | _cube,
+        _clearcoat | _occlusion | _punctual | _shadows | _sun,
+        _clearcoat | _occlusion | _punctual | _shadows | _sun | _cube,
       },
     );
     final shadowed = plan.variants.firstWhere(
-      (v) => v.features.lane0 == (_occlusion | _punctual | _shadows | _sun),
+      (v) =>
+          v.features.lane0 ==
+          (_clearcoat | _occlusion | _punctual | _shadows | _sun),
     );
     expect(shadowed.defines, isNot(contains('FLUTTER_SCENE_SKIP_SHADOWS')));
     // Spot shadows are left out, and the sun's paths stay.
@@ -271,10 +336,15 @@ void main() {
       for (final variant in plan.variants)
         ShaderVariant(variant.entry, variant.features),
     ]);
-    expect(set.resolveLanes(0, 0).name, 'PhysicalOpaque_00020400');
+    expect(set.resolveLanes(_clearcoat, 0).name, 'PhysicalOpaque_000a0400');
     expect(
-      set.resolveLanes(_occlusion | _shadows | _cube, 0).name,
-      'PhysicalOpaque_0003c430',
+      set.resolveLanes(_clearcoat | _occlusion | _shadows | _cube, 0).name,
+      'PhysicalOpaque_000bc430',
+    );
+    // A draw needing an extension the plan left out takes a generic one.
+    expect(
+      set.resolveLanes(_clearcoat | ShaderFeature3D.sheen.bit, 0).name,
+      'PhysicalOpaque',
     );
     // A spot light's shadow, which the plan did not foresee either.
     expect(

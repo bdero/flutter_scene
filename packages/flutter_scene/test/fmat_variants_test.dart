@@ -148,6 +148,50 @@ void main() {
     expect(defines['MText'], ['FLUTTER_SCENE_SKIP_SHADOWS']);
   });
 
+  test('the generic entries of a physical material carry every extension and '
+      'define none out, and its text entries carry none', () {
+    final material = _material('shading_model: physical, text: true,');
+    final variants = fmatFragmentVariants(
+      material,
+      shadowTwins: true,
+      lightmapTwin: true,
+      parallaxTwin: true,
+      textTwin: true,
+    );
+    for (final variant in variants) {
+      final extensions = variant.features.lane0 & physicalExtensionFeatureBits;
+      final text = variant.features.has(ShaderFeature3D.text);
+      expect(extensions, text ? 0 : physicalExtensionFeatureBits);
+      expect(
+        fmatVariantDefines(material, variant.features),
+        everyElement(isNot(startsWith('FLUTTER_SCENE_NO_PHYSICAL'))),
+      );
+    }
+    // A lit material carries none.
+    expect([
+      for (final variant in fmatFragmentVariants(_material('')))
+        variant.features.lane0 & physicalExtensionFeatureBits,
+    ], everyElement(0));
+    // A key that leaves extensions out defines each of them out.
+    expect(
+      fmatVariantDefines(
+        material,
+        ShaderKey.lanes(_lit | _shadows | ShaderFeature3D.clearcoat.bit, 0),
+      ),
+      [
+        'FLUTTER_SCENE_NO_PHYSICAL_SPECULAR_MAP',
+        'FLUTTER_SCENE_NO_PHYSICAL_SHEEN',
+        'FLUTTER_SCENE_NO_PHYSICAL_DIFFUSE_TRANSMISSION',
+        'FLUTTER_SCENE_NO_PHYSICAL_IRIDESCENCE',
+        'FLUTTER_SCENE_NO_PHYSICAL_ANISOTROPY',
+      ],
+    );
+    expect(
+      physicalExtensionBitsOf(const ['normal_map', 'clearcoat', 'sheen']),
+      ShaderFeature3D.clearcoat.bit | ShaderFeature3D.sheen.bit,
+    );
+  });
+
   test('a key without a lighting feature defines it out', () {
     final material = _material('shading_model: lit,');
     expect(

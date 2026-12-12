@@ -1716,6 +1716,10 @@ class PhysicallyBasedMaterial extends Material {
     } else {
       prepared.updateDescriptor(descriptor);
     }
+    // The definition's extensions pick the variant, so a value never does.
+    _preparedVariant!.extensionBits = physicalExtensionBitsOf([
+      for (final feature in _definition.features) feature.name,
+    ]);
     _preparedVariant!.setLightmap(
       _texture(
         lightmapTexture,

@@ -52,6 +52,14 @@ int fmatLightingFeatureBits({required bool lit, required bool skipsOcclusion}) {
   return lean | baseLightingFeatureBits;
 }
 
+/// The physical extension bits a generic entry of [material] carries, every
+/// one for a physical material and none otherwise. A glyph quad's entry takes
+/// none of them, since text draws need none.
+int fmatExtensionFeatureBits(FmatDocument material) =>
+    material.shadingModel == FmatShadingModel.physical
+    ? physicalExtensionFeatureBits
+    : 0;
+
 /// The generic fragment entries [material] is built into, each with the
 /// features its shader carries.
 ///
@@ -69,10 +77,12 @@ List<ShaderVariant> fmatFragmentVariants(
 }) {
   final lit = material.shadingModel != FmatShadingModel.unlit;
   final cube = materialSamplesEnvironment(material);
-  final lighting = fmatLightingFeatureBits(
-    lit: lit,
-    skipsOcclusion: fmatSkipsOcclusion(material),
-  );
+  final lighting =
+      fmatLightingFeatureBits(
+        lit: lit,
+        skipsOcclusion: fmatSkipsOcclusion(material),
+      ) |
+      fmatExtensionFeatureBits(material);
   // An entry that samples the shadow atlas holds every part of doing so.
   final shadows = ShaderFeature3D.shadows.bit | shadowPathFeatureBits;
   final name = material.name;
@@ -137,6 +147,9 @@ List<String> fmatVariantDefines(FmatDocument material, ShaderKey key) {
         );
     // The parts of shadow sampling exist only where the atlas is sampled.
     if (key.has(ShaderFeature3D.shadows)) relevant |= shadowPathFeatureBits;
+  }
+  if (!key.has(ShaderFeature3D.text)) {
+    relevant |= fmatExtensionFeatureBits(material);
   }
   return shaderFeatures3D.definesFor(
     key,
