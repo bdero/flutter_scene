@@ -47,6 +47,40 @@ void main() {
     expect(shaderPlanNotes(plan), hasLength(1));
   });
 
+  test('a variant the build left out is listed with why, not as built', () {
+    final withLeftOut = {
+      ...plan,
+      'variants': [
+        ...plan['variants']! as List,
+        {
+          'entry': 'Hologram_d0_00000420',
+          'family': 'my_game/shaders/hologram[]',
+          'features': ['shadows', 'ambientOcclusion'],
+        },
+      ],
+      'left_out': [
+        {
+          'entry': 'Hologram_d0_00000420',
+          'problems': ['takes a derivative after an early return'],
+        },
+      ],
+    };
+    final text = describeShaderPlan(withLeftOut);
+    expect(text, contains('Variants built (1)'));
+    expect(
+      text,
+      contains(
+        'Variants left out (1), whose draws use the generic shaders\n'
+        '  Hologram_d0_00000420  takes a derivative after an early return',
+      ),
+    );
+    expect(shaderPlanLeftOut(withLeftOut), {
+      'Hologram_d0_00000420': ['takes a derivative after an early return'],
+    });
+    expect(shaderPlanLeftOut(plan), isEmpty);
+    expect(describeShaderPlan(plan), isNot(contains('Variants left out')));
+  });
+
   test('a plan with nothing to build says the generic variants fit', () {
     final text = describeShaderPlan(const {
       'definitions': <Object?>[],

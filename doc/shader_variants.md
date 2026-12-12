@@ -89,7 +89,7 @@ flutter build apk --release
 dart run flutter_scene:shaders
 ```
 
-It lists the definitions and scene features it found, the content it read, the variants it built, and anything it could not see. `--check` exits non-zero when part of what the app draws was not visible to the build, which suits CI. `--json` prints the plan as JSON.
+It lists the definitions and scene features it found, the content it read, the variants it built, and anything it could not see. It also lists any variant the build left out and why, such as a material that takes a screen-space derivative after an early `return`, which misbehaves on some backends. A material in that list still draws, with its generic shader. `--check` exits non-zero when part of what the app draws was not visible to the build or a variant was left out, which suits CI. `--json` prints the plan as JSON.
 
 Two build flags help while tuning.
 

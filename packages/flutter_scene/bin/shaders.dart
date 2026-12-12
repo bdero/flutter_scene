@@ -18,7 +18,8 @@ Future<void> main(List<String> args) async {
       ..writeln(
         'Prints the shader plan of the last release or profile build: the '
         'material definitions and scene features the build found the app '
-        'can reach, the content it read, and the variants it built. Needs '
+        'can reach, the content it read, the variants it built, and any it '
+        'left out. Needs '
         'shader_variants: exact under the hooks user_defines of the pubspec '
         'and a build made since.',
       )
@@ -26,7 +27,8 @@ Future<void> main(List<String> args) async {
       ..writeln(
         '--check  exit non-zero when the build could not see part of what '
         'the app draws (a definition or a path that is not a constant), '
-        'which makes it build more than the app needs.',
+        'which makes it build more than the app needs, or left a variant '
+        'out, so its draws use a generic shader.',
       )
       ..writeln('--json   print the plan as JSON.');
     return;
@@ -51,7 +53,9 @@ Future<void> main(List<String> args) async {
       ..writeln()
       ..writeln('From ${file.path}');
   }
-  if (args.contains('--check') && shaderPlanNotes(plan).isNotEmpty) {
+  if (args.contains('--check') &&
+      (shaderPlanNotes(plan).isNotEmpty ||
+          shaderPlanLeftOut(plan).isNotEmpty)) {
     exitCode = 1;
   }
 }

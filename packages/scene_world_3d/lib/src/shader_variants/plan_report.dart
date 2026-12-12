@@ -58,7 +58,11 @@ String describeShaderPlan(Map<String, Object?> plan) {
     }
   }
 
-  final variants = _maps(plan['variants']);
+  final leftOut = shaderPlanLeftOut(plan);
+  final variants = [
+    for (final variant in _maps(plan['variants']))
+      if (!leftOut.containsKey(variant['entry'])) variant,
+  ];
   out.writeln();
   if (variants.isEmpty) {
     out.writeln(
@@ -71,6 +75,18 @@ String describeShaderPlan(Map<String, Object?> plan) {
       out.writeln(
         '  ${variant['entry']}  ${_strings(variant['features']).join(', ')}',
       );
+    }
+  }
+
+  if (leftOut.isNotEmpty) {
+    out
+      ..writeln()
+      ..writeln(
+        'Variants left out (${leftOut.length}), whose draws use the generic '
+        'shaders',
+      );
+    for (final MapEntry(:key, :value) in leftOut.entries) {
+      out.writeln('  $key  ${value.join('; ')}');
     }
   }
 
@@ -90,6 +106,14 @@ String describeShaderPlan(Map<String, Object?> plan) {
 /// plan that covers everything the app can draw.
 List<String> shaderPlanNotes(Map<String, Object?> plan) =>
     _strings(plan['notes']);
+
+/// The variants [plan] names that the build left out of the app, each with
+/// why. Their draws use the generic shaders.
+Map<String, List<String>> shaderPlanLeftOut(Map<String, Object?> plan) => {
+  for (final entry in _maps(plan['left_out']))
+    if (entry['entry'] case final String name)
+      name: _strings(entry['problems']),
+};
 
 List<Map<String, Object?>> _maps(Object? value) => [
   if (value is List)

@@ -18,6 +18,7 @@
 * With `shader_variants: exact`, a `PhysicallyBasedMaterial`'s variant compiles only the physical extensions its definition lists, so a clearcoat-only material carries no sheen, iridescence, anisotropy, diffuse transmission or specular map code.
 * `SceneFeatures.define(const {SceneFeature.shadows, ...})`, assigned to `Scene.features`, declares the lighting features a scene uses. With `shader_variants: exact` the build compiles a variant for each declared set in place of everything the app's code could reach, and a debug build says when a frame uses a feature its scene left out.
 * `dart run flutter_scene:shaders` prints the last build's shader plan (the definitions and scene features it found, the content it read, the variants it built), and `--check` fails when the build could not see part of what the app draws.
+* `dart run flutter_scene:shaders` lists the shader variants a build left out and why, and `--check` fails on them.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.

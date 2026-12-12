@@ -24,6 +24,7 @@ import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
 import 'package:scene_world_3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_world_3d/src/fmat/framework_shaders.dart';
 import 'package:scene_world_3d/src/importer/build_cache.dart';
+import 'package:scene_world_3d/src/shader_variants/plan_report.dart';
 import 'package:scene_world_3d/src/shader_variants/scene_file_content.dart';
 import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
 import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
@@ -210,6 +211,7 @@ Future<void> linkShaderVariants({
     drop();
     return;
   }
+  final leftOutBefore = _reportedLeftOut(input);
   _writeReport(input, plan, appName, target);
   if (plan.variants.isEmpty) {
     stdout.writeln(
@@ -265,6 +267,28 @@ Future<void> linkShaderVariants({
     indexUri,
     if (writeWgsl) wgslUri,
   ], target: target)) {
+    // The lint ran when these were made, so its findings come from then.
+    final shipped = {
+      for (final variant
+          in ShaderVariantIndex.decode(
+                File.fromUri(indexUri).readAsStringSync(),
+              )?.variants ??
+              const <ShaderVariantIndexEntry>[])
+        variant.entry,
+    };
+    _writeReport(
+      input,
+      plan,
+      appName,
+      target,
+      leftOut: {
+        for (final variant in plan.variants)
+          if (!shipped.contains(variant.entry))
+            variant.entry:
+                leftOutBefore[variant.entry] ??
+                const ['left out by the build that made these variants'],
+      },
+    );
     record();
     return;
   }
@@ -292,6 +316,9 @@ Future<void> linkShaderVariants({
     for (final variant in plan.variants)
       if (!problems.containsKey(variant.entry)) variant,
   ];
+  if (problems.isNotEmpty) {
+    _writeReport(input, plan, appName, target, leftOut: problems);
+  }
   final bytes = trimShaderBundle(
     untrimmed,
     shaderBundleBackendsForBuild(input),
@@ -566,20 +593,46 @@ const String shaderPlanReportPath = 'shader_variants/shader_plan.json';
 
 // Writes the plan beside the hook's other intermediates, for the report
 // command and for anyone asking why a variant was or was not built.
+//
+// [leftOut] holds each planned variant that does not ship and why, which a
+// successful build shows nowhere else.
 void _writeReport(
   LinkInput input,
   ShaderPlan3D plan,
   String appName,
-  String target,
-) {
-  File.fromUri(
-    hookIntermediateDirectory(
-      input,
-      'shader_variants',
-    ).resolve('shader_plan.json'),
-  ).writeAsStringSync(
-    const JsonEncoder.withIndent(
-      '  ',
-    ).convert({'app': appName, 'target': target, ...plan.toJson()}),
+  String target, {
+  Map<String, List<String>> leftOut = const {},
+}) {
+  _reportFile(input).writeAsStringSync(
+    const JsonEncoder.withIndent('  ').convert({
+      'app': appName,
+      'target': target,
+      ...plan.toJson(),
+      if (leftOut.isNotEmpty)
+        'left_out': [
+          for (final MapEntry(:key, :value) in leftOut.entries)
+            {'entry': key, 'problems': value},
+        ],
+    }),
   );
+}
+
+File _reportFile(LinkInput input) => File.fromUri(
+  hookIntermediateDirectory(
+    input,
+    'shader_variants',
+  ).resolve('shader_plan.json'),
+);
+
+// The variants this build's last report says were left out, each with why.
+Map<String, List<String>> _reportedLeftOut(LinkInput input) {
+  final file = _reportFile(input);
+  if (!file.existsSync()) return const {};
+  try {
+    return shaderPlanLeftOut(
+      (jsonDecode(file.readAsStringSync()) as Map).cast<String, Object?>(),
+    );
+  } on FormatException {
+    return const {};
+  }
 }
