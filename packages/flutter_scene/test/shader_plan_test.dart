@@ -552,10 +552,18 @@ void main() {
       genericStamp: 'abc',
       variants: const [],
       attention: const ['loadScene is called with a path made at run time.'],
+      leftOut: const {
+        'Glow_d0_00000420': ['takes a derivative after an early return'],
+      },
     );
-    expect(ShaderVariantIndex.decode(flagged.encode())!.attention, [
+    final read = ShaderVariantIndex.decode(flagged.encode())!;
+    expect(read.attention, [
       'loadScene is called with a path made at run time.',
     ]);
+    expect(read.leftOut, {
+      'Glow_d0_00000420': ['takes a derivative after an early return'],
+    });
+    expect(decoded.leftOut, isEmpty);
     expect(ShaderVariantIndex.decode('not json'), isNull);
     expect(ShaderVariantIndex.decode('{"schema": 99}'), isNull);
   });
