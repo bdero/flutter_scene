@@ -947,8 +947,9 @@ final class _ImpellerGpuHost extends GpuHost {
   // Mali-G57: GL memory grew 100 MB a second until the app was killed;
   // Vulkan and the same image uploaded stayed flat). GLES is the native
   // backend without compute, so callers read back and upload there instead.
-  // TODO(gles-wrap-leak): file upstream with a repro on current master, and
-  // ask for the running backend rather than inferring it from compute.
+  // TODO(gles-wrap-leak): drop this once flutter/flutter#195989 is fixed, and
+  // until then ask for the running backend rather than inferring it from
+  // compute.
   bool get _wrapsImages => _backend.supportsCompute;
 
   // Impeller's GLES backend aborts on a pipeline with more than one color
