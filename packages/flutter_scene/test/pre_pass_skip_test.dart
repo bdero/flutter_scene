@@ -45,6 +45,9 @@ class _FakeGeometry implements Geometry {
   int get localBoundsVersion => version;
 
   @override
+  VertexSpace get vertexSpace => VertexSpace.model;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
@@ -328,6 +331,56 @@ void main() {
   // an edit made through them, not through a setter, must still reach a
   // settled subtree. Each case edits two copies of one settled scene, one
   // walked with skipping and one without, and compares their render state.
+  group('T-RB25L-1 state upstream added reaches settled subtrees', () {
+    late Node root;
+    late RenderScene renderScene;
+    late _FakeMaterial material;
+
+    RenderItem itemOf(Node node) =>
+        renderScene.items.firstWhere((i) => identical(i.sourceNode, node));
+
+    setUp(() {
+      material = _FakeMaterial();
+      root = _village(2, 3, _FakeGeometry(), material);
+      renderScene = RenderScene();
+      root.debugMountInto(renderScene);
+      for (var i = 0; i < 3; i++) {
+        root.scenePrePass(_frame);
+      }
+    });
+
+    test('receivesShadows set on a settled node', () {
+      final leaf = root.children[1].children[0];
+      expect(itemOf(leaf).receivesShadows, isTrue);
+      leaf.receivesShadows = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).receivesShadows, isFalse);
+      leaf.receivesShadows = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).receivesShadows, isTrue);
+    });
+
+    test('vertexSpace set on a settled geometry', () {
+      final house = root.children[0];
+      final leaf = house.children[1];
+      final own = UnskinnedGeometry();
+      leaf.mesh = Mesh(own, material);
+      house.localTransform = Matrix4.translationValues(7, 0, 0);
+      for (var i = 0; i < 3; i++) {
+        root.scenePrePass(_frame);
+      }
+      expect(_visitsOf(root), 0);
+      expect(itemOf(leaf).worldTransform.getTranslation().x, 7);
+      own.vertexSpace = VertexSpace.world;
+      root.scenePrePass(_frame);
+      expect(
+        itemOf(leaf).worldTransform.getTranslation().x,
+        0,
+        reason: 'world-space vertices draw without the node transform',
+      );
+    });
+  });
+
   group('T-FK1-1 list edits reach settled subtrees', () {
     final geometries = <Geometry>[for (var i = 0; i < 3; i++) _FakeGeometry()];
     final materials = [for (var i = 0; i < 3; i++) _FakeMaterial()];

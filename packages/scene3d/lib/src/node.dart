@@ -300,7 +300,14 @@ base class Node implements SceneGraph {
   /// material's own parallax self-shadowing still apply. Not inherited by
   /// children; set it on each mesh-bearing node.
   /// {@category Scene graph}
-  bool receivesShadows = true;
+  bool get receivesShadows => _receivesShadows;
+  set receivesShadows(bool value) {
+    if (_receivesShadows == value) return;
+    _receivesShadows = value;
+    markPrePassDirty();
+  }
+
+  bool _receivesShadows = true;
 
   /// Whether this node's meshes cast shadows.
   ///
