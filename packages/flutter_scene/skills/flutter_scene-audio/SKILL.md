@@ -217,8 +217,7 @@ Effects go on buses too. One reverb on the effects bus costs the same whatever t
 ```dart
 final lowPass = LowPassEffect(cutoff: 600);
 sfx.addEffect(lowPass);                              // under water
-lowPass.cutoff.fade(8000, const Duration(seconds: 1)); // surfacing
-lowPass.wet.fade(0, const Duration(seconds: 1));     // fully open
+lowPass.cutoff.fade(20000, const Duration(seconds: 1)); // surfacing: open
 
 sfx.addEffect(ReverbEffect(roomSize: 0.8, wet: 0.4)); // in a cave
 ```
@@ -319,12 +318,13 @@ No error says why a sound is silent. Check in this order:
 - **World units and Doppler.** `engine.soundSpeed` is 343, for a world in meters. In a world in centimeters set it to 34300, or the Doppler shift is a hundred times too strong. A node that teleports gets no Doppler burst.
 - **A voice is single-use.** Once stopped or finished it cannot be restarted; play again. `ClipAudioSource.voice` is null while the source is stopped.
 - **`voice.pan` is for flat voices.** A positional voice is panned by its position.
+- **`stop()` and `pause()` click.** They cut the sound where it is. `voice.fadeOut(const Duration(milliseconds: 20))`, with `thenPause: true` to pause, or a `ClipAudioSource` with `fadeOut` removes the click: 10 to 20 ms are not heard as a fade. Keep the plain call where the sound must end at once.
 - **A fade-out is not instant.** After `fadeOut` or a `ClipAudioSource` with `fadeOut`, the voice still reads as playing until the fade ends.
 - **Streamed clips on mobile** play from a temporary copy of the asset, which the OS may purge: a play long after the load can throw. Load them when the level starts, not at app start.
 - **Web:** a streamed clip keeps its compressed file in memory and is decoded while it plays, the render-ahead ring is ignored, and audio waits for the first user gesture.
 - **One analysis per SoLoud bus.** Analyzers of a bus with the same settings share it; one with another `windowSize` or `fft` throws while the first runs. It uses the bus's flutter_soloud visualization: leave `bus.bus.setVisualizationEnabled` alone meanwhile.
 - **flutter_soloud's FFT settings.** Analyzers smooth their own data, so the engine turns flutter_soloud's smoothing off for the analyzed bus only (`bus.bus.setFftSmoothing(0)`): leave that alone while the bus has an analyzer. The shared `setFftSmoothing` does not reach an analyzer. `setFftDecibelRange` is one for every visualization and changes the scale of every analyzer's `fft`.
-- **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. A low-pass tops out at 8000 Hz: fade its `wet` to zero to open it fully.
+- **A SoLoud bus takes one effect of each kind**, and a low-pass and a high-pass count as the same kind. Adding or removing an effect while the bus plays fades it in or out over 20 ms, with no click: fade its `wet` for a change that is heard.
 - **A `playRepeating` voice is one voice**: every pass has the same volume, pitch and position, and it plays until `stopRepeating()` or `stop()`. Without an audio clock (`engine.hasAudioClock` false) the passes are played from the frame loop, so the cadence follows the frame rate. With SoLoud a clip from `loadClip` repeats natively, and a streamed one plays as scheduled one-shots.
 - **FMOD** implements loading, voices, buses and 3D. Fades there change the value at once, an effect is kept and changes nothing, and scheduled calls (`at:`, `stopAt`, `fadeAt`) throw `UnsupportedError`. `playRepeating` plays its passes from the frame loop. Oscillators and `loadClipFromUrl` are SoLoud's own.
 
