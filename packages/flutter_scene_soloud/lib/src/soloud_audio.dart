@@ -696,6 +696,7 @@ class SoloudAudioBus extends AudioBus {
     if (bus == null || !bus.isActive) {
       bus = soloud.createMixingBus(name: name);
       _bus = bus;
+      _leavingFilters.clear();
     }
     // SoLoud protects a bus voice itself: the voice limit never stops it.
     final handle = bus.playOnEngine(
@@ -715,6 +716,17 @@ class SoloudAudioBus extends AudioBus {
 
   final Map<AudioEffect, _SoloudEffectBinding> _effectBindings = {};
 
+  // The filters of the native bus that are fading out, each with the
+  // removal it waits for. SoLoud still reports them active, at their index.
+  final Map<_NativeFilter, Future<void>> _leavingFilters = {};
+
+  // How long an effect added to or removed from a bus that plays takes to
+  // fade in or out: long enough to remove the click, too short to be heard.
+  static const Duration _effectFade = Duration(milliseconds: 20);
+
+  // The filters SoLoud takes on a bus.
+  static const int _maxFilters = 8;
+
   /// Starts [effect] as a flutter_soloud filter of the native bus. Its
   /// parameters are set and faded inside SoLoud, and
   /// [oscillateEffectParameter] swings one.
@@ -727,6 +739,10 @@ class SoloudAudioBus extends AudioBus {
   /// The filter goes at the position of the effect in [effects]: in front
   /// of the filter of the effect that follows it there, or last. Filters the
   /// app added itself through `bus.filters` keep their place.
+  ///
+  /// On a bus that plays, an effect added or removed fades in or out over
+  /// 20 milliseconds, so the change has no click. A removed filter keeps its
+  /// place among the 8 during that time.
   ///
   /// Throws [StateError] for a second effect of a kind. The other SoLoud
   /// filters (lo-fi, flanger, pitch shift and so on) are in `bus.filters`
@@ -742,7 +758,15 @@ class SoloudAudioBus extends AudioBus {
     }
     final bus = _liveHandle == null ? null : _bus;
     if (bus != null) {
-      binding.apply(bus, index: _nativeIndexOfNext(effect, bus));
+      // Before the index is read: cutting a filter moves the later ones.
+      if (!_leavingFilters.containsKey(binding.kind)) _makeRoomForFilter(bus);
+      final revived = binding.apply(
+        bus,
+        index: _nativeIndexOfNext(effect, bus),
+        fade: _effectFade,
+      );
+      // A filter that was fading out is back at its old place.
+      if (revived) _placeFilter(effect, binding.filterOn(bus), bus);
     }
     _effectBindings[effect] = binding;
     return binding;
@@ -756,8 +780,14 @@ class SoloudAudioBus extends AudioBus {
   void onMoveEffect(AudioEffect effect) {
     final binding = _effectBindings[effect];
     final bus = _liveHandle == null ? null : _bus;
-    if (binding == null || bus == null) return;
-    final filter = binding.filterOn(bus);
+    if (binding != null && bus != null) {
+      _placeFilter(effect, binding.filterOn(bus), bus);
+    }
+  }
+
+  // Moves [filter], the one of [effect], to the place of [effect] in
+  // [effects] (see [onMoveEffect]).
+  void _placeFilter(AudioEffect effect, sl.FilterBase filter, sl.Bus bus) {
     final current = filter.index;
     if (current < 0) return;
     final next = _nativeIndexOfNext(effect, bus);
@@ -777,6 +807,19 @@ class SoloudAudioBus extends AudioBus {
       if (index >= 0) return index;
     }
     return null;
+  }
+
+  // Cuts the filters that are fading out when [bus] has no room for one
+  // more: they still count among the filters SoLoud takes.
+  void _makeRoomForFilter(sl.Bus bus) {
+    if (_leavingFilters.isEmpty || _lastFilterIndex(bus) + 1 < _maxFilters) {
+      return;
+    }
+    for (final kind in _leavingFilters.keys) {
+      final filter = kind.filterOf(bus);
+      if (filter.isActive) unawaited(filter.deactivate());
+    }
+    _leavingFilters.clear();
   }
 
   // The index of the last filter on [bus]. Custom filters the app added
@@ -832,12 +875,25 @@ class SoloudAudioBus extends AudioBus {
   void onDetachEffect(AudioEffect effect) {
     final binding = _effectBindings.remove(effect);
     final bus = _bus;
-    if (binding != null && bus != null && bus.isActive) binding.remove(bus);
+    if (binding == null || bus == null || !bus.isActive) return;
+    final filter = binding.filterOn(bus);
+    if (!filter.isActive) return;
+    final removal = filter.deactivate(fade: _effectFade);
+    // SoLoud removes the filter at once when nothing plays through it.
+    if (!filter.isActive) return;
+    final kind = binding.kind;
+    _leavingFilters[kind] = removal;
+    removal.whenComplete(() {
+      if (identical(_leavingFilters[kind], removal)) {
+        _leavingFilters.remove(kind);
+      }
+    }).ignore();
   }
 
   void _dispose() {
     _stopAnalysis();
     _appSmoothing = null;
+    _leavingFilters.clear();
     final bus = _bus;
     _bus = null;
     // An inactive bus was invalidated by a re-init of SoLoud.
@@ -1034,6 +1090,16 @@ enum _NativeFilter {
 
   /// For messages, with its article.
   final String description;
+
+  /// This filter on [bus].
+  sl.FilterBase filterOf(sl.Bus bus) => switch (this) {
+    biquad => bus.filters.biquadResonantFilter,
+    freeverb => bus.filters.freeverbFilter,
+    echo => bus.filters.echoFilter,
+    limiter => bus.filters.limiterFilter,
+    compressor => bus.filters.compressorFilter,
+    equalizer => bus.filters.parametricEqFilter,
+  };
 }
 
 // Plays one effect as a flutter_soloud filter of a bus.
@@ -1053,14 +1119,7 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   };
 
   /// The flutter_soloud filter of this effect on [bus].
-  sl.FilterBase filterOn(sl.Bus bus) => switch (kind) {
-    _NativeFilter.biquad => bus.filters.biquadResonantFilter,
-    _NativeFilter.freeverb => bus.filters.freeverbFilter,
-    _NativeFilter.echo => bus.filters.echoFilter,
-    _NativeFilter.limiter => bus.filters.limiterFilter,
-    _NativeFilter.compressor => bus.filters.compressorFilter,
-    _NativeFilter.equalizer => bus.filters.parametricEqFilter,
-  };
+  sl.FilterBase filterOn(sl.Bus bus) => kind.filterOf(bus);
 
   // The flutter_soloud parameter behind [parameter] on [bus].
   sl.FilterParam _native(sl.Bus bus, AudioEffectParameter parameter) {
@@ -1114,10 +1173,19 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
   sl.Bus? get _bus => _owner._liveHandle == null ? null : _owner._bus;
 
   /// Activates the filter on [bus], which is playing, at [index] in its
-  /// stack (last when null), with the values the effect's parameters have.
-  void apply(sl.Bus bus, {int? index}) {
+  /// stack (last when null), with the values the effect's parameters have,
+  /// fading it in over [fade].
+  ///
+  /// Returns whether the filter was fading out: it then fades back in at
+  /// its old place, and [index] is not used.
+  bool apply(sl.Bus bus, {int? index, Duration fade = Duration.zero}) {
     final filter = filterOn(bus);
-    if (!filter.isActive) filter.activate(index: index);
+    // A filter that fades out still reads as active, and is removed at the
+    // end of its fade unless it is activated again.
+    final revived = _owner._leavingFilters.remove(kind) != null;
+    if (revived || !filter.isActive) {
+      filter.activate(index: index, fade: fade);
+    }
     if (kind == _NativeFilter.biquad) {
       // 0 is a low-pass, 1 a high-pass.
       bus.filters.biquadResonantFilter.type().value = _effect is HighPassEffect
@@ -1127,11 +1195,7 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     for (final parameter in _effect.parameters) {
       _native(bus, parameter).value = _toNative(parameter, parameter.value);
     }
-  }
-
-  void remove(sl.Bus bus) {
-    final filter = filterOn(bus);
-    if (filter.isActive) filter.deactivate();
+    return revived;
   }
 
   @override
@@ -1487,6 +1551,8 @@ class SoloudAudioVoice extends AudioVoice {
     AudioRolloff.exponential => 3,
   };
 
+  /// Pauses the voice where it is. On a sound that is playing that cut is
+  /// often heard as a click: [fadeOut] with `thenPause` pauses without one.
   @override
   void pause() {
     _fadePause?.cancel();
@@ -1567,8 +1633,6 @@ class SoloudAudioVoice extends AudioVoice {
     }
   }
 
-  /// Pauses the voice where it is. On a sound that is playing that cut is
-  /// often heard as a click: [fadeOut] with `thenPause` pauses without one.
   @override
   void fadeVolume(double to, Duration duration) {
     _volume = to;

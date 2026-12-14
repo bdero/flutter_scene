@@ -67,7 +67,7 @@ sfx.addEffect(lowPass); // under water
 lowPass.cutoff.fade(8000, const Duration(seconds: 1)); // surfacing
 ```
 
-A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. A `LimiterEffect` added last to `engine.masterBus` turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
+A bus takes one effect of each kind, and a low-pass and a high-pass count as one kind. An effect added or removed while the bus plays fades in or out over 20 ms, so it does not click. A `LimiterEffect` added last to `engine.masterBus` turns many sounds at once down instead of letting them clip. The other SoLoud filters are in `SoloudAudioBus.bus.filters`.
 
 The effects process the sound in the order of `bus.effects`. `addEffect(effect, index: 0)` puts one first, and `moveEffect` moves one, with its parameter values and its running fades. A limiter stays last when an equalizer goes in front of it:
 

@@ -570,6 +570,98 @@ void main() {
       voice.stop();
     });
 
+    test('an effect removed while the bus plays fades out', () async {
+      final sfx = engine.createBus('leaving') as SoloudAudioBus;
+      final clip = await loadTone('leaving');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final lowPass = LowPassEffect(cutoff: 40, resonance: 0.5);
+      sfx.addEffect(lowPass);
+      await _settle();
+      final filter = sfx.bus!.filters.biquadResonantFilter;
+
+      sfx.removeEffect(lowPass);
+      // Still there while it fades, then gone.
+      expect(filter.isActive, isTrue);
+      await _until(() => !filter.isActive);
+      voice.stop();
+    });
+
+    test('an effect of a kind that fades out takes its filter', () async {
+      final sfx = engine.createBus('revived') as SoloudAudioBus;
+      final clip = await loadTone('revived');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final dry = (await _capture()).level;
+      final filters = sfx.bus!.filters;
+      final lowPass = LowPassEffect(cutoff: 40, resonance: 0.5);
+      sfx
+        ..addEffect(lowPass)
+        ..addEffect(EqEffect());
+      await _settle();
+
+      // The high-pass is the SoLoud filter of the low-pass, which is still
+      // fading out: it fades back in, and moves after the equalizer.
+      sfx
+        ..removeEffect(lowPass)
+        ..addEffect(HighPassEffect(cutoff: 6000, resonance: 0.5));
+      expect(filters.parametricEqFilter.index, 0);
+      expect(filters.biquadResonantFilter.index, 1);
+      // Not removed when the fade out would have ended.
+      await _settle();
+      expect(filters.biquadResonantFilter.isActive, isTrue);
+      expect((await _capture()).level, lessThan(dry * 0.2));
+      voice.stop();
+    });
+
+    test('a full bus cuts a filter that fades out for a new one', () async {
+      final sfx = engine.createBus('full') as SoloudAudioBus;
+      final clip = await loadTone('full');
+      final voice = engine.playMusic(clip, bus: sfx);
+      final filters = sfx.bus!.filters;
+      final echo = EchoEffect();
+      sfx
+        ..addEffect(LowPassEffect())
+        ..addEffect(ReverbEffect())
+        ..addEffect(echo)
+        ..addEffect(CompressorEffect())
+        ..addEffect(EqEffect());
+      // Filters the app adds itself fill the bus up to SoLoud's 8.
+      final own = [
+        filters.lofiFilter,
+        filters.flangerFilter,
+        filters.bassBoostFilter,
+      ];
+      for (final filter in own) {
+        filter.activate();
+      }
+      await _settle();
+
+      sfx
+        ..removeEffect(echo)
+        ..addEffect(LimiterEffect());
+      expect(filters.echoFilter.isActive, isFalse);
+      expect(filters.limiterFilter.index, 7);
+      voice.stop();
+      for (final filter in own) {
+        await filter.deactivate();
+      }
+    });
+
+    test('unmounting while an effect fades out is clean', () async {
+      final sfx = engine.createBus('unmounted');
+      final clip = await loadTone('unmounted');
+      engine.playMusic(clip, bus: sfx);
+      final echo = EchoEffect();
+      sfx.addEffect(echo);
+      await _settle();
+
+      sfx.removeEffect(echo);
+      root.remove(holder);
+      // The removal the fade waits for finds its bus gone, with no error.
+      await _settle();
+      // Mounted again for tearDown.
+      await mountEngine();
+    });
+
     test('an effect parameter swings inside SoLoud', () async {
       final sfx = engine.createBus('swing') as SoloudAudioBus;
       final clip = await loadTone('swing');
