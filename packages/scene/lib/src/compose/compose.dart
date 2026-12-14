@@ -791,29 +791,8 @@ SkyEnvironmentSpec _copySkyEnvironment(SkyEnvironmentSpec s) =>
       intervalSeconds: s.intervalSeconds,
       faceResolution: s.faceResolution,
       equirectWidth: s.equirectWidth,
-      sunLight: s.sunLight == null ? null : _copySunLight(s.sunLight!),
+      sunLight: s.sunLight == null ? null : SunLightSpec.copy(s.sunLight!),
     );
-
-SunLightSpec _copySunLight(SunLightSpec s) => SunLightSpec(
-  castsShadow: s.castsShadow,
-  intensityScale: s.intensityScale,
-  priority: s.priority,
-  cacheStaticShadows: s.cacheStaticShadows,
-  shadowSoftness: s.shadowSoftness,
-  shadowMaxDistance: s.shadowMaxDistance,
-  shadowCascadeCount: s.shadowCascadeCount,
-  shadowMapResolution: s.shadowMapResolution,
-  shadowDepthBias: s.shadowDepthBias,
-  shadowNormalBias: s.shadowNormalBias,
-  shadowFadeRange: s.shadowFadeRange,
-  shadowCascadeSplitLambda: s.shadowCascadeSplitLambda,
-  shadowAmbientStrength: s.shadowAmbientStrength,
-  shadowFilter: s.shadowFilter,
-  contactShadows: s.contactShadows,
-  contactShadowDistance: s.contactShadowDistance,
-  angularRadius: s.angularRadius,
-  shadowCasterFaces: s.shadowCasterFaces,
-);
 
 SkySourceSpec _copySkySource(SkySourceSpec source) => switch (source) {
   EnvironmentSkySpec(:final blurriness) => EnvironmentSkySpec(

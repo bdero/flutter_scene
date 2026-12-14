@@ -1632,29 +1632,8 @@ SkyEnvironmentSpec _copySkyEnvironment(SkyEnvironmentSpec s) =>
       intervalSeconds: s.intervalSeconds,
       faceResolution: s.faceResolution,
       equirectWidth: s.equirectWidth,
-      sunLight: s.sunLight == null ? null : _copySunLight(s.sunLight!),
+      sunLight: s.sunLight == null ? null : SunLightSpec.copy(s.sunLight!),
     );
-
-SunLightSpec _copySunLight(SunLightSpec s) => SunLightSpec(
-  castsShadow: s.castsShadow,
-  intensityScale: s.intensityScale,
-  priority: s.priority,
-  cacheStaticShadows: s.cacheStaticShadows,
-  shadowSoftness: s.shadowSoftness,
-  shadowMaxDistance: s.shadowMaxDistance,
-  shadowCascadeCount: s.shadowCascadeCount,
-  shadowMapResolution: s.shadowMapResolution,
-  shadowDepthBias: s.shadowDepthBias,
-  shadowNormalBias: s.shadowNormalBias,
-  shadowFadeRange: s.shadowFadeRange,
-  shadowCascadeSplitLambda: s.shadowCascadeSplitLambda,
-  shadowAmbientStrength: s.shadowAmbientStrength,
-  shadowFilter: s.shadowFilter,
-  contactShadows: s.contactShadows,
-  contactShadowDistance: s.contactShadowDistance,
-  angularRadius: s.angularRadius,
-  shadowCasterFaces: s.shadowCasterFaces,
-);
 
 EnvironmentResource _requireEnvironment(CommandContext ctx, LocalId id) {
   final existing = ctx.document.resource(id);
@@ -2295,7 +2274,7 @@ void _applyLookSkybox(
           faceResolution: priorEnv?.faceResolution ?? 128,
           equirectWidth: priorEnv?.equirectWidth ?? 512,
           sunLight: castShadows
-              ? (_copySunLight(priorEnv?.sunLight ?? SunLightSpec())
+              ? (SunLightSpec.copy(priorEnv?.sunLight ?? SunLightSpec())
                   ..castsShadow = true)
               : null,
         )
@@ -2325,7 +2304,7 @@ void _applyLookSkyParameters(_LookView next, Map<String, PropertyValue> props) {
       equirectWidth: priorEnv.equirectWidth,
       sunLight: priorEnv.sunLight == null
           ? null
-          : _copySunLight(priorEnv.sunLight!),
+          : SunLightSpec.copy(priorEnv.sunLight!),
     );
   }
 }
