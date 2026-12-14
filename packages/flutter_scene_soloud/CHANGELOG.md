@@ -2,7 +2,7 @@
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
 * Requires flutter_scene 0.25.0, whose right-handed world this conversion assumes.
-* Requires flutter_soloud 5.5.2, which fixes doubled distance attenuation and the inverted Doppler shift (existing scenes sound different) and streams clips on the web.
+* Requires flutter_soloud 5.6.0, which fixes doubled distance attenuation and the inverted Doppler shift (existing scenes sound different), streams clips on the web, and lets a low-pass open up to 20000 Hz.
 * Positional one-shots get their distance attenuation from the first sample instead of none.
 * Clips loaded for the same asset share one decoded sound.
 * A new sound starts about one device period after it plays instead of at the next mix buffer: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`. The master bus starts with the engine, so the first sound gets the ring too. `renderAheadFrames` and `devicePeriodFrames` set other sizes, `renderAheadFrames: 0` turns the ring off, and `lowLatency` picks the device's performance profile (all also `.fscene` config keys).

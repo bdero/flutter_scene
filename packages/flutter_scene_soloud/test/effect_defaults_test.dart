@@ -3,8 +3,8 @@
 // values and ranges. This test keeps those equal to the ones of the
 // flutter_soloud filters that play them, so an effect added with its
 // defaults sounds as the SoLoud filter does out of the box. Where the
-// contract's range is wider (a cutoff above 8000 Hz) or its unit differs
-// (equalizer gains in dB), the binding converts and clamps.
+// contract's unit or range differs (equalizer gains in dB), the binding
+// converts and clamps.
 
 import 'package:flutter_scene/audio.dart';
 import 'package:flutter_soloud/flutter_soloud.dart' as sl;
@@ -26,11 +26,7 @@ void main() {
     for (final effect in [LowPassEffect(), HighPassEffect()]) {
       final [wet, cutoff, resonance] = effect.parameters;
       _expectAligned(wet, of(sl.BiquadResonantEnum.wet));
-      final frequency = sl.BiquadResonantEnum.frequency;
-      expect(cutoff.value, frequency.def);
-      expect(cutoff.min, frequency.min);
-      // The binding clamps the rest of the contract's range.
-      expect(cutoff.max, greaterThan(frequency.max));
+      _expectAligned(cutoff, of(sl.BiquadResonantEnum.frequency));
       _expectAligned(resonance, of(sl.BiquadResonantEnum.resonance));
     }
   });
