@@ -722,8 +722,7 @@ class SoloudAudioBus extends AudioBus {
   /// SoLoud's limits apply. A bus takes one effect of each kind, and
   /// [LowPassEffect] and [HighPassEffect] count as one kind, since both are
   /// the same filter. A bus takes at most 8 effects. A [ReverbEffect] needs
-  /// a stereo output. A cutoff tops out at 8000 Hz, and an [EqEffect] band
-  /// at about +12 dB.
+  /// a stereo output. An [EqEffect] band tops out at about +12 dB.
   ///
   /// The filter goes at the position of the effect in [effects]: in front
   /// of the filter of the effect that follows it there, or last. Filters the
@@ -842,7 +841,7 @@ class SoloudAudioBus extends AudioBus {
     final bus = _bus;
     _bus = null;
     // An inactive bus was invalidated by a re-init of SoLoud.
-    if (bus != null && bus.isActive) bus.dispose();
+    if (bus != null && bus.isActive) unawaited(bus.dispose());
   }
 
   // The analyzers of this bus. They share one native analysis, with the
@@ -1093,8 +1092,8 @@ final class _SoloudEffectBinding implements AudioEffectBinding {
     };
   }
 
-  // [value] of [parameter] as the flutter_soloud filter takes it. The
-  // biquad tops out at 8000 Hz, and the equalizer's gains are linear.
+  // [value] of [parameter] as the flutter_soloud filter takes it: within
+  // the biquad's range, and the equalizer's gains linear.
   double _toNative(AudioEffectParameter parameter, double value) =>
       switch ((_effect, parameter.name)) {
         (LowPassEffect() || HighPassEffect(), 'cutoff') => math.min(
@@ -1714,7 +1713,9 @@ class SoloudAudioVoice extends AudioVoice {
   @override
   void seek(Duration position) {
     final handle = _handle;
-    if (handle != null && isPlaying) _engine._soloud.seek(handle, position);
+    if (handle != null && isPlaying) {
+      unawaited(_engine._soloud.seek(handle, position));
+    }
   }
 
   /// Routes this voice through [bus], or the master bus when null.
