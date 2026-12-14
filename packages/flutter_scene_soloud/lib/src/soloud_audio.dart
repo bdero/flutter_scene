@@ -1501,16 +1501,12 @@ class SoloudAudioVoice extends AudioVoice {
     _fadePause?.cancel();
     _paused = false;
     final handle = _handle;
-    if (handle == null || !isPlaying) return;
-    final soloud = _engine._soloud;
-    // Unpausing also cancels a pause that a fade-out still has pending.
-    soloud.setPause(handle, false);
-    if (_fadedOut) {
-      _fadedOut = false;
-      soloud.setVolume(handle, _volume);
-    }
+    // Also cancels the pause of a fade-out that is still running.
+    if (handle != null && isPlaying) _engine._soloud.setPause(handle, false);
   }
 
+  /// Stops the voice where it is. On a sound that is playing that cut is
+  /// often heard as a click: [fadeOut] stops without one.
   @override
   void stop() {
     if (_stopped) return;
@@ -1520,17 +1516,40 @@ class SoloudAudioVoice extends AudioVoice {
     if (handle != null) unawaited(_engine._soloud.stop(handle));
   }
 
-  // After a fade-out that pauses: the native volume is at zero until the
-  // voice is resumed, and [_fadePause] marks the voice paused when the fade
-  // ends.
-  bool _fadedOut = false;
+  // Marks the voice paused at the end of a fade-out that pauses: until then
+  // the contract has it playing, while SoLoud reports it paused at once.
   Timer? _fadePause;
 
   /// Fades to silence inside SoLoud, then stops or pauses the voice there,
   /// at the end of the fade and without a per-frame call.
   ///
+  /// This is also how to stop or pause a voice without a click. [stop] and
+  /// [pause] cut the sound where it is, which is often heard as a click; a
+  /// short [duration] removes it:
+  ///
+  /// ```dart
+  /// const fade = Duration(milliseconds: 20);
+  /// voice.fadeOut(fade); // instead of stop()
+  /// voice.fadeOut(fade, thenPause: true); // instead of pause()
+  /// ```
+  ///
+  /// How long the fade lasts is up to the caller:
+  ///
+  /// * 10 to 20 milliseconds remove the click and are too short to be heard
+  ///   as a fade. 20 is a safe value for any sound.
+  /// * Less is often enough, about 5 for a sound without much bass: the
+  ///   lower the sound, the longer the fade it needs. Use the shortest that
+  ///   does not click when the sound must end at once.
+  /// * A longer time is a fade out that is heard, as at the end of a piece
+  ///   of music.
+  ///
   /// A voice that has not started, or a [duration] of zero, stops or pauses
-  /// at once.
+  /// at once. So does a voice that is not heard: a paused one, or one under
+  /// a paused bus.
+  ///
+  /// The fade is not the [volume]: setting or fading the volume meanwhile
+  /// does not end it. With the render-ahead ring it starts after the audio
+  /// already mixed, up to a ring later than the call.
   @override
   void fadeOut(Duration duration, {bool thenPause = false}) {
     final handle = _handle;
@@ -1538,17 +1557,18 @@ class SoloudAudioVoice extends AudioVoice {
       thenPause ? pause() : stop();
       return;
     }
-    final soloud = _engine._soloud..fadeVolume(handle, 0, duration);
+    final soloud = _engine._soloud;
     if (thenPause) {
-      soloud.schedulePause(handle, duration);
-      _fadedOut = true;
+      soloud.setPause(handle, true, fade: duration);
       _fadePause?.cancel();
       _fadePause = Timer(duration, () => _paused = true);
     } else {
-      soloud.scheduleStop(handle, duration);
+      unawaited(soloud.stop(handle, fadeOut: duration));
     }
   }
 
+  /// Pauses the voice where it is. On a sound that is playing that cut is
+  /// often heard as a click: [fadeOut] with `thenPause` pauses without one.
   @override
   void fadeVolume(double to, Duration duration) {
     _volume = to;

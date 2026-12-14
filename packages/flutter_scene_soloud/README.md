@@ -44,6 +44,16 @@ music.fadeOut(const Duration(seconds: 2)); // then stops by itself
 engine.findBus('sfx')?.pause(); // a pause menu
 ```
 
+`stop()` and `pause()` cut a sound where it is, which is often heard as a click. A short `fadeOut` removes it: 10 to 20 ms are enough, and too short to be heard as a fade.
+
+```dart
+const fade = Duration(milliseconds: 20);
+voice.fadeOut(fade); // instead of stop()
+voice.fadeOut(fade, thenPause: true); // instead of pause()
+```
+
+`ClipAudioSource(fadeIn: fade, fadeOut: fade)` does the same for every `play()`, `pause()` and `stop()` of a source.
+
 A streamed clip plays from a temporary copy of the asset, which a mobile OS may purge between the load and a later play. On the web, where there is no disk, it keeps its compressed bytes in memory and each voice decodes them while it plays.
 
 ## Effects and timing
