@@ -1,4 +1,5 @@
-import 'package:scene_core/src/base/foundation.dart' show internal;
+import 'package:scene_core/src/base/foundation.dart'
+    show debugPrint, internal, kProfileMode;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
@@ -10,7 +11,10 @@ import 'package:scene_world_3d/src/material/parallax_shaders.dart'
 import 'package:scene_world_3d/src/material/shader_features.dart';
 import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
 import 'package:scene_world_3d/src/shaders.dart'
-    show compiledOutLightingFeatures, loadedBaseShaderLibrary;
+    show
+        choseGenericShaderVariants,
+        compiledOutLightingFeatures,
+        loadedBaseShaderLibrary;
 
 /// A fragment shader a material draws with under some features, either an
 /// entry of the engine's shader libraries or a loaded shader.
@@ -56,6 +60,36 @@ int _compiledOutBits() {
     bits |= ShaderFeature3D.of(feature)?.bit ?? 0;
   }
   return bits;
+}
+
+bool _hintedOwnVariants = false;
+
+// Says once, in a profile build of an app with no shader variants of its
+// own, that a draw carries lighting it does not use and how a build drops
+// it. Only the features the lean generic variants leave out count, since
+// carrying those is what makes a generic shader several times the size.
+void _hintOwnVariants(int need, ShaderVariant variant) {
+  if (choseGenericShaderVariants) {
+    _hintedOwnVariants = true;
+    return;
+  }
+  final unused =
+      variant.features.lane0 &
+      ~need &
+      leanLightingFeatureBits &
+      ~_compiledOutBits();
+  if (unused == 0) return;
+  _hintedOwnVariants = true;
+  debugPrint(
+    'flutter_scene: this app draws with generic shaders, which carry '
+    'lighting it does not use '
+    '(${shaderFeatures3D.describe(ShaderKey.lanes(unused, 0))}). Release and '
+    'profile builds make smaller ones for an app that lists '
+    'flutter_scene_generated/ under its pubspec assets, which `dart run '
+    'flutter_scene:init` sets up. In a pub workspace, name the app with '
+    '`shader_variants_app` as well. `shader_variants: generic` keeps these '
+    'shaders and drops this message.',
+  );
 }
 
 /// How many draws states (a family and the features a draw needed) fell back
@@ -261,6 +295,9 @@ final class FragmentVariants {
   // resolves to [variant].
   void _note(int bits, ShaderVariant variant) {
     final exact = _exact;
+    if (kProfileMode && exact == null && !_hintedOwnVariants) {
+      _hintOwnVariants(bits, variant);
+    }
     final counts = exact != null && _family != null;
     if (!counts && !_logVariants) return;
     if (_noted[bits] == variant.name) return;

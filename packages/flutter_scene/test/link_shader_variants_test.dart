@@ -174,6 +174,8 @@ void main() {
     List<String> entries, {
     List<String> features = const ['normal_map'],
     String? source,
+    Uri? shared,
+    Map<String, Object> defines = const {},
   }) {
     _write(
       build,
@@ -186,11 +188,11 @@ void main() {
       ..setupShared(
         packageRoot: engine.uri,
         packageName: 'scene_world_3d',
-        outputDirectoryShared: build.uri.resolve('shared/'),
+        outputDirectoryShared: shared ?? build.uri.resolve('shared/'),
         outputFile: build.uri.resolve('output.json'),
         userDefines: PackageUserDefines(
           workspacePubspec: PackageUserDefinesSource(
-            defines: {'shader_variants': ?mode},
+            defines: {'shader_variants': ?mode, ...defines},
             basePath: app.uri,
           ),
         ),
@@ -234,6 +236,113 @@ void main() {
       ).existsSync(),
       isFalse,
     );
+  });
+
+  group('with no setting', () {
+    // Where a build of the app keeps its hooks' shared outputs.
+    Uri underApp() => (Directory.fromUri(
+      app.uri.resolve('.dart_tool/hooks_runner/shared/scene_world_3d/link/x/'),
+    )..createSync(recursive: true)).uri;
+
+    test('an app set up to ship generated assets gets variants', () async {
+      await linkShaderVariants(
+        input: input(null, const ['directional_light'], shared: underApp()),
+        output: LinkOutputBuilder(),
+      );
+      expect(
+        {for (final entry in variantEntries()) entry.family},
+        {
+          GeneratedAssetFamily.shaderBundle,
+          GeneratedAssetFamily.shaderVariants,
+        },
+      );
+    }, timeout: const Timeout(Duration(minutes: 5)));
+
+    test('an app whose pubspec lists no generated assets is left alone, and '
+        'its build does not fail', () async {
+      _write(app, 'pubspec.yaml', 'name: app\n');
+      final shared = underApp();
+      expect(
+        impliedShaderVariantsApp(
+          input(null, const ['directional_light'], shared: shared),
+        ),
+        isNull,
+      );
+      await linkShaderVariants(
+        input: input(null, const ['directional_light'], shared: shared),
+        output: LinkOutputBuilder(),
+      );
+      expect(
+        Directory.fromUri(
+          app.uri.resolve('$generatedAssetsDirectory/'),
+        ).existsSync(),
+        isFalse,
+      );
+    });
+
+    test('a workspace root is left alone until it names its app', () async {
+      final workspace = Directory.systemTemp.createTempSync('fs_link_ws');
+      addTearDown(() => workspace.deleteSync(recursive: true));
+      _write(
+        workspace,
+        'pubspec.yaml',
+        'name: _\nworkspace:\n  - app\nflutter:\n  assets:\n'
+            '    - $generatedAssetsEntry\n',
+      );
+      final shared = (Directory.fromUri(
+        workspace.uri.resolve('.dart_tool/hooks_runner/shared/x/'),
+      )..createSync(recursive: true)).uri;
+      expect(
+        impliedShaderVariantsApp(
+          input(null, const ['directional_light'], shared: shared),
+        ),
+        isNull,
+      );
+      expect(
+        impliedShaderVariantsApp(
+          input(
+            null,
+            const ['directional_light'],
+            shared: shared,
+            defines: const {'shader_variants_app': './'},
+          ),
+        )?.toFilePath(),
+        app.uri.toFilePath(),
+      );
+    });
+
+    test('a problem leaves the app on the generic variants and says so in '
+        'the report, where asking for exact fails the build', () async {
+      final shared = underApp();
+      Future<void> link(Object? mode) {
+        final linkInput = input(mode, const [
+          'directional_light',
+        ], shared: shared);
+        File.fromUri(
+          build.uri.resolve('recorded_uses.json'),
+        ).writeAsStringSync('not json');
+        return linkShaderVariants(
+          input: linkInput,
+          output: LinkOutputBuilder(),
+        );
+      }
+
+      await expectLater(link('exact'), throwsA(anything));
+      await link(null);
+      final report =
+          (jsonDecode(
+                    Directory.fromUri(app.uri.resolve('.dart_tool/'))
+                        .listSync(recursive: true)
+                        .whereType<File>()
+                        .singleWhere((f) => f.path.endsWith('shader_plan.json'))
+                        .readAsStringSync(),
+                  )
+                  as Map)
+              .cast<String, Object?>();
+      expect(report['error'], isA<String>());
+      expect(shaderPlanNotes(report), hasLength(1));
+      expect(describeShaderPlan(report), contains('No variants were built'));
+    });
   });
 
   test('an unknown setting fails the build', () async {

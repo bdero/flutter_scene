@@ -177,6 +177,7 @@ Future<void> _build({
       debugViews: debugViews,
       lightingOff: lightingOff,
       materialOff: materialOff,
+      genericVariantsMarker: options.genericShaderVariants,
     ),
     if (!materialOff.contains(MaterialFeature.parallaxOcclusion))
       _buildEngineShaderBundle(
@@ -271,6 +272,7 @@ Future<void> _buildEngineShaderBundle({
   required bool debugViews,
   required Set<LightingFeature> lightingOff,
   required Set<MaterialFeature> materialOff,
+  bool genericVariantsMarker = false,
   bool Function(String entry)? keepEntry,
   bool skipUnreflectedWgslSidecar = false,
 }) async {
@@ -305,7 +307,8 @@ Future<void> _buildEngineShaderBundle({
       // entry is rebuilt with twins.
       'engine bundle=$id debug_views=${debugViews ? 'twins' : false} '
       'lighting_off=${describeCompiledOutLightingFeatures(lightingOff)} '
-      'material_off=${describeCompiledOutMaterialFeatures(materialOff)}',
+      'material_off=${describeCompiledOutMaterialFeatures(materialOff)}'
+      '${genericVariantsMarker ? ' generic_variants' : ''}',
     ),
   );
   for (final file in sources) {
@@ -399,6 +402,7 @@ Future<void> _buildEngineShaderBundle({
   if (debugViews ||
       lightingOff.isNotEmpty ||
       markers.isNotEmpty ||
+      genericVariantsMarker ||
       hasDefines) {
     entryRoot = hookIntermediateDirectory(buildInput, 'engine_entries_$id');
     manifest = wrapEngineManifest(
@@ -409,6 +413,7 @@ Future<void> _buildEngineShaderBundle({
       lightingOff: lightingOff,
       lightingMarkers: isBase,
       materialOff: markers,
+      genericVariantsMarker: genericVariantsMarker,
     );
   }
   buildOutput.dependencies.add(manifestFile.uri);
@@ -471,6 +476,7 @@ Map<String, Object?> wrapEngineManifest(
   Set<LightingFeature> lightingOff = const {},
   bool lightingMarkers = true,
   Set<MaterialFeature> materialOff = const {},
+  bool genericVariantsMarker = false,
 }) {
   final prefix = [
     for (final f in LightingFeature.values)
@@ -508,7 +514,7 @@ Map<String, Object?> wrapEngineManifest(
   void marker(String entry, String key) {
     final name = '$entry.frag';
     File.fromUri(directory.resolve(name)).writeAsStringSync(
-      '// Records that $key was compiled out. Never drawn.\n'
+      '// Records that the build left out $key. Never drawn.\n'
       'precision mediump float;\n'
       'out vec4 frag_color;\n'
       'void main() {\n  frag_color = vec4(0.0);\n}\n',
@@ -523,6 +529,9 @@ Map<String, Object?> wrapEngineManifest(
   }
   for (final feature in materialOff) {
     marker(feature.markerEntryName, feature.key);
+  }
+  if (genericVariantsMarker) {
+    marker(genericShaderVariantsMarkerEntry, 'shader variants for the app');
   }
   return wrapped;
 }

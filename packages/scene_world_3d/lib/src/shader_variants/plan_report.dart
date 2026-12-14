@@ -11,6 +11,16 @@ String describeShaderPlan(Map<String, Object?> plan) {
     '${target is String ? ' ($target)' : ''}',
   );
 
+  if (plan['error'] case final String error) {
+    out
+      ..writeln()
+      ..writeln(
+        'No variants were built, so the app draws with the generic shaders.',
+      )
+      ..writeln('  $error');
+    return out.toString();
+  }
+
   final definitions = _maps(plan['definitions']);
   out
     ..writeln()
@@ -104,8 +114,10 @@ String describeShaderPlan(Map<String, Object?> plan) {
 
 /// What [plan] says the build could not see, which widened it. Empty for a
 /// plan that covers everything the app can draw.
-List<String> shaderPlanNotes(Map<String, Object?> plan) =>
-    _strings(plan['notes']);
+List<String> shaderPlanNotes(Map<String, Object?> plan) => [
+  if (plan['error'] case final String error) error,
+  ..._strings(plan['notes']),
+];
 
 /// The variants [plan] names that the build left out of the app, each with
 /// why. Their draws use the generic shaders.

@@ -104,6 +104,37 @@ void main() {
     });
   });
 
+  test('a chosen generic shader variant set is marked in the engine bundle, '
+      'which changes nothing else', () {
+    final root = Directory.systemTemp.createTempSync('generic_variants_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final shaders = Directory('${root.path}/shaders')..createSync();
+    final wrappers = Directory('${root.path}/wrappers')..createSync();
+    File('${shaders.path}/lit.frag').writeAsStringSync('void main() {}\n');
+    const manifest = {
+      'StandardFragment': {'type': 'fragment', 'file': 'shaders/lit.frag'},
+    };
+
+    final marked = wrapEngineManifest(
+      manifest,
+      wrappers.uri,
+      shaders.uri,
+      genericVariantsMarker: true,
+    );
+    expect(marked.keys, {'StandardFragment', genericShaderVariantsMarkerEntry});
+    expect(
+      File.fromUri(
+        wrappers.uri.resolve(
+          (marked['StandardFragment']! as Map)['file'] as String,
+        ),
+      ).readAsStringSync(),
+      '#include <lit.frag>\n',
+    );
+    expect(wrapEngineManifest(manifest, wrappers.uri, shaders.uri).keys, {
+      'StandardFragment',
+    });
+  });
+
   test('the engine bundle defines the features out and marks each', () {
     final root = Directory.systemTemp.createTempSync('lighting_features_');
     addTearDown(() => root.deleteSync(recursive: true));

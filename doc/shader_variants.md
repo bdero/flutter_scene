@@ -2,7 +2,7 @@
 
 A lit surface can be shaded with ambient occlusion, an irradiance field, rect area lights, blended environments, parallax-corrected reflections and point light shadows. Most apps use a few of these. A shader that carries all of them is larger to download, slower to compile on first draw, and slower to run on low-end GPUs, even when the features are switched off.
 
-flutter_scene builds each lit shader in several variants and draws with the smallest one that fits the frame. Out of the box an app gets the generic set, which needs no setup. An app can also ask the build for variants made for exactly what it draws.
+flutter_scene builds each lit shader in several variants and draws with the smallest one that fits the frame. Every app gets the generic set. A profile or release build of an app set up with `dart run flutter_scene:init` also gets variants made for exactly what it draws.
 
 ## The generic set
 
@@ -16,29 +16,28 @@ Switching from the lean to the full variant happens on its own when a feature is
 
 ## Variants built for your app
 
-Set `shader_variants: exact` and a profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant leaves out the loop over point, spot and area lights when the app has none, and one that samples shadows leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
+A profile or release build works out which features the app can turn on, then compiles variants with only those. Beyond the six features above, a variant leaves out the loop over point, spot and area lights when the app has none, and one that samples shadows leaves out the kinds of shadow the app cannot have, spot light shadows without a spot light, and the sun's soft filters (PCSS and VSM) and colored shadow tint without a directional light.
 
-```yaml
-# pubspec.yaml
-hooks:
-  user_defines:
-    scene_world_3d:
-      shader_variants: exact
-```
-
-In a pub workspace the user-defines sit in the root pubspec, which cannot tell which app is being built. Name it.
-
-```yaml
-hooks:
-  user_defines:
-    scene_world_3d:
-      shader_variants: exact
-      shader_variants_app: apps/my_game/
-```
+This needs no setting. It happens for any app whose pubspec lists `flutter_scene_generated/` under `flutter: assets:`, which `dart run flutter_scene:init` adds, since that is how the variants reach the app. An app without the entry draws with the generic set, and a profile build says so the first time it draws a full generic shader.
 
 The variants land in the app's `flutter_scene_generated/` directory beside the generic ones and ship with it. The generic set stays, so a draw the build did not foresee still renders, with a larger shader. Nothing can render wrong because the build guessed short.
 
-Set `shader_variants: generic` to go back. That also clears variants an earlier build left in the directory.
+In a pub workspace the build cannot tell which app it is building. Name it in the root pubspec.
+
+```yaml
+hooks:
+  user_defines:
+    scene_world_3d:
+      shader_variants_app: apps/my_game/
+```
+
+`shader_variants` in the same place overrides the default.
+
+| Value | Effect |
+| --- | --- |
+| not set | Variants for an app that ships generated assets. A problem building them leaves the app on the generic set and is reported by `dart run flutter_scene:shaders`. |
+| `exact` | Variants always. A problem, a missing assets entry included, fails the build. |
+| `generic` | No variants, and ones an earlier build left are cleared. For an app that draws what the build cannot see, such as a viewer for downloaded models, where they would only add size. |
 
 ### What the build reads
 
@@ -109,7 +108,7 @@ Two build flags help while tuning.
 
 ## Compiling features out of every shader
 
-When the whole app never uses a feature, `lighting_features` removes it from every shader, the generic ones included. This is coarser than `exact` and works in debug builds too.
+When the whole app never uses a feature, `lighting_features` removes it from every shader, the generic ones included. This is coarser than an app's own variants and works in debug builds too.
 
 ```yaml
 hooks:
@@ -137,7 +136,7 @@ await scene.warmUp(
 
 - `SceneView(scene, warmUp: true)` does this for the view's own camera and reports through `onWarmUpProgress`. `warmUpAllShadingTiers` is its `allShadingTiers`.
 - `sliceBudget` spreads the work over frames, so a loading screen keeps animating.
-- `allShadingTiers: true` also compiles the variants the scene is not using yet. In an app with `shader_variants: exact` that means the lean variant and the app's own, not a full shader it would never draw.
+- `allShadingTiers: true` also compiles the variants the scene is not using yet. In an app with variants of its own that means the lean variant and the app's own, not a full shader it would never draw.
 - `scene.prepare(node)` warms content before it joins a scene that is already showing, such as a spawned prefab.
 - On the WebGPU web backend, pipelines found during a warm-up build off the frame, a few at a time.
 

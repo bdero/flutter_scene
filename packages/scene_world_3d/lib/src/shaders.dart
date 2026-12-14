@@ -85,6 +85,12 @@ Set<LightingFeature> get compiledOutLightingFeatures {
   return _compiledOut;
 }
 
+/// Whether the app chose the generic shader variants over ones built for it
+/// (`shader_variants: generic`), read from the loaded base bundle's marker.
+@internal
+bool get choseGenericShaderVariants =>
+    _baseShaderLibrary?[genericShaderVariantsMarkerEntry] != null;
+
 gpu.ShaderLibrary? _compiledOutLibrary;
 Set<LightingFeature> _compiledOut = const {};
 
