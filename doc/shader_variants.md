@@ -74,7 +74,7 @@ final scene = Scene()..features = outdoors;
 - Declare one set for each kind of scene the app shows. Each gets its own variants, and the build stops inferring.
 - A set with `shadows` builds the shader that samples them and no second one without. A frame of that scene with nothing casting draws with the same shader. Declare another set without `shadows` for a kind of scene that never casts.
 - `SceneFeature` has the names `lighting_features` takes, `shadows` for any light that casts, and `punctualLights` for a point, spot or area light or a directional light past the first. A kind of shadow (`spotShadows`, `pcssShadows` and the rest) includes `shadows`, and what a punctual light does (`rectAreaLights`, `spotShadows`, `pointShadows`) includes `punctualLights`.
-- Assigning `Scene.features` changes nothing about how the scene draws. A frame that uses a feature its scene did not declare draws with a broader shader, and a debug build says which feature.
+- Assigning `Scene.features` changes nothing about how the scene draws. A frame that uses a feature its scene did not declare draws with a broader shader. A debug build says which feature, and a profile build reports the first draw that fell back to a generic shader.
 
 ### Your own `.fmat` materials
 
