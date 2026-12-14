@@ -28,7 +28,7 @@ With no `AudioListener` mounted, the ears follow the scene's primary camera. Ser
 
 A new sound would start at the next mix buffer, up to about 46 ms late with the default 2048 frames. The engine therefore runs SoLoud with its render-ahead ring, sized from the buffer: a new sound is mixed into audio that is not played yet and is heard about one device period later (about 12 ms). Native only.
 
-`renderAheadFrames` and `devicePeriodFrames` set other sizes, and `renderAheadFrames: 0` turns the ring off. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later.
+`renderAheadFrames` and `devicePeriodFrames` set other sizes, and `renderAheadFrames: 0` turns the ring off. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. A `fadeOut` starts that much later too, without delaying a sound started after it.
 
 For steady automatic fire, `engine.playRepeating(clip, every: ...)` returns one voice that SoLoud repeats by itself, each pass on its exact sample.
 
@@ -44,7 +44,7 @@ music.fadeOut(const Duration(seconds: 2)); // then stops by itself
 engine.findBus('sfx')?.pause(); // a pause menu
 ```
 
-`stop()` and `pause()` cut a sound where it is, which is often heard as a click. A short `fadeOut` removes it: 10 to 20 ms are enough, and too short to be heard as a fade.
+`stop()` and `pause()` cut a sound where it is, which is often heard as a click. A short `fadeOut` removes it: 10 to 20 ms are enough, and too short to be heard as a fade. With the ring the voice is then silent about 70 to 100 ms after the call (see Low latency), so keep `stop()` for a sound that must end at once.
 
 ```dart
 const fade = Duration(milliseconds: 20);

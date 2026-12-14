@@ -36,6 +36,8 @@ import 'package:vector_math/vector_math.dart';
 /// * A change it cannot mix back (a seek, a resume, a move to another bus,
 ///   an effect added or set) is heard one to two mix buffers later, and so
 ///   is a sound started right after it.
+/// * A fade-out ([SoloudAudioVoice.fadeOut]) starts one to two mix buffers
+///   later too, without holding back a sound started after it.
 /// * The end of a voice is reported up to two mix buffers early.
 /// * Each start mixes the ring again, on the thread that plays the sound.
 ///
@@ -1615,7 +1617,10 @@ class SoloudAudioVoice extends AudioVoice {
   ///
   /// The fade is not the [volume]: setting or fading the volume meanwhile
   /// does not end it. With the render-ahead ring it starts after the audio
-  /// already mixed, up to a ring later than the call.
+  /// already mixed, one to two mix buffers after the call: with the default
+  /// buffer a 20 millisecond fade ends about 70 to 100 milliseconds after
+  /// it. A sound started meanwhile is not held back. For a sound that must
+  /// end at once use [stop], heard about one device period after the call.
   @override
   void fadeOut(Duration duration, {bool thenPause = false}) {
     final handle = _handle;
