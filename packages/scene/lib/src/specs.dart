@@ -1749,6 +1749,29 @@ class SunLightSpec {
     this.unknown = const {},
   });
 
+  /// Creates an independent copy of [other].
+  SunLightSpec.copy(SunLightSpec other)
+    : this(
+        castsShadow: other.castsShadow,
+        intensityScale: other.intensityScale,
+        priority: other.priority,
+        cacheStaticShadows: other.cacheStaticShadows,
+        shadowSoftness: other.shadowSoftness,
+        shadowMaxDistance: other.shadowMaxDistance,
+        shadowCascadeCount: other.shadowCascadeCount,
+        shadowMapResolution: other.shadowMapResolution,
+        shadowDepthBias: other.shadowDepthBias,
+        shadowNormalBias: other.shadowNormalBias,
+        shadowFadeRange: other.shadowFadeRange,
+        shadowCascadeSplitLambda: other.shadowCascadeSplitLambda,
+        shadowAmbientStrength: other.shadowAmbientStrength,
+        shadowFilter: other.shadowFilter,
+        contactShadows: other.contactShadows,
+        contactShadowDistance: other.contactShadowDistance,
+        angularRadius: other.angularRadius,
+        shadowCasterFaces: other.shadowCasterFaces,
+      );
+
   /// Keys this build of the engine does not recognize, kept verbatim so a
   /// document written by a newer engine or an extension survives a load and
   /// save unchanged.
