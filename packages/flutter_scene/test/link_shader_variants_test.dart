@@ -653,6 +653,15 @@ fragment {
         isEmpty,
         reason: run,
       );
+      // The app says so itself in a profile build, from one line a material.
+      expect(
+        shipped.attention.single,
+        allOf(
+          startsWith('No variant of app/shaders/early[] is in the app'),
+          contains('screen-space derivative'),
+        ),
+        reason: run,
+      );
       final leftOut = shaderPlanLeftOut(report());
       expect(leftOut, isNotEmpty, reason: run);
       expect(

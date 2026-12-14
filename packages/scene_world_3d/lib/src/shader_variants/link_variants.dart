@@ -226,7 +226,7 @@ Future<void> linkShaderVariants({
       '${await shaderBundleStamp(input, 'shader variants')} '
       'generic=$genericStamp '
       '${[for (final MapEntry(:key, :value) in materialStamps.entries) '$key=$value '].join()}'
-      'plan=${shortHash([for (final v in plan.variants) '${v.entry}\n${v.source}'].join())}';
+      'plan=${shortHash([for (final v in plan.variants) '${v.entry}\n${v.source}', ...plan.notes].join())}';
   void record() {
     tree
       ..recordFile(
@@ -349,6 +349,7 @@ Future<void> linkShaderVariants({
       genericStamp: genericStamp,
       materialStamps: materialStamps,
       variants: [for (final variant in sound) variant.toIndexEntry()],
+      attention: [...plan.notes, ..._leftOutLines(plan, problems)],
     ).encode(),
   );
   record();
@@ -615,6 +616,22 @@ void _writeReport(
         ],
     }),
   );
+}
+
+// One line for each material or shader with variants left out, with why.
+List<String> _leftOutLines(
+  ShaderPlan3D plan,
+  Map<String, List<String>> problems,
+) {
+  final byFamily = <String, Set<String>>{};
+  for (final variant in plan.variants) {
+    final found = problems[variant.entry];
+    if (found != null) (byFamily[variant.family] ??= {}).addAll(found);
+  }
+  return [
+    for (final MapEntry(:key, :value) in byFamily.entries)
+      'No variant of $key is in the app, because it ${value.join(', and ')}.',
+  ];
 }
 
 File _reportFile(LinkInput input) => File.fromUri(
