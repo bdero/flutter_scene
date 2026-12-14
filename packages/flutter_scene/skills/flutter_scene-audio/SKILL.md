@@ -125,7 +125,7 @@ With no `priority` the engine chooses from the kind of sound: a positional one-s
 
 ## Low latency
 
-A new sound is heard about one device period (12 ms) after the call by default: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`, and mixes the sound into audio that is not played yet. Do not shrink the buffer to react faster: it gains nothing with the ring and may crackle on mobile. `renderAheadFrames: 0` turns the ring off, and a sound then starts at the next mix buffer, up to 46 ms late. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. Native only; the web ignores it.
+A new sound is heard about one device period (12 ms) after the call by default: the engine runs SoLoud with its render-ahead ring, sized from `bufferSize`, and mixes the sound into audio that is not played yet. Do not shrink the buffer to react faster: it gains nothing with the ring and may crackle on mobile. `renderAheadFrames: 0` turns the ring off, and a sound then starts at the next mix buffer, up to 46 ms late. With the ring, a change it cannot mix back (a seek, a resume, a move to another bus, an effect added or set) is heard one to two mix buffers later. A `fadeOut` starts that much later too, without delaying a sound started after it. Native only; the web ignores it.
 
 The engine keeps the output device running while it is mounted, so the first sound after a silence is not late either.
 
@@ -318,7 +318,7 @@ No error says why a sound is silent. Check in this order:
 - **World units and Doppler.** `engine.soundSpeed` is 343, for a world in meters. In a world in centimeters set it to 34300, or the Doppler shift is a hundred times too strong. A node that teleports gets no Doppler burst.
 - **A voice is single-use.** Once stopped or finished it cannot be restarted; play again. `ClipAudioSource.voice` is null while the source is stopped.
 - **`voice.pan` is for flat voices.** A positional voice is panned by its position.
-- **`stop()` and `pause()` click.** They cut the sound where it is. `voice.fadeOut(const Duration(milliseconds: 20))`, with `thenPause: true` to pause, or a `ClipAudioSource` with `fadeOut` removes the click: 10 to 20 ms are not heard as a fade. Keep the plain call where the sound must end at once.
+- **`stop()` and `pause()` click.** They cut the sound where it is. `voice.fadeOut(const Duration(milliseconds: 20))`, with `thenPause: true` to pause, or a `ClipAudioSource` with `fadeOut` removes the click: 10 to 20 ms are not heard as a fade. The fade starts after the audio already mixed, so the voice is silent about 70 to 100 ms after the call by default. Keep the plain call where the sound must end at once.
 - **A fade-out is not instant.** After `fadeOut` or a `ClipAudioSource` with `fadeOut`, the voice still reads as playing until the fade ends.
 - **Streamed clips on mobile** play from a temporary copy of the asset, which the OS may purge: a play long after the load can throw. Load them when the level starts, not at app start.
 - **Web:** a streamed clip keeps its compressed file in memory and is decoded while it plays, the render-ahead ring is ignored, and audio waits for the first user gesture.
