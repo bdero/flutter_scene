@@ -90,6 +90,19 @@ ExactShaderVariants exactShaderVariantsFrom(
   return ExactShaderVariants._(library, byFamily, names);
 }
 
+// Says once, in a profile build, what the build that made the variants could
+// not cover. Nothing shows it otherwise, since a build that succeeds prints
+// none of what its hooks wrote.
+void _reportAttention(ShaderVariantIndex index) {
+  if (!kProfileMode || index.attention.isEmpty) return;
+  debugPrint(
+    'flutter_scene: the build could not make a shader variant for everything '
+    'this app draws, so some draws use larger generic shaders.\n'
+    '${[for (final line in index.attention) '  $line\n'].join()}'
+    'Run `dart run flutter_scene:shaders` for the whole plan.',
+  );
+}
+
 /// Loads the shader variants a link hook built for this app, if it ships any.
 ///
 /// They are extra. Whatever goes wrong here, the app draws with the generic
@@ -118,6 +131,7 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
       await loadGeneratedAssetString(indexKey, bundle: bundle),
     );
     if (index == null) return;
+    _reportAttention(index);
     // Variants built beside other generic shaders than the ones this app
     // loaded (a build from before a source or engine change, left in the
     // tree) would draw differently, so they are left alone.

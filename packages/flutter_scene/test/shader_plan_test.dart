@@ -544,6 +544,18 @@ void main() {
       [for (final v in plan.variants) v.entry],
     );
     expect(decoded.variants.first.features, contains('ambientOcclusion'));
+    // What the build could not cover travels with the index, and an index
+    // with nothing to say carries no such key.
+    expect(decoded.attention, isEmpty);
+    expect(index.encode(), isNot(contains('attention')));
+    final flagged = ShaderVariantIndex(
+      genericStamp: 'abc',
+      variants: const [],
+      attention: const ['loadScene is called with a path made at run time.'],
+    );
+    expect(ShaderVariantIndex.decode(flagged.encode())!.attention, [
+      'loadScene is called with a path made at run time.',
+    ]);
     expect(ShaderVariantIndex.decode('not json'), isNull);
     expect(ShaderVariantIndex.decode('{"schema": 99}'), isNull);
   });

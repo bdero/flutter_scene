@@ -55,6 +55,7 @@ final class ShaderVariantIndex {
     required this.genericStamp,
     required this.variants,
     this.materialStamps = const {},
+    this.attention = const [],
   });
 
   static const int schema = 1;
@@ -72,11 +73,17 @@ final class ShaderVariantIndex {
 
   final List<ShaderVariantIndexEntry> variants;
 
+  /// What the build could not cover, each a line for the developer: a
+  /// source it could not read and a variant it left out. Draws these touch
+  /// use a generic shader. A profile build prints them when it loads.
+  final List<String> attention;
+
   String encode() => const JsonEncoder.withIndent('  ').convert({
     'schema': schema,
     'generic': genericStamp,
     if (materialStamps.isNotEmpty) 'materials': materialStamps,
     'variants': [for (final variant in variants) variant.toJson()],
+    if (attention.isNotEmpty) 'attention': attention,
   });
 
   /// The index in [source], or null when it is not one this build reads.
@@ -114,9 +121,11 @@ final class ShaderVariantIndex {
       }
     }
     final materials = json['materials'];
+    final attention = json['attention'];
     return ShaderVariantIndex(
       genericStamp: generic,
       variants: entries,
+      attention: [if (attention is List) ...attention.whereType<String>()],
       materialStamps: {
         if (materials is Map)
           for (final MapEntry(:key, :value) in materials.entries)
