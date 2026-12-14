@@ -56,6 +56,7 @@ final class ShaderVariantIndex {
     required this.variants,
     this.materialStamps = const {},
     this.attention = const [],
+    this.leftOut = const {},
   });
 
   static const int schema = 1;
@@ -78,12 +79,22 @@ final class ShaderVariantIndex {
   /// use a generic shader. A profile build prints them when it loads.
   final List<String> attention;
 
+  /// The planned variants the build left out, by entry, each with why. Kept
+  /// here because the runs of one build (one for each architecture) share
+  /// this file and nothing else, and only the first of them compiles.
+  final Map<String, List<String>> leftOut;
+
   String encode() => const JsonEncoder.withIndent('  ').convert({
     'schema': schema,
     'generic': genericStamp,
     if (materialStamps.isNotEmpty) 'materials': materialStamps,
     'variants': [for (final variant in variants) variant.toJson()],
     if (attention.isNotEmpty) 'attention': attention,
+    if (leftOut.isNotEmpty)
+      'left_out': [
+        for (final MapEntry(:key, :value) in leftOut.entries)
+          {'entry': key, 'problems': value},
+      ],
   });
 
   /// The index in [source], or null when it is not one this build reads.
@@ -122,10 +133,20 @@ final class ShaderVariantIndex {
     }
     final materials = json['materials'];
     final attention = json['attention'];
+    final leftOut = json['left_out'];
     return ShaderVariantIndex(
       genericStamp: generic,
       variants: entries,
       attention: [if (attention is List) ...attention.whereType<String>()],
+      leftOut: {
+        if (leftOut is List)
+          for (final entry in leftOut)
+            if (entry case {
+              'entry': final String name,
+              'problems': final List problems,
+            })
+              name: [...problems.whereType<String>()],
+      },
       materialStamps: {
         if (materials is Map)
           for (final MapEntry(:key, :value) in materials.entries)

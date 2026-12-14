@@ -629,6 +629,11 @@ fragment {
             .cast<String, Object?>();
 
     for (final run in ['first', 'reused']) {
+      // A build runs the hook once for each architecture, each with its own
+      // report, so the reused run finds none from the first.
+      for (final file in build.listSync(recursive: true).whereType<File>()) {
+        if (file.path.endsWith('shader_plan.json')) file.deleteSync();
+      }
       await linkShaderVariants(
         input: input(
           'exact',
