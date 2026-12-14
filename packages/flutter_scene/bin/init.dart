@@ -43,6 +43,11 @@ Future<void> main(List<String> args) async {
     'loadScene / loadFmatMaterial / loadTexture, render with SceneView, and '
     'edits hot reload in place.',
   );
+  stdout.writeln(
+    'Release and profile builds also make lit shaders that carry only the '
+    'lighting this app can use. dart run flutter_scene:shaders shows what '
+    'the last build made.',
+  );
 }
 
 // Installs the agent skill only with consent: an explicit flag, or a yes at an

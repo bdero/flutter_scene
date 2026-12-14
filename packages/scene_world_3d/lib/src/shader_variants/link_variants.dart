@@ -43,8 +43,13 @@ const String shaderVariantsAppDefine = 'shader_variants_app';
 // the variants are split over as many runs as there are cores.
 const int _variantsPerRun = 4;
 
-/// Builds the shader variants that fit the app [input] is linking, when its
-/// `shader_variants` user-define is `exact`. Does nothing otherwise.
+/// Builds the shader variants that fit the app [input] is linking.
+///
+/// With the `shader_variants` user-define at `exact` it always does, and a
+/// problem fails the build. With no define it does so for an app that is set
+/// up to ship them (see [impliedShaderVariantsApp]) and leaves any other
+/// alone, and a problem leaves the app on the generic variants. With
+/// `generic` it builds none.
 ///
 /// The variants go in the app's own generated tree, since a link hook cannot
 /// add assets to a build, with an index the runtime reads to find them. The
@@ -54,22 +59,84 @@ Future<void> linkShaderVariants({
   required LinkOutputBuilder output,
 }) async {
   final mode = input.userDefines[shaderVariantsDefine];
-  if (mode == null) return;
-  if (mode != 'exact' && mode != 'generic') {
+  if (mode != null && mode != 'exact' && mode != 'generic') {
     throw ArgumentError(
       'scene_world_3d: the $shaderVariantsDefine user-define is "$mode". '
       'It takes generic or exact.',
     );
   }
   if (mode == 'generic') {
-    // Variants an earlier exact build left in the app's tree would still
-    // ship. With the define removed altogether nothing says where the app
-    // is, so only the explicit setting can clear them.
+    // Variants an earlier build left in the app's tree would still ship.
     _dropFromExistingTree(input);
     return;
   }
+  if (mode == 'exact') {
+    await _linkShaderVariants(input, output, _appRoot(input));
+    return;
+  }
+  final appRoot = impliedShaderVariantsApp(input);
+  if (appRoot == null) return;
+  try {
+    await _linkShaderVariants(input, output, appRoot);
+  } catch (error) {
+    // Nobody asked for these, so they never fail a build.
+    stderr.writeln(
+      'scene_world_3d: no shader variants were built for this app, so it '
+      'draws with the generic ones. $error',
+    );
+    try {
+      _reportFile(input).writeAsStringSync(
+        const JsonEncoder.withIndent('  ').convert({'error': '$error'}),
+      );
+    } on FileSystemException {
+      // The report is a courtesy.
+    }
+  }
+}
+
+/// The app to build shader variants for when no `shader_variants` define
+/// asks: the one `shader_variants_app` names, or the one whose `.dart_tool`
+/// this build writes under. Null when that is a workspace root, which holds
+/// several apps, or lists no [generatedAssetsEntry] among its assets, without
+/// which nothing built here would reach the app.
+Uri? impliedShaderVariantsApp(LinkInput input) {
+  final named = input.userDefines.path(shaderVariantsAppDefine);
+  final Uri root;
+  if (named != null) {
+    root = Uri.directory(named.toFilePath());
+  } else {
+    final segments = input.outputDirectoryShared.pathSegments;
+    final at = segments.lastIndexOf('.dart_tool');
+    if (at < 0) return null;
+    root = input.outputDirectoryShared.replace(
+      pathSegments: [...segments.take(at), ''],
+    );
+  }
+  final pubspec = File.fromUri(root.resolve('pubspec.yaml'));
+  if (!pubspec.existsSync()) return null;
+  final Object? yaml;
+  try {
+    yaml = loadYaml(pubspec.readAsStringSync());
+  } on YamlException {
+    return null;
+  }
+  if (yaml is! YamlMap || yaml['name'] is! String) return null;
+  if (named == null && yaml['workspace'] != null) return null;
+  if (generatedTreeShipsThroughPubspec &&
+      !readPubspecAssets(
+        pubspec,
+      ).contains(normalizeAssetEntry(generatedAssetsEntry))) {
+    return null;
+  }
+  return root;
+}
+
+Future<void> _linkShaderVariants(
+  LinkInput input,
+  LinkOutputBuilder output,
+  Uri appRoot,
+) async {
   final options = HookOptions.of(input);
-  final appRoot = _appRoot(input);
   final packageRoots = await _packageRoots();
   final pubspec = File.fromUri(appRoot.resolve('pubspec.yaml'));
   final appName = _packageName(pubspec);

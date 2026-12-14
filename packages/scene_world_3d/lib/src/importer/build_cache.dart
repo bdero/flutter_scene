@@ -67,6 +67,7 @@ final class HookOptions {
     this.debugViews = false,
     this.compiledOutLightingFeatures = const {},
     this.compiledOutMaterialFeatures = const {},
+    this.genericShaderVariants = false,
   });
 
   /// Reads the options declared for the package [input] is building.
@@ -90,6 +91,7 @@ final class HookOptions {
       input.userDefines['material_features'] ??
           input.userDefines['flutter_scene_material_features'],
     ),
+    genericShaderVariants: input.userDefines['shader_variants'] == 'generic',
   );
 
   static bool _flag(HookInput input, String define, String environment) =>
@@ -114,6 +116,10 @@ final class HookOptions {
   /// `material_features` (the engine's own hook) or
   /// `flutter_scene_material_features` (an app hook).
   final Set<MaterialFeature> compiledOutMaterialFeatures;
+
+  /// Whether the app chose the generic shader variants (`shader_variants:
+  /// generic`) over ones built for it.
+  final bool genericShaderVariants;
 }
 
 /// Whether the cache is disabled via [kDisableBuildCacheEnv].

@@ -8,7 +8,7 @@ import 'package:scene_world_3d/src/shader_variants/link_variants.dart'
 import 'package:scene_world_3d/src/shader_variants/plan_report.dart';
 
 /// Reports what the last release or profile build planned for an app's
-/// shader variants (`shader_variants: exact`), from the plan its link hook
+/// shader variants, from the plan its link hook
 /// left behind.
 Future<void> main(List<String> args) async {
   if (args.contains('-h') || args.contains('--help')) {
@@ -19,9 +19,9 @@ Future<void> main(List<String> args) async {
         'Prints the shader plan of the last release or profile build: the '
         'material definitions and scene features the build found the app '
         'can reach, the content it read, the variants it built, and any it '
-        'left out. Needs '
-        'shader_variants: exact under the hooks user_defines of the pubspec '
-        'and a build made since.',
+        'left out. Needs an app whose pubspec lists flutter_scene_generated/ '
+        'under its assets (dart run flutter_scene:init adds it) and a '
+        'release or profile build made since.',
       )
       ..writeln()
       ..writeln(
@@ -36,9 +36,12 @@ Future<void> main(List<String> args) async {
   final file = _latestPlan();
   if (file == null) {
     stderr.writeln(
-      'No shader plan found. Set shader_variants: exact under the hooks '
-      'user_defines for scene_world_3d in the pubspec, then build the app '
-      'in release or profile mode. Debug builds run no link hooks.',
+      'No shader plan found. Build the app in release or profile mode '
+      'first, since debug builds run no link hooks. A build makes a plan '
+      'for an app whose pubspec lists flutter_scene_generated/ under its '
+      'assets, which dart run flutter_scene:init adds, and in a pub '
+      'workspace the root pubspec names the app with shader_variants_app '
+      'under the hooks user_defines for scene_world_3d.',
     );
     exitCode = 2;
     return;

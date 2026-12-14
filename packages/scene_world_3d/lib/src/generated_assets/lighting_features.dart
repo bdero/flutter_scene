@@ -74,6 +74,10 @@ enum LightingFeature {
       'LightingFeatureOff${name[0].toUpperCase()}${name.substring(1)}';
 }
 
+/// The base-bundle entry whose presence records that the app chose the
+/// generic shader variants (`shader_variants: generic`). It is never drawn.
+const String genericShaderVariantsMarkerEntry = 'ShaderVariantsGeneric';
+
 /// The features [value] (a `lighting_features` user-define) turns off.
 ///
 /// [value] maps feature keys to booleans, and only `false` compiles a feature

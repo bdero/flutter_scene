@@ -177,6 +177,16 @@ Keep each definition in a top-level or static `final` and write its features as 
 
 `PreprocessedMaterial` is now `FmatMaterial`. The old name still works and is deprecated. Its unnamed constructor now takes a definition and loads in the background, so code that built one from a loaded shader and sidecar calls `FmatMaterial.loaded(fragmentShader: ..., metadata: ...)`, and a subclass forwards to `super.loaded()`.
 
+## Release builds make shaders for the app
+
+A profile or release build of an app whose pubspec lists `flutter_scene_generated/` under its assets (any app set up with `dart run flutter_scene:init`) now also builds lit shader variants with only the lighting the app can use. They load and compile faster on the device, and the generic shaders stay as the fallback. Nothing in the app has to change.
+
+- Release builds take longer, and the app grows by the size of the variants. `dart run flutter_scene:shaders` lists them.
+- A pub workspace names its app with `shader_variants_app` under `hooks: user_defines: scene_world_3d:`, or it stays on the generic shaders.
+- `shader_variants: generic` in the same place turns this off, which suits an app that mostly draws content the build cannot see.
+
+See [`shader_variants.md`](shader_variants.md).
+
 ## Companion packages
 
 Upgrade these packages along with flutter_scene 0.25.
