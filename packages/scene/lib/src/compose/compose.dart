@@ -809,6 +809,9 @@ SunLightSpec _copySunLight(SunLightSpec s) => SunLightSpec(
   shadowCascadeSplitLambda: s.shadowCascadeSplitLambda,
   shadowAmbientStrength: s.shadowAmbientStrength,
   shadowFilter: s.shadowFilter,
+  contactShadows: s.contactShadows,
+  contactShadowDistance: s.contactShadowDistance,
+  angularRadius: s.angularRadius,
   shadowCasterFaces: s.shadowCasterFaces,
 );
 

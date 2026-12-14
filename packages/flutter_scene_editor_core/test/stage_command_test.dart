@@ -357,6 +357,37 @@ void main() {
       expect(only(session).skyEnvironment!.sunLight!.priority, 0);
     });
 
+    test('editing the look keeps the sky sun\'s contact shadow and angular '
+        'radius', () {
+      final doc = SceneDocument();
+      final id = doc
+          .addResource(
+            EnvironmentResource(
+              doc.newId(),
+              skyEnvironment: SkyEnvironmentSpec(
+                PhysicalSkySpec(),
+                sunLight: SunLightSpec(
+                  contactShadows: true,
+                  contactShadowDistance: 0.75,
+                  angularRadius: 0.25,
+                ),
+              ),
+            ),
+          )
+          .id;
+      final session = EditorSession(doc);
+
+      session.run('setEnvironmentProperties', {
+        'environmentId': id.toToken(),
+        'properties': {'exposure': 0.3},
+      });
+      expect(only(session).exposure, 0.3);
+      final sun = only(session).skyEnvironment!.sunLight!;
+      expect(sun.contactShadows, isTrue);
+      expect(sun.contactShadowDistance, 0.75);
+      expect(sun.angularRadius, 0.25);
+    });
+
     test('editing a non-environment resource throws', () {
       final session = EditorSession.empty();
       session.run('createMaterial', {'type': 'physicallyBased'});
