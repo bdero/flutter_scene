@@ -392,6 +392,29 @@ void main() {
       voice.stop();
     });
 
+    test('fadeOut stops a paused voice at once', () async {
+      final clip = await loadTone('fadePaused');
+      final voice = engine.playMusic(clip)..pause();
+      // Nothing is heard, so nothing fades: the voice neither waits the
+      // five seconds nor stays paused.
+      voice.fadeOut(const Duration(seconds: 5));
+      await _until(() => !voice.isPlaying);
+    });
+
+    test('a volume set during fadeOut does not end the fade', () async {
+      final clip = await loadTone('fadeVolume');
+      final voice = engine.playMusic(clip);
+      final full = (await _capture()).level;
+
+      voice
+        ..fadeOut(const Duration(seconds: 2))
+        ..volume = 1;
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect((await _capture()).level, lessThan(full * 0.7));
+      expect(voice.volume, 1);
+      await _until(() => !voice.isPlaying);
+    });
+
     test('a flat voice pans, a positional one does not', () async {
       final clip = await loadTone('pan');
       final voice = engine.playMusic(clip)..pan = -1;

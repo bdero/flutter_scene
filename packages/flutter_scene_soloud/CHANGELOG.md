@@ -14,7 +14,7 @@
 * Backgrounding pauses the master bus and stops the output device, and the device otherwise stays on while the engine is mounted.
 * `loadStreamedClip` plays a clip decoded while it plays, for music, ambience, and dialogue: from disk, or on the web from its compressed bytes kept in memory. `SoloudAudioEngine.loadClipFromUrl` downloads one, streamed or in memory.
 * Voices support loop regions, `position`, `seek`, and `pan`.
-* Fades on voices and buses run inside SoLoud with no per-frame call, and so do the oscillators `SoloudAudioVoice.oscillateVolume`, `oscillatePan`, `oscillatePitch`, and `SoloudAudioBus.oscillateVolume`.
+* Fades on voices and buses run inside SoLoud with no per-frame call, and so do the oscillators `SoloudAudioVoice.oscillateVolume`, `oscillatePan`, `oscillatePitch`, and `SoloudAudioBus.oscillateVolume`. `AudioVoice.fadeOut` is not undone by a `volume` set during the fade, and stops or pauses at once a voice that is not heard.
 * `AudioBus.pause` holds every voice routed through a bus in one call.
 * `AudioVoice.priority` maps to SoLoud's voice protection and inaudible behavior, and `AudioEngine.soundSpeed` reaches SoLoud.
 * An app sent to the background and brought straight back no longer stays silent: the stop and the start of the output device now run one after the other.
