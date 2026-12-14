@@ -243,6 +243,11 @@ void main() {
       'repeat differing=${repeat.differing} max=${repeat.max}, '
       'generic differing=${against.differing} max=${against.max}',
     );
+    // ignore: avoid_print
+    print(
+      'SMOKE exact_variants: against generic brighter=${against.brighter} '
+      'darker=${against.darker} grid=${against.grid}',
+    );
     // The scene is on screen, not a blank frame.
     expect(against.lit, greaterThan(_size * _size ~/ 4));
     // Every draw found a variant built for it.
@@ -487,19 +492,41 @@ Future<ByteData> _renderTarget(
   return bytes!;
 }
 
-({int differing, int max, int lit}) _compare(ByteData a, ByteData b) {
+// [brighter] and [darker] count the differing pixels where [a] is the
+// brighter or the darker one, and [grid] counts them over a 4 by 4 grid of
+// the frame, row by row. Rounding spreads over both and over the frame,
+// where a term one shader lacks leans one way in one place.
+({int differing, int max, int lit, int brighter, int darker, List<int> grid})
+_compare(ByteData a, ByteData b) {
   var differing = 0;
   var max = 0;
   var lit = 0;
+  var brighter = 0;
+  var darker = 0;
+  final grid = List<int>.filled(16, 0);
   for (var i = 0; i < a.lengthInBytes; i += 4) {
     var worst = 0;
+    var signed = 0;
     for (var c = 0; c < 3; c++) {
-      final d = (a.getUint8(i + c) - b.getUint8(i + c)).abs();
-      if (d > worst) worst = d;
+      final d = a.getUint8(i + c) - b.getUint8(i + c);
+      signed += d;
+      if (d.abs() > worst) worst = d.abs();
     }
     if (a.getUint8(i) + a.getUint8(i + 1) + a.getUint8(i + 2) > 30) lit++;
     if (worst > max) max = worst;
-    if (worst > 0) differing++;
+    if (worst == 0) continue;
+    differing++;
+    if (signed > 0) brighter++;
+    if (signed < 0) darker++;
+    final pixel = i ~/ 4;
+    grid[(pixel ~/ _size) * 4 ~/ _size * 4 + (pixel % _size) * 4 ~/ _size]++;
   }
-  return (differing: differing, max: max, lit: lit);
+  return (
+    differing: differing,
+    max: max,
+    lit: lit,
+    brighter: brighter,
+    darker: darker,
+    grid: grid,
+  );
 }
