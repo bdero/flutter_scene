@@ -398,15 +398,12 @@ void main() {
         ['shadows', 'ambientOcclusion'],
       ]);
       // A sun with the default filter: no spot shadows, soft filters or
-      // tint, though the app can reach all of them.
+      // tint, though the app can reach all of them. A frame of this scene
+      // with nothing casting draws with the same shader, so none is built
+      // without shadows.
       expect(
         [for (final variant in plan.variants) variant.entry],
-        [
-          'Standard_00000420',
-          'Standard_00000430',
-          'Standard_00000400',
-          'Standard_00000410',
-        ],
+        ['Standard_00000420', 'Standard_00000430'],
       );
       expect(
         plan.variants.first.defines,
@@ -420,11 +417,12 @@ void main() {
       );
     });
 
-    test('get a variant each, and one two of them share is built once', () {
+    test('get a variant each, and a set listed twice is built once', () {
       final plan = planShaders3D([
         _standard,
         _declare(const ['shadows', 'ambientOcclusion']),
         _declare(const ['pcssShadows', 'ambientOcclusion']),
+        _declare(const ['ambientOcclusion', 'shadows']),
       ]);
       final pcss = ShaderFeature3D.pcssShadows.bit;
       expect(
@@ -434,16 +432,42 @@ void main() {
               variant.features.lane0,
         },
         {
-          // Each set's variant that samples the atlas, and the one without
-          // it that both share. A soft filter is a kind of shadow.
+          // Each set's variant, which samples the atlas. A soft filter is a
+          // kind of shadow.
           ShaderFeature3D.shadows.bit | ShaderFeature3D.ambientOcclusion.bit,
           ShaderFeature3D.shadows.bit |
               ShaderFeature3D.ambientOcclusion.bit |
               pcss,
-          ShaderFeature3D.ambientOcclusion.bit,
         },
       );
-      expect(plan.variants, hasLength(6));
+      expect(plan.variants, hasLength(4));
+    });
+
+    test('that cast build no variant without shadows unless a set without '
+        'them is declared too', () {
+      List<int> keys(List<List<String>> sets) => [
+        for (final variant in planShaders3D([
+          _standard,
+          for (final set in sets) _declare(set),
+        ]).variants)
+          if (!variant.features.has(ShaderFeature3D.radianceCube))
+            variant.features.lane0,
+      ];
+      final shadowed =
+          ShaderFeature3D.shadows.bit | ShaderFeature3D.ambientOcclusion.bit;
+      expect(
+        keys(const [
+          ['shadows', 'ambientOcclusion'],
+        ]),
+        [shadowed],
+      );
+      expect(
+        keys(const [
+          ['shadows', 'ambientOcclusion'],
+          ['ambientOcclusion'],
+        ]),
+        unorderedEquals([shadowed, ShaderFeature3D.ambientOcclusion.bit]),
+      );
     });
 
     test('leave out what the build compiled out, and a set equal to a '

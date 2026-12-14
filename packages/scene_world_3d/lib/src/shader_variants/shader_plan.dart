@@ -427,15 +427,19 @@ ShaderPlan3D planShaders3D(
           List<bool> shadowOptions,
         })
       >[];
-  void addLightingSet(int bits) {
+  void addLightingSet(int bits, {required bool declared}) {
     final shadows = bits & ShaderFeature3D.shadows.bit != 0;
     lightingSets.add((
       lean: bits & lean,
       paths: bits & paths,
       base: bits & base,
       shadows: shadows,
-      // A scene that can cast may also have nothing casting this frame.
-      shadowOptions: shadows ? const [true, false] : const [false],
+      // A scene that can cast may also have nothing casting this frame. One
+      // the app declared as casting draws that frame with the same shader,
+      // and says so with a second set when it wants one without shadows.
+      shadowOptions: !shadows
+          ? const [false]
+          : (declared ? const [true] : const [true, false]),
     ));
   }
 
@@ -454,10 +458,11 @@ ShaderPlan3D planShaders3D(
           (sceneFeatures.contains(ShaderFeature3D.shadows)
               ? ShaderFeature3D.shadows.bit
               : 0),
+      declared: false,
     );
   } else {
     for (final declared in declaredSets) {
-      addLightingSet(sceneFeatureBits(declared!));
+      addLightingSet(sceneFeatureBits(declared!), declared: true);
     }
   }
 
