@@ -63,6 +63,7 @@ int _compiledOutBits() {
 }
 
 bool _hintedOwnVariants = false;
+bool _warnedFallback = false;
 
 // Says once, in a profile build of an app with no shader variants of its
 // own, that a draw carries lighting it does not use and how a build drops
@@ -328,6 +329,20 @@ final class FragmentVariants {
         'No shader variant built for this app fits a $_family draw needing '
         '${shaderFeatures3D.describe(need)}, so it would draw with the '
         'generic ${variant.name}.',
+      );
+    }
+    if (fallback && kProfileMode && !_warnedFallback) {
+      // Said once, so a scene that outgrew its variants does not go on
+      // drawing with generic shaders unnoticed.
+      _warnedFallback = true;
+      debugPrint(
+        'flutter_scene: a $_family draw needs '
+        '${shaderFeatures3D.describe(need)}, which no shader variant built '
+        'for this app covers, so it draws with the generic ${variant.name}. '
+        'A scene given a SceneFeatures.define gets variants for what that '
+        'lists and nothing more, so add what is missing to it. Only the '
+        'first such draw is reported, and '
+        '--dart-define=flutter_scene.log_shader_variants=true prints each.',
       );
     }
     if (_logVariants) {

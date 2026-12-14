@@ -20,6 +20,7 @@
 * `dart run flutter_scene:shaders` prints the last build's shader plan (the definitions and scene features it found, the content it read, the variants it built), and `--check` fails when the build could not see part of what the app draws.
 * `dart run flutter_scene:shaders` lists the shader variants a build left out and why, and `--check` fails on them.
 * A profile build prints once at startup what the build could not make a variant for, and an app with no variants of its own is told once when it draws a full generic lit shader.
+* A profile build reports the first draw that falls back to a generic shader because no variant built for the app covers it.
 * `PreprocessedMaterial` is renamed `FmatMaterial`. The old name is deprecated.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.
 * `InstancedMesh.instanceTransformAt` and `instanceColorAt` read one instance's transform and color as copies, optionally into a caller's `Matrix4`/`Vector4`.
