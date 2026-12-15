@@ -62,14 +62,14 @@ SceneHost? _host;
 /// Whether a host is installed.
 bool get isSceneHostInstalled => _host != null;
 
+const sceneNotInitializedMessage =
+    'Flutter Scene was not initialized. Flutter normally initializes it '
+    'before main(). In a custom embedder, test harness, or background '
+    'isolate, call FlutterScene.ensureInitialized() first.';
+
 /// The installed host. Throws when there is none.
 SceneHost get sceneHost =>
-    _host ??
-    (throw StateError(
-      'No host is installed for flutter_scene. A Flutter app installs one at '
-      'startup. Call FlutterScene.ensureInitialized() first where that has '
-      'not run, such as a background isolate.',
-    ));
+    _host ?? (throw StateError(sceneNotInitializedMessage));
 
 /// Installs [host]. A second install replaces the first, which a test uses
 /// to substitute a fake.
