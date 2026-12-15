@@ -136,14 +136,10 @@ class AnimationPlayer {
   /// resulting `(translation, rotation, scale)` decomposition back to
   /// [Node.localTransform].
   ///
-  /// Weights are normalized per target, where a target is one property of
-  /// one node (its translation, rotation, scale, morph weights, or a path
-  /// property). When the clips driving a target have weights summing to
-  /// more than `1`, each of their contributions to that target is scaled by
-  /// `1 / sum`. Clips that drive different targets never dilute each other,
-  /// so independent clips (a blinking lamp and a turning wheel) each play
-  /// at their own weight, while clips that drive the same target (a walk
-  /// and a run on one rig) cross-fade.
+  /// Weights are normalized independently for each node property, including
+  /// each distinct path. If its total weight exceeds `1`, contributions are
+  /// scaled by `1 / total`. Otherwise, the remaining weight belongs to the
+  /// bind pose. Unrelated channels do not affect the blend.
   void update(double deltaSeconds) {
     // Reset the animated pose state.
     for (final transforms in _targetTransforms.values) {
@@ -174,7 +170,7 @@ class AnimationPlayer {
     // Update and apply all clips to the animation pose state.
     for (final clip in _clips.values) {
       clip.advance(deltaSeconds);
-      clip.applyToBindings(_targetTransforms);
+      clip.applyToBindings(_targetTransforms, 1);
     }
 
     // Apply the animated pose to the bound joints, keeping the

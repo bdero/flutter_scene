@@ -26,10 +26,9 @@ class _ChannelBinding {
 /// state, so the same [Animation] can be played at different speeds and
 /// blends across multiple subtrees.
 ///
-/// Multiple clips on the same node are blended by an internal
-/// [AnimationPlayer]. Where several clips drive the same property of the
-/// same node and their weights sum to more than `1`, the player normalizes
-/// them; clips that drive different properties play at their own weights.
+/// An internal [AnimationPlayer] blends clips per node property, normalizing
+/// weights when their sum exceeds `1`. Clips on different properties blend
+/// independently.
 /// {@category Animation}
 class AnimationClip {
   Animation _animation;
@@ -225,14 +224,13 @@ class AnimationClip {
   /// Evaluates each bound channel at [playbackTime] and accumulates the
   /// result into [transformDecomps].
   ///
-  /// Called once per frame by [AnimationPlayer.update]. Each channel blends
-  /// at [weight], scaled down when the clips driving the same target have
-  /// weights summing to more than `1` (see [AnimationPlayer.update]), and
-  /// then by [weightMultiplier].
+  /// [AnimationPlayer.update] prepares per-target weight totals before calling
+  /// this method. Each channel uses its target's normalization factor, then
+  /// applies [weightMultiplier] as an additional scale.
   void applyToBindings(
-    Map<Node, AnimationTransforms> transformDecomps, [
-    double weightMultiplier = 1,
-  ]) {
+    Map<Node, AnimationTransforms> transformDecomps,
+    double weightMultiplier,
+  ) {
     for (var binding in _bindings) {
       final transforms = transformDecomps[binding.node];
       if (transforms == null) {

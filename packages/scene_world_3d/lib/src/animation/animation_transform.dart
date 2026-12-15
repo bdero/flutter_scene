@@ -110,16 +110,12 @@ class AnimationTransforms {
     _clipWeights[target.property.index] += weight;
   }
 
-  double _clipWeightOf(BindKey target) {
-    final path = target.path;
-    if (path != null) return paths[path]?._clipWeight ?? 0;
-    return _clipWeights[target.property.index];
-  }
-
-  /// The factor that scales the weight of every clip driving [target], so
-  /// that clips blending one property sum to at most `1`.
+  /// Scales contributions to [target] when their total weight exceeds `1`.
   double _normalizerFor(BindKey target) {
-    final total = _clipWeightOf(target);
+    final path = target.path;
+    final total = path == null
+        ? _clipWeights[target.property.index]
+        : paths[path]?._clipWeight ?? 0;
     return total > 1 ? 1 / total : 1;
   }
 }
