@@ -268,15 +268,21 @@ void main() {
         ),
         isNull,
       );
+      final output = LinkOutputBuilder();
       await linkShaderVariants(
         input: input(null, const ['directional_light'], shared: shared),
-        output: LinkOutputBuilder(),
+        output: output,
       );
       expect(
         Directory.fromUri(
           app.uri.resolve('$generatedAssetsDirectory/'),
         ).existsSync(),
         isFalse,
+      );
+      // Adding the entry has to run the hook again.
+      expect(
+        LinkOutput(output.json).dependencies,
+        contains(app.uri.resolve('pubspec.yaml')),
       );
     });
 
@@ -314,6 +320,7 @@ void main() {
     test('a problem leaves the app on the generic variants and says so in '
         'the report, where asking for exact fails the build', () async {
       final shared = underApp();
+      final output = LinkOutputBuilder();
       Future<void> link(Object? mode) {
         final linkInput = input(mode, const [
           'directional_light',
@@ -321,14 +328,15 @@ void main() {
         File.fromUri(
           build.uri.resolve('recorded_uses.json'),
         ).writeAsStringSync('not json');
-        return linkShaderVariants(
-          input: linkInput,
-          output: LinkOutputBuilder(),
-        );
+        return linkShaderVariants(input: linkInput, output: output);
       }
 
       await expectLater(link('exact'), throwsA(anything));
       await link(null);
+      expect(
+        LinkOutput(output.json).dependencies,
+        contains(app.uri.resolve('pubspec.yaml')),
+      );
       final report =
           (jsonDecode(
                     Directory.fromUri(app.uri.resolve('.dart_tool/'))

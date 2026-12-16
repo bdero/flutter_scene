@@ -131,7 +131,6 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
       await loadGeneratedAssetString(indexKey, bundle: bundle),
     );
     if (index == null) return;
-    _reportAttention(index);
     // Variants built beside other generic shaders than the ones this app
     // loaded (a build from before a source or engine change, left in the
     // tree) would draw differently, so they are left alone.
@@ -143,6 +142,7 @@ Future<void> loadExactShaderVariants({AssetSource? bundle}) async {
     if (generic.isEmpty || generic.first.entry.stamp != index.genericStamp) {
       return;
     }
+    _reportAttention(index);
     // The same goes for a variant standing in for a material bundle's
     // entries, checked against that bundle.
     final stale = <String>{
