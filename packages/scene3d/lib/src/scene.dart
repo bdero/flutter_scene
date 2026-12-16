@@ -1714,6 +1714,7 @@ base class Scene implements SceneGraph {
         source: camera,
         plane: plane,
         clipBias: lead.clipBias,
+        overscan: lead.overscan,
       );
       // The capture rasterizes with the view's depth convention; its oblique
       // projection replaces the near plane, so no fitted near applies.
