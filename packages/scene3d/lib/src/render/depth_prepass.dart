@@ -16,6 +16,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/geometry/geometry.dart'
     show
         Geometry,
@@ -81,6 +82,7 @@ class DepthPrepass extends RenderGraphPass {
     required Vector3 cameraForward,
     required double farDepth,
     int layerMask = kRenderLayerAll,
+    Set<Node>? excludeNodes,
     bool writeNormals = false,
     bool writeVelocity = false,
     bool keepDepthStencil = false,
@@ -101,6 +103,7 @@ class DepthPrepass extends RenderGraphPass {
        _cameraForward = cameraForward,
        _farDepth = farDepth,
        _layerMask = layerMask,
+       _excludeNodes = excludeNodes,
        _cullingPlanes = cullingPlanes,
        _writeNormals = writeNormals,
        _writeVelocity = writeVelocity,
@@ -125,6 +128,7 @@ class DepthPrepass extends RenderGraphPass {
   final Vector3 _cameraForward;
   final double _farDepth;
   final int _layerMask;
+  final Set<Node>? _excludeNodes;
   final List<Plane> _cullingPlanes;
 
   // When set, the prepass also writes the interpolated view-space normal
@@ -216,6 +220,8 @@ class DepthPrepass extends RenderGraphPass {
       if (!item.drawsColor) return;
       if ((item.layers & _layerMask) == 0) return;
       if (!item.material.depthPrepassParticipates) return;
+      final excluded = _excludeNodes;
+      if (excluded != null && isNodeExcluded(item.sourceNode, excluded)) return;
       if (!item.cullVisibleInstances(frustum, _cullingPlanes)) return;
       if (allowMrt && _supportsMrtDepthVelocity(item)) {
         mrtItems.add(item);

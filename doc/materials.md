@@ -229,6 +229,21 @@ Surfaces sampling a planar capture are effectively excluded from
 screen-space reflections (their depth-prepass roughness reads fully rough),
 so the two do not double up.
 
+A `ShaderMaterial` under a `PlanarReflectorComponent` can request `planarReflection: PlanarReflectionInput.color`. Use `PlanarReflectionInput.colorAndDepth` for depth-dependent distortion. Declare these fragment inputs and omit the depth sampler for color alone.
+
+```glsl
+uniform PlanarReflectionInfo {
+  mat4 view_projection;
+  vec4 params;
+} mirror;
+uniform sampler2D planar_reflection;
+uniform sampler2D planar_reflection_depth;
+```
+
+Project a world point with `vec4 clip = mirror.view_projection * vec4(point, 1.)`. For positive `clip.w`, sample at `vec2(.5) + vec2(.5, -.5) * clip.xy / clip.w`. The four parameters give the color availability flag, highest mip level, roughness cutoff and depth availability flag. Both flags are zero inside captures and when the mirror is inactive.
+
+The depth sampler reads the nearest opaque surface along the reflected camera's forward axis in world units, in red. The background reads the camera far distance. One depth prepass serves the requesting group, using its clip plane, layer mask and exclusions. A custom vertex displacement needs a matching depth vertex shader.
+
 `GetFragmentViewDepth()` and `GetSceneDepth(vec2(0.0))` are directly
 comparable: their difference is the world-space thickness between this
 surface and whatever is behind it. When an input is unavailable for a frame

@@ -20,9 +20,9 @@ import 'package:scene3d/src/render/render_layers.dart';
 /// origin with [localNormal] (the local `+Y` by default) as its facing
 /// direction, both taken through the node's world transform.
 ///
-/// The capture reaches materials in this node's subtree that declare the
-/// `planar_reflection` engine input in their `.fmat` (see `doc/materials.md`),
-/// which sample it projectively through `GetPlanarReflection()`. Give each
+/// Materials in this subtree request the capture with
+/// `ShaderMaterial.planarReflection` or the `.fmat` input `planar_reflection`.
+/// Requesting depth adds one opaque prepass per reflection group. Give each
 /// reflector group its own material instance; a material shared across
 /// groups receives one group's capture arbitrarily.
 ///
@@ -39,9 +39,6 @@ import 'package:scene3d/src/render/render_layers.dart';
 /// rendered to a `RenderTexture` composite the previous frame's capture, and
 /// additional views reuse the primary view's capture.
 /// {@category Rendering}
-// TODO(planar-blur): blur the capture with a small mip chain keyed by the
-// surface roughness, plus a maxRoughness cutoff that skips the capture
-// entirely; today the capture is the sharp mirror term.
 // TODO(planar-depth-fade): fade the reflection by the reflected hit's
 // distance from the plane so tall reflections soften like SSR's range fade.
 // TODO(planar-multiview): capture per consuming view; today secondary views
@@ -153,14 +150,17 @@ class PlanarReflectorComponent extends Component {
   /// Routes [frame] (or its absence) to the mirror surface's materials, the
   /// ones in this node's subtree that sample a planar reflection. Called by
   /// the renderer each frame before the view's scene pass encodes.
+  /// Returns whether any receiver needs the reflected depth.
   @internal
-  void internalDistributeFrame(PlanarReflectionFrame? frame) {
-    if (_frame == null && frame == null) return;
+  bool internalDistributeFrame(PlanarReflectionFrame? frame) {
+    if (_frame == null && frame == null) return false;
     _frame = frame;
-    if (!isAttached) return;
+    if (!isAttached) return false;
+    var needsDepth = false;
     void assign(Material material) {
       if (!material.usesPlanarReflection) return;
       material.planarReflectionFrame = frame;
+      needsDepth |= material.usesPlanarReflectionDepth;
     }
 
     void visit(Node target) {
@@ -178,6 +178,7 @@ class PlanarReflectorComponent extends Component {
     }
 
     visit(node);
+    return needsDepth;
   }
 
   @override

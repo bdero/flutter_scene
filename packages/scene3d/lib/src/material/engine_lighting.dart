@@ -520,6 +520,50 @@ class EngineLightingUniforms {
     return gpu.BufferView(buffer, offsetInBytes: 0, lengthInBytes: 16);
   }
 
+  static final Float32List _planar = Float32List(20);
+  static final ByteData _planarBytes = ByteData.sublistView(_planar);
+
+  /// Bind the reflected view or inert inputs during a capture.
+  static void bindPlanarReflection(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer,
+    Lighting lighting,
+    Material material,
+  ) {
+    final frame = lighting.planarReflectionsSuppressed
+        ? null
+        : material.planarReflectionFrame;
+    final wantsDepth = material.usesPlanarReflectionDepth;
+    final depth = wantsDepth ? frame?.linearDepth : null;
+    final info = _planar..fillRange(0, 20, 0);
+    if (frame != null) {
+      info.setAll(0, frame.viewProjection.storage);
+      info[16] = 1;
+      info[17] = frame.maxMipLevel;
+      info[18] = frame.maxRoughness;
+      info[19] = depth == null ? 0 : 1;
+    }
+    pass.bindUniform(
+      shader.cachedUniformSlot('PlanarReflectionInfo'),
+      transientsBuffer.emplace(_planarBytes),
+    );
+    pass.bindTexture(
+      shader.cachedUniformSlot('planar_reflection'),
+      frame?.texture ?? Material.getBlackPlaceholderTexture(),
+      sampler: frame != null && frame.maxMipLevel > 0
+          ? _clampTrilinearSampler
+          : _clampLinearSampler,
+    );
+    if (wantsDepth) {
+      pass.bindTexture(
+        shader.cachedUniformSlot('planar_reflection_depth'),
+        depth ?? Material.getBlackPlaceholderTexture(),
+        sampler: _nearestClampSampler,
+      );
+    }
+  }
+
   // The engine lighting samplers are frame-invariant, so their options are
   // shared rather than allocated per draw (this binding path runs for every lit
   // draw, so at high draw counts the per-draw allocation churn is real).
@@ -537,7 +581,7 @@ class EngineLightingUniforms {
     widthAddressMode: gpu.SamplerAddressMode.repeat,
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
-  static final gpu.SamplerOptions _cubeSampler = gpu.SamplerOptions(
+  static final gpu.SamplerOptions _clampTrilinearSampler = gpu.SamplerOptions(
     minFilter: gpu.MinMagFilter.linear,
     magFilter: gpu.MinMagFilter.linear,
     mipFilter: gpu.MipFilter.linear,
@@ -613,7 +657,9 @@ class EngineLightingUniforms {
     pass.bindTexture(
       shader.cachedUniformSlot('prefiltered_radiance'),
       env.prefilteredRadiance,
-      sampler: cubeLayout ? _cubeSampler : _radianceSampler(mipLayout),
+      sampler: cubeLayout
+          ? _clampTrilinearSampler
+          : _radianceSampler(mipLayout),
     );
     // Only the 2D variants read the layout flag, to tell the mip equirect from
     // the legacy band atlas. The cube variant declares the block through the
@@ -994,7 +1040,7 @@ class EngineLightingUniforms {
       shader.cachedUniformSlot('prefiltered_radiance_b'),
       source.prefilteredRadiance,
       sampler: source.usesCubeRadianceLayout
-          ? _cubeSampler
+          ? _clampTrilinearSampler
           : _radianceSampler(source.usesMipRadianceLayout),
     );
   }

@@ -1643,10 +1643,8 @@ base class Scene implements SceneGraph {
       debugLastPlanarCapturePasses = const [];
       return const [];
     }
-    final orthographic = ProjectionParams.of(
-      camera.projection,
-      pixelSize,
-    ).orthographic;
+    final projection = ProjectionParams.of(camera.projection, pixelSize);
+    final orthographic = projection.orthographic;
     final groups = <Object, List<PlanarReflectorComponent>>{};
     Frustum? frustum;
     for (final reflector in reflectors) {
@@ -1735,11 +1733,28 @@ base class Scene implements SceneGraph {
         maxMipLevel: (mipCount - 1).toDouble(),
         maxRoughness: lead.maxRoughness.clamp(0.0, 1.0),
       );
+      var needsDepth = false;
       for (final member in members) {
-        member.internalDistributeFrame(frame);
+        needsDepth |= member.internalDistributeFrame(frame);
       }
+      final planes = [
+        Plane.normalconstant(plane.normal, plane.constant - lead.clipBias),
+      ];
       passes.add(
         PlanarReflectionCapturePass(
+          frame: frame,
+          depthPrepass: needsDepth
+              ? DepthPrepass(
+                  camera: captureCamera,
+                  renderScene: renderScene,
+                  dimensions: captureSize,
+                  cameraForward: captureCamera.forward,
+                  farDepth: projection.far,
+                  layerMask: lead.layerMask,
+                  excludeNodes: lead.excludeNodes,
+                  cullingPlanes: planes,
+                )
+              : null,
           scenePass: ScenePass(
             camera: captureCamera,
             renderScene: renderScene,
@@ -1767,16 +1782,10 @@ base class Scene implements SceneGraph {
             time: time,
             // Rejects whole objects behind the mirror on the CPU; the
             // oblique projection clips whatever straddles the plane.
-            cullingPlanes: [
-              Plane.normalconstant(
-                plane.normal,
-                plane.constant - lead.clipBias,
-              ),
-            ],
+            cullingPlanes: planes,
             suppressPlanarReflections: true,
             holdShadowVariant: sunShadow == DirectionalShadowState.paused,
           ),
-          output: texture,
           pool: resources.pool,
           groupKey: key,
           layerMask: lead.layerMask,

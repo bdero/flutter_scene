@@ -62,6 +62,30 @@ void main() {
     });
   });
 
+  test(
+    'ShaderMaterial opts into planar color and depth separately from scene inputs',
+    () {
+      final defaults = ShaderMaterial();
+      expect(defaults.planarReflection, isNull);
+      expect(defaults.usesPlanarReflection, isFalse);
+      expect(defaults.usesPlanarReflectionDepth, isFalse);
+
+      final color = ShaderMaterial(
+        planarReflection: PlanarReflectionInput.color,
+      );
+      expect(color.usesPlanarReflection, isTrue);
+      expect(color.usesPlanarReflectionDepth, isFalse);
+      expect(color.sceneInputs, isEmpty);
+
+      final both = ShaderMaterial(
+        planarReflection: PlanarReflectionInput.colorAndDepth,
+      );
+      expect(both.usesPlanarReflection, isTrue);
+      expect(both.usesPlanarReflectionDepth, isTrue);
+      expect(both.sceneInputs, isEmpty);
+    },
+  );
+
   if (!gpuAvailable()) {
     test(
       'planar reflector suite (skipped: no GPU device)',
@@ -295,6 +319,7 @@ void main() {
     expect(childMaterial.planarReflectionFrame, same(frame));
     expect(frame!.texture.width, 32);
     expect(frame.texture.height, 32);
+    expect(frame.linearDepth, isNull);
     expect(
       frame.texture,
       same(scene.debugLastPlanarCapturePasses.single.output),
@@ -306,6 +331,52 @@ void main() {
     expect(material.planarReflectionFrame, isNull);
     expect(childMaterial.planarReflectionFrame, isNull);
   });
+
+  test(
+    'a shared capture follows depth demand from active group members',
+    () async {
+      await Scene.initializeStaticResources();
+      final scene = Scene();
+      addTearDown(scene.dispose);
+      final color = _MirrorProbeMaterial();
+      final depth = _MirrorProbeMaterial(usesPlanarReflectionDepth: true);
+      scene.add(
+        mirrorNode(
+          material: color,
+          reflectionGroupId: 7,
+          position: Vector3(-2, 0, 0),
+        ),
+      );
+      final node = mirrorNode(reflectionGroupId: 7, position: Vector3(2, 0, 0));
+      final instances = InstancedMesh(
+        geometry: PlaneGeometry(width: 1, depth: 1),
+        material: depth,
+      )..addInstance(Matrix4.identity());
+      node.add(Node()..addComponent(InstancedMeshComponent(instances)));
+      scene.add(node);
+
+      renderFrame(scene);
+      final frame = depth.planarReflectionFrame!;
+      expect(color.planarReflectionFrame, same(frame));
+      expect(
+        frame.texture,
+        same(scene.debugLastPlanarCapturePasses.single.output),
+      );
+      final linearDepth = frame.linearDepth!;
+      expect(linearDepth, isNot(same(frame.texture)));
+      expect(linearDepth.width, frame.texture.width);
+      expect(linearDepth.height, frame.texture.height);
+
+      node.getComponent<PlanarReflectorComponent>()!.enabled = false;
+      renderFrame(scene);
+      expect(depth.planarReflectionFrame, isNull);
+      expect(color.planarReflectionFrame!.linearDepth, isNull);
+      expect(
+        color.planarReflectionFrame!.texture,
+        same(scene.debugLastPlanarCapturePasses.single.output),
+      );
+    },
+  );
 
   test('probe captures never build planar passes', () async {
     await Scene.initializeStaticResources();
@@ -349,9 +420,13 @@ void main() {
   });
 }
 
-// An unlit material that opts into planar reflection routing, standing in
-// for a `.fmat` mirror material at the frame-distribution seam.
+// Probe frame routing without requiring a custom mirror shader.
 class _MirrorProbeMaterial extends UnlitMaterial {
+  _MirrorProbeMaterial({this.usesPlanarReflectionDepth = false});
+
   @override
   bool get usesPlanarReflection => true;
+
+  @override
+  final bool usesPlanarReflectionDepth;
 }

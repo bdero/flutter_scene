@@ -48,16 +48,6 @@ const String kSceneColorBlackboardKey = 'scene_color';
 const int _maxTransmissionFilterBands = 8;
 bool _reportedSceneColorPassCap = false;
 
-/// Returns true when [node] or any ancestor lies in [excluded].
-bool _isNodeExcluded(Object? node, Set<Node> excluded) {
-  Node? cursor = node is Node ? node : null;
-  while (cursor != null) {
-    if (excluded.contains(cursor)) return true;
-    cursor = cursor.parent;
-  }
-  return false;
-}
-
 /// Number of half-resolution rough-transmission bands for a viewport.
 int transmissionFilterBandCount(int width, int height) {
   var size = math.min(width, height);
@@ -585,7 +575,7 @@ class ScenePass extends RenderGraphPass {
     );
     final excluded = _excludeNodes;
     void submitItem(RenderItem item) {
-      if (excluded != null && _isNodeExcluded(item.sourceNode, excluded)) {
+      if (excluded != null && isNodeExcluded(item.sourceNode, excluded)) {
         return;
       }
       encoder.submit(item);

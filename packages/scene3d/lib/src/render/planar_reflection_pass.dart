@@ -5,6 +5,8 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/custom_render_pass.dart'
     show MipmapFilter, generateTextureMipmaps;
+import 'package:scene3d/src/render/depth_prepass.dart';
+import 'package:scene3d/src/render/planar_reflection.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_color_blit_pass.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
@@ -35,13 +37,12 @@ int planarReflectionMipCount(int width, int height, int requestedLevels) {
 /// so captures never nest) followed by a blit of its linear HDR color into
 /// the group's capture texture. No screen-space post-processing runs inside
 /// a capture.
-// TODO(planar-capture-inputs): captures produce no scene-color snapshot or
-// depth prepass, so materials sampling those engine inputs read their inert
-// fallbacks inside a mirror (refraction shows black, depth fades vanish).
+// TODO(planar-capture-inputs): Support scene inputs inside reflected materials.
 class PlanarReflectionCapturePass extends RenderGraphPass {
   PlanarReflectionCapturePass({
     required ScenePass scenePass,
-    required gpu.Texture output,
+    required PlanarReflectionFrame frame,
+    DepthPrepass? depthPrepass,
     required TransientTexturePool pool,
     required Object groupKey,
     required int layerMask,
@@ -49,7 +50,8 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
     int mipCount = 1,
     MipmapFilter mipmapFilter = MipmapFilter.tent13,
   }) : _scenePass = scenePass,
-       _output = output,
+       _frame = frame,
+       _depthPrepass = depthPrepass,
        _pool = pool,
        _groupKey = groupKey,
        _layerMask = layerMask,
@@ -58,7 +60,8 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
        _mipmapFilter = mipmapFilter;
 
   final ScenePass _scenePass;
-  final gpu.Texture _output;
+  final PlanarReflectionFrame _frame;
+  final DepthPrepass? _depthPrepass;
   final TransientTexturePool _pool;
   final Object _groupKey;
   final int _layerMask;
@@ -90,7 +93,7 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
   /// The texture the capture renders into (the texture mirror materials
   /// sample this frame).
   @visibleForTesting
-  gpu.Texture get output => _output;
+  gpu.Texture get output => _frame.texture;
 
   /// The capture's inner scene pass.
   @visibleForTesting
@@ -126,12 +129,19 @@ class PlanarReflectionCapturePass extends RenderGraphPass {
       texturePool: _pool,
       blackboard: blackboard,
     );
+    final depth = _depthPrepass;
+    if (depth != null) {
+      depth.execute(inner);
+      _frame.linearDepth = blackboard.require<gpu.Texture>(
+        kLinearDepthBlackboardKey,
+      );
+    }
     _scenePass.execute(inner);
-    SceneColorBlitPass(output: _output).execute(inner);
+    SceneColorBlitPass(output: _frame.texture).execute(inner);
     inner.flushCommandBuffer();
     if (_mipCount > 1) {
       generateTextureMipmaps(
-        _output,
+        _frame.texture,
         _pool,
         inner.transientsBuffer,
         filter: _mipmapFilter,
