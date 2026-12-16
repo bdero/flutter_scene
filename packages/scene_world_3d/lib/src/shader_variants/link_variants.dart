@@ -74,7 +74,7 @@ Future<void> linkShaderVariants({
     await _linkShaderVariants(input, output, _appRoot(input));
     return;
   }
-  final appRoot = impliedShaderVariantsApp(input);
+  final appRoot = impliedShaderVariantsApp(input, output: output);
   if (appRoot == null) return;
   try {
     await _linkShaderVariants(input, output, appRoot);
@@ -99,7 +99,10 @@ Future<void> linkShaderVariants({
 /// this build writes under. Null when that is a workspace root, which holds
 /// several apps, or lists no [generatedAssetsEntry] among its assets, without
 /// which nothing built here would reach the app.
-Uri? impliedShaderVariantsApp(LinkInput input) {
+///
+/// The pubspec is recorded in [output] whatever the answer, so adding the
+/// entry later runs the hook again.
+Uri? impliedShaderVariantsApp(LinkInput input, {LinkOutputBuilder? output}) {
   final named = input.userDefines.path(shaderVariantsAppDefine);
   final Uri root;
   if (named != null) {
@@ -114,6 +117,7 @@ Uri? impliedShaderVariantsApp(LinkInput input) {
   }
   final pubspec = File.fromUri(root.resolve('pubspec.yaml'));
   if (!pubspec.existsSync()) return null;
+  output?.dependencies.add(pubspec.uri);
   final Object? yaml;
   try {
     yaml = loadYaml(pubspec.readAsStringSync());
