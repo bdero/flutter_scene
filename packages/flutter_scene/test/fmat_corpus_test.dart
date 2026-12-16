@@ -124,7 +124,11 @@ Map<String, String> _corpus(Uri repo) {
   for (final root in roots) {
     final dir = Directory.fromUri(repo.resolve('$root/'));
     if (!dir.existsSync()) continue;
-    for (final file in dir.listSync(recursive: true).whereType<File>()) {
+    // An app's plugin symlinks lead back to this package and its corpus.
+    for (final file
+        in dir
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()) {
       final path = file.path.substring(repo.toFilePath().length);
       if (!path.endsWith('.fmat') ||
           path.contains('/build/') ||

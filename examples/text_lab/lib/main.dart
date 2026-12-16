@@ -22,7 +22,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
-import 'package:flutter_scene_3d/src/canvas/scene_canvas.dart';
+import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 import 'package:scene_world_3d/src/text/area_coverage.dart';
 import 'package:scene_world_3d/src/text/color_coverage.dart';
 import 'package:scene_world_3d/src/text/color_glyphs.dart';

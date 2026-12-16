@@ -42,7 +42,7 @@ import 'package:flutter_scene/scene.dart'
         SceneCanvasRendering,
         UnlitMaterial;
 // ignore: implementation_imports
-import 'package:flutter_scene_3d/src/flutter/image_helpers.dart'
+import 'package:flutter_scene/src/flutter/image_helpers.dart'
     show gpuTextureFromImage;
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
@@ -57,7 +57,7 @@ import 'package:flutter_scene/canvas.dart'
 // ignore: implementation_imports
 import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
-import 'package:flutter_scene_3d/src/canvas/scene_canvas.dart';
+import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene_svg/flutter_scene_svg.dart';

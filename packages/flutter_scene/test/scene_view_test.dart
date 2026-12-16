@@ -15,7 +15,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:scene_world_3d/src/scene.dart'
     show notifySceneRepaintForTesting;
 // ignore: implementation_imports
-import 'package:flutter_scene_3d/src/widgets/scene_view_pacing.dart'
+import 'package:flutter_scene/src/widgets/scene_view_pacing.dart'
     show computePacedTickerSleep;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

@@ -2,7 +2,7 @@
 // reflected camera's view matrix, and the oblique near-plane projection
 // (including the clip-bias sign). All headless; no GPU is involved.
 
-import 'package:flutter_scene_core/src/flutter/geometry_conversions.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 

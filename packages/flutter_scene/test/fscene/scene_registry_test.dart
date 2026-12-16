@@ -1,4 +1,4 @@
-import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'dart:async';
 import 'dart:convert';
 

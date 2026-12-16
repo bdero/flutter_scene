@@ -8,4 +8,93 @@
 /// with a [FsceneComponentRegistry].
 library;
 
-export 'package:flutter_scene_3d/fscene.dart';
+export 'package:scene_world_3d/fscene.dart';
+export 'package:scene/scene.dart'
+    show writeFsceneb, readFsceneb, kFscenebVersion, FscenebFormatException;
+export 'package:scene/scene.dart'
+    show
+        applyPrefabOverride,
+        composeScene,
+        composeSceneAsync,
+        PrefabResolver,
+        AsyncPrefabLoader;
+export 'package:scene/scene.dart'
+    show DocumentId, LocalId, IdAllocator, encodeBase32, decodeBase32;
+export 'package:scene/scene.dart'
+    show
+        writeFscene,
+        readFscene,
+        currentFsceneVersion,
+        supportedFeatures,
+        FsceneFormatException,
+        FsceneVersionException,
+        FsceneUnsupportedFeatureException;
+export 'package:scene/scene.dart'
+    show
+        AssetRef,
+        BoolValue,
+        ColorValue,
+        DoubleValue,
+        IntValue,
+        ListValue,
+        MapValue,
+        Matrix4Value,
+        NodeRefValue,
+        PropertyValue,
+        UnknownValue,
+        QuaternionValue,
+        ResourceRefValue,
+        StringValue,
+        Vec2Value,
+        Vec3Value,
+        Vec4Value;
+export 'src/fscene/realize/ui_codecs.dart'
+    show WidgetSlotBuilder, registerWidgetSlot, widgetSlotBuilder;
+export 'package:scene/scene.dart' show diffScene, SceneDiff, NodeChange;
+export 'package:scene/scene.dart' show SceneDocument;
+export 'package:scene/scene.dart'
+    show
+        Attachment,
+        AnimationChannelSpec,
+        AnimationInterpolation,
+        AnimationProperty,
+        AnimationSpec,
+        AssetEnvironment,
+        BoundsSpec,
+        ComponentSpec,
+        ConstantEnvironment,
+        CuboidGeometrySpec,
+        EmptyEnvironment,
+        EnvironmentResource,
+        EnvironmentSkySpec,
+        EnvironmentSpec,
+        FmatSkySpec,
+        GeometryResource,
+        GradientSkySpec,
+        IcosphereGeometrySpec,
+        LoadPolicy,
+        MaterialResource,
+        MatrixTransform,
+        NodeSpec,
+        PayloadEncoding,
+        PayloadSpec,
+        PhysicalSkySpec,
+        PlaneGeometrySpec,
+        PrefabInstanceSpec,
+        ProceduralGeometry,
+        PropertyOverride,
+        RenderTextureResource,
+        RenderViewSpec,
+        ResourceSpec,
+        SkinSpec,
+        SkyEnvironmentSpec,
+        SkySourceSpec,
+        SkyboxSpec,
+        SphereGeometrySpec,
+        StageMetadata,
+        StudioEnvironment,
+        SunLightSpec,
+        TextureResource,
+        TorusGeometrySpec,
+        TransformSpec,
+        TrsTransform;

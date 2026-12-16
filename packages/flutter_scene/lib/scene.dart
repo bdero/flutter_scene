@@ -23,4 +23,52 @@
 /// project (see the package README).
 library;
 
-export 'package:flutter_scene_3d/scene.dart';
+export 'package:scene_world_3d/scene.dart';
+export 'package:flutter_scene/src/core/scene.dart';
+export 'src/flutter/canvas_presenter.dart'
+    show CanvasViewPresenter, SceneCanvasRendering;
+export 'src/flutter/flutter_host.dart' show FlutterScene;
+export 'src/flutter/image_helpers.dart'
+    show gpuTextureFromImage, imageFromAsset, imageFromBytes;
+export 'src/camera_controllers/camera_controller.dart' show CameraController;
+export 'src/camera_controllers/fly_camera_controller.dart'
+    show FlyCameraController;
+export 'src/camera_controllers/follow_camera_controller.dart'
+    show FollowCameraController;
+export 'src/camera_controllers/orbit_camera_controller.dart'
+    show OrbitCameraController;
+export 'src/components/semantics_component.dart' show SemanticsComponent;
+export 'src/components/widget_component.dart' show WidgetComponent, WidgetInput;
+export 'src/texture/external_texture.dart'
+    show ExternalTexture, ExternalTextureSampling, ExternalTextureUpdate;
+export 'src/scene_pointer.dart' show ScenePointer;
+export 'src/widget_texture.dart'
+    show WidgetTexture, WidgetTextureController, WidgetUpdatePolicy;
+export 'src/widgets/declarative.dart'
+    show
+        AssetModelSource,
+        MemoryModelSource,
+        SceneAnimationSpec,
+        SceneMesh,
+        SceneModel,
+        SceneModelSource,
+        SceneNode,
+        SceneNodeController,
+        SceneNodeHost,
+        SceneSubtree;
+export 'src/widgets/camera_controls.dart' show CameraControls;
+export 'src/widgets/render_texture_view.dart' show RenderTextureView;
+export 'src/widgets/scene_view.dart'
+    show
+        ReducedMotionPolicy,
+        SceneCameraBuilder,
+        SceneErrorBuilder,
+        SceneLoadingBuilder,
+        ScenePresentation,
+        SceneRenderMode,
+        SceneScope,
+        SceneTickCallback,
+        SceneView,
+        SceneViewController,
+        SceneViewsBuilder;
+export 'src/widgets/widget_host.dart' show WidgetHost;

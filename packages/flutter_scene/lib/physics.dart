@@ -13,4 +13,29 @@
 /// typed backend companions.
 library;
 
-export 'package:flutter_scene_3d/physics.dart';
+export 'package:scene_world_3d/physics.dart';
+export 'package:scene/physics.dart'
+    show
+        BasicSimulation,
+        BodyType,
+        BoxShape,
+        CapsuleShape,
+        CharacterMovement,
+        CombineRule,
+        CompoundChild,
+        CompoundShape,
+        ConvexHullShape,
+        CylinderShape,
+        HeightFieldShape,
+        JointAxis,
+        JointAxisConfig,
+        JointAxisMotion,
+        JointMotor,
+        JointMotorModel,
+        PhysicsMaterial,
+        PhysicsSimulation,
+        PoseTarget,
+        Shape,
+        SimplePoseTarget,
+        SphereShape,
+        TriMeshShape;

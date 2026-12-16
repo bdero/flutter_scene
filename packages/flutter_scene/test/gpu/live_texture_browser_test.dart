@@ -15,7 +15,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:flutter_scene_core/src/flutter/web_interop_web.dart'
+import 'package:flutter_scene/src/flutter/web_interop_web.dart'
     show installFlutterWebInterop;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_fetch_web.dart'

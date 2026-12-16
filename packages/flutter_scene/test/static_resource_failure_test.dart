@@ -5,7 +5,7 @@
 /// what actually went wrong.
 library;
 
-import 'package:flutter_scene_core/src/flutter/asset_bundle_source.dart';
+import 'package:flutter_scene/src/flutter/asset_bundle_source.dart';
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';

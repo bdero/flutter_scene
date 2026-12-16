@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter_scene_3d/src/flutter/flutter_host.dart';
+import 'package:flutter_scene/src/flutter/flutter_host.dart';
 
 import 'support/engine_root_stub.dart'
     if (dart.library.io) 'support/engine_root_io.dart';
