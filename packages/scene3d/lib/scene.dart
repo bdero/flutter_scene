@@ -7,11 +7,13 @@ export 'src/geometry/billboard_geometry.dart'
     show BillboardFacing, BillboardGeometry;
 export 'src/geometry/geometry.dart'
     show
+        CustomGeometry,
         Geometry,
         GeometryBufferArena,
         SkinnedGeometry,
         UnskinnedGeometry,
-        VertexSpace;
+        VertexSpace,
+        VertexUniforms;
 export 'src/geometry/line_segments_geometry.dart' show LineSegmentsGeometry;
 export 'src/geometry/vertex_layout.dart'
     show
