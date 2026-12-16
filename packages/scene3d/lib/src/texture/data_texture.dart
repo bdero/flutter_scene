@@ -137,6 +137,10 @@ class Texture2DArray implements TextureSource {
   /// Allocates [mipLevelCount] levels per layer, including the base level.
   /// Use `Texture.fullMipCount(width, height)` for the longest chain.
   /// Upload each level with [writeLayer] before sampling it.
+  ///
+  /// [sampling] defaults to clamped trilinear filtering with more than one
+  /// level, and to [DataTextureFormat.defaultSampling] otherwise or for 32-bit
+  /// floats.
   /// {@category Assets and loading}
   factory Texture2DArray.empty({
     required int width,
@@ -172,7 +176,13 @@ class Texture2DArray implements TextureSource {
     return Texture2DArray._(
       texture,
       format,
-      (sampling ?? format.defaultSampling).toSamplerOptions(),
+      (sampling ??
+              (mipLevelCount > 1 && !format._is32BitFloat
+                  ? const TextureSampling(
+                      addressMode: gpu.SamplerAddressMode.clampToEdge,
+                    )
+                  : format.defaultSampling))
+          .toSamplerOptions(),
     );
   }
 

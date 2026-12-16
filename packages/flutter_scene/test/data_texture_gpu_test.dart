@@ -232,6 +232,11 @@ void main() async {
       const mipBytes = 4 * 3 * 4;
       expect(layers.mipLevelCount, 2);
       expect(layers.layerByteSize, baseBytes + mipBytes);
+      expect(layers.sampledSampler.mipFilter, gpu.MipFilter.linear);
+      expect(
+        layers.sampledSampler.widthAddressMode,
+        gpu.SamplerAddressMode.clampToEdge,
+      );
       expect(layers.byteSize, 2 * (baseBytes + mipBytes));
       for (var i = 0; i < 2; i++) {
         layers.writeLayer(i, Uint8List(baseBytes));
