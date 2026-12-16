@@ -326,6 +326,11 @@ class ShadowEncoder {
       geometry,
       depth: depthVertex != null,
     );
+    // A masked caster's fragment reads the standard varyings, which this vertex
+    // stage does not write.
+    if (masked && materialVertex == null && !geometry.emitsStandardVaryings) {
+      return;
+    }
     final activeVertex =
         materialVertex ?? depthVertex?.shader ?? geometry.vertexShader;
     // A masked caster runs the material's color vertex variant, which declares
@@ -412,8 +417,8 @@ class ShadowEncoder {
         instances.length,
         instanceLimit,
       );
-      if (geometry.instancedVertexLayout == null) {
-        // Skinned geometry has no instance-attribute path; loop.
+      if (depthVertex == null && !geometry.drawsInstancesTogether) {
+        // Skinned and custom geometry have no instance-attribute path; loop.
         final count = visible?.length ?? instances.length;
         for (var slot = 0; slot < count; slot++) {
           final instanceIndex = visible?[slot] ?? slot;

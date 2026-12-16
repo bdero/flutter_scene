@@ -1460,6 +1460,13 @@ abstract class Geometry {
   bool get bindsModelTransformInstance =>
       _bindsModelTransformInstance ?? (instancedVertexLayout != null);
 
+  /// Whether the full vertex stage reads each instance's transform from the
+  /// instance-rate slot, so a set of instances is one draw. Otherwise [bind]
+  /// supplies the transform and each instance binds and draws on its own.
+  @internal
+  bool get drawsInstancesTogether =>
+      instancedVertexLayout != null && bindsModelTransformInstance;
+
   /// Whether this geometry should be drawn without back-face culling.
   ///
   /// Material-driven passes (the color pass) read the cull mode from the
@@ -1656,7 +1663,8 @@ final class VertexUniforms {
   late double _depthBias;
   late int _firstIndex;
 
-  /// The node's local-to-world transform.
+  /// The local-to-world transform of the node, or of one instance when an
+  /// `InstancedMesh` draws this geometry.
   /// {@category Geometry}
   vm.Matrix4 get modelTransform => _modelTransform;
 
@@ -1703,6 +1711,10 @@ final class VertexUniforms {
 /// Supply the streams with [uploadVertexStreams] and bounds with
 /// [setLocalBounds]. The shader receives no automatic model attributes or
 /// frame block. Use [onBind] for transforms and other per-draw values.
+///
+/// It casts shadows, but effects that read the depth prepass (ambient
+/// occlusion, screen-space reflections) do not see it, and
+/// [Material.depthLayer] does not offset it.
 /// {@category Geometry}
 class CustomGeometry extends Geometry {
   /// Creates geometry whose vertex shader reads [layout] directly.

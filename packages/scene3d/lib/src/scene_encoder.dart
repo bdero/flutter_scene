@@ -2086,7 +2086,9 @@ base class SceneEncoder {
       instances.length,
       instanceLimit,
     );
-    if (geometry.instancedVertexLayout == null) {
+    if (!geometry.drawsInstancesTogether) {
+      // TODO(instance-draw-order): sort these back to front when asked, as the
+      // packed path does.
       final count = instanceIndices?.length ?? instances.length;
       for (var slot = 0; slot < count; slot++) {
         final instanceIndex = instanceIndices?[slot] ?? slot;

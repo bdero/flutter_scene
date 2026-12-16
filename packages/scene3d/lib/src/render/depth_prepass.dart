@@ -1027,6 +1027,15 @@ class _DepthPrepassEncoder {
       geometry,
       depth: depthVertex != null,
     );
+    // The prepass fragments read the standard varyings, which this vertex
+    // stage does not write.
+    // TODO(custom-depth-prepass): derive the depth from gl_FragCoord for these,
+    // so ambient occlusion and reflections see them.
+    if (depthVertex == null &&
+        materialVertex == null &&
+        !geometry.emitsStandardVaryings) {
+      return;
+    }
     final activeVertex =
         materialVertex ?? depthVertex?.shader ?? geometry.vertexShader;
     // Without a position-only path this pass runs the material's color vertex
@@ -1244,8 +1253,8 @@ class _DepthPrepassEncoder {
         instances.length,
         instanceLimit,
       );
-      if (geometry.instancedVertexLayout == null) {
-        // Skinned geometry has no instance-attribute path; loop.
+      if (depthVertex == null && !geometry.drawsInstancesTogether) {
+        // Skinned and custom geometry have no instance-attribute path; loop.
         final count = visible?.length ?? instances.length;
         for (var slot = 0; slot < count; slot++) {
           final instanceIndex = visible?[slot] ?? slot;

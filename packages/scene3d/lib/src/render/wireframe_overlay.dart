@@ -212,7 +212,7 @@ class _WireframeEncoder {
 
     final instances = item.instanceTransforms;
     if (instances != null) {
-      if (geometry.instancedVertexLayout == null) {
+      if (depthVertex == null && !geometry.drawsInstancesTogether) {
         for (final instanceTransform in instances) {
           bindDraw(item.worldTransform * instanceTransform);
           drawIndexedCompat(_pass, edges.count);
