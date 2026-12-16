@@ -47,6 +47,7 @@ class PlanarReflectorComponent extends Component {
   /// Creates a planar reflector for the mirror surface at the owning node.
   PlanarReflectorComponent({
     this.resolutionScale = 0.5,
+    this.overscan = 1.0,
     this.layerMask = kRenderLayerAll,
     this.reflectionGroupId = -1,
     this.clipBias = 1e-3,
@@ -58,6 +59,7 @@ class PlanarReflectorComponent extends Component {
     this.enableMsaa = false,
     this.mipmapFilter = MipmapFilter.tent13,
   }) : localNormal = localNormal ?? Vector3(0, 1, 0),
+       assert(overscan >= 1.0 && overscan.isFinite),
        assert(
          resolutionScale > 0.0 && resolutionScale.isFinite,
          'resolutionScale must be a positive, finite number.',
@@ -69,6 +71,13 @@ class PlanarReflectorComponent extends Component {
   /// knob. Setting [enabled] false pauses capturing entirely and the
   /// surface falls back to its base look.
   double resolutionScale;
+
+  /// Capture width and height as multiples of the source view's span.
+  /// Values above 1 include a border for distorted reflections at the same
+  /// texture resolution. Defaults to 1 (no border).
+  ///
+  /// {@category Rendering}
+  final double overscan;
 
   /// A bitmask selecting which node layers render into the capture, the
   /// same selection a `RenderView.layerMask` makes. Defaults to every

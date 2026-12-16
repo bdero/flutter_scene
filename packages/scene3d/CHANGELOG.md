@@ -4,6 +4,7 @@
 * Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
 * `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
+* `PlanarReflectorComponent.overscan` captures a wider view for distorted reflections near screen edges.
 * `ShaderMaterial.writeTranslucentDepth` lets refractive surfaces occlude themselves and later translucent draws.
 * Instanced meshes now receive planar reflections from their parent reflector.
 * `ShaderMaterial.planarReflection` samples mirrored color and optional linear depth from a `PlanarReflectorComponent`.

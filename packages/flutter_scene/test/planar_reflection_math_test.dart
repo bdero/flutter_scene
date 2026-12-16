@@ -199,6 +199,30 @@ void main() {
       return reflected.getViewTransform(size.toSize2D());
     }
 
+    test('overscan widens both axes and preserves the mirror plane', () {
+      final standard = PlanarReflectionCamera(source: source, plane: floor);
+      final wide = PlanarReflectionCamera(
+        source: source,
+        plane: floor,
+        overscan: 1.25,
+      );
+      final aspect = size.width / size.height;
+      final vp = wide.getViewTransform(size.toSize2D());
+      expectMatrix(
+        vp,
+        wide.projection.getProjectionMatrix(aspect) * wide.getViewMatrix(),
+      );
+      final original = standard.getViewTransform(size.toSize2D());
+      for (final point in [Vector4(1, 0, 2, 1), Vector4(-3, 0, -2, 1)]) {
+        final a = original.transform(point.clone());
+        final b = vp.transform(point.clone());
+        expect(b.x, closeTo(a.x * .8, 1e-6));
+        expect(b.y, closeTo(a.y * .8, 1e-6));
+        expect(b.w, closeTo(a.w, 1e-6));
+        expect(b.z, closeTo(0, 1e-6));
+      }
+    });
+
     test('keeps the x, y, and w rows of the base projection', () {
       final reflected = PlanarReflectionCamera(source: source, plane: floor);
       final base = PerspectiveProjection(

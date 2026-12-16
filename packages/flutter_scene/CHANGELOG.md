@@ -6,6 +6,7 @@
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
 * `graphicsContextLost` reports when the browser has dropped the graphics context, so an app can offer to reload the page.
 * Fix a lost WebGL2 context throwing on every frame. Scenes draw nothing instead.
+* `PlanarReflectorComponent.overscan` captures a wider view for distorted reflections near screen edges.
 * `ShaderMaterial.writeTranslucentDepth` lets refractive surfaces occlude themselves and later translucent draws.
 * Instanced meshes now receive planar reflections from their parent reflector.
 * `ShaderMaterial.planarReflection` samples mirrored color and optional linear depth from a `PlanarReflectorComponent`.

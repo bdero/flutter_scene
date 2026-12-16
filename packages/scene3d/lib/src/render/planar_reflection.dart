@@ -147,6 +147,7 @@ class ObliqueNearClipProjection extends CameraProjection {
     required this.base,
     required Plane worldPlane,
     required Matrix4 viewMatrix,
+    this.overscan = 1.0,
     double clipBias = 0.0,
   }) : _viewSpacePlane = planeToViewSpace(
          Plane.normalconstant(
@@ -160,22 +161,28 @@ class ObliqueNearClipProjection extends CameraProjection {
   final CameraProjection base;
 
   final Vector4 _viewSpacePlane;
+  final double overscan;
+
+  Matrix4 _clip(Matrix4 projection) {
+    if (overscan != 1.0) {
+      // Widen clip X and Y before fitting the oblique far corner.
+      final scale = 1.0 / overscan;
+      projection = Matrix4.diagonal3Values(scale, scale, 1)
+        ..multiply(projection);
+    }
+    return obliqueNearClipProjection(projection, _viewSpacePlane);
+  }
 
   @override
   Matrix4 getProjectionMatrix(double aspectRatio, {Vector2? jitter}) =>
-      obliqueNearClipProjection(
-        base.getProjectionMatrix(aspectRatio, jitter: jitter),
-        _viewSpacePlane,
-      );
+      _clip(base.getProjectionMatrix(aspectRatio, jitter: jitter));
 
   @override
   Matrix4 getProjectionMatrixForViewport(
     Size2D viewportSize, {
     Vector2? jitter,
-  }) => obliqueNearClipProjection(
-    base.getProjectionMatrixForViewport(viewportSize, jitter: jitter),
-    _viewSpacePlane,
-  );
+  }) =>
+      _clip(base.getProjectionMatrixForViewport(viewportSize, jitter: jitter));
 }
 
 /// The camera a planar reflection capture renders with: [source] reflected
@@ -193,11 +200,14 @@ class ObliqueNearClipProjection extends CameraProjection {
 /// The plane's normal points to the side that stays.
 /// {@category Rendering}
 class PlanarReflectionCamera extends Camera {
+  /// [overscan] widens both capture axes by the same factor around the centre.
   PlanarReflectionCamera({
     required Camera source,
     required Plane plane,
     double clipBias = 0.0,
-  }) : _inner = PerspectiveCamera(
+    double overscan = 1.0,
+  }) : assert(overscan >= 1.0 && overscan.isFinite),
+       _inner = PerspectiveCamera(
          position: reflectPointAcrossPlane(source.position, plane),
          target:
              reflectPointAcrossPlane(source.position, plane) +
@@ -209,6 +219,7 @@ class PlanarReflectionCamera extends Camera {
       worldPlane: plane,
       viewMatrix: _inner.getViewMatrix(),
       clipBias: clipBias,
+      overscan: overscan,
     );
   }
 
