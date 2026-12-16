@@ -20,11 +20,73 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_scene/scene.dart' as scene;
 import 'package:scene3d/src/importer/gltf.dart';
 import 'package:scene3d/src/importer/in_memory_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('decodeMeshoptBuffer', () {
+    test('decodes packed streams from unaligned byte spans', () {
+      for (final (mode, stream, count, stride, decoded) in [
+        (
+          scene.MeshoptMode.attributes,
+          _attributesV1,
+          20,
+          16,
+          _attributesV1Decoded,
+        ),
+        (scene.MeshoptMode.triangles, _triangles16, 15, 2, _triangles16Decoded),
+        (scene.MeshoptMode.indices, _sequence32, 9, 4, _sequence32Decoded),
+      ]) {
+        final bytes = _hex('ff${stream}ff');
+        final span = Uint8List.sublistView(bytes, 1, bytes.length - 1);
+        final result = scene.decodeMeshoptBuffer(
+          span,
+          mode: mode,
+          count: count,
+          stride: stride,
+        );
+        expect(result, _hex(decoded));
+        expect(bytes, _hex('ff${stream}ff'));
+      }
+    });
+
+    test('rejects invalid dimensions before allocating the output', () {
+      for (final (mode, stream, count, stride) in [
+        (scene.MeshoptMode.attributes, _attributesV1, -1, 16),
+        (scene.MeshoptMode.attributes, _attributesV1, 20, 0),
+        (scene.MeshoptMode.attributes, _attributesV1, 20, 260),
+        (scene.MeshoptMode.attributes, _attributesV1, 0x7fffffff, 16),
+        (scene.MeshoptMode.triangles, _triangles16, 0x7ffffffe, 2),
+        (scene.MeshoptMode.indices, _sequence32, 0x7fffffff, 4),
+      ]) {
+        expect(
+          () => scene.decodeMeshoptBuffer(
+            _hex(stream),
+            mode: mode,
+            count: count,
+            stride: stride,
+          ),
+          throwsFormatException,
+        );
+      }
+    });
+
+    test('rejects a truncated vertex stream', () {
+      final source = _hex(_attributesV1);
+      expect(
+        () => scene.decodeMeshoptBuffer(
+          Uint8List.sublistView(source, 0, source.length - 1),
+          mode: .attributes,
+          count: 20,
+          stride: 16,
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+
   group('attribute streams', () {
     test('decode a version 0 stream', () {
       expect(

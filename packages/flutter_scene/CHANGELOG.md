@@ -1,5 +1,6 @@
 ## 0.25.0
 
+* `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
 * A static view reuses its froxel light lists when only light colors, intensities, or shadow parameters change.
 * Froxel-lit views skip per-object light assignment until a view or bake pass needs it.
