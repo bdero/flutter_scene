@@ -6,6 +6,7 @@
 export 'api/_gpu.dart';
 
 // Platform-independent helpers.
+export 'shared/context_loss.dart';
 export 'shared/encoded_image_types.dart';
 export 'shared/glsl_transpile.dart';
 export 'shared/external_target.dart';

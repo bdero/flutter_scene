@@ -3120,6 +3120,7 @@ base class Scene implements SceneGraph {
       );
       return;
     }
+    if (gpu.graphicsContextLost.value) return;
 
     final drawArea = region ?? presenter!.bounds;
     if (drawArea.isEmpty || views.isEmpty) {
@@ -3839,7 +3840,7 @@ base class Scene implements SceneGraph {
       debugPrint('Flutter Scene is not ready to render. Skipping frame.');
       return FrameCompletion.skipped();
     }
-    if (views.isEmpty) {
+    if (views.isEmpty || gpu.graphicsContextLost.value) {
       return FrameCompletion.skipped();
     }
 
