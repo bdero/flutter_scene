@@ -2,9 +2,9 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/light.dart' show lightingFeatureBitSetsOf;
+import 'package:scene3d/src/light.dart' show lightingFeatureBitSetsOf;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 
 import 'support/gpu_available.dart';
 

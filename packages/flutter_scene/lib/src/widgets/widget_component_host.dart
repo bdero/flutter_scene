@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/src/flutter/listenables.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/render_scene.dart';
 import 'package:flutter_scene/src/widget_texture.dart';
 
 /// Invisible hosts for every [WidgetComponent] registered on [renderScene].

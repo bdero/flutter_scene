@@ -2,9 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/material_parameters.dart';
+import 'package:scene3d/src/material/material_parameters.dart';
 
 String _material(String materialBody, {String vertex = ''}) =>
     '''

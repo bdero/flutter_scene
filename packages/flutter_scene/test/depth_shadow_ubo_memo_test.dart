@@ -9,9 +9,9 @@ import 'dart:ui' as ui;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/geometry/geometry.dart'
+import 'package:scene3d/src/geometry/geometry.dart'
     show emplaceUnskinnedFrameInfo;
-import 'package:scene_world_3d/src/render/depth_raster.dart'
+import 'package:scene3d/src/render/depth_raster.dart'
     show
         DepthRaster,
         clearCurrentDrawDepthOffset,

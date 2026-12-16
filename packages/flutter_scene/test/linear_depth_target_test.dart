@@ -15,11 +15,11 @@ import 'package:vector_math/vector_math.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/render_pass_compat.dart';
+import 'package:scene3d/src/render/render_pass_compat.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/frame_transients.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
 
 import 'support/gpu_available.dart';
 

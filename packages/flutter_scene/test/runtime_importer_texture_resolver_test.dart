@@ -10,10 +10,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/importer/gltf.dart';
-import 'package:scene_world_3d/src/runtime_importer/runtime_importer.dart';
-import 'package:scene_world_3d/src/runtime_importer/texture_builder.dart';
-import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene3d/src/importer/gltf.dart';
+import 'package:scene3d/src/runtime_importer/runtime_importer.dart';
+import 'package:scene3d/src/runtime_importer/texture_builder.dart';
+import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Runs [body], tolerating only the failure raised when it reaches GPU work.

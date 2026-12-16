@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A bundle with no assets at all, the state a build that never ran

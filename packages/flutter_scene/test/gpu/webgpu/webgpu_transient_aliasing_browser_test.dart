@@ -14,7 +14,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/shared/sidecar_hash.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as web_gpu;
 import 'package:scene_core/src/gpu/webgpu/webgpu_backend.dart';
-import 'package:scene_world_3d/src/render/render_graph.dart';
+import 'package:scene3d/src/render/render_graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 

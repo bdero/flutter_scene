@@ -2,9 +2,9 @@
 
 import 'dart:math' as math;
 
-import 'package:scene_world_3d/src/skybox.dart';
-import 'package:scene_world_3d/src/sun_light.dart';
-import 'package:scene_world_3d/src/light.dart';
+import 'package:scene3d/src/skybox.dart';
+import 'package:scene3d/src/sun_light.dart';
+import 'package:scene3d/src/light.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

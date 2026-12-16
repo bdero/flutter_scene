@@ -4,8 +4,8 @@
 // spot shadows grants no slots.
 
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/render/spot_shadow.dart';
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/render/spot_shadow.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

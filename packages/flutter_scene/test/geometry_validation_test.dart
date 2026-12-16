@@ -4,7 +4,7 @@
 
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

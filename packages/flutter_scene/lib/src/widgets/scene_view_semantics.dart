@@ -6,11 +6,11 @@ import 'package:flutter/widgets.dart' show ObjectKey;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene3d/src/camera.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
-import 'package:scene_world_3d/src/node.dart';
-import 'package:scene_world_3d/src/scene.dart';
+import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/scene.dart';
 
 /// The nominal focus rectangle (logical pixels) for a semantics node whose
 /// subtree has no computable bounds (skinned content without a

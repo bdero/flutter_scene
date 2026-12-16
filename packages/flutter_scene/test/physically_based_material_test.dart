@@ -4,11 +4,11 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene3d/src/material/engine_lighting.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/material.dart' as material_internal;
+import 'package:scene3d/src/material/material.dart' as material_internal;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/parallax_shaders.dart';
+import 'package:scene3d/src/material/parallax_shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/curve_recovery.dart';
 import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_world_3d/src/canvas/path_contours.dart';
+import 'package:scene3d/src/canvas/path_contours.dart';
 
 /// The most segments [contoursOfPath] recovers across a path before giving
 /// up; a caller's time limit usually stops it first.

@@ -31,7 +31,7 @@ end = start
 while end < len(lines) and lines[end].startswith('    '):
     end += 1
 
-key = '    scene_world_3d:'
+key = '    scene3d:'
 if key in lines[start:end]:
     at = lines.index(key, start) + 1
 else:

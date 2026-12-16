@@ -4,9 +4,9 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/text/bitmap_glyphs.dart';
-import 'package:scene_world_3d/src/text/curve_glyph_cache.dart';
-import 'package:scene_world_3d/src/text/glyph_curves.dart';
+import 'package:scene3d/src/text/bitmap_glyphs.dart';
+import 'package:scene3d/src/text/curve_glyph_cache.dart';
+import 'package:scene3d/src/text/glyph_curves.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 

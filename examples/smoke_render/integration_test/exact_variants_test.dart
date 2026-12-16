@@ -24,10 +24,10 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/material/fragment_variants.dart'
+import 'package:scene3d/src/material/fragment_variants.dart'
     show genericVariantFallbackCount;
-import 'package:scene_world_3d/src/scene_encoder.dart' show pipelineCacheSize;
-import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
+import 'package:scene3d/src/scene_encoder.dart' show pipelineCacheSize;
+import 'package:scene3d/src/shader_variants/exact_variants.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 const bool _expectVariants = bool.fromEnvironment('EXPECT_EXACT_VARIANTS');

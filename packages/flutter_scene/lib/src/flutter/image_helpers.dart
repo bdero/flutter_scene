@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/asset_helpers.dart';
+import 'package:scene3d/src/asset_helpers.dart';
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 

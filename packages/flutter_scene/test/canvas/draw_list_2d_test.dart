@@ -2,13 +2,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/canvas_encoder.dart';
-import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
-import 'package:scene_world_3d/src/canvas/quad_records.dart';
+import 'package:scene3d/src/canvas/canvas_encoder.dart';
+import 'package:scene3d/src/canvas/draw_list_2d.dart';
+import 'package:scene3d/src/canvas/quad_records.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/canvas/canvas_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:scene_core/src/base/geometry.dart' show Rgba;

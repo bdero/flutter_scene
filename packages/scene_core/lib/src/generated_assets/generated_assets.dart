@@ -21,7 +21,7 @@ const String generatedAssetsDirectory = 'flutter_scene_generated';
 /// The package the 3D engine's shaders and data files are recorded under.
 // TODO(compute): the WebGPU backend's compute check names this package. Make
 // that check per owner once another package ships compute shaders.
-const String engineAssetPackage = 'scene_world_3d';
+const String engineAssetPackage = 'scene3d';
 
 /// The manifest file name inside [generatedAssetsDirectory].
 const String generatedManifestFileName = 'manifest.json';

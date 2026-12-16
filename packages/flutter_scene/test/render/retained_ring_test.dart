@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/render/instance_packing.dart';
+import 'package:scene3d/src/render/instance_packing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Records every write so tests can see which payload got which records.

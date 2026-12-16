@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:scene_world_3d/src/scene.dart';
+import 'package:scene3d/src/scene.dart';
 import 'package:flutter_scene/src/widgets/widget_component_host.dart';
 
 /// Mounts the live widget subtrees behind a [Scene]'s `WidgetComponent`s for

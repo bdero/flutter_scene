@@ -1,8 +1,8 @@
 import 'dart:js_interop';
 import 'dart:math' as math;
 
-import 'package:scene_world_3d/browser.dart';
-import 'package:scene_world_3d/scene.dart';
+import 'package:scene3d/browser.dart';
+import 'package:scene3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 

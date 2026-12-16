@@ -5,9 +5,9 @@
 import 'dart:typed_data';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/render/frame_transients.dart';
-import 'package:scene_world_3d/src/render/render_graph.dart';
-import 'package:scene_world_3d/src/render/render_graph_capture.dart';
+import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/render_graph.dart';
+import 'package:scene3d/src/render/render_graph_capture.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ThrowingWriter implements TransientWriter {

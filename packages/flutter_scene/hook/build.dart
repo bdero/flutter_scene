@@ -1,7 +1,7 @@
 import 'package:hooks/hooks.dart';
 
 /// The switches the engine's shader build read under `flutter_scene:` before
-/// that build moved to `scene_world_3d`.
+/// that build moved to `scene3d`.
 const _movedDefines = [
   'debug_views',
   'lighting_features',
@@ -24,7 +24,7 @@ void main(List<String> args) async {
     if (stale.isEmpty) return;
     throw BuildError(
       message:
-          'The engine builds its shaders in scene_world_3d now, which does '
+          'The engine builds its shaders in scene3d now, which does '
           'not read the defines under flutter_scene. Move '
           '${stale.join(', ')} in the app pubspec from\n'
           '  hooks:\n'
@@ -33,7 +33,7 @@ void main(List<String> args) async {
           'to\n'
           '  hooks:\n'
           '    user_defines:\n'
-          '      scene_world_3d:',
+          '      scene3d:',
     );
   });
 }

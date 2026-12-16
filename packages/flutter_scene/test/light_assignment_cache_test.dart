@@ -13,9 +13,9 @@ import 'dart:math' as math;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/render/bvh.dart';
-import 'package:scene_world_3d/src/render/light_culling.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/bvh.dart';
+import 'package:scene3d/src/render/light_culling.dart';
+import 'package:scene3d/src/render/render_scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 class _StubGeometry extends Geometry {

@@ -4,7 +4,7 @@ import 'dart:ui' show Offset;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
-import 'package:scene_world_3d/src/node.dart';
+import 'package:scene3d/src/node.dart';
 
 /// A third-person camera that eases toward following [followTarget], orbiting
 /// it at [yaw] / [pitch] / [distance] and looking at a point [lookHeight] above

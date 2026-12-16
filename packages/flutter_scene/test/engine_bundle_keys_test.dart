@@ -12,18 +12,18 @@ import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/canvas_shaders.dart';
+import 'package:scene3d/src/canvas/canvas_shaders.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
+import 'package:scene3d/src/generated_assets/generated_file_names.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/physical_material_variant.dart';
+import 'package:scene3d/src/material/physical_material_variant.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The app's own tree, and flutter_scene's inside the package.
 const String _appTree = generatedAssetsDirectory;
-const String _packageTree = 'packages/scene_world_3d/$generatedAssetsDirectory';
+const String _packageTree = 'packages/scene3d/$generatedAssetsDirectory';
 
 final String _baseFile = generatedFileName(
   GeneratedAssetFamily.shaderBundle,
@@ -83,28 +83,28 @@ String _manifestJson(String package) => GeneratedAssetManifest(
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.shaderBundle,
       id: 'base',
-      owner: 'scene_world_3d',
+      owner: 'scene3d',
       file: _baseFile,
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.shaderBundle,
       id: 'canvas',
-      owner: 'scene_world_3d',
+      owner: 'scene3d',
       file: _canvasFile,
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.material,
       id: 'physical#shaderbundle',
-      owner: 'scene_world_3d',
+      owner: 'scene3d',
       file: _physicalBundleFile,
       stamp: 'stamp',
     ),
     GeneratedAssetEntry(
       family: GeneratedAssetFamily.material,
       id: 'physical#sidecar',
-      owner: 'scene_world_3d',
+      owner: 'scene3d',
       file: _physicalSidecarFile,
       stamp: 'stamp',
     ),
@@ -120,7 +120,7 @@ _ManifestAssetBundle _bundleWith({
   final strings = <String, String>{};
   for (final (prefix, package) in [
     if (appTree) (_appTree, 'example_app'),
-    if (packageTree) (_packageTree, 'scene_world_3d'),
+    if (packageTree) (_packageTree, 'scene3d'),
   ]) {
     final manifestKey = '$prefix/$generatedManifestFileName';
     strings[manifestKey] = _manifestJson(package);

@@ -4,7 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
-import 'package:scene_world_3d/src/render_texture.dart';
+import 'package:scene3d/src/render_texture.dart';
 
 /// Displays a live [RenderTexture] in the widget tree.
 ///

@@ -9,10 +9,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/fmat/fmat_bytes_library.dart';
-import 'package:scene_world_3d/src/fmat/material_registry.dart'
-    show fmatSourcePathOf;
-import 'package:scene_world_3d/src/fmat/runtime_compile.dart';
+import 'package:scene3d/src/fmat/fmat_bytes_library.dart';
+import 'package:scene3d/src/fmat/material_registry.dart' show fmatSourcePathOf;
+import 'package:scene3d/src/fmat/runtime_compile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/gpu_available.dart';

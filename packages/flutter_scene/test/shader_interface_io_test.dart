@@ -5,8 +5,8 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/material/shader_interface.dart';
-import 'package:scene_world_3d/src/shader_reflection/shader_reflection.dart';
+import 'package:scene3d/src/material/shader_interface.dart';
+import 'package:scene3d/src/shader_reflection/shader_reflection.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

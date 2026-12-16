@@ -13,7 +13,7 @@
 /// typed backend companions.
 library;
 
-export 'package:scene_world_3d/physics.dart';
+export 'package:scene3d/physics.dart';
 export 'package:scene/physics.dart'
     show
         BasicSimulation,

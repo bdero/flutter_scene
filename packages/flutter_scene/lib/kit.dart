@@ -9,7 +9,7 @@
 /// - [DebugDraw] and [PerformanceOverlay3D] for immediate-mode visualization.
 library;
 
-export 'package:scene_world_3d/kit.dart';
+export 'package:scene3d/kit.dart';
 export 'src/kit/camera/virtual_joystick.dart'
     show JoystickCallback, VirtualJoystick;
 export 'src/kit/debug/performance_overlay_3d.dart' show PerformanceOverlay3D;

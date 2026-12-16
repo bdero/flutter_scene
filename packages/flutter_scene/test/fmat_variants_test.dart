@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
+import 'package:scene3d/src/shader_variants/fmat_variants.dart';
 
 FmatDocument _material(String block) => compileFmat('''
 material {

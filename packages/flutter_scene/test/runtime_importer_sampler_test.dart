@@ -3,9 +3,9 @@
 // tested here.
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/importer/gltf.dart';
-import 'package:scene_world_3d/src/runtime_importer/texture_builder.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:scene3d/src/importer/gltf.dart';
+import 'package:scene3d/src/runtime_importer/texture_builder.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

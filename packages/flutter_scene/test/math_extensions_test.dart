@@ -4,7 +4,7 @@
 
 import 'dart:math';
 
-import 'package:scene_world_3d/src/math_extensions.dart';
+import 'package:scene3d/src/math_extensions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -6,12 +6,11 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_scene/fscene.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
+import 'package:scene3d/src/geometry/interleaved_layout.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/texture/ktx2_image.dart';
+import 'package:scene3d/src/texture/ktx2_image.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/geometry/primitives.dart'
-    show buildCuboidArrays;
+import 'package:scene3d/src/geometry/primitives.dart' show buildCuboidArrays;
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'example_settings.dart';

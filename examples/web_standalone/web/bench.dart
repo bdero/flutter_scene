@@ -1,8 +1,8 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:scene_world_3d/browser.dart';
-import 'package:scene_world_3d/scene.dart';
+import 'package:scene3d/browser.dart';
+import 'package:scene3d/scene.dart';
 import 'package:stress_scenes/stress_scenes.dart';
 import 'package:web/web.dart' as web;
 

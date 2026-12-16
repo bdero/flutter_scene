@@ -5,7 +5,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/generated_assets/spirv_constant_arrays.dart';
+import 'package:scene3d/src/generated_assets/spirv_constant_arrays.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>

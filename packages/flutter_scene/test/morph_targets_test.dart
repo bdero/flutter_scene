@@ -10,10 +10,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/animation.dart' as engine;
-import 'package:scene_world_3d/src/geometry/morph_targets.dart';
-import 'package:scene_world_3d/src/importer/gltf.dart';
-import 'package:scene_world_3d/src/runtime_importer/animation_builder.dart';
+import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene3d/src/geometry/morph_targets.dart';
+import 'package:scene3d/src/importer/gltf.dart';
+import 'package:scene3d/src/runtime_importer/animation_builder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart' show Aabb3, Matrix4, Vector3;
 

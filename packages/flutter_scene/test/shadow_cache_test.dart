@@ -2,9 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/light.dart';
+import 'package:scene3d/src/light.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/shadow_cache.dart';
+import 'package:scene3d/src/render/shadow_cache.dart';
 import 'package:vector_math/vector_math.dart';
 
 final class _FakeTexture extends gpu.Texture {

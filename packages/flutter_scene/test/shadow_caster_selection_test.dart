@@ -5,10 +5,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/render/point_shadow.dart';
-import 'package:scene_world_3d/src/render/shadow_caster_selection.dart';
-import 'package:scene_world_3d/src/render/spot_shadow.dart';
-import 'package:scene_world_3d/src/render/viewport_camera.dart';
+import 'package:scene3d/src/render/point_shadow.dart';
+import 'package:scene3d/src/render/shadow_caster_selection.dart';
+import 'package:scene3d/src/render/spot_shadow.dart';
+import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

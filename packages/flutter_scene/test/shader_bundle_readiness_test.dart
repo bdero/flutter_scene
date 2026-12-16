@@ -11,20 +11,20 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/canvas_shaders.dart';
+import 'package:scene3d/src/canvas/canvas_shaders.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/generated_file_names.dart';
+import 'package:scene3d/src/generated_assets/generated_file_names.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/physical_material_variant.dart';
+import 'package:scene3d/src/material/physical_material_variant.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shaders.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const String _packageTree = 'packages/scene_world_3d/$generatedAssetsDirectory';
+const String _packageTree = 'packages/scene3d/$generatedAssetsDirectory';
 
 /// A bundle whose files were built for [target] only, the state a macOS app
 /// lands in when a build for another platform wrote the shared tree last.
@@ -50,7 +50,7 @@ AssetBundle _bundleBuiltFor(String target) {
   ];
   final manifest = jsonEncode({
     'schema': GeneratedAssetManifest.schema,
-    'package': 'scene_world_3d',
+    'package': 'scene3d',
     'entries': entries,
   });
   final assets = <String, String>{
@@ -105,7 +105,7 @@ void main() {
       index.targetsOf(
         GeneratedAssetFamily.shaderBundle,
         'base',
-        package: 'scene_world_3d',
+        package: 'scene3d',
       ),
       [foreign],
       reason: 'the failure message has to be able to name what was built',

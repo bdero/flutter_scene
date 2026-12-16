@@ -759,13 +759,13 @@ void Surface(inout MaterialInputs material) {
 ```
 
 The material channels lengthen every material's shader build, so they are
-compiled in only when the app sets scene_world_3d's `debug_views` hook
+compiled in only when the app sets scene3d's `debug_views` hook
 user-define (the workspace root's pubspec, in a pub workspace):
 
 ```yaml
 hooks:
   user_defines:
-    scene_world_3d:
+    scene3d:
       debug_views: true
 ```
 
@@ -1622,6 +1622,6 @@ list before suspecting the platform.
   showing the `vertex { }` stage, custom varyings, and custom attributes.
 - `examples/flutter_app/assets/toon.fmat` and `example_toon_fmat.dart`: a
   fragment-only `.fmat`; `example_toon.dart` is the raw-`ShaderMaterial` toon.
-- `packages/scene_world_3d/shaders/flutter_scene_standard.frag` and
+- `packages/scene3d/shaders/flutter_scene_standard.frag` and
   `material_lighting.glsl`: the engine's PBR shader and the lighting framework a
   `lit` material composes against.

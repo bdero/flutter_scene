@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/src/gpu/shared/encoded_image_types.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart' as webgl;
-import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:web/web.dart' as web;
 
 /// A 37x23 RGBA PNG with random color and a mix of opaque and translucent

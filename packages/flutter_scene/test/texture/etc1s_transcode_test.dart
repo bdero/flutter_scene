@@ -10,12 +10,12 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/texture/basisu/basis_ktx2.dart';
-import 'package:scene_world_3d/src/texture/basisu/etc1s_targets.dart';
-import 'package:scene_world_3d/src/texture/block/transcode_bc1.dart';
-import 'package:scene_world_3d/src/texture/block/transcode_bc3.dart';
-import 'package:scene_world_3d/src/texture/block/transcode_etc2.dart';
-import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene3d/src/texture/basisu/basis_ktx2.dart';
+import 'package:scene3d/src/texture/basisu/etc1s_targets.dart';
+import 'package:scene3d/src/texture/block/transcode_bc1.dart';
+import 'package:scene3d/src/texture/block/transcode_bc3.dart';
+import 'package:scene3d/src/texture/block/transcode_etc2.dart';
+import 'package:scene3d/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>

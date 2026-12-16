@@ -4,7 +4,7 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/material/dfg_lut_data.dart';
+import 'package:scene3d/src/material/dfg_lut_data.dart';
 import 'package:scene_core/src/gpu/shared/half_float.dart';
 import 'package:flutter_test/flutter_test.dart';
 

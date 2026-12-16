@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/link_variants.dart'
+import 'package:scene3d/src/shader_variants/link_variants.dart'
     show shaderPlanReportPath;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/plan_report.dart';
+import 'package:scene3d/src/shader_variants/plan_report.dart';
 
 /// Reports what the last release or profile build planned for an app's
 /// shader variants, from the plan its link hook
@@ -41,7 +41,7 @@ Future<void> main(List<String> args) async {
       'for an app whose pubspec lists flutter_scene_generated/ under its '
       'assets, which dart run flutter_scene:init adds, and in a pub '
       'workspace the root pubspec names the app with shader_variants_app '
-      'under the hooks user_defines for scene_world_3d.',
+      'under the hooks user_defines for scene3d.',
     );
     exitCode = 2;
     return;
@@ -68,7 +68,7 @@ Future<void> main(List<String> args) async {
 File? _latestPlan() {
   for (var dir = Directory.current.absolute; ; dir = dir.parent) {
     final builds = Directory.fromUri(
-      dir.uri.resolve('.dart_tool/hooks_runner/shared/scene_world_3d/link/'),
+      dir.uri.resolve('.dart_tool/hooks_runner/shared/scene3d/link/'),
     );
     if (builds.existsSync()) {
       File? latest;

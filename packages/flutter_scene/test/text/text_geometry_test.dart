@@ -5,8 +5,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/canvas/earcut.dart';
-import 'package:scene_world_3d/src/text/text_geometry.dart';
+import 'package:scene3d/src/canvas/earcut.dart';
+import 'package:scene3d/src/text/text_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 

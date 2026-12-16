@@ -6,7 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/equirect_image.dart'
+import 'package:scene3d/src/material/equirect_image.dart'
     show boxDownsampleEquirect;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;

@@ -10,11 +10,11 @@ import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart' show FmatType;
-import 'package:scene_world_3d/src/material/fmat_material.dart';
-import 'package:scene_world_3d/src/material/material_blending.dart';
-import 'package:scene_world_3d/src/material/material_group.dart';
-import 'package:scene_world_3d/src/material/material_parameters.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show FmatType;
+import 'package:scene3d/src/material/fmat_material.dart';
+import 'package:scene3d/src/material/material_blending.dart';
+import 'package:scene3d/src/material/material_group.dart';
+import 'package:scene3d/src/material/material_parameters.dart';
 import 'package:vector_math/vector_math.dart';
 
 // The uniform block of the material below: a float then a vec4.

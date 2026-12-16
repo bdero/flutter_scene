@@ -15,12 +15,12 @@ library;
 
 import 'dart:convert';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/standard_entries.dart';
+import 'package:scene3d/src/generated_assets/standard_entries.dart';
 import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
-import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
-import 'package:scene_world_3d/src/fmat/fmat_parser.dart';
+import 'package:scene3d/src/fmat/fmat_emitter.dart';
+import 'package:scene3d/src/fmat/fmat_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/engine_manifest.dart';

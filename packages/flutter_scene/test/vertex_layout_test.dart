@@ -4,16 +4,16 @@
 // identity), and the lowering-time validation. Pure logic, so these run
 // without a Flutter GPU context.
 
-import 'package:scene_world_3d/src/geometry/geometry.dart'
+import 'package:scene3d/src/geometry/geometry.dart'
     show
         kUnskinnedInstancedLayout,
         kUnskinnedPositionOnlyLayout,
         kUnskinnedSoAColorLayout,
         kUnskinnedSoADepthLayout;
-import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
-import 'package:scene_world_3d/src/geometry/vertex_layout.dart';
+import 'package:scene3d/src/geometry/interleaved_layout.dart';
+import 'package:scene3d/src/geometry/vertex_layout.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/importer/constants.dart';
+import 'package:scene3d/src/importer/constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

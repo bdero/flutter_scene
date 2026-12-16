@@ -8,7 +8,7 @@
 /// with a [FsceneComponentRegistry].
 library;
 
-export 'package:scene_world_3d/fscene.dart';
+export 'package:scene3d/fscene.dart';
 export 'package:scene/scene.dart'
     show writeFsceneb, readFsceneb, kFscenebVersion, FscenebFormatException;
 export 'package:scene/scene.dart'

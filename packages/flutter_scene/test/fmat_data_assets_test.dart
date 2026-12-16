@@ -7,8 +7,8 @@ import 'dart:io';
 
 import 'package:data_assets/data_assets.dart';
 import 'package:flutter/services.dart';
-import 'package:scene_world_3d/src/fmat/build_materials.dart';
-import 'package:scene_world_3d/src/fmat/material_registry.dart';
+import 'package:scene3d/src/fmat/build_materials.dart';
+import 'package:scene3d/src/fmat/material_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 

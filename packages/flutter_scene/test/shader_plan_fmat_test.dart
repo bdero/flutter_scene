@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/analysis/recorded_calls.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
+import 'package:scene3d/src/shader_variants/shader_plan.dart';
 
 const String _lit = '''
 material {
@@ -66,7 +66,7 @@ fragment {
 
 RecordedCall _define(String source, [Object? features = const <String>[]]) =>
     RecordedCall(
-      library: 'package:scene_world_3d/src/material/fmat_material.dart',
+      library: 'package:scene3d/src/material/fmat_material.dart',
       scope: 'FmatMaterial',
       name: 'define',
       positional: [source],
@@ -74,7 +74,7 @@ RecordedCall _define(String source, [Object? features = const <String>[]]) =>
     );
 
 RecordedCall _load(Object? path, {Object? package}) => RecordedCall(
-  library: 'package:scene_world_3d/src/fmat/material_registry.dart',
+  library: 'package:scene3d/src/fmat/material_registry.dart',
   scope: null,
   name: 'loadFmatMaterial',
   positional: [path],
@@ -82,7 +82,7 @@ RecordedCall _load(Object? path, {Object? package}) => RecordedCall(
 );
 
 RecordedCall _entry(String entryPoint) => RecordedCall(
-  library: 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart',
+  library: 'package:scene3d/src/shader_variants/scene_entry_points.dart',
   scope: null,
   name: 'markSceneEntryPoint',
   positional: [entryPoint],

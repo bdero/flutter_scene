@@ -15,8 +15,8 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/texture/basisu/basis_ktx2.dart';
-import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene3d/src/texture/basisu/basis_ktx2.dart';
+import 'package:scene3d/src/texture/ktx2/ktx2.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _fixture(String name) =>

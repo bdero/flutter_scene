@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart' show BloomSettings;
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:scene_world_3d/src/render/bloom_pass.dart';
+import 'package:scene3d/src/render/bloom_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _thresholdSource() =>

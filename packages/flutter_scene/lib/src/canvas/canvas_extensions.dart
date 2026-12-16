@@ -3,8 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/src/canvas/path_recovery.dart';
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:scene_world_3d/canvas.dart';
-import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathVerb;
+import 'package:scene3d/canvas.dart';
+import 'package:scene3d/src/canvas/path_contours.dart' show PathVerb;
 import 'package:vector_math/vector_math.dart' show Matrix4;
 
 /// Draws and clips by `dart:ui` paths.

@@ -9,9 +9,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/geometry/primitives.dart'
-    show buildIcosphereArrays;
-import 'package:scene_world_3d/src/noise/fast_noise_lite.dart';
+import 'package:scene3d/src/geometry/primitives.dart' show buildIcosphereArrays;
+import 'package:scene3d/src/noise/fast_noise_lite.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'example_overlay.dart';

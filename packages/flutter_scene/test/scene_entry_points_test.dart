@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/shader_feature.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 
 void main() {
   test('every scene shader feature an app can turn on has an entry point', () {

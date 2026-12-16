@@ -6,8 +6,8 @@ import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/camera.dart';
-import 'package:scene_world_3d/src/render/planar_reflection.dart';
+import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/render/planar_reflection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -12,23 +12,22 @@ import 'package:flutter_scene/noise.dart';
 import 'package:flutter_scene/canvas.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/components/text_component.dart';
+import 'package:scene3d/src/components/text_component.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu_shim;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/env_prefilter.dart'
+import 'package:scene3d/src/render/env_prefilter.dart'
     show radiancePrefilterPending;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/frame_transients.dart'
+import 'package:scene3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/region_copy.dart'
-    show copyTextureToRegion;
+import 'package:scene3d/src/render/region_copy.dart' show copyTextureToRegion;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/shadow_pass.dart'
+import 'package:scene3d/src/render/shadow_pass.dart'
     show debugDisableSharedShadowTiles;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart'
+import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart'
     show StandardKtx2Upload;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';

@@ -12,7 +12,7 @@ import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 // The revision counter the frame's scene-input summary is cached against is
 // internal, and asserting the invalidation is the point of the last test here.
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/material.dart'
+import 'package:scene3d/src/material/material.dart'
     show materialSceneInputsRevision;
 import 'package:flutter_test/flutter_test.dart';
 

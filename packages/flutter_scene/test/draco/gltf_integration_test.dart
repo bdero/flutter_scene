@@ -8,9 +8,9 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/importer/src/gltf/bounds_baker.dart';
+import 'package:scene3d/src/importer/src/gltf/bounds_baker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures.dart';

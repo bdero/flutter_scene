@@ -2,9 +2,9 @@
 // ground-truth horizon mode. A contact-shadow-only chain (enabled == false)
 // runs the obscurance shader and packs no bent normals into the texture.
 
-import 'package:scene_world_3d/src/ambient_occlusion.dart';
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
-import 'package:scene_world_3d/src/render/ssao_pass.dart';
+import 'package:scene3d/src/ambient_occlusion.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/render/ssao_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

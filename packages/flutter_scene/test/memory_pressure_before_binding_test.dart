@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_scene/src/flutter/flutter_host_base.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene_world_3d/src/memory_pressure.dart';
+import 'package:scene3d/src/memory_pressure.dart';
 
 /// Runs before any binding exists, like an app building a `Scene` before
 /// `runApp`.

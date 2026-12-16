@@ -3,9 +3,9 @@ import 'dart:ui' show Offset;
 
 import 'package:vector_math/vector_math.dart';
 
-import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene3d/src/camera.dart';
 import 'package:flutter_scene/src/camera_controllers/camera_controller.dart';
-import 'package:scene_world_3d/src/components/camera_component.dart';
+import 'package:scene3d/src/components/camera_component.dart';
 
 /// Orbits the camera around a fixed [target] point: drag rotates, scroll or
 /// pinch dollies in and out, and a two-finger or secondary drag pans the

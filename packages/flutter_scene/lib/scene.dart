@@ -23,7 +23,7 @@
 /// project (see the package README).
 library;
 
-export 'package:scene_world_3d/scene.dart';
+export 'package:scene3d/scene.dart';
 export 'package:flutter_scene/src/core/scene.dart';
 export 'src/flutter/canvas_presenter.dart'
     show CanvasViewPresenter, SceneCanvasRendering;

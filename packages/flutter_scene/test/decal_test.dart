@@ -5,13 +5,13 @@
 
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/decal.dart';
+import 'package:scene3d/src/decal.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/material/material_parameters.dart';
-import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/material/unlit_material.dart';
+import 'package:scene3d/src/material/material_parameters.dart';
+import 'package:scene3d/src/material/physically_based_material.dart';
+import 'package:scene3d/src/material/unlit_material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

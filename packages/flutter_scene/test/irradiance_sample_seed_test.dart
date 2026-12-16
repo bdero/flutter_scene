@@ -3,9 +3,9 @@
 // same seeds as a field that was just created, or the same camera pose renders
 // a different bounce after the reset.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:scene_world_3d/src/render/irradiance_field.dart';
-import 'package:scene_world_3d/src/render/irradiance_pass.dart';
-import 'package:scene_world_3d/src/render/irradiance_trace.dart';
+import 'package:scene3d/src/render/irradiance_field.dart';
+import 'package:scene3d/src/render/irradiance_pass.dart';
+import 'package:scene3d/src/render/irradiance_trace.dart';
 import 'package:vector_math/vector_math.dart';
 
 List<int> _seeds(IrradianceFieldState state, int frames) => [

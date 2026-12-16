@@ -3,8 +3,8 @@ import 'dart:ui' show Offset, Size;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show KeyEvent;
 
-import 'package:scene_world_3d/src/components/component.dart';
-import 'package:scene_world_3d/src/math_extensions.dart';
+import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/math_extensions.dart';
 
 /// Drives a camera node's transform from continuous input.
 ///

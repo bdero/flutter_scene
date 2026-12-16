@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/standard_entries.dart';
+import 'package:scene3d/src/generated_assets/standard_entries.dart';
 
 /// The entries of the engine bundle [bundle]: its `.shaderbundle.json` and
 /// the standard lit entries the build writes from the feature registry.
