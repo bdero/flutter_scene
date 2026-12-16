@@ -284,7 +284,9 @@ final class WebGlRenderPass extends RenderPass {
     final status = gl.checkFramebufferStatus(
       web.WebGL2RenderingContext.FRAMEBUFFER,
     );
-    if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE) {
+    // A lost context reports every framebuffer incomplete and ignores draws.
+    if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE &&
+        !gl.isContextLost()) {
       throw Exception(
         'Framebuffer incomplete (status 0x${status.toRadixString(16)})',
       );
@@ -315,7 +317,9 @@ final class WebGlRenderPass extends RenderPass {
     final status = gl.checkFramebufferStatus(
       web.WebGL2RenderingContext.FRAMEBUFFER,
     );
-    if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE) {
+    // A lost context reports every framebuffer incomplete and ignores draws.
+    if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE &&
+        !gl.isContextLost()) {
       throw Exception(
         'Framebuffer incomplete (status 0x${status.toRadixString(16)})',
       );

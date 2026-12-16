@@ -34,6 +34,21 @@ final class WebGlContext extends GpuContext {
       );
     }
     _gl = gl;
+    // The default action is left alone, so the browser never restores the
+    // context. A restored one is empty, and the engine would draw with the
+    // objects it lost.
+    _canvas.addEventListener(
+      'webglcontextlost',
+      ((web.Event _) {
+        if (kDebugMode) {
+          debugPrint(
+            'flutter_scene (WebGL2): the browser dropped the graphics context, '
+            'so scenes draw nothing until the page reloads.',
+          );
+        }
+        contextLossNotifier.value = true;
+      }).toJS,
+    );
     // Before any link: the browser sizes the driver's compile thread pool
     // when the page enables this, and with it a program's status can be
     // polled instead of waited on (WebGlRenderPipeline.isLinkComplete).
@@ -482,6 +497,7 @@ final class WebGlContext extends GpuContext {
         'Cannot present an MSAA texture directly; use its resolve texture.',
       );
     }
+    if (_gl.isContextLost()) return;
     if (_canvas.width != texture.width) _canvas.width = texture.width;
     if (_canvas.height != texture.height) _canvas.height = texture.height;
 
@@ -527,8 +543,14 @@ final class WebGlContext extends GpuContext {
   /// or a DOM canvas). Synchronous, like [snapshotTextureSync].
   web.ImageBitmap snapshotTextureBitmap(Texture texture) {
     _blitTextureToCanvas(texture);
-    return _canvas.transferToImageBitmap();
+    // The canvas of a lost context throws instead of handing out a frame.
+    final source = _gl.isContextLost() ? _blankCanvas(texture) : _canvas;
+    return source.transferToImageBitmap();
   }
+
+  // A transparent canvas the size of [texture].
+  static web.OffscreenCanvas _blankCanvas(Texture texture) =>
+      web.OffscreenCanvas(texture.width, texture.height)..getContext('2d');
 
   /// Synchronously snapshot [texture] into a `HostImage`. Blits to the
   /// OffscreenCanvas, transfers the canvas content out as an ImageBitmap,
@@ -536,11 +558,8 @@ final class WebGlContext extends GpuContext {
   /// are both synchronous on CanvasKit and Skwasm, so this works inside a
   /// synchronous paint callback - which is what flutter_scene's
   /// `Texture.asHostImage()` -> `canvas.drawImageRect` path needs.
-  HostImage snapshotTextureSync(Texture texture) {
-    _blitTextureToCanvas(texture);
-    final bitmap = _canvas.transferToImageBitmap();
-    return webHostImages.fromImageBitmap(bitmap);
-  }
+  HostImage snapshotTextureSync(Texture texture) =>
+      webHostImages.fromImageBitmap(snapshotTextureBitmap(texture));
 
   /// Blit [texture] onto the OffscreenCanvas and return it as a `HostImage`
   /// via `createImageFromTextureSource` (async copy path).
@@ -549,8 +568,9 @@ final class WebGlContext extends GpuContext {
     bool transferOwnership = false,
   }) async {
     _blitTextureToCanvas(texture);
+    final source = _gl.isContextLost() ? _blankCanvas(texture) : _canvas;
     return await webHostImages.fromTextureSource(
-      _canvas as JSAny,
+      source as JSAny,
       width: texture.width,
       height: texture.height,
       transferOwnership: transferOwnership,

@@ -15,6 +15,7 @@ import 'package:web/web.dart' as web;
 import '../../generated_assets/generated_asset_fetch_web.dart';
 import '../../generated_assets/generated_asset_lookup.dart'
     show engineComputeSidecarLeftOut, loadGeneratedAssetIndex;
+import '../shared/context_loss.dart';
 import '../shared/encoded_image_types.dart';
 import '../shared/external_target.dart';
 import '../shared/gpu_capabilities.dart';
@@ -120,6 +121,7 @@ final class _WebGpuBackend extends GpuBackend {
           '(reason=$reason${message.isEmpty ? '' : ': $message'})',
         );
       }
+      contextLossNotifier.value = true;
     });
     _context = context;
     _supportsCompute = supportsCompute;
