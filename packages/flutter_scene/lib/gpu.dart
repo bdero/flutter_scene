@@ -18,4 +18,5 @@
 /// ```
 library;
 
-export 'package:flutter_scene_3d/gpu.dart';
+export 'package:scene_world_3d/gpu.dart';
+export 'package:flutter_scene/src/core/gpu.dart';

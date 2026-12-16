@@ -6,4 +6,23 @@
 /// codec, schema manifest, and project registrar.
 library;
 
-export 'package:flutter_scene_3d/annotations.dart';
+export 'package:scene_world_3d/annotations.dart';
+export 'package:scene/schema.dart'
+    show
+        GizmoArrow,
+        GizmoColor,
+        GizmoCondition,
+        GizmoFrustum,
+        GizmoIcon,
+        GizmoLines,
+        GizmoPrimitive,
+        GizmoScalar,
+        GizmoSpec,
+        GizmoVisibility,
+        GizmoWireBox,
+        GizmoWireCapsule,
+        GizmoWireCircle,
+        GizmoWireCone,
+        GizmoWireCylinder,
+        GizmoWireRect,
+        GizmoWireSphere;

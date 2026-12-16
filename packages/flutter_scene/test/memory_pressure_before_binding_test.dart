@@ -2,7 +2,7 @@
 @TestOn('vm')
 library;
 
-import 'package:flutter_scene_core/src/flutter/flutter_host_base.dart';
+import 'package:flutter_scene/src/flutter/flutter_host_base.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_world_3d/src/memory_pressure.dart';
 

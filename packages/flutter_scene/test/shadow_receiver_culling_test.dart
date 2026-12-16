@@ -2,7 +2,7 @@
 // that can shadow a receiver its cascade tile serves, and should reject
 // casters that cannot.
 
-import 'package:flutter_scene_core/src/flutter/geometry_conversions.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 

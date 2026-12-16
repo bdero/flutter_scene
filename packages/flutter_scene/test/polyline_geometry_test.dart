@@ -3,7 +3,7 @@
 // Also covers expandPolyline, the CPU strip expansion the trail ribbon
 // uses. All of it is pure, so it runs without a GPU context.
 
-import 'package:flutter_scene_core/src/flutter/geometry_conversions.dart';
+import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 

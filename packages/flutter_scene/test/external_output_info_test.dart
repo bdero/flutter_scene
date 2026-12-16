@@ -1,5 +1,5 @@
 // ignore_for_file: implementation_imports
-import 'package:flutter_scene_core/src/flutter/color_conversion.dart';
+import 'package:flutter_scene/src/flutter/color_conversion.dart';
 import 'dart:ui' show Color;
 
 import 'package:scene_world_3d/src/render/region_copy.dart';
