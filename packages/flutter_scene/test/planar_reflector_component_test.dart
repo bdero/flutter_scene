@@ -95,6 +95,8 @@ void main() {
 
   // Renders one 64x64 frame of [scene] from a camera above the mirror plane.
   void renderFrame(Scene scene, {Camera? camera}) {
+    // Consecutive draws must encode the new reflector state.
+    scene.maxGpuFramesInFlight = 0;
     final recorder = ui.PictureRecorder();
     final canvas = ui.Canvas(recorder);
     scene.render(
@@ -104,6 +106,7 @@ void main() {
       pixelRatio: 1.0,
     );
     recorder.endRecording().dispose();
+    expect(scene.pacedFrameCount, 0);
   }
 
   test('mount and unmount register with the render scene', () async {
@@ -278,11 +281,18 @@ void main() {
     final material = _MirrorProbeMaterial();
     final scene = Scene();
     final node = mirrorNode(material: material);
+    final childMaterial = _MirrorProbeMaterial();
+    final instances = InstancedMesh(
+      geometry: PlaneGeometry(width: 1, depth: 1),
+      material: childMaterial,
+    )..addInstance(Matrix4.identity());
+    node.add(Node()..addComponent(InstancedMeshComponent(instances)));
     scene.add(node);
 
     renderFrame(scene);
     final frame = material.planarReflectionFrame;
     expect(frame, isNotNull);
+    expect(childMaterial.planarReflectionFrame, same(frame));
     expect(frame!.texture.width, 32);
     expect(frame.texture.height, 32);
     expect(
@@ -294,6 +304,7 @@ void main() {
     node.visible = false;
     renderFrame(scene);
     expect(material.planarReflectionFrame, isNull);
+    expect(childMaterial.planarReflectionFrame, isNull);
   });
 
   test('probe captures never build planar passes', () async {
