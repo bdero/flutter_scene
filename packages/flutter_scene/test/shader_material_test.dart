@@ -84,6 +84,20 @@ void main() {
   // example) rather than unit tests.
 
   group('ShaderMaterial render-state flags', () {
+    test('translucent depth writes are opt-in', () {
+      final overlay = ShaderMaterial(isOpaqueOverride: false);
+      expect(overlay.translucentDepthWrite, isFalse);
+      expect(overlay.translucentEffectsDepth, isFalse);
+      final refractor = ShaderMaterial(
+        isOpaqueOverride: false,
+        sceneInputs: const {RenderInput.opaqueSceneColor, RenderInput.depth},
+        writeTranslucentDepth: true,
+      );
+      expect(refractor.isOpaque(), isFalse);
+      expect(refractor.translucentDepthWrite, isTrue);
+      expect(refractor.translucentEffectsDepth, isTrue);
+    });
+
     test('isOpaque mirrors isOpaqueOverride', () {
       final opaque = ShaderMaterial();
       expect(opaque.isOpaque(), isTrue);

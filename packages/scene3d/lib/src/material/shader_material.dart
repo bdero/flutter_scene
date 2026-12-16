@@ -158,6 +158,7 @@ class ShaderMaterial extends Material {
     this.cullingMode = gpu.CullMode.backFace,
     this.windingOrder = gpu.WindingOrder.counterClockwise,
     this.isOpaqueOverride = true,
+    this.writeTranslucentDepth = false,
     Set<RenderInput> sceneInputs = const {},
     List<ShaderInstanceAttribute> instanceAttributes = const [],
     this.debugViews = false,
@@ -247,6 +248,16 @@ class ShaderMaterial extends Material {
   /// materials, which the encoder defers to the back-to-front
   /// translucent pass with alpha blending.
   bool isOpaqueOverride;
+
+  /// Writes depth during the translucent pass so a refractive surface can
+  /// occlude itself and later translucent draws. Opaque draws always write depth.
+  ///
+  /// {@category Materials}
+  final bool writeTranslucentDepth;
+
+  @internal
+  @override
+  bool get translucentDepthWrite => writeTranslucentDepth;
 
   /// The inputs a material may declare. The rest of [RenderInput] is for
   /// custom render passes; a material asking for one would neither bind
