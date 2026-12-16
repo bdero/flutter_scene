@@ -31,7 +31,12 @@ enum DataTextureFormat {
 
   /// Four 32-bit float channels. Samples with nearest filtering by default,
   /// since not every device filters 32-bit floats.
-  rgba32Float(gpu.PixelFormat.r32g32b32a32Float, 16);
+  rgba32Float(gpu.PixelFormat.r32g32b32a32Float, 16),
+
+  /// Four 8-bit channels. Sampling decodes sRGB to linear RGB and preserves
+  /// linear alpha.
+  /// {@category Assets and loading}
+  rgba8Srgb(gpu.PixelFormat.r8g8b8a8UNormIntSRGB, 4);
 
   const DataTextureFormat(this._pixelFormat, this.bytesPerTexel);
 
@@ -129,16 +134,27 @@ class Texture2DArray implements TextureSource {
     return result;
   }
 
-  /// Allocates a 2D-array texture without uploading anything, for data that
-  /// arrives a layer at a time through [writeLayer]. Unwritten layers hold
-  /// undefined contents.
+  /// Allocates [mipLevelCount] levels per layer, including the base level.
+  /// Use `Texture.fullMipCount(width, height)` for the longest chain.
+  /// Upload each level with [writeLayer] before sampling it.
+  /// {@category Assets and loading}
   factory Texture2DArray.empty({
     required int width,
     required int height,
     required int layerCount,
+    int mipLevelCount = 1,
     DataTextureFormat format = DataTextureFormat.rgba8,
     TextureSampling? sampling,
   }) {
+    if (width <= 0 || height <= 0 || layerCount <= 0) {
+      throw ArgumentError('Texture2DArray dimensions must be positive.');
+    }
+    RangeError.checkValueInInterval(
+      mipLevelCount,
+      1,
+      gpu.Texture.fullMipCount(width, height),
+      'mipLevelCount',
+    );
     if (!isSupported) {
       throw UnsupportedError(
         'This backend has no 2D-array textures; check '
@@ -151,6 +167,7 @@ class Texture2DArray implements TextureSource {
       height,
       layerCount,
       format: format._pixelFormat,
+      mipLevelCount: mipLevelCount,
     );
     return Texture2DArray._(
       texture,
@@ -183,19 +200,33 @@ class Texture2DArray implements TextureSource {
   /// The number of layers.
   int get layerCount => gpu.textureLayerCount(_texture);
 
-  /// The bytes one layer holds.
-  int get layerByteSize => width * height * format.bytesPerTexel;
+  /// The number of mip levels per layer, including the base level.
+  /// {@category Assets and loading}
+  int get mipLevelCount => _texture.mipLevelCount;
+
+  /// The bytes one layer holds across all its mip levels.
+  int get layerByteSize {
+    var bytes = 0;
+    for (var level = 0; level < mipLevelCount; level++) {
+      bytes += _texture.getMipLevelSizeInBytes(level);
+    }
+    return bytes;
+  }
 
   /// The GPU memory the texels occupy, excluding any driver padding.
   int get byteSize => layerByteSize * layerCount;
 
-  /// Replaces layer [layer] with [data], exactly one layer of texels.
-  // TODO(data-texture-regions): sub-rectangle writes need region uploads in
-  // Flutter GPU; until then a partial update rewrites the whole layer.
-  void writeLayer(int layer, TypedData data) {
+  // TODO(data-texture-regions): Add sub-rectangle writes once the backend supports them.
+  /// Replaces [mipLevel] of [layer] with exactly one level of texels.
+  /// Level zero is the full [width] by [height] layer.
+  /// {@category Assets and loading}
+  void writeLayer(int layer, TypedData data, {int mipLevel = 0}) {
     RangeError.checkValidIndex(layer, this, 'layer', layerCount);
+    RangeError.checkValueInInterval(mipLevel, 0, mipLevelCount - 1, 'mipLevel');
+    final bytes = _texture.getMipLevelSizeInBytes(mipLevel);
     _texture.overwrite(
-      dataTextureBytes(data, layerByteSize, 'Layer $layer'),
+      dataTextureBytes(data, bytes, 'Layer $layer mip $mipLevel'),
+      mipLevel: mipLevel,
       slice: layer,
     );
   }
