@@ -1,6 +1,7 @@
 ## Unreleased
 
 * `CustomGeometry.onBind` supplies vertex uniforms for each draw and camera, including meshes that share a material.
+* Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
 * `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
 * Split out of `flutter_scene`.

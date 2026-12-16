@@ -1403,11 +1403,13 @@ final geometry = CustomGeometry(
 
 Here `ViewInfo` holds a `mat4` and a `vec4` in std140 order. The renderer copies each block immediately. Reuse the byte buffer and keep the draw context inside the callback. For a shared indexed mesh, `draw.firstIndex` identifies the range selected by `MeshPrimitive.drawSelector`.
 
+An `InstancedMesh` calls `onBind` once per instance with that instance's `modelTransform`, so it is a draw call each. The geometry casts shadows, but effects that read the depth prepass (ambient occlusion, screen-space reflections) do not see it.
+
 `decodeMeshoptBuffer(bytes, mode: MeshoptMode.attributes, count: vertexCount, stride: stride)` returns packed vertex bytes suitable for `uploadVertexStreams`. Decode index bytes with `MeshoptMode.triangles` or `MeshoptMode.indices` and pass the matching `indexType`.
 
 ## Mipmapped texture arrays
 
-Allocate the levels with `Texture2DArray.empty`, then write each level of each layer before sampling. Use `DataTextureFormat.rgba8Srgb` for color with linear alpha and `DataTextureFormat.rgba8` for linear data.
+Allocate the levels with `Texture2DArray.empty`, then write each level of each layer before sampling. Use `DataTextureFormat.rgba8Srgb` for color with linear alpha and `DataTextureFormat.rgba8` for linear data. Sampling defaults to clamped trilinear; pass `sampling: const TextureSampling()` for tiles that repeat.
 
 ```dart
 final tiles = Texture2DArray.empty(

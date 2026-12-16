@@ -218,8 +218,12 @@ class _ObjectMaskEncoder {
     // The masked fragment reads the full-vertex varyings. A material with
     // its own mask shader (glyph quads) cuts the mask to its surface.
     final ownMask = item.material.objectMaskShader;
+    // A vertex stage without the standard varyings masks its whole shape.
     final masked =
-        ownMask == null && _fullVertex && item.material.depthAlphaMasked;
+        ownMask == null &&
+        _fullVertex &&
+        item.material.depthAlphaMasked &&
+        (materialVertex != null || geometry.emitsStandardVaryings);
     final fragmentShader =
         ownMask ?? (masked ? _maskedMaskShader : _maskShader);
     final pipeline = resolvePipeline(
@@ -340,7 +344,7 @@ class _ObjectMaskEncoder {
         }
         return;
       }
-      if (geometry.instancedVertexLayout == null) {
+      if (depthVertex == null && !geometry.drawsInstancesTogether) {
         for (final instanceTransform in instances) {
           bindDraw(item.worldTransform * instanceTransform);
           final flip =
