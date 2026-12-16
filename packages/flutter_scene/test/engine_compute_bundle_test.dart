@@ -13,12 +13,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:data_assets/data_assets.dart';
-import 'package:scene_world_3d/src/fmat/target_shader_bundle.dart';
-import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart';
+import 'package:scene3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene3d/src/generated_assets/build_engine_assets.dart';
 import 'package:scene_core/src/generated_assets/generated_asset_lookup.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene_world_3d/src/generated_assets/tint_binary.dart';
-import 'package:scene_world_3d/src/generated_assets/wgsl_sidecar.dart';
+import 'package:scene3d/src/generated_assets/tint_binary.dart';
+import 'package:scene3d/src/generated_assets/wgsl_sidecar.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
@@ -75,7 +75,7 @@ void main() {
           'configVersion': 2,
           'packages': [
             {
-              'name': 'scene_world_3d',
+              'name': 'scene3d',
               'rootUri': _engineRoot.toString(),
               'packageUri': 'lib/',
             },
@@ -156,16 +156,16 @@ void main() {
           GeneratedAssetEntry(
             family: family,
             id: id,
-            owner: 'scene_world_3d',
+            owner: 'scene3d',
             file: '${family.prefix}.$id.$currentShaderTarget',
             stamp: 'x',
             target: currentShaderTarget,
           );
       return GeneratedAssetIndex([
         GeneratedAssetSource(
-          keyPrefix: 'packages/scene_world_3d/$generatedAssetsEntry',
+          keyPrefix: 'packages/scene3d/$generatedAssetsEntry',
           manifest: GeneratedAssetManifest(
-            package: 'scene_world_3d',
+            package: 'scene3d',
             entries: [
               for (final id in bundles)
                 entry(GeneratedAssetFamily.shaderBundle, id),

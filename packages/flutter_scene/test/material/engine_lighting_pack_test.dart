@@ -10,7 +10,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/material/engine_lighting.dart';
+import 'package:scene3d/src/material/engine_lighting.dart';
 import 'package:vector_math/vector_math.dart';
 
 import '../support/gpu_available.dart';

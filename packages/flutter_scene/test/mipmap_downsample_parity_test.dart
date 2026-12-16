@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `_downsample` is hand-optimized (the content switch hoisted out of the

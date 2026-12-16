@@ -8,7 +8,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/animation.dart'
+import 'package:scene3d/src/animation.dart'
     show
         AnimationChannel,
         AnimationPlayer,

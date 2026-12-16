@@ -11,11 +11,11 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:code_assets/code_assets.dart';
-import 'package:scene_world_3d/src/fmat/build_materials.dart';
-import 'package:scene_world_3d/src/fmat/target_shader_bundle.dart';
-import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart';
+import 'package:scene3d/src/fmat/build_materials.dart';
+import 'package:scene3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene3d/src/generated_assets/build_engine_assets.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
+import 'package:scene3d/src/generated_assets/generated_tree.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
@@ -110,9 +110,9 @@ Directory _package() {
       'configVersion': 2,
       'packages': [
         {
-          'name': 'scene_world_3d',
+          'name': 'scene3d',
           'rootUri': Directory.current.absolute.uri
-              .resolve('../scene_world_3d/')
+              .resolve('../scene3d/')
               .toString(),
           'packageUri': 'lib/',
         },

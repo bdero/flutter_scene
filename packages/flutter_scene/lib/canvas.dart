@@ -33,4 +33,4 @@ export 'package:flutter_scene/src/flutter/canvas_conversions.dart'
         StrokeCapToStrokeCap2D,
         StrokeJoinToStrokeJoin2D,
         TileModeToTileMode2D;
-export 'package:scene_world_3d/canvas.dart';
+export 'package:scene3d/canvas.dart';

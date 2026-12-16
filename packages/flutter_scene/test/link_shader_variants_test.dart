@@ -14,13 +14,13 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
+import 'package:scene3d/src/generated_assets/generated_tree.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/link_variants.dart';
+import 'package:scene3d/src/shader_variants/link_variants.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/plan_report.dart';
+import 'package:scene3d/src/shader_variants/plan_report.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
+import 'package:scene3d/src/shader_variants/variant_index.dart';
 
 void _write(Directory root, String path, String contents) => (File.fromUri(
   root.uri.resolve(path),
@@ -31,8 +31,7 @@ void _write(Directory root, String path, String contents) => (File.fromUri(
 String _report(
   List<String> entries, {
   List<String> features = const ['normal_map'],
-  String source =
-      'packages/scene_world_3d/assets/materials/physically_based.fmat',
+  String source = 'packages/scene3d/assets/materials/physically_based.fmat',
 }) {
   final constants = [
     {'type': 'string', 'value': source},
@@ -56,7 +55,7 @@ String _report(
             'name': 'define',
           },
         ],
-        'uri': 'package:scene_world_3d/src/material/fmat_material.dart',
+        'uri': 'package:scene3d/src/material/fmat_material.dart',
       },
       {
         'path': [
@@ -67,7 +66,7 @@ String _report(
           },
         ],
         'uri':
-            'package:scene_world_3d/src/shader_variants/'
+            'package:scene3d/src/shader_variants/'
             'scene_entry_points.dart',
       },
     ],
@@ -127,9 +126,9 @@ void main() {
         'configVersion': 2,
         'packages': [
           {
-            'name': 'scene_world_3d',
+            'name': 'scene3d',
             'rootUri': Directory.current.absolute.uri
-                .resolve('../scene_world_3d/')
+                .resolve('../scene3d/')
                 .toString(),
             'packageUri': 'lib/',
           },
@@ -140,9 +139,9 @@ void main() {
     _write(
       engine,
       'pubspec.yaml',
-      'name: scene_world_3d\nflutter:\n  assets:\n    - $generatedAssetsEntry\n',
+      'name: scene3d\nflutter:\n  assets:\n    - $generatedAssetsEntry\n',
     );
-    final tree = GeneratedAssetTree.open(engine.uri, 'scene_world_3d');
+    final tree = GeneratedAssetTree.open(engine.uri, 'scene3d');
     final base = tree.fileUri(
       GeneratedAssetFamily.shaderBundle,
       nameId: 'base',
@@ -187,7 +186,7 @@ void main() {
     final builder = LinkInputBuilder()
       ..setupShared(
         packageRoot: engine.uri,
-        packageName: 'scene_world_3d',
+        packageName: 'scene3d',
         outputDirectoryShared: shared ?? build.uri.resolve('shared/'),
         outputFile: build.uri.resolve('output.json'),
         userDefines: PackageUserDefines(
@@ -241,7 +240,7 @@ void main() {
   group('with no setting', () {
     // Where a build of the app keeps its hooks' shared outputs.
     Uri underApp() => (Directory.fromUri(
-      app.uri.resolve('.dart_tool/hooks_runner/shared/scene_world_3d/link/x/'),
+      app.uri.resolve('.dart_tool/hooks_runner/shared/scene3d/link/x/'),
     )..createSync(recursive: true)).uri;
 
     test('an app set up to ship generated assets gets variants', () async {
@@ -379,7 +378,7 @@ void main() {
           GeneratedAssetFamily.shaderVariants,
         },
       );
-      expect(entries.every((e) => e.owner == 'scene_world_3d'), isTrue);
+      expect(entries.every((e) => e.owner == 'scene3d'), isTrue);
       expect(entries.every((e) => e.target == 'metalDesktop'), isTrue);
 
       final index = ShaderVariantIndex.decode(
@@ -445,12 +444,8 @@ void main() {
       'the bundle that holds the generic ones', () async {
     // The engine's source, and the bundle its build hook would have left.
     const source = 'assets/materials/physical_opaque.fmat';
-    _write(
-      engine,
-      source,
-      File('../scene_world_3d/$source').readAsStringSync(),
-    );
-    final tree = GeneratedAssetTree.open(engine.uri, 'scene_world_3d');
+    _write(engine, source, File('../scene3d/$source').readAsStringSync());
+    final tree = GeneratedAssetTree.open(engine.uri, 'scene3d');
     final physical = tree.fileUri(
       GeneratedAssetFamily.material,
       nameId: 'physical',
@@ -525,11 +520,7 @@ void main() {
   test('a physical variant is left out when the bundle it stands beside was '
       'not built', () async {
     const source = 'assets/materials/physical_opaque.fmat';
-    _write(
-      engine,
-      source,
-      File('../scene_world_3d/$source').readAsStringSync(),
-    );
+    _write(engine, source, File('../scene3d/$source').readAsStringSync());
     await linkShaderVariants(
       input: input(
         'exact',

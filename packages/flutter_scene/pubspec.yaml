@@ -47,7 +47,7 @@ dependencies:
   hooks: ^2.0.0
   scene: ^0.5.0
   scene_core: 0.24.4
-  scene_world_3d: 0.24.4
+  scene3d: 0.24.4
   vector_math: ^2.1.4
   web: ^1.1.0
 

@@ -4,7 +4,7 @@ library;
 import 'dart:io';
 import 'dart:math' as math;
 
-import 'package:scene_world_3d/src/text/text_glyphs.dart';
+import 'package:scene3d/src/text/text_glyphs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 

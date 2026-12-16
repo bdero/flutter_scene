@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/shader_bundle_lint.dart';
+import 'package:scene3d/src/fmat/shader_bundle_lint.dart';
 
 // A bundle with one fragment entry named Glow whose Vulkan and OpenGL ES
 // reflections declare [blocks] and [samplers], each at its own binding.

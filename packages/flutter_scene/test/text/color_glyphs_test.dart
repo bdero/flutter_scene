@@ -3,8 +3,8 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/text/color_coverage.dart';
-import 'package:scene_world_3d/src/text/color_glyphs.dart';
+import 'package:scene3d/src/text/color_coverage.dart';
+import 'package:scene3d/src/text/color_glyphs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_text/scene_text.dart';
 

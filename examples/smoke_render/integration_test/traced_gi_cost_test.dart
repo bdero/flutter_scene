@@ -20,12 +20,12 @@ import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/frame_transients.dart'
+import 'package:scene3d/src/render/frame_transients.dart'
     show rendererSubmissions;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/gi_scene.dart';
+import 'package:scene3d/src/render/gi_scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/irradiance_trace.dart';
+import 'package:scene3d/src/render/irradiance_trace.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:smoke_render/smoke_scenes.dart';

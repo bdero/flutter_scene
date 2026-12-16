@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:scene_world_3d/src/fmat/init_command.dart';
+import 'package:scene3d/src/fmat/init_command.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('-h') || args.contains('--help')) {

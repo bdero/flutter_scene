@@ -1,10 +1,10 @@
 // ignore_for_file: implementation_imports
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart' show Size2D;
-import 'package:scene_world_3d/src/canvas/sprite_2d.dart';
-import 'package:scene_world_3d/src/canvas/sprite_atlas.dart';
+import 'package:scene3d/src/canvas/sprite_2d.dart';
+import 'package:scene3d/src/canvas/sprite_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;

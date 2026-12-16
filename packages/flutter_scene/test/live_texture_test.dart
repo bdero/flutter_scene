@@ -12,18 +12,17 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/shared/encoded_image_types.dart';
 import 'package:scene_core/src/gpu/shared/external_target.dart';
 import 'package:scene_core/src/gpu/shared/gpu_capabilities.dart';
-import 'package:scene_world_3d/scene.dart';
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart'
-    show FmatHintKind, FmatType;
-import 'package:scene_world_3d/src/material/material.dart'
+import 'package:scene3d/scene.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart' show FmatHintKind, FmatType;
+import 'package:scene3d/src/material/material.dart'
     show
         MaterialMutationListener,
         addMaterialMutationListener,
         placeholderSampler,
         removeMaterialMutationListener;
-import 'package:scene_world_3d/src/render/mip_sampling_probe.dart'
+import 'package:scene3d/src/render/mip_sampling_probe.dart'
     show platformMipSamplingWorks;
-import 'package:scene_world_3d/src/render/render_graph.dart'
+import 'package:scene3d/src/render/render_graph.dart'
     show TransientTextureDescriptor, TransientTexturePool;
 
 class _FakeImage {

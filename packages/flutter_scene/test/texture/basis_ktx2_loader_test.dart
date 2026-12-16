@@ -12,13 +12,13 @@ import 'package:flutter_scene/gpu.dart'
     show supportsTextureFormat;
 import 'package:scene_core/src/base/assets.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/texture/basisu/basis_ktx2_loader.dart';
-import 'package:scene_world_3d/src/texture/compressed_texture.dart';
-import 'package:scene_world_3d/src/texture/ktx2/dfd.dart';
-import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
-import 'package:scene_world_3d/src/texture/ktx2_image.dart';
-import 'package:scene_world_3d/src/texture/mipmap.dart';
-import 'package:scene_world_3d/src/texture/texture2d.dart';
+import 'package:scene3d/src/texture/basisu/basis_ktx2_loader.dart';
+import 'package:scene3d/src/texture/compressed_texture.dart';
+import 'package:scene3d/src/texture/ktx2/dfd.dart';
+import 'package:scene3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene3d/src/texture/ktx2_image.dart';
+import 'package:scene3d/src/texture/mipmap.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/gpu_available.dart';

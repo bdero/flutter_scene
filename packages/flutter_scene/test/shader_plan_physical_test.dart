@@ -11,26 +11,26 @@ import 'package:scene_core/src/shader_variants/analysis/recorded_calls.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene3d/src/fmat/fmat.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/material_features.dart';
+import 'package:scene3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene3d/src/shader_variants/engine_sources.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/fmat_variants.dart';
+import 'package:scene3d/src/shader_variants/fmat_variants.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/material_feature_rules.dart';
+import 'package:scene3d/src/shader_variants/material_feature_rules.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
+import 'package:scene3d/src/shader_variants/shader_plan.dart';
 
 RecordedCall _define(List<String> features) => RecordedCall(
-  library: 'package:scene_world_3d/src/material/fmat_material.dart',
+  library: 'package:scene3d/src/material/fmat_material.dart',
   scope: 'FmatMaterial',
   name: 'define',
   positional: const [physicallyBasedSourcePath],
@@ -38,7 +38,7 @@ RecordedCall _define(List<String> features) => RecordedCall(
 );
 
 RecordedCall _entry(String entryPoint) => RecordedCall(
-  library: 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart',
+  library: 'package:scene3d/src/shader_variants/scene_entry_points.dart',
   scope: null,
   name: 'markSceneEntryPoint',
   positional: [entryPoint],
@@ -47,9 +47,9 @@ RecordedCall _entry(String entryPoint) => RecordedCall(
 
 // The engine's own sources, by the path the plan asks for.
 String? _read(String path) {
-  const prefix = 'packages/scene_world_3d/';
+  const prefix = 'packages/scene3d/';
   if (!path.startsWith(prefix)) return null;
-  final file = File('../scene_world_3d/${path.substring(prefix.length)}');
+  final file = File('../scene3d/${path.substring(prefix.length)}');
   return file.existsSync() ? file.readAsStringSync() : null;
 }
 

@@ -6,22 +6,22 @@
 // construction); LOD and splat tests run GPU-free through fakes and
 // procedurally built splat sets.
 
-import 'package:scene_world_3d/src/components/component.dart';
-import 'package:scene_world_3d/src/components/lod_component.dart';
-import 'package:scene_world_3d/src/components/splat_component.dart';
-import 'package:scene_world_3d/src/components/trail_component.dart';
-import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
-import 'package:scene_world_3d/src/fscene/realize/particle_property_values.dart';
-import 'package:scene_world_3d/src/fscene/realize/render_extras_codecs.dart';
-import 'package:scene_world_3d/src/fscene/realize/resource_origin.dart';
-import 'package:scene_world_3d/src/fscene/realize/resource_realizer.dart';
-import 'package:scene_world_3d/src/geometry/geometry.dart';
-import 'package:scene_world_3d/src/geometry/splat_geometry.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/particles/distribution.dart';
-import 'package:scene_world_3d/src/render/lod.dart';
-import 'package:scene_world_3d/src/splats/gaussian_splats.dart';
-import 'package:scene_world_3d/src/splats/splat_data.dart';
+import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/components/lod_component.dart';
+import 'package:scene3d/src/components/splat_component.dart';
+import 'package:scene3d/src/components/trail_component.dart';
+import 'package:scene3d/src/fscene/realize/component_codec.dart';
+import 'package:scene3d/src/fscene/realize/particle_property_values.dart';
+import 'package:scene3d/src/fscene/realize/render_extras_codecs.dart';
+import 'package:scene3d/src/fscene/realize/resource_origin.dart';
+import 'package:scene3d/src/fscene/realize/resource_realizer.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/geometry/splat_geometry.dart';
+import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/particles/distribution.dart';
+import 'package:scene3d/src/render/lod.dart';
+import 'package:scene3d/src/splats/gaussian_splats.dart';
+import 'package:scene3d/src/splats/splat_data.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 import 'package:scene/schema.dart';

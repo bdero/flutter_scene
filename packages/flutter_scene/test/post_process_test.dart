@@ -1,6 +1,6 @@
-import 'package:scene_world_3d/src/post_process/post_process.dart';
-import 'package:scene_world_3d/src/render/resolve_info.dart';
-import 'package:scene_world_3d/src/tone_mapping.dart';
+import 'package:scene3d/src/post_process/post_process.dart';
+import 'package:scene3d/src/render/resolve_info.dart';
+import 'package:scene3d/src/tone_mapping.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

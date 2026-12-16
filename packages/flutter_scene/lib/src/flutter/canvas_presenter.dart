@@ -1,13 +1,13 @@
 import 'dart:ui' as ui;
 
 import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene3d/src/camera.dart';
 import 'package:flutter_scene/src/flutter/flutter_host.dart';
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/base/view_presenter.dart';
-import 'package:scene_world_3d/src/render_view.dart';
-import 'package:scene_world_3d/src/scene.dart';
+import 'package:scene3d/src/render_view.dart';
+import 'package:scene3d/src/scene.dart';
 
 // Images each screen view of a scene handed to a canvas, oldest first.
 final Expando<List<List<ui.Image>>> _presentedImages = Expando(

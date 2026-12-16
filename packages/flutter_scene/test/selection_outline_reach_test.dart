@@ -1,7 +1,7 @@
 // Covers how a highlight outline's logical width becomes texels.
 
 import 'package:scene_core/src/base/geometry.dart';
-import 'package:scene_world_3d/src/render/selection_outline_pass.dart';
+import 'package:scene3d/src/render/selection_outline_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -100,8 +100,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene_world_3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene_world_3d/hook/**', 'packages/scene_world_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_world_3d/shaders/**', 'packages/scene_world_3d/assets/**') }}
+            packages/scene3d/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Rename windowing API for master
         if: env.FLUTTER_CHANNEL == 'master'
@@ -160,8 +160,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene_world_3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene_world_3d/hook/**', 'packages/scene_world_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_world_3d/shaders/**', 'packages/scene_world_3d/assets/**') }}
+            packages/scene3d/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: ${{ matrix.package }}
@@ -204,8 +204,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene_world_3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene_world_3d/hook/**', 'packages/scene_world_3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene_world_3d/shaders/**', 'packages/scene_world_3d/assets/**') }}
+            packages/scene3d/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: packages/flutter_scene
@@ -346,7 +346,7 @@ jobs:
         run: dart analyze --fatal-infos .
       - name: Build the engine assets
         working-directory: examples/web_standalone
-        run: dart run scene_world_3d:build --output web --scene assets_src/dash.glb ${{ matrix.build }}
+        run: dart run scene3d:build --output web --scene assets_src/dash.glb ${{ matrix.build }}
       - name: Compile the page
         working-directory: examples/web_standalone
         run: dart compile js -O2 ${{ matrix.define }} -o web/${{ matrix.backend == 'webgpu' && 'main_webgpu' || 'main' }}.dart.js web/main.dart

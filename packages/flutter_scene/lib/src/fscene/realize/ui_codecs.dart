@@ -8,12 +8,12 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Size, TextDirection, Widget;
 
-import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene3d/src/components/component.dart';
 import 'package:flutter_scene/src/components/semantics_component.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
-import 'package:scene_world_3d/src/fscene/realize/component_codec.dart';
-import 'package:scene_world_3d/src/fscene/realize/component_schema.dart';
-import 'package:scene_world_3d/src/fscene/realize/declarative_codec.dart';
+import 'package:scene3d/src/fscene/realize/component_codec.dart';
+import 'package:scene3d/src/fscene/realize/component_schema.dart';
+import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
 import 'package:flutter_scene/src/widget_texture.dart';
 import 'package:scene/scene.dart';
 import 'package:vector_math/vector_math.dart';

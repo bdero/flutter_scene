@@ -6,15 +6,15 @@ import 'package:scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/analysis/recorded_calls.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene3d/src/shader_variants/engine_sources.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_file_content.dart';
+import 'package:scene3d/src/shader_variants/scene_file_content.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
+import 'package:scene3d/src/shader_variants/shader_plan.dart';
 
 Uint8List _bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
@@ -108,14 +108,14 @@ void main() {
   test('a load the build reads adds only what the file holds', () {
     RecordedCall load(String path, {Object? applyStageTo, Object? package}) =>
         RecordedCall(
-          library: 'package:scene_world_3d/src/importer/scene_registry.dart',
+          library: 'package:scene3d/src/importer/scene_registry.dart',
           scope: null,
           name: 'loadScene',
           positional: [path],
           named: {'applyStageTo': applyStageTo, 'package': package},
         );
     final standard = RecordedCall(
-      library: 'package:scene_world_3d/src/material/fmat_material.dart',
+      library: 'package:scene3d/src/material/fmat_material.dart',
       scope: 'FmatMaterial',
       name: 'define',
       positional: const [physicallyBasedSourcePath],

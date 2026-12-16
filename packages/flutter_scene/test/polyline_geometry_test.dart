@@ -7,8 +7,8 @@ import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/camera.dart';
-import 'package:scene_world_3d/src/geometry/polyline_geometry.dart';
+import 'package:scene3d/src/camera.dart';
+import 'package:scene3d/src/geometry/polyline_geometry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -6,16 +6,16 @@ import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/fmat_emitter.dart';
+import 'package:scene3d/src/fmat/fmat_emitter.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/fmat/fmat_parser.dart';
+import 'package:scene3d/src/fmat/fmat_parser.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/planar_reflection_pass.dart'
+import 'package:scene3d/src/render/planar_reflection_pass.dart'
     show planarReflectionMipCount;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/render_scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/scene_pass.dart' show ScenePass;
+import 'package:scene3d/src/render/scene_pass.dart' show ScenePass;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

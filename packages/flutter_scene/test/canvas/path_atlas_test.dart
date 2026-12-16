@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/path_atlas.dart';
+import 'package:scene3d/src/canvas/path_atlas.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 

@@ -6,7 +6,7 @@
 @TestOn('vm')
 library;
 
-import 'package:scene_world_3d/src/importer/build_cache.dart';
+import 'package:scene3d/src/importer/build_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

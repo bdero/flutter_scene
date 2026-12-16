@@ -9,10 +9,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/importer/in_memory_import.dart';
-import 'package:scene_world_3d/src/texture/ktx2/ktx2.dart';
-import 'package:scene_world_3d/src/texture/ktx2_image.dart';
-import 'package:scene_world_3d/src/texture/mipmap.dart';
+import 'package:scene3d/src/importer/in_memory_import.dart';
+import 'package:scene3d/src/texture/ktx2/ktx2.dart';
+import 'package:scene3d/src/texture/ktx2_image.dart';
+import 'package:scene3d/src/texture/mipmap.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:scene/scene.dart';

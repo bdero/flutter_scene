@@ -6,8 +6,8 @@ library;
 
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/importer/constants.dart';
-import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene3d/src/importer/constants.dart';
+import 'package:scene3d/src/importer/gltf.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Reads vertex `v`'s normal (floats 3..5 of the unskinned

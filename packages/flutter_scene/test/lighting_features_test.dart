@@ -6,12 +6,12 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/fmat/build_materials.dart'
+import 'package:scene3d/src/fmat/build_materials.dart'
     show emitFragmentShaderVariants;
-import 'package:scene_world_3d/src/fmat/fmat.dart';
-import 'package:scene_world_3d/src/generated_assets/build_engine_assets.dart'
+import 'package:scene3d/src/fmat/fmat.dart';
+import 'package:scene3d/src/generated_assets/build_engine_assets.dart'
     show wrapEngineManifest;
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _litFmat = '''
@@ -251,7 +251,7 @@ void main() {
 
   test('every feature define is honored by the lit shaders', () {
     final source = [
-      for (final file in Directory('../scene_world_3d/shaders').listSync())
+      for (final file in Directory('../scene3d/shaders').listSync())
         if (file is File &&
             (file.path.endsWith('.glsl') || file.path.endsWith('.frag')))
           file.readAsStringSync(),

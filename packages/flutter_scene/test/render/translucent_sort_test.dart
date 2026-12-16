@@ -1,9 +1,9 @@
 import 'package:scene_core/src/base/geometry.dart';
 
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/scene_encoder.dart';
+import 'package:scene3d/src/scene_encoder.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/scene_pass.dart';
+import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 // The packages that have to run with no Flutter at all, on a plain web page
 // or a headless server.
-const _flutterFree = ['scene_core', 'scene_world_3d'];
+const _flutterFree = ['scene_core', 'scene3d'];
 
 final _directive = RegExp(
   r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]([^;]*);''',
@@ -26,7 +26,7 @@ bool _isFlutterUri(String uri) =>
 
 // The hook file `init` writes into a Flutter app, held as a string.
 const _templates = {
-  '../scene_world_3d/lib/src/fmat/init_command.dart':
+  '../scene3d/lib/src/fmat/init_command.dart':
       'package:flutter_scene/build_hooks.dart',
 };
 

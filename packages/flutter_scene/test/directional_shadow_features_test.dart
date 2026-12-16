@@ -2,8 +2,8 @@
 // lit shaders: a compiled-out filter falls back to the default one, and
 // colored shadow transmission turns off without its shader path.
 
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
-import 'package:scene_world_3d/src/light.dart'
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/light.dart'
     show
         DirectionalShadowFilter,
         effectiveDirectionalShadowFilter,

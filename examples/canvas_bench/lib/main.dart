@@ -45,7 +45,7 @@ import 'package:flutter_scene/scene.dart'
 import 'package:flutter_scene/src/flutter/image_helpers.dart'
     show gpuTextureFromImage;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
+import 'package:scene3d/src/canvas/canvas_renderer.dart';
 import 'package:flutter_scene/canvas.dart'
     show
         BlendMode2D,
@@ -55,7 +55,7 @@ import 'package:flutter_scene/canvas.dart'
         StrokeJoin2D,
         TileMode2D;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene3d/src/canvas/draw_list_2d.dart';
 // ignore: implementation_imports
 import 'package:flutter_scene/src/canvas/scene_canvas.dart';
 // ignore: implementation_imports

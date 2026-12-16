@@ -2,33 +2,31 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/canvas_encoder.dart'
+import 'package:scene3d/src/canvas/canvas_encoder.dart'
     show canvasBlendEquation;
-import 'package:scene_world_3d/src/canvas/canvas_renderer.dart';
-import 'package:scene_world_3d/src/canvas/canvas_shaders.dart'
-    show canvasShadersReady;
-import 'package:scene_world_3d/src/canvas/draw_list_2d.dart';
+import 'package:scene3d/src/canvas/canvas_renderer.dart';
+import 'package:scene3d/src/canvas/canvas_shaders.dart' show canvasShadersReady;
+import 'package:scene3d/src/canvas/draw_list_2d.dart';
 import 'package:flutter_scene/src/canvas/frame_balance.dart';
 import 'package:flutter_scene/src/canvas/path_recovery.dart';
-import 'package:scene_world_3d/src/canvas/path_contours.dart';
-import 'package:scene_world_3d/src/canvas/polygon_fill.dart';
-import 'package:scene_world_3d/src/canvas/polygons.dart'
+import 'package:scene3d/src/canvas/path_contours.dart';
+import 'package:scene3d/src/canvas/polygon_fill.dart';
+import 'package:scene3d/src/canvas/polygons.dart'
     show lineOfPolygons, rectOfPolygons;
-import 'package:scene_world_3d/src/canvas/quad_records.dart';
-import 'package:scene_world_3d/src/canvas/stroke_paths.dart';
-import 'package:scene_world_3d/src/canvas/superellipse.dart';
-import 'package:scene_world_3d/src/canvas/tessellated_shapes.dart';
+import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene3d/src/canvas/stroke_paths.dart';
+import 'package:scene3d/src/canvas/superellipse.dart';
+import 'package:scene3d/src/canvas/tessellated_shapes.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/scene.dart' show Scene;
-import 'package:scene_world_3d/src/render/mip_sampling_probe.dart'
+import 'package:scene3d/src/scene.dart' show Scene;
+import 'package:scene3d/src/render/mip_sampling_probe.dart'
     show mipChainsAreSampled;
-import 'package:scene_world_3d/src/texture/mipmap.dart'
-    show MipLevel, TextureContent;
-import 'package:scene_world_3d/src/texture/mipmap_async.dart'
+import 'package:scene3d/src/texture/mipmap.dart' show MipLevel, TextureContent;
+import 'package:scene3d/src/texture/mipmap_async.dart'
     show generateMipChainAsync;
-import 'package:scene_world_3d/src/texture/texture2d.dart' show uploadMipLevels;
+import 'package:scene3d/src/texture/texture2d.dart' show uploadMipLevels;
 import 'package:vector_math/vector_math_64.dart' as vm;
-import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/canvas/canvas_types.dart';
 import 'package:scene_core/src/base/geometry.dart';
 
 // The pure enums list their values in dart:ui's order.

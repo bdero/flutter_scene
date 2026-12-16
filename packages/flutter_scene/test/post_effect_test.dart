@@ -4,8 +4,8 @@
 
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/post_process/post_effect.dart';
-import 'package:scene_world_3d/src/shader_uniform_bindings.dart';
+import 'package:scene3d/src/post_process/post_effect.dart';
+import 'package:scene3d/src/shader_uniform_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

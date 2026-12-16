@@ -1,7 +1,7 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart' show EdgeInsets;
-import 'package:scene_world_3d/canvas.dart';
+import 'package:scene3d/canvas.dart';
 
 /// The engine's blend mode from a Flutter one.
 /// {@category 2D}

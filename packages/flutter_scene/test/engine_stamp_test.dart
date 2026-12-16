@@ -6,10 +6,10 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/fmat/target_shader_bundle.dart';
-import 'package:scene_world_3d/src/generated_assets/engine_identity.dart';
+import 'package:scene3d/src/fmat/target_shader_bundle.dart';
+import 'package:scene3d/src/generated_assets/engine_identity.dart';
 import 'package:scene_core/src/generated_assets/generated_assets.dart';
-import 'package:scene_world_3d/src/generated_assets/generated_tree.dart';
+import 'package:scene3d/src/generated_assets/generated_tree.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 

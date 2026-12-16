@@ -7,28 +7,28 @@ import 'package:scene_core/src/shader_variants/shader_key.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/generated_assets/material_features.dart';
+import 'package:scene3d/src/generated_assets/material_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/fragment_variants.dart'
+import 'package:scene3d/src/material/fragment_variants.dart'
     show isGenericVariantFallback;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/scene_features.dart';
+import 'package:scene3d/src/scene_features.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/engine_sources.dart';
+import 'package:scene3d/src/shader_variants/engine_sources.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart';
+import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
+import 'package:scene3d/src/shader_variants/shader_plan.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
+import 'package:scene3d/src/shader_variants/variant_index.dart';
 
 RecordedCall _define(Object? source, {Object? features = const <String>[]}) =>
     RecordedCall(
-      library: 'package:scene_world_3d/src/material/fmat_material.dart',
+      library: 'package:scene3d/src/material/fmat_material.dart',
       scope: 'FmatMaterial',
       name: 'define',
       positional: [source],
@@ -36,7 +36,7 @@ RecordedCall _define(Object? source, {Object? features = const <String>[]}) =>
     );
 
 RecordedCall _entry(Object? entryPoint) => RecordedCall(
-  library: 'package:scene_world_3d/src/shader_variants/scene_entry_points.dart',
+  library: 'package:scene3d/src/shader_variants/scene_entry_points.dart',
   scope: null,
   name: 'markSceneEntryPoint',
   positional: [entryPoint],
@@ -44,7 +44,7 @@ RecordedCall _entry(Object? entryPoint) => RecordedCall(
 );
 
 RecordedCall _load(String? scope, String name, Object? path) => RecordedCall(
-  library: 'package:scene_world_3d/src/node.dart',
+  library: 'package:scene3d/src/node.dart',
   scope: scope,
   name: name,
   positional: [path],
@@ -52,7 +52,7 @@ RecordedCall _load(String? scope, String name, Object? path) => RecordedCall(
 );
 
 RecordedCall _declare(Object? features) => RecordedCall(
-  library: 'package:scene_world_3d/src/scene_features.dart',
+  library: 'package:scene3d/src/scene_features.dart',
   scope: 'SceneFeatures',
   name: 'define',
   positional: [features],

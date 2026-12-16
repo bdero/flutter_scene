@@ -1,5 +1,5 @@
 import 'package:flutter_scene/src/flutter/flutter_host_base.dart';
-import 'package:scene_world_3d/src/fscene/realize/builtin_codecs.dart';
+import 'package:scene3d/src/fscene/realize/builtin_codecs.dart';
 import 'package:flutter_scene/src/fscene/realize/ui_codecs.dart';
 
 /// Connects the engine to Flutter.

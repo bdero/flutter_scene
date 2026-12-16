@@ -1,14 +1,14 @@
 // ignore_for_file: implementation_imports
 
 import 'package:flutter_scene/scene.dart';
-import 'package:scene_world_3d/src/canvas/canvas_layer.dart';
-import 'package:scene_world_3d/src/canvas/canvas_order.dart';
-import 'package:scene_world_3d/src/canvas/node_2d.dart';
-import 'package:scene_world_3d/src/canvas/quad_records.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
+import 'package:scene3d/src/canvas/canvas_layer.dart';
+import 'package:scene3d/src/canvas/canvas_order.dart';
+import 'package:scene3d/src/canvas/node_2d.dart';
+import 'package:scene3d/src/canvas/quad_records.dart';
+import 'package:scene3d/src/render/render_scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
-import 'package:scene_world_3d/src/canvas/canvas_types.dart';
+import 'package:scene3d/src/canvas/canvas_types.dart';
 
 class _Mark extends CanvasDrawable {
   _Mark(this.label);

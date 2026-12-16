@@ -4,7 +4,7 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:scene_world_3d/scene.dart';
+import 'package:scene3d/scene.dart';
 import 'package:vector_math/vector_math.dart';
 
 /// Shared per-run resources, constructed once after

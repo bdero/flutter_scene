@@ -3,9 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/material/material_blending.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
-import 'package:scene_world_3d/src/scene_encoder.dart' show compareTreeOrder;
+import 'package:scene3d/src/material/material_blending.dart';
+import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/scene_encoder.dart' show compareTreeOrder;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

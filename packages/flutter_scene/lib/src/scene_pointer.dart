@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Offset, Size;
 import 'package:flutter_scene/src/flutter/geometry_conversions.dart';
-import 'package:scene_world_3d/src/camera.dart';
+import 'package:scene3d/src/camera.dart';
 import 'package:flutter_scene/src/components/widget_component.dart';
-import 'package:scene_world_3d/src/node.dart';
-import 'package:scene_world_3d/src/raycast.dart';
-import 'package:scene_world_3d/src/scene.dart';
+import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/raycast.dart';
+import 'package:scene3d/src/scene.dart';
 import 'package:vector_math/vector_math.dart' show Ray;
 
 /// A programmatic pointer into a scene: a crosshair, a gamepad-driven

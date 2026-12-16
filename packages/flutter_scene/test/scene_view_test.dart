@@ -12,8 +12,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/scene.dart'
-    show notifySceneRepaintForTesting;
+import 'package:scene3d/src/scene.dart' show notifySceneRepaintForTesting;
 // ignore: implementation_imports
 import 'package:flutter_scene/src/widgets/scene_view_pacing.dart'
     show computePacedTickerSleep;

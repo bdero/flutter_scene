@@ -9,8 +9,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Color;
 
-import 'package:scene_world_3d/src/fmat/fmat_ast.dart';
-import 'package:scene_world_3d/src/material/material_parameters.dart';
+import 'package:scene3d/src/fmat/fmat_ast.dart';
+import 'package:scene3d/src/material/material_parameters.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 

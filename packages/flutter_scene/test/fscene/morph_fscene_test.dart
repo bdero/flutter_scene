@@ -10,13 +10,13 @@ library;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:scene_world_3d/src/animation.dart' as engine;
-import 'package:scene_world_3d/src/fscene/realize/skin_animation.dart';
-import 'package:scene_world_3d/src/importer/gltf.dart';
+import 'package:scene3d/src/animation.dart' as engine;
+import 'package:scene3d/src/fscene/realize/skin_animation.dart';
+import 'package:scene3d/src/importer/gltf.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
-import 'package:scene_world_3d/src/geometry/interleaved_layout.dart';
-import 'package:scene_world_3d/src/node.dart';
+import 'package:scene3d/src/importer/src/fscene_emitter/fscene_emitter.dart';
+import 'package:scene3d/src/geometry/interleaved_layout.dart';
+import 'package:scene3d/src/node.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene/scene.dart';
 

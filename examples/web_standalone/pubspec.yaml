@@ -8,8 +8,8 @@ environment:
 dependencies:
   scene_core:
     path: ../../packages/scene_core
-  scene_world_3d:
-    path: ../../packages/scene_world_3d
+  scene3d:
+    path: ../../packages/scene3d
   # The scenes the benchmark page shares with the Flutter benchmark.
   stress_scenes:
     path: ../stress_scenes
@@ -25,8 +25,8 @@ dependency_overrides:
     path: ../../packages/scene_core
   scene_text:
     path: ../../packages/scene_text
-  scene_world_3d:
-    path: ../../packages/scene_world_3d
+  scene3d:
+    path: ../../packages/scene3d
 
 dev_dependencies:
   lints: ^5.1.0

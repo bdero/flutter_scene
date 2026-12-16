@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/path_contours.dart' show PathVerb;
+import 'package:scene3d/src/canvas/path_contours.dart' show PathVerb;
 
 /// A curve recovered from a path's metrics.
 final class RecoveredCurve {

@@ -1,14 +1,14 @@
 import 'package:flutter/widgets.dart' show Size, Widget;
-import 'package:scene_world_3d/src/components/component.dart';
-import 'package:scene_world_3d/src/components/mesh_component.dart';
-import 'package:scene_world_3d/src/geometry/geometry.dart';
-import 'package:scene_world_3d/src/geometry/mesh_geometry.dart';
+import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/components/mesh_component.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
+import 'package:scene3d/src/geometry/mesh_geometry.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_world_3d/src/texture/texture2d.dart';
-import 'package:scene_world_3d/src/material/material.dart';
-import 'package:scene_world_3d/src/material/physically_based_material.dart';
-import 'package:scene_world_3d/src/material/unlit_material.dart';
-import 'package:scene_world_3d/src/mesh.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
+import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/material/physically_based_material.dart';
+import 'package:scene3d/src/material/unlit_material.dart';
+import 'package:scene3d/src/mesh.dart';
 import 'package:flutter_scene/src/widget_texture.dart';
 import 'dart:typed_data';
 

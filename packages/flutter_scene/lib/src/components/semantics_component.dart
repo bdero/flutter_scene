@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
-import 'package:scene_world_3d/src/components/component.dart';
+import 'package:scene3d/src/components/component.dart';
 
 /// Exposes the owning `Node` to assistive technology (screen readers,
 /// switch access) as one element of the enclosing `SceneView`'s semantics.

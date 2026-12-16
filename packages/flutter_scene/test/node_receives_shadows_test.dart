@@ -12,12 +12,12 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/shader_variants/shader_key.dart';
-import 'package:scene_world_3d/src/material/engine_lighting.dart';
-import 'package:scene_world_3d/src/material/fragment_variants.dart';
-import 'package:scene_world_3d/src/material/shader_features.dart';
-import 'package:scene_world_3d/src/render/render_scene.dart';
-import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
-import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
+import 'package:scene3d/src/material/engine_lighting.dart';
+import 'package:scene3d/src/material/fragment_variants.dart';
+import 'package:scene3d/src/material/shader_features.dart';
+import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/shader_variants/exact_variants.dart';
+import 'package:scene3d/src/shader_variants/variant_index.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'support/gpu_available.dart';

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:scene_world_3d/src/importer/offline_import.dart';
+import 'package:scene3d/src/importer/offline_import.dart';
 
 void main(List<String> args) {
   final parser = ArgParser()

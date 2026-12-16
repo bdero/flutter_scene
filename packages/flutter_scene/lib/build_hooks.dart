@@ -33,4 +33,4 @@ library;
 // dart:io (and package:hooks) stay off the wasm dependency graph, keeping the
 // package WASM-compatible. Build hooks only ever run on the native host.
 
-export 'package:scene_world_3d/build_hooks.dart';
+export 'package:scene3d/build_hooks.dart';

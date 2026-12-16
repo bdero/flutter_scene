@@ -9,11 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/fmat/fmat_definition.dart';
-import 'package:scene_world_3d/src/material/fmat_material.dart';
-import 'package:scene_world_3d/src/material/fragment_variants.dart';
-import 'package:scene_world_3d/src/material/shader_features.dart';
-import 'package:scene_world_3d/src/shader_variants/exact_variants.dart';
-import 'package:scene_world_3d/src/shader_variants/variant_index.dart';
+import 'package:scene3d/src/material/fmat_material.dart';
+import 'package:scene3d/src/material/fragment_variants.dart';
+import 'package:scene3d/src/material/shader_features.dart';
+import 'package:scene3d/src/shader_variants/exact_variants.dart';
+import 'package:scene3d/src/shader_variants/variant_index.dart';
 
 final class _FakeSlot extends gpu.UniformSlot {
   @override

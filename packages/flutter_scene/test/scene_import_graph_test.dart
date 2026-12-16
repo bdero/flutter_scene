@@ -50,10 +50,10 @@ final RegExp _directive = RegExp(
   return (files: files, sdk: sdk);
 }
 
-const _enginePackages = ['scene_world_3d', 'scene_core'];
+const _enginePackages = ['scene3d', 'scene_core'];
 
 void main() {
-  final lib = Directory.current.uri.resolve('../scene_world_3d/lib/');
+  final lib = Directory.current.uri.resolve('../scene3d/lib/');
 
   test('scene.dart reaches no dart:io and no hook-only source', () {
     final closure = _closure(lib, 'scene.dart');

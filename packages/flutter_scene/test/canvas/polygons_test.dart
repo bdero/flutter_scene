@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:scene_world_3d/src/canvas/polygons.dart';
+import 'package:scene3d/src/canvas/polygons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/base/geometry.dart' show Rect2D;
 import 'package:flutter_scene/src/canvas/path_recovery.dart';

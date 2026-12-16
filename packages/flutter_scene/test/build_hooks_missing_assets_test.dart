@@ -7,9 +7,9 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/fmat/build_materials.dart';
-import 'package:scene_world_3d/src/fmat/init_command.dart';
-import 'package:scene_world_3d/src/importer/build_hooks.dart';
+import 'package:scene3d/src/fmat/build_materials.dart';
+import 'package:scene3d/src/fmat/init_command.dart';
+import 'package:scene3d/src/importer/build_hooks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 

@@ -3,12 +3,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/camera.dart'
+import 'package:scene3d/src/camera.dart'
     show buildRasterProjectionMatrix, lookAtViewMatrix;
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/projection_params.dart';
+import 'package:scene3d/src/render/projection_params.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/render/viewport_camera.dart'
+import 'package:scene3d/src/render/viewport_camera.dart'
     show finiteViewTransformOf;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';

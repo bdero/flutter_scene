@@ -7,16 +7,16 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart'
     show debugViewsEntrySuffix;
 import 'package:scene_core/src/shader_variants/shader_key.dart';
 import 'package:scene_core/src/shader_variants/shader_variant_set.dart';
-import 'package:scene_world_3d/src/canvas/canvas_shader_features.dart';
-import 'package:scene_world_3d/src/generated_assets/lighting_features.dart';
-import 'package:scene_world_3d/src/light.dart'
+import 'package:scene3d/src/canvas/canvas_shader_features.dart';
+import 'package:scene3d/src/generated_assets/lighting_features.dart';
+import 'package:scene3d/src/light.dart'
     show
         DirectionalShadowFilter,
         debugDisableLeanLighting,
         frameLightingShaderFeatureBits,
         lightingShaderFeatureBits,
         lightingFeatureBitsOverride;
-import 'package:scene_world_3d/src/material/shader_features.dart';
+import 'package:scene3d/src/material/shader_features.dart';
 
 /// One draw's state, as the rules read it.
 final class _Draw {

@@ -11,7 +11,7 @@ import 'package:scene_core/src/shader_variants/analysis/read_recorded_calls.dart
 // ignore: implementation_imports
 import 'package:scene_core/src/shader_variants/analysis/recorded_calls.dart';
 // ignore: implementation_imports
-import 'package:scene_world_3d/src/shader_variants/shader_plan.dart';
+import 'package:scene3d/src/shader_variants/shader_plan.dart';
 
 // The report a release build of a lit cube under a directional light with
 // ambient occlusion on handed this package's link hook (Dart 3.15 dev).
@@ -32,7 +32,7 @@ const _report = r'''
     },
     {
       "type": "string",
-      "value": "packages/scene_world_3d/assets/materials/physically_based.fmat"
+      "value": "packages/scene3d/assets/materials/physically_based.fmat"
     },
     {
       "type": "set",
@@ -56,7 +56,7 @@ const _report = r'''
           "name": "define"
         }
       ],
-      "uri": "package:scene_world_3d/src/material/fmat_material.dart"
+      "uri": "package:scene3d/src/material/fmat_material.dart"
     },
     {
       "path": [
@@ -68,7 +68,7 @@ const _report = r'''
           "name": "markSceneEntryPoint"
         }
       ],
-      "uri": "package:scene_world_3d/src/shader_variants/scene_entry_points.dart"
+      "uri": "package:scene3d/src/shader_variants/scene_entry_points.dart"
     }
   ],
   "loading_units": [
@@ -129,13 +129,10 @@ void main() {
 
     final define = calls.singleWhere((call) => call.name == 'define');
     expect(define.scope, 'FmatMaterial');
-    expect(
-      define.library,
-      'package:scene_world_3d/src/material/fmat_material.dart',
-    );
+    expect(define.library, 'package:scene3d/src/material/fmat_material.dart');
     expect(
       define.stringAt(0),
-      'packages/scene_world_3d/assets/materials/physically_based.fmat',
+      'packages/scene3d/assets/materials/physically_based.fmat',
     );
     expect(define.stringsNamed('features'), ['normal_map']);
     expect(define.stringsNamed('absent', fallback: const []), isEmpty);

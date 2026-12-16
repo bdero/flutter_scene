@@ -133,7 +133,7 @@ The engine no longer takes `dart:ui` or Flutter framework types in its own API, 
 
 The classes in `package:flutter_scene/gpu.dart` are the engine's own on every platform. An app that makes `package:flutter_gpu` textures itself wraps one with `adoptBackendTexture`.
 
-The engine's build switches under `hooks: user_defines:` move from `flutter_scene:` to `scene_world_3d:`, the package whose hook compiles the shaders. A build that still sets one under the old name fails and says so.
+The engine's build switches under `hooks: user_defines:` move from `flutter_scene:` to `scene3d:`, the package whose hook compiles the shaders. A build that still sets one under the old name fails and says so.
 
 ## Material features are declared
 
@@ -182,7 +182,7 @@ Keep each definition in a top-level or static `final` and write its features as 
 A profile or release build of an app whose pubspec lists `flutter_scene_generated/` under its assets (any app set up with `dart run flutter_scene:init`) now also builds lit shader variants with only the lighting the app can use. They load and compile faster on the device, and the generic shaders stay as the fallback. Nothing in the app has to change.
 
 - Release builds take longer, and the app grows by the size of the variants. `dart run flutter_scene:shaders` lists them.
-- A pub workspace names its app with `shader_variants_app` under `hooks: user_defines: scene_world_3d:`, or it stays on the generic shaders.
+- A pub workspace names its app with `shader_variants_app` under `hooks: user_defines: scene3d:`, or it stays on the generic shaders.
 - `shader_variants: generic` in the same place turns this off, which suits an app that mostly draws content the build cannot see.
 
 See [`shader_variants.md`](shader_variants.md).

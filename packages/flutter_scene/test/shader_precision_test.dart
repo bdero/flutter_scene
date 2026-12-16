@@ -8,7 +8,7 @@ library;
 
 import 'dart:io';
 
-import 'package:scene_world_3d/src/fmat/fmat.dart';
+import 'package:scene3d/src/fmat/fmat.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _shader(String name) => File('shaders/$name').readAsStringSync();
