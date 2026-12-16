@@ -1,5 +1,6 @@
 ## Unreleased
 
+* `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
 * Split out of `flutter_scene`.
 * Bloom on renders wider than 3840 pixels makes up to 4x fewer texture fetches in its second prefilter pass.

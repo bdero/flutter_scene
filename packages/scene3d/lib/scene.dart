@@ -372,7 +372,9 @@ export 'src/importer/gltf.dart'
     show
         GltfImportWarning,
         GltfWarningCallback,
-        UnsupportedRequiredExtensionException;
+        MeshoptMode,
+        UnsupportedRequiredExtensionException,
+        decodeMeshoptBuffer;
 export 'src/render/env_prefilter.dart'
     show
         kPrefilterBandCount,

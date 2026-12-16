@@ -21,6 +21,36 @@ import 'dart:typed_data';
 import 'accessor.dart';
 import 'types.dart';
 
+/// The encoding of a single meshopt stream.
+/// {@category Assets and loading}
+enum MeshoptMode {
+  /// Packed vertex attributes with a stride of 4 to 256 bytes in steps of 4.
+  /// {@category Assets and loading}
+  attributes,
+
+  /// Triangle lists with 2-byte or 4-byte indices.
+  /// {@category Assets and loading}
+  triangles,
+
+  /// Arbitrary sequences of 2-byte or 4-byte indices.
+  /// {@category Assets and loading}
+  indices,
+}
+
+/// Decodes one complete meshopt stream into a new buffer of packed bytes.
+///
+/// [count] is the number of vertices or indices, with [stride] bytes each.
+/// Triangle lists count indices in groups of three. Attribute bytes are
+/// returned before any optional glTF filter. Throws [FormatException] for
+/// invalid dimensions or a malformed stream.
+/// {@category Assets and loading}
+Uint8List decodeMeshoptBuffer(
+  Uint8List bytes, {
+  required MeshoptMode mode,
+  required int count,
+  required int stride,
+}) => _decodeBuffer(bytes, mode, count, stride);
+
 /// Replaces every compressed buffer view in [doc] with a plain view over
 /// decoded bytes appended to [bufferData].
 ///
@@ -104,15 +134,9 @@ Uint8List _decodeBufferView(
       '${compression.buffer}; only the primary buffer is supported',
     );
   }
-  if (compression.count < 0 || compression.byteStride <= 0) {
-    throw FormatException(
-      'EXT_meshopt_compression view has count ${compression.count} and '
-      'byteStride ${compression.byteStride}',
-    );
-  }
   final start = compression.byteOffset;
   final end = start + compression.byteLength;
-  if (start < 0 || end > bufferData.length) {
+  if (start < 0 || end < start || end > bufferData.length) {
     throw FormatException(
       'EXT_meshopt_compression view spans bytes $start..$end of a '
       '${bufferData.length} byte buffer',
@@ -122,53 +146,51 @@ Uint8List _decodeBufferView(
   // than as whatever the bitstream does with it.
   _checkFilterStride(compression);
 
-  final source = Uint8List.sublistView(bufferData, start, end);
-  final target = Uint8List(compression.decodedByteLength);
+  final mode = switch (compression.mode) {
+    'ATTRIBUTES' => MeshoptMode.attributes,
+    'TRIANGLES' => MeshoptMode.triangles,
+    'INDICES' => MeshoptMode.indices,
+    _ => throw FormatException(
+      'Unknown EXT_meshopt_compression mode "${compression.mode}"',
+    ),
+  };
+  return _decodeBuffer(
+    Uint8List.sublistView(bufferData, start, end),
+    mode,
+    compression.count,
+    compression.byteStride,
+    filter: compression.filter,
+  );
+}
 
+Uint8List _decodeBuffer(
+  Uint8List bytes,
+  MeshoptMode mode,
+  int count,
+  int stride, {
+  String filter = 'NONE',
+}) {
+  if (count < 0 || stride <= 0) {
+    throw FormatException(
+      'EXT_meshopt_compression view has count $count and byteStride $stride',
+    );
+  }
   try {
-    switch (compression.mode) {
-      case 'ATTRIBUTES':
-        _decodeVertexBuffer(
-          target,
-          compression.count,
-          compression.byteStride,
-          source,
-        );
-        _applyFilter(
-          target,
-          compression.count,
-          compression.byteStride,
-          compression.filter,
-        );
-      case 'TRIANGLES':
-        _decodeIndexBuffer(
-          target,
-          compression.count,
-          compression.byteStride,
-          source,
-        );
-      case 'INDICES':
-        _decodeIndexSequence(
-          target,
-          compression.count,
-          compression.byteStride,
-          source,
-        );
-      default:
-        throw FormatException(
-          'Unknown EXT_meshopt_compression mode "${compression.mode}"',
-        );
-    }
+    final target = switch (mode) {
+      MeshoptMode.attributes => _decodeVertexBuffer(count, stride, bytes),
+      MeshoptMode.triangles => _decodeIndexBuffer(count, stride, bytes),
+      MeshoptMode.indices => _decodeIndexSequence(count, stride, bytes),
+    };
+    if (filter != 'NONE') _applyFilter(target, count, stride, filter);
+    return target;
   } on FormatException {
     rethrow;
   } catch (e) {
-    // A truncated or corrupt stream runs off the end of a list or hands a
-    // filter a non-finite value; report it as bad input, not as a crash.
+    // A corrupt stream may run off a list or give a filter a non-finite value.
     throw FormatException(
-      'Malformed EXT_meshopt_compression ${compression.mode} stream ($e)',
+      'Malformed EXT_meshopt_compression ${mode.name} stream ($e)',
     );
   }
-  return target;
 }
 
 // Filters only apply to attribute data, and each constrains the stride.
@@ -268,12 +290,7 @@ void _validateDecodedAccessors(
 }
 
 // Mode 0: attributes.
-void _decodeVertexBuffer(
-  Uint8List target,
-  int count,
-  int byteStride,
-  Uint8List source,
-) {
+Uint8List _decodeVertexBuffer(int count, int byteStride, Uint8List source) {
   if (byteStride % 4 != 0 || byteStride > 256) {
     throw FormatException(
       'EXT_meshopt_compression attribute stride $byteStride is not a '
@@ -311,6 +328,16 @@ void _decodeVertexBuffer(
     _alignDown(0x2000 ~/ byteStride, 16),
     0x100,
   );
+  // Even an all-zero block needs headers or control bytes. Bound the
+  // declared count by the available blocks before allocating the output.
+  final minBlockBytes = version == 0 ? byteStride : byteStride ~/ 4;
+  final maxBlocks = (source.length - 1 - paddedTail) ~/ minBlockBytes;
+  if (count > maxBlocks * maxBlockElements) {
+    throw FormatException(
+      'EXT_meshopt_compression attribute stream is too short for $count vertices',
+    );
+  }
+  final target = Uint8List(count * byteStride);
   // One delta plane per byte of the element, each holding the block's deltas
   // for that byte position.
   final deltas = Uint8List(maxBlockElements * byteStride);
@@ -466,6 +493,7 @@ void _decodeVertexBuffer(
       '${source.length}, expected ${source.length - paddedTail}',
     );
   }
+  return target;
 }
 
 int _alignUp(int value, int alignment) =>
@@ -486,12 +514,7 @@ int _rotateRight32(int value, int bits) {
 }
 
 // Mode 1: triangles.
-void _decodeIndexBuffer(
-  Uint8List target,
-  int count,
-  int byteStride,
-  Uint8List source,
-) {
+Uint8List _decodeIndexBuffer(int count, int byteStride, Uint8List source) {
   _requireIndexStride(byteStride);
   if (count % 3 != 0) {
     throw FormatException(
@@ -502,7 +525,7 @@ void _decodeIndexBuffer(
   final triangles = count ~/ 3;
   // Header byte, one code byte per triangle, then variable data ahead of the
   // 16-byte lookup table.
-  if (source.length < 1 + triangles + 16) {
+  if (triangles > source.length - 17) {
     throw FormatException(
       'EXT_meshopt_compression triangle stream is ${source.length} bytes, too '
       'short for $triangles triangles',
@@ -517,6 +540,7 @@ void _decodeIndexBuffer(
   final tableOffset = source.length - 16;
 
   final cursor = _StreamCursor(source, 1 + triangles);
+  final target = Uint8List(count * byteStride);
   final out = _IndexWriter(target, byteStride);
   // Filled the way the encoder's fifos start, so a reference to an entry the
   // encoder never wrote decodes to an index no primitive can hold.
@@ -648,18 +672,14 @@ void _decodeIndexBuffer(
       'table',
     );
   }
+  return target;
 }
 
 // Mode 2: indices.
-void _decodeIndexSequence(
-  Uint8List target,
-  int count,
-  int byteStride,
-  Uint8List source,
-) {
+Uint8List _decodeIndexSequence(int count, int byteStride, Uint8List source) {
   _requireIndexStride(byteStride);
   // Header byte, at least one byte per index, then a 4-byte tail.
-  if (source.length < 1 + count + 4) {
+  if (count > source.length - 5) {
     throw FormatException(
       'EXT_meshopt_compression index stream is ${source.length} bytes, too '
       'short for $count indices',
@@ -673,6 +693,7 @@ void _decodeIndexSequence(
   }
   final tailOffset = source.length - 4;
   final cursor = _StreamCursor(source, 1);
+  final target = Uint8List(count * byteStride);
   final out = _IndexWriter(target, byteStride);
   // Two baselines, picked per index by the delta's low bit.
   final last = Uint32List(2);
@@ -691,6 +712,7 @@ void _decodeIndexSequence(
       '${tailOffset - cursor.offset} bytes between its data and its tail',
     );
   }
+  return target;
 }
 
 void _requireIndexStride(int byteStride) {
