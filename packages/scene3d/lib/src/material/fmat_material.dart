@@ -1189,7 +1189,13 @@ class FmatMaterial extends Material implements HotReloadableFmat {
           bindLightmap(pass, shader, transientsBuffer);
         }
         if (_usesPlanarReflection) {
-          _bindPlanarReflection(pass, shader, transientsBuffer, lighting);
+          EngineLightingUniforms.bindPlanarReflection(
+            pass,
+            shader,
+            transientsBuffer,
+            lighting,
+            this,
+          );
         }
         // Lit `.fmat` shaders include the lighting framework (and thus
         // fog.glsl), so they carry the FogInfo block. Unlit `.fmat` shaders do
@@ -1231,61 +1237,6 @@ class FmatMaterial extends Material implements HotReloadableFmat {
         transientsBuffer.emplace(_zeroKeepAlive),
       );
     }
-  }
-
-  static final gpu.SamplerOptions _planarReflectionSampler = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.linear,
-    magFilter: gpu.MinMagFilter.linear,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
-
-  static final gpu.SamplerOptions _planarReflectionMipSampler =
-      gpu.SamplerOptions(
-        minFilter: gpu.MinMagFilter.linear,
-        magFilter: gpu.MinMagFilter.linear,
-        mipFilter: gpu.MipFilter.linear,
-        widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-        heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-      );
-
-  static final Float32List _planarReflectionScratch = Float32List(20);
-  static final ByteData _planarReflectionBytes = ByteData.sublistView(
-    _planarReflectionScratch,
-  );
-
-  // Binds the planar capture routed by this surface's reflector, or a black
-  // placeholder with the gate off when none applies this draw (no reflector
-  // routed one, or the draw is inside a capture, which must not recurse).
-  void _bindPlanarReflection(
-    gpu.RenderPass pass,
-    gpu.Shader shader,
-    TransientWriter transientsBuffer,
-    Lighting lighting,
-  ) {
-    final frame = lighting.planarReflectionsSuppressed
-        ? null
-        : planarReflectionFrame;
-    // PlanarReflectionInfo: mat4 view_projection + vec4 params
-    // (x: bound gate, y: max mip level, z: max roughness cutoff).
-    final info = _planarReflectionScratch..fillRange(0, 20, 0);
-    if (frame != null) {
-      info.setAll(0, frame.viewProjection.storage);
-      info[16] = 1.0;
-      info[17] = frame.maxMipLevel;
-      info[18] = frame.maxRoughness;
-    }
-    pass.bindUniform(
-      shader.cachedUniformSlot('PlanarReflectionInfo'),
-      transientsBuffer.emplace(_planarReflectionBytes),
-    );
-    pass.bindTexture(
-      shader.cachedUniformSlot('planar_reflection'),
-      frame?.texture ?? Material.getBlackPlaceholderTexture(),
-      sampler: (frame != null && frame.maxMipLevel > 0.0)
-          ? _planarReflectionMipSampler
-          : _planarReflectionSampler,
-    );
   }
 
   @override

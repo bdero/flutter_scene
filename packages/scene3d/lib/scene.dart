@@ -95,7 +95,11 @@ export 'src/material/fmat_material.dart'
     show FmatMaterial, PreprocessedMaterial;
 export 'src/material/preprocessed_sky.dart' show PreprocessedSky;
 export 'src/material/shader_material.dart'
-    show ShaderInstanceAttribute, ShaderInstanceAttributeType, ShaderMaterial;
+    show
+        PlanarReflectionInput,
+        ShaderInstanceAttribute,
+        ShaderInstanceAttributeType,
+        ShaderMaterial;
 export 'src/material/shader_stage.dart' show MeshVariant, ShaderStage;
 export 'src/material/shadow_catcher_material.dart'
     show ShadowCatcherFeature, ShadowCatcherMaterial, ShadowCatcherMode;

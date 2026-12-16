@@ -1118,10 +1118,7 @@ abstract class Material {
   /// `engine_inputs:`.
   Set<RenderInput> get sceneInputs => const {};
 
-  /// Whether this material samples a planar reflection capture (a `.fmat`
-  /// that declares the `planar_reflection` engine input). The
-  /// `PlanarReflectorComponent` governing the surface routes its capture to
-  /// materials that report true.
+  /// Whether the governing reflector should route its capture here.
   // TODO(planar-pbm-hook): give PhysicallyBasedMaterial a planar hook that
   // swaps the capture in for its environment specular; the lit shader sits
   // at the fragment sampler cap, so the sampler needs a variant axis or a
@@ -1134,6 +1131,10 @@ abstract class Material {
   /// when [usesPlanarReflection] is true.
   @internal
   PlanarReflectionFrame? planarReflectionFrame;
+
+  /// Whether this material also samples the capture's linear depth.
+  @internal
+  bool get usesPlanarReflectionDepth => false;
 
   /// Maximum local-space distance sampled beyond the current surface.
   ///

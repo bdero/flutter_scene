@@ -20,6 +20,9 @@ class PlanarReflectionFrame {
   /// The linear HDR capture rendered from the reflected camera.
   final gpu.Texture texture;
 
+  /// Filled by the optional capture prepass before the primary scene draws.
+  gpu.Texture? linearDepth;
+
   /// The capture camera's combined projection-and-view transform.
   final Matrix4 viewProjection;
 

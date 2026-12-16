@@ -19,6 +19,16 @@ import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/shader_uniform_bindings.dart'
     show PackedFloatBlocks, defaultSamplerOptions, linearClampSamplerOptions;
 
+/// Inputs for a custom fragment shader under a planar reflector.
+/// {@category Materials}
+enum PlanarReflectionInput {
+  /// The mirrored HDR color and capture transform.
+  color,
+
+  /// Also render the reflected view's opaque linear depth.
+  colorAndDepth,
+}
+
 /// Scalar/vector type supplied once per instance to a raw shader pair.
 /// {@category Materials}
 enum ShaderInstanceAttributeType { float, vec2, vec3, vec4 }
@@ -144,6 +154,7 @@ class ShaderMaterial extends Material {
     gpu.Shader? skinnedVertexShader,
     gpu.Shader? depthVertexShader,
     this.useEnvironment = false,
+    this.planarReflection,
     this.cullingMode = gpu.CullMode.backFace,
     this.windingOrder = gpu.WindingOrder.counterClockwise,
     this.isOpaqueOverride = true,
@@ -191,6 +202,25 @@ class ShaderMaterial extends Material {
   /// (`prefiltered_radiance`, `brdf_lut`) when the fragment shader
   /// declares them. Defaults to `false`.
   bool useEnvironment;
+
+  /// Requests `planar_reflection` and `PlanarReflectionInfo` in the fragment shader.
+  ///
+  /// The block holds a world-to-clip mat4 and a vec4 with the active flag,
+  /// maximum mip, roughness cutoff and depth flag. With
+  /// [PlanarReflectionInput.colorAndDepth], also declare the sampler2D
+  /// `planar_reflection_depth`. Its red channel is linear depth in world
+  /// units along the reflected camera's forward axis. Both flags are zero
+  /// without a capture and inside other mirrors.
+  final PlanarReflectionInput? planarReflection;
+
+  @internal
+  @override
+  bool get usesPlanarReflection => planarReflection != null;
+
+  @internal
+  @override
+  bool get usesPlanarReflectionDepth =>
+      planarReflection == PlanarReflectionInput.colorAndDepth;
 
   /// Backface culling mode applied before drawing. Defaults to
   /// [gpu.CullMode.backFace] to match the standard materials.
@@ -588,6 +618,15 @@ class ShaderMaterial extends Material {
 
     _bindStage(pass, shader, transientsBuffer, ShaderStage.fragment);
 
+    if (usesPlanarReflection) {
+      EngineLightingUniforms.bindPlanarReflection(
+        pass,
+        shader,
+        transientsBuffer,
+        lighting,
+        this,
+      );
+    }
     if (useEnvironment) {
       _bindEnvironmentTextures(pass, shader, lighting);
     }
