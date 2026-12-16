@@ -30,18 +30,18 @@ void main() {
 }
 ''';
 
-// Writes the sampled layer's red channel, and its green when the format has
-// one, so single- and two-channel textures read back unambiguously.
+// Put alpha in blue so readback preserves it without premultiplication.
 const _arrayFragment = '''
 uniform sampler2DArray layers;
 uniform Params {
   float layer;
+  float level;
 } params;
 in vec2 v_uv;
 out vec4 frag_color;
 void main() {
-  vec4 texel = texture(layers, vec3(v_uv, params.layer));
-  frag_color = vec4(texel.r, texel.g, 0.0, 1.0);
+  vec4 texel = textureLod(layers, vec3(v_uv, params.layer), params.level);
+  frag_color = vec4(texel.rga, 1.0);
 }
 ''';
 
@@ -98,8 +98,9 @@ Future<ByteData> _compileBundle(Uri impellerc) async {
 Future<List<int>> _sampleLayer(
   gpu.ShaderLibrary library,
   gpu.Texture texture,
-  double layer,
-) async {
+  double layer, {
+  double level = 0,
+}) async {
   final target = gpu.gpuContext.createTexture(
     gpu.StorageMode.devicePrivate,
     4,
@@ -125,7 +126,7 @@ Future<List<int>> _sampleLayer(
   pass.bindUniform(
     fragment.getUniformSlot('Params'),
     transients.emplace(
-      ByteData.sublistView(Float32List.fromList([layer, 0, 0, 0])),
+      ByteData.sublistView(Float32List.fromList([layer, level, 0, 0])),
     ),
   );
   pass.bindTexture(
@@ -178,6 +179,28 @@ void main() async {
   });
 
   group('Texture2DArray', () {
+    test('rejects invalid dimensions and mip counts before allocation', () {
+      Texture2DArray allocate({
+        int width = 8,
+        int height = 8,
+        int layers = 2,
+        int levels = 1,
+      }) => Texture2DArray.empty(
+        width: width,
+        height: height,
+        layerCount: layers,
+        mipLevelCount: levels,
+      );
+      expect(() => allocate(width: 0), throwsArgumentError);
+      expect(() => allocate(height: -1), throwsArgumentError);
+      expect(() => allocate(layers: 0), throwsArgumentError);
+      expect(() => allocate(levels: 0), throwsRangeError);
+      expect(
+        () => allocate(levels: gpu.Texture.fullMipCount(8, 8) + 1),
+        throwsRangeError,
+      );
+    });
+
     test('samples each r8 layer it was given', () async {
       final layers = Texture2DArray.fromLayers(
         [
@@ -190,10 +213,51 @@ void main() async {
       );
       expect(gpu.isTexture2DArray(layers.gpuTexture), isTrue);
       expect(layers.layerCount, 3);
+      expect(layers.mipLevelCount, 1);
       expect(layers.byteSize, 8 * 8 * 3);
       expect((await _sampleLayer(library, layers.gpuTexture, 0))[0], 10);
       expect((await _sampleLayer(library, layers.gpuTexture, 1))[0], 120);
       expect((await _sampleLayer(library, layers.gpuTexture, 2))[0], 250);
+    }, skip: arraySkip);
+
+    test('samples sRGB and linear alpha at a single layer and mip', () async {
+      final layers = Texture2DArray.empty(
+        width: 9,
+        height: 7,
+        layerCount: 2,
+        mipLevelCount: 2,
+        format: DataTextureFormat.rgba8Srgb,
+      );
+      const baseBytes = 9 * 7 * 4;
+      const mipBytes = 4 * 3 * 4;
+      expect(layers.mipLevelCount, 2);
+      expect(layers.layerByteSize, baseBytes + mipBytes);
+      expect(layers.byteSize, 2 * (baseBytes + mipBytes));
+      for (var i = 0; i < 2; i++) {
+        layers.writeLayer(i, Uint8List(baseBytes));
+        layers.writeLayer(i, Uint8List(mipBytes), mipLevel: 1);
+      }
+      layers.writeLayer(
+        1,
+        Uint8List(mipBytes)..fillRange(0, mipBytes, 128),
+        mipLevel: 1,
+      );
+      final texture = layers.gpuTexture;
+      final texel = await _sampleLayer(library, texture, 1, level: 1);
+      expect(texel[0], closeTo(55, 1));
+      expect(texel[2], 128);
+      expect((await _sampleLayer(library, texture, 1))[0], 0);
+      expect((await _sampleLayer(library, texture, 0, level: 1))[0], 0);
+      expect(
+        () => layers.writeLayer(0, Uint8List(baseBytes), mipLevel: 1),
+        throwsArgumentError,
+      );
+      for (final level in [-1, 2]) {
+        expect(
+          () => layers.writeLayer(0, Uint8List(0), mipLevel: level),
+          throwsRangeError,
+        );
+      }
     }, skip: arraySkip);
 
     test('rewrites one rg8 layer in place', () async {

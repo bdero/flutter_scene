@@ -80,10 +80,8 @@ class TextureSampling {
     this.addressMode = gpu.SamplerAddressMode.repeat,
   });
 
-  /// Bilinear, unmipped, clamped: the default for data textures
-  /// ([Texture2D.fromData], [Texture2DArray]), whose texels are values rather
-  /// than colors and which carry no mip chain. 32-bit float formats default
-  /// to nearest instead ([DataTextureFormat.defaultSampling]).
+  /// Clamped bilinear sampling for data without mipmaps.
+  /// 32-bit floats default to nearest ([DataTextureFormat.defaultSampling]).
   static const TextureSampling data = TextureSampling(
     mipmaps: false,
     addressMode: gpu.SamplerAddressMode.clampToEdge,

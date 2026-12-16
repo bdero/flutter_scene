@@ -219,6 +219,7 @@ Texture createTexture2DArray(
   int height,
   int layerCount, {
   PixelFormat format = PixelFormat.r8g8b8a8UNormInt,
+  int mipLevelCount = 1,
 }) => gpuContext.createTexture(
   storageMode,
   width,
@@ -226,6 +227,7 @@ Texture createTexture2DArray(
   format: format,
   textureType: TextureType.texture2DArray,
   enableRenderTargetUsage: false,
+  mipLevelCount: mipLevelCount,
   layerCount: layerCount,
 );
 
