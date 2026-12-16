@@ -1380,6 +1380,50 @@ is simpler and needs no layout (it also works on skinned meshes):
 geometry.setCustomAttribute('phase', phaseValues, components: 1);
 ```
 
+## Per-draw vertex uniforms
+
+Pair `CustomGeometry` with a matching fragment shader on `ShaderMaterial`. The vertex shader owns its inputs and outputs. It receives the streams in `layout` and the blocks you write in `onBind`. The renderer calls it for every draw, including another view of the same mesh.
+
+```dart
+final values = Float32List(20);
+final block = ByteData.sublistView(values);
+final geometry = CustomGeometry(
+  vertexShader: library['PackedVertex']!,
+  layout: layout,
+  onBind: (draw) {
+    values.setRange(0, 16, draw.cameraTransform.storage);
+    values[16] = draw.cameraPosition.x;
+    values[17] = draw.cameraPosition.y;
+    values[18] = draw.cameraPosition.z;
+    values[19] = draw.depthBias;
+    draw.setUniformBlock('ViewInfo', block);
+  },
+)..uploadVertexStreams([vertices], vertexCount, indices: indices);
+```
+
+Here `ViewInfo` holds a `mat4` and a `vec4` in std140 order. The renderer copies each block immediately. Reuse the byte buffer and keep the draw context inside the callback. For a shared indexed mesh, `draw.firstIndex` identifies the range selected by `MeshPrimitive.drawSelector`.
+
+`decodeMeshoptBuffer(bytes, mode: MeshoptMode.attributes, count: vertexCount, stride: stride)` returns packed vertex bytes suitable for `uploadVertexStreams`. Decode index bytes with `MeshoptMode.triangles` or `MeshoptMode.indices` and pass the matching `indexType`.
+
+## Mipmapped texture arrays
+
+Allocate the levels with `Texture2DArray.empty`, then write each level of each layer before sampling. Use `DataTextureFormat.rgba8Srgb` for color with linear alpha and `DataTextureFormat.rgba8` for linear data.
+
+```dart
+final tiles = Texture2DArray.empty(
+  width: size,
+  height: size,
+  layerCount: layers.length,
+  mipLevelCount: layers.first.length,
+  format: DataTextureFormat.rgba8Srgb,
+);
+for (var layer = 0; layer < tiles.layerCount; layer++) {
+  for (var mip = 0; mip < tiles.mipLevelCount; mip++) {
+    tiles.writeLayer(layer, layers[layer][mip], mipLevel: mip);
+  }
+}
+```
+
 ## A packed vertex format
 
 A mesh can carry its own vertex format end to end, for example 16 bytes a

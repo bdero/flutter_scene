@@ -131,9 +131,8 @@ enum VertexSpace {
 /// Vertex (and optional index) data along with the vertex shader used to
 /// transform it.
 ///
-/// `Geometry` is the geometry half of a [MeshPrimitive] — the shading half
-/// is supplied by a [Material]. Built-in subclasses cover the two
-/// supported vertex layouts:
+/// A [MeshPrimitive] pairs geometry with a [Material]. Use [CustomGeometry]
+/// for a custom vertex stage or one of the built-in layouts below.
 ///
 ///  * [UnskinnedGeometry] has 72-byte position, normal, UV0, UV1, color,
 ///    tangent data.
@@ -1637,6 +1636,127 @@ abstract class Geometry {
         buffers: [positionStream, _kInstanceModelTransformBuffer],
       ),
     );
+  }
+}
+
+/// Vertex inputs for one [CustomGeometry] draw.
+///
+/// The renderer reuses this object. Read the transforms without modifying
+/// them and finish writing blocks before the callback returns.
+/// {@category Geometry}
+final class VertexUniforms {
+  VertexUniforms._();
+
+  gpu.RenderPass? _pass;
+  TransientWriter? _writer;
+  late gpu.Shader _shader;
+  late vm.Matrix4 _modelTransform;
+  late vm.Matrix4 _cameraTransform;
+  late vm.Vector3 _cameraPosition;
+  late double _depthBias;
+  late int _firstIndex;
+
+  /// The node's local-to-world transform.
+  /// {@category Geometry}
+  vm.Matrix4 get modelTransform => _modelTransform;
+
+  /// The current view's world-to-clip transform.
+  /// {@category Geometry}
+  vm.Matrix4 get cameraTransform => _cameraTransform;
+
+  /// The camera's world-space position for this pass.
+  /// {@category Geometry}
+  vm.Vector3 get cameraPosition => _cameraPosition;
+
+  /// The material's offset toward the camera in world units.
+  /// {@category Geometry}
+  double get depthBias => _depthBias;
+
+  /// The start of the selected index range, measured in indices.
+  /// {@category Geometry}
+  int get firstIndex => _firstIndex;
+
+  /// Copies a std140 block into this draw. The caller can reuse [bytes].
+  /// {@category Geometry}
+  void setUniformBlock(String name, ByteData bytes) {
+    final pass = _pass;
+    if (pass == null) {
+      throw StateError('Vertex uniforms can only be set during a draw.');
+    }
+    final slot = _shader.cachedUniformSlot(name);
+    assert(() {
+      final size = slot.sizeInBytes;
+      if (size == null || size == 0) {
+        throw StateError('The vertex shader has no uniform block "$name".');
+      }
+      if (bytes.lengthInBytes < size) {
+        throw ArgumentError('Vertex block "$name" needs $size bytes.');
+      }
+      return true;
+    }());
+    pass.bindUniform(slot, _writer!.emplace(bytes));
+  }
+}
+
+/// Geometry with a caller-defined vertex shader and matching fragment inputs.
+///
+/// Supply the streams with [uploadVertexStreams] and bounds with
+/// [setLocalBounds]. The shader receives no automatic model attributes or
+/// frame block. Use [onBind] for transforms and other per-draw values.
+/// {@category Geometry}
+class CustomGeometry extends Geometry {
+  /// Creates geometry whose vertex shader reads [layout] directly.
+  /// {@category Geometry}
+  CustomGeometry({
+    required gpu.Shader vertexShader,
+    required VertexLayoutDescriptor layout,
+    this.onBind,
+  }) {
+    setVertexShader(vertexShader);
+    setVertexLayout(layout, bindsModelTransform: false);
+  }
+
+  /// Writes vertex blocks for each draw, even when the material is shared.
+  /// {@category Geometry}
+  void Function(VertexUniforms uniforms)? onBind;
+
+  final _uniforms = VertexUniforms._();
+
+  @override
+  bool get emitsStandardVaryings => false;
+
+  @override
+  String? get materialVertexVariant => null;
+
+  @override
+  void bind(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    vm.Matrix4 modelTransform,
+    vm.Matrix4 cameraTransform,
+    vm.Vector3 cameraPosition, {
+    gpu.Shader? shaderOverride,
+    double depthBias = 0.0,
+  }) {
+    bindGeometryBuffers(pass);
+    final write = onBind;
+    if (write == null) return;
+    _uniforms
+      .._pass = pass
+      .._writer = transientsBuffer
+      .._shader = shaderOverride ?? vertexShader
+      .._modelTransform = modelTransform
+      .._cameraTransform = cameraTransform
+      .._cameraPosition = cameraPosition
+      .._depthBias = depthBias
+      .._firstIndex = _windowFirst;
+    try {
+      write(_uniforms);
+    } finally {
+      _uniforms
+        .._pass = null
+        .._writer = null;
+    }
   }
 }
 
