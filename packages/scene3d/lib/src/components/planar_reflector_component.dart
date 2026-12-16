@@ -2,7 +2,9 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/components/instanced_mesh_component.dart';
 import 'package:scene3d/src/components/mesh_component.dart';
+import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart' show MipmapFilter;
 import 'package:scene3d/src/render/planar_reflection.dart';
@@ -156,14 +158,19 @@ class PlanarReflectorComponent extends Component {
     if (_frame == null && frame == null) return;
     _frame = frame;
     if (!isAttached) return;
+    void assign(Material material) {
+      if (!material.usesPlanarReflection) return;
+      material.planarReflectionFrame = frame;
+    }
+
     void visit(Node target) {
       for (final component in target.getComponents<MeshComponent>()) {
         for (final primitive in component.mesh.primitives) {
-          final material = primitive.material;
-          if (material.usesPlanarReflection) {
-            material.planarReflectionFrame = frame;
-          }
+          assign(primitive.material);
         }
+      }
+      for (final component in target.getComponents<InstancedMeshComponent>()) {
+        assign(component.instancedMesh.material);
       }
       for (final child in target.children) {
         visit(child);
