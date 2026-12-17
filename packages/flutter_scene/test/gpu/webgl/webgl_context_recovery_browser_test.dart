@@ -18,6 +18,7 @@ import 'package:scene_core/gpu.dart'
     show graphicsContextLost, recoverLostGraphicsContext;
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
+import 'package:scene_core/src/gpu/web/webgl/_webgl.dart' show WebGlContext;
 import 'package:vector_math/vector_math.dart';
 import 'package:web/web.dart' as web;
 
@@ -30,8 +31,7 @@ web.WebGL2RenderingContext get _gl =>
     gpu.gpuHost.nativeGraphicsContext! as web.WebGL2RenderingContext;
 
 // Held, since a lost context no longer hands the extension out.
-final _LoseContext _loss =
-    _gl.getExtension('WEBGL_lose_context')! as _LoseContext;
+_LoseContext _loss = _gl.getExtension('WEBGL_lose_context')! as _LoseContext;
 
 Future<void> _until(bool lost) async {
   if (graphicsContextLost.value == lost) return;
@@ -254,7 +254,31 @@ void main() {
     expect(await gpu.readTextureAsync(video), _pattern(512 * 512 * 4, 3));
   });
 
+  test('a context that never comes back is replaced', () async {
+    WebGlContext.replaceAfter = const Duration(milliseconds: 50);
+    addTearDown(() => WebGlContext.replaceAfter = const Duration(seconds: 4));
+    final texture = _texture(512, mips: 2, seed: 4);
+    final before = await gpu.readTextureAsync(texture, mipLevel: 1);
+    final lost = _gl;
+    _loss.loseContext();
+    await _until(true);
+    await _until(false);
+    expect(_gl, isNot(same(lost)));
+    expect(lost.isContextLost(), isTrue);
+    expect(await gpu.readTextureAsync(texture, mipLevel: 1), before);
+    expect(_gl.getError(), 0);
+    // The old one returning late changes nothing.
+    final current = _gl;
+    _loss.restoreContext();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(_gl, same(current));
+    expect(graphicsContextLost.value, isFalse);
+    expect(await gpu.readTextureAsync(texture, mipLevel: 1), before);
+  });
+
   test('a loss with recovery off lasts', () async {
+    // The context may be a replacement by now.
+    _loss = _gl.getExtension('WEBGL_lose_context')! as _LoseContext;
     recoverLostGraphicsContext = false;
     addTearDown(() => recoverLostGraphicsContext = true);
     _loss.loseContext();

@@ -20,7 +20,6 @@ Future<Texture?> _createTextureFromEncodedImage(
   int? maxSize,
 }) async {
   final context = webGlContext;
-  final gl = context._gl;
 
   web.ImageBitmapOptions options({int? width, int? height}) {
     final result = web.ImageBitmapOptions(
@@ -69,7 +68,7 @@ Future<Texture?> _createTextureFromEncodedImage(
         texture.webGl.glTarget,
         texture.webGl._texture,
       );
-      gl.texSubImage2D(
+      context._gl.texSubImage2D(
         texture.webGl.glTarget,
         0,
         0,

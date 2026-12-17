@@ -14,7 +14,8 @@ bool get externalColorTargetsSupported =>
 /// has to bind it, or null where the backend keeps it private.
 ///
 /// On the web this is the `WebGL2RenderingContext` (a `JSObject`) a WebXR
-/// session's `XRWebGLLayer` is created from. On Flutter GPU it is null.
+/// session's `XRWebGLLayer` is created from. Read it again after a lost
+/// context, which may have been replaced. On Flutter GPU it is null.
 /// {@category Rendering}
 Object? get nativeGraphicsContext => gpu.gpuHost.nativeGraphicsContext;
 
