@@ -84,7 +84,7 @@ final class AtlasPage {
     kAtlasPageSize,
     format: gpu.PixelFormat.r8UNormInt,
     enableRenderTargetUsage: false,
-  );
+  )..restoreContents = _upload.resend;
 }
 
 /// Glyphs rasterized with exact area coverage at fixed pixel sizes and

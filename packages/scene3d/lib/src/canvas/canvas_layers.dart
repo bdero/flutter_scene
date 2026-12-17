@@ -10,7 +10,12 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// it was rendered with.
 @internal
 final class LayerTarget {
-  LayerTarget._(this.width, this.height, this.texture);
+  LayerTarget._(this.width, this.height, this.texture) {
+    texture.restoreContents = () => lost = true;
+  }
+
+  /// Whether a lost graphics context took the rendered pixels.
+  bool lost = false;
 
   final int width;
   final int height;
@@ -61,7 +66,7 @@ final class LayerTextures {
     int height,
     double scale,
   ) {
-    final target = _acquire(width, height);
+    final target = _acquire(width, height)..lost = false;
     records.refreshGradients();
     CanvasEncoder.prepare(newFrame: false);
     final format = _layerFormat;

@@ -82,13 +82,28 @@ final class WebGlUniformSlot extends UniformSlot {
 }
 
 final class WebGlShader extends Shader {
-  WebGlShader._(this._gpuContext, this.stage);
+  WebGlShader._(this._gpuContext, this.stage) {
+    _gpuContext._liveShaders.add(this);
+  }
 
   final WebGlContext _gpuContext;
   @override
   final ShaderStage stage;
 
   web.WebGLShader? _glShader;
+
+  /// Translates this shader's GLSL again, to compile it on a restored context.
+  String Function()? _source;
+
+  /// Compiles again on a restored context. The generation stays, since the
+  /// code is the same.
+  void _revive() {
+    final source = _source;
+    if (source == null) return;
+    _glShader = null;
+    _compile(source());
+    _generation--;
+  }
 
   // Bumped by every (re)compile; pipeline caches key on it so a hot-reloaded
   // shader links a fresh program while untouched shaders keep their cache.

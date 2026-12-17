@@ -59,8 +59,9 @@ class DrawList2DComponent extends CanvasDrawable {
 
   @internal
   @override
-  bool get recordsChanged =>
-      _stale || !_retained || _ppu != _writtenPixelsPerUnit;
+  bool get recordsChanged => _needsRecording || _ppu != _writtenPixelsPerUnit;
+
+  bool get _needsRecording => _stale || !_retained || _list.hasLostLayers;
 
   double _writtenPixelsPerUnit = double.nan;
 
@@ -71,7 +72,7 @@ class DrawList2DComponent extends CanvasDrawable {
   @internal
   @override
   void writeRecords(QuadRecordList records, Matrix4 toLayer, Vector4 modulate) {
-    if (_stale || !_retained) {
+    if (_needsRecording) {
       _list
         ..reset()
         ..layerPixelRatio = isSceneHostInstalled

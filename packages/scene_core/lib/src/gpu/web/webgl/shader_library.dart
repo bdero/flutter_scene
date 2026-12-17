@@ -102,14 +102,21 @@ final class WebGlShaderLibrary extends ShaderLibrary {
     if (sourceBytes == null || sourceBytes.isEmpty) {
       throw Exception('Shader has no opengl_es source bytes.');
     }
-    var source = transpileGlslEs100To300(
-      utf8.decode(sourceBytes),
-      isFragment: shader.stage == ShaderStage.fragment,
-    );
-    if (shader.stage == ShaderStage.vertex && webGlContext.clipDepthZeroToOne) {
-      source = stripClipSpaceDepthRemap(source);
+    String translate() {
+      final source = transpileGlslEs100To300(
+        utf8.decode(sourceBytes),
+        isFragment: shader.stage == ShaderStage.fragment,
+      );
+      return shader.stage == ShaderStage.vertex &&
+              webGlContext.clipDepthZeroToOne
+          ? stripClipSpaceDepthRemap(source)
+          : source;
     }
-    shader.webGl._compile(source);
+
+    final source = translate();
+    shader.webGl
+      .._compile(source)
+      .._source = translate;
 
     // Rebuild the reflection state from scratch (a reload may have changed
     // the uniforms, inputs, or samplers).
@@ -191,12 +198,13 @@ final class WebGlShaderLibrary extends ShaderLibrary {
     final compiled = <String, WebGlShader>{};
     shaders.forEach((name, entry) {
       final s = WebGlShader._(webGlContext, entry.stage);
-      s._compile(
-        transpileGlslEs100To300(
-          entry.source,
-          isFragment: entry.stage == ShaderStage.fragment,
-        ),
+      String translate() => transpileGlslEs100To300(
+        entry.source,
+        isFragment: entry.stage == ShaderStage.fragment,
       );
+      s
+        .._compile(translate())
+        .._source = translate;
       compiled[name] = s;
     });
     return WebGlShaderLibrary._({}, shaders: compiled);

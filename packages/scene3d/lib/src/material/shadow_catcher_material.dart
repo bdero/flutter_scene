@@ -386,7 +386,7 @@ class ShadowCatcherMaterial extends Material {
   /// local XZ into cache UV as `(minX, maxZ, 1/sizeX, 1/sizeZ)`.
   @internal
   void completeBake(gpu.Texture cache, Vector4 region) {
-    _bakedTexture = cache;
+    _bakedTexture = cache..restoreContents = markBakedShadowsDirty;
     _bakedRegion = region;
     _bakeDirty = false;
     _paramsDirty = true;

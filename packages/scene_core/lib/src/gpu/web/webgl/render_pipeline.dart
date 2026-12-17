@@ -17,6 +17,25 @@ final class WebGlRenderPipeline extends RenderPipeline {
     this.fragmentShader, {
     VertexLayout? vertexLayout,
   }) : _vertexLayout = vertexLayout {
+    _link();
+    _gpuContext._livePipelines.add(this);
+  }
+
+  /// Links again on a restored context.
+  void _revive() {
+    _linkChecked = false;
+    _linkError = null;
+    _defaultBlockBuffer = null;
+    _yFlipLocation = null;
+    _memberLocations.clear();
+    _structLocations.clear();
+    _structBlockBindings.clear();
+    _structBlockBindSizes.clear();
+    _samplerUnits.clear();
+    _link();
+  }
+
+  void _link() {
     final gl = _gpuContext._gl;
     final program = gl.createProgram();
     if (program == null) {
@@ -64,7 +83,7 @@ final class WebGlRenderPipeline extends RenderPipeline {
   /// The explicit vertex layout this pipeline was created with, or null for
   /// the default reflection-derived single-buffer layout.
   VertexLayout? get vertexLayout => _vertexLayout;
-  late final web.WebGLProgram _program;
+  late web.WebGLProgram _program;
 
   /// GL uniform locations keyed by "structName.memberName".
   final Map<String, web.WebGLUniformLocation?> _memberLocations = {};
@@ -101,8 +120,8 @@ final class WebGlRenderPipeline extends RenderPipeline {
 
   // The shader objects linked, kept for the failure report since a hot
   // reload can replace a shader's object before the first bind.
-  late final web.WebGLShader _linkedVertex;
-  late final web.WebGLShader _linkedFragment;
+  late web.WebGLShader _linkedVertex;
+  late web.WebGLShader _linkedFragment;
 
   bool _linkChecked = false;
 
@@ -126,8 +145,10 @@ final class WebGlRenderPipeline extends RenderPipeline {
   /// running, then builds the uniform caches or records [_linkError].
   void _ensureLinked() {
     if (_linkChecked) return;
-    _linkChecked = true;
     final gl = _gpuContext._gl;
+    // A lost context has no result to read. The restored one links again.
+    if (gl.isContextLost()) return;
+    _linkChecked = true;
     final ok =
         (gl.getProgramParameter(
                   _program,

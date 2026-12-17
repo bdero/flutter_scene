@@ -80,6 +80,12 @@ class SkyEnvironment {
   static EnvironmentMap get _noEnvironment =>
       _noEnvironmentCache ??= EnvironmentMap.empty();
 
+  // A restored graphics context holds no finished bake and no partial one.
+  void _restart() {
+    _everBaked = false;
+    _job.cancel();
+  }
+
   /// Requests a re-bake on the next frame regardless of [refresh]. Call after
   /// changing the sky's parameters under [SkyEnvironmentRefresh.manual].
   void invalidate() => _dirty = true;
@@ -112,6 +118,7 @@ class SkyEnvironment {
     }
     final done = _job.advance(source, _noEnvironment);
     if (done == null) return null;
+    done.atlas.restoreContents = _restart;
     return EnvironmentMap.fromGpuTextures(
       prefilteredRadiance: done.atlas,
       diffuseShTexture: done.sh,

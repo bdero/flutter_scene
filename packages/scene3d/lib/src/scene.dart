@@ -39,6 +39,7 @@ import 'package:scene3d/src/render/instance_packing.dart'
 import 'package:scene3d/src/render/mip_sampling_probe.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/raster_sync.dart';
+import 'package:scene_core/src/gpu/shared/live_objects.dart';
 import 'package:vector_math/vector_math.dart'
     show Frustum, Matrix3, Matrix4, Plane, Ray, Vector2, Vector3, Vector4;
 
@@ -361,9 +362,65 @@ base class Scene implements SceneGraph {
     // logged the failure by the time this handler runs, so this only keeps an
     // unawaited future from being reported a second time as an unhandled error.
     initializeStaticResources().ignore();
+    _liveScenes.add(this);
     renderScene.onSceneMutated = _onSceneMutated;
     root.registerAsRoot(this);
   }
+
+  // Scenes to repair when the browser restores the graphics context.
+  static final LiveObjects<Scene> _liveScenes = _watchGraphicsContext();
+
+  static LiveObjects<Scene> _watchGraphicsContext() {
+    final scenes = LiveObjects<Scene>();
+    gpu.contextRestoredHooks.add(() {
+      _hasPresentedFrame = false;
+      for (final scene in scenes.all) {
+        scene._onGraphicsContextRestored();
+      }
+    });
+    gpu.graphicsContextLost.addListener(() {
+      if (gpu.graphicsContextLost.value) return;
+      for (final scene in scenes.all) {
+        if (!scene._disposed) scene._repaintRequested.notify();
+      }
+    });
+    return scenes;
+  }
+
+  // Everything this scene accumulated on the GPU is blank. Uploaded textures
+  // and meshes are back by now, and other textures drawn on the GPU restore
+  // themselves (`Texture.restoreContents`).
+  void _onGraphicsContextRestored() {
+    if (_disposed) return;
+    for (final state in _liveTaaStates) {
+      state.invalidate();
+    }
+    for (final state in _liveSvgfStates) {
+      state.invalidate();
+    }
+    for (final store in _liveCustomHistoryStores) {
+      store.dispose();
+    }
+    _irradianceField.invalidate();
+    _autoExposureState = null;
+    _directionalShadowCache?.dispose();
+    _directionalShadowCache = null;
+    _spotShadowCache?.dispose();
+    _spotShadowCache = null;
+    _pointShadowCache?.dispose();
+    _pointShadowCache = null;
+    _ssgiHistoryColor = null;
+    _ssgiHistoryViewProjection = null;
+    for (final probe in renderScene.reflectionProbeComponents) {
+      probe.internalClearCapture();
+      probe.internalTimeSliceFaceIndex = 0;
+    }
+    _probesAwaitRadiance = true;
+  }
+
+  // After a restored graphics context, probes wait for the environment that
+  // lights their captures to finish baking again.
+  bool _probesAwaitRadiance = false;
 
   late final _SceneMaterialListener _materialListener = _SceneMaterialListener(
     this,
@@ -3522,8 +3579,15 @@ base class Scene implements SceneGraph {
     // Pending reflection-probe captures render before any view. The frame's
     // cross-fade was resolved before this point, so a probe's very first
     // capture reaches the lighting one frame later.
+    if (_probesAwaitRadiance) {
+      if (environmentMap.isRadianceComplete) {
+        _probesAwaitRadiance = false;
+      } else {
+        _repaintWhenLoaded(environmentMap.radianceComplete);
+      }
+    }
     for (final probe in renderScene.reflectionProbeComponents) {
-      if (!probe.capturePending) {
+      if (!probe.capturePending || _probesAwaitRadiance) {
         continue;
       }
       final specularOnly = !probe.affectDiffuse;

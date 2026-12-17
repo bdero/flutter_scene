@@ -16,6 +16,12 @@ class _MipGenerator {
   web.WebGLUniformLocation? _levelLocation;
   web.WebGLUniformLocation? _modeLocation;
 
+  /// Drops the GL objects a lost context took, to build again when needed.
+  void _revive() {
+    _program = null;
+    _vao = null;
+  }
+
   static const _vertexSource = '''#version 300 es
 void main() {
   // One triangle covering clip space; no vertex buffer.

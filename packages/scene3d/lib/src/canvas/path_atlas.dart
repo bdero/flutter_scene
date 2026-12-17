@@ -63,7 +63,7 @@ final class PathAtlasPage {
     kPathAtlasPageSize,
     format: gpu.PixelFormat.r8g8b8a8UNormInt,
     enableRenderTargetUsage: false,
-  );
+  )..restoreContents = _upload.resend;
 
   (int, int)? _place(int width, int height) {
     for (var i = 0; i < _shelves.length; i++) {

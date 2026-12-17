@@ -90,6 +90,7 @@ final class GlyphDataPage {
         enableRenderTargetUsage: false,
       );
       upload = _upload = PageUpload(kGlyphDataWidth, rows, 16);
+      _texture!.restoreContents = upload.resend;
     } else if (_used > _marked) {
       final first = _marked ~/ kGlyphDataWidth;
       final end = (_used + kGlyphDataWidth - 1) ~/ kGlyphDataWidth;

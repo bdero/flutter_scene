@@ -403,6 +403,10 @@ On the web, no flags are needed; it works under both the CanvasKit and Skwasm re
 
 Impeller and Flutter GPU aren't available on the web, so `flutter_scene` ships a built-in WebGL2 backend (a drop-in for `flutter_gpu`) and renders through it there. It works under both the CanvasKit and Skwasm web renderers, with no extra flags or configuration.
 
+A browser can take the graphics context away, most often when a phone runs low on memory. Scenes recover on their own when it comes back, and `graphicsContextLost` in `package:flutter_scene/gpu.dart` reports it meanwhile.
+
+A browser can take the graphics context away, most often when a phone runs low on memory. Scenes recover on their own when it comes back, and `graphicsContextLost` in `package:flutter_scene/gpu.dart` reports it meanwhile.
+
 ## Sponsors
 
 Scene's development is funded by its sponsors, listed in full at [fscene.dev/sponsors](https://fscene.dev/sponsors/). Anyone can sponsor through [GitHub Sponsors](https://github.com/sponsors/bdero), from $5 a month. Company tiers are at [fscene.dev/sponsors](https://fscene.dev/sponsors/).

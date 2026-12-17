@@ -74,7 +74,7 @@ final class BitmapPage {
     kBitmapPageSize,
     format: gpu.PixelFormat.r8g8b8a8UNormInt,
     enableRenderTargetUsage: false,
-  );
+  )..restoreContents = _upload.resend;
 }
 
 /// Bitmap color glyphs, decoded from the strike a draw's size selects and
