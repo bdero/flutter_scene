@@ -22,7 +22,7 @@
 /// ```yaml
 /// hooks:
 ///   user_defines:
-///     scene3d:
+///     flutter_scene:
 ///       debug_views: true
 ///     my_app:
 ///       flutter_scene_debug_views: true
@@ -35,7 +35,7 @@
 /// ```yaml
 /// hooks:
 ///   user_defines:
-///     scene3d:
+///     flutter_scene:
 ///       lighting_features:
 ///         irradiance_field: false
 ///         rect_area_lights: false
@@ -48,7 +48,7 @@
 /// ```yaml
 /// hooks:
 ///   user_defines:
-///     scene3d:
+///     flutter_scene:
 ///       material_features:
 ///         parallax_occlusion: false
 /// ```

@@ -27,7 +27,7 @@ In a pub workspace the build cannot tell which app it is building. Name it in th
 ```yaml
 hooks:
   user_defines:
-    scene3d:
+    flutter_scene:
       shader_variants_app: apps/my_game/
 ```
 
@@ -113,7 +113,7 @@ When the whole app never uses a feature, `lighting_features` removes it from eve
 ```yaml
 hooks:
   user_defines:
-    scene3d:
+    flutter_scene:
       lighting_features:
         irradiance_field: false
         rect_area_lights: false

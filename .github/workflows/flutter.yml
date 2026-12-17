@@ -100,8 +100,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Rename windowing API for master
         if: env.FLUTTER_CHANNEL == 'master'
@@ -160,8 +160,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: ${{ matrix.package }}
@@ -204,8 +204,8 @@ jobs:
           path: |
             .dart_tool/hooks_runner/flutter_scene
             .dart_tool/hooks_runner/shared/flutter_scene
-            packages/scene3d/flutter_scene_generated
-          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
+            packages/flutter_scene/flutter_scene_generated
+          key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
       - name: Run tests
         working-directory: packages/flutter_scene

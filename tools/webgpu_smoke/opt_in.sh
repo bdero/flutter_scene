@@ -33,7 +33,7 @@ end = start
 while end < len(lines) and lines[end].startswith('    '):
     end += 1
 
-for package in ['scene3d', 'smoke_render']:
+for package in ['flutter_scene', 'smoke_render']:
     key = f'    {package}:'
     if key in lines[start:end]:
         at = lines.index(key, start) + 1

@@ -774,13 +774,13 @@ void Surface(inout MaterialInputs material) {
 ```
 
 The material channels lengthen every material's shader build, so they are
-compiled in only when the app sets scene3d's `debug_views` hook
+compiled in only when the app sets flutter_scene's `debug_views` hook
 user-define (the workspace root's pubspec, in a pub workspace):
 
 ```yaml
 hooks:
   user_defines:
-    scene3d:
+    flutter_scene:
       debug_views: true
 ```
 

@@ -1,39 +1,15 @@
 import 'package:hooks/hooks.dart';
+import 'package:scene3d/src/generated_assets/build_engine_assets.dart';
 
-/// The switches the engine's shader build read under `flutter_scene:` before
-/// that build moved to `scene3d`.
-const _movedDefines = [
-  'debug_views',
-  'lighting_features',
-  'material_features',
-  'flutter_scene_webgpu',
-  'flutter_scene_tint',
-  'flutter_scene_strict_hashing',
-  'flutter_scene_rebuild_assets',
-];
-
-/// Fails the build when the app still sets the engine's shader switches under
-/// `flutter_scene:`. A hook reads only its own package's defines, so those
-/// would otherwise be ignored without a word.
+/// Compiles the engine's shaders for whatever app is being built, so
+/// `flutter pub add flutter_scene` is the whole setup. A shader bundle is only
+/// valid for the engine that consumes it, so it is compiled here rather than
+/// published.
+///
+/// The app's switches for this build sit under `flutter_scene:` in
+/// `hooks: user_defines:`.
 void main(List<String> args) async {
   await build(args, (input, output) async {
-    final stale = [
-      for (final define in _movedDefines)
-        if (input.userDefines[define] != null) define,
-    ];
-    if (stale.isEmpty) return;
-    throw BuildError(
-      message:
-          'The engine builds its shaders in scene3d now, which does '
-          'not read the defines under flutter_scene. Move '
-          '${stale.join(', ')} in the app pubspec from\n'
-          '  hooks:\n'
-          '    user_defines:\n'
-          '      flutter_scene:\n'
-          'to\n'
-          '  hooks:\n'
-          '    user_defines:\n'
-          '      scene3d:',
-    );
+    await buildOwnEngineAssets(buildInput: input, buildOutput: output);
   });
 }
