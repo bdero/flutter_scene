@@ -9,7 +9,18 @@ part of '_webgl.dart';
 /// platform-specific native wrapper.
 final class WebGlContext extends GpuContext {
   WebGlContext._createDefault() {
-    _canvas = web.OffscreenCanvas(1, 1);
+    if (!_openContext()) {
+      throw StateError(
+        'WebGL2 is not available. Cannot initialize flutter_gpu_shim.',
+      );
+    }
+    _configure();
+  }
+
+  /// Opens a context on a canvas of its own and makes it the current one.
+  /// False when the browser gives none.
+  bool _openContext() {
+    final canvas = web.OffscreenCanvas(1, 1);
     // antialias:false makes the default framebuffer single-sampled, so we
     // can blitFramebuffer single-sample render targets onto it for present.
     // preserveDrawingBuffer:true keeps the rendered contents available for
@@ -27,17 +38,29 @@ final class WebGlContext extends GpuContext {
     // browsers without WebXR.
     (attrs as JSObject).setProperty('xrCompatible'.toJS, true.toJS);
     final gl =
-        _canvas.getContext('webgl2', attrs) as web.WebGL2RenderingContext?;
-    if (gl == null) {
-      throw StateError(
-        'WebGL2 is not available. Cannot initialize flutter_gpu_shim.',
-      );
-    }
+        canvas.getContext('webgl2', attrs) as web.WebGL2RenderingContext?;
+    if (gl == null || gl.isContextLost()) return false;
+    _canvas = canvas;
     _gl = gl;
-    _canvas
-      ..addEventListener('webglcontextlost', _onLost.toJS)
-      ..addEventListener('webglcontextrestored', _onRestored.toJS);
-    _configure();
+    // A context this replaced may still be lost or restored later.
+    void onLost(web.Event event) {
+      if (identical(canvas, _canvas)) _onLost(event);
+    }
+
+    void onRestored(web.Event _) {
+      if (identical(canvas, _canvas)) {
+        unawaited(_recover());
+      } else {
+        // Nothing draws with it, and a page gets only so many.
+        (gl.getExtension('WEBGL_lose_context') as _WebGLLoseContext?)
+            ?.loseContext();
+      }
+    }
+
+    canvas
+      ..addEventListener('webglcontextlost', onLost.toJS)
+      ..addEventListener('webglcontextrestored', onRestored.toJS);
+    return true;
   }
 
   /// Enables the extensions and sets the state every context starts with.
@@ -90,6 +113,31 @@ final class WebGlContext extends GpuContext {
   // Counts losses, so a recovery stops when the context is lost again.
   int _lossCount = 0;
 
+  /// How long to wait for a lost context before opening another. A crashed GPU
+  /// process takes about a second to come back, and Safari never returns a
+  /// context it closed because the page opened too many.
+  @visibleForTesting
+  static Duration replaceAfter = const Duration(seconds: 4);
+
+  // TODO(context-recovery): the page's other contexts may be lost in turn when
+  // this opens one past the browser's limit. Nothing reports that limit.
+  void _replaceIfNotRestored() {
+    final loss = _lossCount;
+    Timer(replaceAfter, () {
+      if (loss != _lossCount || !_gl.isContextLost()) return;
+      // A hidden page gets its contexts back late, and has nothing to show.
+      final hidden =
+          globalContext.has('document') &&
+          web.document.visibilityState == 'hidden';
+      if (hidden || !_openContext()) {
+        _replaceIfNotRestored();
+        return;
+      }
+      _log('flutter_scene (WebGL2): opened another graphics context.');
+      unawaited(_recover());
+    });
+  }
+
   void _onLost(web.Event event) {
     _lossCount++;
     final now = DateTime.now();
@@ -105,17 +153,18 @@ final class WebGlContext extends GpuContext {
       '${recover ? 'Scenes draw nothing until it returns it.' : 'Scenes draw nothing until the page reloads.'}',
     );
     contextLossNotifier.value = true;
+    if (recover) _replaceIfNotRestored();
   }
 
-  void _onRestored(web.Event _) => unawaited(_recover());
-
-  /// Rebuilds every live object on the restored context. The wrappers stay the
+  /// Rebuilds every live object on the current context. The wrappers stay the
   /// same objects, so whatever holds one needs no change.
   Future<void> _recover() async {
     final loss = _lossCount;
     bool isCurrent() => loss == _lossCount;
 
+    _clipDepthZeroToOne = false;
     _configure();
+    _abandonCompletions();
     _framebufferCache.clear();
     _vaoCache.clear();
     // A compressed texture needs its extension enabled before it allocates.
@@ -192,8 +241,9 @@ final class WebGlContext extends GpuContext {
   /// shaders run without their `[-1, 1]` depth remap.
   bool get clipDepthZeroToOne => _clipDepthZeroToOne;
 
-  late final web.OffscreenCanvas _canvas;
-  late final web.WebGL2RenderingContext _gl;
+  // Not final: a context that never comes back is replaced.
+  late web.OffscreenCanvas _canvas;
+  late web.WebGL2RenderingContext _gl;
 
   final List<_WebGlCompletion> _completions = [];
   List<CompletionCallback> _unfencedCallbacks = [];
@@ -205,6 +255,17 @@ final class WebGlContext extends GpuContext {
       Zone.root.scheduleMicrotask(_fenceSubmissions);
     }
     _unfencedCallbacks.add(Zone.current.bindUnaryCallbackGuarded(callback));
+  }
+
+  /// Fails the submissions a lost context never finished.
+  void _abandonCompletions() {
+    final abandoned = [
+      for (final pending in _completions) ...pending.callbacks,
+    ];
+    _completions.clear();
+    for (final callback in abandoned) {
+      callback(CompletionStatus.error);
+    }
   }
 
   void _fenceSubmissions() {

@@ -9,10 +9,10 @@ final SceneValueNotifier<bool> contextLossNotifier = SceneValueNotifier(false);
 /// too many contexts.
 ///
 /// Scenes draw nothing while this is true. With [recoverLostGraphicsContext]
-/// on, it turns false again once the browser returns the context and the
-/// engine has filled it. A browser may never return one, so an app that must
-/// keep drawing offers a page reload after a few seconds. Always false on
-/// native platforms.
+/// on, it turns false again once the engine has filled the context the browser
+/// returned, or another in its place. That may never happen on a page out of
+/// memory, so offer a reload after ten seconds or so. Always false on native
+/// platforms.
 // TODO(webgpu-device-loss): recover on WebGPU too, where this stays true.
 /// {@category Rendering}
 SceneValueListenable<bool> get graphicsContextLost => contextLossNotifier;
