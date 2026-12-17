@@ -41,7 +41,7 @@ Future<void> main(List<String> args) async {
       'for an app whose pubspec lists flutter_scene_generated/ under its '
       'assets, which dart run flutter_scene:init adds, and in a pub '
       'workspace the root pubspec names the app with shader_variants_app '
-      'under the hooks user_defines for scene3d.',
+      'under the hooks user_defines for flutter_scene.',
     );
     exitCode = 2;
     return;

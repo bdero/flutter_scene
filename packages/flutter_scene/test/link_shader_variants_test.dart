@@ -440,6 +440,35 @@ void main() {
     timeout: const Timeout(Duration(minutes: 5)),
   );
 
+  test(
+    'the generic bundle is read from the engine tree the hook is given',
+    () async {
+      // The package whose build hook compiled the engine's shaders is not
+      // the one whose link hook builds the variants.
+      final builder = Directory.systemTemp.createTempSync('fs_link_builder');
+      addTearDown(() => builder.deleteSync(recursive: true));
+      Directory.fromUri(
+        engine.uri.resolve('$generatedAssetsDirectory/'),
+      ).renameSync(
+        Directory.fromUri(builder.uri.resolve(generatedAssetsDirectory)).path,
+      );
+
+      await linkShaderVariants(
+        input: input('exact', const ['directional_light']),
+        output: LinkOutputBuilder(),
+      );
+      expect(variantEntries(), isEmpty);
+
+      await linkShaderVariants(
+        input: input('exact', const ['directional_light']),
+        output: LinkOutputBuilder(),
+        engineTree: builder.uri,
+      );
+      expect(variantEntries(), isNotEmpty);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
   test('a physical material gets variants of its own shader, recorded beside '
       'the bundle that holds the generic ones', () async {
     // The engine's source, and the bundle its build hook would have left.

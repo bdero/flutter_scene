@@ -1512,12 +1512,12 @@ base class SceneEncoder {
     debugPrint(
       'flutter_scene: surface debug views are compiled out of this build, so '
       'materials show only the geometry and identity channels. Set '
-      "scene3d's debug_views hook user-define in the app's pubspec to "
+      "flutter_scene's debug_views hook user-define in the app's pubspec to "
       "compile them in, plus flutter_scene_debug_views under the app's own "
       'name if its hook builds materials or engine assets:\n'
       '  hooks:\n'
       '    user_defines:\n'
-      '      scene3d:\n'
+      '      flutter_scene:\n'
       '        debug_views: true',
     );
   }

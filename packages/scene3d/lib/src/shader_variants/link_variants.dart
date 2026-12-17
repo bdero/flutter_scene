@@ -54,10 +54,15 @@ const int _variantsPerRun = 4;
 /// The variants go in the app's own generated tree, since a link hook cannot
 /// add assets to a build, with an index the runtime reads to find them. The
 /// generic variants stay, and draw whatever the plan did not foresee.
+///
+/// [engineTree] is the root of the package whose build hook wrote the
+/// engine's shaders, and defaults to the root of [input]'s package.
 Future<void> linkShaderVariants({
   required LinkInput input,
   required LinkOutputBuilder output,
+  Uri? engineTree,
 }) async {
+  engineTree ??= input.packageRoot;
   final mode = input.userDefines[shaderVariantsDefine];
   if (mode != null && mode != 'exact' && mode != 'generic') {
     throw ArgumentError(
@@ -71,13 +76,13 @@ Future<void> linkShaderVariants({
     return;
   }
   if (mode == 'exact') {
-    await _linkShaderVariants(input, output, _appRoot(input));
+    await _linkShaderVariants(input, output, _appRoot(input), engineTree);
     return;
   }
   final appRoot = impliedShaderVariantsApp(input, output: output);
   if (appRoot == null) return;
   try {
-    await _linkShaderVariants(input, output, appRoot);
+    await _linkShaderVariants(input, output, appRoot, engineTree);
   } catch (error) {
     // Nobody asked for these, so they never fail a build.
     stderr.writeln(
@@ -139,6 +144,7 @@ Future<void> _linkShaderVariants(
   LinkInput input,
   LinkOutputBuilder output,
   Uri appRoot,
+  Uri engineTree,
 ) async {
   final options = HookOptions.of(input);
   final packageRoots = await _packageRoots();
@@ -228,7 +234,7 @@ Future<void> _linkShaderVariants(
   }
 
   final genericStamp = _builtStamp(
-    input,
+    engineTree,
     output,
     appRoot,
     target,
@@ -244,7 +250,7 @@ Future<void> _linkShaderVariants(
     if (key == null || materialStamps.containsKey(key)) continue;
     final owner = variant.besidePackage;
     final stamp = _builtStamp(
-      input,
+      engineTree,
       output,
       appRoot,
       target,
@@ -521,14 +527,14 @@ String _packageName(File pubspec) {
 
 // The stamp of [owner]'s generated [family] entry [id] the app loads on
 // [target]: the copy in its own tree when it builds one, else the one in
-// [ownerRoot], which is this package's when not given.
+// [ownerRoot], which is [engineTree] when not given.
 //
 // The entry's file becomes a dependency of the hook, so a build hook that
 // rebuilds it (an edit to another material of the same bundle, say) has the
 // variants built beside it rebuilt too. A build hook wrote it before this
 // hook started, so it never changes under this run.
 String? _builtStamp(
-  LinkInput input,
+  Uri engineTree,
   LinkOutputBuilder output,
   Uri appRoot,
   String target,
@@ -537,7 +543,7 @@ String? _builtStamp(
   String owner = engineAssetPackage,
   Uri? ownerRoot,
 }) {
-  for (final root in [appRoot, ownerRoot ?? input.packageRoot]) {
+  for (final root in [appRoot, ownerRoot ?? engineTree]) {
     final entry = _manifestAt(root)?.find(family, id, target: target);
     if (entry == null || entry.owner != owner) continue;
     output.dependencies.add(

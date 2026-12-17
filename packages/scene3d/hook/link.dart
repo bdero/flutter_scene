@@ -1,11 +1,17 @@
 import 'package:hooks/hooks.dart';
 
+import 'package:scene3d/src/shader_variants/link_settings.dart';
 import 'package:scene3d/src/shader_variants/link_variants.dart';
 
-/// Builds the shader variants that fit the app being linked, when the app
-/// asks for them with the `shader_variants: exact` user-define.
+/// Builds the shader variants that fit the app being linked, with the
+/// switches the app's Flutter package sends.
 void main(List<String> args) async {
   await link(args, (input, output) async {
-    await linkShaderVariants(input: input, output: output);
+    final sent = receiveLinkSettings(input);
+    await linkShaderVariants(
+      input: sent.input,
+      output: output,
+      engineTree: sent.engineTree,
+    );
   });
 }

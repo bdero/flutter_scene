@@ -35,13 +35,13 @@ workspace:
 
 # User defines are read from the workspace root, so every switch lives here.
 # The editor and the smoke matrix's debug_view scene need the surface debug
-# views compiled in: the engine's own hook (in scene3d) reads debug_views, and an app
-# hook that builds engine assets or materials reads flutter_scene_debug_views
-# under the app's name. The smoke-render app also has a data-assets lane (see
+# views compiled in: flutter_scene's hook reads debug_views, and an app hook
+# that builds engine assets or materials reads flutter_scene_debug_views under
+# the app's name. The smoke-render app also has a data-assets lane (see
 # examples/smoke_render/README.md), switched on with data_assets: true.
 hooks:
   user_defines:
-    scene3d:
+    flutter_scene:
       debug_views: true
     smoke_render:
       flutter_scene_debug_views: true

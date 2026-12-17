@@ -81,7 +81,8 @@ void main() {
 
   test('the engine lists every target directory and ships it empty', () {
     final pubspec =
-        loadYaml(File('../scene3d/pubspec.yaml').readAsStringSync()) as YamlMap;
+        loadYaml(File('../flutter_scene/pubspec.yaml').readAsStringSync())
+            as YamlMap;
     final assets = (pubspec['flutter'] as YamlMap)['assets'] as YamlList;
     final listed = {
       for (final entry in assets)
@@ -97,7 +98,8 @@ void main() {
       // an empty directory is not published, so each carries its .gitignore.
       expect(
         File(
-          '${directory.assetEntry}$generatedAssetsGitignoreFileName',
+          '../flutter_scene/${directory.assetEntry}'
+          '$generatedAssetsGitignoreFileName',
         ).existsSync(),
         isTrue,
       );

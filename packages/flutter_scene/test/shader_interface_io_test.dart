@@ -33,7 +33,9 @@ void main() {
 
   // The compiled bundle is built by the package's hook and gitignored, so
   // this runs where a build has produced it and skips elsewhere.
-  final generated = Directory('flutter_scene_generated/metal_desktop');
+  final generated = Directory(
+    '../flutter_scene/flutter_scene_generated/metal_desktop',
+  );
   final bundles = (generated.existsSync() ? generated.listSync() : const [])
       .whereType<File>()
       .where(

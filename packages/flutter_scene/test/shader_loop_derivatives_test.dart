@@ -63,7 +63,7 @@ void main() {
     shaderTargetKey(shaderBundleBackendsForOS(Platform.operatingSystem)),
   );
   final directory = Directory(
-    '../scene3d/flutter_scene_generated/${target?.name}',
+    '../flutter_scene/flutter_scene_generated/${target?.name}',
   );
   final bundles = [
     if (directory.existsSync())
