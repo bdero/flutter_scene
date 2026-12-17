@@ -34,21 +34,14 @@ final class WebGlContext extends GpuContext {
       );
     }
     _gl = gl;
-    // The default action is left alone, so the browser never restores the
-    // context. A restored one is empty, and the engine would draw with the
-    // objects it lost.
-    _canvas.addEventListener(
-      'webglcontextlost',
-      ((web.Event _) {
-        if (kDebugMode) {
-          debugPrint(
-            'flutter_scene (WebGL2): the browser dropped the graphics context, '
-            'so scenes draw nothing until the page reloads.',
-          );
-        }
-        contextLossNotifier.value = true;
-      }).toJS,
-    );
+    _canvas
+      ..addEventListener('webglcontextlost', _onLost.toJS)
+      ..addEventListener('webglcontextrestored', _onRestored.toJS);
+    _configure();
+  }
+
+  /// Enables the extensions and sets the state every context starts with.
+  void _configure() {
     // Before any link: the browser sizes the driver's compile thread pool
     // when the page enables this, and with it a program's status can be
     // polled instead of waited on (WebGlRenderPipeline.isLinkComplete).
@@ -78,6 +71,117 @@ final class WebGlContext extends GpuContext {
       clipControl.clipControlEXT(0x8CA1, 0x935F);
       _clipDepthZeroToOne = true;
     }
+  }
+
+  // What a restored context has to build again.
+  final LiveObjects<WebGlShader> _liveShaders = LiveObjects();
+  final LiveObjects<WebGlRenderPipeline> _livePipelines = LiveObjects();
+  final LiveObjects<WebGlTexture> _liveTextures = LiveObjects();
+  final LiveObjects<WebGlDeviceBuffer> _liveBuffers = LiveObjects();
+
+  /// Losses inside [_lossWindow] that still ask for the context back. A page
+  /// that keeps losing it is out of memory, and filling it again only repeats
+  /// the loss.
+  @visibleForTesting
+  static int maxRecoveries = 3;
+  static const Duration _lossWindow = Duration(minutes: 1);
+  final List<DateTime> _recentLosses = [];
+
+  // Counts losses, so a recovery stops when the context is lost again.
+  int _lossCount = 0;
+
+  void _onLost(web.Event event) {
+    _lossCount++;
+    final now = DateTime.now();
+    _recentLosses
+      ..removeWhere((time) => now.difference(time) > _lossWindow)
+      ..add(now);
+    final recover =
+        recoverLostGraphicsContext && _recentLosses.length <= maxRecoveries;
+    // Without this the browser never restores the context.
+    if (recover) event.preventDefault();
+    _log(
+      'flutter_scene (WebGL2): the browser dropped the graphics context. '
+      '${recover ? 'Scenes draw nothing until it returns it.' : 'Scenes draw nothing until the page reloads.'}',
+    );
+    contextLossNotifier.value = true;
+  }
+
+  void _onRestored(web.Event _) => unawaited(_recover());
+
+  /// Rebuilds every live object on the restored context. The wrappers stay the
+  /// same objects, so whatever holds one needs no change.
+  Future<void> _recover() async {
+    final loss = _lossCount;
+    bool isCurrent() => loss == _lossCount;
+
+    _configure();
+    _framebufferCache.clear();
+    _vaoCache.clear();
+    // A compressed texture needs its extension enabled before it allocates.
+    final families = _compressionSupport.keys.toList();
+    _compressionSupport.clear();
+    families.forEach(supportsTextureCompression);
+    _mipGenerator._revive();
+    final textures = _liveTextures.all;
+    final buffers = _liveBuffers.all;
+    for (final shader in _liveShaders.all) {
+      shader._revive();
+    }
+    for (final pipeline in _livePipelines.all) {
+      pipeline._revive();
+    }
+    for (final texture in textures) {
+      texture._revive();
+    }
+    for (final buffer in buffers) {
+      buffer._revive();
+    }
+
+    // A few at a time, so the contents of a large scene are never all in
+    // memory at once.
+    final refills = [
+      for (final buffer in buffers) () => buffer._refill(isCurrent),
+      for (final texture in textures) () => texture._refill(isCurrent),
+    ].iterator;
+    Future<void> refillNext() async {
+      while (isCurrent() && refills.moveNext()) {
+        try {
+          await refills.current();
+        } catch (error, stack) {
+          _reportRefillError(error, stack);
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) refillNext()]);
+    if (!isCurrent()) return;
+    final owners = [
+      for (final buffer in buffers)
+        if (buffer.isValid) ?buffer.restoreContents,
+      for (final texture in textures)
+        if (texture.isValid) ?texture.restoreContents,
+    ];
+    for (final restore in owners) {
+      try {
+        restore();
+      } catch (error, stack) {
+        _reportRefillError(error, stack);
+      }
+    }
+    announceContextRestored();
+    _log('flutter_scene (WebGL2): recovered the graphics context.');
+  }
+
+  static void _reportRefillError(Object error, StackTrace stack) =>
+      reportEngineError(
+        error,
+        stack,
+        context: 'while filling a resource on a restored graphics context',
+      );
+
+  static void _log(String message) {
+    if (kDebugMode) debugPrint(message);
   }
 
   bool _clipDepthZeroToOne = false;

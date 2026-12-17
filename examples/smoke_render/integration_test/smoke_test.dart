@@ -37,6 +37,7 @@ import 'package:smoke_render/smoke_scenes.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'capture_store.dart';
+import 'lose_context.dart';
 
 const _expectedAndroidImpellerBackend = String.fromEnvironment(
   'SMOKE_EXPECTED_ANDROID_IMPELLER_BACKEND',
@@ -1071,6 +1072,169 @@ void main() {
     }
     // ignore: avoid_print
     print('SMOKE etc1s: compared $compared block uploads');
+  });
+
+  testWidgets('a scene comes back after a lost graphics context', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(backgroundColor: kSmokeClear, body: SizedBox.expand()),
+      ),
+    );
+    await tester.pump();
+    await Scene.preload(smaa: true);
+    final loseAndRestore = loseAndRestoreContext;
+    if (loseAndRestore == null) {
+      markTestSkipped('This backend has no context to lose.');
+      return;
+    }
+
+    // One of each way contents reach the GPU and stay there.
+    final scene = Scene()
+      ..maxGpuFramesInFlight = 0
+      ..skyEnvironment = SkyEnvironment(GradientSkySource());
+    void place(Mesh mesh, double x, double y) => scene.add(
+      Node(mesh: mesh, localTransform: vm.Matrix4.translationValues(x, y, 0)),
+    );
+
+    // A texture too large to mirror in memory.
+    final pixels = Uint8List(512 * 512 * 4);
+    for (var i = 0; i < pixels.length; i += 4) {
+      final texel = i >> 2;
+      pixels[i] = texel & 0xFF;
+      pixels[i + 1] = texel >> 9 & 0xFF;
+      pixels[i + 2] = (texel >> 5 & 1) * 255;
+      pixels[i + 3] = 255;
+    }
+    final image = Texture2D.fromPixels(pixels, 512, 512);
+    place(
+      Mesh(
+        CuboidGeometry(vm.Vector3.all(0.9)),
+        UnlitMaterial()..baseColorTexture = image,
+      ),
+      -1.2,
+      0.8,
+    );
+
+    // A mesh edited after its first upload.
+    final positions = Float32List.fromList([
+      -0.5, -0.5, 0, 0.5, -0.5, 0, 0, 0.5, 0, //
+    ]);
+    final edited = MeshGeometry.fromArrays(
+      positions: positions,
+      indices: [0, 1, 2],
+      storage: GeometryStorage.updatable,
+    );
+    for (var step = 1; step <= 6; step++) {
+      positions[7] = 0.5 - step * 0.05;
+      edited.rebuild(positions: positions, indices: [0, 1, 2]);
+    }
+    place(
+      Mesh(edited, UnlitMaterial()..baseColorFactor = vm.Vector4(1, 0.5, 0, 1)),
+      0,
+      0.8,
+    );
+
+    // Two meshes in one shared buffer, lit by the baked sky.
+    final arena = GeometryBufferArena(blockSizeInBytes: 1 << 20);
+    for (final (i, data) in [
+      SphereGeometry(radius: 0.4).extractMeshData(),
+      CuboidGeometry(vm.Vector3.all(0.6)).extractMeshData(),
+    ].indexed) {
+      place(
+        Mesh(
+          MeshGeometry.fromArrays(
+            positions: data.positions,
+            normals: data.normals,
+            indices: data.indices,
+            bufferArena: arena,
+          ),
+          PhysicallyBasedMaterial()
+            ..metallicFactor = 0.8
+            ..roughnessFactor = 0.3,
+        ),
+        -0.6 + i * 1.2,
+        -0.7,
+      );
+    }
+
+    // A view drawn once and shown on a quad.
+    final still = RenderTexture(
+      width: 64,
+      height: 64,
+      update: RenderTextureUpdate.manual,
+    );
+    scene.views.add(
+      RenderView(
+        camera: PerspectiveCamera(
+          position: vm.Vector3(0, 0, 3),
+          target: vm.Vector3(-1, 0.8, 0),
+        ),
+        target: still,
+      ),
+    );
+    place(
+      Mesh(
+        CuboidGeometry(vm.Vector3(0.9, 0.9, 0.01)),
+        UnlitMaterial()..baseColorTexture = still,
+      ),
+      1.2,
+      0.8,
+    );
+
+    final camera = PerspectiveCamera(
+      position: vm.Vector3(0, 0, 4),
+      target: vm.Vector3.zero(),
+    );
+    Future<Uint8List> settle() async {
+      late Uint8List pixels;
+      // A dozen frames once no environment is still baking.
+      for (var i = 0, waited = 0; i < 12; i++) {
+        if (radiancePrefilterPending) {
+          i = 0;
+          expect(++waited, lessThan(2000), reason: 'the sky never settled');
+        }
+        final recorder = ui.PictureRecorder();
+        scene.render(
+          camera,
+          ui.Canvas(recorder),
+          viewport: const Rect.fromLTWH(0, 0, 256, 256),
+          pixelRatio: 1,
+        );
+        final picture = recorder.endRecording();
+        final frame = await picture.toImage(256, 256);
+        pixels = (await frame.toByteData())!.buffer.asUint8List();
+        frame.dispose();
+        picture.dispose();
+        await Future<void>.delayed(const Duration(milliseconds: 4));
+      }
+      return pixels;
+    }
+
+    late Uint8List before;
+    late Uint8List after;
+    await tester.runAsync(() async {
+      await settle();
+      before = await settle();
+      await loseAndRestore();
+      after = await settle();
+    });
+    var drawn = 0;
+    var changed = 0;
+    for (var i = 0; i < before.length; i += 4) {
+      if (before[i + 3] != 0) drawn++;
+      for (var c = 0; c < 4; c++) {
+        if ((before[i + c] - after[i + c]).abs() > 2) {
+          changed++;
+          break;
+        }
+      }
+    }
+    expect(drawn, greaterThan(5000));
+    expect(changed, 0);
+    scene.dispose();
   });
 
   testWidgets('noise parity between CPU and GPU', (tester) async {

@@ -4,8 +4,8 @@
 * Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
 * `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.
 * `Texture2DArray.empty` accepts `mipLevelCount`, `writeLayer` accepts `mipLevel`, and `DataTextureFormat.rgba8Srgb` preserves linear alpha.
-* `graphicsContextLost` reports when the browser has dropped the graphics context, so an app can offer to reload the page.
-* Fix a lost WebGL2 context throwing on every frame. Scenes draw nothing instead.
+* Web scenes recover from a lost WebGL2 context. Meshes, textures and lighting come back on their own, and nothing draws meanwhile.
+* `graphicsContextLost` reports a lost context, for an app to offer a reload when the browser does not return it. `recoverLostGraphicsContext = false` turns recovery off to save the storage it needs.
 * `PlanarReflectorComponent.overscan` captures a wider view for distorted reflections near screen edges.
 * `ShaderMaterial.writeTranslucentDepth` lets refractive surfaces occlude themselves and later translucent draws.
 * Instanced meshes now receive planar reflections from their parent reflector.

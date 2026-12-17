@@ -11,7 +11,8 @@ export 'src/gpu/external_targets.dart'
         nativeGraphicsContext,
         textureToPlatformImage,
         wrapExternalColorTarget;
-export 'src/gpu/shared/context_loss.dart' show graphicsContextLost;
+export 'src/gpu/shared/context_loss.dart'
+    show graphicsContextLost, recoverLostGraphicsContext;
 export 'src/gpu/gpu.dart'
     show
         Shader,

@@ -106,7 +106,7 @@ class WidgetTextureController extends ChangeNotifier {
         format: gpu.PixelFormat.r8g8b8a8UNormInt,
         enableRenderTargetUsage: false,
         enableShaderWriteUsage: false,
-      );
+      )..restoreContents = requestCapture;
       _texture = texture;
     }
     texture.overwrite(bytes);

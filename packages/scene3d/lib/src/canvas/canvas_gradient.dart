@@ -399,7 +399,7 @@ final class GradientRamps {
         width,
         _rows,
         format: gpu.PixelFormat.r8g8b8a8UNormInt,
-      );
+      )..restoreContents = () => _dirty = true;
     }
     texture.overwrite(ByteData.sublistView(_pixels));
   }

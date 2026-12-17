@@ -737,7 +737,8 @@ class MeshGeometry extends UnskinnedGeometry {
           .index;
     }
     final buffer = _indexBuffer!;
-    if (packed.bytes.isNotEmpty) {
+    void upload() {
+      if (packed.bytes.isEmpty) return;
       final uploadView = InterleavedLayoutAdapter.indexUploadView(
         packed.bytes,
         is32Bit: packed.is32Bit,
@@ -745,6 +746,9 @@ class MeshGeometry extends UnskinnedGeometry {
       gpu.writeGeometryData(buffer, uploadView, destinationOffsetInBytes: 0);
       buffer.flush(offsetInBytes: 0, lengthInBytes: packed.bytes.length);
     }
+
+    upload();
+    buffer.restoreContents = upload;
     setIndices(
       gpu.BufferView(
         buffer,
@@ -954,6 +958,23 @@ class _RingBufferStream {
   final List<({int start, int end})> _stale = [];
   int _capacityVertices = 0;
   int _cursor = 0;
+  // What the buffer at the cursor was last written from.
+  Float32List _floats = Float32List(0);
+  int _vertexCount = 0;
+
+  // On a restored graphics context every buffer is empty. The bound one fills
+  // again now and the rest as the ring reaches them.
+  void _restore(int slot, gpu.DeviceBuffer buffer) {
+    if (!identical(_buffers[slot], buffer)) return;
+    _stale[slot] = (start: 0, end: _vertexCount);
+    if (slot != _cursor) return;
+    gpu.writeGeometryData(
+      buffer,
+      Float32List.sublistView(_floats, 0, _vertexCount * (bytesPerVertex >> 2)),
+      destinationOffsetInBytes: 0,
+    );
+    _stale[slot] = (start: 0, end: 0);
+  }
 
   /// Replaces every vertex (the full-stream write used at construction and
   /// on rebuild).
@@ -991,6 +1012,10 @@ class _RingBufferStream {
         ..clear()
         ..addAll(List.filled(_ringDepth, (start: 0, end: vertexCount)));
       _cursor = 0;
+      for (var i = 0; i < _ringDepth; i++) {
+        final buffer = _buffers[i];
+        buffer.restoreContents = () => _restore(i, buffer);
+      }
     } else {
       _cursor = (_cursor + 1) % _ringDepth;
     }
@@ -1006,6 +1031,8 @@ class _RingBufferStream {
     }
 
     final buffer = _buffers[_cursor];
+    _floats = floats;
+    _vertexCount = vertexCount;
     final upload = _stale[_cursor];
     if (upload.end > upload.start) {
       final floatsPerVertex = bytesPerVertex >> 2;

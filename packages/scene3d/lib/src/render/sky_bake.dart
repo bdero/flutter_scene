@@ -587,6 +587,9 @@ class SkyBakeJob {
   /// Whether a cycle is in progress.
   bool get inFlight => _step >= 0;
 
+  /// Abandons the cycle in progress, if any.
+  void cancel() => _step = -1;
+
   /// Begins a new cycle writing into the back atlas/SH pair, (re)allocating
   /// capture targets when the requested sizes changed.
   void start({required int faceResolution, required int equirectWidth}) {

@@ -211,6 +211,8 @@ final class CoverageAtlas {
     }
     final page = CoverageAtlasPage._();
     _pages.add(page);
+    // Dropped, so each path on it accumulates again at its next lookup.
+    page.texture.restoreContents = () => _pages.remove(page);
     final at = page._place(width, height)!;
     return (page, at.$1, at.$2);
   }

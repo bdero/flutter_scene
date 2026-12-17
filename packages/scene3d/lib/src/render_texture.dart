@@ -270,7 +270,7 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   void markUpdated(DateTime now) {
     _lastUpdateTime = now;
     _hasRendered = true;
-    _latest = _pending ?? _latest;
+    _latest = (_pending ?? _latest)?..restoreContents = requestUpdate;
     _pending = null;
     notifyListeners();
   }

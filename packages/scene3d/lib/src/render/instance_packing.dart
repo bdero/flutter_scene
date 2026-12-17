@@ -939,7 +939,8 @@ void _ensureSharedIdentityInstanceBuffer() {
   if (existing != null && existing.isValid) {
     gpu.gpuHost.releaseBuffer(existing);
   }
-  final buffer = gpu.createGeometryBuffers(_kIdentityDataBytes, 0).vertex;
+  final buffer = gpu.createGeometryBuffers(_kIdentityDataBytes, 0).vertex
+    ..retainContents();
   gpu.writeGeometryData(
     buffer,
     kIdentityInstanceRecord,

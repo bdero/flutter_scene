@@ -135,7 +135,13 @@ final class WebGlTexture extends Texture {
       throw Exception('Unsupported PixelFormat: $format');
     }
     _glFormat = entry;
+    _allocate();
+    _valid = true;
+    _gpuContext._liveTextures.add(this);
+  }
 
+  void _allocate() {
+    final entry = _glFormat;
     final gl = _gpuContext._gl;
     if (sampleCount == 1) {
       final target = glTarget;
@@ -223,7 +229,47 @@ final class WebGlTexture extends Texture {
         height,
       );
     }
-    _valid = true;
+  }
+
+  // Large enough for the small textures that change at run time (joints,
+  // lights, gradients), which keep only their latest contents.
+  late final RetainedContents _contents = RetainedContents(
+    _allocatedBytes,
+    mirrorLimitInBytes: 256 * 1024,
+  );
+
+  int get _allocatedBytes {
+    var bytes = 0;
+    for (var level = 0; level < mipLevelCount; level++) {
+      bytes += getMipLevelSizeInBytes(level);
+    }
+    return bytes * sliceCount;
+  }
+
+  /// Uploads this texture again from its source, when that is not a series of
+  /// [overwrite] calls.
+  Future<void> Function()? _refillFromSource;
+
+  /// Replaces the storage a lost context took.
+  void _revive() {
+    if (!_valid || _isExternal) return;
+    _lastMinFilter = -1;
+    _lastMagFilter = -1;
+    _lastWrapS = -1;
+    _lastWrapT = -1;
+    _lastWrapR = -1;
+    _lastAnisotropy = -1;
+    _allocate();
+  }
+
+  Future<void> _refill(bool Function() isCurrent) async {
+    if (!_valid || _isExternal) return;
+    final refill = _refillFromSource;
+    if (refill != null) return refill();
+    if (_contents.isEmpty) return;
+    await _contents.replay((key, bytes) {
+      if (_valid) _upload(bytes, mipLevel: key.$1, slice: key.$2);
+    }, isCurrent: isCurrent);
   }
 
   /// Wraps a GL object this backend did not create as a render target.
@@ -358,6 +404,8 @@ final class WebGlTexture extends Texture {
     _texture = null;
     _renderbuffer = null;
     _externalFramebuffer = null;
+    _refillFromSource = null;
+    _contents.clear();
   }
 
   /// Internal: GL texture object (single-sample) or null for MSAA.
@@ -427,6 +475,16 @@ final class WebGlTexture extends Texture {
         'size for mip $mipLevel ($expectedSize)',
       );
     }
+    final view = _upload(sourceBytes, mipLevel: mipLevel, slice: slice);
+    _contents.record((mipLevel, slice), sourceBytes, () => view);
+  }
+
+  /// Uploads one level and returns the JS view it read.
+  JSObject _upload(
+    ByteData sourceBytes, {
+    required int mipLevel,
+    required int slice,
+  }) {
     final gl = _gpuContext._gl;
     final mipWidth = (width >> mipLevel).clamp(1, width).toInt();
     final mipHeight = (height >> mipLevel).clamp(1, height).toInt();
@@ -452,7 +510,7 @@ final class WebGlTexture extends Texture {
           _glFormat.internalFormat,
           blocks,
         );
-        return;
+        return blocks;
       }
       gl.compressedTexSubImage2D(
         sliceTarget,
@@ -464,7 +522,7 @@ final class WebGlTexture extends Texture {
         _glFormat.internalFormat,
         blocks,
       );
-      return;
+      return blocks;
     }
     // texSubImage2D requires the JS typed-array view to match the GL pixel
     // type: FLOAT wants a Float32Array, HALF_FLOAT a Uint16Array, and the
@@ -506,7 +564,7 @@ final class WebGlTexture extends Texture {
         _glFormat.type,
         view,
       );
-      return;
+      return view;
     }
     gl.texSubImage2D(
       sliceTarget,
@@ -519,6 +577,7 @@ final class WebGlTexture extends Texture {
       _glFormat.type,
       view,
     );
+    return view;
   }
 
   /// Uploads a region from the buffer bound to `PIXEL_UNPACK_BUFFER`, its
@@ -532,6 +591,8 @@ final class WebGlTexture extends Texture {
     required int slice,
     required int offsetInBytes,
   }) {
+    // Whoever patches regions keeps the whole image, and refills it.
+    _contents.clear();
     final gl = _gpuContext._gl;
     _gpuContext._bindTextureForSetup(glTarget, _texture);
     if (_is3dAllocated) {

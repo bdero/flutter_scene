@@ -325,6 +325,14 @@ abstract base class DeviceBuffer {
   bool get isValid;
   bool overwrite(ByteData sourceBytes, {int destinationOffsetInBytes = 0});
   void flush({int offsetInBytes = 0, int lengthInBytes = -1});
+
+  /// Asks for the writes that follow to survive a lost graphics context. For
+  /// data written once. Does nothing on a backend that cannot lose one.
+  void retainContents() {}
+
+  /// Writes this buffer again on a restored context, for an owner that keeps
+  /// the data itself.
+  void Function()? restoreContents;
 }
 
 abstract base class HostBuffer {
@@ -372,6 +380,10 @@ abstract base class Texture {
   int getBaseMipLevelSizeInBytes();
   void overwrite(ByteData sourceBytes, {int mipLevel = 0, int slice = 0});
   HostImage asHostImage();
+
+  /// Fills this texture again on a restored context, for contents the backend
+  /// does not keep (drawn on the GPU, or rewritten at run time).
+  void Function()? restoreContents;
 }
 
 abstract base class UniformSlot {

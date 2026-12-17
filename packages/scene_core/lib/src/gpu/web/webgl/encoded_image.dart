@@ -36,9 +36,8 @@ Future<Texture?> _createTextureFromEncodedImage(
     return result;
   }
 
-  var bitmap = await web.window
-      .createImageBitmap(web.Blob(<JSAny>[encoded.toJS].toJS), options())
-      .toDart;
+  final blob = web.Blob(<JSAny>[encoded.toJS].toJS);
+  var bitmap = await web.window.createImageBitmap(blob, options()).toDart;
   try {
     var limit = context._maxTextureSize;
     if (maxSize != null && (limit == null || maxSize < limit)) limit = maxSize;
@@ -65,22 +64,35 @@ Future<Texture?> _createTextureFromEncodedImage(
       height,
       mipLevelCount: levels,
     );
-    context._bindTextureForSetup(
-      texture.webGl.glTarget,
-      texture.webGl._texture,
-    );
-    gl.texSubImage2D(
-      texture.webGl.glTarget,
-      0,
-      0,
-      0,
-      width.toJS,
-      height.toJS,
-      web.WebGL2RenderingContext.RGBA.toJS,
-      web.WebGL2RenderingContext.UNSIGNED_BYTE,
-      bitmap,
-    );
-    context._mipGenerator.generate(texture, content);
+    void upload(Texture texture, web.ImageBitmap bitmap) {
+      context._bindTextureForSetup(
+        texture.webGl.glTarget,
+        texture.webGl._texture,
+      );
+      gl.texSubImage2D(
+        texture.webGl.glTarget,
+        0,
+        0,
+        0,
+        width.toJS,
+        height.toJS,
+        web.WebGL2RenderingContext.RGBA.toJS,
+        web.WebGL2RenderingContext.UNSIGNED_BYTE,
+        bitmap,
+      );
+      context._mipGenerator.generate(texture, content);
+    }
+
+    upload(texture, bitmap);
+    if (recoverLostGraphicsContext) {
+      texture.webGl._refillFromSource = () async {
+        final decoded = await web.window
+            .createImageBitmap(blob, options(width: width, height: height))
+            .toDart;
+        if (texture.isValid) upload(texture, decoded);
+        decoded.close();
+      };
+    }
     return texture;
   } finally {
     bitmap.close();
@@ -91,6 +103,9 @@ Future<Texture?> _createTextureFromEncodedImage(
 /// straight into a new RGBA8 straight-alpha WebGL2 texture via `texSubImage2D`,
 /// avoiding a 2D canvas readback. Returns null when [image] has no known
 /// browser source.
+// TODO(context-recovery): a texture filled here comes back blank on a restored
+// context until its next upload, since the browser keeps no copy of the
+// source. Read it back once for a still image (Texture2D.fromImage).
 Future<Texture?> _uploadHostImage(
   HostImage image, {
   int mipLevelCount = 1,

@@ -166,6 +166,11 @@ final class DrawList2D {
   // Layers this recording rendered or reused, and those from before the
   // last reset, which a layer with the same records reuses.
   final List<_RenderedLayer> _renderedLayers = [];
+
+  /// Whether a layer drawn here needs recording again, since a lost graphics
+  /// context took its pixels.
+  @internal
+  bool get hasLostLayers => _renderedLayers.any((layer) => layer.target.lost);
   final List<_RenderedLayer> _previousLayers = [];
 
   // Draws go to the innermost layer's records.
@@ -552,7 +557,8 @@ final class DrawList2D {
     for (var i = 0; i < _previousLayers.length; i++) {
       final layer = _previousLayers[i];
       final target = layer.target;
-      if (target.width != width ||
+      if (target.lost ||
+          target.width != width ||
           target.height != height ||
           layer.originX != originX ||
           layer.originY != originY ||

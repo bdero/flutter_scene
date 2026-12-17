@@ -58,6 +58,7 @@ base class EnvironmentMap {
     _backgroundTexture = rebakeSource;
     _backgroundIsLinear = rebakeSourceIsLinear;
     _registerForWarmupRebakeIfCold(rebakeSource, rebakeSourceIsLinear);
+    if (rebakeSource != null) _restoreRadianceWith(_rebakeOnRestoredContext);
   }
 
   // Wraps an already-built prefiltered atlas and a GPU-computed SH coefficient
@@ -67,6 +68,21 @@ base class EnvironmentMap {
     this._prefilteredRadianceTexture,
     this._diffuseShTexture,
   ) : _diffuseSphericalHarmonics = const <Vector3>[];
+
+  // Prefiltered radiance only ever lived on the GPU, so a restored graphics
+  // context needs it made again.
+  void _restoreRadianceWith(void Function() restore) =>
+      _prefilteredRadianceTexture.restoreContents = restore;
+
+  // The restored context is as cold as a new one, so this bakes now and again
+  // once it is warm.
+  void _rebakeOnRestoredContext() {
+    _contextWarm = false;
+    if (!_coldBuiltEnvironments.contains(this)) {
+      _registerForWarmupRebakeIfCold(_backgroundTexture, _backgroundIsLinear);
+    }
+    _rebakeRadianceFrom(_backgroundTexture!, _backgroundIsLinear);
+  }
 
   /// World-space center of this environment's parallax box proxy, or null
   /// when reflections sample the environment at infinity (the default,
@@ -579,13 +595,24 @@ base class EnvironmentMap {
         'an EnvironmentSkySource already is an environment.',
       );
     }
-    final baked = bakeSkyEnvironment(
+    ({gpu.Texture atlas, gpu.Texture sh}) bake() => bakeSkyEnvironment(
       source,
       EnvironmentMap.empty(),
       faceResolution: faceResolution,
       equirectWidth: equirectWidth,
     );
-    return EnvironmentMap._fromGpuSh(baked.atlas, baked.sh);
+    final baked = bake();
+    final environment = EnvironmentMap._fromGpuSh(baked.atlas, baked.sh);
+    void restore() {
+      final baked = bake();
+      environment
+        .._prefilteredRadianceTexture = baked.atlas
+        .._diffuseShTexture = baked.sh
+        .._restoreRadianceWith(restore);
+    }
+
+    environment._restoreRadianceWith(restore);
+    return environment;
   }
 
   /// Creates the radiance source equirect from linear float [pixels], with a
@@ -950,7 +977,8 @@ base class EnvironmentMap {
   // [markContextWarmAndRebakeRadiance]).
   gpu.Texture _prefilteredRadianceTexture;
   final List<Vector3> _diffuseSphericalHarmonics;
-  final gpu.Texture _diffuseShTexture;
+  // Not final: a sky baked again on a restored context replaces it.
+  gpu.Texture _diffuseShTexture;
 
   // The full-res source equirect for an image environment's background, or null
   // (sky-baked / GPU-supplied environments have no source equirect and use the
@@ -979,6 +1007,10 @@ base class EnvironmentMap {
   /// {@category Lighting and environment}
   Future<void> get radianceComplete =>
       _radianceFill?.done ?? Future<void>.value();
+
+  /// Whether [radianceComplete] has completed.
+  @internal
+  bool get isRadianceComplete => _radianceFill?.isComplete ?? true;
 
   // The equirect source this environment was prefiltered from, retained only
   // while it awaits a warm-context re-bake (web only); dropped once re-baked
@@ -1016,13 +1048,18 @@ base class EnvironmentMap {
       return;
     }
     _rebakeSource = null;
+    _rebakeRadianceFrom(source, _rebakeSourceIsLinear);
+  }
+
+  void _rebakeRadianceFrom(gpu.Texture source, bool isLinear) {
     // The cold texture is about to be dropped, so stop filling it. Without
     // this its remaining bands keep costing GPU time for an image nothing
     // samples any more.
     _radianceFill?.cancel();
-    final fill = _buildRadiance(source, sourceIsLinear: _rebakeSourceIsLinear);
+    final fill = _buildRadiance(source, sourceIsLinear: isLinear);
     _radianceFill = fill;
     _prefilteredRadianceTexture = fill.texture;
+    _restoreRadianceWith(_rebakeOnRestoredContext);
   }
 
   /// Marks the GL context warm and re-bakes the radiance of every environment

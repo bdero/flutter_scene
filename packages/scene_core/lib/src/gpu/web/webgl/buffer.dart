@@ -26,6 +26,7 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
       _typedTarget = null {
     _staging = Uint8List(sizeInBytes);
     _valid = true;
+    _gpuContext._liveBuffers.add(this);
   }
 
   /// A buffer whose single GL role is known up front ([target] is
@@ -42,7 +43,14 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
   ) : _gpuContext = webGlContext,
       storageMode = StorageMode.hostVisible,
       _typedTarget = target {
-    final gl = webGlContext._gl;
+    _allocateTyped(target);
+    _staging = Uint8List(0);
+    _valid = true;
+    _gpuContext._liveBuffers.add(this);
+  }
+
+  void _allocateTyped(int target) {
+    final gl = _gpuContext._gl;
     final buffer = gl.createBuffer();
     if (buffer == null) {
       throw StateError('Failed to create WebGL buffer');
@@ -58,9 +66,45 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
     } else {
       _glOtherBuffer = buffer;
     }
-    _staging = Uint8List(0);
-    _valid = true;
   }
+
+  // Only a role-typed buffer needs its writes kept. The staged kind has them.
+  RetainedContents? _contents;
+
+  @override
+  void retainContents() {
+    if (_typedTarget == null || !recoverLostGraphicsContext) return;
+    // Mesh data is written once, so it need not sit in the heap.
+    _contents ??= RetainedContents(sizeInBytes, mirrorLimitInBytes: 1024);
+  }
+
+  /// Replaces the GL buffers a lost context took. A staged buffer uploads its
+  /// bytes again at its next bind.
+  void _revive() {
+    if (!_valid) return;
+    _glElementBuffer = null;
+    _glOtherBuffer = null;
+    final target = _typedTarget;
+    if (target != null) _allocateTyped(target);
+  }
+
+  Future<void> _refill(bool Function() isCurrent) async => _contents?.replay((
+    key,
+    bytes,
+  ) {
+    if (!_valid) return;
+    final target = _typedTarget!;
+    _bindForUpload(
+      _gpuContext._gl,
+      target,
+      (_glElementBuffer ?? _glOtherBuffer)!,
+    );
+    _gpuContext._gl.bufferSubData(
+      target,
+      key.$1,
+      bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes).toJS,
+    );
+  }, isCurrent: isCurrent);
 
   /// Binds [buffer] to its own [target] for an upload.
   ///
@@ -118,6 +162,7 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
     if (_glOtherBuffer != null) gl.deleteBuffer(_glOtherBuffer);
     _glElementBuffer = null;
     _glOtherBuffer = null;
+    _contents = null;
   }
 
   int get _usage => storageMode == StorageMode.devicePrivate
@@ -265,7 +310,13 @@ final class WebGlDeviceBuffer extends DeviceBuffer {
     }
     final gl = _gpuContext._gl;
     _bindForUpload(gl, target, (_glElementBuffer ?? _glOtherBuffer)!);
-    gl.bufferSubData(target, destinationOffsetInBytes, _jsViewOf(source));
+    final view = _jsViewOf(source);
+    gl.bufferSubData(target, destinationOffsetInBytes, view);
+    _contents?.record(
+      (destinationOffsetInBytes, source.lengthInBytes),
+      source,
+      () => view,
+    );
     return true;
   }
 

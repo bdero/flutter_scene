@@ -768,6 +768,8 @@ abstract class Geometry {
     final split = allocation == null
         ? gpu.createGeometryBuffers(vertexBytes, indices?.lengthInBytes ?? 0)
         : null;
+    split?.vertex.retainContents();
+    split?.index.retainContents();
     final gpu.DeviceBuffer deviceBuffer = allocation?.buffer ?? split!.vertex;
     final gpu.DeviceBuffer indexBuffer = allocation?.buffer ?? split!.index;
     final baseOffset = allocation?.offsetInBytes ?? 0;
