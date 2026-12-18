@@ -2,7 +2,7 @@ name: flutter_scene_fmod
 description: FMOD Studio audio backend for flutter_scene. Implements the abstract audio contract from flutter_scene over the fmod package, against a user-supplied FMOD Engine SDK.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://github.com/bdero/flutter_scene
-version: 0.1.3
+version: 0.2.0
 
 resolution: workspace
 
@@ -15,7 +15,7 @@ dependencies:
     sdk: flutter
   # TODO(release): require ^0.25.0 when flutter_scene's version is bumped,
   # since this package assumes its right-handed world.
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   # The standalone FMOD bindings; this package adapts them to the
   # flutter_scene audio contract.
   fmod: ^0.1.1

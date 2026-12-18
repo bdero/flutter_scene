@@ -1,10 +1,9 @@
 name: scene_core
 description: The Flutter-free base of the Scene engine, a GPU interface with WebGL2 and WebGPU backends and the host seam an embedder implements.
-version: 0.24.4
+version: 0.25.0
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 # Unpublished until the coordinated release with flutter_scene.
-publish_to: none
 
 resolution: workspace
 

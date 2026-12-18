@@ -2,7 +2,7 @@ name: flutter_scene_box3d
 description: box3d physics backend for flutter_scene. Implements the physics simulation contract from package:scene against the box3d engine.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://github.com/bdero/flutter_scene
-version: 0.2.2
+version: 0.2.3
 
 topics:
   - physics
@@ -31,6 +31,6 @@ dependencies:
 
 dev_dependencies:
   flutter_lints: ^5.0.0
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   flutter_test:
     sdk: flutter
