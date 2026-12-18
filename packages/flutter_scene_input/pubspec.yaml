@@ -2,7 +2,7 @@ name: flutter_scene_input
 description: Rebindable input actions for Flutter Scene games. Keyboard, mouse, gamepads, and pointer lock, with contexts, rebinding, and scene drivers.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
-version: 0.1.0
+version: 0.1.1
 
 topics:
   - input
@@ -27,7 +27,7 @@ dependencies:
   code_assets: '>=1.2.1 <3.0.0'
   flutter:
     sdk: flutter
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   # Cross-platform gamepad events; 0.1.11 fixes Android stick and dpad
   # inversion.
   gamepads: ^0.1.11

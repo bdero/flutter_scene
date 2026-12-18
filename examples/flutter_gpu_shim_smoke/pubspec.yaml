@@ -10,14 +10,14 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  scene3d: 0.24.4
-  scene_core: 0.24.4
+  scene3d: 0.25.0
+  scene_core: 0.25.0
   flutter:
     sdk: flutter
   # The GPU shim now lives inside flutter_scene (lib/src/gpu). This dev-only
   # smoke app reaches into that internal library directly; implementation_imports
   # is disabled in analysis_options.yaml for that reason.
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   flat_buffers: ^25.9.23
   vector_math: ^2.1.4
   web: ^1.1.0

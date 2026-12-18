@@ -1,3 +1,7 @@
+## 0.1.1
+
+* Requires flutter_scene 0.25.0.
+
 ## 0.1.0
 
 * Typed actions (`ButtonAction`, `AxisAction`, `VectorAction`, `DeltaAction`) bound to physical controls through named slots in an `ActionSet`.

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.25.0
 
 * `CustomGeometry.onBind` supplies vertex uniforms for each draw and camera, including meshes that share a material.
 * Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
