@@ -35,7 +35,7 @@ dependencies:
   scene_core: 0.25.0
   # Fonts, outlines, shaping and layout for engine text.
   scene_text: ^0.1.0
-  vector_math: ^2.1.4
+  vector_math: ^2.2.0
   # The browser view. The web backends themselves are in scene_core.
   web: ^1.1.0
   # Reads and edits the app's pubspec asset list. Build-time only.
