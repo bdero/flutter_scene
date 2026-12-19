@@ -18,7 +18,7 @@
 ///  * [Animation], [AnimationClip], [AnimationPlayer], playback and
 ///    blending of imported animations.
 ///
-/// Flutter Scene needs Flutter 3.50 (stable) or newer. Rendering goes through
+/// Flutter Scene needs Flutter 3.47.6 (stable) or newer. Rendering goes through
 /// the Flutter GPU API, which every platform except the web turns on once per
 /// project (see the package README).
 library;
