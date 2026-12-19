@@ -137,6 +137,8 @@ final class _FakeGpuContext extends gpu.GpuContext {
   bool get doesSupportManuallyMippedTextures => supportMips;
   @override
   bool get doesSupportTextureArrays => supportTextureArrays;
+  @override
+  int get maxTextureSize => 8192;
 
   @override
   gpu.Texture createTexture(

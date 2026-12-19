@@ -1,3 +1,7 @@
+## Unreleased
+
+* Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5 (7680), where a large shadow atlas failed to allocate. The atlas is planned to the limit the GPU backend reports.
+
 ## 0.25.0
 
 * BREAKING: Requires Flutter 3.50 or newer.
