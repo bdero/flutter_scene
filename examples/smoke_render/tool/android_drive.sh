@@ -22,7 +22,9 @@ set -u
 backend=$1
 apk=$2
 pkg=dev.bdero.smoke_render
-attempt_cap_s=1200
+# The suite takes about 20 minutes on a slow runner, so the cap leaves room
+# over that. A hung attempt is caught sooner by the stall cap.
+attempt_cap_s=1800
 stall_cap_s=300
 poll_s=10
 pull_tries=4

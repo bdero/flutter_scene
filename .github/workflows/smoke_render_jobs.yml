@@ -134,7 +134,8 @@ jobs:
   android:
     name: ${{ inputs.argos_prefix }}android_${{ matrix.backend }} (${{ inputs.label }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Covers an uncached build and two attempts at the drive script's cap.
+    timeout-minutes: 80
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
     strategy:
