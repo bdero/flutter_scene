@@ -8,7 +8,7 @@
 // inside the shell, below the builder, and FloatWindowScaffold's nested
 // MaterialApp does not cut off inherited lookups. This pins that property.
 //
-// The real RegularWindow cannot be created under flutter_test, so this covers
+// The real Window cannot be created under flutter_test, so this covers
 // the widget-tree half (the scaffold and its nested MaterialApp) rather than
 // the embedder half.
 

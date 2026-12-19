@@ -9,9 +9,8 @@ resolution: workspace
 
 environment:
   sdk: ^3.10.0
-  # Master builds sort below 3.47.0 and are excluded deliberately; the
-  # windowing API the shell uses was renamed after stable.
-  flutter: '>=3.47.0'
+  # forui needs the Dart 3.14 that Flutter 3.50 ships.
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:
