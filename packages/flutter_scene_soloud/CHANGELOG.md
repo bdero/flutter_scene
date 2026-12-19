@@ -1,3 +1,9 @@
+## Unreleased
+
+* Requires flutter_soloud 5.6.1, which fixes a crash in the audio thread on Linux and Windows when the output device is stopped, as backgrounding the app does, after it had stopped by itself (#730).
+* A voice moved with `AudioVoice.setBus` while it plays stays on its new bus. It went back to the bus it left when another sound started right after.
+* A voice started with a `pitch` below 0.05 plays at 0.05, as one whose pitch is set later does. A `pitch` of 0 or below played at normal speed. `AudioVoice.fadePitch` to 0 or below ends at 0.05 instead of stopping partway, and `SoloudAudioVoice.oscillatePitch` stays at 0.05 or above.
+
 ## 0.3.0
 
 * Pass vectors to SoLoud unconverted, since the engine world is now right-handed like SoLoud. Stereo panning was mirrored otherwise.
