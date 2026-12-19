@@ -51,20 +51,8 @@ jobs:
         run: flutter pub get
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
-      # The editor UI is written in the 3.47 stable windowing names. Master
-      # renamed that API and re-exports ScrollCacheExtent, so a master run
-      # patches the three affected files first and reverses it afterwards.
-      # Both channels analyze the whole workspace either way.
-      - name: Rename windowing API for master
-        if: env.FLUTTER_CHANNEL == 'master'
-        run: git apply apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
-
       - name: Lint analysis
         run: dart analyze packages examples apps
-
-      - name: Restore windowing API names
-        if: always() && env.FLUTTER_CHANNEL == 'master'
-        run: git apply -R apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
 
       - name: Dart format
         run: dart format --output none --set-exit-if-changed $(find . -name '**.dart' -not -path '*/build/*')
@@ -103,9 +91,6 @@ jobs:
             packages/flutter_scene/flutter_scene_generated
           key: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-${{ hashFiles('packages/flutter_scene/hook/**', 'packages/scene3d/hook/**', 'packages/scene3d/lib/**', 'packages/scene_core/lib/**', 'packages/scene3d/shaders/**', 'packages/scene3d/assets/**') }}
           restore-keys: flutter-scene-hook-${{ github.job }}-${{ runner.os }}-${{ env.FLUTTER_CACHE_DAY }}-
-      - name: Rename windowing API for master
-        if: env.FLUTTER_CHANNEL == 'master'
-        run: git apply apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
       - name: Build
         working-directory: apps/flutter_scene_editor_app
         run: flutter build macos --debug
