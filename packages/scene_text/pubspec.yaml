@@ -1,13 +1,15 @@
 name: scene_text
 description: Pure Dart text for Scene, font parsing, glyph outlines, shaping and line layout, with no Flutter or platform dependencies.
-version: 0.1.0-dev
-publish_to: none
+version: 0.1.0
 repository: https://github.com/bdero/flutter_scene
 topics:
   - text
   - fonts
   - typography
 environment:
+  # TODO(sdk-floor): brotli_fast needs Dart 3.13.5, so this resolves from there
+  # up. Raising the constraint to say so moves the language version, which
+  # reformats the package, so do both in one change.
   sdk: ^3.10.0
 resolution: workspace
 dependencies:

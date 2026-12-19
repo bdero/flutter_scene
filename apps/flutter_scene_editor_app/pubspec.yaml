@@ -3,21 +3,20 @@ description: The standalone Flutter Scene Editor desktop application.
 publish_to: none
 
 # Tracks the flutter_scene release this build pairs with.
-version: 0.24.6
+version: 0.25.0
 
 resolution: workspace
 
 environment:
   sdk: ^3.10.0
-  # Master builds sort below 3.47.0 and are excluded deliberately; the
-  # windowing API the shell uses was renamed after stable.
-  flutter: '>=3.47.0'
+  # forui needs the Dart 3.14 that Flutter 3.50 ships.
+  flutter: '>=3.50.0'
 
 dependencies:
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
-  flutter_scene: ^0.24.4
+  flutter_scene: ^0.25.0
   scene: ^0.5.0
   vector_math: ^2.1.4
   flutter_scene_codegen:

@@ -2,7 +2,7 @@ name: flutter_scene_rapier
 description: Rapier 3D physics backend for flutter_scene. Implements the scene package's physics simulation contract against Rapier via FFI.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://github.com/bdero/flutter_scene
-version: 0.5.2
+version: 0.5.3
 
 topics:
   - physics
@@ -39,7 +39,7 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   # Tests drive the backend through flutter_scene's generic physics
   # components; the library itself depends only on the scene contract.
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   flutter_test:
     sdk: flutter
   test: ^1.25.15

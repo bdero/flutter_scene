@@ -11,11 +11,11 @@ environment:
 
 dependencies:
   stress_scenes: any
-  scene3d: 0.24.4
-  scene_core: 0.24.4
+  scene3d: 0.25.0
+  scene_core: 0.25.0
   flutter:
     sdk: flutter
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   # The build hook's own dependency.
   hooks: ^2.0.0
   vector_math: ^2.1.4

@@ -7,7 +7,7 @@ packaging.
 
 ## Running it
 
-From a fresh checkout, on Flutter 3.47 stable or newer:
+From a fresh checkout, on Flutter 3.50 stable or newer:
 
 ```sh
 flutter pub get                                   # from the repo root
@@ -16,8 +16,7 @@ flutter run -d macos --enable-flutter-gpu
 ```
 
 No patches, no `flutter config` flags. The app enables the framework's
-windowing feature itself (see below), and the source is written in the
-windowing names that 3.47 stable ships.
+windowing feature itself (see below).
 
 ## The windowing feature
 
@@ -34,23 +33,6 @@ mutable `bool` and the framework's guards read it at call time, so
 [`lib/main.dart`](lib/main.dart) sets it directly instead. That is the whole
 workaround, and it disappears when windowing reaches stable upstream
 ([flutter/flutter#30701](https://github.com/flutter/flutter/issues/30701)).
-
-## Working on the master channel
-
-The source targets 3.47 stable, which is what [`flutter.version`](flutter.version)
-pins and what the distribution builds against. Master renamed the windowing API
-(dropping the `Regular` prefix) and re-exports `ScrollCacheExtent` through
-`material.dart`, so three files do not compile there as written. Patch them,
-and reverse before committing:
-
-```sh
-git apply    apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
-git apply -R apps/flutter_scene_editor_app/tool/patches/window_names_master.patch
-```
-
-Both patch directions are exercised in CI, which analyzes the whole workspace
-and builds this app on whichever channel the run targets. Delete the patch once
-the pin moves to a stable carrying the rename (3.50), where the channels agree.
 
 ## Packaging a distributable
 

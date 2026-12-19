@@ -2,7 +2,7 @@ name: flutter_scene_net
 description: dashwire multiplayer for flutter_scene. Replica-to-node binding, interpolated transform sync, and in-app hosting.
 repository: https://github.com/bdero/flutter_scene
 homepage: https://github.com/bdero/flutter_scene
-version: 0.2.2
+version: 0.2.3
 
 topics:
   - multiplayer
@@ -27,7 +27,7 @@ dependencies:
   dashwire_replication: ^0.2.1
   flutter:
     sdk: flutter
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   # The physics contract, whose types this package's own API exposes.
   scene: '>=0.4.0 <0.6.0'
   vector_math: ^2.1.4

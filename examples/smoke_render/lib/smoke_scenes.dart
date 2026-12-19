@@ -1841,8 +1841,10 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     'irradiance_field',
     () => _irradianceRoom(IrradianceFieldReceiver.full),
     // The field converges over frames, and its first frame has no scene-color
-    // history to gather from.
+    // history to gather from. Android renders six, enough for the bounce to
+    // show, since a frame takes seconds on its software lanes.
     warmupFrames: 45,
+    requiredFrames: 6,
     fixedStep: 1.0 / 60.0,
   ),
   // The same room read through the cheap spherical-harmonic receiver, which
@@ -1851,6 +1853,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     'irradiance_field_sh',
     () => _irradianceRoom(IrradianceFieldReceiver.sphericalHarmonics),
     warmupFrames: 45,
+    requiredFrames: 6,
     fixedStep: 1.0 / 60.0,
   ),
   // The same room fed by the compute trace, so the wall colors cross the
@@ -1862,6 +1865,7 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       feed: IrradianceFeed.rayTraced,
     ),
     warmupFrames: 45,
+    requiredFrames: 6,
     fixedStep: 1.0 / 60.0,
     preload: loadTracedGi,
     supported: () => IrradianceFeed.rayTraced.isSupported,

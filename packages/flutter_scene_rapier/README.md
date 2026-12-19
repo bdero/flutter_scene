@@ -30,8 +30,8 @@ Other targets fall back to building from source, which needs
 
 ```yaml
 dependencies:
-  flutter_scene: ^0.24.0
-  flutter_scene_rapier: ^0.5.2
+  flutter_scene: ^0.25.0
+  flutter_scene_rapier: ^0.5.3
 ```
 
 ## Quick start

@@ -11,6 +11,6 @@ environment:
 resolution: workspace
 dependencies:
   archive: ^4.0.7
-  vector_math: ^2.1.4
+  vector_math: ^2.2.0
 dev_dependencies:
   test: ^1.26.0

@@ -1,5 +1,6 @@
 ## 0.25.0
 
+* BREAKING: Requires Flutter 3.50 or newer.
 * `CustomGeometry.onBind` supplies vertex uniforms for each draw and camera, including meshes that share a material.
 * Fix an `InstancedMesh` drawing every copy of a billboard, line, or other geometry that takes its transform from a uniform in the same place.
 * `decodeMeshoptBuffer` decodes compressed vertex and index streams into packed bytes.

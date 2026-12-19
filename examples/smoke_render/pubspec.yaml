@@ -10,16 +10,16 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  scene3d: 0.24.4
-  scene_core: 0.24.4
+  scene3d: 0.25.0
+  scene_core: 0.25.0
   data_assets: ^0.20.0
   flutter:
     sdk: flutter
   flutter_gpu_shaders: ^0.5.1
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   flutter_scene_xr: ^0.1.0-dev
   hooks: ^2.0.0
-  scene_text: ^0.1.0-dev
+  scene_text: ^0.1.0
   vector_math: ^2.1.4
   # js_interop bindings for the emulated WebXR device.
   web: ^1.1.0

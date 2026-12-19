@@ -10,19 +10,18 @@ resolution: workspace
 
 environment:
   sdk: ^3.10.0
-  # Master builds sort below 3.47.0 and are excluded deliberately; the
-  # windowing API the shell uses was renamed after stable.
-  flutter: '>=3.47.0'
+  # forui needs the Dart 3.14 that Flutter 3.50 ships.
+  flutter: '>=3.50.0'
 
 dependencies:
-  scene3d: 0.24.4
-  scene_core: 0.24.4
+  scene3d: 0.25.0
+  scene_core: 0.25.0
   collection: ^1.18.0
   crypto: ^3.0.0
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
-  flutter_scene: ^0.24.0
+  flutter_scene: ^0.25.0
   scene: ^0.5.0
   flutter_scene_editor_core:
     path: ../flutter_scene_editor_core
