@@ -1743,6 +1743,8 @@ class SoloudAudioVoice extends AudioVoice {
     if (handle != null && isPlaying) _engine._soloud.setVolume(handle, value);
   }
 
+  /// The playback rate, `1.0` being the clip's natural rate. SoLoud plays a
+  /// pitch below 0.05, zero and negative values included, at 0.05.
   @override
   double get pitch => _pitch;
 

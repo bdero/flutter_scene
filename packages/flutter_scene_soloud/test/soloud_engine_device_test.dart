@@ -1229,6 +1229,24 @@ void main() {
     expect(after, lessThan(before * 0.01));
   });
 
+  test('a moved voice stays on its bus when another starts', () async {
+    final clip = await loadTone();
+    final muted = engine.createBus('muted')..volume = 0;
+
+    final voice = engine.playOneShot(clip);
+    final before = (await _capture()).level;
+    voice.setBus(muted);
+    // A play right after the move makes the render-ahead ring mix again
+    // from before it, which must not put the voice back on the master bus.
+    final other = engine.playOneShot(clip, bus: muted);
+    final after = (await _capture()).level;
+    voice.stop();
+    other.stop();
+
+    expect(before, greaterThan(0.001));
+    expect(after, lessThan(before * 0.01));
+  });
+
   test(
     'backgrounding stops the device and resuming restores the sound',
     () async {
