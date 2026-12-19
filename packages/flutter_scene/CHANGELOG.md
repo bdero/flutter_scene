@@ -1,3 +1,7 @@
+## 0.25.1
+
+* Runs on Flutter 3.47.6 and newer. 0.25.0 asked for 3.50.
+
 ## 0.25.0
 
 * BREAKING: Requires Flutter 3.50 or newer.

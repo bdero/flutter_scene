@@ -1,6 +1,6 @@
 name: flutter_scene
 description: A 3D game engine for Flutter, built on Flutter GPU. Renders glTF models with PBR lighting, shadows, animation, physics, and audio, with a scene editor.
-version: 0.25.0
+version: 0.25.1
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 documentation: https://fscene.dev/getting-started/
@@ -25,12 +25,11 @@ resolution: workspace
 
 environment:
   sdk: ^3.10.0
-  # The oldest stable this release is tested on. 3.47 carries the Flutter GPU
-  # support the renderer needs, but its build hook runner predates the
-  # recorded uses the shader variant link hook reads.
-  # TODO(flutter-floor): lower this if a 3.47.6 or newer build is verified
-  # (3.47.6 is the first with the Dart 3.13.5 that scene_text resolves on).
-  flutter: ">=3.50.0"
+  # 3.47 is the first stable carrying the Flutter GPU support the renderer
+  # needs, and 3.47.6 the first with the Dart 3.13.5 that scene_text resolves
+  # on. Master builds numbered 3.47.0-1.0.pre.N sort below it and are
+  # excluded.
+  flutter: ">=3.47.6"
 
 dependencies:
   # Offline glTF import CLI arg parsing. Build-time only.
