@@ -277,6 +277,11 @@ abstract base class GpuContext {
   bool get doesSupportFramebufferRenderMipmap;
   bool get doesSupportManuallyMippedTextures;
   bool get doesSupportTextureArrays;
+
+  /// A side a 2D texture can have, the longest where the backend reports it.
+  /// A backend that has to find it by trying answers no more than 8192, and
+  /// rounds a smaller limit down to a multiple of 256.
+  int get maxTextureSize;
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes);
   DeviceBuffer createDeviceBufferWithCopy(ByteData data);
   HostBuffer createHostBuffer({

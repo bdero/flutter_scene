@@ -140,6 +140,53 @@ void main() {
     );
   });
 
+  test('the atlas plan fits the device, asked only when something casts', () {
+    var asked = 0;
+    int device() {
+      asked++;
+      return 7680;
+    }
+
+    final sun = DirectionalLightComponent(
+      DirectionalLight(
+        castsShadow: true,
+        shadowCascadeCount: 4,
+        shadowMapResolution: 2048,
+      ),
+    );
+    expect(
+      planShadowAtlas(
+        sun,
+        DirectionalShadowState.none,
+        null,
+        null,
+        deviceMaxDimension: device,
+      ),
+      isNull,
+    );
+    expect(asked, 0);
+    final layout = planShadowAtlas(
+      sun,
+      DirectionalShadowState.active,
+      null,
+      null,
+      deviceMaxDimension: device,
+    )!;
+    expect(asked, 1);
+    expect(layout.width, lessThanOrEqualTo(7680));
+    expect(layout.height, lessThanOrEqualTo(7680));
+    expect(layout.cascadeResolution, 2048);
+    // Where the device takes the plan, it is the one made without a limit.
+    final whole = planShadowAtlas(
+      sun,
+      DirectionalShadowState.active,
+      null,
+      null,
+      deviceMaxDimension: () => 8192,
+    )!;
+    expect((whole.width, whole.height), (8192, 2048));
+  });
+
   test('no atlas and no hold binds no shadow map', () {
     expect(shadowMapForShading(null, holdShadowVariant: false), isNull);
   });

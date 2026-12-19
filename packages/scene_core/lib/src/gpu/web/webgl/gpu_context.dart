@@ -415,10 +415,15 @@ final class WebGlContext extends GpuContext {
       1;
 
   /// The largest texture side the context allocates, or null when the query
-  /// yields no number.
-  late final int? _maxTextureSize = _integerParameter(
+  /// yields no number, as while the context is lost. Asked again then.
+  int? get _maxTextureSize => _knownMaxTextureSize ??= _integerParameter(
     web.WebGL2RenderingContext.MAX_TEXTURE_SIZE,
   );
+  int? _knownMaxTextureSize;
+
+  /// WebGL2 promises 2048 where the query yields nothing.
+  @override
+  int get maxTextureSize => _maxTextureSize ?? 2048;
 
   /// An integer `getParameter` result, or null when it is not a number. Read
   /// as a JS value: under dart2wasm the result is not a Dart `num`, so an

@@ -237,6 +237,9 @@ enum AntiAliasingMode {
 /// same layout the punctual light rows were stamped with. Transmission tiles
 /// are added when [hasColoredShadowCasters] and the light draws them (see
 /// [usesColoredShadowTransmission]).
+///
+/// [deviceMaxDimension] is the device's texture size limit. It is asked for
+/// only when something casts, as finding it can take trial textures.
 @visibleForTesting
 ShadowAtlasLayout? planShadowAtlas(
   DirectionalLightComponent? lightComponent,
@@ -244,10 +247,12 @@ ShadowAtlasLayout? planShadowAtlas(
   SpotShadowFrame? spotShadowFrame,
   PointShadowFrame? pointShadowFrame, {
   bool hasColoredShadowCasters = false,
+  int Function()? deviceMaxDimension,
 }) {
   final light = lightComponent?.light;
   final cascaded = light != null && sunShadow == DirectionalShadowState.active;
-  return ShadowAtlasLayout.plan(
+  ShadowAtlasLayout? plan(int maxDimension) => ShadowAtlasLayout.plan(
+    maxDimension: maxDimension,
     cascadeCount: cascaded ? light.shadowCascadeCount.clamp(1, 4) : 0,
     cascadeResolution: cascaded ? light.shadowMapResolution : 0,
     includeTransmissionTiles:
@@ -266,6 +271,10 @@ ShadowAtlasLayout? planShadowAtlas(
         caster.light.shadowMapResolution,
     ],
   );
+  final layout = plan(kShadowAtlasMaxDimension);
+  if (layout == null || deviceMaxDimension == null) return layout;
+  final limit = deviceMaxDimension();
+  return math.max(layout.width, layout.height) > limit ? plan(limit) : layout;
 }
 
 /// The default [Scene.maxGpuFramesInFlight] for this platform, 2 on iOS,
@@ -1677,6 +1686,7 @@ base class Scene implements SceneGraph {
       spotShadowFrame,
       pointShadowFrame,
       hasColoredShadowCasters: _sceneHasColoredShadowCasters(),
+      deviceMaxDimension: () => gpu.gpuContext.maxTextureSize,
     );
     debugOnShadowAtlasPlanned?.call(layout);
     return layout;
