@@ -25,11 +25,12 @@ resolution: workspace
 
 environment:
   sdk: ^3.10.0
-  # 3.47.0 is the first stable carrying the Flutter GPU support this package
-  # needs (render-to-mip-level, flutter/flutter#187685), so the floor is a
-  # truthful minimum rather than the pana-scoring compromise it used to be.
-  # Master builds numbered 3.47.0-1.0.pre.N sort below it and are excluded.
-  flutter: ">=3.47.0"
+  # The oldest stable this release is tested on. 3.47 carries the Flutter GPU
+  # support the renderer needs, but its build hook runner predates the
+  # recorded uses the shader variant link hook reads.
+  # TODO(flutter-floor): lower this if a 3.47.6 or newer build is verified
+  # (3.47.6 is the first with the Dart 3.13.5 that scene_text resolves on).
+  flutter: ">=3.50.0"
 
 dependencies:
   # Offline glTF import CLI arg parsing. Build-time only.

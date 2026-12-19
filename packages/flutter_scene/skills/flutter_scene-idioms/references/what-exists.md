@@ -585,7 +585,7 @@ Debugging and profiling (all exported, all on every backend):
 ## Assets and animation
 
 Setup: `flutter pub add flutter_scene` then `dart run flutter_scene:init`. Enable Flutter GPU with
-`flutter run --enable-flutter-gpu` (native only; nothing for web). Requires Flutter 3.47 stable+, NOT
+`flutter run --enable-flutter-gpu` (native only; nothing for web). Requires Flutter 3.50 stable+, NOT
 master. Impeller is default; do not pass `--enable-impeller`. Never pass
 `--enable-experiment=native-assets` (breaks the build on Dart 3.10+).
 

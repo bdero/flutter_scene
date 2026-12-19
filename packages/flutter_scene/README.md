@@ -110,7 +110,7 @@ platform file:
 | macOS | `macos/Runner/Info.plist` | `<key>FLTEnableFlutterGPU</key><true/>` |
 | Web | nothing | |
 
-Windows and Linux set it on the `DartProject` their runner builds. This needs Flutter 3.47.1.
+Windows and Linux set it on the `DartProject` their runner builds.
 
 ```c
 // linux/runner/my_application.cc
@@ -123,8 +123,6 @@ fl_dart_project_set_enable_flutter_gpu(project, TRUE);
 flutter::DartProject project(L"data");
 project.set_enable_flutter_gpu(true);
 ```
-
-On 3.47.0 there is no such setting, so desktop takes the command-line flags per run, and release builds compile the engine's environment switches out, meaning a shipped Windows or Linux release needs 3.47.1.
 
 ### A scene with no assets
 
@@ -296,7 +294,7 @@ public symbol.
 
 Flutter Scene is pre-1.0 and evolving quickly. Minor releases can carry breaking changes, and every change is documented in the [CHANGELOG](https://github.com/bdero/flutter_scene/blob/master/packages/flutter_scene/CHANGELOG.md).
 
-- Flutter 3.47 (stable) or newer. Rendering is built on [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md), which every platform except the web needs turned on once (see [Enable Flutter GPU](#enable-flutter-gpu)).
+- Flutter 3.50 (stable) or newer. Rendering is built on [Flutter GPU](https://github.com/flutter/flutter/blob/main/docs/engine/impeller/Flutter-GPU.md), which every platform except the web needs turned on once (see [Enable Flutter GPU](#enable-flutter-gpu)).
 - On native platforms rendering runs on [Impeller](https://docs.flutter.dev/perf/impeller#availability), Flutter's default renderer on every native platform as of 3.47. The web has no Impeller, so the package ships its own WebGL2 backend and runs there without flags.
 
 ## Features
@@ -395,8 +393,8 @@ On the web, no flags are needed; it works under both the CanvasKit and Skwasm re
 |          Android | 🟢 Supported                     |
 |              Web | 🟢 Supported                     |
 |            MacOS | 🟢 Supported                     |
-|          Windows | 🟢 Supported (3.47.1 to ship a release) |
-|            Linux | 🟢 Supported (3.47.1 to ship a release) |
+|          Windows | 🟢 Supported |
+|            Linux | 🟢 Supported |
 | Custom embedders | 🟢 Supported                     |
 
 ### **Q:** How does web support work?
