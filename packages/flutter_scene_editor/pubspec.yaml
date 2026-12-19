@@ -15,15 +15,15 @@ environment:
   flutter: '>=3.47.0'
 
 dependencies:
-  scene3d: 0.25.0
-  scene_core: 0.25.0
+  scene3d: 0.25.0-dev.1
+  scene_core: 0.25.0-dev.1
   collection: ^1.18.0
   crypto: ^3.0.0
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
-  flutter_scene: ^0.25.0
-  scene: ^0.5.0
+  flutter_scene: ^0.25.0-dev.1
+  scene: ^0.5.0-dev.1
   flutter_scene_editor_core:
     path: ../flutter_scene_editor_core
   flutter_scene_mcp:

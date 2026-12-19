@@ -26,7 +26,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
-  flutter_scene: ^0.25.0
+  flutter_scene: ^0.25.0-dev.1
   hooks: ^2.0.0
   # Reads the compiled vector graphics format at runtime. No dependencies.
   vector_graphics_codec: ^1.2.0
@@ -38,4 +38,4 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter
-  scene3d: 0.25.0
+  scene3d: 0.25.0-dev.1

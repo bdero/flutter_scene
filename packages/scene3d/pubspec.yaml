@@ -1,6 +1,6 @@
 name: scene3d
 description: The Flutter-free 3D world of the Scene engine, the scene graph, PBR renderer, materials, animation, importers, and the shader build.
-version: 0.25.0
+version: 0.25.0-dev.1
 repository: https://github.com/bdero/flutter_scene
 homepage: https://fscene.dev
 # Unpublished until the coordinated release with flutter_scene.
@@ -31,10 +31,10 @@ dependencies:
   meta: ^1.17.0
   # The type of the usage report its link hook receives. Build-time only.
   record_use: ^1.0.0
-  scene: ^0.5.0
-  scene_core: 0.25.0
+  scene: ^0.5.0-dev.1
+  scene_core: 0.25.0-dev.1
   # Fonts, outlines, shaping and layout for engine text.
-  scene_text: ^0.1.0
+  scene_text: ^0.1.0-dev.1
   vector_math: ^2.2.0
   # The browser view. The web backends themselves are in scene_core.
   web: ^1.1.0

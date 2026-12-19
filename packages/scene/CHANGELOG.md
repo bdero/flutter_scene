@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0
+## 0.5.0-dev.1
 
 - BREAKING: `DistanceJointDesc` adds a distance/spring/motor joint subclass to sealed `JointDesc` (exhaustive `switch` implementers must handle it).
 - `FixedJointDesc` adds optional compliant weld frequency and damping parameters (`linearHertz`, `angularHertz`, `linearDampingRatio`, `angularDampingRatio`).

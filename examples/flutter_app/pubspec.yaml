@@ -10,13 +10,13 @@ environment:
   sdk: ^3.10.0
 
 dependencies:
-  scene3d: 0.25.0
-  scene_core: 0.25.0
+  scene3d: 0.25.0-dev.1
+  scene_core: 0.25.0-dev.1
   data_assets: ^0.20.0
   flutter:
     sdk: flutter
   flutter_gpu_shaders: ^0.5.1
-  flutter_scene: ^0.25.0
+  flutter_scene: ^0.25.0-dev.1
   # Multiplayer example.
   dashwire: ^0.1.0
   dashwire_replication: ^0.2.1
@@ -24,7 +24,7 @@ dependencies:
   flutter_scene_input: ^0.1.0-dev
   flutter_scene_xr: ^0.1.0-dev
   # The physics contract, used headlessly by the multiplayer arena sim.
-  scene: ^0.5.0
+  scene: ^0.5.0-dev.1
   # Native Rapier physics backend, used by the Physics example. Pulls
   # in a Rust build hook, so building this app now requires cargo.
   flutter_scene_rapier:

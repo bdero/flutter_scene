@@ -17,8 +17,8 @@ dependencies:
   flutter:
     sdk: flutter
   file_selector: ^1.0.0
-  flutter_scene: ^0.25.0
-  scene: ^0.5.0
+  flutter_scene: ^0.25.0-dev.1
+  scene: ^0.5.0-dev.1
   vector_math: ^2.1.4
   flutter_scene_codegen:
     path: ../../packages/flutter_scene_codegen
