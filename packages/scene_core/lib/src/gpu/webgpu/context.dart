@@ -206,6 +206,7 @@ final class _WebGpuContext extends GpuContext {
   @override
   bool get doesSupportManuallyMippedTextures => true;
 
+  @override
   late final int maxTextureSize = device.device.limits.maxTextureDimension2D;
 
   late final GpuComputeLimits computeLimits = () {
