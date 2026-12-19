@@ -246,6 +246,7 @@
 * `Node.receivesShadows` turns off shadow sampling for a node's meshes while they still cast, saved in `.fscene` and settable in the editor.
 * `Node.clone` copies `shadowCastingMode` and `receivesShadows`.
 * `Texture2D.fromImage(opaque: true)` no longer wraps the image where the host declines, which leaked GPU memory every frame on the OpenGL ES backend.
+* Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5 (7680), where a large shadow atlas failed to allocate. The atlas is planned to the limit the GPU backend reports.
 
 ## 0.24.6
 

@@ -18,6 +18,7 @@ import 'package:scene_core/src/gpu/shared/external_target.dart';
 import 'package:scene_core/src/gpu/shared/gpu_capabilities.dart';
 import 'package:scene_core/src/gpu/shared/gpu_compute_limits.dart';
 import 'package:scene_core/src/gpu/shared/shader_library_sources.dart';
+import 'package:scene_core/src/gpu/shared/texture_size_search.dart';
 
 /// A backend that draws through Flutter GPU.
 GpuBackend createImpellerBackend() => _ImpellerBackend();
@@ -252,6 +253,20 @@ final class ImpellerGpuContext extends GpuContext {
       return false;
     }
   }
+
+  // Flutter GPU refuses a texture past the device's limit but does not report
+  // the limit, so this tries textures one texel high, once. Impeller logs each
+  // refusal. Devices that take 8192 refuse none.
+  // TODO(max-texture-size): ask Flutter GPU once it reports the limit.
+  @override
+  late final int maxTextureSize = searchMaxTextureSize((side) {
+    try {
+      raw.createTexture(_storage(StorageMode.devicePrivate), side, 1);
+      return true;
+    } on Exception {
+      return false;
+    }
+  });
 
   @override
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes) =>

@@ -4,8 +4,9 @@ import 'package:vector_math/vector_math.dart';
 
 /// The largest edge the shadow atlas may take. 8192 is the common limit on
 /// mobile GPUs and WebGL.
-// TODO(shadow-atlas-max-size): query the device limit once Flutter GPU
-// exposes it, so desktop GPUs can keep full resolution in crowded scenes.
+/// Devices that take less are planned for with their own limit.
+// TODO(shadow-atlas-max-size): go past this where the device allows it, so
+// desktop GPUs can keep full resolution in crowded scenes.
 const int kShadowAtlasMaxDimension = 8192;
 
 /// The smallest tile edge a light's shadow shrinks to when the atlas is full.
