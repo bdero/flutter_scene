@@ -7,6 +7,7 @@
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
+* Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 
 ## 0.25.0
 

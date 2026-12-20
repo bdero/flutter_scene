@@ -1,4 +1,4 @@
-// The texture size limit found by trying is one the device takes.
+// The texture size limit the backend answers is one the device takes.
 //
 //   flutter test --enable-impeller --enable-flutter-gpu test/max_texture_size_gpu_test.dart
 @TestOn('vm')
@@ -16,7 +16,7 @@ void main() {
     'a texture of the reported size can be made',
     () {
       final size = gpu.gpuContext.maxTextureSize;
-      expect(size, inInclusiveRange(2048, 8192));
+      expect(size, greaterThanOrEqualTo(2048));
       final texture = gpu.gpuContext.createTexture(
         gpu.StorageMode.devicePrivate,
         size,

@@ -254,19 +254,36 @@ final class ImpellerGpuContext extends GpuContext {
     }
   }
 
-  // Flutter GPU refuses a texture past the device's limit but does not report
-  // the limit, so this tries textures one texel high, once. Impeller logs each
-  // refusal. Devices that take 8192 refuse none.
-  // TODO(max-texture-size): ask Flutter GPU once it reports the limit.
+  // Flutter GPU reports the limit from 3.53. Older engines refuse a texture
+  // past it without saying what it is, so there this tries textures one texel
+  // high, once. Impeller logs each refusal, and devices that take 8192 refuse
+  // none.
+  // TODO(max-texture-size): drop the search once the Flutter floor is 3.53.
   @override
-  late final int maxTextureSize = searchMaxTextureSize((side) {
+  late final int maxTextureSize =
+      _reportedMaxTextureSize ??
+      searchMaxTextureSize((side) {
+        try {
+          raw.createTexture(_storage(StorageMode.devicePrivate), side, 1);
+          return true;
+        } on Exception {
+          return false;
+        }
+      });
+
+  // The largest side a render pass can attach, or null where Flutter GPU does
+  // not say.
+  int? get _reportedMaxTextureSize {
     try {
-      raw.createTexture(_storage(StorageMode.devicePrivate), side, 1);
-      return true;
-    } on Exception {
-      return false;
+      final context = raw as dynamic;
+      final width = context.maxRenderTargetWidth as int;
+      final height = context.maxRenderTargetHeight as int;
+      final side = width < height ? width : height;
+      return side > 0 ? side : null;
+    } on NoSuchMethodError {
+      return null;
     }
-  });
+  }
 
   @override
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes) =>
