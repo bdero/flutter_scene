@@ -470,7 +470,9 @@ Float32List polylineDrawRange(
 /// positions and normals on the CPU, including round cap disks.
 ///
 /// `PolylineGeometry` does this in its vertex shader. The trail ribbon,
-/// whose points change every frame, still expands here.
+/// whose points change every frame, expands on the CPU through
+/// [expandPolylineStrip], which this shares for
+/// [PolylineWidthMode.worldUnits].
 ///
 /// [drawStart] and [drawEnd] (fractions `0..1` of the arc length) trim
 /// the visible range: points outside it collapse onto the range
@@ -500,7 +502,6 @@ Float32List polylineDrawRange(
     drawStart,
     drawEnd,
   );
-  final tangents = _pointTangents(drawnPoints);
   final viewDirections = <Vector3>[
     for (final p in drawnPoints) _towardCamera(cameraPosition, p),
   ];
@@ -509,13 +510,22 @@ Float32List polylineDrawRange(
   final left = List<Vector3>.filled(count, Vector3.zero());
   final right = List<Vector3>.filled(count, Vector3.zero());
 
+  final vertexCount = count * 2 + diskPoints.length * (_diskSegments + 1);
+  final positions = Float32List(vertexCount * 3);
+  final normals = Float32List(vertexCount * 3);
+
   if (widthMode == PolylineWidthMode.worldUnits) {
+    expandPolylineStrip(
+      drawnPoints,
+      drawnWidths,
+      cameraPosition,
+      positions,
+      normals,
+    );
+    // The cap disks below size themselves from the strip edges.
     for (var i = 0; i < count; i++) {
-      var across = tangents[i].cross(viewDirections[i]);
-      if (across.length2 < 1e-12) across = _anyPerpendicular(tangents[i]);
-      across = across.normalized() * (drawnWidths[i] / 2.0);
-      left[i] = drawnPoints[i] - across;
-      right[i] = drawnPoints[i] + across;
+      left[i] = _readVertex(positions, i * 2);
+      right[i] = _readVertex(positions, i * 2 + 1);
     }
   } else {
     final inverse = Matrix4.inverted(viewProjection);
@@ -559,15 +569,8 @@ Float32List polylineDrawRange(
         here.z,
         w,
       );
+      _writePair(positions, normals, i, left[i], right[i], viewDirections[i]);
     }
-  }
-
-  final vertexCount = count * 2 + diskPoints.length * (_diskSegments + 1);
-  final positions = Float32List(vertexCount * 3);
-  final normals = Float32List(vertexCount * 3);
-
-  for (var i = 0; i < count; i++) {
-    _writePair(positions, normals, i, left[i], right[i], viewDirections[i]);
   }
 
   var base = count * 2;
@@ -586,6 +589,88 @@ Float32List polylineDrawRange(
     );
   }
   return (positions: positions, normals: normals);
+}
+
+final Vector3 _stripTangent = Vector3.zero();
+final Vector3 _stripView = Vector3.zero();
+final Vector3 _stripAcross = Vector3.zero();
+final Vector3 _unitX = Vector3(1.0, 0.0, 0.0);
+final Vector3 _unitY = Vector3(0.0, 1.0, 0.0);
+
+/// Expands [points] into a camera-facing strip whose [widths] are in world
+/// units, writing two vertices per point into [positions] and [normals].
+///
+/// The strip part of [expandPolyline] for [PolylineWidthMode.worldUnits],
+/// with no draw range and no caps. It allocates nothing, so it suits
+/// geometry that expands every frame. Each buffer needs six floats per
+/// point, and anything past that is left alone.
+void expandPolylineStrip(
+  List<Vector3> points,
+  List<double> widths,
+  Vector3 cameraPosition,
+  Float32List positions,
+  Float32List normals,
+) {
+  final count = points.length;
+  final tangent = _stripTangent;
+  final view = _stripView;
+  final across = _stripAcross;
+  for (var i = 0; i < count; i++) {
+    final point = points[i];
+
+    // Along the path, from the neighbors on either side.
+    if (i == 0) {
+      tangent
+        ..setFrom(points[1])
+        ..sub(points[0]);
+    } else if (i == count - 1) {
+      tangent
+        ..setFrom(points[count - 1])
+        ..sub(points[count - 2]);
+    } else {
+      tangent
+        ..setFrom(points[i + 1])
+        ..sub(points[i - 1]);
+    }
+    if (tangent.length2 < 1e-12) {
+      tangent.setValues(1.0, 0.0, 0.0);
+    } else {
+      tangent.normalize();
+    }
+
+    view
+      ..setFrom(cameraPosition)
+      ..sub(point);
+    if (view.length2 < 1e-12) {
+      view.setValues(0.0, 0.0, 1.0);
+    } else {
+      view.normalize();
+    }
+
+    // Across the strip, half the width to either side.
+    tangent.crossInto(view, across);
+    if (across.length2 < 1e-12) {
+      tangent.crossInto(tangent.x.abs() < 0.9 ? _unitX : _unitY, across);
+      across.normalize();
+    }
+    across
+      ..normalize()
+      ..scale(widths[i] / 2.0);
+
+    final o = i * 6;
+    positions[o] = point.x - across.x;
+    positions[o + 1] = point.y - across.y;
+    positions[o + 2] = point.z - across.z;
+    positions[o + 3] = point.x + across.x;
+    positions[o + 4] = point.y + across.y;
+    positions[o + 5] = point.z + across.z;
+    normals[o] = view.x;
+    normals[o + 1] = view.y;
+    normals[o + 2] = view.z;
+    normals[o + 3] = view.x;
+    normals[o + 4] = view.y;
+    normals[o + 5] = view.z;
+  }
 }
 
 double _clamp01(double v) => v < 0.0 ? 0.0 : (v > 1.0 ? 1.0 : v);
@@ -745,26 +830,6 @@ resampleDashed(
   );
 }
 
-List<Vector3> _pointTangents(List<Vector3> points) {
-  final count = points.length;
-  return <Vector3>[
-    for (var i = 0; i < count; i++)
-      () {
-        final Vector3 delta;
-        if (i == 0) {
-          delta = points[1] - points[0];
-        } else if (i == count - 1) {
-          delta = points[count - 1] - points[count - 2];
-        } else {
-          delta = points[i + 1] - points[i - 1];
-        }
-        return delta.length2 < 1e-12
-            ? Vector3(1.0, 0.0, 0.0)
-            : delta.normalized();
-      }(),
-  ];
-}
-
 // Emits a camera-facing disk: a center vertex and a ring, fanned into
 // triangles. The disk is nudged slightly toward the camera so it draws
 // over the strip rather than z-fighting with it.
@@ -813,6 +878,11 @@ Vector3 _anyPerpendicular(Vector3 direction) {
       ? Vector3(1.0, 0.0, 0.0)
       : Vector3(0.0, 1.0, 0.0);
   return direction.cross(reference).normalized();
+}
+
+Vector3 _readVertex(Float32List positions, int vertex) {
+  final base = vertex * 3;
+  return Vector3(positions[base], positions[base + 1], positions[base + 2]);
 }
 
 void _writeVertex(
