@@ -1,3 +1,13 @@
+## Unreleased
+
+* `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
+* Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
+* `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
+* Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
+* A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
+* `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
+
 ## 0.25.1
 
 * Runs on Flutter 3.47.6 and newer. 0.25.0 asked for 3.50.

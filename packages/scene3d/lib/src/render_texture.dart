@@ -143,9 +143,16 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   @override
   gpu.Texture? get sampledTexture => texture;
 
+  // Follows the texture a material would sample, so a target that could not
+  // build its mip chain is not filtered across levels it does not have.
   @override
-  gpu.SamplerOptions get sampledSampler =>
-      sampling.toSamplerOptions(hasMipmaps: generateMipmaps);
+  gpu.SamplerOptions get sampledSampler {
+    final latest = _latest;
+    return sampling.toSamplerOptions(
+      hasMipmaps:
+          generateMipmaps && (latest == null || latest.mipLevelCount > 1),
+    );
+  }
 
   // The ring + transient pool live in a single-view Surface, the same
   // machinery (and frames-in-flight depth) backing the screen swapchain.
@@ -166,7 +173,20 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   /// Whether to allocate a full mipmap chain and downsample into every mip
   /// level after each render. Defaults to false (single mip level, zero extra
   /// passes or memory).
+  ///
+  /// A backend that cannot render into mip levels (native OpenGL ES today)
+  /// keeps a single level whatever this says. Check [mipLevelCount] before
+  /// sampling a level above 0.
   final bool generateMipmaps;
+
+  /// How many mip levels this target's texture has. 1 unless
+  /// [generateMipmaps] is set and the backend can render into mip levels.
+  int get mipLevelCount => _latest?.mipLevelCount ?? _mipLevelsToAllocate;
+
+  int get _mipLevelsToAllocate =>
+      generateMipmaps && EnvironmentMap.mipRadianceLayoutSupported
+      ? maxMipLevelCount(width, height)
+      : 1;
 
   /// Sampling options used when a material samples this target.
   RenderTextureSampling sampling;
@@ -243,9 +263,7 @@ class RenderTexture extends SceneNotifier implements TextureSource {
         _size,
         0,
         linearColor ? gpu.PixelFormat.r16g16b16a16Float : null,
-        generateMipmaps && EnvironmentMap.mipRadianceLayoutSupported
-            ? maxMipLevelCount(width, height)
-            : 1,
+        _mipLevelsToAllocate,
       );
 
   /// The transient texture pool for this target's render passes.

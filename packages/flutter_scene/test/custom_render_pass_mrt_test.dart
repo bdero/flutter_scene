@@ -140,6 +140,24 @@ void main() {
     );
   });
 
+  group('applyShader default sampler', () {
+    test('32-bit float textures are not filtered linearly', () {
+      expect(passTextureFiltersLinearly(gpu.PixelFormat.r32Float), isFalse);
+      expect(
+        passTextureFiltersLinearly(gpu.PixelFormat.r32g32b32a32Float),
+        isFalse,
+      );
+      expect(
+        passTextureFiltersLinearly(gpu.PixelFormat.r16g16b16a16Float),
+        isTrue,
+      );
+      expect(
+        passTextureFiltersLinearly(gpu.PixelFormat.r8g8b8a8UNormInt),
+        isTrue,
+      );
+    });
+  });
+
   group('RenderTexture mipmap configuration', () {
     test('generateMipmaps defaults to false and sets linear mipFilter', () {
       final plain = RenderTexture(width: 64, height: 64);
