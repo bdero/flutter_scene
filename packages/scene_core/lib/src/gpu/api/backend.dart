@@ -129,6 +129,23 @@ abstract base class GpuBackend {
 
   bool get supportsStorageTextures => false;
 
+  /// Whether render passes bind reusable groups of textures, see
+  /// [BindingSet]. False by default; the pass then binds each texture alone.
+  bool get supportsBindingSets => false;
+
+  /// A group of [textures] bound together, [slots] and [samplers] being
+  /// parallel to it. Check [supportsBindingSets] first.
+  BindingSet createBindingSet(
+    List<UniformSlot> slots,
+    List<Texture> textures,
+    List<SamplerOptions?> samplers,
+  ) => throw UnsupportedError('This backend has no binding sets.');
+
+  /// Binds [set] to [pass] at [slot] (0 through 3). An individual
+  /// `bindTexture` on the same shader binding overrides the set's.
+  void bindRenderPassSet(RenderPass pass, BindingSet set, {int slot = 0}) =>
+      throw UnsupportedError('This backend has no binding sets.');
+
   bool get supportsRenderStorageBuffers => false;
 
   void bindRenderPassStorageBuffer(
@@ -390,6 +407,11 @@ abstract base class Texture {
   /// does not keep (drawn on the GPU, or rewritten at run time).
   void Function()? restoreContents;
 }
+
+/// A group of texture bindings created once and bound with one call. The
+/// backend resolves each entry when the set is created, so binding it is
+/// cheaper than binding its textures one by one on every draw.
+abstract base class BindingSet {}
 
 abstract base class UniformSlot {
   Shader get shader;
@@ -728,6 +750,22 @@ GpuStorageBufferSlot getStorageBufferSlot(Shader shader, String name) =>
 
 /// Whether compute shaders can write directly to storage textures.
 bool get supportsStorageTextures => _backend.supportsStorageTextures;
+
+/// Whether render passes bind reusable groups of textures ([BindingSet]).
+/// Only the Impeller backend does; the others bind textures one by one.
+bool get supportsBindingSets => _backend.supportsBindingSets;
+
+/// A reusable group of [textures], each read through the matching entry of
+/// [slots] and [samplers]. Check [supportsBindingSets] first.
+BindingSet createBindingSet(
+  List<UniformSlot> slots,
+  List<Texture> textures,
+  List<SamplerOptions?> samplers,
+) => _backend.createBindingSet(slots, textures, samplers);
+
+/// Binds [set] to [pass] at [slot], replacing the set bound there.
+void bindRenderPassSet(RenderPass pass, BindingSet set, {int slot = 0}) =>
+    _backend.bindRenderPassSet(pass, set, slot: slot);
 
 /// Whether render passes can bind read-only storage buffers to vertex/fragment
 /// shaders.

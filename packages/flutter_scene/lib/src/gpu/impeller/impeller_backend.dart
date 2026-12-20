@@ -493,6 +493,13 @@ final class ImpellerTexture extends Texture {
   ui.Image asHostImage() => raw.asImage();
 }
 
+/// A Flutter GPU binding set.
+final class ImpellerBindingSet extends BindingSet {
+  ImpellerBindingSet(this.raw);
+
+  final fg.BindingSet raw;
+}
+
 /// A slot in a Flutter GPU shader.
 final class ImpellerUniformSlot extends UniformSlot {
   ImpellerUniformSlot(this.shader, this.raw);
@@ -1291,6 +1298,49 @@ final class _ImpellerBackend extends GpuBackend {
       shader,
     );
   }
+
+  @override
+  bool get supportsBindingSets => true;
+
+  // The twin sampler is built fresh for each set: a set keeps it for a
+  // re-resolve after a shader reload, and the shared twin of `_sampler` is
+  // rewritten by every later bind. The sampler is always explicit, the same
+  // value `bindTexture` would pass for this entry.
+  @override
+  BindingSet createBindingSet(
+    List<UniformSlot> slots,
+    List<Texture> textures,
+    List<SamplerOptions?> samplers,
+  ) {
+    final bindings = <fg.UniformSlot, fg.TextureBinding>{};
+    for (var i = 0; i < slots.length; i++) {
+      final options = samplers[i];
+      final twin = fg.SamplerOptions();
+      if (options != null) {
+        twin
+          ..minFilter = _minMagTo[options.minFilter.index]!
+          ..magFilter = _minMagTo[options.magFilter.index]!
+          ..mipFilter = _mipTo[options.mipFilter.index]!
+          ..widthAddressMode = _addressTo[options.widthAddressMode.index]!
+          ..heightAddressMode = _addressTo[options.heightAddressMode.index]!
+          ..maxAnisotropy = options.maxAnisotropy;
+      }
+      bindings[slots[i].raw] = fg.TextureBinding(
+        textures[i].raw,
+        sampler: twin,
+      );
+    }
+    return ImpellerBindingSet(
+      fg.gpuContext.createBindingSet(textures: bindings),
+    );
+  }
+
+  @override
+  void bindRenderPassSet(RenderPass pass, BindingSet set, {int slot = 0}) =>
+      (pass as ImpellerRenderPass).raw.bindSet(
+        (set as ImpellerBindingSet).raw,
+        slot: slot,
+      );
 
   // TODO(flutter-gpu-render-storage-buffer): query RenderPass.bindStorageBuffer
   // directly once package:flutter_gpu exposes storage-buffer bindings on

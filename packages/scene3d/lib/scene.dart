@@ -298,6 +298,7 @@ export 'src/render/debug_view.dart'
         SceneDebugSettings,
         SurfaceDebugChannel,
         SurfaceDebugGroup;
+export 'src/render/binding_sets.dart' show BindingSets;
 export 'src/render/render_stats.dart'
     show
         RenderCounters,

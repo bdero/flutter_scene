@@ -24,6 +24,7 @@ import 'package:scene3d/src/shader_variants/material_feature_rules.dart';
 import 'package:scene3d/src/texture/texture2d.dart';
 
 import 'package:vector_math/vector_math.dart';
+import 'package:scene3d/src/render/binding_sets.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
@@ -2246,16 +2247,20 @@ class PhysicallyBasedMaterial extends Material {
       ),
     );
 
-    _bindSlot(pass, shader, 'base_color_texture', baseColorTexture);
-    _bindSlot(pass, shader, 'emissive_texture', emissiveTexture);
-    _bindSlot(
-      pass,
-      shader,
-      'metallic_roughness_texture',
-      metallicRoughnessTexture,
-    );
-    _bindSlot(pass, shader, 'normal_texture', normalTexture, normal: true);
-    _bindSlot(pass, shader, 'occlusion_texture', occlusionTexture);
+    if (BindingSets.active) {
+      _bindSlotSet(pass, shader);
+    } else {
+      _bindSlot(pass, shader, 'base_color_texture', baseColorTexture);
+      _bindSlot(pass, shader, 'emissive_texture', emissiveTexture);
+      _bindSlot(
+        pass,
+        shader,
+        'metallic_roughness_texture',
+        metallicRoughnessTexture,
+      );
+      _bindSlot(pass, shader, 'normal_texture', normalTexture, normal: true);
+      _bindSlot(pass, shader, 'occlusion_texture', occlusionTexture);
+    }
     // Image-based-lighting atlas, BRDF LUT, and shadow map. Shared with
     // FmatMaterial: the sampler choices (radiance repeat/clamp, LUT
     // clamp/clamp, shadow nearest/clamp) and the white shadow placeholder
@@ -2504,6 +2509,54 @@ class PhysicallyBasedMaterial extends Material {
           ? Material.normalPlaceholder(resolved)
           : Material.whitePlaceholder(resolved),
       sampler: samplerOrPlaceholder(
+        resolved,
+        textureSourceSampler(source) ?? _repeatSampler,
+      ),
+    );
+  }
+
+  static final List<gpu.UniformSlot> _setSlots = [];
+  static final List<gpu.Texture> _setTextures = [];
+  static final List<gpu.SamplerOptions?> _setSamplers = [];
+  final TextureSetCache _setCache = TextureSetCache();
+
+  // The five texture slots of [_bindSlot] as one binding set, in the same
+  // order with the same textures and samplers.
+  void _bindSlotSet(gpu.RenderPass pass, gpu.Shader shader) {
+    _setSlots.clear();
+    _setTextures.clear();
+    _setSamplers.clear();
+    _collectSlot(shader, 'base_color_texture', baseColorTexture);
+    _collectSlot(shader, 'emissive_texture', emissiveTexture);
+    _collectSlot(
+      shader,
+      'metallic_roughness_texture',
+      metallicRoughnessTexture,
+    );
+    _collectSlot(shader, 'normal_texture', normalTexture, normal: true);
+    _collectSlot(shader, 'occlusion_texture', occlusionTexture);
+    BindingSets.bind(
+      pass,
+      _setCache.resolve(shader, _setSlots, _setTextures, _setSamplers),
+      BindingSets.materialSlot,
+    );
+  }
+
+  void _collectSlot(
+    gpu.Shader shader,
+    String name,
+    TextureSource? source, {
+    bool normal = false,
+  }) {
+    final resolved = resolveTextureSource(source);
+    _setSlots.add(shader.cachedUniformSlot(name));
+    _setTextures.add(
+      normal
+          ? Material.normalPlaceholder(resolved)
+          : Material.whitePlaceholder(resolved),
+    );
+    _setSamplers.add(
+      samplerOrPlaceholder(
         resolved,
         textureSourceSampler(source) ?? _repeatSampler,
       ),

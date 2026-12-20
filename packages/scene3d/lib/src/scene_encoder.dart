@@ -1602,6 +1602,7 @@ base class SceneEncoder {
         _boundMaterialModelScaleZ == modelScaleZ) {
       return;
     }
+    activeRenderCounters.materialBinds++;
     if (_coveragePass || fallback) {
       // The coverage pre-draw and the fallback debug shader have none of the
       // material's fragment slots; only the pass state and the vertex stage

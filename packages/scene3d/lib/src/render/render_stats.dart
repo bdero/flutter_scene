@@ -46,6 +46,17 @@ class RenderCounters {
   /// binds, so this is the state-change count).
   int pipelineBinds = 0;
 
+  /// Material binds that reached the pass: a draw whose material was not
+  /// already the bound one.
+  int materialBinds = 0;
+
+  /// Binding sets bound to the pass.
+  int setBinds = 0;
+
+  /// Binding sets created because a texture or sampler changed. A nonzero
+  /// steady-state value is a hitch.
+  int setCreates = 0;
+
   /// Pipelines built this frame. A nonzero steady-state value is a hitch.
   int pipelineBuilds = 0;
 
@@ -64,6 +75,9 @@ class RenderCounters {
     layerMasked = 0;
     pipelineRejected = 0;
     pipelineBinds = 0;
+    materialBinds = 0;
+    setBinds = 0;
+    setCreates = 0;
     pipelineBuilds = 0;
     batches = 0;
     batchedItems = 0;
@@ -78,6 +92,9 @@ class RenderCounters {
     layerMasked = other.layerMasked;
     pipelineRejected = other.pipelineRejected;
     pipelineBinds = other.pipelineBinds;
+    materialBinds = other.materialBinds;
+    setBinds = other.setBinds;
+    setCreates = other.setCreates;
     pipelineBuilds = other.pipelineBuilds;
     batches = other.batches;
     batchedItems = other.batchedItems;
@@ -93,6 +110,9 @@ class RenderCounters {
     layerMasked = now.layerMasked - start.layerMasked;
     pipelineRejected = now.pipelineRejected - start.pipelineRejected;
     pipelineBinds = now.pipelineBinds - start.pipelineBinds;
+    materialBinds = now.materialBinds - start.materialBinds;
+    setBinds = now.setBinds - start.setBinds;
+    setCreates = now.setCreates - start.setCreates;
     pipelineBuilds = now.pipelineBuilds - start.pipelineBuilds;
     batches = now.batches - start.batches;
     batchedItems = now.batchedItems - start.batchedItems;
@@ -107,6 +127,9 @@ class RenderCounters {
     'layerMasked': layerMasked,
     'pipelineRejected': pipelineRejected,
     'pipelineBinds': pipelineBinds,
+    'materialBinds': materialBinds,
+    'setBinds': setBinds,
+    'setCreates': setCreates,
     'pipelineBuilds': pipelineBuilds,
     'batches': batches,
     'batchedItems': batchedItems,

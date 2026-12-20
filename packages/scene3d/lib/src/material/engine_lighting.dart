@@ -10,6 +10,7 @@ import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/physically_based_material.dart'
     show TextureTransform;
+import 'package:scene3d/src/render/binding_sets.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
@@ -814,6 +815,10 @@ class EngineLightingUniforms {
     Lighting lighting, {
     required bool bindShadows,
   }) {
+    if (BindingSets.active) {
+      _bindShadowCatcherSet(pass, shader, lighting, bindShadows);
+      return;
+    }
     if (bindShadows) {
       // fp32 atlas; PCF is explicit in the shader, so nearest is portable.
       pass.bindTexture(
@@ -836,6 +841,60 @@ class EngineLightingUniforms {
       shader.cachedUniformSlot('ssao_texture'),
       Material.whitePlaceholder(lighting.ssaoMap),
       sampler: samplerOrPlaceholder(lighting.ssaoMap, _clampLinearSampler),
+    );
+  }
+
+  static final Expando<TextureSetCache> _catcherSets = Expando(
+    'shadow catcher sets',
+  );
+  static final List<gpu.UniformSlot> _catcherSlots = [];
+  static final List<gpu.Texture> _catcherTextures = [];
+  static final List<gpu.SamplerOptions?> _catcherSamplers = [];
+
+  // The textures of [bindShadowCatcherTextures] as one binding set in the
+  // shadow slot: the same textures and samplers in the same order.
+  static void _bindShadowCatcherSet(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    Lighting lighting,
+    bool bindShadows,
+  ) {
+    _catcherSlots.clear();
+    _catcherTextures.clear();
+    _catcherSamplers.clear();
+    void add(String name, gpu.Texture texture, gpu.SamplerOptions sampler) {
+      _catcherSlots.add(shader.cachedUniformSlot(name));
+      _catcherTextures.add(texture);
+      _catcherSamplers.add(sampler);
+    }
+
+    if (bindShadows) {
+      add(
+        'shadow_map',
+        Material.whitePlaceholder(lighting.shadowMap),
+        _nearestSampler,
+      );
+      add(
+        'punctual_lights',
+        Material.whitePlaceholder(lighting.punctualParamsTexture),
+        _nearestClampSampler,
+      );
+      add(
+        'punctual_index',
+        Material.whitePlaceholder(lighting.punctualIndexTexture),
+        _nearestClampSampler,
+      );
+    }
+    add(
+      'ssao_texture',
+      Material.whitePlaceholder(lighting.ssaoMap),
+      samplerOrPlaceholder(lighting.ssaoMap, _clampLinearSampler),
+    );
+    final cache = _catcherSets[shader] ??= TextureSetCache();
+    BindingSets.bind(
+      pass,
+      cache.resolve(shader, _catcherSlots, _catcherTextures, _catcherSamplers),
+      BindingSets.shadowSlot,
     );
   }
 

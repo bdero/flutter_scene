@@ -8,6 +8,7 @@ import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/fmat/fmat_ast.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/render/binding_sets.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/texture/texture2d.dart' show TextureSource;
@@ -826,11 +827,57 @@ class MaterialParameters {
     TransientWriter transientsBuffer,
   ) {
     bindUniformBlock(pass, shader, transientsBuffer);
+    if (BindingSets.active) {
+      _bindSamplerSet(pass, shader);
+      return;
+    }
     for (final entry in _samplers.entries) {
       final slot = entry.value;
       if (slot.vertexStage) continue;
       _bindSamplerSlot(pass, shader, entry.key, slot);
     }
+  }
+
+  static final List<gpu.UniformSlot> _setSlots = [];
+  static final List<gpu.Texture> _setTextures = [];
+  static final List<gpu.SamplerOptions?> _setSamplers = [];
+  final TextureSetCache _setCache = TextureSetCache();
+
+  // The fragment samplers as one binding set: the same textures and samplers
+  // `_bindSamplerSlot` picks, in the same order, bound in one call.
+  void _bindSamplerSet(gpu.RenderPass pass, gpu.Shader shader) {
+    // A texture-type error thrown below leaves the scratch lists half full.
+    _setSlots.clear();
+    _setTextures.clear();
+    _setSamplers.clear();
+    for (final entry in _samplers.entries) {
+      final slot = entry.value;
+      if (slot.vertexStage) continue;
+      final name = entry.key;
+      final source = slot.textureSource;
+      final resolved = source != null ? source.sampledTexture : slot.texture;
+      if (source != null && resolved != null) {
+        _checkTextureType(name, slot.type, resolved);
+      }
+      _setSlots.add(shader.cachedUniformSlot(name));
+      _setTextures.add(
+        resolved ?? _placeholder(slot.type, slot.defaultPlaceholder),
+      );
+      _setSamplers.add(
+        source != null
+            ? samplerOrPlaceholder(
+                resolved,
+                slot.sampler ?? source.sampledSampler,
+              )
+            : (slot.sampler ?? _defaultSampler),
+      );
+    }
+    if (_setSlots.isEmpty) return;
+    BindingSets.bind(
+      pass,
+      _setCache.resolve(shader, _setSlots, _setTextures, _setSamplers),
+      BindingSets.materialSlot,
+    );
   }
 
   void _bindSamplerSlot(
