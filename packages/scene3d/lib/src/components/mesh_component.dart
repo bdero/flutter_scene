@@ -33,7 +33,19 @@ class MeshComponent extends Component {
     if (identical(_mesh, value)) return;
     if (isAttached) node.markPrePassDirty();
     if (_canRetainRenderItems(value)) {
+      // The old mesh's primitives are no longer read by this node; the new
+      // ones are, under the same conditions as at registration.
+      if (isAttached) {
+        for (final primitive in _mesh.primitives) {
+          primitive.dropPrePassReader(node);
+        }
+      }
       _mesh = value;
+      if (isAttached && _plain) {
+        for (final primitive in _mesh.primitives) {
+          primitive.notePrePassReader(node);
+        }
+      }
       _refreshRetainedMaterials();
       return;
     }
@@ -370,6 +382,12 @@ class MeshComponent extends Component {
   /// Called by the scene pre-pass while the owning node is hidden.
   @internal
   void hideRenderItems() {
+    // A hidden node still owns its items: a primitive flag marks it alone.
+    if (_plain) {
+      for (final primitive in _mesh.primitives) {
+        primitive.notePrePassReader(node);
+      }
+    }
     for (final item in _renderItems) {
       if (item.visible && item.shadowStatic && item.castsShadows) {
         node.internalRenderScene?.markStaticShadowDirty();

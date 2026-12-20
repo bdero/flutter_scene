@@ -735,6 +735,26 @@ void main() {
     );
 
     test(
+      'T-OPT12-4b · a mesh handed over by retention leaves no stale reader',
+      () {
+        // Same geometry, so the swap takes the retention path: the old
+        // reader must be forgotten, or the next one makes the primitive shared.
+        final a = root.children[0].children[0];
+        final b = root.children[1].children[1];
+        final mesh = Mesh(geometry, material);
+        a.mesh = mesh;
+        settle();
+        a.mesh = Mesh(geometry, material);
+        b.mesh = mesh;
+        settle();
+        expect(_visitsOf(root), 0);
+        mesh.primitives.single.visible = false;
+        expect(_visitsOf(root), lessThanOrEqualTo(3));
+        expect(itemOf(b).primitiveVisible, isFalse);
+      },
+    );
+
+    test(
       'T-OPT12-5 · a tick toggles a primitive of an earlier or later node',
       () async {
         final early = root.children[0].children[0];
@@ -798,6 +818,55 @@ void main() {
       settle();
       expect(() => taken.visible = false, returnsNormally);
       root.scenePrePass(_frame);
+    });
+    test('T-OPT12-17 · a hidden reader is marked, not the epoch', () {
+      // Hidden since before it was ever walked visible (a far group).
+      final far = Node(name: 'far', mesh: Mesh(geometry, material))
+        ..visible = false;
+      root.children[2].add(far);
+      settle();
+      expect(_visitsOf(root), 0, reason: 'settled before the change');
+      final primitive = far.mesh!.primitives.single;
+      primitive.visible = false;
+      // Root, the house, the hidden leaf. Not all 62 nodes.
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      primitive.visible = true;
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      primitive.visible = false;
+      settle();
+      far.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(far).primitiveVisible, isFalse, reason: 'current state');
+      expect(itemOf(far).drawsColor, isFalse);
+      expect(itemOf(far).castsShadows, isTrue, reason: 'still a caster');
+
+      // Hidden by an ancestor since before it was ever walked visible.
+      final house = Node(name: 'hiddenHouse')..visible = false;
+      final inner = Node(name: 'inner', mesh: Mesh(geometry, material));
+      house.add(inner);
+      root.add(house);
+      settle();
+      final innerPrimitive = inner.mesh!.primitives.single;
+      innerPrimitive.visible = false;
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      settle();
+      house.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(inner).primitiveVisible, isFalse, reason: 'current state');
+
+      // The same primitive under a hidden and a shown node is shared.
+      final shared = Mesh(geometry, material);
+      final shown = root.children[0].children[0];
+      final hidden = root.children[5].children[1]..visible = false;
+      shown.mesh = shared;
+      hidden.mesh = shared;
+      settle();
+      shared.primitives.single.visible = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(shown).primitiveVisible, isFalse);
+      hidden.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(hidden).primitiveVisible, isFalse);
     });
   });
 

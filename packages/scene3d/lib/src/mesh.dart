@@ -82,9 +82,9 @@ base class MeshPrimitive implements MeshDrawSource {
   // settled subtree. Never cleared, the conservative direction.
   bool _prePassShared = false;
 
-  /// Records that [node], settled, reads this primitive's flags through its
-  /// render items, so a change of [visible] may mark just that node. A second
-  /// node reading the same primitive makes it shared for good.
+  /// Records that [node], settled or hidden, reads this primitive's flags
+  /// through its render items, so a change of [visible] may mark just that
+  /// node. A second node reading the same primitive makes it shared for good.
   @internal
   void notePrePassReader(Node node) {
     if (_prePassShared) return;
