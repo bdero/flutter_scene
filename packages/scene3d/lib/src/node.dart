@@ -105,7 +105,7 @@ base class Node implements SceneGraph {
   /// node has no associated geometry. A non-null [mesh] is attached as a
   /// [MeshComponent].
   Node({this.name = '', Matrix4? localTransform, Mesh? mesh})
-    : _localTransform = localTransform ?? Matrix4.identity() {
+    : _localTransform = localTransform?.clone() ?? Matrix4.identity() {
     if (mesh != null) {
       addComponent(MeshComponent(mesh));
     }
@@ -281,14 +281,17 @@ base class Node implements SceneGraph {
   /// world transforms stale, and this node and its ancestors' cached bounds
   /// stale.
   ///
+  /// Assigning copies the matrix, so one scratch matrix can be reused across
+  /// many nodes and later edits to it do not reach them.
+  ///
   /// The getter returns the live matrix, so editing it in place does NOT
   /// mark anything stale and the node silently will not move (debug builds
   /// throw on the next read). To edit in place, use [mutateLocalTransform],
-  /// which dirties for you, or assign a fresh matrix
+  /// which dirties for you, or assign the edited matrix back
   /// (`node.localTransform = node.localTransform.clone()..translateByVector3(...)`).
   Matrix4 get localTransform => _localTransform;
   set localTransform(Matrix4 value) {
-    _localTransform = value;
+    if (!identical(value, _localTransform)) _localTransform.setFrom(value);
     _localTransformTrs = null;
     markTransformDirty();
   }
