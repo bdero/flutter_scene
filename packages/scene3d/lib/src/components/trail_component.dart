@@ -1,7 +1,6 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/mesh_component.dart';
@@ -54,13 +53,15 @@ class TrailComponent extends MeshComponent {
     ColorGradient? colorOverTrail,
     Material? material,
   }) {
-    final geometry = _TrailGeometry(maxPoints);
+    final ribbon = TrailRibbon(maxPoints);
+    final geometry = _TrailGeometry(ribbon);
     final resolved =
         material ??
         (_TrailDefaultMaterial()
           ..alphaMode = AlphaMode.blend
           ..vertexColorWeight = 1.0);
     return TrailComponent._(
+      ribbon,
       geometry,
       resolved,
       width: width,
@@ -72,6 +73,7 @@ class TrailComponent extends MeshComponent {
   }
 
   TrailComponent._(
+    this._ribbon,
     this._geometry,
     Material material, {
     required this.width,
@@ -103,73 +105,211 @@ class TrailComponent extends MeshComponent {
   bool emitting = true;
 
   /// The recorded path's capacity, fixed at construction.
-  int get maxPoints => _geometry.maxPoints;
+  int get maxPoints => _ribbon.maxPoints;
 
+  final TrailRibbon _ribbon;
   final _TrailGeometry _geometry;
-  final List<Vector3> _worldPoints = [];
-  final List<double> _bornTimes = [];
-  double _time = 0.0;
-  final Vector4 _scratchColor = Vector4.zero();
-  final Matrix4 _scratchInverse = Matrix4.zero();
 
   /// Forgets the recorded path (the ribbon disappears immediately).
-  void clear() {
-    _worldPoints.clear();
-    _bornTimes.clear();
-  }
+  void clear() => _ribbon.clear();
 
   @override
   void update(double deltaSeconds) {
+    _ribbon.update(
+      deltaSeconds,
+      node.globalTransform,
+      emitting: emitting,
+      width: width,
+      lifetime: lifetime,
+      minVertexDistance: minVertexDistance,
+      widthOverTrail: widthOverTrail,
+      colorOverTrail: colorOverTrail,
+    );
+    _geometry.updateColors(_ribbon.colors);
+  }
+}
+
+/// A trail's recorded path and the ribbon buffers built from it.
+///
+/// Holds no GPU state. Every buffer and vector is allocated once and
+/// rewritten in place, so [update] and [expand] allocate nothing.
+@internal
+class TrailRibbon {
+  /// Creates a ribbon that records up to [maxPoints] points.
+  TrailRibbon(this.maxPoints)
+    : assert(maxPoints >= 2),
+      colors = Float32List(maxPoints * 8),
+      positions = Float32List(maxPoints * 6),
+      normals = Float32List(maxPoints * 6),
+      _worldPoints = List<Vector3>.generate(
+        maxPoints + 1,
+        (_) => Vector3.zero(),
+        growable: false,
+      ),
+      _bornTimes = Float64List(maxPoints + 1),
+      _localPoints = List<Vector3>.generate(
+        maxPoints,
+        (_) => Vector3.zero(),
+        growable: false,
+      ),
+      _widths = Float64List(maxPoints);
+
+  /// The recorded path's capacity.
+  final int maxPoints;
+
+  /// Vertex colors, two vertices per point, rewritten by [update].
+  final Float32List colors;
+
+  /// Node-local vertex positions, two per point, rewritten by [expand].
+  final Float32List positions;
+
+  /// Node-local vertex normals, two per point, rewritten by [expand].
+  final Float32List normals;
+
+  /// The number of points on the recorded path.
+  int get pointCount => _count;
+
+  // The recorded world path as a ring, head first from [_head]. The one
+  // slot past [maxPoints] holds a new anchor until the tail expires.
+  final List<Vector3> _worldPoints;
+  final Float64List _bornTimes;
+  int _head = 0;
+  int _count = 0;
+  double _time = 0.0;
+
+  // The path in node-local space, padded to [maxPoints] with its tail.
+  final List<Vector3> _localPoints;
+  final Float64List _widths;
+  bool _packed = false;
+
+  final Vector3 _world = Vector3.zero();
+  final Vector4 _color = Vector4.zero();
+  final Matrix4 _inverse = Matrix4.zero();
+  final Vector3 _localCamera = Vector3.zero();
+
+  int _slot(int index) => (_head + index) % _worldPoints.length;
+
+  // Anchors a new head at [world], recycling the ring's spare vector.
+  void _pushHead(Vector3 world) {
+    _head = (_head + _worldPoints.length - 1) % _worldPoints.length;
+    _worldPoints[_head].setFrom(world);
+    _bornTimes[_head] = _time;
+    _count++;
+  }
+
+  /// Forgets the recorded path. The buffers keep their contents until the
+  /// next [update].
+  void clear() {
+    _count = 0;
+  }
+
+  /// Advances the trail by [deltaSeconds] with its node at
+  /// [worldTransform], then repacks the path and [colors].
+  void update(
+    double deltaSeconds,
+    Matrix4 worldTransform, {
+    required bool emitting,
+    required double width,
+    required double lifetime,
+    required double minVertexDistance,
+    required ParticleCurve? widthOverTrail,
+    required ColorGradient? colorOverTrail,
+  }) {
     _time += deltaSeconds;
-    final world = node.globalTransform.getTranslation();
+    final storage = worldTransform.storage;
+    final world = _world..setValues(storage[12], storage[13], storage[14]);
 
     if (emitting) {
-      if (_worldPoints.isEmpty) {
-        _worldPoints.insert(0, world.clone());
-        _bornTimes.insert(0, _time);
+      if (_count == 0) {
+        _pushHead(world);
       } else {
         // The head follows the node continuously; a new anchor is dropped
         // once it has traveled far enough from the previous one.
-        _worldPoints.first.setFrom(world);
-        _bornTimes[0] = _time;
-        final anchored = _worldPoints.length > 1
-            ? _worldPoints[1]
-            : _worldPoints.first;
-        if (_worldPoints.length == 1 ||
-            anchored.distanceTo(world) >= minVertexDistance) {
-          _worldPoints.insert(0, world.clone());
-          _bornTimes.insert(0, _time);
+        _worldPoints[_head].setFrom(world);
+        _bornTimes[_head] = _time;
+        final anchored = _worldPoints[_slot(_count > 1 ? 1 : 0)];
+        if (_count == 1 || anchored.distanceTo(world) >= minVertexDistance) {
+          _pushHead(world);
         }
       }
     }
 
     // Expire by age and by capacity (head stays, tail goes).
-    while (_worldPoints.length > _geometry.maxPoints ||
-        (_bornTimes.isNotEmpty && _time - _bornTimes.last > lifetime)) {
-      _worldPoints.removeLast();
-      _bornTimes.removeLast();
-      if (_worldPoints.isEmpty) break;
+    while (_count > maxPoints ||
+        (_count > 0 && _time - _bornTimes[_slot(_count - 1)] > lifetime)) {
+      _count--;
     }
 
     // Repack into node-local space (the mesh renders under the moving
     // node's transform, but the ribbon must stay pinned in the world).
-    _scratchInverse.setFrom(node.globalTransform);
-    _scratchInverse.invert();
-    _geometry.setTrail(
-      _worldPoints,
-      _scratchInverse,
-      (t) => width * (widthOverTrail?.sample(t) ?? (1.0 - t)),
-      (t, out) {
-        final gradient = colorOverTrail;
-        if (gradient != null) {
-          gradient.sample(t, out);
-        } else {
-          out.setValues(1, 1, 1, 1.0 - t);
-        }
-        return out;
-      },
-      _scratchColor,
-    );
+    final worldToLocal = _inverse
+      ..setFrom(worldTransform)
+      ..invert();
+    _packed = true;
+    final live = _count;
+    if (live < 2) {
+      // Degenerate, everything collapses to a zero-width point.
+      final anchor = _localPoints[0];
+      if (live == 0) {
+        anchor.setZero();
+      } else {
+        anchor.setFrom(_worldPoints[_head]);
+        worldToLocal.transform3(anchor);
+      }
+      for (var i = 1; i < maxPoints; i++) {
+        _localPoints[i].setFrom(anchor);
+      }
+      _widths.fillRange(0, maxPoints, 0.0);
+      colors.fillRange(0, colors.length, 0.0);
+      return;
+    }
+    final color = _color;
+    for (var i = 0; i < maxPoints; i++) {
+      final clamped = i < live ? i : live - 1;
+      final t = clamped / (live - 1);
+      final local = _localPoints[i]..setFrom(_worldPoints[_slot(clamped)]);
+      worldToLocal.transform3(local);
+      // Points beyond the live tail collapse to zero width.
+      _widths[i] = i < live
+          ? width * (widthOverTrail?.sample(t) ?? (1.0 - t))
+          : 0.0;
+      if (colorOverTrail != null) {
+        colorOverTrail.sample(t, color);
+      } else {
+        color.setValues(1, 1, 1, 1.0 - t);
+      }
+      final alpha = i < live ? color.w : 0.0;
+      final o = i * 8;
+      colors[o] = color.x;
+      colors[o + 1] = color.y;
+      colors[o + 2] = color.z;
+      colors[o + 3] = alpha;
+      colors[o + 4] = color.x;
+      colors[o + 5] = color.y;
+      colors[o + 6] = color.z;
+      colors[o + 7] = alpha;
+    }
+  }
+
+  /// Expands the packed path toward the world-space [cameraPosition] into
+  /// [positions] and [normals], for a node at [modelTransform].
+  ///
+  /// Returns false and writes nothing before the first [update].
+  bool expand(Matrix4 modelTransform, Vector3 cameraPosition) {
+    if (!_packed) return false;
+    // Expand toward the camera in local space (the points' space), so
+    // bring the world camera position into it.
+    if (_inverse.copyInverse(modelTransform) == 0.0) {
+      throw ArgumentError.value(
+        modelTransform,
+        'modelTransform',
+        'Matrix cannot be inverted',
+      );
+    }
+    final localCamera = _localCamera..setFrom(cameraPosition);
+    _inverse.transform3(localCamera);
+    expandPolylineStrip(_localPoints, _widths, localCamera, positions, normals);
+    return true;
   }
 }
 
@@ -192,29 +332,24 @@ class _TrailDefaultMaterial extends UnlitMaterial {
 /// The trail's strip geometry: a fixed-topology two-vertices-per-point
 /// ribbon whose positions are expanded toward the camera at bind time (the
 /// bind arguments carry the camera), with widths, colors, and points fed by
-/// [TrailComponent.update].
+/// a [TrailRibbon].
 class _TrailGeometry extends MeshGeometry {
-  _TrailGeometry(this.maxPoints)
-    : assert(maxPoints >= 2),
-      super.fromArrays(
-        positions: Float32List(maxPoints * 6),
-        normals: _initialNormals(maxPoints),
-        texCoords: _stripTexCoords(maxPoints),
-        colors: Float32List(maxPoints * 8),
-        indices: _stripIndices(maxPoints),
+  _TrailGeometry(this._ribbon)
+    : super.fromArrays(
+        positions: Float32List(_ribbon.maxPoints * 6),
+        normals: _initialNormals(_ribbon.maxPoints),
+        texCoords: _stripTexCoords(_ribbon.maxPoints),
+        colors: Float32List(_ribbon.maxPoints * 8),
+        indices: _stripIndices(_ribbon.maxPoints),
         storage: GeometryStorage.updatable,
       );
 
-  final int maxPoints;
+  final TrailRibbon _ribbon;
 
   // The strip's winding flips with the view, so the material-less passes
   // (selection mask) must not cull it either.
   @override
   bool get isDoubleSided => true;
-
-  final List<Vector3> _localPoints = [];
-  final List<double> _widths = [];
-  bool _live = false;
 
   static Float32List _initialNormals(int maxPoints) {
     final normals = Float32List(maxPoints * 6);
@@ -245,53 +380,6 @@ class _TrailGeometry extends MeshGeometry {
     return indices;
   }
 
-  /// Replaces the trail path: [worldPoints] head-first, transformed by
-  /// [worldToLocal], with per-point widths and colors from the callbacks
-  /// (evaluated at the head-to-tail fraction).
-  void setTrail(
-    List<Vector3> worldPoints,
-    Matrix4 worldToLocal,
-    double Function(double t) widthAt,
-    Vector4 Function(double t, Vector4 out) colorAt,
-    Vector4 scratchColor,
-  ) {
-    _live = worldPoints.length >= 2;
-    _localPoints.clear();
-    _widths.clear();
-    final colors = Float32List(maxPoints * 8);
-    if (!_live) {
-      // Degenerate: everything collapses to a zero-width point.
-      final anchor = worldPoints.isEmpty
-          ? Vector3.zero()
-          : (worldToLocal.transform3(worldPoints.first.clone()));
-      for (var i = 0; i < maxPoints; i++) {
-        _localPoints.add(anchor);
-        _widths.add(0.0);
-      }
-      updateColors(colors);
-      return;
-    }
-    final live = worldPoints.length;
-    for (var i = 0; i < maxPoints; i++) {
-      final clamped = math.min(i, live - 1);
-      final t = live > 1 ? clamped / (live - 1) : 0.0;
-      _localPoints.add(worldToLocal.transform3(worldPoints[clamped].clone()));
-      // Points beyond the live tail collapse to zero width.
-      _widths.add(i < live ? widthAt(t) : 0.0);
-      final color = colorAt(t, scratchColor);
-      final o = i * 8;
-      colors[o] = color.x;
-      colors[o + 1] = color.y;
-      colors[o + 2] = color.z;
-      colors[o + 3] = i < live ? color.w : 0.0;
-      colors[o + 4] = color.x;
-      colors[o + 5] = color.y;
-      colors[o + 6] = color.z;
-      colors[o + 7] = i < live ? color.w : 0.0;
-    }
-    updateColors(colors);
-  }
-
   @override
   void bind(
     gpu.RenderPass pass,
@@ -302,24 +390,9 @@ class _TrailGeometry extends MeshGeometry {
     gpu.Shader? shaderOverride,
     double depthBias = 0.0,
   }) {
-    if (_localPoints.length == maxPoints) {
-      // Expand toward the camera in local space (the points' space), so
-      // bring the world camera position into it.
-      final inverse = Matrix4.inverted(modelTransform);
-      final localCamera = inverse.transform3(cameraPosition.clone());
-      final expanded = expandPolyline(
-        _localPoints,
-        widths: _widths,
-        widthMode: PolylineWidthMode.worldUnits,
-        diskPoints: const [],
-        drawStart: 0.0,
-        drawEnd: 1.0,
-        viewProjection: cameraTransform,
-        cameraPosition: localCamera,
-        viewportSize: const Size2D(1, 1),
-      );
-      updatePositions(expanded.positions);
-      updateNormals(expanded.normals);
+    if (_ribbon.expand(modelTransform, cameraPosition)) {
+      updatePositions(_ribbon.positions);
+      updateNormals(_ribbon.normals);
     }
     super.bind(
       pass,
