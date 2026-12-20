@@ -3,6 +3,7 @@ import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_draw.dart';
+import 'package:scene3d/src/node.dart' show Node;
 import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -61,10 +62,47 @@ base class MeshPrimitive implements MeshDrawSource {
   set visible(bool value) {
     if (_visible == value) return;
     _visible = value;
-    PrePassEpoch.bump();
+    // A flag only one node reads marks that node; a shared or unread
+    // primitive reaches every settled subtree through the epoch.
+    final reader = _prePassShared ? null : _prePassReader?.target;
+    if (reader != null) {
+      reader.markPrePassDirty();
+    } else {
+      PrePassEpoch.bump();
+    }
   }
 
   bool _visible = true;
+
+  // The one node whose render items read this primitive, once a settled node
+  // has said so; weak, so a primitive outliving its node holds nothing.
+  WeakReference<Node>? _prePassReader;
+
+  // A second node read this primitive: a change of its flags must reach every
+  // settled subtree. Never cleared, the conservative direction.
+  bool _prePassShared = false;
+
+  /// Records that [node], settled, reads this primitive's flags through its
+  /// render items, so a change of [visible] may mark just that node. A second
+  /// node reading the same primitive makes it shared for good.
+  @internal
+  void notePrePassReader(Node node) {
+    if (_prePassShared) return;
+    final reader = _prePassReader?.target;
+    if (reader == null) {
+      _prePassReader = WeakReference(node);
+    } else if (!identical(reader, node)) {
+      _prePassShared = true;
+      _prePassReader = null;
+    }
+  }
+
+  /// Forgets [node] as this primitive's reader once its render items are gone.
+  @internal
+  void dropPrePassReader(Node node) {
+    if (_prePassShared) return;
+    if (identical(_prePassReader?.target, node)) _prePassReader = null;
+  }
 
   /// Whether this primitive casts shadows. Defaults to `true`.
   ///

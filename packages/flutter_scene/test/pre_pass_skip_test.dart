@@ -80,6 +80,23 @@ class _Rebuilt extends MeshComponent {
   _Rebuilt(super.mesh);
 }
 
+/// Sets a primitive's `visible` from its tick once armed, the way a level of
+/// detail component does it.
+class _Toggler extends Component {
+  _Toggler(this.primitive);
+
+  final MeshPrimitive primitive;
+  bool? pending;
+
+  @override
+  void update(double deltaSeconds) {
+    final value = pending;
+    if (value == null) return;
+    pending = null;
+    primitive.visible = value;
+  }
+}
+
 const _frame = 1 / 60;
 
 Node _meshNode(String name, Geometry geometry, Material material) =>
@@ -589,6 +606,210 @@ void main() {
       });
     }
   });
+
+  group('T-OPT12 primitive visibility marks its reader', () {
+    late Node root;
+    late RenderScene renderScene;
+    late _FakeMaterial material;
+    late _FakeGeometry geometry;
+
+    RenderItem itemOf(Node node) =>
+        renderScene.items.firstWhere((i) => identical(i.sourceNode, node));
+
+    void settle([int frames = 3]) {
+      for (var i = 0; i < frames; i++) {
+        root.scenePrePass(_frame);
+      }
+    }
+
+    setUp(() {
+      material = _FakeMaterial();
+      geometry = _FakeGeometry();
+      // 1 + 6 + 54 = 61 nodes.
+      root = _village(6, 9, geometry, material);
+      renderScene = RenderScene();
+      root.debugMountInto(renderScene);
+      settle();
+    });
+
+    test('T-OPT12-1 · one primitive flag walks only its own branch', () {
+      expect(_visitsOf(root), 0, reason: 'settled before the change');
+      final leaf = root.children[3].children[4];
+      leaf.mesh!.primitives.single.visible = false;
+      // Root, the leaf's house, the leaf. Not all 61 nodes.
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      expect(itemOf(leaf).primitiveVisible, isFalse);
+      leaf.mesh!.primitives.single.visible = true;
+      expect(_visitsOf(root), lessThanOrEqualTo(3));
+      expect(itemOf(leaf).primitiveVisible, isTrue);
+      settle(2);
+      expect(_visitsOf(root), 0, reason: 'settled again');
+    });
+
+    test('T-OPT12-2 · the new flag shows at once and shadows are kept', () {
+      final leaf = root.children[1].children[2];
+      final other = root.children[1].children[3];
+      final primitive = leaf.mesh!.primitives.single;
+      expect(primitive.castsShadow, isTrue);
+      primitive.visible = false;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).primitiveVisible, isFalse);
+      expect(itemOf(leaf).drawsColor, isFalse);
+      expect(itemOf(leaf).castsShadows, isTrue, reason: 'still a caster');
+      expect(itemOf(other).primitiveVisible, isTrue, reason: 'a sibling');
+      primitive.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).primitiveVisible, isTrue);
+      expect(itemOf(leaf).drawsColor, isTrue);
+    });
+
+    test(
+      'T-OPT12-3 · a shared mesh and a shared primitive reach every node',
+      () {
+        final shared = Mesh(geometry, material);
+        final a = root.children[0].children[0];
+        final b = root.children[4].children[7];
+        a.mesh = shared;
+        b.mesh = shared;
+        settle();
+        shared.primitives.single.visible = false;
+        root.scenePrePass(_frame);
+        expect(itemOf(a).primitiveVisible, isFalse);
+        expect(itemOf(b).primitiveVisible, isFalse);
+        shared.primitives.single.visible = true;
+        root.scenePrePass(_frame);
+        expect(itemOf(a).primitiveVisible, isTrue);
+        expect(itemOf(b).primitiveVisible, isTrue);
+
+        // The same primitive in two different meshes.
+        final primitive = MeshPrimitive(geometry, material);
+        final c = root.children[2].children[1];
+        final d = root.children[5].children[2];
+        c.mesh = Mesh.primitives(primitives: [primitive]);
+        d.mesh = Mesh.primitives(primitives: [primitive]);
+        settle();
+        primitive.visible = false;
+        root.scenePrePass(_frame);
+        expect(itemOf(c).primitiveVisible, isFalse);
+        expect(itemOf(d).primitiveVisible, isFalse);
+        primitive.visible = true;
+        root.scenePrePass(_frame);
+        expect(itemOf(c).primitiveVisible, isTrue);
+        expect(itemOf(d).primitiveVisible, isTrue);
+      },
+    );
+
+    test(
+      'T-OPT12-4 · a moved mesh and a moved node reach the current reader',
+      () {
+        final mesh = Mesh(geometry, material);
+        final a = root.children[0].children[0];
+        final b = root.children[1].children[1];
+        a.mesh = mesh;
+        settle();
+        // The mesh moves to another node; the first one gets a new mesh.
+        a.mesh = Mesh(geometry, material);
+        b.mesh = mesh;
+        settle();
+        mesh.primitives.single.visible = false;
+        root.scenePrePass(_frame);
+        expect(itemOf(b).primitiveVisible, isFalse);
+        expect(itemOf(a).primitiveVisible, isTrue);
+        mesh.primitives.single.visible = true;
+        root.scenePrePass(_frame);
+        expect(itemOf(b).primitiveVisible, isTrue);
+
+        // A node taken out and put under another parent.
+        final leaf = root.children[2].children[2];
+        leaf.detach();
+        root.children[3].add(leaf);
+        settle();
+        expect(_visitsOf(root), 0);
+        leaf.mesh!.primitives.single.visible = false;
+        expect(_visitsOf(root), lessThanOrEqualTo(3));
+        expect(itemOf(leaf).primitiveVisible, isFalse);
+        leaf.mesh!.primitives.single.visible = true;
+        root.scenePrePass(_frame);
+        expect(itemOf(leaf).primitiveVisible, isTrue);
+      },
+    );
+
+    test(
+      'T-OPT12-5 · a tick toggles a primitive of an earlier or later node',
+      () async {
+        final early = root.children[0].children[0];
+        final late = root.children[5].children[8];
+        final earlyToggler = _Toggler(late.mesh!.primitives.single);
+        final lateToggler = _Toggler(early.mesh!.primitives.single);
+        early.addComponent(earlyToggler);
+        late.addComponent(lateToggler);
+        root.scenePrePass(_frame);
+        await Future<void>.delayed(Duration.zero); // onLoad completes
+        settle();
+
+        // The earlier node's tick reaches the later node in the same frame.
+        earlyToggler.pending = false;
+        root.scenePrePass(_frame);
+        expect(itemOf(late).primitiveVisible, isFalse);
+        earlyToggler.pending = true;
+        root.scenePrePass(_frame);
+        expect(itemOf(late).primitiveVisible, isTrue);
+
+        // The later node's tick reaches the earlier one in the next frame.
+        lateToggler.pending = false;
+        root.scenePrePass(_frame);
+        expect(
+          itemOf(early).primitiveVisible,
+          isTrue,
+          reason: 'already walked',
+        );
+        root.scenePrePass(_frame);
+        expect(itemOf(early).primitiveVisible, isFalse);
+      },
+    );
+
+    test('T-OPT12-6 · a primitive nobody read and a removed reader', () {
+      // Never mounted, never walked.
+      final lonely = Node(name: 'lonely', mesh: Mesh(geometry, material));
+      lonely.mesh!.primitives.single.visible = false;
+      lonely.mesh!.primitives.single.visible = true;
+      // Nobody reads it: the change is not pinned to a node, so the next
+      // walk visits every node, as it did before readers were tracked.
+      expect(_visitsOf(root), 61);
+
+      // Its reader was removed from the scene.
+      final leaf = root.children[2].children[5];
+      final primitive = leaf.mesh!.primitives.single;
+      leaf.detach();
+      settle();
+      primitive.visible = false;
+      primitive.visible = true;
+      primitive.visible = false;
+      root.scenePrePass(_frame);
+      root.children[2].add(leaf);
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).primitiveVisible, isFalse, reason: 'current state');
+      primitive.visible = true;
+      root.scenePrePass(_frame);
+      expect(itemOf(leaf).primitiveVisible, isTrue);
+
+      // A primitive taken from its mesh and hidden afterwards.
+      final taken = root.children[0].children[1].mesh!.primitives.removeLast();
+      settle();
+      expect(() => taken.visible = false, returnsNormally);
+      root.scenePrePass(_frame);
+    });
+  });
+
+  // The same random edits as T-FK1-2, plus meshes and primitives shared
+  // between nodes and primitive flags switched on any of them.
+  group('T-OPT12-7 equivalence with shared primitives', () {
+    for (var seed = 1; seed <= 24; seed++) {
+      test('seed $seed', () async {
+        await _equivalence(seed, frames: 120, listEdits: true, shared: true);
+      });
+    }
+  });
 }
 
 class _Copy {
@@ -623,6 +844,7 @@ Future<void> _equivalence(
   int seed, {
   required int frames,
   bool listEdits = false,
+  bool shared = false,
 }) async {
   final geometries = [for (var i = 0; i < 3; i++) _FakeGeometry()];
   final materials = [
@@ -636,10 +858,13 @@ Future<void> _equivalence(
   final visits = [0, 0];
 
   void edit() {
-    var kind = rng.nextInt(listEdits ? 24 : 19);
+    var kind = rng.nextInt(shared ? 27 : (listEdits ? 24 : 19));
     // Edits that walk every node (shared primitive state, debug views) are
     // rarer, so most frames can skip.
-    if (const {9, 10, 11, 15}.contains(kind) && rng.nextInt(3) > 0) kind = 0;
+    if (const {9, 11, 15}.contains(kind) && rng.nextInt(3) > 0) kind = 0;
+    // A primitive flag marks one node unless its primitive is shared.
+    if (!shared && kind == 10 && rng.nextInt(3) > 0) kind = 0;
+    if (const {24, 25}.contains(kind) && rng.nextInt(4) > 0) kind = 26;
     final index = rng.nextInt(copies[0].nodes.length);
     final pick = rng.nextInt(1 << 20);
     for (final copy in copies) {
@@ -735,6 +960,18 @@ Future<void> _equivalence(
           if (children.length > 1) {
             children.setAll(0, children.reversed.toList());
           }
+        // Shared primitives (T-OPT12-7).
+        case 24:
+          final source = nodes[pick % nodes.length].mesh;
+          if (source != null) node.mesh = source;
+        case 25:
+          final source = nodes[pick % nodes.length].mesh;
+          if (source != null && node.mesh != null) {
+            node.mesh!.primitives.add(source.primitives.first);
+          }
+        case 26:
+          final list = node.mesh?.primitives;
+          if (list != null) list[pick % list.length].visible = pick.isEven;
       }
     }
     if (kind == 12) nextName++;

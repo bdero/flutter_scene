@@ -174,6 +174,9 @@ class MeshComponent extends Component {
           renderScene.remove(item);
         }
       }
+      for (final primitive in _mesh.primitives) {
+        primitive.dropPrePassReader(node);
+      }
     }
     _renderItems.clear();
     _boundsVersions.clear();
@@ -230,7 +233,13 @@ class MeshComponent extends Component {
     if (staticStateUnchanged) {
       var settled = true;
       // Likewise its primitive list, edited in place without a setter.
-      if (_plain) _mesh.markPrePassWatched();
+      if (_plain) {
+        _mesh.markPrePassWatched();
+        // A primitive flag only this node reads marks this node alone.
+        for (final primitive in _mesh.primitives) {
+          primitive.notePrePassReader(node);
+        }
+      }
       // Still since the last refresh, so last frame's motion is spent;
       // otherwise a node that stops keeps reporting its final step.
       for (final item in _renderItems) {
