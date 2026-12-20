@@ -937,16 +937,28 @@ class RenderPassContext {
   /// Calling with distinct [name]s returns distinct live targets within the
   /// same frame so a pass can chain multiple shader steps or write MRT
   /// attachments. Set [mipLevelCount] > `1` (clamped to the texture's maximum
-  /// mip count) to render into mip levels or call [generateMipmaps].
+  /// mip count) to render into mip levels or call [generateMipmaps]. [minSize]
+  /// is the smallest width or height the target may take (default `1`); pass
+  /// `2` for a glow pyramid that must not collapse a level to 1 px.
   gpu.Texture createTransientTarget(
     String name, {
     RenderTargetFormat format = RenderTargetFormat.rgba16Float,
     double scale = 1.0,
     int mipLevelCount = 1,
+    int minSize = 1,
   }) {
     assert(scale.isFinite && scale > 0.0, 'scale must be positive and finite');
-    final width = scaledResolutionDimension(dimensions.width.toInt(), scale);
-    final height = scaledResolutionDimension(dimensions.height.toInt(), scale);
+    assert(minSize >= 1, 'minSize must be at least 1');
+    final width = scaledResolutionDimension(
+      dimensions.width.toInt(),
+      scale,
+      minSize: minSize,
+    );
+    final height = scaledResolutionDimension(
+      dimensions.height.toInt(),
+      scale,
+      minSize: minSize,
+    );
     final maxMips = maxMipLevelCount(width, height);
     final clampedMips = mipLevelCount.clamp(1, maxMips);
     return _context.texturePool.acquire(
@@ -964,23 +976,34 @@ class RenderPassContext {
   ///
   /// Read last frame's output from [RenderHistoryTarget.previous] (guarded by
   /// [RenderHistoryTarget.valid]) and write this frame's result to
-  /// [RenderHistoryTarget.current]. Resizing the view or changing [format] or
-  /// [scale] reallocates the pair and sets [RenderHistoryTarget.valid] to
-  /// `false` for one frame.
+  /// [RenderHistoryTarget.current]. Resizing the view or changing [format],
+  /// [scale], or [minSize] reallocates the pair and sets
+  /// [RenderHistoryTarget.valid] to `false` for one frame. [minSize] is the
+  /// smallest width or height the target may take (default `1`).
   RenderHistoryTarget getHistoryTarget(
     String name, {
     RenderTargetFormat format = RenderTargetFormat.rgba16Float,
     double scale = 1.0,
+    int minSize = 1,
   }) {
     assert(scale.isFinite && scale > 0.0, 'scale must be positive and finite');
+    assert(minSize >= 1, 'minSize must be at least 1');
     final store = _historyStore;
     if (store == null) {
       throw StateError(
         'Persistent history targets are unavailable in this render context.',
       );
     }
-    final width = scaledResolutionDimension(dimensions.width.toInt(), scale);
-    final height = scaledResolutionDimension(dimensions.height.toInt(), scale);
+    final width = scaledResolutionDimension(
+      dimensions.width.toInt(),
+      scale,
+      minSize: minSize,
+    );
+    final height = scaledResolutionDimension(
+      dimensions.height.toInt(),
+      scale,
+      minSize: minSize,
+    );
     return store.acquire(
       '${_passKey}_$name',
       width: width,

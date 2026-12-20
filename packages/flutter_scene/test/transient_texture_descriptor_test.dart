@@ -63,5 +63,10 @@ void main() {
     expect(scaledResolutionDimension(769, 0.5), 384);
     expect(scaledResolutionDimension(1365, 1.0), 1365);
     expect(scaledResolutionDimension(1, 0.25), 1);
+    // Optional minimum for multi-level glow chains on tiny viewports.
+    expect(scaledResolutionDimension(1, 0.25, minSize: 2), 2);
+    expect(scaledResolutionDimension(3, 0.5, minSize: 2), 2);
+    expect(scaledResolutionDimension(1365, 0.25, minSize: 2), 341);
+    expect(scaledResolutionDimension(16, 0.5, minSize: 1), 8);
   });
 }

@@ -156,9 +156,14 @@ Size2D halfResolutionSize(Size2D dimensions) => Size2D(
   halfResolutionDimension(dimensions.height.floor()).toDouble(),
 );
 
-/// [dimension] times [scale], floored, at least 1.
-int scaledResolutionDimension(int dimension, double scale) =>
-    math.max(1, (dimension * scale).floor());
+/// [dimension] times [scale], floored, at least [minSize].
+///
+/// [minSize] defaults to 1. A multi-level glow or bloom pyramid can pass 2 so
+/// an intermediate level on a very small viewport never collapses to 1 px.
+int scaledResolutionDimension(int dimension, double scale, {int minSize = 1}) {
+  assert(minSize >= 1, 'minSize must be at least 1');
+  return math.max(minSize, (dimension * scale).floor());
+}
 
 /// Full mip-chain count for a [width] x [height] texture (`1` for 1x1).
 int maxMipLevelCount(int width, int height) {
