@@ -130,8 +130,26 @@ void _encodeBlock(Int32List texel, Uint8List out, int offset) {
   }
 
   // Principal axis by power iteration on the covariance (without forming the
-  // full 4x4 matrix): v <- sum_i (d_i . v) d_i.
+  // full 4x4 matrix): v <- sum_i (d_i . v) d_i. Seeded with the texel farthest
+  // from the mean, which the covariance never maps to zero. A fixed seed is
+  // orthogonal to every texel of some blocks (a gray seed against constant
+  // color under varying alpha) and flattens them to their mean.
   var vx = 1.0, vy = 1.0, vz = 1.0, vw = 0.0;
+  var farthest = 0.0;
+  for (var i = 0; i < _texelsPerBlock; i++) {
+    final dx = texel[i * 4] - mean[0];
+    final dy = texel[i * 4 + 1] - mean[1];
+    final dz = texel[i * 4 + 2] - mean[2];
+    final dw = texel[i * 4 + 3] - mean[3];
+    final distance = dx * dx + dy * dy + dz * dz + dw * dw;
+    if (distance > farthest) {
+      farthest = distance;
+      vx = dx;
+      vy = dy;
+      vz = dz;
+      vw = dw;
+    }
+  }
   for (var iter = 0; iter < 8; iter++) {
     var ax = 0.0, ay = 0.0, az = 0.0, aw = 0.0;
     for (var i = 0; i < _texelsPerBlock; i++) {
