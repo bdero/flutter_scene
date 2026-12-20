@@ -1,0 +1,6 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    # A Jaspr app with its own dependencies, analyzed from its own directory.
+    - example/**

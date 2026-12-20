@@ -51,6 +51,11 @@ jobs:
         run: flutter pub get
       - name: Enable asset building
         run: flutter config --enable-native-assets --enable-dart-data-assets
+      # Outside the workspace, since Jaspr pins a package:web the workspace
+      # cannot take.
+      - name: Resolve jaspr_scene
+        working-directory: packages/jaspr_scene
+        run: dart pub get
       - name: Lint analysis
         run: dart analyze packages examples apps
 
@@ -347,6 +352,80 @@ jobs:
         with:
           name: standalone-web-${{ matrix.backend }}
           path: standalone_${{ matrix.backend }}.png
+
+  # jaspr_scene in a Jaspr site. Builds the shaders with the standalone
+  # command, builds the example with Jaspr, and checks what each backend draws
+  # in headless Chrome.
+  # TODO(jaspr-master): this lane runs Flutter stable because Jaspr's web
+  # compilers cap the Dart SDK below master's. Follow FLUTTER_CHANNEL once
+  # build_web_compilers resolves there.
+  jaspr_scene:
+    name: Render a Jaspr site (${{ matrix.backend }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: webgl2
+            define: ""
+            build: ""
+            chrome: --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+          - backend: webgpu
+            define: --dart-define-client=flutter_scene.webgpu=true
+            build: --webgpu
+            chrome: >-
+              --flag=--enable-unsafe-webgpu --flag=--enable-features=Vulkan
+              --flag=--use-vulkan=swiftshader --flag=--no-sandbox
+              --flag=--disable-gpu-sandbox --flag=--use-gl=angle
+              --flag=--use-angle=swiftshader --flag=--enable-unsafe-swiftshader
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+          pub-cache: true
+          pub-cache-key: flutter-pub-jaspr-:os:-:arch:-${{ hashFiles('packages/jaspr_scene/**/pubspec.yaml') }}
+      # The steps below only run dart, which never fetches the engine's host
+      # artifacts, so a fresh SDK cache has no impellerc without this.
+      - name: Fetch impellerc
+        run: flutter precache --no-android --no-ios
+      - name: Install the Jaspr CLI
+        run: dart pub global activate jaspr_cli 0.24.0-beta.3
+      - name: Resolve the package's dependencies
+        working-directory: packages/jaspr_scene
+        run: dart pub get
+      - name: Analyze the package
+        working-directory: packages/jaspr_scene
+        run: dart analyze --fatal-infos .
+      - name: Test the package
+        working-directory: packages/jaspr_scene
+        run: dart test
+      - name: Resolve the site's dependencies
+        working-directory: packages/jaspr_scene/example
+        run: dart pub get
+      - name: Analyze the site
+        working-directory: packages/jaspr_scene/example
+        run: dart analyze --fatal-infos .
+      - name: Build the engine assets
+        working-directory: packages/jaspr_scene/example
+        run: dart run scene3d:build --output web ${{ matrix.build }}
+      - name: Build the site
+        working-directory: packages/jaspr_scene/example
+        run: dart pub global run jaspr_cli:jaspr build ${{ matrix.define }}
+      - name: Render in Chrome
+        run: >-
+          node tools/standalone_web/probe.mjs
+          --root packages/jaspr_scene/example/build/jaspr
+          --min-colors 200 --screenshot jaspr_${{ matrix.backend }}.png
+          ${{ matrix.chrome }}
+      - name: Upload the frame
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jaspr-scene-${{ matrix.backend }}
+          path: jaspr_${{ matrix.backend }}.png
 
   # The WebGPU backend's browser tests, on a GPU-less runner through
   # SwiftShader. Without the Vulkan flags Chrome renders WebGPU but every read

@@ -31,3 +31,5 @@ Future<void> main() async {
 ```
 
 `dart run scene3d:build --output web` compiles the engine's shaders, plus the scenes and `.fmat` materials under `assets/`, and copies them beside the page. Compile the page with `dart compile js`, adding `-Dflutter_scene.webgpu=true` (and `--webgpu` on the build) for WebGPU. `examples/web_standalone` is a complete page.
+
+In a [Jaspr](https://jaspr.site) app, [`jaspr_scene`](https://pub.dev/packages/jaspr_scene) wraps this in a component.

@@ -1,0 +1,11 @@
+# For work in this repository, which resolves the engine from the checkout.
+# A published version takes it from pub.dev.
+dependency_overrides:
+  scene:
+    path: ../scene
+  scene_core:
+    path: ../scene_core
+  scene_text:
+    path: ../scene_text
+  scene3d:
+    path: ../scene3d

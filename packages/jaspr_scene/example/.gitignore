@@ -1,0 +1,11 @@
+.dart_tool/
+build/
+pubspec.lock
+!pubspec_overrides.yaml
+
+# Written by the asset build.
+flutter_scene_generated/
+web/flutter_scene_generated/
+web/packages/
+web/assets/
+web/scene_assets.json
