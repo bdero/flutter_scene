@@ -287,8 +287,8 @@ for outlines and highlights). The built-in god rays, screen-space
 reflections, depth of field, and screen distortion passes are all ordinary
 `CustomRenderPass`es, so anything they do, a custom one can.
 
-Declaring a `RenderInput` (`depth`, `normals`, `shadowMap`) makes the
-engine produce that buffer for the frame and exposes it on the context, so
+Declaring a `RenderInput` (`depth`, `normals`, `velocity`, `shadowMap`) makes
+the engine produce that buffer for the frame and exposes it on the context, so
 a custom pass can read scene geometry, not just color:
 
 ```dart
@@ -307,6 +307,24 @@ class TintPass extends CustomRenderPass {
 
 scene.addRenderPass(TintPass(shader));
 ```
+
+A few things about those inputs and `applyShader`:
+
+- **Depth is linear view-space depth**, in world units, on
+  `context.sceneDepthLinear`. Read it rather than `gl_FragCoord.z`. The scene
+  rasterizes with a reversed depth range and a near plane fitted to what the
+  view draws (`Scene.reversedDepth`, `Scene.fitNearPlane`), so window depth
+  does not match the camera's own projection matrix and changes from frame to
+  frame. A material that writes its own depth to compare later (a custom
+  shadow map) should compute it from the matrix both sides share.
+- **Textures bound by name filter linearly by default**, except 32-bit float
+  ones such as the depth buffer, which are read with nearest filtering. Pass a
+  sampler in `samplers` to choose.
+- **A chain pass binds `input_color` on its own.** A shader that reads no
+  `input_color` still replaces the chain's color with what it draws.
+- **`velocity` is there every frame** once declared, cleared where nothing
+  moved, and includes skinned meshes. A mesh that a material moves in its
+  vertex stage reports only its node's motion.
 
 ## Limitations
 

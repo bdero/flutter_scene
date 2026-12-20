@@ -65,6 +65,9 @@ final VertexLayoutDescriptor _kSkinnedVelocityLayout = VertexLayoutDescriptor(
 /// Static objects are not rendered into this buffer; their motion is
 /// reconstructed analytically in the TAA resolve pass from camera motion and
 /// linear depth.
+// TODO(vertex-stage-velocity): a mesh a material moves in its vertex stage
+// reports only its node's motion. Running that stage a second time with the
+// previous frame's time and parameters would give the motion it adds.
 class VelocityPass extends RenderGraphPass {
   VelocityPass({
     Camera? camera,
@@ -78,6 +81,7 @@ class VelocityPass extends RenderGraphPass {
     List<Plane> cullingPlanes = const [],
     Frustum? cullingFrustum,
     bool skinnedMotion = true,
+    bool publishWhenStill = false,
   }) : _camera = camera,
        _cullingFrustum = cullingFrustum,
        _renderScene = renderScene,
@@ -88,7 +92,8 @@ class VelocityPass extends RenderGraphPass {
        _previousJitterNdc = previousJitterNdc,
        _layerMask = layerMask,
        _cullingPlanes = cullingPlanes,
-       _skinnedMotion = skinnedMotion;
+       _skinnedMotion = skinnedMotion,
+       _publishWhenStill = publishWhenStill;
 
   // The view's camera, for its culling frustum and depth raster. Null draws
   // with the standard mapping and culls against [_currentViewProjection].
@@ -104,6 +109,10 @@ class VelocityPass extends RenderGraphPass {
   final List<Plane> _cullingPlanes;
   final bool _skinnedMotion;
 
+  // Whether a frame where nothing moves still publishes a cleared buffer,
+  // for a pass that declared the velocity input.
+  final bool _publishWhenStill;
+
   static final gpu.Shader _unskinnedVertexShader =
       baseShaderLibrary['VelocityUnskinnedVertex']!;
   static final gpu.Shader _skinnedVertexShader =
@@ -114,14 +123,44 @@ class VelocityPass extends RenderGraphPass {
   @override
   String get name => 'VelocityPass';
 
-  @override
-  void execute(RenderGraphContext context) {
-    if (context.blackboard.get<bool>(kVelocityHandledBlackboardKey) == true) {
+  // Publishes a buffer cleared to no motion when nothing else wrote one.
+  void _publishStill(RenderGraphContext context, int width, int height) {
+    if (!_publishWhenStill) return;
+    if (context.blackboard.get<gpu.Texture>(kVelocityBlackboardKey) != null) {
       return;
     }
+    final texture = context.texturePool.acquire(
+      TransientTextureDescriptor(
+        width: width,
+        height: height,
+        format: gpu.PixelFormat.r16g16b16a16Float,
+        debugName: 'velocity_pass_output',
+        attachmentKey: 'no_depth',
+      ),
+    );
+    final commandBuffer = context.beginCommandBuffer();
+    commandBuffer.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        gpu.ColorAttachment(
+          texture: texture,
+          loadAction: gpu.LoadAction.clear,
+          clearValue: Vector4.zero(),
+        ),
+      ),
+    );
+    context.finishCommandBuffer(commandBuffer);
+    context.blackboard.set(kVelocityBlackboardKey, texture);
+  }
+
+  @override
+  void execute(RenderGraphContext context) {
     final width = _dimensions.width.toInt();
     final height = _dimensions.height.toInt();
     if (width <= 0 || height <= 0) return;
+    if (context.blackboard.get<bool>(kVelocityHandledBlackboardKey) == true) {
+      _publishStill(context, width, height);
+      return;
+    }
 
     final camera = _camera;
     final frustum =
@@ -149,7 +188,10 @@ class VelocityPass extends RenderGraphPass {
     final canvasMoves =
         camera != null &&
         hasCanvasWorld(_renderScene, sceneReferred: true, cutout: true);
-    if (movingItems.isEmpty && !canvasMoves) return;
+    if (movingItems.isEmpty && !canvasMoves) {
+      _publishStill(context, width, height);
+      return;
+    }
 
     final existingVelocity = context.blackboard.get<gpu.Texture>(
       kVelocityBlackboardKey,

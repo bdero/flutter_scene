@@ -1504,6 +1504,11 @@ base class Scene implements SceneGraph {
   /// Costs one bounds query per view per frame. Turn it off when something
   /// draws near the camera outside the scene's bounds (a custom pass, or a
   /// vertex shader that moves geometry beyond its bounds). Defaults to true.
+  ///
+  /// The fitted plane moves from frame to frame, so `gl_FragCoord.z` in a
+  /// material or pass does not match the camera's own projection matrix. Read
+  /// `RenderPassContext.sceneDepthLinear` or compute depth from a matrix
+  /// instead.
   bool fitNearPlane = true;
 
   /// Linear exposure multiplier applied to the HDR scene color before
@@ -3411,7 +3416,11 @@ base class Scene implements SceneGraph {
     final canvas = renderScene.canvas;
     if (canvas.isEmpty || !canvasShadersReady()) return;
     canvas
-      ..trackMotion = temporalAntiAliasing.objectMotion
+      ..trackMotion =
+          temporalAntiAliasing.objectMotion ||
+          _passesWithInputs.any(
+            (pass) => pass.inputs.contains(RenderInput.velocity),
+          )
       ..beginFrame();
     for (final view in canvas.layersInDrawOrder()) {
       view.collectRecords();
@@ -5842,7 +5851,11 @@ base class Scene implements SceneGraph {
             layerMask: view.layerMask,
             cullingPlanes: view.cullingPlanes,
             cullingFrustum: cullingFrustum,
-            skinnedMotion: temporalAntiAliasing.skinnedMotion,
+            // A pass that asked for velocity gets the whole buffer, on
+            // every frame.
+            skinnedMotion:
+                temporalAntiAliasing.skinnedMotion || wantCustomVelocity,
+            publishWhenStill: wantCustomVelocity,
           ),
         );
       }

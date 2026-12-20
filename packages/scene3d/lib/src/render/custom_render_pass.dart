@@ -147,6 +147,14 @@ enum MipmapFilter {
   tent13Karis,
 }
 
+/// Whether a pass samples a texture of [format] with linear filtering when
+/// the caller names no sampler. False for 32-bit float formats.
+@visibleForTesting
+bool passTextureFiltersLinearly(gpu.PixelFormat format) => switch (format) {
+  gpu.PixelFormat.r32Float || gpu.PixelFormat.r32g32b32a32Float => false,
+  _ => true,
+};
+
 /// Populates mip levels `1..levels - 1` of [texture] through pooled single-mip
 /// staging targets so no pass ever reads and writes the same texture
 /// simultaneously or triggers implicit LOD > 0 sampling against uninitialized
@@ -624,6 +632,10 @@ enum RenderInput {
   /// [RenderPassContext.cameraPrevInfo] and `shaders/motion_vectors.glsl` for
   /// full camera + dynamic-object motion reprojection even when TAA is off.
   /// Implies [depth].
+  ///
+  /// Covers moving nodes and skinned meshes, whatever the TAA settings say.
+  /// A mesh a material moves in its vertex stage reports only its node's
+  /// motion.
   velocity,
 }
 
@@ -748,6 +760,18 @@ class RenderPassContext {
     heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
   );
 
+  static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  // Many devices cannot filter 32-bit float textures, and the ones the
+  // engine hands out hold depth, which must not blend across an edge.
+  static gpu.SamplerOptions _defaultSampler(gpu.Texture texture) =>
+      passTextureFiltersLinearly(texture.format) ? _linearClamp : _nearestClamp;
+
   /// The linear HDR scene color. Available at every stage (at the
   /// display-referred stages it is the pre-tone-mapped color), so a custom
   /// pass can reach back to the HDR image.
@@ -770,8 +794,10 @@ class RenderPassContext {
   gpu.Texture? get sceneDepthLinear =>
       _context.blackboard.get<gpu.Texture>(kLinearDepthBlackboardKey);
 
-  /// The screen-space object velocity buffer produced when
-  /// [RenderInput.velocity] (or TAA with object motion) ran this frame.
+  /// The screen-space object velocity buffer. Non-null on every frame for a
+  /// pass that declared [RenderInput.velocity], cleared to no motion when
+  /// nothing moved. Otherwise present only when TAA with object motion wrote
+  /// it this frame.
   /// Channels: RG dynamic object UV delta (`current_uv - prev_uv`), B mask
   /// (`> 0.5` for moving objects). Combine with [cameraPrevInfo] via
   /// `shaders/motion_vectors.glsl`.
@@ -1102,9 +1128,15 @@ class RenderPassContext {
   /// for per-attachment clear values, [clearTarget] to load existing pixels
   /// instead of clearing, and [blendState] to enable alpha/custom blending.
   ///
+  /// A chain pass whose shader reads no `input_color` still advances the
+  /// chain, replacing the color with what it draws. Passing
+  /// `bindInputColor: true` instead requires the shader to read it.
+  ///
   /// Bind extra inputs with [textures] (each a `sampler2D` by name, sampled
-  /// with [samplers] or a default linear-clamp sampler) and [uniforms] (each
-  /// a std140 uniform block by name). Set [frameInfo] when the shader
+  /// with [samplers] or a default clamped sampler) and [uniforms] (each a
+  /// std140 uniform block by name). The default sampler filters linearly,
+  /// except for 32-bit float textures such as [sceneDepthLinear], which it
+  /// reads with nearest filtering. Set [frameInfo] when the shader
   /// declares a `PostFrameInfo` block (resolution / texel_size / time), the
   /// same contract as a `PostEffect`.
   void applyShader(
@@ -1196,11 +1228,21 @@ class RenderPassContext {
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
     if (inputColor != null && !textures.containsKey('input_color')) {
-      renderPass.bindTexture(
-        fragmentShader.cachedUniformSlot('input_color'),
-        inputColor,
-        sampler: samplers['input_color'] ?? _linearClamp,
-      );
+      final slot = fragmentShader.cachedUniformSlot('input_color');
+      final sampler = samplers['input_color'] ?? _linearClamp;
+      if (bindInputColor == true) {
+        renderPass.bindTexture(slot, inputColor, sampler: sampler);
+      } else {
+        // The automatic bind. A shader that reads no input_color reflects
+        // none, and binding one throws.
+        try {
+          renderPass.bindTexture(slot, inputColor, sampler: sampler);
+        } on Exception {
+          // No such sampler.
+        } on StateError {
+          // No such sampler (web).
+        }
+      }
     }
 
     if (frameInfo) {
@@ -1228,7 +1270,7 @@ class RenderPassContext {
         bindings.setTexture(
           entry.key,
           entry.value,
-          sampler: samplers[entry.key] ?? _linearClamp,
+          sampler: samplers[entry.key] ?? _defaultSampler(entry.value),
         );
       }
       bindings.bind(renderPass, fragmentShader, _context.transientsBuffer);
@@ -1317,7 +1359,7 @@ class RenderPassContext {
         pass.bindTexture(
           shader.cachedUniformSlot(entry.key),
           entry.value,
-          sampler: job.samplers[entry.key] ?? _linearClamp,
+          sampler: job.samplers[entry.key] ?? _defaultSampler(entry.value),
         );
       }
       for (final entry in job.storageTextures.entries) {

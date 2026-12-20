@@ -319,6 +319,17 @@ the shader as `material_params.<name>`. Sampler types (`sampler2d`,
 is intentionally unsupported because of a std140 layout bug on the GLES backend;
 use `mat4`.
 
+A sampler is readable in one stage, the fragment stage unless the parameter
+says `stage: vertex`. To read one texture in both `Vertex()` and `Surface()`,
+declare a parameter for each stage and set both to the same texture:
+
+```
+parameters: [
+  { type: sampler2d, name: wind_map_vertex, stage: vertex },
+  { type: sampler2d, name: wind_map },
+]
+```
+
 **Hints** add editor and runtime semantics:
 
 | Hint | Valid on | Effect |
