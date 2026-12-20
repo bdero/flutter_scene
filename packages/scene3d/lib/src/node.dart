@@ -1269,10 +1269,18 @@ base class Node implements SceneGraph {
   /// blended together by an internal [AnimationPlayer] each frame.
   ///
   /// To enumerate animations parsed from a model, use [parsedAnimations] or
-  /// [findAnimationByName].
-  AnimationClip createAnimationClip(Animation animation) {
+  /// [findAnimationByName]. Pass [boneMask] to limit which node names the clip
+  /// drives (see [AnimationClip.boneMask]).
+  AnimationClip createAnimationClip(
+    Animation animation, {
+    AnimationMask? boneMask,
+  }) {
     _animationPlayer ??= AnimationPlayer();
-    return _animationPlayer!.createAnimationClip(animation, this);
+    return _animationPlayer!.createAnimationClip(
+      animation,
+      this,
+      boneMask: boneMask,
+    );
   }
 
   /// Unregisters [clip] from this node's animation player so it no longer

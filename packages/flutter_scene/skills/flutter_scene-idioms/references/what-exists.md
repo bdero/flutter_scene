@@ -614,14 +614,17 @@ inputFilePaths, discoveryRoot = 'assets/', assetMode = generatedTree, compressTe
 Animation (`Animation`, `AnimationClip`, `AnimationPlayer` exported):
 
 - Off a loaded model: `node.parsedAnimations`, `node.findAnimationByName(name)`,
-  `node.createAnimationClip(animation)`, `node.removeAnimationClip(clip)`. Clips start paused at t=0;
-  call `play()`.
+  `node.createAnimationClip(animation, {boneMask})`, `node.removeAnimationClip(clip)`. Clips start
+  paused at t=0; call `play()`.
 - `AnimationClip`: `playbackTime` (assignment is seek), `playbackTimeScale` (1; negative reverses),
-  `weight` (0..1), `playing`, `loop`. `play()`, `pause()`, `stop()`, `replay()`, `gotoAndPlay(t)`,
-  `seek(t)`, `advance(dt)`, `rebind(newTarget, {animation})`. Channels bind by node NAME; channels
-  whose node is absent from the subtree are dropped (0.22.0 asserts in debug when ALL channels drop).
-- `AnimationPlayer`: `createAnimationClip(animation, bindTarget)` (a second call with the same
-  `Animation.name` replaces), `getClipByName`, `rebind`, `update(dt)` (auto-driven per frame).
+  `weight` (0..1), `playing`, `loop`, `boneMask` (`AnimationMask({include, exclude})` of channel
+  node names, null drives every target; masked-out nodes are not bound or weight-normalized).
+  `play()`, `pause()`, `stop()`, `replay()`, `gotoAndPlay(t)`, `seek(t)`,
+  `advance(dt)`, `rebind(newTarget, {animation})`. Channels bind by node NAME; channels whose
+  node is absent from the subtree are dropped (0.22.0 asserts in debug when ALL channels drop).
+- `AnimationPlayer`: `createAnimationClip(animation, bindTarget, {boneMask})` (a second call with
+  the same `Animation.name` replaces), `getClipByName`, `rebind`, `update(dt)` (auto-driven per
+  frame).
 - `Animation({name, channels})`, `AnimationChannel`, `BindKey({required nodeName, property =
   translation})`, `AnimationProperty` = `translation` | `rotation` | `scale`.
 - Declarative: `SceneModel(assetPath, animations: [SceneAnimationSpec(name, {playing = true, loop =

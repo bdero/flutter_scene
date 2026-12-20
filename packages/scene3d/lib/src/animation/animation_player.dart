@@ -29,14 +29,26 @@ class AnimationPlayer {
   ///
   /// The clip starts paused at time `0`; call [AnimationClip.play] to
   /// begin playback. Subsequent calls with the same [Animation.name]
-  /// replace the previously registered clip.
-  AnimationClip createAnimationClip(Animation animation, Node bindTarget) {
-    final clip = AnimationClip(animation, bindTarget);
+  /// replace the previously registered clip. [boneMask], when given, limits
+  /// which channel node names the clip drives (see [AnimationClip.boneMask]).
+  AnimationClip createAnimationClip(
+    Animation animation,
+    Node bindTarget, {
+    AnimationMask? boneMask,
+  }) {
+    final clip = AnimationClip(animation, bindTarget, boneMask: boneMask);
+    clip._player = this;
+    final previous = _clips[animation.name];
+    if (previous != null) previous._player = null;
+    _clips[animation.name] = clip;
+    _registerClipBindings(clip);
+    return clip;
+  }
 
-    // Record the default transforms this clip will mutate. Nodes already
-    // bound by another clip keep their recorded bind pose; re-capturing here
-    // would snapshot the current (possibly mid-playback, animated) transform
-    // as the rest pose and corrupt the blend baseline for every clip.
+  // Records the transforms, morph weights, and path state the clip's active
+  // bindings mutate. Nodes already registered by another clip keep their
+  // recorded bind pose.
+  void _registerClipBindings(AnimationClip clip) {
     for (final binding in clip._bindings) {
       final transforms = _targetTransforms.putIfAbsent(
         binding.node,
@@ -44,9 +56,15 @@ class AnimationPlayer {
       );
       _recordChannelKind(transforms, binding);
     }
+  }
 
-    _clips[animation.name] = clip;
-    return clip;
+  // Records any targets newly included by an edited mask. Targets previously
+  // bound by the clip remain with the player and settle at their bind pose.
+  void _clipBindingsChanged(AnimationClip clip) {
+    if (!_clips.values.any((registered) => identical(registered, clip))) {
+      return;
+    }
+    _registerClipBindings(clip);
   }
 
   // Marks what the bound channel drives. A weights channel captures the
@@ -88,7 +106,11 @@ class AnimationPlayer {
   /// Bind poses recorded for its nodes are kept (other clips may share
   /// them). No-op when [clip] is not registered.
   void removeClip(AnimationClip clip) {
-    _clips.removeWhere((_, registered) => identical(registered, clip));
+    _clips.removeWhere((_, registered) {
+      if (!identical(registered, clip)) return false;
+      registered._player = null;
+      return true;
+    });
   }
 
   /// Returns the registered clip whose [Animation.name] equals [name],
@@ -109,14 +131,8 @@ class AnimationPlayer {
     final byName = <String, Animation>{for (final a in animations) a.name: a};
     _targetTransforms.clear();
     for (final clip in _clips.values) {
+      clip._player = this;
       clip.rebind(newRoot, animation: byName[clip._animation.name]);
-      for (final binding in clip._bindings) {
-        final transforms = _targetTransforms.putIfAbsent(
-          binding.node,
-          () => AnimationTransforms(bindPose: _bindPoseOf(binding.node)),
-        );
-        _recordChannelKind(transforms, binding);
-      }
     }
   }
 
