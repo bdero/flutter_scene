@@ -16,6 +16,8 @@ import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/near_fit.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
+import 'package:scene3d/src/render_view.dart'
+    show fitNearPlaneForView, reversedDepthForView;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -65,6 +67,36 @@ double _ndcDepth(Matrix4 projection, double z) {
 }
 
 void main() {
+  group('per-view depth controls', () {
+    test('default to inheriting the scene depth settings', () {
+      final view = RenderView(camera: PerspectiveCamera());
+      expect(view.reversedDepth, isNull);
+      expect(view.fitNearPlane, isNull);
+      expect(reversedDepthForView(view, sceneDefault: true), isTrue);
+      expect(reversedDepthForView(view, sceneDefault: false), isFalse);
+      expect(fitNearPlaneForView(view, sceneDefault: true), isTrue);
+      expect(fitNearPlaneForView(view, sceneDefault: false), isFalse);
+    });
+
+    test('override the scene depth settings for one view', () {
+      final standard = RenderView(
+        camera: PerspectiveCamera(),
+        reversedDepth: false,
+        fitNearPlane: false,
+      );
+      expect(reversedDepthForView(standard, sceneDefault: true), isFalse);
+      expect(fitNearPlaneForView(standard, sceneDefault: true), isFalse);
+
+      final reversed = RenderView(
+        camera: PerspectiveCamera(),
+        reversedDepth: true,
+        fitNearPlane: true,
+      );
+      expect(reversedDepthForView(reversed, sceneDefault: false), isTrue);
+      expect(fitNearPlaneForView(reversed, sceneDefault: false), isTrue);
+    });
+  });
+
   group('DepthRaster', () {
     test('clears to and tests toward the near plane of each convention', () {
       const standard = DepthRaster();

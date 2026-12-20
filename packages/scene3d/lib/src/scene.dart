@@ -1480,7 +1480,9 @@ base class Scene implements SceneGraph {
   ///
   /// It costs nothing per frame. Turn it off only for a custom
   /// `ShaderMaterial` vertex shader that writes clip-space depth assuming the
-  /// standard mapping (a sky drawn at `z = w`, say). Defaults to true.
+  /// standard mapping (a sky drawn at `z = w`, say), or override
+  /// [RenderView.reversedDepth] on the view that needs the standard mapping
+  /// while other views keep reversed depth. Defaults to true.
   bool reversedDepth = true;
 
   /// Whether exactly coplanar surfaces of different materials resolve to a
@@ -1512,7 +1514,9 @@ base class Scene implements SceneGraph {
   ///
   /// Costs one bounds query per view per frame. Turn it off when something
   /// draws near the camera outside the scene's bounds (a custom pass, or a
-  /// vertex shader that moves geometry beyond its bounds). Defaults to true.
+  /// vertex shader that moves geometry beyond its bounds), or override
+  /// [RenderView.fitNearPlane] on the view that needs its authored near plane
+  /// while other views keep fitting. Defaults to true.
   ///
   /// The fitted plane moves from frame to frame, so `gl_FragCoord.z` in a
   /// material or pass does not match the camera's own projection matrix. Read
@@ -1661,6 +1665,17 @@ base class Scene implements SceneGraph {
   /// view's, and each capture's.
   @visibleForTesting
   void Function(ShadowAtlasLayout? layout)? debugOnShadowAtlasPlanned;
+
+  /// Called with each view's resolved depth settings when its passes are
+  /// encoded: whether depth is reversed, whether it is stored as float, and
+  /// the fitted near plane (null to keep the projection's).
+  @visibleForTesting
+  void Function({
+    required bool reversed,
+    required bool floatDepth,
+    required double? near,
+  })?
+  debugOnDepthSettingsPlanned;
 
   bool _sceneHasColoredShadowCasters() {
     for (final item in renderScene.items) {
@@ -4647,15 +4662,17 @@ base class Scene implements SceneGraph {
         : null;
     final fittable = clip != null;
     final state = _nearFitStateFor(view, viewIndex);
-    final near = fitNearPlane && fittable
+    final reversed = reversedDepthForView(view, sceneDefault: reversedDepth);
+    final fitEnabled = fitNearPlaneForView(view, sceneDefault: fitNearPlane);
+    final near = fitEnabled && fittable
         ? _fitNear(view, viewportSize, state, clip, cullingFrustum)
         : null;
     final floatDepth =
-        DepthRaster.depthStencilFormatFor(reversed: reversedDepth) ==
+        DepthRaster.depthStencilFormatFor(reversed: reversed) ==
         gpu.PixelFormat.d32FloatS8UInt;
     if (fittable) {
       assert(() {
-        if (!fitNearPlane) {
+        if (!fitEnabled) {
           // Measure what a fit would gain, for the advisory only.
           final previous = state.fitted;
           _fitNear(view, viewportSize, state, clip, cullingFrustum);
@@ -4665,15 +4682,15 @@ base class Scene implements SceneGraph {
         if (fit != null) {
           _reportNearPlane(
             fit,
-            fitEnabled: fitNearPlane,
-            reversedFloatDepth: reversedDepth && floatDepth,
+            fitEnabled: fitEnabled,
+            reversedFloatDepth: reversed && floatDepth,
           );
         }
         return true;
       }());
     }
     final raster = DepthRaster(
-      reversed: reversedDepth,
+      reversed: reversed,
       near: near,
       floatDepth: floatDepth,
       tieBreak: coplanarTieBreak,
@@ -4691,6 +4708,11 @@ base class Scene implements SceneGraph {
       }
       return true;
     }());
+    debugOnDepthSettingsPlanned?.call(
+      reversed: raster.reversed,
+      floatDepth: raster.floatDepth,
+      near: raster.near,
+    );
     return raster;
   }
 

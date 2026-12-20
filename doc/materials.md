@@ -1384,7 +1384,8 @@ your own varyings. Write clip space as `camera_transform * world_position`.
 `camera_transform` already carries the view's depth convention, which is
 reversed (near at 1, far at 0) on most devices (`Scene.reversedDepth`), so a
 shader that writes clip depth itself (a sky at `z = w`) is only right with
-`Scene.reversedDepth = false`. `FrameInfo` continues past `camera_position`
+`Scene.reversedDepth = false`, or for one view with
+`RenderView.reversedDepth = false`. `FrameInfo` continues past `camera_position`
 with engine fields a shader may leave undeclared. A skinned mesh
 instead takes its model transform,
 `enable_skinning`, and `joint_texture_size` in `FrameInfo`, and adds the

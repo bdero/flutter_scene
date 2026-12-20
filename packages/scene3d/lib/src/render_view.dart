@@ -1,4 +1,5 @@
 import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/camera.dart';
 import 'package:scene3d/src/external_render_target.dart';
 import 'package:scene3d/src/render/render_layers.dart';
@@ -26,6 +27,8 @@ class RenderView {
     this.antiAliasingMode,
     this.renderScale,
     this.filterQuality,
+    this.reversedDepth,
+    this.fitNearPlane,
     this.cullingPlanes = const [],
     this.cullingFrustum,
     this.externalTarget,
@@ -100,6 +103,26 @@ class RenderView {
   /// belongs to its consumer (for example `RenderTextureView`).
   SamplingQuality? filterQuality;
 
+  /// Whether this view's camera passes store depth reversed, 1 at the near
+  /// plane and 0 at the far plane, or null (the default) to inherit
+  /// [Scene.reversedDepth].
+  ///
+  /// Set false on a custom offscreen view (a shadow map or auxiliary capture)
+  /// whose material writes clip-space depth assuming the standard mapping,
+  /// without changing the convention the main view renders with. Only the
+  /// view's own passes change; shadow maps keep their standard mapping.
+  bool? reversedDepth;
+
+  /// Whether this view fits a perspective raster near plane to the content
+  /// it draws each frame, or null (the default) to inherit
+  /// [Scene.fitNearPlane].
+  ///
+  /// Set false on a custom offscreen view whose material or pass compares
+  /// `gl_FragCoord.z` with its own authored projection matrix, so the
+  /// projection's near plane is the one rasterized. Other views in the same
+  /// scene keep fitting theirs.
+  bool? fitNearPlane;
+
   /// Extra world-space planes used to reject bounded objects before drawing.
   ///
   /// The visible half-space satisfies `normal.dot(point) + constant >= 0`.
@@ -117,6 +140,18 @@ class RenderView {
   /// [RenderViewGroup] supplies one automatically.
   Frustum? cullingFrustum;
 }
+
+/// Resolves [view]'s reversed-depth setting against [sceneDefault], the
+/// owning scene's `Scene.reversedDepth`.
+@internal
+bool reversedDepthForView(RenderView view, {required bool sceneDefault}) =>
+    view.reversedDepth ?? sceneDefault;
+
+/// Resolves [view]'s near-plane fit setting against [sceneDefault], the
+/// owning scene's `Scene.fitNearPlane`.
+@internal
+bool fitNearPlaneForView(RenderView view, {required bool sceneDefault}) =>
+    view.fitNearPlane ?? sceneDefault;
 
 /// Views of one scene rendered together, sharing the work that does not
 /// depend on which view looks.

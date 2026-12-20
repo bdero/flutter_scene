@@ -36,7 +36,7 @@ Leave `near` at its default unless geometry clips. The engine rasterizes with th
 
 `Scene.reversedDepth` (on by default) stores depth reversed, which keeps float depth precise at every distance. Turn it off only for a custom `ShaderMaterial` vertex shader that writes clip-space depth assuming the standard mapping.
 
-Both change what `gl_FragCoord.z` holds, and the fitted near plane changes it from frame to frame, so window depth never matches the camera's own projection matrix. A custom pass reads `context.sceneDepthLinear` (view-space depth in world units) instead, and a material that writes depth to compare later, such as a custom shadow map, computes it from the matrix both sides share.
+Both change what `gl_FragCoord.z` holds, and the fitted near plane changes it from frame to frame, so window depth never matches the camera's own projection matrix. A custom pass reads `context.sceneDepthLinear` (view-space depth in world units) instead, and a material that writes depth to compare later, such as a custom shadow map, computes it from the matrix both sides share. A custom offscreen `RenderView` can also set `RenderView.reversedDepth: false` and `RenderView.fitNearPlane: false` (both null by default, inheriting the scene) so its auxiliary view rasterizes with the camera's authored projection while the main view keeps the fitted reversed raster.
 
 ## Proving a scene is clean
 

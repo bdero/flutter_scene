@@ -78,7 +78,8 @@ String? nearPlaneAdvisory(
         'nothing it draws is closer than ${_metres(fit.visibleDepth)}, so '
         'most of the depth precision goes unused and surfaces a few '
         'centimetres apart flicker (z-fighting) in the distance. Turn '
-        'Scene.fitNearPlane back on, or set near to ${_metres(available)} '
+        'Scene.fitNearPlane back on (or RenderView.fitNearPlane on the '
+        'view), or set near to ${_metres(available)} '
         '(${ratio.toStringAsFixed(0)}x the precision).';
   }
   if (fit.nearestContainsEye &&
