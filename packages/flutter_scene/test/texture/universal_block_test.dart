@@ -91,6 +91,31 @@ void main() {
       expect(_psnr(rgba, _roundTrip(rgba, w, h)), greaterThan(12));
     });
 
+    test('keeps an alpha gradient under one color', () {
+      // White with a radial alpha falloff, as a soft particle sprite has.
+      const size = 64;
+      final rgba = Uint8List(size * size * 4);
+      for (var y = 0; y < size; y++) {
+        for (var x = 0; x < size; x++) {
+          final dx = x + 0.5 - size / 2, dy = y + 0.5 - size / 2;
+          final falloff = 1.0 - math.sqrt(dx * dx + dy * dy) / (size / 2);
+          final o = (y * size + x) * 4;
+          rgba[o] = rgba[o + 1] = rgba[o + 2] = 255;
+          rgba[o + 3] = (falloff.clamp(0.0, 1.0) * 255).round();
+        }
+      }
+      final decoded = _roundTrip(rgba, size, size);
+      var worst = 0;
+      for (var i = 3; i < rgba.length; i += 4) {
+        worst = math.max(worst, (rgba[i] - decoded[i]).abs());
+      }
+      // A block stored as its mean alpha is off by 9 or more here.
+      expect(worst, lessThanOrEqualTo(2));
+      for (var i = 0; i < rgba.length; i += 4) {
+        expect(decoded[i], 255);
+      }
+    });
+
     test('handles dimensions that are not multiples of four', () {
       const w = 13, h = 7;
       final rng = math.Random(3);
