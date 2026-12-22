@@ -587,9 +587,10 @@ void main() {
   });
 
   // The stereo pair in a plain texture against the other ways to render it:
-  // the same group onto a canvas, every view with its own shadow atlas, a
-  // leased surface frame, one eye alone, an sRGB target, and a background
-  // behind the image. Runs alone with SMOKE_ONLY=external_targets.
+  // the same group onto a canvas, every view with its own shadow atlas, one
+  // eye on its own depth settings, a leased surface frame, one eye alone, an
+  // sRGB target, and a background behind the image. Runs alone with
+  // SMOKE_ONLY=external_targets.
   testWidgets('external targets agree across lease, encoding and sharing', (
     tester,
   ) async {
@@ -697,6 +698,38 @@ void main() {
       debugDisableSharedShadowTiles = false;
     }
 
+    // One eye on standard depth with its camera's own near plane beside one
+    // on the scene's settings must draw the same picture.
+    final mixedReversed = <bool>[];
+    final mixedNear = <double?>[];
+    scene.debugOnDepthSettingsPlanned =
+        ({required reversed, required floatDepth, required near}) {
+          mixedReversed.add(reversed);
+          mixedNear.add(near);
+        };
+    final Uint8List mixedDepth;
+    try {
+      await render(
+        () => [
+          RenderView(
+            camera: built.left,
+            externalTarget: plainTarget,
+            viewport: leftHalf.toRect2D(),
+          ),
+          RenderView(
+            camera: built.right,
+            externalTarget: plainTarget,
+            viewport: rightHalf.toRect2D(),
+            reversedDepth: false,
+            fitNearPlane: false,
+          ),
+        ],
+      );
+      mixedDepth = await _rasterRgbaBytes(plain.asImage());
+    } finally {
+      scene.debugOnDepthSettingsPlanned = null;
+    }
+
     // Both eyes in one leased surface frame, a fresh lease per frame. The
     // format is named because the context default can be one the engine's
     // surfaces refuse (an extended-range format on Metal).
@@ -796,6 +829,7 @@ void main() {
     // taken over the pixels it drew, not diluted by the clear ones.
     final canvasDiff = _coveredDiff(canvasPixels, reference, reference);
     final unsharedDiff = _coveredDiff(unshared, reference, reference);
+    final mixedDepthDiff = _coveredDiff(mixedDepth, reference, reference);
     final leasedDiff = _coveredDiff(leasedPixels, reference, reference);
     final leftReference = _columns(reference, width, height, 0, half);
     final eyeDiff = _coveredDiff(eyePixels, leftReference, leftReference);
@@ -812,6 +846,7 @@ void main() {
       'SMOKE external_targets: shadowDraws shared=$sharedDraws '
       'unshared=$unsharedDraws canvasDiff=${canvasDiff.toStringAsFixed(3)} '
       'unsharedDiff=${unsharedDiff.toStringAsFixed(3)} '
+      'mixedDepthDiff=${mixedDepthDiff.toStringAsFixed(3)} '
       'leasedDiff=${leasedDiff.toStringAsFixed(3)} status=$leasedStatus '
       'eyeDiff=${eyeDiff.toStringAsFixed(3)} '
       'srgbDiff=${srgbDiff.toStringAsFixed(3)} '
@@ -827,6 +862,16 @@ void main() {
     expect(unsharedDraws, [sharedDraws[0], sharedDraws[0]]);
     expect(canvasDiff, lessThan(0.5), reason: 'the canvas pair differs');
     expect(unsharedDiff, lessThan(0.5), reason: 'sharing changed the shadows');
+    expect(mixedReversed.sublist(mixedReversed.length - 2), [
+      true,
+      false,
+    ], reason: 'the frame did not mix depth directions');
+    expect(mixedNear.last, isNull, reason: 'the override view was fitted');
+    expect(
+      mixedDepthDiff,
+      lessThan(0.5),
+      reason: 'a view on its own depth settings differs',
+    );
     expect(leasedStatus, gpu_shim.GpuPresentStatus.success);
     expect(leasedSpent, isTrue);
     expect(leasedDiff, lessThan(0.5), reason: 'the leased frame differs');
