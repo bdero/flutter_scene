@@ -316,11 +316,12 @@ A few things about those inputs and `applyShader`:
   view draws (`Scene.reversedDepth`, `Scene.fitNearPlane`), so window depth
   does not match the camera's own projection matrix and changes from frame to
   frame. A material that writes its own depth to compare later (a custom
-  shadow map) should compute it from the matrix both sides share, or render
-  that auxiliary view through a `RenderView` with `reversedDepth: false` and
-  `fitNearPlane: false` (both default to null, inheriting the scene) so its
-  `gl_FragCoord.z` follows the authored projection while the main view keeps
-  the fitted reversed raster.
+  shadow map) should compute it from the matrix both sides share, which holds
+  however the view rasterizes. A `RenderView` can also turn both settings off
+  for its own passes with `reversedDepth: false` and `fitNearPlane: false`
+  (null by default, inheriting the scene). That view then uses the standard
+  depth range and its camera's own near plane, while the main view keeps the
+  fitted reversed raster.
 - **Textures bound by name filter linearly by default**, except 32-bit float
   ones such as the depth buffer, which are read with nearest filtering. Pass a
   sampler in `samplers` to choose.
