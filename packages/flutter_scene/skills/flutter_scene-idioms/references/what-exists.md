@@ -637,8 +637,8 @@ Defaults that keep depth precise: `Scene.reversedDepth` (true; reversed float de
 browsers with clip control) and `Scene.fitNearPlane` (true; the near plane the passes rasterize with
 is fitted to visible content each frame, the authored near is the floor, and the public projection is
 untouched). Both can be overridden per view with `RenderView.reversedDepth` and
-`RenderView.fitNearPlane` (null inherits the scene), for example to keep a custom offscreen shadow
-view on its authored projection. `Scene.coplanarTieBreak` (false, experimental) gives unlayered
+`RenderView.fitNearPlane` (null inherits the scene), for example on a custom offscreen view whose
+shader assumes the standard depth range. `Scene.coplanarTieBreak` (false, experimental) gives unlayered
 materials and instances a stable order where they overlap exactly. See `depth-and-layering.md`.
 
 Finding fights: `scene.probeDepthConflicts({camera, width = 960, height = 540, layerMask, minPixels
