@@ -178,6 +178,7 @@ class CommandEntry {
     this.category = '',
     this.kind = CommandKind.document,
     this.applicable = _always,
+    this.batchable = true,
   }) : perform = null;
 
   /// Declares an asynchronous command that acts on the host rather than the
@@ -191,6 +192,7 @@ class CommandEntry {
     this.category = '',
     this.applicable = _always,
   }) : kind = CommandKind.application,
+       batchable = false,
        execute = _refuseSync;
 
   static Transaction _refuseSync(
@@ -214,6 +216,12 @@ class CommandEntry {
 
   /// What this command touches.
   final CommandKind kind;
+
+  /// Whether a document or selection command can run inside a batch.
+  ///
+  /// Commands that read the live viewport can opt out because the viewport
+  /// is updated only once the whole batch has committed.
+  final bool batchable;
 
   /// The parameter declarations, the single source of truth from which the
   /// MCP schema and the UI descriptors are derived.
@@ -241,6 +249,11 @@ class CommandRegistry {
       throw StateError('Command already registered: ${entry.name}');
     }
     _entries[entry.name] = entry;
+  }
+
+  /// Removes [entry] if it is still the registered command under its name.
+  void unregister(CommandEntry entry) {
+    if (identical(_entries[entry.name], entry)) _entries.remove(entry.name);
   }
 
   /// The command named [name], or null.

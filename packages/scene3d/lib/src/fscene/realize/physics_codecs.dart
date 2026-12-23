@@ -712,8 +712,6 @@ class ColliderCodec extends DeclarativeComponentCodec<Collider> {
   // Collision-shape green.
   static const _shapeColor = GizmoColor(0.45, 0.89, 0.45, 0.9);
 
-  // TODO(gizmo-local-pose): the wires ignore the collider's localPose;
-  // compose it into the primitive transform once specs can carry it.
   @override
   ComponentSchema get schema => ComponentSchema(
     type,

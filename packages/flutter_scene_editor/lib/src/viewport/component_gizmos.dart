@@ -12,6 +12,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_scene/physics.dart' show Collider;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
@@ -420,7 +421,9 @@ class ComponentGizmoPainter extends CustomPainter {
       codec,
       cache._propertiesFor(component, codec, _scratch),
     );
-    final transform = node.globalTransform;
+    final transform = component is Collider
+        ? node.globalTransform.multiplied(component.localPose)
+        : node.globalTransform;
     final origin = transform.getTranslation();
     final originScreen = projectToScreen(origin, camera, _size);
     final depth = (camera.position - origin).length;

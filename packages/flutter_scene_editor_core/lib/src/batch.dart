@@ -142,6 +142,9 @@ class BatchComposer {
         'when a later call fails.',
       );
     }
+    if (!entry.batchable) {
+      throw CommandException('${call.name} must run outside a batch');
+    }
     final params = _resolve(call.name, call.params);
     final context = _contextFor();
     if (!entry.applicable(context, params)) {
