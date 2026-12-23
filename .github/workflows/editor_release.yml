@@ -149,8 +149,8 @@ jobs:
             "$contents/Frameworks/App.framework/App" \
             "$contents/Frameworks/FlutterMacOS.framework/FlutterMacOS" \
             "$contents/Helpers/impellerc"; do
-            lipo -archs "$binary"
-            lipo -verify_arch "$MACH_ARCH" "$binary"
+            lipo "$binary" -archs
+            lipo "$binary" -verify_arch "$MACH_ARCH"
           done
           hdiutil verify "${images[0]}"
 
