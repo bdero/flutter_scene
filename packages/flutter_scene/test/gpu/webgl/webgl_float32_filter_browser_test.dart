@@ -8,6 +8,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:js_interop';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -16,6 +17,7 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:scene_core/src/gpu/web/webgl/_webgl.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:web/web.dart' as web;
 
 Uint8List _bundle() {
   fb.ShaderObjectBuilder shader(
@@ -67,7 +69,8 @@ void main() {
     return;
   }
 
-  late gpu.ShaderLibrary library;
+  late gpu.Shader fragment;
+  late gpu.RenderPipeline pipeline;
   late gpu.DeviceBuffer triangle;
   late WebGlContext context;
   late bool supported;
@@ -76,15 +79,51 @@ void main() {
     await gpu.initializeGpuBackend();
     context = gpu.gpuContext as WebGlContext;
     supported = context.float32Filterable;
-    library = (await gpu.loadShaderLibraryFromBytesAsync(
+    final library = (await gpu.loadShaderLibraryFromBytesAsync(
       ByteData.sublistView(_bundle()),
     ))!;
+    fragment = library['DepthFragment']!;
+    pipeline = gpu.gpuContext.createRenderPipeline(
+      library['QuadVertex']!,
+      fragment,
+      vertexLayout: const gpu.VertexLayout(
+        buffers: [
+          gpu.VertexBuffer(
+            strideInBytes: 8,
+            attributes: [
+              gpu.VertexAttribute(
+                name: 'position',
+                format: gpu.VertexFormat.float32x2,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     triangle = gpu.gpuContext.createDeviceBufferWithCopy(
       ByteData.sublistView(Float32List.fromList([-1, -1, 3, -1, -1, 3])),
     );
   });
 
   tearDown(() => context.float32Filterable = supported);
+
+  void draw(
+    gpu.Texture source,
+    gpu.Texture target,
+    gpu.SamplerOptions sampler,
+  ) {
+    final commands = gpu.gpuContext.createCommandBuffer();
+    commands.createRenderPass(
+        gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
+      )
+      ..bindPipeline(pipeline)
+      ..bindVertexBuffer(
+        gpu.BufferView(triangle, offsetInBytes: 0, lengthInBytes: 24),
+      )
+      ..bindTexture(fragment.getUniformSlot('depth'), source, sampler: sampler)
+      ..draw(3);
+    commands.submit();
+  }
 
   /// Draws a 2x1 [format] texture holding 0 and 1 across an 8x1 target with
   /// linear filtering and returns the red channel of each target texel.
@@ -108,43 +147,14 @@ void main() {
       8,
       1,
     );
-    final fragment = library['DepthFragment']!;
-    final commands = gpu.gpuContext.createCommandBuffer();
-    commands.createRenderPass(
-        gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
-      )
-      ..bindPipeline(
-        gpu.gpuContext.createRenderPipeline(
-          library['QuadVertex']!,
-          fragment,
-          vertexLayout: const gpu.VertexLayout(
-            buffers: [
-              gpu.VertexBuffer(
-                strideInBytes: 8,
-                attributes: [
-                  gpu.VertexAttribute(
-                    name: 'position',
-                    format: gpu.VertexFormat.float32x2,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      )
-      ..bindVertexBuffer(
-        gpu.BufferView(triangle, offsetInBytes: 0, lengthInBytes: 24),
-      )
-      ..bindTexture(
-        fragment.getUniformSlot('depth'),
-        source,
-        sampler: gpu.SamplerOptions(
-          minFilter: gpu.MinMagFilter.linear,
-          magFilter: gpu.MinMagFilter.linear,
-        ),
-      )
-      ..draw(3);
-    commands.submit();
+    draw(
+      source,
+      target,
+      gpu.SamplerOptions(
+        minFilter: gpu.MinMagFilter.linear,
+        magFilter: gpu.MinMagFilter.linear,
+      ),
+    );
     final image = target.asImage();
     final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
     image.dispose();
@@ -173,4 +183,45 @@ void main() {
       expect(red.where((r) => r > 10 && r < 245), isNotEmpty, reason: '$red');
     });
   }
+
+  test('binding an isotropic sampler clears previous texture anisotropy', () {
+    if (context.maxSupportedAnisotropy <= 1) {
+      markTestSkipped('This browser cannot filter anisotropically.');
+      return;
+    }
+    final source =
+        context.createTexture(gpu.StorageMode.hostVisible, 4, 4)
+            as WebGlTexture;
+    final target = context.createTexture(gpu.StorageMode.devicePrivate, 4, 4);
+    addTearDown(() => gpu.gpuHost.releaseTexture(source));
+    addTearDown(() => gpu.gpuHost.releaseTexture(target));
+
+    double appliedAnisotropy() {
+      const type = web.WebGL2RenderingContext.TEXTURE_2D;
+      final gl = context.gl;
+      gl.bindTexture(type, source.glTexture);
+      // EXT_texture_filter_anisotropic: TEXTURE_MAX_ANISOTROPY_EXT.
+      return (gl.getTexParameter(type, 0x84FE) as JSNumber).toDartDouble;
+    }
+
+    draw(
+      source,
+      target,
+      gpu.SamplerOptions(
+        minFilter: gpu.MinMagFilter.linear,
+        magFilter: gpu.MinMagFilter.linear,
+        maxAnisotropy: 2,
+      ),
+    );
+    expect(appliedAnisotropy(), 2);
+    draw(
+      source,
+      target,
+      gpu.SamplerOptions(
+        minFilter: gpu.MinMagFilter.linear,
+        magFilter: gpu.MinMagFilter.linear,
+      ),
+    );
+    expect(appliedAnisotropy(), 1);
+  });
 }
