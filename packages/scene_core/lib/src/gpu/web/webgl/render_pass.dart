@@ -839,7 +839,9 @@ final class WebGlRenderPass extends RenderPass {
         );
       }
       final maxAniso = _gpuContext.maxSupportedAnisotropy;
-      if (sampler.maxAnisotropy > 1 && maxAniso > 1) {
+      // Clear any anisotropy left by an earlier draw of the same texture.
+      if (maxAniso > 1 &&
+          (sampler.maxAnisotropy > 1 || texture.webGl._lastAnisotropy > 1)) {
         // EXT_texture_filter_anisotropic: TEXTURE_MAX_ANISOTROPY_EXT = 0x84FE.
         final anisotropy = sampler.maxAnisotropy.clamp(1, maxAniso).toDouble();
         if (texture.webGl._lastAnisotropy != anisotropy) {

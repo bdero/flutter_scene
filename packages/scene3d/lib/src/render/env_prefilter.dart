@@ -456,8 +456,8 @@ void prefilterEquirectRadianceCubeFace(
   assert(face >= 0 && face < 6);
   assert(band >= 0 && band < kPrefilterBandCount);
   final (right, up, forward) = cubeFaceBases[face];
-  // Roughness 0 is the delta lobe the shader answers in one fetch, so a seed
-  // pass costs a fraction of the real band it stands in for.
+  // The mirror band skips the GGX loop, so a seed pass costs a fraction of
+  // the real band it stands in for.
   final roughness = forceMirror ? 0.0 : radianceBandRoughness(band);
   final vertexShader = baseShaderLibrary['FullscreenVertex']!;
   final fragmentShader = baseShaderLibrary['PrefilterRadianceCubeFragment']!;
@@ -483,6 +483,9 @@ void prefilterEquirectRadianceCubeFace(
       // A linear mip filter so the shader's textureLod reads (and interpolates)
       // the source mip chain; inert when the source has a single level.
       mipFilter: gpu.MipFilter.linear,
+      // The mirror footprint can be long in longitude and narrow in
+      // latitude. Anisotropy keeps both when the source has polar detail.
+      maxAnisotropy: roughness == 0.0 ? 16 : 1,
       widthAddressMode: gpu.SamplerAddressMode.repeat,
       heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
     ),
