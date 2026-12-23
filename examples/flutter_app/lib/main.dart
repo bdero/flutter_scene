@@ -974,6 +974,9 @@ class _SettingsSidebarState extends State<_SettingsSidebar> {
         _slider('Thickness', ssr.thickness, 0.01, 2, (v) {
           ssr.thickness = v;
         }),
+        _slider('Relative thickness', ssr.relativeThickness, 0, 1, (v) {
+          ssr.relativeThickness = v;
+        }, decimals: 3),
         _slider('Stride', ssr.stride, 1, 32, (v) {
           ssr.stride = v;
         }, decimals: 0),

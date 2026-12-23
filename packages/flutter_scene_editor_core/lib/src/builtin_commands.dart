@@ -1941,6 +1941,11 @@ bool _applyEnvironmentEffects(
     (v) => e.screenSpaceReflectionsThickness = v,
   );
   number(
+    'screenSpaceReflectionsRelativeThickness',
+    e.screenSpaceReflectionsRelativeThickness,
+    (v) => e.screenSpaceReflectionsRelativeThickness = v,
+  );
+  number(
     'screenSpaceReflectionsStride',
     e.screenSpaceReflectionsStride,
     (v) => e.screenSpaceReflectionsStride = v,

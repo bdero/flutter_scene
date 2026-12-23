@@ -1,5 +1,6 @@
 ## Unreleased
 
+* Screen-space reflections match each ray step against a depth-scaled surface thickness, reducing false hits behind thin objects and stripes on grazing surfaces. Set `relativeThickness` to tune the depth scaling and `thickness` to cap it.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
