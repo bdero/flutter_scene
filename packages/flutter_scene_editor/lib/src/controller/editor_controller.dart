@@ -43,6 +43,7 @@ import 'package:vector_math/vector_math.dart';
 
 import '../io/glb_import_options.dart';
 import '../materials/fmat_library.dart';
+import 'collider_fit_command.dart';
 
 /// Reflects an [EditorSession] into a live [Scene] and back.
 class EditorController extends ChangeNotifier {
@@ -98,6 +99,10 @@ class EditorController extends ChangeNotifier {
   late final EditorFmatLibrary fmatLibrary;
 
   final Map<LocalId, Node> _liveById = {};
+  int _pendingRealizations = 0;
+  late final CommandEntry _colliderFit = colliderFitCommand(
+    (id) => _pendingRealizations == 0 ? liveNode(id) : null,
+  );
   ResourceRealizer? _resourceRealizer;
   Node? _realizedRoot;
   // Maps every live node (including those realized from inside a prefab) to the
@@ -186,6 +191,7 @@ class EditorController extends ChangeNotifier {
     session.selectionValidId = (id) =>
         controller.displayDocument.nodes.containsKey(id);
     await controller._realizeAll();
+    session.registry.register(controller._colliderFit);
     session.selection.addListener(controller._onSelectionChanged);
     // The title marks unsaved work, so a dirtiness change is a rebuild.
     session.addDirtyListener(controller.notifyListeners);
@@ -2412,6 +2418,15 @@ class EditorController extends ChangeNotifier {
   }
 
   Future<void> _realizeAll() async {
+    _pendingRealizations++;
+    try {
+      await _rebuildScene();
+    } finally {
+      _pendingRealizations--;
+    }
+  }
+
+  Future<void> _rebuildScene() async {
     // Expand prefab instances before realizing. Documents with no eager
     // instance realize unchanged, so non-prefab scenes are untouched.
     final hasEagerInstance = document.nodes.values.any(
@@ -2695,6 +2710,7 @@ class EditorController extends ChangeNotifier {
 
   @override
   void dispose() {
+    session.registry.unregister(_colliderFit);
     session.selection.removeListener(_onSelectionChanged);
     session.removeDirtyListener(notifyListeners);
     fmatLibrary.dispose();
