@@ -67,6 +67,8 @@ material {
 }
 
 fragment {
+  #include <triplanar.glsl>
+
   void ApplyFeature(inout MaterialInputs material, int feature, vec4 sampled,
                     vec2 uv) {
     if (feature == 1) {
@@ -160,9 +162,13 @@ fragment {
         material_params.normal_uv_transform,
         material_params.normal_uv_rotation);
 
-    vec4 base = SLOT_TEXTURE(base_color_texture, base_uv,
-                             material_params.base_color_uv_transform,
-                             material_params.base_color_uv_rotation);
+    highp float triplanar_scale = frag_info.model_scale.w;
+    vec4 base = triplanar_scale > 0.0
+        ? SampleTriplanarBaseColor(base_color_texture, v_position, v_normal,
+                                   triplanar_scale)
+        : SLOT_TEXTURE(base_color_texture, base_uv,
+                       material_params.base_color_uv_transform,
+                       material_params.base_color_uv_rotation);
     vec4 vertex_color = GetVertexColor();
     vec3 color = SRGBToLinear(base.rgb) * vertex_color.rgb *
                  material_params.base_color_factor.rgb;
