@@ -14,6 +14,7 @@ import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/importer/constants.dart';
 import 'package:scene3d/src/material/instance_attributes.dart';
 import 'package:scene3d/src/material/vertex_attributes.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import 'package:scene3d/src/shaders.dart';
@@ -223,8 +224,9 @@ abstract class Geometry {
   set vertexSpace(VertexSpace value) {
     if (value == _vertexSpace) return;
     _vertexSpace = value;
-    // Render items refresh their transform and bounds on a bounds change.
-    _localBoundsVersion++;
+    // Render items refresh their transform and bounds on a bounds change,
+    // which also reaches a settled node through the pre-pass epoch.
+    bumpLocalBoundsVersion();
   }
 
   /// A counter that increments each time [setLocalBounds] changes the
@@ -234,6 +236,13 @@ abstract class Geometry {
   /// geometry's bounds moved without an explicit invalidation call.
   @internal
   int get localBoundsVersion => _localBoundsVersion;
+
+  /// Whether a render item of a settled node reads this geometry, so a
+  /// bounds change must reach the scene pre-pass through [PrePassEpoch].
+  /// Set by the pre-pass; geometry rebuilt every frame (particles, trails)
+  /// draws from nodes that never settle and stays unwatched.
+  @internal
+  bool prePassWatched = false;
 
   /// Local-space axis-aligned bounding box of this geometry's vertex
   /// positions, or `null` if bounds are unknown. Computed by
@@ -254,6 +263,7 @@ abstract class Geometry {
     _localBounds = aabb;
     _localBoundingSphere = sphere;
     _localBoundsVersion++;
+    if (prePassWatched) PrePassEpoch.bump();
   }
 
   /// Increments [localBoundsVersion] when a subclass updates an alternate
@@ -261,6 +271,7 @@ abstract class Geometry {
   @internal
   void bumpLocalBoundsVersion() {
     _localBoundsVersion++;
+    if (prePassWatched) PrePassEpoch.bump();
   }
 
   /// Hook notified when the bound vertex streams or count change.

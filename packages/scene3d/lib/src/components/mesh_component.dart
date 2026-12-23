@@ -6,6 +6,7 @@ import 'package:scene3d/src/light.dart' show ShadowCastingMode;
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:scene3d/src/render/render_scene.dart';
 
 /// An engine [Component] that draws a [Mesh].
@@ -30,8 +31,21 @@ class MeshComponent extends Component {
   Mesh get mesh => _mesh;
   set mesh(Mesh value) {
     if (identical(_mesh, value)) return;
+    if (isAttached) node.markPrePassDirty();
     if (_canRetainRenderItems(value)) {
+      // The old mesh's primitives are no longer read by this node; the new
+      // ones are, under the same conditions as at registration.
+      if (isAttached) {
+        for (final primitive in _mesh.primitives) {
+          primitive.dropPrePassReader(node);
+        }
+      }
       _mesh = value;
+      if (isAttached && _plain) {
+        for (final primitive in _mesh.primitives) {
+          primitive.notePrePassReader(node);
+        }
+      }
       _refreshRetainedMaterials();
       return;
     }
@@ -54,8 +68,9 @@ class MeshComponent extends Component {
     return true;
   }
 
-  // A primitive's geometry and material are plain fields that cannot reach the
-  // items drawing them, so the pre-pass compares the two each frame.
+  // A primitive's geometry and material (and the primitive list) cannot reach
+  // the items drawing them, so the pre-pass compares them each walk; edits
+  // reach a settled node through [PrePassEpoch].
   void _applyPrimitiveAssignments() {
     final primitives = _mesh.primitives;
     var itemsMatch = _renderItems.length == primitives.length;
@@ -97,6 +112,7 @@ class MeshComponent extends Component {
   static final Matrix4 _identity = Matrix4.identity();
 
   final List<RenderItem> _renderItems = [];
+  late final bool _plain = runtimeType == MeshComponent;
   final List<int> _boundsVersions = [];
   int _worldTransformVersion = -1;
 
@@ -170,6 +186,9 @@ class MeshComponent extends Component {
           renderScene.remove(item);
         }
       }
+      for (final primitive in _mesh.primitives) {
+        primitive.dropPrePassReader(node);
+      }
     }
     _renderItems.clear();
     _boundsVersions.clear();
@@ -179,9 +198,12 @@ class MeshComponent extends Component {
   /// Refreshes this component's render items from the owning node's
   /// current world transform, skin, and cull state. Called once per frame
   /// by the scene pre-pass while the node is visible.
+  ///
+  /// Returns whether the items are settled: a repeat call with nothing
+  /// changed would leave them as they are, so the pre-pass may skip the node.
   @internal
-  void refreshRenderItems() {
-    if (_renderItems.isEmpty) return;
+  bool refreshRenderItems() {
+    if (_renderItems.isEmpty) return true;
     _applyPrimitiveAssignments();
     // The debug view override is a plain per-frame copy; it never touches the
     // shadow or bounds state below, and the walk is skipped while no node
@@ -221,14 +243,29 @@ class MeshComponent extends Component {
           _boundsVersions[index] == item.geometry.localBoundsVersion;
     }
     if (staticStateUnchanged) {
+      var settled = true;
+      // Likewise its primitive list, edited in place without a setter.
+      if (_plain) {
+        _mesh.markPrePassWatched();
+        // A primitive flag only this node reads marks this node alone.
+        for (final primitive in _mesh.primitives) {
+          primitive.notePrePassReader(node);
+        }
+      }
       // Still since the last refresh, so last frame's motion is spent;
       // otherwise a node that stops keeps reporting its final step.
       for (final item in _renderItems) {
+        // Settled items stop re-reading their geometry's bounds version, so
+        // a bounds change must reach them through the pre-pass epoch. Only a
+        // plain component's node can settle; subclasses (particles, trails)
+        // rebuild their geometry every frame and are walked every frame.
+        if (_plain) item.geometry.prePassWatched = true;
+        if (item.material is VaryingDrawsNothing) settled = false;
         if (!item.isMoving) continue;
         item.isMoving = false;
         item.previousWorldTransform.setFrom(item.worldTransform);
       }
-      return;
+      return settled;
     }
     final worldTransform = node.globalTransform;
     final transformChanged = worldTransformVersion != _worldTransformVersion;
@@ -338,12 +375,19 @@ class MeshComponent extends Component {
       }
     }
     _worldTransformVersion = worldTransformVersion;
+    return false;
   }
 
   /// Keeps this component's render items out of the render passes.
   /// Called by the scene pre-pass while the owning node is hidden.
   @internal
   void hideRenderItems() {
+    // A hidden node still owns its items: a primitive flag marks it alone.
+    if (_plain) {
+      for (final primitive in _mesh.primitives) {
+        primitive.notePrePassReader(node);
+      }
+    }
     for (final item in _renderItems) {
       if (item.visible && item.shadowStatic && item.castsShadows) {
         node.internalRenderScene?.markStaticShadowDirty();

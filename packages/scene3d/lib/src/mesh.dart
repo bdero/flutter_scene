@@ -1,7 +1,10 @@
+import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/morph_targets.dart';
 import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/mesh_draw.dart';
+import 'package:scene3d/src/node.dart' show Node;
+import 'package:scene3d/src/pre_pass_epoch.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 /// Represents a single part of a [Mesh], containing both [Geometry] and [Material] properties.
@@ -18,19 +21,35 @@ import 'package:vector_math/vector_math.dart' as vm;
 /// {@category Geometry}
 base class MeshPrimitive implements MeshDrawSource {
   /// Pairs [geometry] with the [material] used to shade it.
-  MeshPrimitive(this.geometry, this.material);
+  MeshPrimitive(Geometry geometry, Material material)
+    : _geometry = geometry,
+      _material = material;
 
   /// The vertex/index data drawn by this primitive.
   ///
   /// Assigning a new geometry while the owning node is in a scene takes effect
   /// on the next frame.
-  Geometry geometry;
+  Geometry get geometry => _geometry;
+  set geometry(Geometry value) {
+    if (identical(_geometry, value)) return;
+    _geometry = value;
+    PrePassEpoch.bump();
+  }
+
+  Geometry _geometry;
 
   /// The shader and per-material parameters used to render [geometry].
   ///
   /// Assigning a new material while the owning node is in a scene takes effect
   /// on the next frame.
-  Material material;
+  Material get material => _material;
+  set material(Material value) {
+    if (identical(_material, value)) return;
+    _material = value;
+    PrePassEpoch.bump();
+  }
+
+  Material _material;
 
   /// Whether this primitive draws in the opaque/translucent color passes.
   /// Defaults to `true`.
@@ -39,7 +58,51 @@ base class MeshPrimitive implements MeshDrawSource {
   /// node or the primitive hides it. Independent of [castsShadow]; a
   /// primitive can stay invisible while still casting a shadow.
   /// {@category Geometry}
-  bool visible = true;
+  bool get visible => _visible;
+  set visible(bool value) {
+    if (_visible == value) return;
+    _visible = value;
+    // A flag only one node reads marks that node; a shared or unread
+    // primitive reaches every settled subtree through the epoch.
+    final reader = _prePassShared ? null : _prePassReader?.target;
+    if (reader != null) {
+      reader.markPrePassDirty();
+    } else {
+      PrePassEpoch.bump();
+    }
+  }
+
+  bool _visible = true;
+
+  // The one node whose render items read this primitive, once a settled node
+  // has said so; weak, so a primitive outliving its node holds nothing.
+  WeakReference<Node>? _prePassReader;
+
+  // A second node read this primitive: a change of its flags must reach every
+  // settled subtree. Never cleared, the conservative direction.
+  bool _prePassShared = false;
+
+  /// Records that [node], settled or hidden, reads this primitive's flags
+  /// through its render items, so a change of [visible] may mark just that
+  /// node. A second node reading the same primitive makes it shared for good.
+  @internal
+  void notePrePassReader(Node node) {
+    if (_prePassShared) return;
+    final reader = _prePassReader?.target;
+    if (reader == null) {
+      _prePassReader = WeakReference(node);
+    } else if (!identical(reader, node)) {
+      _prePassShared = true;
+      _prePassReader = null;
+    }
+  }
+
+  /// Forgets [node] as this primitive's reader once its render items are gone.
+  @internal
+  void dropPrePassReader(Node node) {
+    if (_prePassShared) return;
+    if (identical(_prePassReader?.target, node)) _prePassReader = null;
+  }
 
   /// Whether this primitive casts shadows. Defaults to `true`.
   ///
@@ -47,7 +110,14 @@ base class MeshPrimitive implements MeshDrawSource {
   /// [visible], so a primitive can render while opting out of
   /// self-shadowing, or stay invisible while still casting a shadow.
   /// {@category Geometry}
-  bool castsShadow = true;
+  bool get castsShadow => _castsShadow;
+  set castsShadow(bool value) {
+    if (_castsShadow == value) return;
+    _castsShadow = value;
+    PrePassEpoch.bump();
+  }
+
+  bool _castsShadow = true;
 
   /// Picks the instances and index range each draw uses, or null to draw
   /// everything. See [MeshDrawSelector].
@@ -65,13 +135,17 @@ base class MeshPrimitive implements MeshDrawSource {
 base class Mesh {
   /// Creates a `Mesh` consisting of a single [MeshPrimitive] with the given [Geometry] and [Material].
   Mesh(Geometry geometry, Material material)
-    : primitives = [MeshPrimitive(geometry, material)];
+    : this.primitives(primitives: [MeshPrimitive(geometry, material)]);
 
   /// Creates a `Mesh` composed of the supplied [MeshPrimitive] list.
   ///
   /// Use this constructor for multi-material models, where each
   /// [MeshPrimitive] pairs a separate [Geometry] with its own [Material].
-  Mesh.primitives({required this.primitives});
+  ///
+  /// The mesh keeps its own copy of the list: edit [primitives] afterwards,
+  /// not the list passed in.
+  Mesh.primitives({required List<MeshPrimitive> primitives})
+    : _primitives = _PrimitiveList(List.of(primitives));
 
   /// Returns a shallow copy: a new [Mesh] with new [MeshPrimitive]s that
   /// reuse this mesh's [Geometry] and [Material] instances.
@@ -88,7 +162,17 @@ base class Mesh {
   );
 
   /// The list of [MeshPrimitive] objects that make up the [Geometry] and [Material] of the 3D model.
-  final List<MeshPrimitive> primitives;
+  ///
+  /// Editable in place; an edit while the mesh is drawn takes effect on the
+  /// next frame.
+  List<MeshPrimitive> get primitives => _primitives;
+  final _PrimitiveList _primitives;
+
+  /// Marks this mesh as read by a render item of a settled node, so an edit
+  /// of [primitives] must reach the scene pre-pass through [PrePassEpoch].
+  /// Set by the pre-pass; a mesh no settled node draws edits for free.
+  @internal
+  void markPrePassWatched() => _primitives.watched = true;
 
   /// The morph target data of this mesh's first morphed primitive, or null
   /// when no primitive carries targets. Every primitive of an imported mesh
@@ -168,5 +252,19 @@ base class Mesh {
     _localBoundsCached = false;
     _cachedBoundsVersions = null;
     _cachedGeometries = null;
+  }
+}
+
+// A mesh can be shared between nodes, so an edit of its primitive list
+// cannot mark one node: it turns the next pre-pass walk into a full one,
+// once a settled node may be skipping the mesh.
+final class _PrimitiveList extends PrePassList<MeshPrimitive> {
+  _PrimitiveList(super.items);
+
+  bool watched = false;
+
+  @override
+  void changed() {
+    if (watched) PrePassEpoch.bump();
   }
 }
