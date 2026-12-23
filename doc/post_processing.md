@@ -61,6 +61,32 @@ scene geometry, live directly on `Scene` instead of `Scene.postProcess`:
 `Scene.autoExposure`, and `Scene.screenDistortion`. Each still follows the
 settings-object-with-`enabled` shape; see their dartdoc for parameters.
 
+### Grading a SceneView
+
+An ancestor `ColorFiltered` has been reported to make a `SceneView` appear
+black on [Windows 11 with Flutter 3.50.2 and Impeller OpenGLES](https://github.com/bdero/flutter_scene/issues/745).
+If you see this, remove the wrapper and grade the scene through
+`Scene.postProcess`. For display-referred contrast and saturation, set the
+working space to `ColorGradingSpace.srgb`.
+
+```dart
+scene.postProcess.colorGrading
+  ..enabled = true
+  ..workingSpace = ColorGradingSpace.srgb
+  ..contrast = 1.06
+  ..saturation = 0.9;
+```
+
+For a `.cube` look, assign a `ColorLut` to `scene.postProcess.colorGrading.lut`.
+To implement a custom matrix in display space, use a
+[`PostEffect`](#custom-effects-posteffect) with `PostInsertion.afterTonemap`.
+These effects grade only the scene image. Flutter widgets above or behind
+the view are composited separately.
+
+On Flutter Web, the opt-in `ScenePresentation.domCanvas` presents the scene
+in a platform view, so ancestor `ColorFiltered` widgets cannot sample its
+pixels. Scene post-processing still applies in this mode.
+
 ### Radial screen distortion
 
 `Scene.screenDistortion` drives a ring distortion (plus an optional
@@ -128,8 +154,9 @@ them, you do not reorder them. From `Scene.render` for one view, in order:
 11. Bloom runs in HDR and is composited back in by the resolve.
 12. User `CustomRenderPass`es at `RenderStage.beforeToneMapping` run.
 13. The resolve pass produces the first display-referred image: chromatic
-    aberration (sample-time UV split), exposure, color grading, the tone
-    mapping operator, display encoding, then vignette and film grain.
+    aberration (sample-time UV split), exposure, linear or log color grading,
+    tone mapping, split toning, vignette, film grain, display encoding, then
+    sRGB color grading and the grading LUT.
 14. Screen distortion warps the display image, when a pulse is live
     (`Scene.screenDistortion`).
 15. User `CustomRenderPass`es at `RenderStage.afterToneMapping` run.
