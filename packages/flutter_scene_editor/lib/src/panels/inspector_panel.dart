@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:forui/forui.dart';
 import 'package:vector_math/vector_math.dart' show Matrix4, Quaternion, Vector3;
 
+import '../controller/collider_fit_command.dart';
 import '../controller/editor_controller.dart';
 import '../inspector/euler.dart';
 import '../inspector/live_fields.dart';
@@ -768,6 +769,41 @@ class _ComponentEditor extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (single &&
+            type == 'collider' &&
+            controller.document
+                    .node(node.id)
+                    ?.components
+                    .any((component) => component.type == 'collider') ==
+                true)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PopupMenuButton<ColliderFitShape>(
+              tooltip: 'Fit the collider to this node and its descendants',
+              onSelected: (shape) async {
+                try {
+                  await controller.run(fitColliderToMeshCommand, {
+                    'nodeId': node.id.toToken(),
+                    'shape': shape.name,
+                  });
+                } catch (_) {
+                  // EditorController reports the failure through lastError.
+                }
+              },
+              itemBuilder: (_) => [
+                for (final shape in ColliderFitShape.values)
+                  PopupMenuItem(
+                    value: shape,
+                    height: editorMenuItemHeight,
+                    child: Text(shape.label),
+                  ),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Text('Fit to Mesh'),
+              ),
+            ),
+          ),
         for (final def in ungrouped) row(def),
         if (groups.isNotEmpty)
           InspectorAccordion(
