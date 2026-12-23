@@ -154,6 +154,8 @@ fragment {
     }
     final lighting = _shader('material_lighting.glsl');
     for (final decl in [
+      // Past the froxel table's 2304 entries, where fp16 skips odd integers.
+      'highp vec2 punctual_slice = PunctualLightSlice();',
       'highp vec3 direct = vec3(0.0);',
       'highp vec3 ambient =',
       'highp vec3 out_color = ambient',
