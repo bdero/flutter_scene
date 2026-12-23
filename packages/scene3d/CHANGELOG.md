@@ -1,5 +1,6 @@
 ## Unreleased
 
+* Fix point, spot, and area lights drawing as blocks of wrong lighting on mobile GPUs. The clustered light list's offset was held in half precision, which skips odd integers past 2048, so some screen tiles read another tile's lights.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
