@@ -27,7 +27,7 @@ uniform SsrInfo {
   // xy: the projection scale (see view_projection.glsl). z: near plane. w: far
   // plane.
   vec4 proj;
-  // x: max march distance (world units). y: thickness for hit acceptance
+  // x: max march distance (world units). y: maximum hit thickness
   // (world units). z: starting bias off the surface (world units). w: max
   // step count (a cost ceiling).
   vec4 march;
@@ -44,6 +44,7 @@ uniform SsrInfo {
   vec4 proj_offset;
   // x: 1 when replaceEnvironmentSpecular is active (output Fresnel-weighted
   // radiance premultiplied by hit coverage in rgb, raw hit coverage in a).
+  // y: hit thickness as a fraction of view depth.
   vec4 extra;
   // Maps trace-depth texture UV to full-res screen UV (xy scale, zw offset);
   // identity unless linear_depth is an exact 2x subsample.
@@ -176,17 +177,17 @@ float SmithG1(float n_dot_x, float alpha) {
   return (2.0 * n_dot_x) / max(n_dot_x + sqrt(a2 + (1.0 - a2) * nd2), 1e-4);
 }
 
-// Perpendicular distance from point [p] to the ray starting at [o] along unit
-// direction [dir].
-float PointToRayDistance(vec3 p, vec3 o, vec3 dir) {
-  return length(cross(p - o, dir));
+// The depth buffer holds the front face only. Give each sample a slab
+// behind it, thinner near the camera and capped in view-space units.
+bool StepOverlapsSurface(float z0, float z1, float surface_z) {
+  float thickness = min(ssr.march.y, ssr.extra.y * surface_z);
+  return max(z0, z1) >= surface_z && min(z0, z1) <= surface_z + thickness;
 }
 
 void main() {
   float near = ssr.proj.z;
   float far = ssr.proj.w;
   float max_distance = ssr.march.x;
-  float thickness = ssr.march.y;
   float start_bias = ssr.march.z;
   int max_steps = int(ssr.march.w);
   float intensity = ssr.params.x;
@@ -282,9 +283,7 @@ void main() {
 
           // March the reflected ray in screen space. Stochastic/replacement mode
           // extends grazing ray reach by 1/(N.V), clips the screen segment to the
-          // viewport before marching, and uses exponential step spacing with
-          // step-length-adaptive thickness so near contacts stay sharp while longer
-          // grazing rays reach across the room without tunneling or cutting off.
+          // viewport before marching, and uses exponential step spacing.
           float ndotv_clamped = clamp(dot(normal, view_dir), 0.0, 1.0);
           float ray_reach = (stochastic || replace_env)
                                 ? max_distance / max(ndotv_clamped, 0.15)
@@ -331,8 +330,7 @@ void main() {
             float hit_t = 0.0;
             // Parameter of the previous sample, the near end of the refine bracket.
             float prev_t = 0.0;
-            vec3 prev_ray_pos = ray_start;
-            bool prev_in_front = true;
+            float prev_ray_z = ray_start.z;
 
             for (int i = 1; i <= MAX_SSR_STEPS; i++) {
               if (i > max_steps) {
@@ -359,87 +357,41 @@ void main() {
               }
               // Perspective-correct view-space depth of the ray at this screen point.
               float ray_z = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, t));
-              vec3 ray_pos = ViewPositionFromUv(uv, ray_z, ssr.proj.xy, ssr.proj_offset.xyz);
-              vec4 scene_sample = texture(linear_depth, DepthTextureUv(uv));
-              float scene_z = scene_sample.r;
-              float step_len = length(ray_pos - prev_ray_pos);
               float last_t = prev_t;
-              bool last_in_front = prev_in_front;
+              float last_z = prev_ray_z;
               prev_t = t;
-              prev_ray_pos = ray_pos;
+              prev_ray_z = ray_z;
 
-              // Skip background (sky) texels: no geometry to reflect there.
-              if (scene_z >= far) {
-                prev_in_front = true;
-                continue;
-              }
-              float delta = ray_z - scene_z;
-              bool hit_candidate = false;
-              float coarse_tk = thickness;
-              if (delta >= 0.0) {
-                vec3 scene_pos =
-                    ViewPositionFromUv(uv, scene_z, ssr.proj.xy, ssr.proj_offset.xyz);
-                float away = PointToRayDistance(scene_pos, ray_start, reflection);
-                if (use_clipped_exp) {
-                  float px_world =
-                      (2.0 * ssr.proj.x * ViewProjectionDepthFactor(scene_z, ssr.proj_offset.xyz)) *
-                      ssr.viewport.z;
-                  coarse_tk = max(max(thickness, px_world * 3.0), step_len * 1.1);
-                  hit_candidate = away <= coarse_tk;
-                } else {
-                  hit_candidate =
-                      delta > 0.0 && delta < thickness && away <= thickness;
-                }
-                // A ray passing far behind a foreground occluder (away > coarse_tk) is
-                // still in front of the background surface behind it, so keep
-                // prev_in_front true for binary refinement once the ray reaches the
-                // background.
-                prev_in_front = !hit_candidate;
-              } else {
-                prev_in_front = true;
-              }
-
-              if (hit_candidate) {
-                // Backface check on the coarse hit so rays grazing the back of thin
-                // foreground geometry continue marching toward the real surface behind it.
-                // The default march refines first instead, since its coarse sample can land
-                // on a thin object's back face while the crossing is on its front face.
-                if (use_clipped_exp && -dot(reflection, OctDecode(scene_sample.gb)) <= 0.0) {
-                  prev_in_front = true;
-                  continue;
-                }
-
-                // Binary-search the exact crossing between the last sample and this
-                // one, so the hit is pinned far more precisely than the coarse step.
+              vec4 scene_sample = texture(linear_depth, DepthTextureUv(uv));
+              if (scene_sample.r < far &&
+                  StepOverlapsSurface(last_z, ray_z, scene_sample.r)) {
+                // Refine the first overlapping part of this step against the
+                // depth it actually crosses, including depth discontinuities.
                 float lo = last_t;
                 float hi = t;
-                if (last_in_front) {
-                  for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
-                    float mid = 0.5 * (lo + hi);
-                    vec2 muv = mix(uv_start, uv_end, mid);
-                    float mz = DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
-                    vec4 ms = texture(linear_depth, DepthTextureUv(muv));
-                    float mdelta = mz - ms.r;
-                    bool mhit = ms.r < far && mdelta >= 0.0 &&
-                                (use_clipped_exp || mdelta < thickness);
-                    if (mhit) {
-                      bool mfront = -dot(reflection, OctDecode(ms.gb)) > 0.0;
-                      vec3 mpos = ViewPositionFromUv(
-                          muv, ms.r, ssr.proj.xy, ssr.proj_offset.xyz);
-                      mhit = mfront &&
-                             PointToRayDistance(mpos, ray_start, reflection) <= coarse_tk;
-                    }
-                    if (mhit) {
-                      hi = mid;
-                    } else {
-                      lo = mid;
-                    }
+                float lo_z = last_z;
+                float hi_z = ray_z;
+                for (int j = 0; j < MAX_SSR_REFINE_STEPS; j++) {
+                  float mid = 0.5 * (lo + hi);
+                  vec2 mid_uv = mix(uv_start, uv_end, mid);
+                  float mid_z =
+                      DepthFromScreenLinear(mix(inv_z_start, inv_z_end, mid));
+                  vec4 mid_sample = texture(linear_depth, DepthTextureUv(mid_uv));
+                  if (mid_sample.r < far &&
+                      StepOverlapsSurface(lo_z, mid_z, mid_sample.r) &&
+                      -dot(reflection, OctDecode(mid_sample.gb)) > 0.0) {
+                    hi = mid;
+                    hi_z = mid_z;
+                  } else {
+                    lo = mid;
+                    lo_z = mid_z;
                   }
                 }
                 vec2 candidate_uv = mix(uv_start, uv_end, hi);
                 vec4 cand_sample =
                     texture(linear_depth, DepthTextureUv(candidate_uv));
-                if (cand_sample.r >= far) {
+                if (cand_sample.r >= far ||
+                    !StepOverlapsSurface(lo_z, hi_z, cand_sample.r)) {
                   continue;
                 }
 

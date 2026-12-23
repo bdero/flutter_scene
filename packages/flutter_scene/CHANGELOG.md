@@ -5,6 +5,7 @@
 * `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
 * `Scene.preload(terrain: true)` loads the terrain shaders up front, and `material_features: {terrain: false}` under the hook user-defines leaves them out of the build.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
+* Screen-space reflections match each ray step against a depth-scaled surface thickness, reducing false hits behind thin objects and stripes on grazing surfaces. Set `relativeThickness` to tune the depth scaling and `thickness` to cap it.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
