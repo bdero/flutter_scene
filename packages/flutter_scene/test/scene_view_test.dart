@@ -7,6 +7,8 @@
 // available under `flutter test`. These tests skip cleanly when it is absent
 // (matching the rest of the suite) and run on a GPU-enabled harness.
 
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
@@ -837,7 +839,11 @@ void main() {
       );
       await pumpUntilSleeping();
       expect(tester.binding.hasScheduledFrame, isFalse);
-      final group = ResourceGroup();
+      // The empty group would reveal as soon as engine resources are ready.
+      final load = Completer<void>();
+      final group = ResourceGroup()..add(load.future);
+      addTearDown(group.dispose);
+      final ticksBeforeRegate = ticks;
       await tester.pumpWidget(
         _sized(
           SceneView(
@@ -845,12 +851,15 @@ void main() {
             camera: PerspectiveCamera(),
             maxFrameRate: 20,
             loading: group,
+            loadingBuilder: (_, _) => const Text('loading'),
             onTick: (_, _) => ticks++,
           ),
         ),
       );
       expect(tester.binding.hasScheduledFrame, isTrue);
       await tester.pump(const Duration(microseconds: 4167));
+      expect(find.text('loading'), findsOneWidget);
+      expect(ticks, ticksBeforeRegate);
       // Returning to ungated resumes ticking cleanly and lets sleep re-engage.
       await tester.pumpWidget(
         _sized(
@@ -862,12 +871,13 @@ void main() {
           ),
         ),
       );
-      final ticksAfterUngate = ticks;
       await pumpUntilSleeping();
-      expect(ticks, greaterThan(ticksAfterUngate));
+      expect(ticks, greaterThan(ticksBeforeRegate));
+      expect(tester.binding.hasScheduledFrame, isFalse);
 
       // Disposing while sleeping cancels any pending wakeup timer.
       await tester.pumpWidget(const SizedBox.shrink());
+      load.complete();
     },
   );
 
