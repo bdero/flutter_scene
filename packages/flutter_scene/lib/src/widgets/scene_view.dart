@@ -400,7 +400,9 @@ class SceneView extends StatefulWidget {
   /// Each frame renders on the display refresh nearest its deadline, so a
   /// cap that divides the refresh rate gives an even cadence (60 on a 120 Hz
   /// display renders every other refresh), which suits screen recording and
-  /// saves power. Skipped refreshes neither call [onTick] nor repaint.
+  /// saves power. Skipped refreshes neither call [onTick] nor repaint. When
+  /// the measured display cadence allows it, the ticker sleeps through
+  /// skipped refreshes without requesting a Flutter frame.
   final double? maxFrameRate;
 
   /// Resources this view waits for before it reveals the scene.
@@ -655,8 +657,7 @@ class _SceneViewState extends State<SceneView>
     DateTime frameStartNow,
     Duration frameTimeStamp,
   ) {
-    if (!kIsWeb ||
-        widget.clock != null ||
+    if (widget.clock != null ||
         rate == null ||
         rate <= 0 ||
         !widget.autoTick ||
@@ -675,7 +676,8 @@ class _SceneViewState extends State<SceneView>
       targetPeriod: period,
       measuredVsyncInterval: _pace.vsyncInterval,
       sawSkippedVsync: _pace.sawSkippedVsync,
-      remaining: (due - frameTimeStamp) - tickElapsed,
+      remaining: due - frameTimeStamp,
+      frameWork: tickElapsed,
     );
     if (sleep == null) return;
     assert(!_pace.isSleeping);
@@ -952,17 +954,18 @@ class _SceneViewState extends State<SceneView>
       _pace.recordVsync(elapsed);
     }
     final rate = widget.maxFrameRate;
+    Duration? nextFrameDue;
     if (rate != null && rate > 0) {
       final period = Duration(microseconds: (1e6 / rate).round());
       final due = _frameDue;
       // A quarter period of slack picks the refresh nearest the deadline.
-      if (due != null && frameTimeStamp < due - period ~/ 4) {
+      if (due != null && frameTimeStamp < due - pacedFrameSlack(period)) {
         _pace.noteSkip();
         return;
       }
       // Deadlines advance by whole periods to hold the average rate; one
       // missed by more than a period restarts from this frame.
-      _frameDue = due == null || frameTimeStamp - due > period
+      nextFrameDue = due == null || frameTimeStamp - due > period
           ? frameTimeStamp + period
           : due + period;
       _pace.noteFrameStarted();
@@ -974,6 +977,9 @@ class _SceneViewState extends State<SceneView>
     _lastTickTime = now;
     _elapsed.value = revealElapsed;
     widget.onTick?.call(revealElapsed, deltaSeconds);
+    // A scene mutation in onTick can request a repaint. This frame already
+    // paints that mutation, so keep the next deadline it just computed.
+    _frameDue = nextFrameDue;
     _repaint.notify();
     if (_isOnDemand) {
       if (_scene.needsContinuousTick) {

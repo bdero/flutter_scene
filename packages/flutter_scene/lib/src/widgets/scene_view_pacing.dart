@@ -1,36 +1,51 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-/// How long a rate-limited web `SceneView` stops its ticker after a frame,
-/// waking a margin of `1.25 * vsync` (at least 6 ms, so a late timer still
-/// lands before the target vsync) ahead of the next deadline ([remaining],
-/// defaulting to [targetPeriod]). Null when waking that early would not skip
-/// a vsync, no skipped vsync has confirmed a mismatch yet, or too little time
-/// remains to sleep.
+/// How early a paced frame can render relative to its target deadline.
+Duration pacedFrameSlack(Duration targetPeriod) => targetPeriod ~/ 4;
+
+/// How long a rate-limited `SceneView` stops its ticker after a frame.
+///
+/// [remaining] is the time from this frame's vsync to the next deadline
+/// (defaulting to [targetPeriod]). [frameWork] is the time already spent
+/// processing this tick. Wake after a skipped refresh, with time for a late
+/// timer to still catch a refresh that can render.
 Duration? computePacedTickerSleep({
   required Duration targetPeriod,
   required Duration? measuredVsyncInterval,
   required bool sawSkippedVsync,
   Duration? remaining,
+  Duration frameWork = Duration.zero,
 }) {
   if (measuredVsyncInterval == null) return null;
   final vsyncUs = measuredVsyncInterval.inMicroseconds;
   final periodUs = targetPeriod.inMicroseconds;
   if (vsyncUs < 1000 || vsyncUs > 25000) return null;
-  final marginUs = math.max((vsyncUs * 1.25).round(), _kMinWakeMarginUs);
-  // Sleeping only skips a vsync when the wakeup lands past the next edge.
-  if (periodUs <= vsyncUs + marginUs) return null;
   // Low-rate pacing (25 fps or less) sleeps once vsync is measured; higher
   // rates wait for a skipped vsync to confirm the mismatch.
   if (!sawSkippedVsync && periodUs < 40000) return null;
-  final sleepUs = (remaining ?? targetPeriod).inMicroseconds - marginUs;
+  final eligibleUs =
+      ((remaining ?? targetPeriod) - pacedFrameSlack(targetPeriod))
+          .inMicroseconds;
+  if (eligibleUs <= vsyncUs) return null;
+  // Round up to the first estimated refresh that passes the same threshold
+  // as the ticker. Leave the usual late-timer margin when there is room.
+  final nextVsync = (eligibleUs + vsyncUs - 1) ~/ vsyncUs;
+  final marginUs = math.max((vsyncUs * 1.25).round(), _kMinWakeMarginUs);
+  // If only one refresh is skipped, use the midpoint between it and the
+  // refresh that renders. This is the common 30 fps on 60 Hz case.
+  final wakeUs = math.max(
+    vsyncUs + vsyncUs ~/ 2,
+    nextVsync * vsyncUs - marginUs,
+  );
+  final sleepUs = wakeUs - frameWork.inMicroseconds;
   return sleepUs < 2000 ? null : Duration(microseconds: sleepUs);
 }
 
 const int _kMinWakeMarginUs = 6000;
 
-/// Vsync cadence and timer sleep state for a rate-limited web `SceneView`.
-// TODO(web-paced-sleep): track the vsync interval as a recent minimum rather
+/// Vsync cadence and timer sleep state for a rate-limited `SceneView`.
+// TODO(paced-sleep): track the vsync interval as a recent minimum rather
 // than an average, so a dropped frame cannot inflate it, and re-probe on
 // visibility and device pixel ratio changes.
 final class PacedTickerSleep {
