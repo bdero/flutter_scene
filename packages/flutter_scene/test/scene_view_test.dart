@@ -8,7 +8,6 @@
 // (matching the rest of the suite) and run on a GPU-enabled harness.
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
@@ -598,30 +597,24 @@ void main() {
       );
     });
 
-    test(
-      'returns null on 2:1 ratios where 1.25x wakeup margin cannot skip a VSync',
-      () {
-        // 120 Hz @ 60 fps: 16.67 - 1.25 * 8.33 = 6.25 ms < 8.33 ms (wakes
-        // before the very next VSync, so sleeping would save zero frames).
-        expect(
-          computePacedTickerSleep(
-            targetPeriod: const Duration(microseconds: 16667),
-            measuredVsyncInterval: const Duration(microseconds: 8333),
-            sawSkippedVsync: true,
-          ),
-          isNull,
-        );
-        // 60 Hz @ 30 fps: 33.33 - 1.25 * 16.67 = 12.50 ms < 16.67 ms.
-        expect(
-          computePacedTickerSleep(
-            targetPeriod: const Duration(microseconds: 33333),
-            measuredVsyncInterval: const Duration(microseconds: 16667),
-            sawSkippedVsync: true,
-          ),
-          isNull,
-        );
-      },
-    );
+    test('wakes between the skipped and rendered refresh at half rate', () {
+      expect(
+        computePacedTickerSleep(
+          targetPeriod: const Duration(microseconds: 16667),
+          measuredVsyncInterval: const Duration(microseconds: 8333),
+          sawSkippedVsync: true,
+        ),
+        const Duration(microseconds: 12499),
+      );
+      expect(
+        computePacedTickerSleep(
+          targetPeriod: const Duration(microseconds: 33333),
+          measuredVsyncInterval: const Duration(microseconds: 16667),
+          sawSkippedVsync: true,
+        ),
+        const Duration(milliseconds: 25),
+      );
+    });
 
     test('computes bounded sleep for 60 fps on 144 and 240 Hz displays', () {
       final sleep144 = computePacedTickerSleep(
@@ -629,14 +622,14 @@ void main() {
         measuredVsyncInterval: const Duration(microseconds: 6944),
         sawSkippedVsync: true,
       );
-      expect(sleep144!.inMicroseconds, inInclusiveRange(7000, 10000));
+      expect(sleep144!.inMicroseconds, inInclusiveRange(6945, 13887));
 
       final sleep240 = computePacedTickerSleep(
         targetPeriod: const Duration(microseconds: 16667),
         measuredVsyncInterval: const Duration(microseconds: 4167),
         sawSkippedVsync: true,
       );
-      expect(sleep240!.inMicroseconds, inInclusiveRange(10000, 13000));
+      expect(sleep240!.inMicroseconds, inInclusiveRange(4168, 6501));
     });
 
     test('computes long sleep for low-rate pacing on 60, 120, and 240 Hz', () {
@@ -645,7 +638,7 @@ void main() {
         measuredVsyncInterval: const Duration(microseconds: 4167),
         sawSkippedVsync: false,
       );
-      expect(sleep240!.inMilliseconds, inInclusiveRange(42, 46));
+      expect(sleep240!.inMilliseconds, inInclusiveRange(30, 32));
 
       final sleep120 = computePacedTickerSleep(
         targetPeriod: const Duration(microseconds: 33333),
@@ -662,15 +655,26 @@ void main() {
       expect(sleep60!.inMilliseconds, inInclusiveRange(26, 32));
     });
 
-    test('respects remaining deadline budget and skips sleep when tight', () {
+    test('respects remaining deadline budget and time spent in the tick', () {
       final sleep = computePacedTickerSleep(
         targetPeriod: const Duration(microseconds: 16667),
         measuredVsyncInterval: const Duration(microseconds: 4167),
         sawSkippedVsync: true,
         remaining: const Duration(microseconds: 11067),
+        frameWork: const Duration(microseconds: 1200),
       );
-      // The 6 ms wake margin floor applies at 240 Hz (1.25 * 4.17 ms is less).
-      expect(sleep!.inMicroseconds, inInclusiveRange(5000, 5100));
+      expect(sleep, const Duration(microseconds: 5050));
+
+      expect(
+        computePacedTickerSleep(
+          targetPeriod: const Duration(microseconds: 16667),
+          measuredVsyncInterval: const Duration(microseconds: 4167),
+          sawSkippedVsync: true,
+          remaining: const Duration(microseconds: 11067),
+          frameWork: const Duration(milliseconds: 5),
+        ),
+        isNull,
+      );
 
       expect(
         computePacedTickerSleep(
@@ -732,9 +736,7 @@ void main() {
         await tester.pump(const Duration(microseconds: 4167));
         if (!tester.binding.hasScheduledFrame) sleepingPumps++;
       }
-      if (kIsWeb) {
-        expect(sleepingPumps, greaterThan(50));
-      }
+      expect(sleepingPumps, greaterThan(50));
       expect(deltas.length, inInclusiveRange(9, 12));
       for (var i = 1; i < elapsedSamples.length; i++) {
         expect(elapsedSamples[i], greaterThanOrEqualTo(elapsedSamples[i - 1]));
@@ -758,7 +760,7 @@ void main() {
       Future<void> pumpUntilSleeping() async {
         for (var i = 0; i < 20; i++) {
           await tester.pump(const Duration(microseconds: 4167));
-          if (kIsWeb && !tester.binding.hasScheduledFrame) return;
+          if (!tester.binding.hasScheduledFrame) return;
         }
       }
 
@@ -774,24 +776,18 @@ void main() {
       );
       // Measure 240 Hz VSync and let paced sleep engage.
       await pumpUntilSleeping();
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isFalse);
-      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
       final ticksBeforeRepaint = ticks;
 
       // repaintRequested wakes a sleeping ticker for the next VSync.
       notifySceneRepaintForTesting(scene);
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isTrue);
-      }
+      expect(tester.binding.hasScheduledFrame, isTrue);
       await tester.pump(const Duration(microseconds: 4167));
       expect(ticks, greaterThan(ticksBeforeRepaint));
 
       // Switching to a new scene while sleeping (with maxFrameRate unchanged)
       // wakes the ticker promptly.
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isFalse);
-      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
       final scene2 = _tryScene()!;
       addTearDown(scene2.dispose);
       await tester.pumpWidget(
@@ -804,17 +800,13 @@ void main() {
           ),
         ),
       );
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isTrue);
-      }
+      expect(tester.binding.hasScheduledFrame, isTrue);
       final ticksBeforeSwitch = ticks;
       await tester.pump(const Duration(microseconds: 4167));
       expect(ticks, greaterThan(ticksBeforeSwitch));
 
       // Raising maxFrameRate while sleeping resumes ticking promptly.
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isFalse);
-      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
       await tester.pumpWidget(
         _sized(
           SceneView(
@@ -844,9 +836,7 @@ void main() {
         ),
       );
       await pumpUntilSleeping();
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isFalse);
-      }
+      expect(tester.binding.hasScheduledFrame, isFalse);
       final group = ResourceGroup();
       await tester.pumpWidget(
         _sized(
@@ -859,9 +849,7 @@ void main() {
           ),
         ),
       );
-      if (kIsWeb) {
-        expect(tester.binding.hasScheduledFrame, isTrue);
-      }
+      expect(tester.binding.hasScheduledFrame, isTrue);
       await tester.pump(const Duration(microseconds: 4167));
       // Returning to ungated resumes ticking cleanly and lets sleep re-engage.
       await tester.pumpWidget(
@@ -926,11 +914,9 @@ void main() {
         for (var i = 0; i < 20; i++) {
           wallNow = wallNow.add(const Duration(microseconds: 4167));
           await tester.pump(const Duration(microseconds: 4167));
-          if (kIsWeb && !tester.binding.hasScheduledFrame) break;
+          if (!tester.binding.hasScheduledFrame) break;
         }
-        if (kIsWeb) {
-          expect(tester.binding.hasScheduledFrame, isFalse);
-        }
+        expect(tester.binding.hasScheduledFrame, isFalse);
       }
 
       await withClock(Clock(() => wallNow), () async {
@@ -1007,7 +993,7 @@ void main() {
       await tester.pumpWidget(buildView(tickerEnabled: true));
       for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(microseconds: 4167));
-        if (kIsWeb && !tester.binding.hasScheduledFrame) break;
+        if (!tester.binding.hasScheduledFrame) break;
       }
       // Mute the ticker while paced sleep is active.
       await tester.pumpWidget(buildView(tickerEnabled: false));
