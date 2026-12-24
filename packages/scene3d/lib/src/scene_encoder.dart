@@ -33,6 +33,7 @@ import 'package:scene3d/src/render/render_profile.dart';
 import 'package:scene3d/src/render/render_stats.dart';
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/draw_sorter.dart';
 import 'package:scene3d/src/render/instance_batching.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
@@ -82,10 +83,6 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
   late int pipelineKey;
   late bool windingFlipped;
 
-  // View depth, NaN until the sort first needs it. Depth is the last
-  // tie-breaker, so most records never compute it.
-  double depth = double.nan;
-
   void reset(
     RenderItem item,
     Geometry geometry,
@@ -103,7 +100,6 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
     _pipeline = pipeline;
     this.coveragePipeline = coveragePipeline;
     this.pipelineKey = pipelineKey;
-    depth = double.nan;
     this.windingFlipped = windingFlipped;
     geometryKey = identityHashCode(geometry);
     materialKey = identityHashCode(material);
@@ -982,6 +978,8 @@ base class SceneEncoder {
   final List<_TranslucentRecord> _translucentRecords = [];
   final List<_TranslucentRecord> _displayReferredRecords = [];
   static final List<_OpaqueRecord> _opaqueRecordPool = [];
+  static final DrawSorter _drawSorter = DrawSorter();
+  static final List<_OpaqueRecord> _sortedOpaque = [];
   static final List<_TranslucentRecord> _translucentRecordPool = [];
   // Refilled per batch group and consumed synchronously by
   // packInstanceDataBatches, which only reads it. The pool reuses both the
@@ -1364,12 +1362,6 @@ base class SceneEncoder {
       _cameraPosition,
       _cameraForward,
     );
-  }
-
-  double _opaqueDepth(_OpaqueRecord record) {
-    final cached = record.depth;
-    if (!cached.isNaN) return cached;
-    return record.depth = _depthOf(record.item.worldTransform, record.geometry);
   }
 
   double _depthOfPoint(double x, double y, double z) {
@@ -2286,41 +2278,7 @@ base class SceneEncoder {
     // items' own light lists neither order nor split the opaque runs.
     final froxelLighting = _lighting.froxels != null;
     final sortWatch = profileRendering ? (Stopwatch()..start()) : null;
-    _opaqueRecords.sort((a, b) {
-      final byOrder = _compareRenderOrder(
-        a.material,
-        a.item,
-        b.material,
-        b.item,
-      );
-      if (byOrder != 0) return byOrder;
-      final byPipeline = a.pipelineKey.compareTo(b.pipelineKey);
-      if (byPipeline != 0) return byPipeline;
-      final byMaterial = a.materialKey.compareTo(b.materialKey);
-      if (byMaterial != 0) return byMaterial;
-      final byGeometry = a.geometryKey.compareTo(b.geometryKey);
-      if (byGeometry != 0) return byGeometry;
-      if (!froxelLighting) {
-        final byLightOffset = a.item.lightListOffset.compareTo(
-          b.item.lightListOffset,
-        );
-        if (byLightOffset != 0) return byLightOffset;
-        final byLightCount = a.item.lightListCount.compareTo(
-          b.item.lightListCount,
-        );
-        if (byLightCount != 0) return byLightCount;
-      }
-      final byChannels = a.item.lightChannelMask.compareTo(
-        b.item.lightChannelMask,
-      );
-      if (byChannels != 0) return byChannels;
-      if (a.item.receivesShadows != b.item.receivesShadows) {
-        return a.item.receivesShadows ? -1 : 1;
-      }
-      final byFade = a.fade.compareTo(b.fade);
-      if (byFade != 0) return byFade;
-      return _opaqueDepth(a).compareTo(_opaqueDepth(b));
-    });
+    _sortOpaque(froxelLighting);
     sortWatch?.stop();
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
     var index = 0;
@@ -2402,6 +2360,69 @@ base class SceneEncoder {
       _opaqueRecordPool.add(record);
     }
     _opaqueRecords.clear();
+  }
+
+  // Sorts the opaque records by render order, then by the state that splits
+  // batches, then near to far. Keys go least significant first.
+  void _sortOpaque(bool froxelLighting) {
+    final records = _opaqueRecords;
+    final count = records.length;
+    if (count < 2) return;
+    final sorter = _drawSorter..begin(count);
+    final floats = sorter.floats;
+    final ints = sorter.ints;
+    final doubles = sorter.doubles;
+    for (var i = 0; i < count; i++) {
+      final record = records[i];
+      floats[i] = _depthOf(record.item.worldTransform, record.geometry);
+    }
+    sorter.sortByFloats();
+    for (var i = 0; i < count; i++) {
+      doubles[i] = records[i].fade;
+    }
+    sorter.sortByDoubles();
+    for (var i = 0; i < count; i++) {
+      final item = records[i].item;
+      ints[i] = item.lightChannelMask << 1 | (item.receivesShadows ? 0 : 1);
+    }
+    sorter.sortByInts();
+    if (!froxelLighting) {
+      for (var i = 0; i < count; i++) {
+        ints[i] = records[i].item.lightListCount;
+      }
+      sorter.sortByInts();
+      for (var i = 0; i < count; i++) {
+        ints[i] = records[i].item.lightListOffset;
+      }
+      sorter.sortByInts();
+    }
+    for (var i = 0; i < count; i++) {
+      ints[i] = records[i].geometryKey;
+    }
+    sorter.sortByInts();
+    for (var i = 0; i < count; i++) {
+      ints[i] = records[i].materialKey;
+    }
+    sorter.sortByInts();
+    for (var i = 0; i < count; i++) {
+      ints[i] = records[i].pipelineKey;
+    }
+    sorter.sortByInts();
+    for (var i = 0; i < count; i++) {
+      doubles[i] = records[i].item.renderOrder;
+    }
+    sorter.sortByDoubles();
+    for (var i = 0; i < count; i++) {
+      doubles[i] = records[i].material.renderOrder;
+    }
+    sorter.sortByDoubles();
+
+    final order = sorter.order;
+    for (var i = 0; i < count; i++) {
+      _sortedOpaque.add(records[order[i]]);
+    }
+    records.setAll(0, _sortedOpaque);
+    _sortedOpaque.clear();
   }
 
   // Encodes the opaque records [index, end) (one batchable run) with
