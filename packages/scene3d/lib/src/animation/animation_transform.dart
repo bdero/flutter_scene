@@ -35,6 +35,13 @@ class DecomposedTransform {
     return Matrix4.compose(translation, rotation, scale);
   }
 
+  /// Copies [other]'s components into this transform's own.
+  void _setFrom(DecomposedTransform other) {
+    translation.setFrom(other.translation);
+    rotation.setFrom(other.rotation);
+    scale.setFrom(other.scale);
+  }
+
   /// Returns a deep copy of this transform.
   DecomposedTransform clone() {
     return DecomposedTransform(
