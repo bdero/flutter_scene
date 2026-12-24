@@ -103,6 +103,8 @@ gpu.Texture _target(int width, int height) => gpu.gpuContext.createTexture(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // The first frame is compared with later ones, so its lighting must be final.
+  EnvironmentMap.synchronousRadiancePrefilter = true;
   final noGpu = gpuAvailable()
       ? null
       : 'Requires a GPU device: --enable-impeller --enable-flutter-gpu.';

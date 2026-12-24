@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
@@ -12,24 +13,6 @@ import 'package:scene_core/src/gpu/shared/gpu_sample_types.dart';
 // ignore: implementation_imports
 import 'package:scene_core/src/gpu/shared/wgsl_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-String? _findImpellerc() {
-  final flutterWhich = Process.runSync('which', ['flutter']);
-  if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File(
-    (flutterWhich.stdout as String).trim(),
-  ).resolveSymbolicLinksSync();
-  final sdkRoot = File(flutterBin).parent.parent.path;
-  final candidates = [
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-arm64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/linux-x64/impellerc',
-  ];
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-  return null;
-}
 
 void main() {
   group('WGSL binding map for storage textures, atomics, and shared memory', () {
@@ -105,7 +88,7 @@ fn main() {}
   group('.fmat sampler3D and volume3d.glsl compilation', () {
     test(
       'sampler3D .fmat and volume3d.glsl compile across Metal, Vulkan, and GLES3',
-      () {
+      () async {
         const fmatSrc = '''
 material {
   name: "VolumeSamplerTest",
@@ -137,11 +120,7 @@ fragment {
           isTrue,
         );
 
-        final impellerc = _findImpellerc();
-        if (impellerc == null) {
-          markTestSkipped('impellerc binary not found in Flutter SDK');
-          return;
-        }
+        final impellerc = (await findImpellerC()).toFilePath();
         final tempDir = Directory.systemTemp.createTempSync('wave3_vol_test_');
         addTearDown(() => tempDir.deleteSync(recursive: true));
 

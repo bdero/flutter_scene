@@ -83,13 +83,19 @@ final class _Case {
 const _breakBoxes =
     r'^boxes \[\d+, \d+\) \n: flutter \[[\d.]+\.\.[\d.]+\], scene \[\]$';
 
+// Flutter 3.50 splits a ligature evenly, scene_text by its letters' own widths.
+const _finBoxes =
+    r'^boxes \[(7, 8\) f|8, 9\) i): flutter \[(34\.500\.\.37\.700|37\.700\.\.40\.900)\], ';
+const _lamAlefBoxes =
+    r'^boxes \[(1, 2\) \u0644|2, 3\) \u0627): flutter \[(192\.400\.\.196\.000|188\.800\.\.192\.400|17\.400\.\.21\.000|13\.800\.\.17\.400)\], ';
+
 const _cases = [
   // Inside a ligature Flutter answers a component's start wherever the
   // point falls; scene_text splits each component at its middle.
   _Case(
     'one line',
     'AVA To find',
-    known: [r'^hit \(3[7-9][\d.]*, 5\.0\): flutter 8, scene 9\^$'],
+    known: [_finBoxes, r'^hit \(3[7-9][\d.]*, 5\.0\): flutter 8, scene 9\^$'],
   ),
   _Case('wrapping', 'the quick brown fox jumps over the lazy dog', width: 60),
   _Case('long word', 'abcdefghijklmnopqrstuvwxyz', width: 37),
@@ -105,14 +111,20 @@ const _cases = [
     'بلا مهم بين',
     rtl: true,
     width: 200,
-    known: [r'^hit \(1(8[89]|9[01])[\d.]*, 5\.0\): flutter 2\^, scene 3\^$'],
+    known: [
+      _lamAlefBoxes,
+      r'^hit \(1(8[89]|9[01])[\d.]*, 5\.0\): flutter 2\^, scene 3\^$',
+    ],
   ),
   _Case(
     'arabic wrapped',
     'بلا مهم بين نمس',
     rtl: true,
     width: 25,
-    known: [r'^hit \(1[3-6][\d.]*, 5\.0\): flutter 2\^, scene 3\^$'],
+    known: [
+      _lamAlefBoxes,
+      r'^hit \(1[3-6][\d.]*, 5\.0\): flutter 2\^, scene 3\^$',
+    ],
   ),
   _Case('cjk', '一二三中文あい、一二三。', width: 45),
   _Case('marks', 'e\u0301te\u0301 cafe\u0301', width: 200),

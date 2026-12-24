@@ -4,30 +4,13 @@ library;
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
-
-String? _findImpellerc() {
-  final flutterWhich = Process.runSync('which', ['flutter']);
-  if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File(
-    (flutterWhich.stdout as String).trim(),
-  ).resolveSymbolicLinksSync();
-  final sdkRoot = File(flutterBin).parent.parent.path;
-  final candidates = [
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-arm64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/linux-x64/impellerc',
-  ];
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-  return null;
-}
 
 void main() {
   group('RenderTargetFormat and mipmapped descriptors', () {
@@ -183,17 +166,15 @@ void main() {
   });
 
   group('motion_vectors.glsl shader compilation', () {
-    test('compiles cleanly across Metal, Vulkan, and GLES3 via impellerc', () {
-      final impellerc = _findImpellerc();
-      if (impellerc == null) {
-        markTestSkipped('impellerc binary not found in Flutter SDK');
-        return;
-      }
-      final tempDir = Directory.systemTemp.createTempSync('motion_vec_test_');
-      addTearDown(() => tempDir.deleteSync(recursive: true));
+    test(
+      'compiles cleanly across Metal, Vulkan, and GLES3 via impellerc',
+      () async {
+        final impellerc = (await findImpellerC()).toFilePath();
+        final tempDir = Directory.systemTemp.createTempSync('motion_vec_test_');
+        addTearDown(() => tempDir.deleteSync(recursive: true));
 
-      final fragFile = File('${tempDir.path}/motion_test.frag');
-      fragFile.writeAsStringSync('''
+        final fragFile = File('${tempDir.path}/motion_test.frag');
+        fragFile.writeAsStringSync('''
 #version 460 core
 precision highp float;
 
@@ -230,28 +211,30 @@ void main() {
 }
 ''');
 
-      final shaderIncludeDir = Directory('shaders').absolute.path;
-      for (final target in [
-        ['--metal-desktop'],
-        ['--vulkan'],
-        ['--opengl-es', '--gles-language-version=300'],
-      ]) {
-        final outSl = '${tempDir.path}/out_${target.first}.sl';
-        final outSpirv = '${tempDir.path}/out_${target.first}.spv';
-        final result = Process.runSync(impellerc, [
-          ...target,
-          '--input=${fragFile.path}',
-          '--input-type=frag',
-          '--sl=$outSl',
-          '--spirv=$outSpirv',
-          '--include=$shaderIncludeDir',
-        ]);
-        expect(
-          result.exitCode,
-          0,
-          reason: 'impellerc failed for ${target.join(' ')}: ${result.stderr}',
-        );
-      }
-    });
+        final shaderIncludeDir = Directory('shaders').absolute.path;
+        for (final target in [
+          ['--metal-desktop'],
+          ['--vulkan'],
+          ['--opengl-es', '--gles-language-version=300'],
+        ]) {
+          final outSl = '${tempDir.path}/out_${target.first}.sl';
+          final outSpirv = '${tempDir.path}/out_${target.first}.spv';
+          final result = Process.runSync(impellerc, [
+            ...target,
+            '--input=${fragFile.path}',
+            '--input-type=frag',
+            '--sl=$outSl',
+            '--spirv=$outSpirv',
+            '--include=$shaderIncludeDir',
+          ]);
+          expect(
+            result.exitCode,
+            0,
+            reason:
+                'impellerc failed for ${target.join(' ')}: ${result.stderr}',
+          );
+        }
+      },
+    );
   });
 }
