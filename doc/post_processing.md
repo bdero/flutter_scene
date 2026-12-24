@@ -333,6 +333,14 @@ A few things about those inputs and `applyShader`:
 
 ## Limitations
 
+- **Grade in the engine, not with Flutter `ColorFiltered`.** A `SceneView`
+  presents premultiplied pixels, and additive light can sit at zero alpha.
+  Flutter's `ColorFiltered`, `ImageFiltered`, and widgets that apply a color
+  matrix through an offscreen `saveLayer` composite unpremultiplied pixels, so
+  they drop that zero-alpha color, and on some Impeller backends wrapping a
+  `SceneView` in `ColorFiltered` comes back black. Apply display-referred
+  grading with `Scene.postProcess` (`colorGrading`, `colorGrading.lut`,
+  vignette, film grain), a `CustomRenderPass`, or a `PostEffect` instead.
 - **One pass per custom effect.** Each `PostEffect` or `CustomRenderPass`
   is its own full-screen pass. Stacking many has a per-pass cost; the
   built-in suite is folded into a single resolve pass and is cheaper.
