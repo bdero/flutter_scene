@@ -1,4 +1,5 @@
 @TestOn('vm')
+@Timeout(Duration(minutes: 5))
 library;
 
 // Compiles a material with a `stage: vertex` sampler through impellerc for

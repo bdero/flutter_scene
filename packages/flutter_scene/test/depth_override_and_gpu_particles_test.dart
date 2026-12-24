@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/fmat/depth_surface_fallback.dart';
@@ -14,29 +15,11 @@ import 'package:scene3d/src/fmat/fmat_emitter.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
-String? _findImpellerc() {
-  final flutterWhich = Process.runSync('which', ['flutter']);
-  if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File(
-    (flutterWhich.stdout as String).trim(),
-  ).resolveSymbolicLinksSync();
-  final sdkRoot = File(flutterBin).parent.parent.path;
-  final candidates = [
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-arm64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/linux-x64/impellerc',
-  ];
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-  return null;
-}
-
 void main() {
   group('.fmat writes_depth_override and impostor_depth.glsl', () {
     test(
       'opt-in emits gl_FragDepth and depth surface while default preserves Early-Z',
-      () {
+      () async {
         const defaultMat = '''
 material {
   name: "StandardEarlyZ",
@@ -115,11 +98,7 @@ fragment {
           isTrue,
         );
 
-        final impellerc = _findImpellerc();
-        if (impellerc == null) {
-          markTestSkipped('impellerc binary not found in Flutter SDK');
-          return;
-        }
+        final impellerc = (await findImpellerC()).toFilePath();
         final tempDir = Directory.systemTemp.createTempSync(
           'depth_override_test_',
         );
@@ -254,48 +233,47 @@ fragment {
         },
       );
 
-      test('flutter_scene_gpu_particles.comp compiles for Metal and Vulkan', () {
-        final impellerc = _findImpellerc();
-        if (impellerc == null) {
-          markTestSkipped('impellerc binary not found in Flutter SDK');
-          return;
-        }
-        final tempDir = Directory.systemTemp.createTempSync(
-          'gpu_particles_test_',
-        );
-        addTearDown(() => tempDir.deleteSync(recursive: true));
-
-        final absInput = File(
-          'shaders/flutter_scene_gpu_particles.comp',
-        ).absolute.path;
-        final shaderIncludeDir = Directory('shaders').absolute.path;
-        final impellerShaderLib = '${File(impellerc).parent.path}/shader_lib';
-        final includeArgs = [
-          '--include=$shaderIncludeDir',
-          if (Directory(impellerShaderLib).existsSync())
-            '--include=$impellerShaderLib',
-        ];
-
-        for (final target in [
-          ['--metal-desktop'],
-          ['--vulkan'],
-        ]) {
-          final result = Process.runSync(impellerc, [
-            ...target,
-            '--input=$absInput',
-            '--input-type=comp',
-            '--sl=${tempDir.path}/particles_${target.first}.sl',
-            '--spirv=${tempDir.path}/particles_${target.first}.spv',
-            ...includeArgs,
-          ]);
-          expect(
-            result.exitCode,
-            0,
-            reason:
-                'impellerc failed for compute shader (${target.join(' ')}): ${result.stderr}',
+      test(
+        'flutter_scene_gpu_particles.comp compiles for Metal and Vulkan',
+        () async {
+          final impellerc = (await findImpellerC()).toFilePath();
+          final tempDir = Directory.systemTemp.createTempSync(
+            'gpu_particles_test_',
           );
-        }
-      });
+          addTearDown(() => tempDir.deleteSync(recursive: true));
+
+          final absInput = File(
+            'shaders/flutter_scene_gpu_particles.comp',
+          ).absolute.path;
+          final shaderIncludeDir = Directory('shaders').absolute.path;
+          final impellerShaderLib = '${File(impellerc).parent.path}/shader_lib';
+          final includeArgs = [
+            '--include=$shaderIncludeDir',
+            if (Directory(impellerShaderLib).existsSync())
+              '--include=$impellerShaderLib',
+          ];
+
+          for (final target in [
+            ['--metal-desktop'],
+            ['--vulkan'],
+          ]) {
+            final result = Process.runSync(impellerc, [
+              ...target,
+              '--input=$absInput',
+              '--input-type=comp',
+              '--sl=${tempDir.path}/particles_${target.first}.sl',
+              '--spirv=${tempDir.path}/particles_${target.first}.spv',
+              ...includeArgs,
+            ]);
+            expect(
+              result.exitCode,
+              0,
+              reason:
+                  'impellerc failed for compute shader (${target.join(' ')}): ${result.stderr}',
+            );
+          }
+        },
+      );
     },
   );
 }

@@ -147,6 +147,8 @@ Future<int> _centreDepth(Node node) async {
 // ground plane, with [occluder] added to the scene.
 Future<({int centre, int corner})> _groundShade(Node occluder) async {
   final scene = Scene()
+    // Only the sun lights the ground, so its shadow is black.
+    ..environment = EnvironmentMap.empty()
     ..directionalLight = DirectionalLight(
       direction: Vector3(0, -1, 0),
       intensity: 4,

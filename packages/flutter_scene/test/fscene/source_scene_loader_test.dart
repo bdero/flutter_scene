@@ -213,10 +213,11 @@ void main() {
     // A denial (the macOS App Sandbox) deactivates for the run.
     expect(
       loader.deactivateOnAccessError(
-        const FileSystemException(
+        FileSystemException(
           'Cannot open file',
           'x',
-          OSError('Operation not permitted', 1),
+          // EPERM, or Win32's ERROR_ACCESS_DENIED.
+          OSError('Operation not permitted', Platform.isWindows ? 5 : 1),
         ),
         'x',
       ),
