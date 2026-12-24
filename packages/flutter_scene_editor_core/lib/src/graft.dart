@@ -314,6 +314,7 @@ ComponentSpec _copyComponent(ComponentSpec c, _Remap remap) => ComponentSpec(
 PropertyValue _copyValue(PropertyValue v, _Remap remap) => switch (v) {
   NodeRefValue(:final id) => NodeRefValue(remap(id)),
   ResourceRefValue(:final id) => ResourceRefValue(remap(id)),
+  StringValue(:final value) => StringValue(remapIdToken(value, remap)),
   ListValue(:final values) => ListValue([
     for (final e in values) _copyValue(e, remap),
   ]),

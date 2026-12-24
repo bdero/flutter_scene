@@ -23,8 +23,15 @@ final class NodePoseTarget implements sim.PoseTarget {
   Vector3 get worldTranslation => node.globalTransform.getTranslation();
 
   @override
-  Quaternion get worldRotation =>
-      Quaternion.fromRotation(node.globalTransform.getRotation());
+  Quaternion get worldRotation {
+    final world = node.globalTransform;
+    final rotation = Quaternion.fromRotation(world.getRotation());
+    // getRotation leaves the scale in, which gives the wrong rotation.
+    if (world.determinant() != 0) {
+      world.decompose(Vector3.zero(), rotation, Vector3.zero());
+    }
+    return rotation..normalize();
+  }
 
   static final Vector3 _unitScale = Vector3(1, 1, 1);
 
