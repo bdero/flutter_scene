@@ -5,7 +5,8 @@ import 'package:scene3d/src/external_render_target.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render_texture.dart';
 import 'package:scene3d/src/scene.dart' show AntiAliasingMode, Scene;
-import 'package:vector_math/vector_math.dart' show Frustum, Plane;
+import 'package:scene3d/src/texture/texture2d.dart';
+import 'package:vector_math/vector_math.dart' show Frustum, Plane, Vector4;
 
 /// One view of a `Scene`: a [camera] plus where and how its image is drawn.
 ///
@@ -27,6 +28,10 @@ class RenderView {
     this.antiAliasingMode,
     this.renderScale,
     this.filterQuality,
+    this.background,
+    this.backgroundIsLinear = false,
+    this.backgroundColor,
+    this.includeSkybox = true,
     this.reversedDepth,
     this.fitNearPlane,
     this.cullingPlanes = const [],
@@ -102,6 +107,36 @@ class RenderView {
   /// Ignored when [target] is set; display filtering of a render texture
   /// belongs to its consumer (for example `RenderTextureView`).
   SamplingQuality? filterQuality;
+
+  /// An optional image drawn full-screen behind this view's scene, or null
+  /// (the default) to leave the scene color cleared transparent.
+  ///
+  /// The image is drawn before the skybox and scene geometry into the linear
+  /// HDR scene color, writes no depth, and is visible to `afterScene` custom
+  /// passes and every later post-process. Offscreen views without a background
+  /// stay transparent, so a primary view can carry a backdrop without leaking
+  /// it into shadow or reflection captures. The source's sampler filters the
+  /// image with clamped edges.
+  ///
+  /// When the same view also sets [backgroundColor], the clear color shows
+  /// through pixels where the image is transparent.
+  TextureSource? background;
+
+  /// Whether [background] holds linear radiance (true) or sRGB-encoded color
+  /// (false, the default), which is decoded to linear before blending.
+  bool backgroundIsLinear;
+
+  /// An optional linear RGBA color the view clears its HDR scene color to, or
+  /// null (the default) to clear transparent.
+  ///
+  /// Use an alpha of `1` for an opaque film backdrop that post-processing sees;
+  /// lower alpha composites the scene over the Flutter content behind it.
+  Vector4? backgroundColor;
+
+  /// Whether the scene's `Scene.skybox` is drawn for this view. Defaults to
+  /// true; set false on auxiliary offscreen views so the backdrop stays on the
+  /// main view.
+  bool includeSkybox;
 
   /// Whether this view's camera passes store depth reversed, 1 at the near
   /// plane and 0 at the far plane, or null (the default) to inherit
