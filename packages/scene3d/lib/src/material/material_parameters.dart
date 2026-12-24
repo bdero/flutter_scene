@@ -809,6 +809,115 @@ class MaterialParameters {
     }
   }
 
+  // std140 alignment and byte size for a scalar/vector/matrix parameter.
+  static (int, int) _std140Shape(FmatType type) => switch (type) {
+    FmatType.float_ || FmatType.int_ => (4, 4),
+    FmatType.vec2 => (8, 8),
+    FmatType.vec3 => (16, 12),
+    FmatType.vec4 => (16, 16),
+    FmatType.mat4 => (16, 64),
+    _ => throw StateError('Sampler parameters have no uniform-block shape.'),
+  };
+
+  /// Packs this block for a generated velocity vertex variant: each parameter's
+  /// current value followed by its value in [previousBlock], in the flat
+  /// `VelocityMaterialParams` layout the emitter declares. Returns null when
+  /// [parameterNames] names no uniform parameters (or the material has none).
+  ///
+  /// [parameterNames] is the subset of parameters the material's `Vertex()`
+  /// hook reads, in the order the emitter declares its velocity block. When
+  /// null, every uniform parameter is packed.
+  @internal
+  ByteData? packVelocityBlock(
+    ByteData? previousBlock, {
+    Iterable<String>? parameterNames,
+  }) {
+    if (_block.lengthInBytes == 0) return null;
+    final entries = <_ParamSlot>[];
+    if (parameterNames == null) {
+      entries.addAll(_layout.values);
+    } else {
+      for (final name in parameterNames) {
+        final slot = _layout[name];
+        if (slot != null) entries.add(slot);
+      }
+    }
+    if (entries.isEmpty) return null;
+    var offset = 0;
+    final currentOffsets = <int>[];
+    final sizes = <int>[];
+    for (final entry in entries) {
+      final (align, size) = _std140Shape(entry.type);
+      offset = (offset + align - 1) ~/ align * align;
+      currentOffsets.add(offset);
+      sizes.add(size);
+      offset += size;
+    }
+    final previousOffsets = <int>[];
+    for (final entry in entries) {
+      final (align, size) = _std140Shape(entry.type);
+      offset = (offset + align - 1) ~/ align * align;
+      previousOffsets.add(offset);
+      offset += size;
+    }
+    final total = (offset + 15) ~/ 16 * 16;
+    final packed = ByteData(total);
+    final source = _block.buffer.asUint8List(
+      _block.offsetInBytes,
+      _block.lengthInBytes,
+    );
+    final previous = previousBlock == null
+        ? source
+        : previousBlock.buffer.asUint8List(
+            previousBlock.offsetInBytes,
+            previousBlock.lengthInBytes,
+          );
+    final destination = packed.buffer.asUint8List();
+    for (var i = 0; i < entries.length; i++) {
+      final entry = entries[i];
+      final size = sizes[i];
+      final sourceOffset = entry.offsetBytes;
+      final currentOffset = currentOffsets[i];
+      final previousOffset = previousOffsets[i];
+      // Current and previous blocks share the same original layout; a caller
+      // passes a snapshot of the same block from an earlier frame.
+      if (sourceOffset + size > source.length) continue;
+      destination.setRange(
+        currentOffset,
+        currentOffset + size,
+        source,
+        sourceOffset,
+      );
+      if (sourceOffset + size <= previous.length) {
+        destination.setRange(
+          previousOffset,
+          previousOffset + size,
+          previous,
+          sourceOffset,
+        );
+      } else {
+        destination.setRange(
+          previousOffset,
+          previousOffset + size,
+          source,
+          sourceOffset,
+        );
+      }
+    }
+    return packed;
+  }
+
+  /// A defensive copy of the raw uniform block, for snapshotting a frame's
+  /// parameter values.
+  @internal
+  ByteData? snapshotBlock() {
+    if (_block.lengthInBytes == 0) return null;
+    final bytes = Uint8List.fromList(
+      _block.buffer.asUint8List(_block.offsetInBytes, _block.lengthInBytes),
+    );
+    return ByteData.sublistView(bytes);
+  }
+
   /// Binds the `stage: vertex` samplers on the material's vertex [shader].
   void bindVertexSamplers(gpu.RenderPass pass, gpu.Shader shader) {
     for (final entry in _samplers.entries) {
