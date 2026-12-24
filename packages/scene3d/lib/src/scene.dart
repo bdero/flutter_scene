@@ -67,6 +67,7 @@ import 'canvas/canvas_shaders.dart'
         canvasShadersReady,
         initializeCanvasShaderLibrary;
 import 'material/environment.dart';
+import 'material/blend_state.dart';
 import 'material/material.dart';
 import 'material/fmat_material.dart'
     show fmatMaterialLoadsPending, fmatMaterialLoadsSettled;
@@ -2472,6 +2473,25 @@ base class Scene implements SceneGraph {
   /// SMAA quality settings. Active when [antiAliasingMode] is
   /// [AntiAliasingMode.smaa].
   final SmaaSettings smaa = SmaaSettings();
+
+  /// Whether pure-additive translucent draws render into their own linear HDR
+  /// target instead of the scene color target.
+  ///
+  /// Off by default. When enabled, draws whose resolved blend state is
+  /// [MaterialBlendState.additive] (`.fmat` `blending: additive`, an additive
+  /// `SpriteMaterial`, or a material assigned that blend state) are separated
+  /// from surface coverage and combined with it by the resolve pass, so their
+  /// light is not divided or capped by an overlapping translucent surface's
+  /// alpha. This is useful for transparent-background overlays that mix smoke,
+  /// dust, or fog with additive fire, sparks, or glows.
+  ///
+  /// The separate layer shares the scene depth, so opaque geometry occludes
+  /// it, and the bloom pass includes it. Additive draws that sample scene
+  /// color stay in the main pass. Because the layer is combined at resolve,
+  /// depth of field, temporal anti-aliasing, and custom HDR passes do not
+  /// process it; bloom, auto exposure, exposure, color grading, tone mapping,
+  /// and display encoding do.
+  bool separateAdditiveLayer = false;
 
   // TODO(taa-multiview): track TAA history and jitter per view rather than
   // per scene so multiview configurations do not share history.
@@ -6022,6 +6042,7 @@ base class Scene implements SceneGraph {
         displayReferredCameraTransform: enableTaa
             ? camera.rasterViewTransform()
             : null,
+        separateAdditiveLayer: separateAdditiveLayer && !captureLinearColor,
         maxCaptureBatches: effectiveSceneColorCaptureBatches,
         // Depth binding needs the prepass, which needs a valid projection.
         bindSceneDepth: bindSceneDepth && projectionValid,

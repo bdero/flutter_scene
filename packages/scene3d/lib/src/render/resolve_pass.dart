@@ -103,6 +103,9 @@ class ResolvePass extends RenderGraphPass {
     final hdrColor = context.blackboard.require<gpu.Texture>(
       kSceneColorBlackboardKey,
     );
+    final additiveColor = context.blackboard.get<gpu.Texture>(
+      kAdditiveColorBlackboardKey,
+    );
 
     final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(
@@ -129,6 +132,7 @@ class ResolvePass extends RenderGraphPass {
       debugViewActive: _debugViewActive,
       debugViewSplit: _debugViewSplit,
       bloomEnabled: _postProcess.bloom.enabled && !_debugSkipsPost,
+      separateAdditive: additiveColor != null,
     );
     renderPass.bindUniform(
       _fragmentShader.cachedUniformSlot('ResolveInfo'),
@@ -137,6 +141,13 @@ class ResolvePass extends RenderGraphPass {
     renderPass.bindTexture(
       _fragmentShader.cachedUniformSlot('scene_color'),
       hdrColor,
+      sampler: _linearClamp,
+    );
+    // The separate additive layer, or a transparent placeholder when additive
+    // draws stayed in the main scene color pass.
+    renderPass.bindTexture(
+      _fragmentShader.cachedUniformSlot('additive_color'),
+      additiveColor ?? Material.getTransparentPlaceholderTexture(),
       sampler: _linearClamp,
     );
     // Bloom is present only when BloomPass ran this frame; otherwise a

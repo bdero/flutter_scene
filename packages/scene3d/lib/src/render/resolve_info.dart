@@ -100,6 +100,7 @@ Float32List packResolveInfo({
   bool debugViewActive = false,
   double debugViewSplit = -1.0,
   bool? bloomEnabled,
+  bool separateAdditive = false,
 }) {
   final grading = settings.colorGrading;
   final aberration = settings.chromaticAberration;
@@ -150,10 +151,11 @@ Float32List packResolveInfo({
   info[30] = vignette.radius;
   info[31] = vignette.smoothness;
 
-  // Row 8: film grain, opt-in 8-bit dither, then padding.
+  // Row 8: film grain, opt-in 8-bit dither, and separate additive layer flag.
   info[32] = grain.enabled ? 1.0 : 0.0;
   info[33] = grain.intensity;
   info[34] = settings.dither ? 1.0 : 0.0;
+  info[35] = separateAdditive ? 1.0 : 0.0;
 
   // Row 9: bloom, then padding.
   info[36] = (bloomEnabled ?? bloom.enabled) ? 1.0 : 0.0;

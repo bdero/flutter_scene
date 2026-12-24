@@ -330,6 +330,16 @@ A few things about those inputs and `applyShader`:
 - **`velocity` is there every frame** once declared, cleared where nothing
   moved, and includes skinned meshes. A mesh that a material moves in its
   vertex stage reports only its node's motion.
+- **Additive light over translucent surfaces.** By default additive draws blend
+  into the scene color target, so over a transparent background an overlapping
+  translucent surface's alpha caps their light. Set
+  `Scene.separateAdditiveLayer = true` to draw pure-additive translucent
+  materials (`.fmat` `blending: additive`, additive `SpriteMaterial`, or
+  `MaterialBlendState.additive`) into a separate linear HDR target sharing the
+  scene depth. Resolve combines that light with the surface at full brightness,
+  and bloom and auto exposure include it. Additive draws that sample scene
+  color stay in the main scene color pass; depth of field, TAA, and custom HDR
+  passes operate on the scene color without the separate additive layer.
 
 ## Limitations
 
