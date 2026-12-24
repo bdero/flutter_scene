@@ -955,6 +955,27 @@ abstract class Material {
     TransientWriter transientsBuffer,
   ) {}
 
+  /// The vertex shader that evaluates this material's vertex-stage
+  /// displacement at both the current and previous frame for the velocity
+  /// pass, or null when the engine's position/transform velocity is exact.
+  ///
+  /// A `.fmat` material with a displacing `vertex { }` hook returns its
+  /// generated velocity variant for unskinned geometry.
+  @internal
+  gpu.Shader? velocityVertexShaderForGeometry(Geometry geometry) => null;
+
+  /// Binds the vertex-stage uniforms of [velocityVertexShaderForGeometry].
+  ///
+  /// [frameSerial] advances once per rendered frame so a material snapshots
+  /// its previous frame's parameters once rather than once per view or item.
+  @internal
+  void bindVelocityVertexStage(
+    gpu.RenderPass pass,
+    gpu.Shader vertexShader,
+    TransientWriter transientsBuffer, {
+    required int frameSerial,
+  }) {}
+
   /// Binds this material's render-pass state, uniforms, and textures.
   ///
   /// The base implementation enables back-face culling with counter-clockwise

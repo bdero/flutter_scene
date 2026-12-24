@@ -1390,6 +1390,46 @@ abstract class Geometry {
     ],
   );
 
+  InstanceAttributeSchema? _velocityFmatSchema;
+  VertexAttributeSchema? _velocityFmatAttributes;
+  VertexLayoutDescriptor? _velocityFmatLayoutBase;
+  VertexLayoutDescriptor? _velocityFmatLayout;
+
+  /// [instancedVertexLayoutFor] with the trailing instance-rate slot replaced
+  /// by the current and previous model transforms, instance color, and any
+  /// declared per-instance attributes a `.fmat` velocity vertex variant reads.
+  ///
+  /// Returns null when this geometry does not take its model transform from
+  /// the engine's instance-rate slot, since the velocity variant reads the
+  /// current and previous matrices from that slot.
+  @internal
+  VertexLayoutDescriptor? velocityVertexLayoutFor(
+    InstanceAttributeSchema? schema,
+    VertexAttributeSchema? attributes,
+  ) {
+    if (!bindsModelTransformInstance) return null;
+    final resolved = _resolveAttributes(attributes);
+    final base = resolved == null ? instancedVertexLayout : resolved.layout;
+    if (base == null || base.buffers.isEmpty) return null;
+    if (identical(base, _velocityFmatLayoutBase) &&
+        identical(schema, _velocityFmatSchema) &&
+        identical(attributes, _velocityFmatAttributes)) {
+      return _velocityFmatLayout;
+    }
+    final trailing = base.buffers.last;
+    if (trailing.stepMode != gpu.VertexStepMode.instance) return null;
+    final vertexBuffers = base.buffers.sublist(0, base.buffers.length - 1);
+    final instanceBuffer = schema == null
+        ? _kVelocityMaterialInstanceBuffer
+        : schema.widenOver(_kVelocityMaterialInstanceBuffer);
+    _velocityFmatLayoutBase = base;
+    _velocityFmatSchema = schema;
+    _velocityFmatAttributes = attributes;
+    return _velocityFmatLayout = VertexLayoutDescriptor(
+      buffers: [...vertexBuffers, instanceBuffer],
+    );
+  }
+
   VertexLayoutDescriptor? _vertexLayout;
   bool? _bindsModelTransformInstance;
 
@@ -2744,6 +2784,61 @@ const VertexBufferDescriptor _kInstanceDataBuffer = VertexBufferDescriptor(
     ),
   ],
 );
+
+/// Instance-rate current and previous model matrices, instance color, and the
+/// slot any declared per-instance attributes append to, for a `.fmat`
+/// velocity vertex variant (144 bytes/instance base).
+const VertexBufferDescriptor _kVelocityMaterialInstanceBuffer =
+    VertexBufferDescriptor(
+      strideInBytes: 144,
+      stepMode: gpu.VertexStepMode.instance,
+      attributes: [
+        VertexAttributeDescriptor(
+          name: 'model_transform_0',
+          format: gpu.VertexFormat.float32x4,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_1',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 16,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_2',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 32,
+        ),
+        VertexAttributeDescriptor(
+          name: 'model_transform_3',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 48,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_0',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 64,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_1',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 80,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_2',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 96,
+        ),
+        VertexAttributeDescriptor(
+          name: 'prev_model_transform_3',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 112,
+        ),
+        VertexAttributeDescriptor(
+          name: 'instance_color',
+          format: gpu.VertexFormat.float32x4,
+          offsetInBytes: 128,
+        ),
+      ],
+    );
 
 /// The tightly packed de-interleaved position stream: one `vec3` (12 bytes)
 /// per vertex, the slot-0 buffer of the de-interleaved unskinned layouts.

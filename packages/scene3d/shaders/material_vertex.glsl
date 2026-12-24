@@ -44,6 +44,10 @@ struct VertexInputs {
 // custom varyings, which the emitter appends after including this file) so the
 // vertex and fragment stages assign matching interpolant locations. The body
 // includes (flutter_scene_*_body.glsl) write these in main().
+//
+// A velocity vertex variant suppresses these: it pairs with VelocityFragment,
+// whose three inputs must take interpolant slots 0..2.
+#ifndef FLUTTER_SCENE_VELOCITY_VERTEX
 out vec3 v_position; // world-space position
 out vec3 v_normal; // world-space normal, unit length per vertex
 out vec3 v_viewvector; // camera_position - vertex_position (world space)
@@ -51,6 +55,7 @@ out vec2 v_texture_coords;
 out vec2 v_texture_coords_1;
 out vec4 v_color;
 out vec4 v_tangent;
+#endif
 
 #ifndef HAS_MATERIAL_VERTEX
 // The default hook: leave every vertex unchanged.

@@ -5,6 +5,7 @@
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* An unskinned `.fmat` material with a displacing `vertex { }` hook writes motion vectors in the velocity pass, evaluated at both the current and previous frame's parameters and transforms, so a static node animated through material parameters is no longer omitted.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.

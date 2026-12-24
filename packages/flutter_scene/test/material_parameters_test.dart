@@ -425,6 +425,88 @@ void main() {
     });
   });
 
+  group('velocity parameter packing', () {
+    MaterialParameters mixed() => MaterialParameters.withLayout(
+      blockName: 'MaterialParams',
+      blockSizeBytes: 96,
+      parameters: {
+        'phase': (type: FmatType.float_, offset: 0, sourceColor: false),
+        'sway': (type: FmatType.vec3, offset: 16, sourceColor: false),
+        'bone': (type: FmatType.mat4, offset: 32, sourceColor: false),
+      },
+    );
+
+    test('snapshots are defensive copies', () {
+      final p = mixed()..setFloat('phase', 1.5);
+      final snapshot = p.snapshotBlock()!;
+      p.setFloat('phase', 2.5);
+      expect(snapshot.getFloat32(0, Endian.host), 1.5);
+      expect(p.snapshotBlock()!.getFloat32(0, Endian.host), 2.5);
+    });
+
+    test('packs current and previous values in std140 order', () {
+      final p = mixed()
+        ..setFloat('phase', 1.5)
+        ..setVec3('sway', Vector3(2, 3, 4))
+        ..setMat4('bone', Matrix4.translationValues(5, 6, 7));
+      final previous = p.snapshotBlock();
+      p
+        ..setFloat('phase', 2.5)
+        ..setVec3('sway', Vector3(8, 9, 10))
+        ..setMat4('bone', Matrix4.translationValues(11, 12, 13));
+
+      final packed = p.packVelocityBlock(previous)!;
+      // Current: phase at 0, sway at 16, bone at 32.
+      // Previous: phase at 96, sway at 112, bone at 128 (block = 192 bytes).
+      expect(packed.lengthInBytes, 192);
+      expect(packed.getFloat32(0, Endian.host), 2.5);
+      expect(packed.getFloat32(16, Endian.host), 8);
+      expect(packed.getFloat32(24, Endian.host), 10);
+      // Matrix4.translationValues puts the translation in column 3.
+      expect(packed.getFloat32(32 + 48, Endian.host), 11);
+      expect(packed.getFloat32(32 + 56, Endian.host), 13);
+      expect(packed.getFloat32(96, Endian.host), 1.5);
+      expect(packed.getFloat32(112, Endian.host), 2);
+      expect(packed.getFloat32(120, Endian.host), 4);
+      expect(packed.getFloat32(128 + 48, Endian.host), 5);
+      expect(packed.getFloat32(128 + 56, Endian.host), 7);
+    });
+
+    test('packs only the requested vertex-hook subset', () {
+      final p = mixed()
+        ..setFloat('phase', 1.5)
+        ..setVec3('sway', Vector3(2, 3, 4))
+        ..setMat4('bone', Matrix4.translationValues(5, 6, 7));
+      final previous = p.snapshotBlock();
+      p
+        ..setFloat('phase', 2.5)
+        ..setMat4('bone', Matrix4.translationValues(11, 12, 13));
+
+      final packed = p.packVelocityBlock(
+        previous,
+        parameterNames: const ['phase', 'bone'],
+      )!;
+      // Current phase at 0, bone at 16; previous phase at 80, bone at 96.
+      expect(packed.lengthInBytes, 160);
+      expect(packed.getFloat32(0, Endian.host), 2.5);
+      expect(packed.getFloat32(16 + 48, Endian.host), 11);
+      expect(packed.getFloat32(80, Endian.host), 1.5);
+      expect(packed.getFloat32(96 + 48, Endian.host), 5);
+    });
+
+    test('a null previous block repeats the current values', () {
+      final p = mixed()..setFloat('phase', 0.75);
+      final packed = p.packVelocityBlock(null)!;
+      expect(packed.getFloat32(0, Endian.host), 0.75);
+      expect(packed.getFloat32(96, Endian.host), 0.75);
+    });
+
+    test('returns null when no parameter is packed', () {
+      final p = mixed()..setFloat('phase', 1.0);
+      expect(p.packVelocityBlock(null, parameterNames: const []), isNull);
+    });
+  });
+
   group('getters survive a hot-reload metadata update', () {
     test('an override keeps its effective value at a new offset', () {
       final p = _params();

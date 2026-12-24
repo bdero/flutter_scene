@@ -39,7 +39,7 @@ import 'package:scene3d/src/render/instance_batching.dart';
 import 'package:scene3d/src/material/vertex_attributes.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/render/velocity_pass.dart'
-    show kVelocityBlackboardKey;
+    show kVelocityBlackboardKey, itemNeedsVelocity;
 
 /// Blackboard key set to true when [DepthPrepass] already produced the
 /// velocity output (via MRT) or confirmed no moving items are visible.
@@ -228,7 +228,7 @@ class DepthPrepass extends RenderGraphPass {
         if (item.isMoving) mrtHasMoving = true;
       } else {
         regularItems.add(item);
-        if (_writeVelocity && item.isMoving) {
+        if (_writeVelocity && itemNeedsVelocity(item)) {
           fallbackMovingItems.add(item);
         }
       }

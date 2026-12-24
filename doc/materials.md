@@ -477,6 +477,18 @@ space after `Vertex()` returns) and `world_normal` to change the shading normal.
 The `material_params.*` values are available in `Vertex()` just as in
 `Surface()`, so one parameter drives both stages.
 
+**Motion vectors.** When a view renders velocity (TAA with `objectMotion`, or a
+custom pass declaring `RenderInput.velocity`), an unskinned mesh's hook runs at
+both the current and previous frame's material parameters, model transform, and
+camera position. A static node whose hook is animated through parameter values
+therefore writes motion vectors like a moving node. The velocity variant carries
+only the uniform parameters `Vertex()` reads (plus feature switches it reads),
+so a wide vertex-stage parameter block does not exceed the stage budget. Skinned
+meshes keep their bone deformation vectors; a material `vertex { }` hook on a
+skinned mesh is not evaluated in the velocity pass. Per-vertex and per-instance
+attributes and vertex-stage texture samplers are read at their current-frame
+values for both poses.
+
 ```glsl
 // A world curve: bend geometry down with distance from the camera.
 void Vertex(inout VertexInputs vertex) {

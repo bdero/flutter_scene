@@ -16,6 +16,11 @@ const String kMaterialParamsBlock = 'MaterialParams';
 /// The GLES-fold-safe instance name for [kMaterialParamsBlock].
 const String kMaterialParamsInstance = 'material_params';
 
+/// The uniform block a generated velocity vertex variant uses to carry both
+/// the current and previous frame's material parameters, so a `.fmat`
+/// `Vertex()` hook can be evaluated at both poses in one draw.
+const String kVelocityMaterialParamsBlock = 'VelocityMaterialParams';
+
 /// The uniform block a generated vertex variant declares to keep the mesh
 /// vertex inputs live (see the body includes). The runtime binds it to zero,
 /// so it has no effect; it exists only so the optimizer cannot strip a
@@ -44,18 +49,22 @@ const int kFrameworkVaryingSchemaVersion = 2;
 /// The engine vertex variants a material with a `vertex { }` block generates a
 /// shader for, mapping the sidecar key the runtime selects by to the shared
 /// body include that variant reuses. The keys correspond to the geometry a
-/// draw uses: `unskinned` for static meshes, `skinned` for skinned meshes, and
-/// `depth` for the position-only shadow-map / depth-prepass pass.
+/// draw uses: `unskinned` for static meshes, `skinned` for skinned meshes,
+/// `depth` for the position-only shadow-map / depth-prepass pass, and
+/// `velocity` for the motion-vector pass (evaluating the hook at both the
+/// current and previous frame's parameters and transform).
 const Map<String, String> kVertexVariants = <String, String>{
   'unskinned': 'flutter_scene_unskinned_body.glsl',
   'skinned': 'flutter_scene_skinned_body.glsl',
   'depth': 'flutter_scene_unskinned_depth_body.glsl',
+  'velocity': 'flutter_scene_velocity_fmat_body.glsl',
 };
 
 const Map<String, String> _vertexVariantEntrySuffix = <String, String>{
   'unskinned': 'UnskinnedVertex',
   'skinned': 'SkinnedVertex',
   'depth': 'UnskinnedDepthVertex',
+  'velocity': 'VelocityVertex',
 };
 
 /// The shader-bundle entry name for [material]'s [variant] vertex shader (one
@@ -65,12 +74,27 @@ String vertexVariantEntryName(FmatDocument material, String variant) =>
 
 /// Writes the custom-varying declarations for [material] into [sb], as `in`
 /// (fragment stage) or `out` (vertex stage). They are matched across stages by
-/// name, like the engine's standard `v_*` varyings.
-void _writeVaryings(StringBuffer sb, FmatDocument material, String direction) {
+/// name, like the engine's standard `v_*` varyings. With [plain], they are
+/// declared as ordinary globals instead, for a variant (velocity) whose
+/// fragment stage has no matching inputs.
+void _writeVaryings(
+  StringBuffer sb,
+  FmatDocument material,
+  String direction, {
+  bool plain = false,
+}) {
   if (material.varyings.isEmpty) return;
-  sb.writeln('// Custom interpolants (vertex Vertex() -> fragment Surface()).');
+  sb.writeln(
+    plain
+        ? '// Custom interpolants (globals; the velocity fragment reads none).'
+        : '// Custom interpolants (vertex Vertex() -> fragment Surface()).',
+  );
   for (final v in material.varyings) {
-    sb.writeln('$direction ${v.type.glslType} ${v.name};');
+    sb.writeln(
+      plain
+          ? '${v.type.glslType} ${v.name};'
+          : '$direction ${v.type.glslType} ${v.name};',
+    );
   }
   sb.writeln();
 }
@@ -1080,13 +1104,38 @@ void _writeDebugViewSelect(StringBuffer sb) {
   sb.writeln('  frag_color = DebugViewOutput(material, shaded);');
 }
 
+/// The uniform parameters a `.fmat`'s velocity variant carries at both the
+/// current and previous pose: the ones its `vertex { }` source reads, plus the
+/// hidden parameters behind its declared features.
+///
+/// Duplicating only the parameters the vertex hook actually reads keeps a
+/// material with a wide vertex-stage block (a long bone palette, say) inside
+/// the stage's uniform budget when its velocity variant exists.
+List<FmatParameter> velocityUniformParameters(FmatDocument material) {
+  if (!material.hasVertexStage) return const [];
+  final declared = {for (final p in material.uniformParameters) p.name};
+  final read = _rewriteVelocityMaterialParams(
+    material.vertexSource!,
+    declared,
+  ).fields;
+  for (final feature in material.features) {
+    read.add(featureParameterName(feature));
+  }
+  return [
+    for (final p in material.uniformParameters)
+      if (read.contains(p.name)) p,
+  ];
+}
+
 /// A scalar GLSL expression reading one component of [p] through the
 /// MaterialParams instance. Both stages fold it into their zero-bound
 /// keep-alive term so the optimizer cannot strip the block when the author's
 /// code reads no parameter (the runtime binds it unconditionally, and binding
 /// an optimized-out block is unsafe).
-String _paramsKeepAliveScalar(FmatParameter p) {
-  final member = '$kMaterialParamsInstance.${p.name}';
+String _paramsKeepAliveScalar(FmatParameter p, {bool velocity = false}) {
+  final member = velocity
+      ? 'FLUTTER_SCENE_VELOCITY_${p.name}'
+      : '$kMaterialParamsInstance.${p.name}';
   return switch (p.type) {
     FmatType.float_ => member,
     FmatType.int_ => 'float($member)',
@@ -1094,6 +1143,121 @@ String _paramsKeepAliveScalar(FmatParameter p) {
     _ => '$member.x',
   };
 }
+
+// Rewrites `material_params.<name>` reads in a velocity vertex hook to the
+// generated selector macro for <name>, skipping comments and strings, and
+// returns the fields it saw. Every parameter name is declared by the
+// material, so an unknown field is left for the compiler to reject.
+({String source, Set<String> fields}) _rewriteVelocityMaterialParams(
+  String source,
+  Set<String> parameterNames,
+) {
+  final fields = <String>{};
+  if (parameterNames.isEmpty || !source.contains('material_params')) {
+    return (source: source, fields: fields);
+  }
+  final out = StringBuffer();
+  final length = source.length;
+  var i = 0;
+  bool isIdentStart(int code) =>
+      (code >= 0x41 && code <= 0x5a) ||
+      (code >= 0x61 && code <= 0x7a) ||
+      code == 0x5f;
+  bool isIdentPart(int code) =>
+      isIdentStart(code) || (code >= 0x30 && code <= 0x39);
+  while (i < length) {
+    final code = source.codeUnitAt(i);
+    // Line comment.
+    if (code == 0x2f && i + 1 < length && source.codeUnitAt(i + 1) == 0x2f) {
+      final end = source.indexOf('\n', i);
+      final stop = end < 0 ? length : end;
+      out.write(source.substring(i, stop));
+      i = stop;
+      continue;
+    }
+    // Block comment.
+    if (code == 0x2f && i + 1 < length && source.codeUnitAt(i + 1) == 0x2a) {
+      final end = source.indexOf('*/', i + 2);
+      final stop = end < 0 ? length : end + 2;
+      out.write(source.substring(i, stop));
+      i = stop;
+      continue;
+    }
+    // String literal (not valid GLSL, but keep preprocessor/comment tools
+    // from being rewritten).
+    if (code == 0x22) {
+      var j = i + 1;
+      while (j < length) {
+        final c = source.codeUnitAt(j);
+        if (c == 0x5c && j + 1 < length) {
+          j += 2;
+          continue;
+        }
+        j++;
+        if (c == 0x22) break;
+      }
+      out.write(source.substring(i, j));
+      i = j;
+      continue;
+    }
+    if (!isIdentStart(code)) {
+      out.writeCharCode(code);
+      i++;
+      continue;
+    }
+    var end = i + 1;
+    while (end < length && isIdentPart(source.codeUnitAt(end))) {
+      end++;
+    }
+    final identifier = source.substring(i, end);
+    if (identifier != kMaterialParamsInstance) {
+      out.write(identifier);
+      i = end;
+      continue;
+    }
+    // Look for `<whitespace>.<whitespace><parameter name>`.
+    var dot = end;
+    while (dot < length && _isGlslSpace(source.codeUnitAt(dot))) {
+      dot++;
+    }
+    if (dot >= length || source.codeUnitAt(dot) != 0x2e) {
+      out.write(identifier);
+      i = end;
+      continue;
+    }
+    var fieldStart = dot + 1;
+    while (fieldStart < length && _isGlslSpace(source.codeUnitAt(fieldStart))) {
+      fieldStart++;
+    }
+    if (fieldStart >= length || !isIdentStart(source.codeUnitAt(fieldStart))) {
+      out.write(identifier);
+      i = end;
+      continue;
+    }
+    var fieldEnd = fieldStart + 1;
+    while (fieldEnd < length && isIdentPart(source.codeUnitAt(fieldEnd))) {
+      fieldEnd++;
+    }
+    final field = source.substring(fieldStart, fieldEnd);
+    if (!parameterNames.contains(field)) {
+      out.write(identifier);
+      i = end;
+      continue;
+    }
+    // Keep the source line count stable for #line diagnostics.
+    final span = source.substring(i, fieldEnd);
+    for (var k = 0; k < span.length; k++) {
+      if (span.codeUnitAt(k) == 0x0a) out.write('\n');
+    }
+    fields.add(field);
+    out.write('FLUTTER_SCENE_VELOCITY_$field');
+    i = fieldEnd;
+  }
+  return (source: out.toString(), fields: fields);
+}
+
+bool _isGlslSpace(int code) =>
+    code == 0x20 || code == 0x09 || code == 0x0a || code == 0x0d;
 
 /// The define that compiles each `engine_inputs` entry's sampler and accessors
 /// into `material_scene_inputs.glsl`. `filtered_scene_color` has none; it rides
@@ -1204,13 +1368,16 @@ Map<String, String> emitVertexGlsl(FmatDocument material) {
       material,
       bodyInclude,
       isDepth: variant == 'depth',
+      isVelocity: variant == 'velocity',
       jointPaletteCapacity: variant == 'skinned'
           ? skinnedVariantJointPaletteCapacity(material)
           : null,
-      // Only the unskinned color variant fetches the instance-rate slot the
-      // custom attributes ride in; the skinned variant takes its transform
-      // from FrameInfo and the depth variant binds a transform-only buffer.
-      fetchesInstanceAttributes: variant == 'unskinned',
+      // The unskinned color and velocity variants fetch the instance-rate
+      // slot the custom attributes ride in; the skinned variant takes its
+      // transform from FrameInfo and the depth variant binds a
+      // transform-only buffer.
+      fetchesInstanceAttributes:
+          variant == 'unskinned' || variant == 'velocity',
     );
   });
   return result;
@@ -1258,6 +1425,7 @@ void _writeInstanceAttributes(
   StringBuffer sb,
   FmatDocument material, {
   required bool fetchesInstanceAttributes,
+  bool forwardsToFragment = true,
 }) {
   if (material.instanceAttributes.isEmpty) return;
   if (fetchesInstanceAttributes) {
@@ -1277,7 +1445,11 @@ void _writeInstanceAttributes(
       );
     }
   }
-  final forwarded = forwardedInstanceAttributes(material);
+  // The velocity fragment reads only the object motion clips, so its variant
+  // does not forward instance attributes to a fragment accessor.
+  final forwarded = forwardsToFragment
+      ? forwardedInstanceAttributes(material)
+      : const <FmatInstanceAttribute>[];
   for (final a in forwarded) {
     sb.writeln('out ${a.type.glslType} ${a.varyingName};');
   }
@@ -1347,6 +1519,7 @@ String _emitVertexVariant(
   FmatDocument material,
   String bodyInclude, {
   required bool isDepth,
+  required bool isVelocity,
   required bool fetchesInstanceAttributes,
   int? jointPaletteCapacity,
 }) {
@@ -1363,8 +1536,42 @@ String _emitVertexVariant(
     );
   }
 
-  final uniforms = material.uniformParameters.toList();
-  if (uniforms.isNotEmpty) {
+  final uniforms = isVelocity
+      ? velocityUniformParameters(material)
+      : material.uniformParameters.toList();
+  if (isVelocity) {
+    sb.writeln('int velocity_pass_index;');
+    sb.writeln();
+    if (uniforms.isNotEmpty) {
+      // Both poses ride one flat block: current fields then previous fields.
+      // A struct array would round-trip poorly through Flutter GPU shader
+      // reflection; per-parameter selector macros keep the author's
+      // `material_params.<name>` reads unchanged between the two calls.
+      sb.writeln('uniform $kVelocityMaterialParamsBlock {');
+      for (final p in uniforms) {
+        sb.writeln('  ${p.type.glslType} current_${p.name};');
+      }
+      for (final p in uniforms) {
+        sb.writeln('  ${p.type.glslType} previous_${p.name};');
+      }
+      sb.writeln('} velocity_material_params;');
+      for (final p in uniforms) {
+        sb.writeln(
+          '#define FLUTTER_SCENE_VELOCITY_${p.name} '
+          '(velocity_pass_index == 0 '
+          '? velocity_material_params.current_${p.name} '
+          ': velocity_material_params.previous_${p.name})',
+        );
+      }
+      sb.writeln();
+      _writeFeatureSymbols(sb, material, null, velocity: true);
+      sb.writeln(
+        '#define MATERIAL_PARAMS_KEEP_ALIVE '
+        '(${_paramsKeepAliveScalar(uniforms.first, velocity: true)})',
+      );
+      sb.writeln();
+    }
+  } else if (uniforms.isNotEmpty) {
     // The same block the fragment stage declares; the runtime binds the packed
     // bytes to both stages so `material_params.<name>` reads the same value in
     // Vertex() as in Surface().
@@ -1405,14 +1612,27 @@ String _emitVertexVariant(
   if (vertexSamplers.isNotEmpty) sb.writeln();
 
   // The material supplies its own Vertex(), so suppress the no-op hook in
-  // material_vertex.glsl.
+  // material_vertex.glsl. The velocity variant declares only the three
+  // velocity clips as standard outputs, ahead of any custom varyings, so they
+  // occupy the fragment shader's interpolant slots 0..2.
+  if (isVelocity) {
+    sb.writeln('#define FLUTTER_SCENE_VELOCITY_VERTEX');
+  }
   sb.writeln('#define HAS_MATERIAL_VERTEX');
   sb.writeln('#include <material_vertex.glsl>');
   sb.writeln();
+  if (isVelocity) {
+    sb.writeln('out vec4 v_current_clip;');
+    sb.writeln('out vec4 v_previous_clip;');
+    sb.writeln('out vec4 v_static_clip;');
+    sb.writeln();
+  }
 
   // Custom interpolants Vertex() writes by name, declared before forwarded
-  // instance attributes so vertex `out` slots match fragment `in` order.
-  _writeVaryings(sb, material, 'out');
+  // instance attributes so vertex `out` slots match fragment `in` order. The
+  // velocity fragment consumes no custom interpolants, so there they are plain
+  // globals rather than extra vertex outputs.
+  _writeVaryings(sb, material, 'out', plain: isVelocity);
 
   // Custom per-vertex attributes Vertex() reads by name (real inputs in the
   // color variants, zero in the depth variant).
@@ -1421,6 +1641,7 @@ String _emitVertexVariant(
     sb,
     material,
     fetchesInstanceAttributes: fetchesInstanceAttributes,
+    forwardsToFragment: !isVelocity,
   );
   // Folded into the zero-bound keep-alive by the body include so an attribute
   // Vertex() never reads survives compilation; the geometry supplies its
@@ -1452,8 +1673,13 @@ String _emitVertexVariant(
 
   // Map compiler errors in the author's code back to the .fmat source line.
   sb.writeln('#line ${material.vertexSourceLine}');
-  sb.write(material.vertexSource);
-  if (!material.vertexSource!.endsWith('\n')) sb.writeln();
+  final vertexSource = isVelocity
+      ? _rewriteVelocityMaterialParams(material.vertexSource!, {
+          for (final p in uniforms) p.name,
+        }).source
+      : material.vertexSource!;
+  sb.write(vertexSource);
+  if (!vertexSource.endsWith('\n')) sb.writeln();
   sb.writeln();
 
   // The engine body for this mesh type builds VertexInputs, calls Vertex(),
@@ -1801,12 +2027,16 @@ String emitCanvasGlsl(
 void _writeFeatureSymbols(
   StringBuffer sb,
   FmatDocument material,
-  Set<String>? fixed,
-) {
+  Set<String>? fixed, {
+  bool velocity = false,
+}) {
   if (material.features.isEmpty) return;
   for (final feature in material.features) {
+    final name = featureParameterName(feature);
     final value = fixed == null
-        ? '($kMaterialParamsInstance.${featureParameterName(feature)} > 0.5)'
+        ? velocity
+              ? '(FLUTTER_SCENE_VELOCITY_$name > 0.5)'
+              : '($kMaterialParamsInstance.$name > 0.5)'
         : '${fixed.contains(feature)}';
     sb.writeln('#define ${featureSymbol(feature)} $value');
   }
@@ -1986,6 +2216,10 @@ Map<String, Object?> buildSidecar(FmatDocument material) {
         for (final variant in kVertexVariants.keys)
           variant: vertexVariantEntryName(material, variant),
       },
+    if (material.hasVertexStage)
+      'velocity_parameters': [
+        for (final p in velocityUniformParameters(material)) p.name,
+      ],
     if (materialVertexUsesFullAttributes(material))
       'vertex_needs_full_attributes': true,
     if (material.hasVertexStage && !materialVertexDisplacesPosition(material))
