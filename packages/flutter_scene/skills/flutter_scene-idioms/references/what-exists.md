@@ -538,7 +538,11 @@ and `ShadowCatcherMaterial`, and the SMAA tables, which otherwise load on first 
 
 `RenderView({required Camera camera, RenderTexture? target, Rect2D? viewport /*normalized 0..1,
 ignored when target set*/, int layerMask = kRenderLayerAll, order = 0, AntiAliasingMode?
-antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, List<Plane> cullingPlanes})`.
+antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, TextureSource? background,
+bool backgroundIsLinear = false, Vector4? backgroundColor, bool includeSkybox = true, bool?
+reversedDepth, bool? fitNearPlane, List<Plane> cullingPlanes})`.
+`background`/`backgroundColor` draw into HDR scene color before geometry so post-processes see
+them; `includeSkybox: false` keeps `Scene.skybox` off an auxiliary view.
 `kRenderLayerDefault = 1`, `kRenderLayerAll = 0xFFFFFFFF`.
 
 `RenderTexture`, `RenderTextureSampling`, `RenderTextureUpdate`, `RenderTextureView(renderTexture,
