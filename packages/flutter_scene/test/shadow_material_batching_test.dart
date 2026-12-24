@@ -123,7 +123,7 @@ void main() {
   });
 
   test(
-    'a captured shadow map draws one mesh in four materials once',
+    'a captured shadow map merges all but the masked casters',
     () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       await Scene.initializeStaticResources();
