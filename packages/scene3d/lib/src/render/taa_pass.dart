@@ -59,6 +59,10 @@ class TaaHistoryState {
 
   Matrix4? previousViewTransform;
 
+  /// The camera's world-space position when [previousViewTransform] was
+  /// recorded, for vertex stages that displace relative to the eye.
+  Vector3? previousCameraPosition;
+
   /// Frames this history has rendered, which indexes the jitter sequence.
   int frameIndex = 0;
   Vector2 previousJitterNdc = Vector2.zero();

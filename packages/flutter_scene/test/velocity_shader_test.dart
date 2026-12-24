@@ -25,6 +25,7 @@ void main() {
     for (final vertex in [
       'shaders/flutter_scene_velocity_unskinned.vert',
       'shaders/flutter_scene_velocity_skinned.vert',
+      'shaders/flutter_scene_velocity_fmat_body.glsl',
     ]) {
       expect(fragment, members(vertex), reason: vertex);
     }
