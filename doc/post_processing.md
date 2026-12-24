@@ -330,6 +330,13 @@ A few things about those inputs and `applyShader`:
 - **`velocity` is there every frame** once declared, cleared where nothing
   moved, and includes skinned meshes. A mesh that a material moves in its
   vertex stage reports only its node's motion.
+- **A view can carry its own backdrop** with `RenderView.backgroundColor`
+  (linear RGBA) and/or `RenderView.background` (a `TextureSource`, sRGB by
+  default or linear with `backgroundIsLinear: true`). The engine draws it into
+  HDR scene color before geometry, so `afterScene` passes and later grading
+  process the whole frame while offscreen views without a background stay
+  transparent. `RenderView.includeSkybox: false` keeps `Scene.skybox` off an
+  auxiliary view.
 
 ## Limitations
 
