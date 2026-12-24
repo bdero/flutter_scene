@@ -120,6 +120,7 @@
 * A `.fmat` `vertex { }` hook animated through a material parameter writes motion vectors, so TAA follows it on a node that stands still.
 * `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
 * Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
+* `RenderPassContext.drawLitSceneSubframes` renders the lit scene at one or more sub-frame times in one frame, re-posing nodes, skinning, and material time between samples and handing each sample's linear HDR color and linear view-space depth to the pass for multi-exposure accumulation.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `DataTextureFormat` adds half-float and normalized 16-bit formats, and `DataTextureFormat.isSupported` says whether the device samples one. They work on the web backends today and report unsupported on native until the engine exposes them.
 * Fix WebGL2 throwing on a 16-bit or float data texture whose bytes start at an unaligned offset.

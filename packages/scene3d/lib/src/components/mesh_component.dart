@@ -211,9 +211,22 @@ class MeshComponent extends Component {
   ///
   /// Returns whether the items are settled: a repeat call with nothing
   /// changed would leave them as they are, so the pre-pass may skip the node.
+  ///
+  /// When [subframeFrame], [subframeSession] and [subframeSample] are given,
+  /// the refresh serves a sub-frame scene sample: skinning uploads go to a
+  /// per-sample texture, caches that describe the main frame stay untouched,
+  /// and the caller restores the items afterwards.
   @internal
-  bool refreshRenderItems() {
+  bool refreshRenderItems({
+    int? subframeFrame,
+    int? subframeSession,
+    int? subframeSample,
+  }) {
     if (_renderItems.isEmpty) return true;
+    final subframe =
+        subframeFrame != null &&
+        subframeSession != null &&
+        subframeSample != null;
     _applyPrimitiveAssignments();
     // The debug view override is a plain per-frame copy; it never touches the
     // shadow or bounds state below, and the walk is skipped while no node
@@ -226,6 +239,9 @@ class MeshComponent extends Component {
     }
     final worldTransformVersion = node.worldTransformVersion;
     if (_staticStateUnchanged(worldTransformVersion)) {
+      // A sub-frame sample of a still, unskinned node draws with the state
+      // already on the item; the main frame's motion bookkeeping stays put.
+      if (subframe) return true;
       var settled = true;
       // Likewise its primitive list, edited in place without a setter.
       if (_plain) {
@@ -261,9 +277,17 @@ class MeshComponent extends Component {
     // the scene to commit to drawing the frame (RenderScene.flushJointUploads).
     final skin = node.skin;
     final renderScene = node.internalRenderScene;
-    final jointsTexture = skin?.getJointsTexture();
+    final jointsTexture = skin == null
+        ? null
+        : subframe
+        ? skin.getSubframeJointsTexture(
+            frame: subframeFrame,
+            session: subframeSession,
+            sample: subframeSample,
+          )
+        : skin.getJointsTexture();
     final jointsTextureWidth = skin?.getTextureWidth() ?? 0;
-    if (skin != null) renderScene?.pendingJointUploads.add(skin);
+    if (skin != null && !subframe) renderScene?.pendingJointUploads.add(skin);
 
     final frustumCulled = node.frustumCulled;
     final layers = node.layers;
@@ -338,7 +362,9 @@ class MeshComponent extends Component {
       // Grow the bounds before this frame culls against them.
       if (morphWeights != null) item.geometry.coverMorphWeights(morphWeights);
       if (transformChanged) item.geometry.coverWorldTransform(itemTransform);
-      if (staticShadowChanged) renderScene?.markStaticShadowDirty();
+      if (staticShadowChanged && !subframe) {
+        renderScene?.markStaticShadowDirty();
+      }
 
       _boundsVersions[index] = boundsVersion;
       final wasBounded = item.worldBounds != null;
@@ -357,7 +383,7 @@ class MeshComponent extends Component {
         renderScene?.markBvhBoundsDirty();
       }
     }
-    _worldTransformVersion = worldTransformVersion;
+    if (!subframe) _worldTransformVersion = worldTransformVersion;
     return false;
   }
 
@@ -414,15 +440,16 @@ class MeshComponent extends Component {
   /// Keeps this component's render items out of the render passes.
   /// Called by the scene pre-pass while the owning node is hidden.
   @internal
-  void hideRenderItems() {
+  void hideRenderItems({bool subframe = false}) {
     // A hidden node still owns its items: a primitive flag marks it alone.
-    if (_plain) {
+    // A sub-frame sample leaves the main frame's pre-pass bookkeeping alone.
+    if (!subframe && _plain) {
       for (final primitive in _mesh.primitives) {
         primitive.notePrePassReader(node);
       }
     }
     for (final item in _renderItems) {
-      if (item.visible && item.shadowStatic && item.castsShadows) {
+      if (item.visible && item.shadowStatic && item.castsShadows && !subframe) {
         node.internalRenderScene?.markStaticShadowDirty();
       }
       item.visible = false;

@@ -661,6 +661,7 @@ package:flutter_scene/scene.dart
   LineSegmentData class
   LineSegmentsGeometry class
   LinearDragModule class
+  LitSceneSample class
   LiveTexture class
   LoadCancelToken class
   LoadCancelledException class

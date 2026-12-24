@@ -535,6 +535,15 @@ view depth as `uniform sampler2D scene_depth` (read with `textureLod(scene_depth
 `EyeDomeLighting` is a built-in one. `PostInsertion` = `beforeTonemap` (linear HDR premultiplied) |
 `afterTonemap` (display-referred).
 
+Custom pass: `CustomRenderPass` (`name`, `stage`, `inputs`, `execute(context)`) gets a
+`RenderPassContext`: `applyShader`, `drawObjects`, `drawLitScene`, and
+`drawLitSceneSubframes({times, prepare(time), onSample(LitSceneSample)})`. The sub-frame call
+re-poses nodes/skinning/material parameters before each sample without ticking, uses the sample
+time as material time, and hands `sample.color` (HDR) and `sample.depth` (linear view-space) to
+`onSample` for multi-exposure accumulation; those targets are reused between samples, so consume
+them inside `onSample`. Boundaries: `CustomRenderPass` does not write with `applyShader` in
+`beforeScene` (no chain); `drawLitSceneSubframes` leaves the scene in the last `prepare` state.
+
 ---
 
 ## 2D (`package:flutter_scene/canvas.dart`)

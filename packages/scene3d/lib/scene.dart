@@ -307,6 +307,7 @@ export 'src/render/custom_render_pass.dart'
     show
         ComputeDispatch,
         CustomRenderPass,
+        LitSceneSample,
         MipmapFilter,
         RenderHistoryTarget,
         RenderInput,
