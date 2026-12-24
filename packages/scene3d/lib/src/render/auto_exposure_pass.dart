@@ -5,6 +5,7 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
 import 'package:scene3d/src/auto_exposure.dart';
+import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
@@ -152,6 +153,9 @@ class AutoExposurePass extends RenderGraphPass {
     final scene = context.blackboard.require<gpu.Texture>(
       kSceneColorBlackboardKey,
     );
+    final additive = context.blackboard.get<gpu.Texture>(
+      kAdditiveColorBlackboardKey,
+    );
 
     final seedPipeline = resolvePipelineOrDefer(_vertexShader, _seedShader);
     final downsamplePipeline = resolvePipelineOrDefer(
@@ -181,6 +185,13 @@ class AutoExposurePass extends RenderGraphPass {
       sourceSlot: 'scene_color',
       source: scene,
       target: metered,
+      bind: (renderPass) {
+        renderPass.bindTexture(
+          _seedShader.cachedUniformSlot('additive_color'),
+          additive ?? Material.getTransparentPlaceholderTexture(),
+          sampler: _linearClamp,
+        );
+      },
     );
 
     // Average down to 1x1. Each level halves exactly, so one bilinear tap

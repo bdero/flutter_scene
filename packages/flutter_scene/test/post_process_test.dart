@@ -105,6 +105,26 @@ void main() {
       expect(info[2], 0.0);
     });
 
+    test('packs the separate additive layer flag', () {
+      final folded = packResolveInfo(
+        exposure: 1.0,
+        toneMappingMode: ToneMappingMode.pbrNeutral,
+        flipY: false,
+        time: 0.0,
+        settings: PostProcessSettings(),
+      );
+      final separate = packResolveInfo(
+        exposure: 1.0,
+        toneMappingMode: ToneMappingMode.pbrNeutral,
+        flipY: false,
+        time: 0.0,
+        settings: PostProcessSettings(),
+        separateAdditive: true,
+      );
+      expect(folded[35], 0.0);
+      expect(separate[35], 1.0);
+    });
+
     test('packs grading fields at their std140 slots', () {
       final settings = PostProcessSettings();
       settings.colorGrading

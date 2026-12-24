@@ -124,7 +124,10 @@ class ResolvePass extends RenderGraphPass {
 
   // Render-to-texture content is stored top-down on every backend, so the
   // resolve samples without a fragment-stage V-flip (flipY is always false).
-  Float32List _packInfo({required bool bloom}) => packResolveInfo(
+  Float32List _packInfo({
+    required bool bloom,
+    bool separateAdditive = false,
+  }) => packResolveInfo(
     exposure: _exposure,
     toneMappingMode: _toneMappingMode,
     agxWhite: _agxWhite,
@@ -135,12 +138,16 @@ class ResolvePass extends RenderGraphPass {
     debugViewActive: _debugViewActive,
     debugViewSplit: _debugViewSplit,
     bloomEnabled: bloom,
+    separateAdditive: separateAdditive,
   );
 
   @override
   void execute(RenderGraphContext context) {
     final hdrColor = context.blackboard.require<gpu.Texture>(
       kSceneColorBlackboardKey,
+    );
+    final additiveColor = context.blackboard.get<gpu.Texture>(
+      kAdditiveColorBlackboardKey,
     );
 
     final commandBuffer = context.beginCommandBuffer();
@@ -154,7 +161,10 @@ class ResolvePass extends RenderGraphPass {
       kBloomTextureBlackboardKey,
     );
 
-    final info = _packInfo(bloom: bloomTexture != null && _wantsBloom);
+    final info = _packInfo(
+      bloom: bloomTexture != null && _wantsBloom,
+      separateAdditive: additiveColor != null,
+    );
     final infoView = context.transientsBuffer.emplace(
       ByteData.sublistView(info),
     );
@@ -173,6 +183,13 @@ class ResolvePass extends RenderGraphPass {
       renderPass.bindTexture(
         shader.cachedUniformSlot('scene_color'),
         hdrColor,
+        sampler: _linearClamp,
+      );
+      // The separate additive layer, or a transparent placeholder when
+      // additive draws stayed in the main scene color pass.
+      renderPass.bindTexture(
+        shader.cachedUniformSlot('additive_color'),
+        additiveColor ?? Material.getTransparentPlaceholderTexture(),
         sampler: _linearClamp,
       );
       renderPass.bindTexture(

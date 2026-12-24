@@ -51,7 +51,9 @@ uniform ResolveInfo {
   float grain_enabled;
   float grain_intensity;
   float dither_enabled;
-  float _pad5;
+  // 1.0 when additive light lives in additive_color instead of scene_color
+  // (Scene.separateAdditiveLayer).
+  float separate_additive;
 
   float bloom_enabled;
   float bloom_intensity;
@@ -91,6 +93,7 @@ uniform ResolveInfo {
 resolve_info;
 
 uniform sampler2D scene_color;
+uniform sampler2D additive_color;
 #ifndef FLUTTER_SCENE_RESOLVE_PLAIN
 uniform sampler2D bloom_color;
 #endif
@@ -265,8 +268,9 @@ float GrainNoise(vec3 p) {
 // bloom leave light at zero alpha, which coverage alone cannot carry.
 // TODO(additive-coverage): additive light over a pixel covered above this
 // floor (fire inside a faint smoke sprite) folds into the surface and caps at
-// its alpha. Drawing additive translucents into their own target when the
-// background is transparent would keep that light separate.
+// its alpha. Scene.separateAdditiveLayer routes additive draws into
+// additive_color and uses the resolved branch below to keep that light
+// separate.
 const float kCoverageFloor = 1.0 / 64.0;
 // Alpha at or above which a pixel hides everything behind the scene.
 const float kOpaque = 0.999;
@@ -368,6 +372,79 @@ void main() {
     // the target is still clear, and that transparency must survive so the
     // widget behind the scene shows through as it does for the lit image.
     frag_color = texture(scene_color, uv);
+  } else if (resolve_info.separate_additive > 0.5) {
+    // Additive draws live in additive_color, separate from the surface color
+    // and coverage in scene_color. Bloom sampled both sources.
+    vec4 hdr = texture(scene_color, uv);
+    float alpha = hdr.a;
+    vec3 surface;
+    vec3 additive;
+#ifdef FLUTTER_SCENE_RESOLVE_PLAIN
+    surface = Unpremultiply(hdr);
+    additive = texture(additive_color, uv).rgb;
+#else
+    if (resolve_info.chromatic_aberration_enabled > 0.5) {
+      vec2 offset =
+          (uv - 0.5) * resolve_info.chromatic_aberration_intensity * 0.04;
+      vec4 red = texture(scene_color, uv + offset);
+      vec4 blue = texture(scene_color, uv - offset);
+      surface = vec3(Unpremultiply(red).r, Unpremultiply(hdr).g,
+                     Unpremultiply(blue).b);
+      vec3 add_center = texture(additive_color, uv).rgb;
+      additive = vec3(texture(additive_color, uv + offset).r, add_center.g,
+                      texture(additive_color, uv - offset).b);
+    } else {
+      surface = Unpremultiply(hdr);
+      additive = texture(additive_color, uv).rgb;
+    }
+#endif
+
+    vec3 bloom = vec3(0.0);
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
+    if (resolve_info.bloom_enabled > 0.5) {
+      bloom = SampleBloom(uv) * resolve_info.bloom_intensity;
+    }
+#endif
+    float exposure =
+        resolve_info.exposure * texture(exposure_factor, vec2(0.5, 0.5)).r;
+    vec3 light = additive + bloom;
+
+    // Covered pixels shade the surface and the additive light together, so
+    // opaque surfaces tone-map the sum. Partially covered pixels also resolve
+    // the uncovered share as pure light, which keeps additive energy at its
+    // full brightness regardless of the surface's alpha.
+    vec3 resolved = alpha * Display(surface + light, exposure, true);
+    if (alpha < kOpaque) {
+      vec3 increment = Display(light, exposure, false);
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
+      // Grading, LUT, and colored vignette can lift black, which must not tint
+      // the content behind the scene.
+      if (resolve_info.grading_enabled > 0.5 ||
+          resolve_info.lut_params.x > 0.0 ||
+          resolve_info.vignette_enabled > 0.5) {
+        increment =
+            max(increment - Display(vec3(0.0), exposure, false), vec3(0.0));
+      }
+#endif
+      resolved += (1.0 - alpha) * increment;
+    }
+
+#ifndef FLUTTER_SCENE_RESOLVE_PLAIN
+    if (resolve_info.dither_enabled > 0.5 && resolve_info.grain_enabled <= 0.5) {
+      float n0 = fract(
+          52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float n1 = fract(
+          52.9829189 *
+          fract(dot(gl_FragCoord.xy + vec2(5.588238, 13.73215),
+                    vec2(0.06711056, 0.00583715))));
+      float tri = (n0 + n1 - 1.0) / 255.0;
+      float ceiling = max(alpha - 1e-4, 0.0);
+      vec3 interior = step(vec3(1e-4), resolved) * step(resolved, vec3(ceiling));
+      resolved = clamp(resolved + tri * interior, vec3(0.0), vec3(alpha));
+    }
+#endif
+
+    frag_color = vec4(resolved, alpha);
   } else {
     // Sample the scene color, both as the covering surface's color and as the
     // premultiplied light in the pixel. Chromatic aberration pulls the red and
