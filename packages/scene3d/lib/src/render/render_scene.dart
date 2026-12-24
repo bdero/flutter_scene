@@ -79,6 +79,11 @@ class RenderItem {
   final int geometryIdentity;
   int materialIdentity;
 
+  /// Which casters of the same geometry this one draws with in the shadow map
+  /// being recorded. Negative when the shadow does not depend on the material.
+  /// Set by the shadow encoder, which consumes it before the next map.
+  int shadowMergeKey = 0;
+
   /// Level-of-detail state, set by an [LodComponent] when the item is
   /// registered. When non-null the encoder picks one of its levels per view
   /// (or culls) from the item's projected screen size, instead of drawing

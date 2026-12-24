@@ -12,6 +12,7 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
+* Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow. A node that casts double-sided shadows no longer merges with one that does not.
 
 ## 0.25.1
 

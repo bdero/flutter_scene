@@ -65,6 +65,34 @@ bool materialCastsDepthShadow(Material material) {
   return !material.displayReferred;
 }
 
+/// Whether [item]'s shadow records every face, whatever faces the light asks
+/// for.
+bool castsFromBothFaces(RenderItem item) =>
+    item.shadowDoubleSided ||
+    item.geometry.castsShadowFromBothFaces ||
+    item.material.renderCullMode == gpu.CullMode.none;
+
+/// The [RenderItem.shadowMergeKey] of [item] in an opaque shadow map.
+///
+/// A material only shows in its shadow through a cutout, a vertex stage, or
+/// per-instance attributes. Without those, casters of one geometry share a
+/// draw whatever their materials. [tinted] is a colored transmission map, which
+/// records the material's color.
+int shadowMergeKeyFor(RenderItem item, {bool tinted = false}) {
+  final material = item.material;
+  final geometry = item.geometry;
+  final bothFaces = castsFromBothFaces(item);
+  final needsMaterial =
+      tinted ||
+      material.depthAlphaMasked ||
+      material.depthSurfaceShader(DepthSurfaceKind.shadow) != null ||
+      material.instanceAttributes != null ||
+      material.vertexShaderForGeometry(geometry) != null ||
+      material.vertexShaderForGeometry(geometry, depth: true) != null;
+  if (!needsMaterial) return bothFaces ? -2 : -1;
+  return item.materialIdentity * 2 + (bothFaces ? 1 : 0);
+}
+
 /// Records each opaque shadow caster's depth into a shadow-map render
 /// pass, from a directional light's point of view.
 ///
@@ -206,6 +234,10 @@ class ShadowEncoder {
     // Select instances for this light's volume, not the camera's. The
     // selection lives on the item, so this encoder's flush must consume it.
     if (!item.cullVisibleInstances(frustum, receiverPlanes)) return;
+    item.shadowMergeKey = shadowMergeKeyFor(
+      item,
+      tinted: _coloredTransmissionOnly,
+    );
     _records.add(item);
   }
 
@@ -223,14 +255,15 @@ class ShadowEncoder {
   /// one hardware-instanced draw after culling.
   void flush() {
     _records.sort((a, b) {
-      final byMaterial = a.materialIdentity.compareTo(b.materialIdentity);
-      if (byMaterial != 0) return byMaterial;
-      return a.geometryIdentity.compareTo(b.geometryIdentity);
+      if (a.shadowMergeKey != b.shadowMergeKey) {
+        return a.shadowMergeKey - b.shadowMergeKey;
+      }
+      return a.geometryIdentity - b.geometryIdentity;
     });
     var index = 0;
     while (index < _records.length) {
       final first = _records[index];
-      final end = depthBatchEnd(_records, index);
+      final end = depthBatchEnd(_records, index, shadow: true);
       if (end > index + 1) {
         _batchPool.reset();
         for (var batchIndex = index; batchIndex < end; batchIndex++) {
@@ -304,10 +337,7 @@ class ShadowEncoder {
     // from both faces too: it has no inside for the caster-face mode to pick
     // against, and culling one side of a card drops half of it from the map.
     final materialCull = item.material.renderCullMode;
-    final cullMode =
-        item.shadowDoubleSided ||
-            geometry.castsShadowFromBothFaces ||
-            materialCull == gpu.CullMode.none
+    final cullMode = castsFromBothFaces(item)
         ? gpu.CullMode.none
         : (masked ? materialCull : _casterCullMode);
     if (cullMode != _currentCullMode) {
