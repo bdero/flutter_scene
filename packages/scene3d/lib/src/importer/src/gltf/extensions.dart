@@ -33,6 +33,8 @@ const Set<String> kRecognizedGltfExtensions = {
   // package:image offline.
   'EXT_texture_webp',
   'EXT_lights_image_based',
+  'OMI_physics_body',
+  'OMI_physics_shape',
 };
 
 /// Extensions not parsed yet but with support planned. Named individually so

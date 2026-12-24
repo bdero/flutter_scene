@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix `composeScene` losing the mesh data of colliders inside prefabs. Adds `remapIdToken`, which updates an id stored as a string.
+
 ## 0.5.0
 
 - BREAKING: `DistanceJointDesc` adds a distance/spring/motor joint subclass to sealed `JointDesc` (exhaustive `switch` implementers must handle it).
