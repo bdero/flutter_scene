@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:scene/scene.dart';
 import 'package:test/test.dart';
 
@@ -34,5 +36,48 @@ void main() {
     expect(sun.contactShadows, isTrue);
     expect(sun.contactShadowDistance, 0.75);
     expect(sun.angularRadius, 0.25);
+  });
+
+  test('compose keeps payload tokens in component strings pointing at their '
+      'payload', () {
+    final prefab = SceneDocument();
+    final payload = prefab.addPayload(
+      PayloadSpec(
+        prefab.newId(),
+        encoding: PayloadEncoding.floats,
+        length: 0,
+        bytes: Uint8List(0),
+      ),
+    );
+    prefab.createNode(
+      name: 'p',
+      root: true,
+      components: [
+        ComponentSpec(
+          'collider',
+          properties: {
+            'shape': MapValue({
+              'points': StringValue(payload.id.toToken()),
+              'kind': const StringValue('convexHull'),
+              'text': const StringValue('thirteen char'),
+            }),
+          },
+        ),
+      ],
+    );
+    final host = SceneDocument();
+    host.createNode(name: 'inst', root: true).instance = PrefabInstanceSpec(
+      source: const AssetRef('p'),
+    );
+
+    final composed = composeScene(host, resolve: (_) => prefab);
+    final shape =
+        (composed.rootNodes.single.components.single.properties['shape']
+                as MapValue)
+            .values;
+    final id = LocalId.parse((shape['points'] as StringValue).value);
+    expect(id, isNot(payload.id));
+    expect(composed.payload(id), isNotNull);
+    expect((shape['text'] as StringValue).value, 'thirteen char');
   });
 }

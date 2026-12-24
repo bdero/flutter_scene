@@ -645,6 +645,7 @@ PropertyValue _remapValue(PropertyValue v, LocalId Function(LocalId) remap) =>
     switch (v) {
       ResourceRefValue(:final id) => ResourceRefValue(remap(id)),
       NodeRefValue(:final id) => NodeRefValue(remap(id)),
+      StringValue(:final value) => StringValue(remapIdToken(value, remap)),
       ListValue(:final values) => ListValue([
         for (final e in values) _remapValue(e, remap),
       ]),

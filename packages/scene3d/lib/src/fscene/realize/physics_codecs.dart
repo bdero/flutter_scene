@@ -15,6 +15,7 @@ import 'package:scene3d/src/fscene/realize/declarative_codec.dart';
 import 'package:scene3d/src/fscene/realize/node_identity.dart';
 import 'package:scene3d/src/fscene/realize/property_read.dart';
 import 'package:scene3d/src/fscene/realize/realize.dart';
+import 'package:scene3d/src/importer/physics_encoding.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/physics/character_controller.dart';
 import 'package:scene3d/src/physics/collider.dart';
@@ -23,6 +24,8 @@ import 'package:scene3d/src/physics/physics_world.dart';
 import 'package:scene3d/src/physics/rigid_body.dart';
 import 'package:scene/physics.dart' as sim;
 import 'package:scene/scene.dart';
+
+export 'package:scene3d/src/importer/physics_encoding.dart';
 
 // --- Backend registry ---
 
@@ -64,39 +67,6 @@ T _enum<T extends Enum>(
 
 // --- Bulk payloads (hull points, mesh buffers, heightfield samples) ---
 
-StringValue _addFloatsPayload(SceneDocument document, Float32List floats) {
-  final bytes = floats.buffer.asUint8List(
-    floats.offsetInBytes,
-    floats.lengthInBytes,
-  );
-  final payload = document.addPayload(
-    PayloadSpec(
-      document.newId(),
-      encoding: PayloadEncoding.floats,
-      length: bytes.length,
-      bytes: bytes,
-    ),
-  );
-  return StringValue(payload.id.toToken());
-}
-
-StringValue _addIndicesPayload(SceneDocument document, Uint32List indices) {
-  final bytes = indices.buffer.asUint8List(
-    indices.offsetInBytes,
-    indices.lengthInBytes,
-  );
-  final payload = document.addPayload(
-    PayloadSpec(
-      document.newId(),
-      encoding: PayloadEncoding.bytes,
-      format: 'uint32',
-      length: bytes.length,
-      bytes: bytes,
-    ),
-  );
-  return StringValue(payload.id.toToken());
-}
-
 Uint8List? _payloadBytes(SceneDocument document, PropertyValue? token) {
   if (token is! StringValue) return null;
   final LocalId id;
@@ -132,68 +102,6 @@ MapValue _defaultShapeValue() => MapValue({
   'kind': const StringValue('box'),
   'halfExtents': Vec3Value(Vector3.all(0.5)),
 });
-
-/// Encodes [shape] as a tagged map keyed on its variant, writing bulk data
-/// (hull points, mesh buffers, heightfield samples) into [document] payloads
-/// referenced by id token.
-MapValue encodePhysicsShape(sim.Shape shape, SceneDocument document) {
-  switch (shape) {
-    case sim.SphereShape():
-      return MapValue({
-        'kind': const StringValue('sphere'),
-        'radius': DoubleValue(shape.radius),
-      });
-    case sim.BoxShape():
-      return MapValue({
-        'kind': const StringValue('box'),
-        'halfExtents': Vec3Value(shape.halfExtents.clone()),
-      });
-    case sim.CapsuleShape():
-      return MapValue({
-        'kind': const StringValue('capsule'),
-        'radius': DoubleValue(shape.radius),
-        'halfHeight': DoubleValue(shape.halfHeight),
-      });
-    case sim.CylinderShape():
-      return MapValue({
-        'kind': const StringValue('cylinder'),
-        'radius': DoubleValue(shape.radius),
-        'halfHeight': DoubleValue(shape.halfHeight),
-      });
-    case sim.ConvexHullShape():
-      return MapValue({
-        'kind': const StringValue('convexHull'),
-        'points': _addFloatsPayload(document, shape.points),
-      });
-    case sim.TriMeshShape():
-      return MapValue({
-        'kind': const StringValue('triMesh'),
-        'vertices': _addFloatsPayload(document, shape.vertices),
-        'indices': _addIndicesPayload(document, shape.indices),
-      });
-    case sim.HeightFieldShape():
-      return MapValue({
-        'kind': const StringValue('heightField'),
-        'width': IntValue(shape.width),
-        'depth': IntValue(shape.depth),
-        'heights': _addFloatsPayload(document, shape.heights),
-        'size': Vec2Value(shape.size.clone()),
-        if (shape.heightScale != 1.0)
-          'heightScale': DoubleValue(shape.heightScale),
-      });
-    case sim.CompoundShape():
-      return MapValue({
-        'kind': const StringValue('compound'),
-        'children': ListValue([
-          for (final child in shape.children)
-            MapValue({
-              'shape': encodePhysicsShape(child.shape, document),
-              'localPose': Matrix4Value(child.localPose.clone()),
-            }),
-        ]),
-      });
-  }
-}
 
 /// A format 5 heightfield reflected across Z, as a triangle mesh. A reflected
 /// grid would need each cell split along its other diagonal, which a
@@ -324,14 +232,6 @@ sim.Shape? decodePhysicsShape(PropertyValue? value, SceneDocument document) {
 }
 
 // --- PhysicsMaterial <-> property value ---
-
-MapValue _encodePhysicsMaterial(sim.PhysicsMaterial material) => MapValue({
-  'friction': DoubleValue(material.friction),
-  'restitution': DoubleValue(material.restitution),
-  'density': DoubleValue(material.density),
-  'frictionCombine': StringValue(material.frictionCombine.name),
-  'restitutionCombine': StringValue(material.restitutionCombine.name),
-});
 
 sim.PhysicsMaterial _decodePhysicsMaterial(PropertyValue? value) {
   if (value is! MapValue) return sim.PhysicsMaterial.defaultMaterial;
@@ -771,13 +671,13 @@ class ColliderCodec extends DeclarativeComponentCodec<Collider> {
       ComponentPropertyDef(
         'material',
         ComponentPropertyKind.object,
-        defaultValue: _encodePhysicsMaterial(
+        defaultValue: encodePhysicsMaterial(
           sim.PhysicsMaterial.defaultMaterial,
         ),
         doc: 'Surface properties at contacts.',
         objectFields: _physicsMaterialFields,
       ),
-      read: (c, _) => _encodePhysicsMaterial(c.material),
+      read: (c, _) => encodePhysicsMaterial(c.material),
       write: (c, v, _) {
         if (v is MapValue) c.material = _decodePhysicsMaterial(v);
       },
