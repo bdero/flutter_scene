@@ -134,4 +134,55 @@ void main() {
     player.update(0.1);
     expect(bone.position, Vector3(1, 2, 3));
   });
+
+  test('a node keeps its last pose while the next one is blended', () {
+    final bone = Node(name: 'bone')..position = Vector3(1, 2, 3);
+    final watch = _Watch(bone);
+    final target = BindKey(
+      nodeName: 'bone',
+      property: AnimationProperty.translation,
+    );
+    final player = AnimationPlayer();
+    player
+        .createAnimationClip(
+          Animation(
+            name: 'move',
+            channels: [
+              AnimationChannel(
+                bindTarget: target,
+                resolver: PropertyResolver.makeTranslationTimeline(
+                  [0, 1],
+                  [Vector3(1, 2, 3), Vector3(5, 2, 3)],
+                ),
+              ),
+              AnimationChannel(bindTarget: target, resolver: watch),
+            ],
+          ),
+          Node()..add(bone),
+        )
+        .play();
+
+    for (var i = 0; i < 3; i++) {
+      final before = bone.position.x;
+      player.update(0.25);
+      expect(watch.seen, before);
+      expect(bone.position.x, isNot(before));
+    }
+  });
+}
+
+/// Moves nothing, and notes where [node] is while a frame is blended.
+class _Watch extends PropertyResolver {
+  _Watch(this.node);
+
+  final Node node;
+  double? seen;
+
+  @override
+  double getEndTime() => 1;
+
+  @override
+  void apply(AnimationTransforms target, double timeInSeconds, double weight) {
+    seen = node.position.x;
+  }
 }

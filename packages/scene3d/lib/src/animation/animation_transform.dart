@@ -71,6 +71,14 @@ class AnimationTransforms {
     scale: Vector3.all(1.0),
   );
 
+  // Trades places with [animatedPose] every frame. A node keeps the pose it is
+  // given, so the next one is blended in the other.
+  DecomposedTransform _sparePose = DecomposedTransform(
+    translation: Vector3.zero(),
+    rotation: Quaternion.identity(),
+    scale: Vector3.all(1.0),
+  );
+
   /// Whether a transform-property channel binds this node. The player
   /// writes [animatedPose] back to the node only when set, so a node driven
   /// solely by a morph weights channel keeps its manual transform.
@@ -99,6 +107,12 @@ class AnimationTransforms {
 
   /// Creates an [AnimationTransforms] anchored at the supplied bind pose.
   AnimationTransforms({required this.bindPose});
+
+  void _startPose() {
+    final pose = _sparePose.._setFrom(bindPose);
+    _sparePose = animatedPose;
+    animatedPose = pose;
+  }
 
   void _clearClipWeights() {
     _clipWeights.fillRange(0, _clipWeights.length, 0);

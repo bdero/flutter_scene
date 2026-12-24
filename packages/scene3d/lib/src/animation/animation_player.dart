@@ -143,7 +143,7 @@ class AnimationPlayer {
   void update(double deltaSeconds) {
     // Reset the animated pose state.
     for (final transforms in _targetTransforms.values) {
-      transforms.animatedPose._setFrom(transforms.bindPose);
+      transforms._startPose();
       final bindWeights = transforms.bindMorphWeights;
       if (bindWeights != null) {
         transforms.animatedMorphWeights!.setAll(0, bindWeights);
