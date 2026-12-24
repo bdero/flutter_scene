@@ -85,6 +85,7 @@ import 'material/shader_interface.dart'
 import 'memory_pressure.dart';
 import 'mesh.dart';
 import 'node.dart';
+import 'skin.dart';
 import 'raycast.dart';
 import 'scene_tick_listener.dart';
 import 'physics/physics_world.dart';
@@ -2563,6 +2564,12 @@ base class Scene implements SceneGraph {
   final List<SvgfHistoryState> _liveSvgfStates = [];
   int _stochasticSsrFrame = 0;
   int _svgfRenderFrame = 0;
+  // Monotonic serial of frames that encode draws, used to schedule the
+  // per-frame reuse of sub-frame skinning textures.
+  int _frameSerial = 0;
+  // Monotonic serial of drawLitSceneSubframes calls, keyed with the frame so
+  // two calls in one frame do not share a sample's skinning slot.
+  int _subframeSessionSerial = 0;
 
   SvgfHistoryState _aoSvgfStateFor(RenderView view, int viewIndex) {
     if (viewIndex >= 0) {
@@ -3421,6 +3428,7 @@ base class Scene implements SceneGraph {
   // Advances the per-frame transient arenas and the submission tracker, and
   // returns the writer every view's passes emplace uniforms into.
   TransientWriter _beginFrameTransients() {
+    _frameSerial++;
     // Advance the per-frame transient arenas (uniform blocks and
     // instance-rate vertex data): recycle blocks whose GPU work completed
     // and reset the frame stats. Shared by every view this frame.
@@ -5534,6 +5542,161 @@ base class Scene implements SceneGraph {
           }
         : null;
 
+    // Renders one lit scene sample per requested sub-frame time. Each sample
+    // re-poses the scene through the pass's callback, refreshes render items
+    // and skinning for that pose, draws linear depth and color, and hands the
+    // targets to the pass before the next sample reuses them. The main view's
+    // render items, skinning staging, and BVH are restored afterwards.
+    final SubframeSceneRenderer? subframeSceneRenderer = hasUserPasses
+        ? ({
+            required RenderGraphContext graphContext,
+            required List<double> times,
+            required void Function(double time) prepare,
+            required void Function(LitSceneSample sample) onSample,
+            required gpu.Texture colorTarget,
+            required gpu.Texture depthTarget,
+            required Camera camera,
+            required Size2D dimensions,
+            required int layerMask,
+            Set<Node>? excludeNodes,
+            required Vector4 clearColor,
+            required bool includeSkybox,
+            required bool enableMsaa,
+          }) {
+            final frameSerial = _frameSerial;
+            final session = ++_subframeSessionSerial;
+            // Samples re-pose the scene, so geometry can move closer than the
+            // main view's fitted near plane. Rasterize with the camera's own
+            // near plane (keeping the view's depth convention) instead.
+            Camera sampleCamera = camera;
+            if (camera is ViewportBoundCamera && camera.raster.near != null) {
+              final raster = camera.raster;
+              sampleCamera = ViewportBoundCamera(
+                camera.inner,
+                camera.projection.viewportSize,
+                raster: DepthRaster(
+                  reversed: raster.reversed,
+                  floatDepth: raster.floatDepth,
+                  tieBreak: raster.tieBreak,
+                ),
+                targetSize: camera.targetSize,
+              );
+            }
+            final itemStates = [
+              for (final item in renderScene.items) item.captureSubframeState(),
+            ];
+            final skinStates = <Skin, SkinSubframeState>{};
+            for (final item in renderScene.items) {
+              final source = item.sourceNode;
+              final skin = item.skin ?? (source is Node ? source.skin : null);
+              if (skin != null) {
+                skinStates.putIfAbsent(skin, skin.captureSubframeState);
+              }
+            }
+            final msaa = _resolveCaptureMsaa(
+              enableMsaa,
+              'RenderPassContext.drawLitSceneSubframes',
+            );
+            final subBlackboard = Blackboard();
+            final shadowMap = graphContext.blackboard.get<gpu.Texture>(
+              kShadowMapBlackboardKey,
+            );
+            if (shadowMap != null) {
+              subBlackboard.set(kShadowMapBlackboardKey, shadowMap);
+              subBlackboard.set(
+                kShadowAtlasLayoutBlackboardKey,
+                graphContext.blackboard.get<ShadowAtlasLayout>(
+                  kShadowAtlasLayoutBlackboardKey,
+                ),
+              );
+            }
+            final subContext = RenderGraphContext(
+              transientsBuffer: graphContext.transientsBuffer,
+              texturePool: graphContext.texturePool,
+              blackboard: subBlackboard,
+            );
+            final projection = ProjectionParams.of(
+              sampleCamera.projection,
+              dimensions,
+            );
+            try {
+              for (var i = 0; i < times.length; i++) {
+                final time = times[i];
+                // Submit commands encoded before this sample (for example the
+                // previous sample's accumulation pass) so clears and draws
+                // observe submission order.
+                graphContext.flushCommandBuffer();
+                prepare(time);
+                root.syncRenderItems(
+                  subframeFrame: frameSerial,
+                  subframeSession: session,
+                  subframeSample: i,
+                );
+                renderScene.rebuildIfDirty();
+                DepthPrepass(
+                  camera: sampleCamera,
+                  renderScene: renderScene,
+                  dimensions: dimensions,
+                  cameraForward: sampleCamera.forward,
+                  farDepth: projection.far,
+                  layerMask: layerMask,
+                  excludeNodes: excludeNodes,
+                  outputTarget: depthTarget,
+                ).execute(subContext);
+                ScenePass(
+                  camera: sampleCamera,
+                  renderScene: renderScene,
+                  dimensions: dimensions,
+                  environmentMap: environmentMap,
+                  environmentMapB: _crossfadeEnvironment,
+                  environmentBlend: _crossfadeBlend,
+                  environmentIntensity: environmentIntensity,
+                  environmentTransform: environmentTransform,
+                  skybox: includeSkybox ? skybox : null,
+                  enableMsaa: msaa,
+                  directionalLight: light,
+                  directionalLightDirection: lightDirection,
+                  hemisphereSh: renderScene.activeHemisphereSh(
+                    environmentTransform: environmentTransform,
+                  ),
+                  punctualLighting: punctualLighting,
+                  cascades: effectiveCascades,
+                  hasColoredShadowTransmission: useColoredShadowTransmission,
+                  holdShadowVariant: sunShadow == DirectionalShadowState.paused,
+                  layerMask: layerMask,
+                  excludeNodes: excludeNodes,
+                  fog: fog,
+                  time: time,
+                  outputTarget: colorTarget,
+                  clearColor: clearColor,
+                  bindSceneDepth: true,
+                  isSubScene: true,
+                ).execute(subContext);
+                subContext.flushCommandBuffer();
+                onSample(
+                  LitSceneSample(
+                    index: i,
+                    time: time,
+                    color: colorTarget,
+                    depth: depthTarget,
+                  ),
+                );
+              }
+            } finally {
+              for (final entry in skinStates.entries) {
+                entry.key.restoreSubframeState(entry.value);
+              }
+              for (final state in itemStates) {
+                state.restore();
+              }
+              // The samples refitted the BVH for their poses; rebuild it for
+              // the restored main-view bounds so later passes cull correctly.
+              renderScene.markBvhStructureDirty();
+              renderScene.rebuildIfDirty();
+            }
+          }
+        : null;
+
     // Custom passes whose output this frame's own draws read, before any of
     // them (shadows, depth prepass, scene). They have no color chain, so they
     // get no destination.
@@ -5552,6 +5715,7 @@ base class Scene implements SceneGraph {
           previousViewProjection: viewPreviousVp,
           historyStore: customHistoryStore,
           subSceneRenderer: subSceneRenderer,
+          subframeSceneRenderer: subframeSceneRenderer,
         ),
       );
     }
@@ -6174,6 +6338,7 @@ base class Scene implements SceneGraph {
       previousJitterNdc: prevJitterNdc,
       historyStore: customHistoryStore,
       subSceneRenderer: subSceneRenderer,
+      subframeSceneRenderer: subframeSceneRenderer,
     );
 
     // Depth of field on the linear HDR scene color, before the custom
@@ -6214,6 +6379,7 @@ base class Scene implements SceneGraph {
       previousJitterNdc: prevJitterNdc,
       historyStore: customHistoryStore,
       subSceneRenderer: subSceneRenderer,
+      subframeSceneRenderer: subframeSceneRenderer,
     );
 
     // Custom effects on the linear HDR scene color, ping-ponging through
@@ -6311,6 +6477,7 @@ base class Scene implements SceneGraph {
       previousJitterNdc: prevJitterNdc,
       historyStore: customHistoryStore,
       subSceneRenderer: subSceneRenderer,
+      subframeSceneRenderer: subframeSceneRenderer,
     );
 
     // The display-referred chain is an ordered list of color-writing passes.
@@ -6375,6 +6542,7 @@ base class Scene implements SceneGraph {
           previousJitterNdc: prevJitterNdc,
           historyStore: customHistoryStore,
           subSceneRenderer: subSceneRenderer,
+          subframeSceneRenderer: subframeSceneRenderer,
         ),
       );
     }
@@ -6458,6 +6626,7 @@ base class Scene implements SceneGraph {
           previousJitterNdc: prevJitterNdc,
           historyStore: customHistoryStore,
           subSceneRenderer: subSceneRenderer,
+          subframeSceneRenderer: subframeSceneRenderer,
         ),
       );
     }
@@ -6773,6 +6942,7 @@ base class Scene implements SceneGraph {
     Vector2? previousJitterNdc,
     CustomHistoryStore? historyStore,
     SubSceneRenderer? subSceneRenderer,
+    SubframeSceneRenderer? subframeSceneRenderer,
   }) {
     var i = 0;
     for (final pass in _passesAt(stage)) {
@@ -6799,6 +6969,7 @@ base class Scene implements SceneGraph {
           previousJitterNdc: previousJitterNdc,
           historyStore: historyStore,
           subSceneRenderer: subSceneRenderer,
+          subframeSceneRenderer: subframeSceneRenderer,
         ),
       );
       i++;

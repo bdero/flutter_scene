@@ -331,6 +331,35 @@ A few things about those inputs and `applyShader`:
   moved, and includes skinned meshes. A mesh that a material moves in its
   vertex stage reports only its node's motion.
 
+### Sub-frame samples
+
+For exact multi-exposure effects such as motion blur, call
+`context.drawLitSceneSubframes` from a `CustomRenderPass` to render the lit
+scene several times in one frame at different sub-frame states:
+
+```dart
+context.drawLitSceneSubframes(
+  times: const [0.0, 0.25, 0.5],
+  prepare: (time) => rig.poseAt(time), // nodes, joints, material params
+  onSample: (sample) {
+    // Encode an accumulation pass reading sample.color (linear HDR scene
+    // color) and sample.depth (linear view-space depth, same units as
+    // sceneDepthLinear) before the next sample reuses those targets.
+  },
+);
+```
+
+The engine calls `prepare` before each sample and refreshes render items and
+skinning data for the pose it leaves the scene in; it does not tick components
+or animations, so apply the sample's animation state there. The sample `time`
+is also the material time (`GetTime()`). Samples use the current frame's
+lighting, shadows, environment, and fog, and rasterize with the camera's own
+near plane rather than the main view's fitted near plane, so geometry moved
+closer is not clipped by the main fit. The color and depth targets are reused
+for the next sample, so copy or accumulate them inside `onSample`. After the
+call the scene remains in the last `prepare` state while the main view's
+render items, skinning staging, and motion history are restored.
+
 ## Limitations
 
 - **One pass per custom effect.** Each `PostEffect` or `CustomRenderPass`

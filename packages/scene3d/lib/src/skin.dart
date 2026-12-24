@@ -79,6 +79,12 @@ base class Skin {
   bool _uploadPending = false;
   Float32List? _jointMatrixFloats;
 
+  // Host-visible joints textures used by sub-frame samples. Each sample in a
+  // frame needs its own texture object because command encoding defers GPU
+  // sampling until the frame submits. Slots are reused once they are three
+  // frames old, matching the normal ring's in-flight spacing.
+  final List<_SubframeJointsSlot> _subframeJointsTextures = [];
+
   // The matrices of the last drawn frame and of the one before it, for the
   // velocity pass's palettes; see [commitJointMatrices].
   Float32List? _drawnFloats;
@@ -91,20 +97,9 @@ base class Skin {
   final Map<Object, _PackedPalette> _palettes = {};
   final Map<Object, _PackedPalette> _previousPalettes = {};
 
-  /// Computes the joint matrices for the current frame into the next ring
-  /// slot and returns that slot's square `RGBA32F` GPU texture. The upload
-  /// waits for [flushJointsUpload], so a frame that draws nothing (one that
-  /// re-presents its previous image) never pays for it.
-  ///
-  /// Each joint occupies four texels (one matrix). The texture's edge
-  /// length is rounded up to the next power of two, with a floor of four so
-  /// a matrix never straddles a row; unused slots are initialized to identity.
-  ///
-  /// The companion [getTextureWidth] returns the same edge length so the
-  /// vertex shader can index into the texture.
-  gpu.Texture getJointsTexture() {
-    final int dimensionSize = _jointsTextureEdge(joints.length);
-
+  // Makes sure the matrix staging buffer and joints texture dimension match
+  // the skin's joint count, dropping caches if the size changed.
+  void _ensureJointTextureStorage(int dimensionSize) {
     // Drop the ring if the texture size changed (joint count is fixed
     // after construction, so this normally never triggers).
     if (dimensionSize != _jointsTextureDimension) {
@@ -115,23 +110,10 @@ base class Skin {
       _previousFloats = null;
       _palettes.clear();
       _previousPalettes.clear();
+      _subframeJointsTextures.clear();
       _uploadPending = false;
     }
 
-    // Advance to the next ring slot, allocating it on first use. A slot whose
-    // upload never ran is reused, so the previous slot stays the last one the
-    // GPU was given.
-    if (!_uploadPending) {
-      _jointsTextureRingCursor =
-          (_jointsTextureRingCursor + 1) % _jointsTextureRingSize;
-    }
-    final gpu.Texture texture = _jointsTextureRing[_jointsTextureRingCursor] ??=
-        gpu.gpuContext.createTexture(
-          gpu.StorageMode.hostVisible,
-          dimensionSize,
-          dimensionSize,
-          format: gpu.PixelFormat.r32g32b32a32Float,
-        );
     // 64 bytes per matrix. 4 bytes per pixel.
     final floatCount = dimensionSize * dimensionSize * 4;
     var jointMatrixFloats = _jointMatrixFloats;
@@ -145,7 +127,11 @@ base class Skin {
         jointMatrixFloats[i + 15] = 1.0;
       }
     }
+  }
 
+  // Writes every joint's global transform times its inverse bind matrix into
+  // the current staging buffer.
+  void _writeJointMatrices(Float32List jointMatrixFloats) {
     for (int jointIndex = 0; jointIndex < joints.length; jointIndex++) {
       final Node? joint = joints[jointIndex];
       // A null joint (Node.clone couldn't relocate it) keeps the
@@ -169,10 +155,113 @@ base class Skin {
       final floatOffset = jointIndex * 16;
       jointMatrixFloats.setRange(floatOffset, floatOffset + 16, matrix.storage);
     }
+  }
+
+  /// Computes the joint matrices for the current frame into the next ring
+  /// slot and returns that slot's square `RGBA32F` GPU texture. The upload
+  /// waits for [flushJointsUpload], so a frame that draws nothing (one that
+  /// re-presents its previous image) never pays for it.
+  ///
+  /// Each joint occupies four texels (one matrix). The texture's edge
+  /// length is rounded up to the next power of two, with a floor of four so
+  /// a matrix never straddles a row; unused slots are initialized to identity.
+  ///
+  /// The companion [getTextureWidth] returns the same edge length so the
+  /// vertex shader can index into the texture.
+  gpu.Texture getJointsTexture() {
+    final int dimensionSize = _jointsTextureEdge(joints.length);
+    _ensureJointTextureStorage(dimensionSize);
+
+    // Advance to the next ring slot, allocating it on first use. A slot whose
+    // upload never ran is reused, so the previous slot stays the last one the
+    // GPU was given.
+    if (!_uploadPending) {
+      _jointsTextureRingCursor =
+          (_jointsTextureRingCursor + 1) % _jointsTextureRingSize;
+    }
+    final gpu.Texture texture = _jointsTextureRing[_jointsTextureRingCursor] ??=
+        gpu.gpuContext.createTexture(
+          gpu.StorageMode.hostVisible,
+          dimensionSize,
+          dimensionSize,
+          format: gpu.PixelFormat.r32g32b32a32Float,
+        );
+    _writeJointMatrices(_jointMatrixFloats!);
     _uploadPending = true;
     _committed = false;
     _matricesVersion++;
     return texture;
+  }
+
+  /// Computes the joint matrices for a sub-frame sample and uploads them to a
+  /// texture owned by that sample, returning the texture.
+  ///
+  /// [frame] is the engine's frame serial, [session] identifies one
+  /// `drawLitSceneSubframes` call, and [sample] identifies the sample within
+  /// that call. Each sample gets a distinct texture so earlier samples in the
+  /// same frame keep their own pose once the frame submits. The normal joints
+  /// ring and the velocity history are left untouched; the caller restores
+  /// [captureSubframeState] when sampling finishes.
+  @internal
+  gpu.Texture getSubframeJointsTexture({
+    required int frame,
+    required int session,
+    required int sample,
+  }) {
+    final int dimensionSize = _jointsTextureEdge(joints.length);
+    _ensureJointTextureStorage(dimensionSize);
+    // Several nodes sharing one skin in the same sample reuse the pose
+    // already computed for that sample.
+    for (final slot in _subframeJointsTextures) {
+      if (slot.frame == frame &&
+          slot.session == session &&
+          slot.sample == sample) {
+        return slot.texture;
+      }
+    }
+    _writeJointMatrices(_jointMatrixFloats!);
+    _SubframeJointsSlot? reused;
+    for (final slot in _subframeJointsTextures) {
+      if (slot.frame < 0 || slot.frame <= frame - _jointsTextureRingSize) {
+        reused = slot;
+        break;
+      }
+    }
+    if (reused == null) {
+      final texture = gpu.gpuContext.createTexture(
+        gpu.StorageMode.hostVisible,
+        dimensionSize,
+        dimensionSize,
+        format: gpu.PixelFormat.r32g32b32a32Float,
+      );
+      reused = _SubframeJointsSlot(texture);
+      _subframeJointsTextures.add(reused);
+    }
+    reused
+      ..frame = frame
+      ..session = session
+      ..sample = sample;
+    reused.texture.overwrite(_jointMatrixFloats!.buffer.asByteData());
+    _matricesVersion++;
+    return reused.texture;
+  }
+
+  /// Captures the main frame's joint matrices and palette version before
+  /// sub-frame samples overwrite them, so [restoreSubframeState] can put the
+  /// main view back.
+  @internal
+  SkinSubframeState captureSubframeState() => SkinSubframeState._(
+    _jointMatrixFloats == null
+        ? null
+        : Float32List.fromList(_jointMatrixFloats!),
+    _matricesVersion,
+  );
+
+  /// Restores the matrices captured by [captureSubframeState].
+  @internal
+  void restoreSubframeState(SkinSubframeState state) {
+    _jointMatrixFloats = state._matrices;
+    _matricesVersion = state._version;
   }
 
   /// Records that the frame whose matrices [getJointsTexture] last computed
@@ -260,4 +349,23 @@ final class _PackedPalette {
 
   final Float32List floats;
   int version = -1;
+}
+
+final class _SubframeJointsSlot {
+  _SubframeJointsSlot(this.texture);
+
+  final gpu.Texture texture;
+  int frame = -1;
+  int session = -1;
+  int sample = -1;
+}
+
+/// Snapshot of a [Skin]'s staging matrices and palette version captured
+/// before sub-frame sampling, restored once the samples are encoded.
+@internal
+class SkinSubframeState {
+  SkinSubframeState._(this._matrices, this._version);
+
+  final Float32List? _matrices;
+  final int _version;
 }
