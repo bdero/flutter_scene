@@ -541,8 +541,13 @@ ignored when target set*/, int layerMask = kRenderLayerAll, order = 0, AntiAlias
 antiAliasingMode, double? renderScale, SamplingQuality? filterQuality, List<Plane> cullingPlanes})`.
 `kRenderLayerDefault = 1`, `kRenderLayerAll = 0xFFFFFFFF`.
 
-`RenderTexture`, `RenderTextureSampling`, `RenderTextureUpdate`, `RenderTextureView(renderTexture,
-{fit = contain, filterQuality = medium, followLayout = false})`.
+`RenderTexture({required int width, required int height, update = everyFrame, sampling,
+linearColor = false, generateMipmaps = false, captureDepth = false})`. With
+`captureDepth: true`, `depthTexture` (`r32Float` linear view-space depth in world units, far
+depth where empty) and `depthSource` (nearest/clamped `TextureSource`) expose the completed
+frame's depth for material or custom-pass sampling. `RenderTextureSampling`,
+`RenderTextureUpdate`, `RenderTextureView(renderTexture, {fit = contain, filterQuality = medium,
+followLayout = false})`.
 
 Widgets:
 - `SceneView(Scene scene, {Camera? camera, SceneCameraBuilder? cameraBuilder, SceneViewsBuilder?
