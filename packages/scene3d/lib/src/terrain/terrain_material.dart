@@ -7,11 +7,15 @@ import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 
 import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/generated_assets/material_features.dart';
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/material/fmat_material.dart';
+import 'package:scene3d/src/material/parallax_shaders.dart'
+    show materialFeatureCompiledOut;
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/shader_variants/engine_sources.dart';
+import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
 import 'package:scene3d/src/terrain/terrain_palette.dart';
@@ -40,6 +44,13 @@ class TerrainMaterial extends FmatMaterial {
   static final FmatDefinition<FmatFeature> _cutout = FmatMaterial.define(
     const FmatSource<FmatFeature>(terrainCutoutSourcePath),
   );
+
+  /// Loads the terrain shaders, or does nothing in a build without them.
+  static Future<void> preload() async {
+    await loadBaseShaderLibrary();
+    if (materialFeatureCompiledOut(MaterialFeature.terrain)) return;
+    await Future.wait([FmatMaterial.load(_solid), FmatMaterial.load(_cutout)]);
+  }
 
   /// The layers, shared across the terrain.
   final TerrainPalette palette;

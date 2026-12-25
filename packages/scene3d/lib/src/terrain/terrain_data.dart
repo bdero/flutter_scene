@@ -15,6 +15,7 @@ import 'dart:typed_data';
 
 import 'package:vector_math/vector_math.dart';
 
+import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:scene3d/src/terrain/terrain_control.dart';
 
 /// Integer floor division, correct for negative [a]. No bitwise complement,
@@ -201,7 +202,9 @@ class TerrainRegion {
   /// Height samples, row-major with X advancing fastest.
   final Float32List heights;
 
-  /// Control samples, packed as `terrain_control.dart` describes.
+  /// The painted layers, holes and slope-rule flags, packed one value a
+  /// sample. Read them through [TerrainData.layerAt] and
+  /// [TerrainData.holeAt].
   final Uint32List control;
 
   /// The smallest height in the region.
@@ -219,6 +222,7 @@ class TerrainRegion {
 
   /// The lowest and highest height under the node of [level] (0 finest) in
   /// column [x] and row [z].
+  @internal
   (double low, double high) nodeHeights(int level, int x, int z) {
     final levels = _heightLevels();
     final ranges = levels[level];
@@ -284,8 +288,9 @@ class TerrainData {
   final Map<TerrainRegionCoord, TerrainRegion> _regions = {};
   final Map<TerrainRegionCoord, TerrainRect> _dirty = {};
 
-  /// Bumped on every edit, so derived systems can cheaply notice change.
-  int revision = 0;
+  /// Changes on every edit.
+  int get revision => _revision;
+  int _revision = 0;
 
   TerrainRegion? _cachedRegion;
 
@@ -392,7 +397,7 @@ class TerrainData {
     if (_regions.remove(coord) == null) return;
     if (_cachedRegion?.coord == coord) _cachedRegion = null;
     _dirty.remove(coord);
-    revision++;
+    _revision++;
   }
 
   /// The accumulated dirty rects per region since the last call, in local
@@ -416,7 +421,7 @@ class TerrainData {
   void _markDirty(TerrainRegionCoord coord, TerrainRect rect) {
     final existing = _dirty[coord];
     _dirty[coord] = existing == null ? rect : existing.union(rect);
-    revision++;
+    _revision++;
   }
 
   // --- Global sample grid ---
@@ -543,14 +548,15 @@ class TerrainData {
     return normal;
   }
 
-  /// The dominant layer id at ([x], [z]), or null outside every region.
+  /// The dominant painted layer at ([x], [z]), or null outside every region
+  /// and where the slope rule decides (see [TerrainComponent.layerAt]).
   int? layerAt(double x, double z) {
     final spacing = sampleSpacing;
     final control = controlAtSample(
       (x / spacing).round(),
       (z / spacing).round(),
     );
-    if (control == null) return null;
+    if (control == null || controlAutoshader(control)) return null;
     return controlBlend(control) > 127
         ? controlOverlay(control)
         : controlBase(control);

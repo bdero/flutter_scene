@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide Material;
 import 'package:flutter/services.dart';
@@ -15,7 +16,8 @@ import 'quake_camera.dart';
 
 /// A four-region sculptable terrain: noise-generated hills split by the
 /// autoshader into grass and rock, automatic foliage growing from the
-/// painted layers, per-region heightfield colliders (spawn balls to watch
+/// painted layers, cliffs textured from the side, cobbles that blend in by
+/// height, per-region heightfield colliders (spawn balls to watch
 /// them roll the slopes), a painted hole, and live brush editing. Fly with
 /// WASD/QE and drag to look; arm a brush mode to sculpt with the pointer.
 class ExampleTerrain extends StatefulWidget {
@@ -68,31 +70,44 @@ class _ExampleTerrainState extends State<ExampleTerrain> {
     _terrain = TerrainComponent(
       data: TerrainData(regionSize: 64, resolution: 129),
       palette: TerrainPalette(
+        tileSize: 256,
         layers: [
-          TerrainLayer(
-            name: 'Grass',
-            color: vm.Vector4(0.33, 0.47, 0.22, 1),
-            roughness: 0.95,
+          _layer(
+            'Grass',
+            const Color(0xff5c7a34),
+            tiling: 0.35,
+            relief: 0.5,
+            height: _speckle(frequency: 14, seed: 1),
           ),
-          TerrainLayer(
-            name: 'Rock',
-            color: vm.Vector4(0.45, 0.43, 0.40, 1),
-            roughness: 0.9,
+          _layer(
+            'Rock',
+            const Color(0xff8a8178),
+            tiling: 0.12,
+            relief: 2.0,
+            wallProjection: true,
+            height: _strata(seed: 2),
           ),
-          TerrainLayer(
-            name: 'Dirt',
-            color: vm.Vector4(0.42, 0.31, 0.20, 1),
-            roughness: 1.0,
+          _layer(
+            'Cobbles',
+            const Color(0xff9a8d7c),
+            tiling: 0.3,
+            relief: 1.5,
+            roughness: 0.75,
+            wallProjection: true,
+            height: _cobbles,
           ),
-          TerrainLayer(
-            name: 'Snow',
-            color: vm.Vector4(0.92, 0.94, 0.97, 1),
+          _layer(
+            'Snow',
+            const Color(0xffeef2f8),
+            tiling: 0.1,
+            relief: 0.25,
             roughness: 0.6,
+            height: _speckle(frequency: 3, seed: 4),
           ),
         ],
         autoshader: TerrainAutoshader(
           slopeStartDegrees: 28,
-          slopeEndDegrees: 50,
+          slopeEndDegrees: 45,
         ),
       ),
     );
@@ -124,7 +139,7 @@ class _ExampleTerrainState extends State<ExampleTerrain> {
       }
     }
 
-    // A flattened spawn shelf, a dirt path painted across it, and a hole.
+    // A flattened spawn shelf, a cobbled path painted across it, and a hole.
     sculptTerrain(
       data,
       brush: const TerrainBrush(
@@ -433,4 +448,108 @@ class _ExampleTerrainState extends State<ExampleTerrain> {
       ),
     ],
   );
+}
+
+// The layer textures are made here so the example ships no images. An app
+// would load them with Texture2D.fromAsset.
+
+const int _tileTexels = 128;
+
+/// A surface height, 0 to 1, over a tile's 0..1 coordinates. Must repeat.
+typedef _TileHeight = double Function(double u, double v);
+
+TerrainLayer _layer(
+  String name,
+  Color color, {
+  required double tiling,
+  required double relief,
+  required _TileHeight height,
+  double roughness = 0.95,
+  bool wallProjection = false,
+}) {
+  const size = _tileTexels;
+  final heights = Float32List(size * size);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      heights[y * size + x] = height(x / size, y / size).clamp(0.0, 1.0);
+    }
+  }
+  double at(int x, int y) => heights[(y % size) * size + x % size];
+
+  final albedo = Uint8List(size * size * 4);
+  final normal = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final i = (y * size + x) * 4;
+      final h = at(x, y);
+      final shade = 0.55 + 0.45 * h;
+      final slope = vm.Vector3(
+        (at(x + size - 1, y) - at(x + 1, y)) * relief * 4,
+        // Green points up the image, against increasing rows.
+        (at(x, y + 1) - at(x, y + size - 1)) * relief * 4,
+        1,
+      )..normalize();
+      albedo.setAll(i, [
+        (color.r * shade * 255).round(),
+        (color.g * shade * 255).round(),
+        (color.b * shade * 255).round(),
+        (h * 255).round(),
+      ]);
+      normal.setAll(i, [
+        for (final axis in slope.storage) ((axis * 0.5 + 0.5) * 255).round(),
+        255,
+      ]);
+    }
+  }
+  return TerrainLayer(
+    name: name,
+    albedoTexture: Texture2D.fromPixels(albedo, size, size),
+    normalTexture: Texture2D.fromPixels(
+      normal,
+      size,
+      size,
+      content: TextureContent.normal,
+    ),
+    heightInAlbedoAlpha: true,
+    wallProjection: wallProjection,
+    tiling: tiling,
+    roughness: roughness,
+  );
+}
+
+/// Fractal noise that repeats over the tile, cross-fading a copy shifted by
+/// one tile along each axis.
+_TileHeight _repeatingNoise(double across, double down, int seed) {
+  final noise = FastNoiseLite(seed: seed)
+    ..frequency = 1
+    ..fractalType = FractalType.fbm
+    ..octaves = 4;
+  return (u, v) {
+    double at(double du, double dv) =>
+        noise.getNoise2((u - du) * across, (v - dv) * down);
+    final top = at(0, 0) + (at(1, 0) - at(0, 0)) * u;
+    final bottom = at(0, 1) + (at(1, 1) - at(0, 1)) * u;
+    return 0.5 + 0.7 * (top + (bottom - top) * v);
+  };
+}
+
+_TileHeight _speckle({required double frequency, required int seed}) =>
+    _repeatingNoise(frequency, frequency, seed);
+
+/// Horizontal rock layers, bent by noise.
+_TileHeight _strata({required int seed}) {
+  final noise = _repeatingNoise(3, 5, seed);
+  return (u, v) {
+    final n = noise(u, v);
+    final band = (v * 5 + n * 1.5) % 1.0;
+    return 0.6 * math.min(band * 4, 1.0) * (1.0 - 0.4 * band) + 0.4 * n;
+  };
+}
+
+/// Round stones on a staggered grid.
+double _cobbles(double u, double v) {
+  final row = (v * 4).floor();
+  final dx = (u * 4 + (row.isOdd ? 0.5 : 0.0)) % 1.0 - 0.5;
+  final dy = (v * 4) % 1.0 - 0.5;
+  return 1.0 - 4.0 * (dx * dx + dy * dy);
 }
