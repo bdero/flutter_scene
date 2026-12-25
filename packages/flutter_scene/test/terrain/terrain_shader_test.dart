@@ -1,5 +1,5 @@
-// Compiles the terrain shader entries with the engine's impellerc and pins
-// their texture-unit budget, the same guard the lit material variants have.
+// Compiles the terrain shaders with the engine's impellerc and pins their
+// texture-unit budget.
 @TestOn('vm')
 library;
 
@@ -8,19 +8,26 @@ import 'dart:io';
 
 import 'package:flutter_gpu_shaders/environment.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/build_materials.dart'
+    show emitFragmentShaderVariants;
+// ignore: implementation_imports
+import 'package:scene3d/src/fmat/fmat.dart';
+// ignore: implementation_imports
+import 'package:scene3d/src/terrain/terrain_palette.dart';
 
-Future<Object?> _compileReflection(
+Future<Map<String, Object?>> _reflect(
   Uri impellerc,
   Directory temp,
   String entry,
-  String sourcePath, {
-  required bool vertex,
+  File source, {
+  bool vertex = false,
 }) async {
   final reflection = File.fromUri(temp.uri.resolve('$entry.json'));
   final result = await Process.run(impellerc.toFilePath(), [
     '--opengl-es',
     '--input-type=${vertex ? 'vert' : 'frag'}',
-    '--input=${Directory.current.uri.resolve(sourcePath).toFilePath()}',
+    '--input=${source.absolute.path}',
     '--sl=${temp.uri.resolve('$entry.out').toFilePath()}',
     '--spirv=${temp.uri.resolve('$entry.spirv').toFilePath()}',
     '--reflection-json=${reflection.path}',
@@ -29,53 +36,82 @@ Future<Object?> _compileReflection(
     '--gles-language-version=300',
   ]);
   expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
-  return jsonDecode(reflection.readAsStringSync());
+  return (jsonDecode(reflection.readAsStringSync()) as Map).cast();
 }
 
-int _samplerCount(Object? reflection) {
-  final map = reflection as Map<String, Object?>;
-  final samplers = map['sampled_images'] as List<Object?>? ?? const [];
-  return samplers.length;
-}
+int _samplers(Map<String, Object?> reflection) =>
+    (reflection['sampled_images'] as List<Object?>? ?? const []).length;
+
+int _blockBytes(Map<String, Object?> block) =>
+    ((block['type']! as Map)['members']! as List)
+        .cast<Map<String, Object?>>()
+        .fold(0, (sum, member) => sum + (member['byte_length']! as int));
 
 void main() {
-  test('the terrain shaders compile and fit the texture-unit budget', () async {
-    final temp = Directory.systemTemp.createTempSync('terrain_shaders');
-    try {
-      final impellerc = await findImpellerC();
-      final vert = await _compileReflection(
-        impellerc,
-        temp,
-        'TerrainVertex',
-        'shaders/flutter_scene_terrain.vert',
-        vertex: true,
-      );
-      // One vertex sampler (the height texture), the same combined pairing
-      // the skinned path already occupies (15 fragment + 1 vertex = 16).
-      expect(_samplerCount(vert), 1);
+  late Directory temp;
+  late Uri impellerc;
+  setUpAll(() async {
+    temp = Directory.systemTemp.createTempSync('terrain_shaders');
+    impellerc = await findImpellerC();
+  });
+  tearDownAll(() => temp.deleteSync(recursive: true));
 
-      for (final (entry, path) in [
-        ('TerrainFragment', 'shaders/flutter_scene_terrain.frag'),
-        ('TerrainCubeFragment', 'shaders/flutter_scene_terrain_cube.frag'),
-      ]) {
-        final frag = await _compileReflection(
-          impellerc,
-          temp,
-          entry,
-          path,
-          vertex: false,
-        );
-        expect(
-          _samplerCount(frag),
-          lessThanOrEqualTo(14),
-          reason:
-              '$entry declares ${_samplerCount(frag)} fragment samplers; '
-              'with the height texture in the vertex stage the combined '
-              'pairing must stay at 15 to match the lit budget.',
-        );
-      }
-    } finally {
-      temp.deleteSync(recursive: true);
+  test('the height map is the vertex stage\'s one sampler', () async {
+    final vertex = await _reflect(
+      impellerc,
+      temp,
+      'TerrainVertex',
+      File('shaders/flutter_scene_terrain.vert'),
+      vertex: true,
+    );
+    expect(_samplers(vertex), 1);
+  });
+
+  for (final name in ['terrain', 'terrain_cutout']) {
+    test('$name.fmat fits the texture units beside the height map', () async {
+      final path = 'assets/materials/$name.fmat';
+      final compiled = compileFmat(
+        File(path).readAsStringSync(),
+        fileName: path,
+      );
+      final entries = emitFragmentShaderVariants(
+        compiled,
+        generateShadowVariant: false,
+        generateTextVariant: false,
+      );
+      expect(entries, isNotEmpty);
+      await Future.wait([
+        for (final MapEntry(key: entry, value: source) in entries.entries)
+          () async {
+            final file = File.fromUri(temp.uri.resolve('$entry.frag'))
+              ..writeAsStringSync(source);
+            final reflection = await _reflect(impellerc, temp, entry, file);
+            expect(_samplers(reflection), lessThanOrEqualTo(15), reason: entry);
+            // The packed floats and the block must agree, or the shader reads
+            // one layer's row as another's.
+            final info = (reflection['buffers']! as List<Object?>)
+                .cast<Map<String, Object?>>()
+                .firstWhere((block) => block['name'] == 'TerrainInfo');
+            expect(
+              _blockBytes(info),
+              TerrainPalette.infoFloatCount * 4,
+              reason: entry,
+            );
+          }(),
+      ]);
+    });
+  }
+
+  test('only ground with holes cuts its depth passes', () {
+    FmatDocument parse(String name) {
+      final path = 'assets/materials/$name.fmat';
+      return compileFmat(
+        File(path).readAsStringSync(),
+        fileName: path,
+      ).material;
     }
+
+    expect(parse('terrain').alphaToCoverage, isFalse);
+    expect(parse('terrain_cutout').alphaToCoverage, isTrue);
   });
 }

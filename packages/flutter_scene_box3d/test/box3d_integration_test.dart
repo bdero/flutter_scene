@@ -182,6 +182,39 @@ void main() {
     expect(heightAt(-0.5, -0.5), closeTo(0, 0.01));
   });
 
+  test('a not-a-number height is a hole', () {
+    final root = _bootWorld(gravity: Vector3(0, -10, 0));
+    final world = root.getComponent<PhysicsWorld>()!;
+    // 8x8 quads of one unit, with the middle sample missing.
+    _addBody(
+      root,
+      type: BodyType.fixed,
+      shape: HeightFieldShape(
+        width: 9,
+        depth: 9,
+        heights: Float32List(81)..[40] = double.nan,
+        size: Vector2(8, 8),
+      ),
+      position: Vector3.zero(),
+    );
+
+    double drop(double x, double z) {
+      final (node, _) = _addBody(
+        root,
+        type: BodyType.dynamic_,
+        shape: SphereShape(radius: 0.2),
+        position: Vector3(x, 2, z),
+      );
+      run(world);
+      return node.localTransform.getTranslation().y;
+    }
+
+    expect(drop(0, 0), lessThan(-5));
+    expect(drop(2.5, 2.5), closeTo(0.2, 0.05));
+    expect(drop(0.6, 0.1).isFinite, isTrue);
+    expect(drop(-2.5, 2.5), closeTo(0.2, 0.05));
+  });
+
   test('unmounting a body and collider does not crash (double-free guard)', () {
     // box3d cascades body destruction to its shapes, and a node's components
     // unmount in an order that can destroy the body before the collider.

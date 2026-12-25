@@ -1,64 +1,77 @@
 /// The terrain surface material, one per region, sharing a palette.
-///
-/// A sibling of the engine's lit material family rather than a `.fmat`; the
-/// lit framework's engine samplers leave no room for a material's own set,
-/// so terrain replaces the standard material's texture slots with its
-/// control map, normal map, and layer atlas and stays inside the same
-/// fragment budget.
 library;
 
 import 'dart:typed_data';
 
+import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
+
+import 'package:scene_core/src/fmat/fmat_definition.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/light.dart';
-import 'package:scene3d/src/material/engine_lighting.dart';
-import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/material/fmat_material.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
+import 'package:scene3d/src/shader_variants/engine_sources.dart';
+import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
 import 'package:scene3d/src/terrain/terrain_palette.dart';
 
-/// Shades one terrain region with the palette's splatted layers.
-/// {@category Terrain}
-class TerrainMaterial extends Material {
-  /// Creates the material for a region whose maps live in [regionGpu].
-  TerrainMaterial(this.palette, this.regionGpu, this.regionResolution) {
-    setFragmentShaderName('TerrainFragment', cubeName: 'TerrainCubeFragment');
+/// Shades one terrain region with the palette's layers.
+class TerrainMaterial extends FmatMaterial {
+  /// The material for ground without holes, which keeps early depth
+  /// rejection, or with them when [holes] is set.
+  TerrainMaterial({
+    required this.palette,
+    required this.maps,
+    required this.region,
+    required this.regionSize,
+    required this.holes,
+  }) : super(holes ? _cutout : _solid) {
+    parameters
+      ..setTexture('terrain_control', maps.controlTexture, sampler: _nearest)
+      ..setTexture('terrain_normal', maps.normalTexture, sampler: _linear);
+    syncTextures();
   }
 
-  /// The layer palette, shared across the terrain.
+  // One definition per source, written out so the build can plan each.
+  static final FmatDefinition<FmatFeature> _solid = FmatMaterial.define(
+    const FmatSource<FmatFeature>(terrainSourcePath),
+  );
+  static final FmatDefinition<FmatFeature> _cutout = FmatMaterial.define(
+    const FmatSource<FmatFeature>(terrainCutoutSourcePath),
+  );
+
+  /// The layers, shared across the terrain.
   final TerrainPalette palette;
 
-  /// The region's control and normal textures.
-  final TerrainRegionGpu regionGpu;
+  /// The region's textures.
+  final TerrainRegionGpu maps;
 
-  /// Samples per region side, for the shader's texel math.
-  final int regionResolution;
+  /// The region this shades.
+  final TerrainRegion region;
 
-  static final Float32List _fragInfoScratch = Float32List(
-    EngineLightingUniforms.fragInfoFloatCount,
-  );
-  static final ByteData _fragInfoBytes = ByteData.sublistView(_fragInfoScratch);
+  /// The region's extent.
+  final double regionSize;
 
-  static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.nearest,
-    magFilter: gpu.MinMagFilter.nearest,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
-  static final gpu.SamplerOptions _linearClamp = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.linear,
-    magFilter: gpu.MinMagFilter.linear,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
-  static final gpu.SamplerOptions _atlasSampler = gpu.SamplerOptions(
-    minFilter: gpu.MinMagFilter.linear,
-    magFilter: gpu.MinMagFilter.linear,
-    mipFilter: gpu.MipFilter.linear,
-    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
-    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
-  );
+  /// Whether this cuts painted holes.
+  final bool holes;
+
+  TerrainTexturePair? _bound;
+
+  /// Points the layer samplers at the palette's current textures.
+  void syncTextures() {
+    final textures = palette.textures;
+    final bound = _bound;
+    if (bound != null &&
+        identical(bound.$1, textures.albedo) &&
+        identical(bound.$2, textures.detail)) {
+      return;
+    }
+    _bound = (textures.albedo, textures.detail);
+    parameters
+      ..setTexture('terrain_albedo', textures.albedo, sampler: _linear)
+      ..setTexture('terrain_detail', textures.detail, sampler: _linear);
+  }
 
   @override
   void bind(
@@ -67,64 +80,59 @@ class TerrainMaterial extends Material {
     Lighting lighting,
   ) {
     super.bind(pass, transientsBuffer, lighting);
-    final shader = fragmentShaderForLighting(lighting);
-    final env = lighting.environmentMap;
+    _bindInfo(pass, fragmentShaderForLighting(lighting), transientsBuffer);
+  }
 
-    final fragInfo = _fragInfoScratch;
-    EngineLightingUniforms.packInto(
-      fragInfo,
-      lighting,
-      env,
-      nodeChannelMask: lightChannelMask,
-      modelScaleX: modelScaleX,
-      modelScaleY: modelScaleY,
-      modelScaleZ: modelScaleZ,
-      receivesShadows: drawReceivesShadows,
-    );
-    fragInfo[EngineLightingUniforms.fadeIndex] = lodFade;
-    // This item's punctual-light slice (see the lit material binder).
-    fragInfo[162] = lightListCount.toDouble();
-    fragInfo[163] = lightListOffset.toDouble();
-    pass.bindUniform(
-      shader.cachedUniformSlot('FragInfo'),
-      transientsBuffer.emplace(_fragInfoBytes),
-    );
-
-    final layerBlock = palette.uniformData(regionResolution);
-    pass.bindUniform(
-      shader.cachedUniformSlot('TerrainLayers'),
-      transientsBuffer.emplace(ByteData.sublistView(layerBlock)),
-    );
-
-    pass.bindTexture(
-      shader.cachedUniformSlot('control_texture'),
-      regionGpu.controlTexture,
-      sampler: _nearestClamp,
-    );
-    pass.bindTexture(
-      shader.cachedUniformSlot('terrain_normal_texture'),
-      regionGpu.normalTexture,
-      sampler: _linearClamp,
-    );
-    pass.bindTexture(
-      shader.cachedUniformSlot('albedo_atlas'),
-      palette.atlasTexture(),
-      sampler: _atlasSampler,
-    );
-
-    EngineLightingUniforms.bindEngineTextures(
-      pass,
-      shader,
-      lighting,
-      env,
-      cubeShader: usesRadianceCubeVariant(lighting),
-    );
-    EngineLightingUniforms.bindFog(pass, shader, transientsBuffer, lighting);
-    EngineLightingUniforms.bindViewInfo(
+  @override
+  void bindDepthSurface(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer, {
+    required Vector3 cameraPosition,
+    required Vector3 cameraForward,
+    bool orthographic = false,
+    Matrix4? viewProjection,
+  }) {
+    super.bindDepthSurface(
       pass,
       shader,
       transientsBuffer,
-      lighting,
+      cameraPosition: cameraPosition,
+      cameraForward: cameraForward,
+      orthographic: orthographic,
+      viewProjection: viewProjection,
+    );
+    _bindInfo(pass, shader, transientsBuffer);
+  }
+
+  void _bindInfo(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    TransientWriter transientsBuffer,
+  ) {
+    final info = palette.info;
+    const o = TerrainPalette.regionInfoOffset;
+    info[o] = region.coord.x * regionSize;
+    info[o + 1] = region.coord.z * regionSize;
+    info[o + 2] = regionSize;
+    info[o + 3] = region.resolution.toDouble();
+    pass.bindUniform(
+      shader.cachedUniformSlot('TerrainInfo'),
+      transientsBuffer.emplace(ByteData.sublistView(info)),
     );
   }
+
+  static final gpu.SamplerOptions _nearest = gpu.SamplerOptions(
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+  static final gpu.SamplerOptions _linear = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.linear,
+    magFilter: gpu.MinMagFilter.linear,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
 }
+
+/// The layer textures a material last bound.
+typedef TerrainTexturePair = (gpu.Texture albedo, gpu.Texture detail);
