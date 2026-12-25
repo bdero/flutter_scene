@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `TerrainComponent` draws sculptable ground over a sparse grid of `TerrainData` regions, with level of detail, physics colliders, and holes that cut rendering, shadows and collision alike. See [terrain.md](https://github.com/bdero/flutter_scene/blob/master/doc/terrain.md).
+* `TerrainPalette` shades it with up to 32 `TerrainLayer`s of albedo, normal, and occlusion and roughness textures, blended by height, projected from the side on cliffs, and placed by slope until painted.
+* `sculptTerrain`, `paintTerrainLayer` and `paintTerrainHole` edit terrain live with a `TerrainBrush`, and `TerrainFoliageRecipe` grows instanced meshes on a layer around the camera.
+* `Scene.preload(terrain: true)` loads the terrain shaders up front, and `material_features: {terrain: false}` under the hook user-defines leaves them out of the build.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.

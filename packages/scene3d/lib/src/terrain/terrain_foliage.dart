@@ -6,8 +6,8 @@
 /// deterministically from a per-cell hash and materialize as instanced
 /// draws, with a guard band so boundary cells never thrash as the camera
 /// oscillates, and a per-frame build cap so cell churn cannot hitch a frame.
-/// Painting the ground re-grows it, terrain edits invalidate exactly the
-/// overlapping cells, and nothing about any of it is serialized.
+/// Edits regrow the cells they touch, and nothing about any of it is
+/// serialized.
 library;
 
 import 'dart:math' as math;
@@ -88,6 +88,10 @@ class _CellKey {
 class _FoliageCell {
   _FoliageCell(this.node);
   final Node node;
+
+  /// Whether the ground changed since this grew. It stays up until its
+  /// replacement is built, so a stroke does not blink the plants under it.
+  bool stale = false;
 }
 
 /// A tiny 32-bit-safe deterministic generator, so a cell scatters the same
@@ -174,7 +178,7 @@ class TerrainFoliageManager {
       _dropCell(key);
     }
 
-    // Materialize missing cells inside the guard band, nearest first.
+    // Grow missing and stale cells inside the guard band.
     var builds = 0;
     for (var index = 0; index < recipes.length; index++) {
       final recipe = recipes[index];
@@ -186,7 +190,8 @@ class TerrainFoliageManager {
       for (var cz = minZ; cz <= maxZ && builds < maxBuildsPerUpdate; cz++) {
         for (var cx = minX; cx <= maxX && builds < maxBuildsPerUpdate; cx++) {
           final key = _CellKey(index, cx, cz);
-          if (_cells.containsKey(key)) continue;
+          final cell = _cells[key];
+          if (cell != null && !cell.stale) continue;
           final centerX = (cx + 0.5) * cellSize;
           final centerZ = (cz + 0.5) * cellSize;
           final dx = centerX - camera.x;
@@ -199,24 +204,24 @@ class TerrainFoliageManager {
     }
   }
 
-  /// Drops every cell overlapping [coord]'s region, so edited ground
-  /// re-grows on the next update.
-  void invalidateRegion(TerrainRegionCoord coord) {
-    final minX = coord.x * data.regionSize;
-    final maxX = minX + data.regionSize;
-    final minZ = coord.z * data.regionSize;
-    final maxZ = minZ + data.regionSize;
-    final overlapping = <_CellKey>[
-      for (final key in _cells.keys)
-        if (key.x * cellSize < maxX &&
-            (key.x + 1) * cellSize > minX &&
-            key.z * cellSize < maxZ &&
-            (key.z + 1) * cellSize > minZ)
-          key,
-    ];
-    for (final key in overlapping) {
-      _dropCell(key);
-    }
+  /// Regrows the cells over [rect], in samples, of the region at [coord].
+  void invalidate(TerrainRegionCoord coord, TerrainRect rect) {
+    // Slopes read one sample past the edit.
+    final spacing = data.sampleSpacing;
+    final originX = coord.x * data.regionSize;
+    final originZ = coord.z * data.regionSize;
+    final minX = originX + (rect.minX - 1) * spacing;
+    final maxX = originX + (rect.maxX + 1) * spacing;
+    final minZ = originZ + (rect.minZ - 1) * spacing;
+    final maxZ = originZ + (rect.maxZ + 1) * spacing;
+    _cells.forEach((key, cell) {
+      if (key.x * cellSize < maxX &&
+          (key.x + 1) * cellSize > minX &&
+          key.z * cellSize < maxZ &&
+          (key.z + 1) * cellSize > minZ) {
+        cell.stale = true;
+      }
+    });
   }
 
   /// Drops every cell.
@@ -274,6 +279,7 @@ class TerrainFoliageManager {
     final node = Node(name: 'foliage_${key.recipe}_${key.x}_${key.z}')
       ..isGenerated = true;
     if (placed > 0) node.addComponent(InstancedMeshComponent(mesh));
+    _dropCell(key);
     parent.add(node);
     _cells[key] = _FoliageCell(node);
   }

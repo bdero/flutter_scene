@@ -1,3 +1,7 @@
+## Unreleased
+
+* A not-a-number height in a `HeightFieldShape` is a hole.
+
 ## 0.2.3
 
 * Require `scene` 0.5.0.

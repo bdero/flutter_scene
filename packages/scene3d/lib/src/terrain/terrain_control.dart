@@ -26,11 +26,9 @@ const int _kBlendMask = 0xff;
 
 /// The value an untouched control texel holds, layer 0 with the autoshader
 /// deciding what actually renders there.
-/// {@category Terrain}
 const int kDefaultControl = _kAutoshaderBit;
 
 /// Packs a control texel.
-/// {@category Terrain}
 int encodeControl({
   int base = 0,
   int overlay = 0,
@@ -45,55 +43,44 @@ int encodeControl({
     (autoshader ? _kAutoshaderBit : 0);
 
 /// The base layer id of [control].
-/// {@category Terrain}
 int controlBase(int control) => (control >> _kBaseShift) & _kLayerMask;
 
 /// The overlay layer id of [control].
-/// {@category Terrain}
 int controlOverlay(int control) => (control >> _kOverlayShift) & _kLayerMask;
 
 /// The overlay weight of [control], 0 (all base) to 255 (all overlay).
-/// {@category Terrain}
 int controlBlend(int control) => (control >> _kBlendShift) & _kBlendMask;
 
 /// Whether [control] is a hole.
-/// {@category Terrain}
 bool controlHole(int control) => control & _kHoleBit != 0;
 
 /// Whether the autoshader picks this texel's layers.
-/// {@category Terrain}
 bool controlAutoshader(int control) => control & _kAutoshaderBit != 0;
 
 /// [control] with its base layer id replaced.
-/// {@category Terrain}
 int controlWithBase(int control, int base) =>
     (control & ~(_kLayerMask << _kBaseShift)) |
     ((base & _kLayerMask) << _kBaseShift);
 
 /// [control] with its overlay layer id replaced.
-/// {@category Terrain}
 int controlWithOverlay(int control, int overlay) =>
     (control & ~(_kLayerMask << _kOverlayShift)) |
     ((overlay & _kLayerMask) << _kOverlayShift);
 
 /// [control] with its blend replaced.
-/// {@category Terrain}
 int controlWithBlend(int control, int blend) =>
     (control & ~(_kBlendMask << _kBlendShift)) |
     ((blend.clamp(0, 255)) << _kBlendShift);
 
 /// [control] with the hole bit set or cleared.
-/// {@category Terrain}
 int controlWithHole(int control, bool hole) =>
     hole ? control | _kHoleBit : control & ~_kHoleBit;
 
 /// [control] with the autoshader bit set or cleared.
-/// {@category Terrain}
 int controlWithAutoshader(int control, bool autoshader) =>
     autoshader ? control | _kAutoshaderBit : control & ~_kAutoshaderBit;
 
 /// The weight of [layer] in [control], 0..255 across base and overlay.
-/// {@category Terrain}
 int controlLayerWeight(int control, int layer) {
   var weight = 0;
   if (controlBase(control) == layer) weight += 255 - controlBlend(control);

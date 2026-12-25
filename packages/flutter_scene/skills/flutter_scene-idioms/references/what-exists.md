@@ -136,6 +136,24 @@ Components tick root-first in tree order. For code that must run before every co
 `SemanticsComponent`, `SplatComponent`, particle emitters, `TrailComponent`, `WidgetInput`,
 `MeshParticleFacing`, `LodLevel`, `EnvironmentVolumeShape` are all exported.
 
+### Terrain
+
+Never build ground out of a big `MeshGeometry` grid. `TerrainComponent({TerrainData? data, TerrainPalette? palette,
+double? lodBaseRange})` gives LOD, texture layers, holes, colliders and live edits. All coordinates are the node's local space.
+
+- `TerrainData({regionSize = 256.0, resolution = 513})`, resolution a power of two plus one. `terrain.addRegion(x, z)`
+  adds ground (none exists until you do). `setHeightSample(gx, gz, h)` and `setHeightsRect` write one global sample grid,
+  `sampleSpacing` units apart.
+- `TerrainPalette({layers, autoshader, tileSize = 512, heightBlend = 6.0})`, up to 32 `TerrainLayer({name, color /* linear */,
+  albedoTexture, normalTexture, occlusionRoughnessTexture, heightInAlbedoAlpha, wallProjection, tiling = 0.25, roughness,
+  metallic, normalScale})`. Fields are live, no refresh call. Unpainted ground follows `TerrainAutoshader({flatLayer = 0,
+  steepLayer = 1, slopeStartDegrees = 30, slopeEndDegrees = 55})`.
+- Edits: `sculptTerrain(data, brush:, x:, z:)`, `paintTerrainLayer(data, brush:, layer:, x:, z:)`,
+  `paintTerrainHole(data, brush:, hole:, x:, z:)`, `TerrainBrush({kind = raise, radius, strength, falloff, ...})`.
+- Queries: `heightAt`, `normalAt` (null in holes and off the terrain), `layerAt`, `raycast(origin, direction)`.
+- `terrain.foliage.add(TerrainFoliageRecipe({geometry, material, layer, density, cullDistance, ...}))` scatters instances.
+- One-shot captures: `await Scene.preload(terrain: true)`.
+
 ---
 
 ## Geometry
