@@ -112,6 +112,12 @@ class ResolvePass extends RenderGraphPass {
     renderPass.bindPipeline(pipeline);
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
+    // Bloom is present only when BloomPass ran this frame; otherwise a
+    // placeholder fills the slot and the resolve skips it (flag off).
+    final bloomTexture = context.blackboard.get<gpu.Texture>(
+      kBloomTextureBlackboardKey,
+    );
+
     // Wall-clock seconds (wrapped to keep float precision) drive the
     // animated film grain.
     final timeSeconds =
@@ -128,7 +134,10 @@ class ResolvePass extends RenderGraphPass {
       settings: _postProcess,
       debugViewActive: _debugViewActive,
       debugViewSplit: _debugViewSplit,
-      bloomEnabled: _postProcess.bloom.enabled && !_debugSkipsPost,
+      bloomEnabled:
+          bloomTexture != null &&
+          _postProcess.bloom.enabled &&
+          !_debugSkipsPost,
     );
     renderPass.bindUniform(
       _fragmentShader.cachedUniformSlot('ResolveInfo'),
@@ -138,11 +147,6 @@ class ResolvePass extends RenderGraphPass {
       _fragmentShader.cachedUniformSlot('scene_color'),
       hdrColor,
       sampler: _linearClamp,
-    );
-    // Bloom is present only when BloomPass ran this frame; otherwise a
-    // placeholder fills the slot and the resolve skips it (flag off).
-    final bloomTexture = context.blackboard.get<gpu.Texture>(
-      kBloomTextureBlackboardKey,
     );
     renderPass.bindTexture(
       _fragmentShader.cachedUniformSlot('bloom_color'),

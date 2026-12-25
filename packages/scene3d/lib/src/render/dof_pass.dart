@@ -12,7 +12,7 @@ import 'package:scene3d/src/render/depth_prepass.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:scene3d/src/render/uniform_slots.dart';
 
 const gpu.PixelFormat _hdrFormat = gpu.PixelFormat.r16g16b16a16Float;
@@ -105,6 +105,26 @@ class DofPass extends RenderGraphPass {
     final halfWidth = halfResolutionDimension(fullWidth);
     final halfHeight = halfResolutionDimension(fullHeight);
 
+    final cocPipeline = resolvePipelineOrDefer(_vertexShader, _cocShader);
+    final dilatePipeline = !_settings.backgroundOnly
+        ? resolvePipelineOrDefer(_vertexShader, _dilateShader)
+        : null;
+    final gatherPipeline = resolvePipelineOrDefer(_vertexShader, _gatherShader);
+    final postFilterPipeline = _settings.usePostFilter
+        ? resolvePipelineOrDefer(_vertexShader, _postFilterShader)
+        : null;
+    final compositePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _compositeShader,
+    );
+    if (cocPipeline == null ||
+        (!_settings.backgroundOnly && dilatePipeline == null) ||
+        gatherPipeline == null ||
+        (_settings.usePostFilter && postFilterPipeline == null) ||
+        compositePipeline == null) {
+      return;
+    }
+
     gpu.Texture acquire(String debugName, {bool half = true}) {
       return context.texturePool.acquireScoped(
         TransientTextureDescriptor.color(
@@ -153,6 +173,7 @@ class DofPass extends RenderGraphPass {
       context,
       commandBuffer,
       _cocShader,
+      pipeline: cocPipeline,
       target: cocColor,
       uniforms: {'CocInfo': cocInfo},
       textures: {
@@ -188,6 +209,7 @@ class DofPass extends RenderGraphPass {
       context,
       commandBuffer,
       _cocShader,
+      pipeline: cocPipeline,
       target: cocQuarter,
       uniforms: {'CocInfo': quarterInfo},
       textures: {
@@ -210,6 +232,7 @@ class DofPass extends RenderGraphPass {
         context,
         commandBuffer,
         _dilateShader,
+        pipeline: dilatePipeline!,
         target: nearRow,
         uniforms: {
           'DilateInfo': Float32List(4)
@@ -222,6 +245,7 @@ class DofPass extends RenderGraphPass {
         context,
         commandBuffer,
         _dilateShader,
+        pipeline: dilatePipeline,
         target: dilated,
         uniforms: {
           'DilateInfo': Float32List(4)
@@ -243,6 +267,7 @@ class DofPass extends RenderGraphPass {
       context,
       commandBuffer,
       _gatherShader,
+      pipeline: gatherPipeline,
       target: gathered,
       uniforms: {
         'GatherInfo': _settings.gatherInfoBlock(halfWidth, halfHeight),
@@ -270,6 +295,7 @@ class DofPass extends RenderGraphPass {
         context,
         commandBuffer,
         _postFilterShader,
+        pipeline: postFilterPipeline!,
         target: filtered,
         uniforms: {'PostFilterInfo': postInfo},
         textures: {'dof_texture': dof},
@@ -285,6 +311,7 @@ class DofPass extends RenderGraphPass {
       context,
       commandBuffer,
       _compositeShader,
+      pipeline: compositePipeline,
       target: output,
       textures: {'scene_color': scene, 'dof_texture': dof},
     );
@@ -299,6 +326,7 @@ class DofPass extends RenderGraphPass {
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer,
     gpu.Shader fragment, {
+    required gpu.RenderPipeline pipeline,
     required gpu.Texture target,
     Map<String, Float32List> uniforms = const {},
     Map<String, gpu.Texture> textures = const {},
@@ -307,7 +335,6 @@ class DofPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    final pipeline = resolvePipeline(_vertexShader, fragment);
     renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     renderPass.setCullMode(gpu.CullMode.none);
