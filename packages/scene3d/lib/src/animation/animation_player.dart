@@ -29,14 +29,14 @@ class AnimationPlayer {
   ///
   /// The clip starts paused at time `0`; call [AnimationClip.play] to
   /// begin playback. Subsequent calls with the same [Animation.name]
-  /// replace the previously registered clip. [boneMask], when given, limits
-  /// which channel node names the clip drives (see [AnimationClip.boneMask]).
+  /// replace the previously registered clip. [mask], when given, limits
+  /// which channel node names the clip drives (see [AnimationClip.mask]).
   AnimationClip createAnimationClip(
     Animation animation,
     Node bindTarget, {
-    AnimationMask? boneMask,
+    AnimationMask? mask,
   }) {
-    final clip = AnimationClip(animation, bindTarget, boneMask: boneMask);
+    final clip = AnimationClip(animation, bindTarget, mask: mask);
     clip._player = this;
     final previous = _clips[animation.name];
     if (previous != null) previous._player = null;

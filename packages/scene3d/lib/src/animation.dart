@@ -11,7 +11,7 @@
 /// concurrent clips by their [AnimationClip.weight]. Clips that drive the
 /// same property of the same node have their weights normalized when the
 /// sum exceeds `1`; clips on different properties play independently.
-/// [AnimationClip.boneMask] limits a clip to a subset of named nodes so a
+/// [AnimationClip.mask] limits a clip to a subset of named nodes so a
 /// procedural pose and a clip can drive different bones.
 /// Each frame [AnimationPlayer.update] recomputes node transforms from a
 /// stored bind pose.
