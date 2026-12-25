@@ -837,17 +837,8 @@ class MeshCodec extends ComponentCodec {
     properties[key] = ResourceRefValue(id);
   }
 
-  // A texture is recoverable only when the realizer produced it (origin tag);
-  // hand-uploaded textures carry no source to re-emit.
-  LocalId? _serializeTexture(gpu.Texture texture, SerializeContext context) {
-    final origin = resourceOrigin(texture);
-    if (origin == null) return null;
-    return copyResourceInto(
-      context.document,
-      origin.document,
-      origin.resourceId,
-    );
-  }
+  LocalId? _serializeTexture(gpu.Texture texture, SerializeContext context) =>
+      serializeTexture(texture, context);
 }
 
 /// Codec for [DirectionalLightComponent]. The owning node's rotation aims the

@@ -616,6 +616,10 @@ ShaderPlan3D planShaders3D(
     final source = definition.source;
     final features = definition.features;
     if (source == null || _engineSources.contains(source)) continue;
+    if (compiledOutMaterial.contains(MaterialFeature.terrain) &&
+        (source == terrainSourcePath || source == terrainCutoutSourcePath)) {
+      continue;
+    }
     if (features == null) {
       notes.add(
         'A definition of $source has features built at run time, so it gets '

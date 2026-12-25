@@ -1,5 +1,6 @@
 /// Builds flutter_scene's own engine assets, the engine shader bundles (base,
-/// parallax, canvas, and compute) and the physical material bundle.
+/// parallax, canvas, and compute) and the physical and terrain material
+/// bundles.
 ///
 /// flutter_scene's own `hook/build.dart` calls [buildOwnEngineAssets], so a
 /// consumer needs no hook of their own. It writes into flutter_scene's own
@@ -61,7 +62,10 @@ import 'package:hooks/hooks.dart';
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../fmat/build_materials.dart'
-    show MaterialAssetMode, buildBundledPhysicalMaterials;
+    show
+        MaterialAssetMode,
+        buildBundledPhysicalMaterials,
+        buildBundledTerrainMaterials;
 import '../fmat/framework_shaders.dart';
 import '../fmat/target_shader_bundle.dart';
 import '../importer/build_cache.dart';
@@ -71,6 +75,7 @@ import 'generated_tree.dart';
 import 'lighting_features.dart';
 import 'material_features.dart';
 import 'standard_entries.dart';
+import '../shader_variants/engine_sources.dart' show terrainMaterialBundleId;
 import 'wgsl_sidecar.dart' show bundleComputeUnreflected, wgslSidecarPathFor;
 
 /// The package flutter_scene's engine assets are recorded as belonging to.
@@ -163,6 +168,9 @@ Future<void> _build({
   if (materialOff.contains(MaterialFeature.canvas)) {
     _dropEngineShaderBundle(buildInput, 'canvas');
   }
+  if (materialOff.contains(MaterialFeature.terrain)) {
+    _dropEngineMaterialBundle(buildInput, terrainMaterialBundleId);
+  }
   final identity = await engineIdentity();
   // The compiler runs on one core, and these bundles compile side by side.
   // They write separate intermediates and never await between publishing a
@@ -221,6 +229,16 @@ Future<void> _build({
       compiledOutLightingFeatures: lightingOff,
       compiledOutMaterialFeatures: materialOff,
     ),
+    if (!materialOff.contains(MaterialFeature.terrain))
+      buildBundledTerrainMaterials(
+        buildInput: buildInput,
+        buildOutput: buildOutput,
+        sourceRoot: root,
+        owner: _engineOwner,
+        fileVariant: identity,
+        debugViews: debugViews,
+        compiledOutLightingFeatures: lightingOff,
+      ),
   ]);
 }
 
@@ -256,6 +274,20 @@ void _dropEngineShaderBundle(BuildInput buildInput, String id) {
     ..drop(GeneratedAssetFamily.shaderBundle, id, target: target)
     ..drop(GeneratedAssetFamily.wgsl, id, target: target)
     ..save();
+}
+
+// Drops a material bundle a build stopped producing.
+void _dropEngineMaterialBundle(BuildInput buildInput, String id) {
+  final tree = GeneratedAssetTree.open(
+    buildInput.packageRoot,
+    buildInput.packageName,
+    options: HookOptions.of(buildInput),
+  );
+  final target = shaderBundleTargetKey(buildInput);
+  for (final part in ['', '#shaderbundle', '#sidecar', '#wgsl']) {
+    tree.drop(GeneratedAssetFamily.material, '$id$part', target: target);
+  }
+  tree.save();
 }
 
 /// Builds the engine shader bundle [id] from the manifest at [manifestPath].

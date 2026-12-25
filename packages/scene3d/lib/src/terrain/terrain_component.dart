@@ -11,9 +11,13 @@ library;
 import 'dart:typed_data';
 
 import 'package:scene/physics.dart' as sim;
+import 'package:scene_core/src/base/foundation.dart' show debugPrint, internal;
 import 'package:vector_math/vector_math.dart';
 
 import 'package:scene3d/src/components/component.dart';
+import 'package:scene3d/src/generated_assets/material_features.dart';
+import 'package:scene3d/src/material/parallax_shaders.dart'
+    show materialFeatureCompiledOut;
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/physics/collider.dart';
@@ -26,12 +30,19 @@ import 'package:scene3d/src/terrain/terrain_material.dart';
 import 'package:scene3d/src/terrain/terrain_palette.dart';
 
 class _RegionRuntime {
-  _RegionRuntime(this.node, this.geometry, this.gpu);
+  _RegionRuntime(this.region, this.node, this.geometry, this.gpu);
 
+  final TerrainRegion region;
   final Node node;
   final TerrainRegionGeometry geometry;
   final TerrainRegionGpu gpu;
   Collider? collider;
+
+  // Made when the ground first needs each, since few regions have holes.
+  TerrainMaterial? solid;
+  TerrainMaterial? cutout;
+
+  MeshPrimitive? get primitive => node.mesh?.primitives.single;
 }
 
 /// Attaches a terrain to a node.
@@ -61,8 +72,15 @@ class TerrainComponent extends Component {
   /// The layer palette shading every region.
   final TerrainPalette palette;
 
-  /// LOD tuning shared by every region.
+  /// The detail settings and camera shared by every region.
+  @internal
   late final TerrainLodSettings lod;
+
+  /// How far from the camera the ground keeps its full detail, terrain-local.
+  /// Each doubling of the distance past it halves the detail. Raise it for
+  /// crisper distant ground at the cost of more triangles.
+  double get lodBaseRange => lod.baseRange;
+  set lodBaseRange(double value) => lod.baseRange = value;
 
   /// The automatic foliage recipes, scattered from the terrain data around
   /// the camera. Never serialized; a pure function of the ground.
@@ -107,6 +125,17 @@ class TerrainComponent extends Component {
     double maxDistance = 4096.0,
   }) => data.raycast(origin, direction, maxDistance: maxDistance);
 
+  /// A terrain with its own copy of the ground, sharing the palette.
+  @override
+  Component? cloneFor(Node node) =>
+      TerrainComponent(
+          data: data.copy(),
+          palette: palette,
+          lodBaseRange: lodBaseRange,
+        )
+        ..generateColliders = generateColliders
+        ..foliage.addAll(foliage);
+
   @override
   void onAttach() {
     syncRegions();
@@ -126,6 +155,14 @@ class TerrainComponent extends Component {
   void update(double deltaSeconds) {
     syncRegions();
     _drainDirty();
+    palette.sync();
+    for (final runtime in _runtimes.values) {
+      runtime.solid?.syncTextures();
+      runtime.cutout?.syncTextures();
+      if ((runtime.collider != null) != generateColliders) {
+        _syncCollider(runtime, runtime.region);
+      }
+    }
     if (foliage.isNotEmpty && lod.hasCamera) {
       final manager = _foliageManager ??= TerrainFoliageManager(
         data,
@@ -138,33 +175,63 @@ class TerrainComponent extends Component {
 
   /// Creates or removes region render nodes to match the store.
   void syncRegions() {
-    for (final coord in data.regionCoords) {
+    final gone = <TerrainRegionCoord>[
+      for (final MapEntry(key: coord, value: runtime) in _runtimes.entries)
+        if (!identical(data.region(coord), runtime.region)) coord,
+    ];
+    for (final coord in gone) {
+      node.remove(_runtimes.remove(coord)!.node);
+      _foliageManager?.invalidateRegion(coord);
+    }
+    for (final region in data.regions) {
+      final coord = region.coord;
       if (_runtimes.containsKey(coord)) continue;
-      final region = data.region(coord)!;
+      if (_runtimes.isEmpty) palette.sync();
       final gpu = TerrainRegionGpu(data.resolution);
       final geometry = TerrainRegionGeometry(data, region, gpu, lod);
-      final material = TerrainMaterial(palette, gpu, data.resolution);
-      final child = Node(
-        name: 'terrain_region_${coord.x}_${coord.z}',
-        mesh: Mesh(geometry, material),
-      );
+      final child = Node(name: 'terrain_region_${coord.x}_${coord.z}')
+        ..isGenerated = true;
+      final runtime = _RegionRuntime(region, child, geometry, gpu);
+      if (_shadersBuilt) child.mesh = Mesh(geometry, _materialFor(runtime));
       node.add(child);
       // Upload now rather than waiting for the first update tick, so a
       // region never renders from empty textures on its first frame.
       gpu.update(data, region);
       geometry.refreshBounds();
-      final runtime = _RegionRuntime(child, geometry, gpu);
       _syncCollider(runtime, region);
       _runtimes[coord] = runtime;
     }
-    final gone = <TerrainRegionCoord>[
-      for (final coord in _runtimes.keys)
-        if (data.region(coord) == null) coord,
-    ];
-    for (final coord in gone) {
-      final runtime = _runtimes.remove(coord)!;
-      node.remove(runtime.node);
+  }
+
+  static bool _warnedNotBuilt = false;
+
+  // Whether this build has the terrain shaders. Without them the ground still
+  // collides.
+  static bool get _shadersBuilt {
+    if (!materialFeatureCompiledOut(MaterialFeature.terrain)) return true;
+    if (!_warnedNotBuilt) {
+      _warnedNotBuilt = true;
+      debugPrint(
+        'flutter_scene: this build left terrain out (material_features: '
+        'terrain: false), so it draws no ground.',
+      );
     }
+    return false;
+  }
+
+  // The material [runtime]'s ground needs, which cuts holes only where there
+  // are any.
+  TerrainMaterial _materialFor(_RegionRuntime runtime) {
+    TerrainMaterial make(bool holes) => TerrainMaterial(
+      palette: palette,
+      maps: runtime.gpu,
+      region: runtime.region,
+      regionSize: data.regionSize,
+      holes: holes,
+    );
+    return runtime.region.hasHoles
+        ? runtime.cutout ??= make(true)
+        : runtime.solid ??= make(false);
   }
 
   void _drainDirty() {
@@ -176,6 +243,7 @@ class TerrainComponent extends Component {
       if (runtime == null || region == null) continue;
       runtime.gpu.update(data, region);
       runtime.geometry.refreshBounds();
+      runtime.primitive?.material = _materialFor(runtime);
       _syncCollider(runtime, region);
       _foliageManager?.invalidateRegion(coord);
     }

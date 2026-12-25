@@ -110,6 +110,69 @@ class TerrainRect {
   String toString() => 'TerrainRect($minX, $minZ)..($maxX, $maxZ)';
 }
 
+/// Quads per side of the finest quadtree node, and of the patch each node
+/// draws.
+const int kTerrainPatchQuads = 32;
+
+/// The quadtree levels of a region with [resolution] samples per side.
+int terrainLevelCount(int resolution) {
+  var levels = 1;
+  for (var size = kTerrainPatchQuads; size < resolution - 1; size *= 2) {
+    levels++;
+  }
+  return levels;
+}
+
+List<Float32List> _buildHeightLevels(Float32List heights, int resolution) {
+  final count = terrainLevelCount(resolution);
+  final span = resolution - 1;
+  var side = 1 << (count - 1);
+  final quads = span ~/ side;
+  final finest = Float32List(side * side * 2);
+  for (var nodeZ = 0; nodeZ < side; nodeZ++) {
+    for (var nodeX = 0; nodeX < side; nodeX++) {
+      var low = double.infinity;
+      var high = double.negativeInfinity;
+      // Both edges, which the neighbors share.
+      for (var r = nodeZ * quads; r <= (nodeZ + 1) * quads; r++) {
+        final row = r * resolution;
+        for (var c = nodeX * quads; c <= (nodeX + 1) * quads; c++) {
+          final height = heights[row + c];
+          if (height < low) low = height;
+          if (height > high) high = height;
+        }
+      }
+      final i = (nodeZ * side + nodeX) * 2;
+      finest[i] = low;
+      finest[i + 1] = high;
+    }
+  }
+  final levels = <Float32List>[finest];
+  while (side > 1) {
+    final below = levels.last;
+    final belowSide = side;
+    side ~/= 2;
+    final ranges = Float32List(side * side * 2);
+    for (var z = 0; z < side; z++) {
+      for (var x = 0; x < side; x++) {
+        final a = (z * 2 * belowSide + x * 2) * 2;
+        final b = a + belowSide * 2;
+        final i = (z * side + x) * 2;
+        ranges[i] = math.min(
+          math.min(below[a], below[a + 2]),
+          math.min(below[b], below[b + 2]),
+        );
+        ranges[i + 1] = math.max(
+          math.max(below[a + 1], below[a + 3]),
+          math.max(below[b + 1], below[b + 3]),
+        );
+      }
+    }
+    levels.add(ranges);
+  }
+  return levels;
+}
+
 /// One square region of terrain samples.
 ///
 /// Owned by a [TerrainData]; edits go through the store's writers so seams
@@ -141,34 +204,33 @@ class TerrainRegion {
   /// Control samples, packed as `terrain_control.dart` describes.
   final Uint32List control;
 
-  double _minHeight = 0;
-  double _maxHeight = 0;
-  bool _boundsValid = true;
-
   /// The smallest height in the region.
-  double get minHeight {
-    _updateBounds();
-    return _minHeight;
-  }
+  double get minHeight => _heightLevels().last[0];
 
   /// The largest height in the region.
-  double get maxHeight {
-    _updateBounds();
-    return _maxHeight;
+  double get maxHeight => _heightLevels().last[1];
+
+  // The lowest and highest sample under each quadtree node, in pairs, finest
+  // level first. The last level is the whole region. Null after an edit.
+  List<Float32List>? _levels;
+
+  List<Float32List> _heightLevels() =>
+      _levels ??= _buildHeightLevels(heights, resolution);
+
+  /// The lowest and highest height under the node of [level] (0 finest) in
+  /// column [x] and row [z].
+  (double low, double high) nodeHeights(int level, int x, int z) {
+    final levels = _heightLevels();
+    final ranges = levels[level];
+    final side = 1 << (levels.length - 1 - level);
+    final i = (z * side + x) * 2;
+    return (ranges[i], ranges[i + 1]);
   }
 
-  void _updateBounds() {
-    if (_boundsValid) return;
-    var lo = double.infinity;
-    var hi = double.negativeInfinity;
-    for (final h in heights) {
-      if (h < lo) lo = h;
-      if (h > hi) hi = h;
-    }
-    _minHeight = lo;
-    _maxHeight = hi;
-    _boundsValid = true;
-  }
+  bool? _hasHoles;
+
+  /// Whether any sample is a painted hole.
+  bool get hasHoles => _hasHoles ??= control.any(controlHole);
 
   /// The height samples as packed little-endian 32-bit floats.
   Uint8List heightsToBytes() =>
@@ -275,10 +337,25 @@ class TerrainData {
       resolution,
       heightData,
       controlData,
-    ).._boundsValid = false;
+    );
     _regions[coord] = created;
     _markDirty(coord, TerrainRect(0, 0, _span, _span));
     return created;
+  }
+
+  /// A store with its own copy of every region.
+  TerrainData copy() {
+    final result = TerrainData(regionSize: regionSize, resolution: resolution);
+    for (final region in regions) {
+      result._regions[region.coord] = TerrainRegion._fromData(
+        region.coord,
+        resolution,
+        Float32List.fromList(region.heights),
+        Uint32List.fromList(region.control),
+      );
+      result._markDirty(region.coord, TerrainRect(0, 0, _span, _span));
+    }
+    return result;
   }
 
   /// Overwrites the existing region at [coord] with stored sample bytes, in
@@ -303,7 +380,9 @@ class TerrainData {
       0,
       control.buffer.asUint32List(control.offsetInBytes, count),
     );
-    existing._boundsValid = false;
+    existing
+      .._levels = null
+      .._hasHoles = null;
     _markDirty(coord, TerrainRect(0, 0, _span, _span));
     return true;
   }
@@ -392,7 +471,7 @@ class TerrainData {
     var wrote = false;
     _forEachRegionAt(gx, gz, (region, c, r) {
       region.heights[r * resolution + c] = height;
-      region._boundsValid = false;
+      region._levels = null;
       _markDirty(region.coord, TerrainRect(c, r, c, r));
       wrote = true;
     });
@@ -404,7 +483,9 @@ class TerrainData {
   bool setControlSample(int gx, int gz, int control) {
     var wrote = false;
     _forEachRegionAt(gx, gz, (region, c, r) {
-      region.control[r * resolution + c] = control;
+      region
+        ..control[r * resolution + c] = control
+        .._hasHoles = null;
       _markDirty(region.coord, TerrainRect(c, r, c, r));
       wrote = true;
     });

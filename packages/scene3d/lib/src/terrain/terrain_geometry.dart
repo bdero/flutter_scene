@@ -18,21 +18,21 @@ import 'package:vector_math/vector_math.dart' show Vector3;
 
 import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/vertex_layout.dart';
+import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
+import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
-
-/// Quads per side of the shared patch grid.
-const int kTerrainPatchQuads = 32;
 
 /// Tuning for the CDLOD walk, shared by every region of a terrain.
 class TerrainLodSettings {
   /// Creates LOD settings.
   TerrainLodSettings({required this.baseRange, this.morphStartFraction = 0.7});
 
-  /// The world-space range of level 0; level N covers twice level N-1.
+  /// The terrain-local range of level 0. Each level covers twice the one
+  /// below.
   double baseRange;
 
   /// Where within a level's range morphing toward the parent grid begins,
@@ -48,7 +48,6 @@ class TerrainLodSettings {
 }
 
 /// Geometry drawing one terrain region through the shared CDLOD patch.
-/// {@category Terrain}
 class TerrainRegionGeometry extends Geometry {
   /// Creates the geometry for [region] of [data], fetching heights from
   /// [gpuData].
@@ -57,7 +56,7 @@ class TerrainRegionGeometry extends Geometry {
     final patch = _sharedPatch();
     setVertices(patch.vertices, _kPatchVertexCount);
     setIndices(patch.indices, gpu.IndexType.int16);
-    _maxLevel = _levelCount(data.resolution) - 1;
+    _maxLevel = terrainLevelCount(data.resolution) - 1;
     refreshBounds();
   }
 
@@ -75,27 +74,23 @@ class TerrainRegionGeometry extends Geometry {
 
   late final int _maxLevel;
 
-  static int _levelCount(int resolution) {
-    var levels = 1;
-    var size = kTerrainPatchQuads;
-    while (size < resolution - 1) {
-      size *= 2;
-      levels++;
-    }
-    return levels;
-  }
-
   // Selected node instances, 4 floats each (origin x, origin z in samples,
   // node size in samples, level). Rebuilt when the camera moves or the data
-  // changes; the worst case is every leaf, (span / patchQuads)^2 nodes.
+  // changes. The worst case is every finest node.
   Float32List _instances = Float32List(64 * 4);
   int _instanceCount = 0;
+
+  // The selected nodes the bound view can see.
+  Float32List _visible = Float32List(64 * 4);
+  int _visibleCount = 0;
   int _selectionRevision = -1;
   final vm.Vector3 _selectionCamera = vm.Vector3.zero();
   bool _hasSelection = false;
 
   final vm.Matrix4 _inverseModel = vm.Matrix4.zero();
   final vm.Vector3 _localCamera = vm.Vector3.zero();
+  final vm.Matrix4 _localToClip = vm.Matrix4.zero();
+  static final Float32List _frameInfo = Float32List(52);
 
   /// Recomputes this geometry's local bounds from the region rect and its
   /// current height range. Call after edits (the terrain component does).
@@ -130,66 +125,96 @@ class TerrainRegionGeometry extends Geometry {
     _selectionRevision = data.revision;
     _selectionCamera.setFrom(localCamera);
 
-    final span = data.resolution - 1;
-    final worstCase =
-        (span ~/ kTerrainPatchQuads) * (span ~/ kTerrainPatchQuads);
-    if (_instances.length < worstCase * 4) {
-      _instances = Float32List(worstCase * 4);
+    final side = 1 << _maxLevel;
+    if (_instances.length < side * side * 4) {
+      _instances = Float32List(side * side * 4);
+      _visible = Float32List(side * side * 4);
     }
     _instanceCount = 0;
-    _selectNode(0, 0, span, _maxLevel, localCamera);
+    _selectNode(0, 0, _maxLevel, localCamera);
   }
 
   double _rangeOf(int level) => lod.baseRange * (1 << level);
 
-  void _selectNode(
-    int originX,
-    int originZ,
-    int sizeSamples,
-    int level,
-    vm.Vector3 camera,
-  ) {
+  // Selects the node of [level] in column [x] and row [z], or its children
+  // where the camera is near enough to need them.
+  void _selectNode(int x, int z, int level, vm.Vector3 camera) {
     if (level == 0 ||
-        _nodeDistance(originX, originZ, sizeSamples, camera) >
-            _rangeOf(level - 1)) {
+        _nodeDistance(x, z, level, camera) > _rangeOf(level - 1)) {
+      final size = (data.resolution - 1) >> (_maxLevel - level);
       final base = _instanceCount * 4;
-      _instances[base] = originX.toDouble();
-      _instances[base + 1] = originZ.toDouble();
-      _instances[base + 2] = sizeSamples.toDouble();
+      _instances[base] = (x * size).toDouble();
+      _instances[base + 1] = (z * size).toDouble();
+      _instances[base + 2] = size.toDouble();
       _instances[base + 3] = level.toDouble();
       _instanceCount++;
       return;
     }
-    final half = sizeSamples ~/ 2;
-    _selectNode(originX, originZ, half, level - 1, camera);
-    _selectNode(originX + half, originZ, half, level - 1, camera);
-    _selectNode(originX, originZ + half, half, level - 1, camera);
-    _selectNode(originX + half, originZ + half, half, level - 1, camera);
+    for (var i = 0; i < 4; i++) {
+      _selectNode(x * 2 + (i & 1), z * 2 + (i >> 1), level - 1, camera);
+    }
   }
 
-  /// Distance from [camera] to the node's terrain-local box, using the
-  /// region's height range for the vertical extent (a per-node height
-  /// pyramid would tighten this).
-  // TODO(terrain-node-bounds): keep a min/max mip pyramid per region so
-  // node selection uses tight vertical bounds.
-  double _nodeDistance(
-    int originX,
-    int originZ,
-    int sizeSamples,
-    vm.Vector3 camera,
-  ) {
-    final spacing = data.sampleSpacing;
-    final minX = region.coord.x * data.regionSize + originX * spacing;
-    final minZ = region.coord.z * data.regionSize + originZ * spacing;
-    final maxX = minX + sizeSamples * spacing;
-    final maxZ = minZ + sizeSamples * spacing;
-    final dx = math.max(math.max(minX - camera.x, camera.x - maxX), 0.0);
-    final dz = math.max(math.max(minZ - camera.z, camera.z - maxZ), 0.0);
-    final dy = math.max(
-      math.max(region.minHeight - camera.y, camera.y - region.maxHeight),
-      0.0,
-    );
+  // Distance from [camera] to the node's terrain-local box.
+  double _nodeDistance(int x, int z, int level, vm.Vector3 camera) {
+    final size = data.regionSize / (1 << (_maxLevel - level));
+    final minX = region.coord.x * data.regionSize + x * size;
+    final minZ = region.coord.z * data.regionSize + z * size;
+    final (low, high) = region.nodeHeights(level, x, z);
+    final dx = math.max(math.max(minX - camera.x, camera.x - minX - size), 0.0);
+    final dz = math.max(math.max(minZ - camera.z, camera.z - minZ - size), 0.0);
+    final dy = math.max(math.max(low - camera.y, camera.y - high), 0.0);
     return math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  // Keeps the selected nodes inside the sides of the view [localToClip]
+  // projects to. Not its near and far planes, since a shadow map clamps
+  // casters in front of it.
+  void _cull(vm.Matrix4 localToClip) {
+    final m = localToClip.storage;
+    _visibleCount = 0;
+    for (var i = 0; i < _instanceCount; i++) {
+      final base = i * 4;
+      final size = _instances[base + 2];
+      final level = _instances[base + 3].toInt();
+      final (low, high) = region.nodeHeights(
+        level,
+        _instances[base] ~/ size,
+        _instances[base + 1] ~/ size,
+      );
+      final minX =
+          region.coord.x * data.regionSize +
+          _instances[base] * data.sampleSpacing;
+      final minZ =
+          region.coord.z * data.regionSize +
+          _instances[base + 1] * data.sampleSpacing;
+      final extent = size * data.sampleSpacing;
+      // A side plane is the clip w row plus or minus the x or y row. The box
+      // is outside when its farthest corner along the plane is.
+      var outside = false;
+      for (var plane = 0; plane < 4 && !outside; plane++) {
+        final row = plane >> 1;
+        final sign = plane.isEven ? 1.0 : -1.0;
+        final a = m[3] + sign * m[row];
+        final b = m[7] + sign * m[4 + row];
+        final c = m[11] + sign * m[8 + row];
+        final d = m[15] + sign * m[12 + row];
+        final reach =
+            a * (a > 0 ? minX + extent : minX) +
+            b * (b > 0 ? high : low) +
+            c * (c > 0 ? minZ + extent : minZ) +
+            d;
+        outside = reach < 0;
+      }
+      if (outside) continue;
+      _visible.setRange(
+        _visibleCount * 4,
+        _visibleCount * 4 + 4,
+        _instances,
+        base,
+      );
+      _visibleCount++;
+    }
   }
 
   @override
@@ -225,37 +250,41 @@ class TerrainRegionGeometry extends Geometry {
     // Slot 0, the shared patch grid.
     bindGeometryBuffers(pass);
 
-    // Slot 1, the selected node instances.
-    if (_instanceCount > 0) {
-      final liveBytes = ByteData.sublistView(
-        _instances,
-        0,
-        _instanceCount * 4 * 4,
-      );
+    _localToClip
+      ..setFrom(cameraTransform)
+      ..multiply(modelTransform);
+    _cull(_localToClip);
+
+    // Slot 1, the visible node instances.
+    if (_visibleCount > 0) {
+      final liveBytes = ByteData.sublistView(_visible, 0, _visibleCount * 4);
       pass.bindVertexBuffer(instanceTransients.emplace(liveBytes), slot: 1);
     }
 
-    final frameInfo = Float32List(44);
-    frameInfo.setRange(0, 16, cameraTransform.storage);
-    frameInfo.setRange(16, 32, modelTransform.storage);
-    frameInfo[32] = cameraPosition.x;
-    frameInfo[33] = cameraPosition.y;
-    frameInfo[34] = cameraPosition.z;
-    // [35] unused.
-    frameInfo[36] = region.coord.x * data.regionSize;
-    frameInfo[37] = region.coord.z * data.regionSize;
-    frameInfo[38] = data.sampleSpacing;
-    frameInfo[39] = data.resolution.toDouble();
-    frameInfo[40] = lod.baseRange;
-    frameInfo[41] = lod.morphStartFraction;
-    frameInfo[42] = kTerrainPatchQuads.toDouble();
-    // [43] unused.
+    final info = _frameInfo;
+    info.setRange(0, 16, cameraTransform.storage);
+    info.setRange(16, 32, modelTransform.storage);
+    info[32] = cameraPosition.x;
+    info[33] = cameraPosition.y;
+    info[34] = cameraPosition.z;
+    info[36] = _localCamera.x;
+    info[37] = _localCamera.y;
+    info[38] = _localCamera.z;
+    info[40] = region.coord.x * data.regionSize;
+    info[41] = region.coord.z * data.regionSize;
+    info[42] = data.sampleSpacing;
+    info[43] = data.resolution.toDouble();
+    info[44] = lod.baseRange;
+    info[45] = lod.morphStartFraction;
+    info[46] = kTerrainPatchQuads.toDouble();
+    info[48] = currentDrawDepthOffset[0];
+    info[49] = currentDrawDepthOffset[1];
     pass.bindUniform(
-      vertexShader.getUniformSlot('FrameInfo'),
-      transientsBuffer.emplace(ByteData.sublistView(frameInfo)),
+      vertexShader.cachedUniformSlot('FrameInfo'),
+      transientsBuffer.emplace(ByteData.sublistView(info)),
     );
     pass.bindTexture(
-      vertexShader.getUniformSlot('height_texture'),
+      vertexShader.cachedUniformSlot('height_texture'),
       gpuData.heightTexture,
       sampler: _nearestClamp,
     );
@@ -263,8 +292,8 @@ class TerrainRegionGeometry extends Geometry {
 
   @override
   void draw(gpu.RenderPass pass, {int instanceCount = 1}) {
-    if (_instanceCount == 0) return;
-    drawIndexedCompat(pass, _kPatchIndexCount, instanceCount: _instanceCount);
+    if (_visibleCount == 0) return;
+    drawIndexedCompat(pass, _kPatchIndexCount, instanceCount: _visibleCount);
   }
 
   static final gpu.SamplerOptions _nearestClamp = gpu.SamplerOptions(

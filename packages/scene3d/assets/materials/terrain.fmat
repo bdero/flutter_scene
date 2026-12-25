@@ -1,0 +1,23 @@
+// The ground of a TerrainComponent. See shaders/terrain_surface.glsl.
+material {
+  name: "Terrain",
+  shading_model: lit,
+  blending: opaque,
+  culling: back,
+  depth_normal_surface: true,
+  parameters: [
+    { type: sampler2d, name: terrain_control, hint: default_transparent },
+    { type: sampler2d, name: terrain_normal, hint: default_normal },
+    { type: sampler2d, name: terrain_albedo, hint: default_white },
+    { type: sampler2d, name: terrain_detail, hint: default_normal },
+  ],
+}
+
+fragment {
+#include <terrain_surface.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    TerrainSurface(material);
+    PrepareMaterial(material);
+  }
+}

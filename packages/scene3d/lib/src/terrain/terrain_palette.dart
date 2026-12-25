@@ -1,72 +1,98 @@
-/// The terrain layer palette, up to 32 PBR layers packed into one atlas.
-///
-/// The layers pack into a padded atlas whose gutters wrap each tile's
-/// content, so repeat sampling stays seamless through the mip levels the
-/// padding can absorb.
-/// TODO(terrain-layer-array): make each layer a slice of a 2D array texture,
-/// which needs no gutters and mips fully.
+/// The terrain layer palette, up to 32 surfaces painted onto the ground.
 library;
 
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:scene_core/src/base/foundation.dart' show internal;
 import 'package:vector_math/vector_math.dart';
 
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene3d/src/terrain/terrain_atlas.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
 
-/// Content texels per atlas tile.
-const int _kTileSize = 256;
+/// The most layers a [TerrainPalette] shades.
+const int kMaxTerrainLayers = 32;
 
-/// Gutter texels around each tile, wrapping its content. Absorbs mip
-/// levels 0..4 (the gutter halves per level and must stay >= 1).
-const int _kTilePadding = 16;
-
-const int _kCellSize = _kTileSize + 2 * _kTilePadding;
-const int _kMipLevels = 5;
-
-/// One terrain layer, a tiling surface painted onto terrain by id.
+/// One terrain layer, a tiling surface painted onto terrain by its index in
+/// [TerrainPalette.layers].
+///
+/// Every field can change at any time and shows on the next frame.
+///
+/// ```dart
+/// final cobbles = TerrainLayer(
+///   name: 'Cobbles',
+///   albedoTexture: await Texture2D.fromAsset('assets/cobbles.png'),
+///   normalTexture: await Texture2D.fromAsset(
+///     'assets/cobbles_normal.png',
+///     content: TextureContent.normal,
+///   ),
+///   heightInAlbedoAlpha: true,
+///   tiling: 0.5,
+/// );
+/// ```
 /// {@category Terrain}
 class TerrainLayer {
-  /// Creates a layer. Without [albedoPixels] the layer renders [color].
+  /// Creates a layer. One without textures renders [color].
   TerrainLayer({
     this.name = '',
     Vector4? color,
-    this.albedoPixels,
-    this.albedoSize = 0,
+    this.albedoTexture,
+    this.normalTexture,
+    this.occlusionRoughnessTexture,
+    this.heightInAlbedoAlpha = false,
+    this.wallProjection = false,
     this.tiling = 0.25,
-    this.roughness = 0.95,
+    this.roughness = 1.0,
     this.metallic = 0.0,
-  }) : color = color ?? Vector4(0.5, 0.5, 0.5, 1.0),
-       assert(
-         albedoPixels == null ||
-             albedoPixels.lengthInBytes == albedoSize * albedoSize * 4,
-         'albedoPixels must be a square RGBA image of albedoSize',
-       );
+    this.normalScale = 1.0,
+  }) : color = color ?? Vector4(1.0, 1.0, 1.0, 1.0);
 
   /// A display name for tooling.
-  final String name;
+  String name;
 
-  /// The flat sRGB color rendered when the layer has no texture.
-  final Vector4 color;
+  /// Linear RGB, multiplied with [albedoTexture].
+  Vector4 color;
 
-  /// Square RGBA albedo texels (sRGB), or null for a flat color.
-  final Uint8List? albedoPixels;
+  /// The sRGB surface color. Its contents are read once, when the texture is
+  /// assigned.
+  TextureSource? albedoTexture;
 
-  /// The side length of [albedoPixels].
-  final int albedoSize;
+  /// A tangent-space normal map, as glTF stores them.
+  TextureSource? normalTexture;
 
-  /// Texture repeats per world unit.
-  final double tiling;
+  /// Ambient occlusion in red and roughness in green, as glTF packs them.
+  TextureSource? occlusionRoughnessTexture;
 
-  /// Perceptual roughness.
-  final double roughness;
+  /// Whether the alpha of [albedoTexture] is a height, 1 at the top. Where two
+  /// layers meet the taller texels win, so stones stand out of the dirt around
+  /// them (see [TerrainPalette.heightBlend]).
+  bool heightInAlbedoAlpha;
+
+  /// Whether steep ground takes the textures from the side, so they do not
+  /// stretch down a cliff. Costs up to three times the texture reads there.
+  bool wallProjection;
+
+  /// Texture repeats per unit.
+  double tiling;
+
+  /// Perceptual roughness, multiplied with [occlusionRoughnessTexture].
+  double roughness;
 
   /// Metalness.
-  final double metallic;
+  double metallic;
+
+  /// The strength of [normalTexture].
+  double normalScale;
+
+  /// Whether any texture is assigned.
+  @internal
+  bool get textured =>
+      albedoTexture != null ||
+      normalTexture != null ||
+      occlusionRoughnessTexture != null;
 }
 
-/// The autoshader's slope rule, what unpainted terrain renders.
+/// The slope rule that picks layers for ground nobody has painted.
 /// {@category Terrain}
 class TerrainAutoshader {
   /// Creates the rule.
@@ -77,222 +103,149 @@ class TerrainAutoshader {
     this.slopeEndDegrees = 55.0,
   });
 
-  /// The layer id flat ground takes.
+  /// The layer flat ground takes.
   int flatLayer;
 
-  /// The layer id steep ground takes.
+  /// The layer steep ground takes.
   int steepLayer;
 
   /// The slope where the steep layer starts blending in.
   double slopeStartDegrees;
 
-  /// The slope where the steep layer fully wins.
+  /// The slope where the steep layer has taken over.
   double slopeEndDegrees;
+
+  /// How much of the steep layer ground whose normal has [normalY] takes, 0 to
+  /// 1. The terrain shader computes the same.
+  @internal
+  double steepness(double normalY) {
+    final (start, end) = cosines;
+    final t = ((normalY - end) / (start - end)).clamp(0.0, 1.0);
+    return 1.0 - t * t * (3.0 - 2.0 * t);
+  }
+
+  /// The slope limits as normal heights, kept apart so the blend between them
+  /// is defined.
+  @internal
+  (double start, double end) get cosines {
+    final start = math.cos(slopeStartDegrees * math.pi / 180.0);
+    final end = math.cos(slopeEndDegrees * math.pi / 180.0);
+    return (start, math.min(end, start - 1e-3));
+  }
 }
 
-/// A palette of up to 32 [TerrainLayer]s plus the autoshader rule, shared
-/// by every region of a terrain (and shareable between terrains).
+/// The layers a terrain is shaded with, plus the rule for unpainted ground.
+/// Terrains can share one.
 /// {@category Terrain}
 class TerrainPalette {
-  /// Creates a palette. An empty [layers] list gets a default pair of
-  /// grass and rock so terrain renders before anyone authors layers.
-  TerrainPalette({List<TerrainLayer>? layers, TerrainAutoshader? autoshader})
-    : layers = layers != null && layers.isNotEmpty
-          ? List.of(layers)
-          : [
-              TerrainLayer(
-                name: 'Grass',
-                color: Vector4(0.35, 0.48, 0.23, 1.0),
-                roughness: 0.95,
-              ),
-              TerrainLayer(
-                name: 'Rock',
-                color: Vector4(0.46, 0.44, 0.41, 1.0),
-                roughness: 0.9,
-              ),
-            ],
-      autoshader = autoshader ?? TerrainAutoshader() {
-    assert(this.layers.length <= 32, 'a palette holds at most 32 layers');
-  }
+  /// Creates a palette. An empty [layers] gets grass and rock, so terrain
+  /// renders before anyone authors layers.
+  TerrainPalette({
+    List<TerrainLayer>? layers,
+    TerrainAutoshader? autoshader,
+    this.tileSize = 512,
+    this.heightBlend = 6.0,
+  }) : layers = layers != null && layers.isNotEmpty
+           ? List.of(layers)
+           : [
+               TerrainLayer(
+                 name: 'Grass',
+                 color: Vector4(0.10, 0.20, 0.04, 1.0),
+                 roughness: 0.95,
+               ),
+               TerrainLayer(
+                 name: 'Rock',
+                 color: Vector4(0.18, 0.16, 0.14, 1.0),
+                 roughness: 0.9,
+               ),
+             ],
+       autoshader = autoshader ?? TerrainAutoshader();
 
-  /// The layers, addressed by index from the control map.
+  /// The layers, addressed by index from painted ground. Only the first
+  /// [kMaxTerrainLayers] can be painted.
   final List<TerrainLayer> layers;
 
-  /// What unpainted terrain renders.
+  /// What unpainted ground renders.
   final TerrainAutoshader autoshader;
 
-  /// Bump after mutating [layers] or [autoshader] so the atlas rebuilds.
-  int revision = 0;
+  /// Texels across each layer's textures once packed, a power of two from 64
+  /// to 1024. The packed textures take about
+  /// `15 * tileSize * tileSize` bytes a textured layer.
+  int tileSize;
 
-  int _builtRevision = -1;
-  gpu.Texture? _atlas;
-  Float32List? _uniformScratch;
+  /// How strongly [TerrainLayer.heightInAlbedoAlpha] decides which layer shows
+  /// where two meet. 0 cross-fades them.
+  double heightBlend;
 
-  /// The packed albedo atlas, building it if the palette changed.
+  final TerrainAtlas _atlas = TerrainAtlas();
+
+  /// The floats of the shader's `TerrainInfo` block.
   @internal
-  gpu.Texture atlasTexture() {
-    _ensureBuilt();
-    return _atlas!;
-  }
+  static const int infoFloatCount = (kMaxTerrainLayers * 3 + 4) * 4;
 
-  /// The TerrainLayers uniform block contents (see the terrain fragment
-  /// shader), 66 vec4s.
+  /// Where the region's own row starts in [info].
   @internal
-  Float32List uniformData(int regionResolution) {
-    _ensureBuilt();
-    final block = _uniformScratch!;
-    block[64 * 4] = _cos(autoshader.slopeStartDegrees);
-    block[64 * 4 + 1] = _cos(autoshader.slopeEndDegrees);
-    block[64 * 4 + 2] = autoshader.flatLayer
-        .clamp(0, layers.length - 1)
-        .toDouble();
-    block[64 * 4 + 3] = autoshader.steepLayer
-        .clamp(0, layers.length - 1)
-        .toDouble();
-    block[65 * 4] = regionResolution.toDouble();
-    block[65 * 4 + 1] = (_kMipLevels - 1).toDouble();
-    return block;
-  }
+  static const int regionInfoOffset = (kMaxTerrainLayers * 3 + 3) * 4;
 
-  static double _cos(double degrees) => math.cos(degrees * math.pi / 180.0);
+  /// The shader's `TerrainInfo` block, apart from the region row. Current as
+  /// of the last [sync].
+  @internal
+  final Float32List info = Float32List(infoFloatCount);
 
-  void _ensureBuilt() {
-    if (_builtRevision == revision && _atlas != null) return;
-    _builtRevision = revision;
+  /// The packed layer textures. Current as of the last [sync].
+  @internal
+  TerrainAtlasTextures get textures => _atlas.textures;
 
-    final count = layers.length.clamp(1, 32);
-    final columns = count <= 4 ? count : (count <= 16 ? 4 : 8);
-    final rows = (count + columns - 1) ~/ columns;
-    final width = columns * _kCellSize;
-    final height = rows * _kCellSize;
-
-    final texture = gpu.gpuContext.createTexture(
-      gpu.StorageMode.hostVisible,
-      width,
-      height,
-      mipLevelCount: _kMipLevels,
-    );
-
-    // Each mip level is composed independently, tile content downsampled
-    // then wrap-extended into the (halved) gutter, so no level ever bleeds
-    // across cells.
-    var levelPixels = <Uint8List>[
-      for (final layer in layers) _layerContent(layer),
-    ];
-    for (var level = 0; level < _kMipLevels; level++) {
-      final tile = _kTileSize >> level;
-      final pad = _kTilePadding >> level;
-      final cell = _kCellSize >> level;
-      final levelWidth = columns * cell;
-      final levelHeight = rows * cell;
-      final atlasPixels = Uint8List(levelWidth * levelHeight * 4);
-      for (var i = 0; i < count; i++) {
-        final cellX = (i % columns) * cell;
-        final cellY = (i ~/ columns) * cell;
-        final content = levelPixels[i];
-        for (var y = 0; y < cell; y++) {
-          final srcY = (y - pad) % tile;
-          final wrappedY = srcY < 0 ? srcY + tile : srcY;
-          for (var x = 0; x < cell; x++) {
-            final srcX = (x - pad) % tile;
-            final wrappedX = srcX < 0 ? srcX + tile : srcX;
-            final src = (wrappedY * tile + wrappedX) * 4;
-            final dst = ((cellY + y) * levelWidth + cellX + x) * 4;
-            atlasPixels[dst] = content[src];
-            atlasPixels[dst + 1] = content[src + 1];
-            atlasPixels[dst + 2] = content[src + 2];
-            atlasPixels[dst + 3] = content[src + 3];
-          }
-        }
-      }
-      texture.overwrite(ByteData.sublistView(atlasPixels), mipLevel: level);
-      if (level + 1 < _kMipLevels) {
-        levelPixels = [
-          for (final pixels in levelPixels) _downsample(pixels, tile),
-        ];
-      }
+  /// Brings the packed textures and [info] up to date with the fields. Cheap
+  /// when no texture changed. Must run outside a render pass.
+  @internal
+  void sync() {
+    final count = math.min(layers.length, kMaxTerrainLayers);
+    _atlas.sync(layers, count, tileSize);
+    for (var i = 0; i < count; i++) {
+      final layer = layers[i];
+      final cell = _atlas.cellOf(i);
+      var o = i * 4;
+      info[o] = cell == null ? 0.0 : cell.$1.toDouble();
+      info[o + 1] = cell == null ? 0.0 : cell.$2.toDouble();
+      info[o + 2] = layer.tiling;
+      info[o + 3] = cell == null ? 0.0 : 1.0;
+      o += kMaxTerrainLayers * 4;
+      info[o] = layer.color.x;
+      info[o + 1] = layer.color.y;
+      info[o + 2] = layer.color.z;
+      info[o + 3] = layer.wallProjection ? 1.0 : 0.0;
+      o += kMaxTerrainLayers * 4;
+      info[o] = layer.roughness;
+      info[o + 1] = layer.metallic;
+      info[o + 2] = layer.normalScale;
     }
-    _atlas = texture;
-
-    // The uniform block: 32 atlas rects, 32 parameter vectors, then the
-    // autoshader and dimension rows written per bind.
-    final block = _uniformScratch ??= Float32List(66 * 4);
-    for (var i = 0; i < 32; i++) {
-      final slot = i < count ? i : 0;
-      final cellX = (slot % columns) * _kCellSize;
-      final cellY = (slot ~/ columns) * _kCellSize;
-      block[i * 4] = (cellX + _kTilePadding) / width;
-      block[i * 4 + 1] = (cellY + _kTilePadding) / height;
-      block[i * 4 + 2] = _kTileSize / width;
-      block[i * 4 + 3] = _kTileSize / height;
-      final layer = layers[i < count ? i : 0];
-      block[(32 + i) * 4] = layer.tiling;
-      block[(32 + i) * 4 + 1] = layer.roughness;
-      block[(32 + i) * 4 + 2] = layer.metallic;
-      block[(32 + i) * 4 + 3] = 0.0;
-    }
-  }
-
-  /// The layer's content texels at the base tile size, resampled from its
-  /// source (or filled with its color).
-  Uint8List _layerContent(TerrainLayer layer) {
-    final out = Uint8List(_kTileSize * _kTileSize * 4);
-    final source = layer.albedoPixels;
-    if (source == null || layer.albedoSize <= 0) {
-      final r = _srgbByte(layer.color.x);
-      final g = _srgbByte(layer.color.y);
-      final b = _srgbByte(layer.color.z);
-      for (var i = 0; i < out.length; i += 4) {
-        out[i] = r;
-        out[i + 1] = g;
-        out[i + 2] = b;
-        out[i + 3] = 255;
-      }
-      return out;
-    }
-    final size = layer.albedoSize;
-    // Nearest resample to the tile size.
-    // TODO(terrain-atlas-resample): box-filter when downsampling large
-    // sources.
-    for (var y = 0; y < _kTileSize; y++) {
-      final srcY = y * size ~/ _kTileSize;
-      for (var x = 0; x < _kTileSize; x++) {
-        final srcX = x * size ~/ _kTileSize;
-        final src = (srcY * size + srcX) * 4;
-        final dst = (y * _kTileSize + x) * 4;
-        out[dst] = source[src];
-        out[dst + 1] = source[src + 1];
-        out[dst + 2] = source[src + 2];
-        out[dst + 3] = source[src + 3];
-      }
-    }
-    return out;
-  }
-
-  static Uint8List _downsample(Uint8List pixels, int size) {
-    final half = size ~/ 2;
-    final out = Uint8List(half * half * 4);
-    for (var y = 0; y < half; y++) {
-      for (var x = 0; x < half; x++) {
-        final a = ((y * 2) * size + x * 2) * 4;
-        final b = a + 4;
-        final c = a + size * 4;
-        final d = c + 4;
-        final dst = (y * half + x) * 4;
-        for (var channel = 0; channel < 4; channel++) {
-          out[dst + channel] =
-              (pixels[a + channel] +
-                  pixels[b + channel] +
-                  pixels[c + channel] +
-                  pixels[d + channel] +
-                  2) ~/
-              4;
+    // Ground painted with a layer the palette no longer has takes the first.
+    for (var i = count; i < kMaxTerrainLayers; i++) {
+      for (var block = 0; block < 3; block++) {
+        final o = (block * kMaxTerrainLayers + i) * 4;
+        final first = block * kMaxTerrainLayers * 4;
+        for (var c = 0; c < 4; c++) {
+          info[o + c] = count == 0 ? 0.5 : info[first + c];
         }
       }
     }
-    return out;
+    final layout = _atlas.layout;
+    var o = kMaxTerrainLayers * 3 * 4;
+    info[o] = 1.0 / layout.width;
+    info[o + 1] = 1.0 / layout.height;
+    info[o + 2] = layout.tile.toDouble();
+    info[o + 3] = layout.gutter.toDouble();
+    info[o + 4] = layout.levelWidth.toDouble();
+    info[o + 5] = layout.height.toDouble();
+    info[o + 6] = (layout.levels - 1).toDouble();
+    info[o + 7] = heightBlend;
+    o += 8;
+    final (start, end) = autoshader.cosines;
+    final last = math.max(count - 1, 0);
+    info[o] = start;
+    info[o + 1] = end;
+    info[o + 2] = autoshader.flatLayer.clamp(0, last).toDouble();
+    info[o + 3] = autoshader.steepLayer.clamp(0, last).toDouble();
   }
-
-  static int _srgbByte(double linearish) =>
-      (linearish.clamp(0.0, 1.0) * 255.0).round();
 }
