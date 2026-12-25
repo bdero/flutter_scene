@@ -929,10 +929,16 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif
   }
 #else
-  // Offsets pass 2048, where fp16 skips odd integers.
-  highp vec2 punctual_slice = PunctualLightSlice();
-  int punctual_offset = int(punctual_slice.x + 0.5);
-  int punctual_count = int(punctual_slice.y + 0.5);
+  highp uint node_channel_mask = uint(round(frag_info.model_scale.w));
+  bool froxel_mode = frag_info.froxel_grid.z > 0.5;
+  int punctual_offset = 0;
+  int punctual_count = 0;
+  if (!froxel_mode || node_channel_mask != 0u) {
+    // Offsets pass 2048, where fp16 skips odd integers.
+    highp vec2 punctual_slice = PunctualLightSlice();
+    punctual_offset = int(punctual_slice.x + 0.5);
+    punctual_count = int(punctual_slice.y + 0.5);
+  }
   // A dynamically bounded loop: every shader dialect this compiles to is
   // GLSL ES 3.00 or newer, where runtime loop bounds are legal, so no driver
   // can unroll it and the budget is a CPU-side data choice
@@ -947,8 +953,15 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
   vec3 ltc_spec_color = vec3(0.0);
 #endif
   for (int i = 0; i < punctual_count; i++) {
-    // Resolve this slot to a light row through the per-object index buffer.
-    int light_row = int(FetchPunctualIndex(punctual_offset + i) + 0.5);
+    // Resolve this slot to a light row (.r) and its 24-bit channel mask (.g).
+    // In froxel mode, skip lights outside this draw's channels before reading
+    // light parameters.
+    highp vec2 punctual_record = FetchPunctualRecord(punctual_offset + i);
+    if (froxel_mode &&
+        (uint(round(punctual_record.y)) & node_channel_mask) == 0u) {
+      continue;
+    }
+    int light_row = int(punctual_record.x + 0.5);
     highp vec4 l0 = FetchPunctualTexel(light_row, 0); // position.xyz, type
     highp vec4 l1 = FetchPunctualTexel(light_row, 1); // color.rgb, inverse range
     float type = l0.w;

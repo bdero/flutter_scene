@@ -65,6 +65,7 @@ void main() {
       expect(scratch[168], 2.0); // modelScaleX
       expect(scratch[169], 3.0); // modelScaleY
       expect(scratch[170], 4.0); // modelScaleZ
+      expect(scratch[171], 1.0); // nodeChannelMask 0x01
       expect(scratch[18], 2.25); // time
 
       // Subsequent pack without parallax box and masked out of sun must zero
@@ -82,6 +83,25 @@ void main() {
         expect(scratch[i], 0.0, reason: 'slot $i must be zeroed');
       }
       expect(scratch[168], 1.0);
+      expect(scratch[171], 2.0); // nodeChannelMask 0x02
+
+      // 24-bit channel masks round-trip cleanly through float32 model_scale.w,
+      // and higher/signed bits are masked to the low 24 bits.
+      for (final (mask, expected) in const [
+        (0, 0.0),
+        (0xABCDEF, 0xABCDEF * 1.0),
+        (0xFFFFFF, 0xFFFFFF * 1.0),
+        (0x1ABCDEF, 0xABCDEF * 1.0),
+        (-1, 0xFFFFFF * 1.0),
+      ]) {
+        EngineLightingUniforms.packInto(
+          scratch,
+          lighting,
+          envPlain,
+          nodeChannelMask: mask,
+        );
+        expect(scratch[171], expected);
+      }
 
       // A mid-pass transmissionFilterBandCount change reaches the next pack.
       lighting.transmissionFilterBandCount = 5;

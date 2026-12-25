@@ -458,8 +458,8 @@ class ScenePass extends RenderGraphPass {
     final cameraRight = cameraForward.cross(camera.up)..normalize();
     final cameraUp = cameraRight.cross(cameraForward)..normalize();
     final projection = ProjectionParams.of(camera.projection, _dimensions);
-    // Froxel clustering for this view (views with uniform light channels);
-    // its data texture rides the per-object index sampler slot.
+    // Froxel clustering for this view; its data texture rides the per-object
+    // index sampler slot.
     final froxels = _punctualLighting.internalBuffer?.buildFroxels(
       cameraPosition: camera.position,
       forward: cameraForward,
