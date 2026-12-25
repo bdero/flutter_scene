@@ -68,10 +68,8 @@ void main() {
     // an equirect's footprint with a difference that cannot see either
     // singularity. See SampleEquirectByFootprint.
     //
-    // Note this is NOT something the radiance cube could have carried instead.
-    // A cube has no pole of its own, but its mirror band is a POINT resample of
-    // this same equirect, so the fan is baked into it; the fix has to happen
-    // where the equirect is read, which is here.
+    // The radiance cube's mirror band reads the equirect through the same
+    // helper, at the cube's resolution.
     vec3 sharp =
         SampleEquirectByFootprint(environment_background, direction, uv);
     sharp =
