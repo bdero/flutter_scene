@@ -298,6 +298,7 @@ NodeSpec _serializeNode(
   // placeholder's instance reference stands in for them.
   if (lazyInstance == null) {
     for (final child in node.children) {
+      if (child.isGenerated) continue;
       final childSpec = _serializeNode(child, document, registry, context, ids);
       spec.children.add(childSpec.id);
     }

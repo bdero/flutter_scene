@@ -7,23 +7,29 @@
 // parent before the selection switches and neighboring nodes at different
 // levels meet without cracks, stitching, or skirts.
 //
-// The morph target height is fetched with a manual bilinear (texelFetch x4)
-// so no float-texture filtering is required, which WebGL2 cannot guarantee.
+// Heights are fetched, never filtered, since linear filtering of 32-bit
+// floats is optional.
 
 uniform FrameInfo {
   mat4 camera_transform;
   mat4 model_transform;
   vec4 camera_position; // xyz world-space camera
-  // x, y: region origin in terrain-local units. z: world units between
-  // samples. w: samples per region side.
+  vec4 local_camera;    // xyz terrain-local camera
+  // x, y: region origin in terrain-local units. z: units between samples.
+  // w: samples per region side.
   vec4 region_info;
-  // x: the level-0 morph range in world units. y: the fraction of a level's
-  // range where morphing begins. z: quads per patch side. w: unused.
+  // x: the level-0 range in terrain-local units. y: the fraction of a
+  // level's range where morphing begins. z: quads per patch side.
   vec4 lod_info;
+  // The draw's depth-layer offset, see ApplyDepthOffset.
+  vec4 depth_offset;
 }
 frame_info;
 
 uniform highp sampler2D height_texture;
+
+#include <depth_bias.glsl>
+#include <normal_transform.glsl>
 
 // The shared patch grid, 0..1 across the patch.
 in vec2 patch_uv;
@@ -40,21 +46,40 @@ out vec2 v_texture_coords_1;
 out vec4 v_color;
 out vec4 v_tangent;
 
-// Bilinear height at a fractional sample coordinate, from unfiltered
-// texelFetch. Morphed vertices land between parent samples, and the average
-// of the two neighbors is exactly the coarse edge's interpolated height, so
-// a fully morphed edge matches its coarser neighbor bit for bit.
+float SampleHeight(ivec2 coord) {
+  int edge = int(frame_info.region_info.w) - 1;
+  return texelFetch(height_texture, clamp(coord, ivec2(0), ivec2(edge)), 0).r;
+}
+
+// Bilinear height at a fractional sample coordinate. Morphed vertices land
+// between parent samples, and the average of the two neighbors is exactly the
+// coarse edge's interpolated height, so a fully morphed edge matches its
+// coarser neighbor.
 float FetchHeight(vec2 sample_pos) {
   float edge = frame_info.region_info.w - 1.0;
   vec2 p = clamp(sample_pos, vec2(0.0), vec2(edge));
   ivec2 i0 = ivec2(floor(p));
-  ivec2 i1 = min(i0 + ivec2(1), ivec2(int(edge)));
   vec2 f = p - vec2(i0);
-  float h00 = texelFetch(height_texture, i0, 0).r;
-  float h10 = texelFetch(height_texture, ivec2(i1.x, i0.y), 0).r;
-  float h01 = texelFetch(height_texture, ivec2(i0.x, i1.y), 0).r;
-  float h11 = texelFetch(height_texture, i1, 0).r;
-  return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+  return mix(mix(SampleHeight(i0), SampleHeight(i0 + ivec2(1, 0)), f.x),
+             mix(SampleHeight(i0 + ivec2(0, 1)), SampleHeight(i0 + ivec2(1, 1)),
+                 f.x),
+             f.y);
+}
+
+// The terrain-local normal at a sample, differenced over `reach` samples. The
+// color pass shades with the region's normal map instead.
+vec3 FetchNormal(vec2 sample_pos, float reach) {
+  int edge = int(frame_info.region_info.w) - 1;
+  ivec2 center = ivec2(floor(sample_pos + 0.5));
+  int span = max(int(reach), 1);
+  ivec2 low = max(center - ivec2(span), ivec2(0));
+  ivec2 high = min(center + ivec2(span), ivec2(edge));
+  vec2 run = vec2(high - low) * frame_info.region_info.z;
+  float rise_x = SampleHeight(ivec2(high.x, center.y)) -
+                 SampleHeight(ivec2(low.x, center.y));
+  float rise_z = SampleHeight(ivec2(center.x, high.y)) -
+                 SampleHeight(ivec2(center.x, low.y));
+  return normalize(vec3(-rise_x / run.x, 1.0, -rise_z / run.y));
 }
 
 void main() {
@@ -66,41 +91,41 @@ void main() {
   vec2 grid = patch_uv * patch_quads;
   vec2 sample_pos = i_patch.xy + grid * lod_step;
 
-  // Morph factor from the true 3D camera distance at this vertex, so a high
-  // camera over a valley does not over-tessellate the ground below it.
+  // Morph by the true 3D camera distance at this vertex, so a high camera
+  // over a valley does not over-tessellate the ground below it. Measured in
+  // terrain-local space, as the selection is.
   vec2 local_xz = frame_info.region_info.xy + sample_pos * spacing;
-  float pre_height = FetchHeight(sample_pos);
-  vec3 pre_world =
-      (frame_info.model_transform * vec4(local_xz.x, pre_height, local_xz.y, 1.0))
-          .xyz;
-  float dist = distance(frame_info.camera_position.xyz, pre_world);
+  vec3 unmorphed = vec3(local_xz.x, FetchHeight(sample_pos), local_xz.y);
+  float dist = distance(frame_info.local_camera.xyz, unmorphed);
   // Morph completes slightly before the selection can hand this area to the
   // coarser level, so the edge is fully on the parent grid first.
   float morph_end = frame_info.lod_info.x * exp2(i_patch.w) * 0.95;
   float morph_start = morph_end * frame_info.lod_info.y;
-  float morph = clamp((dist - morph_start) / (morph_end - morph_start), 0.0, 1.0);
+  float morph =
+      clamp((dist - morph_start) / (morph_end - morph_start), 0.0, 1.0);
 
   // Slide odd vertices toward the parent (even) grid.
   vec2 odd = fract(grid * 0.5) * 2.0;
-  vec2 morphed_grid = grid - odd * morph;
-  vec2 morphed_sample = i_patch.xy + morphed_grid * lod_step;
-
-  float height = FetchHeight(morphed_sample);
+  vec2 morphed_sample = i_patch.xy + (grid - odd * morph) * lod_step;
   vec2 morphed_xz = frame_info.region_info.xy + morphed_sample * spacing;
-  vec4 world =
-      frame_info.model_transform * vec4(morphed_xz.x, height, morphed_xz.y, 1.0);
+  vec3 local = vec3(morphed_xz.x, FetchHeight(morphed_sample), morphed_xz.y);
+  vec4 world = frame_info.model_transform * vec4(local, 1.0);
 
   v_position = world.xyz;
-  gl_Position = frame_info.camera_transform * world;
+  gl_Position = ApplyDepthOffset(
+      frame_info.camera_transform * world, frame_info.depth_offset,
+      frame_info.model_transform[3].xyz, frame_info.camera_transform,
+      world.xyz, frame_info.camera_position.xyz);
   v_viewvector = frame_info.camera_position.xyz - world.xyz;
-  // Region-relative UV, for the region-resolution control and normal maps.
-  v_texture_coords = morphed_sample / (frame_info.region_info.w - 1.0);
-  // World-plane coordinates, for layer tiling that crosses region seams.
-  v_texture_coords_1 = world.xz;
-  // The lighting normal comes from the region's normal map in the fragment
-  // stage (LOD-invariant); the geometric normal here is only a fallback.
-  v_normal = mat3(frame_info.model_transform) * vec3(0.0, 1.0, 0.0);
-  v_color = vec4(1.0);
-  // A zero tangent selects the derivative-based tangent frame fallback.
-  v_tangent = vec4(0.0);
+  mat3 rotation = mat3(frame_info.model_transform);
+  v_normal = UnitOrZero(rotation * FetchNormal(morphed_sample, lod_step));
+  // The terrain-local position, which the surface maps layers and the
+  // region's maps from.
+  v_texture_coords = local.xz;
+  v_texture_coords_1 = vec2(local.y, 0.0);
+  // The node's X and Y axes, to turn the terrain-local normal map to world.
+  // TODO(terrain-non-uniform-scale): carry a normal matrix, since a node with
+  // different scales per axis shades wrong.
+  v_tangent = vec4(UnitOrZero(rotation[0]), 1.0);
+  v_color = vec4(UnitOrZero(rotation[1]), 1.0);
 }

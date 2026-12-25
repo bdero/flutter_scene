@@ -410,6 +410,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
         // offset, so the grid cooks as triangles, centered and split the
         // way the other backends split it.
         final mesh = _heightFieldMesh(shape);
+        if (mesh.indices.isEmpty) return const [];
         final field = body.addTriMesh(
           _transformPoints(mesh.vertices, pose),
           mesh.indices,
@@ -452,7 +453,7 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
   // Copies [src] (packed xyz) transformed by [pose].
   // [shape]'s surface as counter-clockwise (upward facing) triangles over
   // its centered footprint, each cell split from (column 1, row 0) to
-  // (column 0, row 1).
+  // (column 0, row 1). A triangle with a not-a-number corner is a hole.
   static TriMeshShape _heightFieldMesh(HeightFieldShape shape) {
     final width = shape.width, depth = shape.depth;
     final vertices = Float32List(width * depth * 3);
@@ -460,7 +461,8 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
       for (var c = 0; c < width; c++) {
         final v = (r * width + c) * 3;
         vertices[v] = (-0.5 + c / (width - 1)) * shape.size.x;
-        vertices[v + 1] = shape.heights[r * width + c] * shape.heightScale;
+        final height = shape.heights[r * width + c] * shape.heightScale;
+        vertices[v + 1] = height.isNaN ? 0.0 : height;
         vertices[v + 2] = (-0.5 + r / (depth - 1)) * shape.size.y;
       }
     }
@@ -472,11 +474,21 @@ class Box3dPhysicsWorld extends PhysicsSimulation {
         final p01 = p00 + 1;
         final p10 = p00 + width;
         final p11 = p10 + 1;
-        indices.setAll(i, [p00, p10, p01, p10, p11, p01]);
-        i += 6;
+        if (shape.heights[p10].isNaN || shape.heights[p01].isNaN) continue;
+        if (!shape.heights[p00].isNaN) {
+          indices.setAll(i, [p00, p10, p01]);
+          i += 3;
+        }
+        if (!shape.heights[p11].isNaN) {
+          indices.setAll(i, [p10, p11, p01]);
+          i += 3;
+        }
       }
     }
-    return TriMeshShape(vertices: vertices, indices: indices);
+    return TriMeshShape(
+      vertices: vertices,
+      indices: Uint32List.sublistView(indices, 0, i),
+    );
   }
 
   static Float32List _transformPoints(Float32List src, Matrix4 pose) {

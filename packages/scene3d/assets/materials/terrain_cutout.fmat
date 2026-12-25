@@ -1,0 +1,25 @@
+// The ground of a terrain region with painted holes. Apart from terrain.fmat
+// so ground without holes keeps early depth rejection.
+material {
+  name: "TerrainCutout",
+  shading_model: lit,
+  blending: opaque,
+  culling: back,
+  alpha_to_coverage: true,
+  parameters: [
+    { type: sampler2d, name: terrain_control, hint: default_transparent },
+    { type: sampler2d, name: terrain_normal, hint: default_normal },
+    { type: sampler2d, name: terrain_albedo, hint: default_white },
+    { type: sampler2d, name: terrain_detail, hint: default_normal },
+  ],
+}
+
+fragment {
+#define TERRAIN_HOLES
+#include <terrain_surface.glsl>
+
+  void Surface(inout MaterialInputs material) {
+    TerrainSurface(material);
+    PrepareMaterial(material);
+  }
+}

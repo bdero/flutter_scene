@@ -4301,13 +4301,40 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     return (scene: scene, camera: scene.camera!);
   }, preload: _loadCanvasMaterials),
-  // The terrain system: a sculpted 2x2-region CDLOD heightfield with the
-  // autoshader splitting grass and rock by slope, a painted layer patch, a
-  // punched hole, and a shadow-casting prop standing on a queried height.
+  // The terrain system: a sculpted 2x2-region heightfield whose slope rule puts
+  // flat grass beside brick-textured cliffs projected from the side, with a
+  // painted patch of cobbles that blends in by height, a hole lit through to
+  // the floor below, and a prop standing on a queried height.
   SmokeScene('terrain', () {
     final scene = Scene();
+    final bricks = _terrainTile(cobbles: false);
+    final cobbles = _terrainTile(cobbles: true);
     final terrain = TerrainComponent(
       data: TerrainData(regionSize: 16, resolution: 65),
+      palette: TerrainPalette(
+        tileSize: 128,
+        layers: [
+          TerrainLayer(name: 'Grass', color: vm.Vector4(0.10, 0.20, 0.04, 1)),
+          TerrainLayer(
+            name: 'Bricks',
+            color: vm.Vector4(0.75, 0.32, 0.2, 1),
+            albedoTexture: bricks.albedo,
+            normalTexture: bricks.normal,
+            wallProjection: true,
+            tiling: 0.5,
+            roughness: 0.9,
+          ),
+          TerrainLayer(
+            name: 'Cobbles',
+            color: vm.Vector4(0.35, 0.36, 0.4, 1),
+            albedoTexture: cobbles.albedo,
+            normalTexture: cobbles.normal,
+            heightInAlbedoAlpha: true,
+            tiling: 0.4,
+            roughness: 0.7,
+          ),
+        ],
+      ),
     );
     final data = terrain.data;
     for (var z = -1; z <= 0; z++) {
@@ -4348,24 +4375,37 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
       x: 7,
       z: -7,
     );
-    // A painted patch of the rock layer over flat ground, and a hole.
+    // Cobbles painted over the near flat ground, soft at the rim, and a hole.
     for (var i = 0; i < 3; i++) {
       paintTerrainLayer(
         data,
-        brush: const TerrainBrush(radius: 3, strength: 1, falloff: 0.8),
-        layer: 1,
-        x: 0,
-        z: -8,
+        brush: const TerrainBrush(radius: 5, strength: 1, falloff: 0.4),
+        layer: 2,
+        x: 9,
+        z: 10,
       );
     }
     paintTerrainHole(
       data,
-      brush: const TerrainBrush(radius: 1.5, falloff: 1),
+      brush: const TerrainBrush(radius: 2.5, falloff: 1),
       hole: true,
       x: -1,
       z: 10,
     );
     scene.add(Node(name: 'terrain')..addComponent(terrain));
+
+    // A pale floor under the hole, which the sun reaches only through it.
+    scene.add(
+      Node(
+        mesh: Mesh(
+          CuboidGeometry(vm.Vector3(12, 0.2, 10)),
+          PhysicallyBasedMaterial()
+            ..baseColorFactor = vm.Vector4(0.9, 0.8, 0.3, 1.0)
+            ..roughnessFactor = 0.9
+            ..vertexColorWeight = 0.0,
+        ),
+      )..localTransform = vm.Matrix4.translation(vm.Vector3(-1, -1.2, 10)),
+    );
 
     // A prop resting on the queried ground height, casting onto the hill.
     final propHeight = terrain.heightAt(2, 0) ?? 0;
@@ -4385,10 +4425,12 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
     scene.add(
       _directionalLightNode(
-        vm.Vector3(-0.5, -1.0, -0.35),
-        DirectionalLight(intensity: 4.0, castsShadow: true),
+        vm.Vector3(0.75, -0.9, -0.35),
+        DirectionalLight(intensity: 3.0, castsShadow: true),
       ),
     );
+    // The depth prepass has to see the hole and the ground's slopes too.
+    scene.ambientOcclusion.enabled = true;
     return (
       scene: scene,
       camera: PerspectiveCamera(
@@ -4398,6 +4440,57 @@ final List<SmokeScene> kSmokeScenes = <SmokeScene>[
     );
   }),
 ];
+
+/// A 128 texel tile of bricks or round cobbles, its height in the albedo's
+/// alpha and its normal map differenced from it.
+({Texture2D albedo, Texture2D normal}) _terrainTile({required bool cobbles}) {
+  const size = 128;
+  double height(int x, int y) {
+    final u = (x % size) / size, v = (y % size) / size;
+    if (cobbles) {
+      // Domes on a 4x4 grid, every other row shifted half a cell.
+      final row = (v * 4).floor();
+      final dx = (u * 4 + (row.isOdd ? 0.5 : 0.0)) % 1.0 - 0.5;
+      final dy = (v * 4) % 1.0 - 0.5;
+      return (1.0 - 4.0 * (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    }
+    final row = (v * 8).floor();
+    final dx = (u * 4 + (row.isOdd ? 0.5 : 0.0)) % 1.0;
+    final dy = (v * 8) % 1.0;
+    final edge = math.min(math.min(dx, 1.0 - dx) * 2.0, math.min(dy, 1.0 - dy));
+    return (edge * 8.0).clamp(0.0, 1.0);
+  }
+
+  final albedo = Uint8List(size * size * 4);
+  final normal = Uint8List(size * size * 4);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final h = height(x, y);
+      final dx = (height(x + 1, y) - height(x + size - 1, y)) * 2.0;
+      final dy = (height(x, y + 1) - height(x, y + size - 1)) * 2.0;
+      final scale = 1.0 / math.sqrt(dx * dx + dy * dy + 1.0);
+      final i = (y * size + x) * 4;
+      final shade = (90 + 120 * h).round();
+      albedo.setAll(i, [shade, shade, shade, (h * 255).round()]);
+      normal.setAll(i, [
+        ((-dx * scale * 0.5 + 0.5) * 255).round(),
+        // Green points up the image, against increasing rows.
+        ((dy * scale * 0.5 + 0.5) * 255).round(),
+        ((scale * 0.5 + 0.5) * 255).round(),
+        255,
+      ]);
+    }
+  }
+  return (
+    albedo: Texture2D.fromPixels(albedo, size, size),
+    normal: Texture2D.fromPixels(
+      normal,
+      size,
+      size,
+      content: TextureContent.normal,
+    ),
+  );
+}
 
 /// A near red square in front of a far green wall, for the anti-aliasing
 /// switch probe. Not part of [kSmokeScenes]; its test samples the center

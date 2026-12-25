@@ -77,6 +77,9 @@ class TriMeshShape extends Shape {
 /// (`heights[z * width + x]`), and each height times [heightScale] is the
 /// surface's local Y. Raising the sample counts refines the surface without
 /// changing its footprint.
+///
+/// A not-a-number height is a hole, and nothing collides with the triangles
+/// that touch it.
 /// {@category Physics}
 class HeightFieldShape extends Shape {
   /// Samples along X, at least 2.

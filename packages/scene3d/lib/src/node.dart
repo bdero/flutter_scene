@@ -785,6 +785,11 @@ base class Node implements SceneGraph {
   @internal
   bool isImportRoot = false;
 
+  /// Whether a component made this node and makes it again, so clones and saved
+  /// scenes leave it out.
+  @internal
+  bool isGenerated = false;
+
   /// Whether the engine named this node (an import root or the scene root),
   /// so its name may collide with an authored one.
   @internal
@@ -1640,6 +1645,7 @@ base class Node implements SceneGraph {
     }
     if (recursive) {
       for (var child in children) {
+        if (child.isGenerated) continue;
         result.add(child._cloneAndCollectSkins(recursive, clonedSkins));
       }
     }

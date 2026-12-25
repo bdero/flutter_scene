@@ -22,15 +22,11 @@ class TerrainRegionGpu {
   /// Creates the textures for a region of [resolution] samples per side.
   TerrainRegionGpu(int resolution)
     : _resolution = resolution,
-      // Heights ride the red channel of an rgba32 texture, fetched (never
-      // filtered) by the vertex stage.
-      // TODO(terrain-height-format): use r32Float; this is 4x the needed
-      // bytes.
       heightTexture = gpu.gpuContext.createTexture(
         gpu.StorageMode.hostVisible,
         resolution,
         resolution,
-        format: gpu.PixelFormat.r32g32b32a32Float,
+        format: gpu.PixelFormat.r32Float,
       ),
       controlTexture = gpu.gpuContext.createTexture(
         gpu.StorageMode.hostVisible,
@@ -45,7 +41,8 @@ class TerrainRegionGpu {
 
   final int _resolution;
 
-  /// Heights in the red channel, one texel per sample.
+  /// Heights, one texel per sample, fetched (never filtered) by the vertex
+  /// stage.
   final gpu.Texture heightTexture;
 
   /// Packed control bytes, r base layer, g overlay layer, b blend, a flags.
@@ -54,7 +51,6 @@ class TerrainRegionGpu {
   /// Terrain-local surface normals, 0..1 encoded.
   final gpu.Texture normalTexture;
 
-  Float32List? _heightScratch;
   Uint8List? _controlScratch;
   Uint8List? _normalScratch;
 
@@ -71,15 +67,8 @@ class TerrainRegionGpu {
     _uploadNormals(data, region);
   }
 
-  void _uploadHeights(TerrainRegion region) {
-    final count = _resolution * _resolution;
-    final packed = _heightScratch ??= Float32List(count * 4);
-    final heights = region.heights;
-    for (var i = 0; i < count; i++) {
-      packed[i * 4] = heights[i];
-    }
-    heightTexture.overwrite(ByteData.sublistView(packed));
-  }
+  void _uploadHeights(TerrainRegion region) =>
+      heightTexture.overwrite(ByteData.sublistView(region.heights));
 
   void _uploadControl(TerrainRegion region) {
     final count = _resolution * _resolution;

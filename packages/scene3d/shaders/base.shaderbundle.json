@@ -339,12 +339,8 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_terrain.vert"
   },
-  "TerrainFragment": {
+  "TerrainAtlasFragment": {
     "type": "fragment",
-    "file": "shaders/flutter_scene_terrain.frag"
-  },
-  "TerrainCubeFragment": {
-    "type": "fragment",
-    "file": "shaders/flutter_scene_terrain_cube.frag"
+    "file": "shaders/flutter_scene_terrain_atlas.frag"
   }
 }

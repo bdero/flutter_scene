@@ -31,6 +31,7 @@ import 'depth_surface_fallback.dart';
 import 'framework_shaders.dart';
 import 'shader_bundle_lint.dart';
 import '../material/shader_features.dart' show ShaderFeature3D;
+import '../shader_variants/engine_sources.dart' show terrainMaterialBundleId;
 import '../shader_variants/fmat_variants.dart';
 import 'target_shader_bundle.dart';
 
@@ -174,6 +175,7 @@ const _frameworkShaderFiles = <String>[
   'ssao_depth_pack.glsl',
   'ssao_geometry.glsl',
   'surface_gradient.glsl',
+  'terrain_surface.glsl',
   'text.glsl',
   'text_gamma.glsl',
   'texture.glsl',
@@ -297,6 +299,37 @@ Future<void> buildBundledPhysicalMaterials({
       : const {'PhysicalOpaque'},
   // Text twins are drawn only with the canvas bundle's glyph shaders.
   textVariants: !compiledOutMaterialFeatures.contains(MaterialFeature.canvas),
+  sourceRoot: sourceRoot,
+  owner: owner,
+  pruneGeneratedTree: pruneGeneratedTree,
+  fileVariant: fileVariant,
+  debugViews: debugViews,
+  compiledOutLightingFeatures: compiledOutLightingFeatures,
+);
+
+/// Builds the shaders of `TerrainComponent`, in a bundle of their own so only
+/// an app that shows terrain loads them. Takes what
+/// [buildBundledPhysicalMaterials] does.
+Future<void> buildBundledTerrainMaterials({
+  required BuildInput buildInput,
+  required BuildOutputBuilder buildOutput,
+  Uri? sourceRoot,
+  String? owner,
+  bool pruneGeneratedTree = true,
+  String? fileVariant,
+  bool debugViews = false,
+  Set<LightingFeature> compiledOutLightingFeatures = const {},
+}) => _buildMaterials(
+  buildInput: buildInput,
+  buildOutput: buildOutput,
+  materials: const [
+    'assets/materials/terrain.fmat',
+    'assets/materials/terrain_cutout.fmat',
+  ],
+  bundleName: terrainMaterialBundleId,
+  discoveryRoot: 'assets/',
+  assetMode: MaterialAssetMode.generatedTree,
+  textVariants: false,
   sourceRoot: sourceRoot,
   owner: owner,
   pruneGeneratedTree: pruneGeneratedTree,

@@ -271,7 +271,8 @@ class TerrainFoliageManager {
       );
       placed++;
     }
-    final node = Node(name: 'foliage_${key.recipe}_${key.x}_${key.z}');
+    final node = Node(name: 'foliage_${key.recipe}_${key.x}_${key.z}')
+      ..isGenerated = true;
     if (placed > 0) node.addComponent(InstancedMeshComponent(mesh));
     parent.add(node);
     _cells[key] = _FoliageCell(node);
@@ -285,14 +286,10 @@ class TerrainFoliageManager {
       return controlLayerWeight(control, layer);
     }
     final rule = palette.autoshader;
-    final start = math.cos(rule.slopeStartDegrees * math.pi / 180.0);
-    final end = math.cos(rule.slopeEndDegrees * math.pi / 180.0);
-    final t = start == end
-        ? (slopeCos < start ? 1.0 : 0.0)
-        : (1.0 - ((slopeCos - end) / (start - end)).clamp(0.0, 1.0));
-    final steepWeight = (t * 255).round();
-    if (layer == rule.steepLayer) return steepWeight;
-    if (layer == rule.flatLayer) return 255 - steepWeight;
-    return 0;
+    final steepWeight = (rule.steepness(slopeCos) * 255).round();
+    var weight = 0;
+    if (layer == rule.steepLayer) weight += steepWeight;
+    if (layer == rule.flatLayer) weight += 255 - steepWeight;
+    return weight;
   }
 }

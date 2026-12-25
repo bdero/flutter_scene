@@ -1,14 +1,17 @@
 import 'dart:typed_data';
 
-import 'package:vector_math/vector_math.dart';
-
 import 'package:scene3d/src/components/component.dart';
 import 'package:scene3d/src/fscene/realize/component_codec.dart';
 import 'package:scene3d/src/fscene/realize/component_schema.dart';
 import 'package:scene3d/src/fscene/realize/property_read.dart';
+import 'package:scene3d/src/fscene/realize/resource_origin.dart';
+import 'package:scene3d/src/fscene/realize/views.dart';
+import 'package:scene3d/src/render_texture.dart';
 import 'package:scene3d/src/terrain/terrain_component.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_palette.dart';
+import 'package:scene3d/src/texture/texture2d.dart';
+import 'package:scene_core/src/base/foundation.dart' show debugPrint;
 import 'package:scene/scene.dart';
 
 const _layerFields = [
@@ -20,19 +23,52 @@ const _layerFields = [
   ),
   ComponentPropertyDef(
     'color',
-    ComponentPropertyKind.vec4,
-    doc: 'The flat color rendered while the layer has no texture.',
+    ComponentPropertyKind.color,
+    defaultValue: ColorValue(1, 1, 1, 1),
+    doc: 'Multiplied with the albedo texture.',
+  ),
+  ComponentPropertyDef(
+    'albedoTexture',
+    ComponentPropertyKind.resourceRef,
+    resourceKind: 'texture',
+    doc: 'The surface color.',
+  ),
+  ComponentPropertyDef(
+    'normalTexture',
+    ComponentPropertyKind.resourceRef,
+    resourceKind: 'texture',
+    doc: 'A tangent-space normal map.',
+  ),
+  ComponentPropertyDef(
+    'occlusionRoughnessTexture',
+    ComponentPropertyKind.resourceRef,
+    resourceKind: 'texture',
+    doc: 'Ambient occlusion in red and roughness in green.',
+  ),
+  ComponentPropertyDef(
+    'heightInAlbedoAlpha',
+    ComponentPropertyKind.boolean,
+    defaultValue: BoolValue(false),
+    doc:
+        'Whether the albedo alpha is a height, so taller texels win where '
+        'layers meet.',
+  ),
+  ComponentPropertyDef(
+    'wallProjection',
+    ComponentPropertyKind.boolean,
+    defaultValue: BoolValue(false),
+    doc: 'Whether steep ground takes the textures from the side.',
   ),
   ComponentPropertyDef(
     'tiling',
     ComponentPropertyKind.number,
     defaultValue: DoubleValue(0.25),
-    doc: 'Texture repeats per world unit.',
+    doc: 'Texture repeats per unit.',
   ),
   ComponentPropertyDef(
     'roughness',
     ComponentPropertyKind.number,
-    defaultValue: DoubleValue(0.95),
+    defaultValue: DoubleValue(1),
     doc: 'Perceptual roughness.',
   ),
   ComponentPropertyDef(
@@ -40,6 +76,12 @@ const _layerFields = [
     ComponentPropertyKind.number,
     defaultValue: DoubleValue(0),
     doc: 'Metalness.',
+  ),
+  ComponentPropertyDef(
+    'normalScale',
+    ComponentPropertyKind.number,
+    defaultValue: DoubleValue(1),
+    doc: 'The strength of the normal map.',
   ),
 ];
 
@@ -120,6 +162,20 @@ class TerrainCodec extends ComponentCodec {
       doc: 'Slope where the steep layer fully wins.',
     ),
     ComponentPropertyDef(
+      'heightBlend',
+      ComponentPropertyKind.number,
+      defaultValue: DoubleValue(6),
+      doc:
+          'How strongly layer heights decide which layer shows where two '
+          'meet. Zero cross-fades them.',
+    ),
+    ComponentPropertyDef(
+      'tileSize',
+      ComponentPropertyKind.integer,
+      defaultValue: IntValue(512),
+      doc: 'Texels across each packed layer texture, 64 to 1024.',
+    ),
+    ComponentPropertyDef(
       'layers',
       ComponentPropertyKind.list,
       itemDef: ComponentPropertyDef(
@@ -144,6 +200,7 @@ class TerrainCodec extends ComponentCodec {
     final resolution = readInt(properties, 'resolution', 513);
     final lodBaseRange = readDouble(properties, 'lodBaseRange', 0);
 
+    final textures = context.resources;
     final layers = <TerrainLayer>[];
     final layersValue = properties['layers'];
     if (layersValue is ListValue) {
@@ -153,10 +210,18 @@ class TerrainCodec extends ComponentCodec {
         layers.add(
           TerrainLayer(
             name: readString(m, 'name', ''),
-            color: _readVec4(m, 'color', Vector4(0.5, 0.5, 0.5, 1.0)),
+            color: readColor(m, 'color'),
+            albedoTexture: textures?.textureSource(m['albedoTexture']),
+            normalTexture: textures?.textureSource(m['normalTexture']),
+            occlusionRoughnessTexture: textures?.textureSource(
+              m['occlusionRoughnessTexture'],
+            ),
+            heightInAlbedoAlpha: readBool(m, 'heightInAlbedoAlpha', false),
+            wallProjection: readBool(m, 'wallProjection', false),
             tiling: readDouble(m, 'tiling', 0.25),
-            roughness: readDouble(m, 'roughness', 0.95),
+            roughness: readDouble(m, 'roughness', 1),
             metallic: readDouble(m, 'metallic', 0),
+            normalScale: readDouble(m, 'normalScale', 1),
           ),
         );
       }
@@ -166,6 +231,8 @@ class TerrainCodec extends ComponentCodec {
       data: TerrainData(regionSize: regionSize, resolution: resolution),
       palette: TerrainPalette(
         layers: layers,
+        heightBlend: readDouble(properties, 'heightBlend', 6),
+        tileSize: readInt(properties, 'tileSize', 512),
         autoshader: TerrainAutoshader(
           flatLayer: readInt(properties, 'flatLayer', 0),
           steepLayer: readInt(properties, 'steepLayer', 1),
@@ -208,21 +275,42 @@ class TerrainCodec extends ComponentCodec {
       properties: {
         'regionSize': DoubleValue(component.data.regionSize),
         'resolution': IntValue(component.data.resolution),
-        'lodBaseRange': DoubleValue(component.lod.baseRange),
+        'lodBaseRange': DoubleValue(component.lodBaseRange),
         if (!component.generateColliders)
           'generateColliders': const BoolValue(false),
         'flatLayer': IntValue(autoshader.flatLayer),
         'steepLayer': IntValue(autoshader.steepLayer),
         'slopeStartDegrees': DoubleValue(autoshader.slopeStartDegrees),
         'slopeEndDegrees': DoubleValue(autoshader.slopeEndDegrees),
+        if (component.palette.heightBlend != 6)
+          'heightBlend': DoubleValue(component.palette.heightBlend),
+        if (component.palette.tileSize != 512)
+          'tileSize': IntValue(component.palette.tileSize),
         'layers': ListValue([
           for (final layer in component.palette.layers)
             MapValue({
               if (layer.name.isNotEmpty) 'name': StringValue(layer.name),
-              'color': Vec4Value(layer.color.clone()),
+              'color': ColorValue(
+                layer.color.x,
+                layer.color.y,
+                layer.color.z,
+                layer.color.w,
+              ),
+              ..._textureRef('albedoTexture', layer.albedoTexture, context),
+              ..._textureRef('normalTexture', layer.normalTexture, context),
+              ..._textureRef(
+                'occlusionRoughnessTexture',
+                layer.occlusionRoughnessTexture,
+                context,
+              ),
+              if (layer.heightInAlbedoAlpha)
+                'heightInAlbedoAlpha': const BoolValue(true),
+              if (layer.wallProjection) 'wallProjection': const BoolValue(true),
               'tiling': DoubleValue(layer.tiling),
               'roughness': DoubleValue(layer.roughness),
               'metallic': DoubleValue(layer.metallic),
+              if (layer.normalScale != 1)
+                'normalScale': DoubleValue(layer.normalScale),
             }),
         ]),
         'regions': ListValue([
@@ -247,13 +335,24 @@ class TerrainCodec extends ComponentCodec {
   }
 }
 
-Vector4 _readVec4(
-  Map<String, PropertyValue> props,
+Map<String, PropertyValue> _textureRef(
   String key,
-  Vector4 fallback,
+  TextureSource? source,
+  SerializeContext context,
 ) {
-  final value = props[key];
-  return value is Vec4Value ? value.value.clone() : fallback;
+  if (source == null) return const {};
+  final LocalId? id;
+  if (source is RenderTexture) {
+    id = serializeRenderTexture(source, context);
+  } else {
+    final texture = source.sampledTexture;
+    id = texture == null ? null : serializeTexture(texture, context);
+  }
+  if (id == null) {
+    debugPrint('fscene: terrain layer texture "$key" not serialized');
+    return const {};
+  }
+  return {key: ResourceRefValue(id)};
 }
 
 StringValue _addPayload(

@@ -1142,8 +1142,11 @@ class ResourceRealizer {
   // Resolves a texture property to either a gpu.Texture or, when the ref
   // points at a render-texture resource, the live RenderTexture handle
   // (material slots accept both).
-  TextureSource? _textureRef(Map<String, PropertyValue> p, String key) {
-    final v = p[key];
+  TextureSource? _textureRef(Map<String, PropertyValue> p, String key) =>
+      textureSource(p[key]);
+
+  /// The texture [v] refers to, or null when it is not a resource reference.
+  TextureSource? textureSource(PropertyValue? v) {
     if (v is! ResourceRefValue) return null;
     if (document.resource(v.id) is RenderTextureResource) {
       return realizeRenderTexture(document, v.id);
