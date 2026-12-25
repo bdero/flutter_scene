@@ -52,9 +52,13 @@ Scene? _tryScene() {
 
 /// Builds a scene ready to render, or null without a GPU. The load starts in
 /// `main`, since one started on a test's fake clock never finishes.
+/// On the web there are no shader bundles to load, so nothing is waited for and
+/// the frames skip rendering.
 Future<Scene?> _readyScene(WidgetTester tester) async {
   final scene = _tryScene();
-  if (scene != null) await tester.runAsync(Scene.initializeStaticResources);
+  if (scene != null && !kIsWeb) {
+    await tester.runAsync(Scene.initializeStaticResources);
+  }
   return scene;
 }
 
