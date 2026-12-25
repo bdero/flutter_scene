@@ -1,6 +1,7 @@
 ## Unreleased
 
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
+* Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
@@ -10,7 +11,6 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
-* Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 
 ## 0.25.1
 
