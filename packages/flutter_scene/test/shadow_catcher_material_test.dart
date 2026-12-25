@@ -111,6 +111,7 @@ void main() {
         'ShadowCatcherUnskinnedVertex',
         'ShadowCatcherSkinnedVertex',
         'ShadowCatcherUnskinnedDepthVertex',
+        'ShadowCatcherVelocityVertex',
       }),
     );
   });

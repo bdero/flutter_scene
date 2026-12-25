@@ -110,16 +110,24 @@ class InstanceAttributeSchema {
         'the custom instance layout or the instance_attributes declaration.',
       );
     }
+    return widenOver(base);
+  }
+
+  /// Appends the declared per-instance attributes after [base], a wider
+  /// instance-rate record (the velocity variant's current and previous model
+  /// transforms plus instance color). Offsets keep the same relative layout
+  /// past the base block.
+  VertexBufferDescriptor widenOver(VertexBufferDescriptor base) {
     return VertexBufferDescriptor(
-      strideInBytes: recordBytes,
-      stepMode: gpu.VertexStepMode.instance,
+      strideInBytes: base.strideInBytes + floatCount * 4,
+      stepMode: base.stepMode,
       attributes: [
         ...base.attributes,
         for (final a in attributes)
           VertexAttributeDescriptor(
             name: a.inputName,
             format: _formatFor(a.components),
-            offsetInBytes: kInstanceRecordBaseBytes + a.floatOffset * 4,
+            offsetInBytes: base.strideInBytes + a.floatOffset * 4,
           ),
       ],
     );

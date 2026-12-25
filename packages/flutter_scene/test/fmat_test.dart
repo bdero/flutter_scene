@@ -594,9 +594,16 @@ fragment {
   }
 }
 ''');
-      for (final variant in c.vertexGlsl.values) {
+      for (final MapEntry(:key, :value) in c.vertexGlsl.entries) {
+        if (key.endsWith('VelocityVertex')) {
+          // With no parameter read in Vertex(), the velocity variant carries
+          // no material parameter block at all.
+          expect(value, isNot(contains('uniform VelocityMaterialParams')));
+          expect(value, isNot(contains('MATERIAL_PARAMS_KEEP_ALIVE')));
+          continue;
+        }
         expect(
-          variant,
+          value,
           contains('#define MATERIAL_PARAMS_KEEP_ALIVE (material_params.k)'),
         );
       }
@@ -1089,6 +1096,125 @@ fragment {
       expect(m.vertexSourceLine, greaterThan(0));
     });
 
+    test(
+      'velocity variant evaluates the hook with both poses of the read parameters',
+      () {
+        final material = parseFmat('''
+material {
+  name: "Wave",
+  shading_model: unlit,
+  parameters: [
+    { type: float, name: phase, default: 0.0 },
+    { type: float, name: unused, default: 1.0 },
+    { type: vec3, name: offset, default: [0.0, 0.0, 0.0] },
+  ],
+}
+vertex {
+  float sway(float value) { return sin(value); }
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.x += sway(material_params.phase) + material_params.offset.x;
+    // A mention in a comment or string does not count as a read.
+    // material_params.unused
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) { PrepareMaterial(material); }
+}
+''');
+        final velocity = emitVertexGlsl(material)['WaveVelocityVertex']!;
+        expect(velocity, contains('uniform VelocityMaterialParams'));
+        expect(velocity, contains('float current_phase;'));
+        expect(velocity, contains('float previous_phase;'));
+        expect(velocity, contains('vec3 current_offset;'));
+        expect(velocity, contains('vec3 previous_offset;'));
+        expect(velocity, isNot(contains('current_unused')));
+        expect(velocity, isNot(contains('previous_unused')));
+        expect(velocity, contains('#define FLUTTER_SCENE_VELOCITY_phase'));
+        expect(
+          velocity,
+          contains(
+            'vertex.world_position.x += sway(FLUTTER_SCENE_VELOCITY_phase) '
+            '+ FLUTTER_SCENE_VELOCITY_offset.x;',
+          ),
+        );
+        expect(
+          velocity,
+          contains(
+            '#define MATERIAL_PARAMS_KEEP_ALIVE (FLUTTER_SCENE_VELOCITY_phase)',
+          ),
+        );
+        expect(velocity, isNot(contains('uniform MaterialParams')));
+        expect(buildSidecar(material)['velocity_parameters'], [
+          'phase',
+          'offset',
+        ]);
+      },
+    );
+
+    test(
+      'velocity variant carries feature parameters from the vertex hook',
+      () {
+        final material = parseFmat('''
+material {
+  name: "Pulse",
+  shading_model: unlit,
+  features: [pulse],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    if (feature_pulse) {
+      vertex.world_position.y += 0.25;
+    }
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) { PrepareMaterial(material); }
+}
+''');
+        final velocity = emitVertexGlsl(material)['PulseVelocityVertex']!;
+        expect(velocity, contains('current_fmat_feature_pulse'));
+        expect(velocity, contains('previous_fmat_feature_pulse'));
+        expect(
+          velocity,
+          contains(
+            '#define feature_pulse '
+            '(FLUTTER_SCENE_VELOCITY_fmat_feature_pulse > 0.5)',
+          ),
+        );
+        expect(buildSidecar(material)['velocity_parameters'], [
+          'fmat_feature_pulse',
+        ]);
+      },
+    );
+
+    test('velocity variant reads but does not forward instance attributes', () {
+      final material = parseFmat('''
+material {
+  name: "Inst",
+  shading_model: unlit,
+  instance_attributes: [ { type: float, name: wobble } ],
+}
+vertex {
+  void Vertex(inout VertexInputs vertex) {
+    vertex.world_position.y += instance_wobble;
+  }
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    material.base_color = vec4(GetInstanceWobble());
+    PrepareMaterial(material);
+  }
+}
+''');
+      final velocity = emitVertexGlsl(material)['InstVelocityVertex']!;
+      expect(velocity, contains('in float instance_wobble;'));
+      expect(velocity, isNot(contains('out float v_instance_wobble;')));
+      expect(velocity, isNot(contains('MATERIAL_INSTANCE_VARYINGS')));
+      // The color variant still forwards it to Surface().
+      final unskinned = emitVertexGlsl(material)['InstUnskinnedVertex']!;
+      expect(unskinned, contains('out float v_instance_wobble;'));
+    });
+
     test('a material without a vertex block has no vertex stage', () {
       final m = parseFmat('''
 material { name: "Plain" }
@@ -1105,6 +1231,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
         'CurvedUnskinnedVertex',
         'CurvedSkinnedVertex',
         'CurvedUnskinnedDepthVertex',
+        'CurvedVelocityVertex',
       });
       // Each variant suppresses the no-op hook, declares the shared param
       // block, splices the author's Vertex(), and includes its mesh-type body.
@@ -1125,6 +1252,10 @@ fragment { void Surface(inout MaterialInputs material) {} }
         variants['CurvedUnskinnedDepthVertex']!,
         contains('#include <flutter_scene_unskinned_depth_body.glsl>'),
       );
+      expect(
+        variants['CurvedVelocityVertex']!,
+        contains('#include <flutter_scene_velocity_fmat_body.glsl>'),
+      );
     });
 
     test('every vertex variant declares the keep-alive block', () {
@@ -1143,6 +1274,7 @@ fragment { void Surface(inout MaterialInputs material) {} }
         'unskinned': 'CurvedUnskinnedVertex',
         'skinned': 'CurvedSkinnedVertex',
         'depth': 'CurvedUnskinnedDepthVertex',
+        'velocity': 'CurvedVelocityVertex',
       });
     });
 
@@ -1214,13 +1346,24 @@ fragment {
       expect(frag, contains('in vec3 local_pos;'));
     });
 
-    test('every vertex variant declares each varying as an out', () {
-      final variants = emitVertexGlsl(parseFmat(withVaryings));
-      for (final glsl in variants.values) {
-        expect(glsl, contains('out float curve_fade;'));
-        expect(glsl, contains('out vec3 local_pos;'));
-      }
-    });
+    test(
+      'every vertex variant declares each varying as an out except velocity',
+      () {
+        final variants = emitVertexGlsl(parseFmat(withVaryings));
+        for (final MapEntry(:key, :value) in variants.entries) {
+          if (key.endsWith('VelocityVertex')) {
+            // The velocity fragment has no custom inputs, so the varying is a
+            // plain global there rather than an extra vertex output.
+            expect(value, contains('float curve_fade;'));
+            expect(value, contains('vec3 local_pos;'));
+            expect(value, isNot(contains('out float curve_fade;')));
+          } else {
+            expect(value, contains('out float curve_fade;'));
+            expect(value, contains('out vec3 local_pos;'));
+          }
+        }
+      },
+    );
 
     test('rejects a non-interpolatable varying type', () {
       expect(

@@ -2513,6 +2513,10 @@ base class Scene implements SceneGraph {
   final List<CustomHistoryStore> _liveCustomHistoryStores = [];
   final Map<int, Matrix4> _screenPreviousViewProj = {};
   final Expando<Matrix4> _offscreenPreviousViewProj = Expando('custom_prev_vp');
+  final Map<int, Vector3> _screenPreviousCameraPosition = {};
+  final Expando<Vector3> _offscreenPreviousCameraPosition = Expando(
+    'custom_prev_camera_position',
+  );
 
   CustomHistoryStore _customHistoryStoreFor(RenderView view, int viewIndex) {
     if (viewIndex >= 0) {
@@ -2545,6 +2549,26 @@ base class Scene implements SceneGraph {
     }
   }
 
+  Vector3? _previousCameraPositionFor(RenderView view, int viewIndex) {
+    if (viewIndex >= 0) return _screenPreviousCameraPosition[viewIndex];
+    final Object key = view.target ?? view.camera;
+    return _offscreenPreviousCameraPosition[key];
+  }
+
+  void _setPreviousCameraPositionFor(
+    RenderView view,
+    int viewIndex,
+    Vector3 position,
+  ) {
+    final copy = position.clone();
+    if (viewIndex >= 0) {
+      _screenPreviousCameraPosition[viewIndex] = copy;
+    } else {
+      final Object key = view.target ?? view.camera;
+      _offscreenPreviousCameraPosition[key] = copy;
+    }
+  }
+
   void _disposeCustomHistoryStores() {
     for (final store in _liveCustomHistoryStores) {
       store.dispose();
@@ -2552,6 +2576,7 @@ base class Scene implements SceneGraph {
     _liveCustomHistoryStores.clear();
     _screenCustomHistory.clear();
     _screenPreviousViewProj.clear();
+    _screenPreviousCameraPosition.clear();
   }
 
   // Per-view SVGF temporal denoiser states for ambient occlusion and
@@ -5439,6 +5464,10 @@ base class Scene implements SceneGraph {
         ? _customHistoryStoreFor(view, viewIndex)
         : null;
     final viewPreviousVp = _previousViewProjFor(view, viewIndex);
+    final viewPreviousCameraPosition = _previousCameraPositionFor(
+      view,
+      viewIndex,
+    );
     final SubSceneRenderer? subSceneRenderer = hasUserPasses
         ? ({
             required RenderGraphContext graphContext,
@@ -5888,6 +5917,11 @@ base class Scene implements SceneGraph {
             skinnedMotion:
                 temporalAntiAliasing.skinnedMotion || wantCustomVelocity,
             publishWhenStill: wantCustomVelocity,
+            frameSerial: renderStats.activeFrame?.frameIndex ?? -1,
+            previousCameraPosition:
+                taaState?.previousCameraPosition ??
+                viewPreviousCameraPosition ??
+                camera.position,
           ),
         );
       }
@@ -6271,6 +6305,7 @@ base class Scene implements SceneGraph {
         ),
       );
       taaState.previousViewTransform = unjitteredViewProj;
+      taaState.previousCameraPosition = camera.position.clone();
     }
 
     // Auto exposure meters the HDR image the resolve will consume, after
@@ -6519,6 +6554,7 @@ base class Scene implements SceneGraph {
         viewIndex,
         camera.getViewTransform(pixelSize),
       );
+      _setPreviousCameraPositionFor(view, viewIndex, camera.position);
     }
     _finishViewStats(viewStats, viewWatch);
   }

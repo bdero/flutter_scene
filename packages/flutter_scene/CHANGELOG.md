@@ -11,6 +11,7 @@
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* An unskinned `.fmat` material with a displacing `vertex { }` hook writes motion vectors in the velocity pass, evaluated at both the current and previous frame's parameters and transforms, so a static node animated through material parameters is no longer omitted.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.

@@ -30,7 +30,10 @@ import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:vector_math/vector_math.dart' show Matrix4, Vector3;
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:scene3d/src/fmat/fmat_emitter.dart'
-    show radianceCubeEntryName, sidecarSamplesEnvironment;
+    show
+        kVelocityMaterialParamsBlock,
+        radianceCubeEntryName,
+        sidecarSamplesEnvironment;
 import 'package:scene3d/src/material/material_blending.dart';
 import 'package:scene3d/src/fmat/material_registry.dart'
     show FmatMaterialFactory, loadFmatMaterialInto, loadFmatMaterialOf;
@@ -156,6 +159,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
        ),
        _sceneColorReach = _parseSceneColorReach(metadata['scene_color_reach']),
        _vertexShaders = vertexShaders,
+       _velocityParameterNames = _parseVelocityParameterNames(
+         metadata['velocity_parameters'],
+       ),
        _features = _parseFeatures(metadata['features']),
        _skipsOcclusion = sidecarSkipsOcclusion(metadata),
        parameters = fragmentShader == null
@@ -260,6 +266,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     final wasRenderOrder = renderOrder;
     final wasBlendState = blendState;
     _vertexShaders = vertexShaders;
+    _velocityParameterNames = _parseVelocityParameterNames(
+      metadata['velocity_parameters'],
+    );
     updateFromMetadata(fragmentShader, metadata);
     _setWhileLoading = 0;
     if (set & _setBlending != 0) super.blending = wasBlending;
@@ -831,6 +840,79 @@ class FmatMaterial extends Material implements HotReloadableFmat {
 
   @override
   @internal
+  gpu.Shader? velocityVertexShaderForGeometry(Geometry geometry) {
+    if (!_vertexDisplacesPosition) return null;
+    if (geometry.materialVertexVariant != 'unskinned') return null;
+    if (!geometry.bindsModelTransformInstance) return null;
+    return _vertexShaders?['velocity'];
+  }
+
+  // Previous frame's material parameter block and the packed current/previous
+  // pair bound by the velocity variant for [_velocityFrameSerial].
+  int _velocityFrameSerial = -1;
+  ByteData? _velocityPreviousBlock;
+  ByteData? _velocityPackedBlock;
+  List<String>? _velocityParameterNames;
+
+  // The sidecar's velocity-stage parameter subset, or null when the sidecar
+  // predates it (then every uniform parameter is packed).
+  static List<String>? _parseVelocityParameterNames(Object? raw) {
+    if (raw is! List) return null;
+    return [
+      for (final name in raw)
+        if (name is String) name,
+    ];
+  }
+
+  void _resetVelocityParams() {
+    _velocityFrameSerial = -1;
+    _velocityPreviousBlock = null;
+    _velocityPackedBlock = null;
+  }
+
+  ByteData? _velocityBlockForFrame(int frameSerial) {
+    final current = parameters.snapshotBlock();
+    if (current == null) return null;
+    if (_velocityFrameSerial != frameSerial) {
+      final previous = _velocityPreviousBlock;
+      _velocityPackedBlock = parameters.packVelocityBlock(
+        previous,
+        parameterNames: _velocityParameterNames,
+      );
+      _velocityPreviousBlock = current;
+      _velocityFrameSerial = frameSerial;
+      return _velocityPackedBlock;
+    }
+    return _velocityPackedBlock ??= parameters.packVelocityBlock(
+      _velocityPreviousBlock,
+      parameterNames: _velocityParameterNames,
+    );
+  }
+
+  @override
+  @internal
+  void bindVelocityVertexStage(
+    gpu.RenderPass pass,
+    gpu.Shader vertexShader,
+    TransientWriter transientsBuffer, {
+    required int frameSerial,
+  }) {
+    final velocityBlock = _velocityBlockForFrame(frameSerial);
+    if (velocityBlock != null) {
+      pass.bindUniform(
+        vertexShader.cachedUniformSlot(kVelocityMaterialParamsBlock),
+        transientsBuffer.emplace(velocityBlock),
+      );
+    }
+    parameters.bindVertexSamplers(pass, vertexShader);
+    pass.bindUniform(
+      vertexShader.cachedUniformSlot('VertexKeepAlive'),
+      transientsBuffer.emplace(_zeroKeepAlive),
+    );
+  }
+
+  @override
+  @internal
   bool needsFullVertexForDepth(Geometry geometry) =>
       _vertexDisplacesPosition &&
       ((_vertexNeedsFullAttributes &&
@@ -1013,6 +1095,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
   @internal
   void updateVertexShaders(Map<String, gpu.Shader>? shaders) {
     _vertexShaders = shaders;
+    _resetVelocityParams();
   }
 
   // 16 zero bytes (a std140 vec4) for the VertexKeepAlive block below.
@@ -1089,6 +1172,9 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     _vertexNeedsFullAttributes =
         metadata['vertex_needs_full_attributes'] == true;
     _vertexDisplacesPosition = metadata['vertex_displaces_position'] != false;
+    _velocityParameterNames = _parseVelocityParameterNames(
+      metadata['velocity_parameters'],
+    );
     _usesPlanarReflection = parsePlanarReflectionInput(
       metadata['engine_inputs'],
     );
@@ -1115,6 +1201,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     _skipsOcclusion = sidecarSkipsOcclusion(metadata);
     setFragmentShader(fragmentShader);
     parameters.updateFromMetadata(fragmentShader, metadata);
+    _resetVelocityParams();
     // The rebuilt block holds the features' defaults again. A feature the
     // edit removed is dropped from what the definition switches on.
     _features = _parseFeatures(metadata['features']);
