@@ -79,13 +79,14 @@ vertex {
       ),
     );
     expect(compiled.vertexGlsl, isNotEmpty);
-    for (final glsl in compiled.vertexGlsl.values) {
-      expect(
-        glsl,
-        contains(
-          '#define feature_rim (material_params.fmat_feature_rim > 0.5)',
-        ),
-      );
+    for (final MapEntry(:key, :value) in compiled.vertexGlsl.entries) {
+      // The velocity variant evaluates the hook at both poses, so its feature
+      // symbols read the velocity parameter block rather than material_params.
+      final define = key.endsWith('VelocityVertex')
+          ? '#define feature_rim '
+                '(FLUTTER_SCENE_VELOCITY_fmat_feature_rim > 0.5)'
+          : '#define feature_rim (material_params.fmat_feature_rim > 0.5)';
+      expect(value, contains(define), reason: key);
     }
   });
 
