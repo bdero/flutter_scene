@@ -44,7 +44,7 @@ void main() {
     final temp = Directory.systemTemp.createTempSync('vertex_samplers');
     try {
       final variants = emitVertexGlsl(parseFmat(_source));
-      expect(variants, hasLength(3));
+      expect(variants, hasLength(4));
       for (final variant in variants.entries) {
         for (final backend in _backends) {
           final entry = '${variant.key}${backend.replaceAll('-', '_')}';
