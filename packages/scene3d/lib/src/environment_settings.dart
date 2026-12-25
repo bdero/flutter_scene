@@ -109,6 +109,7 @@ class EnvironmentSettings {
     this.screenSpaceReflectionsIntensity = 1.0,
     this.screenSpaceReflectionsMaxDistance = 24.4,
     this.screenSpaceReflectionsThickness = 0.46,
+    this.screenSpaceReflectionsRelativeThickness = 0.025,
     this.screenSpaceReflectionsStride = 9.0,
     this.screenSpaceReflectionsMaxSteps = 90,
     this.screenSpaceReflectionsBlur = 0.3,
@@ -274,6 +275,7 @@ class EnvironmentSettings {
   double screenSpaceReflectionsIntensity;
   double screenSpaceReflectionsMaxDistance;
   double screenSpaceReflectionsThickness;
+  double screenSpaceReflectionsRelativeThickness;
   double screenSpaceReflectionsStride;
   int screenSpaceReflectionsMaxSteps;
   double screenSpaceReflectionsBlur;
@@ -444,6 +446,7 @@ class EnvironmentSettings {
       screenSpaceReflectionsIntensity: ssr.intensity,
       screenSpaceReflectionsMaxDistance: ssr.maxDistance,
       screenSpaceReflectionsThickness: ssr.thickness,
+      screenSpaceReflectionsRelativeThickness: ssr.relativeThickness,
       screenSpaceReflectionsStride: ssr.stride,
       screenSpaceReflectionsMaxSteps: ssr.maxSteps,
       screenSpaceReflectionsBlur: ssr.blur,
@@ -614,6 +617,7 @@ class EnvironmentSettings {
       ..intensity = screenSpaceReflectionsIntensity
       ..maxDistance = screenSpaceReflectionsMaxDistance
       ..thickness = screenSpaceReflectionsThickness
+      ..relativeThickness = screenSpaceReflectionsRelativeThickness
       ..stride = screenSpaceReflectionsStride
       ..maxSteps = screenSpaceReflectionsMaxSteps
       ..blur = screenSpaceReflectionsBlur
@@ -858,6 +862,11 @@ class EnvironmentSettings {
       screenSpaceReflectionsThickness: _lerp(
         a.screenSpaceReflectionsThickness,
         b.screenSpaceReflectionsThickness,
+        t,
+      ),
+      screenSpaceReflectionsRelativeThickness: _lerp(
+        a.screenSpaceReflectionsRelativeThickness,
+        b.screenSpaceReflectionsRelativeThickness,
         t,
       ),
       screenSpaceReflectionsStride: _lerp(

@@ -30,6 +30,39 @@ void main() {
     expect(stage().antiAliasingMode, 'auto');
   });
 
+  test('relative SSR thickness persists and undoes like the thickness cap', () {
+    final session = EditorSession.empty();
+    session.run('createEnvironmentResource', {});
+    final id = session.document.resources.values
+        .whereType<EnvironmentResource>()
+        .single
+        .id;
+
+    EnvironmentEffectsSpec effects(SceneDocument document) =>
+        (document.resource(id)! as EnvironmentResource).effects;
+
+    final initial = writeFscene(session.document);
+    expect(initial, isNot(contains('"relativeThickness"')));
+    expect(
+      effects(readFscene(initial)).screenSpaceReflectionsRelativeThickness,
+      0.025,
+    );
+
+    session.run('setEnvironmentProperties', {
+      'environmentId': id.toToken(),
+      'properties': {
+        'screenSpaceReflectionsThickness': 0.3,
+        'screenSpaceReflectionsRelativeThickness': 0.01,
+      },
+    });
+    final edited = effects(readFscene(writeFscene(session.document)));
+    expect(edited.screenSpaceReflectionsThickness, 0.3);
+    expect(edited.screenSpaceReflectionsRelativeThickness, 0.01);
+
+    session.undo();
+    expect(writeFscene(session.document), initial);
+  });
+
   test('setSkybox sets a procedural sky + sky lighting and reverts', () {
     final session = EditorSession.empty();
     expect(session.document.stage.environmentRef, isNull);

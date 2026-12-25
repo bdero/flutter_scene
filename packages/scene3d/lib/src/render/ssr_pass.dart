@@ -288,7 +288,7 @@ class SsrPass extends RenderGraphPass {
 
     final maxSteps = _settings.maxSteps.clamp(1, _maxStepCeiling);
     final maxDistance = _settings.maxDistance;
-    final thickness = _settings.thickness;
+    final thickness = math.max(0.0, _settings.thickness);
     // A small offset off the surface to avoid self-intersection at the first
     // sample. Kept independent of thickness (a scale-relative fraction of the
     // march distance) so thickness only controls hit acceptance and does not
@@ -326,6 +326,7 @@ class SsrPass extends RenderGraphPass {
       ..[22] = projection.orthographicFlag
       ..[23] = (_temporalNoiseFrame % 64).toDouble()
       ..[24] = _settings.replaceEnvironmentSpecular ? 1.0 : 0.0
+      ..[25] = _settings.relativeThickness.clamp(0.0, 1.0)
       ..[28] = depthUv[0]
       ..[29] = depthUv[1]
       ..[30] = depthUv[2]

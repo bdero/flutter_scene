@@ -342,6 +342,8 @@ void _applyEffectSpec(
     ..screenSpaceReflectionsMaxDistance =
         effects.screenSpaceReflectionsMaxDistance
     ..screenSpaceReflectionsThickness = effects.screenSpaceReflectionsThickness
+    ..screenSpaceReflectionsRelativeThickness =
+        effects.screenSpaceReflectionsRelativeThickness
     ..screenSpaceReflectionsStride = effects.screenSpaceReflectionsStride
     ..screenSpaceReflectionsMaxSteps = effects.screenSpaceReflectionsMaxSteps
     ..screenSpaceReflectionsBlur = effects.screenSpaceReflectionsBlur
@@ -773,6 +775,8 @@ EnvironmentEffectsSpec _effectSpecFromSettings(
   screenSpaceReflectionsIntensity: s.screenSpaceReflectionsIntensity,
   screenSpaceReflectionsMaxDistance: s.screenSpaceReflectionsMaxDistance,
   screenSpaceReflectionsThickness: s.screenSpaceReflectionsThickness,
+  screenSpaceReflectionsRelativeThickness:
+      s.screenSpaceReflectionsRelativeThickness,
   screenSpaceReflectionsStride: s.screenSpaceReflectionsStride,
   screenSpaceReflectionsMaxSteps: s.screenSpaceReflectionsMaxSteps,
   screenSpaceReflectionsBlur: s.screenSpaceReflectionsBlur,

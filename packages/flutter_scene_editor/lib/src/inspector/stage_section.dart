@@ -736,11 +736,13 @@ class EnvironmentEffectsControls extends StatelessWidget {
     double value, {
     double min = 0,
     double max = 1,
+    int fractionDigits = 2,
   }) => SliderNumberField(
     label: label,
     value: value,
     min: min,
     max: max,
+    fractionDigits: fractionDigits,
     onPreview: (v) => _preview(key, v),
     onCommit: (v) => _set(key, v),
   );
@@ -1156,6 +1158,12 @@ class EnvironmentEffectsControls extends StatelessWidget {
                 'screenSpaceReflectionsThickness',
                 e.screenSpaceReflectionsThickness,
                 max: 5,
+              ),
+              _slider(
+                'Relative thickness',
+                'screenSpaceReflectionsRelativeThickness',
+                e.screenSpaceReflectionsRelativeThickness,
+                fractionDigits: 3,
               ),
               _slider(
                 'Stride',
