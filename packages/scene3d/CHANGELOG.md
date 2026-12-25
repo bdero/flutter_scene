@@ -2,6 +2,7 @@
 
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
+* Frustum culling stops testing a group of items once the whole group is inside the view.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
