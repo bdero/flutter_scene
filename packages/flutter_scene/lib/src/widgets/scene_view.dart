@@ -189,6 +189,15 @@ class SceneViewController {
 /// The active [scene] is exposed to descendants through [SceneScope], so widgets
 /// below can resolve the scene from their [BuildContext].
 ///
+/// Do not color-grade the view by wrapping it in Flutter's `ColorFiltered`,
+/// `ImageFiltered`, or a widget that applies a color matrix through an
+/// offscreen `saveLayer`. The engine presents premultiplied scene pixels
+/// where additive light can sit at zero alpha; Flutter's unpremultiplied
+/// color-filter compositing drops that color, and on some Impeller backends
+/// the filtered layer comes back black. Apply display-referred grading in the
+/// engine with `Scene.postProcess` (color grading, LUT, vignette, film
+/// grain), a `CustomRenderPass`, or a `PostEffect` instead.
+///
 /// For a fully declarative scene, use [SceneView.declarative]: the view owns
 /// an internal [Scene] and declarative scene widgets ([SceneNode],
 /// [SceneMesh], [SceneModel]) describe its contents in [children]. Both
