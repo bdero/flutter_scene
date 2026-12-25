@@ -1,6 +1,6 @@
 ## Unreleased
 
-* Fix point, spot, and area lights drawing as blocks of wrong lighting on mobile GPUs. The clustered light list's offset was held in half precision, which skips odd integers past 2048, so some screen tiles read another tile's lights.
+* Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.

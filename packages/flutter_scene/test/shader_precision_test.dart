@@ -162,6 +162,10 @@ fragment {
     ]) {
       expect(lighting, contains(decl));
     }
+    expect(
+      File('assets/materials/shadow_catcher.fmat').readAsStringSync(),
+      contains('highp vec2 slice = PunctualLightSlice();'),
+    );
     // The BRDF terms that can exceed fp16 clamp to its range.
     expect(_shader('pbr.glsl'), contains('kMediumpFloatMax'));
   });
