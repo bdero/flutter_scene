@@ -63,11 +63,12 @@ settings-object-with-`enabled` shape; see their dartdoc for parameters.
 
 ### Grading a SceneView
 
-An ancestor `ColorFiltered` has been reported to make a `SceneView` appear
-black on [Windows 11 with Flutter 3.50.2 and Impeller OpenGLES](https://github.com/bdero/flutter_scene/issues/745).
-If you see this, remove the wrapper and grade the scene through
-`Scene.postProcess`. For display-referred contrast and saturation, set the
-working space to `ColorGradingSpace.srgb`.
+A color matrix filter over a `SceneView`, such as an ancestor `ColorFiltered`,
+works on unpremultiplied color. Light the scene presents at zero alpha
+(additive materials, or bloom over a transparent background) is lost under
+it, so grade the scene through `Scene.postProcess` instead. For
+display-referred contrast and saturation, set the working space to
+`ColorGradingSpace.srgb`.
 
 ```dart
 scene.postProcess.colorGrading
@@ -83,9 +84,8 @@ To implement a custom matrix in display space, use a
 These effects grade only the scene image. Flutter widgets above or behind
 the view are composited separately.
 
-On Flutter Web, the opt-in `ScenePresentation.domCanvas` presents the scene
-in a platform view, so ancestor `ColorFiltered` widgets cannot sample its
-pixels. Scene post-processing still applies in this mode.
+On the web, `ScenePresentation.domCanvas` presents the scene in a platform
+view, which an ancestor filter cannot sample.
 
 ### Radial screen distortion
 
