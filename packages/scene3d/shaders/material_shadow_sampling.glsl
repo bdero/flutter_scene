@@ -535,7 +535,7 @@ highp vec4 FetchPunctualTexel(int light_index, int col) {
 // Reads the full texel of entry `j` in the light-index texture (`j` decomposed
 // to a texel with the width/height in punctual_dims.yz). A froxel-table entry
 // carries its records offset in .r and light count in .g; a record carries a
-// light row in .r.
+// light row in .r and its 24-bit channel mask in .g.
 highp vec4 FetchPunctualEntry(int j) {
   highp float width = frag_info.punctual_dims.y;
   highp float fj = float(j);
@@ -547,6 +547,10 @@ highp vec4 FetchPunctualEntry(int j) {
 // Reads entry `j` of the per-object light-index buffer (or a froxel record),
 // returning the light row it points at.
 highp float FetchPunctualIndex(int j) { return FetchPunctualEntry(j).r; }
+
+// Reads entry `j` of the punctual index texture as (light row, 24-bit light
+// channel mask).
+highp vec2 FetchPunctualRecord(int j) { return FetchPunctualEntry(j).rg; }
 
 // The punctual-light slice this fragment shades, as (records offset, light
 // count) into the punctual_index texture. In froxel mode (froxel_grid.z > 0)

@@ -1,5 +1,6 @@
 ## Unreleased
 
+* Froxel lighting honors 24-bit `lightChannelMask` values instead of falling back to per-object light lists.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.

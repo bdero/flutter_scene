@@ -21,8 +21,8 @@ import 'package:scene3d/src/render/shadow_atlas_layout.dart';
 import 'package:scene3d/src/render/spot_shadow.dart';
 
 /// The per-object punctual light budget: how many lights the per-object
-/// culling path lists for a single item (the fallback for light-channel-mask
-/// frames and degenerate projections). The scene may hold any number of
+/// culling path lists for a single item (the fallback for channel masks above
+/// 24 bits and degenerate projections). The scene may hold any number of
 /// lights; the fragment loop is dynamically bounded (every compiled dialect
 /// is GLSL ES 3.00 or newer), so this is purely the CPU-side list cap that
 /// bounds the per-object index buffer.
@@ -117,8 +117,8 @@ class PunctualLighting {
 
   /// The buffer that built this result, for per-view froxel builds
   /// ([PunctualLightBuffer.buildFroxels]); null when froxel clustering is
-  /// unavailable this frame (no lights, non-uniform light channels, or the
-  /// scene disabled it).
+  /// unavailable this frame (no lights, channels above the 24-bit froxel mask
+  /// range, or the scene disabled it).
   final PunctualLightBuffer? internalBuffer;
 
   /// All scene lights, one per row (RGBA32F, `paramsCount` rows), or null when
@@ -253,8 +253,8 @@ class _TextureRing {
 /// the same sampler as the per-object index buffer: texels
 /// `[0, nx * ny * nz)` are the froxel table (records offset in `.r`, light
 /// count in `.g`, offsets absolute into the same texture), and the records
-/// (light row in `.r`) follow. Depth slices are exponential;
-/// `slice = floor(log2(viewDepth) * zScale + zBias)`, clamped.
+/// (light row in `.r`, 24-bit light channel mask in `.g`) follow. Depth slices
+/// are exponential; `slice = floor(log2(viewDepth) * zScale + zBias)`, clamped.
 class FroxelLighting {
   const FroxelLighting({
     required this.texture,
@@ -382,16 +382,16 @@ class PunctualLightBuffer {
       return const PunctualLighting.empty();
     }
 
-    // Froxel clustering assigns lights per screen cell, so it cannot honor
-    // per-item light channel masks; a frame using non-default channels falls
-    // back to the per-object lists. TODO(froxel-channels): pack the light's
-    // mask into its params row and test it in the shader once integer ops are
-    // dependable across the GLSL ES transpile.
+    // Froxel records carry each light's channel mask as an exact float32
+    // integer (24 bits), matched in the fragment loop against the draw's mask.
+    // Masks outside 0..0xFFFFFF fall back to per-object lists.
     _cullables = packed.cullables;
     _froxelsEligible =
         enableFroxels &&
-        packed.cullables.every((light) => light.channelMask == 0xFF) &&
-        items.every((item) => item.lightChannelMask == 0xFF);
+        packed.cullables.every(
+          (light) => _fitsFroxelChannelMask(light.channelMask),
+        ) &&
+        items.every((item) => _fitsFroxelChannelMask(item.lightChannelMask));
 
     stampShadowRows(
       packed.params,
@@ -547,6 +547,10 @@ class PunctualLightBuffer {
   static const double _froxelNear = 0.25;
   static const double _froxelFar = 100.0;
   static const int _froxelTexWidth = 1024;
+  // float32 represents integers up to 2^24 - 1 losslessly.
+  static const int _kMaxFroxelChannelMask = 0xFFFFFF;
+  static bool _fitsFroxelChannelMask(int mask) =>
+      mask >= 0 && mask <= _kMaxFroxelChannelMask;
 
   // Several views build froxels in one frame (screen views, probe faces), and
   // how many is a property of the scene, so this ring sizes itself to the
@@ -741,6 +745,7 @@ class PunctualLightBuffer {
       final rel = Vector3.zero();
       for (var li = 0; li < lights.length; li++) {
         final light = lights[li];
+        if ((light.channelMask & _kMaxFroxelChannelMask) == 0) continue;
         final bit = 1 << li;
         final bounds = light.bounds;
         final position = light.worldPosition;
@@ -791,6 +796,7 @@ class PunctualLightBuffer {
       }
 
       final records = <int>[];
+      final recordMasks = <int>[];
       final sharedOffsets = <int, int>{};
       final sharedCounts = <int, int>{};
       final offsets = _froxelOffsets..fillRange(0, froxelCount, 0);
@@ -806,6 +812,7 @@ class PunctualLightBuffer {
           for (var li = 0; li < lights.length; li++) {
             if ((mask & (1 << li)) != 0) {
               records.add(lights[li].index);
+              recordMasks.add(lights[li].channelMask & _kMaxFroxelChannelMask);
               count++;
             }
           }
@@ -829,7 +836,9 @@ class PunctualLightBuffer {
         data[i * 4 + 1] = counts[i].toDouble();
       }
       for (var i = 0; i < records.length; i++) {
-        data[(froxelCount + i) * 4] = records[i].toDouble();
+        final base = (froxelCount + i) * 4;
+        data[base] = records[i].toDouble();
+        data[base + 1] = recordMasks[i].toDouble();
       }
       return (
         data: data,
@@ -849,6 +858,7 @@ class PunctualLightBuffer {
 
     final rel = Vector3.zero();
     for (final light in lights) {
+      if ((light.channelMask & _kMaxFroxelChannelMask) == 0) continue;
       final bounds = light.bounds;
       final position = light.worldPosition;
       if (bounds == null || position == null) {
@@ -968,7 +978,11 @@ class PunctualLightBuffer {
       data[i * 4 + 1] = table[i].$2.toDouble();
     }
     for (var i = 0; i < records.length; i++) {
-      data[(froxelCount + i) * 4] = records[i].toDouble();
+      final row = records[i];
+      final base = (froxelCount + i) * 4;
+      data[base] = row.toDouble();
+      data[base + 1] = (lightsByRow[row]!.channelMask & _kMaxFroxelChannelMask)
+          .toDouble();
     }
     return (
       data: data,
