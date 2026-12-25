@@ -1,6 +1,7 @@
 ## Unreleased
 
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
+* Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * Frustum culling stops testing a group of items once the whole group is inside the view.
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
