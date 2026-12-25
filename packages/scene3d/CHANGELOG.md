@@ -15,6 +15,10 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
+* The offline glTF importer reads `OMI_physics_shape` and `OMI_physics_body` and saves them as `collider` and `rigidBody` components. Collision filters, initial velocity, center of mass, inertia, and any `gravityFactor` other than 0 or 1 aren't imported, and the importer logs when it drops one.
+* End a glTF node name in `-col` to give its mesh a triangle-mesh collider, or in `-colonly` to use the mesh for collision without drawing it. The extensions win if a node has both. Check existing models for these names, since they'll change on the next import.
+* Fix colliders getting the wrong rotation on nodes that are both rotated and scaled.
+* Fix convex-hull and triangle-mesh colliders turning into a default box inside prefab instances.
 
 ## 0.25.0
 

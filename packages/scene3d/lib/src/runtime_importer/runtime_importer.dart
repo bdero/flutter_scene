@@ -54,7 +54,7 @@ Future<Node> importGlb(
 }) async {
   final container = parseGlb(bytes);
   final doc = parseGltfJson(container.json);
-  _deliverWarnings(doc.warnings, onWarning);
+  _deliverWarnings(doc, onWarning);
   final normalized = await _normalizeBuffers(
     doc,
     glbBinaryChunk: container.binaryChunk,
@@ -93,7 +93,7 @@ Future<Node> importGltf(
 }) async {
   final json = jsonDecode(utf8.decode(gltfJson)) as Map<String, Object?>;
   final doc = parseGltfJson(json);
-  _deliverWarnings(doc.warnings, onWarning);
+  _deliverWarnings(doc, onWarning);
   final normalized = await _normalizeBuffers(
     doc,
     glbBinaryChunk: Uint8List(0),
@@ -115,11 +115,14 @@ Future<Node> importGltf(
 // Delivers parse-time warnings to onWarning, or prints them when absent.
 // Safe to call before any isolate hop: parseGltfJson always runs on the
 // calling isolate, never inside compute().
-void _deliverWarnings(
-  List<GltfImportWarning> warnings,
-  GltfWarningCallback? onWarning,
-) {
-  for (final warning in warnings) {
+void _deliverWarnings(GltfDocument doc, GltfWarningCallback? onWarning) {
+  for (final warning in [
+    ...doc.warnings,
+    if (doc.nodes.any((node) => node.physicsBody != null))
+      const GltfImportWarning(
+        'OMI_physics_body imports offline only, ignoring',
+      ),
+  ]) {
     if (onWarning != null) {
       onWarning(warning);
     } else {

@@ -24,6 +24,8 @@ class GltfDocument {
     this.lights = const [],
     this.imageBasedLights = const [],
     this.materialsVariants = const [],
+    this.physicsShapes = const [],
+    this.physicsMaterials = const [],
     this.warnings = const [],
   });
 
@@ -55,6 +57,12 @@ class GltfDocument {
   /// mappings ([GltfMeshPrimitive.variantMappings]) index into this list.
   final List<String> materialsVariants;
 
+  /// `OMI_physics_shape` shapes, indexed by [GltfPhysicsCollider.shape].
+  final List<GltfPhysicsShape> physicsShapes;
+
+  /// `OMI_physics_body` materials, indexed by [GltfPhysicsCollider.material].
+  final List<GltfPhysicsMaterial> physicsMaterials;
+
   /// Non-fatal issues noticed while parsing this document (currently,
   /// unrecognized `extensionsUsed` entries). Import entry points deliver
   /// these to a caller's warning callback, or print them when none is given.
@@ -81,6 +89,8 @@ class GltfDocument {
       animations: animations,
       lights: lights,
       materialsVariants: materialsVariants,
+      physicsShapes: physicsShapes,
+      physicsMaterials: physicsMaterials,
       warnings: warnings,
     );
   }
@@ -172,6 +182,7 @@ class GltfNode {
     this.scale,
     this.weights,
     this.visible = true,
+    this.physicsBody,
   });
 
   final String? name;
@@ -195,6 +206,90 @@ class GltfNode {
   /// False when `KHR_node_visibility` hides this node and its subtree.
   /// `KHR_animation_pointer` channels animate it through the `visible` path.
   final bool visible;
+
+  /// The node's `OMI_physics_body` data, or null.
+  final GltfPhysicsBody? physicsBody;
+}
+
+/// An `OMI_physics_shape` shape. Values that aren't numbers are read as NaN.
+class GltfPhysicsShape {
+  GltfPhysicsShape({
+    required this.type,
+    required this.size,
+    required this.radius,
+    required this.radiusBottom,
+    required this.radiusTop,
+    required this.height,
+    this.mesh,
+  });
+
+  GltfPhysicsShape.trimesh(int this.mesh)
+    : type = 'trimesh',
+      size = Vector3.zero(),
+      radius = 0,
+      radiusBottom = 0,
+      radiusTop = 0,
+      height = 0;
+
+  final String type;
+  final Vector3 size;
+  final double radius;
+  final double radiusBottom;
+  final double radiusTop;
+  final double height;
+  final int? mesh;
+}
+
+/// An `OMI_physics_body` physics material.
+class GltfPhysicsMaterial {
+  GltfPhysicsMaterial({
+    required this.dynamicFriction,
+    required this.restitution,
+    this.frictionCombine,
+    this.restitutionCombine,
+  });
+
+  final double dynamicFriction;
+  final double restitution;
+  final String? frictionCombine;
+  final String? restitutionCombine;
+}
+
+/// A node's `OMI_physics_body` data.
+class GltfPhysicsBody {
+  GltfPhysicsBody({this.motion, this.collider, this.trigger});
+
+  final GltfPhysicsMotion? motion;
+  final GltfPhysicsCollider? collider;
+  final GltfPhysicsCollider? trigger;
+}
+
+/// The `motion` property of an `OMI_physics_body` node.
+class GltfPhysicsMotion {
+  GltfPhysicsMotion({
+    required this.type,
+    required this.mass,
+    required this.gravityFactor,
+    required this.unsupported,
+  });
+
+  final String? type;
+  final double mass;
+  final double gravityFactor;
+
+  /// Properties the file sets that the scene format can't store.
+  final List<String> unsupported;
+}
+
+/// The `collider` or `trigger` property of an `OMI_physics_body` node.
+class GltfPhysicsCollider {
+  GltfPhysicsCollider({this.shape, this.material, this.filtered = false});
+
+  final int? shape;
+  final int? material;
+
+  /// Whether the file sets a collision filter.
+  final bool filtered;
 }
 
 /// The engine-side name for the glTF node at [index].

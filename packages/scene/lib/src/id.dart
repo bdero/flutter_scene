@@ -79,6 +79,19 @@ Uint8List decodeBase32(String token) {
   return Uint8List.fromList(out);
 }
 
+/// Remaps [text] if it's a [LocalId] token, and returns it as is otherwise.
+/// Collider shapes store their payload ids this way.
+/// {@category Documents}
+String remapIdToken(String text, LocalId Function(LocalId) remap) {
+  if (text.length != 13) return text;
+  try {
+    final id = LocalId.parse(text);
+    return id.toToken() == text ? remap(id).toToken() : text;
+  } on FormatException {
+    return text;
+  }
+}
+
 // Strips a leading readability prefix (everything up to and including the
 // last ':') from an id token, so `n:ABC` and `ABC` both parse.
 String _stripIdPrefix(String token) {

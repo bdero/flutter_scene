@@ -38,6 +38,7 @@ import '../gltf/keyframe_values.dart';
 import '../../gltf_light_units.dart';
 import '../gltf/primitive_packer.dart';
 import '../gltf/types.dart';
+import 'physics_emitter.dart';
 
 /// Converts a parsed glTF document (plus its binary buffer) into `.fsceneb`
 /// container bytes.
@@ -130,7 +131,7 @@ SceneDocument buildSceneDocument(
   final unskinnedUse = <int>{};
   for (var i = 0; i < doc.nodes.length; i++) {
     final node = doc.nodes[i];
-    final mesh = node.mesh;
+    final mesh = renderedMesh(node);
     if (mesh == null) continue;
     if (node.skin != null) {
       skinnedUsers.putIfAbsent(mesh, () => []).add(i);
@@ -142,7 +143,9 @@ SceneDocument buildSceneDocument(
   // Geometry resources per mesh primitive, shared across the nodes that
   // reference the same mesh.
   final meshPairs = <(int, bool), List<(LocalId, LocalId)>>{};
+  final collisionOnly = collisionOnlyMeshes(doc);
   for (var meshIndex = 0; meshIndex < doc.meshes.length; meshIndex++) {
+    if (collisionOnly.contains(meshIndex)) continue;
     validateMorphTargetConsistency(doc.meshes[meshIndex]);
     List<(LocalId, LocalId)> buildPairs(bool skinned) {
       final pairs = <(LocalId, LocalId)>[];
@@ -194,8 +197,9 @@ SceneDocument buildSceneDocument(
   for (var i = 0; i < doc.nodes.length; i++) {
     final node = doc.nodes[i];
     final components = <ComponentSpec>[];
-    if (node.mesh != null && node.mesh! < doc.meshes.length) {
-      final pairs = meshPairs[(node.mesh!, node.skin != null)] ?? const [];
+    final mesh = renderedMesh(node);
+    if (mesh != null && mesh < doc.meshes.length) {
+      final pairs = meshPairs[(mesh, node.skin != null)] ?? const [];
       if (pairs.isNotEmpty) {
         // node.weights overrides the mesh's default morph weights for this
         // instance; it rides the mesh component rather than the shared
@@ -260,6 +264,8 @@ SceneDocument buildSceneDocument(
   for (final animation in doc.animations) {
     _buildAnimation(document, animation, doc, bufferData, nodeIds);
   }
+
+  emitPhysics(document, doc, bufferData, nodeIds);
 
   // `-split<N>` node-name hints split level-spanning meshes into grid-cell
   // children; running here makes the split reapply on every re-import.
@@ -1209,7 +1215,7 @@ void _emitMaterialsVariants(
   // realized mesh's primitive order.
   final bindingsByNode = <int, List<PropertyValue>>{};
   for (var i = 0; i < doc.nodes.length; i++) {
-    final meshIndex = doc.nodes[i].mesh;
+    final meshIndex = renderedMesh(doc.nodes[i]);
     if (meshIndex == null || meshIndex < 0 || meshIndex >= doc.meshes.length) {
       continue;
     }

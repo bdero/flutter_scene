@@ -17,6 +17,38 @@ import 'package:vector_math/vector_math.dart';
 
 void main() {
   group('graftDocumentRecords', () {
+    test('payload tokens in component strings follow their payload', () {
+      final source = SceneDocument(allocator: IdAllocator(session: 1));
+      final payload = source.addPayload(
+        PayloadSpec(
+          source.newId(),
+          encoding: PayloadEncoding.floats,
+          length: 0,
+          bytes: Uint8List(0),
+        ),
+      );
+      source.createNode(
+        name: 'rock',
+        root: true,
+        components: [
+          ComponentSpec(
+            'collider',
+            properties: {'points': StringValue(payload.id.toToken())},
+          ),
+        ],
+      );
+      final target = SceneDocument(allocator: IdAllocator(session: 2));
+      Transaction(
+        name: 'Import',
+        records: graftDocumentRecords(target, source).records,
+      ).apply(DocumentMutator(target));
+
+      final points =
+          target.rootNodes.single.components.single.properties['points']
+              as StringValue;
+      expect(target.payloads.keys.single.toToken(), points.value);
+    });
+
     for (final name in const ['fcar.glb', 'dash.glb']) {
       test('grafts $name into an empty document with no dangling refs', () {
         final path = _resolve('examples/assets_src/$name');

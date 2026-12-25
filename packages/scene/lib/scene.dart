@@ -7,7 +7,13 @@
 library;
 
 export 'src/id.dart'
-    show decodeBase32, DocumentId, encodeBase32, IdAllocator, LocalId;
+    show
+        DocumentId,
+        IdAllocator,
+        LocalId,
+        decodeBase32,
+        encodeBase32,
+        remapIdToken;
 export 'src/specs.dart'
     show
         AnimationChannelSpec,

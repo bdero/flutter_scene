@@ -39,6 +39,8 @@ GltfDocument parseGltfJson(Map<String, Object?> json) {
   final punctual = docExtensions?['KHR_lights_punctual'] as Map?;
   final variants = docExtensions?['KHR_materials_variants'] as Map?;
   final imageBased = docExtensions?['EXT_lights_image_based'] as Map?;
+  final physicsShapes = _mapOrEmpty(docExtensions?['OMI_physics_shape']);
+  final physicsBodies = _mapOrEmpty(docExtensions?['OMI_physics_body']);
   final scene = json['scene'] as int?;
   final scenes = _list(json['scenes'], _parseScene);
   final nodes = _list(json['nodes'], _parseNode);
@@ -74,7 +76,104 @@ GltfDocument parseGltfJson(Map<String, Object?> json) {
       for (final v in (variants?['variants'] as List?) ?? const [])
         ((v as Map)['name'] as String?) ?? '',
     ],
+    physicsShapes: _physicsList(physicsShapes['shapes'], _parsePhysicsShape),
+    physicsMaterials: _physicsList(
+      physicsBodies['physicsMaterials'],
+      _parsePhysicsMaterial,
+    ),
     warnings: warnings,
+  );
+}
+
+// Bad collision data shouldn't stop a model from loading, so nothing here
+// throws. Bad entries stay in the list to keep the indices right.
+Map<Object?, Object?> _mapOrEmpty(Object? raw) => raw is Map ? raw : const {};
+
+List<T> _physicsList<T>(Object? raw, T Function(Map<Object?, Object?>) parse) =>
+    [
+      if (raw is List)
+        for (final entry in raw) parse(_mapOrEmpty(entry)),
+    ];
+
+double _physicsNumber(Object? raw, double fallback) => switch (raw) {
+  null => fallback,
+  num() => raw.toDouble(),
+  _ => double.nan,
+};
+
+GltfPhysicsShape _parsePhysicsShape(Map<Object?, Object?> j) {
+  final type = j['type'];
+  final p = _mapOrEmpty(j[type]);
+  final mesh = p['mesh'];
+  return GltfPhysicsShape(
+    type: type is String ? type : '',
+    size: switch (p['size']) {
+      null => Vector3.all(1),
+      [final num x, final num y, final num z] => Vector3(
+        x.toDouble(),
+        y.toDouble(),
+        z.toDouble(),
+      ),
+      _ => Vector3.all(double.nan),
+    },
+    radius: _physicsNumber(p['radius'], 0.5),
+    radiusBottom: _physicsNumber(p['radiusBottom'], 0.5),
+    radiusTop: _physicsNumber(p['radiusTop'], 0.5),
+    height: _physicsNumber(p['height'], type == 'cylinder' ? 2 : 1),
+    mesh: mesh is int ? mesh : null,
+  );
+}
+
+GltfPhysicsMaterial _parsePhysicsMaterial(Map<Object?, Object?> j) {
+  final frictionCombine = j['frictionCombine'];
+  final restitutionCombine = j['restitutionCombine'];
+  return GltfPhysicsMaterial(
+    dynamicFriction: _physicsNumber(j['dynamicFriction'], 0.6),
+    restitution: _physicsNumber(j['restitution'], 0),
+    frictionCombine: frictionCombine is String ? frictionCombine : null,
+    restitutionCombine: restitutionCombine is String
+        ? restitutionCombine
+        : null,
+  );
+}
+
+GltfPhysicsBody? _parsePhysicsBody(Object? raw) {
+  if (raw is! Map) return null;
+  GltfPhysicsCollider? collider(Object? raw) {
+    if (raw is! Map) return null;
+    final shape = raw['shape'];
+    final material = raw['physicsMaterial'];
+    final filter = raw['collisionFilter'];
+    return GltfPhysicsCollider(
+      shape: shape is int && shape >= 0 ? shape : null,
+      material: material is int ? material : null,
+      filtered: filter is int && filter >= 0,
+    );
+  }
+
+  final motion = raw['motion'];
+  final type = motion is Map ? motion['type'] : null;
+  return GltfPhysicsBody(
+    motion: motion is Map
+        ? GltfPhysicsMotion(
+            type: type is String ? type : null,
+            mass: _physicsNumber(motion['mass'], 1),
+            gravityFactor: _physicsNumber(motion['gravityFactor'], 1),
+            unsupported: [
+              for (final name in const [
+                'linearVelocity',
+                'angularVelocity',
+                'centerOfMass',
+                'inertiaDiagonal',
+              ])
+                if (motion[name] case final List<Object?> value
+                    when value.any((v) => v != 0))
+                  name,
+            ],
+          )
+        : null,
+    collider: collider(raw['collider']),
+    trigger: collider(raw['trigger']),
   );
 }
 
@@ -194,6 +293,7 @@ GltfNode _parseNode(Map<String, Object?> j) {
     weights: _numList(j['weights']),
     // Only an explicit false hides; an absent flag means visible.
     visible: visibility?['visible'] != false,
+    physicsBody: _parsePhysicsBody(nodeExtensions?['OMI_physics_body']),
   );
 }
 
