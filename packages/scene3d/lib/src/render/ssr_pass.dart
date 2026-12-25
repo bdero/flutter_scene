@@ -22,7 +22,7 @@ import 'package:scene3d/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
 import 'package:scene3d/src/screen_space_reflections.dart';
 import 'package:scene3d/src/shaders.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:scene3d/src/render/uniform_slots.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -201,13 +201,8 @@ class SsrPass extends RenderGraphPass {
     final traceWidth = scaledResolutionDimension(width, scale);
     final traceHeight = scaledResolutionDimension(height, scale);
 
-    final commandBuffer = context.beginCommandBuffer();
-
-    // When tracing at reduced resolution, march and denoise against a
-    // trace-resolution depth-normal texture so ray-march taps stay cache-warm
-    // instead of thrashing the full-resolution RGBA32F prepass buffer. Reuse
-    // SSAO's downsampled depth when its shape matches, or downsample exact
-    // half-res with DepthDownsampleFragment so the (2x, 2y) grid aligns.
+    // Resolve all active pipelines up front before allocating scoped targets
+    // so an unready pipeline starts compiling in parallel and returns early.
     final reducedResolution =
         traceWidth != linearDepth.width || traceHeight != linearDepth.height;
     final exactHalfRes = ssrUsesExactHalfResolutionDepth(
@@ -217,7 +212,7 @@ class SsrPass extends RenderGraphPass {
       traceHeight: traceHeight,
     );
     var traceDepth = linearDepth;
-    gpu.Texture? ownedTraceDepth;
+    gpu.Texture? reusableAoDepth;
     if (reducedResolution) {
       final aoDepth = context.blackboard.get<gpu.Texture>(
         kSsaoDepthBlackboardKey,
@@ -226,7 +221,56 @@ class SsrPass extends RenderGraphPass {
           aoDepth.width == traceWidth &&
           aoDepth.height == traceHeight &&
           aoDepth.format == linearDepth.format) {
-        traceDepth = aoDepth;
+        reusableAoDepth = aoDepth;
+      }
+    }
+    final needsDepthCopy = reducedResolution && reusableAoDepth == null;
+    final svgfState = _svgfState;
+    final currentToPrev = _currentToPreviousViewProjection;
+    final useTemporal =
+        _settings.temporalDenoise &&
+        _settings.debugView == SsrDebugView.composite &&
+        svgfState != null &&
+        currentToPrev != null;
+    final envMap = _environmentMap ?? Material.getDefaultEnvironmentMap();
+    final useCubeComposite = envMap.usesCubeRadianceLayout;
+    final activeCompositeShader = useCubeComposite
+        ? _compositeCubeShader
+        : _compositeShader;
+
+    final depthPipeline = needsDepthCopy
+        ? resolvePipelineOrDefer(
+            _vertexShader,
+            exactHalfRes ? _downsampleShader : _copyShader,
+          )
+        : null;
+    final tracePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _fragmentShader,
+    );
+    final svgfPipelines = useTemporal ? resolveSvgfPipelines() : null;
+    final compositePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      activeCompositeShader,
+    );
+    if ((needsDepthCopy && depthPipeline == null) ||
+        tracePipeline == null ||
+        (useTemporal && svgfPipelines == null) ||
+        compositePipeline == null) {
+      return;
+    }
+
+    final commandBuffer = context.beginCommandBuffer();
+
+    // When tracing at reduced resolution, march and denoise against a
+    // trace-resolution depth-normal texture so ray-march taps stay cache-warm
+    // instead of thrashing the full-resolution RGBA32F prepass buffer. Reuse
+    // SSAO's downsampled depth when its shape matches, or downsample exact
+    // half-res with DepthDownsampleFragment so the (2x, 2y) grid aligns.
+    gpu.Texture? ownedTraceDepth;
+    if (reducedResolution) {
+      if (reusableAoDepth != null) {
+        traceDepth = reusableAoDepth;
       } else {
         ownedTraceDepth = context.texturePool.acquireScoped(
           TransientTextureDescriptor.color(
@@ -244,10 +288,8 @@ class SsrPass extends RenderGraphPass {
         downPass.setColorBlendEnable(false);
         downPass.setCullMode(gpu.CullMode.none);
         bindVertexBufferCompat(downPass, _fullscreenQuad(), 6);
+        downPass.bindPipeline(depthPipeline!);
         if (exactHalfRes) {
-          downPass.bindPipeline(
-            resolvePipeline(_vertexShader, _downsampleShader),
-          );
           downPass.bindTexture(
             _downsampleShader.cachedUniformSlot('source'),
             linearDepth,
@@ -258,7 +300,6 @@ class SsrPass extends RenderGraphPass {
             context.transientsBuffer.emplace(_fixedDownsampleInfo),
           );
         } else {
-          downPass.bindPipeline(resolvePipeline(_vertexShader, _copyShader));
           downPass.bindTexture(
             _copyShader.cachedUniformSlot('source_texture'),
             linearDepth,
@@ -334,7 +375,7 @@ class SsrPass extends RenderGraphPass {
     final tracePass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: reflection)),
     );
-    tracePass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+    tracePass.bindPipeline(tracePipeline);
     tracePass.setColorBlendEnable(false);
     bindVertexBufferCompat(tracePass, _fullscreenQuad(), 6);
     tracePass.bindUniform(
@@ -354,12 +395,7 @@ class SsrPass extends RenderGraphPass {
     drawCompat(tracePass, 6);
 
     var resolvedReflection = reflection;
-    final svgfState = _svgfState;
-    final currentToPrev = _currentToPreviousViewProjection;
-    if (_settings.temporalDenoise &&
-        _settings.debugView == SsrDebugView.composite &&
-        svgfState != null &&
-        currentToPrev != null) {
+    if (useTemporal) {
       final velocity = context.blackboard.get<gpu.Texture>(
         kVelocityBlackboardKey,
       );
@@ -382,6 +418,7 @@ class SsrPass extends RenderGraphPass {
         previousJitterNdc: _previousJitterNdc,
         debugPrefix: 'ssr',
         commandBuffer: commandBuffer,
+        pipelines: svgfPipelines,
       );
       context.texturePool.releaseScoped(reflection);
     }
@@ -399,11 +436,6 @@ class SsrPass extends RenderGraphPass {
         debugName: 'ssr_scene_color',
       ),
     );
-    final envMap = _environmentMap ?? Material.getDefaultEnvironmentMap();
-    final useCubeComposite = envMap.usesCubeRadianceLayout;
-    final activeCompositeShader = useCubeComposite
-        ? _compositeCubeShader
-        : _compositeShader;
     final envXform = _environmentTransform;
     final envRight = envXform != null
         ? envXform.transformed(_cameraRight)
@@ -499,9 +531,7 @@ class SsrPass extends RenderGraphPass {
     final compositePass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: output)),
     );
-    compositePass.bindPipeline(
-      resolvePipeline(_vertexShader, activeCompositeShader),
-    );
+    compositePass.bindPipeline(compositePipeline);
     compositePass.setColorBlendEnable(false);
     bindVertexBufferCompat(compositePass, _fullscreenQuad(), 6);
     compositePass.bindUniform(

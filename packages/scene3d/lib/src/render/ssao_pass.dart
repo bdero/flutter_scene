@@ -20,7 +20,7 @@ import 'package:scene3d/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/material/material.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 
@@ -220,6 +220,7 @@ class SsaoPass extends RenderGraphPass {
   gpu.Texture _downsampleDepth(
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline pipeline,
     gpu.Texture source,
     int width,
     int height, {
@@ -240,7 +241,7 @@ class SsaoPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _downsampleShader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _fullscreenQuad(), 6);
     renderPass.bindTexture(
@@ -279,6 +280,18 @@ class SsaoPass extends RenderGraphPass {
         ? gpu.PixelFormat.r32g32b32a32Float
         : _depthFormat;
 
+    final subsampled =
+        linearDepth.width != aoWidth || linearDepth.height != aoHeight;
+    final needsDownsample = subsampled || _settings.depthMipChain;
+    final fragmentShader = groundTruth ? _groundTruthShader : _obscuranceShader;
+    final downsamplePipeline = needsDownsample
+        ? resolvePipelineOrDefer(_vertexShader, _downsampleShader)
+        : null;
+    final aoPipeline = resolvePipelineOrDefer(_vertexShader, fragmentShader);
+    if ((needsDownsample && downsamplePipeline == null) || aoPipeline == null) {
+      return;
+    }
+
     final commandBuffer = context.beginCommandBuffer();
 
     // The base depth for the occlusion pass must match the pass resolution
@@ -287,12 +300,11 @@ class SsaoPass extends RenderGraphPass {
     // nearest-filtered lookups land on exact texel centers instead of texel
     // seams between adjacent fragments. A fixed texel keeps planes planar;
     // [depthUv] maps each base texel to the screen UV it was taken from.
-    final subsampled =
-        linearDepth.width != aoWidth || linearDepth.height != aoHeight;
     final baseDepth = subsampled
         ? _downsampleDepth(
             context,
             commandBuffer,
+            downsamplePipeline!,
             linearDepth,
             aoWidth,
             aoHeight,
@@ -321,6 +333,7 @@ class SsaoPass extends RenderGraphPass {
       mip1 = _downsampleDepth(
         context,
         commandBuffer,
+        downsamplePipeline!,
         baseDepth,
         halfResolutionDimension(aoWidth),
         halfResolutionDimension(aoHeight),
@@ -331,6 +344,7 @@ class SsaoPass extends RenderGraphPass {
       mip2 = _downsampleDepth(
         context,
         commandBuffer,
+        downsamplePipeline,
         mip1,
         math.max(1, aoWidth ~/ 4),
         math.max(1, aoHeight ~/ 4),
@@ -341,6 +355,7 @@ class SsaoPass extends RenderGraphPass {
       mip3 = _downsampleDepth(
         context,
         commandBuffer,
+        downsamplePipeline,
         mip2,
         math.max(1, aoWidth ~/ 8),
         math.max(1, aoHeight ~/ 8),
@@ -359,12 +374,10 @@ class SsaoPass extends RenderGraphPass {
       ),
     );
 
-    final fragmentShader = groundTruth ? _groundTruthShader : _obscuranceShader;
-
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: occlusion)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, fragmentShader));
+    renderPass.bindPipeline(aoPipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _fullscreenQuad(), 6);
 
@@ -528,7 +541,31 @@ class SsaoBlurPass extends RenderGraphPass {
 
   @override
   void execute(RenderGraphContext context) {
-    final raw = context.blackboard.require<gpu.Texture>(_kSsaoRawBlackboardKey);
+    final svgfState = _svgfState;
+    final currentToPrev = _currentToPreviousViewProjection;
+    final projection = _projection;
+    final useSvgf =
+        _settings.temporalDenoise &&
+        svgfState != null &&
+        currentToPrev != null &&
+        projection != null;
+
+    // Resolve active pipelines up front even if SsaoPass skipped so both
+    // passes compile in parallel during Scene.warmUp.
+    final svgfPipelines = useSvgf ? resolveSvgfPipelines() : null;
+    final blurPipeline = useSvgf
+        ? null
+        : resolvePipelineOrDefer(_vertexShader, _fragmentShader);
+    final raw = context.blackboard.get<gpu.Texture>(_kSsaoRawBlackboardKey);
+    if ((useSvgf && svgfPipelines == null) ||
+        (!useSvgf && blurPipeline == null) ||
+        raw == null) {
+      if (raw != null) {
+        context.texturePool.releaseScoped(raw);
+      }
+      return;
+    }
+
     final linearDepth =
         context.blackboard.get<gpu.Texture>(kSsaoDepthBlackboardKey) ??
         context.blackboard.require<gpu.Texture>(kLinearDepthBlackboardKey);
@@ -540,13 +577,7 @@ class SsaoBlurPass extends RenderGraphPass {
         ? gpu.PixelFormat.r16g16b16a16Float
         : _aoFormat;
 
-    final svgfState = _svgfState;
-    final currentToPrev = _currentToPreviousViewProjection;
-    final projection = _projection;
-    if (_settings.temporalDenoise &&
-        svgfState != null &&
-        currentToPrev != null &&
-        projection != null) {
+    if (useSvgf) {
       final indirect = ambientOcclusionCarriesIndirectLight(_settings);
       final bent = ambientOcclusionCarriesBentNormals(_settings);
       final packMode = indirect
@@ -576,6 +607,7 @@ class SsaoBlurPass extends RenderGraphPass {
         currentJitterNdc: _currentJitterNdc,
         previousJitterNdc: _previousJitterNdc,
         debugPrefix: 'ao',
+        pipelines: svgfPipelines,
       );
       context.texturePool.releaseScoped(raw);
       context.blackboard.set(kSsaoTextureBlackboardKey, denoised);
@@ -605,7 +637,7 @@ class SsaoBlurPass extends RenderGraphPass {
       final renderPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
       );
-      renderPass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+      renderPass.bindPipeline(blurPipeline!);
       renderPass.setColorBlendEnable(false);
       bindVertexBufferCompat(renderPass, _fullscreenQuad(), 6);
 
@@ -696,6 +728,10 @@ class SceneColorHistoryPass extends RenderGraphPass {
     if (source == null) {
       return;
     }
+    final copyPipeline = resolvePipelineOrDefer(_vertexShader, _copyShader);
+    if (copyPipeline == null) {
+      return;
+    }
     final targetWidth = math.max(1, targetSize?.width.toInt() ?? source.width);
     final targetHeight = math.max(
       1,
@@ -718,7 +754,7 @@ class SceneColorHistoryPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _copyShader));
+    renderPass.bindPipeline(copyPipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _fullscreenQuad(), 6);
     renderPass.bindTexture(

@@ -12,7 +12,7 @@ import 'package:scene3d/src/render/scene_pass.dart'
 import 'package:scene3d/src/render/temporal_anti_aliasing.dart';
 import 'package:scene3d/src/render/velocity_pass.dart'
     show kVelocityBlackboardKey;
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:scene3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
@@ -145,6 +145,7 @@ class TaaPass extends RenderGraphPass {
   static final gpu.Shader _vertexShader =
       baseShaderLibrary['FullscreenVertex']!;
   static final gpu.Shader _fragmentShader = baseShaderLibrary['TaaFragment']!;
+  static final gpu.Shader _copyShader = baseShaderLibrary['CopyFragment']!;
 
   @override
   String get name => 'TaaPass';
@@ -161,7 +162,15 @@ class TaaPass extends RenderGraphPass {
 
     final width = dimensions.width.toInt();
     final height = dimensions.height.toInt();
+
+    final taaPipeline = resolvePipelineOrDefer(_vertexShader, _fragmentShader);
+    final copyPipeline = resolvePipelineOrDefer(_vertexShader, _copyShader);
+    if (taaPipeline == null || copyPipeline == null) {
+      return;
+    }
+
     state.ensureSize(width, height);
+    final prevDepthTexture = state.previousLinearDepth;
 
     final velocityTexture = context.blackboard.get<gpu.Texture>(
       kVelocityBlackboardKey,
@@ -188,7 +197,7 @@ class TaaPass extends RenderGraphPass {
     renderPass.setColorBlendEnable(false);
     renderPass.setCullMode(gpu.CullMode.none);
     renderPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _fragmentShader));
+    renderPass.bindPipeline(taaPipeline);
     bindVertexBufferCompat(renderPass, _taaFullscreenView, 6);
 
     final infoData = Float32List(40);
@@ -252,7 +261,6 @@ class TaaPass extends RenderGraphPass {
 
     drawCompat(renderPass, 6);
 
-    final prevDepthTexture = state.previousLinearDepth;
     if (prevDepthTexture != null) {
       final depthCopyPass = commandBuffer.createRenderPass(
         gpu.RenderTarget.singleColor(
@@ -266,14 +274,10 @@ class TaaPass extends RenderGraphPass {
       depthCopyPass.setColorBlendEnable(false);
       depthCopyPass.setCullMode(gpu.CullMode.none);
       depthCopyPass.setPrimitiveType(gpu.PrimitiveType.triangle);
-      final copyPipeline = resolvePipeline(
-        _vertexShader,
-        baseShaderLibrary['CopyFragment']!,
-      );
       depthCopyPass.bindPipeline(copyPipeline);
       bindVertexBufferCompat(depthCopyPass, _taaFullscreenView, 6);
       depthCopyPass.bindTexture(
-        baseShaderLibrary['CopyFragment']!.cachedUniformSlot('source_texture'),
+        _copyShader.cachedUniformSlot('source_texture'),
         depthNormal,
         sampler: _nearestClamp,
       );

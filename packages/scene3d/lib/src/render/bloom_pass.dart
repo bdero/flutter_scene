@@ -12,7 +12,7 @@ import 'package:scene3d/src/post_process/post_process.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:scene3d/src/render/uniform_slots.dart';
 
 /// Render-graph blackboard key for the bloom texture [BloomPass] produces.
@@ -159,6 +159,28 @@ class BloomPass extends RenderGraphPass {
       kSceneColorBlackboardKey,
     );
 
+    final thresholdPipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _thresholdShader,
+    );
+    final downsamplePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _downsampleShader,
+    );
+    final upsamplePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _upsampleShader,
+    );
+    final lensFlarePipeline = _settings.lensFlare.enabled
+        ? resolvePipelineOrDefer(_vertexShader, _lensFlareShader)
+        : null;
+    if (thresholdPipeline == null ||
+        downsamplePipeline == null ||
+        upsamplePipeline == null ||
+        (_settings.lensFlare.enabled && lensFlarePipeline == null)) {
+      return;
+    }
+
     // Allocate the downsample chain at successively halved resolutions,
     // starting from a resolution-capped base so the bloom's on-screen spread
     // stays stable across device pixel ratios.
@@ -189,6 +211,7 @@ class BloomPass extends RenderGraphPass {
     final prefilterIntermediate = _drawPrefilter(
       context,
       commandBuffer,
+      thresholdPipeline,
       scene,
       down[0],
       sizes[0],
@@ -199,6 +222,7 @@ class BloomPass extends RenderGraphPass {
       _drawDownsample(
         context,
         commandBuffer,
+        downsamplePipeline,
         source: down[i - 1],
         sourceSize: sizes[i - 1],
         target: down[i],
@@ -232,6 +256,7 @@ class BloomPass extends RenderGraphPass {
       _drawUpsample(
         context,
         commandBuffer,
+        upsamplePipeline,
         source: up[i + 1]!,
         sourceSize: sizes[i + 1],
         base: down[i],
@@ -270,6 +295,7 @@ class BloomPass extends RenderGraphPass {
       _drawLensFlare(
         context,
         commandBuffer,
+        lensFlarePipeline!,
         sourceScale: (_kMipCount - 2).toDouble(),
         source: up[2]!,
         base: result,
@@ -291,7 +317,8 @@ class BloomPass extends RenderGraphPass {
 
   void _drawLensFlare(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline pipeline, {
     required double sourceScale,
     required gpu.Texture source,
     required gpu.Texture base,
@@ -302,7 +329,7 @@ class BloomPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _lensFlareShader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
@@ -339,6 +366,7 @@ class BloomPass extends RenderGraphPass {
   gpu.Texture? _drawPrefilter(
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline thresholdPipeline,
     gpu.Texture source,
     gpu.Texture target,
     Size2D targetSize,
@@ -353,6 +381,7 @@ class BloomPass extends RenderGraphPass {
       _drawThreshold(
         context,
         commandBuffer,
+        thresholdPipeline,
         source,
         target,
         targetSize,
@@ -372,6 +401,7 @@ class BloomPass extends RenderGraphPass {
     _drawThreshold(
       context,
       commandBuffer,
+      thresholdPipeline,
       source,
       intermediate,
       size,
@@ -380,6 +410,7 @@ class BloomPass extends RenderGraphPass {
     _drawThreshold(
       context,
       commandBuffer,
+      thresholdPipeline,
       intermediate,
       target,
       targetSize,
@@ -391,6 +422,7 @@ class BloomPass extends RenderGraphPass {
   void _drawThreshold(
     RenderGraphContext context,
     gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline pipeline,
     gpu.Texture source,
     gpu.Texture target,
     Size2D targetSize, {
@@ -406,7 +438,7 @@ class BloomPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _thresholdShader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
@@ -435,7 +467,8 @@ class BloomPass extends RenderGraphPass {
 
   void _drawDownsample(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline pipeline, {
     required gpu.Texture source,
     required Size2D sourceSize,
     required gpu.Texture target,
@@ -443,7 +476,7 @@ class BloomPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _downsampleShader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _quadView, 6);
 
@@ -469,7 +502,8 @@ class BloomPass extends RenderGraphPass {
   // drop the accumulation.
   void _drawUpsample(
     RenderGraphContext context,
-    gpu.CommandBuffer commandBuffer, {
+    gpu.CommandBuffer commandBuffer,
+    gpu.RenderPipeline pipeline, {
     required gpu.Texture source,
     required Size2D sourceSize,
     required gpu.Texture base,
@@ -479,7 +513,7 @@ class BloomPass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, _upsampleShader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _quadView, 6);
 

@@ -501,10 +501,11 @@ final Set<gpu.RenderPipeline> _heldPipelines = {};
 /// [deferredPipelineBuilds]. Returns the pipelines held, for
 /// [awaitPipelinesReady].
 ///
-/// Only guarded draws ([cachedRenderPipeline], [tryResolvePipeline]) are
-/// held; a pass that binds [resolvePipeline] directly still waits. A backend
-/// that builds a pipeline at its first draw holds the ones drawn through
-/// [drawOrRejectPipeline], which it puts off while the build runs.
+/// Only guarded draws ([cachedRenderPipeline], [tryResolvePipeline], and
+/// passes opting in via [resolvePipelineOrDefer]) are held; a pass that binds
+/// [resolvePipeline] directly still waits. A backend that builds a pipeline at
+/// its first draw holds the ones drawn through [drawOrRejectPipeline], which it
+/// puts off while the build runs.
 @internal
 Set<gpu.RenderPipeline> withUnreadyPipelinesHeld(void Function() body) {
   _holdingUnready = true;
@@ -603,25 +604,28 @@ gpu.RenderPipeline resolvePipeline(
 }
 
 /// [resolvePipeline], or null when a sliced warm-up has spent its build
-/// budget and the pipeline is not built yet (the caller skips the draw).
+/// budget or [withUnreadyPipelinesHeld] holds a pipeline whose compile is still
+/// running (the caller skips the pass).
 @internal
 gpu.RenderPipeline? resolvePipelineOrDefer(
   gpu.Shader vertexShader,
   gpu.Shader fragmentShader, {
   VertexLayoutDescriptor? vertexLayout,
 }) {
-  if (_deferBuild((
-    vertexShader,
-    fragmentShader,
-    vertexLayoutId(vertexLayout),
-  ))) {
+  final layoutId = vertexLayoutId(vertexLayout);
+  final cached = _cachedPipeline(vertexShader, fragmentShader, layoutId);
+  if (cached != null) {
+    return _holdingUnready ? _holdIfUnready(cached) : cached;
+  }
+  if (_deferBuild((vertexShader, fragmentShader, layoutId))) {
     return null;
   }
-  return resolvePipeline(
+  final pipeline = resolvePipeline(
     vertexShader,
     fragmentShader,
     vertexLayout: vertexLayout,
   );
+  return _holdingUnready ? _holdIfUnready(pipeline) : pipeline;
 }
 
 /// Drops cached pipelines that use any of [shaders] (as vertex or fragment) so

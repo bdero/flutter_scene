@@ -8,7 +8,7 @@ import 'package:scene3d/src/auto_exposure.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
-import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
+import 'package:scene3d/src/scene_encoder.dart' show resolvePipelineOrDefer;
 import 'package:scene3d/src/render/uniform_slots.dart';
 
 /// Render-graph blackboard key for the 1x1 adapted exposure-factor texture
@@ -151,6 +151,18 @@ class AutoExposurePass extends RenderGraphPass {
       kSceneColorBlackboardKey,
     );
 
+    final seedPipeline = resolvePipelineOrDefer(_vertexShader, _seedShader);
+    final downsamplePipeline = resolvePipelineOrDefer(
+      _vertexShader,
+      _downsampleShader,
+    );
+    final adaptPipeline = resolvePipelineOrDefer(_vertexShader, _adaptShader);
+    if (seedPipeline == null ||
+        downsamplePipeline == null ||
+        adaptPipeline == null) {
+      return;
+    }
+
     // Seed the metering grid from the scene color.
     var metered = context.texturePool.acquireScoped(
       TransientTextureDescriptor.color(
@@ -162,6 +174,7 @@ class AutoExposurePass extends RenderGraphPass {
     );
     _draw(
       context,
+      pipeline: seedPipeline,
       shader: _seedShader,
       sourceSlot: 'scene_color',
       source: scene,
@@ -181,6 +194,7 @@ class AutoExposurePass extends RenderGraphPass {
       );
       _draw(
         context,
+        pipeline: downsamplePipeline,
         shader: _downsampleShader,
         sourceSlot: 'source_texture',
         source: metered,
@@ -209,6 +223,7 @@ class AutoExposurePass extends RenderGraphPass {
       ..[6] = snap ? 1.0 : 0.0;
     _draw(
       context,
+      pipeline: adaptPipeline,
       shader: _adaptShader,
       sourceSlot: 'metered',
       source: metered,
@@ -234,6 +249,7 @@ class AutoExposurePass extends RenderGraphPass {
 
   void _draw(
     RenderGraphContext context, {
+    required gpu.RenderPipeline pipeline,
     required gpu.Shader shader,
     required String sourceSlot,
     required gpu.Texture source,
@@ -245,7 +261,7 @@ class AutoExposurePass extends RenderGraphPass {
     final renderPass = commandBuffer.createRenderPass(
       gpu.RenderTarget.singleColor(gpu.ColorAttachment(texture: target)),
     );
-    renderPass.bindPipeline(resolvePipeline(_vertexShader, shader));
+    renderPass.bindPipeline(pipeline);
     renderPass.setColorBlendEnable(false);
     bindVertexBufferCompat(renderPass, _quadView, 6);
     renderPass.bindTexture(

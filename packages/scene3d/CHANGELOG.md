@@ -1,5 +1,6 @@
 ## Unreleased
 
+* `Scene.warmUp` compiles SSR, SSAO/GTAO, bloom, depth of field, TAA, and auto-exposure pipelines asynchronously without stalling on their first draw.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
