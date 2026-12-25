@@ -2,10 +2,11 @@
 //
 // One shared grid patch is drawn instanced; each instance places the patch
 // over one quadtree node of a terrain region and the vertex stage fetches
-// heights from the region's height texture. Near a node's outer range the
+// heights from the region's height texture. Near a level's outer range the
 // odd vertices morph toward the parent grid, so a node fully becomes its
 // parent before the selection switches and neighboring nodes at different
-// levels meet without cracks, stitching, or skirts.
+// levels meet without cracks, stitching, or skirts. terrain_lod.dart mirrors
+// the morph, for the test that checks it.
 //
 // Heights are fetched, never filtered, since linear filtering of 32-bit
 // floats is optional.
@@ -19,7 +20,8 @@ uniform FrameInfo {
   // w: samples per region side.
   vec4 region_info;
   // x: the level-0 range in terrain-local units. y: the fraction of a
-  // level's range where morphing begins. z: quads per patch side.
+  // level's range where morphing begins. z: quads per patch side. w: the
+  // coarsest level.
   vec4 lod_info;
   // The draw's depth-layer offset, see ApplyDepthOffset.
   vec4 depth_offset;
@@ -84,29 +86,32 @@ vec3 FetchNormal(vec2 sample_pos, float reach) {
 
 void main() {
   float spacing = frame_info.region_info.z;
-  float patch_quads = frame_info.lod_info.z;
-  float lod_step = i_patch.z / patch_quads;
+  float lod_step = i_patch.z / frame_info.lod_info.z;
+  vec2 morphed_sample = i_patch.xy + patch_uv * i_patch.z;
 
-  // The unmorphed sample position, on this level's grid.
-  vec2 grid = patch_uv * patch_quads;
-  vec2 sample_pos = i_patch.xy + grid * lod_step;
-
-  // Morph by the true 3D camera distance at this vertex, so a high camera
-  // over a valley does not over-tessellate the ground below it. Measured in
-  // terrain-local space, as the selection is.
-  vec2 local_xz = frame_info.region_info.xy + sample_pos * spacing;
-  vec3 unmorphed = vec3(local_xz.x, FetchHeight(sample_pos), local_xz.y);
-  float dist = distance(frame_info.local_camera.xyz, unmorphed);
-  // Morph completes slightly before the selection can hand this area to the
-  // coarser level, so the edge is fully on the parent grid first.
-  float morph_end = frame_info.lod_info.x * exp2(i_patch.w) * 0.95;
-  float morph_start = morph_end * frame_info.lod_info.y;
-  float morph =
-      clamp((dist - morph_start) / (morph_end - morph_start), 0.0, 1.0);
-
-  // Slide odd vertices toward the parent (even) grid.
-  vec2 odd = fract(grid * 0.5) * 2.0;
-  vec2 morphed_sample = i_patch.xy + (grid - odd * morph) * lod_step;
+  // A vertex fully on its parent's grid goes on to morph as the parent would,
+  // since a node can reach far enough past its own range to touch ground that
+  // is already morphing at a coarser level. Every step works from the sample
+  // position alone, so nodes sharing an edge move its vertices alike.
+  float level = i_patch.w;
+  float morph = 1.0;
+  for (int i = 0; i < 4; i++) {
+    if (morph < 1.0 || level >= frame_info.lod_info.w) break;
+    // The true 3D distance, so a high camera over a valley does not
+    // over-tessellate the ground below it. Terrain-local, as the selection is.
+    vec2 xz = frame_info.region_info.xy + morphed_sample * spacing;
+    float dist = distance(frame_info.local_camera.xyz,
+                          vec3(xz.x, FetchHeight(morphed_sample), xz.y));
+    // Done slightly before the selection can hand this ground to the coarser
+    // level, so the edge is fully on the parent grid first.
+    float morph_end = frame_info.lod_info.x * exp2(level) * 0.95;
+    float morph_start = morph_end * frame_info.lod_info.y;
+    morph = clamp((dist - morph_start) / (morph_end - morph_start), 0.0, 1.0);
+    vec2 odd = step(0.25, fract(morphed_sample / (2.0 * lod_step)));
+    morphed_sample -= odd * (morph * lod_step);
+    level += 1.0;
+    lod_step *= 2.0;
+  }
   vec2 morphed_xz = frame_info.region_info.xy + morphed_sample * spacing;
   vec3 local = vec3(morphed_xz.x, FetchHeight(morphed_sample), morphed_xz.y);
   vec4 world = frame_info.model_transform * vec4(local, 1.0);

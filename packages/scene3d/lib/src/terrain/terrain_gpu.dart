@@ -2,8 +2,7 @@
 /// the vertex stage fetches and the control and normal maps the fragment
 /// stage samples.
 ///
-/// The CPU store stays authoritative; these re-pack and re-upload when the
-/// store reports dirt.
+/// The CPU store stays authoritative; these follow the edits it reports.
 library;
 
 import 'dart:math' as math;
@@ -51,100 +50,66 @@ class TerrainRegionGpu {
   /// Terrain-local surface normals, 0..1 encoded.
   final gpu.Texture normalTexture;
 
-  Uint8List? _controlScratch;
-  Uint8List? _normalScratch;
+  late final Uint8List _control = Uint8List(_resolution * _resolution * 4);
+  late final Uint8List _normals = Uint8List(_resolution * _resolution * 4);
 
-  /// Re-packs and re-uploads every map from [region].
+  /// Brings every map up to date with an edit to [region] inside [rect].
   ///
-  /// Whole-region uploads keep the path simple; a stroke re-uploads its
-  /// region rather than its rect.
   /// TODO(terrain-subrect-upload): upload only the dirty rect once the GPU
-  /// API can write a texture region.
-  void update(TerrainData data, TerrainRegion region) {
+  /// API can write a texture region. Only the packing is limited to it today.
+  void update(TerrainData data, TerrainRegion region, TerrainRect rect) {
     assert(region.resolution == _resolution);
-    _uploadHeights(region);
-    _uploadControl(region);
-    _uploadNormals(data, region);
-  }
-
-  void _uploadHeights(TerrainRegion region) =>
-      heightTexture.overwrite(ByteData.sublistView(region.heights));
-
-  void _uploadControl(TerrainRegion region) {
-    final count = _resolution * _resolution;
-    final packed = _controlScratch ??= Uint8List(count * 4);
-    final control = region.control;
-    for (var i = 0; i < count; i++) {
-      final value = control[i];
-      packed[i * 4] = controlBase(value);
-      packed[i * 4 + 1] = controlOverlay(value);
-      packed[i * 4 + 2] = controlBlend(value);
-      packed[i * 4 + 3] =
-          (controlHole(value) ? _kGpuHoleBit : 0) |
-          (controlAutoshader(value) ? _kGpuAutoshaderBit : 0);
-    }
-    controlTexture.overwrite(ByteData.sublistView(packed));
-  }
-
-  void _uploadNormals(TerrainData data, TerrainRegion region) {
-    final res = _resolution;
-    final count = res * res;
-    final packed = _normalScratch ??= Uint8List(count * 4);
-    final spacing = data.sampleSpacing;
-    final span = res - 1;
-    final originX = region.coord.x * span;
-    final originZ = region.coord.z * span;
-
-    // Heights with a one-sample border ring, so edge normals difference the
-    // neighbouring region's samples and shading matches across the seam.
-    // The interior copies straight out of the region; only the ring walks
-    // the store.
-    final padded = Float32List((res + 2) * (res + 2));
-    final paddedWidth = res + 2;
-    for (var r = 0; r < res; r++) {
-      padded.setRange(
-        (r + 1) * paddedWidth + 1,
-        (r + 1) * paddedWidth + 1 + res,
-        region.heights,
-        r * res,
-      );
-    }
-    for (var i = -1; i <= res; i++) {
-      padded[0 * paddedWidth + (i + 1)] =
-          data.heightAtSample(originX + i, originZ - 1) ??
-          padded[1 * paddedWidth + (i + 1).clamp(1, res)];
-      padded[(res + 1) * paddedWidth + (i + 1)] =
-          data.heightAtSample(originX + i, originZ + res) ??
-          padded[res * paddedWidth + (i + 1).clamp(1, res)];
-    }
-    for (var r = 0; r < res; r++) {
-      padded[(r + 1) * paddedWidth] =
-          data.heightAtSample(originX - 1, originZ + r) ??
-          padded[(r + 1) * paddedWidth + 1];
-      padded[(r + 1) * paddedWidth + res + 1] =
-          data.heightAtSample(originX + res, originZ + r) ??
-          padded[(r + 1) * paddedWidth + res];
-    }
-
-    final inverseDouble = 1.0 / (2.0 * spacing);
-    for (var r = 0; r < res; r++) {
-      final row = (r + 1) * paddedWidth;
-      for (var c = 0; c < res; c++) {
-        final center = row + c + 1;
-        final dx = (padded[center + 1] - padded[center - 1]) * inverseDouble;
-        final dz =
-            (padded[center + paddedWidth] - padded[center - paddedWidth]) *
-            inverseDouble;
-        // The unnormalized normal is (-dx, 1, -dz).
-        final inverseLength = 1.0 / math.sqrt(dx * dx + 1.0 + dz * dz);
-        final i = (r * res + c) * 4;
-        packed[i] = _encodeUnorm(-dx * inverseLength);
-        packed[i + 1] = _encodeUnorm(inverseLength);
-        packed[i + 2] = _encodeUnorm(-dz * inverseLength);
-        packed[i + 3] = 255;
+    heightTexture.overwrite(ByteData.sublistView(region.heights));
+    for (var r = rect.minZ; r <= rect.maxZ; r++) {
+      for (var c = rect.minX; c <= rect.maxX; c++) {
+        final sample = r * _resolution + c;
+        final value = region.control[sample];
+        final i = sample * 4;
+        _control[i] = controlBase(value);
+        _control[i + 1] = controlOverlay(value);
+        _control[i + 2] = controlBlend(value);
+        _control[i + 3] =
+            (controlHole(value) ? _kGpuHoleBit : 0) |
+            (controlAutoshader(value) ? _kGpuAutoshaderBit : 0);
       }
     }
-    normalTexture.overwrite(ByteData.sublistView(packed));
+    controlTexture.overwrite(ByteData.sublistView(_control));
+    updateNormals(data, region, rect.inflate(1));
+  }
+
+  /// Recomputes the normals inside [rect] from the heights around them,
+  /// reaching into neighboring regions so shading matches across a seam.
+  void updateNormals(TerrainData data, TerrainRegion region, TerrainRect rect) {
+    final last = _resolution - 1;
+    final area = rect.intersect(TerrainRect(0, 0, last, last));
+    if (area.isEmpty) return;
+    final heights = region.heights;
+    final originX = region.coord.x * last;
+    final originZ = region.coord.z * last;
+    double heightAt(int c, int r) {
+      if (c >= 0 && r >= 0 && c <= last && r <= last) {
+        return heights[r * _resolution + c];
+      }
+      // Past the end of the terrain the ground carries on level.
+      return data.heightAtSample(originX + c, originZ + r) ??
+          heights[r.clamp(0, last) * _resolution + c.clamp(0, last)];
+    }
+
+    final perUnit = 1.0 / (2.0 * data.sampleSpacing);
+    for (var r = area.minZ; r <= area.maxZ; r++) {
+      for (var c = area.minX; c <= area.maxX; c++) {
+        final dx = (heightAt(c + 1, r) - heightAt(c - 1, r)) * perUnit;
+        final dz = (heightAt(c, r + 1) - heightAt(c, r - 1)) * perUnit;
+        // The unnormalized normal is (-dx, 1, -dz).
+        final scale = 1.0 / math.sqrt(dx * dx + 1.0 + dz * dz);
+        final i = (r * _resolution + c) * 4;
+        _normals[i] = _encodeUnorm(-dx * scale);
+        _normals[i + 1] = _encodeUnorm(scale);
+        _normals[i + 2] = _encodeUnorm(-dz * scale);
+        _normals[i + 3] = 255;
+      }
+    }
+    normalTexture.overwrite(ByteData.sublistView(_normals));
   }
 
   static int _encodeUnorm(double v) =>

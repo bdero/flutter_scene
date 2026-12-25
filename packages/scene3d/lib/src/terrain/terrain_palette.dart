@@ -161,8 +161,8 @@ class TerrainPalette {
              ],
        autoshader = autoshader ?? TerrainAutoshader();
 
-  /// The layers, addressed by index from painted ground. Only the first
-  /// [kMaxTerrainLayers] can be painted.
+  /// The layers, addressed by index from painted ground. Only the first 32
+  /// can be painted.
   final List<TerrainLayer> layers;
 
   /// What unpainted ground renders.

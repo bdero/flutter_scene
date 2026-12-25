@@ -21,11 +21,13 @@ import 'package:scene3d/src/material/parallax_shaders.dart'
 import 'package:scene3d/src/mesh.dart';
 import 'package:scene3d/src/node.dart';
 import 'package:scene3d/src/physics/collider.dart';
+import 'package:scene3d/src/physics/physics_world.dart' show findAncestorWorld;
 import 'package:scene3d/src/terrain/terrain_control.dart';
 import 'package:scene3d/src/terrain/terrain_data.dart';
 import 'package:scene3d/src/terrain/terrain_foliage.dart';
 import 'package:scene3d/src/terrain/terrain_geometry.dart';
 import 'package:scene3d/src/terrain/terrain_gpu.dart';
+import 'package:scene3d/src/terrain/terrain_lod.dart';
 import 'package:scene3d/src/terrain/terrain_material.dart';
 import 'package:scene3d/src/terrain/terrain_palette.dart';
 
@@ -38,6 +40,9 @@ class _RegionRuntime {
   final TerrainRegionGpu gpu;
   Collider? collider;
 
+  /// Whether the ground changed since [collider] was made.
+  bool colliderStale = false;
+
   // Made when the ground first needs each, since few regions have holes.
   TerrainMaterial? solid;
   TerrainMaterial? cutout;
@@ -48,9 +53,8 @@ class _RegionRuntime {
 /// Attaches a terrain to a node.
 ///
 /// The node's transform places the terrain; queries and edits are in the
-/// terrain's local space. Regions added to (or removed from) [data] appear
-/// as child render nodes on the next frame, or immediately after an
-/// explicit [syncRegions].
+/// terrain's local space. The node may move, turn and scale uniformly. Changes
+/// to [data] and [palette] show on the next frame.
 /// {@category Terrain}
 class TerrainComponent extends Component {
   /// Creates a terrain over [data] (a fresh empty store by default),
@@ -90,8 +94,8 @@ class TerrainComponent extends Component {
 
   TerrainFoliageManager? _foliageManager;
 
-  /// Whether each region carries a static heightfield collider, rebuilt as
-  /// the ground is edited. Painted holes punch through collision too (a
+  /// Whether each region carries a static heightfield collider while a
+  /// `PhysicsWorld` is above this node, rebuilt as the ground is edited. Painted holes punch through collision too (a
   /// not-a-number cell is a hole to the physics backend), so render, physics,
   /// and queries all derive from the same bit.
   bool generateColliders = true;
@@ -101,14 +105,14 @@ class TerrainComponent extends Component {
   /// Adds a region at [coord] (a no-op when present) and returns it.
   TerrainRegion addRegion(int x, int z) {
     final region = data.addRegion(TerrainRegionCoord(x, z));
-    if (isAttached) syncRegions();
+    if (isMounted) syncRegions();
     return region;
   }
 
   /// Removes the region at [coord].
   void removeRegion(int x, int z) {
     data.removeRegion(TerrainRegionCoord(x, z));
-    if (isAttached) syncRegions();
+    if (isMounted) syncRegions();
   }
 
   /// The ground height under local ([x], [z]), or null off the terrain or
@@ -117,6 +121,18 @@ class TerrainComponent extends Component {
 
   /// The surface normal at local ([x], [z]). See [TerrainData.normalAt].
   Vector3? normalAt(double x, double z) => data.normalAt(x, z);
+
+  /// The index in [TerrainPalette.layers] of the layer that shows most at
+  /// local ([x], [z]), painted or by slope, or null off the terrain. For
+  /// footstep sounds and the like.
+  int? layerAt(double x, double z) {
+    final painted = data.layerAt(x, z);
+    if (painted != null) return painted;
+    final normal = data.normalAt(x, z);
+    if (normal == null) return null;
+    final rule = palette.autoshader;
+    return rule.steepness(normal.y) > 0.5 ? rule.steepLayer : rule.flatLayer;
+  }
 
   /// Casts a local-space ray against the terrain. See [TerrainData.raycast].
   TerrainRaycastHit? raycast(
@@ -136,8 +152,10 @@ class TerrainComponent extends Component {
         ..generateColliders = generateColliders
         ..foliage.addAll(foliage);
 
+  // On mounting rather than attaching, so a terrain can be loaded and edited
+  // where there is no GPU.
   @override
-  void onAttach() {
+  void onMount() {
     syncRegions();
   }
 
@@ -154,14 +172,13 @@ class TerrainComponent extends Component {
   @override
   void update(double deltaSeconds) {
     syncRegions();
+    final editing = data.hasDirtyRects;
     _drainDirty();
+    _refreshColliders(deltaSeconds, editing: editing);
     palette.sync();
     for (final runtime in _runtimes.values) {
       runtime.solid?.syncTextures();
       runtime.cutout?.syncTextures();
-      if ((runtime.collider != null) != generateColliders) {
-        _syncCollider(runtime, runtime.region);
-      }
     }
     if (foliage.isNotEmpty && lod.hasCamera) {
       final manager = _foliageManager ??= TerrainFoliageManager(
@@ -174,6 +191,7 @@ class TerrainComponent extends Component {
   }
 
   /// Creates or removes region render nodes to match the store.
+  @internal
   void syncRegions() {
     final gone = <TerrainRegionCoord>[
       for (final MapEntry(key: coord, value: runtime) in _runtimes.entries)
@@ -181,7 +199,10 @@ class TerrainComponent extends Component {
     ];
     for (final coord in gone) {
       node.remove(_runtimes.remove(coord)!.node);
-      _foliageManager?.invalidateRegion(coord);
+      _foliageManager?.invalidate(
+        coord,
+        TerrainRect(0, 0, data.resolution - 1, data.resolution - 1),
+      );
     }
     for (final region in data.regions) {
       final coord = region.coord;
@@ -196,7 +217,8 @@ class TerrainComponent extends Component {
       node.add(child);
       // Upload now rather than waiting for the first update tick, so a
       // region never renders from empty textures on its first frame.
-      gpu.update(data, region);
+      final last = data.resolution - 1;
+      gpu.update(data, region, TerrainRect(0, 0, last, last));
       geometry.refreshBounds();
       _syncCollider(runtime, region);
       _runtimes[coord] = runtime;
@@ -236,21 +258,63 @@ class TerrainComponent extends Component {
 
   void _drainDirty() {
     if (!data.hasDirtyRects) return;
-    final dirty = data.consumeDirtyRects();
-    for (final coord in dirty.keys) {
+    final last = data.resolution - 1;
+    data.consumeDirtyRects().forEach((coord, rect) {
       final runtime = _runtimes[coord];
-      final region = data.region(coord);
-      if (runtime == null || region == null) continue;
-      runtime.gpu.update(data, region);
-      runtime.geometry.refreshBounds();
-      runtime.primitive?.material = _materialFor(runtime);
-      _syncCollider(runtime, region);
-      _foliageManager?.invalidateRegion(coord);
+      if (runtime == null) return;
+      runtime
+        ..gpu.update(data, runtime.region, rect)
+        ..geometry.refreshBounds()
+        ..primitive?.material = _materialFor(runtime)
+        ..colliderStale = true;
+      _foliageManager?.invalidate(coord, rect);
+      // A neighbor's edge normals difference the samples next to its edge,
+      // which are this region's.
+      void shadeEdge(int dx, int dz, TerrainRect edge) {
+        final beside =
+            _runtimes[TerrainRegionCoord(coord.x + dx, coord.z + dz)];
+        beside?.gpu.updateNormals(data, beside.region, edge);
+      }
+
+      if (rect.minX <= 1) {
+        shadeEdge(-1, 0, TerrainRect(last, rect.minZ, last, rect.maxZ));
+      }
+      if (rect.maxX >= last - 1) {
+        shadeEdge(1, 0, TerrainRect(0, rect.minZ, 0, rect.maxZ));
+      }
+      if (rect.minZ <= 1) {
+        shadeEdge(0, -1, TerrainRect(rect.minX, last, rect.maxX, last));
+      }
+      if (rect.maxZ >= last - 1) {
+        shadeEdge(0, 1, TerrainRect(rect.minX, 0, rect.maxX, 0));
+      }
+    });
+  }
+
+  // How long a continuous stroke goes before its colliders catch up. A lone
+  // edit's collider follows on the next frame.
+  static const double _colliderCatchUpSeconds = 0.25;
+  double _sinceColliders = 0.0;
+
+  void _refreshColliders(double deltaSeconds, {required bool editing}) {
+    _sinceColliders += deltaSeconds;
+    final wait = editing && _sinceColliders < _colliderCatchUpSeconds;
+    final collides = _collides;
+    for (final runtime in _runtimes.values) {
+      final switched = (runtime.collider != null) != collides;
+      if (!switched && (!runtime.colliderStale || wait)) continue;
+      runtime.colliderStale = false;
+      _sinceColliders = 0.0;
+      _syncCollider(runtime, runtime.region);
     }
   }
 
+  // Colliders wait for a physics world, so a scene without one never builds
+  // their copies of the ground.
+  bool get _collides => generateColliders && findAncestorWorld(node) != null;
+
   void _syncCollider(_RegionRuntime runtime, TerrainRegion region) {
-    if (!generateColliders) {
+    if (!_collides) {
       final collider = runtime.collider;
       if (collider != null) {
         runtime.node.removeComponent(collider);

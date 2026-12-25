@@ -295,4 +295,39 @@ void main() {
       );
     });
   });
+
+  group('node heights', () {
+    test('cover exactly the samples under each node, edges included', () {
+      final data = TerrainData(regionSize: 128, resolution: 129);
+      final region = data.addRegion(const TerrainRegionCoord(0, 0));
+      data
+        ..setHeightSample(32, 5, 7)
+        ..setHeightSample(100, 100, -3);
+      expect(terrainLevelCount(129), 3);
+      // The sample on the seam belongs to both finest nodes beside it.
+      expect(region.nodeHeights(0, 0, 0), (0.0, 7.0));
+      expect(region.nodeHeights(0, 1, 0), (0.0, 7.0));
+      expect(region.nodeHeights(0, 2, 0), (0.0, 0.0));
+      expect(region.nodeHeights(0, 3, 3), (-3.0, 0.0));
+      expect(region.nodeHeights(1, 1, 1), (-3.0, 0.0));
+      expect(region.nodeHeights(2, 0, 0), (-3.0, 7.0));
+      expect((region.minHeight, region.maxHeight), (-3.0, 7.0));
+    });
+
+    test('a region smaller than one patch is one node', () {
+      final region = smallStore().addRegion(const TerrainRegionCoord(0, 0));
+      expect(terrainLevelCount(17), 1);
+      expect(region.nodeHeights(0, 0, 0), (0.0, 0.0));
+    });
+  });
+
+  test('a region knows whether it has holes', () {
+    final data = smallStore();
+    final region = data.addRegion(const TerrainRegionCoord(0, 0));
+    expect(region.hasHoles, isFalse);
+    data.setControlSample(3, 3, controlWithHole(kDefaultControl, true));
+    expect(region.hasHoles, isTrue);
+    data.setControlSample(3, 3, kDefaultControl);
+    expect(region.hasHoles, isFalse);
+  });
 }

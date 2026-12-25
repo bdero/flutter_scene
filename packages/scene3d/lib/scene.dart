@@ -414,16 +414,6 @@ export 'src/terrain/terrain_brush.dart'
         paintTerrainLayer,
         sculptTerrain;
 export 'src/terrain/terrain_component.dart' show TerrainComponent;
-export 'src/terrain/terrain_control.dart'
-    show
-        controlAutoshader,
-        controlBase,
-        controlBlend,
-        controlHole,
-        controlLayerWeight,
-        controlOverlay,
-        encodeControl,
-        kDefaultControl;
 export 'src/terrain/terrain_data.dart'
     show
         TerrainData,

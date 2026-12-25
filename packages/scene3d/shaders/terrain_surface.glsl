@@ -113,14 +113,12 @@ void SampleTerrainTile(highp vec2 cell, highp vec2 uv, float lod,
   }
 }
 
-// The atlas level for a projection moving `du` and `dv` tiles per pixel,
-// between the sharp and the blurry axis at a grazing view.
-float TerrainAtlasLod(highp vec2 du, highp vec2 dv, highp float tiling) {
-  highp float texels = tiling * terrain_info.atlas.z;
-  highp float along = dot(du, du) * texels * texels;
-  highp float across = dot(dv, dv) * texels * texels;
-  highp float rho = max(0.5 * (along + across), 1e-8);
-  return clamp(0.5 * log2(rho), 0.0, terrain_info.atlas_levels.z);
+// The atlas level a projection moving `du` and `dv` a pixel needs at one tile
+// per unit, between the sharp and the blurry axis at a grazing view.
+highp float TerrainPlaneLod(highp vec2 du, highp vec2 dv) {
+  highp float texels = terrain_info.atlas.z;
+  highp float rho = 0.5 * (dot(du, du) + dot(dv, dv)) * texels * texels;
+  return 0.5 * log2(max(rho, 1e-12));
 }
 
 vec3 DecodeTerrainNormal(vec4 detail) {
@@ -178,6 +176,9 @@ void TerrainSurface(inout MaterialInputs material) {
   planes /= planes.x + planes.y + planes.z;
   vec3 facing = vec3(normal.x >= 0.0 ? 1.0 : -1.0, 1.0,
                      normal.z >= 0.0 ? 1.0 : -1.0);
+  highp vec3 plane_lods = vec3(TerrainPlaneLod(ddx.zy, ddy.zy),
+                               TerrainPlaneLod(ddx.xz, ddy.xz),
+                               TerrainPlaneLod(ddx.xy, ddy.xy));
 
   vec3 color = vec3(0.0);
   vec3 gradient = vec3(0.0);
@@ -204,31 +205,30 @@ void TerrainSurface(inout MaterialInputs material) {
         vec3 normal_x = vec3(0.0, 0.0, 1.0);
         vec3 normal_y = vec3(0.0, 0.0, 1.0);
         vec3 normal_z = vec3(0.0, 0.0, 1.0);
-        vec4 plane_albedo;
-        vec4 plane_detail;
-        if (use.y > 0.0) {
-          SampleTerrainTile(tile.xy, p.xz,
-                            TerrainAtlasLod(ddx.xz, ddy.xz, tile.z),
-                            plane_albedo, plane_detail);
-          albedo += plane_albedo * use.y;
-          detail += plane_detail * use.y;
-          normal_y = DecodeTerrainNormal(plane_detail);
-        }
-        if (use.x > 0.0) {
-          SampleTerrainTile(tile.xy, vec2(-facing.x * p.z, -p.y),
-                            TerrainAtlasLod(ddx.zy, ddy.zy, tile.z),
-                            plane_albedo, plane_detail);
-          albedo += plane_albedo * use.x;
-          detail += plane_detail * use.x;
-          normal_x = DecodeTerrainNormal(plane_detail);
-        }
-        if (use.z > 0.0) {
-          SampleTerrainTile(tile.xy, vec2(facing.z * p.x, -p.y),
-                            TerrainAtlasLod(ddx.xy, ddy.xy, tile.z),
-                            plane_albedo, plane_detail);
-          albedo += plane_albedo * use.z;
-          detail += plane_detail * use.z;
-          normal_z = DecodeTerrainNormal(plane_detail);
+        highp float tiling_lod = log2(max(tile.z, 1e-6));
+        // One call site, since every call inlines and some drivers take
+        // minutes over the copies.
+        for (int plane = 0; plane < 3; plane++) {
+          if (use[plane] > 0.0) {
+            highp vec2 uv = plane == 0   ? vec2(-facing.x * p.z, -p.y)
+                            : plane == 1 ? p.xz
+                                         : vec2(facing.z * p.x, -p.y);
+            float lod = clamp(plane_lods[plane] + tiling_lod, 0.0,
+                              terrain_info.atlas_levels.z);
+            vec4 plane_albedo;
+            vec4 plane_detail;
+            SampleTerrainTile(tile.xy, uv, lod, plane_albedo, plane_detail);
+            albedo += plane_albedo * use[plane];
+            detail += plane_detail * use[plane];
+            vec3 plane_normal = DecodeTerrainNormal(plane_detail);
+            if (plane == 0) {
+              normal_x = plane_normal;
+            } else if (plane == 1) {
+              normal_y = plane_normal;
+            } else {
+              normal_z = plane_normal;
+            }
+          }
         }
         layer_color *= SRGBToLinear(albedo.rgb);
         layer_gradient = SurfaceGradientFromTriplanar(normal, normal_x,
