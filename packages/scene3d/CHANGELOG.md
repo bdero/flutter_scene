@@ -12,12 +12,13 @@
 * Fix a node that casts double-sided shadows merging with one that does not.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
+* Mirror reflections from a radiance cubemap are filtered to the cube's resolution, which removes the fan at the poles of an equirectangular source.
+* Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * `AnimationClip.mask` (`AnimationMask`) limits a clip to chosen nodes, such as `AnimationMask.subtree(spine)` for an upper-body layer.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
-* Environment reflections from radiance cubemaps show less aliasing near the poles of equirectangular source images.
 
 ## 0.25.0
 

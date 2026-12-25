@@ -485,6 +485,9 @@ void prefilterEquirectRadianceCubeFace(
       mipFilter: gpu.MipFilter.linear,
       // The mirror footprint can be long in longitude and narrow in
       // latitude. Anisotropy keeps both when the source has polar detail.
+      // TODO(env-prefilter-source-mips): a source with one level averages at
+      // most 16 texels here, so its poles still alias. Build a mip chain for
+      // every source, as the float HDR path does.
       maxAnisotropy: roughness == 0.0 ? 16 : 1,
       widthAddressMode: gpu.SamplerAddressMode.repeat,
       heightAddressMode: gpu.SamplerAddressMode.clampToEdge,

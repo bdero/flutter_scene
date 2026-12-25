@@ -56,6 +56,14 @@ void main() {
     });
   }
 
+  // The atlas shortcut returns the value the firefly clamp already reads, so
+  // it is only exact while that value is an unfiltered mirror sample.
+  test('the atlas mirror band returns the unfiltered center', () {
+    final source = _read('shaders/flutter_scene_prefilter_env.frag');
+    expect(source, contains('vec3 center = SampleSourceRadiance(n);'));
+    expect(source, contains('frag_color = vec4(center, 1.0);'));
+  });
+
   test('the cube mirror band uses the projected equirect footprint', () {
     final source = _read('shaders/flutter_scene_prefilter_radiance_cube.frag');
     final start = source.indexOf('if (roughness <= 0.0)');
