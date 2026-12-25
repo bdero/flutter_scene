@@ -17,6 +17,7 @@ Node? resolveAnimationTarget(Node bindRoot, String nodeName) {
 /// Names match the channel's `BindKey.nodeName`, the same name used to find
 /// the target node in the bound subtree. [exclude] wins when a name appears
 /// in both sets.
+/// {@category Animation}
 class AnimationMask {
   /// Creates a mask from optional node-name sets.
   ///
@@ -26,6 +27,34 @@ class AnimationMask {
   AnimationMask({Set<String>? include, Set<String>? exclude})
     : include = include == null ? null : Set.unmodifiable(include),
       exclude = exclude == null ? null : Set.unmodifiable(exclude);
+
+  /// A mask that allows only [root] and the nodes under it, such as the
+  /// spine and everything above it for an upper-body clip.
+  ///
+  /// The names are read once, so nodes added under [root] later are not
+  /// covered.
+  AnimationMask.subtree(Node root)
+    : include = Set.unmodifiable(_subtreeNames(root)),
+      exclude = null;
+
+  /// A mask that allows every node except [root] and the nodes under it.
+  ///
+  /// The names are read once, so nodes added under [root] later are not
+  /// covered.
+  AnimationMask.exceptSubtree(Node root)
+    : include = null,
+      exclude = Set.unmodifiable(_subtreeNames(root));
+
+  static Set<String> _subtreeNames(Node root) {
+    final names = <String>{};
+    final pending = <Node>[root];
+    while (pending.isNotEmpty) {
+      final node = pending.removeLast();
+      names.add(node.name);
+      pending.addAll(node.children);
+    }
+    return names;
+  }
 
   /// Node names the clip may animate, or null to allow every name.
   final Set<String>? include;
@@ -109,7 +138,7 @@ class AnimationClip {
 
   AnimationPlayer? _player;
 
-  AnimationMask? _boneMask;
+  AnimationMask? _mask;
 
   /// The nodes this clip is allowed to animate, or null (the default) to
   /// drive every node its channels target.
@@ -120,10 +149,10 @@ class AnimationClip {
   /// mask. Assigning a new mask rebinds the clip immediately; newly included
   /// targets are recorded by the player, while targets it previously bound
   /// settle at their bind pose when masked out.
-  AnimationMask? get boneMask => _boneMask;
-  set boneMask(AnimationMask? value) {
-    if (identical(_boneMask, value)) return;
-    _boneMask = value;
+  AnimationMask? get mask => _mask;
+  set mask(AnimationMask? value) {
+    if (identical(_mask, value)) return;
+    _mask = value;
     _bindToTarget(_bindTarget);
     _player?._clipBindingsChanged(this);
     _bindTarget.internalRenderScene?.notifySceneMutated();
@@ -132,10 +161,10 @@ class AnimationClip {
   /// Binds [_animation] to the node subtree rooted at [bindTarget].
   ///
   /// Only channels whose [BindKey.nodeName] is found in the subtree and is
-  /// allowed by [boneMask] are retained; missing or masked-out nodes are
+  /// allowed by [mask] are retained; missing or masked-out nodes are
   /// silently ignored.
-  AnimationClip(this._animation, this._bindTarget, {AnimationMask? boneMask})
-    : _boneMask = boneMask {
+  AnimationClip(this._animation, this._bindTarget, {AnimationMask? mask})
+    : _mask = mask {
     _bindToTarget(_bindTarget);
   }
 
@@ -245,7 +274,7 @@ class AnimationClip {
       );
       if (channelTarget == null) continue;
       resolvedChannels++;
-      if (!(_boneMask?.allows(channel.bindTarget.nodeName) ?? true)) continue;
+      if (!(_mask?.allows(channel.bindTarget.nodeName) ?? true)) continue;
       _bindings.add(_ChannelBinding(channel, channelTarget));
     }
     assert(_checkAnyChannelBound(target, resolvedChannels));
