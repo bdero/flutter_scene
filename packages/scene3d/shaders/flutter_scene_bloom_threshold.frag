@@ -33,6 +33,9 @@ uniform BloomThresholdInfo {
 threshold_info;
 
 uniform sampler2D source;
+// The separate additive layer when Scene.separateAdditiveLayer is enabled, or
+// a transparent placeholder when additive light is already in source.
+uniform sampler2D additive_color;
 
 in vec2 v_uv;
 
@@ -43,11 +46,12 @@ const int kMaxTaps = 16;
 
 vec3 Threshold(vec2 uv) {
   vec4 s = texture(source, uv);
+  vec3 color = s.rgb + texture(additive_color, uv).rgb;
   // Bound to [0, half-float max] before anything else: an infinite sample makes
   // the contribution below Inf/Inf = NaN. The floor comes first so a NaN maps
   // to 0; min(NaN, x) returns x on most GPUs, which would bloom a NaN pixel at
   // full strength across the screen.
-  vec3 color = min(max(s.rgb, vec3(0.0)), vec3(65504.0));
+  color = min(max(color, vec3(0.0)), vec3(65504.0));
   float brightness = max(color.r, max(color.g, color.b));
   if (threshold_info.highlight > 0.0) {
     float compression = 1.0 / (1.0 + brightness / threshold_info.highlight);

@@ -534,7 +534,10 @@ and `ShadowCatcherMaterial`, and the SMAA tables, which otherwise load on first 
 `smaa`, `taa`), `Scene.smaa` (`SmaaSettings`: threshold, search steps, corner rounding),
 `Scene.temporalAntiAliasing` (`TemporalAntiAliasingSettings`),
 `Scene.renderScale` (1.0), `Scene.filterQuality` (`SamplingQuality.medium`), `Scene.views`
-(`List<RenderView>` for RenderTexture targets).
+(`List<RenderView>` for RenderTexture targets), `Scene.separateAdditiveLayer` (false; pure-additive
+translucent draws render into a separate HDR layer resolved after surface coverage, so translucent
+alpha does not cap additive light; bloom and auto exposure include it, while DOF, TAA, and custom
+HDR passes do not, and additive draws that sample scene color stay in the main pass).
 
 `RenderView({required Camera camera, RenderTexture? target, Rect2D? viewport /*normalized 0..1,
 ignored when target set*/, int layerMask = kRenderLayerAll, order = 0, AntiAliasingMode?

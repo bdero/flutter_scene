@@ -854,10 +854,12 @@ base class SceneEncoder {
     DebugViewFrame? debugView,
     bool primaryView = true,
     Frustum? cullingFrustum,
+    bool separateAdditiveLayer = false,
   }) : _renderPass = renderPass,
        _transientsBuffer = transientsBuffer,
        _debugView = debugView,
-       _primaryView = primaryView {
+       _primaryView = primaryView,
+       _separateAdditiveLayer = separateAdditiveLayer {
     currentSceneEncoderViewport = _dimensions;
     // Read once. A camera's getters may allocate, and both feed every draw.
     _cameraPosition = _camera.position;
@@ -896,6 +898,9 @@ base class SceneEncoder {
 
   // Whether this encodes a screen view's camera, for [MeshDrawSelector]s.
   final bool _primaryView;
+  // Whether pure-additive translucent draws are routed to their own list,
+  // rendered into a separate HDR target and combined at resolve.
+  final bool _separateAdditiveLayer;
   final Size2D _dimensions;
   final Lighting _lighting;
   final int _layerMask;
@@ -980,6 +985,7 @@ base class SceneEncoder {
   late final ProjectionParams? _lodProjection;
   final List<_OpaqueRecord> _opaqueRecords = [];
   final List<_TranslucentRecord> _translucentRecords = [];
+  final List<_TranslucentRecord> _additiveRecords = [];
   final List<_TranslucentRecord> _displayReferredRecords = [];
   static final List<_OpaqueRecord> _opaqueRecordPool = [];
   static final List<_TranslucentRecord> _translucentRecordPool = [];
@@ -1164,13 +1170,17 @@ base class SceneEncoder {
       return;
     }
 
+    final separateAdditive =
+        _separateAdditiveLayer &&
+        material.resolvedBlendState == MaterialBlendState.additive &&
+        !_readsSceneColor(material);
     _addDepthSortedRecord(
       item,
       geometry,
       material,
       fade,
       pipeline,
-      _translucentRecords,
+      separateAdditive ? _additiveRecords : _translucentRecords,
     );
   }
 
@@ -2966,6 +2976,53 @@ base class SceneEncoder {
       flushNextTranslucentBatch(translucentPass: pass);
       pass = null;
     }
+  }
+
+  /// Whether any recorded draw is additive and routed to the separate additive
+  /// layer (see [SceneEncoder]'s `separateAdditiveLayer` flag).
+  bool get hasAdditive => _additiveRecords.isNotEmpty;
+
+  /// Emits the separate additive layer into [pass], a cleared HDR target
+  /// sharing the scene's depth attachment, back to front with additive
+  /// blending.
+  ///
+  /// Additive records are pure additive draws that do not read scene color;
+  /// they are not interleaved with world canvas layers or other translucent
+  /// draws.
+  void flushAdditive(gpu.RenderPass pass) {
+    if (_additiveRecords.isEmpty) return;
+    _phase = DrawPhase.translucent;
+    _additiveRecords.sort(_backToFront);
+    _renderPass = pass;
+    invalidateBoundState();
+
+    _renderPass.setColorBlendEnable(true);
+    applyMaterialBlendState(_renderPass, MaterialBlendState.additive);
+    final froxelLighting = _lighting.froxels != null;
+    for (final record in _additiveRecords) {
+      _renderPass.setDepthWriteEnable(record.material.translucentDepthWrite);
+      _renderPass.setDepthCompareOperation(
+        _raster.compare(record.material.depthCompare),
+      );
+      record.material.lightListOffset = froxelLighting
+          ? 0
+          : record.lightListOffset;
+      record.material.lightListCount = froxelLighting
+          ? 0
+          : record.lightListCount;
+      record.material.lightChannelMask = record.item.lightChannelMask;
+      record.material.drawReceivesShadows = record.item.receivesShadows;
+      record.material.setModelScaleFromTransform(record.item.worldTransform);
+      record.item.applyJointsTexture(record.geometry);
+      record.item.applyMorphWeights(record.geometry);
+      _encodeBlended(record);
+    }
+    for (final record in _additiveRecords) {
+      if (_translucentRecordPool.length == _recordPoolLimit) break;
+      record.release();
+      _translucentRecordPool.add(record);
+    }
+    _additiveRecords.clear();
   }
 
   /// Whether any recorded draw is display-referred (see

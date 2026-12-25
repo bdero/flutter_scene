@@ -6,9 +6,10 @@ import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/foundation.dart';
 
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene3d/src/material/material.dart';
+import 'package:scene3d/src/post_process/post_process.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart';
 
-import 'package:scene3d/src/post_process/post_process.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/scene_pass.dart';
 import 'package:scene3d/src/shaders.dart';
@@ -158,6 +159,9 @@ class BloomPass extends RenderGraphPass {
     final scene = context.blackboard.require<gpu.Texture>(
       kSceneColorBlackboardKey,
     );
+    final additive = context.blackboard.get<gpu.Texture>(
+      kAdditiveColorBlackboardKey,
+    );
 
     // Allocate the downsample chain at successively halved resolutions,
     // starting from a resolution-capped base so the bloom's on-screen spread
@@ -192,6 +196,7 @@ class BloomPass extends RenderGraphPass {
       scene,
       down[0],
       sizes[0],
+      additive: additive,
     );
 
     // Downsample down the chain.
@@ -341,8 +346,9 @@ class BloomPass extends RenderGraphPass {
     gpu.CommandBuffer commandBuffer,
     gpu.Texture source,
     gpu.Texture target,
-    Size2D targetSize,
-  ) {
+    Size2D targetSize, {
+    gpu.Texture? additive,
+  }) {
     final scale = bloomPrefilterScale(
       math.max(
         source.width / targetSize.width,
@@ -357,6 +363,7 @@ class BloomPass extends RenderGraphPass {
         target,
         targetSize,
         threshold: true,
+        additive: additive,
       );
       return null;
     }
@@ -376,6 +383,7 @@ class BloomPass extends RenderGraphPass {
       intermediate,
       size,
       threshold: true,
+      additive: additive,
     );
     _drawThreshold(
       context,
@@ -395,6 +403,7 @@ class BloomPass extends RenderGraphPass {
     gpu.Texture target,
     Size2D targetSize, {
     required bool threshold,
+    gpu.Texture? additive,
   }) {
     // The plain stage pairs texels with bilinear taps, exact only for an
     // integer footprint.
@@ -428,6 +437,11 @@ class BloomPass extends RenderGraphPass {
     renderPass.bindTexture(
       _thresholdShader.cachedUniformSlot('source'),
       source,
+      sampler: _linearClamp,
+    );
+    renderPass.bindTexture(
+      _thresholdShader.cachedUniformSlot('additive_color'),
+      additive ?? Material.getTransparentPlaceholderTexture(),
       sampler: _linearClamp,
     );
     drawCompat(renderPass, 6);

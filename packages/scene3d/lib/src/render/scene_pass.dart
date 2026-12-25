@@ -45,6 +45,10 @@ import 'package:scene3d/src/render/uniform_slots.dart';
 /// reads whatever the last pass produced.
 const String kSceneColorBlackboardKey = 'scene_color';
 
+/// Render-graph blackboard key for the linear HDR target the separate additive
+/// layer is drawn into when `Scene.separateAdditiveLayer` is enabled.
+const String kAdditiveColorBlackboardKey = 'additive_color';
+
 const int _maxTransmissionFilterBands = 8;
 bool _reportedSceneColorPassCap = false;
 
@@ -125,6 +129,7 @@ class ScenePass extends RenderGraphPass {
     bool loadExternalDepth = false,
     bool disableDepth = false,
     bool isSubScene = false,
+    bool separateAdditiveLayer = false,
   }) : _debugView = debugView,
        _holdShadowVariant = holdShadowVariant,
        _hasColoredShadowTransmission = hasColoredShadowTransmission,
@@ -137,6 +142,7 @@ class ScenePass extends RenderGraphPass {
        _loadExternalDepth = loadExternalDepth,
        _disableDepth = disableDepth,
        _isSubScene = isSubScene,
+       _separateAdditiveLayer = separateAdditiveLayer,
        _cullingFrustum = cullingFrustum,
        _captureOpaqueColor = captureOpaqueColor,
        _displayReferredLayer = displayReferredLayer,
@@ -200,6 +206,8 @@ class ScenePass extends RenderGraphPass {
   final bool _loadExternalDepth;
   final bool _disableDepth;
   final bool _isSubScene;
+  // Whether pure-additive draws are separated into their own HDR target.
+  final bool _separateAdditiveLayer;
   final PunctualLighting _punctualLighting;
   final int _layerMask;
   final List<ShadowCascade> _cascades;
@@ -324,7 +332,9 @@ class ScenePass extends RenderGraphPass {
     // storage does not survive that, so those cases take device memory.
     // Shader-read usage is a separate question and only the capture path
     // samples it.
-    final keepDepth = capture || _displayReferredLayer;
+    final separateAdditive =
+        _separateAdditiveLayer && _outputTarget == null && !_isSubScene;
+    final keepDepth = capture || _displayReferredLayer || separateAdditive;
     final subPrefix = _isSubScene ? 'sub_' : '';
     final gpu.Texture? depth = _disableDepth
         ? null
@@ -572,6 +582,7 @@ class ScenePass extends RenderGraphPass {
       debugView: _debugView,
       primaryView: _primaryView,
       cullingFrustum: _cullingFrustum,
+      separateAdditiveLayer: separateAdditive,
     );
     final excluded = _excludeNodes;
     void submitItem(RenderItem item) {
@@ -620,6 +631,7 @@ class ScenePass extends RenderGraphPass {
         );
       }
       context.finishCommandBuffer(commandBuffer);
+      _encodeAdditiveLayer(context, encoder, depth, width, height);
       if (depth != null) {
         _encodeDisplayReferredLayer(context, encoder, depth, width, height);
       }
@@ -788,6 +800,7 @@ class ScenePass extends RenderGraphPass {
       context.texturePool.releaseScoped(alternateColor);
     }
 
+    _encodeAdditiveLayer(context, encoder, depth, width, height);
     if (depth != null) {
       _encodeDisplayReferredLayer(context, encoder, depth, width, height);
     }
@@ -952,6 +965,69 @@ class ScenePass extends RenderGraphPass {
     context.finishCommandBuffer(commands);
 
     context.blackboard.set(kDisplayReferredBlackboardKey, layer);
+  }
+
+  // Draws the pure-additive translucent draws into their own linear HDR
+  // target, sharing the scene's depth attachment, and publishes it under
+  // [kAdditiveColorBlackboardKey] for bloom and resolve to combine with the
+  // surface image.
+  void _encodeAdditiveLayer(
+    RenderGraphContext context,
+    SceneEncoder encoder,
+    gpu.Texture? depth,
+    int width,
+    int height,
+  ) {
+    if (!encoder.hasAdditive) return;
+    final additive = context.texturePool.acquire(
+      TransientTextureDescriptor(
+        width: width,
+        height: height,
+        format: _hdrFormat,
+        debugName: 'additive_scene_color',
+        attachmentKey: 'additive_layer',
+      ),
+    );
+    gpu.Texture? msaaAdditive;
+    if (_enableMsaa) {
+      msaaAdditive = context.texturePool.acquire(
+        TransientTextureDescriptor(
+          width: width,
+          height: height,
+          format: _hdrFormat,
+          sampleCount: 4,
+          storageMode: gpu.StorageMode.deviceTransient,
+          enableShaderReadUsage: false,
+          debugName: 'additive_scene_color_msaa',
+        ),
+      );
+    }
+    final attachment = gpu.ColorAttachment(
+      texture: msaaAdditive ?? additive,
+      clearValue: Vector4.zero(),
+    );
+    if (_enableMsaa) {
+      attachment
+        ..resolveTexture = additive
+        ..storeAction = gpu.StoreAction.multisampleResolve;
+    }
+    final commands = context.beginCommandBuffer();
+    final pass = commands.createRenderPass(
+      gpu.RenderTarget.singleColor(
+        attachment,
+        depthStencilAttachment: depth == null
+            ? null
+            : gpu.DepthStencilAttachment(
+                texture: depth,
+                depthLoadAction: gpu.LoadAction.load,
+                depthStoreAction: gpu.StoreAction.store,
+                depthClearValue: depthRasterOf(_camera).clearDepth,
+              ),
+      ),
+    );
+    encoder.flushAdditive(pass);
+    context.finishCommandBuffer(commands);
+    context.blackboard.set(kAdditiveColorBlackboardKey, additive);
   }
 
   // The object-id images the depth conflict overlay compares (random nudges,

@@ -5,6 +5,7 @@
 * `RenderPassContext.applyShader` reads 32-bit float textures such as scene depth with nearest filtering unless a sampler is named.
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* `Scene.separateAdditiveLayer` renders pure-additive translucent draws into a separate HDR layer and resolves them after surface coverage, so additive fire, glows, and sprites keep their brightness over overlapping smoke or fog alpha; bloom and auto exposure include the layer.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
