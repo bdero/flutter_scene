@@ -302,6 +302,9 @@ class ShadowEncoder {
     }
   }
 
+  // Every material input read here or in [_bindDraw] must be in
+  // [shadowMergeKeyFor], or casters merged across materials draw with the
+  // first one's.
   void _encodeBody(
     RenderItem item, {
     List<InstanceDataBatch>? batches,
@@ -369,6 +372,11 @@ class ShadowEncoder {
     final instanceSchema = depthVertex == null
         ? item.material.instanceAttributes
         : null;
+    assert(
+      item.shadowMergeKey >= 0 ||
+          (!masked && materialVertex == null && instanceSchema == null),
+      'A caster merged across materials reads its own material',
+    );
     final attributeFloats = instanceSchema?.floatCount ?? 0;
     // The full-vertex path supplies the custom attributes its vertex shader
     // reads; the position-only path fetches none.
