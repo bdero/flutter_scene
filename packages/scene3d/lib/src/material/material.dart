@@ -1208,6 +1208,11 @@ abstract class Material {
   @internal
   int get reflectionBaseColorTextureTexCoord => 0;
 
+  /// World-space repeat scale for [reflectionBaseColorTexture], or zero for
+  /// UV sampling.
+  @internal
+  double get reflectionBaseColorTriplanarScale => 0.0;
+
   /// The sampler used by [reflectionBaseColorTexture] in the depth prepass.
   @internal
   gpu.SamplerOptions? get reflectionBaseColorTextureSampler => null;

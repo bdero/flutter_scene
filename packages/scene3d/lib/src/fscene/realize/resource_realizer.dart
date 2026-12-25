@@ -1185,6 +1185,7 @@ class ResourceRealizer {
         if (readDouble(p, 'parallaxScale', 0.0) > 0.0)
           PhysicallyBasedFeature.parallaxOcclusion,
       ]);
+    m.baseColorTriplanarScale = readDouble(p, 'baseColorTriplanarScale', 0.0);
     final base = readColor(p, 'baseColor');
     if (base != null) m.baseColorFactor = base;
     final emissive = readColor(p, 'emissive');
@@ -1265,6 +1266,7 @@ class ResourceRealizer {
       name: resource.name,
       features: _pbrFeatures(p),
       baseColorTexture: _physicalTexture(p, 'baseColorTexture'),
+      baseColorTriplanarScale: readDouble(p, 'baseColorTriplanarScale', 0.0),
       baseColor: readColor(p, 'baseColor'),
       metallicRoughnessTexture: _physicalTexture(p, 'metallicRoughnessTexture'),
       metallic: readDouble(p, 'metallic', 1.0),
