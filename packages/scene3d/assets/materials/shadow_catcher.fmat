@@ -36,12 +36,23 @@ fragment {
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
     if (frag_info.shadow_atlas_params.x > 0.5) {
       // The same per-object or froxel slice the lit path walks.
-      highp vec2 slice = PunctualLightSlice();
-      int offset = int(slice.x + 0.5);
-      int count = int(slice.y + 0.5);
+      highp uint node_channel_mask = uint(round(frag_info.model_scale.w));
+      bool froxel_mode = frag_info.froxel_grid.z > 0.5;
+      int offset = 0;
+      int count = 0;
+      if (!froxel_mode || node_channel_mask != 0u) {
+        highp vec2 slice = PunctualLightSlice();
+        offset = int(slice.x + 0.5);
+        count = int(slice.y + 0.5);
+      }
       // Dynamically bounded; every compiled dialect is GLSL ES 3.00+.
       for (int i = 0; i < count; i++) {
-        int light_row = int(FetchPunctualIndex(offset + i) + 0.5);
+        highp vec2 punctual_record = FetchPunctualRecord(offset + i);
+        if (froxel_mode &&
+            (uint(round(punctual_record.y)) & node_channel_mask) == 0u) {
+          continue;
+        }
+        int light_row = int(punctual_record.x + 0.5);
         highp vec4 l0 = FetchPunctualTexel(light_row, 0);
         // Point lights (type 1) and spots (type 2) only.
         if (l0.w < 0.5 || l0.w > 2.5) continue;

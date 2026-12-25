@@ -150,7 +150,8 @@ uniform FragInfo {
   // basis vectors), for scaling local-space lengths like the transmission
   // thickness into world units. Replaces the old v_model_scale varying; an
   // instanced draw carries its node's scale (not per-instance), and a skinned
-  // draw its node's (not per-joint). w unused.
+  // draw its node's (not per-joint). w: this draw's 24-bit lightChannelMask
+  // (tested against each froxel record's .g channel mask in froxel mode).
   highp vec4 model_scale;
   // xyz: the dielectric specular reflectance at normal incidence for the
   // standard (non-physical) shader path, clamp(((ior - 1) / (ior + 1))^2 *
@@ -182,7 +183,8 @@ uniform FragInfo {
   // depth-slice scale (slice = log2(viewDepth) * w + punctual_dims.w). The
   // froxel table and its light records share the punctual_index texture:
   // texels [0, x*y*z) hold each froxel's records offset (.r, absolute) and
-  // light count (.g); records (.r a light row) follow.
+  // light count (.g); records (.r a light row, .g its 24-bit channel mask)
+  // follow.
   highp vec4 froxel_grid;
   // The camera projection beyond the extents in scene_inputs.w and
   // camera_forward.w. xy: the NDC position of the view axis (nonzero only
