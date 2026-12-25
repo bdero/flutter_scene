@@ -167,12 +167,6 @@ class SceneViewController {
 /// over time (attach and detach [Node]s, swap materials); [SceneView] is a view
 /// onto it, not the owner of its contents.
 ///
-/// On Windows 11 with Impeller OpenGLES, an ancestor [ColorFiltered] has been
-/// [reported to make the scene appear black](https://github.com/bdero/flutter_scene/issues/745).
-/// If this occurs, remove the wrapper and use [Scene.postProcess] to grade the
-/// scene before it is composited with Flutter widgets. See the
-/// [scene grading example](https://github.com/bdero/flutter_scene/blob/master/doc/post_processing.md#grading-a-sceneview).
-///
 /// Provide the camera either as a fixed [camera] or, for a camera that changes
 /// over time, a [cameraBuilder] that receives the elapsed time each frame.
 ///
