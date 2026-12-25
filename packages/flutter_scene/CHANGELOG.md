@@ -1,5 +1,6 @@
 ## Unreleased
 
+* Froxel lighting honors 24-bit `lightChannelMask` values instead of falling back to per-object light lists.
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
 * `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.

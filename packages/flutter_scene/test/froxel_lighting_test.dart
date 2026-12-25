@@ -445,4 +445,81 @@ void main() {
       expect(grown.data.length, texWidth * grown.height * 4);
     },
   );
+
+  test(
+    'froxel records store 24-bit channelMask in .g and omit channelMask 0 on both fast and general paths',
+    () {
+      final pos = Vector3(0, 0, -6);
+
+      // Fast path (<= 30 lights): channelMask == 0 is omitted.
+      final fastLights = [
+        CullableLight(
+          0,
+          lightInfluenceBounds(pos, 2.0),
+          worldPosition: pos,
+          channelMask: 0x01,
+        ),
+        CullableLight(
+          1,
+          lightInfluenceBounds(pos, 2.0),
+          worldPosition: pos,
+          channelMask: 0,
+        ),
+        CullableLight(
+          2,
+          lightInfluenceBounds(pos, 2.0),
+          worldPosition: pos,
+          channelMask: 0xABCDEF,
+        ),
+        CullableLight(
+          3,
+          lightInfluenceBounds(pos, 2.0),
+          worldPosition: pos,
+          channelMask: 0xFFFFFF,
+        ),
+      ];
+      final fast = _froxelize(fastLights);
+      final fastCell = _froxelOf(pos, fast.zScale, fast.zBias);
+      final fastOffset = fast.data[fastCell * 4].round();
+      final fastCount = fast.data[fastCell * 4 + 1].round();
+      expect(fastCount, 3);
+      final fastPairs = <(int, int)>[
+        for (var i = 0; i < fastCount; i++)
+          (
+            fast.data[(fastOffset + i) * 4].round(),
+            fast.data[(fastOffset + i) * 4 + 1].round(),
+          ),
+      ];
+      expect(fastPairs, [(0, 0x01), (2, 0xABCDEF), (3, 0xFFFFFF)]);
+
+      // General path (> 30 lights): channelMask == 0 is omitted and 0xFFFFFF
+      // round-trips accurately.
+      final generalLights = [
+        for (var i = 0; i < 31; i++)
+          CullableLight(
+            i,
+            lightInfluenceBounds(pos, 2.0),
+            worldPosition: pos,
+            channelMask: i == 0 ? 0xFFFFFF : (1 << (i % 24)),
+          ),
+        CullableLight(
+          31,
+          lightInfluenceBounds(pos, 2.0),
+          worldPosition: pos,
+          channelMask: 0,
+        ),
+      ];
+      final general = _froxelize(generalLights);
+      final genCell = _froxelOf(pos, general.zScale, general.zBias);
+      final genOffset = general.data[genCell * 4].round();
+      final genCount = general.data[genCell * 4 + 1].round();
+      expect(genCount, 31);
+      for (var i = 0; i < genCount; i++) {
+        final row = general.data[(genOffset + i) * 4].round();
+        final mask = general.data[(genOffset + i) * 4 + 1].round();
+        expect(row, isNot(31));
+        expect(mask, row == 0 ? 0xFFFFFF : (1 << (row % 24)));
+      }
+    },
+  );
 }

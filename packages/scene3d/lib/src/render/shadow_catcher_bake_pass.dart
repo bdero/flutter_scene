@@ -222,7 +222,8 @@ class ShadowCatcherBakePass extends RenderGraphPass {
       pass.bindPipeline(pipeline);
       material
         ..lightListOffset = item.lightListOffset
-        ..lightListCount = item.lightListCount;
+        ..lightListCount = item.lightListCount
+        ..lightChannelMask = item.lightChannelMask;
       try {
         material.bindForBake(pass, context.transientsBuffer, lighting);
         // The bake never shows a debug view, but the catcher's shader still

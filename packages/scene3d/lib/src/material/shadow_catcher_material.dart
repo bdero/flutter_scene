@@ -335,7 +335,8 @@ class ShadowCatcherMaterial extends Material {
       ..lodFade = lodFade
       ..receivesContactShadows = receivesContactShadows
       ..lightListOffset = lightListOffset
-      ..lightListCount = lightListCount;
+      ..lightListCount = lightListCount
+      ..lightChannelMask = lightChannelMask;
     prepared.bind(pass, transientsBuffer, lighting);
   }
 
@@ -349,7 +350,8 @@ class ShadowCatcherMaterial extends Material {
   /// Binds the catcher for the footprint bake draw, `catcher_mode` 2 (raw
   /// atlas visibility out) with the scene's own atlas softness (the catcher's
   /// [softness] rides the cache blur instead). The caller sets
-  /// [lightListOffset]/[lightListCount] from the baked item first.
+  /// [lightListOffset]/[lightListCount] and [lightChannelMask] from the baked
+  /// item first.
   ///
   /// Mode 2 stays in the parameter block until [finishBakeBind], so the bake
   /// draw's later vertex-stage bind emplaces the same bytes. GL backends hold
@@ -369,6 +371,7 @@ class ShadowCatcherMaterial extends Material {
       ..name = name
       ..lightListOffset = lightListOffset
       ..lightListCount = lightListCount
+      ..lightChannelMask = lightChannelMask
       ..internalBaking = true;
     prepared.parameters.setInt('catcher_mode', 2);
     prepared.bind(pass, transientsBuffer, lighting);

@@ -59,8 +59,8 @@ class EngineLightingUniforms {
   ///
   /// [nodeChannelMask] is the drawing item's `Node.lightChannelMask`. When it
   /// misses the directional light's own channels the light is packed away for
-  /// this draw, which is what suppresses the primary directional per object
-  /// (the punctual lights are already filtered by the culler).
+  /// this draw; its low 24 bits are also written to `FragInfo.model_scale.w`
+  /// for per-record channel filtering in froxel mode.
   ///
   /// [receivesShadows] false (a node that does not receive shadows) clears
   /// the cascade, spot and point shadow gates and the sun contact shadow for
@@ -132,9 +132,11 @@ class EngineLightingUniforms {
 
     // model_scale at [168..170]: the draw's model scale, set by the encoder
     // on the material before bind (replaces the old v_model_scale varying).
+    // [171] carries the draw's 24-bit lightChannelMask for froxel filtering.
     fragInfo[168] = modelScaleX;
     fragInfo[169] = modelScaleY;
     fragInfo[170] = modelScaleZ;
+    fragInfo[171] = (nodeChannelMask & 0xFFFFFF).toDouble();
     // A material that opts out of the sun contact shadow clears the
     // template's ssao_contact_shadows flag for its own draw only.
     if (!receivesContactShadows) fragInfo[167] = 0.0;
@@ -270,8 +272,8 @@ class EngineLightingUniforms {
     fragInfo[165] = lighting.ssaoMultiBounce.clamp(0.0, 1.0);
     fragInfo[166] = lighting.ssaoBentNormals ? 1.0 : 0.0;
     fragInfo[167] = lighting.ssaoContactShadows ? 1.0 : 0.0;
-    // model_scale at [168..170] is patched per draw in packInto, and so is
-    // the per-material contact-shadow opt-out on [167].
+    // model_scale and channel mask at [168..171] are patched per draw in
+    // packInto, and so is the per-material contact-shadow opt-out on [167].
     // dielectric_f0 at [172..174]: the standard shader path's dielectric
     // reflectance, the plain 0.04 unless the material overwrites it.
     fragInfo[dielectricF0Index] = defaultDielectricF0;
