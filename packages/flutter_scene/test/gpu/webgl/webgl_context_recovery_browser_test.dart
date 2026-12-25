@@ -259,12 +259,22 @@ void main() {
     addTearDown(() => WebGlContext.replaceAfter = const Duration(seconds: 4));
     final texture = _texture(512, mips: 2, seed: 4);
     final before = await gpu.readTextureAsync(texture, mipLevel: 1);
+    final beforeMaxTextureSize = gpu.gpuContext.maxTextureSize;
+    expect(beforeMaxTextureSize, greaterThanOrEqualTo(2048));
     final lost = _gl;
     _loss.loseContext();
     await _until(true);
+    // Cached limit clears on loss so a lost context falls back instead of
+    // handing back a stale value from before the drop.
+    expect(gpu.gpuContext.maxTextureSize, 2048);
     await _until(false);
     expect(_gl, isNot(same(lost)));
     expect(lost.isContextLost(), isTrue);
+    final restoredLimit =
+        (_gl.getParameter(web.WebGL2RenderingContext.MAX_TEXTURE_SIZE)!
+                as JSNumber)
+            .toDartInt;
+    expect(gpu.gpuContext.maxTextureSize, restoredLimit);
     expect(await gpu.readTextureAsync(texture, mipLevel: 1), before);
     expect(_gl.getError(), 0);
     // The old one returning late changes nothing.
