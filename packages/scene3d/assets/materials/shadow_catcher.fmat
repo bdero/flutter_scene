@@ -31,26 +31,26 @@ fragment {
   // this item's punctual-light slice. Each light's shadow is weighted by its
   // range attenuation (and a spot's cone) so a light that cannot reach this
   // point cannot darken it. Returns 1 fully lit .. 0 fully shadowed.
-  float CatcherSpotShadowVisibility(vec3 world_pos, vec3 n) {
+  float CatcherSpotShadowVisibility(highp vec3 world_pos, vec3 n) {
     float visibility = 1.0;
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
     if (frag_info.shadow_atlas_params.x > 0.5) {
       // The same per-object or froxel slice the lit path walks.
-      vec2 slice = PunctualLightSlice();
+      highp vec2 slice = PunctualLightSlice();
       int offset = int(slice.x + 0.5);
       int count = int(slice.y + 0.5);
       // Dynamically bounded; every compiled dialect is GLSL ES 3.00+.
       for (int i = 0; i < count; i++) {
         int light_row = int(FetchPunctualIndex(offset + i) + 0.5);
-        vec4 l0 = FetchPunctualTexel(light_row, 0);
+        highp vec4 l0 = FetchPunctualTexel(light_row, 0);
         // Point lights (type 1) and spots (type 2) only.
         if (l0.w < 0.5 || l0.w > 2.5) continue;
         vec4 l3 = FetchPunctualTexel(light_row, 3);
         // Skip lights with no tiles in the atlas.
         if (l3.y < -0.5) continue;
         vec4 l1 = FetchPunctualTexel(light_row, 1);
-        vec3 to_light = l0.xyz - world_pos;
-        float dist_sq = dot(to_light, to_light);
+        highp vec3 to_light = l0.xyz - world_pos;
+        highp float dist_sq = dot(to_light, to_light);
         vec3 light_dir = to_light * inversesqrt(max(dist_sq, 1e-8));
         float inv_range = l1.w;
         float range_factor = dist_sq * inv_range * inv_range;
@@ -80,7 +80,7 @@ fragment {
   // spot's tile, the same composition the lit path applies. A sun the
   // surface faces away from contributes no cast-shadow differential, so it
   // reads as lit rather than darkening the whole plane.
-  float CatcherAtlasShadowVisibility(vec3 world_pos, vec3 n) {
+  float CatcherAtlasShadowVisibility(highp vec3 world_pos, vec3 n) {
     float visibility = 1.0;
 #ifndef FLUTTER_SCENE_SKIP_SHADOWS
     if (frag_info.has_directional_light > 0.5 &&
@@ -98,7 +98,7 @@ fragment {
   }
 
   void Surface(inout MaterialInputs material) {
-    vec3 world_pos = GetWorldPosition();
+    highp vec3 world_pos = GetWorldPosition();
     vec3 n = GetWorldNormal();
 
     // Atlas visibility: live per fragment, or the baked cache in the mesh's

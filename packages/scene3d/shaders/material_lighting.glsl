@@ -929,9 +929,7 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif
   }
 #else
-  // The offset is an index past every froxel's table entry (2304 of them), and
-  // fp16 skips odd integers above 2048, so a mediump copy reads a neighbouring
-  // light list on some tiles and draws the grid as blocks of wrong lighting.
+  // Offsets pass 2048, where fp16 skips odd integers.
   highp vec2 punctual_slice = PunctualLightSlice();
   int punctual_offset = int(punctual_slice.x + 0.5);
   int punctual_count = int(punctual_slice.y + 0.5);
