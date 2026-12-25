@@ -74,13 +74,17 @@ final class WebGlContext extends GpuContext {
     // row alignment of 4 would skew any r8 or rg8 texture whose rows are not
     // a multiple of four bytes.
     _gl.pixelStorei(web.WebGL2RenderingContext.UNPACK_ALIGNMENT, 1);
+    // Reset cached limits so a restored or replacement context queries its own.
+    _knownMaxTextureSize = null;
+    _knownSetupTextureUnit = null;
     // Cache extensions we rely on for later phases.
     _gl.getExtension('EXT_color_buffer_float');
     float32Filterable = _gl.getExtension('OES_texture_float_linear') != null;
     // Anisotropic filtering. MAX_TEXTURE_MAX_ANISOTROPY_EXT = 0x84FF.
-    if (_gl.getExtension('EXT_texture_filter_anisotropic') != null) {
-      _maxSupportedAnisotropy = _integerParameter(0x84FF) ?? 1;
-    }
+    _maxSupportedAnisotropy =
+        _gl.getExtension('EXT_texture_filter_anisotropic') != null
+        ? _integerParameter(0x84FF) ?? 1
+        : 1;
     // Clip-space depth in [0, 1], as Metal and Vulkan rasterize it. The
     // bundles' GLES shaders end by remapping z to [-1, 1] for core GL, which
     // the loader strips while this is on (see stripClipSpaceDepthRemap); with
@@ -93,6 +97,8 @@ final class WebGlContext extends GpuContext {
       // LOWER_LEFT_EXT keeps the default origin, ZERO_TO_ONE_EXT the range.
       clipControl.clipControlEXT(0x8CA1, 0x935F);
       _clipDepthZeroToOne = true;
+    } else {
+      _clipDepthZeroToOne = false;
     }
   }
 
@@ -140,6 +146,8 @@ final class WebGlContext extends GpuContext {
 
   void _onLost(web.Event event) {
     _lossCount++;
+    _knownMaxTextureSize = null;
+    _knownSetupTextureUnit = null;
     final now = DateTime.now();
     _recentLosses
       ..removeWhere((time) => now.difference(time) > _lossWindow)
@@ -162,7 +170,6 @@ final class WebGlContext extends GpuContext {
     final loss = _lossCount;
     bool isCurrent() => loss == _lossCount;
 
-    _clipDepthZeroToOne = false;
     _configure();
     _abandonCompletions();
     _framebufferCache.clear();
@@ -407,12 +414,17 @@ final class WebGlContext extends GpuContext {
   /// draw (a lazily built placeholder, say) would otherwise replace the
   /// texture the pass bound on the active unit, a hazard Impeller's
   /// per-draw binding model does not have.
-  late final int _setupTextureUnit =
-      (_integerParameter(
-            web.WebGL2RenderingContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS,
-          ) ??
-          32) -
-      1;
+  int get _setupTextureUnit {
+    final cached = _knownSetupTextureUnit;
+    if (cached != null) return cached;
+    final units = _integerParameter(
+      web.WebGL2RenderingContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS,
+    );
+    if (units == null || units <= 0) return 31;
+    return _knownSetupTextureUnit = units - 1;
+  }
+
+  int? _knownSetupTextureUnit;
 
   /// The largest texture side the context allocates, or null when the query
   /// yields no number, as while the context is lost. Asked again then.
