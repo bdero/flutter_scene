@@ -20,7 +20,10 @@ enum MaterialFeature {
   /// Text and 2D drawing: glyphs in the scene, the text variants of the
   /// built-in materials, and the 2D canvas. Off draws no text and sends 2D
   /// canvas calls to Flutter's own canvas.
-  canvas('canvas');
+  canvas('canvas'),
+
+  /// Terrain (`TerrainComponent`). Off draws no ground.
+  terrain('terrain');
 
   const MaterialFeature(this.key);
 

@@ -12,6 +12,12 @@ const String unlitSourcePath = 'packages/scene3d/assets/materials/unlit.fmat';
 const String shadowCatcherSourcePath =
     'packages/scene3d/assets/materials/shadow_catcher.fmat';
 
+/// The ground of a terrain, without and with painted holes.
+const String terrainSourcePath =
+    'packages/scene3d/assets/materials/terrain.fmat';
+const String terrainCutoutSourcePath =
+    'packages/scene3d/assets/materials/terrain_cutout.fmat';
+
 /// The sources the physical shaders are built from today.
 const String physicalOpaqueSourcePath =
     'packages/scene3d/assets/materials/physical_opaque.fmat';
@@ -20,3 +26,6 @@ const String physicalTransmissionSourcePath =
 
 /// The id of the material bundle the engine builds them into.
 const String physicalMaterialBundleId = 'physical';
+
+/// The id of the material bundle the engine builds the terrain shaders into.
+const String terrainMaterialBundleId = 'terrain';

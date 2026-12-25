@@ -18,6 +18,7 @@ import 'command.dart';
 import 'app_commands.dart';
 import 'params.dart';
 import 'view_commands.dart';
+import 'terrain_commands.dart';
 
 // ---------------------------------------------------------------------------
 // Shared helpers.
@@ -3741,4 +3742,5 @@ final List<CommandEntry> builtinCommands = [
   attachToPrefabMember,
   attachExistingToPrefabMember,
   detachFromPrefab,
+  ...terrainCommands,
 ];

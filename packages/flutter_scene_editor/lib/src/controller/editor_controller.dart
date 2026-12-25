@@ -38,6 +38,7 @@ import 'package:scene3d/src/fscene/realize/resource_origin.dart';
 import 'package:scene3d/src/fscene/realize/resource_realizer.dart';
 import 'package:scene3d/src/fscene/realize/stage.dart';
 import 'package:scene3d/src/importer/in_memory_import.dart';
+import '../terrain/terrain_doc_commands.dart';
 import 'package:flutter_scene_editor_core/flutter_scene_editor_core.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -163,6 +164,7 @@ class EditorController extends ChangeNotifier {
     // Guarantee one exists (a studio default for an imported or legacy scene
     // that has none), so the look is always editable through the resource path.
     _ensureStageEnvironment(session.document);
+    registerTerrainEditorCommands(session.registry);
     final controller = EditorController._(
       session,
       // The env var forces the per-object light path, for A/B diagnosing
@@ -689,6 +691,17 @@ class EditorController extends ChangeNotifier {
     scale: scale,
     upAxis: upAxis,
   );
+
+  /// Commits a finished terrain stroke: the touched regions' samples from
+  /// the live terrain, as one undoable edit. The live scene already shows
+  /// the result, and the payload-only transaction reflects in place.
+  Future<Transaction> commitTerrainStroke(
+    LocalId nodeId,
+    Map<String, Object?> regions,
+  ) => run('setTerrainRegions', {
+    'nodeId': nodeId.toToken(),
+    'regions': regions,
+  });
 
   // --- clipboard and selection-driven edits ------------------------------
 
@@ -1612,6 +1625,7 @@ class EditorController extends ChangeNotifier {
       );
       return;
     }
+    if (_reflectTerrainPayloads(transaction)) return;
     if (_reflectRemovedNodes(transaction)) return;
     if (_reflectRestoredNodes(transaction)) return;
     if (_reflectAddedNode(transaction)) return;
@@ -1629,6 +1643,75 @@ class EditorController extends ChangeNotifier {
     } else {
       await _realizeAll();
     }
+  }
+
+  // Reflects a payload-only transaction whose payloads are terrain region
+  // samples: writes the new bytes into the live terrain in place, no
+  // re-realize, no flash. This is the stroke-commit and stroke-undo path;
+  // region adds and removes carry a component-list record and take the
+  // component reflection instead.
+  bool _reflectTerrainPayloads(Transaction transaction) {
+    if (transaction.records.isEmpty ||
+        !transaction.records.every((r) => r.slot == ChangeSlot.poolPayload)) {
+      return false;
+    }
+    final payloadIds = {for (final r in transaction.records) r.targetId};
+    // Map each referenced payload back to its terrain region.
+    final writes = <(LocalId, int, int, LocalId, LocalId)>[];
+    final matched = <LocalId>{};
+    for (final node in document.nodes.values) {
+      for (final component in node.components) {
+        if (component.type != 'terrain') continue;
+        final regions = component.properties['regions'];
+        if (regions is! ListValue) continue;
+        for (final entry in regions.values) {
+          if (entry is! MapValue) continue;
+          final x = entry.values['x'];
+          final z = entry.values['z'];
+          final heights = entry.values['heights'];
+          final control = entry.values['control'];
+          if (x is! IntValue ||
+              z is! IntValue ||
+              heights is! StringValue ||
+              control is! StringValue) {
+            continue;
+          }
+          final LocalId heightsId;
+          final LocalId controlId;
+          try {
+            heightsId = LocalId.parse(heights.value);
+            controlId = LocalId.parse(control.value);
+          } on FormatException {
+            continue;
+          }
+          if (!payloadIds.contains(heightsId) &&
+              !payloadIds.contains(controlId)) {
+            continue;
+          }
+          matched
+            ..add(heightsId)
+            ..add(controlId);
+          writes.add((node.id, x.value, z.value, heightsId, controlId));
+        }
+      }
+    }
+    if (!payloadIds.every(matched.contains)) return false;
+    for (final (nodeId, x, z, heightsId, controlId) in writes) {
+      final live = liveNode(nodeId)?.getComponent<TerrainComponent>();
+      final heightsBytes = document.payload(heightsId)?.bytes;
+      final controlBytes = document.payload(controlId)?.bytes;
+      if (live == null || heightsBytes == null || controlBytes == null) {
+        return false;
+      }
+      if (!live.data.writeRegionBytes(
+        TerrainRegionCoord(x, z),
+        heights: Uint8List.fromList(heightsBytes),
+        control: Uint8List.fromList(controlBytes),
+      )) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // Re-realizes the material resources in [ids] and re-applies their properties

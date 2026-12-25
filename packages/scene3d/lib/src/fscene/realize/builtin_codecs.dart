@@ -36,6 +36,7 @@ import 'package:scene3d/src/fscene/realize/particle_emitter_codec.dart';
 import 'package:scene3d/src/fscene/realize/render_extras_codecs.dart';
 import 'package:scene3d/src/fscene/realize/resource_copy.dart';
 import 'package:scene3d/src/fscene/realize/resource_origin.dart';
+import 'package:scene3d/src/fscene/realize/terrain_codec.dart';
 import 'package:scene3d/src/light.dart';
 import 'package:scene3d/src/mesh.dart';
 
@@ -68,6 +69,7 @@ void registerBuiltinComponentCodecs(FsceneComponentRegistry registry) {
     ..register(ReflectionProbeCodec())
     ..register(SpotLightCodec())
     ..register(CameraCodec())
+    ..register(TerrainCodec())
     ..register(EnvironmentVolumeCodec())
     ..register(IrradianceVolumeCodec());
   for (final register in hostComponentCodecRegistrars) {
@@ -835,17 +837,8 @@ class MeshCodec extends ComponentCodec {
     properties[key] = ResourceRefValue(id);
   }
 
-  // A texture is recoverable only when the realizer produced it (origin tag);
-  // hand-uploaded textures carry no source to re-emit.
-  LocalId? _serializeTexture(gpu.Texture texture, SerializeContext context) {
-    final origin = resourceOrigin(texture);
-    if (origin == null) return null;
-    return copyResourceInto(
-      context.document,
-      origin.document,
-      origin.resourceId,
-    );
-  }
+  LocalId? _serializeTexture(gpu.Texture texture, SerializeContext context) =>
+      serializeTexture(texture, context);
 }
 
 /// Codec for [DirectionalLightComponent]. The owning node's rotation aims the

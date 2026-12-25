@@ -182,6 +182,48 @@ void main() {
     expect(heightAt(-0.5, -0.5), closeTo(0, 0.01));
   });
 
+  test('a not-a-number height is a hole', () {
+    final root = _boot();
+    final world = root.getComponent<PhysicsWorld>()!;
+    // 8x8 quads of one unit, with the middle sample missing.
+    final heights = Float32List(81)..[40] = double.nan;
+    final floorNode = Node();
+    floorNode.addComponent(RigidBody(type: BodyType.fixed));
+    floorNode.addComponent(
+      Collider(
+        shape: HeightFieldShape(
+          width: 9,
+          depth: 9,
+          heights: heights,
+          size: Vector2(8, 8),
+        ),
+      ),
+    );
+    root.add(floorNode);
+    floorNode.getComponents<RigidBody>().first.mount();
+    floorNode.getComponents<Collider>().first.mount();
+
+    double drop(double x, double z) {
+      final node = Node(localTransform: Matrix4.translation(Vector3(x, 2, z)));
+      final body = RigidBody(type: BodyType.dynamic_, mass: 1.0);
+      node.addComponent(body);
+      node.addComponent(Collider(shape: SphereShape(radius: 0.2)));
+      root.add(node);
+      body.mount();
+      node.getComponents<Collider>().first.mount();
+      for (var i = 0; i < 240; i++) {
+        world.step(1.0 / 60.0);
+      }
+      return body.readSimulationPose().$1.y;
+    }
+
+    expect(drop(0, 0), lessThan(-5));
+    expect(drop(2.5, 2.5), closeTo(0.2, 0.05));
+    // Rolling off the rim must not poison the body with not-a-number.
+    expect(drop(0.6, 0.1).isFinite, isTrue);
+    expect(drop(-2.5, 2.5), closeTo(0.2, 0.05));
+  });
+
   test('compound shape produces one native handle per child primitive', () {
     final root = _boot();
     final world = root.getComponent<PhysicsWorld>()!;

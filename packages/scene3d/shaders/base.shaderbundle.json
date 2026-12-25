@@ -334,5 +334,13 @@
   "ShadowTransmissionFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_shadow_transmission.frag"
+  },
+  "TerrainVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_terrain.vert"
+  },
+  "TerrainAtlasFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_terrain_atlas.frag"
   }
 }

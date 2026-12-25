@@ -404,4 +404,24 @@ export 'src/skybox.dart'
     show EnvironmentSkySource, ShaderSkySource, SkySource, Skybox, SunSky;
 export 'src/sun_light.dart' show SunLight;
 export 'src/surface.dart' show Surface;
+export 'src/terrain/terrain_brush.dart'
+    show
+        TerrainBrush,
+        TerrainBrushKind,
+        TerrainFalloffProfile,
+        paintTerrainAutoshader,
+        paintTerrainHole,
+        paintTerrainLayer,
+        sculptTerrain;
+export 'src/terrain/terrain_component.dart' show TerrainComponent;
+export 'src/terrain/terrain_data.dart'
+    show
+        TerrainData,
+        TerrainRaycastHit,
+        TerrainRect,
+        TerrainRegion,
+        TerrainRegionCoord;
+export 'src/terrain/terrain_foliage.dart' show TerrainFoliageRecipe;
+export 'src/terrain/terrain_palette.dart'
+    show TerrainAutoshader, TerrainLayer, TerrainPalette;
 export 'src/tone_mapping.dart' show ToneMappingMode;

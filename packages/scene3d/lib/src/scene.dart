@@ -164,6 +164,7 @@ import 'render/taa_pass.dart';
 import 'render/irradiance_bake.dart';
 import 'package:scene3d/src/shader_variants/scene_entry_points.dart';
 import 'package:scene3d/src/shader_variants/exact_variants.dart';
+import 'terrain/terrain_material.dart';
 
 /// Defines a common interface for managing a scene graph, allowing the addition and removal of [Nodes].
 ///
@@ -494,7 +495,8 @@ base class Scene implements SceneGraph {
   /// [ShadowCatcherMaterial]. [parallaxOcclusion] loads the shaders behind
   /// [PhysicallyBasedMaterial.parallaxScale], which load only when asked for
   /// since few scenes use them. [canvas] loads the shaders text and 2D
-  /// drawing use, likewise loaded only when asked for. [smaa] loads the tables
+  /// drawing use, likewise loaded only when asked for. [terrain] loads the
+  /// shaders of `TerrainComponent`. [smaa] loads the tables
   /// [AntiAliasingMode.smaa] needs. [compute] loads the compute shaders
   /// behind [IrradianceFeed.rayTraced] and compute skinning, where the device
   /// supports compute. Without this, a scene holds its last frame while one
@@ -513,6 +515,7 @@ base class Scene implements SceneGraph {
     bool physicalMaterials = true,
     bool parallaxOcclusion = false,
     bool canvas = false,
+    bool terrain = false,
     bool smaa = false,
     bool compute = false,
   }) async {
@@ -521,6 +524,7 @@ base class Scene implements SceneGraph {
       if (physicalMaterials) initializePhysicalMaterialResources(),
       if (parallaxOcclusion) initializeParallaxShaderLibrary(),
       if (canvas) initializeCanvasShaderLibrary(),
+      if (terrain) TerrainMaterial.preload(),
       if (smaa) SmaaPass.initializeStaticResources(),
       if (compute) EngineComputeShaders.whenLoaded(),
       ?stageInterfacesLoad,

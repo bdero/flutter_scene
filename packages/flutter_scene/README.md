@@ -310,6 +310,8 @@ Flutter Scene is pre-1.0 and evolving quickly. Minor releases can carry breaking
 * Anti-aliasing with FXAA, SMAA, and temporal anti-aliasing, geometric specular anti-aliasing, and resolution scaling.
 * Projected box decals, 3D Gaussian splatting from `.ply` and `.splat` captures, instanced rendering, automatic geometry LODs, mesh chunking at import, and an allocation-light frame loop.
 * A particle system driven by configurable emitter and behavior modules.
+* Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
+* Terrain with sculpting and painting, up to 32 textured layers, continuous level of detail, holes, colliders, and automatic foliage.
 
 ### Materials and shaders
 

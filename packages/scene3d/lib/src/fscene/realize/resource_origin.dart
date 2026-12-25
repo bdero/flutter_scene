@@ -10,6 +10,9 @@
 library;
 
 import 'package:scene/scene.dart';
+import 'package:scene3d/src/fscene/realize/component_codec.dart';
+import 'package:scene3d/src/fscene/realize/resource_copy.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
 /// The document and resource id a live object was realized from.
 class ResourceOrigin {
@@ -41,3 +44,12 @@ T tagResourceOrigin<T extends Object>(
 /// The origin stamped on [live] by [tagResourceOrigin], or null if it was not
 /// produced by the realizer.
 ResourceOrigin? resourceOrigin(Object live) => _origins[live];
+
+/// Copies the resource [texture] was realized from into [context]'s document
+/// and returns its id, or null for a texture uploaded by hand, which carries
+/// no source to write.
+LocalId? serializeTexture(gpu.Texture texture, SerializeContext context) {
+  final origin = resourceOrigin(texture);
+  if (origin == null) return null;
+  return copyResourceInto(context.document, origin.document, origin.resourceId);
+}

@@ -18,6 +18,7 @@ import '../shell/editor_theme.dart';
 import 'component_gizmos.dart';
 import 'debug_visualize.dart';
 import '../shell/editor_ui_handle.dart';
+import '../terrain/terrain_tool.dart';
 import 'free_look_camera.dart';
 import 'orbit_camera.dart';
 import 'orientation_gizmo.dart';
@@ -244,6 +245,77 @@ class _ViewportPanelState extends State<ViewportPanel> {
     }
   }
 
+  // --- terrain tool ---------------------------------------------------------
+
+  // Shared across viewports and sessions, so brush settings survive panel
+  // rebuilds the way the transform-space preference does.
+  static final TerrainToolController _terrainTool = TerrainToolController();
+  TerrainStroke? _terrainStroke;
+  LocalId? _terrainStrokeNodeId;
+  vm.Vector3? _terrainCursor;
+  TerrainComponent? _terrainCursorTerrain;
+  final Stopwatch _terrainDabClock = Stopwatch();
+
+  /// The terrain a stroke would edit, the selected node's terrain or the
+  /// document's first, with the document node id the commit targets.
+  (LocalId, TerrainComponent)? _terrainTarget() {
+    final primary = _ctrl.selection.primary;
+    if (primary != null) {
+      final terrain = _ctrl.liveNode(primary)?.getComponent<TerrainComponent>();
+      if (terrain != null) return (primary, terrain);
+    }
+    for (final node in _ctrl.document.nodes.values) {
+      if (!node.components.any((c) => c.type == 'terrain')) continue;
+      final terrain = _ctrl.liveNode(node.id)?.getComponent<TerrainComponent>();
+      if (terrain != null) return (node.id, terrain);
+    }
+    return null;
+  }
+
+  /// Where the pointer's ray meets [terrain], in terrain-local space.
+  vm.Vector3? _terrainHit(
+    TerrainComponent terrain,
+    Offset position,
+    Size viewSize,
+  ) {
+    final ray = _camera.camera.screenPointToRay(
+      position.toVector2(),
+      viewSize.toSize2D(),
+    );
+    final inverse = vm.Matrix4.copy(terrain.node.globalTransform)..invert();
+    final origin = inverse.transform3(ray.origin.clone());
+    final through = inverse.transform3(ray.origin + ray.direction);
+    final hit = terrain.raycast(origin, through - origin, maxDistance: 800);
+    return hit?.position;
+  }
+
+  void _terrainDab(TerrainStroke stroke, vm.Vector3 point) {
+    final dt = _terrainDabClock.isRunning
+        ? (_terrainDabClock.elapsedMicroseconds / 1e6).clamp(0.0, 0.1)
+        : 1 / 60.0;
+    _terrainDabClock
+      ..reset()
+      ..start();
+    stroke.dab(
+      _terrainTool,
+      point,
+      dt,
+      inverted: HardwareKeyboard.instance.isAltPressed,
+    );
+    _terrainCursor = point;
+  }
+
+  void _endTerrainStroke() {
+    final stroke = _terrainStroke;
+    final nodeId = _terrainStrokeNodeId;
+    _terrainStroke = null;
+    _terrainStrokeNodeId = null;
+    _terrainDabClock.stop();
+    if (stroke != null && nodeId != null && stroke.touched) {
+      unawaited(_ctrl.commitTerrainStroke(nodeId, stroke.encodedRegions()));
+    }
+  }
+
   // --- pointer handling ----------------------------------------------------
 
   void _onPointerDown(PointerDownEvent event, Size viewSize) {
@@ -264,6 +336,23 @@ class _ViewportPanelState extends State<ViewportPanel> {
       return;
     }
     if (event.buttons & kPrimaryMouseButton == 0) return;
+    if (_terrainTool.active) {
+      final target = _terrainTarget();
+      if (target != null) {
+        final hit = _terrainHit(target.$2, event.localPosition, viewSize);
+        if (hit != null) {
+          _terrainStroke = TerrainStroke(terrain: target.$2);
+          _terrainStrokeNodeId = target.$1;
+          _terrainCursorTerrain = target.$2;
+          _terrainDabClock
+            ..reset()
+            ..stop();
+          _terrainDab(_terrainStroke!, hit);
+          _bumpView();
+          return;
+        }
+      }
+    }
     final primary = _ctrl.selection.primary;
     if (primary != null) {
       final live = _ctrl.liveNode(primary);
@@ -302,6 +391,13 @@ class _ViewportPanelState extends State<ViewportPanel> {
       );
       return;
     }
+    final stroke = _terrainStroke;
+    if (stroke != null) {
+      final hit = _terrainHit(stroke.terrain, event.localPosition, _viewSize);
+      if (hit != null) _terrainDab(stroke, hit);
+      _bumpView();
+      return;
+    }
     final pending = _pendingSelection;
     if (pending != null &&
         pending.pointer == event.pointer &&
@@ -328,6 +424,10 @@ class _ViewportPanelState extends State<ViewportPanel> {
   void _onPointerUp(PointerUpEvent event) {
     if (_freeLookActive && event.buttons & kSecondaryMouseButton == 0) {
       _endFreeLook();
+      return;
+    }
+    if (_terrainStroke != null) {
+      _endTerrainStroke();
       return;
     }
     if (!_draggingGizmo) {
@@ -371,6 +471,7 @@ class _ViewportPanelState extends State<ViewportPanel> {
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    if (_terrainStroke != null) _endTerrainStroke();
     if (_freeLookActive) _endFreeLook();
     if (_pendingSelection?.pointer == event.pointer) _pendingSelection = null;
     if (_draggingGizmo) {
@@ -1058,6 +1159,17 @@ class _ViewportPanelState extends State<ViewportPanel> {
           onHover: (event) {
             _mousePos = event.localPosition;
             if (_modal != null) _updateModal(event.localPosition);
+            if (_terrainTool.active && _terrainStroke == null) {
+              final target = _terrainTarget();
+              final hit = target == null
+                  ? null
+                  : _terrainHit(target.$2, event.localPosition, _viewSize);
+              _terrainCursorTerrain = target?.$2;
+              if (_terrainCursor != hit) {
+                _terrainCursor = hit;
+                _bumpView();
+              }
+            }
           },
           child: Stack(
             fit: StackFit.expand,
@@ -1117,7 +1229,9 @@ class _ViewportPanelState extends State<ViewportPanel> {
                             isLocked: () =>
                                 _draggingGizmo ||
                                 _modal != null ||
-                                _freeLookActive,
+                                _freeLookActive ||
+                                _terrainStroke != null ||
+                                (_terrainTool.active && _terrainCursor != null),
                             onChanged: _cameraMoved,
                             child: Listener(
                               behavior: HitTestBehavior.opaque,
@@ -1216,6 +1330,31 @@ class _ViewportPanelState extends State<ViewportPanel> {
                               ),
                             ),
                           ),
+                        if (_terrainTool.active &&
+                            _terrainCursor != null &&
+                            _terrainCursorTerrain != null &&
+                            _terrainCursorTerrain!.isAttached)
+                          IgnorePointer(
+                            child: CustomPaint(
+                              painter: TerrainBrushCursorPainter(
+                                center: _terrainCursor!,
+                                radius: _terrainTool.radius,
+                                falloff: _terrainTool.falloff,
+                                terrain: _terrainCursorTerrain!,
+                                project: (point) => cam
+                                    .worldToScreen(
+                                      _terrainCursorTerrain!
+                                          .node
+                                          .globalTransform
+                                          .transform3(point.clone()),
+                                      size.toSize2D(),
+                                    )
+                                    ?.toOffset(),
+                                color: const Color(0xFFFFB020),
+                              ),
+                              size: size,
+                            ),
+                          ),
                         Positioned(
                           top: 8,
                           left: 8,
@@ -1231,9 +1370,59 @@ class _ViewportPanelState extends State<ViewportPanel> {
                                 mode: _pivotMode,
                                 onChanged: _setPivotMode,
                               ),
+                              const SizedBox(width: 8),
+                              AnimatedBuilder(
+                                animation: _terrainTool,
+                                builder: (context, _) => Tooltip(
+                                  message: 'Terrain tool',
+                                  child: InkWell(
+                                    onTap: () {
+                                      _terrainTool.active =
+                                          !_terrainTool.active;
+                                      if (!_terrainTool.active) {
+                                        _terrainCursor = null;
+                                      }
+                                      _bumpView();
+                                    },
+                                    child: Container(
+                                      width: 28,
+                                      height: 24,
+                                      decoration: BoxDecoration(
+                                        color: _terrainTool.active
+                                            ? Theme.of(
+                                                context,
+                                              ).colorScheme.primary
+                                            : Colors.black.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: const Icon(
+                                        Icons.terrain,
+                                        size: 15,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
+                        if (_terrainTool.active)
+                          Positioned(
+                            top: 40,
+                            left: 8,
+                            child: TerrainBrushPalette(
+                              tool: _terrainTool,
+                              layerNames: [
+                                for (final layer
+                                    in _terrainTarget()?.$2.palette.layers ??
+                                        const <TerrainLayer>[])
+                                  layer.name,
+                              ],
+                            ),
+                          ),
                         // Constrained-axis guide line for the modal transform.
                         if (_modal case final modal?)
                           if (_modalAxisScreenDir(modal) case final dir?)
