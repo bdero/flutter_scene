@@ -6,7 +6,7 @@
 * Fix `RenderPassContext.applyShader` throwing in a chain pass whose shader reads no `input_color`.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
-* Mirror reflections from a radiance cubemap are filtered to the cube's resolution, which removes the fan at the poles of an equirectangular source.
+* Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
 * `TrailComponent` reuses its path and vertex buffers instead of allocating them on every frame and pass.
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
