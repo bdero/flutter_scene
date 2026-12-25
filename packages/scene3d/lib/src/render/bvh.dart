@@ -159,8 +159,8 @@ class Bvh {
   final Int32List _stack = Int32List(64);
   final Int32List _planeStack = Int32List(64);
 
-  // Each plane is one bit of an int that stays small on the web.
-  static const int _maxAdditionalPlanes = 24;
+  // Each masked plane is one bit of an int that stays small on the web.
+  static const int _maxMaskedPlanes = 30;
 
   // Frustum planes then additional planes as (nx, ny, nz, constant) rows,
   // reloaded per query. Grows to fit the largest plane count seen.
@@ -171,23 +171,19 @@ class Bvh {
   /// skipped whole, so [itemCount] minus this is the number rejected.
   ///
   /// A node wholly inside a plane keeps it from being tested below, and one
-  /// inside every plane hands out its whole subtree. Only the first 24
-  /// [additionalPlanes] are tested, so more can only visit more items.
+  /// inside every plane hands out its whole subtree. Planes past the first
+  /// 30 are tested at every node.
   int query(
     Frustum frustum,
     void Function(RenderItem) visit, {
     List<Plane> additionalPlanes = const [],
   }) {
     if (_nodeCount == 0) return 0;
-    final additionalCount = math.min(
-      additionalPlanes.length,
-      _maxAdditionalPlanes,
-    );
-    final planeCount = 6 + additionalCount;
+    final planeCount = 6 + additionalPlanes.length;
     if (_planes.length < planeCount * 4) {
       _planes = Float64List(planeCount * 4);
     }
-    for (var i = 0; i < additionalCount; i++) {
+    for (var i = 0; i < additionalPlanes.length; i++) {
       _loadPlane(6 + i, additionalPlanes[i]);
     }
     _loadPlane(0, frustum.plane0);
@@ -201,25 +197,27 @@ class Bvh {
     final planes = _planes;
     final stack = _stack;
     final planeStack = _planeStack;
+    final maskedCount = math.min(planeCount, _maxMaskedPlanes);
+    final unmaskedStart = maskedCount * 4, unmaskedEnd = planeCount * 4;
     var top = 0;
-    planeStack[top] = (1 << planeCount) - 1;
+    planeStack[top] = (1 << maskedCount) - 1;
     stack[top++] = _nodeCount - 1;
     var visited = 0;
     while (top > 0) {
       final node = stack[--top];
-      // The planes this node may still cross, one bit each. Its parent lies
-      // wholly inside the others.
+      // The masked planes this node may still cross, one bit each. Its parent
+      // lies wholly inside the others.
       var crossed = planeStack[top];
       final o = node * 6;
+      final minX = bounds[o], maxX = bounds[o + 3];
+      final minY = bounds[o + 1], maxY = bounds[o + 4];
+      final minZ = bounds[o + 2], maxZ = bounds[o + 5];
       // Outside when the corner farthest along a plane's normal is below
       // that plane, matching Frustum.intersectsWithAabb3.
       var outside = false;
       for (var bit = 1, p = 0; bit <= crossed; bit <<= 1, p += 4) {
         if (crossed & bit == 0) continue;
         final nx = planes[p], ny = planes[p + 1], nz = planes[p + 2];
-        final minX = bounds[o], maxX = bounds[o + 3];
-        final minY = bounds[o + 1], maxY = bounds[o + 4];
-        final minZ = bounds[o + 2], maxZ = bounds[o + 5];
         final constant = planes[p + 3];
         if (nx * (nx < 0 ? minX : maxX) +
                 ny * (ny < 0 ? minY : maxY) +
@@ -237,6 +235,15 @@ class Bvh {
           crossed ^= bit;
         }
       }
+      for (var p = unmaskedStart; p < unmaskedEnd && !outside; p += 4) {
+        final nx = planes[p], ny = planes[p + 1], nz = planes[p + 2];
+        outside =
+            nx * (nx < 0 ? minX : maxX) +
+                ny * (ny < 0 ? minY : maxY) +
+                nz * (nz < 0 ? minZ : maxZ) +
+                planes[p + 3] <
+            0;
+      }
       if (outside) continue;
       final left = children[node * 2];
       if (left < 0) {
@@ -244,7 +251,7 @@ class Bvh {
         visited++;
         continue;
       }
-      if (crossed == 0) {
+      if (crossed == 0 && unmaskedStart == unmaskedEnd) {
         // The build numbers a subtree's leaves in one run.
         var first = left;
         while (first >= 0) {

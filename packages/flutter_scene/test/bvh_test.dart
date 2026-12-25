@@ -177,7 +177,7 @@ void main() {
       expect(hits, {items[2]});
     });
 
-    test('planes past the limit never hide an item', () {
+    test('a plane past the masked ones still culls', () {
       final items = [_itemAt(0), _itemAt(4), _itemAt(8)];
       final frustum = Frustum.matrix(
         makeOrthographicMatrix(-100, 100, -100, 100, -100, 100),
@@ -187,8 +187,8 @@ void main() {
         frustum,
         hits.add,
         additionalPlanes: [
-          Plane.components(1, 0, 0, -5),
           for (var i = 0; i < 60; i++) Plane.components(0, 1, 0, 50),
+          Plane.components(1, 0, 0, -5),
         ],
       );
 
