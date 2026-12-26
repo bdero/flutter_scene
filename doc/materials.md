@@ -1069,6 +1069,41 @@ an optional extension that software rasterizers and some mobile drivers
 lack. Data and depth textures are sampled nearest; interpolate in the shader
 if needed.
 
+**Offscreen depth is a linear color texture.** Flutter GPU does not expose
+hardware depth attachments or comparison samplers portably, so a
+`RenderTexture(captureDepth: true)` publishes an `r32Float` texture with
+planar view-space depth in world units (red channel, far depth for empty
+pixels) in `depthTexture`, and a nearest, clamped `TextureSource` in
+`depthSource`. The value does not depend on reversed raster depth or a fitted
+near plane. Bind it like any other material sampler and compare manually:
+
+```dart
+final depthTarget = RenderTexture(width: 512, height: 512, captureDepth: true);
+scene.views.add(RenderView(camera: lightCamera, target: depthTarget));
+// After depthTarget renders a frame:
+material.parameters.setTextureSource('shadow_depth', depthTarget.depthSource);
+```
+
+```glsl
+material {
+  name: "DepthReceiver",
+  parameters: [{ type: sampler2d, name: shadow_depth, hint: default_white }],
+}
+fragment {
+  void Surface(inout MaterialInputs material) {
+    float occluder = texture(shadow_depth, GetUV0()).r;
+    float receiver = GetFragmentViewDepth();
+    float lit = receiver <= occluder ? 1.0 : 0.0; // or a PCF tap loop
+    material.base_color = vec4(vec3(lit), 1.0);
+    PrepareMaterial(material);
+  }
+}
+```
+
+`depthSource` is a live source resolving the latest completed frame each
+draw; read `depthTexture` directly (or wrap it in `GpuTextureSource` with a
+nearest sampler) for custom passes.
+
 **Declare `highp` on samplers that carry depth or data.** Samplers default to
 `mediump`, and mobile GPUs honor it (desktop drivers ignore it, which hides
 the bug). fp16 precision quantizes depth and packed data hard enough to break

@@ -101,6 +101,30 @@ class RenderTextureSampling {
       );
 }
 
+/// The ring-sized number of depth attachments a [RenderTexture] keeps when
+/// [RenderTexture.captureDepth] is enabled.
+const int _renderTextureDepthRingSize = 2;
+
+/// A live [TextureSource] for a [RenderTexture]'s depth attachment.
+final class _RenderTextureDepthSource implements TextureSource {
+  _RenderTextureDepthSource(this._owner);
+
+  final RenderTexture _owner;
+
+  static final gpu.SamplerOptions _sampler = gpu.SamplerOptions(
+    minFilter: gpu.MinMagFilter.nearest,
+    magFilter: gpu.MinMagFilter.nearest,
+    widthAddressMode: gpu.SamplerAddressMode.clampToEdge,
+    heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
+  );
+
+  @override
+  gpu.Texture? get sampledTexture => _owner.depthTexture;
+
+  @override
+  gpu.SamplerOptions get sampledSampler => _sampler;
+}
+
 /// An offscreen render target a `RenderView` can render into.
 ///
 /// Create one, set it as a view's `RenderView.target`, and add the view to
@@ -111,6 +135,13 @@ class RenderTextureSampling {
 /// `UnlitMaterial.baseColorTexture`) to show the live capture on scene
 /// geometry, the security-camera/monitor/mirror pattern. Material
 /// sampling uses [sampling].
+///
+/// Set [captureDepth] to also keep a linear view-space depth texture of the
+/// view (r32Float world-unit planar depth, far depth where no geometry drew)
+/// and sample it through [depthSource] (or read it as [depthTexture]) for
+/// custom shadow receivers, depth-aware reflections, or SSAO-like effects.
+/// It is a color texture rather than a hardware depth attachment so it is
+/// sampleable identically on every backend; comparison is done in the shader.
 ///
 /// The texture holds the same display-referred premultiplied image a
 /// screen view shows (tone mapping and anti-aliasing applied), sized at
@@ -137,6 +168,7 @@ class RenderTexture extends SceneNotifier implements TextureSource {
     this.sampling = const RenderTextureSampling(),
     this.linearColor = false,
     this.generateMipmaps = false,
+    this.captureDepth = false,
   }) : assert(width > 0 && height > 0, 'RenderTexture size must be positive'),
        _size = Size2D(width.toDouble(), height.toDouble());
 
@@ -179,13 +211,19 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   /// sampling a level above 0.
   final bool generateMipmaps;
 
+  /// Whether the target also captures its view's linear scene depth.
+  ///
+  /// See [depthTexture] and [depthSource]. Defaults to false, adding no depth
+  /// pass or allocation.
+  final bool captureDepth;
+
   /// How many mip levels this target's texture has. 1 unless
   /// [generateMipmaps] is set and the backend can render into mip levels.
   int get mipLevelCount => _latest?.mipLevelCount ?? _mipLevelsToAllocate;
 
   int get _mipLevelsToAllocate =>
       generateMipmaps && EnvironmentMap.mipRadianceLayoutSupported
-      ? maxMipLevelCount(width, height)
+      ? gpu.Texture.fullMipCount(width, height)
       : 1;
 
   /// Sampling options used when a material samples this target.
@@ -196,6 +234,12 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   bool _hasRendered = false;
   gpu.Texture? _latest;
   gpu.Texture? _pending;
+  gpu.Texture? _latestDepth;
+  gpu.Texture? _pendingDepth;
+  final List<gpu.Texture> _depthRing = [];
+  int _depthCursor = 0;
+  Size2D _depthSize = Size2D.zero;
+  late final TextureSource _depthSource = _RenderTextureDepthSource(this);
 
   /// The target width in physical pixels.
   int get width => _size.width.toInt();
@@ -212,6 +256,24 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   /// is what makes self-sampling read one frame stale instead of forming
   /// a feedback loop (see the class doc).
   gpu.Texture? get texture => _latest;
+
+  /// The most recently completed frame's linear view-space depth texture, or
+  /// null before the first render or when [captureDepth] is false.
+  ///
+  /// The texture is `r32Float`: the red channel holds planar view-space depth
+  /// in world units (distance along the camera forward axis, positive in
+  /// front of the camera), and background pixels hold the camera's far
+  /// depth. It is a regular color texture so it samples identically on every
+  /// backend, unlike hardware depth attachments and comparison samplers
+  /// (which Flutter GPU does not expose portably). Compare depths manually in
+  /// the shader; use [depthSource] to bind it to a material sampler as a live
+  /// source, or rebuild `GpuTextureSource` around this value each frame.
+  gpu.Texture? get depthTexture => captureDepth ? _latestDepth : null;
+
+  /// A live [TextureSource] resolving to [depthTexture] with nearest,
+  /// clamped sampling, suitable for binding to a `sampler2d` material
+  /// parameter or a custom pass texture map.
+  TextureSource get depthSource => _depthSource;
 
   /// Reallocates the target at a new size. Consumers pick up the new
   /// textures on the next render; the next [update] check re-renders
@@ -266,6 +328,45 @@ class RenderTexture extends SceneNotifier implements TextureSource {
         _mipLevelsToAllocate,
       );
 
+  /// The next ring linear-depth texture to render into, matching the next
+  /// color ring slot. Allocates the ring for the target's current size.
+  @internal
+  gpu.Texture acquireNextDepthTexture() {
+    if (!captureDepth) {
+      throw StateError(
+        'RenderTexture.acquireNextDepthTexture called without captureDepth.',
+      );
+    }
+    if (_depthSize != _size) {
+      for (final texture in _depthRing) {
+        gpu.gpuHost.releaseTexture(texture);
+      }
+      _depthRing.clear();
+      _depthCursor = 0;
+      _depthSize = _size;
+      _latestDepth = null;
+      _pendingDepth = null;
+    }
+    if (_depthRing.isEmpty) {
+      for (var i = 0; i < _renderTextureDepthRingSize; i++) {
+        _depthRing.add(
+          gpu.gpuContext.createTexture(
+            gpu.StorageMode.devicePrivate,
+            width,
+            height,
+            format: gpu.PixelFormat.r32Float,
+            enableRenderTargetUsage: true,
+            enableShaderReadUsage: true,
+          ),
+        );
+      }
+    }
+    final result = _depthRing[_depthCursor];
+    _depthCursor = (_depthCursor + 1) % _depthRing.length;
+    _pendingDepth = result;
+    return result;
+  }
+
   /// The transient texture pool for this target's render passes.
   @internal
   TransientTexturePool get transientTexturePool =>
@@ -277,8 +378,14 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   @override
   void dispose() {
     _surface.dispose();
+    for (final texture in _depthRing) {
+      gpu.gpuHost.releaseTexture(texture);
+    }
+    _depthRing.clear();
     _latest = null;
     _pending = null;
+    _latestDepth = null;
+    _pendingDepth = null;
     super.dispose();
   }
 
@@ -290,6 +397,9 @@ class RenderTexture extends SceneNotifier implements TextureSource {
     _hasRendered = true;
     _latest = (_pending ?? _latest)?..restoreContents = requestUpdate;
     _pending = null;
+    _latestDepth = (_pendingDepth ?? _latestDepth)
+      ?..restoreContents = requestUpdate;
+    _pendingDepth = null;
     notifyListeners();
   }
 }
