@@ -197,7 +197,13 @@ final class FragmentVariants {
     _canvas = loadedCanvasShaderLibrary;
   }
 
+  // The bits [resolve] was last given and the variant it returned, since a
+  // material's draws mostly need the same ones.
+  int _lastBits = 0;
+  ShaderVariant? _lastVariant;
+
   void _rebuild() {
+    _lastVariant = null;
     _set = ShaderVariantSet(shaderFeatures3D, [
       for (final i in _declared)
         ShaderVariant(_names[i] ?? '${_family ?? ''}#$i', _features[i]),
@@ -227,6 +233,10 @@ final class FragmentVariants {
     return key;
   }();
 
+  /// The first-lane bits of every feature that can change what [resolve]
+  /// returns, the app's own variants' included.
+  int get choiceBits => _set.relevant.lane0;
+
   /// The features of the first variant declared.
   ShaderKey get firstFeatures => _declaredFeatures.first;
 
@@ -247,11 +257,14 @@ final class FragmentVariants {
   /// Throws a [StateError] when no variant has a shader.
   ShaderVariant resolve(int bits) {
     _sync();
+    final last = _lastVariant;
+    if (last != null && _lastBits == bits) return last;
     while (true) {
       final variant = _set.resolveLanes(bits, 0);
       if (_shaderAt(variant.index) != null) {
         _note(bits, variant);
-        return variant;
+        _lastBits = bits;
+        return _lastVariant = variant;
       }
       if (_declared.length == 1) {
         throw StateError('Fragment shader has not been set');

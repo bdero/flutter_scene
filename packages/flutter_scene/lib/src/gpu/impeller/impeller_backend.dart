@@ -662,6 +662,11 @@ final class ImpellerRenderPass extends RenderPass {
 
   final fg.RenderPass raw;
 
+  // The depth state [raw] was last given. Flutter GPU looks the pipeline up
+  // again on the next draw after any depth setter, even for the same value.
+  bool? _depthWrite;
+  CompareFunction? _depthCompare;
+
   @override
   void bindPipeline(RenderPipeline pipeline) =>
       raw.bindPipeline((pipeline as ImpellerRenderPipeline).raw);
@@ -718,11 +723,18 @@ final class ImpellerRenderPass extends RenderPass {
   }
 
   @override
-  void setDepthWriteEnable(bool enable) => raw.setDepthWriteEnable(enable);
+  void setDepthWriteEnable(bool enable) {
+    if (_depthWrite == enable) return;
+    raw.setDepthWriteEnable(enable);
+    _depthWrite = enable;
+  }
 
   @override
-  void setDepthCompareOperation(CompareFunction compareFunction) =>
-      raw.setDepthCompareOperation(_compare(compareFunction));
+  void setDepthCompareOperation(CompareFunction compareFunction) {
+    if (_depthCompare == compareFunction) return;
+    raw.setDepthCompareOperation(_compare(compareFunction));
+    _depthCompare = compareFunction;
+  }
 
   @override
   void setStencilReference(int referenceValue) =>

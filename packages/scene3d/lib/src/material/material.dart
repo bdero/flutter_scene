@@ -518,6 +518,16 @@ abstract class Material {
   @internal
   double modelScaleZ = 1.0;
 
+  /// Whether this material's shader reads the model scale, so a draw at
+  /// another scale has to bind it again.
+  @internal
+  bool get usesModelScale => true;
+
+  /// The winding the draw being bound for needs, so [bind] does not set one
+  /// the draw then has to change.
+  @internal
+  gpu.WindingOrder drawWindingOrder = gpu.WindingOrder.counterClockwise;
+
   /// Sets [modelScaleX]/[modelScaleY]/[modelScaleZ] from [transform]'s basis
   /// vector lengths. Called by the encoder with the drawn world transform.
   @internal
@@ -804,6 +814,11 @@ abstract class Material {
   // `lighting_features` compiles out all six features, since the full entries
   // are then identical.
   int _neededShaderFeatureBits(Lighting lighting, FragmentVariants variants) {
+    // An unlit material's variants differ at most by text, so what the
+    // lighting needs cannot change the choice.
+    if ((variants.choiceBits & ~_textBit) == 0) {
+      return lighting.drawsTextGlyphs ? variants.choiceBits : 0;
+    }
     final env = drawEnvironment(lighting);
     return neededShaderFeatureBits(
       material: materialShaderFeatureBits,
@@ -969,7 +984,7 @@ abstract class Material {
     Lighting lighting,
   ) {
     pass.setCullMode(renderCullMode);
-    pass.setWindingOrder(gpu.WindingOrder.counterClockwise);
+    pass.setWindingOrder(drawWindingOrder);
   }
 
   /// The face-culling mode geometry drawn with this material renders with.

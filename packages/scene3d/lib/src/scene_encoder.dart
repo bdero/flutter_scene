@@ -1572,6 +1572,7 @@ base class SceneEncoder {
     gpu.Shader? materialVertex,
     double fade, {
     bool fallback = false,
+    bool windingFlipped = false,
   }) {
     final lightOffset = material.lightListOffset;
     final lightCount = material.lightListCount;
@@ -1589,9 +1590,10 @@ base class SceneEncoder {
         _boundMaterialLightCount == lightCount &&
         _boundMaterialLightChannelMask == lightChannelMask &&
         _boundMaterialReceivesShadows == receivesShadows &&
-        _boundMaterialModelScaleX == modelScaleX &&
-        _boundMaterialModelScaleY == modelScaleY &&
-        _boundMaterialModelScaleZ == modelScaleZ) {
+        (!material.usesModelScale ||
+            _boundMaterialModelScaleX == modelScaleX &&
+                _boundMaterialModelScaleY == modelScaleY &&
+                _boundMaterialModelScaleZ == modelScaleZ)) {
       return;
     }
     if (_coveragePass || fallback) {
@@ -1603,6 +1605,9 @@ base class SceneEncoder {
       if (_coveragePass) _bindCoverage(material, fade);
     } else {
       material.lodFade = fade;
+      material.drawWindingOrder = windingFlipped
+          ? gpu.WindingOrder.clockwise
+          : gpu.WindingOrder.counterClockwise;
       material.bind(_renderPass, _transientsBuffer, _lighting);
       material.bindPassDepth(
         _renderPass,
@@ -1918,7 +1923,13 @@ base class SceneEncoder {
         attributeFloats: material.instanceAttributes?.floatCount ?? 0,
       );
     }
-    _bindMaterial(material, materialVertex, fade, fallback: fallback);
+    _bindMaterial(
+      material,
+      materialVertex,
+      fade,
+      fallback: fallback,
+      windingFlipped: windingFlipped,
+    );
     _bindDebugView(material, item, fallback);
     // A mirrored transform reverses triangle winding. Set both cases because
     // a cached material bind no longer resets it between compatible draws.

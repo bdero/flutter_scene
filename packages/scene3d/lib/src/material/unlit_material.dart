@@ -183,6 +183,10 @@ class UnlitMaterial extends Material {
   /// applies it.
   double vertexColorWeight = 1.0;
 
+  @internal
+  @override
+  bool get usesModelScale => false;
+
   @override
   void bind(
     gpu.RenderPass pass,
