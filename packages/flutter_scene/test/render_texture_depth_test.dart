@@ -63,6 +63,8 @@ Future<Uint8List> _readBack(gpu.Texture texture) async {
 Future<RenderTexture> _renderTarget({
   bool reversedDepth = true,
   bool requestMsaa = false,
+  bool linearColor = false,
+  bool generateMipmaps = false,
 }) async {
   final scene = Scene()
     ..reversedDepth = reversedDepth
@@ -78,7 +80,13 @@ Future<RenderTexture> _renderTarget({
       ),
     ),
   );
-  final target = RenderTexture(width: _size, height: _size, captureDepth: true);
+  final target = RenderTexture(
+    width: _size,
+    height: _size,
+    captureDepth: true,
+    linearColor: linearColor,
+    generateMipmaps: generateMipmaps,
+  );
   addTearDown(target.dispose);
   final camera = PerspectiveCamera(
     position: Vector3(0, 0, 0.5),
@@ -203,4 +211,27 @@ void main() {
     expect(color[centre], greaterThan(150));
     expect(color[centre + 3], 255);
   }, skip: noGpu);
+
+  for (final (:linearColor, :generateMipmaps) in const [
+    (linearColor: true, generateMipmaps: false),
+    (linearColor: false, generateMipmaps: true),
+    (linearColor: true, generateMipmaps: true),
+  ]) {
+    test(
+      'depth capture composes with linearColor=$linearColor '
+      'generateMipmaps=$generateMipmaps',
+      () async {
+        final target = await _renderTarget(
+          linearColor: linearColor,
+          generateMipmaps: generateMipmaps,
+        );
+        expect(target.depthTexture, isNotNull);
+        final bytes = await _sampleDepth(target.depthSource);
+        int red(int x, int y) => bytes[(y * _size + x) * 4];
+        expect(red(0, 0), greaterThan(247));
+        expect(red(_size ~/ 2, _size ~/ 2), inInclusiveRange(75, 130));
+      },
+      skip: noGpu,
+    );
+  }
 }
