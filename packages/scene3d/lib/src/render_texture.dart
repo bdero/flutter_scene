@@ -223,7 +223,7 @@ class RenderTexture extends SceneNotifier implements TextureSource {
 
   int get _mipLevelsToAllocate =>
       generateMipmaps && EnvironmentMap.mipRadianceLayoutSupported
-      ? maxMipLevelCount(width, height)
+      ? gpu.Texture.fullMipCount(width, height)
       : 1;
 
   /// Sampling options used when a material samples this target.
