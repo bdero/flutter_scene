@@ -58,8 +58,11 @@ class InstancedMeshComponent extends Component {
   /// Refreshes this component's render item from the owning node's
   /// transform and cull state and the current instance list. Called once
   /// per frame by the scene pre-pass while the node is visible.
+  ///
+  /// A [subframe] refresh leaves the main frame's cached versions alone so
+  /// the next frame still sees the main pose as the previous one.
   @internal
-  void refreshRenderItem() {
+  void refreshRenderItem({bool subframe = false}) {
     final item = _renderItem;
     if (item == null) return;
     item.debugView = Node.debugViewOverrideCount == 0
@@ -124,7 +127,7 @@ class InstancedMeshComponent extends Component {
     item.instanceWindingFlipped = instancedMesh.windingFlipped;
     item.cullInstances = instancedMesh.cullInstances;
     item.sortTransparentInstances = instancedMesh.sortTransparentInstances;
-    if (staticShadowChanged) {
+    if (staticShadowChanged && !subframe) {
       node.internalRenderScene?.markStaticShadowDirty();
     }
     if (instanceRevision != _instanceRevision ||
@@ -157,18 +160,20 @@ class InstancedMeshComponent extends Component {
     } else if (boundsChanged && item.frustumCulled) {
       renderScene?.markBvhBoundsDirty();
     }
-    _worldTransformVersion = worldTransformVersion;
-    _instanceRevision = instanceRevision;
-    _geometryBoundsVersion = geometryBoundsVersion;
+    if (!subframe) {
+      _worldTransformVersion = worldTransformVersion;
+      _instanceRevision = instanceRevision;
+      _geometryBoundsVersion = geometryBoundsVersion;
+    }
   }
 
   /// Keeps this component's render item out of the render passes. Called
   /// by the scene pre-pass while the owning node is hidden.
   @internal
-  void hideRenderItem() {
+  void hideRenderItem({bool subframe = false}) {
     final item = _renderItem;
     if (item == null) return;
-    if (item.visible && item.shadowStatic && item.castsShadows) {
+    if (item.visible && item.shadowStatic && item.castsShadows && !subframe) {
       node.internalRenderScene?.markStaticShadowDirty();
     }
     item.visible = false;

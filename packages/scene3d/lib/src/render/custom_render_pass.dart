@@ -300,6 +300,37 @@ void generateTextureMipmaps(
   rendererSubmissions.submit(cmd);
 }
 
+/// One sub-frame sample produced by
+/// [RenderPassContext.drawLitSceneSubframes].
+///
+/// [color] is the linear HDR scene color (RGBA16F) and [depth] is linear
+/// view-space depth in world units (R32F), the same value
+/// [RenderPassContext.sceneDepthLinear] carries for the main view. Both are
+/// transient targets valid while [RenderPassContext.drawLitSceneSubframes]
+/// calls `onSample`.
+/// {@category Rendering}
+class LitSceneSample {
+  /// Creates a sub-frame sample description handed to a custom pass.
+  const LitSceneSample({
+    required this.index,
+    required this.time,
+    required this.color,
+    required this.depth,
+  });
+
+  /// Zero-based index into the requested sample times.
+  final int index;
+
+  /// The sample time passed to the prepare callback and the material time.
+  final double time;
+
+  /// The sample's linear HDR scene color.
+  final gpu.Texture color;
+
+  /// The sample's linear view-space depth in world units.
+  final gpu.Texture depth;
+}
+
 /// Depth attachment policy for [RenderPassContext.drawLitScene].
 /// {@category Rendering}
 enum SubSceneDepthMode {
@@ -545,6 +576,28 @@ typedef SubSceneRenderer =
       required bool enableMsaa,
     });
 
+/// Callback supplied by `Scene` so [RenderPassContext.drawLitSceneSubframes]
+/// renders sub-frame samples with the active view's lighting, shadows,
+/// environment, and fog.
+@internal
+typedef SubframeSceneRenderer =
+    void Function({
+      required RenderGraphContext graphContext,
+      required List<double> times,
+      required void Function(double time) prepare,
+      required void Function(LitSceneSample sample) onSample,
+      required gpu.Texture colorTarget,
+      required gpu.Texture depthTarget,
+      required Camera camera,
+      required Size2D dimensions,
+      required int layerMask,
+      Set<Node>? excludeNodes,
+      required Vector4? clearColor,
+      required bool includeViewBackground,
+      required bool includeSkybox,
+      required bool enableMsaa,
+    });
+
 /// A named anchor point in the built-in render pipeline where a
 /// [CustomRenderPass] runs. Ordering within one stage follows the order the
 /// passes were added.
@@ -704,11 +757,13 @@ class RenderPassContext {
     Vector2? previousJitterNdc,
     CustomHistoryStore? historyStore,
     SubSceneRenderer? subSceneRenderer,
+    SubframeSceneRenderer? subframeSceneRenderer,
   }) : _previousViewProjection = previousViewProjection,
        _currentJitterNdc = currentJitterNdc,
        _previousJitterNdc = previousJitterNdc,
        _historyStore = historyStore,
-       _subSceneRenderer = subSceneRenderer;
+       _subSceneRenderer = subSceneRenderer,
+       _subframeSceneRenderer = subframeSceneRenderer;
 
   final RenderGraphContext _context;
 
@@ -732,6 +787,7 @@ class RenderPassContext {
   final Vector2? _previousJitterNdc;
   final CustomHistoryStore? _historyStore;
   final SubSceneRenderer? _subSceneRenderer;
+  final SubframeSceneRenderer? _subframeSceneRenderer;
   bool _wrote = false;
   int _drawCounter = 0;
 
@@ -1134,6 +1190,86 @@ class RenderPassContext {
     return resolvedTarget;
   }
 
+  /// Renders the lit scene at one or more sub-frame times during this frame.
+  ///
+  /// For every entry in [times], the engine calls [prepare] with that sample's
+  /// time and then draws a full lit scene pass at the pose the callback left
+  /// the scene in. Use [prepare] to update node transforms, joint transforms
+  /// for skinning, animation poses, and material parameters; the engine
+  /// refreshes the scene's render items and skinning data itself, without
+  /// ticking components or advancing animations. Each sample uses its time as
+  /// the material time (`GetTime()` in material shaders), while lighting,
+  /// shadows, the environment, and fog come from the current frame.
+  ///
+  /// After each sample is encoded, [onSample] receives its [LitSceneSample]:
+  /// linear HDR color and linear view-space depth, for exact multi-exposure
+  /// accumulation, motion blur, or temporal effects. The color and depth
+  /// textures are transient targets reused by the next sample in the call, so
+  /// copy or accumulate a sample inside [onSample] if you need to keep it; do
+  /// not retain the texture handles past the callback.
+  ///
+  /// The scene is left in the state [prepare] left it in after the final
+  /// sample. Restore the main frame's pose in [prepare] or after this call if
+  /// later passes or the next frame expect it. The samples do not advance the
+  /// main frame's motion history, and the main view's render items are
+  /// restored after the call. [prepare] must not change scene structure
+  /// (mount/unmount nodes or items) or call into `Scene.update`/`render`.
+  ///
+  /// Filter geometry with [layerMask] (defaults to the active view's layer
+  /// mask) and [excludeNodes], or override [camera]. The default backdrop is
+  /// transparent. Set [includeViewBackground] to draw the current view's
+  /// background image with its color space and clear color. An explicit
+  /// [clearColor] overrides the clear color behind the image. The skybox
+  /// ([includeSkybox]) and 4x MSAA ([enableMsaa]) are independent and off
+  /// by default. Depth is always produced at single-sample resolution. Samples
+  /// rasterize with the camera's own near plane rather than the main view's
+  /// fitted near plane, so geometry moved closer by [prepare] is not clipped
+  /// by the main frame's fit.
+  void drawLitSceneSubframes({
+    required List<double> times,
+    required void Function(double time) prepare,
+    required void Function(LitSceneSample sample) onSample,
+    Camera? camera,
+    int? layerMask,
+    Set<Node>? excludeNodes,
+    Vector4? clearColor,
+    bool includeViewBackground = false,
+    bool includeSkybox = false,
+    bool enableMsaa = false,
+  }) {
+    final renderer = _subframeSceneRenderer;
+    if (renderer == null) {
+      throw StateError(
+        'drawLitSceneSubframes is unavailable in this render context.',
+      );
+    }
+    if (times.isEmpty) return;
+    final color = createTransientTarget(
+      'lit_subframe_color',
+      format: RenderTargetFormat.rgba16Float,
+    );
+    final depth = createTransientTarget(
+      'lit_subframe_depth',
+      format: RenderTargetFormat.r32Float,
+    );
+    renderer(
+      graphContext: _context,
+      times: times,
+      prepare: prepare,
+      onSample: onSample,
+      colorTarget: color,
+      depthTarget: depth,
+      camera: camera ?? this.camera,
+      dimensions: dimensions,
+      layerMask: layerMask ?? _viewLayerMask,
+      excludeNodes: excludeNodes,
+      clearColor: clearColor,
+      includeViewBackground: includeViewBackground,
+      includeSkybox: includeSkybox,
+      enableMsaa: enableMsaa,
+    );
+  }
+
   /// Runs [fragmentShader] as a full-screen pass.
   ///
   /// When both [target] and [targets] are omitted, advances this stage's color
@@ -1443,6 +1579,7 @@ class UserRenderGraphPass extends RenderGraphPass {
     Vector2? previousJitterNdc,
     CustomHistoryStore? historyStore,
     SubSceneRenderer? subSceneRenderer,
+    SubframeSceneRenderer? subframeSceneRenderer,
   }) : _pass = pass,
        _camera = camera,
        _dimensions = dimensions,
@@ -1454,7 +1591,8 @@ class UserRenderGraphPass extends RenderGraphPass {
        _currentJitterNdc = currentJitterNdc,
        _previousJitterNdc = previousJitterNdc,
        _historyStore = historyStore,
-       _subSceneRenderer = subSceneRenderer;
+       _subSceneRenderer = subSceneRenderer,
+       _subframeSceneRenderer = subframeSceneRenderer;
 
   final CustomRenderPass _pass;
   final Camera _camera;
@@ -1468,6 +1606,7 @@ class UserRenderGraphPass extends RenderGraphPass {
   final Vector2? _previousJitterNdc;
   final CustomHistoryStore? _historyStore;
   final SubSceneRenderer? _subSceneRenderer;
+  final SubframeSceneRenderer? _subframeSceneRenderer;
 
   @override
   String get name => _pass.name;
@@ -1489,6 +1628,7 @@ class UserRenderGraphPass extends RenderGraphPass {
       previousJitterNdc: _previousJitterNdc,
       historyStore: _historyStore,
       subSceneRenderer: _subSceneRenderer,
+      subframeSceneRenderer: _subframeSceneRenderer,
     );
     _pass.execute(passContext);
     final destination = _destination;

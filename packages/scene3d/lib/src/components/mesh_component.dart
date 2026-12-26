@@ -179,9 +179,22 @@ class MeshComponent extends Component {
   /// Refreshes this component's render items from the owning node's
   /// current world transform, skin, and cull state. Called once per frame
   /// by the scene pre-pass while the node is visible.
+  ///
+  /// When [subframeFrame] and [subframeSample] are given, the refresh serves
+  /// a sub-frame scene sample: skinning uploads go to a per-sample texture,
+  /// caches that describe the main frame stay untouched, and the caller
+  /// restores the items afterwards.
   @internal
-  void refreshRenderItems() {
+  void refreshRenderItems({
+    int? subframeFrame,
+    int? subframeSession,
+    int? subframeSample,
+  }) {
     if (_renderItems.isEmpty) return;
+    final subframe =
+        subframeFrame != null &&
+        subframeSession != null &&
+        subframeSample != null;
     _applyPrimitiveAssignments();
     // The debug view override is a plain per-frame copy; it never touches the
     // shadow or bounds state below, and the walk is skipped while no node
@@ -221,6 +234,9 @@ class MeshComponent extends Component {
           _boundsVersions[index] == item.geometry.localBoundsVersion;
     }
     if (staticStateUnchanged) {
+      // A sub-frame sample of a still, unskinned node draws with the state
+      // already on the item; the main frame's motion bookkeeping stays put.
+      if (subframe) return;
       // Still since the last refresh, so last frame's motion is spent;
       // otherwise a node that stops keeps reporting its final step.
       for (final item in _renderItems) {
@@ -241,9 +257,17 @@ class MeshComponent extends Component {
     // the scene to commit to drawing the frame (RenderScene.flushJointUploads).
     final skin = node.skin;
     final renderScene = node.internalRenderScene;
-    final jointsTexture = skin?.getJointsTexture();
+    final jointsTexture = skin == null
+        ? null
+        : subframe
+        ? skin.getSubframeJointsTexture(
+            frame: subframeFrame,
+            session: subframeSession,
+            sample: subframeSample,
+          )
+        : skin.getJointsTexture();
     final jointsTextureWidth = skin?.getTextureWidth() ?? 0;
-    if (skin != null) renderScene?.pendingJointUploads.add(skin);
+    if (skin != null && !subframe) renderScene?.pendingJointUploads.add(skin);
 
     final frustumCulled = node.frustumCulled;
     final layers = node.layers;
@@ -318,7 +342,9 @@ class MeshComponent extends Component {
       // Grow the bounds before this frame culls against them.
       if (morphWeights != null) item.geometry.coverMorphWeights(morphWeights);
       if (transformChanged) item.geometry.coverWorldTransform(itemTransform);
-      if (staticShadowChanged) renderScene?.markStaticShadowDirty();
+      if (staticShadowChanged && !subframe) {
+        renderScene?.markStaticShadowDirty();
+      }
 
       _boundsVersions[index] = boundsVersion;
       final wasBounded = item.worldBounds != null;
@@ -337,15 +363,15 @@ class MeshComponent extends Component {
         renderScene?.markBvhBoundsDirty();
       }
     }
-    _worldTransformVersion = worldTransformVersion;
+    if (!subframe) _worldTransformVersion = worldTransformVersion;
   }
 
   /// Keeps this component's render items out of the render passes.
   /// Called by the scene pre-pass while the owning node is hidden.
   @internal
-  void hideRenderItems() {
+  void hideRenderItems({bool subframe = false}) {
     for (final item in _renderItems) {
-      if (item.visible && item.shadowStatic && item.castsShadows) {
+      if (item.visible && item.shadowStatic && item.castsShadows && !subframe) {
         node.internalRenderScene?.markStaticShadowDirty();
       }
       item.visible = false;

@@ -1789,26 +1789,48 @@ base class Node implements SceneGraph {
   /// ticking components or animations, so offscreen captures such as
   /// `Scene.captureEnvironment` see freshly added nodes and updated transforms
   /// even before the scene has rendered a frame.
+  ///
+  /// [subframeFrame] and [subframeSample] select the sub-frame sampling path:
+  /// transforms and skin poses refresh for that sample without advancing the
+  /// main frame's motion history or component caches.
   @internal
-  void syncRenderItems([bool ancestorsVisible = true]) {
+  void syncRenderItems({
+    bool ancestorsVisible = true,
+    int? subframeFrame,
+    int? subframeSession,
+    int? subframeSample,
+  }) {
+    final subframe =
+        subframeFrame != null &&
+        subframeSession != null &&
+        subframeSample != null;
     _effectiveVisible = ancestorsVisible && visible;
     if (_effectiveVisible) {
       for (final meshComponent in _meshComponents) {
-        meshComponent.refreshRenderItems();
+        meshComponent.refreshRenderItems(
+          subframeFrame: subframeFrame,
+          subframeSession: subframeSession,
+          subframeSample: subframeSample,
+        );
       }
       for (final instancedMeshComponent in _instancedMeshComponents) {
-        instancedMeshComponent.refreshRenderItem();
+        instancedMeshComponent.refreshRenderItem(subframe: subframe);
       }
     } else {
       for (final meshComponent in _meshComponents) {
-        meshComponent.hideRenderItems();
+        meshComponent.hideRenderItems(subframe: subframe);
       }
       for (final instancedMeshComponent in _instancedMeshComponents) {
-        instancedMeshComponent.hideRenderItem();
+        instancedMeshComponent.hideRenderItem(subframe: subframe);
       }
     }
     for (final child in children) {
-      child.syncRenderItems(_effectiveVisible);
+      child.syncRenderItems(
+        ancestorsVisible: _effectiveVisible,
+        subframeFrame: subframeFrame,
+        subframeSession: subframeSession,
+        subframeSample: subframeSample,
+      );
     }
   }
 

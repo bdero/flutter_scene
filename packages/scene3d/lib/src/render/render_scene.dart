@@ -719,6 +719,151 @@ class RenderItem {
     current.copyFrom(_worldBoundsScratch);
     return true;
   }
+
+  /// Captures this item's per-frame draw state before sub-frame sampling
+  /// temporarily re-poses the scene.
+  @internal
+  RenderItemSubframeState captureSubframeState() =>
+      RenderItemSubframeState._(this);
+}
+
+/// Snapshot of the per-frame draw state a [RenderItem] overwrites while the
+/// scene is re-posed for sub-frame sampling, restored once sampling finishes.
+@internal
+class RenderItemSubframeState {
+  RenderItemSubframeState._(this._item)
+    : _worldTransform = Matrix4.copy(_item.worldTransform),
+      _previousWorldTransform = Matrix4.copy(_item.previousWorldTransform),
+      _isMoving = _item.isMoving,
+      _visible = _item.visible,
+      _primitiveVisible = _item.primitiveVisible,
+      _frustumCulled = _item.frustumCulled,
+      _layers = _item.layers,
+      _renderOrder = _item.renderOrder,
+      _lightChannelMask = _item.lightChannelMask,
+      _debugView = _item.debugView,
+      _nodeWindingFlipped = _item.nodeWindingFlipped,
+      _shadowStatic = _item.shadowStatic,
+      _shadowCastingMode = _item.shadowCastingMode,
+      _receivesShadows = _item.receivesShadows,
+      _primitiveCastsShadow = _item.primitiveCastsShadow,
+      _highlightColor = _item.highlightColor == null
+          ? null
+          : Vector4.copy(_item.highlightColor!),
+      _jointsTexture = _item.jointsTexture,
+      _previousJointsTexture = _item.previousJointsTexture,
+      _jointsTextureWidth = _item.jointsTextureWidth,
+      _skin = _item.skin,
+      _preSkinnedVertices = _item.preSkinnedVertices,
+      _preSkinnedSource = _item.preSkinnedSource,
+      _morphWeights = _item.morphWeights == null
+          ? null
+          : Float32List.fromList(_item.morphWeights!),
+      _worldBounds = _item.worldBounds == null
+          ? null
+          : Aabb3.copy(_item.worldBounds!),
+      _instanceTransforms = _item.instanceTransforms,
+      _instanceRevision = _item.instanceRevision,
+      _instanceColors = _item.instanceColors,
+      _instanceAttributeData = _item.instanceAttributeData,
+      _instanceAttributeFloats = _item.instanceAttributeFloats,
+      _instanceWindingFlipped = _item.instanceWindingFlipped,
+      _cullInstances = _item.cullInstances,
+      _sortTransparentInstances = _item.sortTransparentInstances,
+      _visibleInstanceIndices = _item.visibleInstanceIndices == null
+          ? null
+          : List<int>.from(_item.visibleInstanceIndices!),
+      _instanceBounds = _item.instanceBounds,
+      _instanceWorldBounds = _item._instanceWorldBounds == null
+          ? null
+          : Float32List.fromList(_item._instanceWorldBounds!),
+      _instanceWorldData = _item.instanceWorldData == null
+          ? null
+          : Float32List.fromList(_item.instanceWorldData!),
+      _instanceWorldWindingFlipped = _item.instanceWorldWindingFlipped == null
+          ? null
+          : Uint8List.fromList(_item.instanceWorldWindingFlipped!);
+
+  final RenderItem _item;
+  final Matrix4 _worldTransform;
+  final Matrix4 _previousWorldTransform;
+  final bool _isMoving;
+  final bool _visible;
+  final bool _primitiveVisible;
+  final bool _frustumCulled;
+  final int _layers;
+  final double _renderOrder;
+  final int _lightChannelMask;
+  final DebugView? _debugView;
+  final bool _nodeWindingFlipped;
+  final bool _shadowStatic;
+  final ShadowCastingMode _shadowCastingMode;
+  final bool _receivesShadows;
+  final bool _primitiveCastsShadow;
+  final Vector4? _highlightColor;
+  final gpu.Texture? _jointsTexture;
+  final gpu.Texture? _previousJointsTexture;
+  final int _jointsTextureWidth;
+  final Skin? _skin;
+  final gpu.BufferView? _preSkinnedVertices;
+  final Geometry? _preSkinnedSource;
+  final Float32List? _morphWeights;
+  final Aabb3? _worldBounds;
+  final List<Matrix4>? _instanceTransforms;
+  final int _instanceRevision;
+  final List<Vector4>? _instanceColors;
+  final Float32List? _instanceAttributeData;
+  final int _instanceAttributeFloats;
+  final List<bool>? _instanceWindingFlipped;
+  final bool _cullInstances;
+  final bool _sortTransparentInstances;
+  final List<int>? _visibleInstanceIndices;
+  final Aabb3? _instanceBounds;
+  final Float32List? _instanceWorldBounds;
+  final Float32List? _instanceWorldData;
+  final Uint8List? _instanceWorldWindingFlipped;
+
+  /// Restores every captured field onto its item.
+  void restore() {
+    final item = _item;
+    item.worldTransform.setFrom(_worldTransform);
+    item.previousWorldTransform.setFrom(_previousWorldTransform);
+    item.isMoving = _isMoving;
+    item.visible = _visible;
+    item.primitiveVisible = _primitiveVisible;
+    item.frustumCulled = _frustumCulled;
+    item.layers = _layers;
+    item.renderOrder = _renderOrder;
+    item.lightChannelMask = _lightChannelMask;
+    item.debugView = _debugView;
+    item.nodeWindingFlipped = _nodeWindingFlipped;
+    item.shadowStatic = _shadowStatic;
+    item.shadowCastingMode = _shadowCastingMode;
+    item.receivesShadows = _receivesShadows;
+    item.primitiveCastsShadow = _primitiveCastsShadow;
+    item.highlightColor = _highlightColor;
+    item.jointsTexture = _jointsTexture;
+    item.previousJointsTexture = _previousJointsTexture;
+    item.jointsTextureWidth = _jointsTextureWidth;
+    item.skin = _skin;
+    item.preSkinnedVertices = _preSkinnedVertices;
+    item.preSkinnedSource = _preSkinnedSource;
+    item.morphWeights = _morphWeights;
+    item.worldBounds = _worldBounds;
+    item.instanceTransforms = _instanceTransforms;
+    item.instanceRevision = _instanceRevision;
+    item.instanceColors = _instanceColors;
+    item.instanceAttributeData = _instanceAttributeData;
+    item.instanceAttributeFloats = _instanceAttributeFloats;
+    item.instanceWindingFlipped = _instanceWindingFlipped;
+    item.cullInstances = _cullInstances;
+    item.sortTransparentInstances = _sortTransparentInstances;
+    item.visibleInstanceIndices = _visibleInstanceIndices;
+    item.instanceBounds = _instanceBounds;
+    item._instanceWorldBounds = _instanceWorldBounds;
+    item.instanceWorldData = _instanceWorldData;
+    item.instanceWorldWindingFlipped = _instanceWorldWindingFlipped;
+  }
 }
 
 /// The retained render layer for a `Scene`: every [RenderItem], plus a

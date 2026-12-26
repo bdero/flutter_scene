@@ -86,6 +86,7 @@ class DepthPrepass extends RenderGraphPass {
     bool writeNormals = false,
     bool writeVelocity = false,
     bool keepDepthStencil = false,
+    gpu.Texture? outputTarget,
     Vector3? cameraRight,
     Vector3? cameraUp,
     List<Plane> cullingPlanes = const [],
@@ -108,6 +109,7 @@ class DepthPrepass extends RenderGraphPass {
        _writeNormals = writeNormals,
        _writeVelocity = writeVelocity,
        _keepDepthStencil = keepDepthStencil,
+       _outputTarget = outputTarget,
        _cameraRight = cameraRight ?? Vector3.zero(),
        _cameraUp = cameraUp ?? Vector3.zero(),
        _cameraTransform = cameraTransform,
@@ -142,6 +144,10 @@ class DepthPrepass extends RenderGraphPass {
   // all visible prepass items qualify, or hands culled moving items to
   // [VelocityPass] otherwise.
   final bool _writeVelocity;
+
+  // When set, the linear-depth result is rendered into this caller-supplied
+  // target instead of a pooled transient texture.
+  final gpu.Texture? _outputTarget;
 
   // When set, the depth-stencil attachment is stored (instead of the default
   // discard) and published, so [TranslucentDepthPatchPass] can test against
@@ -213,6 +219,7 @@ class DepthPrepass extends RenderGraphPass {
     final allowMrt =
         _writeVelocity &&
         !_writeNormals &&
+        _outputTarget == null &&
         _previousViewProjection != null &&
         !canvasMoves &&
         gpu.gpuHost.capabilities.multipleColorAttachments;
@@ -266,19 +273,23 @@ class DepthPrepass extends RenderGraphPass {
     // and normals from this depth, and fp16's ~11-bit mantissa quantizes it
     // into visibly banded steps (the same reason the shadow map is fp32).
     // Depth alone fills the red channel; the normals take the other three.
-    final linearDepth = context.texturePool.acquire(
-      TransientTextureDescriptor.color(
-        width: width,
-        height: height,
-        format: _writeNormals
-            ? gpu.PixelFormat.r32g32b32a32Float
-            : gpu.PixelFormat.r32Float,
-        debugName: 'linear_depth',
-        // The kept and transient depth attachments below are different
-        // textures, so the color target gets a ring per setup.
-        attachmentKey: storeDepthStencil ? 'depth_stored' : 'depth_transient',
-      ),
-    );
+    final linearDepth =
+        _outputTarget ??
+        context.texturePool.acquire(
+          TransientTextureDescriptor.color(
+            width: width,
+            height: height,
+            format: _writeNormals
+                ? gpu.PixelFormat.r32g32b32a32Float
+                : gpu.PixelFormat.r32Float,
+            debugName: 'linear_depth',
+            // The kept and transient depth attachments below are different
+            // textures, so the color target gets a ring per setup.
+            attachmentKey: storeDepthStencil
+                ? 'depth_stored'
+                : 'depth_transient',
+          ),
+        );
     // A kept depth-stencil cannot live in transient tile memory (storing a
     // deviceTransient attachment is invalid); allocate it device-private so
     // the patch pass can reload it later in the frame.
