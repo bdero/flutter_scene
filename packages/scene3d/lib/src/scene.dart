@@ -6067,6 +6067,24 @@ base class Scene implements SceneGraph {
       }
     }
     if (captureLinearColor) {
+      if (outputDepth != null) {
+        if (patchTranslucentDepth) {
+          graph.addPass(
+            TranslucentDepthPatchPass(
+              camera: camera,
+              renderScene: renderScene,
+              cameraForward: camera.forward,
+              layerMask: view.layerMask,
+              cullingPlanes: view.cullingPlanes,
+              cullingFrustum: cullingFrustum,
+              primaryView: viewIndex >= 0,
+            ),
+          );
+        }
+        graph.addPass(
+          _LinearDepthCapturePass(outputDepth, fallbackDepth: projection.far),
+        );
+      }
       graph.addPass(SceneColorBlitPass(output: outputColor));
       graph.execute(
         transientsBuffer: transientsBuffer,
