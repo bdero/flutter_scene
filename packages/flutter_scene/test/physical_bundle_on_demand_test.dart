@@ -15,6 +15,8 @@ import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'support/gpu_available.dart';
+
 class _StubGeometry extends Geometry {
   @override
   void bind(
@@ -41,6 +43,12 @@ final _clearcoat = FmatMaterial.define(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // These tests watch a load fail, which it only does without a GPU.
+  final loadCannotFail = kIsWeb
+      ? _webFetch
+      : gpuAvailable()
+      ? 'The bundle loads where there is a GPU.'
+      : null;
 
   late List<FlutterErrorDetails> reported;
   late FlutterExceptionHandler? previousOnError;
@@ -86,7 +94,7 @@ void main() {
     expect(physicalMaterialResourcesPending, isFalse);
     expect(physicalMaterialResourcesReady, isFalse);
     expect(physicalMaterialResourcesLoad, isNull);
-  }, skip: kIsWeb ? _webFetch : null);
+  }, skip: loadCannotFail);
 
   test('a shadow catcher asks for the bundle and draws nothing without '
       'it', () async {
@@ -97,7 +105,7 @@ void main() {
     await physicalMaterialResourcesLoad;
     // ignore: invalid_use_of_internal_member
     expect(catcher.drawsNothing, isTrue);
-  }, skip: kIsWeb ? _webFetch : null);
+  }, skip: loadCannotFail);
 
   test('swapping in a shadow catcher hides its item before the next '
       'tick', () {
@@ -128,12 +136,12 @@ void main() {
     expect(physicalMaterialResourcesPending, isFalse);
     await pumpEventQueue();
     expect(reported, hasLength(1));
-  }, skip: kIsWeb ? _webFetch : null);
+  }, skip: loadCannotFail);
 
   test('an explicit load retries after a failure and throws it', () async {
     requestPhysicalMaterialResources();
     await physicalMaterialResourcesLoad;
     await expectLater(initializePhysicalMaterialResources(), throwsA(anything));
     expect(physicalMaterialResourcesPending, isFalse);
-  }, skip: kIsWeb ? _webFetch : null);
+  }, skip: loadCannotFail);
 }

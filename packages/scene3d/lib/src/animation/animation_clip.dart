@@ -12,6 +12,62 @@ Node? resolveAnimationTarget(Node bindRoot, String nodeName) {
   return bindRoot.getChildByName(nodeName) ?? (selfMatch ? bindRoot : null);
 }
 
+/// Selects which node channels an [AnimationClip] drives.
+///
+/// Names match the channel's `BindKey.nodeName`, the same name used to find
+/// the target node in the bound subtree. [exclude] wins when a name appears
+/// in both sets.
+/// {@category Animation}
+class AnimationMask {
+  /// Creates a mask from optional node-name sets.
+  ///
+  /// A null [include] allows every name and a null [exclude] skips none. The
+  /// sets are copied, so later edits to the caller's sets do not change the
+  /// mask.
+  AnimationMask({Set<String>? include, Set<String>? exclude})
+    : include = include == null ? null : Set.unmodifiable(include),
+      exclude = exclude == null ? null : Set.unmodifiable(exclude);
+
+  /// A mask that allows only [root] and the nodes under it, such as the
+  /// spine and everything above it for an upper-body clip.
+  ///
+  /// The names are read once, so nodes added under [root] later are not
+  /// covered.
+  AnimationMask.subtree(Node root)
+    : include = Set.unmodifiable(_subtreeNames(root)),
+      exclude = null;
+
+  /// A mask that allows every node except [root] and the nodes under it.
+  ///
+  /// The names are read once, so nodes added under [root] later are not
+  /// covered.
+  AnimationMask.exceptSubtree(Node root)
+    : include = null,
+      exclude = Set.unmodifiable(_subtreeNames(root));
+
+  static Set<String> _subtreeNames(Node root) {
+    final names = <String>{};
+    final pending = <Node>[root];
+    while (pending.isNotEmpty) {
+      final node = pending.removeLast();
+      names.add(node.name);
+      pending.addAll(node.children);
+    }
+    return names;
+  }
+
+  /// Node names the clip may animate, or null to allow every name.
+  final Set<String>? include;
+
+  /// Node names the clip skips even when [include] allows them.
+  final Set<String>? exclude;
+
+  /// Whether a channel targeting [nodeName] passes this mask.
+  bool allows(String nodeName) =>
+      (include == null || include!.contains(nodeName)) &&
+      !(exclude?.contains(nodeName) ?? false);
+}
+
 class _ChannelBinding {
   AnimationChannel channel;
   Node node;
@@ -80,11 +136,35 @@ class AnimationClip {
   /// (or the beginning, when playing in reverse) instead of pausing.
   bool loop = false;
 
+  AnimationPlayer? _player;
+
+  AnimationMask? _mask;
+
+  /// The nodes this clip is allowed to animate, or null (the default) to
+  /// drive every node its channels target.
+  ///
+  /// A channel whose `BindKey.nodeName` does not pass the mask stays unbound:
+  /// it does not dilute other clips' weights and an [AnimationPlayer] does not
+  /// record or reset that node's transform when the clip is created with the
+  /// mask. Assigning a new mask rebinds the clip immediately; newly included
+  /// targets are recorded by the player, while targets it previously bound
+  /// settle at their bind pose when masked out.
+  AnimationMask? get mask => _mask;
+  set mask(AnimationMask? value) {
+    if (identical(_mask, value)) return;
+    _mask = value;
+    _bindToTarget(_bindTarget);
+    _player?._clipBindingsChanged(this);
+    _bindTarget.internalRenderScene?.notifySceneMutated();
+  }
+
   /// Binds [_animation] to the node subtree rooted at [bindTarget].
   ///
-  /// Only channels whose [BindKey.nodeName] is found in the subtree are
-  /// retained; missing nodes are silently ignored.
-  AnimationClip(this._animation, this._bindTarget) {
+  /// Only channels whose [BindKey.nodeName] is found in the subtree and is
+  /// allowed by [mask] are retained; missing or masked-out nodes are
+  /// silently ignored.
+  AnimationClip(this._animation, this._bindTarget, {AnimationMask? mask})
+    : _mask = mask {
     _bindToTarget(_bindTarget);
   }
 
@@ -181,19 +261,23 @@ class AnimationClip {
       _playbackTime = clampDouble(_playbackTime, 0, _animation.endTime);
     }
     _bindToTarget(newTarget);
+    _player?._clipBindingsChanged(this);
   }
 
   void _bindToTarget(Node target) {
     _bindings.clear();
+    var resolvedChannels = 0;
     for (final channel in _animation.channels) {
       final channelTarget = resolveAnimationTarget(
         target,
         channel.bindTarget.nodeName,
       );
       if (channelTarget == null) continue;
+      resolvedChannels++;
+      if (!(_mask?.allows(channel.bindTarget.nodeName) ?? true)) continue;
       _bindings.add(_ChannelBinding(channel, channelTarget));
     }
-    assert(_checkAnyChannelBound(target));
+    assert(_checkAnyChannelBound(target, resolvedChannels));
   }
 
   // Debug-only. Fires when the bind resolves zero channels against a
@@ -201,9 +285,10 @@ class AnimationClip {
   // wrong node (the mesh instead of the scene root) or the node names do not
   // match the animation's targets. A partial bind (some channels hit, some
   // miss) is a supported retarget onto a subset of the rig, so it stays
-  // silent rather than risk a false positive on a legitimate use.
-  bool _checkAnyChannelBound(Node target) {
-    if (_bindings.isNotEmpty || _animation.channels.isEmpty) {
+  // silent rather than risk a false positive on a legitimate use. A mask
+  // that excludes every resolved target is intentional and does not fire.
+  bool _checkAnyChannelBound(Node target, int resolvedChannels) {
+    if (resolvedChannels > 0 || _animation.channels.isEmpty) {
       return true;
     }
     final wanted = <String>{

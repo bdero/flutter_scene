@@ -18,7 +18,7 @@ String _read(String path) => File(path).readAsStringSync();
 void main() {
   for (final path in _prefilterShaders) {
     group(path.split('/').last, () {
-      test('returns the mirror sample at roughness 0 without the loop', () {
+      test('samples the mirror band at roughness 0 without the loop', () {
         final source = _read(path);
         final shortcut = source.indexOf('if (roughness <= 0.0)');
         final loop = source.indexOf('for (int i = 0; i < kPrefilterSamples;');
@@ -31,12 +31,6 @@ void main() {
           shortcut,
           lessThan(loop),
           reason: 'the shortcut has to come before the sample loop',
-        );
-        // The shortcut returns the value the firefly clamp already reads, so
-        // it is only exact while that value is an unfiltered mirror sample.
-        expect(
-          source,
-          matches(RegExp(r'vec3 center = SampleSourceRadiance(Lod)?\(n[,)]')),
         );
       });
 
@@ -61,6 +55,25 @@ void main() {
       });
     });
   }
+
+  // The atlas shortcut returns the value the firefly clamp already reads, so
+  // it is only exact while that value is an unfiltered mirror sample.
+  test('the atlas mirror band returns the unfiltered center', () {
+    final source = _read('shaders/flutter_scene_prefilter_env.frag');
+    expect(source, contains('vec3 center = SampleSourceRadiance(n);'));
+    expect(source, contains('frag_color = vec4(center, 1.0);'));
+  });
+
+  test('the cube mirror band uses the projected equirect footprint', () {
+    final source = _read('shaders/flutter_scene_prefilter_radiance_cube.frag');
+    final start = source.indexOf('if (roughness <= 0.0)');
+    final mirror = source.substring(start, source.indexOf('} else {', start));
+    expect(mirror, contains('uv.y = 1.0 - uv.y;'));
+    expect(
+      mirror,
+      contains('SampleEquirectByFootprint(source_equirect, n, uv)'),
+    );
+  });
 
   // A progressive fill seeds every band at roughness 0 before pacing the real
   // ones, so a frame that samples a still-filling environment reads a sharp

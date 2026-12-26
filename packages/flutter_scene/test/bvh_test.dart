@@ -1,6 +1,8 @@
 // BVH tests. Builds a Bvh over RenderItems with stub geometry/material
 // and checks that query agrees with a brute-force frustum test.
 
+import 'dart:math' as math;
+
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_scene/scene.dart';
 import 'package:scene3d/src/render/bvh.dart';
@@ -93,6 +95,63 @@ void main() {
       expect(hits, expected);
     });
 
+    test('random views agree with a brute-force test, each item once', () {
+      var busyViews = 0;
+      for (var seed = 0; seed < 200; seed++) {
+        final random = math.Random(seed);
+        double within(double range) => (random.nextDouble() * 2 - 1) * range;
+        final count = 1 + random.nextInt(400);
+        final items = [
+          for (var i = 0; i < count; i++)
+            _renderItem()
+              ..worldBounds = Aabb3.centerAndHalfExtents(
+                Vector3(within(50), within(10), within(50)),
+                Vector3.all(0.1 + random.nextDouble() * 4),
+              ),
+        ];
+        final frustum = Frustum.matrix(
+          makePerspectiveMatrix(0.5 + random.nextDouble(), 1.6, 0.1, 120) *
+              makeViewMatrix(
+                Vector3(within(60), within(20), within(60)),
+                Vector3(within(20), 0, within(20)),
+                Vector3(0, 1, 0),
+              ),
+        );
+        final extraCount = random.nextInt(4);
+        final extra = [
+          for (var i = 0; i < extraCount; i++)
+            Plane.normalconstant(
+              Vector3(within(1), within(1), within(1)).normalized(),
+              random.nextDouble() * 40,
+            ),
+        ];
+        bool visible(RenderItem item) {
+          final box = item.worldBounds!;
+          return frustum.intersectsWithAabb3(box) &&
+              extra.every((plane) {
+                final n = plane.normal;
+                final corner = Vector3(
+                  n.x < 0 ? box.min.x : box.max.x,
+                  n.y < 0 ? box.min.y : box.max.y,
+                  n.z < 0 ? box.min.z : box.max.z,
+                );
+                return n.dot(corner) + plane.constant >= 0;
+              });
+        }
+
+        final hits = <RenderItem>[];
+        final visited = Bvh.build(
+          items,
+        ).query(frustum, hits.add, additionalPlanes: extra);
+
+        expect(visited, hits.length, reason: 'seed $seed');
+        expect(hits.toSet().length, hits.length, reason: 'seed $seed');
+        expect(hits.toSet(), items.where(visible).toSet(), reason: '$seed');
+        if (hits.length > 50) busyViews++;
+      }
+      expect(busyViews, greaterThan(20));
+    });
+
     test('a frustum containing every item returns them all', () {
       final items = [for (int i = 0; i < 8; i++) _itemAt(i * 4.0)];
       final frustum = Frustum.matrix(
@@ -113,6 +172,24 @@ void main() {
         frustum,
         hits.add,
         additionalPlanes: [Plane.components(1, 0, 0, -5)],
+      );
+
+      expect(hits, {items[2]});
+    });
+
+    test('a plane past the masked ones still culls', () {
+      final items = [_itemAt(0), _itemAt(4), _itemAt(8)];
+      final frustum = Frustum.matrix(
+        makeOrthographicMatrix(-100, 100, -100, 100, -100, 100),
+      );
+      final hits = <RenderItem>{};
+      Bvh.build(items).query(
+        frustum,
+        hits.add,
+        additionalPlanes: [
+          for (var i = 0; i < 60; i++) Plane.components(0, 1, 0, 50),
+          Plane.components(1, 0, 0, -5),
+        ],
       );
 
       expect(hits, {items[2]});

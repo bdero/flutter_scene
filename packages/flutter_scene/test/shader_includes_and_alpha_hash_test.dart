@@ -1,4 +1,5 @@
 @TestOn('vm')
+@Timeout(Duration(minutes: 5))
 library;
 
 // Compiles .fmat materials exercising surface_gradient.glsl, triplanar.glsl,

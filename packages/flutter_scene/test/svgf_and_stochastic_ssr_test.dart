@@ -1,8 +1,10 @@
 @TestOn('vm')
+@Timeout(Duration(minutes: 5))
 library;
 
 import 'dart:io';
 
+import 'package:flutter_gpu_shaders/environment.dart' show findImpellerC;
 import 'package:flutter_scene/scene.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/fmat/fmat.dart';
@@ -11,24 +13,6 @@ import 'package:scene3d/src/fmat/fmat_emitter.dart';
 // ignore: implementation_imports
 import 'package:scene3d/src/render/svgf_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-String? _findImpellerc() {
-  final flutterWhich = Process.runSync('which', ['flutter']);
-  if (flutterWhich.exitCode != 0) return null;
-  final flutterBin = File(
-    (flutterWhich.stdout as String).trim(),
-  ).resolveSymbolicLinksSync();
-  final sdkRoot = File(flutterBin).parent.parent.path;
-  final candidates = [
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-x64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/darwin-arm64/impellerc',
-    '$sdkRoot/bin/cache/artifacts/engine/linux-x64/impellerc',
-  ];
-  for (final path in candidates) {
-    if (File(path).existsSync()) return path;
-  }
-  return null;
-}
 
 void main() {
   group('AmbientOcclusionSettings SVGF & indirectOnly defaults', () {
@@ -211,12 +195,8 @@ fragment {
 
     test(
       'LinearDepthNormal, DepthDownsample, Gtao, SvgfTemporal, SvgfAtrous, Ssr, SsrComposite, and Taa compile across Metal, Vulkan, and GLES3',
-      () {
-        final impellerc = _findImpellerc();
-        if (impellerc == null) {
-          markTestSkipped('impellerc binary not found in Flutter SDK');
-          return;
-        }
+      () async {
+        final impellerc = (await findImpellerC()).toFilePath();
         final tempDir = Directory.systemTemp.createTempSync('svgf_ssr_test_');
         addTearDown(() => tempDir.deleteSync(recursive: true));
 

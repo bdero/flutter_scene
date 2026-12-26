@@ -1,8 +1,11 @@
 import 'package:meta/meta.dart' show RecordUse;
+
 import 'dart:collection';
 
 import 'package:collection/collection.dart';
+
 import 'dart:typed_data';
+
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/geometry.dart';
 import 'package:scene_core/src/base/assets.dart';
@@ -1269,10 +1272,14 @@ base class Node implements SceneGraph {
   /// blended together by an internal [AnimationPlayer] each frame.
   ///
   /// To enumerate animations parsed from a model, use [parsedAnimations] or
-  /// [findAnimationByName].
-  AnimationClip createAnimationClip(Animation animation) {
+  /// [findAnimationByName]. Pass [mask] to limit which node names the clip
+  /// drives (see [AnimationClip.mask]).
+  AnimationClip createAnimationClip(
+    Animation animation, {
+    AnimationMask? mask,
+  }) {
     _animationPlayer ??= AnimationPlayer();
-    return _animationPlayer!.createAnimationClip(animation, this);
+    return _animationPlayer!.createAnimationClip(animation, this, mask: mask);
   }
 
   /// Unregisters [clip] from this node's animation player so it no longer

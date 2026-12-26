@@ -69,6 +69,8 @@ Future<List<int>> _overlappingQuadsCentre(AlphaMode alphaMode) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  // The first frame is compared with later ones, so its lighting must be final.
+  EnvironmentMap.synchronousRadiancePrefilter = true;
   final noGpu = gpuAvailable()
       ? null
       : 'Requires a GPU device: --enable-impeller --enable-flutter-gpu.';

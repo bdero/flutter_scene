@@ -150,10 +150,12 @@ base class Skin {
       // The shader applies this matrix directly, so the mesh node's own
       // transform must not be applied again -- SkinnedGeometry.bind
       // passes an identity model transform.
-      final Matrix4 matrix =
-          joint.globalTransform * inverseBindMatrices[jointIndex];
-      final floatOffset = jointIndex * 16;
-      jointMatrixFloats.setRange(floatOffset, floatOffset + 16, matrix.storage);
+      _multiplyInto(
+        jointMatrixFloats,
+        jointIndex * 16,
+        joint.globalTransform.storage,
+        inverseBindMatrices[jointIndex].storage,
+      );
     }
   }
 
@@ -368,4 +370,23 @@ class SkinSubframeState {
 
   final Float32List? _matrices;
   final int _version;
+}
+
+/// Writes the column-major product [a] * [b] to [out] at [offset].
+void _multiplyInto(Float32List out, int offset, Float32List a, Float32List b) {
+  final a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+  final a4 = a[4], a5 = a[5], a6 = a[6], a7 = a[7];
+  final a8 = a[8], a9 = a[9], a10 = a[10], a11 = a[11];
+  final a12 = a[12], a13 = a[13], a14 = a[14], a15 = a[15];
+  for (var column = 0; column < 16; column += 4) {
+    final x = b[column];
+    final y = b[column + 1];
+    final z = b[column + 2];
+    final w = b[column + 3];
+    final at = offset + column;
+    out[at] = a0 * x + a4 * y + a8 * z + a12 * w;
+    out[at + 1] = a1 * x + a5 * y + a9 * z + a13 * w;
+    out[at + 2] = a2 * x + a6 * y + a10 * z + a14 * w;
+    out[at + 3] = a3 * x + a7 * y + a11 * z + a15 * w;
+  }
 }

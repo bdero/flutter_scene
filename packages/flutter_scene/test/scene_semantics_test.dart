@@ -40,6 +40,8 @@ import 'package:flutter_scene/src/widgets/scene_view_semantics.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math.dart';
 
+import 'support/gpu_available.dart';
+
 Scene? _tryScene() {
   try {
     return Scene();
@@ -48,11 +50,17 @@ Scene? _tryScene() {
   }
 }
 
-/// Builds a scene, or null without a GPU. The shader-bundle asset is not
-/// loadable under `flutter test`, so pumped frames skip rendering (the
-/// not-ready path); the semantics refresh runs from the scene painter
-/// regardless.
-Future<Scene?> _readyScene(WidgetTester tester) async => _tryScene();
+/// Builds a scene ready to render, or null without a GPU. The load starts in
+/// `main`, since one started on a test's fake clock never finishes.
+/// On the web there are no shader bundles to load, so nothing is waited for and
+/// the frames skip rendering.
+Future<Scene?> _readyScene(WidgetTester tester) async {
+  final scene = _tryScene();
+  if (scene != null && !kIsWeb) {
+    await tester.runAsync(Scene.initializeStaticResources);
+  }
+  return scene;
+}
 
 /// A unit quad in the XY plane at z = 0 (two triangles, 0..1 UVs), enough
 /// geometry for bounds and raycasts.
@@ -112,9 +120,23 @@ Future<void> _settleSemantics(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// Pumps until the widget surfaces have captured their first texture, which
+/// takes real time and gives them the mesh their semantics are placed by.
+Future<void> _settleWidgetSurfaces(WidgetTester tester, Node node) async {
+  for (var i = 0; i < 50 && node.combinedLocalBounds == null; i++) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  await _settleSemantics(tester);
+}
+
 // The widget surface tests below skip on the web: they render frames, which
 // needs shader bundles a browser test cannot load.
 void main() {
+  gpuAvailable();
+
   group('Camera.worldToScreen', () {
     test('round-trips screenPointToRay', () {
       final camera = PerspectiveCamera(
@@ -569,7 +591,7 @@ void main() {
     scene.add(node);
 
     await tester.pumpWidget(_host(scene));
-    await _settleSemantics(tester);
+    await _settleWidgetSurfaces(tester, node);
 
     final finder = find.semantics.byLabel('Panel button');
     expect(finder, findsOne);
@@ -601,7 +623,7 @@ void main() {
       return;
     }
     final handle = tester.ensureSemantics();
-    // The default camera sits at z = -5 looking toward the origin. The
+    // The default camera sits at z = 5 looking toward the origin. The
     // panel is at the origin; a wall between them occludes it.
     final panel = Node(name: 'panel');
     panel.addComponent(
@@ -620,13 +642,13 @@ void main() {
     scene.add(panel);
     final wall = _quadNode(
       name: 'wall',
-      transform: Matrix4.translation(Vector3(0, 0, -2))
+      transform: Matrix4.translation(Vector3(0, 0, 2))
         ..scaleByVector3(Vector3(6, 6, 1)),
     );
     scene.add(wall);
 
     await tester.pumpWidget(_host(scene));
-    await _settleSemantics(tester);
+    await _settleWidgetSurfaces(tester, panel);
     expect(find.semantics.byLabel('Panel button'), findsNothing);
 
     // With the occluder gone the surface's semantics return.
@@ -679,7 +701,7 @@ void main() {
         ),
       ),
     );
-    await _settleSemantics(tester);
+    await _settleWidgetSurfaces(tester, panel);
     expect(find.semantics.byLabel('Panel button'), findsOne);
     handle.dispose();
   }, skip: kIsWeb);
@@ -735,7 +757,7 @@ void main() {
         ),
       ),
     );
-    await _settleSemantics(tester);
+    await _settleWidgetSurfaces(tester, panel);
 
     expect(find.semantics.byLabel('Wheel speed'), findsOne);
     expect(find.semantics.byLabel('Steering'), findsOne);

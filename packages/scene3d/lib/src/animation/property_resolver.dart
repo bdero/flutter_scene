@@ -177,7 +177,18 @@ abstract class TimelineResolver implements PropertyResolver {
     if (time >= _times.last) {
       return _TimelineKey(_times.length - 1, 1);
     }
-    int nextTimeIndex = _times.indexWhere((t) => t >= time);
+    // The first keyframe at or after [time], which the checks above put
+    // strictly inside the timeline.
+    int nextTimeIndex = 1;
+    int end = _times.length - 1;
+    while (nextTimeIndex < end) {
+      final middle = (nextTimeIndex + end) >> 1;
+      if (_times[middle] < time) {
+        nextTimeIndex = middle + 1;
+      } else {
+        end = middle;
+      }
+    }
 
     double previousTime = _times[nextTimeIndex - 1];
     double nextTime = _times[nextTimeIndex];
@@ -314,8 +325,13 @@ class TranslationTimelineResolver extends TimelineResolver {
       value = _vector3Between(key, _values, _inTangents, _outTangents);
     }
 
-    target.animatedPose.translation +=
-        (value - target.bindPose.translation) * weight;
+    final translation = target.animatedPose.translation;
+    final bind = target.bindPose.translation;
+    translation.setValues(
+      translation.x + (value.x - bind.x) * weight,
+      translation.y + (value.y - bind.y) * weight,
+      translation.z + (value.z - bind.z) * weight,
+    );
   }
 }
 
@@ -452,16 +468,12 @@ class ScaleTimelineResolver extends TimelineResolver {
       value = _vector3Between(key, _values, _inTangents, _outTangents);
     }
 
-    Vector3 scale = Vector3(
-      1,
-      1,
-      1,
-    ).lerp(value.divided(target.bindPose.scale), weight);
-
-    target.animatedPose.scale = Vector3(
-      target.animatedPose.scale.x * scale.x,
-      target.animatedPose.scale.y * scale.y,
-      target.animatedPose.scale.z * scale.z,
+    final scale = target.animatedPose.scale;
+    final bind = target.bindPose.scale;
+    scale.setValues(
+      scale.x * (1 + (value.x / bind.x - 1) * weight),
+      scale.y * (1 + (value.y / bind.y - 1) * weight),
+      scale.z * (1 + (value.z / bind.z - 1) * weight),
     );
   }
 }

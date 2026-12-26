@@ -41,7 +41,7 @@ out vec4 frag_color;
 #include <pbr.glsl>      // kPi, SRGBToLinear
 // Equirect helpers only; the radiance block would be declared unread.
 #define FLUTTER_SCENE_NO_ENGINE_RADIANCE
-#include <texture.glsl>  // SphericalToEquirectangular
+#include <texture.glsl>  // SphericalToEquirectangular, SampleEquirectByFootprint
 
 const int kPrefilterSamples = 256;
 
@@ -123,18 +123,22 @@ void main() {
               prefilter_cube_info.source_height,
           1.0);
 
-  // Firefly clamp (a belt-and-suspenders fallback, the only defense when the
-  // source has no mip chain). Cap each sample's luminance relative to the band
-  // center, so a rare spike cannot dominate while a uniformly bright lobe is
-  // unaffected. At roughness 0 the lobe is a point, so every sample equals the
-  // center and nothing is clamped (the mirror band stays sharp).
-  const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
-  vec3 center = SampleSourceRadianceLod(n, 0.0);
-  // The mirror band is the source itself: at roughness 0 the GGX lobe is a
-  // delta, so every one of the samples below would read exactly the center.
+  // The GGX lobe is a delta at roughness 0, but the cube texel still covers
+  // an area. Near the poles that area spans many source longitude columns.
+  // Use the projection's footprint so the source sampler can average them.
   if (roughness <= 0.0) {
-    frag_color = vec4(center, 1.0);
+    highp vec2 uv = SphericalToEquirectangular(n);
+    uv.y = 1.0 - uv.y;
+    vec3 source = SampleEquirectByFootprint(source_equirect, n, uv);
+    vec3 radiance = prefilter_cube_info.source_is_linear > 0.5
+                        ? source
+                        : SRGBToLinear(source);
+    frag_color = vec4(radiance, 1.0);
   } else {
+    // Without a mip chain, cap rare bright samples relative to the
+    // unfiltered lobe center so a uniformly bright lobe is unaffected.
+    const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
+    vec3 center = SampleSourceRadianceLod(n, 0.0);
     bool has_mip_chain = prefilter_cube_info.source_max_lod > 0.5;
     float max_luma = max(dot(center, kLuma), 1.0) * 8.0;
 
@@ -147,8 +151,6 @@ void main() {
       vec3 l = normalize(2.0 * dot(v, h) * h - v);
       float n_dot_l = dot(n, l);
       if (n_dot_l > 0.0) {
-        // Read the base level for the mirror band. At roughness 0 the GGX
-        // distribution is a delta, so the PDF and derived lod would be NaN.
         // Add a +1 mip bias (K = 4 overlap factor) so bilinear mip fetches
         // pre-average sharp bright emitters without aliasing across rough lobes.
         float lod = 0.0;

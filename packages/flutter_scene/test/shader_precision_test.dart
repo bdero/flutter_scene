@@ -154,12 +154,18 @@ fragment {
     }
     final lighting = _shader('material_lighting.glsl');
     for (final decl in [
+      // Past the froxel table's 2304 entries, where fp16 skips odd integers.
+      'highp vec2 punctual_slice = PunctualLightSlice();',
       'highp vec3 direct = vec3(0.0);',
       'highp vec3 ambient =',
       'highp vec3 out_color = ambient',
     ]) {
       expect(lighting, contains(decl));
     }
+    expect(
+      File('assets/materials/shadow_catcher.fmat').readAsStringSync(),
+      contains('highp vec2 slice = PunctualLightSlice();'),
+    );
     // The BRDF terms that can exceed fp16 clamp to its range.
     expect(_shader('pbr.glsl'), contains('kMediumpFloatMax'));
   });

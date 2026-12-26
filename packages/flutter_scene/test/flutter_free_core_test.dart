@@ -52,7 +52,7 @@ void main() {
                 conditional.group(1)!,
             ];
             for (final uri in uris) {
-              if (_templates[file.path] == uri) continue;
+              if (_templates[file.path.replaceAll(r'\', '/')] == uri) continue;
               if (_isFlutterUri(uri)) {
                 violations.add('${file.path} imports $uri');
               }

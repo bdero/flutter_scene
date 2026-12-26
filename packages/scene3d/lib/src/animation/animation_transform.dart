@@ -35,6 +35,13 @@ class DecomposedTransform {
     return Matrix4.compose(translation, rotation, scale);
   }
 
+  /// Copies [other]'s components into this transform's own.
+  void _setFrom(DecomposedTransform other) {
+    translation.setFrom(other.translation);
+    rotation.setFrom(other.rotation);
+    scale.setFrom(other.scale);
+  }
+
   /// Returns a deep copy of this transform.
   DecomposedTransform clone() {
     return DecomposedTransform(
@@ -59,6 +66,14 @@ class AnimationTransforms {
   ///
   /// Reset to a copy of [bindPose] at the start of each frame.
   DecomposedTransform animatedPose = DecomposedTransform(
+    translation: Vector3.zero(),
+    rotation: Quaternion.identity(),
+    scale: Vector3.all(1.0),
+  );
+
+  // Trades places with [animatedPose] every frame. A node keeps the pose it is
+  // given, so the next one is blended in the other.
+  DecomposedTransform _sparePose = DecomposedTransform(
     translation: Vector3.zero(),
     rotation: Quaternion.identity(),
     scale: Vector3.all(1.0),
@@ -92,6 +107,12 @@ class AnimationTransforms {
 
   /// Creates an [AnimationTransforms] anchored at the supplied bind pose.
   AnimationTransforms({required this.bindPose});
+
+  void _startPose() {
+    final pose = _sparePose.._setFrom(bindPose);
+    _sparePose = animatedPose;
+    animatedPose = pose;
+  }
 
   void _clearClipWeights() {
     _clipWeights.fillRange(0, _clipWeights.length, 0);

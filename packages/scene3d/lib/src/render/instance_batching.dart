@@ -119,7 +119,11 @@ BatchBreakReason opaqueBatchBreakReason(
   return BatchBreakReason.none;
 }
 
-int depthBatchEnd(List<RenderItem> records, int start) {
+/// The end of the depth batch starting at [start].
+///
+/// With [shadow], casters whose [RenderItem.shadowMergeKey] says the shadow
+/// does not depend on the material merge across materials.
+int depthBatchEnd(List<RenderItem> records, int start, {bool shadow = false}) {
   final first = records[start];
   if (first.geometry.instancedVertexLayout == null ||
       !first.geometry.bindsModelTransformInstance ||
@@ -128,11 +132,13 @@ int depthBatchEnd(List<RenderItem> records, int start) {
       hasMeshDrawSelector(first)) {
     return start + 1;
   }
+  final anyMaterial = shadow && first.shadowMergeKey < 0;
   var end = start + 1;
   while (end < records.length) {
     final next = records[end];
     if (!identical(first.geometry, next.geometry) ||
-        !identical(first.material, next.material) ||
+        (shadow && first.shadowMergeKey != next.shadowMergeKey) ||
+        (!anyMaterial && !identical(first.material, next.material)) ||
         next.jointsTexture != null ||
         next.morphWeights != null ||
         hasMeshDrawSelector(next)) {

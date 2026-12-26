@@ -55,24 +55,38 @@ extension QuaternionSlerp on Quaternion {
   /// the two rotations are very close, which is both faster and
   /// numerically more stable.
   Quaternion slerp(Quaternion to, double weight) {
-    double cosine = dot(to);
-    Quaternion target = to;
+    final from = storage;
+    final target = to.storage;
+    final fromX = from[0], fromY = from[1], fromZ = from[2], fromW = from[3];
+    final toX = target[0], toY = target[1], toZ = target[2], toW = target[3];
+    double cosine = fromX * toX + fromY * toY + fromZ * toZ + fromW * toW;
     // q and -q are the same rotation; pick the nearer one to take the short arc.
+    double sign = 1.0;
     if (cosine < 0.0) {
-      target = to.scaled(-1.0);
+      sign = -1.0;
       cosine = -cosine;
     }
-    if (cosine < 1.0 - 1e-3 /* epsilon */ ) {
+    final double c0, c1;
+    final nearlyEqual = cosine >= 1.0 - 1e-3 /* epsilon */;
+    if (!nearlyEqual) {
       // Spherical interpolation.
       double sine = sqrt(1.0 - cosine * cosine);
       double angle = atan2(sine, cosine);
       double sineInverse = 1.0 / sine;
-      double c0 = sin((1.0 - weight) * angle) * sineInverse;
-      double c1 = sin(weight * angle) * sineInverse;
-      return scaled(c0) + target.scaled(c1);
+      c0 = sin((1.0 - weight) * angle) * sineInverse;
+      c1 = sin(weight * angle) * sineInverse * sign;
     } else {
       // Linear interpolation.
-      return (scaled(1.0 - weight) + target.scaled(weight)).normalized();
+      c0 = 1.0 - weight;
+      c1 = weight * sign;
     }
+    final result = Quaternion(
+      fromX * c0 + toX * c1,
+      fromY * c0 + toY * c1,
+      fromZ * c0 + toZ * c1,
+      fromW * c0 + toW * c1,
+    );
+    if (nearlyEqual) result.normalize();
+    return result;
   }
 }

@@ -11,8 +11,8 @@ import 'package:scene3d/src/post_process/post_effect.dart';
 /// and adjust its fields to change the final image.
 /// {@category Rendering}
 class PostProcessSettings {
-  /// Rgba grading applied to the linear HDR scene color before tone
-  /// mapping.
+  /// Color grading before or after tone mapping, as selected by
+  /// [ColorGradingSettings.workingSpace].
   final ColorGradingSettings colorGrading = ColorGradingSettings();
 
   /// Channel separation toward the edges, sampled before grading.
