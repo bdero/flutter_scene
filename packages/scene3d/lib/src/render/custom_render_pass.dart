@@ -592,7 +592,8 @@ typedef SubframeSceneRenderer =
       required Size2D dimensions,
       required int layerMask,
       Set<Node>? excludeNodes,
-      required Vector4 clearColor,
+      required Vector4? clearColor,
+      required bool includeViewBackground,
       required bool includeSkybox,
       required bool enableMsaa,
     });
@@ -1215,9 +1216,12 @@ class RenderPassContext {
   /// (mount/unmount nodes or items) or call into `Scene.update`/`render`.
   ///
   /// Filter geometry with [layerMask] (defaults to the active view's layer
-  /// mask) and [excludeNodes], override [camera], pick a transparent or custom
-  /// (default false) and render with 4x MSAA via [enableMsaa] (default
-  /// false). Depth is always produced, at single-sample resolution. Samples
+  /// mask) and [excludeNodes], or override [camera]. The default backdrop is
+  /// transparent. Set [includeViewBackground] to draw the current view's
+  /// background image with its color space and clear color. An explicit
+  /// [clearColor] overrides the clear color behind the image. The skybox
+  /// ([includeSkybox]) and 4x MSAA ([enableMsaa]) are independent and off
+  /// by default. Depth is always produced at single-sample resolution. Samples
   /// rasterize with the camera's own near plane rather than the main view's
   /// fitted near plane, so geometry moved closer by [prepare] is not clipped
   /// by the main frame's fit.
@@ -1229,6 +1233,7 @@ class RenderPassContext {
     int? layerMask,
     Set<Node>? excludeNodes,
     Vector4? clearColor,
+    bool includeViewBackground = false,
     bool includeSkybox = false,
     bool enableMsaa = false,
   }) {
@@ -1258,7 +1263,8 @@ class RenderPassContext {
       dimensions: dimensions,
       layerMask: layerMask ?? _viewLayerMask,
       excludeNodes: excludeNodes,
-      clearColor: clearColor ?? Vector4.zero(),
+      clearColor: clearColor,
+      includeViewBackground: includeViewBackground,
       includeSkybox: includeSkybox,
       enableMsaa: enableMsaa,
     );

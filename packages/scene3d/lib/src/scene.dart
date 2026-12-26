@@ -5559,7 +5559,8 @@ base class Scene implements SceneGraph {
             required Size2D dimensions,
             required int layerMask,
             Set<Node>? excludeNodes,
-            required Vector4 clearColor,
+            required Vector4? clearColor,
+            required bool includeViewBackground,
             required bool includeSkybox,
             required bool enableMsaa,
           }) {
@@ -5668,7 +5669,13 @@ base class Scene implements SceneGraph {
                   fog: fog,
                   time: time,
                   outputTarget: colorTarget,
-                  clearColor: clearColor,
+                  // Composite the same backdrop before each sample's post effects.
+                  background: includeViewBackground ? view.background : null,
+                  backgroundIsLinear: view.backgroundIsLinear,
+                  clearColor:
+                      clearColor ??
+                      (includeViewBackground ? view.backgroundColor : null) ??
+                      Vector4.zero(),
                   bindSceneDepth: true,
                   isSubScene: true,
                 ).execute(subContext);

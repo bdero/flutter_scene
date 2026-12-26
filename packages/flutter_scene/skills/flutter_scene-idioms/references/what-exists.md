@@ -465,6 +465,9 @@ time as material time, and hands `sample.color` (HDR) and `sample.depth` (linear
 `onSample` for multi-exposure accumulation; those targets are reused between samples, so consume
 them inside `onSample`. Boundaries: `CustomRenderPass` does not write with `applyShader` in
 `beforeScene` (no chain); `drawLitSceneSubframes` leaves the scene in the last `prepare` state.
+Samples start transparent. Pass `includeViewBackground: true` to inherit the active view's
+background image, color space, and clear color. An explicit `clearColor` overrides the view's
+clear color. Skybox rendering stays independent.
 
 ---
 

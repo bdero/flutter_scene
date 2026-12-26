@@ -11,7 +11,7 @@
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
-* `RenderPassContext.drawLitSceneSubframes` renders the lit scene at one or more sub-frame times in one frame, re-posing nodes, skinning, and material time between samples and handing each sample's linear HDR color and linear view-space depth to the pass for multi-exposure accumulation.
+* `RenderPassContext.drawLitSceneSubframes` renders the lit scene at one or more sub-frame times in one frame, re-posing nodes, skinning, and material time between samples and handing each sample's linear HDR color and linear view-space depth to the pass for multi-exposure accumulation. Set `includeViewBackground` to composite the active view's background into each sample.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.

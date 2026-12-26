@@ -45,7 +45,16 @@ gpu.Texture _target() => gpu.gpuContext.createTexture(
 );
 
 class _CopyProbe extends CustomRenderPass {
-  _CopyProbe(this.times, this.prepare);
+  _CopyProbe(
+    this.times,
+    this.prepare, {
+    this.includeViewBackground = false,
+    this.clearColor,
+  });
+
+  final Vector4? clearColor;
+
+  final bool includeViewBackground;
 
   final List<double> times;
   final void Function(double time) prepare;
@@ -55,7 +64,9 @@ class _CopyProbe extends CustomRenderPass {
   static final gpu.Shader _copy = baseShaderLibrary['CopyFragment']!;
 
   @override
-  String get name => 'subframe_copy_probe';
+  String get name => includeViewBackground
+      ? 'subframe_background_probe'
+      : 'subframe_copy_probe';
 
   @override
   RenderStage get stage => RenderStage.afterScene;
@@ -68,6 +79,8 @@ class _CopyProbe extends CustomRenderPass {
     }
     context.drawLitSceneSubframes(
       times: times,
+      includeViewBackground: includeViewBackground,
+      clearColor: clearColor,
       prepare: prepare,
       onSample: (sample) {
         context.applyShader(
@@ -86,11 +99,14 @@ class _CopyProbe extends CustomRenderPass {
 }
 
 Future<List<int>> _pixel(gpu.Texture texture) async {
-  final bytes = (await texture.asImage().toByteData(
-    format: ui.ImageByteFormat.rawRgba,
-  ))!;
-  final offset = ((_size ~/ 2) * _size + _size ~/ 2) * 4;
-  return [for (var i = 0; i < 4; i++) bytes.getUint8(offset + i)];
+  final image = texture.asImage();
+  try {
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    final offset = ((_size ~/ 2) * _size + _size ~/ 2) * 4;
+    return [for (var i = 0; i < 4; i++) bytes.getUint8(offset + i)];
+  } finally {
+    image.dispose();
+  }
 }
 
 Future<void> _render(Scene scene, PerspectiveCamera camera) async {
@@ -122,6 +138,77 @@ void main() async {
   setUpAll(() async {
     if (skip == false) await Scene.initializeStaticResources();
   });
+
+  test('subframes opt into the view image and its linear encoding', () async {
+    final scene = Scene()..toneMapping = ToneMappingMode.linear;
+    addTearDown(scene.dispose);
+    final view = RenderView(
+      camera: PerspectiveCamera(),
+      backgroundColor: Vector4(1, 0, 0, 1),
+      background: Texture2D.fromPixels(
+        Uint8List.fromList([0, 128, 0, 255]),
+        1,
+        1,
+        sampling: const TextureSampling(mipmaps: false),
+      ),
+      backgroundIsLinear: true,
+    );
+    final plain = _CopyProbe(const [0], (_) {});
+    final composite = _CopyProbe(
+      const [0, 1],
+      (_) {},
+      includeViewBackground: true,
+    );
+    scene.addRenderPass(plain);
+    scene.addRenderPass(composite);
+    final recorder = ui.PictureRecorder();
+    scene.renderViews(
+      [view],
+      ui.Canvas(recorder),
+      region: const ui.Rect.fromLTWH(0, 0, _size + 0.0, _size + 0.0),
+      pixelRatio: 1,
+    );
+    recorder.endRecording().dispose();
+
+    expect(await _pixel(plain.colors.single), [0, 0, 0, 0]);
+    for (final color in composite.colors) {
+      final pixel = await _pixel(color);
+      expect(pixel[0], 0);
+      expect(pixel[1], inInclusiveRange(126, 130));
+      expect(pixel[3], 255);
+    }
+  }, skip: skip);
+
+  test('subframes inherit a solid view clear unless overridden', () async {
+    for (final override in [false, true]) {
+      final scene = Scene()..toneMapping = ToneMappingMode.linear;
+      addTearDown(scene.dispose);
+      final probe = _CopyProbe(
+        const [0],
+        (_) {},
+        includeViewBackground: true,
+        clearColor: override ? Vector4(0, 0, 1, 1) : null,
+      );
+      scene.addRenderPass(probe);
+      final recorder = ui.PictureRecorder();
+      scene.renderViews(
+        [
+          RenderView(
+            camera: PerspectiveCamera(),
+            backgroundColor: Vector4(1, 0, 0, 1),
+          ),
+        ],
+        ui.Canvas(recorder),
+        region: const ui.Rect.fromLTWH(0, 0, _size + 0.0, _size + 0.0),
+        pixelRatio: 1,
+      );
+      recorder.endRecording().dispose();
+      expect(
+        await _pixel(probe.colors.single),
+        override ? [0, 0, 255, 255] : [255, 0, 0, 255],
+      );
+    }
+  }, skip: skip);
 
   test('sub-frame samples re-pose the scene with color and depth', () async {
     final scene = Scene()..toneMapping = ToneMappingMode.linear;
