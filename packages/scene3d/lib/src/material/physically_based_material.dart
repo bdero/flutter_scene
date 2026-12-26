@@ -2140,6 +2140,7 @@ class PhysicallyBasedMaterial extends Material {
         ..lightListCount = lightListCount
         ..lightChannelMask = lightChannelMask
         ..drawReceivesShadows = drawReceivesShadows
+        ..drawWindingOrder = drawWindingOrder
         ..modelScaleX = modelScaleX
         ..modelScaleY = modelScaleY
         ..modelScaleZ = modelScaleZ

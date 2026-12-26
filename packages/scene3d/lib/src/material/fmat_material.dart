@@ -1132,7 +1132,7 @@ class FmatMaterial extends Material implements HotReloadableFmat {
     Lighting lighting,
   ) {
     pass.setCullMode(renderCullMode);
-    pass.setWindingOrder(gpu.WindingOrder.counterClockwise);
+    pass.setWindingOrder(drawWindingOrder);
     final shader = fragmentShaderForLighting(lighting);
     // A text variant swaps SSAO for glyph data and never takes the lightmap.
     final text = lighting.drawsTextGlyphs && supportsTextGlyphs;
