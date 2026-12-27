@@ -9,10 +9,10 @@ import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:scene3d/src/importer/constants.dart' show kSkinnedPerVertexSize;
 import 'package:scene3d/src/render/depth_prepass.dart'
     show
+        kLinearDepthBlackboardKey,
         kPrepassDepthStencilBlackboardKey,
         kPrepassMovingItemsBlackboardKey,
         kVelocityHandledBlackboardKey;
-import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/canvas_world_encoding.dart'
     show encodeCanvasWorldVelocity, hasCanvasWorld;
@@ -23,6 +23,7 @@ import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene3d/src/scene_encoder.dart' show resolvePipeline;
 import 'package:scene3d/src/shaders.dart';
 import 'package:vector_math/vector_math.dart';
+import 'package:scene3d/src/material/material.dart';
 import 'package:scene3d/src/material/vertex_attributes.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
 
@@ -71,6 +72,7 @@ final VertexLayoutDescriptor _kSkinnedVelocityLayout = VertexLayoutDescriptor(
 class VelocityPass extends RenderGraphPass {
   VelocityPass({
     Camera? camera,
+    required Vector3 cameraForward,
     required RenderScene renderScene,
     required Size2D dimensions,
     required Matrix4 currentViewProjection,
@@ -83,6 +85,7 @@ class VelocityPass extends RenderGraphPass {
     bool skinnedMotion = true,
     bool publishWhenStill = false,
   }) : _camera = camera,
+       _cameraForward = cameraForward,
        _cullingFrustum = cullingFrustum,
        _renderScene = renderScene,
        _dimensions = dimensions,
@@ -98,6 +101,7 @@ class VelocityPass extends RenderGraphPass {
   // The view's camera, for its culling frustum and depth raster. Null draws
   // with the standard mapping and culls against [_currentViewProjection].
   final Camera? _camera;
+  final Vector3 _cameraForward;
   final Frustum? _cullingFrustum;
   final RenderScene _renderScene;
   final Size2D _dimensions;
@@ -117,8 +121,32 @@ class VelocityPass extends RenderGraphPass {
       baseShaderLibrary['VelocityUnskinnedVertex']!;
   static final gpu.Shader _skinnedVertexShader =
       baseShaderLibrary['VelocitySkinnedVertex']!;
+  static final gpu.Shader _morphedUnskinnedVertexShader =
+      baseShaderLibrary['VelocityMorphedUnskinnedVertex']!;
+  static final gpu.Shader _morphedSkinnedVertexShader =
+      baseShaderLibrary['VelocityMorphedSkinnedVertex']!;
   static final gpu.Shader _fragmentShader =
       baseShaderLibrary['VelocityFragment']!;
+
+  // Whether the depth prepass applies the morph targets of [item]. A material
+  // with its own vertex stage does not.
+  static bool _drawsMorphTargets(RenderItem item) =>
+      item.morphWeights != null &&
+      item.geometry.usesGpuMorphing &&
+      item.material.vertexShaderForGeometry(item.geometry) == null;
+
+  static void _bindMorphVelocity(
+    gpu.RenderPass renderPass,
+    TransientWriter transients,
+    gpu.Shader shader,
+    RenderItem item,
+  ) => item.geometry.bindMorphVelocity(
+    renderPass,
+    transients,
+    shader,
+    item.morphWeights!,
+    item.previousMorphWeights ?? item.morphWeights!,
+  );
 
   @override
   String get name => 'VelocityPass';
@@ -180,7 +208,7 @@ class VelocityPass extends RenderGraphPass {
       _renderScene.cull(frustum, (item) {
         if (!item.drawsColor) return;
         if ((item.layers & _layerMask) == 0) return;
-        if (!item.isMoving) return;
+        if (!item.needsVelocity) return;
         movingItems.add(item);
       }, additionalPlanes: _cullingPlanes);
     }
@@ -234,21 +262,12 @@ class VelocityPass extends RenderGraphPass {
 
     renderPass.setDepthWriteEnable(false);
     renderPass.setColorBlendEnable(false);
-    if (depthTexture != null) {
-      // TODO(depth-invariance): Metal compiles these shaders with fast math and
-      // no invariance, so this pass and the prepass may round one position
-      // differently and drop its motion vectors. Declare `invariant
-      // gl_Position` in both once Impeller preserves invariance at runtime.
-      renderPass.setDepthCompareOperation(gpu.CompareFunction.equal);
-    } else {
-      renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
-    }
-    renderPass.setCullMode(gpu.CullMode.backFace);
+    renderPass.setDepthCompareOperation(gpu.CompareFunction.always);
 
-    final raster = camera == null
-        ? DepthRaster.standard
-        : depthRasterOf(camera);
-    final frameInfoData = Float32List(40);
+    final linearDepth = context.blackboard.get<gpu.Texture>(
+      kLinearDepthBlackboardKey,
+    );
+    final frameInfoData = Float32List(44);
     frameInfoData.setRange(0, 16, _currentViewProjection.storage);
     frameInfoData.setRange(16, 32, _previousViewProjection.storage);
     frameInfoData[32] = _currentJitterNdc.x;
@@ -259,38 +278,45 @@ class VelocityPass extends RenderGraphPass {
       frameInfoData[36] = camera.position.x;
       frameInfoData[37] = camera.position.y;
       frameInfoData[38] = camera.position.z;
+      frameInfoData[40] = _cameraForward.x;
+      frameInfoData[41] = _cameraForward.y;
+      frameInfoData[42] = _cameraForward.z;
+      frameInfoData[43] = linearDepth == null ? 0.0 : 1.0;
     }
     final frameInfoView = context.transientsBuffer.emplace(
       ByteData.sublistView(frameInfoData),
     );
 
-    final skinnedModelInfo = Float32List(40);
-    final unskinnedModelInfo = Float32List(8);
+    final skinnedModelInfo = Float32List(4);
 
     movingItems.sort((a, b) {
-      var cmp = a.geometryIdentity.compareTo(b.geometryIdentity);
+      final cmp = a.geometryIdentity.compareTo(b.geometryIdentity);
       if (cmp != 0) return cmp;
-      cmp = (a.windingFlipped ? 1 : 0).compareTo(b.windingFlipped ? 1 : 0);
-      if (cmp != 0) return cmp;
-      cmp = a.material.depthLayer.compareTo(b.material.depthLayer);
-      if (cmp != 0) return cmp;
-      cmp = a.material.tieBreakRank.compareTo(b.material.tieBreakRank);
-      if (cmp != 0) return cmp;
-      return a.material.depthBias.compareTo(b.material.depthBias);
+      return (a.windingFlipped ? 1 : 0).compareTo(b.windingFlipped ? 1 : 0);
     });
     gpu.RenderPipeline? boundPipeline;
+    void bindLinearDepth() => renderPass.bindTexture(
+      _fragmentShader.cachedUniformSlot('linear_depth'),
+      linearDepth ?? Material.getWhitePlaceholderTexture(),
+      sampler: _nearestClamp,
+    );
 
     var index = 0;
     while (index < movingItems.length) {
       final item = movingItems[index];
+      renderPass.setCullMode(item.material.renderCullMode);
       final isSkinned =
           item.geometry is SkinnedGeometry &&
           item.jointsTexture != null &&
           _skinnedMotion;
+      final isMorphed = _drawsMorphTargets(item);
 
       if (isSkinned) {
+        final vertexShader = isMorphed
+            ? _morphedSkinnedVertexShader
+            : _skinnedVertexShader;
         final pipeline = resolvePipeline(
-          _skinnedVertexShader,
+          vertexShader,
           _fragmentShader,
           vertexLayout: _kSkinnedVelocityLayout,
         );
@@ -298,30 +324,22 @@ class VelocityPass extends RenderGraphPass {
           renderPass.clearBindings();
           renderPass.bindPipeline(pipeline);
           renderPass.bindUniform(
-            _skinnedVertexShader.cachedUniformSlot('VelocityFrameInfo'),
+            vertexShader.cachedUniformSlot('VelocityFrameInfo'),
             frameInfoView,
           );
           renderPass.bindUniform(
             _fragmentShader.cachedUniformSlot('VelocityFrameInfo'),
             frameInfoView,
           );
+          bindLinearDepth();
           boundPipeline = pipeline;
         }
         renderPass.setPrimitiveType(item.geometry.primitiveType);
-        setCurrentDrawDepthOffset(
-          raster,
-          item.material.depthLayer,
-          item.material.tieBreakRank,
-        );
-        skinnedModelInfo.setRange(0, 16, item.worldTransform.storage);
-        skinnedModelInfo.setRange(16, 32, item.previousWorldTransform.storage);
-        skinnedModelInfo[32] = item.jointsTextureWidth.toDouble();
-        skinnedModelInfo[33] = item.jointsTextureWidth.toDouble();
-        skinnedModelInfo[34] = 1.0;
-        skinnedModelInfo[35] = item.material.depthBias;
-        skinnedModelInfo.setRange(36, 40, currentDrawDepthOffset);
+        skinnedModelInfo[0] = item.jointsTextureWidth.toDouble();
+        skinnedModelInfo[1] = item.jointsTextureWidth.toDouble();
+        skinnedModelInfo[2] = 1.0;
         renderPass.bindUniform(
-          _skinnedVertexShader.cachedUniformSlot('VelocitySkinnedModelInfo'),
+          vertexShader.cachedUniformSlot('VelocitySkinnedModelInfo'),
           context.transientsBuffer.emplace(
             ByteData.sublistView(skinnedModelInfo),
           ),
@@ -332,25 +350,33 @@ class VelocityPass extends RenderGraphPass {
           ..useVertexAttributes(VertexAttributeSchema.none)
           ..bindGeometryBuffers(renderPass);
         final skin = item.skin;
-        if (jointPaletteCapacity(_skinnedVertexShader) > 0 && skin != null) {
+        if (jointPaletteCapacity(vertexShader) > 0 && skin != null) {
           geometry.bindVelocityPalettes(
             renderPass,
             context.transientsBuffer,
-            _skinnedVertexShader,
+            vertexShader,
             skin,
           );
         } else {
           // Where palettes are the norm, the texture uploads only when bound.
           skin?.flushJointsUpload();
           renderPass.bindTexture(
-            _skinnedVertexShader.cachedUniformSlot('current_joints_texture'),
+            vertexShader.cachedUniformSlot('current_joints_texture'),
             item.jointsTexture!,
             sampler: _nearestClamp,
           );
           renderPass.bindTexture(
-            _skinnedVertexShader.cachedUniformSlot('previous_joints_texture'),
+            vertexShader.cachedUniformSlot('previous_joints_texture'),
             item.previousJointsTexture ?? item.jointsTexture!,
             sampler: _nearestClamp,
+          );
+        }
+        if (isMorphed) {
+          _bindMorphVelocity(
+            renderPass,
+            context.transientsBuffer,
+            vertexShader,
+            item,
           );
         }
         renderPass.setWindingOrder(
@@ -372,27 +398,26 @@ class VelocityPass extends RenderGraphPass {
       // Batch consecutive unskinned moving items sharing geometry and draw state.
       final geomId = item.geometryIdentity;
       final flipped = item.windingFlipped;
-      final depthLayer = item.material.depthLayer;
-      final tieBreakRank = item.material.tieBreakRank;
-      final depthBias = item.material.depthBias;
+      final cullMode = item.material.renderCullMode;
       var end = index + 1;
-      while (end < movingItems.length) {
+      while (!isMorphed && end < movingItems.length) {
         final next = movingItems[end];
         if (next.geometryIdentity != geomId ||
             (next.geometry is SkinnedGeometry &&
                 next.jointsTexture != null &&
                 _skinnedMotion) ||
             next.windingFlipped != flipped ||
-            next.material.depthLayer != depthLayer ||
-            next.material.tieBreakRank != tieBreakRank ||
-            next.material.depthBias != depthBias) {
+            next.material.renderCullMode != cullMode) {
           break;
         }
         end++;
       }
 
+      final vertexShader = isMorphed
+          ? _morphedUnskinnedVertexShader
+          : _unskinnedVertexShader;
       final pipeline = resolvePipeline(
-        _unskinnedVertexShader,
+        vertexShader,
         _fragmentShader,
         vertexLayout: vertexLayout,
       );
@@ -400,25 +425,25 @@ class VelocityPass extends RenderGraphPass {
         renderPass.clearBindings();
         renderPass.bindPipeline(pipeline);
         renderPass.bindUniform(
-          _unskinnedVertexShader.cachedUniformSlot('VelocityFrameInfo'),
+          vertexShader.cachedUniformSlot('VelocityFrameInfo'),
           frameInfoView,
         );
         renderPass.bindUniform(
           _fragmentShader.cachedUniformSlot('VelocityFrameInfo'),
           frameInfoView,
         );
+        bindLinearDepth();
         boundPipeline = pipeline;
       }
       renderPass.setPrimitiveType(item.geometry.primitiveType);
-      setCurrentDrawDepthOffset(raster, depthLayer, tieBreakRank);
-      unskinnedModelInfo.setRange(0, 4, currentDrawDepthOffset);
-      unskinnedModelInfo[4] = depthBias;
-      renderPass.bindUniform(
-        _unskinnedVertexShader.cachedUniformSlot('VelocityModelInfo'),
-        context.transientsBuffer.emplace(
-          ByteData.sublistView(unskinnedModelInfo),
-        ),
-      );
+      if (isMorphed) {
+        _bindMorphVelocity(
+          renderPass,
+          context.transientsBuffer,
+          vertexShader,
+          item,
+        );
+      }
       final count = end - index;
       final floatCount = count * 32;
       final scratch = _ensureInstanceScratch(floatCount);
@@ -451,6 +476,13 @@ class VelocityPass extends RenderGraphPass {
     // Cut out canvas layers, which the depth prepass draws, move as their
     // nodes do.
     if (camera != null) {
+      if (depthTexture != null) {
+        // TODO(depth-invariance): Metal compiles these shaders with fast math
+        // and no invariance, so this pass and the prepass may round one
+        // position differently and drop its motion vectors. Declare `invariant
+        // gl_Position` in both once Impeller preserves invariance at runtime.
+        renderPass.setDepthCompareOperation(gpu.CompareFunction.equal);
+      }
       encodeCanvasWorldVelocity(
         renderPass,
         renderScene: _renderScene,

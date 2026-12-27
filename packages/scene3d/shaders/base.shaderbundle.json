@@ -295,6 +295,14 @@
     "type": "vertex",
     "file": "shaders/flutter_scene_velocity_skinned.vert"
   },
+  "VelocityMorphedUnskinnedVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_velocity_morphed_unskinned.vert"
+  },
+  "VelocityMorphedSkinnedVertex": {
+    "type": "vertex",
+    "file": "shaders/flutter_scene_velocity_morphed_skinned.vert"
+  },
   "VelocityFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_velocity.frag"

@@ -237,6 +237,39 @@ class RenderItem {
     drawnGeometry.setMorphWeights(weights);
   }
 
+  /// The values of [morphWeights] in the frame before.
+  Float32List? get previousMorphWeights => _previousMorphWeights;
+  Float32List? _previousMorphWeights;
+  Float32List? _lastMorphWeights;
+  bool _isMorphing = false;
+
+  /// Sets [morphWeights] for this frame and keeps the last ones as
+  /// [previousMorphWeights].
+  void updateMorphWeights(Float32List? weights) {
+    morphWeights = weights;
+    _isMorphing = false;
+    if (weights == null) {
+      _previousMorphWeights = _lastMorphWeights = null;
+      return;
+    }
+    final last = _lastMorphWeights;
+    if (last == null || last.length != weights.length) {
+      _lastMorphWeights = Float32List.fromList(weights);
+      _previousMorphWeights = Float32List.fromList(weights);
+      return;
+    }
+    for (var i = 0; i < weights.length; i++) {
+      if (last[i] != weights[i]) _isMorphing = true;
+    }
+    _lastMorphWeights = _previousMorphWeights!..setAll(0, weights);
+    _previousMorphWeights = last;
+  }
+
+  /// Whether this item needs motion vectors: it moved, or its morph weights
+  /// changed.
+  bool get needsVelocity =>
+      isMoving || (_isMorphing && geometry.usesGpuMorphing);
+
   /// World-space transform, refreshed each frame from the owning node.
   final Matrix4 worldTransform = Matrix4.identity();
 

@@ -57,6 +57,10 @@ class MorphedUnskinnedGeometry extends UnskinnedGeometry with _MorphBlending {
       usesGpuMorphing ? null : super.depthOnlyVertex;
 
   @override
+  VertexLayoutDescriptor? get velocityPositionLayout =>
+      super.depthOnlyVertex?.layout ?? super.velocityPositionLayout;
+
+  @override
   void bind(
     gpu.RenderPass pass,
     TransientWriter transientsBuffer,
@@ -220,6 +224,7 @@ mixin _MorphBlending on Geometry {
 
   /// Whether this geometry blends on the GPU (the deltas fit the guaranteed
   /// texture dimensions) or falls back to CPU blending.
+  @override
   bool get usesGpuMorphing => _packing != null;
 
   // Called by the subclass constructors.
@@ -340,8 +345,45 @@ mixin _MorphBlending on Geometry {
       }
       return;
     }
-    final shader = vertexShader;
+    _bindMorphTexture(pass, vertexShader, packing);
+    _bindMorphInfo(
+      pass,
+      transientsBuffer,
+      vertexShader.cachedUniformSlot('MorphInfo'),
+      packing,
+      _gpuWeights ?? _morphData.defaultWeights,
+    );
+  }
 
+  @override
+  void bindMorphVelocity(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    gpu.Shader shader,
+    Float32List weights,
+    Float32List previousWeights,
+  ) {
+    final packing = _packing!;
+    _bindMorphTexture(pass, shader, packing);
+    for (final (block, weights) in [
+      ('MorphInfo', weights),
+      ('PreviousMorphInfo', previousWeights),
+    ]) {
+      _bindMorphInfo(
+        pass,
+        transientsBuffer,
+        shader.cachedUniformSlot(block),
+        packing,
+        weights,
+      );
+    }
+  }
+
+  void _bindMorphTexture(
+    gpu.RenderPass pass,
+    gpu.Shader shader,
+    MorphTexturePacking packing,
+  ) {
     final texture = _morphTexture ??= _buildMorphTexture(packing);
     pass.bindTexture(
       shader.cachedUniformSlot('morph_texture'),
@@ -354,8 +396,15 @@ mixin _MorphBlending on Geometry {
         heightAddressMode: gpu.SamplerAddressMode.clampToEdge,
       ),
     );
+  }
 
-    final weights = _gpuWeights ?? _morphData.defaultWeights;
+  void _bindMorphInfo(
+    gpu.RenderPass pass,
+    TransientWriter transientsBuffer,
+    gpu.UniformSlot slot,
+    MorphTexturePacking packing,
+    Float32List weights,
+  ) {
     final active = MorphTargetData.selectActiveTargets(weights);
     final scratch = _morphInfoScratch;
     scratch.fillRange(0, scratch.length, 0);
@@ -371,10 +420,7 @@ mixin _MorphBlending on Geometry {
       scratch[4 + i * 4] = packing.bandStart(active[i].index).toDouble();
       scratch[4 + i * 4 + 1] = active[i].weight;
     }
-    pass.bindUniform(
-      shader.cachedUniformSlot('MorphInfo'),
-      transientsBuffer.emplace(scratchBytesOf(scratch)),
-    );
+    pass.bindUniform(slot, transientsBuffer.emplace(scratchBytesOf(scratch)));
   }
 
   // Uploads the packed delta texels once. The texture is static content, so

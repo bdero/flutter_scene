@@ -8,25 +8,27 @@ uniform VelocityFrameInfo {
   mat4 previous_view_projection;
   vec4 current_previous_jitter; // xy: current jitter NDC, zw: previous jitter NDC
   vec4 camera_position;         // xyz: world-space eye
+  // xyz: normalized world-space forward. w: 1 to draw only where linear_depth
+  // holds this surface.
+  vec4 camera_forward;
 } frame_info;
 
 uniform VelocitySkinnedModelInfo {
-  mat4 current_model_transform;
-  mat4 previous_model_transform;
   float current_joint_texture_size;
   float previous_joint_texture_size;
   float enable_skinning;
-  float depth_bias; // Material.depthBias
-  // The material's depth-layer offset, matching the depth prepass (see
-  // ApplyDepthOffset).
-  vec4 depth_offset;
+  float padding;
 } model_info;
 
-#include <depth_bias.glsl>
+#include <velocity_morph.glsl>
 
 // Two palettes share this stage's uniform budget, so each holds fewer joints
-// than the color pass's.
+// than the color pass's, and fewer still beside morph targets.
+#ifdef FLUTTER_SCENE_MORPH_TARGETS
+#define FLUTTER_SCENE_JOINT_PALETTE_CAPACITY 52
+#else
 #define FLUTTER_SCENE_JOINT_PALETTE_CAPACITY 56
+#endif
 #include <flutter_scene_joint_palette.glsl>
 
 #ifdef FLUTTER_SCENE_JOINT_PALETTE
@@ -50,11 +52,11 @@ in vec4 weights;
 out vec4 v_current_clip;
 out vec4 v_previous_clip;
 out vec4 v_static_clip;
+out float v_view_depth;
 
 void main() {
-  vec4 pos = vec4(position, 1.0);
-  vec4 cur_deformed = pos;
-  vec4 prev_deformed = pos;
+  vec4 cur_world = vec4(MorphedPosition(position), 1.0);
+  vec4 prev_world = vec4(PreviousMorphedPosition(position), 1.0);
 
   if (model_info.enable_skinning > 0.5) {
     // Normalized as in flutter_scene_skinned_body.glsl so both passes deform
@@ -81,25 +83,16 @@ void main() {
         JointFromTexture(previous_joints_texture, prev_size, joints.w) * w.w;
 #endif
 
-    cur_deformed = cur_skin * pos;
-    prev_deformed = prev_skin * pos;
+    // The joints already place the vertices in the world.
+    cur_world = cur_skin * cur_world;
+    prev_world = prev_skin * prev_world;
   }
-
-  vec4 cur_world = model_info.current_model_transform * cur_deformed;
-  vec4 prev_world = model_info.previous_model_transform * prev_deformed;
 
   v_current_clip = frame_info.current_view_projection * cur_world;
   v_previous_clip = frame_info.previous_view_projection * prev_world;
   v_static_clip = frame_info.previous_view_projection * cur_world;
 
-  // Rasterize exactly where the depth prepass did (see the unskinned stage).
-  vec3 draw_position = ApplyDepthBias(
-      cur_world.xyz, frame_info.current_view_projection,
-      frame_info.camera_position.xyz, model_info.depth_bias);
-  vec4 clip_position =
-      frame_info.current_view_projection * vec4(draw_position, 1.0);
-  gl_Position = ApplyDepthOffset(
-      clip_position, vec4(model_info.depth_offset.xy, 0.0, 0.0), vec3(0.0),
-      frame_info.current_view_projection, draw_position,
-      frame_info.camera_position.xyz);
+  v_view_depth = dot(cur_world.xyz - frame_info.camera_position.xyz,
+                     frame_info.camera_forward.xyz);
+  gl_Position = v_current_clip;
 }
