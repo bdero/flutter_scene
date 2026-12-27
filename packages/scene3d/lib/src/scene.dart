@@ -4278,14 +4278,20 @@ base class Scene implements SceneGraph {
     required bool regionEmpty,
     required bool noViews,
   }) {
-    // Cheap draw test. A skybox fills the frame; otherwise a frame draws when
-    // some on-screen view has a visible node on its layer mask. A blank frame
-    // from a degenerate camera basis or a frustum-excluded camera aim is left
-    // to the camera asserts (a per-frame frustum cull here would tax the
-    // drawing path), so this test intentionally ignores the frustum.
+    // Cheap draw test. A skybox or a view's clear color fills the frame;
+    // otherwise a frame draws when some on-screen view has a visible node on
+    // its layer mask. A blank frame from a degenerate camera basis or a
+    // frustum-excluded camera aim is left to the camera asserts (a per-frame
+    // frustum cull here would tax the drawing path), so this test
+    // intentionally ignores the frustum.
     var drewSomething = false;
     if (!regionEmpty && !noViews && screenViews.isNotEmpty) {
-      if (skybox != null) {
+      final hasSkybox = skybox != null;
+      if (screenViews.any(
+        (view) =>
+            (hasSkybox && view.includeSkybox) ||
+            (view.clearColor?.w ?? 0.0) > 0.0,
+      )) {
         drewSomething = true;
       } else {
         outer:
@@ -5985,9 +5991,7 @@ base class Scene implements SceneGraph {
         environmentIntensity: environmentIntensity,
         environmentTransform: environmentTransform,
         skybox: view.includeSkybox ? skybox : null,
-        background: view.background,
-        backgroundIsLinear: view.backgroundIsLinear,
-        clearColor: view.backgroundColor,
+        clearColor: view.clearColor,
         enableMsaa: enableMsaa,
         directionalLight: light,
         directionalLightDirection: lightDirection,

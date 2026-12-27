@@ -2,6 +2,7 @@
 
 * Fix point, spot, and area lights drawing as screen tiles of wrong lighting on mobile GPUs.
 * `Node.localTransform` and the `Node` constructor copy the matrix they are given, so one scratch matrix can set many nodes.
+* `RenderView.clearColor` and `RenderView.includeSkybox` give one view its own clear color and leave the scene skybox out of it.
 * Animated skeletons update with fewer temporary objects, and find their keyframes with a binary search.
 * Fix cooked textures flattening the alpha of any block with a single color, which banded soft sprites and masks.
 * Frustum culling stops testing a group of items once the whole group is inside the view.
@@ -19,7 +20,6 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
-* `RenderView` accepts a per-view `background` image, `backgroundIsLinear`, `backgroundColor`, and `includeSkybox`; the backdrop draws into HDR scene color before geometry so `afterScene` passes and post-processing see it while offscreen views stay transparent.
 
 ## 0.25.1
 
