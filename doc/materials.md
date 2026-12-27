@@ -23,6 +23,26 @@ here.
 What is built and what is still missing is in [Current state and what's
 next](#current-state-and-whats-next).
 
+## Triplanar base color
+
+To texture procedural geometry with a built-in physically based material,
+set `baseColorTriplanarScale` to the number of texture repeats per world unit.
+The base-color texture projects onto all three world axes and blends those
+projections using the mesh normals. Adjacent meshes at the same world
+positions and with matching normals share the same projection.
+
+```dart
+final terrainMaterial = PhysicallyBasedMaterial(
+  baseColorTexture: await loadTexture('assets/rock.png'),
+)..baseColorTriplanarScale = 2.0;
+```
+
+Use a tileable texture with repeat sampling, which is the default sampling
+for `Texture2D`. The projection uses world coordinates, so a moving mesh
+moves through the texture. Base-color alpha follows the same projection for
+cutouts and shadows. Other texture slots use the mesh UVs. Set the scale to
+`0.0` to restore UV sampling for base color too.
+
 ## Generated shader assets
 
 Keep shader sources, `.fmat` files, and `.shaderbundle.json` source manifests in

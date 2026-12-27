@@ -32,6 +32,7 @@ class PhysicalMaterialDescriptor {
     this.name = '',
     PhysicalTexture? baseColorTexture,
     Vector4? baseColor,
+    this.baseColorTriplanarScale = 0.0,
     PhysicalTexture? metallicRoughnessTexture,
     this.metallic = 1.0,
     this.roughness = 1.0,
@@ -128,6 +129,9 @@ class PhysicalMaterialDescriptor {
 
   /// Linear base color and alpha.
   final Vector4 baseColor;
+
+  /// Base-color texture repeats per world unit, or zero for mesh UVs.
+  final double baseColorTriplanarScale;
 
   /// Packed metallic and roughness texture input.
   final PhysicalTexture metallicRoughnessTexture;

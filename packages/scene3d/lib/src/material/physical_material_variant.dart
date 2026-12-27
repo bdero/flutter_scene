@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/assets.dart';
@@ -376,6 +377,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
     _parallaxMaxSteps = descriptor.parallaxMaxSteps;
     _parallaxShadowStrength = descriptor.parallaxShadowStrength;
     _parallaxSilhouette = descriptor.parallaxSilhouette;
+    _baseColorTriplanarScale = descriptor.baseColorTriplanarScale;
     _reflectionRoughnessTexture = descriptor.metallicRoughnessTexture;
     _reflectionRoughnessFactor = descriptor.roughness;
     _reflectionMetallicFactor = descriptor.metallic;
@@ -404,6 +406,7 @@ class PhysicalMaterialVariant extends FmatMaterial {
   int _parallaxMaxSteps = 32;
   double _parallaxShadowStrength = 0.0;
   ParallaxSilhouette? _parallaxSilhouette;
+  double _baseColorTriplanarScale = 0.0;
   PhysicalTexture _reflectionRoughnessTexture = PhysicalTexture();
   double _reflectionRoughnessFactor = 1.0;
   double _reflectionMetallicFactor = 0.0;
@@ -466,6 +469,12 @@ class PhysicalMaterialVariant extends FmatMaterial {
   }
 
   @override
+  void adjustEngineLighting(Float32List fragInfo) {
+    fragInfo[EngineLightingUniforms.baseColorTriplanarScaleIndex] =
+        _baseColorTriplanarScale;
+  }
+
+  @override
   gpu.Texture? get reflectionRoughnessTexture =>
       _reflectionRoughnessTexture.source?.sampledTexture;
 
@@ -501,6 +510,9 @@ class PhysicalMaterialVariant extends FmatMaterial {
   @override
   int get reflectionBaseColorTextureTexCoord =>
       _reflectionBaseColorTexture.texCoord;
+
+  @override
+  double get reflectionBaseColorTriplanarScale => _baseColorTriplanarScale;
 
   @override
   gpu.SamplerOptions? get reflectionBaseColorTextureSampler =>

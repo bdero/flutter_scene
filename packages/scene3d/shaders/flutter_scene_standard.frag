@@ -13,6 +13,7 @@ precision highp int;
 #include <normals.glsl>
 #include <pbr.glsl>
 #include <texture.glsl>
+#include <triplanar.glsl>
 #include <material_engine_lighting.glsl>
 #include <material_inputs.glsl>
 #include <material_debug.glsl>
@@ -99,9 +100,13 @@ void Surface(inout MaterialInputs material) {
             texture_transforms.base_color_transform,
             texture_transforms.base_color_rotation)
       : GetUV0();
-  vec4 base_color_srgb = SLOT_TEXTURE(base_color_texture, base_color_uv,
-                                      texture_transforms.base_color_transform,
-                                      texture_transforms.base_color_rotation);
+  highp float triplanar_scale = frag_info.model_scale.w;
+  vec4 base_color_srgb = triplanar_scale > 0.0
+      ? SampleTriplanarBaseColor(base_color_texture, v_position, v_normal,
+                                 triplanar_scale)
+      : SLOT_TEXTURE(base_color_texture, base_color_uv,
+                     texture_transforms.base_color_transform,
+                     texture_transforms.base_color_rotation);
   vec3 albedo = SRGBToLinear(base_color_srgb.rgb) * vertex_color.rgb *
                 frag_info.color.rgb;
   float alpha = base_color_srgb.a * vertex_color.a * frag_info.color.a;

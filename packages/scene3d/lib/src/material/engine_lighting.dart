@@ -29,6 +29,9 @@ class EngineLightingUniforms {
   /// The float count of the full `FragInfo` block (864 bytes / 216 floats).
   static const fragInfoFloatCount = 216;
 
+  /// The base-color projection scale in `model_scale.w`.
+  static const baseColorTriplanarScaleIndex = 171;
+
   /// Index of the `dielectric_f0` vec4 in `FragInfo`. [packInto] writes the
   /// standard 0.04 dielectric reflectance; a material with a non-default
   /// ior, specular factor, or specular color overwrites it afterward.

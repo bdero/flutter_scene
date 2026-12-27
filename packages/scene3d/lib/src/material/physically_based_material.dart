@@ -479,6 +479,28 @@ class PhysicallyBasedMaterial extends Material {
     _markMaterialDataDirty();
   }
 
+  /// Projects [baseColorTexture] along the three world axes, blending the
+  /// projections by the surface normal. A positive value gives the texture
+  /// repeats per world unit. Zero uses the mesh's UVs.
+  ///
+  /// World projection uses the current position and unperturbed world-space
+  /// normal. It replaces the base-color slot's UV channel and transform.
+  /// Other texture slots keep sampling their own UVs.
+  double get baseColorTriplanarScale => _baseColorTriplanarScale;
+  double _baseColorTriplanarScale = 0.0;
+  set baseColorTriplanarScale(double value) {
+    if (!value.isFinite || value < 0.0) {
+      throw ArgumentError.value(
+        value,
+        'value',
+        'must be finite and nonnegative',
+      );
+    }
+    if (_baseColorTriplanarScale == value) return;
+    _baseColorTriplanarScale = value;
+    _markMaterialDataDirty();
+  }
+
   /// Linear RGBA tint multiplied with [baseColorTexture]. Alpha controls
   /// translucency: values below `1` push the material into the depth-
   /// sorted translucent pass.
@@ -1747,6 +1769,7 @@ class PhysicallyBasedMaterial extends Material {
       baseColorTextureTexCoord,
     ),
     baseColor: baseColorFactor,
+    baseColorTriplanarScale: baseColorTriplanarScale,
     metallicRoughnessTexture: _texture(
       metallicRoughnessTexture,
       metallicRoughnessTextureTransform,
@@ -1882,6 +1905,7 @@ class PhysicallyBasedMaterial extends Material {
       (texCoord) => baseColorTextureTexCoord = texCoord,
     );
     _baseColorFactor = descriptor.baseColor;
+    baseColorTriplanarScale = descriptor.baseColorTriplanarScale;
     _applyTexture(
       descriptor.metallicRoughnessTexture,
       (source) => _metallicRoughnessTexture = source,
@@ -2206,6 +2230,8 @@ class PhysicallyBasedMaterial extends Material {
     fragInfo[133] = alphaCutoff;
     fragInfo[138] = specularAntiAliasingVariance;
     fragInfo[139] = specularAntiAliasingThreshold;
+    fragInfo[EngineLightingUniforms.baseColorTriplanarScaleIndex] =
+        baseColorTriplanarScale;
     // dielectric_f0 [172..174]: packInto wrote the plain 0.04; a scalar ior,
     // specular factor, or specular color replaces it with their product so
     // the draw stays on the standard shader.
@@ -2430,6 +2456,7 @@ class PhysicallyBasedMaterial extends Material {
           baseColorTextureTransform,
           baseColorTextureTexCoord,
         );
+        _maskInfoScratch[11] = baseColorTriplanarScale;
       } else {
         _maskInfoScratch
           ..[6] = 1.0
@@ -2547,6 +2574,9 @@ class PhysicallyBasedMaterial extends Material {
   int get reflectionBaseColorTextureTexCoord => baseColorTextureTexCoord;
 
   @override
+  double get reflectionBaseColorTriplanarScale => baseColorTriplanarScale;
+
+  @override
   gpu.SamplerOptions? get reflectionBaseColorTextureSampler =>
       textureSourceSampler(baseColorTexture);
 
@@ -2581,6 +2611,7 @@ class PhysicallyBasedMaterial extends Material {
       baseColorTextureTransform,
       baseColorTextureTexCoord,
     );
+    params[11] = baseColorTriplanarScale;
     pass.bindUniform(
       shader.cachedUniformSlot('MaskInfo'),
       transientsBuffer.emplace(_maskInfoBytes),

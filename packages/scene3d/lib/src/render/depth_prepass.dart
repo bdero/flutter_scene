@@ -1142,7 +1142,8 @@ class _DepthPrepassEncoder {
           ..[25] = math.sin(baseColorTransform.rotation)
           ..[26] = item.material.reflectionBaseColorTextureTexCoord
               .clamp(0, 1)
-              .toDouble();
+              .toDouble()
+          ..[27] = item.material.reflectionBaseColorTriplanarScale;
       } else {
         _depthInfo
           ..[20] = 0.0
@@ -1151,7 +1152,8 @@ class _DepthPrepassEncoder {
           ..[23] = 1.0
           ..[24] = 1.0
           ..[25] = 0.0
-          ..[26] = 0.0;
+          ..[26] = 0.0
+          ..[27] = 0.0;
       }
       // A surface fragment takes its roughness and base color from Surface().
       if (surfaceShader == null) {

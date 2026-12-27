@@ -21,6 +21,7 @@
 #define FLUTTER_SCENE_NO_VIEW_INFO
 #include <material_varyings.glsl>
 #include <material_inputs.glsl>
+#include <triplanar.glsl>
 
 uniform DepthNormalInfo {
   // xyz: normalized world-space camera forward (eye into the scene).
@@ -39,6 +40,7 @@ uniform DepthNormalInfo {
   // Offset in xy and scale in zw for base_color_texture.
   vec4 base_color_uv_transform;
   // Cosine in x, sine in y, and the UV channel in z for base_color_texture.
+  // w is its triplanar repeat scale (zero for mesh UVs).
   vec4 base_color_uv_rotation;
 }
 info;
@@ -123,6 +125,12 @@ void main() {
   // sampling satisfies WebGPU WGSL uniformity without fetching on dielectrics.
   vec2 base_duv_dx = dFdx(base_uv);
   vec2 base_duv_dy = dFdy(base_uv);
+  highp float triplanar_scale = info.base_color_uv_rotation.w;
+  vec3 triplanar_base = vec3(0.0);
+  if (triplanar_scale > 0.0) {
+    triplanar_base = SampleTriplanarBaseColor(base_color_texture, v_position,
+                                              v_normal, triplanar_scale).rgb;
+  }
   vec4 mr = texture(metallic_roughness_texture, roughness_uv);
   bool skip_ssr = info.camera_forward.w > 1.5;
   float roughness =
@@ -133,8 +141,9 @@ void main() {
   // TODO(ssr): multiply in vertex color as the lit albedo does, which needs
   // v_color plumbed into this unmasked variant.
   if (metallic > 0.001) {
-    vec3 sampled_base = SRGBToLinear(
-        textureGrad(base_color_texture, base_uv, base_duv_dx, base_duv_dy).rgb);
+    vec3 sampled_base = SRGBToLinear(triplanar_scale > 0.0
+        ? triplanar_base
+        : textureGrad(base_color_texture, base_uv, base_duv_dx, base_duv_dy).rgb);
     base_color = UnpackBaseColor(info.camera_up.w) * sampled_base;
   }
   float packed = PackSsrMaterial(roughness, metallic, base_color);

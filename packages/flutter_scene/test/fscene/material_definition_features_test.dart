@@ -18,7 +18,19 @@ final _definition = FmatMaterial.define(
   },
 );
 
+SceneDocument _serializeMaterial(PhysicallyBasedMaterial material) {
+  final root = Node()
+    ..add(
+      Node()..addComponent(
+        MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
+      ),
+    );
+  return serializeScene(root);
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('a material resource realizes with the features it lists and the '
       'ones its values use', () {
     final document = SceneDocument();
@@ -51,12 +63,8 @@ void main() {
   test('a material writes the features none of its values imply', () async {
     await Scene.initializeStaticResources();
     MaterialResource serialize(PhysicallyBasedMaterial material) {
-      final root = Node()
-        ..addComponent(
-          MeshComponent(Mesh(CuboidGeometry(Vector3.all(1)), material)),
-        );
-      return serializeScene(
-        root,
+      return _serializeMaterial(
+        material,
       ).resources.values.whereType<MaterialResource>().single;
     }
 
@@ -70,5 +78,22 @@ void main() {
       serialize(PhysicallyBasedMaterial()).properties.containsKey('features'),
       isFalse,
     );
+  }, skip: gpuAvailable() ? null : 'Requires a GPU device.');
+
+  test('a material resource round-trips the base-color projection', () async {
+    await Scene.initializeStaticResources();
+    final material = PhysicallyBasedMaterial()..baseColorTriplanarScale = 2.5;
+    final document = readFscene(writeFscene(_serializeMaterial(material)));
+    final resource = document.resources.values
+        .whereType<MaterialResource>()
+        .single;
+    expect(
+      (resource.properties['baseColorTriplanarScale'] as DoubleValue).value,
+      2.5,
+    );
+    final loaded =
+        ResourceRealizer(document).material(resource.id)
+            as PhysicallyBasedMaterial;
+    expect(loaded.baseColorTriplanarScale, 2.5);
   }, skip: gpuAvailable() ? null : 'Requires a GPU device.');
 }

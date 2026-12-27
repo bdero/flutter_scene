@@ -503,6 +503,8 @@ class MeshCodec extends ComponentCodec {
     final properties = <String, PropertyValue>{
       if (unusedFeatures.isNotEmpty) 'features': StringValue(unusedFeatures),
       'baseColor': _color(m.baseColorFactor),
+      if (m.baseColorTriplanarScale != 0.0)
+        'baseColorTriplanarScale': DoubleValue(m.baseColorTriplanarScale),
       'emissive': _color(m.emissiveFactor),
       'emissiveStrength': DoubleValue(m.emissiveStrength),
       'metallic': DoubleValue(m.metallicFactor),

@@ -5,6 +5,7 @@
 // material's cutoff. Requires the full-vertex varyings (material_varyings.glsl).
 
 #include <alpha_hash.glsl>
+#include <triplanar.glsl>
 
 uniform MaskInfo {
   // x: alpha cutoff   y: constant alpha factor (the material's base color
@@ -12,7 +13,7 @@ uniform MaskInfo {
   highp vec4 params;
   // xy: UV offset, zw: UV scale.
   highp vec4 uv_transform;
-  // xy: cosine and sine of the UV rotation, z: UV channel.
+  // xy: cosine and sine of the UV rotation, z: UV channel, w: triplanar scale.
   highp vec4 uv_rotation;
 }
 mask_info;
@@ -72,7 +73,11 @@ vec4 SampleDepthAlphaMask() {
   bool keep = ParallaxSilhouetteKeeps();
 #endif
   highp vec2 uv = MaterialTextureUv(mask_info.uv_transform, mask_info.uv_rotation);
-  vec4 texel = texture(mask_texture, uv);
+  highp float triplanar_scale = mask_info.uv_rotation.w;
+  vec4 texel = triplanar_scale > 0.0
+      ? SampleTriplanarBaseColor(mask_texture, v_position, v_normal,
+                                 triplanar_scale)
+      : texture(mask_texture, uv);
   float alpha =
       texel.a * mix(1.0, v_color.a, mask_info.params.z) * mask_info.params.y;
   // Compute derivative-based hash threshold in uniform control flow before any

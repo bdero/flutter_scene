@@ -61,6 +61,8 @@ material {
 }
 
 fragment {
+  #include <triplanar.glsl>
+
   vec3 VolumeTransmissionRay(vec3 normal, float thickness, float ior) {
     vec3 ray = refract(-GetViewDirection(), normal,
                        1.0 / max(ior, 1.0));
@@ -89,7 +91,11 @@ fragment {
         material_params.transmission_data_uv_transform,
         material_params.transmission_data_uv_rotation);
 
-    vec4 base = texture(base_color_texture, base_uv);
+    highp float triplanar_scale = frag_info.model_scale.w;
+    vec4 base = triplanar_scale > 0.0
+        ? SampleTriplanarBaseColor(base_color_texture, v_position, v_normal,
+                                   triplanar_scale)
+        : texture(base_color_texture, base_uv);
     vec4 vertex_color = GetVertexColor();
     material.base_color = vec4(
         SRGBToLinear(base.rgb) * vertex_color.rgb *
