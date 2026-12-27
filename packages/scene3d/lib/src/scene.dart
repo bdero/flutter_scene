@@ -5001,12 +5001,11 @@ base class Scene implements SceneGraph {
     );
     // A linear capture skips every resampling pass, but multisampling
     // resolves inside the scene pass, so a view that asks for it keeps it.
-    final requestedAa = captureLinearColor
+    final effectiveAa = captureLinearColor
         ? (view.antiAliasingMode == AntiAliasingMode.msaa
               ? _resolveAntiAliasingMode(AntiAliasingMode.msaa)
               : AntiAliasingMode.none)
         : _resolveAntiAliasingMode(view.antiAliasingMode ?? _antiAliasingMode);
-    final effectiveAa = requestedAa;
     // A surface debug view or overlay turns the frame into a measurement:
     // every post effect and every anti-aliasing pass that resamples the
     // image is skipped so the pixels are the values the materials wrote

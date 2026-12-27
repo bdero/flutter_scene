@@ -11,6 +11,8 @@
 * Shadow casters that share a mesh draw together whatever their materials, unless a material shows in its shadow.
 * Fix a node that casts double-sided shadows merging with one that does not.
 * A custom pass that declares `RenderInput.velocity` gets `velocityTexture` on every frame, with skinned meshes in it.
+* `RenderTexture(captureDepth: true)` publishes its view's linear depth as `depthTexture` and `depthSource`, for a material or custom pass to compare against.
+* Fix a `RenderTexture` with `generateMipmaps` throwing on native backends.
 * `RenderTexture.mipLevelCount` reports the levels a target really has, and a target that could not build its mip chain is sampled as one level.
 * Mirror reflections of an HDR environment are filtered to the radiance cube's resolution, which smooths the aliasing at its poles.
 * Fix a texture keeping the anisotropic filtering of an earlier draw on WebGL2.
@@ -19,7 +21,6 @@
 * Shadows draw on devices whose texture size limit is below 8192, such as a Raspberry Pi 5, where a large shadow atlas failed to allocate.
 * `scaledResolutionDimension`, `createTransientTarget`, and `getHistoryTarget` accept an optional `minSize` (default `1`) so tiny glow chains can keep at least 2 px levels.
 * `RenderView.reversedDepth` and `RenderView.fitNearPlane` override the scene depth settings for one view, so a custom offscreen view can use the standard depth range and its camera's own near plane while the main view stays fitted and reversed.
-* `RenderTexture.captureDepth`, `RenderTexture.depthTexture`, and `RenderTexture.depthSource` capture an offscreen view's linear view-space depth in a sampleable `r32Float` texture (world-unit planar depth, far depth where empty) for materials and custom passes, including linear-color and mipmapped targets.
 
 ## 0.25.1
 

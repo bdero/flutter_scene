@@ -3,10 +3,12 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene_core/src/base/listenable.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
+import 'package:scene3d/src/external_bytes.dart';
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/surface.dart';
 import 'package:scene3d/src/texture/texture2d.dart';
+import 'package:scene3d/src/texture/texture_registry.dart' show gpuTextureBytes;
 
 /// When a [RenderTexture] re-renders.
 ///
@@ -101,11 +103,10 @@ class RenderTextureSampling {
       );
 }
 
-/// The ring-sized number of depth attachments a [RenderTexture] keeps when
-/// [RenderTexture.captureDepth] is enabled.
+// As many depth textures as the color ring holds, so the two advance together.
 const int _renderTextureDepthRingSize = 2;
 
-/// A live [TextureSource] for a [RenderTexture]'s depth attachment.
+// A live source for a RenderTexture's captured depth.
 final class _RenderTextureDepthSource implements TextureSource {
   _RenderTextureDepthSource(this._owner);
 
@@ -136,12 +137,8 @@ final class _RenderTextureDepthSource implements TextureSource {
 /// geometry, the security-camera/monitor/mirror pattern. Material
 /// sampling uses [sampling].
 ///
-/// Set [captureDepth] to also keep a linear view-space depth texture of the
-/// view (r32Float world-unit planar depth, far depth where no geometry drew)
-/// and sample it through [depthSource] (or read it as [depthTexture]) for
-/// custom shadow receivers, depth-aware reflections, or SSAO-like effects.
-/// It is a color texture rather than a hardware depth attachment so it is
-/// sampleable identically on every backend; comparison is done in the shader.
+/// Set [captureDepth] to also publish the view's linear depth, for a material
+/// or custom pass that compares against it (see [depthTexture]).
 ///
 /// The texture holds the same display-referred premultiplied image a
 /// screen view shows (tone mapping and anti-aliasing applied), sized at
@@ -211,10 +208,15 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   /// sampling a level above 0.
   final bool generateMipmaps;
 
-  /// Whether the target also captures its view's linear scene depth.
+  // TODO(rendertarget-depth-only): A capture that only wants depth still
+  // renders and resolves the lit color image. Add a mode that stops after the
+  // depth prepass.
+  /// Whether the target also publishes its view's linear depth, as
+  /// [depthTexture] and [depthSource].
   ///
-  /// See [depthTexture] and [depthSource]. Defaults to false, adding no depth
-  /// pass or allocation.
+  /// Defaults to false, which costs nothing. When set, the view runs a
+  /// full-size depth prepass and the target holds two more `r32Float`
+  /// textures.
   final bool captureDepth;
 
   /// How many mip levels this target's texture has. 1 unless
@@ -257,22 +259,22 @@ class RenderTexture extends SceneNotifier implements TextureSource {
   /// a feedback loop (see the class doc).
   gpu.Texture? get texture => _latest;
 
-  /// The most recently completed frame's linear view-space depth texture, or
-  /// null before the first render or when [captureDepth] is false.
+  /// The linear depth of the most recently completed frame, or null before
+  /// the first render and when [captureDepth] is false.
   ///
-  /// The texture is `r32Float`: the red channel holds planar view-space depth
-  /// in world units (distance along the camera forward axis, positive in
-  /// front of the camera), and background pixels hold the camera's far
-  /// depth. It is a regular color texture so it samples identically on every
-  /// backend, unlike hardware depth attachments and comparison samplers
-  /// (which Flutter GPU does not expose portably). Compare depths manually in
-  /// the shader; use [depthSource] to bind it to a material sampler as a live
-  /// source, or rebuild `GpuTextureSource` around this value each frame.
+  /// An `r32Float` color texture. Red holds the distance from the camera
+  /// along its forward axis, in world units, and pixels nothing drew hold the
+  /// camera's far distance. The value does not depend on `Scene.reversedDepth`
+  /// or `Scene.fitNearPlane`. A view that resolves with temporal
+  /// anti-aliasing publishes depth carrying that frame's subpixel jitter.
+  ///
+  /// It is a color texture so that it samples the same on every backend, and
+  /// the shader does the comparison. Sample it with nearest filtering, through
+  /// a `highp` sampler.
   gpu.Texture? get depthTexture => captureDepth ? _latestDepth : null;
 
-  /// A live [TextureSource] resolving to [depthTexture] with nearest,
-  /// clamped sampling, suitable for binding to a `sampler2d` material
-  /// parameter or a custom pass texture map.
+  /// A live source for [depthTexture] with nearest, clamped sampling, for a
+  /// `sampler2d` material parameter or a custom pass.
   TextureSource get depthSource => _depthSource;
 
   /// Reallocates the target at a new size. Consumers pick up the new
@@ -328,8 +330,12 @@ class RenderTexture extends SceneNotifier implements TextureSource {
         _mipLevelsToAllocate,
       );
 
-  /// The next ring linear-depth texture to render into, matching the next
-  /// color ring slot. Allocates the ring for the target's current size.
+  // TODO(rendertarget-warmup-ring): A render that a sliced warm-up leaves
+  // unpublished has already taken a slot, so the retry can draw into the
+  // published one and a reader sees it half drawn for those frames. The color
+  // ring does the same. Hand back the unpublished slot instead.
+  /// The depth texture the next render writes, allocating the ring for the
+  /// target's current size.
   @internal
   gpu.Texture acquireNextDepthTexture() {
     if (!captureDepth) {
@@ -359,6 +365,7 @@ class RenderTexture extends SceneNotifier implements TextureSource {
             enableShaderReadUsage: true,
           ),
         );
+        statesExternalBytes(_depthRing.last, gpuTextureBytes(_depthRing.last));
       }
     }
     final result = _depthRing[_depthCursor];
