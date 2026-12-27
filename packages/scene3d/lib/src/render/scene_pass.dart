@@ -6,7 +6,6 @@ import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/depth_conflicts.dart' show DepthConflictIds;
 import 'package:scene3d/src/render/viewport_camera.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene3d/src/render/background_encoder.dart';
 import 'package:scene3d/src/render/canvas_world_encoding.dart';
 import 'package:vector_math/vector_math.dart';
 
@@ -20,7 +19,6 @@ import 'package:scene3d/src/render/punctual_lights.dart';
 import 'package:scene3d/src/render/render_pass_compat.dart';
 import 'package:scene3d/src/render/depth_prepass.dart';
 import 'package:scene3d/src/render/display_referred_pass.dart';
-import 'package:scene3d/src/texture/texture2d.dart';
 import 'package:scene3d/src/render/irradiance_field.dart';
 import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_layers.dart';
@@ -89,8 +87,6 @@ class ScenePass extends RenderGraphPass {
     required double environmentIntensity,
     Matrix3? environmentTransform,
     Skybox? skybox,
-    TextureSource? background,
-    bool backgroundIsLinear = false,
     required bool enableMsaa,
     DirectionalLight? directionalLight,
     Vector3? directionalLightDirection,
@@ -161,8 +157,6 @@ class ScenePass extends RenderGraphPass {
        _environmentIntensity = environmentIntensity,
        _environmentTransform = environmentTransform,
        _skybox = skybox,
-       _background = background,
-       _backgroundIsLinear = backgroundIsLinear,
        _enableMsaa = enableMsaa,
        _directionalLight = directionalLight,
        _directionalLightDirection = directionalLightDirection,
@@ -195,8 +189,6 @@ class ScenePass extends RenderGraphPass {
   final double _environmentIntensity;
   final Matrix3? _environmentTransform;
   final Skybox? _skybox;
-  final TextureSource? _background;
-  final bool _backgroundIsLinear;
   final bool _enableMsaa;
   final DirectionalLight? _directionalLight;
   final Vector3? _directionalLightDirection;
@@ -547,18 +539,9 @@ class ScenePass extends RenderGraphPass {
     final commandBuffer = context.beginCommandBuffer();
     final renderPass = commandBuffer.createRenderPass(target);
 
-    // Draw the background first, behind the skybox and geometry. It writes no
-    // depth, so the opaque phase (depth-tested against the cleared far value)
-    // draws over it; the encoder constructor below re-asserts the opaque state.
-    final background = _background;
-    if (background != null) {
-      encodeBackgroundImage(
-        renderPass,
-        context.transientsBuffer,
-        background,
-        isLinear: _backgroundIsLinear,
-      );
-    }
+    // Draw the background first, behind the geometry. It writes no depth, so
+    // the opaque phase (depth-tested against the cleared far value) draws
+    // over it; the encoder constructor below re-asserts the opaque state.
     final skybox = _skybox;
     if (skybox != null) {
       encodeSkybox(
