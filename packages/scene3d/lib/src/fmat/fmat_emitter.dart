@@ -687,6 +687,9 @@ String emitFragmentGlsl(
     sb.writeln();
   }
 
+  // TODO(fmat-sampler-precision): Let a sampler parameter ask for highp. These
+  // take the stage's mediump default, which rounds a depth or data texture on
+  // mobile GPUs.
   for (final p in samplers) {
     sb.writeln('uniform ${p.type.glslType} ${p.name};');
   }

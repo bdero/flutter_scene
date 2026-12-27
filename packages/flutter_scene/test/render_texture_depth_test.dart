@@ -217,21 +217,19 @@ void main() {
     (linearColor: false, generateMipmaps: true),
     (linearColor: true, generateMipmaps: true),
   ]) {
-    test(
-      'depth capture composes with linearColor=$linearColor '
-      'generateMipmaps=$generateMipmaps',
-      () async {
-        final target = await _renderTarget(
-          linearColor: linearColor,
-          generateMipmaps: generateMipmaps,
-        );
-        expect(target.depthTexture, isNotNull);
-        final bytes = await _sampleDepth(target.depthSource);
-        int red(int x, int y) => bytes[(y * _size + x) * 4];
-        expect(red(0, 0), greaterThan(247));
-        expect(red(_size ~/ 2, _size ~/ 2), inInclusiveRange(75, 130));
-      },
-      skip: noGpu,
-    );
+    final name =
+        'depth capture composes with linearColor=$linearColor '
+        'generateMipmaps=$generateMipmaps';
+    test(name, () async {
+      final target = await _renderTarget(
+        linearColor: linearColor,
+        generateMipmaps: generateMipmaps,
+      );
+      expect(target.depthTexture, isNotNull);
+      final bytes = await _sampleDepth(target.depthSource);
+      int red(int x, int y) => bytes[(y * _size + x) * 4];
+      expect(red(0, 0), greaterThan(247));
+      expect(red(_size ~/ 2, _size ~/ 2), inInclusiveRange(75, 130));
+    }, skip: noGpu);
   }
 }
