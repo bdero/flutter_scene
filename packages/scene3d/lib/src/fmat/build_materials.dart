@@ -181,6 +181,7 @@ const _frameworkShaderFiles = <String>[
   'texture.glsl',
   'tone_mapping.glsl',
   'triplanar.glsl',
+  'velocity_morph.glsl',
   'view_projection.glsl',
   'view_vector.glsl',
   'volume3d.glsl',
