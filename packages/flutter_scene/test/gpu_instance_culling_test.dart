@@ -24,8 +24,8 @@ class _Triangle extends MeshGeometry {
   int direct = 0;
 
   @override
-  void drawIndirect(gpu.RenderPass pass, gpu.DeviceBuffer arguments) {
-    command = arguments;
+  void drawIndirect(gpu.RenderPass pass, gpu.BufferView arguments) {
+    command = arguments.buffer;
     super.drawIndirect(pass, arguments);
   }
 
