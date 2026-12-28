@@ -9,6 +9,7 @@ import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
 import 'package:stress_scenes/column_field.dart' show fieldSide;
 import 'package:stress_scenes/orrery.dart';
+import 'package:stress_scenes/instanced_city.dart';
 
 import 'field.dart';
 
@@ -78,14 +79,26 @@ Future<void> _render(List<String> args) async {
   print('Metal: ${backend.deviceName}');
   final city = args.contains('--city');
   final gpuDriven = city || args.contains('--gpu-driven');
-  final name = city
+  final instanced = city && args.contains('--instanced');
+  final useGpu = !args.contains('--cpu');
+  final name = instanced
+      ? 'InstancedCity'
+      : city
       ? 'City'
       : gpuDriven
       ? 'Field'
       : 'Orrery';
   final GpuField? field;
   final Orrery? model;
-  if (gpuDriven) {
+  final InstancedCity? towers;
+  if (instanced) {
+    await Scene.preload(compute: useGpu);
+    towers = InstancedCity(gpuCulling: useGpu);
+    print('${towers.count} lots, ${useGpu ? "GPU" : "CPU"} culling');
+    field = null;
+    model = null;
+  } else if (gpuDriven) {
+    towers = null;
     await gpu.initializeGpuBackend();
     field = await GpuField.create(
       backend,
@@ -98,25 +111,27 @@ Future<void> _render(List<String> args) async {
     model = null;
   } else {
     await Scene.preload();
+    towers = null;
     model = Orrery();
     field = null;
   }
   var last = Duration.zero;
   Future<void> draw(gpu.Texture color, Duration elapsed) async {
     if (field != null) return field.draw(color, elapsed);
-    final scene = model!.scene;
+    final scene = towers?.scene ?? model!.scene;
     final dt = (elapsed - last).inMicroseconds / 1e6;
     last = elapsed;
     scene.update(dt.clamp(0, .1));
-    model.animate(elapsed.inMicroseconds / 1e6);
+    (towers?.animate ?? model!.animate)(elapsed.inMicroseconds / 1e6);
     final group = RenderViewGroup([
       RenderView(
-        camera: model.camera,
+        camera: towers?.camera ?? model!.camera,
         externalTarget: ExternalRenderTarget.texture(color),
       ),
     ]);
     final frame = scene.renderViewsToTargets([group]);
     await frame.whenGpuDone;
+    towers?.checkDraw();
     if (frame.skipped) throw StateError('Engine was not ready for the frame');
   }
 
@@ -158,5 +173,6 @@ Future<void> _render(List<String> args) async {
   } finally {
     field?.dispose();
     model?.scene.dispose();
+    towers?.scene.dispose();
   }
 }

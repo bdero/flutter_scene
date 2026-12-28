@@ -9,6 +9,7 @@ import 'package:scene3d/scene.dart';
 import 'package:scene_core/gpu_backend.dart' as gpu;
 
 import 'orrery.dart';
+import 'instanced_city.dart';
 import 'stress_scenes.dart';
 
 const _warmup = 30, _samples = 180, _depth = 3;
@@ -36,20 +37,33 @@ Map<String, int> _stats(List<int> values) {
 /// completion. End-to-end timing uses the same Dart clock on both hosts.
 Future<void> runOffscreenBenchmark(
   String backend, {
+  bool city = false,
+  bool gpuFirst = false,
   BenchSubmission Function(FrameCompletion Function()) submit = _submit,
 }) async {
-  await Scene.preload();
+  await Scene.preload(compute: city);
   final resources = BenchResources();
   final targets = List.generate(
     _depth,
     (_) => ExternalRenderTarget.allocate(width: _width, height: _height),
   );
   try {
-    for (final name in ['orrery', ...comparisonScenarios, 'lights_256_10k']) {
+    final workloads = city
+        ? ['city_cpu', 'city_gpu']
+        : ['orrery', ...comparisonScenarios, 'lights_256_10k'];
+    for (final name in (city && gpuFirst ? workloads.reversed : workloads)) {
       final Scene scene;
       final Camera camera;
       final void Function(int) animate;
-      if (name == 'orrery') {
+      InstancedCity? towers;
+      if (city) {
+        final model = InstancedCity(gpuCulling: name == 'city_gpu');
+        towers = model;
+        scene = model.scene;
+        camera = model.camera;
+        // Sweep every draw-distance step during the measured frames.
+        animate = (i) => model.animate((i - _warmup) * 16 / _samples);
+      } else if (name == 'orrery') {
         final model = Orrery();
         scene = model.scene;
         camera = model.camera;
@@ -89,6 +103,7 @@ Future<void> runOffscreenBenchmark(
           if (submission.frame.skipped) {
             throw StateError('$name skipped frame $i');
           }
+          towers?.checkDraw();
           final counters = scene.renderStats.latest!.counters;
           if (counters.draws == 0) throw StateError('$name drew nothing');
           draws += counters.draws;
@@ -135,7 +150,8 @@ Future<void> runOffscreenBenchmark(
           'warmup': _warmup,
           'samples': _samples,
           'draws': draws,
-          'vertices': vertices,
+          if (towers == null) 'vertices': vertices,
+          if (towers != null) 'lots': towers.count,
           'wallUs': clock.elapsedMicroseconds,
           'cpuUs': _stats(cpu),
           'latencyUs': _stats(latency),

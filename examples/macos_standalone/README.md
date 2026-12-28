@@ -94,6 +94,36 @@ frames per second. Frame time includes CPU work up to the GPU completion
 callback. The camera keeps moving, so the instance count varies within each
 period. There is no display synchronization or pixel readback.
 
+### City with Scene's InstancedMesh
+
+The [retained city](../stress_scenes/lib/instanced_city.dart) uses one
+`InstancedMesh`, a stepped hexagonal tower and a standard PBR material.
+The city shares the night flight's camera and draw-distance ramp. It uses
+512 × 512 lots because each lot now has a Dart transform, color and bounds.
+The four-million-lot shader demo above keeps its compact procedural layout.
+
+```sh
+dart run bin/main.dart --city --instanced
+dart run bin/main.dart --city --instanced --cpu
+dart run bin/main.dart --city --instanced --headless
+python3 tool/compare_instanced_city.py
+```
+
+The first command sets `gpuCullInstances: true`. Scene tests each world
+AABB in compute, copies visible instance records into the vertex stream
+and issues one indexed indirect draw. The CPU control uses
+`cullInstances: true` on the same Metal backend. The example checks the
+indirect draw count each frame to catch an unexpected fallback. Headless
+mode saves `.dart_tool/instancedcity.png`. Both windowed modes accept `--hot`.
+
+The comparison builds the Dart CLI in AOT mode and runs six pairs, alternating
+which path goes first. Each run samples the same 180 camera positions over
+16 seconds of flight after 30 warmup frames. Three 960 × 540 targets allow
+three frames in flight. FPS measures uncapped offscreen throughput. CPU
+time includes updates and submission. GPU time spans the Metal timestamps
+for that frame's commands and may overlap other frames. Completion latency
+includes queueing. The table reports medians across the six runs.
+
 ## Compare field culling
 
 Run `python3 tool/compare_field.py` with Flutter and Dart on PATH and

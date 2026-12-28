@@ -75,47 +75,15 @@ abstract class ColumnField {
   /// Fly a continuous banking path across the field instead of orbiting it.
   bool fly = false;
 
-  // Extend the city in three smooth steps, then retrace the same steps on
-  // the return half of the 40-second flight. Time, not FPS, drives the load.
-  double _cityFar(double seconds) {
-    final t = 20 - (seconds % 40 - 20).abs();
-    double ramp(double start) {
-      final u = ((t - start) / 1.5).clamp(0.0, 1.0);
-      return u * u * (3 - 2 * u);
-    }
-
-    return 100 + 260 * ramp(3) + 300 * ramp(7) + 390 * ramp(11);
-  }
-
   Matrix4 viewProjection(double seconds) {
     if (fly || city) {
-      // A looping route fits inside both the small and the stress grid.
-      final phase = seconds * math.pi / 20;
-      final turn = 4 * phase - .85;
-      final altitude = .5 + .5 * math.cos(5 * phase + .6);
-      final eye = Vector3(
-        19 * math.sin(turn) + 32 * math.cos(phase) - 12,
-        city ? 11 + 10 * altitude : 5.2 + 13 * altitude,
-        86 * math.cos(phase) - 32 * math.sin(phase),
-      );
-      final ahead = Vector3(
-        76 * math.cos(turn) - 32 * math.sin(phase),
-        0,
-        -86 * math.sin(phase) - 32 * math.cos(phase),
-      )..normalize();
-      final up = Vector3(0, 1, 0)
-        ..addScaled(
-          ahead.cross(Vector3(0, 1, 0)),
-          (city ? -.06 : -.15) * math.sin(turn),
-        );
-      // Look out over the rooftops so a long strip of the city stays in view.
-      ahead.y = city ? -.44 - .11 * altitude : -.47 - .60 * altitude;
+      final flight = fieldFlight(seconds, city: city);
       return makePerspectiveMatrix(
         1.02,
         depth.width / depth.height,
         .5,
-        city ? _cityFar(seconds) : 81,
-      )..multiply(makeViewMatrix(eye, eye + ahead, up));
+        flight.far,
+      )..multiply(makeViewMatrix(flight.eye, flight.target, flight.up));
     }
 
     final angle = seconds * .17 + .46;
@@ -418,4 +386,51 @@ Future<void> benchmarkField(ColumnField field) async {
     }
     field.dispose();
   }
+}
+
+// Extend the city in three smooth steps, then retrace the same steps on
+// the return half of the 40-second flight. Time, not FPS, drives the load.
+double _cityFar(double seconds) {
+  final t = 20 - (seconds % 40 - 20).abs();
+  double ramp(double start) {
+    final u = ((t - start) / 1.5).clamp(0.0, 1.0);
+    return u * u * (3 - 2 * u);
+  }
+
+  return 100 + 260 * ramp(3) + 300 * ramp(7) + 390 * ramp(11);
+}
+
+/// The same banking camera and draw-distance ramp for the shader benchmark
+/// and the Scene InstancedMesh version.
+({Vector3 eye, Vector3 target, Vector3 up, double far}) fieldFlight(
+  double seconds, {
+  required bool city,
+}) {
+  // A looping route fits inside both the small and the stress grid.
+  final phase = seconds * math.pi / 20;
+  final turn = 4 * phase - .85;
+  final altitude = .5 + .5 * math.cos(5 * phase + .6);
+  final eye = Vector3(
+    19 * math.sin(turn) + 32 * math.cos(phase) - 12,
+    city ? 11 + 10 * altitude : 5.2 + 13 * altitude,
+    86 * math.cos(phase) - 32 * math.sin(phase),
+  );
+  final ahead = Vector3(
+    76 * math.cos(turn) - 32 * math.sin(phase),
+    0,
+    -86 * math.sin(phase) - 32 * math.cos(phase),
+  )..normalize();
+  final up = Vector3(0, 1, 0)
+    ..addScaled(
+      ahead.cross(Vector3(0, 1, 0)),
+      (city ? -.06 : -.15) * math.sin(turn),
+    );
+  // Look out over the rooftops so a long strip of the city stays in view.
+  ahead.y = city ? -.44 - .11 * altitude : -.47 - .60 * altitude;
+  return (
+    eye: eye,
+    target: eye + ahead,
+    up: up,
+    far: city ? _cityFar(seconds) : 81,
+  );
 }

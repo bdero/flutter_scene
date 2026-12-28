@@ -15,6 +15,7 @@ import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
 import 'package:stress_scenes/column_field.dart';
 import 'package:stress_scenes/orrery.dart';
+import 'package:stress_scenes/instanced_city.dart';
 import 'package:test/test.dart';
 
 import '../bin/field.dart';
@@ -29,7 +30,8 @@ void main() {
       root: Directory.current,
       engine: Directory.fromUri(engine.resolve('../')),
     );
-    await Scene.preload();
+    EnvironmentMap.synchronousRadiancePrefilter = true;
+    await Scene.preload(compute: true);
   });
 
   test(
@@ -73,6 +75,43 @@ void main() {
       });
     },
   );
+
+  test('InstancedMesh city matches CPU culling along the flight', () async {
+    final cpu = InstancedCity(gpuCulling: false, side: 256);
+    final gpuCity = InstancedCity(gpuCulling: true, side: 256);
+    final target = ExternalRenderTarget.allocate(width: 384, height: 256);
+    addTearDown(() {
+      cpu.scene.dispose();
+      gpuCity.scene.dispose();
+      backend.host.releaseTexture(target.color);
+    });
+    Future<Uint8List> render(InstancedCity city, double seconds) async {
+      city.scene.antiAliasingMode = AntiAliasingMode.none;
+      city.animate(seconds);
+      city.scene.update(1 / 60);
+      final frame = city.scene.renderViewsToTargets([
+        RenderViewGroup([
+          RenderView(camera: city.camera, externalTarget: target),
+        ]),
+      ]);
+      await frame.whenGpuDone;
+      expect(frame.skipped, isFalse);
+      city.checkDraw();
+      return backend.readTextureAsync(target.color);
+    }
+
+    for (final seconds in [0.0, 5.0, 9.0, 14.0, 0.0]) {
+      final expected = await render(cpu, seconds);
+      final actual = await render(gpuCity, seconds);
+      expect(expected.toSet().length, greaterThan(100));
+      // Atomic compaction may break depth ties in a different order.
+      var difference = 0;
+      for (var i = 0; i < actual.length; i++) {
+        difference += (actual[i] - expected[i]).abs();
+      }
+      expect(difference / actual.length, lessThan(.1), reason: 'time $seconds');
+    }
+  });
 
   for (final city in [false, true]) {
     final mode = city ? 'city' : 'field';
