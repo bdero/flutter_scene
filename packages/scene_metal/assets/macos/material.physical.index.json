@@ -1,0 +1,22 @@
+{
+  "schema": 2,
+  "package": "scene3d",
+  "bundleName": "physical",
+  "shaderBundleFileName": "material.physical.shaderbundle",
+  "sidecarFileName": "material.physical.fmat.json",
+  "defines": [],
+  "materials": {
+    "PhysicalOpaque": {
+      "entryName": "PhysicalOpaque",
+      "source": "assets/materials/physical_opaque.fmat"
+    },
+    "PhysicalTransmission": {
+      "entryName": "PhysicalTransmission",
+      "source": "assets/materials/physical_transmission.fmat"
+    },
+    "ShadowCatcher": {
+      "entryName": "ShadowCatcher",
+      "source": "assets/materials/shadow_catcher.fmat"
+    }
+  }
+}

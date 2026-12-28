@@ -1,0 +1,18 @@
+name: scene_metal
+description: Metal rendering and macOS hosting for Scene on the Dart VM.
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  apple_metal:
+    git:
+      url: https://github.com/hippolabs-org/dart-metal.git
+      ref: 91ca3046c5057061b91f39f78b07ecc067627174
+  scene_core:
+    path: ../scene_core
+  ffi: ^2.1.4
+  image: ^4.5.0
+  objective_c: ^9.6.4
+
+dev_dependencies:
+  lints: ^5.1.0

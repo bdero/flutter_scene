@@ -1,0 +1,29 @@
+name: macos_standalone
+publish_to: none
+environment:
+  sdk: ^3.12.0
+dependencies:
+  scene_core:
+    path: ../../packages/scene_core
+  scene3d:
+    path: ../../packages/scene3d
+  scene_metal:
+    path: ../../packages/scene_metal
+  vector_math: ^2.2.0
+  ffi: ^2.1.4
+  image: ^4.5.0
+dependency_overrides:
+  scene:
+    path: ../../packages/scene
+  scene_core:
+    path: ../../packages/scene_core
+  scene_text:
+    path: ../../packages/scene_text
+  scene3d:
+    path: ../../packages/scene3d
+
+dev_dependencies:
+  hooks: ^2.0.0
+  code_assets: ^2.2.0
+  lints: ^5.1.0
+  test: ^1.25.15

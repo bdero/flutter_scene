@@ -1,0 +1,101 @@
+# scene_metal
+
+An experimental Metal graphics backend and file-based Scene host for the
+Dart VM on Apple Silicon. See the [macOS example](../../examples/macos_standalone)
+for the window launcher, scene and integration tests.
+
+Pub fetches [apple_metal](https://github.com/hippolabs-org/dart-metal/commit/91ca3046c5057061b91f39f78b07ecc067627174)
+from its public Git repository at a pinned revision. Git must be on your path.
+
+## Rendering
+
+`installMetal` installs the host and GPU backend before `Scene.preload()`.
+The host resolves app assets from the working directory and engine assets
+from the scene3d package. The host exposes [the packaged shaders](assets/macos)
+through Scene's existing asset manifest. Each compressed bundle contains
+Metal Shading Language source and reflection metadata for macOS. The host
+decompresses bundles on demand. A matching app-generated asset overrides
+the packaged version. Normal builds require neither the Flutter SDK nor `impellerc`.
+See [Updating the shaders](../../examples/macos_standalone/README.md#updating-the-shaders)
+to refresh the snapshot.
+
+The renderer compiles Metal functions on demand with
+[apple_metal](https://github.com/hippolabs-org/dart-metal).
+It uses the reflected Metal resource indices and vertex attributes to
+build pipeline variants. Rendering supports indexed and instanced draws,
+depth and stencil tests, blending, multisample resolves, render-to-mip,
+2D arrays, cube maps, 3D textures and color readback.
+
+For offscreen work, allocate an `ExternalRenderTarget`, call
+`Scene.renderViewsToTargets`, await `whenGpuDone` and read the color texture
+with `MetalBackend.readTextureAsync`. Release owned textures through
+`backend.host.releaseTexture` when finished.
+
+## Window presentation
+
+The [launcher](native/launcher.mm) starts Flutter Zero’s prebuilt macOS
+engine inside AppKit. The root Dart isolate runs on the main thread.
+Dart passes the backend’s Metal device to the host, which creates the
+window and a framebuffer-only BGRA8 `CAMetalLayer`. Dart yields to AppKit
+between frames. `runMetalApplication` requests engine shutdown after the
+scene has been disposed and propagates failures to the process exit code.
+
+Each frame, [Dart](lib/src/window.dart) acquires a drawable from the layer.
+The backend wraps its existing texture as Scene's external color target.
+The command buffer writing that target schedules presentation before commit.
+The callback must submit a single command buffer targeting the drawable and
+await completion. Dart then releases the texture and drawable references.
+The final pass writes directly to the drawable. Offscreen passes for lighting,
+shadows and post-processing can still use their own intermediate textures.
+
+This proof of concept supports one window, one frame in flight, a fixed
+render size and synchronous GPU completion. It uses layer display sync.
+It has no input forwarding, compute, indirect draws, compressed formats
+or inline GLSL. Use offscreen targets for readback.
+
+## Building the host
+
+Run the example with `dart run bin/main.dart`. The installed SDK runs
+native asset hooks for Objective-C and Metal. The CLI entry point then
+replaces itself with [package_macos.py](tool/package_macos.py), which reads
+the Dart CLI native asset manifest, bundles the libraries and rewrites
+their paths relative to the app executable.
+
+The script downloads the prebuilt universal FlutterMacOS framework,
+Apple Silicon snapshot generator, platform kernel and license from the
+[Flutter Zero build](https://github.com/knopp/flutter_zero/tree/2750f4fc9e845f498151c1cb9b2aaab876158361).
+It fetches the matching kernel compiler and its Dart AOT runner using two
+HTTP byte ranges from Zero’s SDK archive. Updating the engine pin requires
+updating all checksums and those ranges together. The native asset manifest
+format is also SDK-dependent. A compiler from a different SDK can reject
+the platform kernel even if the package language versions are compatible.
+
+Xcode links the Dart AOT assembly into the small AppKit executable and
+exports the snapshot symbols for Zero. The app bundles the prebuilt engine,
+native libraries, Scene resources and Metal shaders. It is intended for
+local development and has no distribution signing or notarization.
+
+## Debug runner
+
+With `--hot`, the [runner](tool/hot_reload.py) uses Zero’s prebuilt JIT
+framework, isolate snapshot and incremental front end. The runner and
+compiler stay alive outside the app. AppKit, the Dart isolate, and Metal
+still share a single app process. The runner connects to the authenticated
+loopback VM service and invokes `reloadSources` with a local kernel delta.
+It accepts a delta only after the VM accepts it. Failed edits remain
+pending for the next reload. A restart recreates the compiler and app.
+
+The runner polls the compiler’s local Dart source list every 200 ms and
+combines saves until one quiet interval. It checks modification time, size
+and inode to catch atomic editor saves. It skips the pub cache and does
+not traverse the project tree. Use `--hot --no-watch` to disable polling.
+
+Run `python3 -B -m unittest discover -s tool` here to check the reload
+protocol. See the [example](../../examples/macos_standalone/README.md#hot-reload)
+for a live check on a Metal device.
+
+## Check the backend
+
+This package resolves outside the Flutter workspace. From this directory run
+`dart pub get` and `dart analyze`. Run the GPU tests from
+`examples/macos_standalone`.

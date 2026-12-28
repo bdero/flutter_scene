@@ -1,0 +1,62 @@
+{
+  "schema": 3,
+  "package": "scene_metal",
+  "entries": [
+    {
+      "family": "material",
+      "id": "physical",
+      "owner": "scene3d",
+      "file": "material.physical.index.json",
+      "stamp": "cf6286e2ac132299",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "material",
+      "id": "physical#shaderbundle",
+      "owner": "scene3d",
+      "file": "material.physical.shaderbundle",
+      "stamp": "7df864ced9baf86f",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "material",
+      "id": "physical#sidecar",
+      "owner": "scene3d",
+      "file": "material.physical.fmat.json",
+      "stamp": "1d7c33b21d597c08",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "shaderBundle",
+      "id": "base",
+      "owner": "scene3d",
+      "file": "shaderbundle.base.shaderbundle",
+      "stamp": "5430d402e03406d3",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "shaderBundle",
+      "id": "canvas",
+      "owner": "scene3d",
+      "file": "shaderbundle.canvas.shaderbundle",
+      "stamp": "ae61efe943ba1226",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "shaderBundle",
+      "id": "compute",
+      "owner": "scene3d",
+      "file": "shaderbundle.compute.shaderbundle",
+      "stamp": "a107331044f8b40e",
+      "target": "metalDesktop"
+    },
+    {
+      "family": "shaderBundle",
+      "id": "parallax",
+      "owner": "scene3d",
+      "file": "shaderbundle.parallax.shaderbundle",
+      "stamp": "42c19bb32fbe572e",
+      "target": "metalDesktop"
+    }
+  ]
+}
