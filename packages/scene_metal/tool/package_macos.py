@@ -130,6 +130,8 @@ def stage(app, cache, native, asset_dir):
     shutil.copytree(cache / framework, frameworks / framework, symlinks=True)
     for package in [METAL.parent / 'scene3d', METAL]:
         shutil.copytree(package / 'assets', resources / package.name / 'assets')
+    if Path('assets').is_dir():
+        shutil.copytree('assets', resources / 'assets')
     licenses = resources / 'Licenses'
     licenses.mkdir()
     shutil.copyfile(cache / 'sky_engine/LICENSE', licenses / 'Engine.txt')

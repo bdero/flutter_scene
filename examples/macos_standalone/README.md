@@ -1,4 +1,4 @@
-# Orrery on macOS
+# Scene on macOS
 
 This example animates a brass orrery using Scene's physically based materials,
 shadows and 3D primitives. The [Metal backend](../../packages/scene_metal/README.md)
@@ -42,6 +42,57 @@ the [packaged shaders](../../packages/scene_metal/assets/macos) and compiles
 them through Metal on demand. Headless mode uses the installed Dart VM
 and skips the Flutter Zero download.
 
+## GPU-driven field
+
+From this directory, run any of the following with the same standalone SDK.
+
+```sh
+dart run bin/main.dart --gpu-driven
+dart run bin/main.dart --gpu-driven --stress --hot
+dart run bin/main.dart --gpu-driven --headless
+```
+
+The [field](bin/field.dart) uses Scene's GPU backend API directly. It
+uploads bounds for 65,536 animated hexagonal columns once. Add `--stress`
+to use 4,000,000 candidates. Per frame, Dart supplies the camera, its six
+frustum planes, time and grid size.
+
+1. [Reset](shaders/reset.comp) initializes the indexed draw arguments.
+2. [Cull](shaders/cull.comp) tests one bounding sphere per invocation.
+   Each survivor atomically increments the instance count and writes
+   one 16-byte record at the returned index. Order can vary.
+3. [Column](shaders/column.vert) reads that packed stream by instance ID.
+   One indexed indirect draw renders the entire visible field.
+
+The count stays on the GPU in the interactive path. Headless mode reads
+it after completion and writes `.dart_tool/field.png`. Counts include
+partly visible bounds and columns hidden behind other geometry.
+
+## Compare field culling
+
+Run `python3 tool/compare_field.py` with Flutter and Dart on PATH and
+Metal validation disabled. The script builds two release hosts and runs
+all six launch orders of three paths. The Flutter build replaces the
+stress benchmark app in its normal build directory. Rebuild when switching
+benchmarks.
+
+- Flutter GPU and a direct Metal control use the same [Dart loop](../stress_scenes/lib/column_field.dart)
+  to test bounds, animate survivors, compact and upload the instance stream.
+  Both issue one indexed instanced draw.
+- Direct Metal with compute runs that work on the GPU and draws indirectly.
+  All three use the same camera path, geometry, shading and depth state.
+
+Each launch warms up for 30 frames, then measures 120 frames at 1280 × 720
+with three offscreen targets and a fixed 1/60 s simulation step. Timing
+includes the final drain and excludes startup, presentation and readback.
+The report divides 120 by the median batch duration. Raw durations are in
+`build/field_times_us.json`.
+
+This synthetic workload scans four million bounds every frame. Only about
+8,650 survive. A spatial index or grid-aware culling could avoid most of
+that scan. Use the other [benchmarks](#compare-backends) for ordinary Scene
+workloads.
+
 ## Hot reload
 
 Run `dart run bin/main.dart --hot` from this example. The first debug
@@ -73,7 +124,8 @@ MTL_DEBUG_LAYER=1 ./tool/run_macos.sh --frames=120
 ```
 
 The tests check packaged shaders, 3D textures and command completion.
-They also check pixels and GPU timestamps for three frames in flight.
+They compare compacted IDs and pixels against the Dart path, exercise
+indirect dispatch and draws, and check pixels and GPU timestamps for three frames in flight.
 Headless mode writes
 `.dart_tool/orrery.png` using the same Metal renderer. The last command opens
 the window and exits after 120 frames. The success message includes the
@@ -144,3 +196,11 @@ Commit the refreshed `packages/scene_metal/assets/macos/` files alongside the
 source changes. The current snapshot was generated with Flutter 3.50.3's
 `impellerc`. Generating new custom GLSL materials also requires a separate
 build step.
+
+
+To rebuild just the field shaders, run `dart run tool/build_field.dart`
+with `IMPELLERC` set or `impellerc` on PATH. Commit both
+`assets/field.shaderbundle` and `../stress_bench/assets/instanced.shaderbundle`.
+The Flutter 3.50.3 bundle compiler tries to lower vertex storage reads to
+legacy OpenGL. The tool compiles the GPU-driven stages for macOS individually
+and packs their reflection. The control uses the standard bundle compiler.

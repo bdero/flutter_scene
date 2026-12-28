@@ -13,8 +13,11 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
+import 'package:stress_scenes/column_field.dart';
 import 'package:stress_scenes/orrery.dart';
 import 'package:test/test.dart';
+
+import '../bin/field.dart';
 
 void main() {
   late MetalBackend backend;
@@ -70,6 +73,200 @@ void main() {
       });
     },
   );
+
+  test('GPU compaction matches Dart culling after camera changes', () async {
+    const w = 384, h = 256;
+    final field = await GpuField.create(backend, w, h);
+    final library = await backend.loadShaderLibraryFromBytesAsync(
+      ByteData.sublistView(
+        await File(
+          '../stress_bench/assets/instanced.shaderbundle',
+        ).readAsBytes(),
+      ),
+    );
+    final reference = CpuField(backend, w, h, library, field.side);
+    final color = backend.context.createTexture(.devicePrivate, w, h);
+    addTearDown(() {
+      field.dispose();
+      reference.dispose();
+      backend.host.releaseTexture(color);
+    });
+    final sets = <Set<int>>[];
+    for (final second in [0, 5]) {
+      final time = Duration(seconds: second);
+      await field.draw(color, time);
+      final count = await field.readCount();
+      expect(count, inExclusiveRange(0, field.count));
+      final bytes = await backend.readBufferAsync(
+        field.visible.buffer,
+        lengthInBytes: count * 16,
+      );
+      final packed = Float32List.sublistView(bytes);
+      final ids = {
+        for (var i = 3; i < packed.length; i += 4) packed[i].toInt(),
+      };
+      // Atomic compaction does not prescribe an order.
+      expect(ids.length, count);
+      final pixels = await backend.readTextureAsync(color);
+      expect(pixels.toSet().length, greaterThan(100));
+      await reference.draw(color, time);
+      expect(count, reference.survivors);
+      final expected = {
+        for (var i = 0; i < reference.survivors; i++)
+          reference.packed[4 * i + 3].toInt(),
+      };
+      expect(ids.difference(expected), isEmpty);
+      sets.add(ids);
+      final refPixels = await backend.readTextureAsync(color);
+      var diff = 0;
+      for (var i = 0; i < pixels.length; i++) {
+        diff += (pixels[i] - refPixels[i]).abs();
+      }
+      expect(diff / pixels.length, lessThan(1.0));
+    }
+    expect(sets.first.difference(sets.last), isNotEmpty);
+  });
+
+  test(
+    'indirect dispatch honors offsets, validates buffers and ends passes',
+    () async {
+      final library = await backend.loadShaderLibraryAsync(GpuField.bundle);
+      final shader = library['Reset']!;
+      final pipeline = backend.createComputePipeline(shader);
+      final slot = backend.getStorageBufferSlot(shader, 'Arguments');
+      expect(slot.runtimeArrayStrideInBytes, 4);
+      expect(
+        () => backend.createComputePipeline(library['Shade']!),
+        throwsArgumentError,
+      );
+      expect(
+        () => backend.getStorageBufferSlot(shader, 'Unknown'),
+        throwsArgumentError,
+      );
+      final input = backend.context.createDeviceBufferWithCopy(
+        ByteData.sublistView(Uint32List.fromList([0, 1, 1, 1])),
+      );
+      final output = backend.context.createDeviceBufferWithCopy(ByteData(36));
+      addTearDown(() {
+        backend.host.releaseBuffer(input);
+        backend.host.releaseBuffer(output);
+      });
+      final commands = backend.context.createCommandBuffer();
+      final pass = backend.createComputePass(commands)..bindPipeline(pipeline);
+      expect(() => pass.dispatch(1), throwsStateError);
+      expect(() => pass.dispatch(-1), throwsRangeError);
+      expect(
+        () => pass.bindStorageBuffer(
+          slot,
+          gpu.BufferView(output, offsetInBytes: 4, lengthInBytes: 20),
+        ),
+        throwsArgumentError,
+      );
+      pass.bindStorageBuffer(
+        slot,
+        gpu.BufferView(output, offsetInBytes: 16, lengthInBytes: 20),
+      );
+      expect(
+        () => pass.dispatchIndirect(input, offsetInBytes: 2),
+        throwsArgumentError,
+      );
+      expect(
+        () => pass.dispatchIndirect(input, offsetInBytes: 8),
+        throwsArgumentError,
+      );
+      pass.dispatchIndirect(input, offsetInBytes: 4);
+      pass.clearBindings();
+      expect(() => pass.dispatch(1), throwsStateError);
+      pass.end();
+      expect(() => pass.dispatch(1), throwsStateError);
+      final timing = backend.timeGpuWork(commands.submit).timing;
+      final bytes = await backend.readBufferAsync(
+        output,
+        offsetInBytes: 16,
+        lengthInBytes: 20,
+      );
+      expect(Uint32List.sublistView(bytes), [54, 0, 0, 0, 0]);
+      expect(
+        await backend.readBufferAsync(
+          output,
+          offsetInBytes: 15,
+          lengthInBytes: 3,
+        ),
+        [0, 54, 0],
+      );
+      expect(timing.submissionCount, 1);
+      expect(() => backend.createComputePass(commands), throwsStateError);
+      await expectLater(
+        backend.readBufferAsync(output, offsetInBytes: 32, lengthInBytes: 5),
+        throwsRangeError,
+      );
+    },
+  );
+
+  test(
+    'legacy Scene kernels expose Metal workgroups and storage slots',
+    () async {
+      final library = await backend.loadShaderLibraryAsync(
+        'packages/scene_metal/flutter_scene_generated/shaderbundle.compute.shaderbundle',
+      );
+      final shader = library['GpuParticles']!;
+      expect(backend.createComputePipeline(shader).shader, shader);
+      expect(backend.getStorageBufferSlot(shader, 'Particles').shader, shader);
+    },
+  );
+
+  test('compute samples a texture into a writable mip level', () async {
+    final bytes = fb.ShaderBundleObjectBuilder(
+      shaders: [
+        fb.ShaderObjectBuilder(
+          name: 'copy',
+          metalDesktop: fb.BackendShaderObjectBuilder(
+            stage: .kCompute,
+            entrypoint: 'copyColor',
+            workgroupSize: fb.WorkgroupSizeObjectBuilder(x: 1, y: 1, z: 1),
+            uniformTextures: [
+              fb.ShaderUniformTextureObjectBuilder(name: 'src', extRes0: 0),
+              fb.ShaderUniformTextureObjectBuilder(name: 'dst', extRes0: 1),
+            ],
+            shader: utf8.encode('''
+#include <metal_stdlib>
+using namespace metal;
+kernel void copyColor(texture2d<float> src [[texture(0)]], sampler s [[sampler(0)]],
+    texture2d<float, access::write> dst [[texture(1)]]) {
+  dst.write(src.sample(s,float2(0.5),level(0)).bgra,uint2(0));
+}
+'''),
+          ),
+        ),
+      ],
+    ).toBytes();
+    final library = await backend.loadShaderLibraryFromBytesAsync(
+      ByteData.sublistView(bytes),
+    );
+    final shader = library['copy']!;
+    final src = backend.context.createTexture(.devicePrivate, 1, 1)
+      ..overwrite(ByteData.sublistView(Uint8List.fromList([255, 0, 0, 255])));
+    final dst = backend.context.createTexture(
+      .devicePrivate,
+      2,
+      2,
+      mipLevelCount: 2,
+      enableShaderWriteUsage: true,
+    );
+    addTearDown(() {
+      backend.host.releaseTexture(src);
+      backend.host.releaseTexture(dst);
+    });
+    final commands = backend.context.createCommandBuffer();
+    backend.createComputePass(commands)
+      ..bindPipeline(backend.createComputePipeline(shader))
+      ..bindTexture(shader.getUniformSlot('src'), src)
+      ..bindStorageTexture(shader.getUniformSlot('dst'), dst, mipLevel: 1)
+      ..dispatch(1)
+      ..end();
+    commands.submit();
+    expect(await backend.readTextureAsync(dst, mipLevel: 1), [0, 0, 255, 255]);
+  });
 
   test('a 3D texture keeps slices separate and honors a byte view', () async {
     final t = gpu.gpuContext.createTexture(
@@ -283,6 +480,10 @@ fragment float4 sampleColor(texture2d<float> tex [[texture($register)]],
           backend.host.releaseTexture(texture);
         }
       });
+      final args = context.createDeviceBufferWithCopy(
+        ByteData.sublistView(Uint32List.fromList([0, 3, 1, 0, 0])),
+      );
+      addTearDown(() => backend.host.releaseBuffer(args));
       Future<Uint8List> render() async {
         final commands = context.createCommandBuffer();
         final pass = commands.createRenderPass(
@@ -295,7 +496,11 @@ fragment float4 sampleColor(texture2d<float> tex [[texture($register)]],
         void draw(int x) {
           pass.setScissor(gpu.Scissor(x: x, width: 1, height: 1));
           pass.bindTexture(slot, source, sampler: sampler);
-          pass.draw(3);
+          if (x.isEven) {
+            pass.draw(3);
+          } else {
+            backend.drawIndirectPass(pass, args, offsetInBytes: 4);
+          }
         }
 
         draw(0);

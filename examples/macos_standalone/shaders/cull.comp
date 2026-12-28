@@ -1,0 +1,23 @@
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Candidates { vec4 data[]; } candidates;
+layout(std430, binding = 1) writeonly buffer Visible { vec4 data[]; } visible;
+layout(std430, binding = 2) buffer Arguments { uint words[]; } args;
+uniform Camera { mat4 transform; vec4 planes[6]; vec4 frame; } camera;
+
+void main() {
+  uint id = gl_GlobalInvocationID.x;
+  if (id >= uint(camera.frame.y)) return;
+  vec4 candidate = candidates.data[id];
+  for (int i = 0; i < 6; ++i) {
+    vec4 plane = camera.planes[i];
+    if (dot(plane.xyz, candidate.xyz) + plane.w < -candidate.w) return;
+  }
+
+  vec2 p = candidate.xz;
+  float time = camera.frame.x;
+  float wave = sin(0.38 * length(p) - time * 1.7)
+             + 0.62 * cos(p.x * 0.22 + time) * sin(p.y * 0.27 - time);
+  float h = 0.5 + 0.30 * wave;
+  uint dst = atomicAdd(args.words[1], 1u);
+  visible.data[dst] = vec4(p, h, float(id));
+}

@@ -4,9 +4,13 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:image/image.dart' as img;
+import 'package:scene_core/gpu_backend.dart' as gpu;
 import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
+import 'package:stress_scenes/column_field.dart' show fieldSide;
 import 'package:stress_scenes/orrery.dart';
+
+import 'field.dart';
 
 const width = 1152, height = 768;
 
@@ -72,17 +76,37 @@ Future<void> _render(List<String> args) async {
     engine: Directory.fromUri(engine),
   );
   print('Metal: ${backend.deviceName}');
-  await Scene.preload();
-  final model = Orrery();
-  final scene = model.scene;
+  final gpuDriven = args.contains('--gpu-driven');
+  final name = gpuDriven ? 'Field' : 'Orrery';
+  final GpuField? field;
+  final Orrery? model;
+  if (gpuDriven) {
+    await gpu.initializeGpuBackend();
+    field = await GpuField.create(
+      backend,
+      width,
+      height,
+      side: args.contains('--stress') ? fieldSide : 256,
+    );
+    model = null;
+  } else {
+    await Scene.preload();
+    model = Orrery();
+    field = null;
+  }
   var last = Duration.zero;
-  Future<void> draw(ExternalRenderTarget target, Duration elapsed) async {
+  Future<void> draw(gpu.Texture color, Duration elapsed) async {
+    if (field != null) return field.draw(color, elapsed);
+    final scene = model!.scene;
     final dt = (elapsed - last).inMicroseconds / 1e6;
     last = elapsed;
     scene.update(dt.clamp(0, .1));
     model.animate(elapsed.inMicroseconds / 1e6);
     final group = RenderViewGroup([
-      RenderView(camera: model.camera, externalTarget: target),
+      RenderView(
+        camera: model.camera,
+        externalTarget: ExternalRenderTarget.texture(color),
+      ),
     ]);
     final frame = scene.renderViewsToTargets([group]);
     await frame.whenGpuDone;
@@ -96,7 +120,10 @@ Future<void> _render(List<String> args) async {
         height: height,
       );
       try {
-        await draw(target, Duration.zero);
+        await draw(target.color, Duration.zero);
+        if (field != null) {
+          print('${await field.readCount()} / ${field.count} visible');
+        }
         final bytes = await backend.readTextureAsync(target.color);
         final image = img.Image.fromBytes(
           width: width,
@@ -104,7 +131,7 @@ Future<void> _render(List<String> args) async {
           bytes: bytes.buffer,
           numChannels: 4,
         );
-        final file = File('.dart_tool/orrery.png');
+        final file = File('.dart_tool/${name.toLowerCase()}.png');
         await file.writeAsBytes(img.encodePng(image));
         print('Rendered ${file.path}');
       } finally {
@@ -114,15 +141,15 @@ Future<void> _render(List<String> args) async {
       final limit = args.where((a) => a.startsWith('--frames=')).firstOrNull;
       await runMetalWindow(
         backend: backend,
-        title: 'Orrery  ·  Scene on Metal',
+        title: '$name  ·  Scene on Metal',
         width: width,
         height: height,
         frameLimit: limit == null ? null : int.parse(limit.split('=').last),
-        draw: (color, elapsed) =>
-            draw(ExternalRenderTarget.texture(color), elapsed),
+        draw: draw,
       );
     }
   } finally {
-    scene.dispose();
+    field?.dispose();
+    model?.scene.dispose();
   }
 }

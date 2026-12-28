@@ -1,0 +1,6 @@
+{
+  "Reset": {"type": "compute", "file": "shaders/reset.comp"},
+  "Cull": {"type": "compute", "file": "shaders/cull.comp"},
+  "Column": {"type": "vertex", "file": "shaders/column.vert"},
+  "Shade": {"type": "fragment", "file": "shaders/shade.frag"}
+}
