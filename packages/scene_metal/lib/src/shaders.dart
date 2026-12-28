@@ -35,11 +35,17 @@ final class _Shader extends Shader {
   late bundle.BackendShader info;
   MTLFunction? _function;
   int generation = 0;
+  ShaderStage? _stage;
   final _slots = <String, _Slot>{};
   void load(bundle.BackendShader data) {
     info = data;
     _function = null;
+    _stage = null;
     generation++;
+    // Scene may keep a slot across library reloads. Refresh it in place.
+    for (final slot in _slots.values) {
+      slot.resolve();
+    }
   }
 
   MTLFunction get function => _function ??= _compile();
@@ -51,38 +57,54 @@ final class _Shader extends Shader {
   }
 
   @override
-  ShaderStage get stage => switch (info.stage) {
+  ShaderStage get stage => _stage ??= switch (info.stage) {
     bundle.ShaderStage.kVertex => .vertex,
     bundle.ShaderStage.kFragment => .fragment,
     _ => throw UnsupportedError('Compute shader $name'),
   };
   @override
-  UniformSlot getUniformSlot(String uniformName) =>
+  _Slot getUniformSlot(String uniformName) =>
       _slots[uniformName] ??= _Slot(this, uniformName);
 }
 
 // extRes0 is the per-stage Metal register. GLSL bindings in the same
 // reflection table are global and often exceed the Metal slot limit.
 final class _Slot extends UniformSlot {
-  _Slot(this.shader, this.uniformName);
+  _Slot(this.shader, this.uniformName) {
+    resolve();
+  }
+
   @override
   final _Shader shader;
   @override
   final String uniformName;
-  bundle.ShaderUniformStruct? get block => shader.info.uniformStructs
-      ?.where((s) => s.name == uniformName)
-      .firstOrNull;
-  int? get texture => shader.info.uniformTextures
-      ?.where((s) => s.name == uniformName)
-      .firstOrNull
-      ?.extRes0;
+
+  int? bufferIndex, textureIndex;
   @override
-  int? get sizeInBytes => block?.sizeInBytes;
+  int? sizeInBytes;
+  final _offsets = <String, int>{};
+
+  // FlatBuffer accessors decode names and construct views. Do this once per
+  // requested slot, including negative lookups in the opposite shader stage.
+  void resolve() {
+    final block = shader.info.uniformStructs
+        ?.where((s) => s.name == uniformName)
+        .firstOrNull;
+    bufferIndex = block?.extRes0;
+    sizeInBytes = block?.sizeInBytes;
+    _offsets.clear();
+    for (final field
+        in block?.fields ?? const <bundle.ShaderUniformStructField>[]) {
+      if (field.name case final name?) _offsets[name] = field.offsetInBytes;
+    }
+    textureIndex = shader.info.uniformTextures
+        ?.where((s) => s.name == uniformName)
+        .firstOrNull
+        ?.extRes0;
+  }
+
   @override
-  int? getMemberOffsetInBytes(String memberName) => block?.fields
-      ?.where((f) => f.name == memberName)
-      .firstOrNull
-      ?.offsetInBytes;
+  int? getMemberOffsetInBytes(String memberName) => _offsets[memberName];
 }
 
 const _vertexFormats = <MTLVertexFormat>[
@@ -104,13 +126,34 @@ const _vertexFormats = <MTLVertexFormat>[
 // Allocate streams downwards from the highest slot.
 int _stream(int slot) => 30 - slot;
 
+// A value snapshot of the ordered attachments. A single target needs one
+// node, and a depth-only pass uses null. Never retain a mutable RenderTarget.
+final class _ColorState {
+  const _ColorState(this.format, this.blend, this.next);
+  final PixelFormat format;
+  final _Blend? blend;
+  final _ColorState? next;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ColorState &&
+      format == other.format &&
+      blend == other.blend &&
+      next == other.next;
+
+  @override
+  int get hashCode => Object.hash(format, blend, next);
+}
+
+typedef _PipelineKey = (int, int, int, PixelFormat?, _ColorState?);
+
 final class _Pipeline extends RenderPipeline {
   _Pipeline(this.context, this.vertexShader, this.fragmentShader, this.layout);
   final _Context context;
   @override
   final _Shader vertexShader, fragmentShader;
   final VertexLayout? layout;
-  final states = <String, MTLRenderPipelineState>{};
+  final states = <_PipelineKey, MTLRenderPipelineState>{};
 
   MTLVertexDescriptor descriptor() {
     final d = MTLVertexDescriptor();
@@ -157,13 +200,22 @@ final class _Pipeline extends RenderPipeline {
     final colors = target.colorAttachments;
     final samples =
         colors.firstOrNull?.texture.sampleCount ?? depth?.sampleCount ?? 1;
-    final key = [
+    _ColorState? attachments;
+    for (var i = colors.length - 1; i >= 0; i--) {
+      final blend = pass.blend[i];
+      attachments = _ColorState(
+        colors[i].texture.format,
+        blend != null && blend.enabled ? blend : null,
+        attachments,
+      );
+    }
+    final key = (
       vertexShader.generation,
       fragmentShader.generation,
       samples,
       depth?.format,
-      for (final (i, c) in colors.indexed) (c.texture.format, pass.blend[i]),
-    ].join('/');
+      attachments,
+    );
     return states.putIfAbsent(key, () {
       final desc = MTLRenderPipelineDescriptor(
         vertexFunction: vertexShader.function,

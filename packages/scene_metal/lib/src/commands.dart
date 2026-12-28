@@ -304,42 +304,52 @@ final class _Pass extends RenderPass {
 
   // The same name can occur in both stages. An explicit stage binding
   // overrides an implicit one, irrespective of the order of the calls.
-  final _explicit = <(ShaderStage, String)>{};
-  Iterable<_Slot> _bindings(UniformSlot slot) sync* {
+  final _explicit = Set<_Slot>.identity();
+  ({_Slot? vertex, _Slot? fragment}) _bindings(UniformSlot slot) {
     final p =
         pipeline ?? (throw StateError('Bind a pipeline before its resources'));
-    final vertex = slot.shader.stage == .vertex;
-    final own = vertex ? p.vertexShader : p.fragmentShader;
-    final other = vertex ? p.fragmentShader : p.vertexShader;
     final name = slot.uniformName;
-    _explicit.add((own.stage, name));
-    yield own.getUniformSlot(name) as _Slot;
-    if (!_explicit.contains((other.stage, name))) {
-      yield other.getUniformSlot(name) as _Slot;
+    final vertex = p.vertexShader.getUniformSlot(name);
+    final fragment = p.fragmentShader.getUniformSlot(name);
+    if (slot.shader.stage == .vertex) {
+      _explicit.add(vertex);
+      return (
+        vertex: vertex,
+        fragment: _explicit.contains(fragment) ? null : fragment,
+      );
     }
+    _explicit.add(fragment);
+    return (
+      vertex: _explicit.contains(vertex) ? null : vertex,
+      fragment: fragment,
+    );
   }
 
   @override
   void bindUniform(UniformSlot slot, BufferView bufferView) {
     final b = (bufferView.buffer as _Buffer).native;
-    for (final binding in _bindings(slot)) {
-      final block = binding.block;
-      if (block == null) continue;
-      if (binding.shader.stage == .vertex) {
-        encoder.setVertexBuffer(
-          b,
-          offset: bufferView.offsetInBytes,
-          index: block.extRes0,
-        );
-      } else {
-        encoder.setFragmentBuffer(
-          b,
-          offset: bufferView.offsetInBytes,
-          index: block.extRes0,
-        );
-      }
+    final bindings = _bindings(slot);
+    if (bindings.vertex?.bufferIndex case final index?) {
+      encoder.setVertexBuffer(
+        b,
+        offset: bufferView.offsetInBytes,
+        index: index,
+      );
+    }
+    if (bindings.fragment?.bufferIndex case final index?) {
+      encoder.setFragmentBuffer(
+        b,
+        offset: bufferView.offsetInBytes,
+        index: index,
+      );
     }
   }
+
+  // These bindings belong to the encoder. Vertex and fragment stages have
+  // independent index spaces, even when they use the same uniform name.
+  static final _defaultSampler = SamplerOptions();
+  final _vertexSamplers = <int, MTLSamplerState>{};
+  final _fragmentSamplers = <int, MTLSamplerState>{};
 
   @override
   void bindTexture(
@@ -348,7 +358,11 @@ final class _Pass extends RenderPass {
     SamplerOptions? sampler,
   }) {
     final t = (texture as _Texture).native;
-    final s = sampler ?? SamplerOptions();
+    final bindings = _bindings(slot);
+    final vertex = bindings.vertex?.textureIndex;
+    final fragment = bindings.fragment?.textureIndex;
+    if (vertex == null && fragment == null) return;
+    final s = sampler ?? _defaultSampler;
     final mips = texture.mipLevelCount > 1;
     final key = (
       s.minFilter,
@@ -376,15 +390,18 @@ final class _Pass extends RenderPass {
         ),
       )!,
     );
-    for (final binding in _bindings(slot)) {
-      final i = binding.texture;
-      if (i == null) continue;
-      if (binding.shader.stage == .vertex) {
-        encoder.setVertexTexture(t, index: i);
-        encoder.setVertexSamplerState(state, index: i);
-      } else {
-        encoder.setFragmentTexture(t, index: i);
-        encoder.setFragmentSamplerState(state, index: i);
+    if (vertex != null) {
+      encoder.setVertexTexture(t, index: vertex);
+      if (!identical(_vertexSamplers[vertex], state)) {
+        encoder.setVertexSamplerState(state, index: vertex);
+        _vertexSamplers[vertex] = state;
+      }
+    }
+    if (fragment != null) {
+      encoder.setFragmentTexture(t, index: fragment);
+      if (!identical(_fragmentSamplers[fragment], state)) {
+        encoder.setFragmentSamplerState(state, index: fragment);
+        _fragmentSamplers[fragment] = state;
       }
     }
   }
@@ -496,8 +513,18 @@ final class _Pass extends RenderPass {
       ).ref,
     );
   });
+
+  MTLRenderPipelineState? _boundPipeline;
+  MTLDepthStencilState? _boundDepth;
+
   void _prepare() {
-    encoder.setRenderPipelineState(pipeline!.state(this));
+    // Resolve the variant first. Blend state or shader generations can change
+    // while the same logical pipeline is bound.
+    final variant = pipeline!.state(this);
+    if (!identical(_boundPipeline, variant)) {
+      encoder.setRenderPipelineState(variant);
+      _boundPipeline = variant;
+    }
     if (target.depthStencilAttachment == null) return;
     final state = context.depthStates.putIfAbsent(
       (write, compare, front, back),
@@ -510,7 +537,10 @@ final class _Pass extends RenderPass {
         ),
       )!,
     );
-    encoder.setDepthStencilState(state);
+    if (!identical(_boundDepth, state)) {
+      encoder.setDepthStencilState(state);
+      _boundDepth = state;
+    }
   }
 
   @override
