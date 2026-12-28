@@ -63,6 +63,9 @@ enum BatchBreakReason {
   /// This or the next item picks its instances or index range per draw
   /// (a [MeshDrawSelector]).
   drawSelector,
+
+  /// The instance count comes from a separate indirect command.
+  indirectDraw,
 }
 
 /// What the encoder knows about the draw calls it is about to issue.

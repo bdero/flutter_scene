@@ -19,6 +19,9 @@ abstract interface class OpaqueBatchRecord {
 
   /// Whether the item picks its instances or index range per draw.
   bool get hasDrawSelector;
+
+  /// An indirect command owns its instance stream and cannot merge.
+  bool get hasIndirectDraw;
 }
 
 /// The end of the batch starting at [start]. Under [froxelLighting] each
@@ -42,6 +45,7 @@ int opaqueBatchEnd(
       first.jointsTexture != null ||
       first.morphWeights != null ||
       first.material.instanceAttributes != null ||
+      first.hasIndirectDraw ||
       first.hasDrawSelector) {
     return start + 1;
   }
@@ -69,6 +73,7 @@ bool _canBatchOpaque(
       first.receivesShadows == next.receivesShadows &&
       next.jointsTexture == null &&
       next.morphWeights == null &&
+      !next.hasIndirectDraw &&
       !next.hasDrawSelector;
 }
 
@@ -88,6 +93,9 @@ BatchBreakReason opaqueBatchBreakReason(
   if (first.morphWeights != null) return BatchBreakReason.morphed;
   if (first.material.instanceAttributes != null) {
     return BatchBreakReason.instanceAttributes;
+  }
+  if (first.hasIndirectDraw || (next?.hasIndirectDraw ?? false)) {
+    return BatchBreakReason.indirectDraw;
   }
   if (first.hasDrawSelector) return BatchBreakReason.drawSelector;
   if (next == null) return BatchBreakReason.none;

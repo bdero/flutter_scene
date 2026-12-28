@@ -29,9 +29,10 @@ class InstancedMesh implements MeshDrawSource {
   InstancedMesh({
     required this.geometry,
     required this.material,
-    this.cullInstances = false,
+    bool cullInstances = false,
+    this.gpuCullInstances = false,
     this.sortTransparentInstances = true,
-  });
+  }) : cullInstances = cullInstances || gpuCullInstances;
 
   /// The geometry drawn for every instance.
   final Geometry geometry;
@@ -45,6 +46,20 @@ class InstancedMesh implements MeshDrawSource {
   /// the view at different times. Small compact groups are usually cheaper to
   /// draw after the single aggregate cull.
   final bool cullInstances;
+
+  /// Requests GPU frustum culling for the opaque color draw. Implies
+  /// [cullInstances]. The device must support compute and indirect draws.
+  ///
+  /// The renderer retains the world bounds and instance records on the GPU
+  /// and compacts visible records in unspecified order. Best for large,
+  /// mostly static meshes. Changing instance data uploads the whole group.
+  /// Avoid relying on instance IDs or draw order for these meshes.
+  ///
+  /// While shaders load, on unsupported devices, and for draws that need
+  /// sorting, mixed winding, extra clip planes or a [drawSelector], the
+  /// renderer uses the usual CPU culling path. Shadow and depth passes
+  /// keep their own visibility decisions.
+  final bool gpuCullInstances;
 
   /// Whether translucent instances are sorted back to front before drawing.
   ///

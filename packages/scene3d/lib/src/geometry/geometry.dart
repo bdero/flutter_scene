@@ -1213,14 +1213,23 @@ abstract class Geometry {
     double depthBias = 0.0,
   });
 
-  /// Optional internal GPU buffer holding a `DrawIndirectArgs` (16 bytes,
-  /// non-indexed) or `DrawIndexedIndirectArgs` (20 bytes, indexed) struct.
-  ///
-  /// Kept internal until a higher-level GPU-driven culling API owns the
-  /// producer and degenerate-slot fallback on `InstancedMesh`.
-  // TODO(gpu-driven-instanced-culling): expose GPU-driven frustum culling on
-  // InstancedMesh using zero-scale degenerate slots so backends without native
-  // indirect draw draw the full capacity directly with identical output.
+  /// Number of elements in the full draw, before any selector window.
+  @internal
+  int get drawElementCount => _indices == null ? _vertexCount : _indexCount;
+
+  /// Draws a compacted instance stream without installing per-view state
+  /// on this geometry, which may be shared by other items and passes.
+  @internal
+  void drawIndirect(gpu.RenderPass pass, gpu.DeviceBuffer arguments) {
+    drawIndirectCompat(
+      pass,
+      arguments,
+      drawElementCount,
+      indexed: _indices != null,
+    );
+  }
+
+  /// Optional indirect arguments supplied by a low-level geometry producer.
   @internal
   IndirectDrawBuffer? indirectDrawBuffer;
 
@@ -1233,19 +1242,13 @@ abstract class Geometry {
     final indirect = indirectDrawBuffer;
     if (indirect != null && _windowFirst == 0 && _windowCount == null) {
       if (gpu.supportsIndirectDraw) {
-        if (_indices != null) {
-          gpu.drawIndexedIndirectPass(
-            pass,
-            indirect.deviceBuffer,
-            offsetInBytes: indirectDrawOffset,
-          );
-        } else {
-          gpu.drawIndirectPass(
-            pass,
-            indirect.deviceBuffer,
-            offsetInBytes: indirectDrawOffset,
-          );
-        }
+        drawIndirectCompat(
+          pass,
+          indirect.deviceBuffer,
+          drawElementCount,
+          indexed: _indices != null,
+          offsetInBytes: indirectDrawOffset,
+        );
         return;
       }
       if (_indices != null) {
