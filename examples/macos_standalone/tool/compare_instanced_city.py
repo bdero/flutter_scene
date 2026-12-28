@@ -1,36 +1,91 @@
-"""Measure both InstancedMesh culling paths on the same Metal backend."""
+"""Compare the same Scene InstancedMesh flight on Flutter GPU and Metal."""
+import argparse
+from itertools import permutations
 import json
+import os
 from statistics import median
 import subprocess
 
-from compare import METAL
+from compare import APPS, METAL, build
+
+
+PATHS = {
+    'Flutter GPU / Dart': ('flutter_gpu', 'city_cpu'),
+    'Direct Metal / Dart': ('metal', 'city_cpu'),
+    'Direct Metal / compute': ('metal', 'city_gpu'),
+}
+
+
+def run(label):
+    backend, scenario = PATHS[label]
+    folder, binary = APPS[backend]
+    command = [folder / binary]
+    env = os.environ.copy()
+    if backend == 'flutter_gpu':
+        env['SCENE_INSTANCED_CITY'] = '1'
+    else:
+        command.append('--city-cpu' if scenario == 'city_cpu' else '--city-gpu')
+    output = subprocess.check_output(command, cwd=folder, env=env, text=True, timeout=120)
+    rows = [json.loads(line.split(' ', 1)[1]) for line in output.splitlines()
+            if line.startswith('OFFSCREEN_JSON ')]
+    if len(rows) != 1:
+        raise RuntimeError(f'Expected one city result for {label}: {output}')
+    row = rows[0]
+    if (row['backend'], row['scenario']) != (backend, scenario):
+        raise ValueError(f'Wrong workload for {label}: {row}')
+    if backend == 'metal' and 'gpuUs' not in row:
+        raise ValueError(f'Missing Metal timestamps for {label}')
+    return row
+
+
+def validate(rows):
+    reference = next(row for row in rows if row['backend'] == 'flutter_gpu')
+    for row in rows:
+        for key in ('width', 'height', 'depth', 'warmup', 'samples', 'lots', 'draws'):
+            if row[key] != reference[key]:
+                raise ValueError(f"Different {key} for {row['backend']} / {row['scenario']}")
+        if row['scenario'] == 'city_gpu':
+            if row['indirectDraws'] != row['samples']:
+                raise ValueError('Expected one indirect city draw per frame')
+            continue
+        if row['indirectDraws'] or len(row['directInstances']) != row['samples']:
+            raise ValueError('Expected direct draws for every camera position')
+        if row['directInstances'] != reference['directInstances']:
+            raise ValueError('Per-frame direct instance counts differ across runs')
+        if row['vertices'] != reference['vertices']:
+            raise ValueError('Direct vertex/index counts differ across runs')
 
 
 def main():
-    subprocess.run(['dart', 'build', 'cli', '-t', 'bin/benchmark.dart',
-                    '-o', 'build/instanced_city'], cwd=METAL, check=True)
-    binary = METAL / 'build/instanced_city/bundle/bin/benchmark'
-    runs = {'city_cpu': [], 'city_gpu': []}
-    for i in range(6):
-        result = subprocess.run([binary, '--city', *(['--gpu-first'] if i % 2 else [])],
-                                cwd=METAL, check=True, capture_output=True, text=True)
-        print(result.stdout, end='')
-        for line in result.stdout.splitlines():
-            if line.startswith('OFFSCREEN_JSON '):
-                row = json.loads(line.split(' ', 1)[1])
-                runs[row['scenario']].append(row)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--no-build', action='store_true', help='Reuse the release binaries')
+    if not parser.parse_args().no_build:
+        build()
 
-    print('| Culling | FPS | CPU p50 | CPU p95 | GPU p50 | Completion p50 |')
+    # Each path runs twice in each position, in a fresh process every time.
+    rows = []
+    for trial, order in enumerate(permutations(PATHS), 1):
+        for label in order:
+            row = run(label)
+            rows.append(dict(row, trial=trial))
+            print(f"{trial}  {label}  {row['wallUs']} us", flush=True)
+
+    validate(rows)
+    output = METAL / 'build/instanced_city.json'
+    output.write_text(json.dumps(rows, indent=2) + '\n')
+    print(f'Raw runs saved to {output}')
+    print('| Backend / culling | FPS | CPU p50 | CPU p95 | GPU sum p50 | Completion p50 |')
     print('| --- | ---: | ---: | ---: | ---: | ---: |')
-    for scenario, rows in runs.items():
-        if len(rows) != 6:
-            raise RuntimeError(f'Incomplete results for {scenario}')
-        fps = median(row['samples'] * 1e6 / row['wallUs'] for row in rows)
-        times = [median(row[key][p] for row in rows) / 1000
-                 for key, p in [('cpuUs', 'p50'), ('cpuUs', 'p95'),
-                                ('gpuUs', 'p50'), ('latencyUs', 'p50')]]
-        print(f'| {scenario} | {fps:.1f} | ' +
-              ' | '.join(f'{ms:.3f} ms' for ms in times) + ' |')
+    for label, (backend, scenario) in PATHS.items():
+        runs = [r for r in rows if r['backend'] == backend and r['scenario'] == scenario]
+        fps = median(r['samples'] * 1e6 / r['wallUs'] for r in runs)
+
+        def ms(key, percentile='p50'):
+            return f'{median(r[key][percentile] for r in runs) / 1000:.3f} ms'
+
+        gpu = ms('gpuUs') if backend == 'metal' else '—'
+        print(f"| {label} | {fps:.1f} | {ms('cpuUs')} | {ms('cpuUs', 'p95')} | "
+              f"{gpu} | {ms('latencyUs')} |")
 
 
 if __name__ == '__main__':

@@ -15,6 +15,8 @@ import 'stress_scenes.dart';
 const _warmup = 30, _samples = 180, _depth = 3;
 const _width = 960, _height = 540;
 
+enum CityCulling { cpu, gpu }
+
 typedef BenchSubmission = ({
   FrameCompletion frame,
   Duration? Function()? gpuTime,
@@ -37,26 +39,25 @@ Map<String, int> _stats(List<int> values) {
 /// completion. End-to-end timing uses the same Dart clock on both hosts.
 Future<void> runOffscreenBenchmark(
   String backend, {
-  bool city = false,
-  bool gpuFirst = false,
+  List<CityCulling> city = const [],
   BenchSubmission Function(FrameCompletion Function()) submit = _submit,
 }) async {
-  await Scene.preload(compute: city);
+  await Scene.preload(compute: city.contains(CityCulling.gpu));
   final resources = BenchResources();
   final targets = List.generate(
     _depth,
     (_) => ExternalRenderTarget.allocate(width: _width, height: _height),
   );
   try {
-    final workloads = city
-        ? ['city_cpu', 'city_gpu']
-        : ['orrery', ...comparisonScenarios, 'lights_256_10k'];
-    for (final name in (city && gpuFirst ? workloads.reversed : workloads)) {
+    final workloads = city.isEmpty
+        ? ['orrery', ...comparisonScenarios, 'lights_256_10k']
+        : [for (final mode in city) 'city_${mode.name}'];
+    for (final name in workloads) {
       final Scene scene;
       final Camera camera;
       final void Function(int) animate;
       InstancedCity? towers;
-      if (city) {
+      if (city.isNotEmpty) {
         final model = InstancedCity(gpuCulling: name == 'city_gpu');
         towers = model;
         scene = model.scene;
@@ -82,7 +83,9 @@ Future<void> runOffscreenBenchmark(
           latency = <int>[],
           submitToDone = <int>[],
           gpuTime = <int>[];
-      var draws = 0, vertices = 0;
+      var draws = 0, vertices = 0, indirectDraws = 0;
+      // Direct draws expose their instance counts without a GPU readback.
+      final directInstances = <int>[];
       final clock = Stopwatch()..start();
 
       Future<void> batch(int start, int count) async {
@@ -107,6 +110,10 @@ Future<void> runOffscreenBenchmark(
           final counters = scene.renderStats.latest!.counters;
           if (counters.draws == 0) throw StateError('$name drew nothing');
           draws += counters.draws;
+          indirectDraws += counters.indirectDraws;
+          if (towers != null && !towers.gpuCulling) {
+            directInstances.add(counters.instances);
+          }
           vertices += counters.vertices;
           cpu.add(encoded - begin);
           pending.add(
@@ -134,7 +141,8 @@ Future<void> runOffscreenBenchmark(
         latency.clear();
         submitToDone.clear();
         gpuTime.clear();
-        draws = vertices = 0;
+        draws = vertices = indirectDraws = 0;
+        directInstances.clear();
         clock.reset();
         await batch(_warmup, _samples);
         clock.stop();
@@ -150,7 +158,9 @@ Future<void> runOffscreenBenchmark(
           'warmup': _warmup,
           'samples': _samples,
           'draws': draws,
-          if (towers == null) 'vertices': vertices,
+          if (indirectDraws == 0) 'vertices': vertices,
+          if (towers != null) 'indirectDraws': indirectDraws,
+          if (directInstances.isNotEmpty) 'directInstances': directInstances,
           if (towers != null) 'lots': towers.count,
           'wallUs': clock.elapsedMicroseconds,
           'cpuUs': _stats(cpu),

@@ -13,8 +13,15 @@ Future<void> main(List<String> args) async {
   print('Metal: ${backend.deviceName}');
   await runOffscreenBenchmark(
     'metal',
-    city: args.contains('--city'),
-    gpuFirst: args.contains('--gpu-first'),
+    city: switch (args) {
+      _ when args.contains('--city-cpu') => const [CityCulling.cpu],
+      _ when args.contains('--city-gpu') => const [CityCulling.gpu],
+      _ when args.contains('--city') =>
+        args.contains('--gpu-first')
+            ? const [CityCulling.gpu, CityCulling.cpu]
+            : const [CityCulling.cpu, CityCulling.gpu],
+      _ => const [],
+    },
     submit: (encode) {
       final timed = backend.timeGpuWork(encode);
       return (frame: timed.result, gpuTime: () => timed.timing.elapsed);

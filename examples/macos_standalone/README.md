@@ -116,13 +116,31 @@ and issues one indexed indirect draw. The CPU control uses
 indirect draw count each frame to catch an unexpected fallback. Headless
 mode saves `.dart_tool/instancedcity.png`. Both windowed modes accept `--hot`.
 
-The comparison builds the Dart CLI in AOT mode and runs six pairs, alternating
-which path goes first. Each run samples the same 180 camera positions over
-16 seconds of flight after 30 warmup frames. Three 960 × 540 targets allow
-three frames in flight. FPS measures uncapped offscreen throughput. CPU
-time includes updates and submission. GPU time spans the Metal timestamps
-for that frame's commands and may overlap other frames. Completion latency
-includes queueing. The table reports medians across the six runs.
+The comparison needs Flutter, Dart, Python 3 and Xcode. It builds the macOS
+Flutter app in release mode and the Dart CLI in AOT mode. All three paths
+use the same Scene code, geometry, material, transforms and camera positions.
+
+| Backend | Culling | Draw |
+| --- | --- | --- |
+| Flutter GPU | Dart | Direct |
+| Direct Metal | Dart | Direct |
+| Direct Metal | Compute | Indirect |
+
+Each path runs in a fresh process in each of the six possible orders. Each
+run samples the same 180 camera positions over 16 seconds of flight after
+30 warmup frames. Three 960 × 540 targets allow three frames in flight.
+The script checks draw counts, matches per-frame instance counts and total
+vertex/index counts across both direct paths, and requires one indirect
+draw per frame on the compute path. The compute path keeps visibility
+counts on the GPU.
+
+FPS measures uncapped offscreen throughput. CPU time includes updates and
+submission. Completion latency includes queueing. The GPU column sums
+Metal command buffer durations, which may overlap across frames. Flutter
+GPU exposes completion without these timestamps. The table reports
+medians across six runs per path. Find individual runs in
+`build/instanced_city.json`. Use `--no-build` to repeat the measurement
+with the same release binaries.
 
 ## Compare field culling
 
