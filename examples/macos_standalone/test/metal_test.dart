@@ -92,7 +92,14 @@ void main() {
       backend.host.releaseTexture(color);
     });
     final sets = <Set<int>>[];
-    for (final second in [0, 5]) {
+    for (final (second, fly) in [
+      (0, false),
+      (5, false),
+      (3, true),
+      (7, true),
+    ]) {
+      field.fly = fly;
+      reference.fly = fly;
       final time = Duration(seconds: second);
       await field.draw(color, time);
       final count = await field.readCount();

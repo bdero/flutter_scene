@@ -48,13 +48,16 @@ From this directory, run any of the following with the same standalone SDK.
 
 ```sh
 dart run bin/main.dart --gpu-driven
+dart run bin/main.dart --gpu-driven --stress --fly
 dart run bin/main.dart --gpu-driven --stress --hot
 dart run bin/main.dart --gpu-driven --headless
 ```
 
 The [field](bin/field.dart) uses Scene's GPU backend API directly. It
 uploads bounds for 65,536 animated hexagonal columns once. Add `--stress`
-to use 4,000,000 candidates. Per frame, Dart supplies the camera, its six
+to use 4,000,000 candidates. Add `--fly` to follow a 40-second looping
+flight that banks into turns and descends toward the columns. The
+default camera orbits the center. Per frame, Dart supplies the camera, its six
 frustum planes, time and grid size.
 
 1. [Reset](shaders/reset.comp) initializes the indexed draw arguments.

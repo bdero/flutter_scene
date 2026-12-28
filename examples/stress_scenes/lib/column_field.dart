@@ -67,7 +67,32 @@ abstract class ColumnField {
     backend.context.createDeviceBufferWithCopy(ByteData.sublistView(data)),
   );
 
+  /// Fly a continuous banking path across the field instead of orbiting it.
+  bool fly = false;
+
   Matrix4 viewProjection(double seconds) {
+    if (fly) {
+      // A looping route fits inside both the small and the stress grid.
+      final phase = seconds * math.pi / 20;
+      final turn = 4 * phase - .85;
+      final altitude = .5 + .5 * math.cos(5 * phase + .6);
+      final eye = Vector3(
+        19 * math.sin(turn) + 32 * math.cos(phase) - 12,
+        5.2 + 13 * altitude,
+        86 * math.cos(phase) - 32 * math.sin(phase),
+      );
+      final ahead = Vector3(
+        76 * math.cos(turn) - 32 * math.sin(phase),
+        0,
+        -86 * math.sin(phase) - 32 * math.cos(phase),
+      )..normalize();
+      final up = Vector3(0, 1, 0)
+        ..addScaled(ahead.cross(Vector3(0, 1, 0)), -.15 * math.sin(turn));
+      ahead.y = -.47 - .60 * altitude;
+      return makePerspectiveMatrix(1.02, depth.width / depth.height, .5, 81)
+        ..multiply(makeViewMatrix(eye, eye + ahead, up));
+    }
+
     final angle = seconds * .17 + .46;
     final eye = Vector3(22 * math.sin(angle), 15, 22 * math.cos(angle));
     return makePerspectiveMatrix(.86, depth.width / depth.height, .5, 81)
@@ -117,7 +142,10 @@ abstract class ColumnField {
       final pass =
           commands.createRenderPass(
               gpu.RenderTarget.singleColor(
-                gpu.ColorAttachment(texture: color),
+                gpu.ColorAttachment(
+                  texture: color,
+                  clearValue: fly ? Vector4(.025, .035, .105, 1) : null,
+                ),
                 depthStencilAttachment: gpu.DepthStencilAttachment(
                   texture: depth,
                   depthClearValue: 1,

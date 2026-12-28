@@ -88,6 +88,7 @@ Future<void> _render(List<String> args) async {
       height,
       side: args.contains('--stress') ? fieldSide : 256,
     );
+    field.fly = args.contains('--fly');
     model = null;
   } else {
     await Scene.preload();
