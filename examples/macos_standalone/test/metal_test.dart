@@ -1,6 +1,7 @@
 @TestOn('mac-os')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -12,9 +13,8 @@ import 'package:scene_core/src/generated_assets/generated_assets.dart';
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
+import 'package:stress_scenes/orrery.dart';
 import 'package:test/test.dart';
-
-import '../bin/orrery.dart';
 
 void main() {
   late MetalBackend backend;
@@ -98,52 +98,76 @@ void main() {
 
   test('submissions complete once and reject reuse', () async {
     final commands = gpu.gpuContext.createCommandBuffer();
+    final done = Completer<void>();
     var callbacks = 0;
     commands.submit(
       completionCallback: (status) {
         expect(status, gpu.CompletionStatus.successful);
         callbacks++;
+        done.complete();
       },
     );
     expect(callbacks, 0);
     expect(commands.submit, throwsStateError);
-    await Future<void>.delayed(Duration.zero);
+    await done.future;
     expect(callbacks, 1);
   });
 
-  test(
-    'Scene renders lit geometry and changes the frame as the moons move',
-    () async {
-      final model = Orrery();
-      final target = ExternalRenderTarget.allocate(width: 384, height: 256);
-      addTearDown(() {
-        model.scene.dispose();
-        backend.host.releaseTexture(target.color);
-      });
-      final group = RenderViewGroup([
-        RenderView(camera: model.camera, externalTarget: target),
-      ]);
-      Future<Uint8List> render(double t) async {
-        model.animate(t);
-        final frame = model.scene.renderViewsToTargets([group]);
-        expect(frame.skipped, isFalse);
-        await frame.whenGpuDone;
-        return backend.readTextureAsync(target.color);
-      }
+  test('GPU timing excludes empty completion fences', () async {
+    final timed = backend.timeGpuWork(() => FrameCompletion.afterSubmissions());
+    await timed.result.whenGpuDone;
+    expect(timed.timing.submissionCount, 0);
+    expect(timed.timing.elapsed, isNull);
+  });
 
-      final first = await render(0);
-      final second = await render(1);
-      var cyan = 0, gold = 0, changed = 0;
-      for (var i = 0; i < first.length; i += 4) {
-        if (first[i + 1] > first[i] + 55 && first[i + 2] > first[i] + 55) {
-          cyan++;
-        }
-        if (first[i] > first[i + 2] + 45 && first[i + 1] > 100) gold++;
-        if ((first[i] - second[i]).abs() > 32) changed++;
+  test('three frames retain their own pixels and GPU timestamps', () async {
+    final model = Orrery();
+    final targets = List.generate(
+      3,
+      (_) => ExternalRenderTarget.allocate(width: 384, height: 256),
+    );
+    addTearDown(() {
+      model.scene.dispose();
+      for (final target in targets) {
+        backend.host.releaseTexture(target.color);
       }
-      expect(cyan, greaterThan(800));
-      expect(gold, greaterThan(200));
+    });
+    final frames = [
+      for (final (index, target) in targets.indexed)
+        backend.timeGpuWork(() {
+          model.animate(index.toDouble());
+          return model.scene.renderViewsToTargets([
+            RenderViewGroup([
+              RenderView(camera: model.camera, externalTarget: target),
+            ]),
+          ]);
+        }),
+    ];
+    await Future.wait(frames.map((frame) => frame.result.whenGpuDone));
+    for (final frame in frames) {
+      expect(frame.result.skipped, isFalse);
+      expect(frame.timing.submissionCount, greaterThan(0));
+      expect(frame.timing.elapsed, greaterThan(Duration.zero));
+    }
+    final pixels = await Future.wait(
+      targets.map((target) => backend.readTextureAsync(target.color)),
+    );
+    final first = pixels.first;
+    var cyan = 0, gold = 0;
+    for (var i = 0; i < first.length; i += 4) {
+      if (first[i + 1] > first[i] + 55 && first[i + 2] > first[i] + 55) {
+        cyan++;
+      }
+      if (first[i] > first[i + 2] + 45 && first[i + 1] > 100) gold++;
+    }
+    expect(cyan, greaterThan(800));
+    expect(gold, greaterThan(200));
+    for (final next in pixels.skip(1)) {
+      var changed = 0;
+      for (var i = 0; i < first.length; i += 4) {
+        if ((first[i] - next[i]).abs() > 32) changed++;
+      }
       expect(changed, greaterThan(100));
-    },
-  );
+    }
+  });
 }

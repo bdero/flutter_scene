@@ -6,8 +6,7 @@ import 'package:ffi/ffi.dart';
 import 'package:image/image.dart' as img;
 import 'package:scene3d/scene.dart';
 import 'package:scene_metal/scene_metal.dart';
-
-import 'orrery.dart';
+import 'package:stress_scenes/orrery.dart';
 
 const width = 1152, height = 768;
 

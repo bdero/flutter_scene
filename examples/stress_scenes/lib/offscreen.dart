@@ -1,0 +1,158 @@
+/// Identical offscreen workload for the macOS Flutter GPU and Dart Metal hosts.
+library;
+
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:scene3d/scene.dart';
+import 'package:scene_core/gpu_backend.dart' as gpu;
+
+import 'orrery.dart';
+import 'stress_scenes.dart';
+
+const _warmup = 30, _samples = 180, _depth = 3;
+const _width = 960, _height = 540;
+
+typedef BenchSubmission = ({
+  FrameCompletion frame,
+  Duration? Function()? gpuTime,
+});
+
+BenchSubmission _submit(FrameCompletion Function() encode) =>
+    (frame: encode(), gpuTime: null);
+
+Map<String, int> _stats(List<int> values) {
+  values.sort();
+  int percentile(double p) => values[((values.length - 1) * p).round()];
+  return {
+    'p50': percentile(.50),
+    'p95': percentile(.95),
+    'p99': percentile(.99),
+  };
+}
+
+/// [submit] can capture backend timestamps during encoding and read them after
+/// completion. End-to-end timing uses the same Dart clock on both hosts.
+Future<void> runOffscreenBenchmark(
+  String backend, {
+  BenchSubmission Function(FrameCompletion Function()) submit = _submit,
+}) async {
+  await Scene.preload();
+  final resources = BenchResources();
+  final targets = List.generate(
+    _depth,
+    (_) => ExternalRenderTarget.allocate(width: _width, height: _height),
+  );
+  try {
+    for (final name in ['orrery', ...comparisonScenarios, 'lights_256_10k']) {
+      final Scene scene;
+      final Camera camera;
+      final void Function(int) animate;
+      if (name == 'orrery') {
+        final model = Orrery();
+        scene = model.scene;
+        camera = model.camera;
+        animate = (i) => model.animate(i / 60);
+      } else {
+        final scenario = name == 'lights_256_10k'
+            ? LitField(resources)
+            : scenarioNamed(name, resources);
+        scenario.build();
+        scene = Scene()..add(scenario.mount);
+        camera = scenario.camera;
+        animate = scenario.perFrame;
+      }
+      final pending = Queue<Future<void>>();
+      final cpu = <int>[],
+          latency = <int>[],
+          submitToDone = <int>[],
+          gpuTime = <int>[];
+      var draws = 0, vertices = 0;
+      final clock = Stopwatch()..start();
+
+      Future<void> batch(int start, int count) async {
+        for (var i = start; i < start + count; i++) {
+          if (pending.length == _depth) await pending.removeFirst();
+          final target = targets[i % _depth];
+          final begin = clock.elapsedMicroseconds;
+          animate(i);
+          scene.update(1 / 60);
+          final submission = submit(
+            () => scene.renderViewsToTargets([
+              RenderViewGroup([
+                RenderView(camera: camera, externalTarget: target),
+              ]),
+            ]),
+          );
+          final encoded = clock.elapsedMicroseconds;
+          if (submission.frame.skipped) {
+            throw StateError('$name skipped frame $i');
+          }
+          final counters = scene.renderStats.latest!.counters;
+          if (counters.draws == 0) throw StateError('$name drew nothing');
+          draws += counters.draws;
+          vertices += counters.vertices;
+          cpu.add(encoded - begin);
+          pending.add(
+            submission.frame.whenGpuDone.then((_) {
+              final done = clock.elapsedMicroseconds;
+              latency.add(done - begin);
+              submitToDone.add(done - encoded);
+              final duration = submission.gpuTime?.call();
+              if (duration != null) gpuTime.add(duration.inMicroseconds);
+            }),
+          );
+        }
+        await Future.wait(pending);
+        pending.clear();
+      }
+
+      try {
+        await batch(0, 1);
+        if (name == 'orrery') {
+          stdout.writeln('OFFSCREEN_READY');
+          await stdout.flush();
+        }
+        await batch(1, _warmup - 1);
+        cpu.clear();
+        latency.clear();
+        submitToDone.clear();
+        gpuTime.clear();
+        draws = vertices = 0;
+        clock.reset();
+        await batch(_warmup, _samples);
+        clock.stop();
+        if (gpuTime.isNotEmpty && gpuTime.length != _samples) {
+          throw StateError('Incomplete GPU timings for $name');
+        }
+        final report = {
+          'backend': backend,
+          'scenario': name,
+          'width': _width,
+          'height': _height,
+          'depth': _depth,
+          'warmup': _warmup,
+          'samples': _samples,
+          'draws': draws,
+          'vertices': vertices,
+          'wallUs': clock.elapsedMicroseconds,
+          'cpuUs': _stats(cpu),
+          'latencyUs': _stats(latency),
+          'submitToDoneUs': _stats(submitToDone),
+          if (gpuTime.isNotEmpty) 'gpuUs': _stats(gpuTime),
+          'peakRss': ProcessInfo.maxRss,
+        };
+        stdout.writeln('OFFSCREEN_JSON ${jsonEncode(report)}');
+        await stdout.flush();
+      } finally {
+        await Future.wait(pending);
+        scene.dispose();
+      }
+    }
+  } finally {
+    for (final target in targets) {
+      gpu.gpuHost.releaseTexture(target.color);
+    }
+  }
+}

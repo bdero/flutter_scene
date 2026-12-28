@@ -31,6 +31,23 @@ For offscreen work, allocate an `ExternalRenderTarget`, call
 with `MetalBackend.readTextureAsync`. Release owned textures through
 `backend.host.releaseTexture` when finished.
 
+## Timing a frame
+
+Capture the command buffers submitted while encoding a frame, then read
+their GPU timestamps after completion.
+
+```dart
+final timed = backend.timeGpuWork(() => scene.renderViewsToTargets(groups));
+await timed.result.whenGpuDone;
+final gpuTime = timed.timing.elapsed;
+```
+
+This sums Metal's start-to-end intervals for render and blit command buffers
+and excludes Scene's trailing empty completion fence. It returns null for
+an empty scope or unavailable timestamps. Intervals can overlap within a frame or across
+frames and include GPU stalls. Their sum can exceed frame latency. Use elapsed wall time across a drained batch
+for throughput. See the [benchmark](../../examples/macos_standalone/README.md#compare-backends).
+
 ## Window presentation
 
 The [launcher](native/launcher.mm) starts Flutter Zero’s prebuilt macOS
@@ -48,8 +65,13 @@ await completion. Dart then releases the texture and drawable references.
 The final pass writes directly to the drawable. Offscreen passes for lighting,
 shadows and post-processing can still use their own intermediate textures.
 
-This proof of concept supports one window, one frame in flight, a fixed
-render size and synchronous GPU completion. It uses layer display sync.
+The command queue posts completion back to Dart asynchronously.
+`runMetalWindow` allows up to three outstanding draws by default. Set
+`maxFramesInFlight` to 1, 2 or 3 to change the limit. The host drains
+outstanding draws before closing the window.
+
+This proof of concept supports one window with a fixed render size and
+layer display sync.
 It has no input forwarding, compute, indirect draws, compressed formats
 or inline GLSL. Use offscreen targets for readback.
 

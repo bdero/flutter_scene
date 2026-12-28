@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -10,7 +11,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:apple_metal/apple_metal.dart';
-import 'package:apple_metal/raw.dart' as raw show CAMetalLayer;
+import 'package:apple_metal/raw.dart'
+    as raw
+    show CAMetalLayer, ObjCBlock_ffiVoid_idMTLCommandBuffer;
 import 'package:ffi/ffi.dart';
 import 'package:image/image.dart' as img;
 import 'package:objective_c/objective_c.dart' as objc;
@@ -29,8 +32,9 @@ part 'src/window.dart';
 MetalBackend installMetal({
   required Directory root,
   required Directory engine,
+  Directory? shaderDirectory,
 }) {
-  final files = _Files(root, engine);
+  final files = _Files(root, engine, shaderDirectory);
   installSceneHost(_Host(files));
   final backend = MetalBackend._(files);
   installGpuBackend(backend);
@@ -49,6 +53,21 @@ final class MetalBackend extends GpuBackend {
   @override
   Future<void> initialize() async {}
   String get deviceName => _context.device.name;
+
+  /// Capture the render and blit submissions made synchronously by [encode].
+  /// Read [MetalGpuTiming.elapsed] after the frame's completion future fires.
+  ({T result, MetalGpuTiming timing}) timeGpuWork<T>(T Function() encode) {
+    if (_context.timing != null) {
+      throw StateError('Cannot nest GPU timing scopes');
+    }
+    final timing = MetalGpuTiming._();
+    _context.timing = timing;
+    try {
+      return (result: objc.autoReleasePool(encode), timing: timing);
+    } finally {
+      _context.timing = null;
+    }
+  }
 
   @override
   PixelFormat get reversedDepthStencilFormat => .d32FloatS8UInt;

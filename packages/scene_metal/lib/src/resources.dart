@@ -21,6 +21,7 @@ extension _Format on PixelFormat {
 final class _Context extends GpuContext {
   final device =
       MTLCreateSystemDefaultDevice() ?? (throw StateError('No Metal device'));
+  MetalGpuTiming? timing;
   late final queue = device.makeCommandQueue()!;
   final samplers = <Object, MTLSamplerState>{};
   final depthStates = <Object, MTLDepthStencilState>{};

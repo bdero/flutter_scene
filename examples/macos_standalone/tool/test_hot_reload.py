@@ -20,13 +20,18 @@ class HotReloadTest(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(EXAMPLE / 'bin', root / 'bin')
             (root / 'tool').mkdir()
-            for name in ['pubspec.yaml', 'tool/Info.plist']:
-                shutil.copyfile(EXAMPLE / name, root / name)
+            shutil.copyfile(EXAMPLE / 'tool/Info.plist', root / 'tool/Info.plist')
+            # Exercise watching the local path dependency, including atomic saves.
+            shared = EXAMPLE.parent / 'stress_scenes'
+            shutil.copytree(shared / 'lib', root / 'stress_scenes/lib')
+            shutil.copyfile(shared / 'pubspec.yaml', root / 'stress_scenes/pubspec.yaml')
+            pubspec = (EXAMPLE / 'pubspec.yaml').read_text()
+            (root / 'pubspec.yaml').write_text(pubspec.replace('../stress_scenes', 'stress_scenes'))
             subprocess.run(['dart', 'pub', 'get', '--offline'], cwd=root, check=True)
             cache = EXAMPLE / '.dart_tool/flutter_zero'
             cache.mkdir(exist_ok=True, parents=True)
             (root / '.dart_tool/flutter_zero').symlink_to(cache)
-            source = root / 'bin/orrery.dart'
+            source = root / 'stress_scenes/lib/orrery.dart'
             code = source.read_text().replace('  void animate(double seconds) {', '''
   int ticks = 0;
   void animate(double seconds) {

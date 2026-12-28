@@ -1,21 +1,24 @@
 part of '../scene_metal.dart';
 
 final class _Files extends AssetSource {
-  _Files(this.root, this.engine);
+  _Files(this.root, this.engine, this.shaderDirectory);
+  final Directory? shaderDirectory;
   final Directory root, engine;
 
   // Present the shipped bundles as a package-owned Scene tree. App-specific
   // generated assets still take precedence in Scene's manifest lookup.
   static const _prefix = 'packages/scene_metal/flutter_scene_generated/';
-  static final _shaders = isMetalWindowHost
-      ? File(
-          Platform.resolvedExecutable,
-        ).uri.resolve('../Resources/scene_metal/assets/macos/')
-      : Isolate.resolvePackageUriSync(
-          Uri.parse('package:scene_metal/scene_metal.dart'),
-        )!.resolve('../assets/macos/');
+  late final _shaders =
+      shaderDirectory?.uri ??
+      (isMetalWindowHost
+          ? File(
+              Platform.resolvedExecutable,
+            ).uri.resolve('../Resources/scene_metal/assets/macos/')
+          : Isolate.resolvePackageUriSync(
+              Uri.parse('package:scene_metal/scene_metal.dart'),
+            )!.resolve('../assets/macos/'));
 
-  static final _files = <String, File>{
+  late final _files = <String, File>{
     for (final file in Directory.fromUri(
       _shaders,
     ).listSync(followLinks: false).whereType<File>())

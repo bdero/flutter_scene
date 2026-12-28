@@ -49,10 +49,10 @@ launch fetches about 47 MB of pinned Flutter Zero artifacts. It uses a
 temporary debug bundle and leaves the release app in `build/` untouched.
 
 Once the terminal says `Hot reload ready`, edit the ring rotation speed
-inside `Orrery.animate` in `bin/orrery.dart` and save. The runner automatically
-reloads changed Dart sources after a short pause. The animation continues
-with its existing objects and elapsed time. A compile error leaves the
-previous version running. Fix the source and save again.
+inside `Orrery.animate` in `../stress_scenes/lib/orrery.dart` and save.
+The runner automatically reloads changed Dart sources after a short pause.
+The animation continues with its existing objects and elapsed time.
+A compile error leaves the previous version running. Fix the source and save again.
 
 The watcher tracks Dart files imported by the app and its local packages.
 Use `dart run bin/main.dart --hot --no-watch` for manual mode. Press **r**
@@ -72,8 +72,9 @@ dart run bin/main.dart --headless
 MTL_DEBUG_LAYER=1 ./tool/run_macos.sh --frames=120
 ```
 
-The tests check the packaged shader entries, 3D textures, command completion
-and pixel differences between two rendered frames. Headless mode writes
+The tests check packaged shaders, 3D textures and command completion.
+They also check pixels and GPU timestamps for three frames in flight.
+Headless mode writes
 `.dart_tool/orrery.png` using the same Metal renderer. The last command opens
 the window and exits after 120 frames. The success message includes the
 presented frame count and process ID. Both paths need a Metal device.
@@ -83,6 +84,48 @@ For a live hot reload regression test, run
 The test opens a temporary copy of the example, saves a syntax error,
 then corrects it with an atomic file replacement. It checks that the
 original model keeps animating and its frame counter advances.
+
+## Compare backends
+
+From this example directory run the following on an otherwise idle Mac.
+For the comparison you need Flutter with macOS support for the Flutter GPU
+build. Use a matching Dart SDK version for the standalone build.
+
+```sh
+python3 tool/compare.py
+```
+
+This builds the [Flutter GPU host](../stress_bench/lib/metal_compare.dart)
+and the [Dart CLI](bin/benchmark.dart) in release AOT mode. The CLI uses
+Metal directly without Flutter Zero. To run just that side, use
+`dart build cli -t bin/benchmark.dart -o build/bench` after `dart pub get`
+and launch `build/bench/bundle/bin/benchmark` here.
+
+The [shared runner](../stress_scenes/lib/offscreen.dart) animates the orrery
+and five stress scenes at a fixed 1/60 s step. Both hosts cycle through
+three 960 × 540 offscreen targets, waiting for GPU completion before reusing
+a target. Each scene warms up for 30 frames, drains the queue, then measures
+180 frames including the final drain. Rendering skips fail the run. The
+script checks the frame settings, draw counts and vertex totals before
+comparing runs. Keep Metal validation disabled when measuring.
+
+The script alternates launch order over four pairs of fresh processes.
+It prints a Markdown table of medians across runs and saves each run's
+summary to `build/comparison.json`. Use `--no-build` to reuse the executables
+or `--runs 1` for a smoke test.
+
+- Frames/s measures completed offscreen throughput without display sync.
+- CPU covers animation, update, encoding and submission in wall-clock ms.
+- Frame measures ms from the same start until Dart observes GPU completion,
+  including queueing and event-loop delay. The JSON also reports the
+  interval from submission return to that callback.
+- GPU sums [Metal command buffer durations](../../packages/scene_metal/README.md#timing-a-frame)
+  in ms. Overlapping intervals count separately, so the sum can exceed
+  frame latency. Flutter GPU exposes completion without these timestamps.
+- Startup includes launching the process through the first completed
+  offscreen frame. Peak RSS covers the whole process through the last scene.
+  Flutter starts its normal macOS host window. The Dart CLI is headless.
+  Host overhead affects both metrics.
 
 ## Updating the shaders
 

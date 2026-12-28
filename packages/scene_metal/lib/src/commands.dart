@@ -10,12 +10,38 @@ void _finish(MTLCommandBuffer command) {
   }
 }
 
+/// Metal execution timestamps for one scope, excluding empty queue fences.
+final class MetalGpuTiming {
+  MetalGpuTiming._();
+  final _commands = <MTLCommandBuffer>[];
+
+  int get submissionCount => _commands.length;
+
+  /// Sum of the command buffer intervals, not a CPU-to-GPU latency or a
+  /// measure of GPU utilization. Returns null when timestamps are unavailable.
+  Duration? get elapsed {
+    if (_commands.isEmpty) return null;
+    var seconds = 0.0;
+    for (final command in _commands) {
+      if (command.status != MTLCommandBufferStatus.completed) {
+        throw StateError('Metal work did not complete: ${command.status}');
+      }
+      final start = command.gpuStartTime;
+      final end = command.gpuEndTime;
+      if (start <= 0 || end < start) return null;
+      seconds += end - start;
+    }
+    return Duration(microseconds: (seconds * 1e6).round());
+  }
+}
+
 final class _Commands extends CommandBuffer {
   _Commands(this.context) : cmd = context.queue.makeCommandBuffer()!;
   final _Context context;
   final MTLCommandBuffer cmd;
   MTLRenderCommandEncoder? active;
   bool submitted = false;
+  bool _hasWork = false;
   _Texture? _output;
 
   void _trackOutput(Texture? texture) {
@@ -74,6 +100,7 @@ final class _Commands extends CommandBuffer {
         ..loadAction = _loads[a.stencilLoadAction.index]
         ..storeAction = _stores[a.stencilStoreAction.index];
     }
+    _hasWork = true;
     active = cmd.makeRenderCommandEncoder(descriptor: d)!;
     return _Pass(context, renderTarget, active!);
   }
@@ -82,6 +109,7 @@ final class _Commands extends CommandBuffer {
   void copyBufferToTexture(BufferView source, TextureRegion destination) {
     checkOpen();
     endPass();
+    _hasWork = true;
     final t = destination.texture as _Texture;
     final level = destination.mipLevel;
     final w = destination.width == -1
@@ -142,19 +170,31 @@ final class _Commands extends CommandBuffer {
       cmd.present(output.drawable!);
       output.presented = true;
     }
-    if (completionCallback == null) {
-      cmd.commit();
-      return;
+    if (_hasWork) context.timing?._commands.add(cmd);
+    if (completionCallback != null) {
+      // Metal calls back on its own thread. The listener posts to the
+      // submitting isolate, so it cannot re-enter Scene during encoding.
+      final handler = raw.ObjCBlock_ffiVoid_idMTLCommandBuffer.listener((
+        buffer,
+      ) {
+        final completed = MTLCommandBuffer.fromRaw(buffer);
+        if (completed.status == MTLCommandBufferStatus.completed) {
+          completionCallback(.successful);
+        } else {
+          stderr.writeln(
+            'Metal submission failed: ${_diagnostic(completed.error)}',
+          );
+          completionCallback(.error);
+        }
+      });
+      try {
+        cmd.addCompletedHandler(handler);
+      } finally {
+        // Metal copied the block and holds it through completion.
+        handler.ref.release();
+      }
     }
-    // Retire on the Dart event loop. A synchronous callback could re-enter
-    // Scene while it is still recording its submission.
-    try {
-      _finish(cmd);
-    } catch (_) {
-      scheduleMicrotask(() => completionCallback(.error));
-      rethrow;
-    }
-    scheduleMicrotask(() => completionCallback(.successful));
+    cmd.commit();
   }
 }
 
