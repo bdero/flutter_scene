@@ -84,13 +84,12 @@ fg.CompareFunction _compare(CompareFunction v) =>
 fg.StencilOperation _stencilOp(StencilOperation v) =>
     _stencilOpTo[v.index] ?? _unmapped(v);
 
-// 2D-array textures arrived in Flutter GPU with Flutter 3.50 and 3D textures
-// are not exposed yet, both after this package's floor, so the layered paths
+// Both layered texture APIs postdate this package's floor. The layered paths
 // reach that API by name and report no support on an engine without it.
 // TODO(min-flutter-3.50): call the Flutter GPU members directly once the
 // minimum Flutter version is 3.50 or newer.
-// TODO(flutter-gpu-texture3d): use TextureType.texture3D directly once
-// package:flutter_gpu exposes 3D textures.
+// TODO(flutter-gpu-texture3d): call the 3D API directly once the minimum
+// Flutter version includes flutter/flutter#197355.
 final fg.TextureType? _fgTexture2DArray =
     _textureTypeTo[TextureType.texture2DArray.index];
 final fg.TextureType? _fgTexture3D =
@@ -254,6 +253,45 @@ final class ImpellerGpuContext extends GpuContext {
     }
   }
 
+  // These getters arrive independently. Never infer texture capabilities
+  // from the enum alone, or sampled dimensions from framebuffer limits.
+  static int? _limit(int Function() read) {
+    try {
+      return read();
+    } on NoSuchMethodError {
+      return null;
+    }
+  }
+
+  @override
+  late final int? maxTextureWidth = _limit(
+    () => (raw as dynamic).maxTextureWidth as int,
+  );
+
+  @override
+  late final int? maxTextureHeight = _limit(
+    () => (raw as dynamic).maxTextureHeight as int,
+  );
+
+  @override
+  late final int? maxTextureArrayLayers = doesSupportTextureArrays
+      ? _limit(() => (raw as dynamic).maxTextureArrayLayers as int)
+      : 0;
+
+  bool get doesSupportTexture3D {
+    if (_fgTexture3D == null) return false;
+    try {
+      return (raw as dynamic).doesSupportTexture3D as bool;
+    } on NoSuchMethodError {
+      return false;
+    }
+  }
+
+  @override
+  late final int? maxTexture3DSize = doesSupportTexture3D
+      ? _limit(() => (raw as dynamic).maxTexture3DSize as int)
+      : 0;
+
   // Flutter GPU reports the limit from 3.53. Older engines refuse a texture
   // past it without saying what it is, so there this tries textures one texel
   // high, once. Impeller logs each refusal, and devices that take 8192 refuse
@@ -328,14 +366,34 @@ final class ImpellerGpuContext extends GpuContext {
         textureType == TextureType.texture3D) {
       final volume = textureType == TextureType.texture3D;
       final type = volume ? _fgTexture3D : _fgTexture2DArray;
+      validateTextureSize(width, height, textureType, layerCount);
+      if (volume) {
+        if (!doesSupportTexture3D) {
+          throw UnsupportedError(
+            'Check Texture3D.isSupported or use Texture2DArray with <volume3d.glsl>.',
+          );
+        }
+        if (enableShaderWriteUsage) {
+          throw UnsupportedError('Flutter GPU volumes are sample-only.');
+        }
+        // Flutter GPU keeps array layers and volume depth independent.
+        final texture = (raw as dynamic).createTexture(
+          _storage(storageMode),
+          width,
+          height,
+          format: _format(format),
+          textureType: type,
+          enableRenderTargetUsage: enableRenderTargetUsage,
+          enableShaderReadUsage: enableShaderReadUsage,
+          sampleCount: sampleCount,
+          mipLevelCount: mipLevelCount,
+          depth: layerCount,
+        );
+        return ImpellerTexture(texture as fg.Texture);
+      }
       if (type == null) {
         throw UnsupportedError(
-          volume
-              ? 'Native 3D textures are not exposed by this Flutter GPU '
-                    'runtime; check Texture3D.isSupported or use '
-                    'Texture2DArray with <volume3d.glsl>.'
-              : '2D-array textures need Flutter 3.50 or newer on native '
-                    'platforms.',
+          '2D-array textures need Flutter 3.50 or newer on native platforms.',
         );
       }
       final texture = (raw as dynamic).createTexture(
@@ -352,6 +410,7 @@ final class ImpellerGpuContext extends GpuContext {
       );
       return ImpellerTexture(texture as fg.Texture);
     }
+    validateTextureSize(width, height, textureType, layerCount);
     return ImpellerTexture(
       raw.createTexture(
         _storage(storageMode),
@@ -495,8 +554,9 @@ final class ImpellerTexture extends Texture {
   @override
   int get layerCount {
     final type = raw.textureType;
-    if (type != _fgTexture2DArray && type != _fgTexture3D) return 1;
-    return (raw as dynamic).layerCount as int;
+    if (type == _fgTexture3D) return (raw as dynamic).depth as int;
+    if (type == _fgTexture2DArray) return (raw as dynamic).layerCount as int;
+    return 1;
   }
 
   @override
@@ -1152,7 +1212,8 @@ final class _ImpellerBackend extends GpuBackend {
       );
 
   @override
-  bool get supportsTexture3D => _fgTexture3D != null;
+  bool get supportsTexture3D =>
+      _fgTexture3D != null && context.doesSupportTexture3D;
 
   /// Defers to flutter_gpu's `ShaderLibrary.fromAsset`. `Future.value` adopts
   /// its result whether that is a library or a future of one.

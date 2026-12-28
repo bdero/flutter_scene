@@ -4,6 +4,9 @@
 @TestOn('vm')
 library;
 
+import 'dart:typed_data';
+
+import 'package:flutter_scene/scene.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 
@@ -12,6 +15,30 @@ import 'support/gpu_available.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('native volumes use depth slices only on a supporting device', () {
+    Texture3D create() => Texture3D.fromData(
+      Uint8List(24),
+      width: 2,
+      height: 3,
+      depth: 4,
+      format: DataTextureFormat.r8,
+    );
+    if (!Texture3D.isSupported) {
+      expect(gpu.maxTexture3DSize, 0);
+      expect(create, throwsUnsupportedError);
+      return;
+    }
+    final volume = create();
+    expect(volume.depth, 4);
+    expect(volume.gpuTexture.sliceCount, 4);
+    expect(volume.byteSize, 24);
+    volume.writeSlice(3, Uint8List(6));
+    expect(() => volume.writeSlice(4, Uint8List(6)), throwsRangeError);
+    expect(
+      () => Texture3D.storage(width: 1, height: 1, depth: 1),
+      throwsUnsupportedError,
+    );
+  }, skip: !gpuAvailable());
   test(
     'a texture of the reported size can be made',
     () {

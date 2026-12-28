@@ -53,6 +53,8 @@ extension type GPUSupportedFeatures._(JSObject _) implements JSObject {
 
 extension type GPUSupportedLimits._(JSObject _) implements JSObject {
   external int get maxTextureDimension2D;
+  external int get maxTextureDimension3D;
+  external int get maxTextureArrayLayers;
   external int get maxBindGroups;
   external int get maxSampledTexturesPerShaderStage;
   external int get maxSamplersPerShaderStage;
