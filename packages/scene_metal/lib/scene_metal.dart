@@ -24,6 +24,7 @@ import 'package:scene_core/shader_bundle.dart' as bundle;
 part 'src/resources.dart';
 part 'src/shaders.dart';
 part 'src/commands.dart';
+part 'src/compute.dart';
 part 'src/host.dart';
 part 'src/window.dart';
 
@@ -41,10 +42,11 @@ MetalBackend installMetal({
   return backend;
 }
 
-final class MetalBackend extends GpuBackend {
+final class MetalBackend extends GpuBackend with _MetalCompute {
   MetalBackend._(this.assets);
   final AssetSource assets;
   final _libraries = <String, _Library>{};
+  @override
   final _context = _Context();
   @override
   GpuContext get context => _context;
@@ -54,7 +56,7 @@ final class MetalBackend extends GpuBackend {
   Future<void> initialize() async {}
   String get deviceName => _context.device.name;
 
-  /// Capture the render and blit submissions made synchronously by [encode].
+  /// Capture render, compute and blit submissions made synchronously by [encode].
   /// Read [MetalGpuTiming.elapsed] after the frame's completion future fires.
   ({T result, MetalGpuTiming timing}) timeGpuWork<T>(T Function() encode) {
     if (_context.timing != null) {

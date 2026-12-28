@@ -31,6 +31,28 @@ For offscreen work, allocate an `ExternalRenderTarget`, call
 with `MetalBackend.readTextureAsync`. Release owned textures through
 `backend.host.releaseTexture` when finished.
 
+## Compute and indirect drawing
+
+Build a compute pipeline from a desktop Metal entry with
+`backend.createComputePipeline`. A compute pass retains its bindings by
+shader across dispatches. Each dispatch uses a separate encoder so Metal
+orders writes to tracked resources before the next dispatch or draw on
+the same queue. Sampled textures, writable mip views, uniforms and storage
+buffers are supported. Bind storage buffers at 16-byte aligned offsets.
+
+`dispatchIndirect`, `drawIndirectPass` and `drawIndexedIndirectPass` read
+12, 16 and 20 bytes respectively at a four-byte aligned argument offset.
+The GPU producer must keep counts within the actual buffer capacities.
+Use `bindRenderPassStorageBuffer` to consume compacted output in the vertex
+or fragment stage. See the [field example](../../examples/macos_standalone/bin/field.dart).
+`readBufferAsync` queues a snapshot for diagnostics.
+
+New bundles provide workgroup sizes and storage layouts in reflection.
+For the older bundled Scene kernels, the backend recognizes the
+SPIRV-Cross Metal declarations for buffer indices and workgroup sizes.
+Their missing block sizes and runtime strides are reported as zero, so
+only range and alignment checks apply to those buffers.
+
 ## Timing a frame
 
 Capture the command buffers submitted while encoding a frame, then read
@@ -42,7 +64,7 @@ await timed.result.whenGpuDone;
 final gpuTime = timed.timing.elapsed;
 ```
 
-This sums Metal's start-to-end intervals for render and blit command buffers
+This sums Metal's start-to-end intervals for render, compute and blit command buffers
 and excludes Scene's trailing empty completion fence. It returns null for
 an empty scope or unavailable timestamps. Intervals can overlap within a frame or across
 frames and include GPU stalls. Their sum can exceed frame latency. Use elapsed wall time across a drained batch
@@ -72,8 +94,7 @@ outstanding draws before closing the window.
 
 This proof of concept supports one window with a fixed render size and
 layer display sync.
-It has no input forwarding, compute, indirect draws, compressed formats
-or inline GLSL. Use offscreen targets for readback.
+It has no input forwarding, compressed formats or inline GLSL. Use offscreen targets for readback.
 
 ## Building the host
 

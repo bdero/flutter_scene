@@ -40,6 +40,7 @@ final class _Commands extends CommandBuffer {
   final _Context context;
   final MTLCommandBuffer cmd;
   MTLRenderCommandEncoder? active;
+  _ComputePass? compute;
   bool submitted = false;
   bool _hasWork = false;
   _Texture? _output;
@@ -59,6 +60,7 @@ final class _Commands extends CommandBuffer {
   }
 
   void endPass() {
+    compute = null;
     active?.endEncoding();
     active = null;
   }
@@ -347,7 +349,6 @@ final class _Pass extends RenderPass {
 
   // These bindings belong to the encoder. Vertex and fragment stages have
   // independent index spaces, even when they use the same uniform name.
-  static final _defaultSampler = SamplerOptions();
   final _vertexSamplers = <int, MTLSamplerState>{};
   final _fragmentSamplers = <int, MTLSamplerState>{};
 
@@ -362,34 +363,7 @@ final class _Pass extends RenderPass {
     final vertex = bindings.vertex?.textureIndex;
     final fragment = bindings.fragment?.textureIndex;
     if (vertex == null && fragment == null) return;
-    final s = sampler ?? _defaultSampler;
-    final mips = texture.mipLevelCount > 1;
-    final key = (
-      s.minFilter,
-      s.magFilter,
-      s.mipFilter,
-      s.widthAddressMode,
-      s.heightAddressMode,
-      s.maxAnisotropy,
-      mips,
-    );
-    final state = context.samplers.putIfAbsent(
-      key,
-      () => context.device.makeSamplerState(
-        descriptor: MTLSamplerDescriptor(
-          minFilter: s.minFilter == .nearest ? .nearest : .linear,
-          magFilter: s.magFilter == .nearest ? .nearest : .linear,
-          mipFilter: !mips
-              ? .notMipmapped
-              : s.mipFilter == .nearest
-              ? .nearest
-              : .linear,
-          sAddressMode: _addresses[s.widthAddressMode.index],
-          tAddressMode: _addresses[s.heightAddressMode.index],
-          maxAnisotropy: s.maxAnisotropy,
-        ),
-      )!,
-    );
+    final state = context.samplerFor(texture, sampler);
     if (vertex != null) {
       encoder.setVertexTexture(t, index: vertex);
       if (!identical(_vertexSamplers[vertex], state)) {

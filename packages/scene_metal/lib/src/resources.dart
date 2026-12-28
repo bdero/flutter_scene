@@ -24,6 +24,38 @@ final class _Context extends GpuContext {
   MetalGpuTiming? timing;
   late final queue = device.makeCommandQueue()!;
   final samplers = <Object, MTLSamplerState>{};
+  static final _defaultSampler = SamplerOptions();
+  MTLSamplerState samplerFor(Texture texture, SamplerOptions? sampler) {
+    final s = sampler ?? _defaultSampler;
+    final mips = texture.mipLevelCount > 1;
+    final key = (
+      s.minFilter,
+      s.magFilter,
+      s.mipFilter,
+      s.widthAddressMode,
+      s.heightAddressMode,
+      s.maxAnisotropy,
+      mips,
+    );
+    return samplers.putIfAbsent(
+      key,
+      () => device.makeSamplerState(
+        descriptor: MTLSamplerDescriptor(
+          minFilter: s.minFilter == .nearest ? .nearest : .linear,
+          magFilter: s.magFilter == .nearest ? .nearest : .linear,
+          mipFilter: !mips
+              ? .notMipmapped
+              : s.mipFilter == .nearest
+              ? .nearest
+              : .linear,
+          sAddressMode: _addresses[s.widthAddressMode.index],
+          tAddressMode: _addresses[s.heightAddressMode.index],
+          maxAnisotropy: s.maxAnisotropy,
+        ),
+      )!,
+    );
+  }
+
   final depthStates = <Object, MTLDepthStencilState>{};
   @override
   PixelFormat get defaultColorFormat => .r8g8b8a8UNormInt;

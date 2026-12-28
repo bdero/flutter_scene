@@ -35,12 +35,16 @@ final class _Shader extends Shader {
   late bundle.BackendShader info;
   MTLFunction? _function;
   int generation = 0;
+  _StorageLayout? _storage;
+  _StorageLayout get storage => _storage ??= _StorageLayout(info);
   ShaderStage? _stage;
   final _slots = <String, _Slot>{};
+  final _storageSlots = <String, _StorageSlot>{};
   void load(bundle.BackendShader data) {
     info = data;
     _function = null;
     _stage = null;
+    _storage = null;
     generation++;
     // Scene may keep a slot across library reloads. Refresh it in place.
     for (final slot in _slots.values) {
@@ -60,7 +64,7 @@ final class _Shader extends Shader {
   ShaderStage get stage => _stage ??= switch (info.stage) {
     bundle.ShaderStage.kVertex => .vertex,
     bundle.ShaderStage.kFragment => .fragment,
-    _ => throw UnsupportedError('Compute shader $name'),
+    _ => throw UnsupportedError('$name has no graphics stage'),
   };
   @override
   _Slot getUniformSlot(String uniformName) =>
