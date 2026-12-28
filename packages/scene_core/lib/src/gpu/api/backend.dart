@@ -205,12 +205,16 @@ bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
 
 /// Whether the active context samples textures of [format], so an app can
 /// choose between compressed and encoded assets before loading either.
-/// Block-compressed formats depend on the device; every other format reports
-/// true.
+/// Check optional 16-bit formats and block compression on the active device.
 ///
 /// {@category Rendering}
 bool supportsTextureFormat(PixelFormat format) =>
     gpuContext.supportsTextureFormat(format);
+
+/// Whether a sample-only 16-bit format supports linear filtering.
+/// A device may only support nearest sampling for a given format.
+bool supports16BitTextureLinearFiltering(PixelFormat format) =>
+    gpuContext.supports16BitTextureLinearFiltering(format);
 
 /// A [width] x [height] 2D-array texture of [layerCount] layers.
 Texture createTexture2DArray(
@@ -306,8 +310,36 @@ abstract base class GpuContext {
   /// format follows its family; a backend that uploads only part of a family
   /// narrows it.
   bool supportsTextureFormat(PixelFormat format) {
+    if (format.is16BitDataFormat) return false;
     final family = format.compressionFamily;
     return family == null || supportsTextureCompression(family);
+  }
+
+  /// Backends opt in separately for each filterable 16-bit format.
+  bool supports16BitTextureLinearFiltering(PixelFormat format) => false;
+
+  /// Enforce the portable subset before asking a driver to allocate.
+  void validate16BitTexture(
+    PixelFormat format,
+    StorageMode storageMode, {
+    required int sampleCount,
+    required bool enableRenderTargetUsage,
+    required bool enableShaderReadUsage,
+    required bool enableShaderWriteUsage,
+  }) {
+    if (!format.is16BitDataFormat) return;
+    if (sampleCount != 1 ||
+        enableRenderTargetUsage ||
+        !enableShaderReadUsage ||
+        enableShaderWriteUsage ||
+        storageMode == StorageMode.deviceTransient) {
+      throw ArgumentError(
+        '$format requires a single-sample, sample-only texture.',
+      );
+    }
+    if (!supportsTextureFormat(format)) {
+      throw UnsupportedError('This device cannot sample $format.');
+    }
   }
 
   /// Creates a surface whose presented frames Flutter draws as a `HostImage`.

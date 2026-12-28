@@ -42,7 +42,31 @@ enum PixelFormat {
   astc8x8LDR,
   astc8x8LDRSRGB,
   astc4x4HDR,
-  astc8x8HDR;
+  astc8x8HDR,
+
+  // Sample-only data formats. Keep the existing enum indices stable.
+  r16Float,
+  r16g16Float,
+  r16UNormInt,
+  r16SNormInt,
+  r16g16UNormInt,
+  r16g16SNormInt,
+  r16g16b16a16UNormInt;
+
+  bool get isNormalized16Bit => switch (this) {
+    r16UNormInt ||
+    r16SNormInt ||
+    r16g16UNormInt ||
+    r16g16SNormInt ||
+    r16g16b16a16UNormInt => true,
+    _ => false,
+  };
+
+  /// The optional 16-bit formats. RGBA16Float remains renderable.
+  bool get is16BitDataFormat =>
+      this == r16Float || this == r16g16Float || isNormalized16Bit;
+
+  bool get isSampleOnly => isCompressed || is16BitDataFormat;
 
   /// Whether this is a block-compressed (sample-only) format.
   bool get isCompressed {

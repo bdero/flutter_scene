@@ -36,6 +36,7 @@ export 'src/gpu/gpu.dart'
         supportsBufferReadback,
         supportsTextureReadback,
         supportsTextureFormat,
+        supports16BitTextureLinearFiltering,
         // What an ExternalRenderTarget.surfaceFrame leases and reports.
         GpuSurface,
         GpuSurfaceFrame,

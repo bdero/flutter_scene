@@ -18,6 +18,8 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/optional_formats.dart';
+
 const _layers = 3;
 
 // One fragment shader per layer, so no uniform block is needed. Leaves out
@@ -140,6 +142,8 @@ void main() {
     image.dispose();
     return bytes.buffer.asUint8List(0, 4);
   }
+
+  optionalFormatTests((array) => sample(array.gpuTexture, 0));
 
   test('samples each r8 layer', () async {
     final layers = Texture2DArray.fromLayers(

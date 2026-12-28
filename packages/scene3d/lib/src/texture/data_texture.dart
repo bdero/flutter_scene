@@ -6,10 +6,9 @@ import 'texture2d.dart';
 /// The texel formats a data texture ([Texture2D.fromData], [Texture2DArray])
 /// can hold.
 ///
-/// These are the uncompressed sampleable formats every backend allocates.
-/// There is no single-channel 16-bit format yet; store 16-bit data as [rg8]
-/// with the high byte in red, so a filtered `r * 255.0 * 256.0 + g * 255.0` is
-/// still the filtered value, or as [r32Float].
+/// Check [isSupported] before choosing an optional 16-bit format. Supply
+/// tightly packed native-endian values, including the raw binary16 bits
+/// for half floats. Use [r32Float] or packed [rg8] for unsupported devices.
 ///
 /// {@category Assets and loading}
 enum DataTextureFormat {
@@ -36,7 +35,20 @@ enum DataTextureFormat {
   /// Four 8-bit channels. Sampling decodes sRGB to linear RGB and preserves
   /// linear alpha.
   /// {@category Assets and loading}
-  rgba8Srgb(gpu.PixelFormat.r8g8b8a8UNormIntSRGB, 4);
+  rgba8Srgb(gpu.PixelFormat.r8g8b8a8UNormIntSRGB, 4),
+
+  /// One or two half-float channels, supplied as binary16 bit patterns.
+  r16Float(gpu.PixelFormat.r16Float, 2),
+  rg16Float(gpu.PixelFormat.r16g16Float, 4),
+
+  /// Unsigned normalized 16-bit channels sampled in [0, 1].
+  r16UNorm(gpu.PixelFormat.r16UNormInt, 2),
+  rg16UNorm(gpu.PixelFormat.r16g16UNormInt, 4),
+  rgba16UNorm(gpu.PixelFormat.r16g16b16a16UNormInt, 8),
+
+  /// Signed normalized 16-bit channels sampled in [-1, 1].
+  r16SNorm(gpu.PixelFormat.r16SNormInt, 2),
+  rg16SNorm(gpu.PixelFormat.r16g16SNormInt, 4);
 
   const DataTextureFormat(this._pixelFormat, this.bytesPerTexel);
 
@@ -45,14 +57,45 @@ enum DataTextureFormat {
   /// The bytes one texel occupies.
   final int bytesPerTexel;
 
+  /// Whether this format can be sampled on the active backend.
+  bool get isSupported => gpu.supportsTextureFormat(_pixelFormat);
+
+  bool get _useNearest =>
+      _is32BitFloat ||
+      (_pixelFormat.is16BitDataFormat &&
+          !gpu.supports16BitTextureLinearFiltering(_pixelFormat));
+
+  /// Choose filtering before allocation so unsupported requests fail early.
+  TextureSampling resolveSampling(
+    TextureSampling? requested, {
+    int mipLevelCount = 1,
+  }) {
+    if (requested == null) {
+      if (mipLevelCount > 1 && !_useNearest) {
+        return const TextureSampling(
+          addressMode: gpu.SamplerAddressMode.clampToEdge,
+        );
+      }
+      return defaultSampling;
+    }
+    if (_pixelFormat.is16BitDataFormat &&
+        _useNearest &&
+        (requested.minFilter == gpu.MinMagFilter.linear ||
+            requested.magFilter == gpu.MinMagFilter.linear ||
+            (requested.mipmaps &&
+                requested.mipFilter == gpu.MipFilter.linear))) {
+      throw UnsupportedError('This device cannot linearly filter $name.');
+    }
+    return requested;
+  }
+
   bool get _is32BitFloat => this == r32Float || this == rgba32Float;
 
   /// The sampling a data texture of this format gets when none is given:
   /// [TextureSampling.data], with nearest filtering for the 32-bit float
-  /// formats. Linear filtering of those needs device support (missing on
-  /// older iOS GPUs and on WebGL2 without `OES_texture_float_linear`), where
-  /// it samples black or fails, so it is opt in.
-  TextureSampling get defaultSampling => _is32BitFloat
+  /// formats and nearest-only 16-bit formats. Linear filtering of 32-bit floats
+  /// is opt in because some devices lack it.
+  TextureSampling get defaultSampling => _useNearest
       ? const TextureSampling(
           mipmaps: false,
           minFilter: gpu.MinMagFilter.nearest,
@@ -139,8 +182,7 @@ class Texture2DArray implements TextureSource {
   /// Upload each level with [writeLayer] before sampling it.
   ///
   /// [sampling] defaults to clamped trilinear filtering with more than one
-  /// level, and to [DataTextureFormat.defaultSampling] otherwise or for 32-bit
-  /// floats.
+  /// level when filterable, and to [DataTextureFormat.defaultSampling] otherwise.
   /// {@category Assets and loading}
   factory Texture2DArray.empty({
     required int width,
@@ -165,6 +207,10 @@ class Texture2DArray implements TextureSource {
         'Texture2DArray.isSupported.',
       );
     }
+    final resolved = format.resolveSampling(
+      sampling,
+      mipLevelCount: mipLevelCount,
+    );
     final texture = gpu.createTexture2DArray(
       gpu.StorageMode.hostVisible,
       width,
@@ -173,17 +219,7 @@ class Texture2DArray implements TextureSource {
       format: format._pixelFormat,
       mipLevelCount: mipLevelCount,
     );
-    return Texture2DArray._(
-      texture,
-      format,
-      (sampling ??
-              (mipLevelCount > 1 && !format._is32BitFloat
-                  ? const TextureSampling(
-                      addressMode: gpu.SamplerAddressMode.clampToEdge,
-                    )
-                  : format.defaultSampling))
-          .toSamplerOptions(),
-    );
+    return Texture2DArray._(texture, format, resolved.toSamplerOptions());
   }
 
   final gpu.Texture _texture;

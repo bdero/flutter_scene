@@ -199,6 +199,7 @@ class Texture2D implements TextureSource {
       width * height * format.bytesPerTexel,
       'A ${width}x$height ${format.name} texture',
     );
+    final resolved = format.resolveSampling(sampling);
     final texture = gpu.gpuContext.createTexture(
       gpu.StorageMode.hostVisible,
       width,
@@ -207,10 +208,7 @@ class Texture2D implements TextureSource {
       enableRenderTargetUsage: false,
     );
     texture.overwrite(bytes);
-    return Texture2D._(
-      texture,
-      (sampling ?? format.defaultSampling).toSamplerOptions(),
-    );
+    return Texture2D._(texture, resolved.toSamplerOptions());
   }
 
   /// This texture's GPU image sampled with [sampler] instead (for example a

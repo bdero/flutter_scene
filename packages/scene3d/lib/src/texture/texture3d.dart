@@ -82,6 +82,7 @@ class Texture3D implements TextureSource {
         'Texture3D dimensions must be positive (got ${width}x${height}x$depth).',
       );
     }
+    final resolved = format.resolveSampling(sampling);
     final texture = gpu.createTexture3D(
       storageMode,
       width,
@@ -90,11 +91,7 @@ class Texture3D implements TextureSource {
       format: dataTexturePixelFormat(format),
       enableShaderWriteUsage: enableStorageWrite,
     );
-    return Texture3D._(
-      texture,
-      format,
-      (sampling ?? format.defaultSampling).toSamplerOptions(),
-    );
+    return Texture3D._(texture, format, resolved.toSamplerOptions());
   }
 
   /// Allocates a compute-writable 3D storage texture (`image3D` /

@@ -177,6 +177,9 @@ final class WebGlContext extends GpuContext {
     // A compressed texture needs its extension enabled before it allocates.
     final families = _compressionSupport.keys.toList();
     _compressionSupport.clear();
+    if (_norm16 != null) {
+      _norm16 = _gl.getExtension('EXT_texture_norm16') != null;
+    }
     families.forEach(supportsTextureCompression);
     _mipGenerator._revive();
     final textures = _liveTextures.all;
@@ -401,9 +404,19 @@ final class WebGlContext extends GpuContext {
     });
   }
 
+  bool? _norm16;
+
+  @override
+  bool supports16BitTextureLinearFiltering(PixelFormat format) =>
+      format.is16BitDataFormat && supportsTextureFormat(format);
+
   /// Narrows a family to the compressed formats this backend uploads.
   @override
   bool supportsTextureFormat(PixelFormat format) {
+    if (format.isNormalized16Bit) {
+      return _norm16 ??= _gl.getExtension('EXT_texture_norm16') != null;
+    }
+    if (format.is16BitDataFormat) return true;
     if (format.isCompressed && !_isCompressedFormat(format)) return false;
     return super.supportsTextureFormat(format);
   }
@@ -521,6 +534,14 @@ final class WebGlContext extends GpuContext {
     int mipLevelCount = 1,
     int layerCount = 1,
   }) {
+    validate16BitTexture(
+      format,
+      storageMode,
+      sampleCount: sampleCount,
+      enableRenderTargetUsage: enableRenderTargetUsage,
+      enableShaderReadUsage: enableShaderReadUsage,
+      enableShaderWriteUsage: enableShaderWriteUsage,
+    );
     final resolvedType =
         textureType ??
         (sampleCount == 1
