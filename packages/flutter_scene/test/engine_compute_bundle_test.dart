@@ -23,7 +23,7 @@ import 'package:scene_core/src/gpu/web/shader_bundle_generated.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks/hooks.dart';
 
-final Uri _engineRoot = Directory.current.absolute.uri;
+final Uri _engineRoot = Directory.current.absolute.uri.resolve('../scene3d/');
 
 /// The data-asset-only input of a web build, opted into WGSL sidecars.
 BuildInput _webGpuInput(Uri packageRoot, String tint) {
@@ -112,8 +112,12 @@ void main() {
     expect(entry, isNotNull, reason: 'the bundle ships either way');
     final bundle = File.fromUri(root.resolve(entry!.file));
     final sidecar = File(wgslSidecarPathFor(bundle.path));
-    final reflectsStorage =
-        fb.ShaderBundle(bundle.readAsBytesSync()).formatVersion >= 3;
+    final compiled = fb.ShaderBundle(bundle.readAsBytesSync());
+    expect(
+      compiled.shaders!.map((shader) => shader.name),
+      contains('CullInstances'),
+    );
+    final reflectsStorage = compiled.formatVersion >= 3;
     final sidecarEntry = manifest().find(
       GeneratedAssetFamily.wgsl,
       'compute',
