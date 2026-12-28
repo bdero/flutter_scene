@@ -9,6 +9,13 @@ extension _Format on PixelFormat {
     .r8g8b8a8UNormIntSRGB => (.rgba8Unorm_srgb, 4),
     .b8g8r8a8UNormInt => (.bgra8Unorm, 4),
     .b8g8r8a8UNormIntSRGB => (.bgra8Unorm_srgb, 4),
+    .r16Float => (.r16Float, 2),
+    .r16g16Float => (.rg16Float, 4),
+    .r16UNormInt => (.r16Unorm, 2),
+    .r16SNormInt => (.r16Snorm, 2),
+    .r16g16UNormInt => (.rg16Unorm, 4),
+    .r16g16SNormInt => (.rg16Snorm, 4),
+    .r16g16b16a16UNormInt => (.rgba16Unorm, 8),
     .r16g16b16a16Float => (.rgba16Float, 8),
     .r32g32b32a32Float => (.rgba32Float, 16),
     .r32Float => (.r32Float, 4),
@@ -50,6 +57,7 @@ final class _Context extends GpuContext {
               : .linear,
           sAddressMode: _addresses[s.widthAddressMode.index],
           tAddressMode: _addresses[s.heightAddressMode.index],
+          rAddressMode: _addresses[s.heightAddressMode.index],
           maxAnisotropy: s.maxAnisotropy,
         ),
       )!,
@@ -75,6 +83,22 @@ final class _Context extends GpuContext {
   bool get doesSupportTextureArrays => true;
   @override
   int get maxTextureSize => 16384;
+
+  // Metal feature set tables, GPU implementation limits by family.
+  @override
+  late final int maxTextureWidth = device.supportsFamily(.apple10)
+      ? 32768
+      : 16384;
+  @override
+  int get maxTextureHeight => maxTextureWidth;
+  @override
+  int get maxTextureArrayLayers => 2048;
+  @override
+  int get maxTexture3DSize => 2048;
+  @override
+  bool supports16BitTextureLinearFiltering(PixelFormat format) =>
+      format.is16BitDataFormat;
+
   @override
   bool supportsTextureCompression(TextureCompressionFamily family) => false;
   @override
@@ -207,6 +231,15 @@ final class _Texture extends Texture {
     this.mipLevelCount,
     this.layerCount,
   ) : drawable = null {
+    context.validateTextureSize(width, height, textureType, layerCount);
+    context.validate16BitTexture(
+      format,
+      storageMode,
+      sampleCount: sampleCount,
+      enableRenderTargetUsage: enableRenderTargetUsage,
+      enableShaderReadUsage: enableShaderReadUsage,
+      enableShaderWriteUsage: enableShaderWriteUsage,
+    );
     var usage = const MTLTextureUsage.fromRaw(0);
     if (enableRenderTargetUsage) usage = usage | MTLTextureUsage.renderTarget;
     if (enableShaderReadUsage) usage = usage | MTLTextureUsage.shaderRead;

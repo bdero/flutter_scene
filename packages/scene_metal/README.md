@@ -26,6 +26,16 @@ build pipeline variants. Rendering supports indexed and instanced draws,
 depth and stencil tests, blending, multisample resolves, render-to-mip,
 2D arrays, cube maps, 3D textures and color readback.
 
+For sampled data, Metal supports linear filtering of R16 and RG16 half
+floats, R16 and RG16 signed and unsigned normalized values, and RGBA16
+unsigned normalized values. Upload raw binary16 bits for half floats.
+These seven formats are sample-only in Scene. RGBA16Float retains its
+render-target and storage support.
+
+The public GPU limits distinguish 2D sampling dimensions from render
+targets. On Apple Silicon the maximum array layer count and maximum
+volume side are both 2048. A 3D upload writes one Z slice at a time.
+
 For offscreen work, allocate an `ExternalRenderTarget`, call
 `Scene.renderViewsToTargets`, await `whenGpuDone` and read the color texture
 with `MetalBackend.readTextureAsync`. Release owned textures through

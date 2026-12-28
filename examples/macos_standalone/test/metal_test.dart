@@ -304,6 +304,128 @@ kernel void copyColor(texture2d<float> src [[texture(0)]], sampler s [[sampler(0
     expect(await backend.readTextureAsync(dst, mipLevel: 1), [0, 0, 255, 255]);
   });
 
+  test('Metal reports texture limits and rejects oversize allocations', () {
+    final c = backend.context;
+    expect(c.maxTextureWidth, anyOf(16384, 32768));
+    expect(c.maxTextureHeight, c.maxTextureWidth);
+    expect(c.maxTexture3DSize, 2048);
+    expect(c.maxTextureArrayLayers, 2048);
+    expect(
+      () => Texture3D.empty(width: 1, height: 1, depth: 2049),
+      throwsRangeError,
+    );
+    expect(
+      () => Texture2DArray.empty(width: 1, height: 1, layerCount: 2049),
+      throwsRangeError,
+    );
+    expect(
+      () => c.createTexture(.devicePrivate, c.maxTextureWidth! + 1, 1),
+      throwsRangeError,
+    );
+  });
+
+  test(
+    'all optional 16-bit formats interpolate between volume slices',
+    () async {
+      final bytes = fb.ShaderBundleObjectBuilder(
+        shaders: [
+          fb.ShaderObjectBuilder(
+            name: 'volume',
+            metalDesktop: fb.BackendShaderObjectBuilder(
+              stage: .kCompute,
+              entrypoint: 'sampleVolume',
+              workgroupSize: fb.WorkgroupSizeObjectBuilder(x: 1, y: 1, z: 1),
+              uniformTextures: [
+                fb.ShaderUniformTextureObjectBuilder(name: 'src', extRes0: 0),
+                fb.ShaderUniformTextureObjectBuilder(name: 'dst', extRes0: 1),
+              ],
+              shader: utf8.encode('''
+#include <metal_stdlib>
+using namespace metal;
+kernel void sampleVolume(texture3d<float> src [[texture(0)]], sampler s [[sampler(0)]],
+    texture2d<float, access::write> dst [[texture(1)]]) {
+  float4 value = src.sample(s, float3(0.5), level(0));
+  dst.write(float4(value.rgb,1),uint2(0));
+}
+'''),
+            ),
+          ),
+        ],
+      ).toBytes();
+      final library = await backend.loadShaderLibraryFromBytesAsync(
+        ByteData.sublistView(bytes),
+      );
+      final shader = library['volume']!;
+      final pipeline = backend.createComputePipeline(shader);
+      final dst = backend.context.createTexture(
+        .devicePrivate,
+        1,
+        1,
+        enableShaderWriteUsage: true,
+      );
+      addTearDown(() => backend.host.releaseTexture(dst));
+      for (final (format, one) in [
+        (DataTextureFormat.r16Float, 0x3c00),
+        (DataTextureFormat.rg16Float, 0x3c00),
+        (DataTextureFormat.r16UNorm, 0xffff),
+        (DataTextureFormat.rg16UNorm, 0xffff),
+        (DataTextureFormat.rgba16UNorm, 0xffff),
+        (DataTextureFormat.r16SNorm, 0x7fff),
+        (DataTextureFormat.rg16SNorm, 0x7fff),
+      ]) {
+        expect(format.isSupported, isTrue);
+        final channels = format.bytesPerTexel ~/ 2;
+        final data = Uint16List(1 + 2 * 3 * channels);
+        data.fillRange(1 + 3 * channels, data.length, one);
+        final volume = Texture3D.fromData(
+          Uint16List.sublistView(data, 1),
+          width: 3,
+          height: 1,
+          depth: 2,
+          format: format,
+        );
+        final src = volume.gpuTexture;
+        addTearDown(() => backend.host.releaseTexture(src));
+        expect(src.bytesPerTexel, format.bytesPerTexel);
+        expect(volume.sampledSampler.minFilter, gpu.MinMagFilter.linear);
+        expect(
+          () => backend.context.createTexture(
+            .devicePrivate,
+            1,
+            1,
+            format: src.format,
+          ),
+          throwsArgumentError,
+        );
+        expect(
+          () =>
+              Texture3D.storage(width: 1, height: 1, depth: 1, format: format),
+          throwsArgumentError,
+        );
+        final cmd = backend.context.createCommandBuffer();
+        backend.createComputePass(cmd)
+          ..bindPipeline(pipeline)
+          ..bindTexture(
+            shader.getUniformSlot('src'),
+            src,
+            sampler: volume.sampledSampler,
+          )
+          ..bindStorageTexture(shader.getUniformSlot('dst'), dst)
+          ..dispatch(1)
+          ..end();
+        cmd.submit();
+        final pixel = await backend.readTextureAsync(dst);
+        for (var channel = 0; channel < 3; channel++) {
+          expect(
+            pixel[channel],
+            channel < channels ? inInclusiveRange(127, 128) : equals(0),
+            reason: '$format channel $channel',
+          );
+        }
+      }
+    },
+  );
+
   test('a 3D texture keeps slices separate and honors a byte view', () async {
     final t = gpu.gpuContext.createTexture(
       .devicePrivate,
