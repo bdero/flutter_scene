@@ -21,6 +21,14 @@ final class _WebGpuTexture extends Texture {
     required this.mipLevelCount,
     this.layerCount = 1,
   }) : _format = _gpuFormatFor(format, _context.device) {
+    _context.validate16BitTexture(
+      format,
+      storageMode,
+      sampleCount: sampleCount,
+      enableRenderTargetUsage: enableRenderTargetUsage,
+      enableShaderReadUsage: enableShaderReadUsage,
+      enableShaderWriteUsage: enableShaderWriteUsage,
+    );
     if (layerCount < 1 ||
         (layerCount > 1 &&
             textureType != TextureType.texture2DArray &&

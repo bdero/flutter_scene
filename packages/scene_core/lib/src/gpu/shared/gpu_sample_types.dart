@@ -125,6 +125,7 @@ GpuSampleSlot resolveSampleSlot({
   required GpuFormatSampling format,
   required bool samplerFilters,
   required bool float32Filterable,
+  bool formatUnfilterable = false,
 }) {
   if (shape.depth) {
     // A texture_depth_* declaration only arises from a shadow sampler.
@@ -151,6 +152,7 @@ GpuSampleSlot resolveSampleSlot({
       break;
   }
   final filterable =
+      !formatUnfilterable &&
       !format.depth &&
       (!format.float32 || float32Filterable) &&
       !shape.multisampled;
@@ -179,6 +181,7 @@ int resolveSampleSlotCode({
   required bool formatFloat32,
   required bool samplerFilters,
   required bool float32Filterable,
+  bool formatUnfilterable = false,
 }) {
   if (shape.depth) return 3;
   switch (shape.scalar) {
@@ -190,6 +193,7 @@ int resolveSampleSlotCode({
       break;
   }
   final filterable =
+      !formatUnfilterable &&
       !formatDepth &&
       (!formatFloat32 || float32Filterable) &&
       !shape.multisampled;

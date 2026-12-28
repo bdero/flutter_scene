@@ -17,6 +17,8 @@ import 'package:scene_core/src/gpu/api/_gpu.dart' as gpu;
 import 'package:scene_core/src/gpu/webgpu/webgpu_backend.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/optional_formats.dart';
+
 final Uint8List _bundle = Uint8List.fromList(utf8.encode('data textures'));
 
 const _vertexWgsl = '''
@@ -149,6 +151,15 @@ void main() {
     commands.submit();
     return (await webGpuReadTexture(target)).sublist(0, 4);
   }
+
+  optionalFormatTests(
+    (array) => sample(
+      'ArrayFragment',
+      array.gpuTexture,
+      0,
+      sampler: array.sampledSampler,
+    ),
+  );
 
   test('a 2D array samples each r8 layer', () async {
     final layers = Texture2DArray.fromLayers(

@@ -47,6 +47,33 @@ const Map<PixelFormat, _GpuFormat> _formats = {
   PixelFormat.r8g8b8a8UNormIntSRGB: _GpuFormat('rgba8unorm-srgb'),
   PixelFormat.b8g8r8a8UNormInt: _GpuFormat('bgra8unorm'),
   PixelFormat.b8g8r8a8UNormIntSRGB: _GpuFormat('bgra8unorm-srgb'),
+  PixelFormat.r16Float: _GpuFormat('r16float', bytesPerBlock: 2),
+  PixelFormat.r16g16Float: _GpuFormat('rg16float', bytesPerBlock: 4),
+  PixelFormat.r16UNormInt: _GpuFormat(
+    'r16unorm',
+    bytesPerBlock: 2,
+    feature: 'texture-formats-tier1',
+  ),
+  PixelFormat.r16SNormInt: _GpuFormat(
+    'r16snorm',
+    bytesPerBlock: 2,
+    feature: 'texture-formats-tier1',
+  ),
+  PixelFormat.r16g16UNormInt: _GpuFormat(
+    'rg16unorm',
+    bytesPerBlock: 4,
+    feature: 'texture-formats-tier1',
+  ),
+  PixelFormat.r16g16SNormInt: _GpuFormat(
+    'rg16snorm',
+    bytesPerBlock: 4,
+    feature: 'texture-formats-tier1',
+  ),
+  PixelFormat.r16g16b16a16UNormInt: _GpuFormat(
+    'rgba16unorm',
+    bytesPerBlock: 8,
+    feature: 'texture-formats-tier1',
+  ),
   PixelFormat.r16g16b16a16Float: _GpuFormat('rgba16float', bytesPerBlock: 8),
   PixelFormat.r32g32b32a32Float: _GpuFormat(
     'rgba32float',
@@ -175,6 +202,6 @@ _GpuFormat _gpuFormatFor(PixelFormat format, WebGpuDevice device) {
   }
   throw UnsupportedError(
     '$format needs the "$feature" WebGPU feature, which this device lacks; '
-    'check GpuContext.supportsTextureCompression first.',
+    'check GpuContext.supportsTextureFormat first.',
   );
 }

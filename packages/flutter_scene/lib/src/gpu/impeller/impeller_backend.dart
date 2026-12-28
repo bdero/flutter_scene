@@ -316,6 +316,14 @@ final class ImpellerGpuContext extends GpuContext {
     int mipLevelCount = 1,
     int layerCount = 1,
   }) {
+    validate16BitTexture(
+      format,
+      storageMode,
+      sampleCount: sampleCount,
+      enableRenderTargetUsage: enableRenderTargetUsage,
+      enableShaderReadUsage: enableShaderReadUsage,
+      enableShaderWriteUsage: enableShaderWriteUsage,
+    );
     if (textureType == TextureType.texture2DArray ||
         textureType == TextureType.texture3D) {
       final volume = textureType == TextureType.texture3D;
@@ -360,6 +368,34 @@ final class ImpellerGpuContext extends GpuContext {
         mipLevelCount: mipLevelCount,
       ),
     );
+  }
+
+  // Use name-based mapping while the SDK floor predates these formats.
+  @override
+  bool supportsTextureFormat(PixelFormat format) {
+    if (!format.is16BitDataFormat) return super.supportsTextureFormat(format);
+    final mapped = _formatTo[format.index];
+    if (mapped == null) return false;
+    try {
+      return (raw as dynamic).supportsTextureFormat(mapped) as bool;
+    } on NoSuchMethodError {
+      return false;
+    }
+  }
+
+  @override
+  bool supports16BitTextureLinearFiltering(PixelFormat format) {
+    if (!format.is16BitDataFormat || !supportsTextureFormat(format)) {
+      return false;
+    }
+    try {
+      return (raw as dynamic).supports16BitTextureLinearFiltering(
+            _format(format),
+          )
+          as bool;
+    } on NoSuchMethodError {
+      return false;
+    }
   }
 
   @override

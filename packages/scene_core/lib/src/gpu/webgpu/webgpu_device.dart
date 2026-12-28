@@ -121,6 +121,7 @@ final class WebGpuDevice {
 
   /// Optional features the backend asks for whenever the adapter has them.
   static const List<String> wantedFeatures = [
+    'texture-formats-tier1',
     'float32-filterable',
     'float32-blendable',
     'depth32float-stencil8',

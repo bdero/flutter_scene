@@ -19,6 +19,8 @@ import 'package:scene3d/src/fmat/runtime_compile.dart';
 import 'package:scene_core/src/gpu/gpu.dart' as gpu;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/optional_formats.dart';
+
 import 'support/gpu_available.dart';
 
 const _vertex = '''
@@ -177,6 +179,11 @@ void main() async {
       await _compileBundle(impellerc!),
     ))!;
   });
+
+  optionalFormatTests(
+    (array) => _sampleLayer(library, array.gpuTexture, 0),
+    skip: arraySkip,
+  );
 
   group('Texture2DArray', () {
     test('rejects invalid dimensions and mip counts before allocation', () {
