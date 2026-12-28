@@ -21,10 +21,23 @@ Future<void> main(List<String> args) async {
       ),
     );
     return benchmarkField(
-      CpuField(backend, fieldWidth, fieldHeight, library, fieldSide),
+      CpuField(
+        backend,
+        benchmarkWidth,
+        benchmarkHeight,
+        library,
+        fieldSide,
+        city: benchmarkCity,
+      ),
     );
   }
   await benchmarkField(
-    await GpuField.create(backend, fieldWidth, fieldHeight, side: fieldSide),
+    await GpuField.create(
+      backend,
+      benchmarkWidth,
+      benchmarkHeight,
+      side: fieldSide,
+      city: benchmarkCity,
+    ),
   );
 }

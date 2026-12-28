@@ -74,65 +74,79 @@ void main() {
     },
   );
 
-  test('GPU compaction matches Dart culling after camera changes', () async {
-    const w = 384, h = 256;
-    final field = await GpuField.create(backend, w, h);
-    final library = await backend.loadShaderLibraryFromBytesAsync(
-      ByteData.sublistView(
-        await File(
-          '../stress_bench/assets/instanced.shaderbundle',
-        ).readAsBytes(),
-      ),
+  for (final city in [false, true]) {
+    final mode = city ? 'city' : 'field';
+    test(
+      'GPU compaction matches Dart culling after camera changes in $mode',
+      () async {
+        const w = 384, h = 256;
+        final field = await GpuField.create(backend, w, h, city: city);
+        final library = await backend.loadShaderLibraryFromBytesAsync(
+          ByteData.sublistView(
+            await File(
+              '../stress_bench/assets/instanced.shaderbundle',
+            ).readAsBytes(),
+          ),
+        );
+        final reference = CpuField(
+          backend,
+          w,
+          h,
+          library,
+          field.side,
+          city: city,
+        );
+        final color = backend.context.createTexture(.devicePrivate, w, h);
+        addTearDown(() {
+          field.dispose();
+          reference.dispose();
+          backend.host.releaseTexture(color);
+        });
+        final sets = <Set<int>>[];
+        for (final (second, fly) in [
+          (0, false),
+          (5, false),
+          (3, true),
+          (7, true),
+          if (city) (14, true),
+        ]) {
+          field.fly = fly;
+          reference.fly = fly;
+          final time = Duration(seconds: second);
+          await field.draw(color, time);
+          final count = await field.readCount();
+          expect(count, inExclusiveRange(0, field.count));
+          final bytes = await backend.readBufferAsync(
+            field.visible.buffer,
+            lengthInBytes: count * 16,
+          );
+          final packed = Float32List.sublistView(bytes);
+          final ids = {
+            for (var i = 3; i < packed.length; i += 4) packed[i].toInt(),
+          };
+          // Atomic compaction does not prescribe an order.
+          expect(ids.length, count);
+          final pixels = await backend.readTextureAsync(color);
+          expect(pixels.toSet().length, greaterThan(100));
+          await reference.draw(color, time);
+          expect(count, reference.survivors);
+          final expected = {
+            for (var i = 0; i < reference.survivors; i++)
+              reference.packed[4 * i + 3].toInt(),
+          };
+          expect(ids.difference(expected), isEmpty);
+          sets.add(ids);
+          final refPixels = await backend.readTextureAsync(color);
+          var diff = 0;
+          for (var i = 0; i < pixels.length; i++) {
+            diff += (pixels[i] - refPixels[i]).abs();
+          }
+          expect(diff / pixels.length, lessThan(1.0));
+        }
+        expect(sets.first.difference(sets.last), isNotEmpty);
+      },
     );
-    final reference = CpuField(backend, w, h, library, field.side);
-    final color = backend.context.createTexture(.devicePrivate, w, h);
-    addTearDown(() {
-      field.dispose();
-      reference.dispose();
-      backend.host.releaseTexture(color);
-    });
-    final sets = <Set<int>>[];
-    for (final (second, fly) in [
-      (0, false),
-      (5, false),
-      (3, true),
-      (7, true),
-    ]) {
-      field.fly = fly;
-      reference.fly = fly;
-      final time = Duration(seconds: second);
-      await field.draw(color, time);
-      final count = await field.readCount();
-      expect(count, inExclusiveRange(0, field.count));
-      final bytes = await backend.readBufferAsync(
-        field.visible.buffer,
-        lengthInBytes: count * 16,
-      );
-      final packed = Float32List.sublistView(bytes);
-      final ids = {
-        for (var i = 3; i < packed.length; i += 4) packed[i].toInt(),
-      };
-      // Atomic compaction does not prescribe an order.
-      expect(ids.length, count);
-      final pixels = await backend.readTextureAsync(color);
-      expect(pixels.toSet().length, greaterThan(100));
-      await reference.draw(color, time);
-      expect(count, reference.survivors);
-      final expected = {
-        for (var i = 0; i < reference.survivors; i++)
-          reference.packed[4 * i + 3].toInt(),
-      };
-      expect(ids.difference(expected), isEmpty);
-      sets.add(ids);
-      final refPixels = await backend.readTextureAsync(color);
-      var diff = 0;
-      for (var i = 0; i < pixels.length; i++) {
-        diff += (pixels[i] - refPixels[i]).abs();
-      }
-      expect(diff / pixels.length, lessThan(1.0));
-    }
-    expect(sets.first.difference(sets.last), isNotEmpty);
-  });
+  }
 
   test(
     'indirect dispatch honors offsets, validates buffers and ends passes',
@@ -154,9 +168,16 @@ void main() {
         ByteData.sublistView(Uint32List.fromList([0, 1, 1, 1])),
       );
       final output = backend.context.createDeviceBufferWithCopy(ByteData(36));
+      final camera = backend.context.createDeviceBufferWithCopy(
+        ByteData.sublistView(
+          Float32List(shader.getUniformSlot('Camera').sizeInBytes! ~/ 4)
+            ..[42] = 54,
+        ),
+      );
       addTearDown(() {
         backend.host.releaseBuffer(input);
         backend.host.releaseBuffer(output);
+        backend.host.releaseBuffer(camera);
       });
       final commands = backend.context.createCommandBuffer();
       final pass = backend.createComputePass(commands)..bindPipeline(pipeline);
@@ -168,6 +189,14 @@ void main() {
           gpu.BufferView(output, offsetInBytes: 4, lengthInBytes: 20),
         ),
         throwsArgumentError,
+      );
+      pass.bindUniform(
+        shader.getUniformSlot('Camera'),
+        gpu.BufferView(
+          camera,
+          offsetInBytes: 0,
+          lengthInBytes: camera.sizeInBytes,
+        ),
       );
       pass.bindStorageBuffer(
         slot,

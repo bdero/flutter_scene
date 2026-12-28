@@ -15,9 +15,10 @@ abstract class ColumnField {
     gpu.ShaderLibrary library,
     this.side, {
     gpu.VertexLayout? layout,
+    this.city = false,
   }) : columns = backend.context.createRenderPipeline(
-         library['Column']!,
-         library['Shade']!,
+         library[city ? 'City' : 'Column']!,
+         library[city ? 'Lights' : 'Shade']!,
          vertexLayout: layout,
        ),
        depth = backend.context.createTexture(
@@ -34,11 +35,14 @@ abstract class ColumnField {
       final b = 7 + 4 * i;
       mesh.addAll([6, i, (i + 1) % 6, b, b + 1, b + 2, b + 2, b + 1, b + 3]);
     }
+    // A second, narrower hexagonal prism forms the upper storeys.
+    if (city) mesh.addAll([for (final index in mesh) index + 31]);
     indices = upload(Uint16List.fromList(mesh));
   }
 
   final gpu.GpuBackend backend;
   final int side;
+  final bool city;
   int get count => side * side;
   final gpu.RenderPipeline columns;
   final gpu.Texture depth;
@@ -51,8 +55,9 @@ abstract class ColumnField {
       final row = i ~/ side;
       grid[4 * i] = i % side - (side - 1) / 2 + (row & 1) * .5;
       grid[4 * i + 2] = (row - (side - 1) / 2) * .8660254;
-      // Bounds enclose every animation pose (half-height 3, radius 0.55).
-      grid[4 * i + 3] = 3.06;
+      // Include the full wave or the entire tower, even at maximum height.
+      grid[4 * i + 1] = city ? 5 : 0;
+      grid[4 * i + 3] = city ? 6.05 : 3.06;
     }
     return grid;
   }
@@ -70,15 +75,27 @@ abstract class ColumnField {
   /// Fly a continuous banking path across the field instead of orbiting it.
   bool fly = false;
 
+  // Extend the city in three smooth steps, then retrace the same steps on
+  // the return half of the 40-second flight. Time, not FPS, drives the load.
+  double _cityFar(double seconds) {
+    final t = 20 - (seconds % 40 - 20).abs();
+    double ramp(double start) {
+      final u = ((t - start) / 1.5).clamp(0.0, 1.0);
+      return u * u * (3 - 2 * u);
+    }
+
+    return 100 + 260 * ramp(3) + 300 * ramp(7) + 390 * ramp(11);
+  }
+
   Matrix4 viewProjection(double seconds) {
-    if (fly) {
+    if (fly || city) {
       // A looping route fits inside both the small and the stress grid.
       final phase = seconds * math.pi / 20;
       final turn = 4 * phase - .85;
       final altitude = .5 + .5 * math.cos(5 * phase + .6);
       final eye = Vector3(
         19 * math.sin(turn) + 32 * math.cos(phase) - 12,
-        5.2 + 13 * altitude,
+        city ? 11 + 10 * altitude : 5.2 + 13 * altitude,
         86 * math.cos(phase) - 32 * math.sin(phase),
       );
       final ahead = Vector3(
@@ -87,10 +104,18 @@ abstract class ColumnField {
         -86 * math.sin(phase) - 32 * math.cos(phase),
       )..normalize();
       final up = Vector3(0, 1, 0)
-        ..addScaled(ahead.cross(Vector3(0, 1, 0)), -.15 * math.sin(turn));
-      ahead.y = -.47 - .60 * altitude;
-      return makePerspectiveMatrix(1.02, depth.width / depth.height, .5, 81)
-        ..multiply(makeViewMatrix(eye, eye + ahead, up));
+        ..addScaled(
+          ahead.cross(Vector3(0, 1, 0)),
+          (city ? -.06 : -.15) * math.sin(turn),
+        );
+      // Look out over the rooftops so a long strip of the city stays in view.
+      ahead.y = city ? -.44 - .11 * altitude : -.47 - .60 * altitude;
+      return makePerspectiveMatrix(
+        1.02,
+        depth.width / depth.height,
+        .5,
+        city ? _cityFar(seconds) : 81,
+      )..multiply(makeViewMatrix(eye, eye + ahead, up));
     }
 
     final angle = seconds * .17 + .46;
@@ -123,6 +148,7 @@ abstract class ColumnField {
     }
     data[40] = seconds;
     data[41] = count.toDouble();
+    data[42] = (indices.lengthInBytes ~/ 2).toDouble();
     return data;
   }
 
@@ -144,7 +170,11 @@ abstract class ColumnField {
               gpu.RenderTarget.singleColor(
                 gpu.ColorAttachment(
                   texture: color,
-                  clearValue: fly ? Vector4(.025, .035, .105, 1) : null,
+                  clearValue: city
+                      ? Vector4(.18, .105, .31, 1)
+                      : fly
+                      ? Vector4(.025, .035, .105, 1)
+                      : null,
                 ),
                 depthStencilAttachment: gpu.DepthStencilAttachment(
                   texture: depth,
@@ -186,20 +216,26 @@ abstract class ColumnField {
 /// A linear Dart cull. Pack only survivors into a per-instance vertex stream.
 /// Use the same six planes and wave function as cull.comp.
 class CpuField extends ColumnField {
-  CpuField(super.backend, super.width, super.height, super.library, super.side)
-    : super(
-        layout: const gpu.VertexLayout(
-          buffers: [
-            gpu.VertexBuffer(
-              strideInBytes: 16,
-              stepMode: .instance,
-              attributes: [
-                gpu.VertexAttribute(name: 'instanceData', format: .float32x4),
-              ],
-            ),
-          ],
-        ),
-      ) {
+  CpuField(
+    super.backend,
+    super.width,
+    super.height,
+    super.library,
+    super.side, {
+    super.city,
+  }) : super(
+         layout: const gpu.VertexLayout(
+           buffers: [
+             gpu.VertexBuffer(
+               strideInBytes: 16,
+               stepMode: .instance,
+               attributes: [
+                 gpu.VertexAttribute(name: 'instanceData', format: .float32x4),
+               ],
+             ),
+           ],
+         ),
+       ) {
     grid = gridData();
     packed = Float32List(grid.length);
   }
@@ -288,7 +324,61 @@ class CpuField extends ColumnField {
 
 const fieldWidth = 1280, fieldHeight = 720, fieldSide = 2000, fieldDepth = 3;
 
+// Shared by the two release hosts launched by compare_field.py.
+final benchmarkCity = Platform.environment['SCENE_CITY'] == '1';
+int get benchmarkWidth => benchmarkCity ? 640 : fieldWidth;
+int get benchmarkHeight => benchmarkCity ? 480 : fieldHeight;
+
+/// Measure completed frames on the flat sections of the draw-distance ramp.
+/// Use one target and wait for each submission, with no presentation or readback.
+Future<void> _benchmarkCity(ColumnField field) async {
+  final target = field.backend.context.createTexture(
+    .devicePrivate,
+    benchmarkWidth,
+    benchmarkHeight,
+    format: .r8g8b8a8UNormInt,
+  );
+  try {
+    const preroll = Duration(seconds: 1);
+    for (var i = 0; i < 35; i++) {
+      await field.draw(target, -preroll);
+    }
+    final times = <(int, int)>[];
+    final clock = Stopwatch()..start();
+    while (true) {
+      final start = clock.elapsed - preroll;
+      await field.draw(target, start);
+      final end = clock.elapsed - preroll;
+      if (end.inSeconds >= 16) break;
+      times.add((end.inMicroseconds, (end - start).inMicroseconds));
+    }
+    for (final (start, end) in [
+      (0, 3000),
+      (4500, 7000),
+      (8500, 11000),
+      (12500, 16000),
+    ]) {
+      var count = 0, total = 0;
+      for (final (completion, us) in times) {
+        if (completion >= start * 1000 && completion < end * 1000) {
+          count++;
+          total += us;
+        }
+      }
+      final fps = count * 1000 / (end - start);
+      final ms = count == 0 ? 'n/a' : (total / count / 1000).toStringAsFixed(2);
+      stdout.writeln(
+        'CITY ${start / 1000}–${end / 1000}s ${fps.toStringAsFixed(1)} fps, $ms ms',
+      );
+    }
+  } finally {
+    field.backend.host.releaseTexture(target);
+    field.dispose();
+  }
+}
+
 Future<void> benchmarkField(ColumnField field) async {
+  if (field.city) return _benchmarkCity(field);
   final targets = List.generate(
     fieldDepth,
     (_) => field.backend.context.createTexture(

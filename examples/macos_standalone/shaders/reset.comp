@@ -1,9 +1,11 @@
 layout(local_size_x = 1) in;
 layout(std430, binding = 0) buffer Arguments { uint words[]; } args;
 
+uniform Camera { mat4 transform; vec4 planes[6]; vec4 frame; } camera;
+
 void main() {
   // DrawIndexedIndirectArgs. Only the GPU ever writes the draw count.
-  args.words[0] = 54u;
+  args.words[0] = uint(camera.frame.z);
   args.words[1] = 0u;
   args.words[2] = 0u;
   args.words[3] = 0u;

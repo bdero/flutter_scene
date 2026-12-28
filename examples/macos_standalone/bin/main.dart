@@ -76,8 +76,13 @@ Future<void> _render(List<String> args) async {
     engine: Directory.fromUri(engine),
   );
   print('Metal: ${backend.deviceName}');
-  final gpuDriven = args.contains('--gpu-driven');
-  final name = gpuDriven ? 'Field' : 'Orrery';
+  final city = args.contains('--city');
+  final gpuDriven = city || args.contains('--gpu-driven');
+  final name = city
+      ? 'City'
+      : gpuDriven
+      ? 'Field'
+      : 'Orrery';
   final GpuField? field;
   final Orrery? model;
   if (gpuDriven) {
@@ -86,7 +91,8 @@ Future<void> _render(List<String> args) async {
       backend,
       width,
       height,
-      side: args.contains('--stress') ? fieldSide : 256,
+      side: city || args.contains('--stress') ? fieldSide : 256,
+      city: city,
     );
     field.fly = args.contains('--fly');
     model = null;

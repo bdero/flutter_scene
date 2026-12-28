@@ -15,10 +15,11 @@ Future<void> main() async {
     );
     final field = CpuField(
       backend,
-      fieldWidth,
-      fieldHeight,
+      benchmarkWidth,
+      benchmarkHeight,
       library!,
       fieldSide,
+      city: benchmarkCity,
     );
     await benchmarkField(field);
     exit(0);

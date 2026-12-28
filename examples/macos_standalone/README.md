@@ -49,6 +49,7 @@ From this directory, run any of the following with the same standalone SDK.
 ```sh
 dart run bin/main.dart --gpu-driven
 dart run bin/main.dart --gpu-driven --stress --fly
+dart run bin/main.dart --city
 dart run bin/main.dart --gpu-driven --stress --hot
 dart run bin/main.dart --gpu-driven --headless
 ```
@@ -58,7 +59,7 @@ uploads bounds for 65,536 animated hexagonal columns once. Add `--stress`
 to use 4,000,000 candidates. Add `--fly` to follow a 40-second looping
 flight that banks into turns and descends toward the columns. The
 default camera orbits the center. Per frame, Dart supplies the camera, its six
-frustum planes, time and grid size.
+frustum planes, time, grid size and mesh index count.
 
 1. [Reset](shaders/reset.comp) initializes the indexed draw arguments.
 2. [Cull](shaders/cull.comp) tests one bounding sphere per invocation.
@@ -70,6 +71,28 @@ frustum planes, time and grid size.
 The count stays on the GPU in the interactive path. Headless mode reads
 it after completion and writes `.dart_tool/field.png`. Counts include
 partly visible bounds and columns hidden behind other geometry.
+
+### Night city
+
+`--city` flies over four million lots with illuminated windows and stepped
+roofs. Each lot uses two stacked prisms (36 submitted triangles). Buildings
+and roads share one mesh and one draw. The road shader collapses the upper
+tier, so the submitted count includes degenerate and occluded triangles.
+
+The camera increases its far plane from 100 to 360, 660 and 1050 units
+over the first 12.5 seconds, then reverses the sequence on the return
+half of the 40-second loop. Both paths test all four million bounds
+throughout. As more lots enter the frustum, more instances need animation,
+compaction and drawing. The Dart path also uploads 16 bytes per survivor.
+
+Run `python3 tool/compare_field.py --city` for the uncapped comparison.
+It runs each of the three release paths below once at 640 × 480 with one
+frame in flight. After warmup and a one-second preroll, each camera follows
+elapsed time for 16 seconds. The report groups completions by the four
+periods of constant draw distance and skips transitions. FPS counts completed
+frames per second. Frame time includes CPU work up to the GPU completion
+callback. The camera keeps moving, so the instance count varies within each
+period. There is no display synchronization or pixel readback.
 
 ## Compare field culling
 

@@ -2,6 +2,7 @@
 import argparse
 from itertools import permutations
 import json
+import os
 import re
 from statistics import median
 import subprocess
@@ -12,6 +13,8 @@ from compare import APPS, FLUTTER, METAL
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-build', action='store_true')
+    parser.add_argument('--city', action='store_true',
+                        help='Run the 16-second uncapped city flight on each path')
     args = parser.parse_args()
     if not args.no_build:
         subprocess.run(['flutter', 'build', 'macos', '--release', '-t', 'lib/field_compare.dart'],
@@ -26,6 +29,13 @@ def main():
         'Direct Metal / Dart': [direct, '--cpu'],
         'Direct Metal / compute': [direct],
     }
+    if args.city:
+        for label, command in paths.items():
+            print(label, flush=True)
+            subprocess.run(command, cwd=METAL, check=True,
+                           env={**os.environ, 'SCENE_CITY': '1'})
+        return
+
     # Each path runs twice in each position.
     times = {key: [] for key in paths}
     for order in permutations(paths):

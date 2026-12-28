@@ -13,9 +13,10 @@ final class GpuField extends ColumnField {
     int width,
     int height, {
     int side = 256,
+    bool city = false,
   }) async {
     final library = await backend.loadShaderLibraryAsync(bundle);
-    return GpuField._(backend, width, height, library, side);
+    return GpuField._(backend, width, height, library, side, city);
   }
 
   GpuField._(
@@ -24,9 +25,10 @@ final class GpuField extends ColumnField {
     int height,
     gpu.ShaderLibrary library,
     int side,
+    bool city,
   ) : reset = backend.createComputePipeline(library['Reset']!),
       cull = backend.createComputePipeline(library['Cull']!),
-      super(backend, width, height, library, side) {
+      super(backend, width, height, library, side, city: city) {
     candidates = upload(gridData());
     visible = whole(
       backend.createStorageDeviceBuffer(.devicePrivate, count * 16),
@@ -48,6 +50,7 @@ final class GpuField extends ColumnField {
     backend.createComputePass(commands)
       ..bindPipeline(reset)
       ..bindStorageBuffer(slot(reset.shader, 'Arguments'), arguments)
+      ..bindUniform(reset.shader.getUniformSlot('Camera'), camera)
       ..dispatch(1)
       ..bindPipeline(cull)
       ..bindStorageBuffer(slot(cull.shader, 'Candidates'), candidates)

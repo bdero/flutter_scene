@@ -109,6 +109,8 @@ Future<void> main() async {
     final control = {
       'Column': {'type': 'vertex', 'file': 'shaders/instanced.vert'},
       'Shade': manifest['Shade'],
+      'City': {'type': 'vertex', 'file': 'shaders/blocks.vert'},
+      'Lights': manifest['Lights'],
     };
     await compile([
       '--shader-bundle=${jsonEncode(control)}',

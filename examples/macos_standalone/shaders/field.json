@@ -2,5 +2,7 @@
   "Reset": {"type": "compute", "file": "shaders/reset.comp"},
   "Cull": {"type": "compute", "file": "shaders/cull.comp"},
   "Column": {"type": "vertex", "file": "shaders/column.vert"},
+  "City": {"type": "vertex", "file": "shaders/city.vert"},
+  "Lights": {"type": "fragment", "file": "shaders/lights.frag"},
   "Shade": {"type": "fragment", "file": "shaders/shade.frag"}
 }
