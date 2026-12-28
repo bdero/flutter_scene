@@ -79,6 +79,8 @@ final class WebGlContext extends GpuContext {
     // best guess and a query yields nothing.
     _knownMaxTextureSize = null;
     _knownSetupTextureUnit = null;
+    _arrayLayers = null;
+    _volumeSize = null;
     // Cache extensions we rely on for later phases.
     _gl.getExtension('EXT_color_buffer_float');
     float32Filterable = _gl.getExtension('OES_texture_float_linear') != null;
@@ -450,6 +452,21 @@ final class WebGlContext extends GpuContext {
   @override
   int get maxTextureSize => _maxTextureSize ?? 2048;
 
+  @override
+  int get maxTextureWidth => maxTextureSize;
+  @override
+  int get maxTextureHeight => maxTextureSize;
+  @override
+  int? get maxTextureArrayLayers => _arrayLayers ??= _integerParameter(
+    web.WebGL2RenderingContext.MAX_ARRAY_TEXTURE_LAYERS,
+  );
+  int? _arrayLayers;
+  @override
+  int? get maxTexture3DSize => _volumeSize ??= _integerParameter(
+    web.WebGL2RenderingContext.MAX_3D_TEXTURE_SIZE,
+  );
+  int? _volumeSize;
+
   /// An integer `getParameter` result, or null when it is not a number. Read
   /// as a JS value: under dart2wasm the result is not a Dart `num`, so an
   /// `is num` check silently takes the fallback.
@@ -547,6 +564,7 @@ final class WebGlContext extends GpuContext {
         (sampleCount == 1
             ? TextureType.texture2D
             : TextureType.texture2DMultisample);
+    validateTextureSize(width, height, resolvedType, layerCount);
     return WebGlTexture._initialize(
       this,
       storageMode,

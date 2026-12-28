@@ -77,6 +77,11 @@ class Texture3D implements TextureSource {
         'or use Texture2DArray with <volume3d.glsl>.',
       );
     }
+    if (enableStorageWrite && !gpu.supportsStorageTextures) {
+      throw UnsupportedError(
+        'This backend cannot write 3D textures from compute.',
+      );
+    }
     if (width <= 0 || height <= 0 || depth <= 0) {
       throw ArgumentError(
         'Texture3D dimensions must be positive (got ${width}x${height}x$depth).',

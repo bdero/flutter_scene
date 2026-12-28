@@ -200,6 +200,21 @@ GpuContext get gpuContext => _backend.context;
 /// The active backend's host integration.
 GpuHost get gpuHost => _backend.host;
 
+/// Maximum width of a sampled 2D texture, or null if unreported.
+/// Render targets can have a smaller limit.
+int? get maxTextureWidth => gpuContext.maxTextureWidth;
+
+/// Maximum height of a sampled 2D texture, or null if unreported.
+int? get maxTextureHeight => gpuContext.maxTextureHeight;
+
+/// Array layer limit, zero without array support, null if unreported.
+int? get maxTextureArrayLayers =>
+    supportsTextureArrays ? gpuContext.maxTextureArrayLayers : 0;
+
+/// Maximum side of a volume, zero without 3D support, null if unreported.
+int? get maxTexture3DSize =>
+    supportsTexture3D ? gpuContext.maxTexture3DSize : 0;
+
 /// Whether the active context creates 2D-array textures.
 bool get supportsTextureArrays => gpuContext.doesSupportTextureArrays;
 
@@ -286,6 +301,46 @@ abstract base class GpuContext {
   /// A backend that has to find it by trying answers no more than 8192, and
   /// rounds a smaller limit down to a multiple of 256.
   int get maxTextureSize;
+
+  // Keep the existing render-target bound separate from sampled images.
+  // An older engine can expose arrays without reporting the layer limit.
+  int? get maxTextureWidth => null;
+  int? get maxTextureHeight => null;
+  int? get maxTextureArrayLayers => null;
+  int? get maxTexture3DSize => null;
+
+  /// Check known allocation limits before calling the driver. Volumes have
+  /// a separate limit on all three axes. Their Z extent travels through the
+  /// shared interface as [layerCount].
+  void validateTextureSize(
+    int width,
+    int height,
+    TextureType? type,
+    int layerCount,
+  ) {
+    void check(int value, int? limit, String name) {
+      if (value < 1 || (limit != null && value > limit)) {
+        throw RangeError.range(value, 1, limit, name);
+      }
+    }
+
+    final volume = type == TextureType.texture3D;
+    if (volume || type == TextureType.texture2DArray) {
+      final limit = volume ? maxTexture3DSize : maxTextureArrayLayers;
+      if (limit == 0) {
+        throw UnsupportedError('This device does not support $type.');
+      }
+      check(layerCount, limit, volume ? 'depth' : 'layerCount');
+      if (volume) {
+        check(width, limit, 'width');
+        check(height, limit, 'height');
+        return;
+      }
+    }
+    check(width, maxTextureWidth, 'width');
+    check(height, maxTextureHeight, 'height');
+  }
+
   DeviceBuffer createDeviceBuffer(StorageMode storageMode, int sizeInBytes);
   DeviceBuffer createDeviceBufferWithCopy(ByteData data);
   HostBuffer createHostBuffer({

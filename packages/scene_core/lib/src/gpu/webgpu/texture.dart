@@ -37,6 +37,7 @@ final class _WebGpuTexture extends Texture {
         'layerCount ($layerCount) must be 1 for textures of type $textureType',
       );
     }
+    _context.validateTextureSize(width, height, textureType, layerCount);
     if (textureType == TextureType.textureExternalOES) {
       throw UnsupportedError('External OES textures do not exist on WebGPU.');
     }
