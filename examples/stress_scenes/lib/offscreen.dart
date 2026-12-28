@@ -12,8 +12,8 @@ import 'orrery.dart';
 import 'instanced_city.dart';
 import 'stress_scenes.dart';
 
-const _warmup = 30, _samples = 180, _depth = 3;
-const _width = 960, _height = 540;
+const _warmup = 30, benchmarkSamples = 180, _depth = 3;
+const benchmarkWidth = 960, benchmarkHeight = 540;
 
 enum CityCulling { cpu, gpu }
 
@@ -40,13 +40,17 @@ Map<String, int> _stats(List<int> values) {
 Future<void> runOffscreenBenchmark(
   String backend, {
   List<CityCulling> city = const [],
+  CityVisibility? visibility,
   BenchSubmission Function(FrameCompletion Function()) submit = _submit,
 }) async {
   await Scene.preload(compute: city.contains(CityCulling.gpu));
   final resources = BenchResources();
   final targets = List.generate(
     _depth,
-    (_) => ExternalRenderTarget.allocate(width: _width, height: _height),
+    (_) => ExternalRenderTarget.allocate(
+      width: benchmarkWidth,
+      height: benchmarkHeight,
+    ),
   );
   try {
     final workloads = city.isEmpty
@@ -58,12 +62,15 @@ Future<void> runOffscreenBenchmark(
       final void Function(int) animate;
       InstancedCity? towers;
       if (city.isNotEmpty) {
-        final model = InstancedCity(gpuCulling: name == 'city_gpu');
+        final model = InstancedCity(
+          gpuCulling: name == 'city_gpu',
+          visibility: visibility,
+        );
         towers = model;
         scene = model.scene;
         camera = model.camera;
         // Sweep every draw-distance step during the measured frames.
-        animate = (i) => model.animate((i - _warmup) * 16 / _samples);
+        animate = (i) => model.animate((i - _warmup) * 16 / benchmarkSamples);
       } else if (name == 'orrery') {
         final model = Orrery();
         scene = model.scene;
@@ -144,19 +151,20 @@ Future<void> runOffscreenBenchmark(
         draws = vertices = indirectDraws = 0;
         directInstances.clear();
         clock.reset();
-        await batch(_warmup, _samples);
+        await batch(_warmup, benchmarkSamples);
         clock.stop();
-        if (gpuTime.isNotEmpty && gpuTime.length != _samples) {
+        if (gpuTime.isNotEmpty && gpuTime.length != benchmarkSamples) {
           throw StateError('Incomplete GPU timings for $name');
         }
         final report = {
           'backend': backend,
           'scenario': name,
-          'width': _width,
-          'height': _height,
+          if (visibility != null) 'visibility': visibility.name,
+          'width': benchmarkWidth,
+          'height': benchmarkHeight,
           'depth': _depth,
           'warmup': _warmup,
-          'samples': _samples,
+          'samples': benchmarkSamples,
           'draws': draws,
           if (indirectDraws == 0) 'vertices': vertices,
           if (towers != null) 'indirectDraws': indirectDraws,

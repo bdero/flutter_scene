@@ -17,6 +17,7 @@ import 'package:stress_scenes/column_field.dart';
 import 'package:stress_scenes/orrery.dart';
 import 'package:stress_scenes/instanced_city.dart';
 import 'package:test/test.dart';
+import 'package:vector_math/vector_math.dart';
 
 import '../bin/field.dart';
 
@@ -76,43 +77,124 @@ void main() {
     },
   );
 
-  test('InstancedMesh city matches CPU culling along the flight', () async {
-    final cpu = InstancedCity(gpuCulling: false, side: 256);
-    final gpuCity = InstancedCity(gpuCulling: true, side: 256);
-    final target = ExternalRenderTarget.allocate(width: 384, height: 256);
-    addTearDown(() {
-      cpu.scene.dispose();
-      gpuCity.scene.dispose();
-      backend.host.releaseTexture(target.color);
-    });
-    Future<Uint8List> render(InstancedCity city, double seconds) async {
-      city.scene.antiAliasingMode = AntiAliasingMode.none;
-      city.animate(seconds);
-      city.scene.update(1 / 60);
-      final frame = city.scene.renderViewsToTargets([
-        RenderViewGroup([
-          RenderView(camera: city.camera, externalTarget: target),
-        ]),
-      ]);
-      await frame.whenGpuDone;
-      expect(frame.skipped, isFalse);
-      city.checkDraw();
-      return backend.readTextureAsync(target.color);
-    }
-
-    for (final seconds in [0.0, 5.0, 9.0, 14.0, 0.0]) {
-      final expected = await render(cpu, seconds);
-      final actual = await render(gpuCity, seconds);
-      expect(expected.toSet().length, greaterThan(100));
-      // Atomic compaction may break depth ties in a different order.
-      var difference = 0;
-      for (var i = 0; i < actual.length; i++) {
-        difference += (actual[i] - expected[i]).abs();
+  test(
+    'LOD commands and current-frame occlusion follow a moving occluder',
+    () async {
+      final near = _Triangle(true), far = _Triangle(false);
+      final mesh = InstancedMesh(
+        geometry: near,
+        material: UnlitMaterial()..doubleSided = true,
+        gpuLods: [InstanceLod(geometry: far, belowPixels: 32)],
+        gpuOcclusionCulling: true,
+      );
+      final wall = Matrix4.diagonal3Values(2, 2, 1);
+      mesh.addInstance(wall);
+      mesh.addInstance(Matrix4.translationValues(0, 0, -8));
+      final scene = Scene()
+        ..antiAliasingMode = AntiAliasingMode.none
+        ..add(Node()..addComponent(InstancedMeshComponent(mesh)));
+      final target = ExternalRenderTarget.allocate(width: 129, height: 127);
+      addTearDown(() {
+        scene.dispose();
+        backend.host.releaseTexture(target.color);
+      });
+      final camera = PerspectiveCamera()
+        ..position = Vector3(0, 0, 3)
+        ..target = Vector3.zero();
+      Future<void> check(int expectedNear, int expectedFar) async {
+        scene.update(1 / 60);
+        final frame = scene.renderViewsToTargets([
+          RenderViewGroup([RenderView(camera: camera, externalTarget: target)]),
+        ]);
+        await frame.whenGpuDone;
+        expect(frame.skipped, isFalse);
+        expect(scene.renderStats.latest!.counters.instanceIdDraws, 3);
+        expect(far.command, same(near.command));
+        expect(near.offset, 0);
+        expect(far.offset, 20);
+        final bytes = await backend.readBufferAsync(
+          near.command!,
+          lengthInBytes: 40,
+        );
+        expect(Uint32List.sublistView(bytes), [
+          3,
+          expectedNear,
+          0,
+          0,
+          0,
+          3,
+          expectedFar,
+          0,
+          0,
+          0,
+        ]);
       }
-      expect(difference / actual.length, lessThan(.1), reason: 'time $seconds');
-    }
-  });
 
+      await check(1, 0);
+      mesh.setInstanceTransform(0, Matrix4.translationValues(10, 0, 0));
+      await check(0, 1);
+      mesh.setInstanceTransform(0, wall);
+      await check(1, 0);
+    },
+  );
+
+  for (final (reference, candidate) in [
+    (null, null),
+    (null, CityVisibility.ids),
+    (CityVisibility.lod, CityVisibility.hiz),
+  ]) {
+    test(
+      'InstancedMesh city pixels: ${reference?.name ?? "CPU"} vs ${candidate?.name ?? "GPU"}',
+      () async {
+        final baseline = InstancedCity(
+          gpuCulling: reference != null,
+          visibility: reference,
+          side: 256,
+        );
+        final gpuCity = InstancedCity(
+          gpuCulling: true,
+          visibility: candidate,
+          side: 256,
+        );
+        final target = ExternalRenderTarget.allocate(width: 385, height: 257);
+        addTearDown(() {
+          baseline.scene.dispose();
+          gpuCity.scene.dispose();
+          backend.host.releaseTexture(target.color);
+        });
+        Future<Uint8List> render(InstancedCity city, double seconds) async {
+          city.scene.antiAliasingMode = AntiAliasingMode.none;
+          city.animate(seconds);
+          city.scene.update(1 / 60);
+          final frame = city.scene.renderViewsToTargets([
+            RenderViewGroup([
+              RenderView(camera: city.camera, externalTarget: target),
+            ]),
+          ]);
+          await frame.whenGpuDone;
+          expect(frame.skipped, isFalse);
+          city.checkDraw();
+          return backend.readTextureAsync(target.color);
+        }
+
+        for (final seconds in [0.0, 5.0, 9.0, 14.0, 0.0]) {
+          final expected = await render(baseline, seconds);
+          final actual = await render(gpuCity, seconds);
+          expect(expected.toSet().length, greaterThan(100));
+          // Atomic compaction may break depth ties in a different order.
+          var difference = 0;
+          for (var i = 0; i < actual.length; i++) {
+            difference += (actual[i] - expected[i]).abs();
+          }
+          expect(
+            difference / actual.length,
+            lessThan(.1),
+            reason: 'time $seconds',
+          );
+        }
+      },
+    );
+  }
   for (final city in [false, true]) {
     final mode = city ? 'city' : 'field';
     test(
@@ -735,4 +817,26 @@ fragment float4 sampleColor(texture2d<float> tex [[texture($register)]],
       expect(await render(), [...green, ...blue, 0, 255, 255, 255, ...green]);
     },
   );
+}
+
+// Observe the draw itself. A color image alone cannot distinguish a correct
+// cull from a full-capacity draw clipped by the rasterizer.
+class _Triangle extends MeshGeometry {
+  _Triangle(bool indexed)
+    : super.fromArrays(
+        positions: Float32List.fromList([-.5, -.5, 0, .5, -.5, 0, 0, .5, 0]),
+        indices: indexed ? [0, 1, 2] : null,
+      );
+
+  gpu.DeviceBuffer? command;
+  int offset = 0;
+
+  @override
+  void drawIndirect(gpu.RenderPass pass, gpu.BufferView arguments) {
+    command = arguments.buffer;
+    offset = arguments.offsetInBytes;
+    // Only the diagnostic probe observes Scene's internal command layout.
+    // ignore: invalid_use_of_internal_member
+    super.drawIndirect(pass, arguments);
+  }
 }

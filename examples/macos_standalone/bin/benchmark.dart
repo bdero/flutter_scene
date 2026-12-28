@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:scene_metal/scene_metal.dart';
+import 'package:stress_scenes/instanced_city.dart';
 import 'package:stress_scenes/offscreen.dart';
 
 /// Run from examples/macos_standalone. AOT has no package URI resolver.
@@ -13,6 +14,7 @@ Future<void> main(List<String> args) async {
   print('Metal: ${backend.deviceName}');
   await runOffscreenBenchmark(
     'metal',
+    visibility: cityVisibility(args),
     city: switch (args) {
       _ when args.contains('--city-cpu') => const [CityCulling.cpu],
       _ when args.contains('--city-gpu') => const [CityCulling.gpu],

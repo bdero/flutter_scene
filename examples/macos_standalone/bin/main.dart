@@ -93,7 +93,9 @@ Future<void> _render(List<String> args) async {
   final InstancedCity? towers;
   if (instanced) {
     await Scene.preload(compute: useGpu);
-    towers = InstancedCity(gpuCulling: useGpu);
+    final visibility = cityVisibility(args);
+    towers = InstancedCity(gpuCulling: useGpu, visibility: visibility);
+    if (visibility != null) print('City visibility: ${visibility.name}');
     print('${towers.count} lots, ${useGpu ? "GPU" : "CPU"} culling');
     field = null;
     model = null;

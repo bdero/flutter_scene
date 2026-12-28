@@ -28,3 +28,4 @@ dev_dependencies:
   code_assets: ^2.2.0
   lints: ^5.1.0
   test: ^1.25.15
+  vector_math: ^2.1.4

@@ -142,6 +142,39 @@ medians across six runs per path. Find individual runs in
 `build/instanced_city.json`. Use `--no-build` to repeat the measurement
 with the same release binaries.
 
+### Per-instance detail and occlusion
+
+Use the same 262,144 lots to compare four GPU paths. These modes all
+disable multisampling so the visibility and color passes use the same
+sample locations.
+
+```sh
+dart run bin/main.dart --city --instanced --visibility=hiz --hot
+python3 tool/compare_visibility.py
+dart run tool/inspect_visibility.dart
+```
+
+| `--visibility` | What changes | Indirect draws per frame |
+| --- | --- | ---: |
+| `packed` | Frustum culling writes the visible 80-byte records | 1 |
+| `ids` | Write one 4-byte ID and fetch the transform and tint in the vertex shader | 1 |
+| `lod` | Switch from stepped towers to tapered towers below 44 pixels, then four sides below 14 pixels | 3 |
+| `hiz` | Draw large full-detail occluders, reduce linear depth, then test smaller lots | 4 |
+
+Detail is measured using the larger projected dimension of the world bounds.
+The switches are visible at close inspection. Hi-Z uses this frame's view,
+so moving the camera does not invalidate a history buffer. The extra pass
+can cost more than it saves when lots are mostly visible.
+
+The [timing runner](tool/compare_visibility.py) builds the standalone AOT
+benchmark and balances the launch order across four runs per mode. It
+writes raw timings to `build/visibility.json`. Every frame checks indirect
+draw and ID counts to reject silent fallbacks. Use `--no-build` for repeat
+runs. The [inspection tool](tool/inspect_visibility.dart) replays the
+same 180 measured camera positions and reads the final indirect commands
+after each frame. It reports color-pass triangle and instance totals per
+mode. Those readbacks are excluded from all timed runs.
+
 ## Compare field culling
 
 Run `python3 tool/compare_field.py` with Flutter and Dart on PATH and

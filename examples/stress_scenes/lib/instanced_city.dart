@@ -5,23 +5,63 @@ import 'package:vector_math/vector_math.dart';
 
 import 'column_field.dart';
 
+/// Compare these paths with the same single-sample color and depth targets.
+enum CityVisibility { packed, ids, lod, hiz }
+
+CityVisibility? cityVisibility(List<String> args) {
+  const prefix = '--visibility=';
+  final value = args.where((arg) => arg.startsWith(prefix)).firstOrNull;
+  return value == null
+      ? null
+      : CityVisibility.values.byName(value.substring(prefix.length));
+}
+
 /// Retained Scene version of the city flight. Each lot has a full transform,
 /// tint and AABB, so the grid is smaller than the procedural shader benchmark.
 class InstancedCity {
-  InstancedCity({required this.gpuCulling, int side = 512})
-    : count = side * side {
+  InstancedCity({
+    required this.gpuCulling,
+    this.visibility,
+    MeshGeometry? towerGeometry,
+    int side = 512,
+  }) : count = side * side {
+    if (visibility != null) {
+      if (!gpuCulling) {
+        throw ArgumentError('Visibility modes require GPU culling');
+      }
+      scene.antiAliasingMode = AntiAliasingMode.none;
+    }
     final towers = InstancedMesh(
-      geometry: LatheGeometry(
-        [Vector2(.46, 0), Vector2(.46, .6), Vector2(.31, .6), Vector2(.31, 1)],
-        segments: 6,
-        capEnd: true,
-        creaseAngle: .1,
-      ),
+      geometry: towerGeometry ?? createTowerGeometry(),
       material: PhysicallyBasedMaterial()
         ..metallicFactor = .26
         ..roughnessFactor = .42,
       cullInstances: true,
       gpuCullInstances: gpuCulling,
+      compactInstanceIds: _ids,
+      gpuOcclusionCulling: _hiz,
+      gpuLods: [
+        if (_lod) ...[
+          InstanceLod(
+            belowPixels: 44,
+            geometry: LatheGeometry(
+              [Vector2(.44, 0), Vector2(.31, 1)],
+              segments: 6,
+              capEnd: true,
+              creaseAngle: .1,
+            ),
+          ),
+          InstanceLod(
+            belowPixels: 14,
+            geometry: LatheGeometry(
+              [Vector2(.39, 0), Vector2(.31, 1)],
+              segments: 4,
+              capEnd: true,
+              creaseAngle: .1,
+            ),
+          ),
+        ],
+      ],
     );
     final random = math.Random(790);
     final transform = Matrix4.identity();
@@ -56,10 +96,22 @@ class InstancedCity {
     animate(0);
   }
 
+  static LatheGeometry createTowerGeometry() => LatheGeometry(
+    [Vector2(.46, 0), Vector2(.46, .6), Vector2(.31, .6), Vector2(.31, 1)],
+    segments: 6,
+    capEnd: true,
+    creaseAngle: .1,
+  );
+
   final Scene scene = Scene();
   final camera = PerspectiveCamera(fovRadiansY: 1.02, fovNear: .5);
   final bool gpuCulling;
   final int count;
+  final CityVisibility? visibility;
+
+  bool get _ids => visibility != null && visibility != CityVisibility.packed;
+  bool get _lod => visibility == CityVisibility.lod || _hiz;
+  bool get _hiz => visibility == CityVisibility.hiz;
 
   void animate(double seconds) {
     final flight = fieldFlight(seconds, city: true);
@@ -73,7 +125,9 @@ class InstancedCity {
   /// Refuse to time the CPU fallback as GPU culling.
   void checkDraw() {
     final counters = scene.renderStats.latest!.counters;
-    if (counters.indirectDraws != (gpuCulling ? 1 : 0) ||
+    final draws = (gpuCulling ? 1 : 0) + (_lod ? 2 : 0) + (_hiz ? 1 : 0);
+    if (counters.indirectDraws != draws ||
+        counters.instanceIdDraws != (_ids ? draws : 0) ||
         counters.pipelineRejected != 0) {
       throw StateError('Unexpected city draws: ${counters.toJson()}');
     }
