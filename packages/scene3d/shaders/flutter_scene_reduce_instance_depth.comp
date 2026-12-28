@@ -1,0 +1,28 @@
+// A max pyramid over positive linear depths. Every tile represents the
+// farthest sample, so an uncovered pixel prevents an occlusion rejection.
+// Levels are packed consecutively, rounding odd dimensions up.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) buffer DepthLevels { float data[]; } levels;
+uniform highp sampler2D occluder_depth;
+uniform DepthLevelInfo {
+  // Source width, height, input and output offsets (in floats).
+  uvec4 source;
+} info;
+
+float ReadDepth(uvec2 p) {
+  if (info.source.w == 0u) {
+    return texelFetch(occluder_depth, ivec2(p), 0).r;
+  }
+  return levels.data[info.source.z + p.y * info.source.x + p.x];
+}
+
+void main() {
+  uvec2 dst = gl_GlobalInvocationID.xy;
+  uvec2 size = (info.source.xy + 1u) / 2u;
+  if (any(greaterThanEqual(dst, size))) return;
+  uvec2 a = 2u * dst;
+  uvec2 b = min(a + 1u, info.source.xy - 1u);
+  float z = max(max(ReadDepth(a), ReadDepth(b)),
+                max(ReadDepth(uvec2(a.x, b.y)), ReadDepth(uvec2(b.x, a.y))));
+  levels.data[info.source.w + dst.y * size.x + dst.x] = z;
+}

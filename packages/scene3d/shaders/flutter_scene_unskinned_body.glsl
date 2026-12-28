@@ -32,11 +32,18 @@ in vec4 tangent;
 // Instance-rate model matrix columns (vertex buffer slot 1, advanced once
 // per instance). Non-instanced draws bind a single-element buffer holding
 // the node's world transform.
+#ifdef FLUTTER_SCENE_INSTANCE_ID
+in uint instance_id;
+layout(std430, binding = 0) readonly buffer InstanceRecords {
+  vec4 data[];
+} instance_records;
+#else
 in vec4 model_transform_0;
 in vec4 model_transform_1;
 in vec4 model_transform_2;
 in vec4 model_transform_3;
 in vec4 instance_color;
+#endif
 
 #ifdef FLUTTER_SCENE_MORPH_TARGETS
 #include <flutter_scene_morph.glsl>
@@ -57,6 +64,14 @@ void main() {
 #define in_normal normal
 #endif
 
+#ifdef FLUTTER_SCENE_INSTANCE_ID
+  uint base = instance_id * 5u;
+  vec4 model_transform_0 = instance_records.data[base];
+  vec4 model_transform_1 = instance_records.data[base + 1u];
+  vec4 model_transform_2 = instance_records.data[base + 2u];
+  vec4 model_transform_3 = instance_records.data[base + 3u];
+  vec4 instance_color = instance_records.data[base + 4u];
+#endif
   mat4 model_transform = mat4(model_transform_0, model_transform_1,
                               model_transform_2, model_transform_3);
   vec4 model_position = model_transform * vec4(in_position, 1.0);
