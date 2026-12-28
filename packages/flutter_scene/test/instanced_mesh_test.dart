@@ -68,6 +68,58 @@ void main() {
       expect(mesh.cullInstances, isTrue);
       expect(mesh.gpuCullInstances, isTrue);
     });
+    test('visibility requests imply ID, GPU and CPU culling', () {
+      final geometry = UnskinnedGeometry();
+      final levels = [InstanceLod(geometry: geometry, belowPixels: 24)];
+      for (final mesh in [
+        InstancedMesh(
+          geometry: geometry,
+          material: _StubMaterial(),
+          gpuLods: levels,
+        ),
+        InstancedMesh(
+          geometry: geometry,
+          material: _StubMaterial(),
+          gpuOcclusionCulling: true,
+        ),
+        InstancedMesh(
+          geometry: geometry,
+          material: _StubMaterial(),
+          compactInstanceIds: true,
+        ),
+      ]) {
+        expect(mesh.compactInstanceIds, isTrue);
+        expect(mesh.gpuCullInstances, isTrue);
+        expect(mesh.cullInstances, isTrue);
+      }
+    });
+
+    test('detail thresholds are ordered, finite and immutable', () {
+      final geometry = UnskinnedGeometry();
+      InstancedMesh create(List<InstanceLod> levels) => InstancedMesh(
+        geometry: geometry,
+        material: _StubMaterial(),
+        gpuLods: levels,
+      );
+      InstanceLod level(double size) =>
+          InstanceLod(geometry: geometry, belowPixels: size);
+      final levels = [level(80), level(40), level(20)];
+      final mesh = create(levels);
+      levels.clear();
+      expect(mesh.gpuLods, hasLength(3));
+      expect(() => mesh.gpuLods.clear(), throwsUnsupportedError);
+      for (final invalid in [
+        [level(0)],
+        [level(-1)],
+        [level(double.infinity)],
+        [level(double.nan)],
+        [level(5), level(10)],
+        [level(5), level(5)],
+        [...mesh.gpuLods, level(1)],
+      ]) {
+        expect(() => create(invalid), throwsArgumentError);
+      }
+    });
     test('a new instanced mesh has no instances', () {
       final mesh = _instancedMesh();
       expect(mesh.instanceCount, 0);

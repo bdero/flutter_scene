@@ -29,13 +29,22 @@ final class _IdKernel {
 }
 
 final class _IdBatch {
-  _IdBatch(gpu.ShaderLibrary library, this.mesh, _Inputs inputs, this.count)
-    : kernel = _kernel ??= _IdKernel(
-        library['CullInstanceIds']!,
-        library['InstanceIdVertex']!,
-      ),
-      ids = CulledInstances._output(4 * count * (1 + mesh.gpuLods.length)),
-      arguments = CulledInstances._output(20 * (1 + mesh.gpuLods.length)) {
+  _IdBatch(
+    gpu.ShaderLibrary library,
+    this.mesh,
+    _Inputs inputs,
+    this.count, {
+    _IdBatch? reuse,
+  }) : kernel = _kernel ??= _IdKernel(
+         library['CullInstanceIds']!,
+         library['InstanceIdVertex']!,
+       ),
+       ids =
+           reuse?.ids ??
+           CulledInstances._output(4 * count * (1 + mesh.gpuLods.length)),
+       arguments =
+           reuse?.arguments ??
+           CulledInstances._output(20 * (1 + mesh.gpuLods.length)) {
     final geometries = [
       mesh.geometry,
       for (final level in mesh.gpuLods) level.geometry,
@@ -147,6 +156,7 @@ final class _IdBatch {
     gpu.BufferView? depths;
     if (mesh.gpuOcclusionCulling &&
         pool != null &&
+        material.depthPrepassParticipates &&
         !material.depthAlphaMasked &&
         material.coverageSurfaceShader == null &&
         material.depthBias == 0 &&

@@ -66,12 +66,14 @@ class InstancedMesh implements MeshDrawSource {
     List<InstanceLod> gpuLods = const [],
     this.gpuOcclusionCulling = false,
     this.sortTransparentInstances = true,
-  }) : gpuLods = _checkedLevels(gpuLods) {
-    this.compactInstanceIds =
-        compactInstanceIds || gpuLods.isNotEmpty || gpuOcclusionCulling;
-    this.gpuCullInstances = gpuCullInstances || this.compactInstanceIds;
-    this.cullInstances = cullInstances || this.gpuCullInstances;
-  }
+  }) : gpuLods = _checkedLevels(gpuLods),
+       compactInstanceIds =
+           compactInstanceIds || gpuLods.isNotEmpty || gpuOcclusionCulling,
+       _gpuCullInstances = gpuCullInstances,
+       _cullInstances = cullInstances;
+
+  final bool _cullInstances;
+  final bool _gpuCullInstances;
 
   /// The geometry drawn for every instance.
   final Geometry geometry;
@@ -84,7 +86,7 @@ class InstancedMesh implements MeshDrawSource {
   /// Enable this for large spatial groups whose individual instances can enter
   /// the view at different times. Small compact groups are usually cheaper to
   /// draw after the single aggregate cull.
-  late final bool cullInstances;
+  bool get cullInstances => _cullInstances || gpuCullInstances;
 
   /// Requests GPU frustum culling for the opaque color draw. Implies
   /// [cullInstances]. The device must support compute and indirect draws.
@@ -98,13 +100,13 @@ class InstancedMesh implements MeshDrawSource {
   /// sorting, mixed winding, extra clip planes or a [drawSelector], the
   /// renderer uses the usual CPU culling path. Shadow and depth passes
   /// keep their own visibility decisions.
-  late final bool gpuCullInstances;
+  bool get gpuCullInstances => _gpuCullInstances || compactInstanceIds;
 
   /// Compact a 32-bit index per visible instance. The vertex shader fetches
   /// its transform and tint from the original records. Implies [gpuCullInstances].
   /// Requires render storage buffers and standard unskinned vertices without
   /// custom attributes. Unsupported draws use the base geometry.
-  late final bool compactInstanceIds;
+  final bool compactInstanceIds;
 
   /// Up to three alternative geometries in decreasing pixel threshold order.
   /// Selection is a hard switch in the opaque color pass only. Each level

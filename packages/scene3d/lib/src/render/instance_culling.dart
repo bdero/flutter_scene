@@ -1,22 +1,22 @@
 import 'dart:typed_data';
 
-import 'package:scene_core/src/base/foundation.dart';
-import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/geometry/vertex_layout.dart';
 import 'package:scene3d/src/instanced_mesh.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
-import 'package:scene3d/src/render/render_graph.dart';
-import 'package:scene3d/src/render/render_stats.dart';
-import 'package:scene3d/src/scene_encoder.dart' show tryResolvePipeline;
-import 'package:scene3d/src/shaders.dart';
-import 'package:scene_core/src/gpu/gpu.dart' as gpu;
-import 'package:scene_core/src/gpu/storage_buffer.dart';
-import 'package:scene3d/src/geometry/geometry.dart';
 import 'package:scene3d/src/render/engine_compute_shaders.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/mesh_draw_selection.dart';
+import 'package:scene3d/src/render/render_graph.dart';
 import 'package:scene3d/src/render/render_scene.dart';
+import 'package:scene3d/src/render/render_stats.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
+import 'package:scene3d/src/scene_encoder.dart' show tryResolvePipeline;
+import 'package:scene3d/src/shaders.dart';
+import 'package:scene_core/src/base/foundation.dart';
+import 'package:scene_core/src/base/geometry.dart';
+import 'package:scene_core/src/gpu/gpu.dart' as gpu;
+import 'package:scene_core/src/gpu/storage_buffer.dart';
 import 'package:vector_math/vector_math.dart';
 
 part 'instance_id_culling.dart';
@@ -160,6 +160,9 @@ abstract final class InstanceCulling {
             previous.flipped == inputs.flipped &&
             previous.records.lengthInBytes == data.lengthInBytes) {
           inputs.packed = previous.packed;
+          // Reuse only GPU-written output ranges. Each version must bind
+          // its own immutable record buffer for vertex fetch.
+          inputs.ids = previous.ids;
         }
         _inputs[item] = inputs;
       }
@@ -176,7 +179,13 @@ abstract final class InstanceCulling {
           _IdBatch.supported(item, mesh)) {
         final batch = inputs.ids;
         if (batch == null || !batch.matches(mesh, inputs)) {
-          inputs.ids = _IdBatch(library, mesh, inputs, count);
+          inputs.ids = _IdBatch(
+            library,
+            mesh,
+            inputs,
+            count,
+            reuse: batch?.mesh == mesh ? batch : null,
+          );
         }
         return inputs.ids!.encode(
           commands,

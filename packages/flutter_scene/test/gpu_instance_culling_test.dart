@@ -21,11 +21,13 @@ class _Triangle extends MeshGeometry {
       );
 
   gpu.DeviceBuffer? command;
+  int offset = 0;
   int direct = 0;
 
   @override
   void drawIndirect(gpu.RenderPass pass, gpu.BufferView arguments) {
     command = arguments.buffer;
+    offset = arguments.offsetInBytes;
     super.drawIndirect(pass, arguments);
   }
 
@@ -121,4 +123,75 @@ void main() {
           : 'Requires --enable-impeller --enable-flutter-gpu.',
     );
   }
+
+  test(
+    'LOD commands and current-frame occlusion follow a moving occluder',
+    () async {
+      if (!gpu.supportsCompute ||
+          !gpu.supportsIndirectDraw ||
+          !gpu.supportsRenderStorageBuffers ||
+          !gpu.supportsBufferReadback) {
+        markTestSkipped(
+          'Requires compute, indirect, vertex storage and readback',
+        );
+        return;
+      }
+      final near = _Triangle(true), far = _Triangle(false);
+      final mesh = InstancedMesh(
+        geometry: near,
+        material: UnlitMaterial()..doubleSided = true,
+        gpuLods: [InstanceLod(geometry: far, belowPixels: 32)],
+        gpuOcclusionCulling: true,
+      );
+      final wall = Matrix4.diagonal3Values(2, 2, 1);
+      mesh.addInstance(wall);
+      mesh.addInstance(Matrix4.translationValues(0, 0, -8));
+      final scene = Scene()
+        ..antiAliasingMode = AntiAliasingMode.none
+        ..add(Node()..addComponent(InstancedMeshComponent(mesh)));
+      final target = ExternalRenderTarget.allocate(width: 129, height: 127);
+      addTearDown(() {
+        scene.dispose();
+        gpu.gpuHost.releaseTexture(target.color);
+      });
+      final camera = PerspectiveCamera()
+        ..position = Vector3(0, 0, 3)
+        ..target = Vector3.zero();
+      Future<void> check(int expectedNear, int expectedFar) async {
+        scene.update(1 / 60);
+        final frame = scene.renderViewsToTargets([
+          RenderViewGroup([RenderView(camera: camera, externalTarget: target)]),
+        ]);
+        await frame.whenGpuDone;
+        expect(frame.skipped, isFalse);
+        expect(scene.renderStats.latest!.counters.instanceIdDraws, 3);
+        expect(far.command, same(near.command));
+        expect(near.offset, 0);
+        expect(far.offset, 20);
+        final bytes = await gpu.readBufferAsync(
+          near.command!,
+          lengthInBytes: 40,
+        );
+        expect(Uint32List.sublistView(bytes), [
+          3,
+          expectedNear,
+          0,
+          0,
+          0,
+          3,
+          expectedFar,
+          0,
+          0,
+          0,
+        ]);
+      }
+
+      await check(1, 0);
+      mesh.setInstanceTransform(0, Matrix4.translationValues(10, 0, 0));
+      await check(0, 1);
+      mesh.setInstanceTransform(0, wall);
+      await check(1, 0);
+    },
+    skip: available ? null : 'Requires a GPU.',
+  );
 }
